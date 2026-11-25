@@ -7,25 +7,45 @@ import { pgCode, requirePlatformCap } from "./capabilities.ts";
 import { consoleMutation } from "./console.ts";
 
 // T-109 — the Owner console side of affiliate arrears (ADR-0015 decision 7, C-A8, D-39). Services only; the screen is T-110. A `payable` commission
-// older than `affiliate_policy.arrears_days` (strictly, counted from `payable_at`) is in arrears. The console reads the queue of stores in arrears
+// older than `affiliate_policy.arrears_days` (strictly, counted from `payable_at`) is overdue; the pair is in arrears when something is overdue and its
+// net owed (payable plus open corrections) is above zero (D-39 A). The console reads the queue of stores in arrears
 // (`affiliate.arrears.read`: store name and figures, no personal data), freezes and unfreezes one store's programme (`affiliate.programme.freeze`: one
 // operator with a recorded reason, audited in the same transaction; not four-eyes, because a freeze moves no money and can be undone) and sets the
 // arrears days (`affiliate.policy.manage`, the programme-policy capability; one operator, audited). A frozen programme takes no new membership and no new
 // attribution (database, migration 0029); existing obligations stay payable and every payment path keeps working.
 
-export type ArrearsRow = { storeId: number; storeSlug: string; storeName: string; affiliates: number; arrearsCount: number; arrearsIdr: number; oldestPayableAt: Date; frozen: boolean };
+/**
+ * One store in the queue (D-39 A): its affiliate pairs that are in arrears (something payable is older than `arrears_days` AND the pair's net owed is
+ * above zero), with the gross overdue and payable amounts, the open corrections (signed) and the net owed beside them.
+ */
+export type ArrearsRow = {
+  storeId: number; storeSlug: string; storeName: string; affiliates: number;
+  overdueCount: number; overdueIdr: number; payableIdr: number; openCorrectionsIdr: number; netOwedIdr: number; oldestPayableAt: Date; frozen: boolean;
+};
 
-/** Stores with at least one commission in arrears, the oldest first. */
+/** Stores with at least one affiliate pair in arrears, the oldest first. */
 export async function listAffiliateArrears(op: OperatorScope): Promise<ArrearsRow[]> {
   await requirePlatformCap(op, "affiliate.arrears.read");
   const rows = (await op.exec.execute(sql`
-    select c.store_id, s.slug, s.name, count(distinct c.affiliate_id)::int as affiliates, count(*)::int as n, sum(c.commission_idr)::bigint as idr, min(c.payable_at) as oldest,
-           exists (select 1 from affiliate_programme_freeze f where f.store_id = c.store_id and f.lifted_at is null) as frozen
-      from affiliate_commission c join store s on s.id = c.store_id cross join affiliate_policy g
-     where g.id = 1 and c.status = 'payable' and c.payable_at + make_interval(days => g.arrears_days) < now()
-     group by c.store_id, s.slug, s.name
-     order by oldest, c.store_id`)) as unknown as Record<string, unknown>[];
-  return rows.map((r) => ({ storeId: Number(r.store_id), storeSlug: String(r.slug), storeName: String(r.name), affiliates: Number(r.affiliates), arrearsCount: Number(r.n), arrearsIdr: Number(r.idr), oldestPayableAt: new Date(r.oldest as string), frozen: Boolean(r.frozen) }));
+    select p.store_id, s.slug, s.name, count(*)::int as affiliates, sum(p.overdue_n)::int as overdue_n, sum(p.overdue_idr)::bigint as overdue_idr,
+           sum(p.payable_idr)::bigint as payable_idr, sum(p.corrections_idr)::bigint as corrections_idr, sum(p.payable_idr + p.corrections_idr)::bigint as net_idr,
+           min(p.oldest) as oldest, exists (select 1 from affiliate_programme_freeze f where f.store_id = p.store_id and f.lifted_at is null) as frozen
+      from (select c.store_id, c.affiliate_id, min(c.payable_at) as oldest, sum(c.commission_idr) as payable_idr,
+                   count(*) filter (where c.payable_at + make_interval(days => g.arrears_days) < now()) as overdue_n,
+                   coalesce(sum(c.commission_idr) filter (where c.payable_at + make_interval(days => g.arrears_days) < now()), 0) as overdue_idr,
+                   coalesce((select sum(k.amount_idr) from affiliate_correction k where k.store_id = c.store_id and k.affiliate_id = c.affiliate_id and k.payment_id is null), 0) as corrections_idr
+              from affiliate_commission c cross join affiliate_policy g
+             where g.id = 1 and c.status = 'payable'
+             group by c.store_id, c.affiliate_id) p
+      join store s on s.id = p.store_id
+     where p.overdue_n > 0 and p.payable_idr + p.corrections_idr > 0
+     group by p.store_id, s.slug, s.name
+     order by oldest, p.store_id`)) as unknown as Record<string, unknown>[];
+  return rows.map((r) => ({
+    storeId: Number(r.store_id), storeSlug: String(r.slug), storeName: String(r.name), affiliates: Number(r.affiliates),
+    overdueCount: Number(r.overdue_n), overdueIdr: Number(r.overdue_idr), payableIdr: Number(r.payable_idr), openCorrectionsIdr: Number(r.corrections_idr), netOwedIdr: Number(r.net_idr),
+    oldestPayableAt: new Date(r.oldest as string), frozen: Boolean(r.frozen),
+  }));
 }
 
 const freezeInput = z.strictObject({ storeId: z.number().int().positive().safe(), reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(300) });

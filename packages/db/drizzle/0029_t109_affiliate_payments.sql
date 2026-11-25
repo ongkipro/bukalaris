@@ -218,12 +218,15 @@ REVOKE ALL ON FUNCTION public.affiliate_terms_acceptance_guard() FROM PUBLIC, bu
 CREATE TRIGGER affiliate_terms_acceptance_guard BEFORE INSERT OR UPDATE OR DELETE ON public.affiliate_terms_acceptance FOR EACH ROW EXECUTE FUNCTION public.affiliate_terms_acceptance_guard();--> statement-breakpoint
 
 -- 4. Freeze (decision 7, C-A8): written by one operator with a reason (the console service audits it); an open freeze is lifted once, with its own reason.
+--    Freezing and lifting take the store's programme row FOR UPDATE, and every activation of a membership takes it FOR SHARE (section 12), so a freeze
+--    and an approval serialise: an approval committed first stands, an approval after the freeze sees it (D-39 F).
 CREATE FUNCTION public.affiliate_programme_freeze_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
     IF pg_catalog.current_setting('bukalaris.affiliate_reset', true) = 'demo' THEN RETURN OLD; END IF;
     RAISE EXCEPTION 'a programme freeze is never deleted; it is lifted' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  PERFORM 1 FROM public.affiliate_seller_policy s WHERE s.store_id = NEW.store_id FOR UPDATE;
   IF TG_OP = 'INSERT' THEN
     IF NEW.lifted_at IS NOT NULL OR NEW.lifted_by IS NOT NULL OR NEW.lift_reason IS NOT NULL THEN
       RAISE EXCEPTION 'a freeze starts open' USING ERRCODE = 'check_violation';
@@ -276,7 +279,8 @@ CREATE TRIGGER affiliate_bank_account_guard BEFORE INSERT OR UPDATE OR DELETE ON
 -- 6. The payment record (decision 5). BEFORE: an insert needs a membership of the pair (any state: a suspended member is still owed), which it locks so
 --    payments and corrections of one pair are serialised; a payment's transfer time is not in the future; a reversal undoes one payment of the same pair,
 --    exactly its negative amount, never a payment the affiliate confirmed. A recorded payment is never edited or deleted, by ANY role (the owner-side demo
---    reset aside). AFTER a reversal: the commissions it covered go back to `payable` and its corrections are open again (they apply to the next payment).
+--    reset aside). The recorder is an owner of the store (D-39 nit, like the terms acceptance). AFTER a reversal: the commissions it covered go back to
+--    `payable` and its corrections are open again (they apply to the next payment).
 CREATE FUNCTION public.affiliate_payment_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE o public.affiliate_payment%ROWTYPE;
 BEGIN
@@ -296,6 +300,9 @@ BEGIN
   END IF;
   PERFORM 1 FROM public.affiliate_membership m WHERE m.store_id = NEW.store_id AND m.affiliate_id = NEW.affiliate_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'affiliate % holds no membership of store %', NEW.affiliate_id, NEW.store_id USING ERRCODE = 'check_violation'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.membership ow WHERE ow.store_id = NEW.store_id AND ow.user_id = NEW.recorded_by AND ow.role = 'owner') THEN
+    RAISE EXCEPTION 'only an owner of the store records an affiliate payment' USING ERRCODE = 'insufficient_privilege';
+  END IF;
   NEW.created_at := pg_catalog.now();
   IF NEW.kind = 'payment' THEN
     IF NEW.transferred_at > pg_catalog.now() THEN RAISE EXCEPTION 'the transfer time lies in the future' USING ERRCODE = 'check_violation'; END IF;
@@ -315,29 +322,39 @@ CREATE TRIGGER affiliate_payment_guard BEFORE INSERT OR UPDATE OR DELETE ON publ
 CREATE TRIGGER affiliate_payment_apply AFTER INSERT ON public.affiliate_payment FOR EACH ROW EXECUTE FUNCTION public.affiliate_payment_guard();--> statement-breakpoint
 
 -- 7. Checked at COMMIT for every recorded payment (decision 5): its amount equals the sum of its items (covered commissions at their full amount and
---    applied corrections), it covers something, and no correction of the pair is left open (a correction applies to the NEXT payment). SQLSTATE BKAP1.
+--    applied corrections), it covers something, and no correction of the pair is left open (a correction applies to the NEXT payment). SQLSTATE BKAP1 /
+--    BKAP3. Review M-1: the check runs for the payment row AND for every item row (two constraint triggers, one function), so an item added after
+--    `SET CONSTRAINTS ... IMMEDIATE` already fired the payment's check is checked again when it is written (immediate) or at COMMIT (deferred).
 CREATE FUNCTION public.affiliate_payment_sum_check() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE v_items integer; v_sum numeric;
+DECLARE p public.affiliate_payment%ROWTYPE; v_items integer; v_sum numeric;
 BEGIN
-  IF NEW.kind <> 'payment' THEN RETURN NULL; END IF;
-  SELECT pg_catalog.count(*), COALESCE(pg_catalog.sum(i.amount_idr), 0) INTO v_items, v_sum FROM public.affiliate_payment_item i WHERE i.store_id = NEW.store_id AND i.payment_id = NEW.id;
-  IF v_items = 0 OR v_sum <> NEW.amount_idr THEN
-    RAISE EXCEPTION 'payment %: the amount % must equal the sum % of its covered commissions and corrections', NEW.id, NEW.amount_idr, v_sum USING ERRCODE = 'BKAP1';
+  IF TG_TABLE_NAME = 'affiliate_payment' THEN
+    p := NEW;
+  ELSE
+    SELECT * INTO p FROM public.affiliate_payment x WHERE x.store_id = NEW.store_id AND x.id = NEW.payment_id;
   END IF;
-  IF EXISTS (SELECT 1 FROM public.affiliate_correction k WHERE k.store_id = NEW.store_id AND k.affiliate_id = NEW.affiliate_id AND k.payment_id IS NULL) THEN
-    RAISE EXCEPTION 'payment %: every open correction of this affiliate applies to the next payment', NEW.id USING ERRCODE = 'BKAP3';
+  IF p.kind IS DISTINCT FROM 'payment' THEN RETURN NULL; END IF;
+  SELECT pg_catalog.count(*), COALESCE(pg_catalog.sum(i.amount_idr), 0) INTO v_items, v_sum FROM public.affiliate_payment_item i WHERE i.store_id = p.store_id AND i.payment_id = p.id;
+  IF v_items = 0 OR v_sum <> p.amount_idr THEN
+    RAISE EXCEPTION 'payment %: the amount % must equal the sum % of its covered commissions and corrections', p.id, p.amount_idr, v_sum USING ERRCODE = 'BKAP1';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.affiliate_correction k WHERE k.store_id = p.store_id AND k.affiliate_id = p.affiliate_id AND k.payment_id IS NULL) THEN
+    RAISE EXCEPTION 'payment %: every open correction of this affiliate applies to the next payment', p.id USING ERRCODE = 'BKAP3';
   END IF;
   RETURN NULL;
 END $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.affiliate_payment_sum_check() FROM PUBLIC, bukalaris_app, bukalaris_platform;--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER affiliate_payment_sum_check AFTER INSERT ON public.affiliate_payment DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.affiliate_payment_sum_check();--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER affiliate_payment_item_sum_check AFTER INSERT ON public.affiliate_payment_item DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.affiliate_payment_sum_check();--> statement-breakpoint
 
--- 8. What a payment covers. Items are added only in the transaction that recorded the payment. A commission item locks the obligation and needs it
+-- 8. What a payment covers. Items are added only in the transaction that recorded the payment: the payment row's `xmin` must be this transaction's id
+--    (review M-1; exact, unlike a timestamp; a payment written inside a savepoint carries the subtransaction's id and is refused, fail closed; the
+--    services write payment and items in one top-level transaction). A commission item locks the obligation and needs it
 --    `payable` NOW (row lock, re-read after a concurrent payment commits): a commission is covered by at most one non-reversed payment, under
 --    concurrency (SQLSTATE BKAP2); its amount is the full obligation. A correction item needs the correction open, at its own amount. AFTER: the
 --    commission becomes `paid` with its payment pointer, the correction is marked applied. Items are never edited or deleted.
 CREATE FUNCTION public.affiliate_payment_item_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE p public.affiliate_payment%ROWTYPE; c public.affiliate_commission%ROWTYPE; k public.affiliate_correction%ROWTYPE;
+DECLARE p public.affiliate_payment%ROWTYPE; c public.affiliate_commission%ROWTYPE; k public.affiliate_correction%ROWTYPE; v_xmin xid;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     IF pg_catalog.current_setting('bukalaris.affiliate_reset', true) = 'demo' THEN RETURN OLD; END IF;
@@ -353,7 +370,8 @@ BEGIN
     RETURN NULL;
   END IF;
   SELECT * INTO p FROM public.affiliate_payment x WHERE x.store_id = NEW.store_id AND x.id = NEW.payment_id;
-  IF NOT FOUND OR p.kind <> 'payment' OR p.created_at <> pg_catalog.now() THEN
+  SELECT x.xmin INTO v_xmin FROM public.affiliate_payment x WHERE x.store_id = NEW.store_id AND x.id = NEW.payment_id;
+  IF NOT FOUND OR p.kind <> 'payment' OR v_xmin <> pg_catalog.pg_current_xact_id()::xid THEN
     RAISE EXCEPTION 'items are added only to a payment recorded in this transaction' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.commission_id IS NOT NULL THEN
@@ -377,7 +395,8 @@ CREATE TRIGGER affiliate_payment_item_guard BEFORE INSERT OR UPDATE OR DELETE ON
 CREATE TRIGGER affiliate_payment_item_apply AFTER INSERT ON public.affiliate_payment_item FOR EACH ROW EXECUTE FUNCTION public.affiliate_payment_item_guard();--> statement-breakpoint
 
 -- 9. A manual correction (decision 4, D-38 A): of the pair (membership locked, like a payment), about an obligation that was delivered and not voided if it
---    names one, created open. Afterwards only its payment pointer moves: set by an item of that payment, cleared by the reversal of that payment.
+--    names one, created open, by an owner of the store. Afterwards only its payment pointer moves: set by an item of an unreversed payment, cleared by the
+--    reversal of that payment.
 CREATE FUNCTION public.affiliate_correction_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -388,6 +407,9 @@ BEGIN
     IF NEW.payment_id IS NOT NULL THEN RAISE EXCEPTION 'a correction starts open' USING ERRCODE = 'check_violation'; END IF;
     PERFORM 1 FROM public.affiliate_membership m WHERE m.store_id = NEW.store_id AND m.affiliate_id = NEW.affiliate_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'affiliate % holds no membership of store %', NEW.affiliate_id, NEW.store_id USING ERRCODE = 'check_violation'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.membership ow WHERE ow.store_id = NEW.store_id AND ow.user_id = NEW.created_by AND ow.role = 'owner') THEN
+      RAISE EXCEPTION 'only an owner of the store records a correction' USING ERRCODE = 'insufficient_privilege';
+    END IF;
     IF NEW.commission_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.affiliate_commission c WHERE c.store_id = NEW.store_id AND c.id = NEW.commission_id
                                                       AND c.affiliate_id = NEW.affiliate_id AND c.delivered_at IS NOT NULL AND c.status <> 'void') THEN
       RAISE EXCEPTION 'a correction names a delivered obligation of the same affiliate' USING ERRCODE = 'check_violation';
@@ -398,7 +420,8 @@ BEGIN
   IF (NEW.id, NEW.store_id, NEW.affiliate_id, NEW.commission_id, NEW.amount_idr, NEW.reason, NEW.created_by, NEW.created_at)
      IS DISTINCT FROM (OLD.id, OLD.store_id, OLD.affiliate_id, OLD.commission_id, OLD.amount_idr, OLD.reason, OLD.created_by, OLD.created_at)
      OR NOT ((OLD.payment_id IS NULL AND NEW.payment_id IS NOT NULL
-              AND EXISTS (SELECT 1 FROM public.affiliate_payment_item i WHERE i.store_id = NEW.store_id AND i.payment_id = NEW.payment_id AND i.correction_id = NEW.id))
+              AND EXISTS (SELECT 1 FROM public.affiliate_payment_item i WHERE i.store_id = NEW.store_id AND i.payment_id = NEW.payment_id AND i.correction_id = NEW.id)
+              AND NOT EXISTS (SELECT 1 FROM public.affiliate_payment x WHERE x.store_id = NEW.store_id AND x.reverses_payment_id = NEW.payment_id))
           OR (OLD.payment_id IS NOT NULL AND NEW.payment_id IS NULL
               AND EXISTS (SELECT 1 FROM public.affiliate_payment x WHERE x.store_id = NEW.store_id AND x.reverses_payment_id = OLD.payment_id))) THEN
     RAISE EXCEPTION 'a correction is never edited; only its payment applies or a reversal reopens it' USING ERRCODE = 'insufficient_privilege';
@@ -508,9 +531,11 @@ BEGIN
     IF pg_catalog.current_setting('bukalaris.affiliate_reset', true) = 'demo' THEN RETURN OLD; END IF;
     RAISE EXCEPTION 'a membership is never deleted' USING ERRCODE = 'insufficient_privilege';
   END IF;
-  IF NEW.status = 'active' AND (TG_OP = 'INSERT' OR OLD.status <> 'active')
-     AND EXISTS (SELECT 1 FROM public.affiliate_programme_freeze f WHERE f.store_id = NEW.store_id AND f.lifted_at IS NULL) THEN
-    RAISE EXCEPTION 'the store programme is frozen: no new membership' USING ERRCODE = 'check_violation';
+  IF NEW.status = 'active' AND (TG_OP = 'INSERT' OR OLD.status <> 'active') THEN
+    PERFORM 1 FROM public.affiliate_seller_policy s WHERE s.store_id = NEW.store_id FOR SHARE; -- serialises with a freeze (section 4)
+    IF EXISTS (SELECT 1 FROM public.affiliate_programme_freeze f WHERE f.store_id = NEW.store_id AND f.lifted_at IS NULL) THEN
+      RAISE EXCEPTION 'the store programme is frozen: no new membership' USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   IF TG_OP = 'INSERT' THEN
     IF NOT ((NEW.status = 'pending' AND NEW.reviewed_by IS NULL AND NEW.reviewed_at IS NULL AND NEW.status_reason IS NULL)
@@ -713,36 +738,42 @@ BEGIN
 END $$;--> statement-breakpoint
 
 -- 15. One statement for both sides (decision 6): the same functions answer the seller (store context: every affiliate of the store) and the affiliate (own
---     context: every store it is a member of); with both or neither context they answer nothing. Per pair: count and sum per state, the oldest `payable`
---     and the arrears (`payable` longer than `affiliate_policy.arrears_days` since `payable_at`, strictly), open corrections and the freeze. Lines, payments
---     and corrections never carry an order id or any buyer data (PRIV-7); the receiving account is masked for both sides.
+--     context: every store it is a member of); with both or neither context they answer nothing. Per pair: count and sum per state, the oldest `payable`,
+--     the overdue part (`payable` longer than `affiliate_policy.arrears_days` since `payable_at`, strictly), open corrections, the net owed (payable plus
+--     open corrections, signed) and the freeze. D-39 A (review M-2): a pair is IN ARREARS only when something is overdue AND the net owed is above zero,
+--     so a deduction that cancels the payable amount is no arrears. Lines, payments and corrections never carry an order id or any buyer data (PRIV-7);
+--     the receiving account is masked for both sides.
 CREATE FUNCTION public.affiliate_statement() RETURNS TABLE (r_store_id bigint, r_store_name text, r_affiliate_id bigint, r_affiliate_name text,
   r_pending_count bigint, r_pending_idr bigint, r_payable_count bigint, r_payable_idr bigint, r_paid_count bigint, r_paid_idr bigint,
   r_confirmed_count bigint, r_confirmed_idr bigint, r_disputed_count bigint, r_disputed_idr bigint, r_oldest_payable_at timestamptz,
-  r_arrears_count bigint, r_arrears_idr bigint, r_open_corrections_idr bigint, r_arrears_days integer, r_frozen boolean)
+  r_overdue_count bigint, r_overdue_idr bigint, r_open_corrections_idr bigint, r_net_owed_idr bigint, r_in_arrears boolean, r_arrears_days integer, r_frozen boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT m.store_id, s.name, m.affiliate_id, m.display_name,
-         pg_catalog.count(c.id) FILTER (WHERE c.status = 'pending'), COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'pending'), 0)::bigint,
-         pg_catalog.count(c.id) FILTER (WHERE c.status = 'payable'), COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'payable'), 0)::bigint,
-         pg_catalog.count(c.id) FILTER (WHERE c.status = 'paid'), COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'paid'), 0)::bigint,
-         pg_catalog.count(c.id) FILTER (WHERE c.status = 'confirmed'), COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'confirmed'), 0)::bigint,
-         pg_catalog.count(c.id) FILTER (WHERE c.status = 'disputed'), COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'disputed'), 0)::bigint,
-         pg_catalog.min(c.payable_at) FILTER (WHERE c.status = 'payable'),
-         pg_catalog.count(c.id) FILTER (WHERE c.status = 'payable' AND c.payable_at + pg_catalog.make_interval(days => g.arrears_days) < pg_catalog.now()),
-         COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'payable' AND c.payable_at + pg_catalog.make_interval(days => g.arrears_days) < pg_catalog.now()), 0)::bigint,
-         COALESCE((SELECT pg_catalog.sum(k.amount_idr) FROM public.affiliate_correction k WHERE k.store_id = m.store_id AND k.affiliate_id = m.affiliate_id AND k.payment_id IS NULL), 0)::bigint,
-         g.arrears_days,
-         EXISTS (SELECT 1 FROM public.affiliate_programme_freeze f WHERE f.store_id = m.store_id AND f.lifted_at IS NULL)
-    FROM public.affiliate_membership m
-    JOIN public.store s ON s.id = m.store_id
-    JOIN public.affiliate_policy g ON g.id = 1
-    LEFT JOIN public.affiliate_commission c ON c.store_id = m.store_id AND c.affiliate_id = m.affiliate_id
-   WHERE (public.app_affiliate_id() IS NULL AND m.store_id = public.app_store_id()) OR (public.app_store_id() IS NULL AND m.affiliate_id = public.app_affiliate_id())
-   GROUP BY m.store_id, s.name, m.affiliate_id, m.display_name, g.arrears_days
-   ORDER BY m.store_id, m.affiliate_id
+  SELECT q.store_id, q.store_name, q.affiliate_id, q.display_name, q.pending_n, q.pending_idr, q.payable_n, q.payable_idr, q.paid_n, q.paid_idr,
+         q.confirmed_n, q.confirmed_idr, q.disputed_n, q.disputed_idr, q.oldest, q.overdue_n, q.overdue_idr, q.corrections_idr,
+         q.payable_idr + q.corrections_idr, q.overdue_n > 0 AND q.payable_idr + q.corrections_idr > 0, q.arrears_days, q.frozen
+    FROM (
+      SELECT m.store_id, s.name AS store_name, m.affiliate_id, m.display_name,
+             pg_catalog.count(c.id) FILTER (WHERE c.status = 'pending') AS pending_n, COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'pending'), 0)::bigint AS pending_idr,
+             pg_catalog.count(c.id) FILTER (WHERE c.status = 'payable') AS payable_n, COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'payable'), 0)::bigint AS payable_idr,
+             pg_catalog.count(c.id) FILTER (WHERE c.status = 'paid') AS paid_n, COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'paid'), 0)::bigint AS paid_idr,
+             pg_catalog.count(c.id) FILTER (WHERE c.status = 'confirmed') AS confirmed_n, COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'confirmed'), 0)::bigint AS confirmed_idr,
+             pg_catalog.count(c.id) FILTER (WHERE c.status = 'disputed') AS disputed_n, COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'disputed'), 0)::bigint AS disputed_idr,
+             pg_catalog.min(c.payable_at) FILTER (WHERE c.status = 'payable') AS oldest,
+             pg_catalog.count(c.id) FILTER (WHERE c.status = 'payable' AND c.payable_at + pg_catalog.make_interval(days => g.arrears_days) < pg_catalog.now()) AS overdue_n,
+             COALESCE(pg_catalog.sum(c.commission_idr) FILTER (WHERE c.status = 'payable' AND c.payable_at + pg_catalog.make_interval(days => g.arrears_days) < pg_catalog.now()), 0)::bigint AS overdue_idr,
+             COALESCE((SELECT pg_catalog.sum(k.amount_idr) FROM public.affiliate_correction k WHERE k.store_id = m.store_id AND k.affiliate_id = m.affiliate_id AND k.payment_id IS NULL), 0)::bigint AS corrections_idr,
+             g.arrears_days,
+             EXISTS (SELECT 1 FROM public.affiliate_programme_freeze f WHERE f.store_id = m.store_id AND f.lifted_at IS NULL) AS frozen
+        FROM public.affiliate_membership m
+        JOIN public.store s ON s.id = m.store_id
+        JOIN public.affiliate_policy g ON g.id = 1
+        LEFT JOIN public.affiliate_commission c ON c.store_id = m.store_id AND c.affiliate_id = m.affiliate_id
+       WHERE (public.app_affiliate_id() IS NULL AND m.store_id = public.app_store_id()) OR (public.app_store_id() IS NULL AND m.affiliate_id = public.app_affiliate_id())
+       GROUP BY m.store_id, s.name, m.affiliate_id, m.display_name, g.arrears_days) q
+   ORDER BY q.store_id, q.affiliate_id
 $$;--> statement-breakpoint
 CREATE FUNCTION public.affiliate_statement_lines() RETURNS TABLE (r_commission_id bigint, r_store_id bigint, r_affiliate_id bigint, r_status text,
-  r_commission_base_idr bigint, r_commission_idr bigint, r_created_at timestamptz, r_delivered_at timestamptz, r_payable_at timestamptz, r_payment_id bigint, r_in_arrears boolean)
+  r_commission_base_idr bigint, r_commission_idr bigint, r_created_at timestamptz, r_delivered_at timestamptz, r_payable_at timestamptz, r_payment_id bigint, r_overdue boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT c.id, c.store_id, c.affiliate_id, c.status, c.commission_base_idr, c.commission_idr, c.created_at, c.delivered_at, c.payable_at, c.payment_id,
          c.status = 'payable' AND c.payable_at + pg_catalog.make_interval(days => g.arrears_days) < pg_catalog.now()
@@ -774,17 +805,20 @@ $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.affiliate_statement(), public.affiliate_statement_lines(), public.affiliate_statement_payments(), public.affiliate_statement_corrections() FROM PUBLIC, bukalaris_app, bukalaris_platform;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.affiliate_statement(), public.affiliate_statement_lines(), public.affiliate_statement_payments(), public.affiliate_statement_corrections() TO bukalaris_app;--> statement-breakpoint
 
--- 16. The affiliate's bank details as the paying store sees them (decision 9, D-31 OPEN-A4): only a store the affiliate holds a membership of sees
---     anything; the account number and holder name are unmasked only when the caller asks for it (the service asks only for the store's finance role) AND
---     the membership is active AND the store owes a `payable` commission to this affiliate. Otherwise masked.
+-- 16. The affiliate's bank details as the paying store sees them (decision 9, D-31 OPEN-A4; D-39 C and D): a store sees anything only while the
+--     membership is `active` or `suspended` AND the pair has commission history (a `pending` or `rejected` applicant shows nothing); the account number and
+--     holder name are unmasked only when the caller asks for it (the service asks only for the store's finance role) AND the store owes this affiliate a
+--     `payable` commission, whatever the membership state (a suspended member is still owed). Otherwise masked.
 CREATE FUNCTION public.affiliate_payee_account(p_affiliate bigint, p_reveal boolean) RETURNS TABLE (r_bank_code text, r_account text, r_holder_name text, r_revealed boolean, r_changed_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE v_store bigint := public.app_store_id(); v_full boolean;
 BEGIN
   IF v_store IS NULL OR public.app_affiliate_id() IS NOT NULL THEN RAISE EXCEPTION 'affiliate_payee_account: store context only' USING ERRCODE = 'insufficient_privilege'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.affiliate_membership m WHERE m.store_id = v_store AND m.affiliate_id = p_affiliate) THEN RETURN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.affiliate_membership m WHERE m.store_id = v_store AND m.affiliate_id = p_affiliate AND m.status IN ('active', 'suspended'))
+     OR NOT EXISTS (SELECT 1 FROM public.affiliate_commission c WHERE c.store_id = v_store AND c.affiliate_id = p_affiliate) THEN
+    RETURN;
+  END IF;
   v_full := COALESCE(p_reveal, false)
-    AND EXISTS (SELECT 1 FROM public.affiliate_membership m WHERE m.store_id = v_store AND m.affiliate_id = p_affiliate AND m.status = 'active')
     AND EXISTS (SELECT 1 FROM public.affiliate_commission c WHERE c.store_id = v_store AND c.affiliate_id = p_affiliate AND c.status = 'payable');
   RETURN QUERY
     SELECT b.bank_code, CASE WHEN v_full THEN b.account_number ELSE '••••' || pg_catalog.right(b.account_number, 4) END,

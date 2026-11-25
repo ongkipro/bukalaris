@@ -36,7 +36,7 @@
 
 ## Decisions (D-39, owner-delegated 2026-11-25)
 
-Payment = one immutable record per transfer, bank transfer only, transfer time not in the future, receiving account masked for both sides; items cover whole commissions and corrections, sum checked at COMMIT; corrections signed, every open one applies to the next payment, total stays positive; a reversal undoes a whole payment and is refused after confirmation; the affiliate answers per payment, once; seller capability `affiliate.payments.manage` (owner only, no step-up for recording, refused while billing is read-only); one statement for both sides by context; arrears strictly older than `arrears_days` from `payable_at`, computed on read, set under `affiliate.policy.manage`; freeze under `affiliate.programme.freeze`, queue under `affiliate.arrears.read`, stops applications, activations and attribution, keeps every obligation path (ceiling: no lock against an in-flight checkout); terms and notice versioned drafts, acceptance on opening and on applying; bank details with a fresh single-use step-up, audit and notice, unmasked only to the owner while active and payable.
+Payment = one immutable record per transfer, bank transfer only, transfer time not in the future, receiving account masked for both sides; items cover whole commissions and corrections, sum checked at COMMIT; corrections signed, every open one applies to the next payment, total stays positive; a reversal undoes a whole payment and is refused after confirmation; the affiliate answers per payment, once; seller capability `affiliate.payments.manage` (owner only, no step-up for recording; usable while billing is read-only after the review); one statement for both sides by context; overdue = strictly older than `arrears_days` from `payable_at`; a pair is in arrears only when something is overdue and its net owed (payable + open corrections) is above zero (review); computed on read, set under `affiliate.policy.manage`; freeze under `affiliate.programme.freeze`, queue under `affiliate.arrears.read`, stops applications, activations and attribution, keeps every obligation path, serialises with approvals on the programme row (review; ceiling kept for attribution: no lock against an in-flight checkout); terms and notice versioned drafts, acceptance on opening and on applying; bank details with a fresh single-use step-up, audit and notice; visible to a store only for an active or suspended member with commission history, unmasked only to the owner while a commission is payable (review).
 
 ## Tests
 
@@ -68,7 +68,7 @@ Baseline before the first mutation: `sha256sum packages/db/drizzle/0029_t109_aff
 | M2 | Allow an edit: `affiliate_payment_guard` returns the row on UPDATE instead of refusing | "edit and delete refused for every role: …" (`owner affiliate_payment: expected 'ok' to be '42501'`; the app and platform roles still lack the grant) | 1 failed / 12 passed |
 | M3 | Attribute while frozen: the freeze check removed from `affiliate_resolve_core`, `affiliate_code_valid` and `affiliate_attribution_guard` | "frozen store attributes nothing and accepts no application, …" (an attribution exists for the order placed while frozen, line 363) | 1 failed / 12 passed |
 
-## Populated-copy proof of 0029
+## Populated-copy proof of 0029 (first round, `bcacdd9`; redone after the review, see below)
 
 The dev database `bukalaris_t109` is a copy of the T-108 dev database migrated to the FIRST version of the reviewed `0028`; the T-108 follow-up `5154c2a` changed only two function bodies (`affiliate_offer_guard`, and the `system:` check of `affiliate_membership_guard`). `0029` replaces `affiliate_membership_guard` entirely (with the follow-up check), so the only difference to a fresh path is `affiliate_offer_guard`; it was re-applied on the copy, as `bukalaris_owner`, from the current `0028` file before the proof.
 
@@ -93,10 +93,47 @@ Final tree (T-108 at `d2ea2fb` merged in), Postgres 18.6, private `bukalaris_t10
 - `pnpm build` → OK.
 - Full E2E once at the end, `E2E_PORT=4209 pnpm --filter @bukalaris/web e2e` → **309 passed, 6 skipped, 0 failed (24.4 min)**; the known intermittent `checkout2.spec.ts:150` passed this time. `t52.spec.ts` ran with the updated membership fixture (`notice_version`). The web server log carried one `auth_rate_limit_store_failed` line (`permission denied for table rate_limit`, surface `local`), the existing fail-open path of D-26, untouched by this task.
 - Populated-copy proof of `0029`: see above.
+- These are the counts of the first round (`bcacdd9`); the review follow-up round is below.
+
+## Review follow-up (independent review of `bcacdd9`: CHANGES REQUIRED)
+
+The owner delegated the product points to engineering judgement; decisions A to F are final and recorded in D-39 ("Review follow-up", owner-delegated 2026-11-25). `0029` is unmerged, so it was revised in place (like the T-108 follow-up revised `0028`); no new migration.
+
+| Finding | Fix | Test |
+|---|---|---|
+| **M-1 (major)**: `affiliate_payment_sum_check` fired only for the payment row; after `SET CONSTRAINTS ALL IMMEDIATE` an extra correction or commission item was never re-checked (reviewer's probe: amount 100, items 5100) | `affiliate_payment_sum_check()` now serves two constraint triggers (DEFERRABLE INITIALLY DEFERRED): the payment row and every item row (`affiliate_payment_item_sum_check`); the item guard's same-transaction rule is exact: the payment row's `xmin` must equal `pg_current_xact_id()::xid` (works under RLS: the guard is a definer reading the row as owner); a payment written inside a savepoint is refused (fail closed) | "an item added after the payment's check already ran is checked again (review M-1): …" — correction item and commission item each → `BKAP1`, both commissions stay `payable`; an item for a payment of an earlier transaction → 23514 |
+| **A (M-2)**: arrears ignored corrections | A pair is in arrears only when something is overdue AND net owed (payable + open corrections) > 0; statement columns `r_overdue_*`, `r_open_corrections_idr`, `r_net_owed_idr`, `r_in_arrears`; lines carry `r_overdue`; the console queue lists only pairs in arrears and shows overdue, payable, open corrections and net owed | "arrears are net (D-39 A): 30.000 payable and overdue against a -50.000 open correction is no arrears; a positive net is in arrears only beyond the boundary; …" (net 5.000: exactly 14 days not, + 1 µs yes); the boundary and statement tests use the new fields |
+| **B (minor 1)** | `affiliate.payments.manage` in `BILLING_READ_ONLY_ALLOWED` (t50 list updated) | "recording a payment is allowed while the subscription is read-only …" |
+| **C (minor 2)** | Unmasked for the owner while a commission is `payable`, membership active or suspended | bank-details test: suspended member with a payable commission → unmasked |
+| **D (minor 3)** | Nothing visible unless the membership is active or suspended AND the pair has commission history | bank-details test: active member without history, pending and rejected applicants (with bank details on file) → nothing, also when asking the database directly |
+| **E (minor 4)** | Terms and notice stay v1 DRAFT; release gate in the open items and the TASKS status | — (no code) |
+| **F (minor 5)** | Freeze guard takes the programme row `FOR UPDATE` (insert and lift); every activation of a membership takes it `FOR SHARE` before reading the freeze | "an approval waits for an uncommitted freeze in another connection and is then refused; a freeze waits for an uncommitted approval, which stands" (two connections, waits observed in `pg_locks`) |
+| Nit: a correction could be attached to a reversed payment | Correction guard refuses a pointer to a reversed payment | (defence in depth; the item guard already requires a payment of this transaction) |
+| Nit: recorder not validated | Payment and correction guards require `recorded_by` / `created_by` to be an owner of the store | M-1 test: staff as recorder → 42501 for both |
+| Nit: step-up window not tested | — | bank-change test: an MFA verification 301 s old → `reauth_required` |
+| Nits: docs | D-39 and the open items name TOTP enrolment before bank details, pre-`0029` memberships without notice acceptance, the seed operator capabilities; doc 07 IAM-13 note names the identifiers and the capability table has an `affiliate.payments.manage` row | — |
+
+Mutation checks of this round (baseline `sha256sum` of the revised `0029`: `677e5e72afa7cf0129c3950061fa43bb199ab90b5e721f48548173d76b8d01c0`; same script and method as above, `sha256sum -c` → `OK` after every restore; M1–M3 were re-run on the revised file):
+
+| # | Mutation | Named test that failed | Result |
+|---|---|---|---|
+| M1 | Allow a commission in two payments (as above) | "double coverage of one commission refused under real concurrency: …" | 1 failed / 16 passed |
+| M2 | Allow an edit of a payment (as above) | "edit and delete refused for every role: …" | 1 failed / 16 passed |
+| M3 | Attribute while frozen (as above) | "frozen store attributes nothing and accepts no application, …" | 1 failed / 16 passed |
+| M4 | Drop the item-level constraint trigger `affiliate_payment_item_sum_check` | "an item added after the payment's check already ran is checked again (review M-1): …" (`expected 'ok' to be 'BKAP1'`, line 130) | 1 failed / 16 passed |
+| M5 | Freeze and approval no longer serialise (both programme-row locks removed) | "an approval waits for an uncommitted freeze in another connection and is then refused; …" (`expected false to be true`: no wait observed, line 500) | 4 failed / 13 passed: the named test, then three later tests timed out on the transaction the failed race test left open |
+
+Populated-copy proof of the revised `0029`: the dev database `bukalaris_t109` had the first `0029` applied, so the copy was taken from `bukalaris_t108` (the T-108 dev database at the first `0028`, same data), `affiliate_offer_guard` re-applied from the current `0028`, then the same preparation as above (two payable obligations, 20 and 2 days). Before and after `migrate` (`migrations applied`, 29 → 30 journal rows): counts `6/69/69/2/1/5/2/14` unchanged; md5 over the pre-existing columns of obligations `1cafafd5…`, memberships `7b131452…`, attributions `860a705f…`, `order_financials` `934c9cb4…` all unchanged; policy `(100,5000,7,3,14,2)`; unvalidated constraints 0; the item-level sum trigger present. Smoke (app role): statement before: payable 15.000, overdue 9.500, net 15.000, in arrears; after a −20.000 correction: net −5.000, not in arrears; the M-1 pattern on the copy (balanced payment, `SET CONSTRAINTS ALL IMMEDIATE`, extra commission item) was refused — with `BKAP3`, because the open correction is checked first. Copy dropped; `bukalaris_t109` was then rebuilt the same way (from `bukalaris_t108`, offer guard re-applied) and migrated to the revised `0029`.
+
+Verification of this round (under `heavy-run --lock bukalaris-env`): `pnpm --filter @bukalaris/db generate` → no drift; `pnpm map:check` → 19 unit tests passed, `109 route files, 133 current rows (126 Implemented)` / `ok`; `pnpm -r lint` and `pnpm -r typecheck` → clean; `pnpm --filter @bukalaris/db test` → **88 files, 1625 tests passed** (286 s; `t109-affiliate-payments.test.ts` now 17 tests); `pnpm build` → OK; full E2E `E2E_PORT=4209 pnpm --filter @bukalaris/web e2e` → **308 passed, 6 skipped, 1 failed (24.8 min)**: `[mobile-320] t63.spec.ts:60` (Owner console account search, no affiliate code) failed in its login helper with `two-factor/verify-totp 429` (the auth rate limit under the full-suite load); `t63.spec.ts` alone on a fresh E2E database afterwards → **14 passed** (2.1 min). `t52.spec.ts` passed in the full run; the known intermittent `checkout2.spec.ts:150` passed.
 
 ## Open items
 
-- Independent review (R4, separate agent) and CI pending; not done inside this task.
+- Re-review of the follow-up and CI pending.
+- **Release gate (D-39 E):** the programme terms and the affiliate notice are version 1 DRAFT; production use needs owner-approved copy published as a non-draft version (like T-116's adviser gate). No code gate exists now.
+- An affiliate must enrol TOTP before entering bank details (the step-up needs a TOTP-verified session); T-110 shows that step.
+- Memberships active before `0029` have no notice acceptance (`notice_version` NULL) until they apply again.
+- `LOCAL_SEED_OPERATOR_CAPABILITIES` lacks `affiliate.arrears.read` and `affiliate.programme.freeze` until T-110 adds the console page.
 - T-110: seller, affiliate and Owner console screens; copy for the terms (owner-approved wording replaces the drafts as version 2) and a warning not to type buyer data into a correction reason; the affiliate portal must read `currentAffiliateTerms(…, "notice")` and send its version with an application; the console page for the arrears queue needs a `console-routes.ts` entry and an ARCH-5 row.
 - No publish service for new terms versions (a migration until T-110).
 - Ceiling (D-39 item 9): a freeze does not wait for a checkout already in flight.

@@ -159,10 +159,15 @@ export type StatementSummary = {
   confirmed: { count: number; idr: number }; disputed: { count: number; idr: number };
   /** `payable_at` of the oldest payable commission, and its age in whole days (null when nothing is payable). */
   oldestPayableAt: Date | null; oldestPayableAgeDays: number | null;
-  arrears: { count: number; idr: number }; arrearsDays: number; openCorrectionsIdr: number; frozen: boolean;
+  /** Payable commissions older than `arrearsDays` (gross, before corrections). */
+  overdue: { count: number; idr: number };
+  /** Open corrections (signed) and the net owed: payable + open corrections. */
+  openCorrectionsIdr: number; netOwedIdr: number;
+  /** D-39 A: something is overdue AND the net owed is above zero. */
+  inArrears: boolean; arrearsDays: number; frozen: boolean;
 };
 /** A commission line: amounts, state and dates only. No order id, order number or buyer data (PRIV-7). */
-export type StatementLine = { commissionId: number; storeId: number; affiliateId: number; status: CommissionStatus; commissionBaseIdr: number; commissionIdr: number; createdAt: Date; deliveredAt: Date | null; payableAt: Date | null; paymentId: number | null; inArrears: boolean };
+export type StatementLine = { commissionId: number; storeId: number; affiliateId: number; status: CommissionStatus; commissionBaseIdr: number; commissionIdr: number; createdAt: Date; deliveredAt: Date | null; payableAt: Date | null; paymentId: number | null; overdue: boolean };
 export type StatementPayment = {
   paymentId: number; storeId: number; affiliateId: number; kind: "payment" | "reversal"; reversesPaymentId: number | null; amountIdr: number; method: string | null;
   payerBankCode: string | null; payerAccountName: string | null; payeeBankCode: string | null; payeeAccountMasked: string | null; bankReference: string | null;
@@ -194,13 +199,14 @@ async function readStatement(tx: Executor): Promise<AffiliateStatement> {
         paid: { count: num(r.r_paid_count), idr: num(r.r_paid_idr) }, confirmed: { count: num(r.r_confirmed_count), idr: num(r.r_confirmed_idr) },
         disputed: { count: num(r.r_disputed_count), idr: num(r.r_disputed_idr) },
         oldestPayableAt: oldest, oldestPayableAgeDays: oldest ? Math.max(0, Math.floor((now - oldest.getTime()) / DAY_MS)) : null,
-        arrears: { count: num(r.r_arrears_count), idr: num(r.r_arrears_idr) }, arrearsDays: num(r.r_arrears_days), openCorrectionsIdr: num(r.r_open_corrections_idr), frozen: Boolean(r.r_frozen),
+        overdue: { count: num(r.r_overdue_count), idr: num(r.r_overdue_idr) }, openCorrectionsIdr: num(r.r_open_corrections_idr), netOwedIdr: num(r.r_net_owed_idr),
+        inArrears: Boolean(r.r_in_arrears), arrearsDays: num(r.r_arrears_days), frozen: Boolean(r.r_frozen),
       };
     }),
     lines: l.map((r) => ({
       commissionId: num(r.r_commission_id), storeId: num(r.r_store_id), affiliateId: num(r.r_affiliate_id), status: r.r_status as CommissionStatus,
       commissionBaseIdr: num(r.r_commission_base_idr), commissionIdr: num(r.r_commission_idr), createdAt: date(r.r_created_at), deliveredAt: optDate(r.r_delivered_at),
-      payableAt: optDate(r.r_payable_at), paymentId: optNum(r.r_payment_id), inArrears: Boolean(r.r_in_arrears),
+      payableAt: optDate(r.r_payable_at), paymentId: optNum(r.r_payment_id), overdue: Boolean(r.r_overdue),
     })),
     payments: p.map((r) => ({
       paymentId: num(r.r_payment_id), storeId: num(r.r_store_id), affiliateId: num(r.r_affiliate_id), kind: r.r_kind as "payment" | "reversal", reversesPaymentId: optNum(r.r_reverses_payment_id),
@@ -273,8 +279,9 @@ export async function ownBankDetails(exec: Executor, affiliateId: number): Promi
 }
 
 /**
- * The affiliate's bank details as this store sees them (decision 9, D-31 OPEN-A4). Unmasked only for the store's finance role (`affiliate.payments.manage`)
- * AND only while the membership is active and a commission is payable (database); an unmasked read is audited. Every other member of the store sees them masked.
+ * The affiliate's bank details as this store sees them (decision 9, D-31 OPEN-A4; D-39 C and D). Nothing unless the membership is active or suspended and
+ * the pair has commission history; unmasked only for the store's finance role (`affiliate.payments.manage`) while the store owes a `payable` commission
+ * (database), whatever the membership state; an unmasked read is audited. Every other member of the store sees them masked.
  */
 export async function payeeBankDetails(scope: SellerScope, affiliateId: number): Promise<BankDetails | null> {
   requireCap(scope, "affiliate.read");

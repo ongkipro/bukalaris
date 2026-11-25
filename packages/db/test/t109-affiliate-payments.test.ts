@@ -109,6 +109,57 @@ describe("T-109 payment records: the sum, coverage, immutability and reversal", 
     expect(row!.paymentId).toBe(paymentId);
   });
 
+  it("an item added after the payment's check already ran is checked again (review M-1): SET CONSTRAINTS ALL IMMEDIATE, then an extra correction or commission item is refused BKAP1; an item for a payment of an earlier transaction is refused; only an owner records", async () => {
+    const { s, a, codeText } = await world();
+    const c1 = await payable(s, codeText);
+    const c2 = await payable(s, codeText);
+    const insertPayment = (tx: Parameters<Parameters<typeof withStore>[2]>[0], amount: number, by = s.ownerId) =>
+      tx.execute(sql`insert into affiliate_payment (store_id, affiliate_id, amount_idr, method, payer_bank_code, payer_account_name, payee_bank_code, payee_account_number, bank_reference, transferred_at, recorded_by)
+        values (${s.storeId}, ${a.affiliateId}, ${amount}, 'bank_transfer', 'BCA', 'Pemilik', 'BRI', '0012345678901', 'TRX-M1', now() - interval '1 minute', ${by}) returning id`) as unknown as Promise<{ id: string }[]>;
+    // a correction item after the balanced payment was checked
+    expect(
+      await pgCode(
+        withStore(db, s.storeId, async (tx) => {
+          const [p] = await insertPayment(tx, COMMISSION);
+          await tx.execute(sql`insert into affiliate_payment_item (store_id, payment_id, commission_id, amount_idr) values (${s.storeId}, ${p!.id}, ${c1}, ${COMMISSION})`);
+          await tx.execute(sql`set constraints all immediate`); // the payment's check runs now and passes
+          const [k] = (await tx.execute(sql`insert into affiliate_correction (store_id, affiliate_id, amount_idr, reason, created_by) values (${s.storeId}, ${a.affiliateId}, 5000, 'tambahan', ${s.ownerId}) returning id`)) as unknown as { id: string }[];
+          await tx.execute(sql`insert into affiliate_payment_item (store_id, payment_id, correction_id, amount_idr) values (${s.storeId}, ${p!.id}, ${k!.id}, 5000)`);
+        }),
+      ),
+    ).toBe("BKAP1");
+    // a commission item after the balanced payment was checked (it would flip a second commission to paid)
+    expect(
+      await pgCode(
+        withStore(db, s.storeId, async (tx) => {
+          const [p] = await insertPayment(tx, COMMISSION);
+          await tx.execute(sql`insert into affiliate_payment_item (store_id, payment_id, commission_id, amount_idr) values (${s.storeId}, ${p!.id}, ${c1}, ${COMMISSION})`);
+          await tx.execute(sql`set constraints all immediate`);
+          await tx.execute(sql`insert into affiliate_payment_item (store_id, payment_id, commission_id, amount_idr) values (${s.storeId}, ${p!.id}, ${c2}, ${COMMISSION})`);
+        }),
+      ),
+    ).toBe("BKAP1");
+    expect([await statusOf(c1), await statusOf(c2)]).toEqual(["payable", "payable"]);
+    // an item for a payment recorded in an earlier transaction
+    const { paymentId } = await pay(s, a, [c1]);
+    expect(await pgCode(withStore(db, s.storeId, (tx) => tx.execute(sql`insert into affiliate_payment_item (store_id, payment_id, commission_id, amount_idr) values (${s.storeId}, ${paymentId}, ${c2}, ${COMMISSION})`)))).toBe("23514");
+    expect(await statusOf(c2)).toBe("payable");
+    // the recorder of a payment and of a correction must be an owner of the store
+    const staffId = await makeUser("staff");
+    await platform.insert(membership).values({ storeId: s.storeId, userId: staffId, role: "staff" });
+    expect(await pgCode(withStore(db, s.storeId, (tx) => insertPayment(tx, COMMISSION, staffId)))).toBe("42501");
+    expect(await pgCode(withStore(db, s.storeId, (tx) => tx.execute(sql`insert into affiliate_correction (store_id, affiliate_id, amount_idr, reason, created_by) values (${s.storeId}, ${a.affiliateId}, -1, 'x', ${staffId})`)))).toBe("42501");
+  });
+
+  it("recording a payment is allowed while the subscription is read-only (D-39 B: a duty to the affiliate); other affiliate writes are not", async () => {
+    const { s, a, codeText } = await world();
+    const c = await payable(s, codeText);
+    const readOnly = { ...s.owner, billing: { ...s.owner.billing, state: "past_due" as const, writable: false } };
+    expect(await errCode(saveAffiliatePolicy(readOnly, { participation: "closed", defaultRateBps: 1_000 }))).toBe("billing_read_only");
+    await recordAffiliatePayment(readOnly, { affiliateId: a.affiliateId, commissionIds: [c], amountIdr: COMMISSION, ...transfer, transferredAt: new Date(Date.now() - 60_000) });
+    expect(await statusOf(c)).toBe("paid");
+  });
+
   it("double coverage of one commission refused under real concurrency: a second payment in another connection waits for the first's uncommitted coverage, then is refused once it commits; of six racing payments exactly one wins", async () => {
     const { s, a, codeText } = await world();
     const c = await payable(s, codeText);
@@ -246,14 +297,16 @@ describe("T-109 the shared statement, arrears and privacy", () => {
       payable: { count: 2, idr: 2 * COMMISSION },
       paid: { count: 0, idr: 0 },
       disputed: { count: 1, idr: COMMISSION },
-      arrears: { count: 1, idr: COMMISSION },
+      overdue: { count: 1, idr: COMMISSION },
+      netOwedIdr: 2 * COMMISSION - 700,
+      inArrears: true,
       arrearsDays: AFFILIATE_ARREARS_DAYS_DEFAULT,
       openCorrectionsIdr: -700,
       frozen: false,
       oldestPayableAgeDays: 20,
     });
-    expect(theirs.lines.find((l) => l.commissionId === c1)!.inArrears).toBe(true);
-    expect(theirs.lines.find((l) => l.commissionId === c3)!.inArrears).toBe(false);
+    expect(theirs.lines.find((l) => l.commissionId === c1)!.overdue).toBe(true);
+    expect(theirs.lines.find((l) => l.commissionId === c3)!.overdue).toBe(false);
     expect(theirs.payments[0]!.payeeAccountMasked).toBe("••••8901");
     // no context, or both contexts at once, answer nothing
     expect(await admin.execute(sql`select * from affiliate_statement()`)).toHaveLength(0);
@@ -274,22 +327,49 @@ describe("T-109 the shared statement, arrears and privacy", () => {
       await tx.execute(sql`update affiliate_commission set payable_at = now() - make_interval(days => ${AFFILIATE_ARREARS_DAYS_DEFAULT}) - interval '1 microsecond', delivered_at = now() - make_interval(days => ${AFFILIATE_ARREARS_DAYS_DEFAULT} + hold_days) - interval '1 microsecond' where id = ${beyond}`);
       await tx.execute(sql`alter table affiliate_commission enable trigger affiliate_commission_guard`);
       await tx.execute(sql`select set_config('app.store_id', ${String(s.storeId)}, true)`);
-      const lines = (await tx.execute(sql`select r_commission_id::int as id, r_in_arrears as late from affiliate_statement_lines()`)) as unknown as { id: number; late: boolean }[];
+      const lines = (await tx.execute(sql`select r_commission_id::int as id, r_overdue as late from affiliate_statement_lines()`)) as unknown as { id: number; late: boolean }[];
       expect(Object.fromEntries(lines.map((l) => [l.id, l.late]))).toEqual({ [atBoundary]: false, [beyond]: true });
-      const [sum] = (await tx.execute(sql`select r_arrears_count::int as n, r_arrears_idr::int as idr from affiliate_statement()`)) as unknown as { n: number; idr: number }[];
-      expect(sum).toEqual({ n: 1, idr: COMMISSION });
+      const [sum] = (await tx.execute(sql`select r_overdue_count::int as n, r_overdue_idr::int as idr, r_in_arrears as late from affiliate_statement()`)) as unknown as { n: number; idr: number; late: boolean }[];
+      expect(sum).toEqual({ n: 1, idr: COMMISSION, late: true });
     });
     const op = await makeOperator(["affiliate.arrears.read", "affiliate.policy.manage"]);
-    expect((await listAffiliateArrears(op)).map((r) => [r.storeId, r.arrearsCount, r.arrearsIdr])).toEqual([[s.storeId, 2, 2 * COMMISSION]]);
+    expect((await listAffiliateArrears(op)).map((r) => [r.storeId, r.overdueCount, r.overdueIdr, r.payableIdr, r.openCorrectionsIdr, r.netOwedIdr])).toEqual([[s.storeId, 2, 2 * COMMISSION, 2 * COMMISSION, 0, 2 * COMMISSION]]);
     await setAffiliateArrearsDays(op, { days: 30, reason: "Uji batas tunggakan" });
     expect(await listAffiliateArrears(op)).toEqual([]);
-    expect((await ownAffiliateStatement(db, a.affiliateId)).summary[0]).toMatchObject({ arrears: { count: 0 }, arrearsDays: 30 });
+    expect((await ownAffiliateStatement(db, a.affiliateId)).summary[0]).toMatchObject({ overdue: { count: 0 }, inArrears: false, arrearsDays: 30 });
     await setAffiliateArrearsDays(op, { days: AFFILIATE_ARREARS_DAYS_DEFAULT, reason: "Kembali ke bawaan" });
     expect(await errCode(setAffiliateArrearsDays(op, { days: 0, reason: "tidak sah" }))).not.toBe("ok");
     const plain = await makeOperator(["tenants.read"]);
     expect(await errCode(listAffiliateArrears(plain))).toBe("forbidden");
     expect(await errCode(setAffiliateArrearsDays(plain, { days: 10, reason: "tanpa izin" }))).toBe("forbidden");
     expect((await admin.select().from(auditLog).where(eq(auditLog.action, "affiliate.policy.arrears_days"))).length).toBe(2);
+  });
+
+  it("arrears are net (D-39 A): 30.000 payable and overdue against a -50.000 open correction is no arrears; a positive net is in arrears only beyond the boundary; the queue shows corrections and net beside the gross", async () => {
+    const { s, a, codeText } = await world();
+    const op = await makeOperator(["affiliate.arrears.read"]);
+    const owed = [await payable(s, codeText, 20), await payable(s, codeText, 20), await payable(s, codeText, 20)];
+    await recordAffiliateCorrection(s.owner, { affiliateId: a.affiliateId, amountIdr: -50_000, reason: "Retur tiga pesanan setelah dapat dibayar" });
+    expect((await sellerAffiliateStatement(s.owner)).summary[0]).toMatchObject({ overdue: { count: 3, idr: 3 * COMMISSION }, openCorrectionsIdr: -50_000, netOwedIdr: -20_000, inArrears: false });
+    expect(await listAffiliateArrears(op)).toEqual([]);
+    // a second store whose net is positive (3 x 10.000 - 25.000 = 5.000): in arrears only once the oldest payable is strictly older than the setting
+    const b = await world("toko-b", "KODEBBB2");
+    const ids = [await payable(b.s, b.codeText, 1), await payable(b.s, b.codeText, 1), await payable(b.s, b.codeText, 1)];
+    await recordAffiliateCorrection(b.s.owner, { affiliateId: b.a.affiliateId, amountIdr: -25_000, reason: "Retur dua pesanan setelah dapat dibayar" });
+    await admin.transaction(async (tx) => {
+      const at = async (extra: string) => {
+        await tx.execute(sql`alter table affiliate_commission disable trigger affiliate_commission_guard`);
+        await tx.execute(sql`update affiliate_commission set payable_at = now() - make_interval(days => ${AFFILIATE_ARREARS_DAYS_DEFAULT}) - ${extra}::interval, delivered_at = now() - make_interval(days => ${AFFILIATE_ARREARS_DAYS_DEFAULT} + hold_days) - ${extra}::interval where id = ${ids[0]!}`);
+        await tx.execute(sql`alter table affiliate_commission enable trigger affiliate_commission_guard`);
+        await tx.execute(sql`select set_config('app.store_id', ${String(b.s.storeId)}, true)`);
+        return ((await tx.execute(sql`select r_net_owed_idr::int as net, r_in_arrears as late from affiliate_statement()`)) as unknown as { net: number; late: boolean }[])[0];
+      };
+      expect(await at("0")).toEqual({ net: 5_000, late: false });
+      expect(await at("1 microsecond")).toEqual({ net: 5_000, late: true });
+    });
+    const queue = await listAffiliateArrears(op);
+    expect(queue.map((r) => [r.storeId, r.overdueCount, r.overdueIdr, r.payableIdr, r.openCorrectionsIdr, r.netOwedIdr])).toEqual([[b.s.storeId, 1, COMMISSION, 3 * COMMISSION, -25_000, 5_000]]);
+    expect(owed).toHaveLength(3);
   });
 
   it("no buyer contact data or order number in any affiliate projection: statement, own commissions and own memberships serialised and scanned", async () => {
@@ -392,6 +472,57 @@ describe("T-109 the frozen programme (decision 7, C-A8)", () => {
   });
 });
 
+describe("T-109 freeze and approval serialise (D-39 F)", () => {
+  it("an approval waits for an uncommitted freeze in another connection and is then refused; a freeze waits for an uncommitted approval, which stands", async () => {
+    const { s } = await world();
+    const op = await makeOperator(["affiliate.programme.freeze"]);
+    const waitForLock = async () => {
+      for (let i = 0; i < 100; i++) {
+        if (Number(((await admin.execute(sql`select count(*)::int as n from pg_locks where not granted`)) as unknown as { n: number }[])[0]!.n) > 0) return true;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return false;
+    };
+    // 1. the freeze holds its transaction open (platform connection); the owner's approval (app connection) waits on the programme row, then sees the freeze
+    const x = await makeAffiliate();
+    const xm = await member(x, s, "pending");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let held!: () => void;
+    const holding = new Promise<void>((r) => (held = r));
+    const freeze = platform.transaction(async (tx) => {
+      await tx.execute(sql`insert into affiliate_programme_freeze (store_id, reason, frozen_by) values (${s.storeId}, 'uji balapan', ${op.userId})`);
+      held();
+      await gate;
+    });
+    await holding;
+    const approval = errCode(reviewMembership(s.owner, { membershipId: xm, to: "active" }));
+    expect(await waitForLock()).toBe(true);
+    release();
+    await freeze;
+    expect(await approval).toBe("programme_frozen");
+    await unfreezeAffiliateProgramme(op, { storeId: s.storeId, reason: "Selesai uji pertama" });
+    // 2. the approval holds its transaction open; the freeze waits, then commits after it; the approved membership stands
+    let release2!: () => void;
+    const gate2 = new Promise<void>((r) => (release2 = r));
+    let held2!: () => void;
+    const holding2 = new Promise<void>((r) => (held2 = r));
+    const approving = withStore(db, s.storeId, async (tx) => {
+      await tx.execute(sql`update affiliate_membership set status = 'active', reviewed_by = ${s.ownerId}, reviewed_at = now() where id = ${xm}`);
+      held2();
+      await gate2;
+    });
+    await holding2;
+    const freezing = freezeAffiliateProgramme(op, { storeId: s.storeId, reason: "Uji balapan kedua" });
+    expect(await waitForLock()).toBe(true);
+    release2();
+    await approving;
+    await freezing;
+    const [m] = await admin.select().from(affiliateMembership).where(eq(affiliateMembership.id, xm));
+    expect(m!.status).toBe("active");
+  });
+});
+
 describe("T-109 terms and notice versions (decision 8)", () => {
   it("the programme opens only after the owner accepted the current terms version; the application records the accepted notice version and a stale version is refused; both texts are drafts", async () => {
     const s = await makeStore("toko-a");
@@ -424,6 +555,9 @@ describe("T-109 the affiliate's bank details (decision 9, C-A7)", () => {
     expect(await errCode(setOwnBankDetails(db, a.affiliateId, { sessionId: stale, ...details }))).toBe("reauth_required");
     const someoneElse = await sessionOf(await makeUser("other"));
     expect(await errCode(setOwnBankDetails(db, a.affiliateId, { sessionId: someoneElse, ...details }))).toBe("reauth_required");
+    const old = await sessionOf(a.userId);
+    await admin.execute(sql`update session_mfa set verified_at = now() - interval '301 seconds' where session_id = ${old}`);
+    expect(await errCode(setOwnBankDetails(db, a.affiliateId, { sessionId: old, ...details }))).toBe("reauth_required"); // verified, but longer ago than the 300 s window
     const fresh = await sessionOf(a.userId);
     await setOwnBankDetails(db, a.affiliateId, { sessionId: fresh, ...details });
     expect(await errCode(setOwnBankDetails(db, a.affiliateId, { sessionId: fresh, ...details, accountNumber: "9999999999" }))).toBe("reauth_required"); // the same verification is used up
@@ -438,11 +572,13 @@ describe("T-109 the affiliate's bank details (decision 9, C-A7)", () => {
     expect(await pgCode(admin.execute(sql`delete from affiliate_bank_account where affiliate_id = ${a.affiliateId}`))).toBe("42501");
   });
 
-  it("bank details masked except for the paying store's finance role: unmasked only to the owner, with an active membership and a payable commission; staff, another store, no payable and a suspended member see them masked", async () => {
+  it("bank details masked except for the paying store's finance role: unmasked only to the owner while the store owes a payable commission (active or suspended member); masked to staff and when nothing is payable; nothing without commission history, for a pending or rejected applicant or another store", async () => {
     const { s, a, codeText } = await world();
     const other = await world("toko-b", "LAINB22");
     await setOwnBankDetails(db, a.affiliateId, { sessionId: await sessionOf(a.userId), bankCode: "BRI", accountNumber: "0012345678901", holderName: "Rina Afiliasi" });
-    expect(await payeeBankDetails(s.owner, a.affiliateId)).toMatchObject({ account: "••••8901", holderName: "R•••", revealed: false }); // nothing payable yet
+    expect(await payeeBankDetails(s.owner, a.affiliateId)).toBeNull(); // an active member without any commission history: nothing (D-39 D)
+    await buy(s, { code: codeText }); // a pending commission: history, nothing payable
+    expect(await payeeBankDetails(s.owner, a.affiliateId)).toMatchObject({ account: "••••8901", holderName: "R•••", revealed: false });
     const c = await payable(s, codeText);
     expect(await payeeBankDetails(s.owner, a.affiliateId)).toMatchObject({ bankCode: "BRI", account: "0012345678901", holderName: "Rina Afiliasi", revealed: true });
     expect((await admin.select().from(auditLog).where(eq(auditLog.action, "affiliate.bank_details.reveal"))).length).toBe(1);
@@ -453,11 +589,20 @@ describe("T-109 the affiliate's bank details (decision 9, C-A7)", () => {
     // the database decides, whatever the caller asks for
     const asked = await withStore(db, other.s.storeId, (tx) => tx.execute(sql`select * from affiliate_payee_account(${a.affiliateId}::bigint, true)`));
     expect(asked).toEqual([]);
+    // D-39 C: a suspended member the store still owes is paid to the same account, so the owner still sees it
     const membershipId = (await admin.select().from(affiliateMembership).where(eq(affiliateMembership.affiliateId, a.affiliateId)))[0]!.id;
     await reviewMembership(s.owner, { membershipId, to: "suspended", reason: "Uji tangguh" });
-    expect(await payeeBankDetails(s.owner, a.affiliateId)).toMatchObject({ account: "••••8901", revealed: false });
+    expect(await payeeBankDetails(s.owner, a.affiliateId)).toMatchObject({ account: "0012345678901", revealed: true });
     await reviewMembership(s.owner, { membershipId, to: "active" });
     await pay(s, a, [c]);
     expect(await payeeBankDetails(s.owner, a.affiliateId)).toMatchObject({ revealed: false }); // paid: nothing payable any more
+    // D-39 D: a pending or a rejected applicant shows nothing, even with bank details on file
+    for (const to of ["pending", "rejected"] as const) {
+      const x = await makeAffiliate();
+      await setOwnBankDetails(db, x.affiliateId, { sessionId: await sessionOf(x.userId), bankCode: "BNI", accountNumber: "5550001112", holderName: "Pelamar" });
+      await member(x, s, to);
+      expect(await payeeBankDetails(s.owner, x.affiliateId), to).toBeNull();
+      expect(await withStore(db, s.storeId, (tx) => tx.execute(sql`select * from affiliate_payee_account(${x.affiliateId}::bigint, true)`)), to).toEqual([]);
+    }
   });
 });
