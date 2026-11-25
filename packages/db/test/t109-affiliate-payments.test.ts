@@ -497,9 +497,12 @@ describe("T-109 freeze and approval serialise (D-39 F)", () => {
     });
     await holding;
     const approval = errCode(reviewMembership(s.owner, { membershipId: xm, to: "active" }));
-    expect(await waitForLock()).toBe(true);
-    release();
-    await freeze;
+    try {
+      expect(await waitForLock()).toBe(true);
+    } finally {
+      release(); // a failed assertion must not leave the held transaction open for the next tests
+      await freeze;
+    }
     expect(await approval).toBe("programme_frozen");
     await unfreezeAffiliateProgramme(op, { storeId: s.storeId, reason: "Selesai uji pertama" });
     // 2. the approval holds its transaction open; the freeze waits, then commits after it; the approved membership stands
@@ -514,9 +517,12 @@ describe("T-109 freeze and approval serialise (D-39 F)", () => {
     });
     await holding2;
     const freezing = freezeAffiliateProgramme(op, { storeId: s.storeId, reason: "Uji balapan kedua" });
-    expect(await waitForLock()).toBe(true);
-    release2();
-    await approving;
+    try {
+      expect(await waitForLock()).toBe(true);
+    } finally {
+      release2();
+      await approving;
+    }
     await freezing;
     const [m] = await admin.select().from(affiliateMembership).where(eq(affiliateMembership.id, xm));
     expect(m!.status).toBe("active");

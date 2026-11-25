@@ -139,3 +139,14 @@ Verification of this round (under `heavy-run --lock bukalaris-env`): `pnpm --fil
 - Ceiling (D-39 item 9): a freeze does not wait for a checkout already in flight.
 - Stores that were open before `0029` have no terms acceptance on record until they reopen.
 - `docs/evidence/m1/` baseline PNGs rewritten by the E2E run are noise and are not staged.
+
+## Confirmation review (2026-11-25)
+
+Second independent review of `565a16f`: **APPROVE**. The reviewer re-ran the M-1 probes as `bukalaris_app` inside `BEGIN … ROLLBACK` (extra correction or commission item after `SET CONSTRAINTS ALL IMMEDIATE`, IMMEDIATE→DEFERRED→IMMEDIATE, item for an older payment, payment in a savepoint, item rolled back to a savepoint, correction on a payment reversed in the same transaction, non-owner recorder, two neutralising items in one statement): every one refused. A–F confirmed as stated and tested through the real functions; no buyer data in the net-owed projections; lock order without cycles.
+
+Nits fixed in the next commit:
+- The same-transaction item check now also requires `p.created_at = now()` beside `xmin = pg_current_xact_id()::xid`, so the 32-bit xid wraparound cannot make an old payment look current (defence in depth; not testable without 2^32 transactions).
+- `recordAffiliatePayment` docblock: top-level scope only (inside an outer transaction the savepoint fails the item guard closed).
+- The D-39 F race test releases its held transaction in `finally`, so a failed assertion no longer times out the tests after it.
+
+`t109-affiliate-payments.test.ts` + `t108-membership.test.ts`: 39 passed.

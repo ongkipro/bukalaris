@@ -68,6 +68,8 @@ export type AffiliatePaymentInput = z.input<typeof paymentInput>;
  * Record one payment the seller made to one affiliate (decision 5): the commissions it covers, the typed bank transaction data and the amount as
  * transferred. Every open correction of this affiliate is applied to it. The database refuses a commission that is not `payable` or already covered, and
  * at COMMIT an amount that is not the sum of the covered commissions and the applied corrections. The covered commissions become `paid`.
+ * Call it with a top-level scope only: inside an outer transaction `withStore` opens a savepoint, and the item guard (same-transaction `xmin`) then refuses
+ * every item, failing closed.
  */
 export async function recordAffiliatePayment(scope: SellerScope, raw: AffiliatePaymentInput): Promise<{ paymentId: number }> {
   requireCap(scope, "affiliate.payments.manage");

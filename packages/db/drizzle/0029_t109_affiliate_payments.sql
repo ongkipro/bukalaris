@@ -371,7 +371,8 @@ BEGIN
   END IF;
   SELECT * INTO p FROM public.affiliate_payment x WHERE x.store_id = NEW.store_id AND x.id = NEW.payment_id;
   SELECT x.xmin INTO v_xmin FROM public.affiliate_payment x WHERE x.store_id = NEW.store_id AND x.id = NEW.payment_id;
-  IF NOT FOUND OR p.kind <> 'payment' OR v_xmin <> pg_catalog.pg_current_xact_id()::xid THEN
+  -- the 32-bit xmin repeats after 2^32 transactions; the payment's own transaction time (created_at defaults to now()) pins it to this transaction
+  IF NOT FOUND OR p.kind <> 'payment' OR v_xmin <> pg_catalog.pg_current_xact_id()::xid OR p.created_at <> pg_catalog.now() THEN
     RAISE EXCEPTION 'items are added only to a payment recorded in this transaction' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.commission_id IS NOT NULL THEN
