@@ -6,6 +6,7 @@ import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts
 import { withStore } from "../platform/tenant.ts";
 import { pgCode } from "../ops/capabilities.ts";
 import { affiliateBlock, affiliateOffer, affiliatePolicy, affiliateSellerPolicy, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
+import { programmeTermsAccepted } from "./terms.ts";
 
 // The seller's own side of the programme (T-52 slice 1; IAM-3): the store policy (closed by default, no invented rate), per-product opt-in with an optional
 // override, and blocks of individual affiliates for this store only. Every function runs in the store's row-level-security context, so another store's rows are
@@ -58,6 +59,14 @@ export async function saveAffiliatePolicy(scope: SellerScope, raw: { participati
   const input = z.strictObject({ participation: z.enum(["closed", "open"]), defaultRateBps: rateBps.nullable(), autoApprove: z.boolean().optional() }).parse(raw);
   const auto = input.autoApprove === undefined ? {} : { autoApprove: input.autoApprove };
   await withStore(scope.exec, scope.storeId, async (tx) => {
+    // T-109 (ADR-0015 decision 8): switching the programme on needs the owner's acceptance of the current programme terms (`acceptAffiliateProgrammeTerms`).
+    // A store that is already open is not stopped by a newer version; it accepts again the next time it opens.
+    if (input.participation === "open") {
+      const [cur] = await tx.select({ participation: affiliateSellerPolicy.participation }).from(affiliateSellerPolicy).where(eq(affiliateSellerPolicy.storeId, scope.storeId)).for("update");
+      if (cur?.participation !== "open" && !(await programmeTermsAccepted(tx, scope.storeId))) {
+        throw new DomainError("terms_not_accepted", "Setujui syarat program afiliasi versi terbaru sebelum membuka program afiliasi toko.");
+      }
+    }
     try {
       await tx
         .insert(affiliateSellerPolicy)

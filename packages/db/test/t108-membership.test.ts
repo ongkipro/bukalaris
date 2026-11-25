@@ -28,7 +28,7 @@ import { deliver } from "./deliver.ts";
 import { admin, buyer, db, makeStore, makeUser, platform } from "./helpers.ts";
 import { billingTestSetup } from "./t50-fixtures.ts";
 import { sessionOf } from "./t37-fixtures.ts";
-import { addProduct, attributionOf, buy, cartOf, click, code, errCode, fin, finLines, freshPhone, link, makeAffiliate, member, openStore, optIn, resetFixtures, setAccountStatus, type A, type S } from "./t52-fixtures.ts";
+import { acceptTerms, addProduct, attributionOf, buy, cartOf, click, code, errCode, fin, finLines, freshPhone, link, makeAffiliate, member, openStore, optIn, resetFixtures, setAccountStatus, type A, type S } from "./t52-fixtures.ts";
 
 // T-108 (ADR-0015 decisions 1 to 4; D-29, D-31, D-32 C-A3/C-A4/C-A6; D-38) against real PostgreSQL under the real roles: store membership, attribution only
 // through an ACTIVE membership, the commission as the seller's obligation (never a deduction from the sale), its pending / void / payable life and the
@@ -118,9 +118,9 @@ describe("T-108 membership: apply, review, auto-approval and the C-A4 projection
   it("an affiliate applies to an open store and lands pending; the seller sees display name, channels and note only; approve, reject, suspend and reinstate follow the state machine", async () => {
     const { s, a } = await world();
     await admin.update(affiliate).set({ displayName: "Rina Promosi" }).where(eq(affiliate.id, a.affiliateId));
-    const r = await applyToStore(db, a.affiliateId, { storeId: s.storeId, note: "Saya punya 20 ribu pengikut", channels: ["instagram.com/rina", "tiktok @rina"] });
+    const r = await applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId, note: "Saya punya 20 ribu pengikut", channels: ["instagram.com/rina", "tiktok @rina"] });
     expect(r.status).toBe("pending");
-    expect(await applyToStore(db, a.affiliateId, { storeId: s.storeId })).toEqual(r); // idempotent: one open application per affiliate and store
+    expect(await applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId })).toEqual(r); // idempotent: one open application per affiliate and store
     const [row] = await listMemberships(s.owner);
     expect(row).toEqual({ membershipId: r.membershipId, affiliateId: a.affiliateId, displayName: "Rina Promosi", channels: ["instagram.com/rina", "tiktok @rina"], applicationNote: "Saya punya 20 ribu pengikut", status: "pending", statusReason: null, appliedAt: expect.any(Date), reviewedAt: null });
     expect(JSON.stringify(await listMemberships(s.owner))).not.toMatch(new RegExp(`${a.phone.slice(1)}|@test\\.local|contact|email|npwp`, "i")); // C-A4: no e-mail, phone or tax identity
@@ -128,11 +128,11 @@ describe("T-108 membership: apply, review, auto-approval and the C-A4 projection
     expect(await errCode(reviewMembership(s.owner, { membershipId: r.membershipId, to: "rejected", reason: " " }))).not.toBe("ok"); // a refusal needs a reason
     await reviewMembership(s.owner, { membershipId: r.membershipId, to: "rejected", reason: "Belum cocok" });
     expect((await listOwnMemberships(db, a.affiliateId))[0]).toMatchObject({ storeId: s.storeId, status: "rejected" });
-    expect(await applyToStore(db, a.affiliateId, { storeId: s.storeId, note: "Coba lagi" })).toEqual({ membershipId: r.membershipId, status: "pending" }); // a new application
+    expect(await applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId, note: "Coba lagi" })).toEqual({ membershipId: r.membershipId, status: "pending" }); // a new application
     expect((await listMemberships(s.owner))[0]).toMatchObject({ status: "pending", statusReason: null, reviewedAt: null, applicationNote: "Coba lagi" });
     await reviewMembership(s.owner, { membershipId: r.membershipId, to: "active" });
     await reviewMembership(s.owner, { membershipId: r.membershipId, to: "suspended", reason: "Spam" });
-    expect(await errCode(applyToStore(db, a.affiliateId, { storeId: s.storeId }))).toBe("unavailable"); // a suspended member cannot apply its way back
+    expect(await errCode(applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId }))).toBe("unavailable"); // a suspended member cannot apply its way back
     await reviewMembership(s.owner, { membershipId: r.membershipId, to: "active" });
     const [m] = await platform.select().from(affiliateMembership);
     expect(m).toMatchObject({ status: "active", reviewedBy: s.ownerId, revision: 6 }); // pending, rejected, pending, active, suspended, active
@@ -146,29 +146,29 @@ describe("T-108 membership: apply, review, auto-approval and the C-A4 projection
   it("applications are refused alike for a closed, unknown or blocking store, an inactive account and a staff without the capability; auto-approval (off by default) admits at once", async () => {
     const { s, a } = await world();
     const closed = await makeStore("toko-tutup");
-    expect(await errCode(applyToStore(db, a.affiliateId, { storeId: closed.storeId }))).toBe("unavailable"); // programme never opened
-    expect(await errCode(applyToStore(db, a.affiliateId, { storeId: 999_999 }))).toBe("unavailable");
+    expect(await errCode(applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: closed.storeId }))).toBe("unavailable"); // programme never opened
+    expect(await errCode(applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: 999_999 }))).toBe("unavailable");
     await blockAffiliate(s.owner, { affiliateId: a.affiliateId, reason: "uji" });
-    expect(await errCode(applyToStore(db, a.affiliateId, { storeId: s.storeId }))).toBe("unavailable");
+    expect(await errCode(applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId }))).toBe("unavailable");
     await admin.execute(sql`delete from affiliate_block`);
     const pending = await makeAffiliate({ status: "pending" });
-    expect(await errCode(applyToStore(db, pending.affiliateId, { storeId: s.storeId }))).toBe("unavailable");
-    expect(await errCode(applyToStore(db, a.affiliateId, { storeId: s.storeId, channels: ["a", "b", "c", "d", "e", "f"] }))).not.toBe("ok"); // at most five channels
+    expect(await errCode(applyToStore(db, pending.affiliateId, { noticeVersion: 1, storeId: s.storeId }))).toBe("unavailable");
+    expect(await errCode(applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId, channels: ["a", "b", "c", "d", "e", "f"] }))).not.toBe("ok"); // at most five channels
     // the definer function takes the affiliate from the context only: without one it refuses, and nothing names another affiliate
-    expect(await errCode(db.execute(sql`select * from public.affiliate_apply(${s.storeId}::bigint, null::text, '{}'::text[])`))).toBe("42501");
+    expect(await errCode(db.execute(sql`select * from public.affiliate_apply(${s.storeId}::bigint, 1, null::text, '{}'::text[])`))).toBe("42501");
     expect((await affiliateSettings(s.owner)).autoApprove).toBe(false);
     await saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: 1_000, autoApprove: true });
-    expect(await applyToStore(db, a.affiliateId, { storeId: s.storeId })).toMatchObject({ status: "active" });
+    expect(await applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId })).toMatchObject({ status: "active" });
     expect((await platform.select().from(affiliateMembership))[0]).toMatchObject({ status: "active", reviewedBy: "system:auto_approve" });
     await saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: 900 }); // omitted: the switch stays as it is
     expect((await affiliateSettings(s.owner)).autoApprove).toBe(true);
     // a rejected applicant who applies again while auto-approval is on is reviewed again: pending, never active at once (D-38 item 4)
     const b = await makeAffiliate({ name: "Afiliasi Dua" });
     await saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: 900, autoApprove: false });
-    const rb = await applyToStore(db, b.affiliateId, { storeId: s.storeId });
+    const rb = await applyToStore(db, b.affiliateId, { noticeVersion: 1, storeId: s.storeId });
     await reviewMembership(s.owner, { membershipId: rb.membershipId, to: "rejected", reason: "Belum cocok" });
     await saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: 900, autoApprove: true });
-    expect(await applyToStore(db, b.affiliateId, { storeId: s.storeId, note: "Coba lagi" })).toEqual({ membershipId: rb.membershipId, status: "pending" });
+    expect(await applyToStore(db, b.affiliateId, { noticeVersion: 1, storeId: s.storeId, note: "Coba lagi" })).toEqual({ membershipId: rb.membershipId, status: "pending" });
     // the `system:` reviewer belongs to automatic approval only: a seller's review (any UPDATE) cannot claim it
     expect(await errCode(withStore(db, s.storeId, (tx) => tx.update(affiliateMembership).set({ status: "active", reviewedBy: "system:auto_approve", reviewedAt: new Date() }).where(eq(affiliateMembership.id, rb.membershipId))))).toBe("23514");
     await reviewMembership(s.owner, { membershipId: rb.membershipId, to: "active" });
@@ -177,10 +177,10 @@ describe("T-108 membership: apply, review, auto-approval and the C-A4 projection
 
   it("RL-AFF-STORE-APPLY: 20 applications a day per affiliate, the 21st is refused before the database is asked; another affiliate is unaffected", async () => {
     const { s, a } = await world();
-    for (let i = 0; i < RL_AFF_STORE_APPLY.limit; i++) await applyToStore(db, a.affiliateId, { storeId: s.storeId });
-    expect(await errCode(applyToStore(db, a.affiliateId, { storeId: s.storeId }))).toBe("rate_limited");
+    for (let i = 0; i < RL_AFF_STORE_APPLY.limit; i++) await applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId });
+    expect(await errCode(applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId }))).toBe("rate_limited");
     const b = await makeAffiliate({ name: "Afiliasi Dua" });
-    expect(await applyToStore(db, b.affiliateId, { storeId: s.storeId })).toMatchObject({ status: "pending" });
+    expect(await applyToStore(db, b.affiliateId, { noticeVersion: 1, storeId: s.storeId })).toMatchObject({ status: "pending" });
   });
 
   it("C-A3 (D-38 C): only a verified e-mail registers, and the account is active at once; an unverified user is refused; no pending account is created, by the service or by the database", async () => {
@@ -206,7 +206,7 @@ describe("T-108 attribution requires an active membership", () => {
     await nothingEarned((await buy(s, { code: "HEMAT10", clicks: [c1] })).orderId);
     await reviewMembership(s.owner, { membershipId: mid, to: "rejected", reason: "uji" });
     await nothingEarned((await buy(s, { code: "HEMAT10", clicks: [c1] })).orderId);
-    await applyToStore(db, a.affiliateId, { storeId: s.storeId });
+    await applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId });
     await reviewMembership(s.owner, { membershipId: mid, to: "active" });
     const earned = await buy(s, { code: "HEMAT10" });
     expect(await attributionOf(earned.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code", commissionIdr: 10_000 });
@@ -568,6 +568,7 @@ describe("T-108 programme bounds and legacy rows", () => {
   it("the decided bounds (100 to 5000 bps, 7-day window) apply to the store default and the per-product override", async () => {
     const s = await makeStore("toko-a");
     expect((await affiliateSettings(s.owner)).bounds).toEqual({ minRateBps: 100, maxRateBps: 5_000 });
+    await acceptTerms(s);
     await saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: 5_000 });
     expect(await errCode(saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: 5_001 }))).toBe("rate_out_of_bounds");
     expect(await errCode(saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: 99 }))).toBe("rate_out_of_bounds");

@@ -169,6 +169,15 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // Platform: the Owner console reads both; the release job (JOB-38) moves obligations to `payable`.
   affiliate_membership: { class: "tenant", key: "store_id", app: "SELECT", appColumns: columnGrants({ UPDATE: ["reviewed_at", "reviewed_by", "status", "status_reason"] }), platform: "SELECT" },
   affiliate_commission: tenant("SELECT", "SELECT,UPDATE"),
+  // T-109 (ADR-0015 decisions 4 to 8, D-39): payments, their items and corrections are written by the seller in its store context (guards hold immutability,
+  // single coverage and the sum for every role); the affiliate's answer only through affiliate_respond_payment(); a freeze only by the Owner console; the
+  // programme-terms acceptance by the owner. The affiliate reads its side through the affiliate_statement*() functions (no order id, masked account).
+  affiliate_payment: tenant("SELECT,INSERT", "SELECT"),
+  affiliate_payment_item: tenant("SELECT,INSERT", "SELECT"),
+  affiliate_correction: tenant("SELECT,INSERT", "SELECT"),
+  affiliate_payment_response: tenant("SELECT", "SELECT"),
+  affiliate_programme_freeze: tenant("SELECT", "SELECT,INSERT,UPDATE"),
+  affiliate_terms_acceptance: tenant("SELECT,INSERT", "SELECT"),
   // T-45: what a hosted-checkout buyer typed (PR-25). The app role captures, marks the recovery, stamps "WA dibuka" and redacts; it never deletes. The platform
   // role (cleanup.ts) sweeps idle sessions to abandoned and purges rows older than 30 days. checkout_session_guard pins the transitions and both stamps.
   checkout_session: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE,DELETE"),
@@ -191,6 +200,9 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   affiliate_link: { class: "affiliate", key: "affiliate_id", app: "SELECT,INSERT,UPDATE", platform: "SELECT" }, // own links; the only change after insert is active to revoked
   affiliate_code: { class: "affiliate", key: "affiliate_id", app: "SELECT,INSERT,UPDATE", platform: "SELECT" },
   affiliate_click: { class: "affiliate", key: "affiliate_id", app: "", platform: "SELECT" }, // written once by affiliate_capture_click(); retired only by retention_purge_affiliate_click()
+  // T-109 (C-A7): the affiliate's own bank details, inserted with a fresh step-up of its own session (guard); the paying store reads them only through
+  // affiliate_payee_account(). The platform pool only reads them (like every isolated table); no platform path writes them.
+  affiliate_bank_account: { class: "affiliate", key: "affiliate_id", app: "SELECT,INSERT", platform: "SELECT" },
   affiliate_attribution: { class: "affiliate", key: "affiliate_id", app: "", appColumns: Object.fromEntries(["affiliate_id", "commission_base_idr", "commission_idr", "created_at", "eligible_at", "hold_days", "id", "method", "source", "status", "store_id", "void_reason", "window_days"].map((column) => [column, "SELECT"])), platform: "SELECT" }, // written only by affiliate_record_attribution(); T-53 adds the state writers
 
   // ── auth: Better Auth adapter on the app pool ─────────────────────────────────────────────
@@ -277,7 +289,9 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   shipping_margin_rule: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT,UPDATE" }, // platform: Owner console edits the margin
   subscription_plan: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT" }, // T-50 versioned billing configuration; append-only, the seller reads the price and the trial/grace days
   courier_service_policy: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT,UPDATE" }, // COD allow-list (data, not code); administered under T-48
-  affiliate_policy: { class: "shared-read", app: "SELECT", platform: "SELECT" }, // T-52 programme limits (one row: rate bounds, attribution window, hold); the writer is the Owner console (T-54)
+  affiliate_policy: { class: "shared-read", app: "SELECT", platform: "SELECT", platformColumns: columnGrants({ UPDATE: ["arrears_days", "updated_by"] }) }, // T-52 programme limits (one row: rate bounds, attribution window, hold); T-109: the Owner console sets `arrears_days` (C-A8); the other limits' writer is T-54
+  // T-109 (ADR-0015 decision 8): the versioned programme terms and affiliate notice (append-only, seeded by migration 0029).
+  affiliate_terms_version: { class: "shared-read", app: "SELECT", platform: "SELECT" },
   shipping_control: { class: "shared-read", app: "SELECT", platform: "SELECT,UPDATE" },
   // T-106: Owner console payment settings read by every store at checkout: locked channels (a row = locked), versioned fee rates (append-only) and the
   // decision-34 production switch for seller AutoLaris keys (one row, seeded off).
@@ -490,12 +504,28 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "affiliate_seller_policy_enqueue()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "affiliate_product_touch()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   // T-108: membership and obligation. affiliate_apply() and the two own-reads take the affiliate from app.affiliate_id only; guards and the order hook are never callable.
-  "affiliate_apply(bigint,text,text[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "affiliate_apply(bigint,integer,text,text[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] }, // T-109: + the accepted notice version
   "affiliate_own_memberships()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
   "affiliate_own_commissions()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
   "affiliate_membership_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "affiliate_commission_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "affiliate_commission_order_sync()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  // T-109: the payment, item, correction, answer, freeze, terms-acceptance and bank-detail guards are never callable; the affiliate answers a payment and both
+  // sides read the one statement through the functions below; the paying store reads the payee account through affiliate_payee_account().
+  "affiliate_terms_acceptance_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "affiliate_programme_freeze_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "affiliate_bank_account_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "affiliate_payment_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "affiliate_payment_sum_check()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "affiliate_payment_item_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "affiliate_correction_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "affiliate_payment_response_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "affiliate_respond_payment(bigint,text,text)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "affiliate_statement()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "affiliate_statement_lines()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "affiliate_statement_payments()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "affiliate_statement_corrections()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "affiliate_payee_account(bigint,boolean)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
 };
 
 // ── Canonical forms used by the invariant test and the shell scripts ─────────────────────────

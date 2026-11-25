@@ -86,6 +86,9 @@ const capabilities = {
   "affiliate.read": ["owner", "staff"],
   "affiliate.offers.manage": ["owner"],
   "affiliate.blocks.manage": ["owner"],
+  // T-109 (ADR-0015 decisions 5 and 9, D-39): the store's finance role for affiliate commission: record a payment, a correction or a reversal, and see the
+  // affiliate's bank details unmasked while a commission is payable. Owner only, like the other money capabilities (`finance.*`).
+  "affiliate.payments.manage": ["owner"],
   // T-45 (SC-26): the abandoned-checkout queue shows buyer contact the checkout form collected. Owner and staff both already read buyer phones on the orders
   // they fulfil (`orders.read`), so both see and contact them; viewing is a read, opening the WhatsApp recovery stamps the session (a write).
   "carts.read": ["owner", "staff"],

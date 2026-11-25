@@ -10,7 +10,7 @@ import { withAffiliate, withStore } from "../src/platform/tenant.ts";
 import { orderFinancials, orderLineFinancials, product } from "../src/schema.ts";
 import { admin, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { billingTestSetup, operatorWith, sellerAs } from "./t50-fixtures.ts";
-import { addProduct, attributionOf, buy, click, code, errCode, legacyPending, link, makeAffiliate, member, verifiedUser, openStore, optIn, resetFixtures, setAccountStatus, freshPhone, type A } from "./t52-fixtures.ts";
+import { acceptTerms, addProduct, attributionOf, buy, click, code, errCode, legacyPending, link, makeAffiliate, member, verifiedUser, openStore, optIn, resetFixtures, setAccountStatus, freshPhone, type A } from "./t52-fixtures.ts";
 
 // T-52 slice 1: the DATA-11 schema as the database enforces it (state machines, uniqueness, matching-store and matching-affiliate foreign keys, immutability), the named
 // defaults, the seller services and the isolation of every table under the real application role. Mutation checks are recorded in docs/tracks/t52.md.
@@ -265,6 +265,8 @@ describe("T-52 seller opt-in: closed by default, no invented rate, state machine
     const s = await makeStore("toko-a");
     expect(await affiliateSettings(s.owner)).toMatchObject({ participation: "closed", defaultRateBps: null, revision: 0, bounds: { minRateBps: AFFILIATE_MIN_RATE_BPS_DEFAULT, maxRateBps: AFFILIATE_MAX_RATE_BPS_DEFAULT } });
     expect(await listOffers(s.owner)).toEqual([]);
+    expect(await errCode(saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: 1_000 }))).toBe("terms_not_accepted"); // T-109: the programme terms first
+    await acceptTerms(s);
     expect(await errCode(saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: AFFILIATE_MAX_RATE_BPS_DEFAULT + 1 }))).toBe("rate_out_of_bounds");
     expect(await errCode(saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: AFFILIATE_MIN_RATE_BPS_DEFAULT - 1 }))).toBe("rate_out_of_bounds");
     expect(await errCode(saveAffiliatePolicy(s.owner, { participation: "open", defaultRateBps: 10_001 }))).not.toBe("ok");
