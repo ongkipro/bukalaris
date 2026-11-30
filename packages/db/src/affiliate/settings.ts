@@ -42,3 +42,11 @@ export const AFFILIATE_RISK_THRESHOLDS = {
   voidedShare: 0.5,
   minOrdersForShares: 5,
 } as const;
+
+/**
+ * DECIDED (owner, D-29 / ADR-0015 decision 7): a `payable` commission older than this many days (counted from `payable_at`, strictly longer) is in arrears.
+ * Seeded as the `affiliate_policy.arrears_days` column default by migration 0029; the Owner console changes the stored value (`setAffiliateArrearsDays`).
+ */
+export const AFFILIATE_ARREARS_DAYS_DEFAULT = 14;
+/** Commissions one recorded payment may cover (a bounded form; a larger backlog is paid in more than one record). */
+export const AFFILIATE_PAYMENT_MAX_COMMISSIONS = 200;

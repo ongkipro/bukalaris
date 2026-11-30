@@ -72,7 +72,7 @@ describe("Seller Admin is read-only from past_due, on every write path, and noth
     for (const cap of SELLER_CAPABILITIES) {
       expect(outcomes[cap], cap).toBe(BILLING_READ_ONLY_ALLOWED.includes(cap) ? "allowed" : "billing_read_only");
     }
-    expect([...BILLING_READ_ONLY_ALLOWED].sort()).toEqual(["affiliate.read", "billing.pay", "billing.read", "carts.read", "catalog.read", "finance.read", "orders.read", "privacy.manage", "promotions.read", "shipping.read"]);
+    expect([...BILLING_READ_ONLY_ALLOWED].sort()).toEqual(["affiliate.payments.manage", "affiliate.read", "billing.pay", "billing.read", "carts.read", "catalog.read", "finance.read", "orders.read", "privacy.manage", "promotions.read", "shipping.read"]);
     expect(outcomes["finance.payout"]).toBe("billing_read_only"); // the payout request is a write: refused while unpaid (owner decision on netting is deferred in TASKS)
     const now = await s.sellerAt();
     for (const cap of SELLER_CAPABILITIES) expect(() => requireCap(now, cap), cap).not.toThrow(); // an active trial: the owner may do everything

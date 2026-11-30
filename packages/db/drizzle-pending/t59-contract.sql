@@ -29,17 +29,26 @@ GRANT SELECT, INSERT ON "account_status_event" TO bukalaris_platform;--> stateme
 GRANT SELECT, INSERT, UPDATE ON "account_verification" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "affiliate" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_attribution" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "affiliate_bank_account" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_block" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON "affiliate_catalog" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_click" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_code" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "affiliate_commission" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "affiliate_correction" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_counter" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_link" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_membership" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_offer" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "affiliate_payment" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "affiliate_payment_item" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "affiliate_payment_response" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_policy" TO bukalaris_platform;--> statement-breakpoint
+GRANT UPDATE ("arrears_days", "updated_by") ON "affiliate_policy" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE ON "affiliate_programme_freeze" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "affiliate_seller_policy" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "affiliate_terms_acceptance" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "affiliate_terms_version" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "approval_request" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "audit_log" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "bank_transfer_confirmation" TO bukalaris_platform;--> statement-breakpoint

@@ -64,6 +64,9 @@ export const CAPABILITY_CATALOGUE = [
   { name: "affiliate.policy.manage", phase: "P1" },
   { name: "affiliate.payout.process", phase: "P1" },
   { name: "affiliate.disputes.manage", phase: "P2" },
+  // T-109 (ADR-0015 decision 7, C-A8): the arrears queue, and freezing or unfreezing one store's programme (one operator with a reason, audited; not four-eyes).
+  { name: "affiliate.arrears.read", phase: "P1" },
+  { name: "affiliate.programme.freeze", phase: "P1" },
   { name: "accounts.read", phase: "P1" },
   { name: "accounts.support", phase: "P1" },
   { name: "accounts.suspend", phase: "P1" },

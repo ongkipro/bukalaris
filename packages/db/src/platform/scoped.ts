@@ -86,6 +86,10 @@ const capabilities = {
   "affiliate.read": ["owner", "staff"],
   "affiliate.offers.manage": ["owner"],
   "affiliate.blocks.manage": ["owner"],
+  // T-109 (ADR-0015 decisions 5 and 9, D-39): the store's finance role for affiliate commission: record a payment, a correction or a reversal, and see the
+  // affiliate's bank details unmasked while a commission is payable. Owner only, like the other money capabilities (`finance.*`); usable while billing is
+  // read-only (D-39 B, BILLING_READ_ONLY_ALLOWED).
+  "affiliate.payments.manage": ["owner"],
   // T-45 (SC-26): the abandoned-checkout queue shows buyer contact the checkout form collected. Owner and staff both already read buyer phones on the orders
   // they fulfil (`orders.read`), so both see and contact them; viewing is a read, opening the WhatsApp recovery stamps the session (a write).
   "carts.read": ["owner", "staff"],
@@ -104,7 +108,8 @@ export function can(scope: SellerScope, cap: Capability): boolean {
  * fails closed. `finance.payout` is therefore refused while unpaid (BILL-7 "read-only except billing"); whether a payout may still
  * be requested or netted against the debt is an owner decision recorded in TASKS (T-50 deferred).
  */
-export const BILLING_READ_ONLY_ALLOWED: readonly Capability[] = ["catalog.read", "orders.read", "shipping.read", "privacy.manage", "finance.read", "billing.read", "billing.pay", "promotions.read", "carts.read", "affiliate.read"];
+// T-109 (D-39 B): recording what the store paid its affiliates is a duty to a third party, like the buyer-data duty of `privacy.manage`.
+export const BILLING_READ_ONLY_ALLOWED: readonly Capability[] = ["catalog.read", "orders.read", "shipping.read", "privacy.manage", "finance.read", "billing.read", "billing.pay", "promotions.read", "carts.read", "affiliate.read", "affiliate.payments.manage"];
 
 export function requireCap(scope: SellerScope, cap: Capability): void {
   if (!can(scope, cap)) throw new DomainError("forbidden", "Akses ditolak.");

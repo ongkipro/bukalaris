@@ -5,6 +5,7 @@ import { createCode, createLink, registerAffiliate } from "../src/affiliate/acco
 import { affiliate, affiliateAttribution, affiliateCatalog, affiliateClick } from "../src/affiliate/schema-affiliate.ts";
 import { applyToStore, reviewMembership } from "../src/affiliate/membership.ts";
 import { optInProduct, saveAffiliatePolicy } from "../src/affiliate/seller.ts";
+import { acceptAffiliateProgrammeTerms } from "../src/affiliate/terms.ts";
 import { placeOrder, type ClientContext } from "../src/seller/commerce/checkout.ts";
 import { createProduct } from "../src/seller/commerce/catalog.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
@@ -56,15 +57,20 @@ export async function makeAffiliate(over: { phone?: string; status?: AccountStat
 }
 export type A = Awaited<ReturnType<typeof makeAffiliate>>;
 
-/** Open the store to affiliates with a default rate (bps). */
-export const openStore = (s: S, defaultRateBps: number | null = 1_000, participation: "open" | "closed" = "open") => saveAffiliatePolicy(s.owner, { participation, defaultRateBps });
+/** T-109 (ADR-0015 decision 8): the owner accepts the current programme terms (needed before the programme is switched on). */
+export const acceptTerms = (s: S) => acceptAffiliateProgrammeTerms(s.owner, { version: 1, agreed: true });
+/** Open the store to affiliates with a default rate (bps); the owner accepts the programme terms first (T-109). */
+export async function openStore(s: S, defaultRateBps: number | null = 1_000, participation: "open" | "closed" = "open") {
+  if (participation === "open") await acceptTerms(s);
+  await saveAffiliatePolicy(s.owner, { participation, defaultRateBps });
+}
 export const optIn = (s: S, productId = s.productId, rateBps: number | null = null) => optInProduct(s.owner, { productId, rateBps });
 /**
  * T-108: the affiliate applies to the store and the owner moves the membership to `to` (default `active`: attribution needs an active membership of the
  * store at order time). The store's programme must be open. Returns the membership id.
  */
 export async function member(a: A, s: S, to: "pending" | "active" | "rejected" | "suspended" = "active"): Promise<number> {
-  const { membershipId, status } = await applyToStore(db, a.affiliateId, { storeId: s.storeId });
+  const { membershipId, status } = await applyToStore(db, a.affiliateId, { noticeVersion: 1, storeId: s.storeId });
   if (to === "pending" || status === to) return membershipId;
   if (to === "rejected") {
     await reviewMembership(s.owner, { membershipId, to: "rejected", reason: "uji tolak" });

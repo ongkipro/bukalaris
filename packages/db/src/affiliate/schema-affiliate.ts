@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, date, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 import { orderFinancials, product, store, user } from "../schema.ts";
+import { AFFILIATE_ARREARS_DAYS_DEFAULT } from "./settings.ts";
 
 // Platform-owned affiliate programme, phase 1 (T-52, ADR-0009, DATA-11). Three groups, three isolation classes
 // (isolation-registry.ts): seller-owned opt-in settings keep the store policy (`tenant`); the affiliate's own records carry the
@@ -20,6 +21,14 @@ export const ATTRIBUTION_STATUSES = ["pending", "credited", "paid_out", "void"] 
 export const MEMBERSHIP_STATUSES = ["pending", "active", "rejected", "suspended"] as const;
 /** T-108 (ADR-0015 decision 4): the seller's obligation per attributed order. T-108 writes pending, void and payable; paid, confirmed and disputed belong to T-109. */
 export const COMMISSION_STATUSES = ["pending", "void", "payable", "paid", "confirmed", "disputed"] as const;
+/** T-109 (ADR-0015 decision 5): a seller-recorded payment, or the reversing record that undoes one (a recorded payment is never edited). */
+export const PAYMENT_KINDS = ["payment", "reversal"] as const;
+/** T-109 (D-39): the bank transaction data of decision 5 describes a bank transfer; another method is a later decision (the CHECK lists one value). */
+export const PAYMENT_METHODS = ["bank_transfer"] as const;
+/** T-109 (ADR-0015 decision 4): the affiliate's answer to one recorded payment, once (D-39: per payment, not per commission). */
+export const PAYMENT_RESPONSES = ["confirmed", "disputed"] as const;
+/** T-109 (ADR-0015 decision 8): the seller's programme terms (accepted when enabling) and the affiliate notice (accepted when applying). */
+export const TERMS_KINDS = ["programme", "notice"] as const;
 /** The only product origin of phase 1 (T-56 external sources are deferred). It never describes how an attribution was won. */
 export const AFFILIATE_SOURCE = "bukalaris" as const;
 /** Phase-1 fraud counters (SEC-20, SA-18): written only by the definer functions that observe the event. */
@@ -261,6 +270,8 @@ export const affiliateMembership = pgTable(
     displayName: text("display_name").notNull(),
     channels: text("channels").array().notNull().default(sql`'{}'::text[]`),
     applicationNote: text("application_note"),
+    /** T-109 (ADR-0015 decision 8): the affiliate-notice version the affiliate accepted with this application (NULL only for applications before 0029). */
+    noticeVersion: integer("notice_version"),
     statusReason: text("status_reason"),
     reviewedBy: text("reviewed_by"),
     reviewedAt: timestamptz("reviewed_at"),
@@ -299,10 +310,15 @@ export const affiliateCommission = pgTable(
     payableAt: timestamptz("payable_at"),
     voidReason: text("void_reason"),
     voidedAt: timestamptz("voided_at"),
+    /** T-109: the one non-reversed payment that covers it (set with `paid`, cleared when that payment is reversed); the coverage history is `affiliate_payment_item`. */
+    paymentId: bigint("payment_id", { mode: "number" }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    unique("affiliate_commission_store_id_uq").on(t.storeId, t.id),
+    foreignKey({ name: "affiliate_commission_payment_fk", columns: [t.storeId, t.paymentId], foreignColumns: [affiliatePayment.storeId, affiliatePayment.id] }),
+    check("affiliate_commission_payment_chk", sql`(${t.status} in ('paid', 'confirmed', 'disputed')) = (${t.paymentId} is not null)`),
     foreignKey({ name: "affiliate_commission_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [orderFinancials.storeId, orderFinancials.orderId] }),
     foreignKey({ name: "affiliate_commission_attribution_fk", columns: [t.orderId], foreignColumns: [affiliateAttribution.orderId] }),
     index("affiliate_commission_store_idx").on(t.storeId, t.status),
@@ -365,11 +381,14 @@ export const affiliatePolicy = pgTable(
     maxRateBps: integer("max_rate_bps").notNull(),
     attributionWindowDays: integer("attribution_window_days").notNull(),
     holdDays: integer("hold_days").notNull(),
+    /** T-109 (ADR-0015 decision 7): a `payable` commission older than this many days (since `payable_at`) is in arrears. Owner-configurable. */
+    arrearsDays: integer("arrears_days").notNull().default(AFFILIATE_ARREARS_DAYS_DEFAULT),
     revision: integer("revision").notNull().default(1),
     updatedBy: text("updated_by").notNull(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    check("affiliate_policy_arrears_chk", sql`${t.arrearsDays} between 1 and 365`),
     check("affiliate_policy_singleton_chk", sql`${t.id} = 1`),
     check("affiliate_policy_rate_chk", sql`${t.minRateBps} >= 0 and ${t.minRateBps} <= ${t.maxRateBps} and ${t.maxRateBps} <= 10000`),
     check("affiliate_policy_window_chk", sql`${t.attributionWindowDays} between 1 and 365 and ${t.holdDays} between 0 and 90`),
@@ -388,5 +407,210 @@ export const affiliateCounter = pgTable(
   (t) => [
     uniqueIndex("affiliate_counter_uq").on(t.day, t.kind, sql`coalesce(${t.affiliateId}, 0)`),
     check("affiliate_counter_kind_chk", sql`${t.kind} in (${quoted(COUNTER_KINDS)}) and ${t.n} >= 0`),
+  ],
+);
+
+// ── T-109 (ADR-0015 decisions 5 to 9; D-39): payment records, corrections, the affiliate's answer, the frozen programme, terms and bank details ───────
+
+/**
+ * One seller payment to one affiliate for one store (decision 5), or the reversing record of one (`kind = 'reversal'`, negative amount, no bank data).
+ * Written by the seller (store policy); never updated or deleted by any role (guard). Its amount equals the sum of its items (covered commissions and
+ * applied corrections), checked at COMMIT (`affiliate_payment_sum_check`). The receiving account is stored as typed and masked by every projection.
+ */
+export const affiliatePayment = pgTable(
+  "affiliate_payment",
+  {
+    id: ident(),
+    storeId: storeKey().references(() => store.id),
+    affiliateId: affiliateKey().references(() => affiliate.id),
+    kind: text("kind", { enum: PAYMENT_KINDS }).notNull().default("payment"),
+    reversesPaymentId: bigint("reverses_payment_id", { mode: "number" }).unique("affiliate_payment_reverses_uq"),
+    amountIdr: idr("amount_idr").notNull(),
+    method: text("method", { enum: PAYMENT_METHODS }),
+    payerBankCode: text("payer_bank_code"),
+    payerAccountName: text("payer_account_name"),
+    payeeBankCode: text("payee_bank_code"),
+    payeeAccountNumber: text("payee_account_number"),
+    bankReference: text("bank_reference"),
+    /** Transfer date and time as the seller typed it from the bank's record (decision 5). */
+    transferredAt: timestamptz("transferred_at"),
+    /** Reversal only: why the payment is undone. */
+    reason: text("reason"),
+    recordedBy: text("recorded_by").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("affiliate_payment_store_id_uq").on(t.storeId, t.id),
+    foreignKey({ name: "affiliate_payment_reverses_fk", columns: [t.storeId, t.reversesPaymentId], foreignColumns: [t.storeId, t.id] }),
+    index("affiliate_payment_pair_idx").on(t.storeId, t.affiliateId, t.id),
+    index("affiliate_payment_affiliate_idx").on(t.affiliateId, t.id),
+    check(
+      "affiliate_payment_shape_chk",
+      sql`(${t.kind} = 'payment' and ${t.reversesPaymentId} is null and ${t.amountIdr} > 0 and ${t.reason} is null and ${t.method} in (${quoted(PAYMENT_METHODS)})
+        and ${t.payerBankCode} ~ '^[A-Z0-9]{2,12}$' and ${t.payeeBankCode} ~ '^[A-Z0-9]{2,12}$' and ${t.payeeAccountNumber} ~ '^[0-9]{5,24}$'
+        and char_length(btrim(${t.payerAccountName})) between 2 and 120 and char_length(btrim(${t.bankReference})) between 3 and 64 and ${t.transferredAt} is not null)
+      or (${t.kind} = 'reversal' and ${t.reversesPaymentId} is not null and ${t.amountIdr} < 0 and char_length(btrim(coalesce(${t.reason}, ''))) between 1 and 300 and ${t.method} is null
+        and ${t.payerBankCode} is null and ${t.payerAccountName} is null and ${t.payeeBankCode} is null and ${t.payeeAccountNumber} is null and ${t.bankReference} is null and ${t.transferredAt} is null)`,
+    ),
+    check("affiliate_payment_actor_chk", sql`char_length(btrim(${t.recordedBy})) between 1 and 120`),
+  ],
+);
+
+/**
+ * A manual correction against the affiliate's next payment (decision 4; D-38 A: a return after `payable` is never reversed automatically). Negative
+ * deducts, positive adds. `payment_id` is the non-reversed payment that applied it (set by the item, cleared by that payment's reversal); every other
+ * column is frozen. Visible to both sides (statement).
+ */
+export const affiliateCorrection = pgTable(
+  "affiliate_correction",
+  {
+    id: ident(),
+    storeId: storeKey().references(() => store.id),
+    affiliateId: affiliateKey().references(() => affiliate.id),
+    /** The obligation it corrects, when it is about one (for example the order returned after it became payable). */
+    commissionId: bigint("commission_id", { mode: "number" }),
+    amountIdr: idr("amount_idr").notNull(),
+    reason: text("reason").notNull(),
+    paymentId: bigint("payment_id", { mode: "number" }),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("affiliate_correction_store_id_uq").on(t.storeId, t.id),
+    foreignKey({ name: "affiliate_correction_commission_fk", columns: [t.storeId, t.commissionId], foreignColumns: [affiliateCommission.storeId, affiliateCommission.id] }),
+    foreignKey({ name: "affiliate_correction_payment_fk", columns: [t.storeId, t.paymentId], foreignColumns: [affiliatePayment.storeId, affiliatePayment.id] }),
+    index("affiliate_correction_pair_idx").on(t.storeId, t.affiliateId, t.id),
+    check("affiliate_correction_chk", sql`${t.amountIdr} <> 0 and char_length(btrim(${t.reason})) between 1 and 300 and char_length(btrim(${t.createdBy})) between 1 and 120`),
+  ],
+);
+
+/** What one payment covers: exactly one commission (its full amount) or one correction (its amount). Inserted only in the payment's own transaction; immutable. */
+export const affiliatePaymentItem = pgTable(
+  "affiliate_payment_item",
+  {
+    id: ident(),
+    storeId: storeKey(),
+    paymentId: bigint("payment_id", { mode: "number" }).notNull(),
+    commissionId: bigint("commission_id", { mode: "number" }),
+    correctionId: bigint("correction_id", { mode: "number" }),
+    amountIdr: idr("amount_idr").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "affiliate_payment_item_payment_fk", columns: [t.storeId, t.paymentId], foreignColumns: [affiliatePayment.storeId, affiliatePayment.id] }),
+    foreignKey({ name: "affiliate_payment_item_commission_fk", columns: [t.storeId, t.commissionId], foreignColumns: [affiliateCommission.storeId, affiliateCommission.id] }),
+    foreignKey({ name: "affiliate_payment_item_correction_fk", columns: [t.storeId, t.correctionId], foreignColumns: [affiliateCorrection.storeId, affiliateCorrection.id] }),
+    unique("affiliate_payment_item_commission_uq").on(t.paymentId, t.commissionId),
+    unique("affiliate_payment_item_correction_uq").on(t.paymentId, t.correctionId),
+    index("affiliate_payment_item_commission_idx").on(t.commissionId),
+    check("affiliate_payment_item_chk", sql`((${t.commissionId} is null) <> (${t.correctionId} is null)) and ${t.amountIdr} <> 0 and (${t.commissionId} is null or ${t.amountIdr} > 0)`),
+  ],
+);
+
+/** The affiliate's one answer to one payment (D-39: per payment): `confirmed`, or `disputed` with a short reason. Written by `affiliate_respond_payment()`; immutable. */
+export const affiliatePaymentResponse = pgTable(
+  "affiliate_payment_response",
+  {
+    paymentId: bigint("payment_id", { mode: "number" }).primaryKey(),
+    storeId: storeKey(),
+    affiliateId: affiliateKey().references(() => affiliate.id),
+    outcome: text("outcome", { enum: PAYMENT_RESPONSES }).notNull(),
+    reason: text("reason"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "affiliate_payment_response_payment_fk", columns: [t.storeId, t.paymentId], foreignColumns: [affiliatePayment.storeId, affiliatePayment.id] }),
+    check(
+      "affiliate_payment_response_chk",
+      sql`${t.outcome} in (${quoted(PAYMENT_RESPONSES)}) and ((${t.outcome} = 'disputed') = (${t.reason} is not null)) and (${t.reason} is null or char_length(btrim(${t.reason})) between 3 and 300)`,
+    ),
+  ],
+);
+
+/**
+ * An Owner console freeze of one store's programme (decision 7, C-A8): while a row has no `lifted_at`, the store takes no new membership and no new
+ * attribution; existing obligations stay payable. One open freeze per store; lifting stamps the row once. The seller reads its own rows.
+ */
+export const affiliateProgrammeFreeze = pgTable(
+  "affiliate_programme_freeze",
+  {
+    id: ident(),
+    storeId: storeKey().references(() => store.id),
+    reason: text("reason").notNull(),
+    frozenBy: text("frozen_by").notNull(),
+    frozenAt: timestamptz("frozen_at").notNull().defaultNow(),
+    liftReason: text("lift_reason"),
+    liftedBy: text("lifted_by"),
+    liftedAt: timestamptz("lifted_at"),
+  },
+  (t) => [
+    uniqueIndex("affiliate_programme_freeze_open_uq").on(t.storeId).where(sql`${t.liftedAt} is null`),
+    check(
+      "affiliate_programme_freeze_chk",
+      sql`char_length(btrim(${t.reason})) between 1 and 300 and char_length(btrim(${t.frozenBy})) between 1 and 120
+        and ((${t.liftedAt} is null) = (${t.liftedBy} is null)) and ((${t.liftedAt} is null) = (${t.liftReason} is null))
+        and (${t.liftReason} is null or char_length(btrim(${t.liftReason})) between 1 and 300)`,
+    ),
+  ],
+);
+
+/** Versioned terms texts (decision 8): the seller's programme terms and the affiliate notice. Append-only; seeded by migration 0029 as drafts. */
+export const affiliateTermsVersion = pgTable(
+  "affiliate_terms_version",
+  {
+    kind: text("kind", { enum: TERMS_KINDS }).notNull(),
+    version: integer("version").notNull(),
+    title: text("title").notNull(),
+    /** Plain Indonesian text, rendered as text, never HTML. */
+    body: text("body").notNull(),
+    /** True until the owner-approved copy replaces it (ADR-0015 decision 8 asks for owner-approved wording). */
+    draft: boolean("draft").notNull().default(true),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "affiliate_terms_version_pk", columns: [t.kind, t.version] }),
+    check("affiliate_terms_version_chk", sql`${t.kind} in (${quoted(TERMS_KINDS)}) and ${t.version} >= 1 and char_length(btrim(${t.title})) between 5 and 200 and char_length(btrim(${t.body})) between 50 and 20000`),
+  ],
+);
+
+/** The store owner's acceptance of one programme-terms version when enabling the programme (store policy, append-only). */
+export const affiliateTermsAcceptance = pgTable(
+  "affiliate_terms_acceptance",
+  {
+    id: ident(),
+    storeId: storeKey().references(() => store.id),
+    kind: text("kind").notNull().default("programme"),
+    version: integer("version").notNull(),
+    acceptedBy: text("accepted_by").notNull(),
+    acceptedAt: timestamptz("accepted_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("affiliate_terms_acceptance_uq").on(t.storeId, t.kind, t.version),
+    foreignKey({ name: "affiliate_terms_acceptance_version_fk", columns: [t.kind, t.version], foreignColumns: [affiliateTermsVersion.kind, affiliateTermsVersion.version] }),
+    check("affiliate_terms_acceptance_chk", sql`${t.kind} = 'programme' and char_length(btrim(${t.acceptedBy})) between 1 and 120`),
+  ],
+);
+
+/**
+ * The affiliate's bank details (decision 9, C-A7): append-only, the newest row is current. Inserted only with a fresh second-factor verification of the
+ * affiliate's own session (guard), which also writes the audit row and the e-mail notice. Shown unmasked only to the paying store's finance role through
+ * `affiliate_payee_account()`; masked everywhere else.
+ */
+export const affiliateBankAccount = pgTable(
+  "affiliate_bank_account",
+  {
+    id: ident(),
+    affiliateId: affiliateKey().references(() => affiliate.id),
+    bankCode: text("bank_code").notNull(),
+    accountNumber: text("account_number").notNull(),
+    holderName: text("holder_name").notNull(),
+    /** The affiliate session whose fresh second-factor verification authorised this change (the guard re-checks it). */
+    stepUpSessionId: text("step_up_session_id").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("affiliate_bank_account_affiliate_idx").on(t.affiliateId, t.id),
+    check("affiliate_bank_account_chk", sql`${t.bankCode} ~ '^[A-Z0-9]{2,12}$' and ${t.accountNumber} ~ '^[0-9]{5,24}$' and char_length(btrim(${t.holderName})) between 2 and 120`),
   ],
 );

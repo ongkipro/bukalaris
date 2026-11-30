@@ -12,7 +12,7 @@ import { RL_AFF_STORE_APPLY } from "./settings.ts";
 // Store membership of the affiliate programme and the seller's commission obligations (T-108, ADR-0015 decisions 1 and 4, C-A4). The state machines live in
 // the database (`affiliate_membership_guard`, `affiliate_commission_guard`, migration 0028): these services only name the move. An application is written by
 // `affiliate_apply()` in the affiliate's own context; the seller reads and reviews its own store's rows under the store policy; the affiliate reads its own rows
-// through two definer functions (never another affiliate's, never an order id). Screens are T-110; payments, statement and arrears are T-109.
+// through two definer functions (never another affiliate's, never an order id). Screens are T-110; payments, statement and arrears are T-109 (payments.ts).
 
 export type MembershipStatus = (typeof MEMBERSHIP_STATUSES)[number];
 export type CommissionStatus = (typeof COMMISSION_STATUSES)[number];
@@ -20,6 +20,8 @@ export type CommissionStatus = (typeof COMMISSION_STATUSES)[number];
 const ident = z.number().int().positive().safe();
 const application = z.strictObject({
   storeId: ident,
+  /** T-109 (ADR-0015 decision 8): the affiliate-notice version the affiliate read and accepted on the application screen (`currentAffiliateTerms(exec, "notice")`). */
+  noticeVersion: z.number().int().positive(),
   note: z.string().trim().max(500).optional(),
   channels: z.array(z.string().trim().min(1).max(200)).max(5).optional(),
 });
@@ -31,7 +33,7 @@ const application = z.strictObject({
  * spends the budget too). Every refusal (closed or unknown store, blocked, suspended membership, inactive account) is the same `unavailable`, with no hint
  * about the store's decision. Idempotent for a pending or active membership; a rejected one is applied for again.
  */
-export async function applyToStore(exec: Executor, affiliateId: number, raw: { storeId: number; note?: string; channels?: string[] }): Promise<{ membershipId: number; status: MembershipStatus }> {
+export async function applyToStore(exec: Executor, affiliateId: number, raw: { storeId: number; noticeVersion: number; note?: string; channels?: string[] }): Promise<{ membershipId: number; status: MembershipStatus }> {
   const id = ident.parse(affiliateId);
   const input = application.parse(raw);
   const budget = await hit(exec, `aff-apply:${id}`, RL_AFF_STORE_APPLY);
@@ -39,11 +41,12 @@ export async function applyToStore(exec: Executor, affiliateId: number, raw: { s
   const channels = input.channels ?? [];
   try {
     return await withAffiliate(exec, id, async (tx) => {
-      const rows = (await tx.execute(sql`select * from public.affiliate_apply(${input.storeId}::bigint, ${input.note ?? null}::text, ${channels.length ? sql`array[${sql.join(channels.map((c) => sql`${c}`), sql`, `)}]::text[]` : sql`'{}'::text[]`})`)) as unknown as { r_membership_id: string; r_status: MembershipStatus }[];
+      const rows = (await tx.execute(sql`select * from public.affiliate_apply(${input.storeId}::bigint, ${input.noticeVersion}::integer, ${input.note ?? null}::text, ${channels.length ? sql`array[${sql.join(channels.map((c) => sql`${c}`), sql`, `)}]::text[]` : sql`'{}'::text[]`})`)) as unknown as { r_membership_id: string; r_status: MembershipStatus }[];
       return { membershipId: Number(rows[0]!.r_membership_id), status: rows[0]!.r_status };
     });
   } catch (err) {
     if (pgCode(err) === "BKAF1") throw new DomainError("unavailable", "Program afiliasi toko ini tidak tersedia untuk Anda.");
+    if (pgCode(err) === "BKAF2") throw new DomainError("notice_stale", "Pemberitahuan untuk afiliator sudah diperbarui. Baca versi terbaru lalu ajukan lagi.");
     throw err;
   }
 }
@@ -129,6 +132,9 @@ export async function reviewMembership(scope: SellerScope, raw: { membershipId: 
         .returning({ id: affiliateMembership.id });
       if (rows.length === 0) throw new DomainError("not_found", "Pengajuan afiliasi tidak ditemukan.");
     } catch (err) {
+      if (pgCode(err) === "23514" && /frozen/.test(String((err as { cause?: { message?: string } }).cause?.message ?? (err as Error).message))) {
+        throw new DomainError("programme_frozen", "Program afiliasi toko ini sedang dibekukan oleh Bukalaris: belum bisa menerima anggota baru.");
+      }
       if (pgCode(err) === "23514") throw new DomainError("illegal_transition", "Status keanggotaan ini tidak dapat diubah ke status itu.");
       throw err;
     }

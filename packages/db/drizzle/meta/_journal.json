@@ -204,6 +204,13 @@
       "when": 1795603349641,
       "tag": "0028_t108_affiliate_membership",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795607959903,
+      "tag": "0029_t109_affiliate_payments",
+      "breakpoints": true
     }
   ]
 }
