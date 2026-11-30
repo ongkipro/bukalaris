@@ -28,6 +28,7 @@ const sellerNav: NavItem[] = [
   { href: "/seller/landing-pages", label: "Landing page" }, // T-42
   // Growth & channels
   { href: "/seller/promotions", label: "Promosi" }, // T-46 (SC-27)
+  { href: "/seller/affiliates", label: "Afiliasi" }, // T-110 (SC-30); affiliate.read (owner, staff)
   { href: "/seller/marketing", label: "Pemasaran" },
   { href: "/seller/channels", label: "Channel" },
   // Money, logistics & subscription
@@ -52,7 +53,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
       home="/seller"
       email={user.email}
       signOut={signOut.bind(null, csrfToken)}
-      nav={ctx.ok ? [...sellerNav.filter((n) => (n.href !== "/seller/finance" || can(ctx.scope, "finance.read")) && (n.href !== "/seller/payments" || can(ctx.scope, "integrations.manage"))), { href: `/s/${ctx.scope.storeSlug}`, label: "Lihat toko", external: true }] : []}
+      nav={ctx.ok ? [...sellerNav.filter((n) => (n.href !== "/seller/finance" || can(ctx.scope, "finance.read")) && (n.href !== "/seller/payments" || can(ctx.scope, "integrations.manage")) && (n.href !== "/seller/affiliates" || can(ctx.scope, "affiliate.read"))), { href: `/s/${ctx.scope.storeSlug}`, label: "Lihat toko", external: true }] : []}
       context={
         ctx.ok && (
           <>
