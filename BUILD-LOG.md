@@ -950,3 +950,8 @@ dummy content.
 - #32 T-123 `checkout2.spec.ts:150` rate-window fix (spec only) and the T-108 merge records, squash-merged as `b54a496`.
 - #33 T-109 affiliate payment records, shared statement, arrears and the frozen programme, squash-merged as `bb0f3af`: migration `0029`. The branch was built on the T-108 branch before its squash merge; `main` was merged in (no rebase, no force push) and the non-records diff stayed byte-identical (same `git diff` hash before and after). Local after the merge: `map:check`, lint, typecheck clean. CI run 46370240623: DB 88 files / 1625 tests, E2E 309 passed / 6 skipped, image ok. T-109 is Done; next T-110.
 - Merged worktrees removed with `git worktree remove` (no force; each clean, its pull request merged); local branches kept.
+
+## T-110 checkpoint (task/t110-affiliate-screens, 2026-11-30)
+
+- Three parallel lanes from `b9c9cb7`, each with its own worktree and databases (`bukalaris_t110{s,p,c}*`). Console lane `b1390c2` (SA-55 `/admin/affiliates/arrears`: arrears queue, freeze/unfreeze with reason, arrears days; seed capabilities) and seller lane `1b00a0e` (SC-30 `/seller/affiliates`, SC-35 members, SC-36 statement, SC-37 per-affiliate statement with payment, correction and reversal) merged into the integration branch; the `evidence()` helper conflict resolved with the console version. Per-lane results on the T-110 block in `docs/TASKS.md`.
+- Affiliate portal lane stopped before writing any file (owner paused the session). No push, no pull request; the combined `pnpm verify` and the independent review are still to run.
