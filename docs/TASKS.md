@@ -14,7 +14,7 @@ A reading aid. Each task block below owns its own status and text; when the two 
 |---|---|---|---|
 | 1 | T-101 | Align the specification pack with D-27 to D-33 | Partial; the rest is done by each building task |
 | 2 | T-114 | Tidy repository and documentation structure | Partial; structure done 2026-11-15, final search for superseded text left |
-| 14 | T-109, T-110 | Seller-run affiliate programme (T-108 Done 2026-11-25) | T-109 built, in review; T-110 Planned |
+| 14 | T-110 | Seller-run affiliate programme (T-108 Done 2026-11-25, T-109 Done 2026-11-30) | Planned |
 
 **2. Open tasks from before the direction change** (each carries a dated direction note where the change touches it)
 
@@ -1662,7 +1662,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: `affiliate_membership` (store, affiliate, `pending` | `active` | `rejected` | `suspended`) exists under FORCE RLS; a store-level programme switch and default rate exist with per-product override. Attribution requires an `active` membership at order time. The commission deduction from the seller sale is removed, with the frozen base, rate and commission kept on the attribution. `affiliate_commission` holds one obligation per attributed order with the states of ADR-0015 decision 4; the order status writer voids on cancel or return before delivery; a scheduled job moves delivered orders to `payable` after `affiliate_hold_days`. Sandbox test orders earn nothing. Tests: one obligation per order under concurrent submits; no attribution without active membership; void and payable transitions at the exact boundary; store A cannot read or change store B's memberships or obligations; the seller's `order_financials` proceeds are identical with and without attribution. Migration proven on a populated copy of the dev database. Mutation checks: attribute without membership, release before delivery, and deduct commission from proceeds; a named test fails for each.
 
 ### T-109 — Affiliate payment records, shared statement and arrears
-- Status: Built 2026-11-25 on branch `task/t109-affiliate-payments` (on the unmerged T-108 branch at `d2ea2fb`; migration `0029`); review and CI pending. Independent review CHANGES REQUIRED handled in a follow-up commit (D-39 review follow-up: M-1 sum check per item, net arrears, A to F); re-review and CI pending. Release gate: the programme terms and the affiliate notice are version 1 DRAFT; production use needs owner-approved copy as a non-draft version (like T-116's adviser gate). Decisions D-39 (owner-delegated), evidence, mutations M1–M5 and the populated-copy proof in [`docs/tracks/t109-affiliate-payments.md`](tracks/t109-affiliate-payments.md)
+- Status: Done (2026-11-30; squash-merged to `main` as `bb0f3af` through pull request #33 after a merge of `main` `b54a496` that changed only records files; CI run 46370240623 green: DB 88 files / 1625 tests, E2E 309 passed / 6 skipped, image ok; independent review CHANGES REQUIRED, every finding fixed, confirmation review APPROVE; owner-delegated decisions D-39; mutations M1–M5 and the populated-copy proof in [`docs/tracks/t109-affiliate-payments.md`](tracks/t109-affiliate-payments.md)). Release gate: the programme terms and the affiliate notice are version 1 DRAFT; production use needs owner-approved copy as a non-draft version. Local only
 - Primary requirement: PR-28
 - Constraints: ADR-0015 decisions 5 to 9; no provider call, no money movement; affiliate bank details shown only to the paying store's finance role (D-31)
 - Dependencies: T-108
