@@ -1,11 +1,11 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { auditLog, product } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { pgCode } from "../ops/capabilities.ts";
-import { affiliateBlock, affiliateOffer, affiliatePolicy, affiliateSellerPolicy, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
+import { affiliateBlock, affiliateOffer, affiliatePolicy, affiliateProgrammeFreeze, affiliateSellerPolicy, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
 import { programmeTermsAccepted } from "./terms.ts";
 
 // The seller's own side of the programme (T-52 slice 1; IAM-3): the store policy (closed by default, no invented rate), per-product opt-in with an optional
@@ -39,6 +39,10 @@ export type SellerAffiliateSettings = {
   revision: number;
   /** The programme's current bounds (the seller cannot set a rate outside them). */
   bounds: { minRateBps: number; maxRateBps: number };
+  /** T-110: has this store accepted the CURRENT programme-terms version (needed before the programme is switched on)? */
+  termsAccepted: boolean;
+  /** T-110 (D-39 item 9): since when the Owner console froze this store's programme (no new member, no attribution), or null. */
+  frozenSince: Date | null;
 };
 
 export async function affiliateSettings(scope: SellerScope): Promise<SellerAffiliateSettings> {
@@ -46,7 +50,17 @@ export async function affiliateSettings(scope: SellerScope): Promise<SellerAffil
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const [row] = await tx.select().from(affiliateSellerPolicy).where(eq(affiliateSellerPolicy.storeId, scope.storeId));
     const [bounds] = await tx.select({ minRateBps: affiliatePolicy.minRateBps, maxRateBps: affiliatePolicy.maxRateBps }).from(affiliatePolicy);
-    return { participation: row?.participation ?? "closed", defaultRateBps: row?.defaultRateBps ?? null, autoApprove: row?.autoApprove ?? false, revision: row?.revision ?? 0, bounds: bounds! };
+    const f = affiliateProgrammeFreeze;
+    const [freeze] = await tx.select({ at: f.frozenAt }).from(f).where(and(eq(f.storeId, scope.storeId), isNull(f.liftedAt)));
+    return {
+      participation: row?.participation ?? "closed",
+      defaultRateBps: row?.defaultRateBps ?? null,
+      autoApprove: row?.autoApprove ?? false,
+      revision: row?.revision ?? 0,
+      bounds: bounds!,
+      termsAccepted: await programmeTermsAccepted(tx, scope.storeId),
+      frozenSince: freeze?.at ?? null,
+    };
   });
 }
 

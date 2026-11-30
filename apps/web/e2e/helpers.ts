@@ -45,13 +45,16 @@ async function watchCsp(page: Page) {
   await page.evaluate(recordCsp); // the current one
 }
 
-export async function evidence(page: Page, info: TestInfo, step: string) {
+/** `folder` (default `m1`) is the sub-folder of docs/evidence, e.g. `t110` for a task's own evidence. */
+export async function evidence(page: Page, info: TestInfo, step: string, folder = "m1") {
   await watchCsp(page);
   const violations = await page.evaluate(() => (window as unknown as { __blCsp?: string[] }).__blCsp ?? []);
   expect(violations, `${step}: CSP violations`).toEqual([]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${step}: horizontal overflow`).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: `${dir}${info.project.name}-${step}.png`, fullPage: true });
+  const target = folder === "m1" ? dir : resolve(dir, "..", folder) + "/";
+  mkdirSync(target, { recursive: true });
+  await page.screenshot({ path: `${target}${info.project.name}-${step}.png`, fullPage: true });
 }
 
 // ---------------------------------------------------------------------------
