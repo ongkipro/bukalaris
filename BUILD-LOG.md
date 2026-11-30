@@ -944,3 +944,9 @@ dummy content.
 - Services `affiliate/payments.ts`, `affiliate/terms.ts`, `ops/affiliate-arrears.ts`; terms acceptance before opening a programme, notice version on applying. Registry +8 tables / +14 definer functions, T-59 GRANT block +9 lines.
 - Evidence and verification: `docs/tracks/t109-affiliate-payments.md`.
 - Review follow-up (independent review of `bcacdd9`, CHANGES REQUIRED; decisions owner-delegated, D-39 "Review follow-up"): M-1 sum check also per item row (constraint trigger) and an exact same-transaction rule (`xmin` = current transaction id); A net arrears (overdue AND payable + open corrections > 0; queue shows corrections and net); B payment recording allowed while billing is read-only; C/D payee bank-detail visibility; E draft terms as a release gate; F freeze and approval serialise on the programme row; nits (owner-only recorder, no correction on a reversed payment, docs). `0029` revised in place (unmerged). Mutations M1–M5, populated-copy proof redone; counts in the track report.
+
+## Merge of 2026-11-30 (T-123 checkout2 window, T-109)
+
+- #32 T-123 `checkout2.spec.ts:150` rate-window fix (spec only) and the T-108 merge records, squash-merged as `b54a496`.
+- #33 T-109 affiliate payment records, shared statement, arrears and the frozen programme, squash-merged as `bb0f3af`: migration `0029`. The branch was built on the T-108 branch before its squash merge; `main` was merged in (no rebase, no force push) and the non-records diff stayed byte-identical (same `git diff` hash before and after). Local after the merge: `map:check`, lint, typecheck clean. CI run 46370240623: DB 88 files / 1625 tests, E2E 309 passed / 6 skipped, image ok. T-109 is Done; next T-110.
+- Merged worktrees removed with `git worktree remove` (no force; each clean, its pull request merged); local branches kept.
