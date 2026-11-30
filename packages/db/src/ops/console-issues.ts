@@ -187,6 +187,6 @@ export async function exportIssues(op: OperatorScope, raw: unknown, format: "csv
 /** Titles are taken from the same registry as ARCH-5 routes; detail-only pages have explicit names, never a guessed path label. */
 export function issuePageIdentity(pageId: string) {
   const detail: Record<string, string> = { "SA-03": "Detail toko", "SA-06": "Detail log", "SA-10": "Detail invoice", "SA-16": "Verifikasi toko", "SA-17": "Buku besar toko", "SA-24": "Detail akun" };
-  const task: Record<string, string> = { "SA-02": "T-62", "SA-03": "T-63", "SA-05": "T-23", "SA-06": "T-23", "SA-07": "T-48", "SA-08": "T-37", "SA-09": "T-50", "SA-10": "T-50", "SA-16": "T-63", "SA-17": "T-37", "SA-18": "T-63", "SA-20": "T-63", "SA-23": "T-63", "SA-24": "T-63", "SA-26": "T-37", "SA-36": "T-68", "SA-38": "T-63", "SA-39": "T-63", "SA-50": "T-68", "SA-53": "T-37" };
+  const task: Record<string, string> = { "SA-02": "T-62", "SA-03": "T-63", "SA-05": "T-23", "SA-06": "T-23", "SA-07": "T-48", "SA-08": "T-37", "SA-09": "T-50", "SA-10": "T-50", "SA-16": "T-63", "SA-17": "T-37", "SA-18": "T-63", "SA-20": "T-63", "SA-23": "T-63", "SA-24": "T-63", "SA-26": "T-37", "SA-36": "T-68", "SA-38": "T-63", "SA-39": "T-63", "SA-50": "T-68", "SA-53": "T-37", "SA-55": "T-110" };
   return { title: detail[pageId] ?? CONSOLE_ROUTES.find((r) => r.pageId === pageId && r.label)?.label ?? Object.values(MODULE_MAP).find((r) => r.pageId === pageId)?.label ?? "Tidak terpetakan", task: task[pageId] ?? (pageId.startsWith("SA-") ? "T-62" : "—") };
 }

@@ -93,5 +93,8 @@ describe("route resolution and navigation", () => {
     for (const g of all) expect(g.items.length, g.label).toBeGreaterThan(0);
     expect(all.flatMap((g) => g.items.map((i) => i.href))).not.toContain("/admin/domains");
     expect(all.map((g) => g.label)).toContain("Ringkasan"); // approvals: a four-eyes capability opens it
+    // T-110: the affiliate arrears queue opens the Afiliasi group on its read capability alone; the freeze capability opens nothing by itself.
+    expect(consoleNavigation(["affiliate.arrears.read"])).toEqual([{ label: "Afiliasi", items: [{ href: "/admin/affiliates/arrears", label: "Tunggakan afiliasi" }] }]);
+    expect(consoleNavigation(["affiliate.programme.freeze"])).toEqual([]);
   });
 });

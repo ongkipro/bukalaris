@@ -45,13 +45,16 @@ async function watchCsp(page: Page) {
   await page.evaluate(recordCsp); // the current one
 }
 
-export async function evidence(page: Page, info: TestInfo, step: string) {
+/** Screenshot after the CSP and 320 px overflow checks; `folder` (under docs/evidence/) keeps a task's evidence out of the m1 baseline. */
+export async function evidence(page: Page, info: TestInfo, step: string, folder?: string) {
   await watchCsp(page);
   const violations = await page.evaluate(() => (window as unknown as { __blCsp?: string[] }).__blCsp ?? []);
   expect(violations, `${step}: CSP violations`).toEqual([]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${step}: horizontal overflow`).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: `${dir}${info.project.name}-${step}.png`, fullPage: true });
+  const out = folder ? resolve(dir, "..", folder) + "/" : dir;
+  mkdirSync(out, { recursive: true });
+  await page.screenshot({ path: `${out}${info.project.name}-${step}.png`, fullPage: true });
 }
 
 // ---------------------------------------------------------------------------

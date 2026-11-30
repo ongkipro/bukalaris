@@ -50,6 +50,10 @@ export const LOCAL_SEED_OPERATOR_CAPABILITIES = [
   "billing.read",
   "billing.manage",
   "tax.manage",
+  // T-110: the affiliate arrears queue, the programme freeze and the arrears days (SA-55).
+  "affiliate.arrears.read",
+  "affiliate.programme.freeze",
+  "affiliate.policy.manage",
   ...BOOTSTRAP_CAPABILITIES,
 ] as const satisfies readonly PlatformCapability[];
 

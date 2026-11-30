@@ -3,6 +3,7 @@ import { z } from "zod";
 import { affiliatePolicy, affiliateProgrammeFreeze } from "../affiliate/schema-affiliate.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { store } from "../schema.ts";
+import { AFFILIATE_ARREARS_DAYS_DEFAULT } from "../affiliate/settings.ts";
 import { pgCode, requirePlatformCap } from "./capabilities.ts";
 import { consoleMutation } from "./console.ts";
 
@@ -46,6 +47,23 @@ export async function listAffiliateArrears(op: OperatorScope): Promise<ArrearsRo
     overdueCount: Number(r.overdue_n), overdueIdr: Number(r.overdue_idr), payableIdr: Number(r.payable_idr), openCorrectionsIdr: Number(r.corrections_idr), netOwedIdr: Number(r.net_idr),
     oldestPayableAt: new Date(r.oldest as string), frozen: Boolean(r.frozen),
   }));
+}
+
+/** One open freeze (C-A8): the store and the operator's recorded reason. A store stays listed here after it left the arrears queue, so it can be unfrozen. */
+export type FrozenProgramme = { storeId: number; storeSlug: string; storeName: string; reason: string; frozenAt: Date };
+
+/** The console's side panel of the queue (T-110, `affiliate.arrears.read`): the configured arrears days and every open freeze, the oldest first. */
+export async function affiliateFreezeState(op: OperatorScope): Promise<{ arrearsDays: number; frozen: FrozenProgramme[] }> {
+  await requirePlatformCap(op, "affiliate.arrears.read");
+  const [policy] = await op.exec.select({ days: affiliatePolicy.arrearsDays }).from(affiliatePolicy).where(eq(affiliatePolicy.id, 1));
+  const f = affiliateProgrammeFreeze;
+  const frozen = await op.exec
+    .select({ storeId: f.storeId, storeSlug: store.slug, storeName: store.name, reason: f.reason, frozenAt: f.frozenAt })
+    .from(f)
+    .innerJoin(store, eq(store.id, f.storeId))
+    .where(isNull(f.liftedAt))
+    .orderBy(f.frozenAt, f.storeId);
+  return { arrearsDays: policy?.days ?? AFFILIATE_ARREARS_DAYS_DEFAULT, frozen };
 }
 
 const freezeInput = z.strictObject({ storeId: z.number().int().positive().safe(), reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(300) });

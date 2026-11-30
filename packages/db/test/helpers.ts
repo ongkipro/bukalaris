@@ -10,7 +10,7 @@ import { platformOperator, store, user } from "../src/schema.ts";
 import { operatorScope, sellerContext, storefrontScope, type SellerScope } from "../src/platform/scoped.ts";
 import { setPickupArea } from "../src/shipping/shipping.ts";
 import { grantAsSystem } from "../src/ops/capabilities-grants.ts";
-import { AFFILIATE_ATTRIBUTION_WINDOW_DAYS_DEFAULT, AFFILIATE_HOLD_DAYS_DEFAULT, AFFILIATE_MAX_RATE_BPS_DEFAULT, AFFILIATE_MIN_RATE_BPS_DEFAULT } from "../src/affiliate/settings.ts";
+import { AFFILIATE_ARREARS_DAYS_DEFAULT, AFFILIATE_ATTRIBUTION_WINDOW_DAYS_DEFAULT, AFFILIATE_HOLD_DAYS_DEFAULT, AFFILIATE_MAX_RATE_BPS_DEFAULT, AFFILIATE_MIN_RATE_BPS_DEFAULT } from "../src/affiliate/settings.ts";
 import type { PlatformCapability } from "../src/ops/schema-ops.ts";
 
 try {
@@ -39,7 +39,7 @@ beforeEach(async () => {
   // T-48: policy is a four-eyes singleton (its guard refuses a direct write), the partner budget and dispatch leases are process-wide counters.
   await admin.execute(`alter table shipping_control disable trigger shipping_policy_guard; update shipping_control set prefer_partner = false, discount_idr = 0, discount_bps = 0, revision = 0, approval_request_id = null, updated_by = null; alter table shipping_control enable trigger shipping_policy_guard; truncate shipping_margin_rule, cashback_rule, shipping_partner_budget, shipping_dispatch_lease restart identity`);
   // T-52: the programme limits are a singleton row that tests change; every test starts from the named defaults (the truncate above clears every affiliate row through the foreign keys).
-  await admin.execute(`update affiliate_policy set min_rate_bps = ${AFFILIATE_MIN_RATE_BPS_DEFAULT}, max_rate_bps = ${AFFILIATE_MAX_RATE_BPS_DEFAULT}, attribution_window_days = ${AFFILIATE_ATTRIBUTION_WINDOW_DAYS_DEFAULT}, hold_days = ${AFFILIATE_HOLD_DAYS_DEFAULT}`);
+  await admin.execute(`update affiliate_policy set min_rate_bps = ${AFFILIATE_MIN_RATE_BPS_DEFAULT}, max_rate_bps = ${AFFILIATE_MAX_RATE_BPS_DEFAULT}, attribution_window_days = ${AFFILIATE_ATTRIBUTION_WINDOW_DAYS_DEFAULT}, hold_days = ${AFFILIATE_HOLD_DAYS_DEFAULT}, arrears_days = ${AFFILIATE_ARREARS_DAYS_DEFAULT}`);
   // The fake courier fixture (the COD-capable JNE) is data that T-48 tests edit: every test starts from the seeded values.
   await admin.execute(`update courier_service_policy set cod_allowed = true, return_free = true, return_free_evidence_ref = 'fixture:fake-adapter', status = 'active', updated_by = 'fixture:local-seed' where courier_code = 'JNE'; delete from courier_service_policy where courier_code not in ('JNE', 'SPX')`);
   // T-116: seller terms start at seeded draft version 1 with no adviser review; reset any version/review written by a test.
