@@ -2,72 +2,70 @@
 
 ## Experience direction
 
-Direction change 2026-11-14 (D-27 to D-30; accepted decisions, no screen built):
-screen contracts written before that date describe the platform-managed model.
-The following are the targets, and T-101 follow-up work rewrites the affected
-contracts when each task starts:
+Direction change 2026-11-14 (D-27 to D-39; implemented locally on `main` across
+T-102 to T-117 with fake provider adapters, nothing deployed): screen contracts
+written before that date describe the legacy `platform_held` model. The following
+are the active targets (implemented in the screens listed below and in ARCH-5):
 
 - **Seller shipping and payment settings (ADR-0013):** connect, replace, check
-  and remove the store's own Mengantar and AutoLaris account; choose `sandbox`
+  and remove the store's own Mengantar and AutoLaris account (`SC-32`, `SC-34`); choose `sandbox`
   or `production`; a key is never shown again after saving; courier on/off, COD
-  per courier, COD-blocked provinces, payment-channel exclusions and the two
-  fee bearers. Seller screens name Mengantar and AutoLaris. Balance and payout
-  screens are hidden for a store on seller-owned accounts.
+  per courier, COD-blocked provinces (`SC-22`), payment-channel exclusions and the two
+  fee bearers (`SC-32`). Seller screens name Mengantar and AutoLaris. Balance and payout
+  screens are hidden for a store on seller-owned accounts (`SC-25`).
 - **Storefront and checkout (ADR-0014, ADR-0016):** checkout, confirmation and
-  order status on the store host; a digital-only order shows no address, courier
-  or shipping block and asks for e-mail; COD is absent when the cart has a
-  digital line; the order-status page lists each access link of an active grant
-  with its label and destination host, plus the access note, and shows nothing
+  order status on the store host (`T-103`); a digital-only order shows no address, courier
+  or shipping block and asks for e-mail (`T-111`); COD is absent when the cart has a
+  digital line; the order-status page (`SF-11`) lists each access link of an active grant
+  with its label and destination host, plus the access note (`T-112`), and shows nothing
   for an expired or revoked grant. There is no download count or remaining
-  limit (ADR-0016 decisions 14 and 17; corrected 2026-11-15, the earlier wording
-  described the upload draft of that ADR).
+  limit (ADR-0016 decisions 14 and 17).
 - **Seller affiliates (ADR-0015):** programme switch and terms, rates,
-  applicants, members, statement, record a payment with proof. The affiliate
-  portal shows memberships and one statement across stores, with the notice that
-  the seller pays. This replaces the sentence below that excludes a
-  seller-owned affiliate screen.
-- **Seller products (ADR-0016):** product kind, access links (seller-hosted,
-  for example Google Drive), access note, optional stock counting; extend and
-  revoke on the order. No upload. A signed-in member area is a later stage.
+  applicants, members, statement, record a payment with typed bank transaction
+  data (no file upload, D-32 C-A2) (`SC-30`, T-110). The affiliate
+  portal (`AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11`, T-110) shows memberships,
+  store links/codes and one statement across stores, with the notice that
+  the seller pays.
+- **Seller products (ADR-0016):** product kind (`physical`/`digital`, T-111), access links (seller-hosted,
+  for example Google Drive), access note, optional stock counting (`SC-03`, T-112); extend and
+  revoke on the order (`SC-13`, T-112). No upload. A signed-in member area is a later stage (T-119).
 - **Seller orders, SC-12/SC-13 (ADR-0013 sections 6 and 7, ADR-0016):** booking
   is a seller action on the order (drop-off or scheduled pickup) on the store's
-  own Mengantar key, one booking at a time per store. An unknown provider
+  own Mengantar key, one booking at a time per store (`T-105`, `T-115`). An unknown provider
   outcome blocks every further booking attempt until a person releases the
   order or links the shipment the provider accepted. A prepaid parcel accepted
   without a waybill because the courier balance was short is shown with the
-  action to take. The seller can confirm a payment by hand, record a refund
-  made outside Bukalaris, and extend or revoke a digital grant. An order with
+  action to take. The seller can confirm a payment by hand (`SC-33` / `SC-13`, T-106/T-113), record a refund
+  made outside Bukalaris (`T-107`), and extend or revoke a digital grant (`T-112`). An order with
   no physical line has no booking section and completes when paid. A sandbox
   order is marked as a test order. The Q-17 notice for COD no longer applies to
   a `seller_owned` store.
 - **Buyer order status, SF-11 (ADR-0013, ADR-0014, ADR-0016):** served on the
-  store's primary host. It shows a retry when a payment instruction failed or
-  expired, the seller's bank accounts and exact total for a bank-transfer
-  order, the refund the seller recorded, and the access links and access note
-  of active grants. No shipping block for an order without a parcel.
+  store's primary host (`T-103`). It shows a retry when a payment instruction failed or
+  expired (`T-106`), the seller's bank accounts, exact total and proof upload for a bank-transfer
+  order (`T-113`), the refund the seller recorded (`T-107`), and the access links and access note
+  of active grants (`T-112`). No shipping block for an order without a parcel.
 
-Target screens that have no contract in this document yet. Each is listed here
-only; its fields, states and ARCH-5 id are written by the task named, not
-before:
+Screens delivered under D-27 to D-39 (all implemented locally on `main`; full locators in ARCH-5):
 
-| Target screen | Decision | What it must do (from the ADR) | Contract |
+| Screen | Decision | What it does (from the ADR) | Status / ARCH-5 |
 |---|---|---|---|
-| Seller provider accounts (Mengantar, AutoLaris) | D-27, ADR-0013 decisions 5 to 11 | Connect, replace (an empty field keeps the stored key), remove (explicit action) and "check now"; `sandbox` or `production` environment, no URL field; shows only connected state, masked hint and last successful check; needs `integrations.manage` and a fresh step-up | contract written in T-104 |
-| Seller courier, COD and province filters | D-27, ADR-0013 section 4 | Courier on/off, COD per courier, COD-blocked provinces (suggested list the seller confirms), COD on/off, `cod_fee_bearer` | contract written in T-105 |
-| Seller payment channels and manual payment confirmation | D-27, ADR-0013 sections 4 to 6 | AutoLaris on/off, per-channel exclusion, `payment_fee_bearer`; confirm a payment by hand with a reason and evidence, one append-only record per attempt; payment anomaly notice | T-106: SC-32 gains the "Pengaturan pembayaran" form (switch, one checkbox per channel of the current fee schedule, locked channels shown disabled, fee bearer radio; owner, `integrations.manage`; applies to new orders only). SC-33 `/seller/payments/transactions` (owner, `finance.confirm_payment`): one card per attempt on the store's own account, newest first, with order link, attempt number, channel, sandbox badge, state badge (lunas, dikonfirmasi manual, gagal, sedang diperiksa, menunggu, kedaluwarsa), amounts right-aligned with tabular numerals, WIB times, anomaly alerts (second settled attempt, paid after close) with the seller's action, "Cek status sekarang" (RL-PAY-RECHECK; queues a pull, never changes state) and a collapsed manual-confirmation form (reason 5 to 500, evidence 3 to 500, ConfirmSubmit) replaced by the permanent record once used. Buyer side (checkout confirmation and `/o/<token>`): sandbox test-order note, "Saya sudah bayar, cek status" while an instruction is valid, "Buat tagihan baru" once it failed or expired; the old attempt stays payable |
-| Seller bank accounts for bank transfer | D-31, ADR-0013 section 10 | Up to five destination accounts (bank, number, holder name); `integrations.manage` and a fresh step-up; method on/off | contract written in T-113 |
-| Seller access links and grant actions | D-30, ADR-0016 decisions 3, 15 to 17 | Access links (label and `https` link) and access note on the product; extend and revoke a grant on the order, audited; plain statement that sharing permissions stay on the seller's host | contract written in T-112 |
-| Seller affiliate membership approval | D-29, ADR-0015 decisions 1, 2 and 8 | Programme switch with terms acceptance, default rate and per-product override, applicants and members with approve, reject and suspend, optional auto-approval | contract written in T-110 |
-| Affiliate payment record with proof | D-29, ADR-0015 decision 5 | One payment for one affiliate: amount, date, method, covered commissions, proof; immutable, corrected by a reversing record | contract written in T-110 |
-| Shared affiliate statement (Seller Admin and affiliate portal) | D-29, ADR-0015 decisions 6 and 8 | Same per-store figures on both sides: `pending`, `payable`, `paid`, `confirmed`, `disputed`, age of the oldest `payable` item; affiliate confirms or disputes; notice that the seller pays | contract written in T-110 |
-| Owner console arrears queue and programme freeze | D-29, ADR-0015 decision 7 | Stores with `payable` commissions older than `affiliate_arrears_days`; freeze and unfreeze a store's programme | contract written in T-110 |
-| Owner console provider settings | D-27, ADR-0013 decisions 19 and 34, section 4 | Locked payment channels, versioned provider fee rates, per-provider switch for production calls on seller keys | T-106 built the services only (`payments/seller.ts`: `paymentPlatformSettings` with `providers.read`; `setPaymentChannelLock`, `publishPaymentFeeRates` (a new append-only version), `recordAutoLarisSandboxPass`, and production ON in two steps: `requestAutoLarisProduction` (needs the recorded sandbox pass) → approval by a second operator (`decideApproval`, four-eyes action `providers.production_on`) → `setAutoLarisProduction({ enabled: true, approvalId })`, whose approval is bound to that pass and the switch revision; OFF is one operator. All with `providers.manage`, through `consoleMutation` with a reason and an audit row). No Owner console page: `(operator)/**` is outside the T-106 Allowed Paths; the screen (and the Mengantar switch of T-105) is a follow-up |
+| Seller provider accounts (Mengantar, AutoLaris) | D-27, ADR-0013 decisions 5 to 11 | Connect, replace (empty field keeps key), remove (explicit action) and "check now"; `sandbox` or `production` environment, no URL field; shows connected state, masked hint and last check; `integrations.manage` + fresh step-up; seller terms acceptance (`T-116`) | Implemented locally: `SC-32` (`/seller/payments`, T-104/T-116), `SC-34` (`/seller/shipping/account`, T-115) |
+| Seller courier, COD and province filters | D-27, ADR-0013 section 4 | Courier on/off, COD per courier, COD-blocked provinces (suggested list the seller confirms), COD on/off, `cod_fee_bearer` | Implemented locally: `SC-22` (`/seller/shipping`, T-105) |
+| Seller payment channels and manual payment confirmation | D-27, ADR-0013 sections 4 to 6 | AutoLaris on/off, per-channel exclusion, `payment_fee_bearer`; confirm a payment by hand with reason and evidence, one append-only record per attempt; payment anomaly notice | Implemented locally: `SC-32` "Pengaturan pembayaran" + `SC-33` `/seller/payments/transactions` (T-106) |
+| Seller bank accounts for bank transfer | D-31, D-32, ADR-0013 section 10 | Up to five destination accounts (bank, number, holder name); `integrations.manage` + fresh step-up; method on/off; buyer proof upload on `SF-11` (`RL-PROOF-UPLOAD`), seller confirmation/rejection on `SC-13` | Implemented locally: `SC-32`, `SC-13`, `SF-11` (T-113) |
+| Seller access links and grant actions | D-30, ADR-0016 decisions 3, 15 to 17 | Access links (label and `https` link) and access note on product; extend and revoke grant on order, audited; plain statement that sharing permissions stay on seller's host | Implemented locally: `SC-03`, `SC-13`, `SF-11` (T-111, T-112) |
+| Seller affiliate membership approval, payment record & shared statement | D-29, D-32, ADR-0015 decisions 1, 2, 5, 6, 8 | Programme switch with terms acceptance, default rate + per-product override, applicants & members (approve/reject/suspend, optional auto-approval), record immutable payment with typed bank transaction data (no file upload), reversals/corrections, shared statement | Implemented locally: `SC-30` (`/seller/affiliates`, `/seller/affiliates/[affiliateId]`, T-110) |
+| Affiliate portal (register, login, statement, links, bank) | D-29, ADR-0015 decisions 1, 6, 8, 9 | Separate affiliate surface (`AF-09`, `AF-11`), store memberships & shared statement (`AF-01`, confirm/dispute payments, notice that seller pays), store links/codes (`AF-03`), own bank details with TOTP step-up (`AF-06`) | Implemented locally: `AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11` (T-110) |
+| Owner console arrears queue and programme freeze | D-29, ADR-0015 decision 7 | Stores with `payable` commissions older than `affiliate_arrears_days`; freeze and unfreeze a store's programme; arrears-days policy | Implemented locally: `SA-55` (`/admin/affiliates/arrears`, T-110) |
+| Owner console provider settings | D-27, ADR-0013 decisions 19 and 34, section 4 | Locked payment channels, versioned provider fee rates, per-provider switch for production calls on seller keys | Mengantar switch implemented in `SA-07` (T-105); AutoLaris services (`paymentPlatformSettings`, `setPaymentChannelLock`, `publishPaymentFeeRates`, `recordAutoLarisSandboxPass`, `requestAutoLarisProduction`, `setAutoLarisProduction`) implemented in `payments/seller.ts` (T-106, four-eyes `providers.production_on`); dedicated AutoLaris Owner screen follow-up |
 
 Chain A comprises Owner console governance, Seller Admin store operations and
-Storefront single-store purchase. Chain B adds the separate affiliate portal and
-affiliate storefront (PR-28/PR-29), not a seller-owned affiliate screen. Navigation
-follows these jobs, not copied menus or generic cards. New contracts remain
-Proposed until implemented and verified; no new screen below is M2 evidence.
+Storefront single-store purchase. Chain B adds Seller Admin store affiliate
+management (`SC-30`), the separate Affiliate portal (`AF-01`/`AF-03`/`AF-06`/`AF-09`/`AF-11`)
+and Owner console arrears/freeze (`SA-55`) (PR-28, implemented locally in T-110);
+the cross-store affiliate storefront (`PR-29`, `AF-07`/`AF-08`, T-55) is deferred.
+Navigation follows these jobs, not copied menus or generic cards.
 
 ## Journey contract
 
@@ -85,7 +83,7 @@ journey IDs below own Bukalaris scope and acceptance.
 | Operator governs a tenant | Tenant queue/detail, reasoned transition and audit context | Platform capability is enforced server-side; Log System exposes only permitted, redacted information |
 | Buyer manages a global account (Proposed) | Registration-free checkout association; separate passwordless proof then cross-seller history/profile/address book at `buyer.bukalaris.com` | Typed contact is not authentication; no prefill/account-existence leak before proof, no automatic account merge (PR-7, UX-21, ADR-0010) |
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** a native storefront (`<store-slug>.bukalaris.id`) or a verified custom domain serves its own cart, checkout, confirmation and order status on the store host. Only an independent (external) storefront hands off to the hosted checkout on `checkout.bukalaris.com` (PR-16). The "Buyer completes a purchase" row above describes the earlier model. Not implemented (T-102, T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** implemented locally on `main` (T-102, T-103). A native storefront (`<store-slug>.bukalaris.id`) or a verified custom domain serves its own cart, checkout, confirmation and order status on the store host. Only an independent (external) storefront hands off to the hosted checkout on `checkout.bukalaris.com` (PR-16).
 
 Proposal: Refine each initial journey with a narrow and wide fixture plus
 loading, empty, failure, denied, stale/conflict and success variants where
@@ -118,7 +116,7 @@ Some requirements are carried by screens that sit under another contract. This t
 | PR-21 order notifications | SF-11 buyer order status page and the order e-mails; no seller screen |
 | PR-22 seller dashboard | SC-01 (Implemented screens table below) |
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** PR-5 is carried by the seller provider-account, filter and payment screens listed under "Experience direction" (contracts written in T-104 to T-106), and by SF-07/SF-08 and SC-13 on the store's own keys. The money screens UX-14 and UX-17 apply only to platform-held money. The PR-5 row above describes the earlier model. Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013):** implemented locally on `main` (T-104 to T-107, T-113, T-115). PR-5 is carried by `SC-32`, `SC-33`, `SC-34`, `SC-22`, `SC-13` and `SF-07`/`SF-08`/`SF-11` on the store's own keys. The money screens UX-14 and UX-17 apply only to legacy `platform_held` money.
 
 ## Screen inventory
 
@@ -131,22 +129,20 @@ Some requirements are carried by screens that sit under another contract. This t
 | Buyer account portal (`buyer.bukalaris.com`, Proposed) | Passwordless sign-in, cross-seller own orders/tracking, profile, address book | Verified buyer scope, no unverified checkout prefill or affiliate access; UX-21 |
 | Affiliate portal / affiliate storefront (Chain B, Proposed) | Separate sign-in, cross-store eligible catalog, links, aggregate outcomes, wallet/payouts, own storefront | Platform-owned affiliate scope, no buyer-identifying data; UX-19/UX-20 |
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** checkout and confirmation are served on the store host for native storefronts and custom domains; the "Hosted Checkout" row applies only to the hand-off from an independent storefront. The layout stays platform-owned. The text above describes the earlier model. Not implemented (T-102, T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** implemented locally on `main` (T-102, T-103). Checkout and confirmation are served on the store host for native storefronts and custom domains; the "Hosted Checkout" row applies only to the hand-off from an independent storefront. The layout stays platform-owned.
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** the affiliate portal shows store memberships, links and codes per store and one statement across stores; it has no wallet and no payout screen. The affiliate storefront and cross-store discovery are deferred (T-55 not scheduled). Seller Admin gains affiliate screens. The "Affiliate portal" row above describes the earlier model. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015):** implemented locally on `main` (T-108 to T-110). The affiliate portal (`AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11`) shows store memberships, links and codes per store, bank details and one shared statement across stores; it has no wallet and no payout screen. The affiliate storefront and cross-store discovery are deferred (T-55 not scheduled). Seller Admin has store affiliate management (`SC-30`).
 
-> **Direction change (D-30, 2026-11-14, ADR-0016):** Seller CMS products have a kind (`physical` or `digital`) and digital products carry access links; the storefront labels digital products. Not implemented (T-111, T-112).
+> **Direction change (D-30, 2026-11-14, ADR-0016):** implemented locally on `main` (T-111, T-112). Seller CMS products have a kind (`physical` or `digital`) and digital products carry access links and an access note; the storefront labels digital products.
 
-### Implemented screens (checked against `main`, 2026-10-07)
+### Implemented screens (checked against `main`, 2026-12-01)
 
-Routes as served by the single Next.js app (DECISIONS D-2); contracts above
-and below are unchanged. Interface copy is Bahasa Indonesia with shared status
-labels (`apps/web/src/lib/status.ts`). Browser evidence is captured at 320px
-and desktop by `apps/web/e2e/*.spec.ts` into `docs/evidence/m1/` (T-28 ui pass:
-skip link, `aria-current` navigation, pending submit state, confirm dialogs on
-destructive actions, empty/loading/error states). Full locators: ARCH-5.
-
-> **Direction change (D-27 to D-30, 2026-11-14, ADR-0013 to ADR-0016):** this table records the code as built on the platform-managed, physical-only, single-root model and is not edited until code changes. Rows SA-07, SC-02/SC-03/SC-17, SC-12/SC-13, SC-22, SF-01..SF-08 and SF-11 change with their tasks. Not implemented (T-102 to T-113).
+Routes as served by the single Next.js app (DECISIONS D-2); interface copy is
+Bahasa Indonesia with shared status labels (`apps/web/src/lib/status.ts`). Browser
+evidence is captured at 320px and desktop by `apps/web/e2e/*.spec.ts` into
+`docs/evidence/m1/`. Full route/action/service/test locators live in
+[04-SYSTEM-ARCHITECTURE.md](04-SYSTEM-ARCHITECTURE.md) ARCH-5 (118 route files,
+140 current rows, 133 Implemented).
 
 | Pages | Route on `main` | State evidence | Not yet |
 |---|---|---|---|
@@ -155,30 +151,35 @@ destructive actions, empty/loading/error states). Full locators: ARCH-5.
 | AU-03 store selection | header switcher in `/seller` shell (no page) | multi-store seed account; suspended-store fallback | — |
 | AU-04 invitation | `/invite/[token]` (invalid / expired / revoked / used / pending; signed-in match or new account) | `e2e/accounts.spec.ts` | — |
 | AU-05 security / MFA | `/account/security` (enrol TOTP, backup codes; operators redirected here before `/admin`) | `e2e/accounts.spec.ts` | QR code, disable/regenerate UI |
-| SA-02 store list | `/admin` (suspend/reactivate with reason, confirm dialog) | `e2e/super-admin.spec.ts`, `e2e/ui.spec.ts` | separate overview (SA-01 retired) |
-| SA-03 store detail / create | `/admin/stores/[id]`, `/admin/stores/new` | `e2e/content.spec.ts`, `e2e/ui.spec.ts` | — |
-| SA-05 / SA-06 Log System | `/admin/logs`, `/admin/logs/[id]` (text-labelled nav entry; filters; detail with related events and map link; "Kesegaran tidak tersedia" when empty) | denied seller/operator without grant, DB outage (`e2e/ops.spec.ts`) | stale/partial source states, export |
-| SA-07 shipping margin | `/admin/shipping` (preview of the fee, audit list; T-105: "Panggilan produksi pada akun Mengantar milik penjual": state badge, recorded sandbox pass with its note, "Catat uji sandbox" form, open/close switch with a required reason, refused with "Catat dulu uji sandbox" before a pass) | `e2e/shipping.spec.ts`, `e2e/t105.spec.ts` | — |
-| SC-01 overview | `/seller` dashboard (period switcher today / 7 / 30 days WIB, KPI tiles, COD work queue linking to awaiting orders, top products, funnel; explicit empty state; T-117: owner-only "Persiapan toko" checklist card above the KPIs — one row per setup step (Selesai / Belum / Disarankan), the steps read the T-104/T-113/T-115/T-116 readiness functions and link to their screens, what each open step still locks, and a "Bisa diaktifkan sekarang" summary; hidden once every required step is done, a still-open webhook leaves one small note; staff see nothing) | empty store, keyboard period switch, staff access (`e2e/dashboard.spec.ts`), empty-store checklist to first activated digital product (`e2e/t117.spec.ts`) | custom date range |
-| SC-02 / SC-03 / SC-17 products | `/seller/products`, `/seller/products/[id]`, `/seller/products/new` (catalog id with copy button, slug, storefront URL, images, change history; existing variant stock is read-only with a keyboard-accessible Inventaris link; creation accepts initial stock, T-80) | stale editor versus checkout and audited inventory link (`e2e/catalog.spec.ts`), keyboard-only create (`e2e/ui.spec.ts`), cross-store 404, slug rename 308 (`e2e/catalog.spec.ts`) | publish as separate action (status field instead), duplicate, revision conflicts |
+| SA-14 / SA-02 / SA-03 Owner overview & stores | `/admin` (overview), `/admin/stores`, `/admin/stores/[id]`, `/admin/stores/new`, `/admin/stores/[id]/verification` (`SA-16`), `/admin/stores/[id]/ledger` (`SA-17`), `/admin/risk` (`SA-18`) | `e2e/super-admin.spec.ts`, `e2e/content.spec.ts`, `e2e/t62.spec.ts`, `e2e/ui.spec.ts` | — |
+| SA-05 / SA-06 Log System | `/admin/logs`, `/admin/logs/[id]` (filters, detail with related events and map link) | denied seller/operator without grant, DB outage (`e2e/ops.spec.ts`) | stale/partial source states, export |
+| SA-07 shipping & Mengantar production switch | `/admin/shipping` (T-105 Mengantar sandbox pass & production switch; legacy T-34/T-48 margin/Partner rules unused for `seller_owned` stores) | `e2e/shipping.spec.ts`, `e2e/t48.spec.ts`, `e2e/t105.spec.ts` | AutoLaris Owner screen (services in T-106) |
+| SA-08..SA-10, SA-26, SA-53 Owner billing & legacy money | `/admin/billing` (`SA-09`), `/admin/billing/invoices/[id]` (`SA-10`), `/admin/money` (`SA-26`, platform-held money), legacy `/admin/payouts` (`SA-08`), `/admin/money/cod-reconciliation` (`SA-53`) | `e2e/t50.spec.ts`, `e2e/t37.spec.ts` | — |
+| SA-20, SA-23..SA-24, SA-28, SA-34..SA-39, SA-50 Owner console P1 | `/admin/cases` (`SA-20`), `/admin/accounts` (`SA-23`/`SA-24`), `/admin/approvals` (`SA-28`), `/admin/settings` (`SA-34`/`SA-35`, T-116 seller terms), `/admin/ops` (`SA-36`), `/admin/audit` (`SA-37`), `/admin/staff` (`SA-38`/`SA-39`), `/admin/issues` (`SA-50`) | `e2e/t62.spec.ts`, `e2e/t63.spec.ts`, `e2e/t68.spec.ts`, `e2e/t116.spec.ts` | Phase 2 Compliance (`T-64`), Update Log (`T-69`) |
+| SA-55 Owner affiliate arrears & freeze | `/admin/affiliates/arrears` (arrears queue, freeze/unfreeze store programme, arrears-days setting, T-110) | `e2e/t110.spec.ts` | — |
+| SC-01 overview | `/seller` dashboard (WIB period switcher, KPI tiles, COD queue, top products, funnel; T-117 owner-only "Persiapan toko" setup checklist) | `e2e/dashboard.spec.ts`, `e2e/t117.spec.ts` | custom date range |
+| SC-02 / SC-03 / SC-17 products | `/seller/products`, `/seller/products/[id]`, `/seller/products/new` (catalog id, slug, media, change history, T-80 read-only stock with Inventaris link, T-111 physical/digital kind & optional stock tracking, T-112 access links & access note, T-117 physical activation gate) | `e2e/catalog.spec.ts`, `e2e/ui.spec.ts`, `e2e/t111.spec.ts`, `e2e/t112.spec.ts`, `e2e/t117.spec.ts` | duplicate, revision conflicts |
 | SC-04 inventory | `/seller/inventory` (signed adjustments with reason) | `e2e/orders.spec.ts` | — |
-| SC-05 / SC-06 collections | `/seller/collections`, `/new`, `/[id]` | `e2e/content.spec.ts` | cover image |
-| SC-07 / SC-08 pages | `/seller/pages`, `/new`, `/[id]` (markdown-lite, draft/published) | `e2e/content.spec.ts` | revisions, preview |
+| SC-05..SC-08 collections & pages | `/seller/collections`, `/seller/pages` (`/new`, `/[id]`) | `e2e/content.spec.ts` | cover image, page revisions/preview |
 | SC-09 menus | — (navigation derived from published collections and pages) | — | Planned |
-| SC-10 / SC-11 settings and theme | `/seller/settings` (profile, WhatsApp, theme `responsive` / `mobile`) | staff denied (`e2e/content.spec.ts`) | theme preview before publish |
-| SC-12 / SC-13 orders | `/seller/orders` (status filter, cursor), `/seller/orders/[id]` (allowed actions only; COD confirm/hold/reject with risk reasons; cancel restocks; shipping needs a tracking number; "Pengiriman Mengantar" section: book, retry, refresh status, timeline, Q-17 notice for COD; T-105 for a store on its own account: heading "Pengiriman lewat akun kurir toko", "Cara serah paket" radio (dijemput kurir / antar sendiri) on booking and retry, no Q-17 notice, status "Hasil booking tidak pasti" with a "Tautkan order" form (courier order id, optional resi) and a "Lepaskan booking" form (reason, confirm dialog), rebooking locked until one is used) | `e2e/t105.spec.ts`, `e2e/orders.spec.ts`, `e2e/checkout2.spec.ts`, `e2e/fulfillment.spec.ts` | returns/refunds, restock on returned shipments, real provider booking (writes locked) |
-| SC-14..SC-16 landing pages | `/seller/landing-pages`, `/new`, `/[id]` (settings, typed block cards with up/down/remove, publish/unpublish with confirm), `/[id]/preview` | stale tab refused, other store sees nothing (`e2e/landing.spec.ts`) | drag-and-drop, MCP (T-11, T-20), delete, revision history/restore |
+| SC-10 / SC-11 settings and theme | `/seller/settings` (profile, WhatsApp, theme `responsive` / `mobile`, T-116 seller terms link) | staff denied (`e2e/content.spec.ts`, `e2e/t116.spec.ts`) | theme preview before publish |
+| SC-12 / SC-13 orders | `/seller/orders`, `/seller/orders/[id]` (COD confirm/hold/reject + risk reasons, T-105/T-115 seller-key Mengantar booking, pickup type, unknown-booking release/link, mirrored parcel state, T-107 seller-recorded refund, T-112 digital grant extend/revoke, T-113 bank-transfer proof review & manual confirmation) | `e2e/orders.spec.ts`, `e2e/checkout2.spec.ts`, `e2e/fulfillment.spec.ts`, `e2e/t105.spec.ts`, `e2e/t107.spec.ts`, `e2e/t112.spec.ts`, `e2e/t113.spec.ts`, `e2e/t115.spec.ts` | live provider booking (fake adapter locally) |
+| SC-14..SC-16 landing pages | `/seller/landing-pages`, `/new`, `/[id]`, `/[id]/preview` | `e2e/landing.spec.ts` | drag-and-drop, MCP (T-11, T-20) |
 | SC-18 domains | — | — | Planned (T-15) |
-| SC-19 / SC-20 members | `/seller/members` (roles, remove with confirm, invitations with revoke) | last owner protected, staff read-only (`e2e/ui.spec.ts`, `e2e/accounts.spec.ts`) | member detail page (SC-20 retired) |
+| SC-19 / SC-20 members | `/seller/members` (roles, remove with confirm, invitations with revoke) | `e2e/ui.spec.ts`, `e2e/accounts.spec.ts` | SC-20 retired |
 | SC-21 channels | `/seller/channels` (token shown once, revoke with confirm) | `e2e/channels.spec.ts` | token replacement flow |
-| SC-22 shipping origin | `/seller/shipping` (area search, pickup address; staff view-only; T-105 for a store on its own account: "Akun kurir milik toko" card with "Siap kirim" / "Belum siap" and the missing steps, pickup contact name and phone, "Simpan dan daftarkan alamat" (registered with the account first, nothing changes on a refusal), "Kurir dan COD" (per courier Aktif and COD; a courier never saved is closed; a provider COD refusal shown on the courier), "COD toko" (store switch, fee bearer, COD-blocked provinces with the suggestion marked "disarankan")) | `e2e/shipping.spec.ts`, `e2e/t105.spec.ts` | — |
-| SC-23 marketing | `/seller/marketing` (Meta/TikTok/Google destinations, write-only tokens, health; "Feed katalog": create / regenerate / revoke token, URLs shown once) | staff read-only (`e2e/signals.spec.ts`, `e2e/feeds.spec.ts`) | shell patterns of T-28 |
-| SC-24 buyer data | `/seller/privacy` (search by phone/e-mail, JSON download, redaction with checkbox selection, override + reason for open orders, confirm dialog; T-116: provider-copy redaction limit notice beside the action stating Mengantar/AutoLaris copies are untouched) | open order refused without override, staff read-only (`e2e/privacy.spec.ts`, `e2e/t116.spec.ts`) | shipment data in export/redaction |
-| SF-01..SF-06 storefront | `/s/[store]` or `<slug>.<root>/`, `/collections/[slug]`, `/search`, `/products/[slug]`, `/pages/[slug]`, `/cart` | both themes at 320px, unknown/suspended store 404, two carts coexist (`e2e/content.spec.ts`, `e2e/purchase.spec.ts`) | collection filters/sorting, stale-price review in cart |
-| SF-07 / SF-08 checkout | `/checkout?store=` (area search → courier options → recipient, optional e-mail, payment → submit; works without JS; T-105 for a store on its own account: only the seller's enabled couriers at the public rate, COD only where every filter allows it, a changed price or courier refused at submit with the new list; T-116: payee notice naming the store), `/checkout/confirmation` (T-116: payee notice naming the store) | tampered total ignored, no pickup area, no-COD area, rate limit message (`e2e/purchase.spec.ts`, `e2e/checkout2.spec.ts`, `e2e/t105.spec.ts`, `e2e/t116.spec.ts`) | changed-quote review step, payment provider states (AutoLaris fake) |
-| SF-09 landing page | `/s/[store]/lp/[slug]` (no storefront shell; order section with variant + quantity only → hosted checkout) | identical in both store themes, unpublished/other store 404 (`e2e/landing.spec.ts`) | — |
-| SF-10 invalid handoff | `/checkout/h/invalid` | replayed handoff (`e2e/channels.spec.ts`) | — |
-| SF-11 buyer order status | `/o/[token]` (status, lines, totals, courier, tracking number; "Perjalanan paket" timeline after a Mengantar booking; no address or phone) | tampered link 404 (`e2e/notify.spec.ts`), timeline (`e2e/fulfillment.spec.ts`) | — |
+| SC-22 / SC-34 shipping & Mengantar account | `/seller/shipping` (pickup area/address, courier/COD/province rules, T-105), `/seller/shipping/account` (dedicated account confirmation, sealed Webhook Secret, scan & foreign parcels, read-only balance/invoices, T-115) | `e2e/shipping.spec.ts`, `e2e/t105.spec.ts`, `e2e/t115.spec.ts` | live provider calls |
+| SC-23 marketing | `/seller/marketing` (Meta/TikTok/Google destinations, write-only tokens, health, catalog feed tokens) | `e2e/signals.spec.ts`, `e2e/feeds.spec.ts` | live ad-signal send |
+| SC-24 buyer data | `/seller/privacy` (search, export, redaction covering orders, shipments T-47, checkout sessions T-45, digital grant revocation T-112, and provider-copy notice T-116) | `e2e/privacy.spec.ts`, `e2e/t116.spec.ts` | — |
+| SC-25 / SC-26 / SC-27 / SC-28 / SC-29 Seller ops | `/seller/finance` (`SC-25`, collected summary for `seller_owned` T-107; legacy ledger T-37), `/seller/customers/carts` (`SC-26`, T-45), `/seller/promotions` (`SC-27`, T-46), `/seller/billing` & `/invoices/[id]` (`SC-28`/`SC-29`, T-50) | `e2e/t37.spec.ts`, `e2e/t45.spec.ts`, `e2e/t46.spec.ts`, `e2e/t50.spec.ts`, `e2e/t107.spec.ts` | — |
+| SC-30 Seller affiliates | `/seller/affiliates`, `/seller/affiliates/[affiliateId]` (terms, programme switch, rates/offers, applicants/members, shared statement, record payment with typed bank data, corrections/reversals, T-110) | `e2e/t110.spec.ts` | — |
+| SC-32 / SC-33 Seller payments & transactions | `/seller/payments` (Mengantar/AutoLaris keys with step-up, payment preferences/exclusions/fee bearer, bank transfer accounts, seller terms acceptance, T-104/T-106/T-113/T-116), `/seller/payments/transactions` (attempts, pull recheck, manual confirmation, anomalies, T-106) | `e2e/t104.spec.ts`, `e2e/t106.spec.ts`, `e2e/t113.spec.ts`, `e2e/t116.spec.ts` | live AutoLaris transport |
+| AF-01 / AF-03 / AF-06 / AF-09 / AF-11 Affiliate portal | `/affiliate` (`AF-01`, memberships & shared statement, confirm/dispute), `/affiliate/links` (`AF-03`), `/affiliate/profile` (`AF-06`, bank details with TOTP step-up), `/affiliate/login` (`AF-09`), `/affiliate/apply` & `/affiliate/apply/verify/[token]` (`AF-11`) | `e2e/t110.spec.ts`, `e2e/host-mode-t110.spec.ts` | Affiliate storefront (`AF-07`/`AF-08`, T-55 deferred) |
+| SF-01..SF-06, SF-12 storefront | `/s/[store]` or `<slug>.<STORE_ROOT_DOMAIN>/`, `/collections/[slug]`, `/search`, `/products/[slug]` (physical/digital badges T-111), `/pages/[slug]`, `/cart`, `/promo` (`SF-12`, T-46) | `e2e/content.spec.ts`, `e2e/purchase.spec.ts`, `e2e/t46.spec.ts`, `e2e/t111.spec.ts`, `e2e/host-mode-two-root.spec.ts` | collection filters/sorting |
+| SF-07 / SF-08 checkout | Store-host `/checkout` (T-103; `checkout.bukalaris.com` for PR-16 hand-offs; seller-owned courier/payment/bank-transfer options, digital-only/mixed rules T-111, payee notice T-116), `/checkout/confirmation` (frozen bank accounts T-113, recheck/retry T-106, payee notice T-116) | `e2e/purchase.spec.ts`, `e2e/checkout2.spec.ts`, `e2e/t105.spec.ts`, `e2e/t106.spec.ts`, `e2e/t111.spec.ts`, `e2e/t113.spec.ts`, `e2e/t116.spec.ts`, `e2e/host-mode-two-root.spec.ts` | QRIS image (T-78), live AutoLaris |
+| SF-09 landing page | `/s/[store]/lp/[slug]` (no storefront shell; order section → store-host checkout) | `e2e/landing.spec.ts` | — |
+| SF-10 invalid handoff | `/checkout/h/invalid` | `e2e/channels.spec.ts` | — |
+| SF-11 buyer order status | `/o/[token]` on store host (status, totals, tracking timeline, payment retry T-106, bank-transfer accounts & proof upload T-113, seller refund T-107, active digital access links & note T-112, payee notice T-116) | `e2e/notify.spec.ts`, `e2e/fulfillment.spec.ts`, `e2e/t106.spec.ts`, `e2e/t107.spec.ts`, `e2e/t112.spec.ts`, `e2e/t113.spec.ts`, `e2e/t116.spec.ts` | — |
 
 ## Shared state rules
 
@@ -285,7 +286,7 @@ surrounding LP layout or tie it to a storefront theme.
 
 ## UX-10 — Product creation and discoverable identity
 
-> **Direction change (D-30, 2026-11-14, ADR-0016):** a product has a kind, `physical` (default) or `digital`, that applies to all its variants and can change only while no order line refers to it. A digital product has no weight, has unlimited stock unless the seller switches counting on, and cannot be activated without delivery content (access links, an access note, or both). A physical product can be activated only when shipping is ready and a digital one only when a prepaid method is ready. The text below describes the earlier physical-only model; the kind contract is written in T-111 and the access-link contract in T-112. Not implemented (T-111, T-112).
+> **Direction change (D-30, 2026-11-14, ADR-0016):** implemented locally on `main` (T-111, T-112, T-117). A product has a kind, `physical` (default) or `digital`, that applies to all its variants and can change only while no order line refers to it. A digital product has no weight, has unlimited stock unless the seller switches counting on, and cannot be activated without delivery content (access links, an access note, or both). A physical product on a non-legacy store can be activated only when shipping is ready (T-117) and a digital one only when a prepaid method is ready (T-111).
 
 - Owner: Bukalaris product owner
 - Source: PR-12, PR-24, DATA-5, DATA-8.
@@ -302,7 +303,7 @@ surrounding LP layout or tie it to a storefront theme.
 
 ## UX-11 — Seller domain management
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** the default store host is `<store-slug>.bukalaris.id`, and the seller is shown exactly one DNS record: a CNAME from their host to `cname.bukalaris.id`. Custom domains are subdomains only (`www.`, `shop.` and similar); an apex domain is refused with an explanation until T-15 verifies apex support (D-31). URL previews use the store's primary host. The text below describes the earlier model, including "the selected provider's real values" for DNS instructions. Not implemented (T-102, T-103; the domain screen itself stays T-15).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** two-root host dispatch and store-primary link building are implemented locally on `main` (T-102, T-103; custom-domain lifecycle screen `SC-18` stays Planned, T-15). The default store host is `<store-slug>.bukalaris.id`, and the seller is shown exactly one DNS record: a CNAME from their host to `cname.bukalaris.id`. Custom domains are subdomains only (`www.`, `shop.` and similar); an apex domain is refused with an explanation until T-15 verifies apex support (D-31). URL previews use the store's primary host.
 
 - Owner: Bukalaris product owner
 - Source: PR-13 and DOM-1 through DOM-3.
@@ -365,13 +366,13 @@ must bind them to real project commands once the repository exists.
 
 ## UX-12 — Headless channel and hosted checkout journey
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** native themes, the independent LP and verified custom domains run SF-07 and SF-08 on the store host with the store's host-only cart cookie and no hand-off. The hand-off to the hosted checkout on `checkout.bukalaris.com` remains for external (headless) storefronts only. The checkout layout stays platform-owned on both paths. The text below describes the earlier model, where every storefront type handed off. Not implemented (T-102, T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** implemented locally on `main` (T-102, T-103). Native themes, the independent LP and verified custom domains run SF-07 and SF-08 on the store host with the store's host-only cart cookie and no hand-off. The hand-off to the hosted checkout on `checkout.bukalaris.com` remains for external (headless) storefronts only. The checkout layout stays platform-owned on both paths.
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** SF-07 offers a delivery or payment method only when the store's own account for it is ready, and the server applies the same eligibility function again at submit. Submit re-quotes and refuses a changed price or a courier no longer offered, showing the new options. A pending QRIS or VA instruction on SF-08 is created on the store's own AutoLaris key; a provider error leaves the order pending with a retry, and a retry creates a new attempt and keeps the old one. The subscription payment panel keeps using the platform account. Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013):** implemented locally on `main` (T-104 to T-107). SF-07 offers a delivery or payment method only when the store's own account for it is ready, and the server applies the same eligibility function again at submit. Submit re-quotes and refuses a changed price or a courier no longer offered, showing the new options. A pending QRIS or VA instruction on SF-08 is created on the store's own AutoLaris key; a provider error leaves the order pending with a retry, and a retry creates a new attempt and keeps the old one. The subscription payment panel keeps using the platform account.
 
-> **Direction change (D-31, 2026-11-14, ADR-0013 section 10):** when the store offers bank transfer, SF-08, the order-status page and the order e-mail show the seller's destination accounts and the exact order total (no unique code). The order-status page lets the buyer upload up to three proof-of-transfer images and shows "proof sent, waiting for the seller", or the seller's rejection reason with a new upload (D-32). The order becomes paid only by the seller's manual confirmation. Not implemented (T-113).
+> **Direction change (D-31, D-32, 2026-11-14, ADR-0013 section 10):** implemented locally on `main` (T-113). When the store offers bank transfer, SF-08, the order-status page (`SF-11`) and the order e-mail show the seller's destination accounts and the exact order total (no unique code). The order-status page lets the buyer upload up to three proof-of-transfer images and shows "proof sent, waiting for the seller", or the seller's rejection reason with a new upload (D-32). The order becomes paid only by the seller's manual confirmation.
 
-> **Direction change (D-30, 2026-11-14, ADR-0016):** an order with no physical line shows no address, courier or shipping block on SF-07 and SF-08 and requires the buyer's e-mail; COD is not offered when the cart has a digital line and is refused at submit. Not implemented (T-111, T-112).
+> **Direction change (D-30, 2026-11-14, ADR-0016):** implemented locally on `main` (T-111, T-112). An order with no physical line shows no address, courier or shipping block on SF-07 and SF-08 and requires the buyer's e-mail; COD is not offered when the cart has a digital line and is refused at submit.
 
 - Owner: Bukalaris product owner
 - Source: PR-16, ARCH-7, UI-10.
@@ -407,7 +408,7 @@ counts (portfolio scan 2026-11, G8).
 All rows are proposed screen behavior; ARCH-5 owns Page IDs and code locators.
 Future screens are not counted as initial release requirements.
 
-> **Direction change (D-27 to D-30, 2026-11-14, ADR-0013 to ADR-0016):** rows SC-02..SC-04/SC-17 (product kind and access links), SC-12..SC-13 (booking on the store's own Mengantar key, manual payment confirmation, grant actions), SF-06 (no hand-off for native storefronts) and SF-07..SF-08 (checkout on the store host, seller-owned accounts, digital and bank-transfer rules) change as described under UX-10, UX-12 and "Experience direction". The rows below describe the earlier model. Not implemented (T-102 to T-113).
+> **Direction change (D-27 to D-39, 2026-11-14, ADR-0013 to ADR-0016):** implemented locally on `main` (T-102 to T-117). Rows `SC-02..SC-04/SC-17` (product kind and access links), `SC-12..SC-13` (booking on the store's own Mengantar key, manual payment confirmation, grant actions), `SF-06` (no hand-off for native storefronts) and `SF-07..SF-08` (checkout on the store host, seller-owned accounts, digital and bank-transfer rules) follow UX-10, UX-12 and "Experience direction" above.
 
 | Pages | Primary workflow | Required recovery and permission |
 |---|---|---|
@@ -504,15 +505,15 @@ provider retry or tenant mutation is available from this diagnostic surface.
 
 ## UX-14 — Seller finance, ledger balance, and payouts
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** buyer payments and COD cash go to the seller's own AutoLaris and Mengantar accounts, and `seller_owned` is the only mode in the first release (D-31). For such a store `/seller/finance` (SC-25) shows no balance, ledger statement, payout destination or payout request; it shows collected amounts by method from order and payment state, labelled as paid to the seller's own accounts. Seller screens name Mengantar and AutoLaris; buyer screens show the courier and the payment channel by their own names. Owner console SA-08 and SA-26 list only money Bukalaris holds (subscription invoices). The text below describes the earlier model; its code (T-37) stays, unused. Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013):** buyer payments and COD cash go to the seller's own AutoLaris and Mengantar accounts, and `seller_owned` is the only mode in the first release (D-31). For such a store `/seller/finance` (SC-25) shows no balance, ledger statement, payout destination or payout request; it shows collected amounts by method from order and payment state, labelled as paid to the seller's own accounts. Seller screens name Mengantar and AutoLaris; buyer screens show the courier and the payment channel by their own names. Owner console SA-08 and SA-26 list only money Bukalaris holds (subscription invoices). The text below describes the earlier `platform_held` model; its code (T-37) stays, unused. Implemented locally (T-104 to T-107).
 
-> **Direction change (D-27, 2026-11-14, ADR-0013 decisions 24 and 26):** a refund is made by the seller outside Bukalaris and recorded on the order; Bukalaris calls no refund endpoint and runs no buyer refund queue for these stores, which replaces the D-20 refund flow in the last contract below. The seller can confirm a payment by hand with a reason and evidence (one append-only record per attempt, store finance capability, no four-eyes); that screen contract is written in T-106. Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013 decisions 24 and 26):** a refund is made by the seller outside Bukalaris and recorded on the order (`SC-13`); Bukalaris calls no refund endpoint and runs no buyer refund queue for these stores, which replaces the D-20 refund flow in the last contract below. The seller can confirm a payment by hand with a reason and evidence (one append-only record per attempt, `finance.confirm_payment` store finance capability, no four-eyes). Implemented locally (T-106, T-107).
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** the "unified system & affiliate eligibility" contract below is superseded. A commission is the seller's obligation, never enters the seller ledger or a platform wallet, and becomes `payable` after delivery plus `affiliate_hold_days` (default 3); the seller pays it outside Bukalaris and records the payment. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015):** the "unified system & affiliate eligibility" contract below is superseded. A commission is the seller's obligation, never enters the seller ledger or a platform wallet, and becomes `payable` after delivery plus `affiliate_hold_days` (default 3); the seller pays it outside Bukalaris and records the payment. Implemented locally (T-108 to T-110).
 
-> **Direction change (D-31, 2026-11-14, ADR-0013 section 10):** the "bank account settings" of this contract are payout destinations of the earlier model. The bank accounts a store lists for buyer bank transfer are a different screen (up to five accounts, `integrations.manage` plus a fresh step-up, no 72-hour hold); contract written in T-113. Not implemented (T-113).
+> **Direction change (D-31, 2026-11-14, ADR-0013 section 10):** the "bank account settings" of this contract are payout destinations of the earlier model. The bank accounts a store lists for buyer bank transfer live on `/seller/payments` (`SC-32`: up to five accounts, `integrations.manage` plus a fresh step-up, no 72-hour hold). Implemented locally (T-113).
 
-- Status: Proposed
+- Status: Proposed (legacy `platform_held` model below — superseded for `seller_owned` stores by D-27 / T-104 to T-107 and T-113)
 - Owner: Bukalaris product owner
 - Source: PR-23, BILL-4, BILL-5, DATA-7, ADR-0006.
 - Contract: Seller Admin `/seller/finance` (`SC-25`) shows **one unified Bukalaris balance** (there is no System A / System B split because Bukalaris manages 100% of payments and shipping): `Saldo Tersedia` (available balance) and `Dana dalam Proses` (pending balance). `Dana dalam Proses` means "delivered but not yet reconciled" (D-14): an order appears there after delivery and moves to `Saldo Tersedia` when the Owner console reconciles it (for COD, via an approved SA-53 reconciliation batch); an order in transit, returned or cancelled shows in neither balance. The screen also shows one append-only
@@ -534,7 +535,7 @@ provider retry or tenant mutation is available from this diagnostic surface.
 
 ## UX-15 — Abandoned checkout queue and 1-click WhatsApp recovery
 
-> **Direction change (D-28, 2026-11-14, ADR-0014 decision 7):** the signed checkout resume link is built on the store's primary host (the verified primary custom domain, otherwise `<store-slug>.bukalaris.id`), never from the request host, and resumes the checkout on that host. The rest of this contract is unchanged. Not implemented (T-102, T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014 decision 7):** the signed checkout resume link is built on the store's primary host (the verified primary custom domain, otherwise `<store-slug>.bukalaris.id`), never from the request host, and resumes the checkout on that host. The rest of this contract is unchanged. Implemented locally (T-102, T-103).
 
 - Status: Proposed
 - Owner: Bukalaris product owner
@@ -554,7 +555,7 @@ provider retry or tenant mutation is available from this diagnostic surface.
 
 ## UX-16 — Store promotions hub, vouchers, and flash sales
 
-> **Direction change (D-30, 2026-11-14, ADR-0016 decision 9):** promotions apply to digital lines like any other line, except that a free-shipping rule or threshold never counts a digital line, and an order with no physical line has no shipping fee to discount. The rest of this contract is unchanged. Not implemented (T-111, T-112).
+> **Direction change (D-30, 2026-11-14, ADR-0016 decision 9):** promotions apply to digital lines like any other line, except that a free-shipping rule or threshold never counts a digital line, and an order with no physical line has no shipping fee to discount. The rest of this contract is unchanged. Implemented locally (T-111, T-112).
 
 - Status: Proposed
 - Owner: Bukalaris product owner
@@ -574,11 +575,11 @@ provider retry or tenant mutation is available from this diagnostic surface.
 
 ## UX-17 — Owner console shipping/billing setup and seller account connect
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** the shipping contracts below are superseded for `seller_owned` stores, the only mode in the first release (D-31). The seller connects the store's own Mengantar key and own AutoLaris key in Seller Admin: connect, replace (an empty field keeps the stored key), remove as an explicit action, and a connection check on save and on demand. Each account has a `sandbox` or `production` environment and no URL field; a key is never shown again (state, masked hint and last successful check only); a change needs `integrations.manage`, a fresh step-up, an audit entry and a notice to every store owner. SC-22 keeps the pickup area and address, and saving the address registers it with Mengantar first. Seller screens name Mengantar and AutoLaris, so the white-label constraint below no longer applies to Seller Admin. Screen contracts are written in T-104 (accounts), T-105 (courier, COD and province filters) and T-106 (payment channels and fee bearer). Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013):** the shipping contracts below are superseded for `seller_owned` stores, the only mode in the first release (D-31). The seller connects both the store's own Mengantar key and own AutoLaris key on `/seller/payments` (`SC-32`): connect, replace (an empty field keeps the stored key), remove as an explicit action, and a connection check on save and on demand. Each account has a `sandbox` or `production` environment and no URL field; a key is never shown again (state, masked hint and last successful check only); a change needs `integrations.manage`, a fresh step-up, an audit entry and a notice to every store owner (and accepted seller terms, T-116). `/seller/shipping` (`SC-22`) holds the pickup area/address (registering with Mengantar first) and courier, COD and province filters; `/seller/shipping/account` (`SC-34`, T-115) holds the dedicated-account confirmation, Mengantar Webhook Secret, parcel scan/foreign-parcel warning and read-only balance/invoices; T-117 adds the setup guide and readiness checklist. Seller screens name Mengantar and AutoLaris, so the white-label constraint below no longer applies to Seller Admin. Implemented locally (T-104 to T-107, T-115, T-116, T-117).
 
-> **Direction change (D-27, 2026-11-14, ADR-0013 decisions 3, 15, 19 and 34):** Owner console SA-07 has no Partner provisioning, platform margin, shipping discount or cashback rule for these stores; the buyer pays the provider's public rate. The Owner console instead holds the locked payment channels, the versioned provider fee rates and the per-provider switch for production calls on seller keys. The billing contracts below (SA-09, SA-10) are unchanged: subscription invoices are the only use of the platform's own AutoLaris account. The Partner code (T-48) stays, unused. Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013 decisions 3, 15, 19 and 34):** Owner console SA-07 has no Partner provisioning, platform margin, shipping discount or cashback rule for these stores; the buyer pays the provider's public rate. The Owner console instead holds the Mengantar sandbox pass and production switch (`SA-07`, implemented in T-105) plus the AutoLaris locked payment channels, versioned provider fee rates and production switch (data model and service switches implemented in `payments/seller.ts` T-106; Owner console UI screen for AutoLaris switches remains a follow-up in T-106/T-107 notes). The billing contracts below (SA-09, SA-10) are unchanged: subscription invoices are the only use of the platform's own AutoLaris account. The Partner code (T-48) stays, unused; SA-07 remains visible in the Owner menu labelled for platform-held money only (T-107). Implemented locally (T-104 to T-107).
 
-- Status: Proposed (2026-10-27)
+- Status: Proposed (2026-10-27; legacy `platform_held` / Partner shipping contract below superseded for `seller_owned` stores by D-27 / T-104 to T-107; SA-09/SA-10 billing unchanged)
 - Owner: Bukalaris product owner
 - Source: PR-27, PR-18, BILL-6, BILL-7, DATA-9, DATA-10, ADR-0007.
 - Proposed ARCH-5 IDs: SA-07 and SC-22 own shipping setup and Partner-provisioned seller account status; SA-09
@@ -642,13 +643,13 @@ provider retry or tenant mutation is available from this diagnostic surface.
 
 ## UX-19 — Separate affiliate portal, outcomes, wallet and payouts
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** the affiliate still registers once on a separate login surface (identity, links, codes, click capture, attribution and privacy rules of ADR-0009 stand), then applies to individual stores. Each membership is `pending`, `active`, `rejected` or `suspended` and is decided by that store's seller; Owner console approval is no longer the gate to earn. Links and codes are per store, and only an `active` membership at order time can be attributed. The application screen and the statement state that commission is owed and paid by the seller and that Bukalaris does not hold, guarantee or advance it. The text below describes the earlier model. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015):** the affiliate still registers once on a separate login surface (identity, links, codes, click capture, attribution and privacy rules of ADR-0009 stand), then applies to individual stores. Each membership is `pending`, `active`, `rejected` or `suspended` and is decided by that store's seller; Owner console approval is no longer the gate to earn. Links and codes are per store, and only an `active` membership at order time can be attributed. The application screen and the statement state that commission is owed and paid by the seller and that Bukalaris does not hold, guarantee or advance it. The text below describes the earlier ADR-0009 platform-wallet model. Implemented locally (T-108 to T-110).
 
-> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 4 to 9):** there is no wallet (AF-04) and no payout request, payout history, withholding display, 72-hour destination hold or holder-name review (AF-05). The portal shows one statement across stores from the same query Seller Admin uses: per store `pending`, `payable`, `paid`, `confirmed`, `disputed` and the age of the oldest `payable` item, with arrears marked after `affiliate_arrears_days` (default 14). The affiliate confirms a recorded payment or disputes it. Bank details are stored on the platform, shown only to a seller with an active membership relation to that affiliate and the store's finance capability, and masked elsewhere. A sandbox test order earns nothing. Screen contracts are written in T-110. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 4 to 9):** there is no wallet (AF-04, Retired) and no payout request, payout history, withholding display, 72-hour destination hold or holder-name review (AF-05, Retired). The portal (`AF-01` `/affiliate`, `AF-03` `/affiliate/links`, `AF-06` `/affiliate/profile`, `AF-09` `/affiliate/login`, `AF-11` `/affiliate/apply`) shows one statement across stores from the same query Seller Admin uses: per store `pending`, `payable`, `paid`, `confirmed`, `disputed` and the age of the oldest `payable` item, with arrears marked after `affiliate_arrears_days` (default 14). The affiliate confirms a recorded payment or disputes it. Bank details are stored on the platform (edited under TOTP step-up `RL-AFF-STEPUP`, D-39), shown only to a seller with an active membership relation to that affiliate and the store's finance capability, and masked elsewhere. A sandbox test order earns nothing. Implemented locally (T-108 to T-110).
 
-> **Direction change (D-31, 2026-11-14, ADR-0015 OPEN-A1 to OPEN-A5):** the attribution window (7 days) and platform fee on commission (none) are decided, so the "remain OPEN" sentence in the Constraints below is closed. The cross-store catalog (AF-02) belongs to the deferred discovery stage (PR-29). Not implemented (T-108 to T-110).
+> **Direction change (D-31, 2026-11-14, ADR-0015 OPEN-A1 to OPEN-A5):** the attribution window (7 days) and platform fee on commission (none) are decided, so the "remain OPEN" sentence in the Constraints below is closed. The cross-store catalog (AF-02) belongs to the deferred discovery stage (PR-29). Implemented locally (T-108 to T-110).
 
-- Status: Proposed (2026-10-27)
+- Status: Proposed (2026-10-27; legacy ADR-0009 platform-wallet model below — superseded for the seller-run affiliate programme by D-29 / ADR-0015 / T-108 to T-110; AF-04 and AF-05 are Retired)
 - Owner: Bukalaris product owner
 - Source: PR-28, PR-31, DATA-11, BILL-8, BILL-9, IAM-3, PRIV-2, ADR-0009, ADR-0012.
 - Proposed ARCH-5 IDs: AF-09 `/affiliate/login`; AF-11 `/affiliate/apply`
@@ -709,13 +710,13 @@ provider retry or tenant mutation is available from this diagnostic surface.
 
 ## UX-20 — Affiliate discovery/storefront, seller participation and operator admin
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** the affiliate storefront editor and public storefront (AF-07, AF-08) and cross-store discovery are deferred until the seller-run programme has run in a pilot; T-55 is not scheduled and its host is not decided (D-31). The first contract and the two-seller acceptance below are not part of the first release. `GET /r/[token]` click capture (T-52) stands. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015):** the affiliate storefront editor and public storefront (AF-07, AF-08) and cross-store discovery are deferred until the seller-run programme has run in a pilot; T-55 is not scheduled and its host is not decided (D-31). The first contract and the two-seller acceptance below are not part of the first release. `GET /r/[token]` click capture (T-52; store-host `/r/[token]` added in T-103) stands. Implemented locally (T-108 to T-110; AF-07/AF-08 deferred in T-55).
 
-> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 1, 2, 5 and 8):** seller affiliate settings stay closed by default; the seller switches the programme on, accepts versioned terms, sets a default rate with optional per-product override inside Owner console bounds (100 to 5000 bps, D-31), and approves, rejects or suspends each applicant (auto-approval is off by default and can be switched on per store). The sentence "No per-affiliate seller approval is required for an open offer" is superseded. Nothing is deducted from the seller's proceeds, so the screen shows commission obligations and recorded payments, not deductions. The seller records each payment with its bank transaction data (typed, no file upload) and reads the same statement as the affiliate. Screen contracts are written in T-110. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 1, 2, 5 and 8):** seller affiliate settings (`SC-30` `/seller/affiliates`) stay closed by default; the seller switches the programme on, accepts versioned terms, sets a default rate with optional per-product override inside Owner console bounds (100 to 5000 bps, D-31), and approves, rejects or suspends each applicant (auto-approval is off by default and can be switched on per store). The sentence "No per-affiliate seller approval is required for an open offer" is superseded. Nothing is deducted from the seller's proceeds, so the screen shows commission obligations and recorded payments, not deductions. The seller records each payment with its bank transaction data (typed, no file upload) and reads the same statement as the affiliate. Implemented locally (T-108 to T-110).
 
-> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 1, 7 and 9):** the Owner console does not approve store memberships and reviews no affiliate payout (SA-13 has no target). It can suspend an affiliate account platform-wide for abuse (links and codes deactivated, new attribution stopped, as in the suspension contract below), sets the rate bounds, hold days, attribution window and arrears age, sees the arrears queue and can freeze or unfreeze a store's programme (no new memberships or attributions; existing obligations stay payable). The payout, tax-policy and paid-return parts of the operator contract below describe the earlier model. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 1, 7 and 9):** the Owner console does not approve store memberships and reviews no affiliate payout (`SA-13` is Retired). It can suspend an affiliate account platform-wide for abuse (links and codes deactivated, new attribution stopped, as in the suspension contract below), sets the rate bounds, hold days, attribution window and arrears age, sees the arrears queue (`SA-55` `/admin/affiliates/arrears`) and can freeze or unfreeze a store's programme (no new memberships or attributions; existing obligations stay payable). The payout, tax-policy and paid-return parts of the operator contract below describe the earlier model. Implemented locally (T-108 to T-110; `SA-11` and `SA-12` full operator console screens remain Planned beyond `SA-55`).
 
-- Status: Proposed (2026-10-27)
+- Status: Proposed (2026-10-27; legacy ADR-0009 model below — superseded for the seller-run affiliate programme by D-29 / ADR-0015 / T-108 to T-110; SA-13 is Retired and AF-07/AF-08 are deferred to T-55)
 - Owner: Bukalaris product owner
 - Source: PR-6, PR-28, PR-29, DATA-11, BILL-8, ADR-0009.
 - Proposed ARCH-5 IDs: AF-07 `/affiliate/storefront` and preview; AF-08
@@ -778,11 +779,11 @@ provider retry or tenant mutation is available from this diagnostic surface.
 
 ## UX-21 — Global buyer portal and registration-free checkout identity
 
-> **Direction change (D-30, 2026-11-14, ADR-0016 decisions 8, 13 and 25 to 27):** checkout requires the buyer's e-mail when the cart has a digital line; identity matching is unchanged (phone first, then e-mail). Digital content is reached from the signed order-status page without a buyer login. A per-store member view on this buyer portal is the accepted later direction (D-31); nothing of it is built or scheduled, and its contract is written when it is scheduled. Not implemented (T-111, T-112).
+> **Direction change (D-30, 2026-11-14, ADR-0016 decisions 8, 13 and 25 to 27):** checkout requires the buyer's e-mail when the cart has a digital line; identity matching is unchanged (phone first, then e-mail). Digital content is reached from the signed order-status page without a buyer login. A per-store member view on this buyer portal is the accepted later direction (D-31, deferred in T-119); nothing of it is built or scheduled, and its contract is written when it is scheduled. Digital checkout and signed-link delivery implemented locally (T-111, T-112); buyer portal screens (`BA-01` to `BA-06`) remain Planned (T-58).
 
-> **Direction change (D-27, 2026-11-14, ADR-0013 decision 26):** refund status shown to the buyer comes from the refund the seller recorded on the order, not from a platform refund flow (BILL-5, D-20) as stated below. Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013 decision 26):** refund status shown to the buyer comes from the refund the seller recorded on the order, not from a platform refund flow (BILL-5, D-20) as stated below. Implemented locally on checkout/order-status surfaces (T-107); buyer portal integration remains Planned (T-58).
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** the buyer portal stays on `buyer.bukalaris.com`; the signed single-order status page (SF-11) is served on the store's primary host. Not implemented (T-102, T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** the buyer portal stays on `buyer.bukalaris.com`; the signed single-order status page (SF-11) is served on the store's primary host. Store-host SF-11 implemented locally (T-102, T-103); buyer portal screens remain Planned (T-58).
 
 - Status: Proposed (2026-10-27)
 - Owner: Bukalaris product owner
@@ -890,9 +891,9 @@ provider retry or tenant mutation is available from this diagnostic surface.
 
 ### Navigation tree
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** for `seller_owned` stores (the only mode in the first release, D-31) the items "Buku besar toko" (SA-17), "Pencairan seller dan refund pembeli" (SA-08), "Rekonsiliasi pembayaran" (SA-27) and "Rekonsiliasi COD" (SA-53) have no data, "Ringkasan keuangan" (SA-26) lists only platform-held money (subscription), and "Ongkir, diskon & cashback Mengantar" (SA-07) has no margin, discount, cashback or Partner sync to manage. Whether these items stay in the menu is decided with T-107 (visibility only). The rows below describe the earlier model and are not edited. Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013):** for `seller_owned` stores (the only mode in the first release, D-31) the items "Buku besar toko" (SA-17), "Pencairan seller dan refund pembeli" (SA-08), "Rekonsiliasi pembayaran" (SA-27) and "Rekonsiliasi COD" (SA-53) have no data, "Ringkasan keuangan" (SA-26) lists only platform-held money (subscription), and "Ongkir, diskon & cashback Mengantar" (SA-07) has no margin, discount, cashback or Partner sync to manage. T-107 kept SA-07, SA-08, SA-17, SA-26 and SA-53 in the menu with `seller_owned` boundary labels so platform-held money stays inspectable. Implemented locally (T-104 to T-107).
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** "Pendaftar dan akun" (SA-11) no longer approves an affiliate as the gate to earn; it keeps the masked account list and platform-wide suspension. "Pencairan afiliasi" (SA-13) has no target. A new arrears queue with programme freeze joins this group; its route, ARCH-5 id and gating capability are written in T-110. The rows below describe the earlier model. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015):** "Pendaftar dan akun" (SA-11) no longer approves an affiliate as the gate to earn; it keeps the masked account list and platform-wide suspension. "Pencairan afiliasi" (SA-13) is Retired. The new arrears queue with programme freeze (`SA-55`, `/admin/affiliates/arrears`, gated by `affiliate.arrears.read` / `affiliate.programme.freeze` / `affiliate.policy.manage`) was added in T-110. Implemented locally (T-108 to T-110; SA-11/SA-12 full operator screens remain Planned beyond SA-55).
 
 | Group (Bahasa) | Item | Route (internal) | ARCH-5 | Gating capability | Phase | Empty / error states beyond the shared set |
 |---|---|---|---|---|---|---|
@@ -907,9 +908,10 @@ provider retry or tenant mutation is available from this diagnostic surface.
 | | Risiko toko | `/admin/risk` | SA-18 | `tenants.read` | P1 | No flags; acknowledged flags hidden by default with count |
 | | Antrean verifikasi | `/admin/verification` | SA-15 | `tenants.verify` | P2 | Queue empty; overdue |
 | | Domain | `/admin/domains` | SA-19 | `tenants.manage` | P2 (T-64 owns the screen; domain data from T-15, SC-18) | No domains; provider pending |
-| Afiliasi | Pendaftar dan akun (applications and accounts; default tab pending) | `/admin/affiliates`, `/admin/affiliates/[id]` | SA-11 | `affiliate.accounts.read` | P1 (delivered by T-54) | No applications; decided-by-someone-else conflict |
-| | Pengaturan afiliasi (rate bounds, policy) | `/admin/affiliates/settings` | SA-12 | `affiliate.policy.manage` | P1 (T-54) | OPEN fields shown as OPEN, never prefilled |
-| | Pencairan afiliasi | `/admin/affiliates/payouts`, `…/[id]` | SA-13 | `affiliate.payout.process` | P1 (T-54) | Empty queue; processing-state conflict |
+| Afiliasi | Pendaftar dan akun (masked accounts and platform-wide suspension) | `/admin/affiliates`, `/admin/affiliates/[id]` | SA-11 | `affiliate.accounts.read` | P1 (Planned beyond SA-55; T-54 re-scoped to T-110) | No accounts; concurrent suspension conflict |
+| | Pengaturan afiliasi (rate bounds, policy) | `/admin/affiliates/settings` | SA-12 | `affiliate.policy.manage` | P1 (Planned beyond SA-55; arrears-days setting live on SA-55) | OPEN fields shown as OPEN, never prefilled |
+| | Tunggakan afiliasi (arrears queue, programme freeze, arrears-days policy) | `/admin/affiliates/arrears` | SA-55 | `affiliate.arrears.read` / `affiliate.programme.freeze` / `affiliate.policy.manage` | P1 (implemented, T-110) | No stores in arrears; frozen programmes list; policy threshold update conflict |
+| | Pencairan afiliasi | `/admin/affiliates/payouts`, `…/[id]` | SA-13 | `affiliate.payout.process` | Retired (D-29 / ADR-0015 — seller pays directly; no platform affiliate payout) | — |
 | | Sengketa dan fraud | `/admin/affiliates/disputes`, `…/[id]` | SA-21 | `affiliate.disputes.manage` | P2 | No disputes |
 | | Penawaran (read-only directory) | `/admin/affiliates/offers` | SA-22 | `affiliate.accounts.read` | P2 | No offers |
 | Akun pengguna | Cari akun | `/admin/accounts` | SA-23 | `accounts.read` | P1 | Query too short; no matches; rate limited |
@@ -940,13 +942,13 @@ provider retry or tenant mutation is available from this diagnostic surface.
 
 ### Screen contracts (P1)
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** Bukalaris holds no order money for `seller_owned` stores. In the contracts below this removes, for those stores: the seller float, payout and refund queues and COD-in-transit figures on the dashboard (SA-14); the Partner shipping account status on the store list and detail (replaced by the readiness of the store's own accounts); the Partner provisioning, `awaiting_balance`, `awaiting_account`, payout and refund flags of the risk queue (SA-18); seller payout and buyer refund approvals (SA-28); and the whole Money and COD reconciliation contracts (SA-08, SA-27, SA-53, the margin and cashback part of SA-07) together with their "Money" acceptance bullet. These remain the rule only for money Bukalaris holds (subscription, SA-09/SA-10). The text below describes the earlier model. Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013):** Bukalaris holds no order money for `seller_owned` stores. In the contracts below this removes, for those stores: the seller float, payout and refund queues and COD-in-transit figures on the dashboard (SA-14); the Partner shipping account status on the store list and detail (replaced by the readiness of the store's own accounts); the Partner provisioning, `awaiting_balance`, `awaiting_account`, payout and refund flags of the risk queue (SA-18); seller payout and buyer refund approvals (SA-28); and the whole Money and COD reconciliation contracts (SA-08, SA-27, SA-53, the margin and cashback part of SA-07) together with their "Money" acceptance bullet. These remain the rule only for money Bukalaris holds (subscription, SA-09/SA-10). The text below describes the earlier `platform_held` model. Implemented locally (T-104 to T-107).
 
-> **Direction change (D-27, 2026-11-14, ADR-0013 decisions 19 and 34):** Platform settings (SA-34, SA-35) gain the locked payment channels, the versioned provider fee rates and a per-provider switch that turns on production calls on seller keys after a recorded sandbox pass. This changes the sentence below that live-write gates are environment-controlled and shown read-only. Sealed seller keys are never shown in the console. Not implemented (T-104 to T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013 decisions 19 and 34):** Platform settings (SA-34, SA-35) and shipping setup (SA-07) gain the locked payment channels, the versioned provider fee rates and a per-provider switch that turns on production calls on seller keys after a recorded sandbox pass. This changes the sentence below that live-write gates are environment-controlled and shown read-only. Sealed seller keys are never shown in the console. Mengantar's sandbox pass and production switch UI is live on `SA-07` (T-105); AutoLaris's data model and service switches are implemented in `payments/seller.ts` (T-106), while its Owner console UI screen remains a follow-up (see T-106/T-107 notes).
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** the dashboard has no affiliate liability class and the approvals queue no affiliate payout; account detail (SA-24) has no wallet reference; the risk queue's affiliate actions are suspension only (no payout hold). The Owner console gains the arrears queue and programme freeze (contract written in T-110). Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015):** the dashboard has no affiliate liability class and the approvals queue no affiliate payout; account detail (SA-24) has no wallet reference; the risk queue's affiliate actions are suspension only (no payout hold). The Owner console gains the arrears queue and programme freeze (`SA-55` `/admin/affiliates/arrears`). Implemented locally (T-108 to T-110).
 
-> **Direction change (D-30, 2026-11-14, ADR-0016 decision 23):** the Owner console can take a digital product down, which stops new sales and, when the takedown says so, suspends its grants. The screen and its capability are written in T-112. Not implemented (T-111, T-112).
+> **Direction change (D-30, 2026-11-14, ADR-0016 decision 23; refined by D-32 C-G1, 2026-11-15):** no per-product digital takedown screen or separate capability is built in the first release (D-32 C-G1). Platform enforcement on digital goods uses store-level suspension under `tenants.manage` (SA-03), which blocks new orders and suspends active digital grants while the store is suspended. Implemented locally (T-112).
 
 - **Dashboard (SA-14).** Honest KPIs, each derived from its authoritative source with an as-of time and gated by its own capability (cards the viewer may not see are not rendered, not blurred): store counts by lifecycle status where **slices sum to the total** (trial, active, past due, operator-suspended; operator suspension shown separately from billing state per PR-18); subscription revenue (invoiced and paid, DPP and PPN shown separately per BILL-7, comp excluded from revenue); pending approvals and open cases with age of the oldest; payout and refund queue size and oldest age; seller float split into available, pending release, COD in transit, buyer refunds owed and affiliate liabilities with the rule that float is a liability, not platform revenue (BILL-5); provider balance freshness; outbox backlog and failed-job count; top risk flags. No buyer or seller personal data appears on the dashboard. No tax KPI appears without a `tax.*` capability.
 - **Store list and detail (SA-02, SA-03).** Status, subscription state (billing), operator suspension, Bukalaris-provisioned Partner shipping account status, verification record state (informational), plan, created date; masked owner contact. Detail sections: lifecycle (approve, suspend with reason, reactivate; lifting suspension never clears debt and paying never clears suspension), team summary (links to SA-24), billing state and comp (links SA-09), Partner shipping account status (read-only summary with link to SA-07), domains (later), risk flags, ledger link, cases for this store, notes. A suspended store keeps a non-purchasable storefront (PR-1).
@@ -1027,7 +1029,7 @@ OPEN (owner or advisor): consented time-boxed support grant (not adopted; the ma
 
 ## UX-23 — Tax center screens (Owner console)
 
-> **Direction change (D-29, 2026-11-14, ADR-0015 decision 9):** Bukalaris pays no affiliate commission, so the payout tax hook, withholding at payout and the "next to wallet and payouts" placement of TX-P1 below have no payout to attach to. ADR-0015 does not say what an affiliate earnings statement (TX-02, TX-P1) is built from once the affiliate ledger is gone; that question is open and is not decided here. The subscription invoice register and the PPN switch are unchanged. The text below describes the earlier model. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015 decision 9; closed by D-32 C-A5, 2026-11-15):** Bukalaris pays no affiliate commission, so the payout tax hook, withholding at payout and the "next to wallet and payouts" placement of TX-P1 below have no payout to attach to. D-32 C-A5 closed the open question: affiliate earnings statements (TX-02, TX-P1) and voluntary affiliate tax identity capture (TX-03, TX-P2) are deferred to T-121; for `seller_owned` stores, seller statements are built from order and payment state rather than the ledger. The subscription invoice register and the PPN switch are unchanged. The text below describes the earlier model. Affiliate obligation changes implemented locally (T-108 to T-110); tax center screens (T-66, T-71) remain Planned.
 
 - Status: Proposed (2026-10-27; startup screens TX-01 to TX-03, dormant Phase 2 screens TX-04 to TX-10)
 - Owner: Bukalaris product owner

@@ -8,12 +8,14 @@ platform surfaces stay on `bukalaris.com`; native storefronts move to
 `<store-slug>.bukalaris.id`; a seller custom domain is a CNAME to
 `cname.bukalaris.id`; cart, checkout, confirmation and order status are served on
 the store host. The single root setting becomes `PLATFORM_ROOT_DOMAIN` and
-`STORE_ROOT_DOMAIN`. Neither domain is provisioned (no DNS, no certificate). Since
-T-102 (2026-11-16, local) host dispatch reads both roots; since T-103 (2026-11-16,
-local) the store host serves checkout, confirmation, the recovery link, the signed
-order-status page and its own referral links.
-DOM-5 and DOM-6 below describe the one-root implementation and carry an
-amendment note each; where they conflict with ADR-0014, ADR-0014 is the target.
+`STORE_ROOT_DOMAIN`. Both `bukalaris.com` and `bukalaris.id` are owned by the
+platform owner (D-31), but neither domain is provisioned yet (no DNS, no
+certificate). Since T-102 (2026-11-16, local, merged on `main`) host dispatch
+reads both roots; since T-103 (2026-11-16, local, merged on `main`) the store
+host serves checkout, confirmation, the recovery link, the signed order-status
+page and its own referral links. DOM-5 and DOM-6 below reflect the implemented
+two-root rules (where any older sentence describes the earlier one-root design,
+ADR-0014 and the T-102/T-103 implementation notes govern).
 
 ## DOM-1 — Host resolution
 
@@ -136,7 +138,7 @@ When implementing `T-15` with Cloudflare for SaaS:
 
 1. **Single authoritative CNAME target (`CUSTOM_DOMAIN_CNAME_TARGET`):** Read the
    fallback CNAME target from runtime configuration (`CUSTOM_DOMAIN_CNAME_TARGET`,
-   e.g. `cname.bukalaris.com` or a dedicated fallback zone) and reserve `cname` in
+   `cname.bukalaris.id` per D-28 / ADR-0014) and reserve `cname` in
    the platform's reserved-slug list so no store can ever claim it.
 2. **Never verify a custom domain by comparing IP addresses:** Because the
    fallback target sits behind Cloudflare's proxy, its `A`/`AAAA` records are
@@ -183,15 +185,15 @@ five minutes; final value must be tested against buyer handoff/retry behavior.
 | `owner.bukalaris.com` | Owner console (formerly Super Admin / Bos); platform identities and operator APIs only | User decision, 2026-10-27; deployment UNVERIFIED |
 | `berkah.bukalaris.com`, `bos.bukalaris.com` | Retired/reserved-unused; interim names, never deployed, kept reserved so nobody can claim them; no active Owner console alias and not claimable by sellers or affiliates | User decision, 2026-10-27 |
 | `app.bukalaris.com` | Tenant admin; active store derived from membership; central commerce APIs | User decision for admin, API placement recommendation |
-| `checkout.bukalaris.com` | `/checkout`, confirmation and checkout-session API | Architecture recommendation |
-| `<store-slug>.bukalaris.id` | Native tenant storefront, with its own cart, checkout, confirmation and order status | Owner decision 2026-11-14 (D-28); not registered, not implemented |
-| `cname.bukalaris.id` | CNAME target for seller custom domains; never resolves to a store | Owner decision 2026-11-14 (D-28) |
-| `bukalaris.id`, `www.bukalaris.id` | Redirect to `https://bukalaris.com` for GET/HEAD; no session surface | ADR-0014 |
-| Verified seller custom domain | Same tenant renderer and published content | Existing design baseline |
-| `affiliate.bukalaris.com` | Separate affiliate portal/login/account role; host root rewrites to `/affiliate/…`, not seller admin | Proposed — ADR-0008, PR-28, UX-19; DNS/TLS UNVERIFIED |
-| `buyer.bukalaris.com` | Separate Buyer account portal; `/buyer/…`; platform-level buyer identity under ADR-0010 and PR-7 | User decision, 2026-10-27; implementation and DNS/TLS UNVERIFIED |
-| `logs.bukalaris.com` | Public product Update Log (release notes, what's new); read-only; rewrites to `/updates/…`. **Not** the internal Log System (`/admin/logs`, PR-11). Authored only in the Owner console on `owner.bukalaris.com` | User decision, 2026-10-27 ("if needed"); implementation and DNS/TLS UNVERIFIED |
-| `<handle>.affiliate.bukalaris.com` | DEFERRED by D-29 (ADR-0015); host decided with T-54/T-55 (D-31). Earlier text: Platform-owned affiliate storefront; rewrites to `/a/<handle>/…`; selected seller checkout handoff with attribution | Proposed — ADR-0008, PR-29, UX-20; nested wildcard DNS/TLS UNVERIFIED |
+| `checkout.bukalaris.com` | `/checkout` hand-off (`HTTP-12`), confirmation and checkout-session API for independent storefronts only (PR-16; native storefronts serve checkout on the store host since T-103) | Architecture recommendation; implemented locally (T-70, T-103); DNS/TLS UNVERIFIED |
+| `<store-slug>.bukalaris.id` | Native tenant storefront, with its own cart, checkout, confirmation, order status (`/o/<token>`) and store referral links (`/r/<token>`) | Owner decision 2026-11-14 (D-28); domain owned (D-31); implemented locally (T-102, T-103); DNS/TLS not provisioned |
+| `cname.bukalaris.id` | CNAME target for seller custom domains; never resolves to a store | Owner decision 2026-11-14 (D-28); reserved in T-102; DNS/TLS not provisioned |
+| `bukalaris.id`, `www.bukalaris.id` | Redirect to `https://bukalaris.com` for GET/HEAD; no session surface | ADR-0014; implemented locally (T-102); DNS/TLS not provisioned |
+| Verified seller custom domain | Same tenant renderer, published content, cart, checkout and order status | Existing design baseline; resolver/provisioning stays T-15 |
+| `affiliate.bukalaris.com` | Separate affiliate portal/login/account role; host root rewrites to `/affiliate/…`, not seller admin | ADR-0008, PR-28, ADR-0015, UX-19; implemented locally (T-70, T-110); DNS/TLS UNVERIFIED |
+| `buyer.bukalaris.com` | Separate Buyer account portal; `/buyer/…`; platform-level buyer identity under ADR-0010 and PR-7 | User decision, 2026-10-27; host dispatch in T-70, portal pages Planned (T-58); DNS/TLS UNVERIFIED |
+| `logs.bukalaris.com` | Public product Update Log (release notes, what's new); read-only; rewrites to `/updates/…`. **Not** the internal Log System (`/admin/logs`, PR-11). Authored only in the Owner console on `owner.bukalaris.com` | User decision, 2026-10-27 ("if needed"); Planned (T-69); DNS/TLS UNVERIFIED |
+| `<handle>.affiliate.bukalaris.com` | DEFERRED by D-29 (ADR-0015); host decided with T-55 (D-31). Earlier proposal: platform-owned affiliate storefront (`/a/<handle>/…`) | Deferred — PR-29, T-55 not scheduled; nested wildcard DNS/TLS UNVERIFIED |
 
 Reserve `owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`,
 `www`, `api`, `mail`, `status`, `docs`, `assets`, `cdn`, `cname` (the custom-domain
@@ -241,7 +243,7 @@ to the Log System: it never exposes `system_log` or operator telemetry.
   activating a new label; a conflict requires owner-approved migration, never
   silent reassignment.
 - Store and affiliate namespaces are distinct: the same normalized text can
-  identify `<slug>.bukalaris.com` and `<handle>.affiliate.bukalaris.com` without
+  identify `<slug>.bukalaris.id` (D-28 / ADR-0014) and a future affiliate storefront handle without
   ambiguity. An affiliate handle cannot claim a seller host or platform host.
   Seller custom-domain bindings cannot claim the platform-controlled affiliate
   subtree. Affiliate custom domains are not specified.
@@ -259,10 +261,11 @@ to the Log System: it never exposes `system_log` or operator telemetry.
   without double prefixes. Route groups do not appear in URLs. Buyer identity
   behavior belongs to ADR-0010 and PR-7, not this routing specification.
   Keep `/checkout`, `/checkout/…`, `/api` and `/api/…` un-rewritten (never
-  surface-prefixed) on every surface; preserve the current broader `/checkout*`
-  bypass during move-only T-51. Whether such a path is served at all on a given
-  host is decided by DOM-5, activated by T-70: checkout only on the checkout
-  host, a per-host `/api` allowlist, 404 elsewhere. Platform auth/recovery routes
+  surface-prefixed) on every surface. Whether such a path is served at all on a given
+  host is decided by DOM-5 (implemented locally by T-70, extended for two roots
+  and store-host checkout by T-102 and T-103): checkout runs on the store host for
+  native storefronts and on `checkout.bukalaris.com` for PR-16 independent-storefront
+  hand-offs, with a per-host `/api` allowlist and 404 elsewhere. Platform auth/recovery routes
   retain their intended surface. A host guard can refuse an invalid origin but
   cannot redirect an API/checkout write into storefront content.
 - Affiliate product actions hand off to the selected seller's checkout at the
@@ -379,8 +382,8 @@ Rules that apply to every cell:
   `NODE_ENV=production` and the platform root (`PLATFORM_ROOT_DOMAIN`, else
   `STORE_ROOT_DOMAIN`) is not a local domain: the apex
   then answers 404 for those prefixes. Local development keeps path mode on
-  `localhost`; host mode is exercised on `*.localhost` (T-70, T-51 evidence).
-  Until T-70 lands, DEPLOY-COOLIFY keeps exactly one admin host.
+  `localhost`; host mode is exercised on `*.localhost` (T-70, T-102, T-103 evidence).
+  Both `PLATFORM_ROOT_DOMAIN` and `STORE_ROOT_DOMAIN` are configured in `DEPLOY-COOLIFY.md`.
 - A request whose path store and host store differ, or whose host is a store
   label that is also reserved, never reaches a store lookup (ADR-0008 section 3).
 

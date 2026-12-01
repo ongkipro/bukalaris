@@ -44,30 +44,30 @@
     {
       "id": "CTX-5",
       "dimension": "Repository evidence",
-      "statement": "No local Bukalaris application repository has been established. This is an independent staged specification, not Bukalaris runtime evidence.",
+      "statement": "A Bukalaris application repository exists at ~/Projects/bukalaris with code, append-only migrations (0000..0029), Vitest and Playwright suites, and this documentation. M2, M3 local work, and the 2026-11-14/15 direction tasks (T-102..T-117, T-126) are merged on main with green CI (verify + image). Nothing is deployed and no live provider call has been made.",
       "status": "Observed",
       "confidence": "High",
-      "evidence": "Local repository inventory inspected during planning; independent product direction confirmed on 2026-09-25.",
+      "evidence": "Repository and GitHub CI inspected through 2026-12-01 (PR #35 538a764, CI run 46599265293) and recorded in BUILD-LOG.md.",
       "owner": "Bukalaris architecture owner",
-      "recheck_trigger": "Bukalaris repository path or remote is supplied"
+      "recheck_trigger": "Bukalaris repository path, remote, or deployment status changes"
     },
     {
       "id": "CTX-16",
       "dimension": "Stack and platform domains",
-      "statement": "Bukalaris uses bukalaris.com with tagline Buka toko langsung laris; the operator console (recorded as Bos at bos.bukalaris.com on 2026-09-25, since renamed the Owner console at owner.bukalaris.com, ADR-0008/ADR-0011) and Seller Admin at app.bukalaris.com use Next.js, TypeScript, shadcn/ui and Tailwind CSS.",
+      "statement": "Bukalaris uses two roots (ADR-0014 / D-28, implemented in T-102/T-103): bukalaris.com for platform surfaces (tagline Buka toko langsung laris; Owner console at owner.bukalaris.com, Seller Admin at app.bukalaris.com, Affiliate portal at affiliate.bukalaris.com, Buyer portal at buyer.bukalaris.com) and bukalaris.id for seller storefronts and store-host checkout (<store-slug>.bukalaris.id plus verified custom domains). All surfaces use Next.js, TypeScript, shadcn/ui and Tailwind CSS.",
       "status": "Decision",
       "confidence": "High",
-      "evidence": "Explicit user direction on 2026-09-25, host and name updated by owner decision on 2026-10-27.",
+      "evidence": "Explicit user direction on 2026-09-25, updated 2026-10-27 (ADR-0008/ADR-0011) and 2026-11-14 (D-28 / ADR-0014).",
       "owner": "Bukalaris architecture owner",
       "recheck_trigger": "Product or stack direction changes"
     },
     {
       "id": "CTX-17",
       "dimension": "Public rendering and persistence",
-      "statement": "Superseded recommendation (history): Astro for marketing and on-demand tenant storefronts, Next.js checkout, and PostgreSQL/Drizzle with a shared commerce core. Superseded by DECISIONS D-2, ADR-0008 and T-51 (implemented locally, uncommitted): one Next.js app `apps/web` with route groups serves every surface; PostgreSQL/Drizzle with a shared commerce core is unchanged. No performance benchmark exists.",
+      "statement": "Superseded recommendation (history): Astro for marketing and on-demand tenant storefronts, Next.js checkout, and PostgreSQL/Drizzle with a shared commerce core. Superseded by DECISIONS D-2, ADR-0008 and T-51 (merged on main): one Next.js app apps/web with route groups serves every surface; PostgreSQL/Drizzle with a shared commerce core is unchanged. No performance benchmark exists.",
       "status": "Superseded",
       "confidence": "Medium",
-      "evidence": "Architecture fit assessment and official Next.js/Astro documentation reviewed on 2026-09-25.",
+      "evidence": "Architecture fit assessment and official Next.js/Astro documentation reviewed on 2026-09-25; superseded by ADR-0008 / D-2.",
       "owner": "Bukalaris architecture owner",
       "recheck_trigger": "Prototype evidence or interaction complexity changes"
     }
