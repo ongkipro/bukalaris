@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { evidence, login } from "./helpers";
+import { expect } from "@playwright/test";
+import { evidence, login, test } from "./helpers";
 
 test("operator suspends a store (storefront blocked) and reactivates it", async ({ page }, info) => {
   await login(page, "admin@bukalaris.local", "/admin");

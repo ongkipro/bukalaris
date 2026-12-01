@@ -1,8 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, evidence, login, seedFixtureStore, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
 
 const DB_CWD = resolve(process.cwd(), "../../packages/db");
 function node<T>(body: string): T {

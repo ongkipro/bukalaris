@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { chooseDestination, evidence, testPhone } from "./helpers";
+import { expect } from "@playwright/test";
+import { chooseDestination, evidence, testPhone, test } from "./helpers";
 
 test("buyer: storefront → cart → hosted checkout → confirmation", async ({ page }, info) => {
   await page.goto("/s/toko-a");

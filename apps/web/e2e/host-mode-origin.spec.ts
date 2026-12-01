@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./helpers";
 
 test.use({ trace: "off" });
 const port = Number(process.env.E2E_PORT ?? 3100) + 3;

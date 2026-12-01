@@ -1,4 +1,5 @@
-import { expect, request, test } from "@playwright/test";
+import { expect, request } from "@playwright/test";
+import { test } from "./helpers";
 import { execFileSync } from "node:child_process";
 
 test.use({ trace: "off" });

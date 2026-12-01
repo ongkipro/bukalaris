@@ -1,4 +1,5 @@
-import { expect, request, test } from "@playwright/test";
+import { expect, request } from "@playwright/test";
+import { test } from "./helpers";
 
 // This file shares the existing /host-mode/ project and isolated production server.
 // Keep auth-bearing host-regression requests out of traces.

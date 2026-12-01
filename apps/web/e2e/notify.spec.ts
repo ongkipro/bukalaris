@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, testPhone, login } from "./helpers";
+import { chooseDestination, evidence, testPhone, login, test } from "./helpers";
 
 // Order e-mail notifications (T-36). The dev Mailer stores mail in `mail_outbox`; like
 // accounts.spec.ts this spec reads it from the e2e database because `/dev/outbox` is

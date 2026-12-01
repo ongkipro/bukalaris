@@ -1,6 +1,6 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
 
 // T-52 (platform affiliate data model and checkout attribution): the referral link `GET /r/<token>`, the typed code, malformed / expired / self-referral selectors that must
 // still place the order, cookie stuffing, a forged cross-store click, a duplicate submit and the existing landing-page handoff. Database facts come from the superuser URL of the

@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
 
 // T-45 (PR-25, UX-15, SC-26): hosted checkout captures what the buyer typed (after the notice, nothing before), the cleanup sweep abandons an idle
 // session, the seller queue ranks it and opens wa.me with a signed resume link (recording "WA dibuka"), the buyer resumes through the link and orders,

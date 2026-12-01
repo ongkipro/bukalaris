@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
 
 // T-57: global buyer identity, end to end against the real worker (the third Playwright webServer resolves the `buyer.resolve` outbox
 // intents). The buyer never sees the association: checkout stays registration-free and answers the same for a known and an unknown

@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, evidence, login, seedFixtureStore, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
 
 // T-106 (SC-32 preferences, SC-33 transactions, checkout and the signed order-status page): AutoLaris on the store's OWN key, against the
 // fake AutoLaris accounts (no provider call leaves the process). A disposable store per project carries a ready sandbox AutoLaris account

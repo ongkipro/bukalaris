@@ -1,8 +1,8 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone, totp } from "./helpers";
+import { chooseDestination, evidence, login, testPhone, totp, test } from "./helpers";
 
 // T-110 (ADR-0015 decisions 1, 2 and 5 to 8): seller affiliate screens (SC-30), affiliate portal (AF-01, AF-03, AF-06,
 // AF-09, AF-11) and Owner console arrears queue & freeze (SA-55), at mobile-320 and desktop. Inspects raw HTTP responses

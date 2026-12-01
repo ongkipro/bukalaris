@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import { chooseDestination, evidence, testPhone, login } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { chooseDestination, evidence, testPhone, login, test } from "./helpers";
 
 /** Phone of the most recent buyKaos() order (fresh per order: checkout rate-limits per phone). */
 let phone = "";

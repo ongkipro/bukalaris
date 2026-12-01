@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { DEV_PASSWORD, evidence, login, saveTotpSecret, submitTotp, totp, totpSecrets } from "./helpers";
+import { DEV_PASSWORD, evidence, login, saveTotpSecret, submitTotp, totp, totpSecrets, test } from "./helpers";
 
 // The dev Mailer stores mail in `mail_outbox`; the spec reads the links back from the e2e database
 // (the /dev/outbox viewer is hidden in production builds, which this suite runs against).

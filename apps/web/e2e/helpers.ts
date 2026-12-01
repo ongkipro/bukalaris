@@ -1,8 +1,52 @@
-import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, test as base, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import postgres from "postgres";
+
+/**
+ * Shared Playwright `test` with loopback-IP rate-limit isolation (T-123).
+ *
+ * Every E2E spec runs from loopback (`127.0.0.1`/`::1`) against one shared `*_e2e` database, so cumulative storefront
+ * and checkout submits across 300+ tests exhaust `order:ip` (60 / 10 min; CI run 46605630645 `t57.spec.ts:111` at
+ * 08:59:33.014Z returned "Coba lagi dalam 27 detik") and sibling per-IP checkout counters (`seller-area:ip`, `cart:ip`,
+ * etc.). Clearing ONLY those loopback-IP keys before each test isolates unrelated specs while keeping every limiter
+ * active inside a test and leaving auth (`auth:*`), webhook (`autolaris-cb:*`), affiliate (`aff-*`), step-up, per-cart
+ * (`order:cart:*`) and per-phone (`order:phone:*`) buckets untouched.
+ */
+export const test = base.extend<{ _isolateLoopbackIpLimits: void }, { _limitSql: ReturnType<typeof postgres> | null }>({
+  _limitSql: [
+    async ({}, use) => {
+      const url = process.env.E2E_DATABASE_URL;
+      const client = url && /_e2e\b/.test(url) ? postgres(url, { max: 1, onnotice: () => {} }) : null;
+      await use(client);
+      await client?.end();
+    },
+    { scope: "worker", auto: true },
+  ],
+  _isolateLoopbackIpLimits: [
+    async ({ _limitSql }, use) => {
+      if (_limitSql) {
+        await _limitSql`
+          delete from rate_limit
+          where key like 'order:ip:%'
+             or key like 'cart:ip:%'
+             or key like 'seller-area:ip:%'
+             or key like 'seller-quote:ip:%'
+             or key like 'capture:ip:%'
+             or key like 'resume:ip:%'
+             or key like 'pay-recheck:ip:%'
+             or key like 'proof:ip:%'
+             or key like 'access-open:ip:%'
+             or key like 'voucher:%:ip:%'
+        `;
+      }
+      await use();
+    },
+    { auto: true },
+  ],
+});
 
 // Playwright runs from apps/web (pnpm e2e).
 const dir = resolve(process.cwd(), "../../docs/evidence/m1") + "/";
@@ -104,15 +148,25 @@ export async function authHeaders(page: Page): Promise<Record<string, string>> {
   return { origin, "x-bl-csrf": body.token };
 }
 
+/** POST a Better Auth `/two-factor/*` route; waits out the production 3 / 10 s per-IP rate limit (T-123, same rule as `submitTotp`). */
+async function postTwoFactor(page: Page, url: string, body: () => Record<string, unknown>) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = await page.request.post(url, { headers: await authHeaders(page), data: body() });
+    if (res.status() !== 429) return res;
+    await page.waitForTimeout(11_000);
+  }
+  throw new Error(`${url} kept being rate limited (429)`);
+}
+
 /** Enrol TOTP through the HTTP routes for an already signed-in page (fallback when a spec needs an enrolled operator). */
 export async function enrolTotpViaApi(page: Page, email: string, password = DEV_PASSWORD) {
   // page.request has its own baseURL; use the actual page surface, including host-mode.
   const origin = new URL(page.url()).origin;
-  const enable = await page.request.post(`${origin}/api/auth/two-factor/enable`, { headers: await authHeaders(page), data: { password, method: "totp" } });
+  const enable = await postTwoFactor(page, `${origin}/api/auth/two-factor/enable`, () => ({ password, method: "totp" }));
   expect(enable.ok(), `two-factor/enable ${enable.status()}`).toBeTruthy();
   const { totpURI } = (await enable.json()) as { totpURI: string };
   const secret = new URL(totpURI).searchParams.get("secret")!;
-  const verify = await page.request.post(`${origin}/api/auth/two-factor/verify-totp`, { headers: await authHeaders(page), data: { code: totp(secret) } });
+  const verify = await postTwoFactor(page, `${origin}/api/auth/two-factor/verify-totp`, () => ({ code: totp(secret) }));
   expect(verify.ok(), `two-factor/verify-totp ${verify.status()}`).toBeTruthy();
   saveTotpSecret(email, secret);
   return secret;

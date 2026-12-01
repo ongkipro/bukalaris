@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { evidence, login } from "./helpers";
+import { evidence, login, test } from "./helpers";
 
 // T-48 (unified Partner shipping accounts) end to end against the FAKE adapters. The worker (a Playwright web server) provisions the accounts through the
 // scheduler sweep with its own fake Partner transport; no provider is ever called and the entry gate stays locked (no rotation is recorded in this environment).
@@ -183,6 +183,14 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
   await expect.poll(() => q<{ status: string }[]>(`select status from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.status, { timeout: 120_000, intervals: [1000, 2000] }).toBe("active");
   await page.goto("/admin/shipping");
   const row = page.getByRole("row").filter({ has: page.getByRole("cell", { name: String(storeId), exact: true }) }).filter({ hasText: "Akun mitra toko" });
+  // SA-07 paginates store_shipping_account at 100 rows per page (`?after=<id>`); follow "Akun berikutnya" when earlier specs filled page 1.
+  for (let pageIdx = 0; pageIdx < 10 && (await row.count()) === 0; pageIdx++) {
+    const next = page.getByRole("link", { name: "Akun berikutnya" });
+    if ((await next.count()) === 0) break;
+    const prevUrl = page.url();
+    await next.click();
+    await page.waitForURL((u) => u.href !== prevUrl);
+  }
   await expect(row).toContainText("Aktif");
   const html = await page.content();
   expect(html).not.toMatch(/fake-[0-9a-f]{40}/);

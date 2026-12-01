@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { evidence, login } from "./helpers";
+import { expect } from "@playwright/test";
+import { evidence, login, test } from "./helpers";
 
 test("seller creates a product with a variant and it appears on the storefront", async ({ page }, info) => {
   const title = `Kemeja Linen ${info.project.name} ${Date.now()}`;

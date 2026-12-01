@@ -1,7 +1,7 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, login } from "./helpers";
+import { evidence, login, test } from "./helpers";
 
 const RID = /^[A-Za-z0-9_-]{8,64}$/;
 const DB_CWD = resolve(process.cwd(), "../../packages/db");

@@ -1,7 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { DEV_PASSWORD, evidence, login } from "./helpers";
+import { DEV_PASSWORD, evidence, login, test } from "./helpers";
 
 // T-63 (account governance for stores and seller team accounts). Database facts are read and fixtures are seeded with the superuser /
 // platform URLs of the disposable e2e database, never through the application under test. Every account here carries the project

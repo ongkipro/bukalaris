@@ -1,7 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, login } from "./helpers";
+import { evidence, login, test } from "./helpers";
 
 // T-62 (Owner console shell, navigation, approvals, access evidence, "Lapor masalah"). Database facts are read with the
 // superuser URL of the disposable e2e database, never through the application under test.

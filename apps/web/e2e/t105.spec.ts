@@ -1,7 +1,7 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { chooseDestination, enrolTotpViaApi, evidence, login, seedFixtureStore, testPhone, totp } from "./helpers";
+import { chooseDestination, enrolTotpViaApi, evidence, login, seedFixtureStore, testPhone, totp, test } from "./helpers";
 
 // T-105 (ADR-0013 sections 4 and 7, SC-22 and SC-09): a store on its OWN Mengantar account, end to end on the fake seller client (no origin is
 // configured, so no request leaves the process). The owner connects the key (T-104 screen), registers the pickup address, switches couriers

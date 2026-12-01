@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { chooseDestination, enrolTotpViaApi, evidence, login, seedFixtureStore, testPhone, totp } from "./helpers";
+import { chooseDestination, enrolTotpViaApi, evidence, login, seedFixtureStore, testPhone, totp, test } from "./helpers";
 
 // T-116 (PR-27, ADR-0013 section 8 & D-33, ADR-0015 decision 8, ADR-0016 decision 23):
 // Seller terms on SC-32 (draft badge, required disclosures, acceptance gate before saving a provider key or bank account),

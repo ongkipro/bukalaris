@@ -1,8 +1,8 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, enrolTotpViaApi, evidence, login, testPhone, totp } from "./helpers";
+import { chooseDestination, enrolTotpViaApi, evidence, login, testPhone, totp, test } from "./helpers";
 
 // T-37 (seller ledger, payouts, buyer refunds, COD reconciliation) end to end against the FAKE adapters. The Owner console runs through the T-62 gate with two
 // operators (four-eyes): a requester and a second person who approves in Persetujuan with a fresh second factor. Database facts and time travel use the superuser URL of
@@ -85,8 +85,13 @@ const status = (page: Page) => page.getByRole("status").filter({ hasText: /Reken
 const violations = () => runDb<{ code: string }[]>(`return (await verifyLedger(db)).violations;`);
 const rp = (n: number) => new RegExp(`Rp\\s?${n.toLocaleString("id-ID").replace(/\./g, "\\.")}$`);
 
-/** A TOTP code of an adjacent 30 s step: Better Auth accepts +-1 step, so two steps in one test never reuse a code. */
-const code = (secret: string, step: number) => totp(secret, Date.now() + step * 30_000);
+/**
+ * A TOTP code with at least 30 s of remaining validity (T-123): Better Auth's `verifyTOTP` checks `counter + {-1, 0, +1}`
+ * with no replay cache. Never use `step = -1`: computed right before a 30 s boundary it becomes step `-2` once the server
+ * verifies it (CI run 46605630645: filled at 08:56:29.992Z, posted at 08:56:30.083Z). `step = 0` stays valid >= 30 s and
+ * `step = 1` stays valid >= 60 s across a boundary tick.
+ */
+const code = (secret: string, step: 0 | 1) => totp(secret, Date.now() + step * 30_000);
 const png = () => ({ name: "bukti.png", mimeType: "image/png", buffer: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(24)]) });
 
 async function signOut(page: Page) {
@@ -183,11 +188,11 @@ test("seller payout end to end: destination held 72 hours, request with a step-u
 
   // Below the minimum and above the balance are refused with the reason; then a valid request debits available at once.
   await pay.getByLabel("Jumlah (Rp)").fill("50000");
-  await pay.getByLabel(/Kode verifikasi/).fill(code(secret, -1));
+  await pay.getByLabel(/Kode verifikasi/).fill(code(secret, 0));
   await pay.getByRole("button", { name: "Minta penarikan" }).click();
   await expect(alert(page)).toContainText("Penarikan minimal");
   await pay.getByLabel("Jumlah (Rp)").fill("200000");
-  await pay.getByLabel(/Kode verifikasi/).fill(code(secret, 0));
+  await pay.getByLabel(/Kode verifikasi/).fill(code(secret, 1));
   await pay.getByRole("button", { name: "Minta penarikan" }).click();
   await expect(status(page)).toContainText("Permintaan penarikan tersimpan");
   await expect(page.getByTestId("balance-available")).toHaveText(rp(300_000));
@@ -271,7 +276,7 @@ test("a payout in processing is rejected only with a second person's approval of
   await page.reload();
   const pay = page.getByRole("form", { name: "Minta penarikan dana" });
   await pay.getByLabel("Jumlah (Rp)").fill("400000");
-  await pay.getByLabel(/Kode verifikasi/).fill(code(secret, -1));
+  await pay.getByLabel(/Kode verifikasi/).fill(code(secret, 0));
   await pay.getByRole("button", { name: "Minta penarikan" }).click();
   await expect(status(page)).toContainText("Permintaan penarikan tersimpan");
   const payoutId = Number(q<{ id: string }[]>(`select id from payout where store_id = ${storeId}`)[0]!.id);

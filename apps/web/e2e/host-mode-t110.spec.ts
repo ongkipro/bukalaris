@@ -1,8 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import postgres from "postgres";
 import { hashPassword } from "better-auth/crypto";
 import { randomUUID } from "node:crypto";
-import { DEV_PASSWORD } from "./helpers";
+import { DEV_PASSWORD, test } from "./helpers";
 
 // T-110 host-mode surface isolation (ADR-0008, T-70): the affiliate portal runs on `affiliate.localhost:<HOST_PORT>`
 // with its own `__Host-bl_aff` (plain `bl_aff` over HTTP) session cookie; seller sessions on `app.localhost` never open

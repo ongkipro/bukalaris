@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, login } from "./helpers";
+import { chooseDestination, evidence, login, test } from "./helpers";
 
 // signals track (T-38, PR-20). The seller configures Meta + TikTok with fake ids; the buyer
 // funnel fires the browser pixels and the server leg with the SAME event ids. Every

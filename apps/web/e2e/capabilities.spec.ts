@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { login } from "./helpers";
+import { login, test } from "./helpers";
 
 // T-60 (IAM-15, D-21): the Owner console shows only what the operator's capabilities allow, a direct URL still ends in the
 // denied state, and a session without its own verified second-factor record is sent back to sign in.

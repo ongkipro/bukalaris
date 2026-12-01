@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { enrolTotpViaApi, evidence, login, seedFixtureStore, totp } from "./helpers";
+import { enrolTotpViaApi, evidence, login, seedFixtureStore, totp, test } from "./helpers";
 
 // T-104 (SC-32): the store owner connects, replaces, checks and removes the store's own Mengantar and AutoLaris keys on the FAKE connection
 // check (no provider call leaves the process). Every key is a canary: the spec reads every response body the browser received (HTML, RSC
