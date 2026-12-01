@@ -1,4 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import postgres from "postgres";
 import { chooseDestination, evidence, login, testPhone, totp } from "./helpers";
 
@@ -8,6 +10,23 @@ import { chooseDestination, evidence, login, testPhone, totp } from "./helpers";
 const url = process.env.E2E_DATABASE_URL;
 if (!url || !/_e2e\b/.test(url)) throw new Error("E2E_DATABASE_URL must point at a *_e2e database");
 const sql = postgres(url, { max: 1, onnotice: () => {} });
+const DB_CWD = resolve(process.cwd(), "../../packages/db");
+
+/** Complete an order via the real provider transition so ledger sale booking and affiliate triggers stay invariant-clean for t37. */
+function completeOrderViaProvider(storeId: number, orderId: number) {
+  const script = `
+    import { createDb } from "./src/client.ts";
+    import { withStore } from "./src/platform/tenant.ts";
+    import { applyProviderTransition } from "./src/seller/commerce/orders.ts";
+    const db = createDb(process.env.E2E_PLATFORM_DATABASE_URL);
+    try {
+      await withStore(db, ${storeId}, (tx) => applyProviderTransition(tx, ${storeId}, ${orderId}, "completed", { source: "provider", note: "t110 e2e" }));
+    } finally {
+      await db.$client.end();
+    }
+  `;
+  execFileSync("node", ["--input-type=module", "-e", script], { cwd: DB_CWD, env: process.env, stdio: "inherit" });
+}
 
 let seq = 0;
 const proj = (info: TestInfo) => (info.project.name === "desktop" ? "D" : "M");
@@ -65,18 +84,22 @@ async function buyOnTokoA(page: Page, o: { buyerName: string; phone: string; buy
   return Number((await page.getByTestId("order-id").textContent())!.replace("#", ""));
 }
 
-/** Move an order to completed and release its affiliate commission to payable, optionally aged into arrears. */
+/** Move an order to completed via the real provider transition and release its affiliate commission to payable, optionally aged into arrears. */
 async function makeCommissionPayable(orderId: number, payableDaysAgo = 1) {
+  const [ord] = await sql`select store_id from "order" where id = ${orderId}`;
+  const storeId = Number(ord!.store_id);
+  await sql`update "order" set status = 'placed' where id = ${orderId}`;
+  await sql`update "order" set status = 'shipped', tracking_number = ${`T110-${orderId}`} where id = ${orderId}`;
+  completeOrderViaProvider(storeId, orderId);
   await sql.begin(async (tx) => {
     await tx.unsafe("set local session_replication_role = replica");
-    await tx`update "order" set status = 'completed', tracking_number = coalesce(tracking_number, 'T110-RESI') where id = ${orderId}`;
+    await tx`
+      update affiliate_commission
+         set delivered_at = now() - make_interval(days => hold_days + ${payableDaysAgo}),
+             payable_at = now() - make_interval(days => ${payableDaysAgo})
+       where order_id = ${orderId} and status = 'pending'
+    `;
   });
-  await sql`
-    update affiliate_commission
-       set delivered_at = now() - make_interval(days => hold_days + ${payableDaysAgo}),
-           payable_at = now() - make_interval(days => ${payableDaysAgo})
-     where order_id = ${orderId} and status = 'pending'
-  `;
   await sql`update affiliate_commission set status = 'payable' where order_id = ${orderId} and status = 'pending'`;
   const [row] = await sql`select id, commission_idr, status from affiliate_commission where order_id = ${orderId}`;
   expect(row?.status).toBe("payable");
