@@ -10,9 +10,9 @@ DECISIONS D-2). HTTP schema ownership stays in that file; this document
 explains boundaries, provider gaps, and acceptance. Do not create a competing
 route specification.
 
-> **Direction change (D-27 to D-31, 2026-11-14, ADR-0013 to ADR-0016):** `openapi.yaml` and this document predate these decisions. The contract has no operation yet for seller provider accounts (connect, replace, remove, check), seller bank transfer, store affiliate membership, commission statements and payment records, or digital products, access links and grants; those are specified with T-104 to T-113, and no path, operation or schema was changed by this note. The proposed `owner.`/`app.`/`checkout.bukalaris.com` origins stay on the platform domain; native storefronts move to `<store-slug>.bukalaris.id` (T-102, T-103). Sections affected below carry their own note. Not implemented.
+> **Direction change (D-27 to D-39, 2026-11-14, ADR-0013 to ADR-0016):** `openapi.yaml` predates these decisions. Seller provider accounts (connect, replace, remove, check; T-104..T-107, T-115), seller bank transfer and payment proofs (T-113), store affiliate membership, statements and seller payment records (T-108..T-110), digital products, access links and grants (T-111, T-112), seller terms (T-116) and setup checklist (T-117) are implemented locally on `main` as Next.js server components/actions plus operational HTTP handlers (ARCH-5) rather than public `/api/v1` HTTP endpoints. The proposed `owner.`/`app.`/`checkout.bukalaris.com` origins stay on the platform domain; native storefronts serve cart, checkout, confirmation and order status on `<store-slug>.bukalaris.id` (implemented locally T-102, T-103). Sections affected below carry their own note.
 
-## Implemented versus proposed (checked against `main`, 2026-10-07)
+## Implemented versus proposed (re-checked against `main`, 2026-12-01)
 
 | Contract area | OpenAPI operations | On `main` |
 |---|---|---|
@@ -22,7 +22,7 @@ route specification.
 | Seller catalog/inventory/content/settings/orders | `listSellerProducts` … `requestShipment`, `getStoreSettings`, `updateTheme`, … | Behaviour exists as server components/actions under `/seller/**` (functions listed in 04-SYSTEM-ARCHITECTURE "Development function map"); no HTTP routes. `requestShipment` carries `x-implemented`: the Seller Admin server action `bookShipmentAction` (T-39, T-48). Not implemented at all: `changeProductSlug` (slug edit happens through `editProduct`/`updateProduct`), `publishProduct`/`archiveProduct` (status field), `duplicateProduct`, menus (`*Menu`), domains (`*Domain`, `getRoutingSettings`, `setPrimaryDomain`) |
 | Owner console (formerly Super Admin) | `listAdminStores`, `createStore`, `getAdminStore`, `transitionStore`, `listSystemLogs`, `getSystemLog` | Behaviour exists as `/admin`, `/admin/stores/**`, `/admin/logs/**` server components/actions; no HTTP routes |
 | `/session` | `getSession` | Not implemented; seller context comes from `sellerContext` inside the app |
-| Operational handlers (not in OpenAPI) | — | `GET /api/health`, `GET /api/ready`, `POST /api/signals`, `GET/POST /api/auth/*` (Better Auth, with `GET /api/auth/csrf-token`), media `GET /s/{store}/media/{id}` and `GET /seller/products/{id}/media/{mediaId}`, catalog feeds `GET /feeds/{token}/meta.csv` and `google.xml`, buyer-data export `GET /seller/privacy/export`, AutoLaris callback `POST /api/payments/autolaris/callback`, issue export `GET /admin/issues/export`, referral link `GET /r/{token}`, abandoned-checkout resume `GET /checkout/r/{token}` and the internal WWW redirect `/api/internal/www-redirect` (ARCH-5 HTTP-01..HTTP-04, HTTP-13 to HTTP-17, HTTP-23, HTTP-27, HTTP-32, HTTP-33; list re-checked 2026-11-16) |
+| Operational handlers (not in OpenAPI) | — | `GET /api/health`, `GET /api/ready`, `POST /api/signals`, `GET/POST /api/auth/*` (Better Auth, with `GET /api/auth/csrf-token`), media `GET /s/{store}/media/{id}` and `GET /seller/products/{id}/media/{mediaId}`, catalog feeds `GET /feeds/{token}/meta.csv` and `google.xml`, buyer-data export `GET /seller/privacy/export`, AutoLaris callback `POST /api/payments/autolaris/callback`, Mengantar store webhook `POST /api/shipping/mengantar/webhook?h={webhookId}` (T-115, `HTTP-26`), bank-transfer payment-proof downloads `GET /o/{token}/proof/{proofId}/{n}` (`HTTP-34`, buyer) and `GET /seller/orders/{id}/proof/{proofId}/{n}` (`HTTP-35`, seller finance role; T-113), issue export `GET /admin/issues/export`, referral link `GET /r/{token}`, abandoned-checkout resume `GET /checkout/r/{token}` and the internal WWW redirect `/api/internal/www-redirect` (ARCH-5 HTTP-01..HTTP-04, HTTP-13 to HTTP-17, HTTP-23, HTTP-26, HTTP-27, HTTP-32 to HTTP-35; list re-checked 2026-12-01) |
 
 Known drift to fix in `openapi.yaml` (owner: channels/catalog tracks): the
 `Theme` enum is `responsive` | `mobile` in code versus `mobile-480` in the
@@ -36,7 +36,7 @@ contract (docs/tracks/content.md). The earlier `catalog_id` drift is fixed: the
 | Seller CMS | Seller browser | Membership scope, pagination, validation, optimistic conflict handling |
 | Storefront commerce | Storefront/browser | Host/store binding, public catalog, server-authoritative cart/checkout |
 | Owner console | Platform operators | Platform role, audit reason for sensitive changes, target tenant visibility |
-| Provider adapters | Trusted backend only | Timeout, idempotency, stable local/provider references, sanitized errors. Direction change (D-27, 2026-11-14, ADR-0013): each call runs on the owning store's sealed key against a fixed origin per `environment`; the key is stripped from every error. Not implemented (T-104 to T-106) |
+| Provider adapters | Trusted backend only | Timeout, idempotency, stable local/provider references, sanitized errors. Direction change (D-27, 2026-11-14, ADR-0013): each call runs on the owning store's sealed key against a fixed origin per `environment`; the key is stripped from every error. Implemented locally on `main` with fake adapters (T-104 to T-106, T-115) |
 | Webhook/callback | Provider to backend | Verified authenticity before parse/side effect, durable deduplication |
 | Future connector | Seller system | Explicit data ownership, sync cursor, conflict/delete semantics, scoped credential |
 
@@ -53,7 +53,7 @@ operation, not inferred from tag name.
 
 ## API-2 — Provider rules
 
-> **Direction change (D-27, D-30, D-31, 2026-11-14, ADR-0013, ADR-0016):** provider calls run on the store's own Mengantar and AutoLaris keys. AutoLaris is used as a payment gateway only, in its payment-only profile confirmed per store; one payment instruction is created per attempt with a reference unique per attempt, a retry keeps the old attempt, and a callback is evidence only: an order becomes paid by a status check on the store's key or by the seller's manual confirmation. Mengantar estimation applies the seller's courier, COD and province filters through one function that is called again at order submit, which re-quotes and refuses a stale price. A digital line removes COD and shipping; bank transfer to the seller's own account uses no provider. The text below describes the earlier model. Not implemented (T-104 to T-107, T-111, T-113).
+> **Direction change (D-27, D-30, D-31, 2026-11-14, ADR-0013, ADR-0016):** provider calls run on the store's own Mengantar and AutoLaris keys. AutoLaris is used as a payment gateway only, in its payment-only profile confirmed per store; one payment instruction is created per attempt with a reference unique per attempt, a retry keeps the old attempt, and a callback is evidence only: an order becomes paid by a status check on the store's key or by the seller's manual confirmation. Mengantar estimation applies the seller's courier, COD and province filters through one function that is called again at order submit, which re-quotes and refuses a stale price. A digital line removes COD and shipping; bank transfer to the seller's own account uses no provider. Implemented locally on `main` with fake adapters (T-104 to T-107, T-111, T-113, T-115; no live provider call).
 
 - Owner: Bukalaris integration owner
 
@@ -157,7 +157,7 @@ may include drafts only with capability checks.
 
 ## API-6 — Proposed seller domain operations
 
-> **Direction change (D-28, D-31, 2026-11-14, ADR-0014):** the "safe DNS instructions" returned by Read status are exactly one record, a CNAME from the seller's host to `cname.bukalaris.id`. Add domain accepts a subdomain only; an apex domain is refused with an explanation until T-15 verifies the provider's apex support. The operations below are otherwise unchanged; provider and lifecycle stay T-15. Not implemented (T-102; T-15).
+> **Direction change (D-28, D-31, 2026-11-14, ADR-0014):** the "safe DNS instructions" returned by Read status are exactly one record, a CNAME from the seller's host to `cname.bukalaris.id`. Add domain accepts a subdomain only; an apex domain is refused with an explanation until T-15 verifies the provider's apex support. Two-root host dispatch and the reserved `cname` label are implemented locally (T-102); the custom-domain provider and lifecycle stay Planned (T-15).
 
 - Status: Proposed
 - Owner: Bukalaris API owner
@@ -207,7 +207,7 @@ exist. No GraphQL layer or public SDK is required merely to resemble Shopify.
 
 ## API-8 — External storefront to hosted checkout
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** this hand-off is the path for independent storefronts only (PR-16). A native store or a verified custom domain serves cart, checkout, confirmation and order status on its own host and requests no `checkout_url`. The contract below stands for the hand-off. Not implemented (T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** this hand-off is the path for independent storefronts only (PR-16). A native store or a verified custom domain serves cart, checkout, confirmation and order status on its own host and requests no `checkout_url`. The contract below stands for the hand-off. Implemented locally on `main` (T-19 for hand-off; T-103 for store-host checkout).
 
 - Status: Proposed
 - Owner: Bukalaris API owner
@@ -255,7 +255,7 @@ Published HTTP contracts remain owned by `openapi.yaml`.
 
 ## HTTP host ownership
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** the surface origins below stay on `bukalaris.com`. Native storefront cart and checkout endpoints are same-origin on `<store-slug>.bukalaris.id` or the verified custom domain, and the store host still refuses seller, operator, auth and Storefront API paths. Provider callbacks stay on the platform origin (08 DOM-5 "Base origin by link type") and remain evidence only (ADR-0013 decision 22). Not implemented (T-102, T-103, T-106).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** the surface origins below stay on `bukalaris.com`. Native storefront cart and checkout endpoints are same-origin on `<store-slug>.bukalaris.id` or the verified custom domain, and the store host still refuses seller, operator, auth and Storefront API paths. Provider callbacks stay on the platform origin (08 DOM-5 "Base origin by link type") and remain evidence only (ADR-0013 decision 22). Implemented locally on `main` (T-102, T-103, T-106, T-115).
 
 Proposal: Path-level OpenAPI servers declare each proposed surface origin.
 Seller Admin serves `/seller/*` and `/storefront/*`; the Owner console serves `/admin/*`; the

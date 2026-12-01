@@ -2,8 +2,9 @@
 
 ## Direction change 2026-11-14 (D-27, D-29, D-30) — read first
 
-Owner decisions of 2026-11-14 (D-27, D-29, D-30; defaults accepted in D-31),
-accepted as decisions and not implemented:
+Owner decisions of 2026-11-14 (D-27, D-29, D-30; defaults accepted in D-31,
+refined in D-32 to D-39), implemented locally on `main` across T-104 to T-117
+(fake provider adapters; nothing is deployed):
 
 | Rule | Before | Now | Record |
 |---|---|---|---|
@@ -37,7 +38,7 @@ platform revenue.
 
 ## BILL-1 — Phase 1 order money
 
-> **Direction change (D-27, D-30, 2026-11-14, ADR-0013, ADR-0016):** for a `seller_owned` store the order is paid on the seller's own accounts. The delivery amount is the provider's public rate with no platform margin, re-quoted at submit; payment and COD fee amounts follow the versioned Owner console fee rates and the store's `payment_fee_bearer` and `cod_fee_bearer`, frozen in `order_financials`. An order without a physical line has no delivery amount. The server-side snapshot rule below is unchanged. Not implemented (T-104 to T-107, T-111).
+> **Direction change (D-27, D-30, 2026-11-14, ADR-0013, ADR-0016):** implemented locally on `main` (T-104 to T-107, T-111). For a `seller_owned` store the order is paid on the seller's own accounts. The delivery amount is the provider's public rate with no platform margin, re-quoted at submit; payment and COD fee amounts follow the versioned Owner console fee rates and the store's `payment_fee_bearer` and `cod_fee_bearer`, frozen in `order_financials`. An order without a physical line has no delivery amount. The server-side snapshot rule below is unchanged.
 
 - Owner: Bukalaris finance owner
 
@@ -48,7 +49,7 @@ only and cannot be booked as money truth.
 
 ## BILL-2 — Payment state policy
 
-> **Direction change (D-27, D-31, 2026-11-14, ADR-0013 sections 6 and 10):** for a `seller_owned` store the payment instruction and the status check run on the store's own AutoLaris key: one instruction per attempt, a retry keeps the old attempt, and a callback is evidence only (D-21 stands). The seller may confirm a payment by hand with a reason and evidence (one append-only record, no four-eyes); a `bank_transfer` order becomes paid only by that confirmation. A second settled attempt on one order raises a payment anomaly for the seller (T-91), and any refund is made by the seller outside Bukalaris and recorded on the order. The state table below is unchanged; the platform-account wording and the platform refund obligation describe the platform-managed model, which stays in the code unused (D-31) and is not offered in the first release. Not implemented (T-106, T-113).
+> **Direction change (D-27, D-31, 2026-11-14, ADR-0013 sections 6 and 10):** implemented locally on `main` (T-106, T-113; fake AutoLaris adapter). For a `seller_owned` store the payment instruction and the status check run on the store's own AutoLaris key: one instruction per attempt, a retry keeps the old attempt, and a callback is evidence only (D-21 stands). The seller may confirm a payment by hand with a reason and evidence (one append-only record, no four-eyes); a `bank_transfer` order becomes paid only by that confirmation. A second settled attempt on one order raises a payment anomaly (`payment_anomaly`) for the seller, and any refund is made by the seller outside Bukalaris and recorded on the order (`order_seller_refund`). The state table below is unchanged; the platform-account wording and the platform refund obligation describe the legacy `platform_held` model, which stays in the code unused (D-31) and is not offered in the first release.
 
 - Owner: Bukalaris finance owner
 
@@ -88,39 +89,31 @@ Provider call and anomaly rules (portfolio scan 2026-11, G9 and G10):
 
 ## BILL-3 — Marketplace finance is not Phase 1
 
-> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** the marketplace deferral below is unchanged. The sections it points to changed: BILL-4 to BILL-6 apply in full only to platform-held money, and the platform-owned affiliate finance of BILL-8 is replaced by a seller-run programme in which commission is a seller obligation. Not implemented (T-104 to T-110).
+> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** the marketplace deferral below is unchanged. The sections it points to changed and are implemented locally on `main` (T-104 to T-110): BILL-4 to BILL-6 apply in full only to legacy `platform_held` money, and the platform-owned affiliate finance of BILL-8 is replaced by a seller-run programme in which commission is a seller obligation.
 
 - Owner: Bukalaris finance owner
 
 Multi-seller marketplace checkout and split settlement remain deferred: shared
 commission, subsidy, refund, reserve, tax and settlement policy must close before
-that flow ships. Single-store seller finance is separately proposed in BILL-4/
-BILL-5, Partner Mengantar provisioning and shipping cashback in BILL-6, subscription in BILL-7, and platform-owned
-affiliate finance in BILL-8. A discovery listing or affiliate handoff never
+that flow ships. Single-store seller finance (BILL-4/BILL-5) and Partner Mengantar
+provisioning (BILL-6) stay in code for legacy `platform_held` stores only; active
+stores use seller-owned provider accounts (ADR-0013), subscriptions (BILL-7) and
+seller-paid store affiliates (BILL-8 / ADR-0015). A discovery listing or affiliate handoff never
 authorizes a combined checkout.
 
 ## Provider ownership decision
 
-Superseded 2026-11-14 by D-27 (ADR-0013): each store connects its own Mengantar and AutoLaris account, and seller screens name both providers. The earlier text follows for history.
+**Superseded 2026-11-14 by D-27 (ADR-0013, implemented locally in T-104 to T-107, T-115):** each store connects its own Mengantar and AutoLaris account, and seller screens name both providers. The historical 2026-10-27 paragraph below describes the retired platform-managed model (still in code for legacy `platform_held` stores only):
 
-Owner direction (2026-10-27, ADR-0007) keeps all shipping, payments, discounts,
-margin, and shipping cashback 100% Bukalaris-managed under one unified financial
-system: Bukalaris generates a new Partner-managed Mengantar seller account
-(`POST /api/partner/v1/sellers`, `partner_managed`) for every store — even if a
-seller previously had an old external Mengantar account, they must use the new
-Bukalaris-generated account — with the platform master Mengantar account
-(`platform_master`) as fallback. Sellers never paste an external API key
-(`own_key` removed) and there is no "System A vs System B" split. AutoLaris
-remains platform-managed for prepaid buyer payments and the separate platform
-subscription invoices (PR-18/BILL-7). Buyer and seller surfaces display
-`Bukalaris Kirim` / `Bukalaris Bayar` (with only a one-time store onboarding
-disclosure if required by Mengantar's Partner API terms), while the Owner
-console retains vendor names. Q-17 legal review, partner settlement/cashback
-sweep verification (`OPEN-F9`), and live provider write tests remain gates.
+*(Historical 2026-10-27 record, superseded by D-27)*: Owner direction (2026-10-27, ADR-0007) kept shipping, payments, discounts,
+margin, and shipping cashback Bukalaris-managed under one unified financial
+system (`partner_managed` via `POST /api/partner/v1/sellers`, `platform_master` fallback,
+white-label `Bukalaris Kirim` / `Bukalaris Bayar`, no seller-pasted API keys). AutoLaris
+still remains platform-managed for platform subscription invoices (PR-18/BILL-7). Q-17 legal review, `OPEN-F9` and live write tests gate only legacy platform-account calls.
 
 ## BILL-4 — Immutable order financial allocation and Mengantar shipping reconciliation
 
-> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** `order_financials` and `order_line_financials` are still frozen once per order for a `seller_owned` store, as the record of what the buyer was charged and who bore each fee. They carry the store's `payment_fee_bearer` and `cod_fee_bearer` with the resulting amounts and no platform shipping margin, cashback split or affiliate deduction; no `shipping_debit` or other ledger entry is reserved at booking. The buyer is charged the provider's public rate, order submit re-quotes and refuses a stale price, and booking is a seller action on the store's own Mengantar key. The text below describes the platform-managed model, which stays in the code unused (D-31) and is not offered in the first release. Not implemented (T-104 to T-107).
+> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-104 to T-107). `order_financials` and `order_line_financials` are still frozen once per order for a `seller_owned` store (`money_mode = 'seller_owned'`), as the record of what the buyer was charged and who bore each fee. They carry the store's `payment_fee_bearer` and `cod_fee_bearer` with the resulting amounts (`buyer_fee_idr`, `expected_cod_fee_idr`, `fee_rate_version`) and no platform shipping margin, cashback split or affiliate deduction; no `shipping_debit` or other ledger entry is reserved at booking. The buyer is charged the provider's public rate, order submit re-quotes and refuses a stale price, and booking is a seller action on the store's own Mengantar key. The text below describes the legacy `platform_held` model, which stays in the code unused (D-31) and is not offered in the first release.
 
 - Status: Proposed (ADR-0006, 2026-10-26; revised 2026-10-27)
 - Owner: Bukalaris finance owner
@@ -158,7 +151,7 @@ sweep verification (`OPEN-F9`), and live provider write tests remain gates.
   acceptance keeps the debit until the provider confirms the void.
 - Constraints: BILL-1, BILL-2, DATA-2, DATA-7, NFR-2, ADR-0006.
 
-> **Direction change (D-27, D-30, D-31, 2026-11-14, ADR-0013, ADR-0016):** how the rows of the table below read for a `seller_owned` store. Shipping: public rate, no margin and no booking delta reconciled against a ledger. COD: allowed on any courier the seller enabled for COD (the `return_free` condition no longer applies); checkout quotes never ask the provider to add its COD fee, and the fee the buyer sees comes from the store's own fee setting and `cod_fee_bearer`. Gateway fee: the rates are versioned Owner console settings to verify with the provider, the bearer is `payment_fee_bearer`, and the instruction is created on the store's own key in the provider's payment-only profile, confirmed per account. Verification by pull runs on the store's key. The platform money position lists only platform-held money. A `bank_transfer` order has no gateway instruction, and an order without a physical line has no shipping row. Not implemented (T-105 to T-107, T-111, T-113).
+> **Direction change (D-27, D-30, D-31, 2026-11-14, ADR-0013, ADR-0016):** implemented locally on `main` (T-105 to T-107, T-111, T-113). How the rows of the table below read for a `seller_owned` store: Shipping uses the provider public rate with no margin and no booking delta reconciled against a ledger. COD is allowed on any courier the seller enabled for COD (the `return_free` condition no longer applies); checkout quotes never ask the provider to add its COD fee, and the fee the buyer sees comes from the store's own fee setting and `cod_fee_bearer`. Gateway fee rates are versioned Owner console settings (`payment_fee_rate`), the bearer is `payment_fee_bearer`, and the instruction is created on the store's own key in the provider's payment-only profile, confirmed per account. Verification by pull runs on the store's key. The platform money position lists only platform-held money. A `bank_transfer` order has no gateway instruction, and an order without a physical line has no shipping row.
 
 | Flow | Pure engine / rule | Enforced at | Stored in | Shown on |
 |---|---|---|---|---|
@@ -171,7 +164,7 @@ sweep verification (`OPEN-F9`), and live provider write tests remain gates.
 
 ### Per-line allocation and rounding (one definition)
 
-> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** the per-line allocation and the commission base below are kept. For a `seller_owned` order the affiliate commission is computed from the same base and frozen on the attribution, but it is a seller obligation and is not subtracted from the seller's sale amount. The "Platform shipping margin" row of the rounding table does not apply. Not implemented (T-107, T-108).
+> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-107, T-108). The per-line allocation and the commission base below are kept. For a `seller_owned` order the affiliate commission is computed from the same base and frozen on the attribution, but it is a seller obligation and is not subtracted from the seller's sale amount. The "Platform shipping margin" row of the rounding table does not apply.
 
 Checkout, affiliate commission and reports reuse this single allocation. Lines are ordered by `line_no` (ascending, stable). For line `i`, `line_gross_i = unit_price_i x qty_i` (the price as entered; tax-inclusive when the store's price mode is `tax_included`), and `subtotal = sum(line_gross_i)`.
 
@@ -194,7 +187,7 @@ All arithmetic is integer (BigInt or PostgreSQL `numeric`), computed once at che
 
 ## BILL-5 — Append-only seller ledger, COD remittance, payouts, and buyer refunds
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** a `seller_owned` store has no seller ledger: no `sale`, `cashback` or `shipping_debit` entry, release, reconciliation batch, payout, payout-destination hold or four-eyes payout approval is written or shown, because the seller is paid by their own providers. Seller Admin shows collected amounts by method from order and payment state. A refund is made by the seller outside Bukalaris and recorded on the order; Bukalaris calls no refund endpoint and funds no refund (this replaces D-20 for these stores). The text below describes the platform-managed model, which stays in the code unused (D-31) and is not offered in the first release; its invariants stay the rule for any money Bukalaris holds. Not implemented (T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013):** implemented locally on `main` (T-107). A `seller_owned` store has no seller ledger: no `sale`, `cashback` or `shipping_debit` entry, release, reconciliation batch, payout, payout-destination hold or four-eyes payout approval is written or shown, because the seller is paid by their own providers. Seller Admin shows collected amounts by method from order and payment state. A refund is made by the seller outside Bukalaris and recorded on the order (`order_seller_refund`); Bukalaris calls no refund endpoint and funds no refund (this replaces D-20 for these stores). The text below describes the legacy `platform_held` model (implemented locally in T-37), which stays in the code unused (D-31) and is not offered in the first release; its invariants stay the rule for any money Bukalaris holds.
 
 - Status: Proposed (ADR-0006, 2026-10-26; revised 2026-10-27)
 - Owner: Bukalaris finance owner
@@ -264,21 +257,21 @@ A typed phone/email cannot authorize a refund or expose its history.
 
 **COD reconciliation batch.** A COD `sale` (and any `cashback` entry) is booked `pending` at delivery and released only when its carrier cash/cashback is reconciled. Until the provider signal (`isReconciliated` / `typeReconciliation`, semantics UNVERIFIED, OPEN-F8) is observed and enabled, release happens through an Owner console `reconciliation_batch`: prepared by one operator (`payouts.reconcile`) from carrier invoice evidence (per line: order reference, COD amount, carrier invoice line reference, amount and date), bound by a payload hash, approved by a different operator (four-eyes action `cod.reconcile_release`) and applied once. Each item stamps `reconciled_at` and `reconciliation_source` (`owner_batch`, later `provider`), and `ledger.release` then releases the sale and cashback. A line whose amount differs from the order COD amount is a break and is never auto-released. Manual delivery completion (`cod.manual_complete`) is a separate four-eyes action and is never part of a batch.
 
-> **Direction change (D-27, D-30, 2026-11-14, ADR-0013 decision 26, ADR-0016 decision 18):** for a `seller_owned` store the platform funds and disburses no refund: the seller refunds the buyer by their own means and records it on the order. Cancelling or refunding a digital line revokes its access grant. The composition and disbursement rules below apply only to a refund Bukalaris pays. Not implemented (T-107, T-112).
+> **Direction change (D-27, D-30, 2026-11-14, ADR-0013 decision 26, ADR-0016 decision 18):** implemented locally on `main` (T-107, T-112). For a `seller_owned` store the platform funds and disburses no refund: the seller refunds the buyer by their own means and records it on the order (`order_seller_refund`). Cancelling or refunding a digital line revokes its access grant. The composition and disbursement rules below apply only to a legacy `platform_held` refund Bukalaris pays.
 
-**Buyer refund composition and disbursement.** A refund exists only for a `paid` prepaid order that is `cancelled` or `returned` before delivery (a returned COD parcel collected no cash, so it has no buyer refund; post-delivery refunds are out of ledger scope). `refund.amount_idr = goods_refund_idr + shipping_refund_idr + fee_refund_idr`, where `goods_refund_idr = goods_proceeds + included_sales_tax + added_sales_tax`, `shipping_refund_idr = shipping_charged` and `fee_refund_idr` is the buyer-paid gateway admin fee, refunded in full (owner decision D-20, 2026-10-28, closes OPEN-F4); the goods and shipping components together equal the order `payable` and the settled `payment_attempt.amount_idr`, and `amount_idr` never exceeds `payment_attempt.total_idr`. The platform funds the refund; the seller's `return_reversal` and the affiliate attribution void are separate effects (ADR-0006, ADR-0009) and never restore the same funds twice. The disbursement method and the source of the buyer's destination are OPEN-F4 (recommended, not decided: manual transfer by Owner console staff to a destination the buyer supplies on the signed one-order status page, with its account-holder name compared to the order recipient; a typed phone or email alone never authorizes a refund).
+**Buyer refund composition and disbursement *(legacy `platform_held` only)*.** A platform refund exists only for a `paid` prepaid legacy `platform_held` order that is `cancelled` or `returned` before delivery (a returned COD parcel collected no cash, so it has no buyer refund; post-delivery refunds are out of ledger scope). `refund.amount_idr = goods_refund_idr + shipping_refund_idr + fee_refund_idr`, where `goods_refund_idr = goods_proceeds + included_sales_tax + added_sales_tax`, `shipping_refund_idr = shipping_charged` and `fee_refund_idr` is the buyer-paid gateway admin fee, refunded in full (owner decision D-20, 2026-10-28, closes OPEN-F4); the goods and shipping components together equal the order `payable` and the settled `payment_attempt.amount_idr`, and `amount_idr` never exceeds `payment_attempt.total_idr`. Under that legacy model the platform funded the refund; the seller's `return_reversal` and the affiliate attribution void were separate effects (ADR-0006, ADR-0009) and never restored the same funds twice. Disbursement uses manual transfer by Owner console staff to the destination the buyer supplies on the signed one-order status page (`SF-11`, T-37), with its account-holder name compared to the order recipient (closed by D-20; a typed phone or email alone never authorizes a refund).
 
 Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SPV-04/SPV-05 applied across BILL-2, BILL-4 to BILL-9 (allocation identity and rounding table, billing period formula, refund composition, four-eyes on approve-for-transfer). Owner decisions of the same day then replaced the H+1 COD release with reconciliation-gated release, closed OPEN-F1, OPEN-F2, OPEN-A1 and OPEN-T19, removed the commission funding gate and its pending-state workaround, and added the two-money-systems principle.
 
 ## BILL-6 — Platform-managed Partner Mengantar provisioning, shipping discounts, and cashback ledger
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** this section does not apply to a `seller_owned` store. The seller connects their own Mengantar API key (account kind `seller_owned`); there is no Partner provisioning, no platform margin, no `cashback_rule` and no `cashback` ledger entry, and the account's discounted rate is the seller's own saving. The text below describes the platform-managed model (`partner_managed`, `platform_master`), which stays in the code unused (D-31) and is not offered in the first release. Not implemented (T-104, T-105, T-107).
+> **Direction change (D-27, 2026-11-14, ADR-0013):** implemented locally on `main` (T-104, T-105, T-107, T-115). This section does not apply to a `seller_owned` store. The seller connects their own Mengantar API key (account kind `seller_owned`); there is no Partner provisioning, no platform margin, no `cashback_rule` and no `cashback` ledger entry, and the account's discounted rate is the seller's own saving. The text below describes the legacy `platform_held` model (`partner_managed`, `platform_master`, built in T-48), which stays in the code unused (D-31) and is not offered in the first release.
 
-- Status: Proposed (2026-10-27; revised to unified Bukalaris-managed model)
+- Status: Proposed (2026-10-27; legacy `platform_held` Partner model — superseded for `seller_owned` stores by D-27 / ADR-0013 above)
 - Owner: Bukalaris finance owner
-- Source: PR-27, DATA-9, ADR-0007; extends BILL-4/BILL-5 under one unified financial system.
-- Statement: Bukalaris shall provision a Partner-managed Mengantar seller account (`POST /api/partner/v1/sellers`, `partner_managed`) for every store — including sellers who previously had an external Mengantar account — with the platform master Mengantar account (`platform_master`) as fallback, so 100% of shipping management, courier shipping discounts, platform margin, and shipping cashback rules (`cashback_rule`) are controlled by Bukalaris in the Owner console (`SA-07`) and accounted in one unified seller ledger.
-- Acceptance: Sellers never paste an external Mengantar API key (`own_key` removed) and there is no two-system split. `order_financials` snapshots `shipping_account_id`, `shipping_account_kind` (`partner_managed` | `platform_master`), `shipping_cashback_gross_idr`, `platform_cashback_idr`, and `seller_cashback_idr` (`shipping_cashback_gross_idr = platform_cashback_idr + seller_cashback_idr`). When `seller_cashback_idr > 0`, a `cashback` entry (`ledger_one_cashback_per_order`) is booked `pending` at delivery and released to `available` only when the parcel is delivered and reconciled alongside `sale`. Live `partner_managed` COD dispatches remain gated on `OPEN-F9` (verifying partner COD and cashback sweep to Bukalaris; until verified, COD routes through `platform_master`).
+- Source: PR-27, DATA-9, ADR-0007; extends BILL-4/BILL-5 under the legacy `platform_held` financial system.
+- Statement *(legacy `platform_held` only)*: Bukalaris provisioned a Partner-managed Mengantar seller account (`POST /api/partner/v1/sellers`, `partner_managed`) with `platform_master` fallback so shipping management, courier shipping discounts, platform margin, and shipping cashback rules (`cashback_rule`) were controlled in `SA-07` and accounted in the legacy seller ledger.
+- Acceptance *(legacy `platform_held` only)*: Under that legacy model, sellers did not enter an external Mengantar API key (`own_key` removed; superseded for `seller_owned` stores by D-27). `order_financials` snapshotted `shipping_account_id`, `shipping_account_kind` (`partner_managed` | `platform_master`), `shipping_cashback_gross_idr`, `platform_cashback_idr`, and `seller_cashback_idr`. Live `partner_managed` COD dispatches remain gated on `OPEN-F9` and Partner Secret rotation.
 - Constraints: BILL-1, BILL-2, BILL-4, BILL-5, DATA-7, DATA-9, TEN-1, ADR-0007.
 
 ## BILL-7 — Platform subscription invoicing and access policy
@@ -342,7 +335,7 @@ accepted until the mailer dependency is met.
 
 ## BILL-8 — Affiliate commission, wallet, payout, and withholding
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** the commission is an obligation of the seller, recorded per attributed order with the states `pending`, `void`, `payable`, `paid`, `confirmed` and `disputed`; it is not deducted from the seller's proceeds, not held by the platform and never enters `ledger_entry` or a wallet. It becomes `payable` after delivery plus `affiliate_hold_days` (default 3; the delivered-only rule of D-16 stands); the seller pays outside Bukalaris and records one immutable payment per affiliate with its bank transaction data, and seller and affiliate read the same statement. A `payable` commission older than `affiliate_arrears_days` (default 14) is in arrears, and the Owner console can freeze that store's programme. Bukalaris pays nothing, so there is no payout, no payout-destination hold, no four-eyes transfer approval and no withholding. The commission base, rounding, attribution and self-referral rules below stand; the wallet, payout and withholding text describes the platform-funded programme of ADR-0009, which is superseded (T-53 is not built) and not offered in the first release. Not implemented (T-108 to T-110).
+> **Direction change (D-29, 2026-11-14, ADR-0015):** implemented locally on `main` (T-52, T-108 to T-110). The commission is an obligation of the seller, recorded per attributed order in `affiliate_commission` (`pending`, `void`, `payable`, `paid`, `confirmed`, `disputed`); it is not deducted from the seller's proceeds, not held by the platform and never enters `ledger_entry` or a wallet. It becomes `payable` after delivery (or digital grant) plus `affiliate_hold_days` (default 3; the delivered-only rule of D-16 stands); the seller pays outside Bukalaris and records one immutable `affiliate_payment` per affiliate with its typed bank transaction data (no file upload, D-32 C-A2), and seller and affiliate read the same statement. A `payable` commission older than `affiliate_arrears_days` (default 14) is in arrears, and the Owner console can freeze that store's programme (`SA-55`). Bukalaris pays nothing, so there is no payout, no payout-destination hold, no four-eyes transfer approval and no withholding. The commission base, rounding, attribution and self-referral rules below stand; the wallet, payout and withholding text describes the superseded platform-funded programme of ADR-0009 (T-53 retired), which is not offered in the first release.
 
 - Status: Proposed (2026-10-27)
 - Owner: Bukalaris finance owner
@@ -376,7 +369,7 @@ accepted until the mailer dependency is met.
   PRIV-6, NFR-2, ADR-0009, ADR-0012. No subscription charge is deducted from
   these proceeds.
 
-> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 3 to 5):** of the rows below, "Checkout" still applies (freeze the attribution, bases and rates) but only for an affiliate with an `active` membership of that store and without a deduction from the seller sale, and "Cancellation / return" still applies as the obligation becoming `void` before delivery. "Delivery, release and hold expiry" becomes a scheduled move to `payable` after delivery plus the hold, with no wallet credit and no dependence on a seller-sale release. "Payout request", "Approve for transfer", "Payout completion" and "Rejection" have no counterpart: the seller records a payment and the affiliate confirms or disputes it. A parcel returned after `payable` or `paid` is not reversed automatically; the seller records a manual correction against that affiliate's next payment. Not implemented (T-108, T-109).
+> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 3 to 5):** implemented locally on `main` (T-108, T-109, T-110). Of the rows below, "Checkout" still applies (freeze the attribution, bases and rates) but only for an affiliate with an `active` membership of that store and without a deduction from the seller sale, and "Cancellation / return" still applies as the obligation becoming `void` before delivery. "Delivery, release and hold expiry" is implemented as `JOB-38` moving obligations to `payable` after delivery (or digital grant) plus the hold, with no wallet credit and no dependence on a seller-sale release. "Payout request", "Approve for transfer", "Payout completion" and "Rejection" have no counterpart: the seller records a payment (`SC-30`) and the affiliate confirms or disputes it (`AF-01`). A parcel returned after `payable` or `paid` is not reversed automatically; the seller records an append-only `affiliate_correction` against that affiliate's next payment.
 
 | Affiliate money event | Required atomic outcome |
 |---|---|
@@ -403,7 +396,7 @@ reconcile in the order finance transaction so funds are never restored twice.
 Wallet balance queries do not inner-join orders; payout entries have no order
 reference.
 
-> **Direction change (D-29, D-31, 2026-11-14, ADR-0015):** Bukalaris pays no commission, so the payout tax fields, the tax-identity gate and the withholding activation in the paragraph below have no payout to act on (ADR-0015 decision 9). Decided and no longer OPEN: attribution window 7 days and seller rate bounds 100 to 5000 bps, both Owner-configurable, and no platform fee on commission. Minimum payout and transfer mechanism no longer arise. Not implemented (T-108, T-109).
+> **Direction change (D-29, D-31, 2026-11-14, ADR-0015):** implemented locally on `main` (T-108, T-109). Bukalaris pays no commission, so the payout tax fields, the tax-identity gate and the withholding activation in the historical paragraph below have no payout to act on (ADR-0015 decision 9). Decided and implemented: attribution window 7 days, seller rate bounds 100 to 5000 bps, arrears threshold 14 days (Owner-configurable), and no platform fee on commission. Minimum payout and transfer mechanism no longer arise.
 
 Tax treatment is policy-controlled (ADR-0012, BILL-9). Startup defaults:
 `withholding_enabled` OFF and `tax_identity_required_for_payout` OFF, so a payout
@@ -424,15 +417,13 @@ fee on commission (and its effect on a tax base, OPEN-T12), minimum payout and
 transfer mechanism are OPEN; no other product's default or provider payout
 endpoint is assumed.
 
-> **Direction change (D-29, D-31, 2026-11-14, ADR-0015):** in the two paragraphs below, the delivered-only rule and the 3-day hold stand, but the premise that Bukalaris manages all shipping and payments is superseded (D-27) and a released or reconciled seller sale is no longer a condition. The payout-destination controls do not apply to affiliate commission (ADR-0015 decision 9). Affiliate bank details are stored on the platform, shown only to the paying store's finance role and masked elsewhere. Not implemented (T-108, T-109).
+> **Direction change (D-29, D-31, 2026-11-14, ADR-0015):** implemented locally on `main` (T-108 to T-110). In the two legacy paragraphs below, the delivered-only rule and the 3-day hold stand, but the premise that Bukalaris manages all shipping and payments is superseded (D-27) and a released or reconciled seller sale is no longer a condition. The legacy 72-hour payout-destination hold does not apply to affiliate commission (ADR-0015 decision 9); changing an affiliate's bank details on `AF-06` uses TOTP step-up (`RL-AFF-STEPUP`). Affiliate bank details (`affiliate_bank_account`) are stored on the platform, shown unmasked only to the paying store's owner (`affiliate.payments.manage`, audited) while a commission is payable, and masked elsewhere.
 
-**Delivered-only commission across all opted-in orders (owner decision, closes OPEN-A1 and D-16).** Because Bukalaris manages 100% of shipping and payments in one unified system (ADR-0007), both prepaid and COD orders are commission-eligible. A commission is created and eligible only for orders that were DELIVERED and whose seller sale is released (reconciled), then after `affiliate_hold_days` (default 3 days). In-transit, returned-in-transit, refused or cancelled orders earn zero commission.
-
-**Payout-destination controls (anti-fraud, not tax or KYC; decided mandatory by owner decision D5 / D-19).** These apply to all affiliate payouts from Bukalaris. Creating or changing an affiliate payout destination needs a step-up and notifies the previous verified contact; a new or changed destination is `held` for **72 hours** (`hold_until`, default 72 hours, Owner-configurable) and payouts use only an `active` destination whose hold has elapsed; the account-holder name is compared with the affiliate's registered name and a mismatch is acknowledged in the approval payload.
+*(Legacy ADR-0009 / D-15 summary — superseded by D-27 & D-29 above:)* Under the earlier unified platform-managed model, both prepaid and COD orders settled through Bukalaris with release after delivery and seller-sale release plus `affiliate_hold_days` (3 days), and Bukalaris enforced a 72-hour destination hold on platform payouts.
 
 ## BILL-9 — Platform tax workflows
 
-> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** Bukalaris pays no affiliate commission and holds no order money, so the commission withholding workflows (the payout gate of W1, W3, W4, W6 and the paid-commission rows of W10) have no payout to act on, and the W8 revenue lines other than the subscription do not exist for a `seller_owned` store. The subscription VAT workflow (W7) is unchanged. The earnings statements of W5 and W11 are specified as built from `affiliate_ledger_entry`, which is not built; ADR-0015 names no replacement source, so that part is open. The affiliate-payout text below describes the platform-funded programme of ADR-0009, which is superseded and not offered in the first release. Not implemented (T-108, T-109).
+> **Direction change (D-27, D-29, D-32, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-65 tax foundation; T-107..T-110). Bukalaris pays no affiliate commission and holds no order money, so the commission withholding workflows (the payout gate of W1, W3, W4, W6 and the paid-commission rows of W10) have no payout to act on, and the W8 revenue lines other than the subscription do not exist for a `seller_owned` store. The subscription VAT workflow (W7) is unchanged. Closed by D-32 (C-A5): monthly/annual affiliate earnings statements (W5, W11) and affiliate tax-identity capture are deferred to T-121 (seller-paid programme has no `affiliate_ledger_entry`; seller and affiliate use the shared per-store statement in `SC-30`/`AF-01`, T-110). The affiliate-payout text below describes the superseded platform-funded programme of ADR-0009, which is not offered in the first release.
 
 - Status: Proposed (2026-10-27; startup-off defaults, Phase 2 dormant)
 - Owner: Bukalaris finance owner with qualified tax advisors
@@ -522,7 +513,7 @@ gross 130.000.000 gives base 65.000.000, cumulative base 65.500.000,
 
 ### W3 — Commission payout withholding computation
 
-> **Direction change (D-29, 2026-11-14, ADR-0015 decision 9):** there is no affiliate payout by Bukalaris, so this hook has no trigger and no `tax_computation` is written for commission. The text below describes the platform-funded programme of ADR-0009, which is superseded and not offered in the first release. Not implemented (T-108, T-109).
+> **Direction change (D-29, 2026-11-14, ADR-0015 decision 9):** implemented locally on `main` (T-108, T-109). There is no affiliate payout by Bukalaris, so this hook has no trigger and no `tax_computation` is written for commission. The text below describes the superseded platform-funded programme of ADR-0009, which is not offered in the first release.
 
 - Phase: S hook (no-op), D computation.
 - Actors: affiliate (requests), platform payout service, finance (`affiliate.payout.process`, separate from `tax.*`).
@@ -548,7 +539,7 @@ gross 130.000.000 gives base 65.000.000, cumulative base 65.500.000,
 
 ### W5 — Documents: earnings statements (S) and tax evidence (D)
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** the statements below read `affiliate_ledger_entry`, which is not built. ADR-0015 decision 6 gives seller and affiliate one shared per-store statement of the obligation states; it names no source for a monthly or annual earnings statement, so that part is open (T-71 depends on T-53, which is superseded). Not implemented (T-109).
+> **Direction change (D-29, D-32, 2026-11-14, ADR-0015):** closed by D-32 (C-A5). The monthly/annual affiliate earnings statements below depended on `affiliate_ledger_entry` (not built; T-53 retired) and are deferred to T-121 for seller-paid affiliates. Seller and affiliate instead share the live per-store statement on `SC-30` and `AF-01` (implemented locally in T-109, T-110).
 
 - Phase: S for earnings statements, D for tax evidence.
 - Actors: system job (`tax.statement.generate`), `tax.documents.issue` holder, payee, accountant.
@@ -584,7 +575,7 @@ gross 130.000.000 gives base 65.000.000, cumulative base 65.500.000,
 
 ### W8 — Other platform revenue lines (tax treatment OPEN)
 
-> **Direction change (D-27, D-31, 2026-11-14, ADR-0013 decision 3):** for a `seller_owned` store Bukalaris earns no shipping margin, no payment-fee margin and no cashback share, and charges no platform fee on affiliate commission, so those rows have no amount; the COD fee is collected with the order on the seller's own account. The subscription is the only platform revenue. The table below describes the platform-managed model, which stays in the code unused (D-31) and is not offered in the first release. Not implemented (T-107).
+> **Direction change (D-27, D-31, 2026-11-14, ADR-0013 decision 3):** implemented locally on `main` (T-107). For a `seller_owned` store Bukalaris earns no shipping margin, no payment-fee margin and no cashback share, and charges no platform fee on affiliate commission, so those rows have no amount; the COD fee is collected with the order on the seller's own account. The subscription is the only platform revenue. The table below describes the legacy `platform_held` model, which stays in the code unused (D-31) and is not offered in the first release.
 
 Not decided here. In startup mode the platform computes no tax on these lines beyond
 what DATA-7 and BILL-6 already snapshot. Phase 2 reports them per line as
@@ -604,7 +595,7 @@ The platform is not a designated marketplace collector (ADR-0012 F1: four named 
 
 ### W10 — Corrections, refunds and disputes
 
-> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 4 and 5):** Bukalaris pays no commission, so the rows below about a commission already paid out, a fraud clawback and a payout wrongly marked paid have no platform payout or wallet to correct. A parcel returned after the commission became `payable` or `paid` is handled by the seller as a manual correction against that affiliate's next payment, and a wrongly recorded payment is fixed by a reversing record. The subscription-invoice row is unchanged. Not implemented (T-109).
+> **Direction change (D-29, 2026-11-14, ADR-0015 decisions 4 and 5):** implemented locally on `main` (T-109, T-110). Bukalaris pays no commission, so the rows below about a commission already paid out, a fraud clawback and a payout wrongly marked paid have no platform payout or wallet to correct. A parcel returned after the commission became `payable` or `paid` is handled by the seller as an append-only `affiliate_correction` against that affiliate's next payment, and a wrongly recorded payment is fixed by a reversing record (`reverseAffiliatePayment`). The subscription-invoice row is unchanged.
 
 - Phase: S flag-only, D corrections.
 - Actors: finance, `tax.documents.issue`, `tax.approve`.

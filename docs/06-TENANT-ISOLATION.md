@@ -11,7 +11,7 @@
 
 ## TEN-2 — Host-derived storefront scope
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** the allowed storefront hosts are `<store-slug>.bukalaris.id` (store root) and verified custom domains that point at `cname.bukalaris.id`; platform hosts stay on `bukalaris.com`. A platform label on the store root, a store slug on the platform root and `cname.bukalaris.id` itself never resolve to a store. Cart, checkout, confirmation and order status take their store from the same host mapping. The statement below is unchanged; the code still uses one root. Not implemented (T-102, T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** the allowed storefront hosts are `<store-slug>.bukalaris.id` (store root) and verified custom domains that point at `cname.bukalaris.id`; platform hosts stay on `bukalaris.com`. A platform label on the store root, a store slug on the platform root and `cname.bukalaris.id` itself never resolve to a store. Cart, checkout, confirmation and order status take their store from the same host mapping. Implemented locally on `main` (T-102, T-103; custom-domain lifecycle stays T-15; DNS/TLS not provisioned).
 
 - Status: Proposed
 - Owner: Platform owner
@@ -41,7 +41,7 @@
 
 ## Scope matrix
 
-> **Direction change (D-27, D-29, D-30, D-31, 2026-11-14, ADR-0013, ADR-0015, ADR-0016):** the last four rows are added for the new store-owned data. In the "Provider job" row, a job for a `seller_owned` store opens only the owning store's sealed key: a quote, booking, payment instruction or status check for store A never uses store B's key or a platform key. The other rows are unchanged. Not implemented (T-104 to T-113).
+> **Direction change (D-27, D-29, D-30, D-31, 2026-11-14, ADR-0013, ADR-0015, ADR-0016):** the last four rows cover the store-owned provider, bank-transfer, affiliate and digital data implemented locally on `main` in T-104 to T-117. In the "Provider job" row, a job for a `seller_owned` store opens only the owning store's sealed key: a quote, booking, payment instruction or status check for store A never uses store B's key or a platform key.
 
 | Operation | Tenant source | Database enforcement | Audit |
 |---|---|---|---|
@@ -52,10 +52,10 @@
 | Cross-store lookup (host, slug, cart, token, handoff) | Normalized host or opaque selector | Fixed-output `SECURITY DEFINER` resolver on the app pool, returns store id and slug only | Resolution failure |
 | Provider job | Stored order/store linkage | Worker scoped record access | Request/result/outcome |
 | Export/media | Server-issued scoped resource | Tenant-aware object/database key | Export/download event |
-| Seller provider account (planned, T-104) | Authenticated membership with `integrations.manage` plus fresh step-up | Store-scoped rows under row-level security with isolation-registry entries; the sealed key is opened only in the server-side provider client | Every connect, replace and remove (provider and key fingerprint, never the key) |
-| Seller bank accounts and manual payment confirmation (planned, T-113) | Authenticated membership (`integrations.manage` plus step-up for the list; finance capability for a confirmation) | Store-scoped rows; one append-only confirmation record per attempt | Every change to the list; the confirmation is its own append-only record |
-| Affiliate membership, commission and payment record (planned, T-108, T-109) | Seller side: authenticated membership of the store. Affiliate side: the affiliate's own platform identity | Store-scoped rows; store A cannot read or change store B's memberships, commissions or payment records, and affiliate A cannot read affiliate B's statement | The payment record is immutable (a mistake is fixed by a reversing record); other audit events are not stated by ADR-0015 |
-| Digital access items and grants (planned, T-112) | Seller side: authenticated membership. Buyer side: the signed order-status link of that order | Store-scoped rows; one function resolves a grant to its content and is the only reader | Grant extension and revocation |
+| Seller provider account (implemented locally, T-104..T-106, T-115) | Authenticated membership with `integrations.manage` plus fresh step-up | Store-scoped rows under `FORCE ROW LEVEL SECURITY` with isolation-registry entries; the sealed key is opened only in the server-side provider client | Every connect, replace and remove (provider and key fingerprint, never the key) |
+| Seller bank accounts and manual payment confirmation (implemented locally, T-113) | Authenticated membership (`integrations.manage` plus step-up for the list; `finance.confirm_payment` for confirmation) | Store-scoped rows under `FORCE ROW LEVEL SECURITY`; one append-only confirmation record per attempt | Every change to the list; the confirmation is its own append-only record |
+| Affiliate membership, commission and payment record (implemented locally, T-108..T-110) | Seller side: authenticated membership of the store (`affiliate.*`). Affiliate side: the affiliate's own platform identity (`withAffiliate`) | Store-scoped rows under `FORCE ROW LEVEL SECURITY`; store A cannot read or change store B's memberships, commissions or payment records, and affiliate A cannot read affiliate B's statement | Payment records are immutable (reversals/corrections append-only); unmasked payee bank reads and freeze/policy writes are audited |
+| Digital access items and grants (implemented locally, T-112) | Seller side: authenticated membership. Buyer side: the signed order-status link of that order | Store-scoped rows under `FORCE ROW LEVEL SECURITY`; one reader (`resolveOrderDigitalGrants`) resolves a grant to its content | Grant extension and revocation |
 
 ## Prohibited patterns
 
@@ -128,4 +128,4 @@ history or suppress needed provider evidence.
   files, or provider side effects escape the boundary. Future-only entry points
   are recorded as not implemented, not counted as passing evidence.
 
-No runtime tenant test has been executed for this proposed pack.
+Local runtime tenant-isolation proof is executed in `packages/db/test/tenant-isolation.test.ts`, `packages/db/test/rls.test.ts`, `packages/db/test/rls-contract.test.ts` and the per-task T-104..T-117 suites (plus `pnpm verify:docker`); nothing is deployed yet.

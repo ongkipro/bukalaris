@@ -5,9 +5,9 @@ authorize a user. External sink/vendor and retention duration are still
 Unknown; the limits and the diagnostic sink that exist on `main` are listed in
 "Implemented" below, everything else in this document is a proposal.
 
-## Implemented on `main` (checked 2026-10-07)
+## Implemented on `main` (re-checked 2026-12-01)
 
-> **Direction change (D-27, D-28, 2026-11-14, ADR-0013, ADR-0014):** the table below describes the code as it runs today and stays accurate for it. Target changes: shipment booking is serialised per store on the store's own Mengantar key, not per platform account, and an unknown outcome blocks rebooking until a person releases or links it (ADR-0013 decisions 29 and 30; T-105); checkout and cart limits apply on the store host, where checkout is served (T-103). Not implemented.
+> **Direction change (D-27, D-28, 2026-11-14, ADR-0013, ADR-0014):** implemented locally on `main` (T-103, T-105, T-115). Shipment booking for `seller_owned` stores runs per store on the store's own Mengantar key, and an unknown outcome blocks rebooking until a person releases or links it (ADR-0013 decisions 29 and 30; T-105); checkout and cart limits apply on the store host, where checkout is served (T-103). See also the D-33/T-104..T-115 rate-limit rows below.
 
 Re-checked against the code on 2026-11-16 (T-122): the sign-in, checkout and feed rows and the paths were corrected, and the other abuse limits were added as one row.
 
@@ -22,14 +22,15 @@ Re-checked against the code on 2026-11-16 (T-122): the sign-in, checkout and fee
 | Browser funnel endpoint | `POST /api/signals` | 600 / 10 min per IP, body ≤ 8 KB | `test/signals.test.ts`, `e2e/signals.spec.ts` |
 | Storefront API v1 | no limiter yet (channel token + 256-bit one-use handoff codes) | — | open item, TASKS T-16/T-19 |
 | Catalog feeds (T-40) | `limitFeedFetch` (`packages/db/src/storefront/feeds.ts`) on the same `rate_limit` counter, key `feed:store:<id>`, counted only for a valid token; 429 + `Retry-After` | 60 fetches / store / hour; unknown tokens not counted | `test/feeds.test.ts` ("fetch budget is per store") |
-| Other abuse limits (delivered locally 2026-10-28, commit `302cfa4`; added to this table 2026-11-16) | On the same `rate_limit` counter: RL-CLICK (`affiliate/click.ts`; over the limit the buyer is redirected without a click), RL-CODE (`affiliate/referral.ts`; over the limit the typed code is ignored), RL-AUTOLARIS-CB (callback route, after the signature check), voucher redemption (limits in `promotions/checkout.ts`, applied in `seller/commerce/checkout.ts`; per-phone key fingerprinted), abandoned-checkout capture and resume (`seller/commerce/abandoned.ts`), step-up attempts (`ledger/stepup.ts`, failed attempts only). Counted elsewhere: RL-ACCT-SEARCH from the search's audit rows (`ops/accounts-governance-accounts.ts`), RL-ISSUE from the stored reports (`ops/console-issues.ts`), RL-PARTNER-MENGANTAR as the token bucket row `partner:mengantar` (`shipping/mengantar/partner.ts`) | RL-CLICK 120 / 10 min per IP, 600 / 10 min per link; RL-CODE 10 invalid / 10 min per cart; RL-AUTOLARIS-CB 120 / min per IP, 1,200 / min per signed reference; voucher 20 / 10 min per IP, 10 / 10 min per phone; capture 60 / 10 min per cart, 300 / 10 min per IP; resume 60 / 10 min per IP; step-up 5 / 15 min per user, 20 / 15 min per store; RL-ACCT-SEARCH 30 / 10 min per staff member; RL-ISSUE 3 / min and 10 / hour per staff member; Partner budget 60 per minute | `test/t52-click.test.ts`, `test/t52-checkout.test.ts`, `test/t46-promotions.test.ts`, `test/t45-abandoned.test.ts`, `test/review-wave3.test.ts` (step-up), `test/t63-accounts.test.ts`, `test/t62-issues.test.ts`, `test/t48-fix.test.ts`; no dedicated test of the RL-AUTOLARIS-CB limit was found |
+| Other abuse limits (delivered locally 2026-10-28, commit `302cfa4`; updated 2026-12-01 for T-106) | On the same `rate_limit` counter: RL-CLICK (`affiliate/click.ts`; over the limit the buyer is redirected without a click), RL-CODE (`affiliate/referral.ts`; over the limit the typed code is ignored), RL-AUTOLARIS-CB (callback route, after the signature check; tightened in T-106), voucher redemption (limits in `promotions/checkout.ts`, applied in `seller/commerce/checkout.ts`; per-phone key fingerprinted), abandoned-checkout capture and resume (`seller/commerce/abandoned.ts`), step-up attempts (`ledger/stepup.ts`, failed attempts only). Counted elsewhere: RL-ACCT-SEARCH from the search's audit rows (`ops/accounts-governance-accounts.ts`), RL-ISSUE from the stored reports (`ops/console-issues.ts`), RL-PARTNER-MENGANTAR as the token bucket row `partner:mengantar` (`shipping/mengantar/partner.ts`) | RL-CLICK 120 / 10 min per IP, 600 / 10 min per link; RL-CODE 10 invalid / 10 min per cart; RL-AUTOLARIS-CB 120 / min per IP, 10 / 10 min per signed reference (T-106); voucher 20 / 10 min per IP, 10 / 10 min per phone; capture 60 / 10 min per cart, 300 / 10 min per IP; resume 60 / 10 min per IP; step-up 5 / 15 min per user, 20 / 15 min per store; RL-ACCT-SEARCH 30 / 10 min per staff member; RL-ISSUE 3 / min and 10 / hour per staff member; Partner budget 60 per minute | `test/t52-click.test.ts`, `test/t52-checkout.test.ts`, `test/t46-promotions.test.ts`, `test/t45-abandoned.test.ts`, `test/review-wave3.test.ts` (step-up), `test/t63-accounts.test.ts`, `test/t62-issues.test.ts`, `test/t48-fix.test.ts`, `e2e/t106.spec.ts` (RL-AUTOLARIS-CB 429) |
 | Shipment booking (T-39) | outbox jobs `shipment.book`/`shipment.track` (`fulfillment.ts`); one shipment per order (unique), one job per attempt; provider writes serialised per platform account with `pg_advisory_xact_lock`; only 409/429 retry a write, timeouts/5xx fail closed | tracking polls 15 min doubling to 6 h, max 60 per shipment; manual refresh max 50 | `test/fulfillment.test.ts` |
 | Outbox and jobs (OBS-3) | `job` rows with `attempts`, `next_attempt_at`, `last_error` (sanitized by `sanitizeError`); worker logs one JSON `job` outcome per claim | lease 60 s, 10 attempts with exponential backoff, payload ≤ 4 KB | `test/jobs.test.ts` |
 | Cleanup | `cleanup.ts`: idle open carts, counters older than a day, signal click context older than 30 days; buyer-data retention redaction only when `BUYER_DATA_RETENTION_DAYS` is set (off by default, T-43) | `CART_IDLE_HOURS` default 168; retention max 1000 orders per run | `test/checkout2.test.ts`, `test/signals.test.ts`, `test/privacy.test.ts` |
 | Readiness | `GET /api/ready` one `select 1` with 2 s timeout → 503; `GET /api/health` liveness without DB | — | `e2e/ops.spec.ts`, `scripts/verify-docker.sh` |
 
-Not implemented: metrics/traces, external sink or alerting, retention jobs for
-`system_log`/`audit_log`/`job`, stale/partial source states in the viewer
+Not implemented: metrics/traces, external sink or alerting, configured retention
+periods (the retention jobs `JOB-27`..`JOB-32` exist locally in `ops/jobs/retention.ts`
+from T-74 and stay OFF until Q-11 periods are decided), stale/partial source states in the viewer
 (same-DB sink, no ingestion delay), `log.warn/info` calls from most business
 paths (only `onRequestError` and the Log System pages emit today), per-store
 framing allowances. Mengantar booking is serialised (see "Shipment booking"
@@ -45,7 +46,7 @@ rule is unverified until an approved write test.
 
 ## Signal contract
 
-> **Direction change (D-27, D-30, 2026-11-14, ADR-0013, ADR-0016):** two additions to the "never contain" list below. (1) A seller's Mengantar or AutoLaris key: the Mengantar key travels in the URL path of every call, so the provider client strips the raw and the URL-encoded key from every error, log entry and trace before it leaves the function; an audit entry holds the key fingerprint, never the key. (2) Digital access links and access notes never appear in logs. The contract below is otherwise unchanged. Not implemented (T-104 to T-106, T-112).
+> **Direction change (D-27, D-30, 2026-11-14, ADR-0013, ADR-0016):** implemented locally on `main` (T-104 to T-106, T-112, T-115). Two additions to the "never contain" list below: (1) A seller's Mengantar key, Mengantar Webhook Secret or AutoLaris key — the Mengantar key travels in the URL path of every call, so the provider client strips the raw and the URL-encoded key from every error, log entry and trace before it leaves the function; an audit entry holds the key fingerprint, never the key. (2) Digital access links and access notes never appear in logs. The contract below is otherwise unchanged.
 
 Metrics use bounded operation/outcome/provider/environment labels only. Logs and
 traces may contain an internal tenant/order correlation reference only under
@@ -55,15 +56,15 @@ user input. Inbound trace/baggage values are untrusted and are never identity.
 
 ## Initial rate-limit policy
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** in the "Mengantar order booking" row the queue is per store on the store's own key: one booking at a time per store, a claimed order cannot be booked twice, and a timeout, dropped connection, provider 5xx or unreadable success is an unknown outcome that blocks every further attempt until a person resolves it. In the "Provider webhook/job" row a payment callback is evidence only and never changes state. The "On `main`" column describes the code as it runs today. Not implemented (T-105, T-106).
+> **Direction change (D-27, 2026-11-14, ADR-0013):** implemented locally on `main` (T-105, T-106, T-115; fake adapters). In the "Mengantar order booking" row the queue is per store on the store's own key: one booking at a time per store, a claimed order cannot be booked twice, and a timeout, dropped connection, provider 5xx or unreadable success is an unknown outcome that blocks every further attempt until a person resolves it. In the "Provider webhook/job" row a payment callback is evidence only and never changes state, and the per-store Mengantar webhook (`HTTP-26`, T-115) verifies the store's sealed secret and triggers a tracking read.
 
 | Operation | Key hierarchy | Policy | On `main` |
 |---|---|---|---|
 | Login/recovery | Trusted network + identity candidate + account | Numeric limit requires threat/capacity evidence; shared store, RL-LOGIN below | Better Auth defaults (3/10 s sign-in, 3/60 s reset, two-factor 3/10 s) per surface + trusted client IP, on the shared Postgres counter since T-83 (D-26) |
 | Seller mutation | Session identity + store + operation | Serialize/conflict-detect sensitive edits | No limiter; slug changes serialised with `pg_advisory_xact_lock(store_id)`, order transitions row-locked |
 | Checkout/create payment | Cart/order idempotency + store + network | One logical attempt; bounded retries | Idempotency key + request hash per store; counters per IP/cart/phone (see "Implemented") |
-| Provider webhook/job | Provider identity + event/reference | Verify then durable-deduplicate | Outbox `(kind, key)` unique; the one inbound provider endpoint is the AutoLaris callback (HTTP-17, T-49): signature first, then RL-AUTOLARIS-CB, and the body is only recorded as evidence for a verification pull (D-21); no Mengantar webhook exists (HTTP-26 planned) |
-| Mengantar order booking | Store/provider queue | No unsafe parallel creation; follow verified provider rule | Outbox job per attempt + per-account advisory lock (T-39, fake adapter); writes refuse without `MENGANTAR_WRITE_ENABLED=1` |
+| Provider webhook/job | Provider identity + event/reference | Verify then durable-deduplicate | Outbox `(kind, key)` unique; AutoLaris callback (`HTTP-17`, T-49/T-106): signature first, then `RL-AUTOLARIS-CB`, recorded as evidence for a verification pull (D-21); Mengantar store webhook (`HTTP-26`, T-115): store's sealed Webhook Secret first, then `RL-MENGANTAR-WH`, enqueues tracking read |
+| Mengantar order booking | Store/provider queue | No unsafe parallel creation; follow verified provider rule | Outbox job per attempt; for `seller_owned` stores (T-105/T-115), per-store lock and unknown-outcome lock on the store's key (production switch in `SA-07`); for legacy platform accounts (T-39), per-account advisory lock and `MENGANTAR_WRITE_ENABLED=1` |
 
 Before a pilot, run a safe synthetic success and expected-rejection journey to
 prove terminal event, trace/log correlation, metric change, redaction, and
@@ -71,17 +72,16 @@ provider/job stage behavior at the configured sink.
 
 ## Rate-limit register (proposed, 2026-10-27)
 
-> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** RL-PARTNER-MENGANTAR is unused for a `seller_owned` store, the only mode in the first release; outbound calls run on each store's own key. RL-AUTOLARIS-CB stands, with the callback as evidence only: the route resolves the store from the signed reference and settlement comes from a status check on that store's key. RL-AFF-SIGNUP covers the one platform registration; an affiliate then applies to individual stores, and those applications are limited by RL-AFF-STORE-APPLY (D-33). Limits for the provider connection check and the other new actions are in "Rate-limit register additions (D-33)" below. The rows below describe the earlier model. Not implemented (T-104 to T-110).
+> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-104 to T-115). `RL-PARTNER-MENGANTAR` is unused for a `seller_owned` store, the only mode in the first release; outbound calls run on each store's own key. `RL-AUTOLARIS-CB` stands, with the callback as evidence only: the route resolves the store from the signed reference and settlement comes from a status check on that store's key. `RL-AFF-SIGNUP` (T-110) covers the one platform registration; per-store applications are limited by `RL-AFF-STORE-APPLY` (T-108), and affiliate bank-detail step-up by `RL-AFF-STEPUP` (T-110). Limits for provider checks and the other D-33 actions are in "Rate-limit register additions (D-33)" below.
 
-Status: Proposed; numbers are OPEN configuration values (measured before a
-pilot), the columns below are the contract. Source: ADR-0009 §8, ADR-0010 §5,
-12-SECURITY SEC-20/SEC-21; audit of 2026-10-27 (SPV-19, OPS-12). Implemented
-locally with these starting values as named defaults (checked 2026-11-16, see
-"Implemented on `main`"): RL-LOGIN (IP dimension only, T-83), RL-CLICK and RL-CODE (T-52),
-RL-ACCT-SEARCH (T-63), RL-ISSUE (T-68), RL-FEED-CATALOG (T-40),
-RL-PARTNER-MENGANTAR (T-48) and RL-AUTOLARIS-CB (T-49: 120 / min per IP and
-1,200 / min per signed reference; the per-reference value of the D-33 table
-below is applied by T-106).
+Status: Active starting values (checked 2026-12-01; numbers remain configurable
+after a pilot). Source: ADR-0009 §8, ADR-0010 §5, 12-SECURITY SEC-20/SEC-21;
+audit of 2026-10-27 (SPV-19, OPS-12) and D-33. Implemented locally on `main`:
+`RL-LOGIN` (IP dimension, T-83), `RL-AFF-SIGNUP` and `RL-AFF-STEPUP` (T-110),
+`RL-CLICK` and `RL-CODE` (T-52/T-103), `RL-ACCT-SEARCH` (T-63), `RL-ISSUE` (T-68),
+`RL-FEED-CATALOG` (T-40), `RL-PARTNER-MENGANTAR` (legacy T-48), `RL-AUTOLARIS-CB`
+(T-49/T-106: 120 / min per IP, 10 / 10 min per signed reference), `RL-MENGANTAR-WH`
+(T-115), and every D-33 addition below (T-104..T-115).
 
 **Shared limiter.** Every limit below uses one shared, DB-backed counter
 (extending the existing `rate_limit` fixed-window table), so limits hold across
@@ -112,7 +112,7 @@ deployment document records the chosen topology and the trusted-proxy list.
 | RL-LOGIN | Sign-in and recovery request, all surfaces | IP → identity candidate (fingerprint) → account | 429 with `Retry-After`; uniform response | Better Auth defaults (3 / 10 s sign-in, 3 / 60 s reset); shared store implemented by T-83 (D-26): fixed window on `rate_limit`, key `auth:<surface>:<sha256(ip|path)>`, counter failure → 429 with one-window retry. Identity-candidate and account dimensions remain proposed |
 | RL-OTP-REQ | Buyer OTP or magic-link request and resend | Global provider budget → IP → destination (fingerprint) → destination per day | Uniform "if this contact exists…" response, nothing sent; circuit breaker when the provider budget is spent | per destination 3 / 10 min and 10 / day; per IP 20 / 10 min |
 | RL-OTP-VERIFY | OTP or magic-link verification | Challenge (attempt count) → destination → IP | The challenge is invalidated after the attempt cap; account never locked | 5 attempts per challenge |
-| RL-AFF-SIGNUP | Affiliate application (AF-11 `/affiliate/apply`) | IP → email fingerprint → day | 429; no account-existence hint | 5 / hour per IP, 3 / day per email |
+| RL-AFF-SIGNUP | Affiliate application (AF-11 `/affiliate/apply`) | IP → email fingerprint → day | 429; no account-existence hint | 5 / hour per IP, 3 / day per email (implemented locally, T-110) |
 | RL-AFF-LOGIN | Affiliate sign-in and recovery | as RL-LOGIN on the affiliate audience | as RL-LOGIN | as RL-LOGIN |
 | RL-CLICK | Referral click `GET /r/[token]` (HTTP-27) | IP → link token → affiliate → IP + link | **Redirect without capturing a click** (the buyer is never blocked) | per IP 120 / 10 min; per link 600 / 10 min |
 | RL-CODE | Affiliate code resolution at checkout | IP → cart → store; invalid guesses counted separately | Same "unknown code" result and checkout continues (a code never fails checkout) | 10 invalid / 10 min per cart |
@@ -128,26 +128,27 @@ deployment document records the chosen topology and the trusted-proxy list.
 
 ### Rate-limit register additions (D-33, 2026-11-15)
 
-Status: Decided as starting values (owner accepted the recommendation, D-33), not implemented. Each number is an Owner-configurable setting, measured again after the pilot. These rows answer the limits the direction-change note above left undefined and replace "OPEN" for RL-AUTOLARIS-CB and RL-MENGANTAR-WH. AutoLaris has no IP allow-list (D-33), so the source IP is a rate-limit dimension only, never an authentication check.
+Status: **Implemented locally on `main`** across T-103 to T-115 (decided as starting values in D-33; each number remains configurable after a pilot; nothing is deployed). These rows replace "OPEN" for `RL-AUTOLARIS-CB` and `RL-MENGANTAR-WH` and add the T-104..T-115 limits. AutoLaris has no IP allow-list (D-33), so the source IP is a rate-limit dimension only, never an authentication check.
 
-| ID | Action | Dimensions | On limit | Starting value | Owning task |
+| ID | Action | Dimensions | On limit | Starting value | Owning task / status |
 |---|---|---|---|---|---|
-| RL-AUTOLARIS-CB | AutoLaris payment callback | Signature check first (before DB) → source IP → provider reference | Invalid signature: 401, no side effect, counted; a valid repeat is a harmless duplicate | 120 / min per IP; 10 / 10 min per provider reference | T-106 |
-| RL-MENGANTAR-WH | Mengantar webhook | Signature check first → store → event key | as above; a dropped update is recovered by the scheduled tracking read | 600 / 10 min per store | T-115 — implemented 2026-11-16: the store comes from the webhook id of its address (`?h=`), the store's sealed Webhook Secret is checked first (no counter is touched before), then 600 / 10 min per store (`mengantar-wh:store:<id>`, 429); the event key is the signature (unique per store: a replay is a harmless duplicate); one tracking read per parcel and minute (`shipping/sync.ts`) |
-| RL-PROVIDER-CHECK | Seller saves or tests a Mengantar or AutoLaris key | Store → staff | 429 with `Retry-After`; nothing saved | 5 / 10 min per store | T-104 |
-| RL-PAY-RECHECK | Buyer or seller asks for a payment status check now | Order → IP | The page shows the last known status; the scheduled check still runs | 6 / min per order; 30 / 10 min per IP | T-106 |
-| RL-TRACK-REFRESH | Seller asks for a tracking read now | Parcel → store | Last known state shown; the scheduled read still runs | 1 / 5 min per parcel; 60 / 10 min per store | T-115 — implemented 2026-11-16 for a parcel on the store's own account (`refreshTracking`, `TRACK_REFRESH_LIMITS`); a platform-account parcel keeps the T-39 cap of 50 manual reads |
-| RL-ACCOUNT-SCAN (T-115, proposed starting value, not an owner decision) | Seller asks for an account scan now (foreign parcels, Mengantar balance and invoices) | Store | No second scan is queued; the page says one is pending and shows the last read time | 1 / 10 min per store (the job key `scan:<store>:m:<10-min bucket>`); the scheduled scan reads every store at most every 6 hours | T-115 |
-| RL-PARCEL-SWEEP (T-115, proposed starting value, not an owner decision) | Scheduled tracking read of non-final parcels on stores' own accounts | Parcel (staleness window) → run | Next run | a parcel is read again after 30 min without a read; 100 reads per minute, the stalest parcel of each store first | T-115 |
-| RL-PROOF-UPLOAD | Buyer uploads a proof of transfer (order-status page) | Order → IP | 429; nothing stored | 6 uploads / hour per order (three images each at most); 20 / hour per IP | T-113 |
-| RL-SELLER-AREA (T-105, proposed starting value, not an owner decision) | Buyer area search at checkout on a store's own Mengantar key | Client IP (trusted header) first; store as a cost ceiling | refusal before the provider call; nothing sent | 60 / 10 min per IP; ceiling 3000 / 10 min per store. Trade-off: the store ceiling is a lockout lever (enough IPs filling it block every buyer of that store), so it is sized far above normal traffic and only caps cost; the seller's own pickup-area search (RL-SELLER-PICKUP) never shares it | T-105 |
-| RL-SELLER-QUOTE (T-105, proposed starting value, not an owner decision) | Courier quote (method list, voucher preview, submit) on a store's own Mengantar key | Client IP (trusted header) first; store as a cost ceiling | refusal before the provider call; the order is not created | 120 / 10 min per IP; ceiling 6000 / 10 min per store (same lockout trade-off as RL-SELLER-AREA) | T-105 |
-| RL-SELLER-PICKUP (T-105, proposed starting value) | The store owner's pickup-area search on the store's own key (authenticated seller action) | Store, own bucket | refusal before the provider call | 120 / 10 min per store | T-105 |
-| RL-ACCESS-OPEN | Buyer opens a digital access link from the order-status page or portal | Order → IP | 429 with `Retry-After` | 60 / 10 min per order; 120 / 10 min per IP | T-112 |
-| RL-AFF-STORE-APPLY | Affiliate applies to one store's programme | Affiliate → store → day | 429; no hint about the store's decision | 20 stores / day per affiliate; 1 open application per affiliate and store | T-108 — implemented 2026-11-25: `applyToStore` (`affiliate/membership.ts`) counts every application call on `aff-apply:<affiliate>` (fixed 24-hour window, `RL_AFF_STORE_APPLY`) before the database is asked and refuses the 21st with `rate_limited`; the second half is the unique key `(store_id, affiliate_id)` of `affiliate_membership` (a repeat returns the open application); every other refusal is one `unavailable` answer |
-| RL-CLICK (store host) | Referral click `GET /r/<token>` on the store host (C-D1) | as RL-CLICK | as RL-CLICK: redirect without capturing a click | as RL-CLICK | T-103, T-108 — the store-host route and its limits are T-103's (HTTP-27); T-108 changed nothing in click capture (membership gates attribution only, D-38) |
+| RL-AUTOLARIS-CB | AutoLaris payment callback | Signature check first (before DB) → source IP → provider reference | Invalid signature: 401, no side effect, counted; a valid repeat is a harmless duplicate | 120 / min per IP; 10 / 10 min per provider reference | T-106 — implemented locally |
+| RL-MENGANTAR-WH | Mengantar webhook | Signature check first → store → event key | as above; a dropped update is recovered by the scheduled tracking read | 600 / 10 min per store | T-115 — implemented locally: store from webhook id (`?h=`), sealed Webhook Secret checked first, then 600 / 10 min per store (`mengantar-wh:store:<id>`, 429); event key = signature (unique per store); one tracking read per parcel and minute (`shipping/sync.ts`) |
+| RL-PROVIDER-CHECK | Seller saves or tests a Mengantar or AutoLaris key | Store → staff | 429 with `Retry-After`; nothing saved | 5 / 10 min per store | T-104 — implemented locally |
+| RL-PAY-RECHECK | Buyer or seller asks for a payment status check now | Order → IP | The page shows the last known status; the scheduled check still runs | 6 / min per order; 30 / 10 min per IP | T-106 — implemented locally |
+| RL-TRACK-REFRESH | Seller asks for a tracking read now | Parcel → store | Last known state shown; the scheduled read still runs | 1 / 5 min per parcel; 60 / 10 min per store | T-115 — implemented locally for a parcel on the store's own account (`refreshTracking`, `TRACK_REFRESH_LIMITS`); legacy platform-account parcels keep the T-39 cap of 50 manual reads |
+| RL-ACCOUNT-SCAN | Seller asks for an account scan now (foreign parcels, Mengantar balance and invoices) | Store | No second scan is queued; the page says one is pending and shows the last read time | 1 / 10 min per store (`scan:<store>:m:<10-min bucket>`); scheduled scan reads every store at most every 6 hours | T-115 — implemented locally |
+| RL-PARCEL-SWEEP | Scheduled tracking read of non-final parcels on stores' own accounts | Parcel (staleness window) → run | Next run | a parcel is read again after 30 min without a read; 100 reads per minute, stalest parcel per store first | T-115 — implemented locally |
+| RL-PROOF-UPLOAD | Buyer uploads a proof of transfer (order-status page) | Order → IP | 429; nothing stored | 6 uploads / hour per order (three images each at most); 20 / hour per IP | T-113 — implemented locally |
+| RL-SELLER-AREA | Buyer area search at checkout on a store's own Mengantar key | Client IP (trusted header) first; store as a cost ceiling | refusal before the provider call; nothing sent | 60 / 10 min per IP; ceiling 3000 / 10 min per store (never shared with `RL-SELLER-PICKUP`) | T-105 — implemented locally |
+| RL-SELLER-QUOTE | Courier quote (method list, voucher preview, submit) on a store's own Mengantar key | Client IP (trusted header) first; store as a cost ceiling | refusal before the provider call; the order is not created | 120 / 10 min per IP; ceiling 6000 / 10 min per store | T-105 — implemented locally |
+| RL-SELLER-PICKUP | Store owner's pickup-area search on the store's own key (authenticated seller action) | Store, own bucket | refusal before the provider call | 120 / 10 min per store | T-105 — implemented locally |
+| RL-ACCESS-OPEN | Buyer opens a digital access link from the order-status page or portal | Order → IP | 429 with `Retry-After` | 60 / 10 min per order; 120 / 10 min per IP | T-112 — implemented locally |
+| RL-AFF-STORE-APPLY | Affiliate applies to one store's programme | Affiliate → store → day | 429; no hint about the store's decision | 20 stores / day per affiliate; 1 open application per affiliate and store | T-108 — implemented locally (`applyToStore`, `affiliate/membership.ts`) |
+| RL-AFF-STEPUP | Affiliate step-up TOTP verification for changing own bank details (`AF-06`) | Affiliate user (`aff-stepup:<userId>`) | 429 / refused with retry message; successful verification refunds the attempt | 5 failed attempts / 300 s (5 min) per affiliate user | T-110 — implemented locally (`lib/step-up.ts` `verifyAffiliateStepUp`, `affiliate/settings.ts`) |
+| RL-CLICK (store host) | Referral click `GET /r/<token>` on the store host (C-D1) | as RL-CLICK | as RL-CLICK: redirect without capturing a click | as RL-CLICK | T-103, T-108 — implemented locally (`HTTP-27`) |
 
-No limit is added for the seller's manual payment confirmation or for recording an affiliate payment: both are authenticated finance actions behind a capability and step-up, each append-only and audited.
+No rate limit is added for the seller's manual payment confirmation (`finance.confirm_payment`) or for recording an affiliate payment (`affiliate.payments.manage`, no step-up required per D-39 item 6): both are authenticated store-owner finance actions, append-only and audited. Step-up applies to provider keys, store bank accounts and affiliate bank details (`RL-AFF-STEPUP` above).
 
 Existing limits on `main` (checkout, cart, signals, feeds) are unchanged; their
 phone keys are keyed fingerprints since T-57, while the per-IP keys still embed
@@ -203,7 +204,7 @@ reports use the same function, and synthetic canaries of each class are tested.
 
 ## Headless and hosted-checkout signal extension
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** the hand-off events below concern independent storefronts only (PR-16). A native store or a verified custom domain checks out on its own host with no hand-off, so its checkout keeps the first-party advertising cookies and has no cross-origin step. Not implemented (T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** implemented locally on `main` (T-103). The hand-off events below concern independent storefronts only (PR-16). A native store or a verified custom domain checks out on its own host with no hand-off, so its checkout keeps the first-party advertising cookies and has no cross-origin step.
 
 Source: PR-16, API-8 and SEC-13. Proposed events cover channel issue/revoke,
 cart mutation, handoff issued/exchanged/expired/rejected, checkout submit,
@@ -252,7 +253,7 @@ read-audit failure follows the separately documented audit policy.
 
 ## OBS-6 — Service-level objectives, alerts and probes
 
-> **Direction change (D-27, D-28, D-29, 2026-11-14, ADR-0013 to ADR-0015):** read the table and the probe below with these changes. "Per-host TLS": storefronts are covered by `*.bukalaris.id`, not `*.bukalaris.com`; `*.affiliate.bukalaris.com` belongs to the deferred T-55. "Partner budget" and "Payout age" apply only to the platform-managed model, which is unused for a `seller_owned` store. "Webhook signature failures": an AutoLaris callback is evidence only. The host-aware probe takes its sample storefront on the store root (`<store-slug>.bukalaris.id`) and its platform hosts on `bukalaris.com`; checkout still answers 404 on the `owner` and `app` hosts. Conditions introduced by the ADRs that have no signal defined here yet: failed connection checks per store, pending payment attempts not yet settled by the status check, bookings blocked by an unknown outcome, and affiliate commissions in arrears. The text below describes the earlier model. Not implemented (T-102 to T-110).
+> **Direction change (D-27, D-28, D-29, 2026-11-14, ADR-0013 to ADR-0015):** implemented locally for host routing and jobs (T-102 to T-115; external alert sink stays Planned / T-79). Read the table and probe below with these changes: "Per-host TLS" covers `*.bukalaris.id` for storefronts (`*.affiliate.bukalaris.com` belongs to deferred T-55); "Partner budget" and "Payout age" apply only to legacy `platform_held` code; "Webhook signature failures" treats AutoLaris callbacks as evidence only. The host-aware probe takes its sample storefront on `<store-slug>.bukalaris.id` and platform hosts on `bukalaris.com`. Additional pilot alert candidates for `seller_owned` stores: failed connection checks per store, pending payment attempts not yet settled by pull, bookings blocked by an `unknown` outcome, and affiliate commissions in arrears (`SA-55`).
 
 - Status: Proposed
 - Owner: Bukalaris operations owner
@@ -268,9 +269,9 @@ read-audit failure follows the separately documented audit policy.
 | Outbox lag | Age of the oldest runnable job per kind and priority (OBS-7) | Oldest due job older than the kind's configured bound | Check worker, replay safely |
 | Scheduler liveness | Heartbeat of the periodic enqueuer (JOB-21) | Heartbeat older than two intervals | Restart scheduler; periodic jobs (billing, release, expiry) are late |
 | Webhook signature failures | Rejected signatures per provider (Mengantar HTTP-26, AutoLaris callback) | Failure rate above the configured bound in a window | Suspect wrong or leaked secret; rotate (SEC-22) |
-| Partner budget | Token-bucket use and 429 count of `partner:mengantar` | Use above the configured share, any sustained 429 | Reduce polling; check egress IP |
-| Payout age | Oldest payout or refund in `requested` or `processing` | Older than the accepted age (SA-18, numbers OPEN) | Operator follow-up |
-| Per-host TLS | Days to certificate expiry per host (apex, `owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, `*.bukalaris.com`, `*.affiliate.bukalaris.com`, each custom domain) | Under the configured days | Renew; DNS-01 wildcard check |
+| Partner budget *(legacy `platform_held` only)* | Token-bucket use and 429 count of `partner:mengantar` | Use above the configured share, any sustained 429 | Reduce polling; check egress IP (unused for `seller_owned` stores) |
+| Payout age *(legacy `platform_held` only)* | Oldest payout or refund in `requested` or `processing` | Older than the accepted age (SA-18, numbers OPEN) | Operator follow-up (unused for `seller_owned` stores) |
+| Per-host TLS | Days to certificate expiry per host (apex `bukalaris.com`, `owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, `*.bukalaris.id` for storefronts, each custom domain; `*.affiliate` deferred with T-55) | Under the configured days | Renew; DNS-01 wildcard check |
 | Issue-report notification | New `issue_report` rows | Any `high` or `blocking` report immediately, others in a digest | Engineer triages in SA-50; a report that cannot reach the sink is itself an alert |
 | Dead-letter jobs | Count of jobs in state `dead` per kind | Above zero for money kinds, above the bound for others | Triage; audited replay (OBS-7) |
 | Limiter health | Failed writes to the shared limiter store | Any sustained failure | Auth, OTP and sign-up are failing closed |
@@ -289,7 +290,7 @@ confirm the alert reaches the sink once, with no secret in the payload.
 
 ## OBS-7 — Job leases, priority, dead letters, replay and lag
 
-> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** in the money priority class, ledger and payout jobs exist only for money Bukalaris holds; a `seller_owned` store has none. Shipment booking for such a store is never requeued blindly after an unknown outcome (ADR-0013 decision 30), which matches the rule below that money kinds are not blindly requeued. Two scheduled jobs are added by the ADRs: the payment status check on each store's key (pending attempts and those expired in the last 24 hours, newest first) and the move of delivered commissions to `payable` after the hold. The statement below is otherwise unchanged. Not implemented (T-105, T-106, T-108).
+> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-105, T-106, T-108, T-113, T-115). In the money priority class, ledger and payout jobs exist only for legacy `platform_held` money; a `seller_owned` store has none. Shipment booking for such a store is never requeued blindly after an `unknown` outcome (ADR-0013 decision 30), matching the rule below that money kinds are not blindly requeued. Scheduled jobs added by the ADRs: payment status checks on each store's key (`JOB-25`, T-106), Mengantar parcel sweep/account scan (`JOB-37`, T-115), proof retention purge (`JOB-02` `cleanup.ts`, T-113) and moving delivered/granted commissions to `payable` after the hold (`JOB-38`, T-108). The statement below is otherwise unchanged.
 
 - Status: Proposed
 - Owner: Bukalaris operations owner

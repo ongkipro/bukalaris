@@ -6,7 +6,7 @@ ad destinations, a month of orders in every order status and a few Log System
 events. It is for development and presentations. It is not the e2e fixture
 (`pnpm db:seed`, unchanged) and both can live in the same database.
 
-> **Direction change (D-27 to D-31, 2026-11-14, ADR-0013 to ADR-0016):** the demo below shows the code as it runs today: platform-managed shipping and payments on fake adapters, one root domain, physical products only. It seeds no seller-owned Mengantar or AutoLaris account, no bank-transfer account, no digital product or access grant and no store affiliate membership; those arrive with T-104 to T-113. In the demo, "transfer" means the provider channel (`manual_transfer`), not the later bank transfer to the seller's own account (`bank_transfer`, T-113), and the "platform margin rule" under "Shipping" has no counterpart in the target (no platform margin, ADR-0013 decision 15). Local hosts (`<slug>.localhost`, `/s/<slug>`) are unchanged by D-28: local development keeps one root. No command changes.
+> **Direction note (D-27 to D-39, updated 2026-12-01, ADR-0013 to ADR-0016):** all feature tasks (`T-102`..`T-117`) are now implemented on `main`, while `pnpm db:seed:demo` (`packages/db/src/demo/seed-demo.ts`) still seeds its four fictional stores as legacy physical stores (`legacyPlatformShipping = true`) on fake adapters so existing walkthroughs remain unchanged. It does not yet seed seller-owned Mengantar/AutoLaris keys, store bank accounts, digital products/access grants, or affiliate memberships/payments (each can be exercised through Seller Admin, `/affiliate`, and `/admin/affiliates/arrears` after seeding). In the seeded orders, "transfer" means the legacy provider channel (`manual_transfer`), not seller bank transfer (`bank_transfer`, T-113), and the "platform margin rule" under "Shipping" applies only to legacy platform-held stores (no platform margin on `seller_owned` stores, ADR-0013 decision 15). Local hosts (`<slug>.localhost`, `/s/<slug>`) keep one root for local development. No command changes.
 
 ## Run
 
@@ -102,31 +102,22 @@ The dashboard (`dashboard`) needs no extra rows: it reads the back-dated orders.
 `--reset` already deletes from every table with a `store_id` column, so new
 store-owned tables are covered without changes.
 
-## Mockups (static)
+## Mockups (static, archived history)
 
-> **Direction change (D-29, 2026-11-14, ADR-0015):** the affiliate mockups below were drawn for the platform-owned programme of ADR-0009 (commission paid out by the platform; the text below mentions payout deductions). In the target the seller approves memberships, owes and pays the commission outside Bukalaris and records it; there is no platform wallet or payout, and the public affiliate storefront (AF-08) is deferred. The mockups are kept as history and are not the target design. Not implemented (T-108 to T-110).
-
-The affiliate portal and the affiliate administration screens have no code yet
-(T-52 built attribution only, no screen). The subscription screens exist since
-T-50: Seller Admin `/seller/billing` (SC-28, SC-29) and Owner console
-`/admin/billing` (SA-09, SA-10). All of these were drawn earlier as clickable
-static HTML mockups in
-`docs/archive/mockups/` (plain HTML + one shared CSS, no build, no network; fictional data
-only; each page carries a "MOCKUP — data fiktif, belum diimplementasi" ribbon and
-a link to its spec).
+> **Direction update (D-29, ADR-0015, T-110 merged 2026-12-01):** the static mockups in `docs/archive/mockups/` were drawn earlier for the superseded platform-funded affiliate programme (ADR-0009, payout deductions) and subscription screens. The real subscription screens (`SC-28`, `SC-29`, `SA-09`, `SA-10`, T-50) and the real seller-run affiliate screens (`SC-30` `/seller/affiliates`, Affiliate Portal `AF-01`/`AF-03`/`AF-06`/`AF-09`/`AF-11` `/affiliate`, and Owner console `SA-55` `/admin/affiliates/arrears`, T-110) are now implemented on `main`. The public affiliate storefront (`AF-08`, T-55) remains deferred. The HTML files in `docs/archive/mockups/` are kept only as history and are not the current design.
 
 Open `docs/archive/mockups/index.html` in a browser (`xdg-open docs/archive/mockups/index.html`
-on Linux). It lists every page and what is real versus mockup.
+on Linux) only if you want to inspect the historical mockups.
 
 | Surface | Status | Where |
 |---|---|---|
-| Seller Admin, Batik Nusantara | **Real** (seeded) | `http://localhost:3001/seller` |
-| Storefront, Batik Nusantara | **Real** (seeded) | `http://localhost:3001/s/demo-batik-nusantara` |
-| Affiliate portal, @sari-picks (AF-01) | Mockup | `docs/archive/mockups/affiliate-portal.html` |
-| Public affiliate storefront (AF-08) | Mockup | `docs/archive/mockups/affiliate-storefront.html` |
-| Seller Admin: Affiliate (SC-30) | Mockup | `docs/archive/mockups/seller-affiliate.html` |
-| Seller Admin: Subscription (SC-28) | **Real** since T-50 (`/seller/billing`); the mockup is history | `docs/archive/mockups/seller-subscription.html` |
-| Owner console: Affiliate (SA-11) | Mockup | `docs/archive/mockups/admin-affiliate.html` |
+| Seller Admin, Batik Nusantara | **Real** (seeded) | `http://localhost:3000/seller` |
+| Storefront, Batik Nusantara | **Real** (seeded) | `http://localhost:3000/s/demo-batik-nusantara` |
+| Affiliate portal (`AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11`) | **Real** since T-110 (`/affiliate`, `/affiliate/apply`); mockup is history | `docs/archive/mockups/affiliate-portal.html` |
+| Public affiliate storefront (`AF-08`) | Deferred (T-55); historical mockup only | `docs/archive/mockups/affiliate-storefront.html` |
+| Seller Admin: Affiliate (`SC-30`) | **Real** since T-110 (`/seller/affiliates`); mockup is history | `docs/archive/mockups/seller-affiliate.html` |
+| Seller Admin: Subscription (`SC-28`) | **Real** since T-50 (`/seller/billing`); mockup is history | `docs/archive/mockups/seller-subscription.html` |
+| Owner console: Affiliate arrears (`SA-55`, replacing `SA-11` mockup) | **Real** since T-110 (`/admin/affiliates/arrears`); mockup is history | `docs/archive/mockups/admin-affiliate.html` |
 
 The demo store is **Batik Nusantara** (`demo-batik-nusantara`); the mockups reuse
 its product names and prices plus the other three demo stores. The route IDs are

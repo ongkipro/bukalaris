@@ -7,7 +7,7 @@ executed). Commands run from the repository root unless stated. Scripts in
 (`bukalaris-db-1` on network `bukalaris_default`), because the database
 listens on `127.0.0.1:5442` only.
 
-> **Direction change (D-27 to D-31, 2026-11-14, ADR-0013 to ADR-0016):** the commands and local behaviour in this runbook describe the code as it runs today (one root domain, platform-managed shipping and payments on fake adapters, platform payouts) and stay valid until the named tasks land. The target differs in four places, each marked at its section: a store's own Mengantar and AutoLaris keys instead of platform credentials (T-104 to T-107), bank transfer to the seller's own account (T-113), two root domains with checkout on the store host (T-102, T-103), and no platform payout or COD reconciliation for a `seller_owned` store. No command changes.
+> **Direction update (D-27 to D-39, ADR-0013 to ADR-0016; implemented locally on `main` through T-102..T-117, 2026-12-01):** new stores run on seller-owned Mengantar and AutoLaris keys (`T-104`..`T-107`, `T-115`), seller bank transfer (`T-113`), two root domains with store-host checkout (`T-102`, `T-103`), digital products (`T-111`, `T-112`), and the seller-run affiliate programme (`T-108`..`T-110`). Legacy platform-held money, Partner Mengantar, and COD reconciliation sections below apply only to legacy `platform_held` stores (unused for `seller_owned` stores, review deferred to `T-118`). No command changes.
 
 ## Start / stop
 
@@ -94,7 +94,7 @@ docker rm -f web-smoke
 Containers must join `bukalaris_default` and use host `db:5432`; `localhost:5442`
 does not exist inside a container.
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** the smoke test above sets one root (`STORE_ROOT_DOMAIN=localhost`), which stays valid: local development keeps one root for both jobs. In production the target is two settings, `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`). Not implemented (T-102, T-103).
+> **Direction note (D-28, ADR-0014, implemented in T-102/T-103):** the local smoke test above sets one root (`STORE_ROOT_DOMAIN=localhost`), which stays valid for local development. Production sets two separate roots: `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`).
 
 ## Media volume
 
@@ -158,13 +158,9 @@ rules).
 
 ### After any real restore (not a rehearsal)
 
-> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** the payout freeze and the reconciliation of seller and affiliate payouts in steps 1 and 4 apply only to money Bukalaris holds. A store on seller-owned accounts has no platform payout, refund or COD batch, and affiliate commission is paid by the seller outside Bukalaris; T-53 is superseded, so the affiliate freeze named in step 1 is not added. The billing freeze for subscription invoices and steps 2 and 3 stand. The steps below describe the earlier model and remain correct for the code as it runs today. Not implemented (T-107, T-109).
+> **Direction note (D-27, D-29, ADR-0013, ADR-0015; implemented in T-107, T-109):** the payout freeze and seller-payout reconciliation in steps 1 and 4 apply only to legacy `platform_held` money. A `seller_owned` store has no platform payout, refund or COD batch, and affiliate commission is paid by the seller outside Bukalaris (T-53 is superseded, so no affiliate payout freeze exists). The billing freeze (`billing_control.jobs_frozen`) for subscription invoices and steps 2 and 3 always apply.
 
-1. Keep the web application and the worker stopped, or payout, billing and
-   provider-write jobs frozen, until step 4 is done. The payout freeze exists (T-37: `payout_control.frozen`, switch on `/admin/payouts`;
-   the database refuses payout and refund transitions and COD batch apply while it is on). A restored dump normally carries the
-   unfrozen row: set `frozen = true` as the owner role BEFORE the application starts (`update payout_control set frozen = true`);
-   T-50 has its own billing freeze (`billing_control.jobs_frozen`), T-53 will add the affiliate one.
+1. Keep the web application and the worker stopped, or billing and provider-write jobs frozen, until step 4 is done. `billing_control.jobs_frozen` (T-50) freezes subscription billing; for legacy `platform_held` stores only, `payout_control.frozen` (T-37, `/admin/payouts`) freezes legacy payouts, refunds and COD batch apply (a restored dump normally carries `frozen = false`; set `frozen = true` as `bukalaris_owner` before starting if any legacy platform-held funds exist).
 2. Check isolation on the restored database: grants per role and policies against
    the registry (once T-59 extends the script). The roles must exist before the
    restore.
@@ -213,9 +209,9 @@ hashed separately and are not affected, but stored data does depend on it:
 Rotate immediately if the value was ever printed, committed or pasted into a
 prompt. Never write a secret into docs, memory or the repository.
 
-## Rotating the Mengantar Partner Secret (entry gate of T-48)
+## Rotating the Mengantar Partner Secret (legacy T-48 only — unused for `seller_owned` stores)
 
-> **Direction change (D-27, D-31, 2026-11-14, ADR-0013):** the owner chose on 2026-11-14 not to rotate this secret and accepts the exposure (D-31, owner answer 1). The Partner model is superseded: no `seller_owned` store uses the Partner Secret, and a call made with a seller's own key is not gated by it. The secret stays valid at the provider, and the T-48 entry gate in the code still refuses every Partner call without rotation evidence; both are left as they are. This procedure is therefore not a launch gate for a `seller_owned` store. It is kept because it is the only way to open the Partner path if a platform-held mode ever returns. Not implemented (T-104 to T-107).
+> **Superseded for `seller_owned` stores (D-27, D-31, ADR-0013; implemented in T-104..T-107):** the owner chose on 2026-11-14 not to rotate this secret and accepts the exposure (D-31, owner answer 1). No `seller_owned` store uses the Partner Secret, and calls on a seller's own key are not gated by it. The T-48 entry gate keeps the dormant Partner path closed without rotation evidence. This procedure is not a launch gate for `seller_owned` stores and is kept only if a legacy platform-held Partner path ever returns.
 
 The Partner Secret was pasted into a chat on 2026-10-27 (ADR-0007), so it counts
 as exposed and is replaced before the first partner call, sandbox included.
@@ -237,7 +233,7 @@ that no envelope carries the old id, and drop the old key only after every
 retained backup that holds envelopes under it has expired. Keep the offline key
 backup in step (14, secrets and keys backup).
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** the `shipping_credentials` ring will seal each store's own Mengantar key and a new `payment_credentials` ring each store's own AutoLaris key. The same rotation procedure applies to both; losing either ring without a backup means every affected seller re-enters that key. Not implemented (T-104).
+> **Active rings (D-27, ADR-0013; implemented in T-104, T-106, T-115):** `KEYRING_SHIPPING_CREDENTIALS` (`shipping_credentials`) seals each store's own Mengantar API key and Webhook Secret, and `KEYRING_PAYMENT_CREDENTIALS` (`payment_credentials`) seals each store's own AutoLaris key (both re-sealed by hourly worker jobs). Losing either ring without an offline backup requires affected sellers to re-enter their keys.
 
 ## Console bootstrap and recovery (T-60: script exists; the two named people are an owner action)
 
@@ -272,14 +268,13 @@ procedure is out of band by design.
   same script is the only path, again by two named people and recorded as
   `system_recovery`.
 
-## COD reconciliation batch (built locally by T-37 and T-48 against fake adapters: `packages/db/src/ledger/reconciliation.ts`, Owner console `/admin/money/cod-reconciliation`; not run on real provider evidence yet)
+## COD reconciliation batch (legacy `platform_held` stores only — unused for `seller_owned` stores)
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** this procedure does not apply to a store on seller-owned accounts, the only mode in the first release (D-31): COD cash goes from the provider to the seller's own account, no sale is held or released by Bukalaris and no reconciliation batch exists for such a store (ADR-0013 section 8). The sentence "There is no seller-owned account COD" is reversed. The built code stays, unused; this runbook applies only to money Bukalaris holds, which is none for order payments in the first release. The text below describes the earlier model. Not implemented (T-105, T-107).
+> **Superseded for `seller_owned` stores (D-27, ADR-0013; implemented in T-105, T-107):** this procedure does not apply to a `seller_owned` store, the only mode for new stores in the first release (D-31): COD cash goes from the provider to the seller's own account, Bukalaris holds or releases no sale funds, and no reconciliation batch exists for such a store (ADR-0013 section 8). The built code (`packages/db/src/ledger/reconciliation.ts`, `/admin/money/cod-reconciliation`) stays dormant for legacy `platform_held` stores until reviewed under `T-118`.
 
-Rule (ADR-0006): the seller's sale for a COD order is released to
+Legacy rule (ADR-0006, `platform_held` stores only): the seller's sale for a COD order is released to
 the seller's available balance only when the parcel is delivered **and** the cash
-has been reconciled against provider evidence. There is no seller-owned account COD
-(D-15: one unified Bukalaris-managed system; cash custody on `partner_managed` accounts is the `OPEN-F9` gate). Which Mengantar fields prove
+has been reconciled against provider evidence (under the legacy D-15 platform-managed model; cash custody on `partner_managed` accounts was the `OPEN-F9` gate). Which Mengantar fields prove
 reconciliation (order `isReconciliated`, invoices of `typeReconciliation`) is
 UNVERIFIED, so until it is observed this procedure runs on evidence that finance
 reads from the provider statement, and JOB-33 stays off.
@@ -374,7 +369,7 @@ There is no self-serve form: the profile is requested by hand per seller.
 Cross-link: `docs/DEPLOY-COOLIFY.md` (nothing executed yet). Tick every row
 with a recorded command and result before the first live deploy.
 
-> **Direction change (D-27, D-28, D-31, 2026-11-14, ADR-0013, ADR-0014):** read the rows below with these changes. (1) Root domain: production needs `PLATFORM_ROOT_DOMAIN` and `STORE_ROOT_DOMAIN`, two zones and two wildcard certificates (T-102). (2) Partner Secret: the rotation row is no longer a launch gate for `seller_owned` stores; the owner accepted the exposure and the gate in the code keeps the Partner path closed (D-31). (3) Key rings: add `payment_credentials` beside `shipping_credentials` (T-104). (4) Egress IP: the allow-list row concerned Partner calls; whether AutoLaris applies an IP allow-list to calls on seller keys from this hosting is UNVERIFIED (ADR-0013 "Consequences"). (5) Payout freeze: applies only to money Bukalaris holds. (6) Mengantar production readiness: the quote runs on a store's own key after a recorded sandbox pass and an Owner console switch per provider (ADR-0013 decisions 33 and 34). The rows below describe the earlier model. Not implemented (T-102 to T-107).
+> **Current model notes (D-27 to D-39; implemented locally in T-102..T-117, T-126):** (1) Two root domains: `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`), two zones and wildcard `*.bukalaris.id`. (2) Two media volumes: public `MEDIA_DIR` and private `PRIVATE_MEDIA_DIR` (T-113 buyer proofs). (3) Four sealing rings including `KEYRING_SHIPPING_CREDENTIALS` and `KEYRING_PAYMENT_CREDENTIALS` plus provider origins (`MENGANTAR_*_ORIGIN`, `AUTOLARIS_*_ORIGIN`). (4) AutoLaris has no IP allow-list (owner statement, D-33 item 1; confirm on first sandbox call); Mengantar Partner Secret rotation, Partner egress-IP allow-list, and seller payout freeze apply **only** to legacy `platform_held` stores, not `seller_owned` stores. (5) Production calls on seller keys require a recorded sandbox pass and per-provider production switch (`SA-07` for Mengantar; AutoLaris switch in `payments/seller.ts` T-106, Owner console screen follow-up; ADR-0013 decision 34) plus adviser review of seller terms (T-116) and owner-approved non-draft affiliate terms/notice (D-39 E).
 
 - [ ] `pnpm verify` and `pnpm verify:docker` green at the release commit.
 - [ ] CI workflow executed on the remote at least once; action pins moved from
@@ -382,7 +377,9 @@ with a recorded command and result before the first live deploy.
 - [ ] Migrate image run first against the target database, then the web
       deploy (Coolify pre-deployment hook is **not** used — it runs in the old
       container and is skipped on the first deploy).
-- [ ] Persistent volume at `/data/media` on the web application; ownership
+- [ ] Persistent volume at `/data/media` (`MEDIA_DIR`) on the web application
+      and a **separate** private persistent volume at `PRIVATE_MEDIA_DIR` (never
+      under `MEDIA_DIR`) mounted on both web and cleanup; ownership
       `10001:10001` for bind mounts.
 - [ ] Database backup schedule in place; `scripts/db-backup.sh` and
       `scripts/db-restore-rehearsal.sh` rehearsed against the target
@@ -391,33 +388,39 @@ with a recorded command and result before the first live deploy.
       before a redaction still holds the contact data, and replaying
       `order_redaction` after a restore is not automated yet (T-43,
       `docs/13-COMPLIANCE-PRIVACY.md`).
-- [ ] Secrets set in Coolify only (`BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`,
-      `INTEGRATION_TOKEN_KEY` fresh per environment, `STORE_ROOT_DOMAIN`, and the
-      public per-surface origins `OWNER_ORIGIN`, `APP_ORIGIN`, `CHECKOUT_ORIGIN`,
-      `PLATFORM_ORIGIN` plus `AFFILIATE_ORIGIN`, `BUYER_ORIGIN`, `LOGS_ORIGIN` for each
-      surface that is live; `BETTER_AUTH_URL` is only the local one-host path-mode
-      origin and development fallback; full table in
-      `docs/DEPLOY-COOLIFY.md` "Required environment variables"; T-70 is implemented
-      locally, not deployed; also the key rings from "Variables read by the build
-      since M3 chain A"; a missing required secret is meant to stop the process in
-      production, which the build does not yet do for every secret, see
-      `docs/DEPLOY-COOLIFY.md` "Secrets in production").
+- [ ] Secrets and environment set in Coolify only (`BETTER_AUTH_SECRET`,
+      `ORDER_LINK_SECRET` — no fallback since T-126, `INTEGRATION_TOKEN_KEY`,
+      `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`,
+      `KEYRING_BUYER_FINGERPRINT`, `KEYRING_CHECKOUT_RESUME`,
+      `AUTOLARIS_CALLBACK_SECRET`, `PLATFORM_ROOT_DOMAIN`, `STORE_ROOT_DOMAIN`,
+      per-surface origins `OWNER_ORIGIN`, `APP_ORIGIN`, `CHECKOUT_ORIGIN`,
+      `PLATFORM_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN`, `LOGS_ORIGIN`, and
+      configured provider origins `MENGANTAR_SANDBOX_ORIGIN`,
+      `MENGANTAR_PRODUCTION_ORIGIN`, `AUTOLARIS_SANDBOX_ORIGIN`,
+      `AUTOLARIS_PRODUCTION_ORIGIN`; full table in `docs/DEPLOY-COOLIFY.md`).
 - [ ] Worker process deployed from the `migrate` image stage (`node src/worker.ts`)
       and cleanup (`node src/cleanup.ts`) scheduled (`docs/DEPLOY-COOLIFY.md` "Worker and cleanup").
 - [ ] Database roles created by hand with generated passwords and the database
       owned by `bukalaris_owner` (`docs/DEPLOY-COOLIFY.md` "Database roles");
       `DATABASE_URL` = app role, `PLATFORM_DATABASE_URL` = platform role,
       `MIGRATION_DATABASE_URL` = owner.
-- [ ] Open product gates from `docs/DEPLOY-COOLIFY.md` "Pre-go-live gates"
-      (providers, Q-10, Q-11, auth hardening, RLS, logging) have owners.
-- [ ] Mengantar Partner Secret rotated before the first partner call and the date
-      recorded (section "Rotating the Mengantar Partner Secret").
-- [ ] Offline key backup made and its restore rehearsed (14, secrets and keys
-      backup); production egress IP recorded and allow-listed.
+- [ ] Open product/legal gates from `docs/DEPLOY-COOLIFY.md` "Pre-go-live gates"
+      (recorded sandbox pass + Owner console production switch per provider,
+      adviser review of seller terms T-116, owner-approved non-draft affiliate
+      terms/notice D-39 E, Q-11, Q-16 mail transport, DNS/TLS) have owners.
+- [ ] *(Legacy `platform_held` / Partner path only — not required for `seller_owned` stores)*:
+      Mengantar Partner Secret rotated before any Partner call, and production
+      egress IP recorded and allow-listed for Partner calls.
+- [ ] Offline key backup made for every sealing ring (`shipping_credentials`,
+      `payment_credentials`, `integration_tokens`, `buyer_fingerprint`,
+      `checkout_resume`, `tax_identity`) and its restore rehearsed (14, secrets
+      and keys backup).
 - [ ] Console bootstrap done by two named people and the names recorded (section
       "Console bootstrap and recovery").
-- [ ] Restore rehearsal covers grants per role and erasure replay (T-59), and the
-      post-restore payout freeze has been rehearsed.
+- [ ] Restore rehearsal covers grants per role and erasure replay (T-59), and
+      the post-restore billing freeze (`billing_control.jobs_frozen`; plus
+      `payout_control.frozen` only if legacy `platform_held` funds exist) has
+      been rehearsed.
 - [ ] JOB-21 scheduler heartbeat alert active before the first billing period.
 
 Added by the portfolio scan of 2026-11 (G5 to G7, task T-79; `docs/research/2026-11-portfolio-scan/`):

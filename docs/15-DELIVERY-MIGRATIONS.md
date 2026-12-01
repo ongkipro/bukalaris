@@ -1,7 +1,6 @@
 # Bukalaris Delivery, Migration, and Verification
 
-Status: Proposal. Owner: Bukalaris delivery owner. Source: PR-14, PR-16.
-This is an implementation handoff, not a deployed system or a completed test run.
+Status: Active delivery contract (local verification and GitHub Actions `verify` + `image` workflows run on `main`; nothing is deployed yet). Owner: Bukalaris delivery owner. Source: PR-14, PR-16.
 
 ## DEL-1 — Environments and promotion
 - Owner: Bukalaris delivery owner

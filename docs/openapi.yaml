@@ -2,13 +2,13 @@ openapi: 3.1.1
 info:
   title: Bukalaris proposed Phase 1 API
   version: 0.1.0-draft
-  description: 'DRAFT contract, not deployed. Initial surfaces: Seller Admin, Super
-    Admin,
+  description: 'DRAFT contract, not deployed. Initial surfaces: Seller Admin, Owner
+    console,
 
-    first-party and independently hosted storefronts, plus a standalone Bukalaris
-
-    hosted checkout. Relative /api/v1 routes are proposed. API host is configured
-    by
+    first-party and independently hosted storefronts, plus Bukalaris hosted checkout
+    (on the store host <store-slug>.bukalaris.id for native storefronts since T-103,
+    and on checkout.bukalaris.com for PR-16 independent-storefront hand-offs). Relative
+    /api/v1 routes are proposed. API host is configured by
 
     Bukalaris; external storefront origins do not select tenant scope.
 
@@ -76,11 +76,11 @@ info:
     a claim of a complete or implemented provider integration.
 
 
-    This contract predates the owner decisions D-27 to D-31 of 2026-11-14. Seller
-
-    provider-account, bank-transfer, affiliate-membership and digital-product
-
-    operations are not in it yet and are specified in T-104 to T-113.'
+    This contract predates the owner decisions D-27 to D-39 of 2026-11-14..2026-11-26.
+    Seller provider-account, bank-transfer, store-affiliate, digital-product, seller-terms
+    and setup-checklist features are implemented locally on main in T-102 to T-117
+    as Next.js server components/actions plus operational HTTP handlers (ARCH-5)
+    rather than /api/v1 HTTP endpoints.'
 servers:
 - url: /api/v1
   description: Proposed relative prefix on the authorized console or verified storefront
@@ -3107,7 +3107,7 @@ paths:
       - sessionCookie: []
       - serviceToken: []
       x-status: proposed
-      x-implemented: 'Implemented as a Seller Admin server action (apps/web/src/app/(seller)/seller/orders/[id]/actions.ts bookShipmentAction → packages/db/src/shipping/fulfillment.ts bookShipment, capability orders.fulfill, T-39/T-37/T-48): one shipment per order, reserves shipping_debit and uses the snapshotted shipping account; booking runs as the outbox job shipment.book; a provider timeout fails closed (unknown/manual check) instead of rebooking. Fake adapter unless live Mengantar credentials and the T-48 Partner Secret rotation gate are set; writes refused without MENGANTAR_WRITE_ENABLED=1; COD refused unless ALLOW_COD_BOOKING=1. No HTTP route yet.'
+      x-implemented: 'Implemented as a Seller Admin server action (apps/web/src/app/(seller)/seller/orders/[id]/actions.ts bookShipmentAction → packages/db/src/shipping/fulfillment.ts bookShipment, capability orders.fulfill, T-39/T-37/T-48/T-105/T-115): one shipment per order; for seller_owned stores (T-105, T-115) books on the store''s own sealed Mengantar key without a platform shipping_debit or ALLOW_COD_BOOKING gate, locks further booking on an unknown outcome until released/linked, and mirrors parcel state from Mengantar; for legacy platform accounts (T-37, T-39, T-48) reserves shipping_debit and requires MENGANTAR_WRITE_ENABLED=1, ALLOW_COD_BOOKING=1 for COD, and Partner Secret rotation. Fake adapter only locally; live calls gated by the Owner console production switch (T-105). No HTTP route yet.'
       x-tenant-source: authorized-store-path
       responses:
         '202':
@@ -3546,7 +3546,9 @@ paths:
     post:
       operationId: quoteCheckout
       summary: Quote eligible shipping and payment methods
-      description: Bukalaris hosted-checkout operation only. Resolve store/cart from
+      description: Bukalaris hosted-checkout operation (on checkout.bukalaris.com for
+        PR-16 independent-storefront hand-offs; native storefronts serve checkout on
+        <store-slug>.bukalaris.id since T-103). Resolve store/cart from
         the authorized checkout session; URL ID alone grants no access. Verify session
         expiry, Origin, CSRF and revision. Revalidate server prices, stock and provider
         eligibility. Unknown payment outcomes remain pending; never create a second
@@ -3609,7 +3611,9 @@ paths:
     post:
       operationId: submitCheckout
       summary: Persist order and start payment orchestration
-      description: Bukalaris hosted-checkout operation only. Resolve store/cart from
+      description: Bukalaris hosted-checkout operation (on checkout.bukalaris.com for
+        PR-16 independent-storefront hand-offs; native storefronts serve checkout on
+        <store-slug>.bukalaris.id since T-103). Resolve store/cart from
         the authorized checkout session; URL ID alone grants no access. Verify session
         expiry, Origin, CSRF and revision. Revalidate server prices, stock and provider
         eligibility. Unknown payment outcomes remain pending; never create a second
@@ -3730,7 +3734,9 @@ paths:
     get:
       operationId: getHostedCheckout
       summary: Read the current hosted checkout
-      description: Only the checkout-origin session can read this checkout; no-store.
+      description: Only the checkout-origin session can read this checkout (checkout.bukalaris.com
+        for PR-16 hand-offs; native storefronts serve checkout on <store-slug>.bukalaris.id
+        since T-103); no-store.
         External channel tokens alone cannot access buyer checkout data.
       tags:
       - Checkout

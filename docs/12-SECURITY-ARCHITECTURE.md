@@ -10,7 +10,7 @@
 | SEC-6 | Bukalaris security owner | Webhook authenticity is verified before parsing or side effects; accepted events are durable-deduplicated. | Proposed |
 | SEC-7 | Bukalaris security owner | Owner console, role and capability-grant, suspension, financial, and marketplace-review changes produce protected audit records; impersonation stays disabled (IAM-10). | Proposed |
 
-> **Direction change (D-27 to D-31, 2026-11-14, ADR-0013 to ADR-0016):** four owner decisions change controls in this document: seller-owned Mengantar and AutoLaris accounts and seller bank transfer (D-27, D-31), two registrable domains with checkout on the store host (D-28), the seller-run affiliate programme (D-29) and digital products delivered by access links (D-30). Each affected section below carries its own note; the new controls are SEC-26 to SEC-28 and THR-15 to THR-19. SEC-5 now also covers seller provider keys (SEC-26). Accepted as decisions, not implemented (T-102 to T-113).
+> **Direction change (D-27 to D-39, 2026-11-14, ADR-0013 to ADR-0016):** four owner decisions changed controls in this document: seller-owned Mengantar and AutoLaris accounts and seller bank transfer (D-27, D-31, D-32), two registrable domains with checkout on the store host (D-28), the seller-run affiliate programme (D-29) and digital products delivered by access links (D-30). Each affected section below carries its own note; the new controls are SEC-26 to SEC-28 and THR-15 to THR-19. SEC-5 now also covers seller provider keys (SEC-26). Implemented locally on `main` across T-102 to T-117 (fake provider adapters; nothing is deployed).
 
 ## Threat priorities
 
@@ -38,27 +38,28 @@
 
 ## SEC-3 and SEC-9 — Surface isolation rules (normative)
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** native storefronts move to `<store-slug>.bukalaris.id` and custom domains point at `cname.bukalaris.id`, so every storefront is cross-site to every platform surface on `bukalaris.com`; rule 7 is decided, no longer OPEN. Cart, checkout, confirmation and the signed order-status page are served on the store host (ADR-0014 decision 5), which replaces rule 1 for native stores and custom domains; `checkout.bukalaris.com` remains only for the one-use hand-off of independent storefronts (PR-16, SEC-13). Rules 2 to 6 stand, read with two roots (SEC-28). The text below describes the earlier one-root model, which is what the code runs today. Not implemented (T-102, T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** implemented locally on `main` (T-102, T-103; DNS/TLS not provisioned). Native storefronts move to `<store-slug>.bukalaris.id` and custom domains point at `cname.bukalaris.id`, so every storefront is cross-site to every platform surface on `bukalaris.com`; rule 7 is decided, no longer OPEN. Cart, checkout, confirmation and the signed order-status page are served on the store host (ADR-0014 decision 5), which replaces rule 1 for native stores and custom domains; `checkout.bukalaris.com` remains only for the one-use hand-off of independent storefronts (PR-16, SEC-13). Rules 2 to 6 stand, read with two roots (SEC-28).
 
-- Status: Proposed
+- Status: Proposed (implemented locally on `main` for two roots in T-70, T-82, T-102, T-103; nothing deployed)
 - Owner: Bukalaris security owner
-- Source: IAM-9, IAM-15, ADR-0008; audit of 2026-10-27 (SPV-03, SPV-16).
-- Statement: After host activation (T-62), each surface is reachable only on its
+- Source: IAM-9, IAM-15, ADR-0008, ADR-0014; audit of 2026-10-27 (SPV-03, SPV-16).
+- Statement: Each surface is reachable only on its
   own host and no seller-chosen third-party script shares an origin with a
   privileged session:
-  1. `/checkout*` (handoff, checkout, confirmation) is served only on the
-     `checkout` host. Every other host (`owner`, `app`, `affiliate`, `buyer`,
-     `logs`, the apex, storefront subdomains and custom domains) answers 404.
+  1. `/checkout*` (checkout, confirmation, recovery) is served on the store host
+     for native storefronts and verified custom domains (T-103), and on the
+     `checkout` host (`checkout.bukalaris.com`) for PR-16 independent-storefront
+     hand-offs (`HTTP-12`). Every other host (`owner`, `app`, `affiliate`, `buyer`,
+     `logs`, the apex) answers 404.
   2. `/api/*` follows a per-host allowlist: a host serves only the API prefixes
      of its own surface (operator, seller, affiliate, buyer auth and handlers on
      their hosts; storefront and custom-domain hosts only the public storefront
-     endpoints; `logs` none); any other prefix answers 404. ADR-0008 and 08 hold
+     endpoints; `logs` none); any other prefix answers 404. ADR-0008, ADR-0014 and 08 DOM-5 hold
      the host × path matrix.
   3. A surface's path prefix (`/admin`, `/seller`, `/affiliate`, `/buyer`,
      `/updates`) answers 404 on every other host, **the apex included**. The
-     legacy apex path mode (`/admin`, `/seller`, `/s/<slug>`) is retired when hosts
-     go live and survives only for localhost development and tests, off in
-     production.
+     legacy apex path mode (`/admin`, `/seller`, `/s/<slug>`) is retired in
+     production and survives only for localhost development and tests.
   4. Seller-chosen pixels and scripts run only on storefront origins (and the
      checkout origin under SEC-13 rules), never on an origin that carries the
      session cookie of `owner`, `app`, `affiliate` or `buyer`.
@@ -68,14 +69,13 @@
      A script on a storefront subdomain can therefore not toss a parent-domain
      cookie onto another surface.
   6. CSRF defence is never cookie-only: mutating requests check `Origin` and
-     `Sec-Fetch-Site` and carry a token bound server-side to the session.
-  7. A separate registrable domain for storefronts is OPEN (recommended, not
-     decided; ADR-0008 owner).
-- Acceptance: T-62 slice 3 tests every cell of the host × path matrix, including
+     `Sec-Fetch-Site` and carry a token bound server-side to the session (T-82).
+  7. *(Closed by D-28 / ADR-0014, implemented in T-102):* native storefronts run
+     on the separate registrable domain `bukalaris.id` (`STORE_ROOT_DOMAIN`).
+- Acceptance: `test/host.test.ts`, `e2e/host-mode.spec.ts` and `e2e/host-mode-two-root.spec.ts` test every cell of the host × path matrix, including
   checkout on `owner`/`app`/apex (404), an `/api` prefix outside a host's
-  allowlist (404), `/admin` on the apex (404), and a cookie set with
-  `Domain=.bukalaris.com` by a storefront page that neither authenticates nor
-  alters any surface.
+  allowlist (404), `/admin` on the apex (404), and a tossed parent-domain cookie
+  that neither authenticates nor alters any surface.
 
 ## Phase 1 trust-boundary register
 
@@ -83,7 +83,7 @@ All following controls are proposed requirements, not findings of deployed
 vulnerabilities. Sources are the accepted product requirements and the linked
 internal contracts; runtime/provider-specific implementation awaits T-1/T-5.
 
-> **Direction change (D-27, D-29, D-30, D-31, 2026-11-14, ADR-0013, ADR-0015, ADR-0016):** for a store on seller-owned accounts Bukalaris holds no order money, so the payout parts of the "Affiliate clicks and payouts" and "Restore and backups" rows (hold on bank changes, four-eyes before transfer, payout re-opened) apply only to money Bukalaris does hold; there is no platform affiliate payout (ADR-0015 decision 9). In the "Order/payment" row, "reconciliation" for such a store means the status check on the store's own key or the seller's manual confirmation, not a platform ledger. The last three rows are added for the new assets. The other rows describe the earlier model and still apply where unchanged. Not implemented (T-104 to T-113).
+> **Direction change (D-27, D-29, D-30, D-31, 2026-11-14, ADR-0013, ADR-0015, ADR-0016):** implemented locally on `main` (T-104 to T-117). For a store on seller-owned accounts Bukalaris holds no order money, so the payout parts of the "Affiliate clicks and payouts" and "Restore and backups" rows (72-hour hold on bank changes, four-eyes before transfer, payout re-opened) apply only to legacy `platform_held` money; there is no platform affiliate payout (ADR-0015 decision 9). In the "Order/payment" row, "reconciliation" for such a store means the status check on the store's own key or the seller's manual confirmation, not a platform ledger. The last three rows cover the implemented D-27..D-31 assets.
 
 | Asset / boundary | Adversarial or failed input | Authoritative control | Minimum proof |
 |---|---|---|---|
@@ -96,18 +96,18 @@ internal contracts; runtime/provider-specific implementation awaits T-1/T-5.
 | Restricted tables and auth tables | SQL injection or compromise of the app or platform role | No-login owner roles, `SECURITY DEFINER` functions, resolvers on the app pool (ADR-0005 amendment) | No table privilege for `bukalaris_platform` on restricted tables; every access path is a registered function |
 | Owner console governance | Self-approval, grant escalation, staff impersonating customers, lost-staff lock-out | Capability re-read per request, four-eyes matrix, MFA, bootstrap runbook (IAM-15) | Matrix and denial tests; bootstrap refuses with two holders |
 | Buyer identity | Email/phone squatting, enumeration, OTP toll fraud, recycled numbers | One live phone per buyer, possession and binding gates, uniform responses, shared limiter (ADR-0010, 16) | Victim-phone/attacker-email and email-phone-mismatch tests; uniform responses |
-| Affiliate clicks and payouts | Cookie stuffing, click flood, self-referral, account takeover then payout | SEC-20, step-up and hold on bank changes, four-eyes before transfer (IAM-9, IAM-15) | Sec-Fetch cases; payout cannot move without a second approver |
+| Affiliate clicks *(legacy payouts superseded by D-29)* | Cookie stuffing, click flood, self-referral, account takeover on affiliate bank details | SEC-20; TOTP step-up on `AF-06` bank-detail changes (T-110); legacy payout hold/four-eyes apply only to `platform_held` code | Sec-Fetch cases; affiliate step-up tests (`test/t109-affiliate-payments.test.ts`, `e2e/t110.spec.ts`) |
 | Public intake and Update Log | Stored XSS, malicious link, spoofed origin, malicious takedown, reporter data | SEC-21 | Sanitiser, canonical-origin and no-auto-takedown tests |
-| Restore and backups | Grants dropped, erasure resurrected, payout re-opened | SEC-23, PRIV-4 | Rehearsal asserts grants per role and erasure replay |
-| Seller provider credentials (D-27; planned, T-104 to T-106) | Key read back through a page, DTO, log, error text or export; use by a foreign store; replacement after account takeover; seller-supplied provider URL | SEC-26: sealed per store, opened only in the server-side provider client, `integrations.manage` plus fresh step-up, redaction, fixed origin per `environment` | Canary-key scan finds nothing; cross-store read, use and replace refused; change without step-up refused; no provider URL built from stored or submitted text |
-| Seller bank accounts and manual payment confirmation (D-31; planned, T-113) | Destination list changed after takeover; order marked paid without a record; foreign-store read | ADR-0013 section 10 and decision 24: `integrations.manage` plus fresh step-up and audit for the account list; one append-only confirmation record under the finance capability; store-scoped RLS | Change without step-up refused; no path other than the confirmation sets paid; store A cannot read or change store B's accounts |
-| Digital access links and grants (D-30; planned, T-112) | Link shown before payment or on a public surface; hostile link target; signed order token leaked through `Referer`; markup in the access note | SEC-27 | Links and note absent from storefront HTML, Storefront API, feeds, e-mails and logs; no outbound request to a link; no referrer; note rendered as text |
+| Restore and backups | Grants dropped, erasure resurrected, legacy platform payout re-opened | SEC-23, PRIV-4 | Rehearsal asserts grants per role and erasure replay |
+| Seller provider credentials (D-27; implemented locally, T-104..T-106, T-115) | Key read back through a page, DTO, log, error text or export; use by a foreign store; replacement after account takeover; seller-supplied provider URL | SEC-26: sealed per store, opened only in the server-side provider client, `integrations.manage` plus fresh step-up, redaction, fixed origin per `environment` | Canary-key scan finds nothing; cross-store read, use and replace refused; change without step-up refused; no provider URL built from stored or submitted text |
+| Seller bank accounts, proofs and manual confirmation (D-31, D-32; implemented locally, T-113) | Destination list changed after takeover; order marked paid without a record; hostile proof upload; foreign-store read | ADR-0013 section 10 and decision 24: `integrations.manage` plus fresh step-up and audit for the account list; private content-sniffed proof storage (`PRIVATE_MEDIA_DIR`); one append-only confirmation record under `finance.confirm_payment`; store-scoped RLS | Change without step-up refused; no path other than confirmation sets paid; cross-store read/change refused (`test/t113-bank-transfer.test.ts`, `e2e/t113.spec.ts`) |
+| Digital access links and grants (D-30; implemented locally, T-112) | Link shown before payment or on a public surface; hostile link target; signed order token leaked through `Referer`; markup in the access note | SEC-27 | Links and note absent from storefront HTML, Storefront API, feeds, e-mails and logs; no outbound request to a link; no referrer; note rendered as text (`test/t112-digital-delivery.test.ts`, `e2e/t112.spec.ts`) |
 
 ## SEC-8 — Safe publishing and uploads
 
-> **Direction change (D-32, 2026-11-15, ADR-0013 section 10):** one buyer upload exists: the proof of transfer for a `bank_transfer` order. It is accepted only on the signed order-status page of that order, limited to three images with the type checked by content and a size cap, rate limited, stored outside the public media directory, never served by the public media route, readable only by that buyer and the store's finance role, served as an attachment with a sandboxing content-security policy, and deleted after its retention period. An upload never changes an order. Not implemented (T-113).
+> **Direction change (D-32, 2026-11-15, ADR-0013 section 10):** implemented locally on `main` (T-113). One buyer upload exists: the proof of transfer for a `bank_transfer` order. It is accepted only on the signed order-status page of that order, limited to three images with the type checked by content and a size cap, rate limited (`RL-PROOF-UPLOAD`), stored outside the public media directory (`PRIVATE_MEDIA_DIR`), never served by the public media route, readable only by that buyer (`HTTP-34`) and the store's finance role (`HTTP-35`), served as an attachment with a sandboxing content-security policy, and deleted after its retention period (`JOB-02`, `cleanup.ts`). An upload never changes an order.
 
-> **Direction change (D-30, 2026-11-14, ADR-0016):** digital products add no upload path. Delivery content is a list of seller-hosted access links plus an optional text note; the platform stores, copies, proxies, previews and scans no file, and the server never requests a link, so the bounded remote-fetch path at the end of this section is not used for them (SEC-27). The text below still applies to product media and rich text. Not implemented (T-111, T-112).
+> **Direction change (D-30, 2026-11-14, ADR-0016):** implemented locally on `main` (T-111, T-112). Digital products add no upload path. Delivery content is a list of seller-hosted access links plus an optional text note; the platform stores, copies, proxies, previews and scans no file, and the server never requests a link, so the bounded remote-fetch path at the end of this section is not used for them (SEC-27). The text below still applies to product media and rich text.
 
 - Status: Proposed
 - Owner: Bukalaris security owner
@@ -127,7 +127,7 @@ response size to prevent private-network or metadata access.
 
 ## SEC-9 — Browser and public API boundary
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** storefronts are on their own registrable domain, so "subdomain" in the acceptance below means `<store-slug>.bukalaris.id`, checkout writes of a native store or custom domain are same-origin on the store host, and a storefront page can no longer set a parent-domain cookie that a platform host receives. The cookie, CSRF and CORS rules below stand unchanged (SEC-28). Not implemented (T-102, T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** implemented locally on `main` (T-102, T-103). Storefronts are on their own registrable domain, so "subdomain" in the acceptance below means `<store-slug>.bukalaris.id`, checkout writes of a native store or custom domain are same-origin on the store host, and a storefront page can no longer set a parent-domain cookie that a platform host receives. The cookie, CSRF and CORS rules below stand unchanged (SEC-28).
 
 - Status: Proposed
 - Owner: Bukalaris security owner
@@ -186,7 +186,7 @@ response size to prevent private-network or metadata access.
 
 ## SEC-13 — Hosted checkout handoff
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** this hand-off serves independent storefronts only (PR-16). A native store or a verified custom domain runs cart, checkout, confirmation and order status on its own host with no hand-off token (ADR-0014 decision 5). The controls below stand for the hand-off on `checkout.bukalaris.com`. Not implemented (T-103).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** implemented locally on `main` (T-19 hand-off; T-103 store-host checkout). This hand-off serves independent storefronts only (PR-16). A native store or a verified custom domain runs cart, checkout, confirmation and order status on its own host with no hand-off token (ADR-0014 decision 5). The controls below stand for the hand-off on `checkout.bukalaris.com`.
 
 - Status: Proposed
 - Owner: Bukalaris security owner
@@ -230,7 +230,7 @@ Proposed requirements; nothing here is built.
 
 ### SEC-20 — Referral click endpoint
 
-> **Direction change (D-29, D-31, 2026-11-14, ADR-0015):** the attribution window is decided at 7 days, Owner-configurable (former OPEN-A2), so the click-cookie lifetime below is no longer OPEN. Only an affiliate with an `active` membership of the store at order time can be attributed. Bukalaris pays no commission, so the "payout hold" action below does not exist for the seller-run programme; the Owner console actions are suspending an affiliate account platform-wide and freezing a store's programme (ADR-0015 decisions 1 and 7). The capture rules below stand. Not implemented (T-108 to T-110).
+> **Direction change (D-29, D-31, 2026-11-14, ADR-0015):** implemented locally on `main` (T-52, T-108 to T-110). The attribution window is decided at 7 days, Owner-configurable (former OPEN-A2), so the click-cookie lifetime below is no longer OPEN. Only an affiliate with an `active` membership of the store at order time can be attributed. Bukalaris pays no commission, so the legacy "payout hold" action below does not exist for the seller-run programme; the Owner console actions are suspending an affiliate account platform-wide and freezing a store's programme (`SA-55`, ADR-0015 decisions 1 and 7). The capture rules below stand.
 
 - Status: Proposed
 - Owner: Bukalaris security owner
@@ -281,13 +281,13 @@ Proposed requirements; nothing here is built.
 
 ### SEC-22 — Key purposes, rotation and fail-closed secrets
 
-> **Direction change (D-27, D-31, 2026-11-14, ADR-0013):** sellers now enter their own Mengantar and AutoLaris keys, so "sellers never paste external keys" no longer applies. The `shipping_credentials` keyring seals the store's own Mengantar key and a new `payment_credentials` keyring seals its AutoLaris key (SEC-26). The Mengantar Partner Secret pasted in chat on 2026-10-27 is not rotated: the owner accepted the exposure on 2026-11-14 (D-31, owner answer 1); no `seller_owned` store uses it, and the T-48 entry gate in the code still refuses every Partner call without rotation evidence. The rule that an exposed secret is rotated before first use stands for every other secret. The text below describes the earlier model. Not implemented (T-104 to T-106).
+> **Direction change (D-27, D-31, 2026-11-14, ADR-0013):** implemented locally on `main` (T-104 to T-106, T-115, T-126). Sellers now enter their own Mengantar and AutoLaris keys (and Mengantar Webhook Secret), so the legacy "sellers never paste external keys" rule no longer applies. The `shipping_credentials` keyring seals each store's Mengantar key and webhook secret, and the `payment_credentials` keyring seals its AutoLaris key (SEC-26). The Mengantar Partner Secret pasted in chat on 2026-10-27 is not rotated: the owner accepted the exposure on 2026-11-14 (D-31, owner answer 1); no `seller_owned` store uses it, and the T-48 entry gate in the code still refuses every Partner call without rotation evidence. `ORDER_LINK_SECRET` fail-closed production check is implemented in T-126. The rule that an exposed secret is rotated before first use stands for every other secret.
 
-- Status: Proposed
+- Status: Proposed (implemented locally for keyrings and `ORDER_LINK_SECRET` in T-48, T-104, T-115, T-126)
 - Owner: Bukalaris security owner
-- Source: SEC-5, SEC-11, ADR-0007, ADR-0012; audit of 2026-10-27 (SPV-21).
+- Source: SEC-5, SEC-11, ADR-0007, ADR-0012, ADR-0013; audit of 2026-10-27 (SPV-21).
 - Statement: One key per purpose: Meta and TikTok integration tokens, per-store
-  Mengantar partner credentials (provisioned by Bukalaris via the Partner API; sellers never paste external keys), order-link signing, the identity fingerprint HMAC (keyed
+  Mengantar credentials (`shipping_credentials` keyring — seller-owned keys/webhook secrets under D-27, plus legacy Partner credentials), per-store AutoLaris credentials (`payment_credentials` keyring, T-104), order-link signing (`ORDER_LINK_SECRET`, T-126), the identity fingerprint HMAC (keyed
   fingerprints for search and duplicate detection), tax-identity sealing, and one
   session secret per surface. Sealed values carry a key version; the keyring
   decrypts with every listed version, encrypts with the newest, and a re-seal job
@@ -295,15 +295,14 @@ Proposed requirements; nothing here is built.
   A required secret that is missing, too short, or equal to another purpose's
   secret stops the process in production (fail closed); no secret silently falls
   back to another (`ORDER_LINK_SECRET` never falls back to `BETTER_AUTH_SECRET`).
-  Rotation of an exposed secret is an entry gate before first use (for example
-  the Mengantar Partner Secret that was pasted into a chat, T-48).
+  Rotation of an exposed secret is an entry gate before first use (for legacy Partner calls, the T-48 gate remains enforced).
 - Acceptance: Boot with a missing or duplicated secret fails in production mode;
   a value sealed under version 1 decrypts after version 2 is added; the re-seal
   job leaves no version-1 value; the keyed fingerprint changes only under its own key.
 
 ### SEC-23 — Restore reapplies grants and erasure records
 
-> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** the payout freeze and bank reconciliation below apply only to money Bukalaris holds (subscription billing, and the unused platform-managed ledger). A store on seller-owned accounts has no platform payout to freeze, and affiliate commission is paid by the seller outside Bukalaris. The grant and erasure rules stand, and a restore must also keep the sealed seller credentials readable under their `key_id` (SEC-26). Not implemented (T-107, T-109).
+> **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-107, T-109). The payout freeze and bank reconciliation below apply only to money Bukalaris holds (subscription billing, and the unused legacy `platform_held` ledger). A store on seller-owned accounts has no platform payout to freeze, and affiliate commission is paid by the seller outside Bukalaris. The grant and erasure rules stand, and a restore must also keep the sealed seller credentials readable under their `key_id` (SEC-26) and back up `PRIVATE_MEDIA_DIR` (T-113).
 
 - Status: Proposed
 - Owner: Bukalaris security owner with the operations owner
@@ -347,14 +346,14 @@ Proposed requirements; nothing here is built.
 - Acceptance: After delivery no row holds a usable link; the app role cannot
   read bodies; a recovery link action returns not-implemented before the fix.
 
-## Controls added by the direction change of 2026-11-14 (D-27 to D-31)
+## Controls added by the direction change of 2026-11-14 (D-27 to D-39)
 
-Proposed requirements taken from ADR-0013, ADR-0014 and ADR-0016; nothing here is
-built. Where an ADR and this section differ, the ADR is the source.
+Implemented locally on `main` across T-102 to T-117 (fake provider adapters;
+nothing is deployed). Where an ADR and this section differ, the ADR is the source.
 
 ### SEC-26 — Seller provider credentials (new secret class)
 
-- Status: Proposed (D-27, D-31; not implemented, T-104 to T-106, T-113)
+- Status: Implemented locally on `main` (D-27, D-31, D-32; T-104 to T-106, T-113, T-115; fake adapters, nothing deployed)
 - Owner: Bukalaris security owner
 - Source: ADR-0013 sections 2, 3, 6, 9 and 10; SEC-5, SEC-11, SEC-22; D-21.
 - Statement:
@@ -398,11 +397,16 @@ built. Where an ADR and this section differ, the ADR is the source.
       sandbox run is opt-in with a test key supplied through `secrets-env`, never
       a key in a file. Production calls on seller keys are switched on per
       provider by an Owner console setting after a recorded sandbox pass.
-  11. **Seller bank accounts (D-31).** A store's own bank-transfer destinations
+  11. **Seller bank accounts and buyer payment proofs (D-31, D-32, T-113).** A store's own bank-transfer destinations
       (up to five: bank, account number, holder name) are changed with
       `integrations.manage` and a fresh step-up, audited. They are shown to the
-      buyer by design; Bukalaris checks no bank statement and takes no proof
-      upload from the buyer (ADR-0013 section 10).
+      buyer by design; Bukalaris checks no bank statement. Per D-32 item 9, the
+      buyer may upload up to three proof-of-transfer images on the signed
+      order-status page (content-sniffed, size-capped, rate-limited by
+      `RL-PROOF-UPLOAD`, stored in `PRIVATE_MEDIA_DIR` outside the public media
+      route, readable only by that buyer (`HTTP-34`) and the store's finance role
+      (`HTTP-35`), served as attachment with a sandboxing CSP, and purged after
+      retention by `JOB-02` (`cleanup.ts`)); the upload never changes order state (ADR-0013 section 10).
   12. **Platform credentials.** The only platform-owned provider credential in
       use is the platform's own AutoLaris account for subscription invoices. The
       Partner credentials stay in the code, unused for `seller_owned` stores.
@@ -416,7 +420,7 @@ built. Where an ADR and this section differ, the ADR is the source.
 
 ### SEC-27 — Digital access links
 
-- Status: Proposed (D-30, D-31; not implemented, T-111, T-112)
+- Status: Implemented locally on `main` (D-30, D-31, D-32; T-111, T-112; nothing deployed)
 - Owner: Bukalaris security owner
 - Source: ADR-0016 sections 4 and 7; SEC-8, SEC-9, SEC-21.
 - Statement:
@@ -446,8 +450,9 @@ built. Where an ADR and this section differ, the ADR is the source.
      fixed platform allow-list, never a seller-supplied frame address (D-31).
   9. **Limit of control.** Bukalaris controls only whether its own pages show a
      link. It cannot count downloads, close a link the buyer already copied, or
-     tell what a link serves; a harmful or dead link is handled by the public
-     report intake and an Owner console takedown, not by scanning.
+     tell what a link serves; a harmful store is handled by store suspension in
+     the Owner console (`tenants.manage`, D-32 C-G1; no per-product digital
+     takedown in v1), not by scanning.
 - Acceptance: links and note are absent from storefront HTML, the Storefront API,
   feeds, e-mails and logs; an expired or revoked grant shows no link; a
   non-`https` link or one with credentials is refused on save; the rendered link
@@ -458,7 +463,7 @@ built. Where an ADR and this section differ, the ADR is the source.
 
 ### SEC-28 — Two registrable domains: storefronts cross-site to platform sessions
 
-- Status: Proposed (D-28, D-31; not implemented, T-102, T-103; HSTS rollout T-94)
+- Status: Implemented locally on `main` (D-28, D-31; T-102, T-103; DNS/TLS not provisioned; HSTS rollout T-94)
 - Owner: Bukalaris security owner
 - Source: ADR-0014; SEC-3, SEC-9; DOM-5, DOM-6; D-25.
 - Statement:
@@ -503,7 +508,7 @@ built. Where an ADR and this section differ, the ADR is the source.
 Proposed requirements, not findings of deployed vulnerabilities. Each row names
 the control that closes it.
 
-> **Direction change (D-27 to D-30, 2026-11-14, ADR-0013 to ADR-0016):** THR-6 applies only to money Bukalaris holds; a store on seller-owned accounts has no platform payout, and affiliate commission is paid by the seller (ADR-0015 decision 9). THR-9 concerns the affiliate storefront, which is deferred (D-29, T-55 not scheduled). THR-15 to THR-19 are added for the new surfaces. The other rows describe the earlier model and still apply where unchanged. Not implemented (T-102 to T-113).
+> **Direction change (D-27 to D-30, 2026-11-14, ADR-0013 to ADR-0016):** implemented locally on `main` (T-102 to T-117). THR-6 applies only to legacy `platform_held` money; a store on seller-owned accounts has no platform payout, and affiliate commission is paid by the seller (ADR-0015 decision 9). THR-9 concerns the affiliate storefront, which is deferred (D-29, T-55 not scheduled). THR-15 to THR-19 cover the implemented D-27..D-31 surfaces.
 
 | ID | Surface | Threat (STRIDE) | Control |
 |---|---|---|---|
@@ -512,10 +517,10 @@ the control that closes it.
 | THR-3 | Support actions | Elevation: support agent resets or restores a staff identity | Staff identities excluded from `accounts.*`; `staff.manage` four-eyes |
 | THR-4 | Audit trail | Repudiation: action without record | Same-transaction audit row, append-only tables, fail closed (SEC-11) |
 | THR-5 | Personal-data reveal | Information disclosure: bulk or purposeless reveal, per-store buyer breakdown | Purpose and case per reveal, masking in the data layer, break-glass allowlist and expiry (PRIV-9) |
-| THR-6 | Payouts | Tampering: bank change after takeover, single approver, replayed rejection | Step-up and hold on bank change, four-eyes before transfer, unique ledger indexes (IAM-9, IAM-15) |
+| THR-6 | Payouts *(legacy `platform_held` only)* | Tampering: bank change after takeover, single approver, replayed rejection | Step-up and hold on bank change, four-eyes before transfer, unique ledger indexes (IAM-9, IAM-15; unused for `seller_owned` stores, replaced by THR-15/THR-17) |
 | THR-7 | Buyer identity | Spoofing/information disclosure: victim phone with attacker email, enumeration, OTP toll fraud | ADR-0010 resolution rule, binding gate, uniform responses, delivery caps (16) |
 | THR-8 | Referral clicks | Tampering: cookie stuffing, click flood | SEC-20, rate limits, no capture on subresource loads |
-| THR-9 | Affiliate storefront | Tampering/repudiation: malicious storefront content | Suspension unpublishes and deactivates links; moderation Phase 2 |
+| THR-9 | Affiliate storefront *(deferred, T-55)* | Tampering/repudiation: malicious storefront content | Suspension unpublishes and deactivates links; moderation Phase 2 |
 | THR-10 | Update Log | Tampering/spoofing: injected markup, wrong origin | Sanitised restricted markdown, canonical origin, GET-only, no cookies (SEC-21) |
 | THR-11 | Issue reports | Information disclosure/denial of service: personal data in descriptions, flood | Extended `scrubText`, text nodes only, per-staff limit, no attachments in Phase 1 (UX-22) |
 | THR-12 | Public reports | Denial of service/tampering: malicious takedown, bot flood | SEC-21: friction, limits, no automatic action |

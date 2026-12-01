@@ -3,11 +3,11 @@
 **Direction (owner, 2026-10-28, DECISIONS D-23):** Vultr (Singapore, the closest region to Indonesia) for the VPS, Coolify v4 on it for deploys and
 Postgres, Cloudflare in front for DNS, proxy, WAF and TLS. **No Supabase**: the database is the Coolify-managed PostgreSQL 17 below, sign-in is
 Better Auth in the app, media sits on a volume (object storage later). **Not started on purpose:** the owner wants the local build polished first;
-the domain `bukalaris.com` is not bought yet, no Vultr instance, no Cloudflare zone, no Coolify instance exists.
+`bukalaris.com` and `bukalaris.id` are registered per owner statement (D-31, 2026-11-14; not checked by an agent), and no Vultr instance, Cloudflare zone, DNS record, certificate, or Coolify instance exists.
 
-> **Direction change (D-28, D-31, 2026-11-14, ADR-0014):** the deployment target has two registrable domains: platform surfaces on `bukalaris.com`, native storefronts on `<store-slug>.bukalaris.id`, and seller custom domains as a CNAME to `cname.bukalaris.id`. Both domains are registered per owner statement of 2026-11-14 (not checked by an agent), which replaces "not bought yet" above; no DNS record, zone or certificate exists. Sections below that still show one root or `<slug>.bukalaris.com` describe the current build and carry their own note. Not implemented (T-102, T-103).
->
-> **Direction change (D-27, D-31, 2026-11-14, ADR-0013):** shipping and buyer payments run on each store's own Mengantar and AutoLaris keys, sealed in the database, not on platform credentials from the environment. The platform keeps one provider credential in use: its own AutoLaris account for subscription invoices. Variables and gates for platform Mengantar keys, Partner credentials and platform payouts describe the current build and are unused for a `seller_owned` store. Not implemented (T-104 to T-107).
+> **Current model (D-27 to D-39, ADR-0013 to ADR-0016; implemented locally on `main` through T-102..T-117, T-126, nothing deployed):**
+> - **Two registrable domains (`T-102`, `T-103`):** platform surfaces on `bukalaris.com`, native storefronts and their checkout/order-status pages on `<store-slug>.bukalaris.id`, and seller custom domains as a CNAME to `cname.bukalaris.id`.
+> - **Seller-owned provider accounts (`T-104`..`T-107`, `T-113`, `T-115`..`T-117`):** shipping and buyer payments run on each store's own sealed Mengantar and AutoLaris keys (`KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`), plus seller bank transfer (`PRIVATE_MEDIA_DIR`). The platform keeps one provider credential in use: its own AutoLaris account for subscription invoices. Legacy platform Mengantar keys, Partner credentials and platform payouts remain dormant in code for legacy `platform_held` stores only.
 
 Status: **Draft only, 2026-10-06. Nothing in this document has been executed.**
 No VPS, Coolify instance, database, DNS record, certificate, secret or
@@ -23,18 +23,14 @@ labels when executing.
 | Web | `docker build -f apps/web/Dockerfile -t bukalaris-web .` (final stage `runner`) | 301 MB; non-root `app`; `/api/health` 200, storefront, host mode and sign-in against Postgres on the compose network (BUILD-LOG) |
 | Migrate | `docker build -f apps/web/Dockerfile --target migrate -t bukalaris-migrate .` | 273 MB (node:24-alpine + `packages/db` + 27 MB prod deps); applied all migrations to a fresh database and is safe to re-run (BUILD-LOG) |
 
-## Chosen edge topology (D-23; nothing deployed)
-
-> **Direction change (D-28, 2026-11-14, ADR-0014):** the "Certificates" item below is right for platform hosts only. Storefronts need a second zone and a second wildcard certificate, `*.bukalaris.id`, and each verified custom domain needs its own certificate (provider and lifecycle stay T-15). The same Cloudflare-only origin rule and single trusted client-IP header apply to both zones. The `*.affiliate.bukalaris.com` remark concerns T-55, which is deferred (D-29). The text below describes the earlier one-root model. Not implemented (T-102, T-103).
+## Chosen edge topology (D-23, D-28; implemented locally in T-102/T-103, nothing deployed)
 
 - **Cloudflare proxied (orange cloud) + Cloudflare Origin CA certificate on the origin, SSL mode Full (strict).** Traefik in Coolify serves the Origin
-  certificate (valid only for Cloudflare, so a direct hit on the origin IP shows an untrusted certificate: intended). WAF and DDoS rules apply at the edge.
+  certificate (valid only for Cloudflare, so a direct hit on the origin IP shows an untrusted certificate: intended). WAF and DDoS rules apply at the edge across both zones (`bukalaris.com` and `bukalaris.id`).
 - **Client IP:** trust exactly one header, `CF-Connecting-IP`, and only because the Vultr Firewall group allows 80/443 from the published Cloudflare IP ranges
   alone (re-fetch the ranges when creating the rule and on a schedule; they change). Without that firewall rule the header is forgeable and every per-IP limit
   (checkout, click, step-up, sign-in) collapses. The app reads it when `CLIENT_IP_HEADER=cf-connecting-ip` (default stays the last `x-forwarded-for` hop).
-- **Certificates:** the Universal SSL certificate covers the apex and ONE label (`*.bukalaris.com`), which is enough for `owner`, `app`, `checkout`, `buyer`,
-  `logs` and `<slug>` storefronts. `*.affiliate.bukalaris.com` is two labels deep and is NOT covered: T-55 needs Cloudflare Advanced Certificate Manager (paid) or
-  a different affiliate host shape. Check the current Cloudflare plan limits before T-55.
+- **Certificates (two zones):** Cloudflare Universal SSL covers apex + one label per zone: exact platform hosts on `bukalaris.com` (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`) and native storefronts on `*.bukalaris.id` (`<slug>.bukalaris.id`). Seller custom domains (subdomain-only until T-15 verifies apex support) each need their own certificate (T-15). `*.affiliate.bukalaris.com` (two labels deep) concerns deferred T-55 only and is not needed for the current Affiliate Portal (`affiliate.bukalaris.com`, T-110).
 - **Origin ports:** 22 (SSH keys only), 80/443 (Cloudflare ranges only), and 8000/6001/6002 only while reaching the Coolify dashboard by IP; close them at the Vultr
   Firewall once the dashboard has its own proxied domain (Docker-published ports bypass UFW).
 - **Secrets stay local:** the Vultr token is `VULTR_DOTFILES_API_KEY` and the Coolify token `COOLIFY_TOKEN` in `~/.config/ai-local/secrets.env` (names only here); a
@@ -66,16 +62,11 @@ the web image carries no `packages/db/src` (checked by `verify:docker` since T-8
 Variables that only planned tasks will read are listed separately under
 "Planned variables" below; they do not exist in the current build.
 
-> **Direction change (D-27, D-28, 2026-11-14, ADR-0013, ADR-0014):** the table below lists what the current build reads and stays accurate for it. Target changes, by row:
-> - `STORE_ROOT_DOMAIN`: the store root (`bukalaris.id`) beside `PLATFORM_ROOT_DOMAIN` (read by the build since T-102, 2026-11-16; see both rows).
-> - Per-surface origins: since T-103 (2026-11-16, local) buyer order-status links (`/o/…`), abandoned-checkout recovery links and feed item links use the store's primary host (`storeLinks`: `<slug>.<STORE_ROOT_DOMAIN>`, a verified primary custom domain once T-15 exists), not `CHECKOUT_ORIGIN`; `CHECKOUT_ORIGIN` remains for the hand-off of independent storefronts (ADR-0014 decisions 5 and 7). The feed download URL stays on `APP_ORIGIN`.
-> - `MENGANTAR_API_KEY`, `MENGANTAR_PICKUP_ADDRESS_ID`, `MENGANTAR_PICKUP_TIME_ID`: platform-level values. For a `seller_owned` store the key is the store's own, sealed in the database, and the pickup address is the store's own, registered with Mengantar on that key (ADR-0013 decisions 1 and 12; T-104, T-105).
-> - `MENGANTAR_BASE_URL`: the target has no free-form base URL per account; each account's `environment` (`sandbox` or `production`) maps to a fixed origin from server configuration (ADR-0013 decision 10).
-> - `MENGANTAR_WRITE_ENABLED`: the target switch for production calls on seller keys is an Owner console setting per provider, after a recorded sandbox pass (ADR-0013 decision 34).
-> - `ALLOW_COD_BOOKING`: Q-17 no longer gates a `seller_owned` store (ADR-0013 section 8).
-> - `ENABLE_HSTS`: `includeSubDomains` is scoped per registrable domain, and a custom domain gets HSTS without it (ADR-0014 decision 6, T-94).
->
-> Implemented locally: T-102 (two roots). Not implemented: T-103 to T-107.
+> **Current build summary (D-27, D-28, ADR-0013, ADR-0014; T-102..T-117 & T-126 merged on `main`, 2026-12-01):**
+> - `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`) are both read by the build (T-102).
+> - Buyer order-status links (`/o/…`), abandoned-checkout recovery links, affiliate referral links and feed item links use the store's primary host (`storeLinks`: `<slug>.<STORE_ROOT_DOMAIN>`, or a verified custom domain once T-15 exists), not `CHECKOUT_ORIGIN`; `CHECKOUT_ORIGIN` serves PR-16 independent-storefront hand-offs only (T-103). Feed downloads stay on `APP_ORIGIN`.
+> - `MENGANTAR_API_KEY`, `MENGANTAR_PICKUP_ADDRESS_ID`, `MENGANTAR_PICKUP_TIME_ID`, `MENGANTAR_BASE_URL`, `MENGANTAR_WRITE_ENABLED`, and `ALLOW_COD_BOOKING` apply **only to legacy `platform_held` stores** (T-39). `seller_owned` stores use their own sealed Mengantar and AutoLaris keys (`KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`), fixed environment origins (`MENGANTAR_{SANDBOX,PRODUCTION}_ORIGIN`, `AUTOLARIS_{SANDBOX,PRODUCTION}_ORIGIN`), and per-provider Owner console production switches (`SA-07` for Mengantar; AutoLaris switch implemented in `payments/seller.ts` T-106, Owner console screen follow-up; ADR-0013 decision 34).
+> - `ENABLE_HSTS`: `includeSubDomains` is scoped per registrable domain; custom domains get HSTS without it (ADR-0014 decision 6, T-94).
 
 | Variable | Web | Worker / Cleanup | Migrate | Notes |
 |---|---|---|---|---|
@@ -83,10 +74,10 @@ Variables that only planned tasks will read are listed separately under
 | `PLATFORM_DATABASE_URL` | required | required | — | Same database **as role `bukalaris_platform`** (BYPASSRLS): the Owner console, the cross-store resolvers, the outbox worker and cleanup. Worker and cleanup use only this one |
 | `MIGRATION_DATABASE_URL` | — | — | required | Same database **as role `bukalaris_owner`** (schema owner). The migrator has no fallback to `DATABASE_URL`: the app role may not alter the schema |
 | `DATABASE_POOL_MAX` | optional | optional | — | Default 10 (per pool) |
-| `BETTER_AUTH_SECRET` | required | required | — | Session cookie signing, and the base of every per-surface auth secret, which also encrypts stored TOTP secrets and backup codes (rotation: `docs/RUNBOOK.md` "Rotating `BETTER_AUTH_SECRET`"). Generate per environment (`openssl rand -base64 32`); never reuse the `.env.example` placeholder. The worker needs it only as the `ORDER_LINK_SECRET` fallback. Never set Better Auth's versioned `BETTER_AUTH_SECRETS`: the library would use its first entry for every surface, so the web app refuses to sign anyone in while it is set (T-124) |
-| `BETTER_AUTH_URL` | required | required | — | Origin of the one-host **local path mode** (plain `localhost`: `/admin`, `/seller`, `/s/<slug>` on one host) and the development fallback for every per-surface origin below. Since T-70 the web app has one Better Auth instance **per surface** (`owner`, `seller` on the `app` host, `affiliate`, `buyer`, plus `local` for the one-host path mode; `apps/web/src/lib/auth.ts`), chosen from the request host, each with its own origin, derived secret and `__Host-` cookie names; with a non-local `STORE_ROOT_DOMAIN` the apex path mode is retired and this variable is no longer the sign-in origin. The worker still reads it for order and seller links only when the per-surface origins below are unset. Local-only behavior verified 2026-10-28; nothing here is deployed |
-| `PLATFORM_ORIGIN`, `OWNER_ORIGIN`, `APP_ORIGIN`, `CHECKOUT_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN`, `LOGS_ORIGIN` | optional locally, **required in production per active surface** | required for e-mail links | — | Exact public origin of each surface without a trailing slash (08 DOM-5 "Base origin by link type"): `OWNER_ORIGIN` Owner console links and the Owner auth origin; `APP_ORIGIN` Seller Admin, member invitations (`seller/actions.ts`), catalog feed URLs and the Seller auth origin; `CHECKOUT_ORIGIN` the checkout handoff URL of independent storefronts (PR-16) and the target of the legacy `/o/…` redirect on the Seller host (buyer order-status and recovery links use the store's own host since T-103); `PLATFORM_ORIGIN` the apex and the local path-mode storefront base; `AFFILIATE_ORIGIN` and `BUYER_ORIGIN` the future portals' auth origins; `LOGS_ORIGIN` the Update Log (not read yet, T-69). In production a missing `OWNER_ORIGIN`, `APP_ORIGIN`, `AFFILIATE_ORIGIN` or `BUYER_ORIGIN` makes that surface's auth instance refuse to start (fail closed); the other origins fall back to `PLATFORM_ORIGIN`, then `BETTER_AUTH_URL`. Storefront, feed-item, order-status and recovery URLs come from the store's own host (`storeLinks` / `storeBaseUrl`, from `STORE_ROOT_DOMAIN` and, on a `*.localhost` root, the scheme and port of `PLATFORM_ORIGIN`), never from a request host |
-| `ORDER_LINK_SECRET` | required | required | — | HMAC-SHA256 key for buyer order-status links in e-mails (`/o/<id>.<expiry>.<hmac>`, 30-day expiry). Generate per environment (`openssl rand -base64 32`); rotating it invalidates every link already sent. Falls back to `BETTER_AUTH_SECRET` when unset (dev convenience). Removing that fallback in production is still open (see "Secrets in production"); T-70 did not change it |
+| `BETTER_AUTH_SECRET` | required | — | — | Session cookie signing, and the base of every per-surface auth secret, which also encrypts stored TOTP secrets and backup codes (rotation: `docs/RUNBOOK.md` "Rotating `BETTER_AUTH_SECRET`"). Generate per environment (`openssl rand -base64 32`); never reuse the `.env.example` placeholder. Never set Better Auth's versioned `BETTER_AUTH_SECRETS`: the library would use its first entry for every surface, so the web app refuses to sign anyone in while it is set (T-124) |
+| `BETTER_AUTH_URL` | required | required | — | Origin of the one-host **local path mode** (plain `localhost`: `/admin`, `/seller`, `/s/<slug>` on one host) and the development fallback for every per-surface origin below. Since T-70 the web app has one Better Auth instance **per surface** (`owner`, `seller` on the `app` host, `affiliate`, `buyer`, plus `local` for the one-host path mode; `apps/web/src/lib/auth.ts`), chosen from the request host, each with its own origin, derived secret and `__Host-` cookie names; with a non-local `STORE_ROOT_DOMAIN` the apex path mode is retired and this variable is no longer the sign-in origin. The worker still reads it for order and seller links only when the per-surface origins below are unset. Local-only behavior verified; nothing here is deployed |
+| `PLATFORM_ORIGIN`, `OWNER_ORIGIN`, `APP_ORIGIN`, `CHECKOUT_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN`, `LOGS_ORIGIN` | optional locally, **required in production per active surface** | required for e-mail links | — | Exact public origin of each surface without a trailing slash (08 DOM-5 "Base origin by link type"): `OWNER_ORIGIN` Owner console links and the Owner auth origin; `APP_ORIGIN` Seller Admin, member invitations (`seller/actions.ts`), catalog feed URLs and the Seller auth origin; `CHECKOUT_ORIGIN` the checkout handoff URL of independent storefronts (PR-16) and the target of the legacy `/o/…` redirect on the Seller host (buyer order-status and recovery links use the store's own host since T-103); `PLATFORM_ORIGIN` the apex and the local path-mode storefront base; `AFFILIATE_ORIGIN` the Affiliate Portal auth and signup-verification origin (T-110); `BUYER_ORIGIN` the future Buyer Portal auth origin; `LOGS_ORIGIN` the Update Log (not read yet, T-69). In production a missing `OWNER_ORIGIN`, `APP_ORIGIN`, `AFFILIATE_ORIGIN` or `BUYER_ORIGIN` makes that surface's auth instance refuse to start (fail closed); the other origins fall back to `PLATFORM_ORIGIN`, then `BETTER_AUTH_URL`. Storefront, feed-item, order-status, referral and recovery URLs come from the store's own host (`storeLinks` / `storeBaseUrl`, from `STORE_ROOT_DOMAIN` and, on a `*.localhost` root, the scheme and port of `PLATFORM_ORIGIN`), never from a request host |
+| `ORDER_LINK_SECRET` | required | required | — | HMAC-SHA256 key for buyer order-status links in e-mails (`/o/<id>.<expiry>.<hmac>`, 30-day expiry). Generate per environment (`openssl rand -base64 32`); rotating it invalidates every link already sent. **No fallback since T-126**: the worker exits before claiming and a production web server fails closed (`500`) when unset (see "Secrets in production") |
 | `STORE_ROOT_DOMAIN` | required | — | — | Root of the native storefronts: `<slug>.<STORE_ROOT_DOMAIN>` serves store `<slug>` (`apps/web/src/proxy.ts`); `cname.<STORE_ROOT_DOMAIN>` is the custom-domain target and never a store. Target `bukalaris.id` (D-28, ADR-0014). With `PLATFORM_ROOT_DOMAIN` set to another root, platform and reserved labels on this root answer 404 and its apex and `www` redirect `GET`/`HEAD` to the platform apex (T-102). Default `localhost`. The target needs a second zone and wildcard certificate (`*.bukalaris.id`) beside the platform ones. Reserved platform labels (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, `www`, `api`, `mail`, `status`, `docs`, `assets`, `cdn`, `cname`, `berkah`, `bos`) are refused as store slugs and never resolve as a store; exact platform hosts are matched before the store subtree and the host × path matrix of 08 DOM-5 decides what each host serves (T-70, T-102, `packages/db/src/platform/host.ts`, golden tables `packages/db/test/host.test.ts`). The CRSEC-01 blocker is closed in code; DNS, TLS and wildcard certificates for these hosts remain UNVERIFIED, and an existing store already using a reserved label must be migrated by the owner before activation (there is no automatic reassignment) |
 | `PLATFORM_ROOT_DOMAIN` | required for the two-root layout (ADR-0014) | — | — | Root of the platform surfaces (`owner.`, `app.`, `checkout.`, `affiliate.`, `buyer.`, `logs.` and the apex); target `bukalaris.com` (T-102, ADR-0014 decision 2). Unset: the platform uses `STORE_ROOT_DOMAIN` too (one root, local development and the pre-T-102 layout); a store slug on the platform root then still resolves as a store. The per-surface `*_ORIGIN` values must be hosts on this root. Neither root may be a platform-labelled host of the other (for example a store root `app.bukalaris.com` would shadow the Seller host); nothing checks this at start-up |
 | `INTEGRATION_TOKEN_KEY` | required | required | — | 32 bytes, base64 (`openssl rand -base64 32`) or 64 hex chars. AES-256-GCM key sealing the per-store Meta/TikTok server tokens (T-38). Today there is no key id in the sealed envelope, so rotating it makes stored tokens unreadable and sellers re-enter them; the planned key ring (T-48, "Key ring and rotation") fixes this and this key becomes entry `k1` of the `integration_tokens` ring. Never reuse the `.env.example` placeholder |
@@ -120,17 +111,19 @@ production): three database passwords (`bukalaris_owner`, `bukalaris_app`,
 `bukalaris_platform`), `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`,
 `INTEGRATION_TOKEN_KEY`, and `MENGANTAR_API_KEY` (issued by the provider).
 
-## Variables read by the build since M3 chain A (2026-10-28; verified by grep of `process.env.*` in `apps/web/src` and `packages/db/src`)
+## Variables read by the build since M3 chain A and T-104..T-115 (verified against `apps/web/src` and `packages/db/src`, 2026-12-01)
 
 All of these fail closed in production when required and missing; values only in Coolify secrets.
 
-> **Direction change (D-27, D-31, 2026-11-14, ADR-0013):** `KEYRING_SHIPPING_CREDENTIALS` will seal each store's own Mengantar key instead of Bukalaris-provisioned ones, and a second ring for the purpose `payment_credentials` seals each store's own AutoLaris key (see "Planned variables"). `MENGANTAR_PARTNER_SECRET_ROTATED_AT` and `MENGANTAR_PARTNER_OLD_SECRET_REVOKED` stay unset: the owner chose not to rotate the Partner Secret (D-31), so the gate keeps the Partner path closed, and no `seller_owned` store needs it. `MENGANTAR_ROUTING_EMAIL_DOMAIN` is unused for `seller_owned` stores. `AUTOLARIS_CALLBACK_SECRET` keeps its role; a callback stays evidence only. The table below describes the current build. Not implemented (T-104 to T-106).
+> **Current model notes (D-27, D-31, ADR-0013; implemented in T-104..T-106, T-115):** `KEYRING_SHIPPING_CREDENTIALS` seals each store's own Mengantar key and Webhook Secret, and `KEYRING_PAYMENT_CREDENTIALS` seals each store's own AutoLaris key. `MENGANTAR_PARTNER_SECRET_ROTATED_AT`, `MENGANTAR_PARTNER_OLD_SECRET_REVOKED`, and `MENGANTAR_ROUTING_EMAIL_DOMAIN` are legacy T-48 Partner variables unused for `seller_owned` stores (stay unset per D-31). `AUTOLARIS_CALLBACK_SECRET` keeps its role; a callback stays evidence only.
 
 | Variable | Used by | Notes |
 |---|---|---|
-| `AUTOLARIS_CALLBACK_SECRET` | Web, Worker | HMAC of the signed AutoLaris callback reference (T-49), at least 32 bytes. Without it the instruction job and every callback fail closed |
+| `AUTOLARIS_CALLBACK_SECRET` | Web, Worker | HMAC of the signed AutoLaris callback reference (T-49, T-106), at least 32 bytes. Without it the instruction job and every callback fail closed |
 | `KEYRING_BUYER_FINGERPRINT` | Web, Worker | Key ring `<id>:<base64 of 32 bytes>[,...]` for the keyed buyer contact fingerprints (T-57, T-46 voucher caps, rate-limit keys). Web only needs it at checkout |
-| `KEYRING_SHIPPING_CREDENTIALS` | Web, Worker | Seals the API keys of Bukalaris-provisioned Mengantar accounts (T-48); must differ from every other ring (checked at start) |
+| `KEYRING_SHIPPING_CREDENTIALS` | Web, Worker | Seals each store's own Mengantar API key (`T-104`, `T-105`) and per-store Webhook Secret (`T-115`), plus legacy Partner rows (`T-48`); must differ from every other ring (checked at use) |
+| `KEYRING_PAYMENT_CREDENTIALS` | Web, Worker | Seals each store's own AutoLaris H2H API key (`T-104`, `T-106`); must differ from every other ring (`packages/db/src/shipping/credentials.ts`) |
+| `MENGANTAR_SANDBOX_ORIGIN`, `MENGANTAR_PRODUCTION_ORIGIN`, `AUTOLARIS_SANDBOX_ORIGIN`, `AUTOLARIS_PRODUCTION_ORIGIN` | Web, Worker | Fixed provider origins selected by each store account's `environment` (`sandbox` \| `production`, `packages/db/src/payments/provider-accounts.ts`, ADR-0013 decision 10; no free-form URL per store). Unset = fake adapter locally / fails closed in production |
 | `KEYRING_INTEGRATION_TOKENS` | Web, Worker | Optional ring form of `INTEGRATION_TOKEN_KEY` (Meta/TikTok server tokens) |
 | `KEYRING_TAX_IDENTITY`, `IDENTITY_FINGERPRINT_KEY` | Web, Worker | Voluntary tax identity sealing and its distinct fingerprint key (T-65) |
 | `KEYRING_CHECKOUT_RESUME` | Web | Signs the 7-day abandoned-checkout resume links (T-45) |
@@ -142,30 +135,27 @@ All of these fail closed in production when required and missing; values only in
 | `MAIL_MODE`, `MAIL_PROVIDER`, `MAIL_FROM`, `MAIL_TRANSPORT_TIMEOUT_MS` | Web, Worker | Production requires `MAIL_PROVIDER` and `MAIL_FROM` and an installed matching transport; `MAIL_MODE=local` is refused in production unless every surface origin is loopback (T-73). No transport adapter is installed yet (Q-16 OPEN) |
 | `CLIENT_IP_HEADER` | Web | `x-forwarded-for` (default: last hop set by Traefik) or `cf-connecting-ip` (behind Cloudflare, only with the Cloudflare-only origin firewall of D-23). One header is trusted, never a mix; a typo refuses the request path loudly. Set `cf-connecting-ip` in production |
 | `SCHEDULER_TICK_MS` | Worker | Periodic enqueuer tick (default 30000, 1000 to 300000); any replica may run it |
-| `MENGANTAR_PARTNER_SECRET_ROTATED_AT`, `MENGANTAR_PARTNER_OLD_SECRET_REVOKED` | Worker | The entry gate of T-48: no provider call of any kind unless the rotation time is set and the old secret is confirmed revoked (`=1`). Leave unset until the owner has rotated the Partner Secret |
-| `MENGANTAR_ROUTING_EMAIL_DOMAIN` | Worker | Verified, Bukalaris-controlled domain for per-store routing e-mails of Partner accounts; the default is a `.invalid` domain that works only with the fake adapter |
+| `MENGANTAR_PARTNER_SECRET_ROTATED_AT`, `MENGANTAR_PARTNER_OLD_SECRET_REVOKED` | Worker *(legacy T-48 only)* | Legacy Partner entry gate (unused for `seller_owned` stores; stays unset per D-31) |
+| `MENGANTAR_ROUTING_EMAIL_DOMAIN` | Worker *(legacy T-48 only)* | Legacy Partner routing e-mail domain (unused for `seller_owned` stores) |
 | `LIVE_SYSTEM_IDENTIFIER` | restore script only | `select system_identifier from pg_control_system()` of production; makes `scripts/db-restore-rehearsal.sh` refuse to restore onto the live cluster |
 
 ## Planned variables (not read by the current build)
 
 No variable in this table is read by the current build or listed in
-`.env.example` (re-checked 2026-11-16 by grep of the environment reads in
-`apps/web/src` and `packages/db/src`); rows whose task delivered the variable were
+`.env.example` (re-checked 2026-12-01); rows whose task delivered the variable were
 moved to the tables above. Each row names the task that introduces it; that task
 adds the row to the table above in the same change. Names are proposals until
 then. Values live only in Coolify secrets.
 
-> **Direction change (D-27 to D-29, 2026-11-14, ADR-0013 to ADR-0015):** the first two rows of the table are added by these decisions. Rows that are unused for a `seller_owned` store or deferred: `AFFILIATE_ROOT_DOMAIN` (T-55 deferred, D-29), the `MENGANTAR_PARTNER_*` variables (Partner model superseded, D-27). ADR-0013 does not say whether the Mengantar webhook (`MENGANTAR_WEBHOOK_SECRET`, HTTP-26) is used with seller-owned accounts; that row is left as it is. `CUSTOM_DOMAIN_CNAME_TARGET` has a decided value, `cname.bukalaris.id` (D-28). The AutoLaris platform credentials are used for subscription invoices only. The other rows describe the earlier plan. Not implemented (T-102, T-104).
+> **Direction notes (D-27 to D-32; updated 2026-12-01):** `KEYRING_PAYMENT_CREDENTIALS` and the provider origins moved to the active table above (`T-104`..`T-106`). Per-store Mengantar Webhook Secrets are sealed in `store_shipping_sync` under `KEYRING_SHIPPING_CREDENTIALS` (`T-115`), so no single `MENGANTAR_WEBHOOK_SECRET` env var is used for `seller_owned` stores. `AFFILIATE_ROOT_DOMAIN` concerns deferred `T-55`, `CUSTOM_DOMAIN_CNAME_TARGET` has decided value `cname.bukalaris.id` (D-28, `T-15`), `MENGANTAR_PARTNER_*` are legacy/unused (`D-27`), and AutoLaris platform credentials are for subscription invoices only (`T-50`).
 
 | Variable | Used by | Task | Notes |
 |---|---|---|---|
-| Key ring for the purpose `payment_credentials` (variable name fixed by T-104) | Web, Worker | T-104 (D-27, ADR-0013 decision 5) | Seals each store's own AutoLaris H2H key; must differ from every other ring. The store's own Mengantar key uses the existing `shipping_credentials` ring |
-| `AFFILIATE_ROOT_DOMAIN` | Web | T-55 | Root of `<handle>.<root>`, normally `affiliate.<STORE_ROOT_DOMAIN>`; needs the `*.affiliate` certificate (see Domains) |
-| `CUSTOM_DOMAIN_CNAME_TARGET` | Web | T-15 | Fallback CNAME target for custom domains (08 DOM-3 guardrail 1); the label `cname` is reserved |
+| `AFFILIATE_ROOT_DOMAIN` | Web | T-55 (deferred) | Root of `<handle>.<root>` if public affiliate storefronts are built later |
+| `CUSTOM_DOMAIN_CNAME_TARGET` | Web | T-15 | Fallback CNAME target `cname.bukalaris.id` (08 DOM-3 guardrail 1; `cname` label reserved) |
 | `INTERNAL_ORIGIN`, `INTERNAL_REVALIDATE_SECRET` | Web, Worker | T-69 (optional, HTTP-30) | Internal service URL of the web process, not routed publicly, and a purpose-separated secret; unused when Update Log freshness is time-based |
-| `MENGANTAR_PARTNER_ID`, `MENGANTAR_PARTNER_SECRET`, `MENGANTAR_PARTNER_BASE_URL` | Worker only | T-48 | Partner API credentials (ADR-0007). The secret is secret-store only and is **rotated before the first call** (entry gate). The web process never holds them and never calls the partner API |
-| `MENGANTAR_WEBHOOK_SECRET` | Web | T-48 (HTTP-26) | HMAC key of the platform account's webhook, separate from the API key; sandbox and production use different values and URLs |
-| AutoLaris platform credentials (names fixed with the live adapter) | Web, Worker | T-49 (HTTP-17) delivered the contract on the fake adapter only | Provider credentials of the live adapter; the callback secret is `AUTOLARIS_CALLBACK_SECRET` in the table above. Provider contract UNVERIFIED, real calls only after owner approval |
+| `MENGANTAR_PARTNER_ID`, `MENGANTAR_PARTNER_SECRET`, `MENGANTAR_PARTNER_BASE_URL` | Worker only *(legacy)* | T-48 (unused for `seller_owned`) | Legacy Partner API credentials (ADR-0007). Unused for `seller_owned` stores (D-27, D-31) |
+| AutoLaris platform credentials (names fixed with the live adapter) | Web, Worker | T-50 (subscriptions only) | Platform AutoLaris credentials for subscription invoices only (`AUTOLARIS_CALLBACK_SECRET` is in the active table above). Buyer payments use each store's own sealed key (`T-106`). Live adapter gated on owner approval |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `BACKUP_ENCRYPTION_RECIPIENT` | Backup job only | T-18 follow-up (DR-1) | Offsite dump upload (14). The recipient is a public key (the private key stays offline); never present in the web or worker environment |
 | Mail provider credentials (names fixed with the adapter) | Web, Worker | T-73 (provider adapter deferred) | `MAIL_MODE`, `MAIL_PROVIDER`, `MAIL_FROM` and `MAIL_TRANSPORT_TIMEOUT_MS` are read today (table above); the chosen provider's own credentials come with its adapter. Provider OPEN under Q-16 |
 
@@ -205,10 +195,9 @@ Per-surface session secrets are distinct by derivation when no
 
 ### Key ring and rotation
 
-> **Direction change (D-27, 2026-11-14, ADR-0013):** a fourth sealing purpose, `payment_credentials`, is added for each store's own AutoLaris key, and `shipping_credentials` will hold each store's own Mengantar key. The ring format and the rotation steps below apply to both unchanged. Not implemented (T-104).
-
 Each sealing purpose (`integration_tokens`, `shipping_credentials`,
-`tax_identity`) has its own ring, so rotating one cannot strand another. A ring is
+`payment_credentials`, `tax_identity`) has its own ring (implemented across T-48,
+T-65, T-104, T-106, T-115), so rotating one cannot strand another. A ring is
 a comma-separated list of `<key_id>:<base64 of 32 bytes>`; the first entry is the
 current key. Every sealed envelope stores the `key_id` beside the ciphertext;
 decryption selects the key by that id, and an unknown id fails closed (the
@@ -217,23 +206,25 @@ an id are read as `k1`, the current `INTEGRATION_TOKEN_KEY`. Rotation:
 
 1. Generate a key, prepend it with a new id and deploy web and worker; new seals
    use it, old envelopes still open.
-2. The re-seal job (JOB-23) rewrites every envelope under the current id.
+2. The hourly re-seal jobs (`shipping.credentials.reseal` / JOB-23 and
+   `payment.credentials.reseal` / JOB-25) rewrite envelopes under the current id
+   (Webhook Secret envelopes in `store_shipping_sync` are not yet covered by the
+   re-seal job; see `docs/tracks/t115-mengantar-lock.md`).
 3. Verify that no envelope carries the old id.
 4. Remove the old entry from the ring, but keep the old key in the offline backup
    until every retained database backup (14 days on-box, 30 days offsite) that
    holds envelopes under it has expired, because restoring such a backup needs it.
 
-Losing a key without a backup makes its envelopes unreadable: sellers re-enter
-their Meta/TikTok tokens. In the current build sellers never enter a Mengantar key
-(D-15): an operator re-fetches each Bukalaris-provisioned account key through the
-Partner API with the account recovery action on SA-07 (`queueShippingAccountRecovery`
-in `packages/db/src/shipping/accounts.ts`, Partner call `/api/partner/v1/sellers/api-key`;
-real Partner calls stay behind the T-48 rotation gate). The offline key backup and
-its rehearsal are in 14-SLA-DISASTER-RECOVERY.
+Losing a ring without an offline backup makes its envelopes unreadable: affected
+sellers must re-enter their Meta/TikTok tokens, Mengantar keys/Webhook Secrets, or
+AutoLaris keys (`SC-32`, `SC-34`). *(Legacy T-48 Partner rows, unused for
+`seller_owned` stores, had operator recovery via `queueShippingAccountRecovery` on
+SA-07 behind the Partner rotation gate.)* The offline key backup and its rehearsal
+are in `14-SLA-DISASTER-RECOVERY.md`.
 
-### Partner calls: egress IP and budget
+### Partner calls: egress IP and budget (legacy T-48 only — unused for `seller_owned` stores)
 
-> **Direction change (D-27, D-31, 2026-11-14, ADR-0013):** Partner calls are not made for a `seller_owned` store, the only mode in the first release, so the allow-list and the shared `partner:mengantar` budget below are not a launch requirement. Provider-side limits on calls made with seller keys become per-seller matters; whether AutoLaris applies an IP allow-list to this hosting is UNVERIFIED and is confirmed before production (ADR-0013 "Consequences"). The text below describes the earlier model. Not implemented (T-105, T-106).
+> **Superseded for `seller_owned` stores (D-27, D-31, D-33; implemented in T-105, T-106):** Partner calls are not made for `seller_owned` stores, so the allow-list and shared `partner:mengantar` budget below are not a launch requirement. Per D-33 item 1 (owner statement), AutoLaris has no IP allow-list (confirm on first sandbox call). The bullets below remain only for the dormant legacy Partner path.
 
 - Production Partner API calls are accepted only from an allow-listed source IP
   (ADR-0007). Production egress IP: **not recorded; no VPS exists.** When the VPS
@@ -250,7 +241,7 @@ its rehearsal are in 14-SLA-DISASTER-RECOVERY.
 
 ## Worker and cleanup (not yet planned in Coolify)
 
-> **Direction change (D-27, D-28, 2026-11-14, ADR-0013, ADR-0014):** the worker environment below is the current build's. In the target the worker opens each store's sealed Mengantar and AutoLaris key through the `shipping_credentials` and `payment_credentials` rings instead of reading `MENGANTAR_API_KEY` and `MENGANTAR_PICKUP_ADDRESS_ID`, booking is a seller action on the order. The commands do not change. Not implemented (T-104 to T-106). Since T-103 (2026-11-16, local) order-status links in e-mails use the store's primary host (`storeLinks`, from `STORE_ROOT_DOMAIN`) instead of `CHECKOUT_ORIGIN`.
+> **Current build (D-27, D-28, ADR-0013, ADR-0014; implemented in T-103..T-106, T-113, T-115):** for `seller_owned` stores, the worker opens each store's sealed Mengantar and AutoLaris keys via `KEYRING_SHIPPING_CREDENTIALS` and `KEYRING_PAYMENT_CREDENTIALS` (booking is a seller action on the order), runs parcel tracking/sync (`JOB-37`), payment status checks (`JOB-25`), affiliate payable release (`JOB-38`), and bank-transfer expiry; cleanup also purges expired `PRIVATE_MEDIA_DIR` proof files after 90 days (`T-113`). Buyer order-status e-mail links use the store's primary host (`storeLinks` from `STORE_ROOT_DOMAIN`, `T-103`). `MENGANTAR_API_KEY` / `MENGANTAR_PICKUP_ADDRESS_ID` / `ALLOW_COD_BOOKING` apply only to legacy `platform_held` stores.
 
 The outbox worker is a long-running second process (`packages/db/src/worker.ts`, T-32). It runs from the
 **`migrate` image stage**, not the web image: the web image holds only the Next.js standalone output and has no
@@ -344,63 +335,26 @@ failure does not fail the deploy. Plan instead:
 
 ## Domains, DNS and TLS (Q-8 open; needs DNS approval)
 
-> **Direction change (D-28, D-29, D-31, 2026-11-14, ADR-0014, ADR-0015):** storefronts are `<slug>.bukalaris.id`, not `<slug>.bukalaris.com`. The target needs two zones and two wildcard records and certificates: `*.bukalaris.com` is no longer needed for storefronts (exact platform hosts only), and `*.<STORE_ROOT_DOMAIN>` on `bukalaris.id` serves storefronts. `cname.bukalaris.id` is the one CNAME target for seller custom domains and never resolves to a store; custom domains are subdomains only until T-15 verifies apex support. The apex and `www` of `bukalaris.id` redirect to `https://bukalaris.com` for `GET`/`HEAD`. Cart, checkout, confirmation and order status are served on the store host; the platform checkout origin remains for the hand-off of independent storefronts. HSTS `includeSubDomains` is scoped per registrable domain. The affiliate storefront bullet (`*.affiliate`) concerns T-55, which is deferred with no host reserved. Both domains are registered per owner statement; no DNS record exists. The text below describes the earlier one-root model, which is what the code runs today. Not implemented (T-102, T-103).
+- **Target host map (D-28, ADR-0014; implemented locally in T-70, T-102, T-103, T-110; nothing deployed):**
+  - Platform root `PLATFORM_ROOT_DOMAIN` = `bukalaris.com`: exact platform hosts `owner.bukalaris.com` (Owner console; `berkah` and `bos` retired, reserved-unused), `app.bukalaris.com` (Seller Admin), `affiliate.bukalaris.com` (Affiliate Portal, T-110), `buyer.bukalaris.com` (future Buyer Portal), `checkout.bukalaris.com` (PR-16 independent-storefront hand-off only), `logs.bukalaris.com` (public product Update Log, T-69).
+  - Storefront root `STORE_ROOT_DOMAIN` = `bukalaris.id`: native storefronts `<slug>.bukalaris.id` (including their cart, checkout, confirmation, `/o/<token>`, and `/r/<token>`, T-103); `cname.bukalaris.id` is the single CNAME target for seller custom domains (subdomain-only until T-15 verifies apex support) and never resolves to a store; apex and `www` of `bukalaris.id` redirect `GET`/`HEAD` to `https://bukalaris.com` (T-102).
+  - Reserved platform labels (never claimable as store slugs or affiliate handles on either root): `owner`, `berkah`, `bos`, `app`, `affiliate`, `buyer`, `logs`, `checkout`, `cname`, `www`, `api`, `mail`, `status`, `docs`, `assets`, `cdn`. Both domains are registered per owner statement (D-31); DNS records, zones and TLS certificates stay UNVERIFIED until provisioned.
+- **Admin + checkout:** one auth host per surface (`OWNER_ORIGIN`, `APP_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN`, `CHECKOUT_ORIGIN`); apex path mode (`/admin`, `/seller`, `/s/<store>`, `/checkout`) answers 404 whenever the platform root is not a local domain.
+- **Storefronts (`*.bukalaris.id`):** wildcard `*.<STORE_ROOT_DOMAIN>` points to the server and is attached to the web application; `src/proxy.ts` maps the subdomain to a store. Needs its own zone and wildcard certificate (Cloudflare Universal SSL or DNS-01). HSTS `includeSubDomains` is scoped per registrable domain; custom domains get HSTS without it (T-94). Custom seller domains stay T-15.
+- **Affiliate storefronts (deferred, T-55):** no host reserved yet (`D-29`, `D-31`). If built later as `<handle>.affiliate.<root>`, note two-label depth requires Cloudflare Advanced Certificate Manager or DNS-01 wildcard `*.affiliate.<root>`.
+- **Exact platform hosts (`bukalaris.com`):** each exact host (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, apex) has its own Traefik router; `www.bukalaris.com` redirects to the apex (`HTTP-33`).
+- **Client IP topology (chosen by D-23: Cloudflare in front, see "Chosen edge topology"):** trust `CF-Connecting-IP` (`CLIENT_IP_HEADER=cf-connecting-ip`) only when the Vultr Firewall accepts 80/443 from Cloudflare ranges alone. Record allowed Cloudflare ranges here once provisioned: **no firewall rule exists yet (nothing provisioned).**
 
-- Target host map (ADR-0008, Accepted 2026-10-28 as a decision; implemented locally only by T-51 and T-70, nothing deployed): `owner.bukalaris.com` Owner console
-  (formerly Super Admin / Bos; the interim `berkah` and `bos` labels were never deployed), `app.bukalaris.com` Seller Admin,
-  `affiliate.bukalaris.com` Affiliate portal, `buyer.bukalaris.com` Buyer portal,
-  `logs.bukalaris.com` public product Update Log (ADR-0008; not the internal Log System),
-  `<slug>.bukalaris.com` storefronts, plus the platform checkout origin. Reserved platform
-  labels (never claimable as store slugs or affiliate handles): `owner` (active), `berkah` and `bos` (retired, reserved-unused),
-  `app`, `affiliate`, `buyer`, `logs`, `checkout`, `cname` and the infrastructure labels. DNS records,
-  certificates, reserved labels and per-host cookie isolation are UNVERIFIED and need DNS
-  approval (Q-8); the CRSEC-01 blocker is closed in code by T-70 (reserved labels and exact-host
-  dispatch), but the hosts themselves stay UNVERIFIED until DNS and TLS exist.
-- Admin + checkout: one auth host per surface since T-70 (Owner `OWNER_ORIGIN`, Seller `APP_ORIGIN`, checkout `CHECKOUT_ORIGIN`); apex path mode (`/admin`, `/seller`, `/s/<store>`, `/checkout`) answers 404 whenever the platform root (`PLATFORM_ROOT_DOMAIN`, else `STORE_ROOT_DOMAIN`) is not a local domain.
-- Storefronts: wildcard `*.<STORE_ROOT_DOMAIN>` must point to the server and be
-  attached to the web application; `src/proxy.ts` maps the subdomain to a store.
-  A wildcard certificate needs a DNS-01 challenge with a DNS provider API token
-  in the reverse proxy — choose the DNS provider and verify the proxy setup
-  before relying on it. Custom seller domains are out of M1 scope (T-15).
-- Affiliate storefronts (T-55): `*.<STORE_ROOT_DOMAIN>` is one label deep and
-  does **not** cover `<handle>.affiliate.<root>` (two labels). Plan a separate
-  certificate for `*.affiliate.<root>` issued by DNS-01 (same DNS-provider token
-  requirement), a DNS wildcard record `*.affiliate`, and a Traefik router for one
-  label under `affiliate.<root>` (`HostRegexp`; the syntax differs between
-  Traefik major versions, verify the one Coolify runs) attached to the web
-  application and ordered after the exact `affiliate.<root>` router. T-55 does not
-  ship until a probe host `probe.affiliate.<root>` serves a browser-trusted
-  certificate and the AffStore column of 08 DOM-5 holds. UNVERIFIED: whether the
-  chosen DNS provider and Coolify's certificate resolver can issue a second
-  wildcard.
-- Exact platform hosts (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`
-  and the apex) have their own Traefik routers, which take precedence over the
-  storefront wildcard router; their certificates may come from the one-label
-  wildcard. `www` redirects to the apex.
-- Client IP topology (**chosen by D-23**: Cloudflare in front, see "Chosen edge
-  topology"): the per-IP limits (16-OBSERVABILITY-RATE-LIMITING) trust exactly one
-  client-IP header, decided by the topology. Direct to Traefik: the last hop of
-  `x-forwarded-for` set by Traefik. Behind Cloudflare: `CF-Connecting-IP`
-  (`CLIENT_IP_HEADER=cf-connecting-ip`), only when the origin accepts connections
-  from Cloudflare ranges alone (otherwise the header is forgeable and per-IP limits
-  collapse onto edge IPs). Record here the Cloudflare ranges allowed by the origin
-  firewall: **no firewall rule exists yet (nothing provisioned).**
+## Media volumes (product images and private buyer proofs)
 
-## Media volume (product images)
+> **Storage boundaries (D-30, D-32, D-36; implemented in T-111, T-112, T-113):** digital products store no files on Bukalaris (seller-hosted access links only). Two distinct persistent volumes are required on the web application:
+> 1. **Public product images (`MEDIA_DIR`, default `/data/media`):** owned by fixed uid/gid `10001:10001` (`app`), served via public media routes.
+> 2. **Private buyer proof-of-transfer images (`PRIVATE_MEDIA_DIR`, T-113):** required in production, mounted on **both** the web container and the cleanup task at the same path (never under `MEDIA_DIR`), owned by `10001:10001`, served only through authenticated/signed attachment routes (`HTTP-34`, `HTTP-35`), purged 90 days after order close, and backed up as personal data.
 
-> **Direction change (D-30, 2026-11-14, ADR-0016):** digital products add nothing to this volume and need no private file storage or object store: delivery content is seller-hosted access links and a text note, and the platform stores no file. The volume below stays for product images only. Not implemented (T-111, T-112).
-
-The web image stores uploads on local disk under `MEDIA_DIR` (default
-`/data/media`, pre-created in the image and owned by the fixed uid/gid
-`10001:10001`, user `app`). Without a volume, images vanish on every deploy.
-
-- Coolify: add a persistent storage entry on the web application with
-  destination `/data/media` (a Docker named volume). A fresh named volume copies
-  the directory's ownership from the image, so no chown is needed. For a host
-  directory (bind mount) run `chown 10001:10001 <host dir>` first.
+- Coolify: add persistent storage entries for `/data/media` (web) and the separate `PRIVATE_MEDIA_DIR` path (shared by web and cleanup). For host bind mounts run `chown 10001:10001 <host dir>` once.
 - One web replica only while media is on local disk (no shared storage);
   the upgrade path is an object-store adapter behind the same media key.
-- Back up the volume together with the database (`docs/RUNBOOK.md` "Backup").
+- Back up both volumes together with the database (`docs/RUNBOOK.md` "Backup").
 - Local proof: `pnpm verify:docker` mounts a throwaway volume at `/data/media`
   and writes to it as `app`.
 
@@ -428,48 +382,18 @@ The web image stores uploads on local disk under `MEDIA_DIR` (default
   encrypted before upload (decided, D8 / D-19); the R2 variables are in
   "Planned variables".
 
-## Pre-go-live gates (status 2026-10-07)
+## Pre-go-live gates (updated 2026-12-01 for D-27 to D-39)
 
-> **Direction change (D-27, D-28, D-31, 2026-11-14, ADR-0013, ADR-0014):** read the gates below with these changes. (1) Q-17 COD remittance no longer blocks the first real COD shipment of a `seller_owned` store; COD cash goes to the seller's own account. (2) The Mengantar Partner Secret is not rotated: the owner accepted the exposure on 2026-11-14 (D-31), the Partner path stays closed by the T-48 gate in the code, and the rotation is not a launch gate for `seller_owned` stores. (3) Provider gates become per provider and per store: production calls on seller keys are switched on per provider in the Owner console after a recorded sandbox pass, and each store's AutoLaris payment-only profile is requested by hand and confirmed before QRIS/VA is ready for it (ADR-0013 decisions 13 and 34). (4) The egress-IP gate for Partner calls does not apply; an AutoLaris IP allow-list for this hosting is UNVERIFIED. (5) Hosts: two zones and two wildcard certificates; the `*.affiliate` certificate gate concerns the deferred T-55. (6) The payout freeze in the restore gate applies only to money Bukalaris holds. (7) The GitHub repository stays public for now; the owner is asked again before any production secret, customer data or deployment configuration is added (D-31). The gates below describe the earlier model. Not implemented (T-102 to T-107).
-
-- Providers: Mengantar reads verified against the real API (sanitized evidence
-  in `docs/tracks/shipping.md`); Mengantar writes locked until the owner approves
-  a write test (T-39); AutoLaris still the fake adapter (T-5, T-6). Q-17 COD
-  remittance blocks the first real COD shipment.
-- Q-10 checkout policy defaults taken (DECISIONS D-5, T-35); recovery objectives
-  decided by D-19 (RPO 1 h, RTO 4 h, to be proven by rehearsal; retention durations
-  still Q-11); restore rehearsal exists locally (`scripts/db-restore-rehearsal.sh`)
-  and must be repeated against the target Postgres.
-- Auth: recovery, invitations and operator TOTP are implemented (T-22). Per-surface
-  origins, secrets and `__Host-` cookies (T-70; ADR-0004, D-2) are implemented locally and
-  committed on `main` (`14772b1`), not deployed, and still need production origins and DNS/TLS; Better Auth's
-  rate limits use the shared Postgres counter since T-83 (D-26), so several web replicas share one budget; confirm the client-IP header the reverse proxy sets so
-  the per-IP checkout limits (`x-forwarded-for` last hop / `x-real-ip`) cannot be forged.
-- Client IP for auth limits (D-26, D-23): production sets `CLIENT_IP_HEADER=cf-connecting-ip` (Cloudflare-only origin firewall). If `x-forwarded-for` mode is ever used, Traefik must not be given `forwardedHeaders.trustedIPs`/`insecure`: Better Auth accepts only a single-value `X-Forwarded-For`, and a multi-value chain puts every user into one shared sign-in bucket (3 per 10 s for everyone).
-- Host forwarding (D-25): through Cloudflare and Traefik, `GET /api/health` on every surface host must not answer `421`. A `421` means the proxy chain rewrites `Host` while keeping the original name in `X-Forwarded-Host`, which also breaks host-selected sessions (DOM-6); fix the proxy configuration, do not relax the rule.
-- RLS and separate DB roles: implemented (ADR-0005, T-27); the production roles
-  still have to be created by hand (see "Database roles").
-- Log System and audit are implemented (T-23); an external log sink/alerting
-  and retention are not (16-OBSERVABILITY "Implemented").
-- Worker and cleanup processes are not in this plan's Coolify setup yet (see
-  "Worker and cleanup"); without the worker no payment instruction, e-mail or
-  ad signal leaves the outbox.
-- E-mail: only the dev outbox exists (`mail_outbox`); a provider with
-  SPF/DKIM/DMARC is required before notifications reach buyers (T-36 open).
-- Mengantar Partner Secret: it was pasted into a chat on 2026-10-27 (ADR-0007).
-  Ask Mengantar to replace it and store only the new value in the secret store
-  **before the first partner call, sandbox included** (entry gate of T-48).
-  Record the rotation date here when done (never the value): not yet done.
-- Secrets: fail-closed startup, purpose-separated keys and the key ring
-  (T-70, T-48) are in place, and the offline key backup has been rehearsed,
-  before the first sealed seller credential is stored in production.
-- Scheduler: the JOB-21 enqueuer runs in the worker and its heartbeat alert is
-  active before the first subscription billing period.
-- Restore: the restore rules of 14 (grants per role, erasure replay, payout
-  freeze) have been rehearsed on the target Postgres once T-59 has landed.
-- Hosts: T-70 evidence exists before any second host is routed, and the
-  `*.affiliate` certificate exists before T-55; the production egress IP is
-  recorded and allow-listed before the first partner call.
+- **Providers (`seller_owned` stores, T-104..T-106, T-115):** production calls on seller keys are switched on per provider (`SA-07` for Mengantar; AutoLaris switch implemented in `payments/seller.ts` T-106 with Owner console screen follow-up) only after (a) a recorded sandbox pass with owner approval (ADR-0013 decision 34) and (b) recorded legal/privacy adviser review of seller terms (`T-116`). Each store's AutoLaris payment-only profile is requested by hand and confirmed per store (`D-31`, `RUNBOOK.md`). Per `D-33` item 1 (owner statement), AutoLaris needs no IP allow-list (confirm on first sandbox call).
+- **Legal/policy wording:** adviser review of seller terms and D-33 privacy position (`T-116`, currently DRAFT v1) before switching provider production calls on; owner-approved non-draft affiliate programme terms and affiliate notice (`D-39 E`, currently DRAFT v1) before live affiliate use.
+- **Repository visibility (`D-31`):** GitHub repository stays public for now; re-confirm with owner before adding any production secret, customer data or deployment configuration.
+- **Q-10 & recovery objectives:** checkout defaults decided (`D-5`, `T-35`); recovery objectives decided (`D-19`: RPO 1 h, RTO 4 h; retention durations stay `Q-11`); `scripts/db-restore-rehearsal.sh` must be repeated against the target Coolify Postgres, covering `MEDIA_DIR` and `PRIVATE_MEDIA_DIR` volumes as well.
+- **Auth & host forwarding:** per-surface origins, secrets and `__Host-` cookies (`T-70`, `T-102`, `T-103`, `T-110`, `T-124`) and shared Postgres rate limits (`T-83`, `D-26`) are built locally; production needs `CLIENT_IP_HEADER=cf-connecting-ip` behind the Cloudflare-only origin firewall (`D-23`) and `GET /api/health` returning `200` (not `421`, `D-25`) on every surface host.
+- **Database roles & T-59 contract:** create the five roles by hand before first migration (see "Database roles"); apply `t59-contract.sql` after initial rollout with owner approval (`D-22`).
+- **Logging, worker, cleanup & e-mail:** external log sink/alerting (`16-OBSERVABILITY`), worker (`node src/worker.ts`) with JOB-21 heartbeat alert, cleanup (`node src/cleanup.ts`, ≥ every 15 min), and real mail transport with SPF/DKIM/DMARC (`Q-16`, `T-73`).
+- **Secrets & key rings:** generate fresh production values for every ring (`KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_CHECKOUT_RESUME`, `INTEGRATION_TOKEN_KEY`, `ORDER_LINK_SECRET` — no fallback since `T-126`, `BETTER_AUTH_SECRET`, `AUTOLARIS_CALLBACK_SECRET`) and rehearse the offline key backup before storing any live seller key.
+- **Two DNS zones & TLS (`D-28`):** `bukalaris.com` (exact platform hosts) and `*.bukalaris.id` (native storefronts) provisioned and verified before routing live traffic. (`*.affiliate` cert concerns deferred `T-55` only.)
+- **Legacy `platform_held` / Partner gates (NOT launch gates for `seller_owned` stores):** `Q-17` COD custody, Mengantar Partner Secret rotation (`D-31` accepted exposure; dormant Partner gate keeps path closed), Partner egress IP allow-list, and post-restore seller payout freeze (`payout_control.frozen`) apply only if a legacy platform-held mode ever returns.
 
 ## Rollback
 

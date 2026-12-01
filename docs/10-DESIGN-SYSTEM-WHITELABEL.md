@@ -40,10 +40,7 @@ payment, delivery, or legal/service status.
 
 All surfaces need one accessible foundation for buttons, fields, labels,
 validation summaries, dialogs, menus, tables, status indicators, pagination,
-empty/error states, and IDR formatting. The admin component source is shadcn/ui on Next.js, styled with Tailwind CSS
-and authored in TypeScript. Verify the selected registry base and installed
-APIs before composing components. Astro public surfaces use native semantic
-HTML and shared tokens, adding React islands only where interaction needs them.
+empty/error states, and IDR formatting. All surfaces — Owner console, Seller Admin, Affiliate portal, Storefront and Checkout — run in one Next.js App Router application (`apps/web`, ADR-0008 / D-2) styled with Tailwind CSS, shadcn/ui (`@base-ui/react`) and semantic tokens in TypeScript (superseding the earlier 2026-09 Astro storefront proposal). Verify the installed component APIs before composing components.
 
 ## UI-3 — Localization and accessibility
 
@@ -133,8 +130,7 @@ These are design proposals, not a claim that a library ships this appearance.
 
 - Status: Proposed; framework-neutral delivery specification.
 - Owner: Bukalaris design owner.
-- Scope: Seller Admin and the Owner console. Future marketplace, LP, buyer-account,
-  and affiliate navigation is not shown as a working Phase 1 feature.
+- Scope: Seller Admin, the Owner console and the Affiliate portal (built locally: landing pages v1 T-42, affiliate programme T-110). Future marketplace, buyer-account and affiliate-storefront navigation is not shown as a working Phase 1 feature.
 
 Use a restrained light operator surface: a persistent current-store/platform
 context, task-oriented navigation, a page title, and the primary job. Product
@@ -194,11 +190,14 @@ semantics does not require shipping admin editor code to storefront visitors.
 | Collection/search | Title or query, result count, filters/sort, product results | Filters in accessible drawer; preserve applied values and return position |
 | Product | Media, title, authoritative price, options, availability, quantity, purchase action, description/delivery context | Options/errors precede purchase action; sticky controls cannot cover content or focus |
 | Cart | Product/variant, quantity and availability, authoritative subtotal, checkout action | Editable items; changed values explained beside affected line |
-| Hosted checkout (UI-10, outside themes) | Contact/address, available shipping/payment choices, server-derived total, submission state | Single-column flow preserving input; summary remains discoverable |
-| Hosted confirmation (outside themes) | Verified order reference and outcome, next required action | Pending remains pending; avoid success illustrations for unknown payment |
+| Checkout (UI-10, platform layout outside themes) | Contact/address (physical lines only), available shipping/payment choices, server-derived total, submission state | Single-column flow preserving input; summary remains discoverable |
+| Confirmation (platform layout outside themes) | Verified order reference and outcome, next required action | Pending remains pending; avoid success illustrations for unknown payment |
 
-The two themes share catalog/cart behavior and hand off to the same hosted
-checkout. They do not render the checkout or confirmation layout. Product images reserve space
+The two themes share catalog/cart behavior and serve checkout directly on the
+store host (`<store-slug>.bukalaris.id` or verified custom domain, T-103) using
+the platform-owned checkout layout (UI-10); only independent external storefronts
+(PR-16) hand off to `checkout.bukalaris.com`. Neither theme renders or wraps the
+checkout or confirmation layout. Product images reserve space
 and preserve intended aspect ratio; missing media receives an honest fallback.
 Merchant content cannot introduce fabricated urgency, testimonials or delivery
 promises. Buyer-facing IDs and prices remain selectable and readable.
@@ -206,17 +205,20 @@ promises. Buyer-facing IDs and prices remain selectable and readable.
 Before visual approval, inspect the named references, record transferable
 principles without copying assets, and compare rendered fixtures at narrow and
 wide sizes. Verify keyboard navigation, focus, contrast, reflow, long Indonesian
-labels, empty states, broken media, and both themes. Current verdict: visual
-UNVERIFIED; these are planned checks, not evidence of an implemented interface.
+labels, empty states, broken media, and both themes. Local Playwright checks cover
+320px reflow and keyboard paths (`e2e/content.spec.ts`, `e2e/ui.spec.ts`); final
+brand visual approval remains open.
 
 ## UI-10 — Hosted checkout presentation
 - Owner: Bukalaris design owner
-- Source: PR-16.
+- Source: PR-16, ADR-0014 (D-28, T-103).
 - Contract: Checkout has a separate platform layout, mobile-first form flow,
-  persistent order summary, visible errors and pending outcomes. Approved store
-  name/logo tokens may identify the seller; external storefront CSS/scripts and
-  either native theme never control checkout. LP freedom ends at its handoff to
-  this platform-owned transactional surface.
+  persistent order summary, visible errors and pending outcomes — both when served
+  on the store host for native storefronts/LPs (T-103) and on `checkout.bukalaris.com`
+  for PR-16 independent-storefront hand-offs. Approved store name/logo tokens may
+  identify the seller; external storefront CSS/scripts and either native theme
+  never control checkout. LP freedom ends at entry to this platform-owned
+  transactional surface.
 
 ## Initial admin visual proposal
 
