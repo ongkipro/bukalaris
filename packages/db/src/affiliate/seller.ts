@@ -1,11 +1,11 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { auditLog, product } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { pgCode } from "../ops/capabilities.ts";
-import { affiliateBlock, affiliateOffer, affiliatePolicy, affiliateSellerPolicy, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
+import { affiliateBlock, affiliateOffer, affiliatePolicy, affiliateProgrammeFreeze, affiliateSellerPolicy, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
 import { programmeTermsAccepted } from "./terms.ts";
 
 // The seller's own side of the programme (T-52 slice 1; IAM-3): the store policy (closed by default, no invented rate), per-product opt-in with an optional
@@ -47,6 +47,23 @@ export async function affiliateSettings(scope: SellerScope): Promise<SellerAffil
     const [row] = await tx.select().from(affiliateSellerPolicy).where(eq(affiliateSellerPolicy.storeId, scope.storeId));
     const [bounds] = await tx.select({ minRateBps: affiliatePolicy.minRateBps, maxRateBps: affiliatePolicy.maxRateBps }).from(affiliatePolicy);
     return { participation: row?.participation ?? "closed", defaultRateBps: row?.defaultRateBps ?? null, autoApprove: row?.autoApprove ?? false, revision: row?.revision ?? 0, bounds: bounds! };
+  });
+}
+
+export type SellerAffiliateFreezeStatus = { frozen: boolean; reason: string | null; frozenAt: Date | null };
+
+/** Store-scoped read of whether this store's affiliate programme is currently frozen by the Owner console (SC-30, T-110). */
+export async function sellerAffiliateFreezeStatus(scope: SellerScope): Promise<SellerAffiliateFreezeStatus> {
+  requireCap(scope, "affiliate.read");
+  return withStore(scope.exec, scope.storeId, async (tx) => {
+    const f = affiliateProgrammeFreeze;
+    const [row] = await tx
+      .select({ reason: f.reason, frozenAt: f.frozenAt })
+      .from(f)
+      .where(and(eq(f.storeId, scope.storeId), isNull(f.liftedAt)))
+      .orderBy(desc(f.id))
+      .limit(1);
+    return row ? { frozen: true, reason: row.reason, frozenAt: row.frozenAt } : { frozen: false, reason: null, frozenAt: null };
   });
 }
 

@@ -1,12 +1,13 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { pgCode } from "../ops/capabilities.ts";
 import { hit } from "../platform/rate-limit.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { withAffiliate, withStore } from "../platform/tenant.ts";
-import { auditLog } from "../schema.ts";
-import { affiliateCommission, affiliateMembership, COMMISSION_STATUSES, MEMBERSHIP_STATUSES } from "./schema-affiliate.ts";
+import { auditLog, product, store } from "../schema.ts";
+import { affiliateCommission, affiliateMembership, affiliateOffer, affiliatePolicy, affiliateProgrammeFreeze, affiliateSellerPolicy, COMMISSION_STATUSES, MEMBERSHIP_STATUSES, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
+import { effectiveOfferRate } from "./catalog.ts";
 import { RL_AFF_STORE_APPLY } from "./settings.ts";
 
 // Store membership of the affiliate programme and the seller's commission obligations (T-108, ADR-0015 decisions 1 and 4, C-A4). The state machines live in
@@ -155,4 +156,77 @@ export async function listStoreCommissions(scope: SellerScope): Promise<StoreCom
       .where(eq(c.storeId, scope.storeId))
       .orderBy(desc(c.id)),
   );
+}
+
+// ── Public store directory for the affiliate portal (platform pool only, public store fields only). ─────────────────────────────
+
+export type OpenAffiliateStore = { storeId: number; slug: string; name: string; defaultRateBps: number | null; autoApprove: boolean };
+
+/** Active stores with an open, unfrozen affiliate programme. Carries public store fields only (never block/membership hints). */
+export async function listOpenAffiliateStores(exec: Executor): Promise<OpenAffiliateStore[]> {
+  const rows = await exec
+    .select({
+      storeId: store.id,
+      slug: store.slug,
+      name: store.name,
+      defaultRateBps: affiliateSellerPolicy.defaultRateBps,
+      autoApprove: affiliateSellerPolicy.autoApprove,
+    })
+    .from(store)
+    .innerJoin(affiliateSellerPolicy, eq(affiliateSellerPolicy.storeId, store.id))
+    .where(
+      and(
+        eq(store.status, "active"),
+        eq(affiliateSellerPolicy.participation, "open"),
+        sql`not exists (select 1 from affiliate_programme_freeze f where f.store_id = ${store.id} and f.lifted_at is null)`,
+      ),
+    )
+    .orderBy(asc(store.name), asc(store.id));
+  return rows;
+}
+
+export type StoreAffiliateOffer = { offerId: number; productId: number; productTitle: string; rateBps: number };
+
+/** Active per-product offers for one open, active store (used by active members when picking a product destination for a link). */
+export async function listStoreAffiliateOffers(exec: Executor, storeId: number): Promise<StoreAffiliateOffer[]> {
+  const sid = ident.parse(storeId);
+  const [st] = await exec.select({ status: store.status }).from(store).where(eq(store.id, sid)).limit(1);
+  if (!st || st.status !== "active") return [];
+  const [sp] = await exec
+    .select({ participation: affiliateSellerPolicy.participation, defaultRateBps: affiliateSellerPolicy.defaultRateBps })
+    .from(affiliateSellerPolicy)
+    .where(eq(affiliateSellerPolicy.storeId, sid))
+    .limit(1);
+  if (!sp || sp.participation !== "open") return [];
+  const [frozen] = await exec
+    .select({ id: affiliateProgrammeFreeze.id })
+    .from(affiliateProgrammeFreeze)
+    .where(and(eq(affiliateProgrammeFreeze.storeId, sid), isNull(affiliateProgrammeFreeze.liftedAt)))
+    .limit(1);
+  if (frozen) return [];
+  const [bounds] = await exec.select({ minRateBps: affiliatePolicy.minRateBps, maxRateBps: affiliatePolicy.maxRateBps }).from(affiliatePolicy).limit(1);
+  if (!bounds) return [];
+  const rows = await exec
+    .select({ offerId: affiliateOffer.id, productId: affiliateOffer.productId, productTitle: product.title, offerStatus: affiliateOffer.status, offerRateBps: affiliateOffer.rateBps, productStatus: product.status })
+    .from(affiliateOffer)
+    .innerJoin(product, and(eq(product.storeId, affiliateOffer.storeId), eq(product.id, affiliateOffer.productId)))
+    .where(and(eq(affiliateOffer.storeId, sid), eq(affiliateOffer.source, AFFILIATE_SOURCE), eq(affiliateOffer.status, "active"), eq(product.status, "active")))
+    .orderBy(asc(product.title), asc(affiliateOffer.id));
+  return rows
+    .map((r) => ({
+      offerId: r.offerId,
+      productId: r.productId,
+      productTitle: r.productTitle,
+      rateBps: effectiveOfferRate({
+        offerStatus: r.offerStatus,
+        participation: sp.participation,
+        productStatus: r.productStatus,
+        storeStatus: st.status,
+        offerRateBps: r.offerRateBps,
+        defaultRateBps: sp.defaultRateBps,
+        minRateBps: bounds.minRateBps,
+        maxRateBps: bounds.maxRateBps,
+      }),
+    }))
+    .filter((r) => r.rateBps > 0);
 }

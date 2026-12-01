@@ -14,7 +14,14 @@ import { schedulerHealth, schedulerTick } from "../src/ops/jobs/scheduler.ts";
 import { getStoreDetail } from "../src/storefront/content.ts";
 import { seedFakeCourierPolicy } from "../src/ledger/fixtures.ts";
 import { operatorScope, sellerContext, storefrontScope } from "../src/platform/scoped.ts";
-import { revokeSessionsIfOrphaned } from "../src/platform/accounts.ts";
+import { dbMailer, revokeSessionsIfOrphaned } from "../src/platform/accounts.ts";
+import { affiliateContext, completeAffiliateVerification, createCode, listOwnCodes, previewAffiliateVerification, startAffiliateSignup } from "../src/affiliate/accounts.ts";
+import { applyToStore, listOpenAffiliateStores, listStoreAffiliateOffers } from "../src/affiliate/membership.ts";
+import { optInProduct, saveAffiliatePolicy, sellerAffiliateFreezeStatus } from "../src/affiliate/seller.ts";
+import { acceptAffiliateProgrammeTerms, currentAffiliateTerms, sellerAffiliateTermsStatus } from "../src/affiliate/terms.ts";
+import { affiliateArrearsPolicy, freezeAffiliateProgramme, listFrozenAffiliateProgrammes, unfreezeAffiliateProgramme } from "../src/ops/affiliate-arrears.ts";
+import { hit, refundHit } from "../src/platform/rate-limit.ts";
+import { RL_AFF_STEPUP } from "../src/affiliate/settings.ts";
 import { getSystemLog, listSystemLogs, recordLogEvent } from "../src/ops/ops.ts";
 import { withPersonalDataAccess } from "../src/ops/console-access.ts";
 import { approvalInbox } from "../src/ops/console-approvals.ts";
@@ -359,4 +366,71 @@ describe("contract step: T-63 account governance paths on the narrowed platform 
     expect((await deactivateStaff(a, staffTarget, { reasonCode: "contract_probe", reason: "uji jalur platform" })).revokedGrants).toBe(1);
     expect(await operatorScope(platform, staffTarget)).toBeNull();
   }, 90_000);
+});
+
+describe("contract step: T-110 affiliate screen paths on the narrowed roles", () => {
+  it("signup, preview, verification, affiliate context, open directory, seller terms/policy/freeze and console arrears/freeze run under t59-contract.sql", async () => {
+    const opId = randomUUID();
+    const ownerId = randomUUID();
+    await admin.insert(user).values([
+      { id: opId, name: "aff-op", email: `aff-op-${opId.slice(0, 6)}@test.local`, emailVerified: true },
+      { id: ownerId, name: "aff-owner", email: `aff-owner-${ownerId.slice(0, 6)}@test.local`, emailVerified: true },
+    ]);
+    await admin.insert(platformOperator).values({ userId: opId });
+    const caps: PlatformCapability[] = ["tenants.manage", "affiliate.arrears.read", "affiliate.programme.freeze", "affiliate.policy.manage"];
+    await admin.insert(operatorGrant).values(caps.map((capability) => ({ userId: opId, capability })));
+    const op = (await operatorScope(platform, opId))!;
+    const storeId = await createStore(op, { slug: "toko-aff-c", name: "Toko Aff Contract", ownerUserId: ownerId });
+    await admin.update(store).set({ legacyPlatformShipping: true }).where(eq(store.id, storeId));
+
+    // Seller opens programme on the app role.
+    const sellerCtx = await sellerContext(app, ownerId, storeId);
+    if (!sellerCtx.ok) throw new Error("expected seller context");
+    const owner = sellerCtx.scope;
+    const productId = await createProduct(owner, { title: "Produk Aff", status: "active", variant: { title: "Std", price: 50_000, stock: 10, weightGrams: 500 } });
+    const terms = await sellerAffiliateTermsStatus(owner);
+    expect(terms.acceptedCurrent).toBe(false);
+    await acceptAffiliateProgrammeTerms(owner, { version: terms.current.version, agreed: true });
+    await saveAffiliatePolicy(owner, { participation: "open", defaultRateBps: 1_000, autoApprove: true });
+    await optInProduct(owner, { productId, rateBps: 1_200 });
+    expect((await sellerAffiliateFreezeStatus(owner)).frozen).toBe(false);
+
+    // Public directory & store offers on the narrowed platform role.
+    expect((await listOpenAffiliateStores(platform)).map((s) => s.slug)).toContain("toko-aff-c");
+    expect(await listStoreAffiliateOffers(platform, storeId)).toHaveLength(1);
+
+    // Affiliate signup (app role), preview (app role), verification (app + platform roles), context (platform role).
+    let token = "";
+    const email = `aff-${randomUUID().slice(0, 8)}@test.local`;
+    await startAffiliateSignup(
+      app,
+      dbMailer(app),
+      { email, displayName: "Afiliasi Kontrak", phone: "081234567895", clientIp: "198.51.100.77" },
+      async () => "contract-hash",
+      (t) => ((token = t), `https://affiliate.bukalaris.com/affiliate/apply/verify/${t}`),
+    );
+    expect(await previewAffiliateVerification(app, token)).toEqual({ status: "valid", displayName: "Afiliasi Kontrak", email });
+    const verified = await completeAffiliateVerification(app, platform, token);
+    expect(verified).toMatchObject({ ok: true, email });
+    if (!verified.ok) throw new Error("expected verified");
+    const [affUser] = await admin.select({ id: user.id }).from(user).where(eq(user.email, email));
+    expect(await affiliateContext(platform, affUser!.id)).toMatchObject({ ok: true, affiliate: { id: verified.affiliateId, status: "active" } });
+
+    // Affiliate applies, creates/lists own code, and exercises step-up limiter + refund on app role.
+    const notice = await currentAffiliateTerms(app, "notice");
+    const applied = await applyToStore(app, verified.affiliateId, { storeId, noticeVersion: notice.version });
+    expect(applied.status).toBe("active");
+    await createCode(app, verified.affiliateId, { code: "KONTRAK10" });
+    expect((await listOwnCodes(app, verified.affiliateId)).map((c) => c.code)).toEqual(["KONTRAK10"]);
+    await hit(app, `aff-stepup:${affUser!.id}`, RL_AFF_STEPUP);
+    await refundHit(app, `aff-stepup:${affUser!.id}`, RL_AFF_STEPUP);
+
+    // Owner console arrears policy, freeze, frozen list and unfreeze on the narrowed platform role.
+    expect((await affiliateArrearsPolicy(op)).arrearsDays).toBe(14);
+    await freezeAffiliateProgramme(op, { storeId, reason: "uji kontrak beku" });
+    expect((await listFrozenAffiliateProgrammes(op)).map((f) => f.storeId)).toEqual([storeId]);
+    expect((await sellerAffiliateFreezeStatus(owner)).frozen).toBe(true);
+    await unfreezeAffiliateProgramme(op, { storeId, reason: "uji kontrak cabut" });
+    expect(await listFrozenAffiliateProgrammes(op)).toEqual([]);
+  }, 60_000);
 });

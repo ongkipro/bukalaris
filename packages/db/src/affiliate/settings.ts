@@ -50,3 +50,13 @@ export const AFFILIATE_RISK_THRESHOLDS = {
 export const AFFILIATE_ARREARS_DAYS_DEFAULT = 14;
 /** Commissions one recorded payment may cover (a bounded form; a larger backlog is paid in more than one record). */
 export const AFFILIATE_PAYMENT_MAX_COMMISSIONS = 200;
+
+/** RL-AFF-SIGNUP (doc 16): public affiliate registration (AF-11) — 5/hour per IP, 3/day per email fingerprint. */
+export const RL_AFF_SIGNUP = {
+  ip: { limit: 5, windowSec: 3600 },
+  email: { limit: 3, windowSec: 86_400 },
+} as const;
+/** Affiliate step-up TOTP verification budget (AF-06, C-A7): 5 failed attempts per 5 minutes per user. */
+export const RL_AFF_STEPUP = { limit: 5, windowSec: 300 } as const;
+/** Email verification link TTL for a new affiliate account (24 hours, single use). */
+export const AFFILIATE_VERIFY_TTL_MS = 24 * 60 * 60 * 1000;

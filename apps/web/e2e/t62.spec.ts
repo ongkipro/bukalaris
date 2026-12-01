@@ -53,7 +53,7 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
   await expect(page.locator("header").getByText("Owner console", { exact: true })).toBeVisible();
   await expect(page).toHaveTitle("Ringkasan — Bukalaris Owner");
   await expect(page.getByRole("heading", { name: "Ringkasan", level: 1 })).toBeVisible();
-  await expect(menu(page).getByRole("list").first().getByRole("link")).toHaveText(["Ringkasan", "Toko", "Akun pengguna", "Keuangan", "Platform", "Operasional", "Staf dan akses"]); // T-63 adds the account and staff groups to the demo operator
+  await expect(menu(page).getByRole("list").first().getByRole("link")).toHaveText(["Ringkasan", "Toko", "Afiliasi", "Akun pengguna", "Keuangan", "Platform", "Operasional", "Staf dan akses"]); // T-63 adds account/staff; T-110 adds Afiliasi
   await expect(menu(page).getByRole("link", { name: "Ringkasan" })).toHaveAttribute("aria-current", "page");
 
   // Store slices sum to the total; cards without a source say so instead of showing 0.
