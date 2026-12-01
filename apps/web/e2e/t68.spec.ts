@@ -1,7 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, login } from "./helpers";
+import { evidence, login, test } from "./helpers";
 
 function runDb<T>(body: string): T {
   const stdout = execFileSync("node", ["--input-type=module", "-e", `

@@ -1,7 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, login } from "./helpers";
+import { evidence, login, test } from "./helpers";
 
 // T-50 (platform subscription billing, seller access policy, Owner console billing) against the FAKE AutoLaris adapter. The worker (second Playwright
 // webServer) creates the payment instruction. Database facts and time travel use the superuser URL of the disposable e2e database, never the app under test.

@@ -148,15 +148,25 @@ export async function authHeaders(page: Page): Promise<Record<string, string>> {
   return { origin, "x-bl-csrf": body.token };
 }
 
+/** POST a Better Auth `/two-factor/*` route; waits out the production 3 / 10 s per-IP rate limit (T-123, same rule as `submitTotp`). */
+async function postTwoFactor(page: Page, url: string, body: () => Record<string, unknown>) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = await page.request.post(url, { headers: await authHeaders(page), data: body() });
+    if (res.status() !== 429) return res;
+    await page.waitForTimeout(11_000);
+  }
+  throw new Error(`${url} kept being rate limited (429)`);
+}
+
 /** Enrol TOTP through the HTTP routes for an already signed-in page (fallback when a spec needs an enrolled operator). */
 export async function enrolTotpViaApi(page: Page, email: string, password = DEV_PASSWORD) {
   // page.request has its own baseURL; use the actual page surface, including host-mode.
   const origin = new URL(page.url()).origin;
-  const enable = await page.request.post(`${origin}/api/auth/two-factor/enable`, { headers: await authHeaders(page), data: { password, method: "totp" } });
+  const enable = await postTwoFactor(page, `${origin}/api/auth/two-factor/enable`, () => ({ password, method: "totp" }));
   expect(enable.ok(), `two-factor/enable ${enable.status()}`).toBeTruthy();
   const { totpURI } = (await enable.json()) as { totpURI: string };
   const secret = new URL(totpURI).searchParams.get("secret")!;
-  const verify = await page.request.post(`${origin}/api/auth/two-factor/verify-totp`, { headers: await authHeaders(page), data: { code: totp(secret) } });
+  const verify = await postTwoFactor(page, `${origin}/api/auth/two-factor/verify-totp`, () => ({ code: totp(secret) }));
   expect(verify.ok(), `two-factor/verify-totp ${verify.status()}`).toBeTruthy();
   saveTotpSecret(email, secret);
   return secret;

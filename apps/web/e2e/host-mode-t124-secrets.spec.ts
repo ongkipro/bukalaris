@@ -1,7 +1,7 @@
-import { expect, request, test } from "@playwright/test";
+import { expect, request } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
-import { DEV_PASSWORD } from "./helpers";
+import { DEV_PASSWORD, test } from "./helpers";
 
 // T-124: Better Auth 1.7.7 prefers `BETTER_AUTH_SECRETS` over the per-surface `secret` option, which would give every
 // surface one shared secret. The app refuses the variable: no sign-in surface answers and no session cookie is issued.

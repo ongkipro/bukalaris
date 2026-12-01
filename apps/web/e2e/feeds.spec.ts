@@ -1,6 +1,6 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { deflateSync } from "node:zlib";
-import { evidence, login } from "./helpers";
+import { evidence, login, test } from "./helpers";
 
 // feeds track (T-40, PR-12). The owner issues the store's feed token on /seller/marketing and the
 // two URLs are fetched like Meta / Google would: unauthenticated, token in the path. Nothing is

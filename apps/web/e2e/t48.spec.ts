@@ -183,6 +183,14 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
   await expect.poll(() => q<{ status: string }[]>(`select status from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.status, { timeout: 120_000, intervals: [1000, 2000] }).toBe("active");
   await page.goto("/admin/shipping");
   const row = page.getByRole("row").filter({ has: page.getByRole("cell", { name: String(storeId), exact: true }) }).filter({ hasText: "Akun mitra toko" });
+  // SA-07 paginates store_shipping_account at 100 rows per page (`?after=<id>`); follow "Akun berikutnya" when earlier specs filled page 1.
+  for (let pageIdx = 0; pageIdx < 10 && (await row.count()) === 0; pageIdx++) {
+    const next = page.getByRole("link", { name: "Akun berikutnya" });
+    if ((await next.count()) === 0) break;
+    const prevUrl = page.url();
+    await next.click();
+    await page.waitForURL((u) => u.href !== prevUrl);
+  }
   await expect(row).toContainText("Aktif");
   const html = await page.content();
   expect(html).not.toMatch(/fake-[0-9a-f]{40}/);

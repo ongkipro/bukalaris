@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { enrolTotpViaApi, login, seedFixtureStore, totp } from "./helpers";
+import { expect } from "@playwright/test";
+import { enrolTotpViaApi, login, seedFixtureStore, totp, test } from "./helpers";
 
 // T-105 OPT-IN SANDBOX RUN (ADR-0013 decisions 33 and 34). SPECIFIED, NOT RUN: it calls the real Mengantar SANDBOX with a seller test key.
 // It is skipped unless ALL of these hold, and it is started only after the owner approved that run:

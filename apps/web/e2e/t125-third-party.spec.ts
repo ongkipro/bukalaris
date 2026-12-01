@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./helpers";
 
 // T-125: the E2E browser never reaches the real pixel providers (playwright.config.ts `--host-resolver-rules`).
 // A spec that needs a pixel script fulfils it with `page.route` (signals.spec.ts), which runs before name resolution.

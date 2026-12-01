@@ -57,13 +57,17 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   const sellerImg = page.getByTestId("product-images").getByRole("img", { name: alt });
   await expect(sellerImg).toBeVisible();
-  // Make it the cover (an earlier run may already own position 0): one move up is enough for two images.
-  const up = page.getByTestId("product-images").getByRole("listitem").filter({ has: page.getByRole("img", { name: alt }) }).getByRole("button", { name: /Naikkan/ });
-  if ((await up.count()) > 0) {
-    await up.click();
-    await expect(page.getByRole("status")).toHaveText("Tersimpan.");
-    await expect(page.getByTestId("product-images").getByRole("listitem").first().getByRole("img", { name: alt })).toBeVisible();
+  // Make it the cover (earlier specs or projects such as feeds.spec may already own earlier slots):
+  // move up one slot at a time until it owns position 0, waiting for its list index to decrease each time.
+  const items = page.getByTestId("product-images").getByRole("listitem");
+  const indexOfAlt = () => items.evaluateAll((els, name) => els.findIndex((el) => el.querySelector(`img[alt="${CSS.escape(name)}"]`) !== null), alt);
+  for (let step = 0; step < 10; step++) {
+    const idx = await indexOfAlt();
+    if (idx <= 0) break;
+    await items.nth(idx).getByRole("button", { name: /Naikkan/ }).click();
+    await expect.poll(indexOfAlt).toBeLessThan(idx);
   }
+  await expect(items.first().getByRole("img", { name: alt })).toBeVisible();
   await evidence(page, info, "30-seller-product-images");
 
   // --- Collection with the product, published.

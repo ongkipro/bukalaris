@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { evidence, login, seedFixtureStore } from "./helpers";
+import { evidence, login, seedFixtureStore, test } from "./helpers";
 
 // T-117 (PR-27, D-37): the owner checklist on /seller, at 320 px and desktop. A NEW store (legacy_platform_shipping = false,
 // the fail-closed default since migration 0027) sees every step open and cannot activate a physical product; after the owner
