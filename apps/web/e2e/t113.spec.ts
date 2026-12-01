@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, evidence, login, seedFixtureStore, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
 
 // T-113 (ADR-0013 section 10, decisions 35 to 39): bank transfer to the seller's own bank account, at 320 px and desktop. A disposable store per
 // project on its own (fake, sandbox) Mengantar account with one listed bank account; the buyer orders by bank transfer, sees the account and the

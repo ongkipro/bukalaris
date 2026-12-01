@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { chooseDestination, evidence, login, testPhone } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
 
 const CATALOG_ID = /^[1-9][0-9]{4,}$/;
 

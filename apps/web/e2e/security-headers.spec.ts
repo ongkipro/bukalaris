@@ -1,8 +1,8 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { deflateSync } from "node:zlib";
 import { THIRD_PARTY } from "../src/lib/security-headers";
-import { login } from "./helpers";
+import { login, test } from "./helpers";
 
 // T-29 / SEC-14: every HTML surface carries the same security headers; the CSP is nonce based
 // (fresh 128-bit nonce per response) and the pages still run without a single CSP violation.

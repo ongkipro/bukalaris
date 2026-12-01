@@ -1,7 +1,7 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
 
 // T-49: the AutoLaris payment contract end to end against the FAKE adapter (the worker, the second Playwright webServer, runs it).
 // Buyer picks a channel from the provider's list, the worker stores a structured instruction, the signed-reference callback

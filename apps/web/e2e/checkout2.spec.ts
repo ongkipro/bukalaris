@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import { chooseDestination, evidence, testPhone, login } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { chooseDestination, evidence, testPhone, login, test } from "./helpers";
 
 // checkout2 track (T-34 phase 2, T-35, T-30). The e2e server has no MENGANTAR_* env,
 // so every quote comes from the fake adapter: no network call leaves the test.

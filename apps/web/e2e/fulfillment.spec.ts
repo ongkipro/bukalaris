@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
 
 // Shipment booking + tracking (T-39). The worker (second Playwright webServer) runs the fake
 // Mengantar adapter: booking issues a `FAKE-<courier>-<order>` resi at once, each tracking read

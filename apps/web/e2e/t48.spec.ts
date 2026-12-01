@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { evidence, login } from "./helpers";
+import { evidence, login, test } from "./helpers";
 
 // T-48 (unified Partner shipping accounts) end to end against the FAKE adapters. The worker (a Playwright web server) provisions the accounts through the
 // scheduler sweep with its own fake Partner transport; no provider is ever called and the entry gate stays locked (no rotation is recorded in this environment).

@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import postgres from "postgres";
-import { activateNoJs, chooseDestination, DEV_PASSWORD, enrolTotpViaApi, login, seedFixtureStore, testPhone, totp } from "./helpers";
+import { activateNoJs, chooseDestination, DEV_PASSWORD, enrolTotpViaApi, login, seedFixtureStore, testPhone, totp, test } from "./helpers";
 
 // CSRF/session values stay in memory; never capture request bodies/headers in a trace.
 test.use({ trace: "off" });

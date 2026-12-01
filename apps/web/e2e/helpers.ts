@@ -1,8 +1,52 @@
-import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, test as base, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import postgres from "postgres";
+
+/**
+ * Shared Playwright `test` with loopback-IP rate-limit isolation (T-123).
+ *
+ * Every E2E spec runs from loopback (`127.0.0.1`/`::1`) against one shared `*_e2e` database, so cumulative storefront
+ * and checkout submits across 300+ tests exhaust `order:ip` (60 / 10 min; CI run 46605630645 `t57.spec.ts:111` at
+ * 08:59:33.014Z returned "Coba lagi dalam 27 detik") and sibling per-IP checkout counters (`seller-area:ip`, `cart:ip`,
+ * etc.). Clearing ONLY those loopback-IP keys before each test isolates unrelated specs while keeping every limiter
+ * active inside a test and leaving auth (`auth:*`), webhook (`autolaris-cb:*`), affiliate (`aff-*`), step-up, per-cart
+ * (`order:cart:*`) and per-phone (`order:phone:*`) buckets untouched.
+ */
+export const test = base.extend<{ _isolateLoopbackIpLimits: void }, { _limitSql: ReturnType<typeof postgres> | null }>({
+  _limitSql: [
+    async ({}, use) => {
+      const url = process.env.E2E_DATABASE_URL;
+      const client = url && /_e2e\b/.test(url) ? postgres(url, { max: 1, onnotice: () => {} }) : null;
+      await use(client);
+      await client?.end();
+    },
+    { scope: "worker", auto: true },
+  ],
+  _isolateLoopbackIpLimits: [
+    async ({ _limitSql }, use) => {
+      if (_limitSql) {
+        await _limitSql`
+          delete from rate_limit
+          where key like 'order:ip:%'
+             or key like 'cart:ip:%'
+             or key like 'seller-area:ip:%'
+             or key like 'seller-quote:ip:%'
+             or key like 'capture:ip:%'
+             or key like 'resume:ip:%'
+             or key like 'pay-recheck:ip:%'
+             or key like 'proof:ip:%'
+             or key like 'access-open:ip:%'
+             or key like 'voucher:%:ip:%'
+        `;
+      }
+      await use();
+    },
+    { auto: true },
+  ],
+});
 
 // Playwright runs from apps/web (pnpm e2e).
 const dir = resolve(process.cwd(), "../../docs/evidence/m1") + "/";

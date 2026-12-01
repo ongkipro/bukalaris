@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, evidence, login, seedFixtureStore, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
 
 // T-107 (ADR-0013 section 8, C-P9): the money boundary on the seller's screens. A disposable store per project on its OWN (sandbox, fake) AutoLaris
 // account with two paid QRIS orders made through the real services: the order page shows the money record and records a refund made by the seller,

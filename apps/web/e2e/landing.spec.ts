@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { evidence, login } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { evidence, login, test } from "./helpers";
 
 // landing track (T-42, PR-9): builder → publish → /lp/<slug> independent of the storefront
 // theme → order section adds to the store cart and hands off to hosted checkout.

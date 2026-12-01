@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { chooseDestination, evidence, login, testPhone } from "./helpers";
+import { expect, type Page } from "@playwright/test";
+import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
 
 // privacy track (T-43, SEC-19, PRIV-4): a buyer places a COD order; the owner finds the buyer by
 // phone (in another spelling), downloads the JSON export, is refused a redaction of the still-open

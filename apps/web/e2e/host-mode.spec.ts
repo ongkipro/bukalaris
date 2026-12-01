@@ -1,7 +1,7 @@
-import { expect, request, test, type APIRequestContext } from "@playwright/test";
+import { expect, request, type APIRequestContext } from "@playwright/test";
 const request_ = request;
 import { setTimeout as sleep } from "node:timers/promises";
-import { activateNoJs, chooseDestination, DEV_PASSWORD, login, testPhone } from "./helpers";
+import { activateNoJs, chooseDestination, DEV_PASSWORD, login, testPhone, test } from "./helpers";
 import postgres from "postgres";
 
 // These probes deliberately carry session/CSRF material; do not persist request traces.

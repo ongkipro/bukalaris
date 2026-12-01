@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { deflateSync } from "node:zlib";
-import { evidence, login } from "./helpers";
+import { evidence, login, test } from "./helpers";
 
 /** A real solid-colour PNG (valid IHDR/IDAT/IEND) so the upload passes content sniffing and renders. */
 function png(w: number, h: number, rgb: [number, number, number]): Buffer {

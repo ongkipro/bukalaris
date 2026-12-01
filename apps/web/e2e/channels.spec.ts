@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { chooseDestination, evidence, testPhone, login } from "./helpers";
+import { expect } from "@playwright/test";
+import { chooseDestination, evidence, testPhone, login, test } from "./helpers";
 
 const API = "/api/storefront/v1";
 

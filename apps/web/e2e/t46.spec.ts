@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone } from "./helpers";
+import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
 
 // T-46 (PR-26, UX-16, SF-12): the seller manages vouchers, a flash sale and the promo hub at /seller/promotions; the storefront shows
 // /s/toko-a/promo; the buyer applies a voucher at checkout and sees goods and shipping discounts SEPARATELY. Both viewports (320 and desktop).

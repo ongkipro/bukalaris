@@ -1,9 +1,9 @@
-import { expect, request, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
+import { expect, request, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import postgres from "postgres";
-import { activateNoJs, chooseDestination, evidence, login, testPhone } from "./helpers";
+import { activateNoJs, chooseDestination, evidence, login, testPhone, test } from "./helpers";
 
 // T-102 (ADR-0014 §1-3, DOM-5): two root domains on one production build. Platform surfaces live on PLATFORM_ROOT_DOMAIN,
 // native storefronts on STORE_ROOT_DOMAIN. Locally both are siblings under `localhost` (Chrome resolves *.localhost to
