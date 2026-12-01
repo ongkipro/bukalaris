@@ -12,9 +12,8 @@ A reading aid. Each task block below owns its own status and text; when the two 
 
 | Order | Task | What | State |
 |---|---|---|---|
-| 1 | T-101 | Align the specification pack with D-27 to D-33 | Partial; the rest is done by each building task |
+| 1 | T-101 | Align the specification pack with D-27 to D-33 | Partial; final doc pass left now that T-102..T-117 are merged |
 | 2 | T-114 | Tidy repository and documentation structure | Partial; structure done 2026-11-15, final search for superseded text left |
-| 14 | T-110 | Seller-run affiliate programme (T-108 Done 2026-11-25, T-109 Done 2026-11-30) | Planned |
 
 **2. Open tasks from before the direction change** (each carries a dated direction note where the change touches it)
 
@@ -1671,7 +1670,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: `affiliate_payment` records one seller payment to one affiliate (amount, date, method, typed bank transaction data per ADR-0015 decision 5, covered commissions; no file upload — proof upload belongs to a later complaint or ticket flow, not in this task) and is immutable; a correction is a reversing record. A payment's amount equals the sum of its covered commissions and recorded corrections, enforced in the database transaction. The affiliate can confirm or dispute. One statement query serves both the seller and the affiliate. A `payable` commission older than `affiliate_arrears_days` (default 14) is in arrears; the Owner console can freeze and unfreeze a store's programme, which stops new memberships and attributions and keeps existing obligations. Programme terms and the affiliate notice are stored with a version on acceptance. Tests: sum mismatch refused; double coverage of one commission refused under concurrency; edit and delete refused; seller and affiliate statements equal for the same data; arrears boundary; frozen store attributes nothing; no buyer contact data or order number in any affiliate projection. Mutation checks: allow a commission in two payments, allow an edit, and attribute while frozen; a named test fails for each.
 
 ### T-110 — Affiliate screens: seller, affiliate portal and Owner console queue
-- Status: Planned
+- Status: Done (2026-12-01; squash-merged to `main` as `538a764` through pull request #35; CI run 46599265293 green: system map 118 route files / 140 rows, DB 89 files / 1630 tests, E2E 312 passed / 6 skipped, image ok with 103/103 policies; independent review CHANGES REQUIRED, every finding fixed, confirmation review APPROVE; 12 rendered screenshots under `docs/evidence/m1/*t110*.png`; report [`docs/tracks/t110-affiliate-screens.md`](tracks/t110-affiliate-screens.md)). Release gate carried forward (D-39 E): programme terms and affiliate notice remain version 1 DRAFT until owner-approved non-draft wording is published. Local only
 - Primary requirement: PR-28
 - Constraints: ADR-0015 decisions 1, 2 and 5 to 8; UX-19 re-scoped by T-101; AGENTS.md UI rules (shared components, money format, 24 px targets, 320 px reflow); affiliate surface session per T-70
 - Dependencies: T-109, T-102
