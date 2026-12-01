@@ -28,6 +28,7 @@ const sellerNav: NavItem[] = [
   { href: "/seller/landing-pages", label: "Landing page" }, // T-42
   // Growth & channels
   { href: "/seller/promotions", label: "Promosi" }, // T-46 (SC-27)
+  { href: "/seller/affiliates", label: "Afiliasi" }, // T-110 (SC-30)
   { href: "/seller/marketing", label: "Pemasaran" },
   { href: "/seller/channels", label: "Channel" },
   // Money, logistics & subscription

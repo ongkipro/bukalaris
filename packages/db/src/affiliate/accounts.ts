@@ -1,14 +1,17 @@
-import { randomBytes } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { normalizePhone } from "../buyer/normalize.ts";
 import { pgCode, requireNonStaffTarget, requirePlatformCap } from "../ops/capabilities.ts";
-import { auditLog, user } from "../schema.ts";
+import type { Mailer } from "../platform/accounts.ts";
+import { hit } from "../platform/rate-limit.ts";
+import { account, auditLog, user, verification } from "../schema.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { withAffiliate } from "../platform/tenant.ts";
 import { normalizeAffiliateCode } from "./code.ts";
 import { affiliate, affiliateCode, affiliateLink, AFFILIATE_STATUSES, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
+import { AFFILIATE_VERIFY_TTL_MS, RL_AFF_SIGNUP } from "./settings.ts";
 
 // Platform affiliate identity (T-52 slice 1; IAM-13, ADR-0009 section 1 and 3): a separate account type, never a seller membership and never owned by a store.
 // T-108 (ADR-0015 C-A3, D-38 C): an account is created only for a verified e-mail and is then active; earning needs an active membership of a store (membership.ts). The portal, its login and the review screens are T-54; these are the services they call. The state machine itself lives
@@ -111,4 +114,247 @@ export function revokeCode(exec: Executor, affiliateId: number, codeId: number):
 
 export function listOwnLinks(exec: Executor, affiliateId: number) {
   return withAffiliate(exec, affiliateId, (tx) => tx.select({ id: affiliateLink.id, token: affiliateLink.token, storeId: affiliateLink.storeId, offerId: affiliateLink.offerId, status: affiliateLink.status, expiresAt: affiliateLink.expiresAt }).from(affiliateLink).orderBy(asc(affiliateLink.id)));
+}
+
+export function listOwnCodes(exec: Executor, affiliateId: number) {
+  return withAffiliate(exec, affiliateId, (tx) =>
+    tx
+      .select({ id: affiliateCode.id, code: affiliateCode.code, status: affiliateCode.status, expiresAt: affiliateCode.expiresAt, createdAt: affiliateCode.createdAt, revokedAt: affiliateCode.revokedAt })
+      .from(affiliateCode)
+      .orderBy(asc(affiliateCode.id)),
+  );
+}
+
+// ── Affiliate portal identity context & self-signup (C-A3, AF-11, T-110). Runs on the platform pool only. ──────────────────────
+
+export type AffiliateAccount = {
+  id: number;
+  userId: string;
+  displayName: string;
+  status: AffiliateStatus;
+  statusReason: string | null;
+  email: string;
+  emailVerified: boolean;
+  twoFactorEnabled: boolean;
+  createdAt: Date;
+};
+
+export type AffiliateContextResult =
+  | { ok: true; affiliate: AffiliateAccount }
+  | { ok: false; reason: "identity_suspended" | "not_affiliate" };
+
+/** Resolve the authenticated affiliate account for `userId` (platform pool only). Never exposes `contactPhone`. */
+export async function affiliateContext(exec: Executor, userId: string): Promise<AffiliateContextResult> {
+  const [u] = await exec
+    .select({ id: user.id, email: user.email, emailVerified: user.emailVerified, twoFactorEnabled: user.twoFactorEnabled, suspendedAt: user.suspendedAt })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (!u || u.suspendedAt !== null) return { ok: false, reason: "identity_suspended" };
+  const [a] = await exec
+    .select({ id: affiliate.id, displayName: affiliate.displayName, status: affiliate.status, statusReason: affiliate.statusReason, createdAt: affiliate.createdAt })
+    .from(affiliate)
+    .where(eq(affiliate.userId, u.id))
+    .limit(1);
+  if (!a) return { ok: false, reason: "not_affiliate" };
+  return {
+    ok: true,
+    affiliate: {
+      id: a.id,
+      userId: u.id,
+      displayName: a.displayName,
+      status: a.status,
+      statusReason: a.statusReason,
+      email: u.email,
+      emailVerified: u.emailVerified,
+      twoFactorEnabled: u.twoFactorEnabled,
+      createdAt: a.createdAt,
+    },
+  };
+}
+
+const VERIFY_TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
+const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+const fingerprint = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 32);
+const verifyIdentifier = (token: string) => `affiliate-verify:${hashToken(token)}`;
+
+const signupInput = z.strictObject({
+  email: z.string().trim().toLowerCase().email("Alamat email tidak valid.").max(254),
+  displayName: z.string().trim().min(2, "Nama tampilan minimal 2 karakter.").max(80),
+  phone: z.string().max(40),
+  clientIp: z.string().trim().min(1).max(128),
+});
+
+type PendingAffiliatePayload = {
+  email?: string;
+  displayName?: string;
+  contactPhone?: string;
+  passwordHash?: string;
+};
+
+/**
+ * Start a one-time platform affiliate registration (AF-11, C-A3): runs on the app pool (`bukalaris_app`, which holds
+ * `rate_limit`, `verification` and `user` privileges under the T-59 contract). Rate-limited by RL-AFF-SIGNUP
+ * (hashed IP checked first so an exhausted IP cannot drain another email's budget, then hashed email). Never inserts
+ * `user` or `account` before verification (prevents unverified sign-in, pre-account takeover and expired-token squatting)
+ * and hashes the password lazily only after validation, rate limits and the existing-email check pass. Always returns
+ * `{ outcome: "queued" }` for an existing email without modifying it.
+ */
+export async function startAffiliateSignup(
+  appExec: Executor,
+  mailer: Mailer,
+  raw: z.input<typeof signupInput>,
+  hashPasswordFn: () => Promise<string>,
+  verifyUrl: (token: string) => string,
+): Promise<{ outcome: "queued" }> {
+  const input = signupInput.parse(raw);
+  const phone = normalizePhone(input.phone);
+  if (!phone) throw new DomainError("bad_phone", "Isi nomor HP/WhatsApp Indonesia yang valid.");
+
+  const ipBudget = await hit(appExec, `aff-signup:ip:${fingerprint(input.clientIp)}`, RL_AFF_SIGNUP.ip);
+  if (ipBudget.count > RL_AFF_SIGNUP.ip.limit) {
+    throw new DomainError("rate_limited", "Terlalu banyak percobaan pendaftaran. Coba lagi nanti.");
+  }
+  const emailBudget = await hit(appExec, `aff-signup:email:${fingerprint(input.email)}`, RL_AFF_SIGNUP.email);
+  if (emailBudget.count > RL_AFF_SIGNUP.email.limit) {
+    throw new DomainError("rate_limited", "Terlalu banyak percobaan pendaftaran. Coba lagi nanti.");
+  }
+
+  const [existing] = await appExec
+    .select({ id: user.id })
+    .from(user)
+    .where(sql`lower(${user.email}) = ${input.email}`)
+    .limit(1);
+  if (existing) {
+    // Never reveal existence and never overwrite an existing seller, operator or affiliate identity.
+    return { outcome: "queued" };
+  }
+
+  const passwordHash = await hashPasswordFn();
+  if (!passwordHash) throw new DomainError("invalid", "Kata sandi tidak valid.");
+
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + AFFILIATE_VERIFY_TTL_MS);
+  await appExec.insert(verification).values({
+    id: randomUUID(),
+    identifier: verifyIdentifier(token),
+    value: JSON.stringify({ email: input.email, displayName: input.displayName, contactPhone: phone, passwordHash }),
+    expiresAt,
+  });
+
+  await mailer.send({
+    to: input.email,
+    subject: "Verifikasi akun afiliasi Bukalaris",
+    oneTime: { purpose: "invitation", expiresAt },
+    text: [
+      `Halo ${input.displayName},`,
+      "Buka tautan berikut untuk memverifikasi alamat email dan mengaktifkan akun afiliasi Anda di Bukalaris (berlaku 24 jam, sekali pakai):",
+      verifyUrl(token),
+      "Setelah aktif, Anda dapat masuk ke portal afiliasi dan mengajukan bergabung ke toko yang membuka program afiliasi.",
+      "Komisi afiliasi merupakan kewajiban dan dibayarkan langsung oleh penjual toko; Bukalaris tidak memegang, menjamin, atau menalangi komisi.",
+      "Abaikan email ini jika Anda tidak mendaftar.",
+    ].join("\n"),
+  });
+  return { outcome: "queued" };
+}
+
+export type AffiliateVerificationPreview =
+  | { status: "valid"; displayName: string; email: string }
+  | { status: "expired" | "invalid" };
+
+/** Read-only check for the verification page (GET never mutates or consumes the token; runs on the app pool). */
+export async function previewAffiliateVerification(appExec: Executor, token: string): Promise<AffiliateVerificationPreview> {
+  if (!VERIFY_TOKEN_RE.test(token)) return { status: "invalid" };
+  const [row] = await appExec.select().from(verification).where(eq(verification.identifier, verifyIdentifier(token))).limit(1);
+  if (!row) return { status: "invalid" };
+  if (row.expiresAt <= new Date()) return { status: "expired" };
+  let payload: PendingAffiliatePayload;
+  try {
+    payload = JSON.parse(row.value) as PendingAffiliatePayload;
+  } catch {
+    return { status: "invalid" };
+  }
+  if (!payload.email || !payload.displayName || !payload.contactPhone || !payload.passwordHash) return { status: "invalid" };
+  const [existing] = await appExec
+    .select({ id: user.id })
+    .from(user)
+    .where(sql`lower(${user.email}) = ${payload.email}`)
+    .limit(1);
+  if (existing) return { status: "invalid" };
+  return { status: "valid", displayName: payload.displayName, email: payload.email };
+}
+
+/**
+ * Consume the single-use verification token on `appExec` (`bukalaris_app`), create the verified `user` + credential
+ * `account`, then register the active `affiliate` profile and store-less audit record on `platformExec`
+ * (`bukalaris_platform`), keeping every write inside its T-59 role boundary.
+ */
+export async function completeAffiliateVerification(
+  appExec: Executor,
+  platformExec: Executor,
+  token: string,
+): Promise<{ ok: true; email: string; affiliateId: number } | { ok: false; code: "invalid" | "expired" }> {
+  if (!VERIFY_TOKEN_RE.test(token)) return { ok: false, code: "invalid" };
+
+  type Provisioned =
+    | { ok: true; userId: string; email: string; displayName: string; contactPhone: string }
+    | { ok: false; code: "invalid" | "expired" };
+
+  const provisioned: Provisioned = await appExec.transaction(async (tx) => {
+    const [row] = await tx.select().from(verification).where(eq(verification.identifier, verifyIdentifier(token))).for("update");
+    if (!row) return { ok: false, code: "invalid" } as const;
+    await tx.delete(verification).where(eq(verification.id, row.id));
+    if (row.expiresAt <= new Date()) return { ok: false, code: "expired" } as const;
+
+    let payload: PendingAffiliatePayload;
+    try {
+      payload = JSON.parse(row.value) as PendingAffiliatePayload;
+    } catch {
+      return { ok: false, code: "invalid" } as const;
+    }
+    if (!payload.email || !payload.displayName || !payload.contactPhone || !payload.passwordHash) {
+      return { ok: false, code: "invalid" } as const;
+    }
+
+    const [existing] = await tx
+      .select({ id: user.id })
+      .from(user)
+      .where(sql`lower(${user.email}) = ${payload.email}`)
+      .limit(1);
+    if (existing) return { ok: false, code: "invalid" } as const;
+
+    const userId = randomUUID();
+    try {
+      await tx.insert(user).values({ id: userId, email: payload.email, name: payload.displayName, emailVerified: true });
+      await tx.insert(account).values({ id: randomUUID(), accountId: userId, providerId: "credential", userId, password: payload.passwordHash });
+    } catch (err) {
+      if (pgCode(err) === "23505") return { ok: false, code: "invalid" } as const;
+      throw err;
+    }
+    return { ok: true, userId, email: payload.email, displayName: payload.displayName, contactPhone: payload.contactPhone } as const;
+  });
+
+  if (!provisioned.ok) return provisioned;
+
+  try {
+    const affiliateId = await platformExec.transaction(async (tx) => {
+      const id = await registerAffiliate(tx, {
+        userId: provisioned.userId,
+        displayName: provisioned.displayName,
+        phone: provisioned.contactPhone,
+      });
+      await tx.insert(auditLog).values({
+        actorUserId: provisioned.userId,
+        action: "affiliate.signup.verified",
+        subjectKind: "affiliate",
+        subjectId: String(id),
+      });
+      return id;
+    });
+    return { ok: true, email: provisioned.email, affiliateId };
+  } catch (err) {
+    // Best-effort cleanup of the newly created credential user so a failed affiliate insert never leaves an orphan identity.
+    await appExec.delete(user).where(eq(user.id, provisioned.userId)).catch(() => {});
+    throw err;
+  }
 }

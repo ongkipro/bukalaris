@@ -54,3 +54,11 @@ export async function peekHits(exec: Executor, key: string, rule: LimitRule): Pr
   `)) as unknown as { count: number }[];
   return Number(rows[0]?.count ?? 0);
 }
+
+/** Give back one slot in the current window (e.g. after a correct step-up code so legitimate uses never lock out). */
+export async function refundHit(exec: Executor, key: string, rule: LimitRule): Promise<void> {
+  await exec.execute(sql`
+    update ${rateLimit} set count = greatest(count - 1, 0)
+    where key = ${key} and window_start = to_timestamp(floor(extract(epoch from now()) / ${rule.windowSec}) * ${rule.windowSec})
+  `);
+}

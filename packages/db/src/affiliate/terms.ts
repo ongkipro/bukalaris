@@ -29,6 +29,34 @@ export async function programmeTermsAccepted(tx: Executor, storeId: number): Pro
   return row !== undefined;
 }
 
+export type SellerAffiliateTermsStatus = {
+  current: AffiliateTermsView;
+  acceptedCurrent: boolean;
+  acceptedVersion: number | null;
+  acceptedAt: Date | null;
+};
+
+/** Store-scoped view of the programme terms and whether this store has accepted the current version (SC-30, T-110). */
+export async function sellerAffiliateTermsStatus(scope: SellerScope): Promise<SellerAffiliateTermsStatus> {
+  requireCap(scope, "affiliate.read");
+  return withStore(scope.exec, scope.storeId, async (tx) => {
+    const current = await currentAffiliateTerms(tx, "programme");
+    const a = affiliateTermsAcceptance;
+    const [latest] = await tx
+      .select({ version: a.version, acceptedAt: a.acceptedAt })
+      .from(a)
+      .where(and(eq(a.storeId, scope.storeId), eq(a.kind, "programme")))
+      .orderBy(desc(a.version))
+      .limit(1);
+    return {
+      current,
+      acceptedCurrent: latest?.version === current.version,
+      acceptedVersion: latest?.version ?? null,
+      acceptedAt: latest?.acceptedAt ?? null,
+    };
+  });
+}
+
 const acceptInput = z.strictObject({ version: z.coerce.number().int().positive(), agreed: z.literal(true, { error: "Centang pernyataan persetujuan terlebih dahulu." }) });
 
 /** The owner accepts the current programme-terms version (idempotent, append-only, audited). Needed before the programme is switched on. */

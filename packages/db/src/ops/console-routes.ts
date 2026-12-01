@@ -14,6 +14,7 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = [
   { path: "/admin/stores/[id]/verification", pageId: "SA-16", capabilities: ["tenants.verify"], phase: "P1", group: "Toko" },
   { path: "/admin/stores/[id]/ledger", pageId: "SA-17", capabilities: ["finance.read"], phase: "P1", group: "Toko" },
   { path: "/admin/risk", pageId: "SA-18", capabilities: ["tenants.read"], phase: "P1", group: "Toko", label: "Risiko toko" },
+  { path: "/admin/affiliates/arrears", pageId: "SA-55", capabilities: ["affiliate.arrears.read", "affiliate.programme.freeze", "affiliate.policy.manage"], phase: "P1", group: "Afiliasi", label: "Tunggakan afiliasi" },
   { path: "/admin/accounts", pageId: "SA-23", capabilities: ["accounts.read"], phase: "P1", group: "Akun pengguna", label: "Cari akun" },
   { path: "/admin/accounts/[kind]/[id]", pageId: "SA-24", capabilities: ["accounts.read"], phase: "P1", group: "Akun pengguna" },
   { path: "/admin/shipping", pageId: "SA-07", capabilities: ["shipping.manage"], phase: "P1", group: "Keuangan", label: "Ongkir" },

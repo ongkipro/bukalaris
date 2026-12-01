@@ -1,9 +1,9 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { affiliatePolicy, affiliateProgrammeFreeze } from "../affiliate/schema-affiliate.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { store } from "../schema.ts";
-import { pgCode, requirePlatformCap } from "./capabilities.ts";
+import { hasPlatformCap, pgCode, requirePlatformCap } from "./capabilities.ts";
 import { consoleMutation } from "./console.ts";
 
 // T-109 — the Owner console side of affiliate arrears (ADR-0015 decision 7, C-A8, D-39). Services only; the screen is T-110. A `payable` commission
@@ -82,4 +82,54 @@ export async function setAffiliateArrearsDays(op: OperatorScope, raw: { days: nu
   await consoleMutation(op, { capability: "affiliate.policy.manage", action: "affiliate.policy.arrears_days", targetKind: "affiliate_policy", targetId: "1", reason: `${input.days} hari: ${input.reason}`, reasonCode: "affiliate_policy" }, async (tx) => {
     await tx.update(affiliatePolicy).set({ arrearsDays: input.days, updatedBy: op.userId }).where(eq(affiliatePolicy.id, 1));
   });
+}
+
+export type FrozenProgrammeRow = {
+  freezeId: number;
+  storeId: number;
+  storeSlug: string;
+  storeName: string;
+  reason: string;
+  frozenAt: Date;
+};
+
+/** Every store whose affiliate programme is currently frozen (includes stores whose arrears have since been paid, so the console can still lift the freeze). */
+export async function listFrozenAffiliateProgrammes(op: OperatorScope): Promise<FrozenProgrammeRow[]> {
+  if (!(await hasPlatformCap(op, "affiliate.programme.freeze"))) await requirePlatformCap(op, "affiliate.arrears.read");
+  const f = affiliateProgrammeFreeze;
+  const rows = await op.exec
+    .select({ freezeId: f.id, storeId: f.storeId, storeSlug: store.slug, storeName: store.name, reason: f.reason, frozenAt: f.frozenAt })
+    .from(f)
+    .innerJoin(store, eq(store.id, f.storeId))
+    .where(isNull(f.liftedAt))
+    .orderBy(asc(f.frozenAt), asc(f.id));
+  return rows;
+}
+
+export type AffiliateArrearsPolicy = {
+  arrearsDays: number;
+  minRateBps: number;
+  maxRateBps: number;
+  holdDays: number;
+  attributionWindowDays: number;
+};
+
+/** Read-only snapshot of the global affiliate policy row for the Owner console queue/settings screen (SA-55). */
+export async function affiliateArrearsPolicy(op: OperatorScope): Promise<AffiliateArrearsPolicy> {
+  if (!(await hasPlatformCap(op, "affiliate.policy.manage")) && !(await hasPlatformCap(op, "affiliate.programme.freeze"))) {
+    await requirePlatformCap(op, "affiliate.arrears.read");
+  }
+  const [p] = await op.exec
+    .select({
+      arrearsDays: affiliatePolicy.arrearsDays,
+      minRateBps: affiliatePolicy.minRateBps,
+      maxRateBps: affiliatePolicy.maxRateBps,
+      holdDays: affiliatePolicy.holdDays,
+      attributionWindowDays: affiliatePolicy.attributionWindowDays,
+    })
+    .from(affiliatePolicy)
+    .where(eq(affiliatePolicy.id, 1))
+    .limit(1);
+  if (!p) throw new DomainError("not_found", "Kebijakan afiliasi belum tersedia.");
+  return p;
 }

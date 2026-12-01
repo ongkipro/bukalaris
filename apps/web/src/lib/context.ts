@@ -1,5 +1,5 @@
 import "server-only";
-import { bindSession, db, DomainError, operatorCapabilities, operatorScope, platformDb, sellerContext, sessionMfaVerified } from "@bukalaris/db";
+import { affiliateContext, bindSession, completeAffiliateVerification, db, dbMailer, DomainError, listOpenAffiliateStores, listStoreAffiliateOffers, operatorCapabilities, operatorScope, platformDb, previewAffiliateVerification, sellerContext, sessionMfaVerified, startAffiliateSignup, type AffiliateAccount } from "@bukalaris/db";
 import { surfaceCookieNames } from "@bukalaris/db/host";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -67,3 +67,32 @@ export async function allowed<T>(load: Promise<T>): Promise<T | undefined> {
     throw err;
   }
 }
+
+// ── Affiliate portal context and platform-pool facades (T-110, ADR-0015). Keeping platformDb() inside lib/context.ts preserves the RLS pool boundary test.
+
+export const affiliateSession = cache(async () => {
+  const s = await currentSession();
+  if (!s) return null;
+  const ctx = await affiliateContext(platformDb(), s.user.id);
+  return { user: s.user, sessionId: s.session.id, ctx };
+});
+
+export async function requireAffiliate(): Promise<{ affiliate: AffiliateAccount; sessionId: string }> {
+  const s = await affiliateSession();
+  if (!s) redirect("/affiliate/login");
+  if (!s.ctx.ok) throw new DomainError("forbidden", s.ctx.reason === "identity_suspended" ? "Akun ini sedang ditangguhkan." : "Halaman ini khusus akun afiliasi.");
+  return { affiliate: s.ctx.affiliate, sessionId: s.sessionId };
+}
+
+export function startAffiliateRegistration(
+  raw: { email: string; displayName: string; phone: string; clientIp: string },
+  hashPasswordFn: () => Promise<string>,
+  verifyUrl: (token: string) => string,
+) {
+  return startAffiliateSignup(db(), dbMailer(db()), raw, hashPasswordFn, verifyUrl);
+}
+
+export const previewAffiliateVerifyToken = (token: string) => previewAffiliateVerification(db(), token);
+export const completeAffiliateVerifyToken = (token: string) => completeAffiliateVerification(db(), platformDb(), token);
+export const listPublicAffiliateStores = () => listOpenAffiliateStores(platformDb());
+export const listPublicStoreOffers = (storeId: number) => listStoreAffiliateOffers(platformDb(), storeId);

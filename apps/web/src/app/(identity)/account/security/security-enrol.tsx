@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authPost } from "@/lib/auth-client";
-import Link from "next/link";
 import { useState } from "react";
 
 type Enrolment = { totpURI: string; backupCodes: string[] };
@@ -63,9 +62,10 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
         </ul>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CopyButton value={enrolment.backupCodes.join("\n")} label="semua kode cadangan" />
-          <Link href={next} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
-            Lanjut ke {next === "/admin" ? "Owner console" : "Seller Admin"}
-          </Link>
+          {/* Full navigation ensures server MFA status refreshes cleanly even when `next` is the current page (e.g. /affiliate/profile). */}
+          <a href={next} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+            Lanjut ke {next === "/admin" ? "Owner console" : next.startsWith("/affiliate") ? "Portal Afiliasi" : "Seller Admin"}
+          </a>
         </div>
       </div>
     );
