@@ -175,7 +175,15 @@ test("ENABLE_HSTS=1 and TRUST_PROXY_REQUEST_ID=1 behind a TLS-terminating proxy"
   test.skip(info.project.name !== "desktop", "server-level check; viewport-independent");
   const port = Number(process.env.E2E_PORT ?? 3100) + 2;
   const child = spawn("node", [".next/standalone/apps/web/server.js"], {
-    env: { ...process.env, PORT: String(port), HOSTNAME: "127.0.0.1", DATABASE_URL: process.env.E2E_DATABASE_URL!, ENABLE_HSTS: "1", TRUST_PROXY_REQUEST_ID: "1" },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOSTNAME: "127.0.0.1",
+      DATABASE_URL: process.env.E2E_APP_DATABASE_URL!,
+      PLATFORM_DATABASE_URL: process.env.E2E_PLATFORM_DATABASE_URL!,
+      ENABLE_HSTS: "1",
+      TRUST_PROXY_REQUEST_ID: "1",
+    },
     stdio: "ignore",
   });
   try {

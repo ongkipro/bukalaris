@@ -72,7 +72,7 @@ docker run -d --name "$ctr" --network "$DB_NETWORK" "${publish[@]}" \
 # busybox wget inside the container: no host port needed, works beside other worktrees.
 http() { docker exec "$ctr" wget -qS -O /dev/null "http://127.0.0.1:3000$1" 2>&1 | awk 'NR==1{print $2}' || true; } # wget exits 1 on 4xx
 for _ in $(seq 1 30); do [ "$(http /api/health)" = 200 ] && break; sleep 1; done
-health="$(http /api/health)"; nope="$(http /s/nope)"; login="$(http /login)"
+health="$(http /api/health)"; ready="$(http /api/ready)"; nope="$(http /s/nope)"; login="$(http /login)"
 for _ in $(seq 1 30); do
   hc="$(docker inspect -f '{{.State.Health.Status}}' "$ctr")"; [ "$hc" = healthy ] && break; sleep 1
 done
@@ -80,8 +80,8 @@ user="$(docker exec "$ctr" id -un)"
 media="$(docker exec "$ctr" sh -c 'echo ok > "$MEDIA_DIR/.write-test" && rm "$MEDIA_DIR/.write-test" && echo writable' 2>&1 || true)"
 t2=$(now_ms)
 
-echo "verify:docker health=$health s_nope=$nope login=$login healthcheck=$hc user=$user media=$media policies=$policies/$want_policies total_ms=$((t2 - t0))"
-[ "$health" = 200 ] && [ "$nope" = 404 ] && [ "$login" = 200 ] && [ "$hc" = healthy ] && [ "$user" = app ] && [ "$media" = writable ] && [ "$policies" = "$want_policies" ] && [ -z "$registry_diff" ] ||
+echo "verify:docker health=$health ready=$ready s_nope=$nope login=$login healthcheck=$hc user=$user media=$media policies=$policies/$want_policies total_ms=$((t2 - t0))"
+[ "$health" = 200 ] && [ "$ready" = 200 ] && [ "$nope" = 404 ] && [ "$login" = 200 ] && [ "$hc" = healthy ] && [ "$user" = app ] && [ "$media" = writable ] && [ "$policies" = "$want_policies" ] && [ -z "$registry_diff" ] ||
   { docker logs "$ctr" | tail -40 >&2; die "image smoke test failed"; }
 
 # ---------------------------------------------------------------------------------------------------

@@ -319,19 +319,24 @@ Proposed requirements; nothing here is built.
 
 ### SEC-25 — Runtime database identity proof at boot
 
-- Status: Proposed (portfolio scan 2026-11, G1; task T-76)
+- Status: Implemented locally on `main` (portfolio scan 2026-11, G1; task T-76)
 - Owner: Bukalaris security owner
 - Source: ADR-0005, SEC-1; TokoΦ incident: a pool labelled "restricted" ran as superuser with
   BYPASSRLS for months because the restricted URL silently fell back to the owner URL.
-- Statement: The web process and the worker each prove, once per process and before the first
-  query, that the connected role is the expected one (`bukalaris_app` for `DATABASE_URL`,
-  `bukalaris_platform` for `PLATFORM_DATABASE_URL`) and that it is neither superuser nor
-  `BYPASSRLS` (`pg_roles` of `current_user`). A failed proof stops the process; the message names
-  the variable, never the connection string. `/api/ready` reports not ready until the proof passed.
-  Today `createDb` only refuses a missing URL (no fallback exists), and role attributes are checked
-  offline by `scripts/_registry.sh` and `verify:docker`, not at runtime.
-- Acceptance: a test starts the pool with the owner URL and with a `BYPASSRLS` role and both refuse
-  to serve; the correct roles pass; `/api/ready` is 503 before the proof.
+- Statement: The web process (`apps/web/src/instrumentation.ts`, `api/ready/route.ts`) and the
+  worker/cleanup (`packages/db/src/worker.ts`, `cleanup.ts`) each prove, once per process and
+  before the first query (guarded by `packages/db/src/platform/db-identity.ts` and `client.ts`),
+  that the connected role matches the `ROLES` contract in `isolation-registry.ts`:
+  `DATABASE_URL` must connect as `bukalaris_app` with `NOT rolsuper` and `NOT rolbypassrls`;
+  `PLATFORM_DATABASE_URL` must connect as `bukalaris_platform` with `NOT rolsuper` and its
+  intentional `BYPASSRLS` attribute per ADR-0005 (never superuser, never `bukalaris_owner`,
+  never `bukalaris_app`). A failed role proof stops the process and permanently locks the pool;
+  the message names the environment variable, never the connection string. `/api/ready` stays
+  503 until both web pools pass the proof.
+- Acceptance: Vitest (`packages/db/test/t76-db-identity.test.ts`) and E2E (`apps/web/e2e/ops.spec.ts`)
+  start pools and subprocesses with the owner URL, superuser URL, and a `BYPASSRLS` scratch role
+  and confirm refusal without URL leakage; the correct roles pass; `/api/ready` stays 503 until
+  the proof passes.
 
 ### SEC-24 — Credential-bearing mail
 

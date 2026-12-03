@@ -4,7 +4,7 @@
 // checkout sessions to `abandoned` (60 minutes) and purges sessions older than 30 days, so schedule it at least every 15 minutes.
 import { sweepCheckoutSessions } from "./seller/commerce/abandoned.ts";
 import { cleanupIdleCarts } from "./seller/commerce/checkout.ts";
-import { platformDb } from "./client.ts";
+import { findDatabaseIdentityError, platformDb, verifyDbIdentity } from "./client.ts";
 import { sanitizeError } from "./ops/jobs/jobs.ts";
 import { redactStaleOrders, retentionDays } from "./seller/commerce/privacy.ts";
 import { purgeSignalContext } from "./storefront/signals.ts";
@@ -15,6 +15,7 @@ import { unlinkProofFile } from "./payments/proof-store.ts";
 const idleHours = Number(process.env.CART_IDLE_HOURS ?? 168);
 const db = platformDb(); // maintenance spans every store: bukalaris_platform (BYPASSRLS)
 try {
+  await verifyDbIdentity(db); // SEC-25 / T-76: prove bukalaris_platform before any cleanup statement
   const sessions = await sweepCheckoutSessions(db); // T-45: before the carts, so a cart whose session was just purged can go in the same run
   const result = await cleanupIdleCarts(db, { idleHours });
   const signals = await purgeSignalContext(db); // T-38: click context / match data older than 30 days
@@ -26,7 +27,12 @@ try {
     JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "cleanup", idleHours, ...result, checkoutSessions: sessions, proofFiles: proofs, signalContexts: signals.contexts, signalEvents: signals.events, buyerRetention: retention }),
   );
 } catch (err) {
-  console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "cleanup_failed", error: sanitizeError(err) }));
+  const idErr = findDatabaseIdentityError(err);
+  if (idErr) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "db_identity_failed", envVar: idErr.envVar, error: idErr.message }));
+  } else {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "cleanup_failed", error: sanitizeError(err) }));
+  }
   process.exitCode = 1;
 } finally {
   await db.$client.end({ timeout: 5 });
