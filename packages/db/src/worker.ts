@@ -6,7 +6,7 @@
 // period. `--once` only drains due jobs. Logs JSON lines; never secrets or buyer data.
 import { hostname } from "node:os";
 import { sql } from "drizzle-orm";
-import { platformDb } from "./client.ts";
+import { findDatabaseIdentityError, platformDb, verifyDbIdentity } from "./client.ts";
 import { JOB_CHANNEL, runOnce, sanitizeError } from "./ops/jobs/jobs.ts";
 import "./ops/jobs/retention.ts"; // registers the retention sweeps and their daily schedules (T-74)
 import { reconcileUnknownJobs } from "./ops/jobs/manage.ts";
@@ -49,6 +49,26 @@ const stop = (signal: string) => {
 process.on("SIGTERM", () => stop("SIGTERM"));
 process.on("SIGINT", () => stop("SIGINT"));
 
+// Prove the worker's database role before claiming any job (SEC-25, T-76).
+// A wrong/over-privileged role stops the process immediately; a database that is not up yet
+// delays startup into the retry loop (where the guarded pool proves identity before any query).
+try {
+  await verifyDbIdentity(db);
+} catch (err) {
+  const idErr = findDatabaseIdentityError(err);
+  if (idErr) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "db_identity_failed", workerId, envVar: idErr.envVar, error: idErr.message }));
+    await db.$client.end({ timeout: 5 }).catch(() => {});
+    process.exit(1);
+  }
+  if (once) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "poll_failed", workerId, error: sanitizeError(err) }));
+    await db.$client.end({ timeout: 5 }).catch(() => {});
+    process.exit(1);
+  }
+  console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "poll_failed", workerId, error: sanitizeError(err) }));
+}
+
 // LISTEN uses its own connection; acquired lazily so a database that is not up yet
 // (fresh environment, restart) delays the worker instead of killing it.
 let listener: { unlisten(): Promise<void> } | null = null;
@@ -67,17 +87,25 @@ while (true) {
         const { enqueued } = await schedulerTick(db, { now: new Date(row!.now), tickIntervalMs: tickMs + pollMs }); // worst-case gap between two ticks of this loop
         if (enqueued.length) log("scheduler", { enqueued });
       } catch (err) {
+        if (findDatabaseIdentityError(err)) throw err;
         console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "scheduler_tick_failed", workerId, error: sanitizeError(err) }));
       }
       try {
         await reconcileUnknownJobs(db); // kinds with a registered reconciler settle their `unknown` jobs; the rest wait for an operator
       } catch (err) {
+        if (findDatabaseIdentityError(err)) throw err;
         console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "reconcile_failed", workerId, error: sanitizeError(err) }));
       }
     }
     outcomes = await runOnce(db, { workerId, batch });
     for (const o of outcomes) log("job", o);
   } catch (err) {
+    const idErr = findDatabaseIdentityError(err);
+    if (idErr) {
+      console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "db_identity_failed", workerId, envVar: idErr.envVar, error: idErr.message }));
+      process.exitCode = 1;
+      break;
+    }
     // Database unreachable or a claim failed: nothing was marked; retry after the poll interval.
     console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "poll_failed", workerId, error: sanitizeError(err) }));
     if (once) process.exitCode = 1;
@@ -98,5 +126,5 @@ while (true) {
   }
 }
 await listener?.unlisten().catch(() => {});
-await db.$client.end({ timeout: 5 });
+await db.$client.end({ timeout: 5 }).catch(() => {});
 log("stopped");

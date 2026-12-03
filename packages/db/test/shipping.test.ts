@@ -27,7 +27,11 @@ import { membership } from "../src/schema.ts";
 import { setMargin } from "./t48-fixtures.ts";
 import { admin, buyer, db, makeStore, makeUser, openMengantarGate, platform, seller } from "./helpers.ts";
 
-const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/mengantar/${name}.json`, import.meta.url), "utf8"));
+const fixture = (name: string) => {
+  const parsed = JSON.parse(readFileSync(new URL(`./fixtures/mengantar/${name}.json`, import.meta.url), "utf8")) as Record<string, unknown>;
+  const { _provenance: _ignored, ...payload } = parsed;
+  return payload;
+};
 const KEY = "testkey-0123456789abcdef";
 const quote = (over: Partial<ProviderQuote> = {}): ProviderQuote => ({
   courier: "JNE",

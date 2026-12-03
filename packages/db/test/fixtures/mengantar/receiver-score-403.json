@@ -1,4 +1,10 @@
 {
+  "_provenance": {
+    "kind": "captured",
+    "capturedAt": "2026-10-06",
+    "environment": "mengantar-production",
+    "source": "GET https://api-public.mengantar.com/api/public/<key>/getReceiverScoreByNumberUser?search=<redacted> (HTTP 403; docs/tracks/shipping.md)"
+  },
   "status": 403,
   "body": {
     "success": false,

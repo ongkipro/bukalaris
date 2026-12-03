@@ -1,4 +1,10 @@
 {
+  "_provenance": {
+    "kind": "captured",
+    "capturedAt": "2026-10-06",
+    "environment": "mengantar-production",
+    "source": "GET https://api-public.mengantar.com/api/public/<key>/address/search?keyword=Bandung (HTTP 200; first 2 public geography rows; docs/tracks/shipping.md)"
+  },
   "success": true,
   "data": [
     {

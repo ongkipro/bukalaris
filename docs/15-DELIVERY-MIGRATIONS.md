@@ -40,7 +40,8 @@ DEPLOY-COOLIFY and `packages/db/docker/05-roles.sql`, the `verify:docker` policy
 count, and the restore rehearsal checks (`rls_ok`, grants per role, erasure
 replay; 14 restore rules).
 
-Drizzle migrator traps (portfolio scan 2026-11, G2; task T-77). The migrator applies every
+Drizzle migrator traps (portfolio scan 2026-11, G2; task T-77 — enforced by `pnpm migrations:check`
+in `pnpm verify` and CI, `scripts/check-migrations.mjs`). The migrator applies every
 pending migration in one transaction, so one failing statement rolls back the whole batch; and it
 applies only journal entries newer than the newest stamp recorded in the target database, so an
 entry whose `when` is lower is skipped silently while the run still reports success. Rules: the

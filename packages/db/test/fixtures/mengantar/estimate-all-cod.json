@@ -1,4 +1,10 @@
 {
+  "_provenance": {
+    "kind": "captured",
+    "capturedAt": "2026-10-06",
+    "environment": "mengantar-production",
+    "source": "GET https://api-public.mengantar.com/api/public/<key>/order/estimate?origin_id=<origin>&destination_id=<dest>&courier=all&weight=1&COD_AMOUNT=150000 (HTTP 200; docs/tracks/shipping.md)"
+  },
   "success": true,
   "data": {
     "JNE": {

@@ -1,4 +1,10 @@
 {
+  "_provenance": {
+    "kind": "captured",
+    "capturedAt": "2026-10-06",
+    "environment": "mengantar-production",
+    "source": "GET https://api-public.mengantar.com/api/public/<key>/address (HTTP 200; 1 sanitized row, PII and IDs redacted; docs/tracks/shipping.md)"
+  },
   "success": true,
   "data": [
     {

@@ -155,6 +155,41 @@ test.describe("correlation id and error pages", () => {
       server.kill();
     }
   });
+
+  test("web process refuses to boot when DATABASE_URL points at the owner role (SEC-25, T-76)", async ({}, info) => {
+    test.skip(info.project.name !== "desktop", "server-level check; viewport-independent");
+    const port = Number(process.env.E2E_PORT ?? 3100) + 4;
+    const ownerUrl = process.env.E2E_OWNER_DATABASE_URL!;
+    const out: string[] = [];
+    const child = spawn("node", [".next/standalone/apps/web/server.js"], {
+      env: {
+        ...process.env,
+        PORT: String(port),
+        HOSTNAME: "127.0.0.1",
+        DATABASE_URL: ownerUrl,
+        PLATFORM_DATABASE_URL: process.env.E2E_PLATFORM_DATABASE_URL!,
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout!.on("data", (d: Buffer) => out.push(d.toString()));
+    child.stderr!.on("data", (d: Buffer) => out.push(d.toString()));
+    const code = await new Promise<number | null>((resolveExit, reject) => {
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error(`standalone server did not refuse owner URL within 20s; output=${out.join("")}`));
+      }, 20_000);
+      child.once("exit", (exitCode) => {
+        clearTimeout(timer);
+        resolveExit(exitCode);
+      });
+    });
+    const combined = out.join("");
+    expect(code).not.toBe(0);
+    expect(combined).toContain("DATABASE_URL");
+    expect(combined).toContain("db_identity_failed");
+    expect(combined).not.toContain("postgres://");
+  });
 });
 
 /** A second standalone server (same build) pointed at an unreachable database. */
@@ -162,7 +197,7 @@ async function startStandalone(port: number, databaseUrl: string, request: APIRe
   const out: string[] = [];
   let partial = "";
   const child: ChildProcess = spawn("node", [".next/standalone/apps/web/server.js"], {
-    env: { ...process.env, PORT: String(port), HOSTNAME: "127.0.0.1", DATABASE_URL: databaseUrl, NEXT_TELEMETRY_DISABLED: "1" },
+    env: { ...process.env, PORT: String(port), HOSTNAME: "127.0.0.1", DATABASE_URL: databaseUrl, PLATFORM_DATABASE_URL: databaseUrl, NEXT_TELEMETRY_DISABLED: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   // Line-buffer stdout: a chunk boundary can fall inside one JSON line.
