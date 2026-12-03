@@ -32,6 +32,7 @@ export const LOCAL_SEED_OPERATOR_CAPABILITIES = [
   "ops.issues.manage",
   "settings.manage",
   "providers.read",
+  "providers.manage",
   // T-63: account governance screens (cases, accounts, optional verification, staff and access).
   "cases.read",
   "cases.write",
