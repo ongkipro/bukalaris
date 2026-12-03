@@ -4,7 +4,7 @@ Each task's Status line owns its scoped delivery state; Done locally or delivere
 
 Naming and ids: "Super Admin" and "Bos" in older task text mean the Owner console (`owner.bukalaris.com`, ADR-0011) and "Tenant Admin" means Seller Admin. Review ids from `docs/reviews/2026-10-27-code-vs-spec-gap-report.md` are written `CRMON-nn`, `CRSEC-nn`, `CRUXR-nn` and `CRDAT-nn` so they never collide with spec ids (`SEC-n`, `DATA-n`). Status and phase words follow the legend in the README. A `Dependencies:` line lists task ids only; explanations go in a `Notes:` line.
 
-## Open-task index (2026-12-01)
+## Open-task index (2026-12-03)
 
 A reading aid. Each task block below owns its own status and text; when the two disagree, the block wins and this index is corrected. Tasks that are Done are not listed. Task blocks stay in the order they were written, so search for `### T-<number>`.
 
@@ -19,7 +19,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-47, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74 |
 | Planned product work | T-44 (taxonomy), T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; re-scope first), T-69 (Update Log, optional), T-78 (scannable QRIS) |
-| Planned runtime and release work | T-76, T-77, T-79 |
+| Planned runtime and release work | T-79 |
 | Gated on a product, finance, security or integration decision | T-88, T-89, T-90, T-91, T-92, T-93, T-94 |
 | Decided in direction, provider still open | T-15 (custom domains: target `cname.bukalaris.id` decided by D-28, subdomain only by D-31; provider and lifecycle open, Q-8) |
 
@@ -1276,18 +1276,24 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
   - Observability (OBS-6, OBS-7): lag metrics and alerts per job kind, dead-letter counts and replay audit; retention jobs JOB-28 to JOB-32 are owned here and JOB-27 by T-52.
 
 ### T-76 — Runtime database identity proof at boot
-- Status: Planned (portfolio scan 2026-11-01, G1; `docs/research/2026-11-portfolio-scan/README.md`)
+- Status: Done (2026-12-03; merged to `main` as `0614b95` via PR #39, CI run `47037196876` first-try green: `verify` 46m9s, `image` 2m20s; independent R3 review Round 1 + Round 2 PASS; track report `docs/tracks/t76-t77-db-guards.md`)
 - Primary requirement: PR-3
 - Constraints: SEC-25, SEC-1, NFR-1, ADR-0005 (and amendment)
 - Dependencies: T-59
 - Done when: the web process and the worker refuse to serve when their pool connects as superuser, as a `BYPASSRLS` role or as a role other than the expected one (`bukalaris_app` / `bukalaris_platform`), with a message that names the variable and never the URL; `/api/ready` stays 503 until the proof passed; Vitest cases with the owner URL, a `BYPASSRLS` scratch role and the correct roles pass (`pnpm --filter @bukalaris/db test`), observed results recorded.
+- Outcome (2026-12-03):
+  - Built `packages/db/src/platform/db-identity.ts` + `client.ts` (enforces `current_user === session_user`, non-superuser, and `ROLES` `BYPASSRLS` contract from `isolation-registry.ts` — `bukalaris_app` `NOBYPASSRLS`, `bukalaris_platform` intentional `BYPASSRLS` per ADR-0005 — once per pool before any query/transaction/LISTEN/file/notify/largeObject/subscribe; `Symbol.for` cross-chunk error brand + `DrizzleQueryError.cause` unwrap; `globalThis` singleton pool sharing across Turbopack chunks), wired into `worker.ts`, `cleanup.ts`, `apps/web/src/instrumentation.ts` + `lib/boot-proof.ts` (explicit `process.exit(1)` on role mismatch), `api/ready/route.ts` (stays 503 until proof passes), and `scripts/verify-docker.sh` (`/api/ready` 200 assertion).
+  - Tests & mutation check: `packages/db/test/t76-db-identity.test.ts` (owner URL, superuser, `BYPASSRLS` scratch role, swapped roles, startup `SET ROLE` spoofing, transient unverified state, real `worker.ts --once` subprocess) + `apps/web/e2e/ops.spec.ts` (standalone wrong-role boot refusal) + `security-headers.spec.ts` fix; mutation check disabling `!expectedBypassRls && identity.hasBypassRls` failed 3 named tests before restore.
 
 ### T-77 — Migration journal guard and provider fixture provenance
-- Status: Planned (portfolio scan 2026-11-01, G2 and G3)
+- Status: Done (2026-12-03; merged to `main` as `0614b95` via PR #39, CI run `47037196876` first-try green; independent R3 review PASS; track report `docs/tracks/t76-t77-db-guards.md`)
 - Primary requirement: PR-14
 - Constraints: DEL-2, NFR-2
 - Dependencies: None
 - Done when: a check run by `pnpm verify` (and CI) fails on a journal `when` that does not strictly increase, a journal entry without its `.sql` file, a `.sql` file without a journal entry, and a duplicate index or tag; every provider fixture under `packages/db/test` carries a captured-or-synthetic marker (capture date, environment, sanitized source) and a test fails for an unmarked fixture; both checks are shown failing once on a deliberately broken copy, observed results recorded.
+- Outcome (2026-12-03):
+  - Built `scripts/check-migrations.mjs` + `scripts/check-migrations.test.mjs` (8/8 `node:test`, 30 entries / 30 SQL files ok), wired into root `package.json` `"migrations:check"` and `"verify"` (therefore CI). Deliberately broken temp copy (non-increasing `when` + `9999_orphan.sql`) exited 1 reporting both problems.
+  - Added `_provenance` metadata (`kind: "captured"`, `capturedAt: "2026-10-06"`, `environment: "mengantar-production"`, sanitized `source`) to all 5 fixtures under `packages/db/test/fixtures/mengantar/`, stripped `_provenance` in `shipping.test.ts`, and enforced provenance + secret scanning via `packages/db/test/t77-fixture-provenance.test.ts` (broken temp copy flagged all 6 injected violations including unmarked JSON and quoted JSON secrets).
 
 ### T-78 — Scannable QRIS instruction on checkout confirmation and subscription payment
 - Status: Planned (portfolio scan 2026-11-01, G4)
@@ -1628,7 +1634,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Checks: final `pnpm verify` under `heavy-run --lock bukalaris-env` (CI variables, own databases `bukalaris_t106*`, E2E_PORT 3900, no `.env`) after the confirmation-review fixes: system map ok (105 route files, 127 rows); lint and typecheck clean; DB 78 files / 1474 tests passed; build ok; E2E 272 passed / 1 failed / 2 skipped (28.8 min), `t106.spec.ts` green at mobile-320 and desktop; the one failure is `[desktop] checkout2.spec.ts` "order submission is rate limited per cart …" (COD path, untouched by T-106: the form did not reset within 5 s under load), re-run alone: `playwright test e2e/checkout2.spec.ts --project=mobile-320 --project=desktop` 8 passed (the failing case 2.1 s and 3.7 s); a load-timing flake, not a T-106 regression. The previous full run (before the confirmation fixes) was exit 0: DB 1470, E2E 273 passed / 2 skipped. Mutation runs: control 15/15 (M1–M3b), 19/19 (M4–M9), 23/23 (M10–M13). Final, after the integration on T-105: `pnpm verify` (log `verify-t106-integrated.log`): system map ok (105 route files, 127 rows); lint and typecheck clean; DB 79 files / 1509 tests passed; build ok; E2E 285 passed / 1 failed / 4 skipped (27.5 min). `t106.spec.ts` green at both projects; `checkout2.spec.ts:150` (the earlier desktop failure) passed at both projects (2.8 s, 3.3 s). The failure: `[host-mode] host-mode-two-root.spec.ts:183` (T-103, 320 px confirmation) on a CSP violation `connect-src https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6`: the real TikTok pixel script, loaded from the internet on the confirmation page, called an IPv6 enrichment host outside `connect-src`. No T-106 file touches pixels or the CSP; the spec re-run alone: 12 passed. Recorded as an open finding for the pixel/CSP owner (not a submit failure, so not T-123).
   - Provider facts (UNVERIFIED unless stated): paid words `PAID` (one allow-list `AUTOLARIS_PAID`, live settlement on a seller key additionally off until `verified`), status-word path, fee rates, gross-up and seller-borne fee, expiry time zone (sent as WIB), sandbox origin (only `https://api-h2h.autolaris.com` documented; unset), request shape (C-P8). **IP allow-list: none — owner statement (D-33), not checked against the provider; the documentation snapshot says "whitelist maksimal 5 IP" for production; to be proven at the first sandbox call.** Table in the track report.
   - Deviations: `seller/commerce/checkout.ts` (method function, in-transaction re-check, frozen plan), `seller/commerce/orders.ts` (bare pay refused), `platform/scoped.ts` (`finance.confirm_payment`), `ops/schema-ops.ts` + docs 05/07 (four-eyes row), `index.ts` (exports), `demo/seed-demo.ts`, `docs/DECISIONS.md` Ceiling T-106-1 (platform-account fallback for stores without an account until T-93/T-107), test infrastructure (`isolation-catalog.ts`, `rls.test.ts`, `t49-payments.test.ts`).
-  - Open: Owner console screen for locks, fee rates and the production switch; fee bearer in `order_financials` and the order-level test marker (T-107); key replaced within one environment not detected for in-flight attempts (ceiling); no live transport and no sandbox run (owner approval, `secrets-env`); anomaly e-mail to owners.
+  - Open: fee bearer in `order_financials` and the order-level test marker (closed in T-107); Owner console screen for locks, fee rates, sandbox pass and four-eyes production switch (**closed 2026-12-03 on `SA-35` `/admin/settings/providers`, PR #40 `d6b61d9`, CI run `47040908748` first-try green, independent R3 review PASS, track report `docs/tracks/t106-console-autolaris.md`**); key replaced within one environment not detected for in-flight attempts (ceiling); no live transport and no sandbox run (owner approval, `secrets-env`); anomaly e-mail to owners.
 
 ### T-107 — Money boundary for stores on seller-owned accounts
 - Status: Done 2026-11-23: merged through pull request #15 (CI run 45072836271: DB 81 files / 1548 tests, E2E 297 passed / 6 skipped, image ok); independent review (3 major, 7 minor, nits; `docs/reviews/2026-11-16-t107-independent-review.md`) handled, M3 at the integration (migration `0022`); evidence, mutations and the finding table in `docs/tracks/t107-money-boundary.md`
