@@ -29,7 +29,7 @@ without a reference, no e-mail lands in `/dev/outbox` and no ad signal is
 delivered and no shipment is booked or tracked until the worker runs; the e2e config starts it automatically as a
 second `webServer`. Root scripts: `dev`, `build`, `lint`, `typecheck`, `test`,
 `e2e`, `db:generate`, `db:migrate`, `db:seed`, `db:seed:demo`, `db:backup`,
-`db:restore-rehearsal`, `map:check`, `verify:ledger`, `verify`, `verify:docker`
+`db:backup-health`, `db:restore-rehearsal`, `ops:check`, `migrations:check`, `map:check`, `verify:ledger`, `verify`, `verify:docker`
 (`package.json`); worker, cleanup and `bootstrap:console` have no root alias
 (`packages/db/package.json`).
 
@@ -64,8 +64,8 @@ constraint no longer accepts. The migration also needs the five roles of `docs/D
 
 | Command | What it proves | Typical duration (2026-10-06, this machine) |
 |---|---|---|
-| `pnpm verify` | `map:check` → `lint` → `typecheck` → `test` (Vitest, `*_test` DB) → `build` → `e2e` (Playwright against the standalone build and the `*_e2e` DB); stops at the first failure | ~110 s on 2026-10-06; much longer since M3 (263 E2E tests): E2E alone about 27 min locally, the whole CI job about 40 min on the GitHub runner (T-100, 2026-11-15) |
-| `pnpm verify:docker` | builds `bukalaris-web:local` and `bukalaris-migrate:local`, creates a throwaway `bukalaris_verify_<id>` DB owned by `bukalaris_owner`, migrates it as the owner (`MIGRATION_DATABASE_URL`) twice (the second run proves idempotence), compares the number of policies in `public` with the isolation registry and fails on any registry difference (`scripts/_registry.sh`, T-59), starts the web image as `bukalaris_app` + `bukalaris_platform`, checks `/api/health` 200, `/s/nope` 404 (DB-backed route), `/login` 200, Docker `HEALTHCHECK` healthy, process user `app`, writable `MEDIA_DIR` volume; then (T-84) runs the worker and cleanup from the `migrate` image as `bukalaris_platform`: one `approval.expire` job done and its fixture request expired, scheduler heartbeat, graceful SIGTERM (exit 0, no error lines), cleanup exit 0 removing exactly one idle fixture cart with buyer-data retention off; `VERIFY_BREAK=worker\|effect\|cleanup` must make it fail; drops the DB, containers and volume afterwards | ~175 s (≈160 s of it image builds; cached layers make reruns faster) |
+| `pnpm verify` | `ops:check` → `migrations:check` → `map:check` → `lint` → `typecheck` → `test` (Vitest, `*_test` DB) → `build` → `e2e` (Playwright against the standalone build and the `*_e2e` DB); stops at the first failure | ~110 s on 2026-10-06; much longer since M3 (263+ E2E tests): E2E alone about 27 min locally, the whole CI job about 40–47 min on the GitHub runner (T-100) |
+| `pnpm verify:docker` | builds `bukalaris-web:local` and `bukalaris-migrate:local`, creates a throwaway `bukalaris_verify_<id>` DB owned by `bukalaris_owner`, migrates it as the owner (`MIGRATION_DATABASE_URL`) twice (the second run proves idempotence), compares the number of policies in `public` with the isolation registry and fails on any registry difference (`scripts/_registry.sh`, T-59), starts the web image as `bukalaris_app` + `bukalaris_platform`, checks `/api/health` 200, `/api/ready` 200, `/s/nope` 404 (DB-backed route), `/login` 200, runs `scripts/bukalaris-probe.sh --mode path --polls 2` against the published loopback port (T-79), Docker `HEALTHCHECK` healthy, process user `app`, writable `MEDIA_DIR` volume; then (T-84) runs the worker and cleanup from the `migrate` image as `bukalaris_platform`: one `approval.expire` job done and its fixture request expired, scheduler heartbeat, graceful SIGTERM (exit 0, no error lines), cleanup exit 0 removing exactly one idle fixture cart with buyer-data retention off; `VERIFY_BREAK=worker\|effect\|cleanup` must make it fail; drops the DB, containers and volume afterwards | ~175 s (≈160 s of it image builds; cached layers make reruns faster) |
 
 `.github/workflows/ci.yml` runs the same two gates on GitHub on every push to
 `main` and every pull request (job `verify`: `pnpm verify`; job `image`:
@@ -121,40 +121,54 @@ database dump, and treat the backup as personal data.
 ## Backup
 
 ```bash
-pnpm db:backup                       # DATABASE_URL from env or .env
+pnpm db:backup                       # DATABASE_URL from env or .env; prunes dumps > BACKUP_RETENTION_DAYS (14)
 scripts/db-backup.sh postgres://bukalaris:bukalaris@localhost:5442/bukalaris_e2e   # any local database
+pnpm db:backup-health                # exit 1 if newest dump is missing, 0 bytes, or > 2x schedule interval (7200 s)
+scripts/db-backup-health.sh --interval-seconds 3600 --offsite-status /var/run/bukalaris-offsite.status --require-offsite
 ```
 
-Writes `var/backups/<db>-<UTC timestamp>.dump` (`pg_dump -Fc` inside the container;
+Writes `var/backups/<db>-<UTC timestamp>.dump` (`pg_dump -Fc`;
 owners and ACLs are kept on purpose, because the role grants are part of tenant
 isolation and a dump without them restores a database the app role cannot read;
-never add `--no-owner` or `--no-acl`) and prints size, duration and the number of TOC
-entries (`pg_restore --list` proves the file is readable). `var/` is
-git-ignored; copying dumps off the machine and retention are not automated
-(Q-11), and encrypting them before they leave the machine is decided (D8 / D-19, 14;
-the encrypting step is not built yet). The script refuses database names outside `bukalaris*`.
-Against another Postgres container: `DB_CONTAINER=<name> PG_USER=<user>`.
+never add `--no-owner` or `--no-acl`), verifies readability with `pg_restore --list`,
+prints size, duration and TOC entries, and prunes older dumps **strictly by age**
+(`scripts/db-backup-health.sh --prune`, default `BACKUP_RETENTION_DAYS=14`, set `0` to disable; never count-based and never deletes the newest dump).
+`scripts/db-backup-health.sh` checks backup freshness by age (`> 2 × interval`, default 7200 s for D-19 hourly RPO) and optional offsite upload status (`status=ok` + fresh `timestamp=<epoch>`).
+`var/` is git-ignored; copying dumps off the machine and client-side encryption before upload (D8 / D-19, 14) remain gated on hosting.
+The script refuses database names outside `bukalaris*`.
+Against another Postgres container: `DB_CONTAINER=<name> PG_USER=<user>`; on a local host running native PostgreSQL 17 without Docker: `DB_CLIENT=host PGHOST=127.0.0.1 PGPORT=5442`.
+
+## Off-box probe (T-79, local rehearsal)
+
+```bash
+# One-host path mode (local build or dev server)
+scripts/bukalaris-probe.sh --mode path --base-url http://127.0.0.1:3000 --store-slug toko-a --polls 2
+
+# Host mode (DOM-5 / OBS-6 / two roots; start server with HOSTNAME=0.0.0.0 PLATFORM_ROOT_DOMAIN=bl.localhost STORE_ROOT_DOMAIN=shop.localhost)
+scripts/bukalaris-probe.sh --mode host --scheme http --port 3000 \
+  --platform-root bl.localhost --store-root shop.localhost \
+  --store-slug toko-a --connect-to 127.0.0.1:3000 --polls 2
+```
+
+Self-contained Bash + `curl` (+ `openssl` for HTTPS TLS trust and expiry `--min-tls-days`, default 14). Read-only (`GET` only, never writes state or prints bodies). In production, run from an independent off-box host over HTTPS (`--scheme https --platform-root bukalaris.com --store-root bukalaris.id --polls 2`; add `--check-buyer` / `--check-logs` once T-58 / T-69 ship).
 
 ## Restore rehearsal
 
 ```bash
 pnpm db:restore-rehearsal            # newest var/backups/*.dump
 scripts/db-restore-rehearsal.sh var/backups/<file>.dump
+RESTORE_MEDIA_DIR=/path/to/media RESTORE_PRIVATE_MEDIA_DIR=/path/to/private-media \
+  scripts/db-restore-rehearsal.sh var/backups/<file>.dump
 ```
 
 Restores into `bukalaris_restore_<time>_<pid>`, prints per-table row counts of
 the restored copy next to the live source database, checks that the Drizzle
 migrations journal exists and that no store-owned row points at a missing
-store, then drops the scratch database (also on failure). Exit code 1 when a
-count differs or a check fails. Counts differ legitimately when the source
+store, asserts every table owner, policy, per-role table/column grant and `SECURITY DEFINER` function against the isolation registry (`scripts/_registry.sh`, T-59) plus the app role's read with and without a store context (`rls_ok`), and verifies that every `media` row exists under `RESTORE_MEDIA_DIR`/`MEDIA_DIR` (`media_refs`) **and** every non-purged `payment_proof` file (`files_purged_at is null`, T-113) exists under `RESTORE_PRIVATE_MEDIA_DIR`/`PRIVATE_MEDIA_DIR` (`private_media_refs`), then drops the scratch database (also on failure). Exit code 1 when a
+count differs or any check fails. Counts differ legitimately when the source
 changed after the dump was taken. A real restore into a live database is a
 separate, approved action (DR-1); this script never writes to the source.
-
-The rehearsal today checks per-table row counts, the migrations journal, store
-orphans and the `tenant_isolation` policy count plus the app role's read with and
-without a store context (`rls_ok`). It does not yet assert grants per role, replay
-erasure records or cover platform-owned tables; T-59 extends it (14 restore
-rules).
+Erasure replay (`order_redaction` / buyer erasure) remains a manual post-restore step until automated (T-43 / PRIV-4).
 
 ### After any real restore (not a rehearsal)
 
@@ -162,7 +176,7 @@ rules).
 
 1. Keep the web application and the worker stopped, or billing and provider-write jobs frozen, until step 4 is done. `billing_control.jobs_frozen` (T-50) freezes subscription billing; for legacy `platform_held` stores only, `payout_control.frozen` (T-37, `/admin/payouts`) freezes legacy payouts, refunds and COD batch apply (a restored dump normally carries `frozen = false`; set `frozen = true` as `bukalaris_owner` before starting if any legacy platform-held funds exist).
 2. Check isolation on the restored database: grants per role and policies against
-   the registry (once T-59 extends the script). The roles must exist before the
+   the registry (`scripts/db-restore-rehearsal.sh` / `scripts/_registry.sh`). The roles must exist before the
    restore.
 3. Replay the erasure and restriction records newer than the dump:
    `order_redaction` replay is not automated yet (T-43), buyer erasure, click
@@ -369,7 +383,7 @@ There is no self-serve form: the profile is requested by hand per seller.
 Cross-link: `docs/DEPLOY-COOLIFY.md` (nothing executed yet). Tick every row
 with a recorded command and result before the first live deploy.
 
-> **Current model notes (D-27 to D-39; implemented locally in T-102..T-117, T-126):** (1) Two root domains: `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`), two zones and wildcard `*.bukalaris.id`. (2) Two media volumes: public `MEDIA_DIR` and private `PRIVATE_MEDIA_DIR` (T-113 buyer proofs). (3) Four sealing rings including `KEYRING_SHIPPING_CREDENTIALS` and `KEYRING_PAYMENT_CREDENTIALS` plus provider origins (`MENGANTAR_*_ORIGIN`, `AUTOLARIS_*_ORIGIN`). (4) AutoLaris has no IP allow-list (owner statement, D-33 item 1; confirm on first sandbox call); Mengantar Partner Secret rotation, Partner egress-IP allow-list, and seller payout freeze apply **only** to legacy `platform_held` stores, not `seller_owned` stores. (5) Production calls on seller keys require a recorded sandbox pass and per-provider production switch (`SA-07` for Mengantar; AutoLaris switch in `payments/seller.ts` T-106, Owner console screen follow-up; ADR-0013 decision 34) plus adviser review of seller terms (T-116) and owner-approved non-draft affiliate terms/notice (D-39 E).
+> **Current model notes (D-27 to D-39; implemented locally in T-102..T-117, T-126):** (1) Two root domains: `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`), two zones and wildcard `*.bukalaris.id`. (2) Two media volumes: public `MEDIA_DIR` and private `PRIVATE_MEDIA_DIR` (T-113 buyer proofs). (3) Four sealing rings including `KEYRING_SHIPPING_CREDENTIALS` and `KEYRING_PAYMENT_CREDENTIALS` plus provider origins (`MENGANTAR_*_ORIGIN`, `AUTOLARIS_*_ORIGIN`). (4) AutoLaris has no IP allow-list (owner statement, D-33 item 1; confirm on first sandbox call); Mengantar Partner Secret rotation, Partner egress-IP allow-list, and seller payout freeze apply **only** to legacy `platform_held` stores, not `seller_owned` stores. (5) Production calls on seller keys require a recorded sandbox pass and per-provider production switch (`SA-07` `/admin/shipping` for Mengantar; `SA-35` `/admin/settings/providers` for AutoLaris, PR #40; ADR-0013 decision 34) plus adviser review of seller terms (T-116) and owner-approved non-draft affiliate terms/notice (D-39 E).
 
 - [ ] `pnpm verify` and `pnpm verify:docker` green at the release commit.
 - [ ] CI workflow executed on the remote at least once; action pins moved from
