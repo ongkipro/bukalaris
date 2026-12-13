@@ -19,6 +19,11 @@ Branch `task/t78-scannable-qris`. Primary requirement PR-4; constraints UX-12, N
 - Mutation check: encoding `payload.trim()` instead of `payload` made `t49.spec.ts:41 [desktop]` fail on the decode assertion (Expected/Received differ); restored, passes.
 - Screenshots: `docs/evidence/t78/` (confirmation and invoice, 320 px and desktop), reviewed by eye: quiet zone visible, caption with total, disclosure for the copy fallback.
 
+## Self-review fixes (2026-12-14)
+
+- `encode()` throws `RangeError` on a payload too long for any QR version (checked: 5 000 characters). The payload comes from the provider, so that would have turned the confirmation, order-status and invoice pages into an error page. Now the image is omitted, the caption says so and the copy fallback opens by default.
+- The SVG path drew one square per dark module; it now draws one sub-path per horizontal run, which keeps the server HTML small for large versions. The decode assertions still pass, so the geometry is unchanged.
+
 ## Not covered
 
 - `/o/<token>` uses the same component, but no E2E places a QRIS order on an own-account AutoLaris store (t106 uses `VABCA`); that render is covered at component level only.

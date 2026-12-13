@@ -27,10 +27,11 @@ test.describe("Seller Admin shell and pages", () => {
     await expect(page.getByText("Toko Ayu · Pemilik")).toBeVisible();
     await evidence(page, info, "70-ui-seller-products");
 
-    // The nav strip scrolls inside the header at 320 px instead of widening the page.
+    // Grouped nav (like the Owner console): both rows wrap, nothing scrolls or clips, the page never overflows at 320 px.
     const strip = nav(page, "Seller");
-    const scrolls = await strip.evaluate((el) => el.scrollWidth > el.clientWidth);
-    expect(scrolls).toBe(info.project.name === "mobile-320");
+    expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(strip.getByRole("link", { name: "Katalog" })).toHaveAttribute("data-group-active", "true");
 
     // Keyboard: on a fresh document the first Tab lands on the skip link; Enter moves focus into <main>.
     // (After the login redirect, React's client navigation keeps the old focus start point, so reload first.)

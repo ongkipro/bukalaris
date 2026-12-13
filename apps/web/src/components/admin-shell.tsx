@@ -10,9 +10,9 @@ export type NavItem = { href: string; label: string; external?: boolean };
 /**
  * Shared operator shell for Seller Admin (`tone="seller"`) and the Owner console (`tone="platform"`, dark header
  * so an operator always knows which console they are in). One layout: skip link → brand + account row →
- * context row (store or platform) + navigation → main. The seller strip scrolls horizontally inside the header
- * on narrow screens; the Owner console passes capability-filtered `groups` (UX-22) whose two rows wrap instead,
- * so nothing is clipped and the page never overflows at 320 CSS px (NFR-3).
+ * context row (store or platform) + navigation → main. Seller Admin and the Owner console pass permission-filtered
+ * `groups` (UX-22) whose two rows wrap, so nothing is clipped and the page never overflows at 320 CSS px (NFR-3).
+ * The flat `nav` strip (affiliate portal) scrolls horizontally inside the header on narrow screens.
  */
 export function AdminShell({
   tone,

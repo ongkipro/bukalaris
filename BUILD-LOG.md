@@ -988,3 +988,10 @@ dummy content.
 - New `apps/web/src/components/qris-code.tsx`: server-rendered SVG QR (`uqr` `encode`, ECC M, 4-module quiet zone, white plate, accessible name with the total, copy fallback in a disclosure) on `/checkout/confirmation`, `/o/<token>` and `/seller/billing` payment panel. Dev deps `jsqr` + `pngjs` for decoding in E2E (`decodeQr` in `e2e/helpers.ts`).
 - Commands: `pnpm lint`, `pnpm typecheck`, `pnpm build` clean; `playwright test e2e/t49.spec.ts e2e/t50.spec.ts` 12/12 (mobile-320 + desktop) on `bukalaris_t78_e2e`; mutation (`payload.trim()`) failed `t49.spec.ts:41` as expected, then restored.
 - Open: no E2E for a QRIS order on an own-account store's `/o/<token>`; real-device scan needs a sandbox payload. Report `docs/tracks/t78-scannable-qris.md`.
+
+## UI/UX review pass and self-review (same branch, 2026-12-13/14)
+
+- Seller Admin nav grouped through `ConsoleNav` (six groups), `StatusBadge` may wrap in narrow table cells, products list price under the title below `sm`, storefront search ids via `useId`, funnel hides step rates above 100%, Owner console log message wraps unbroken strings. Report `docs/tracks/ux-review-2026-12-13.md`.
+- Self-review: `QrisCode` no longer throws on an over-long provider payload (RangeError reproduced with 5 000 characters); SVG path merged into horizontal runs. Members-table change reverted after it broke `accounts.spec.ts:68` at 320 px.
+- Commands: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm map:check` clean; full Playwright 316 passed / 1 failed (reverted cause) / 7 skipped; targeted reruns 51/51 and 18/18 after the fixes.
+- CI for PR #43 did not start: GitHub Actions refused the job for an account billing problem ("recent account payments have failed or your spending limit needs to be increased"). `main` is protected, so the PR cannot merge until the owner fixes billing.

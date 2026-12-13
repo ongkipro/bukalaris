@@ -189,7 +189,8 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
                       <span className="font-medium">{FUNNEL_LABEL[s.event]}</span>
                       <span className="tabular-nums">
                         <span className="font-semibold">{angka(s.count)}</span>
-                        {prev && <span className="text-xs text-muted-foreground"> · {rate(s.count, prev.count)} dari tahap sebelumnya</span>}
+                        {/* A step can outnumber the one before (server-side purchases vs browser views): a rate above 100% means nothing, so none is shown. */}
+                        {prev && s.count <= prev.count && <span className="text-xs text-muted-foreground"> · {rate(s.count, prev.count)} dari tahap sebelumnya</span>}
                       </span>
                     </div>
                     <Bar value={s.count} max={funnelMax} />
