@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { paySubscription, recordSubscriptionInquiry } from "../src/billing/attempts.ts";
 import { billingInvoiceDetail, billingOverview, changePlanDays, changePlanPrice, createInvoiceAsOperator, grantComp, markInvoicePaidBookkeeping, requestCompApproval, requestMarkPaidApproval, requestPlanPriceApproval, setBillingControls, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
-import { ensureSubscriptionInvoice } from "../src/billing/invoices.ts";
+import { ensureSubscriptionInvoice, newReference } from "../src/billing/invoices.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
 import { subscriptionInvoice } from "../src/billing/schema-billing.ts";
 import { effectivePlan } from "../src/billing/plan.ts";
@@ -109,6 +109,41 @@ describe("comp: an audited Rp0 grant with explicit coverage (four-eyes), never r
     const req2 = await requestCompApproval(requester, again);
     await decideApproval(approver, req2.id, "approve");
     expect(await code(grantComp(requester, { ...again, approvalId: req2.id }))).toBe("already_paid");
+  });
+});
+
+describe("T-50 review P3: one live invoice per (store, period) across kinds, and a comp never voids an invoice that is being paid", () => {
+  it("refuses the comp while the period's invoice has a live payment instruction; once that instruction expired the comp voids it", async () => {
+    const s = await billingStore("toko-a");
+    const { requester, approver } = await manager();
+    const p = new FakeAutoLaris();
+    setPaymentAdapter(p);
+    const r = await paySubscription(await s.sellerAt(), { channel: "VABCA" }, providersOf(p));
+    await drain(p);
+    expect((await attemptsOf(r.invoice.id))[0]).toMatchObject({ status: "pending", requestState: "accepted" });
+    const input = { storeId: s.storeId, periodIndex: r.invoice.periodIndex, requestKey: "comp-while-paying", reason: "kompensasi gangguan layanan" };
+    const req = await requestCompApproval(requester, input);
+    await decideApproval(approver, req.id, "approve");
+    expect(await code(grantComp(requester, { ...input, approvalId: req.id }))).toBe("attempt_live");
+    expect((await invoicesOf(s.storeId)).map((i) => [i.kind, i.status])).toEqual([["subscription", "pending"]]); // nothing voided, approval not consumed
+    await admin.execute(sql`alter table subscription_payment_attempt disable trigger subscription_attempt_guard`);
+    try { await admin.execute(sql`update subscription_payment_attempt set expires_at = now() - interval '1 minute' where invoice_id = ${r.invoice.id}`); }
+    finally { await admin.execute(sql`alter table subscription_payment_attempt enable trigger subscription_attempt_guard`); }
+    await grantComp(requester, { ...input, approvalId: req.id });
+    expect((await invoicesOf(s.storeId)).map((i) => [i.kind, i.status])).toEqual([["subscription", "void"], ["comp", "paid"]]);
+  });
+
+  it("the database refuses a second live invoice of any kind for a comp'd period", async () => {
+    const s = await billingStore("toko-a");
+    const { requester, approver } = await manager();
+    const input = { storeId: s.storeId, periodIndex: 0, requestKey: "comp-db-unique", reason: "kompensasi gangguan layanan" };
+    const req = await requestCompApproval(requester, input);
+    await decideApproval(approver, req.id, "approve");
+    const comp = await grantComp(requester, { ...input, approvalId: req.id });
+    const planId = (await platform.execute(sql`select id from subscription_plan limit 1`))[0]!.id as number;
+    const err = await admin.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, kind, status, plan_id, dpp_idr, total_idr, due_at, source, created_by)
+      values (${s.storeId}, ${newReference(new Date())}, 0, ${comp.periodStart}, ${comp.periodEnd}, 'subscription', 'pending', ${planId}, 175000, 175000, now(), 'cron', 'raw')`).then(() => "allowed", (e: { cause?: { code?: string; constraint_name?: string } }) => `${e.cause?.code}:${e.cause?.constraint_name}`);
+    expect(err).toBe("23505:subscription_invoice_period_uq");
   });
 });
 

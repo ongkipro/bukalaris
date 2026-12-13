@@ -986,4 +986,18 @@ dummy content.
 
 - T-46 review P3: `removeProductMedia` maps the `promo_hub_banner_fk` violation to `DomainError("media_in_use")`. T-68 review: transition event and audit rows store a digest and length of the resolution note, not its text.
 - Commands: `pnpm lint`, `pnpm typecheck`, `pnpm build` clean; Vitest `t46-promotions`, `t68-issues`, `content` 97/97 on `bukalaris_hb1_test`; Playwright `t68`, `t46` 10/10; mutation check: both named tests failed with the fix removed, passed after restore.
-- Stopped here for the owner's self-review request; T-50 (unique index across kinds), T-70 (reserved-slug check), T-62 (`shipping.margin` four-eyes), T-10 (enum, 480 px) not started.
+- Continued after the self-review (owner: "commit push dan kerjakan rekomendasimu selanjutnya"):
+  - T-50: `subscription_invoice_period_uq` (one non-void invoice per store and period, any kind) replaces the two per-kind indexes; `grantComp` refuses `attempt_live`; a comp'd period counts as covered in `ensureSubscriptionInvoice`.
+  - T-70: CHECK `store_slug_not_reserved_chk` from `RESERVED_HOST_LABEL_LIST` (migration `0030_t50_t70_review.sql`, generated, no hand-written section).
+  - T-62: `shipping.margin` four-eyes found already enforced; recorded only. T-47 closed (no deferred item).
+  - T-10: OpenAPI theme enum aligned; Playwright `mobile-480` project and `theme-mobile.spec.ts`.
+- Commands: `pnpm lint`, `pnpm typecheck`, `pnpm migrations:check` (31 entries), `pnpm build` clean; Vitest `t50-console`, `t50-invoices`, `t50-payments`, `t70-reserved-slug`, `host`, `rls-contract`, `shipping` 143/143 after two test-fixture fixes of my own; Playwright `theme-mobile`, `purchase`, `t50`, `content`, `t46`, `t68` 33/33 (mobile-320, mobile-480, desktop).
+- Mutation checks: removing the `grantComp` live-attempt refusal failed the named T-50 test; narrowing the new index to `kind = 'comp'` failed the DB-uniqueness test; dropping the slug CHECK failed both T-70 tests; all restored, 19/19.
+- Independent review (separate agent, read-only): no blocker.
+  - W1, a comp racing a seller payment: an attempt to lock the subscription row from the seller path failed, because `bukalaris_app` has no UPDATE privilege (28 tests went red), so I reverted it. The worker already refuses to submit for a non-pending invoice; the remaining window is recorded as D-40 item 1.
+  - W2 fixed: the theme spec now asserts `[data-theme="mobile"]`.
+  - W3 handled by running the full E2E suite (below).
+  - N1 fixed: the spec restores the original theme. N2 fixed: a reserved-slug INSERT case was added. N3 recorded as D-40 item 2. N4 (the operator gets no message when the result is `covered`) is left as is.
+  - Re-run: 53/53 Vitest.
+- Full `playwright test` on `bukalaris_hb1_e2e` after the review fixes (all projects, incl. the new `mobile-480`): 322 passed, 7 skipped, 0 failed (33.3 min); lint and typecheck clean.
+- Migration 0030 on populated copies: `bukalaris` dev (6 stores, schema before 0013: applied 0013..0030 cleanly), `bukalaris_uxr` demo (6 stores, at 0029), `bukalaris_t78_e2e` after a full E2E run (4 stores, 3 invoices, at 0029): all `migrations applied`, row counts unchanged.

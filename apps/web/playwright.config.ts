@@ -77,6 +77,8 @@ export default defineConfig({
   },
   projects: [
     { name: "mobile-320", testIgnore: /host-mode/, use: { ...devices["Desktop Chrome"], viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true } },
+    // T-10: the 480 px breakpoint of the `mobile` theme, only for the buyer purchase specs (both themes) to keep the suite short.
+    { name: "mobile-480", testMatch: /(purchase|theme-mobile)\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 480, height: 800 }, isMobile: true, hasTouch: true } },
     { name: "desktop", testIgnore: /host-mode/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // T-70: exact-host dispatch and per-surface sessions, against a second server whose per-surface origins are
     // `<surface>.localhost:<HOST_PORT>` (Chrome resolves *.localhost to loopback). One viewport is enough: no layout is asserted.

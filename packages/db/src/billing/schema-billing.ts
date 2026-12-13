@@ -66,10 +66,10 @@ export const subscriptionInvoice = pgTable("subscription_invoice", {
   compRequestKey: text("comp_request_key"),
 }, (t) => [
   unique("subscription_invoice_store_id_uq").on(t.storeId, t.id),
-  uniqueIndex("subscription_invoice_period_index_uq").on(t.storeId, t.periodIndex).where(sql`${t.kind} = 'subscription' and ${t.status} <> 'void'`),
+  // T-50 review: one live invoice per (store, period) whatever its kind, so a comp and a subscription invoice can never both stand for one period.
+  uniqueIndex("subscription_invoice_period_uq").on(t.storeId, t.periodIndex).where(sql`${t.status} <> 'void'`),
   uniqueIndex("subscription_invoice_period_dates_uq").on(t.storeId, t.periodStart, t.periodEnd).where(sql`${t.kind} = 'subscription' and ${t.status} <> 'void'`),
   uniqueIndex("subscription_invoice_pending_uq").on(t.storeId, t.periodStart, t.periodEnd).where(sql`${t.status} = 'pending'`),
-  uniqueIndex("subscription_invoice_comp_period_uq").on(t.storeId, t.periodIndex).where(sql`${t.kind} = 'comp' and ${t.status} <> 'void'`),
   uniqueIndex("subscription_invoice_comp_key_uq").on(t.compRequestKey).where(sql`${t.kind} = 'comp'`),
   index("subscription_invoice_store_idx").on(t.storeId, t.periodIndex),
   foreignKey({ name: "subscription_invoice_policy_fk", columns: [t.taxPolicyVersionId, t.taxTypeCode, t.taxCategoryCode], foreignColumns: [taxPolicyVersion.id, taxPolicyVersion.taxTypeCode, taxPolicyVersion.categoryCode] }),

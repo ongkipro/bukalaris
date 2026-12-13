@@ -24,9 +24,8 @@ route specification.
 | `/session` | `getSession` | Not implemented; seller context comes from `sellerContext` inside the app |
 | Operational handlers (not in OpenAPI) | — | `GET /api/health`, `GET /api/ready`, `POST /api/signals`, `GET/POST /api/auth/*` (Better Auth, with `GET /api/auth/csrf-token`), media `GET /s/{store}/media/{id}` and `GET /seller/products/{id}/media/{mediaId}`, catalog feeds `GET /feeds/{token}/meta.csv` and `google.xml`, buyer-data export `GET /seller/privacy/export`, AutoLaris callback `POST /api/payments/autolaris/callback`, Mengantar store webhook `POST /api/shipping/mengantar/webhook?h={webhookId}` (T-115, `HTTP-26`), bank-transfer payment-proof downloads `GET /o/{token}/proof/{proofId}/{n}` (`HTTP-34`, buyer) and `GET /seller/orders/{id}/proof/{proofId}/{n}` (`HTTP-35`, seller finance role; T-113), issue export `GET /admin/issues/export`, referral link `GET /r/{token}`, abandoned-checkout resume `GET /checkout/r/{token}` and the internal WWW redirect `/api/internal/www-redirect` (ARCH-5 HTTP-01..HTTP-04, HTTP-13 to HTTP-17, HTTP-23, HTTP-26, HTTP-27, HTTP-32 to HTTP-35; list re-checked 2026-12-01) |
 
-Known drift to fix in `openapi.yaml` (owner: channels/catalog tracks): the
-`Theme` enum is `responsive` | `mobile` in code versus `mobile-480` in the
-contract (docs/tracks/content.md). The earlier `catalog_id` drift is fixed: the
+The `Theme` enum is `responsive` | `mobile` in code and in `openapi.yaml`
+(the old `mobile-480` spelling was aligned on 2026-12-14, T-10). The earlier `catalog_id` drift is fixed: the
 `PublicProductSummary`, `PublicProduct` and `PublicVariant` schemas carry
 `catalog_id`, and the `getStorefrontProduct` note names the catalog id (checked
 2026-11-16).
