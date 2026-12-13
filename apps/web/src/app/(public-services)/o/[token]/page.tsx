@@ -6,6 +6,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { BANKS, refundReasonLabel, refundStatusLabel } from "@/lib/finance";
 import { rupiah, tanggalIso } from "@/lib/format";
 import { CopyButton } from "@/components/copy-button";
+import { QrisCode } from "@/components/qris-code";
 import { BUYER_STATUS_LABEL, buyerBankTransfer, buyerOrderMoneyForLink, buyerOrderPayment, db, getOrderForLink, getRefundForLink, getShipmentForLink, providerStatusLabel, resolveBuyerOrder, resolveOrderDigitalGrants, SHIPMENT_STATUS_LABEL, shipmentTimeline } from "@bukalaris/db";
 import { clientIp, servesStore } from "@/lib/storefront";
 import { notFound } from "next/navigation";
@@ -231,7 +232,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
               {p.instruction.paymentCode && <p>Kode pembayaran: <strong className="select-all font-mono">{p.instruction.paymentCode}</strong></p>}
               {p.instruction.url && <p><a href={p.instruction.url} rel="noopener noreferrer" className="inline-flex min-h-6 items-center underline underline-offset-4">Buka halaman pembayaran</a></p>}
               {p.instruction.qr && (
-                <label className="grid gap-1"><span>Kode QR (isi QRIS apa adanya)</span><textarea readOnly rows={3} defaultValue={p.instruction.qr} className="w-full rounded-md border bg-muted/40 p-2 font-mono text-xs" /></label>
+                <QrisCode payload={p.instruction.qr} totalIdr={p.totalIdr} testId="order-status-qr" />
               )}
               <p className="text-xs text-muted-foreground">Bayar sebelum {dt.format(p.expiresAt)} WIB.</p>
             </div>

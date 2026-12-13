@@ -4,7 +4,7 @@ Each task's Status line owns its scoped delivery state; Done locally or delivere
 
 Naming and ids: "Super Admin" and "Bos" in older task text mean the Owner console (`owner.bukalaris.com`, ADR-0011) and "Tenant Admin" means Seller Admin. Review ids from `docs/reviews/2026-10-27-code-vs-spec-gap-report.md` are written `CRMON-nn`, `CRSEC-nn`, `CRUXR-nn` and `CRDAT-nn` so they never collide with spec ids (`SEC-n`, `DATA-n`). Status and phase words follow the legend in the README. A `Dependencies:` line lists task ids only; explanations go in a `Notes:` line.
 
-## Open-task index (2026-12-03)
+## Open-task index (2026-12-13)
 
 A reading aid. Each task block below owns its own status and text; when the two disagree, the block wins and this index is corrected. Tasks that are Done are not listed. Task blocks stay in the order they were written, so search for `### T-<number>`.
 
@@ -18,8 +18,8 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74 |
-| Planned product work | T-44 (taxonomy), T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; re-scope first), T-69 (Update Log, optional), T-78 (scannable QRIS) |
-| Planned runtime and release work | T-79 |
+| Planned product work | T-44 (taxonomy), T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; re-scope first), T-69 (Update Log, optional) |
+| Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
 | Gated on a product, finance, security or integration decision | T-88, T-89, T-90, T-91, T-92, T-93, T-94 |
 | Decided in direction, provider still open | T-15 (custom domains: target `cname.bukalaris.id` decided by D-28, subdomain only by D-31; provider and lifecycle open, Q-8) |
 
@@ -1302,7 +1302,7 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
   - Added `_provenance` metadata (`kind: "captured"`, `capturedAt: "2026-10-06"`, `environment: "mengantar-production"`, sanitized `source`) to all 5 fixtures under `packages/db/test/fixtures/mengantar/`, stripped `_provenance` in `shipping.test.ts`, and enforced provenance + secret scanning via `packages/db/test/t77-fixture-provenance.test.ts` (broken temp copy flagged all 6 injected violations including unmarked JSON and quoted JSON secrets).
 
 ### T-78 — Scannable QRIS instruction on checkout confirmation and subscription payment
-- Status: Planned (portfolio scan 2026-11-01, G4)
+- Status: Done locally 2026-12-13 (`task/t78-scannable-qris`; report `docs/tracks/t78-scannable-qris.md`) — server-rendered SVG QR (`apps/web/src/components/qris-code.tsx`, `uqr`) on SF-08, `/o/<token>` and the subscription payment panel; Playwright `t49`/`t50` 12/12 at 320 px and desktop decode the rendered image back to the stored payload and match the total; mutation check failed as expected. Real-device scan needs a sandbox payload (provider fact).
 - Direction change 2026-11-15 (documents only): the QRIS instruction of a buyer order comes from the store's own AutoLaris account (T-106); the subscription part is unchanged.
 - Primary requirement: PR-4
 - Constraints: UX-12 (QRIS instruction contract), NFR-3, BILL-2, BILL-7, UI-10
@@ -1310,7 +1310,7 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
 - Done when: SF-08 and the seller subscription payment panel render the QRIS payload as a server-generated QR image (no client script, payload never interpreted as markup) with a quiet zone, an accessible name with the amount, the total including the admin fee, the WIB expiry and a copy fallback; Playwright at 320 px and 1366 px decodes the rendered image back to the stored payload and checks the visible total equals `payment_attempt.total_idr` (`pnpm --filter @bukalaris/web e2e`), observed results recorded. A new dependency, if any, is justified per `native-first` in the track report.
 
 ### T-79 — Off-box monitoring, backup health and deploy proof before the pilot
-- Status: Planned (portfolio scan 2026-11-01, G5 to G7); needs hosting (D-23) before its production half can run
+- Status: Partial — local half merged 2026-12-13 (PR #42, report `docs/tracks/t79-local-ops.md`): probe, backup age health and pruning, private-media restore rehearsal. Production half needs hosting (D-23); its RUNBOOK rows stay unticked
 - Direction change 2026-11-15 (documents only): production now needs two DNS zones and two wildcard certificates (ADR-0014, T-102) and a private file store with backup for proof-of-transfer images (ADR-0013 decision 39, T-113). No AutoLaris egress allow-list step exists (D-33).
 - Primary requirement: PR-14
 - Constraints: DR-1, DR-2, OBS-6, DEL-1, D-19, D-23

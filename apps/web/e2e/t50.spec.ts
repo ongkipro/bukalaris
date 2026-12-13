@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, login, test } from "./helpers";
+import { decodeQr, evidence, login, test } from "./helpers";
 
 // T-50 (platform subscription billing, seller access policy, Owner console billing) against the FAKE AutoLaris adapter. The worker (second Playwright
 // webServer) creates the payment instruction. Database facts and time travel use the superuser URL of the disposable e2e database, never the app under test.
@@ -111,6 +111,8 @@ test("seller billing: trial status and plan, a double Pay gives one invoice and 
   // The worker stores the instruction; the page never polls, so reload until it is there. The QR payload reaches the page byte for byte.
   await expect.poll(async () => { await page.goto(invoiceUrl); return page.getByTestId("billing-instruction").count(); }, { timeout: 20_000, intervals: [500, 1000] }).toBe(1);
   await expect(page.getByTestId("billing-qr")).toHaveValue("000201010212\n  QRIS-BYTES-UNCHANGED-6304ABCD ");
+  expect(await decodeQr(page.getByTestId("billing-qr-image"))).toBe("000201010212\n  QRIS-BYTES-UNCHANGED-6304ABCD "); // T-78: scannable, same bytes
+  await expect(page.getByTestId("billing-qr-image")).toHaveAccessibleName(/Kode QRIS untuk membayar Rp\s?175\.000/);
   await expect(page.getByTestId("billing-attempt-status")).toHaveText("Menunggu pembayaran");
   const a = q<{ channel_code: string; owner_kind: string; request_state: string; status: string; total_idr: string }[]>(`select * from subscription_payment_attempt where store_id = ${storeId}`)[0]!;
   expect(a).toMatchObject({ channel_code: "QRIS", owner_kind: "subscription_invoice", request_state: "accepted", status: "pending", total_idr: "175000" });

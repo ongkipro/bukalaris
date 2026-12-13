@@ -982,6 +982,23 @@ dummy content.
   - Extended `apps/web/src/app/(operator)/admin/settings/providers/{page.tsx,actions.ts}` with capability-gated (`providers.manage`, added to `LOCAL_SEED_OPERATOR_CAPABILITIES`) controls over existing `packages/db/src/payments/seller.ts` services: locked payment channels, append-only versioned fee-rate schedule (strict integer/decimal validation, omitted channels carried forward), AutoLaris sandbox pass recording, and four-eyes `providers.production_on` switch (ON via `SA-28` `/admin/approvals`, OFF single-operator with `ConfirmSubmit`).
   - Local verification: `map:check` 19/19, `lint`, `typecheck`, Vitest (`t62-routes`, `t62-console`, `t106-autolaris-seller-key`) 46/46, `build` 0 warnings, Playwright `e2e/t106-console.spec.ts` (4/4 across `mobile-320` + `desktop`) + `t62.spec.ts` + `capabilities.spec.ts`, visual review of 6 rendered PNGs (`docs/evidence/m1/*t106-console*.png`). Independent R3 review (4 Warnings + 4 Nits fixed) → **PASS**. CI run `47040908748` **first-try GREEN** (`verify` 46m52s, `image` 2m7s). Track report: `docs/tracks/t106-console-autolaris.md`.
 
+## T-78 — scannable QRIS instruction (task/t78-scannable-qris, 2026-12-13)
+
+- Merged first: #42 T-79 local half (`c982e18`, CI `verify` + `image` green); T-79 recorded Partial (production half needs hosting).
+- New `apps/web/src/components/qris-code.tsx`: server-rendered SVG QR (`uqr` `encode`, ECC M, 4-module quiet zone, white plate, accessible name with the total, copy fallback in a disclosure) on `/checkout/confirmation`, `/o/<token>` and `/seller/billing` payment panel. Dev deps `jsqr` + `pngjs` for decoding in E2E (`decodeQr` in `e2e/helpers.ts`).
+- Commands: `pnpm lint`, `pnpm typecheck`, `pnpm build` clean; `playwright test e2e/t49.spec.ts e2e/t50.spec.ts` 12/12 (mobile-320 + desktop) on `bukalaris_t78_e2e`; mutation (`payload.trim()`) failed `t49.spec.ts:41` as expected, then restored.
+- Open: no E2E for a QRIS order on an own-account store's `/o/<token>`; real-device scan needs a sandbox payload. Report `docs/tracks/t78-scannable-qris.md`.
+
+## UI/UX review pass and self-review (same branch, 2026-12-13/14)
+
+- Seller Admin nav grouped through `ConsoleNav` (six groups), `StatusBadge` may wrap in narrow table cells, products list price under the title below `sm`, storefront search ids via `useId`, funnel hides step rates above 100%, Owner console log message wraps unbroken strings. Report `docs/tracks/ux-review-2026-12-13.md`.
+- Self-review: `QrisCode` no longer throws on an over-long provider payload (RangeError reproduced with 5 000 characters); SVG path merged into horizontal runs. Members-table change reverted after it broke `accounts.spec.ts:68` at 320 px.
+- Commands: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm map:check` clean; full Playwright 316 passed / 1 failed (reverted cause) / 7 skipped; targeted reruns 51/51 and 18/18 after the fixes.
+- CI for PR #43 did not start: GitHub Actions refused the job for an account billing problem ("recent account payments have failed or your spending limit needs to be increased"). `main` is protected, so the PR cannot merge until the owner fixes billing.
+- CI run 49146847170 (first real run after the repo went public): 312 passed, 3 failed on mobile-320.
+  - `dashboard.spec.ts:26` and `t45.spec.ts:110` failed on a 4 px horizontal overflow. The cause is the seller context row: for an account with two stores (owner-b after `content.spec` creates "Toko Baru"), the store name, the new "Lihat toko" link and the switcher form share one non-wrapping row, and the runner's wider fallback font pushes it past 320 px. Locally it fits, so it was reproduced at 296 px with a temporary spec (an extra owner-b membership): without the fix 22 px overflow (the switcher form); with the fix 0. Fix: the context row in `admin-shell.tsx` wraps (`flex-wrap`), and the store name gets `min-w-0`. The temporary spec was removed, because the extra membership would break the isolation specs.
+  - `t104.spec.ts:43` timed out after 5 s waiting on the Mengantar key save. The trace shows that POST never answered. This spec and the payments page are untouched by this branch, so it is treated as a CI flake and re-run.
+
 ## Hardening batch 1 (task/hardening-batch1, 2026-12-14)
 
 - T-46 review P3: `removeProductMedia` maps the `promo_hub_banner_fk` violation to `DomainError("media_in_use")`. T-68 review: transition event and audit rows store a digest and length of the resolution note, not its text.
