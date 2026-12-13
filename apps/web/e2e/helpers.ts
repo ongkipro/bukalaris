@@ -3,6 +3,8 @@ import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import jsQR from "jsqr";
+import { PNG } from "pngjs";
 import postgres from "postgres";
 
 /**
@@ -51,6 +53,12 @@ export const test = base.extend<{ _isolateLoopbackIpLimits: void }, { _limitSql:
 // Playwright runs from apps/web (pnpm e2e).
 const dir = resolve(process.cwd(), "../../docs/evidence/m1") + "/";
 mkdirSync(dir, { recursive: true });
+
+/** T-78: decode the rendered QR image (an element screenshot, as a phone camera sees it) back to its payload; null when unreadable. */
+export async function decodeQr(image: Locator): Promise<string | null> {
+  const png = PNG.sync.read(await image.screenshot());
+  return jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data ?? null;
+}
 
 export const DEV_PASSWORD = "bukalaris-dev-123";
 
