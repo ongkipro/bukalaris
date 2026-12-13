@@ -133,25 +133,24 @@ authorization. Never restore production personal data into an unsecured test env
    3. Freeze before unfreezing: after any restore to a point before the present, keep payout, billing and provider-write jobs frozen. Reconcile every `requested`, `processing` and `paid` payout (seller and affiliate), subscription invoice and refund against bank and provider evidence; a payout that shows `requested` but whose transfer happened must not be paid again. Only then unfreeze.
    4. The rehearsal (`scripts/db-restore-rehearsal.sh`) records: row counts, `rls_ok=yes`, orphan check, **grants asserted per role** (expected grant list for each of the three roles and the NOLOGIN roles equals the registry), erasure replay counts (records replayed equals records expected) and a count per table class of the registry (platform-owned tables included, not only store-owned ones). T-59 extends the script and the `verify:docker` policy count together with the role SQL.
 3. **Secrets and keys backup:** secrets live only in the secret store. Keep an offline encrypted copy of the three database passwords, every key id still referenced by a sealed credential (`INTEGRATION_TOKEN_KEY` key ring and its purpose-separated siblings), the per-surface session secrets, the Mengantar partner and webhook secrets and the backup encryption key. Two named people hold the access, and the copy is rehearsed: restore a dump on a clean host with only that set and confirm that one sealed credential decrypts. Losing a sealing key without a copy makes the sealed credentials of that key id unrecoverable; sellers and the platform then re-enter them.
-4. **Off-box HTTP readiness and smoke probe (`scripts/bukalaris-probe.sh`, planned: the script does not exist yet, T-79):**
-   - Until T-70 (path mode, one host): `/api/health` (200), `/api/ready` (200 when one bounded `select 1` succeeds; the role proof joins it with SEC-25, T-76), `/login` (200), `/admin` (redirects unauthenticated/non-MFA to login) and a known demo store `/s/<slug>` (200).
-   - After T-70 (host mode) the probe is host-aware and is the one defined by OBS-6 in 16-OBSERVABILITY-RATE-LIMITING: `/` on the apex, `/login` on the Owner console, Seller Admin, Affiliate and Buyer hosts, `/` on the Update Log host and on a sample storefront, `/api/health` and `/api/ready` on every routed host, an assertion that `/checkout` and a foreign-surface prefix (and `/admin` on the apex) are 404 on the Owner console, Seller Admin and apex hosts (the retirement rule, 08 DOM-5), and the TLS expiry of every host certificate including the `*.affiliate` one. Post-deploy verification must run this probe before a release is marked verified.
+4. **Off-box HTTP readiness and smoke probe (`scripts/bukalaris-probe.sh`, implemented locally in T-79; off-box schedule and alert sink stay gated on hosting):**
+   - Path mode (`--mode path`, one host): `/api/health` (200), `/api/ready` (200 when one bounded `select 1` and the SEC-25 role proof pass, T-76), `/login` (200), `/admin` (302/307 redirect to `/login`) and a sample storefront `/s/<slug>` (200; pass `--store-slug ""` on an unseeded scratch DB). Supports `--polls 2` for two consecutive post-deploy passes.
+   - Host mode (`--mode host`, OBS-6 in 16-OBSERVABILITY-RATE-LIMITING and two roots of ADR-0014): `/` on the platform apex, `/login` on the Owner console, Seller Admin and Affiliate hosts (plus Owner `/` redirecting to `/login`), `/` on a sample storefront (`<slug>.<store-root>`), `/api/health` and `/api/ready` on every routed host including `checkout.<platform-root>`, retirement 404 assertions (`/admin`, `/checkout`, foreign prefixes per 08 DOM-5; `/checkout` stays open on store hosts per T-103), optional `--check-buyer` (T-58) and `--check-logs` (T-69) once those deferred surfaces ship, and HTTPS TLS certificate trust + expiry (`--min-tls-days`, plus `--extra-tls-hosts` for custom domains; `*.affiliate` remains deferred with T-55). Post-deploy verification must run this probe before a release is marked verified.
 
 ### Monitoring and backup lessons adopted from the portfolio scan (2026-11, G5; task T-79)
 
-Each item is a requirement for the pilot, not an implemented control.
+Local tooling is implemented in `scripts/bukalaris-probe.sh`, `scripts/db-backup-health.sh` (and age-based pruning in `scripts/db-backup.sh`) and `scripts/db-restore-rehearsal.sh` (`MEDIA_DIR` + `PRIVATE_MEDIA_DIR`); every live-host item below remains gated on hosting.
 
-- **Alarm off the box.** The probe above runs on infrastructure that does not share the VPS, its
+- **Alarm off the box.** The probe above (`scripts/bukalaris-probe.sh`, self-contained Bash + `curl` + `openssl`) runs on infrastructure that does not share the VPS, its
   provider account or its billing; every alert names a recipient and where they will see it.
   TokoΦ lost 70 hours to a provider suspension that every on-box signal missed.
 - **Hosting balance.** A low-balance or suspension warning from the hosting provider is an alert,
   not an e-mail nobody reads.
-- **Backup health by age, not by count.** The backup job is unhealthy when the newest local dump is
-  older than two schedule intervals or the last offsite upload failed; retention prunes by age
-  (a count-based keep-N shrank one week to six hours when every deploy restarted the job).
+- **Backup health by age, not by count.** `scripts/db-backup-health.sh` marks the backup job unhealthy (exit 1) when the newest local dump is missing, 0 bytes,
+  older than two schedule intervals (`--interval-seconds`, default 3600 → 7200 s) or when the last offsite upload status file records failure or staleness; retention prunes strictly by age (`scripts/db-backup-health.sh --prune`, called by `scripts/db-backup.sh`, default 14 days, never deleting the newest dump — a count-based keep-N shrank one week to six hours when every deploy restarted the job).
 - **Offsite copy is independent.** Separate credentials from the server, copy rather than a
-  mirror that propagates deletes, and the media volume (`/data/media`) is part of the restore
-  rehearsal, because a database dump alone does not restore product images.
+  mirror that propagates deletes, and both media volumes (`/data/media` and `PRIVATE_MEDIA_DIR` for buyer proofs) are part of the restore
+  rehearsal (`scripts/db-restore-rehearsal.sh`), because a database dump alone does not restore product or payment-proof images.
 - **The deployment platform itself.** Coolify's own database and configuration are on the backup
   list, so the deployment can be rebuilt without them being recreated by hand.
 - **Provider allow-lists.** After any origin move, a non-mutating Mengantar and AutoLaris call proves

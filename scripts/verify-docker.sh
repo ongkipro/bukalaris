@@ -61,7 +61,12 @@ registry_diff=$(registry_problems "$db")
 [ -z "$registry_diff" ] || printf 'registry differences in %s:\n%s\n' "$db" "$registry_diff" >&2
 log "migrated $db: $tables public tables, $policies/$want_policies policies (registry), $(printf '%s' "$registry_diff" | grep -c . || true) registry differences"
 
-publish=(); [ -n "${VERIFY_PORT:-}" ] && publish=(-p "127.0.0.1:$VERIFY_PORT:3000")
+if [ -n "${VERIFY_PORT:-}" ]; then
+  publish=(-p "127.0.0.1:$VERIFY_PORT:3000")
+else
+  # Ephemeral loopback port so bukalaris-probe.sh runs from the host without colliding across worktrees.
+  publish=(-p "127.0.0.1::3000")
+fi
 docker run -d --name "$ctr" --network "$DB_NETWORK" "${publish[@]}" \
   -v "$vol:/data/media" \
   -e DATABASE_URL="$app_url" -e PLATFORM_DATABASE_URL="$platform_url" -e BETTER_AUTH_URL="http://localhost:${VERIFY_PORT:-3000}" -e MAIL_MODE=local \
@@ -69,10 +74,15 @@ docker run -d --name "$ctr" --network "$DB_NETWORK" "${publish[@]}" \
   --health-interval=2s --health-retries=5 --health-start-period=5s \
   "bukalaris-web:$tag" >/dev/null
 
-# busybox wget inside the container: no host port needed, works beside other worktrees.
+# busybox wget inside the container for fast startup polling; host-side bukalaris-probe.sh uses the ephemeral loopback port.
 http() { docker exec "$ctr" wget -qS -O /dev/null "http://127.0.0.1:3000$1" 2>&1 | awk 'NR==1{print $2}' || true; } # wget exits 1 on 4xx
 for _ in $(seq 1 30); do [ "$(http /api/health)" = 200 ] && break; sleep 1; done
 health="$(http /api/health)"; ready="$(http /api/ready)"; nope="$(http /s/nope)"; login="$(http /login)"
+probe_port="$(docker port "$ctr" 3000/tcp 2>/dev/null | sed -n '1s/.*://p' || true)"
+probe_ok=NO; probe_out=""
+if [ -n "$probe_port" ]; then
+  probe_out="$(bash "$ROOT/scripts/bukalaris-probe.sh" --mode path --base-url "http://127.0.0.1:$probe_port" --store-slug "" --polls 2 --poll-delay 0 2>&1)" && probe_ok=yes || probe_ok=NO
+fi
 for _ in $(seq 1 30); do
   hc="$(docker inspect -f '{{.State.Health.Status}}' "$ctr")"; [ "$hc" = healthy ] && break; sleep 1
 done
@@ -80,9 +90,9 @@ user="$(docker exec "$ctr" id -un)"
 media="$(docker exec "$ctr" sh -c 'echo ok > "$MEDIA_DIR/.write-test" && rm "$MEDIA_DIR/.write-test" && echo writable' 2>&1 || true)"
 t2=$(now_ms)
 
-echo "verify:docker health=$health ready=$ready s_nope=$nope login=$login healthcheck=$hc user=$user media=$media policies=$policies/$want_policies total_ms=$((t2 - t0))"
-[ "$health" = 200 ] && [ "$ready" = 200 ] && [ "$nope" = 404 ] && [ "$login" = 200 ] && [ "$hc" = healthy ] && [ "$user" = app ] && [ "$media" = writable ] && [ "$policies" = "$want_policies" ] && [ -z "$registry_diff" ] ||
-  { docker logs "$ctr" | tail -40 >&2; die "image smoke test failed"; }
+echo "verify:docker health=$health ready=$ready s_nope=$nope login=$login probe=$probe_ok healthcheck=$hc user=$user media=$media policies=$policies/$want_policies total_ms=$((t2 - t0))"
+[ "$health" = 200 ] && [ "$ready" = 200 ] && [ "$nope" = 404 ] && [ "$login" = 200 ] && [ "$probe_ok" = yes ] && [ "$hc" = healthy ] && [ "$user" = app ] && [ "$media" = writable ] && [ "$policies" = "$want_policies" ] && [ -z "$registry_diff" ] ||
+  { [ -n "$probe_out" ] && printf '%s\n' "$probe_out" >&2; docker logs "$ctr" 2>&1 | tail -40 >&2; die "image smoke test failed"; }
 
 # ---------------------------------------------------------------------------------------------------
 # T-84: worker and cleanup from the built migrate image, as bukalaris_platform, on the scratch database.

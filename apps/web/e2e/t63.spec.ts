@@ -68,15 +68,21 @@ test("search: e-mail in any case or spacing and the internal id reach the same m
   await expect(page.getByRole("heading", { name: "Cari akun", level: 1 })).toBeVisible();
   // Keyboard only: focus the field, type, Enter.
   const field = page.getByLabel("Email, nomor ponsel atau ID akun");
+  const submit = page.getByRole("button", { name: "Cari" });
   const masked = `s***@b***.local`;
   const searches = () => Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'account.search' and outcome = 'allowed'`)[0]!.n);
   let done = searches();
   for (const variant of [target, target.toUpperCase(), `  ${target.slice(0, 5)} ${target.slice(5)} `, userId]) {
+    await expect(submit).toBeEnabled({ timeout: 20_000 });
     await field.focus();
     await field.fill(variant);
-    await page.keyboard.press("Enter");
+    await expect(field).toHaveValue(variant);
+    await field.press("Enter");
     await expect.poll(searches, { timeout: 20_000 }).toBe(done + 1); // this variant really ran (not a stale result on screen)
     done += 1;
+    // Wait for React's form action transition (pending state + automatic form reset) to settle before reading the UI or submitting the next variant;
+    // pressing Enter while SubmitButton is still disabled silently drops implicit form submission.
+    await expect(submit).toBeEnabled({ timeout: 20_000 });
     const hit = page.getByTestId("hit");
     await expect(hit).toHaveCount(1, { timeout: 20_000 });
     await expect(hit).toContainText(masked);
@@ -95,8 +101,11 @@ test("search: e-mail in any case or spacing and the internal id reach the same m
   expect(audit.length).toBeGreaterThanOrEqual(4);
   expect(JSON.stringify(audit)).not.toContain(target.split("@")[0]);
   // Staff identities never appear.
+  await expect(submit).toBeEnabled({ timeout: 20_000 });
+  await field.focus();
   await field.fill(staff);
-  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue(staff);
+  await field.press("Enter");
   await expect(page.getByText("Tidak ada akun yang cocok")).toBeVisible({ timeout: 20_000 });
 });
 
