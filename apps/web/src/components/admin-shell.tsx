@@ -73,7 +73,7 @@ export function AdminShell({
           </div>
           {(hasNav || context) && (
             <div className="flex flex-col md:flex-row md:items-start md:gap-6">
-              {context && <div className={cn("flex items-center gap-2 py-1.5 text-sm md:order-last md:ml-auto md:py-0.5", platform && "opacity-90")}>{context}</div>}
+              {context && <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 text-sm md:order-last md:ml-auto md:py-0.5", platform && "opacity-90")}>{context}</div>}
               {groups && groups.length > 0 && <ConsoleNav groups={groups} label={navLabel ?? "Owner console"} />}
               {items.length > 0 && (
                 <nav aria-label={navLabel ?? (platform ? "Owner console" : "Seller")} className="relative -mx-4 flex min-w-0 gap-x-4 overflow-x-auto px-4 [scrollbar-width:none] md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden">

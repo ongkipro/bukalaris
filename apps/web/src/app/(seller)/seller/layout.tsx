@@ -68,7 +68,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
         ctx.ok && (
           <>
             {/* Persistent store scope (UI-7): name + role; the switcher only when the account has several stores. */}
-            <span className="truncate text-muted-foreground">
+            <span className="min-w-0 truncate text-muted-foreground">
               {ctx.scope.storeName} · {roleLabel[ctx.scope.role]}
             </span>
             <a href={`/s/${ctx.scope.storeSlug}`} className="inline-flex min-h-6 shrink-0 items-center text-sm underline underline-offset-4">Lihat toko</a>
