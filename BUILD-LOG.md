@@ -981,3 +981,9 @@ dummy content.
 - #40 T-106 follow-up — Owner console AutoLaris controls UI on `SA-35` (`/admin/settings/providers`), squash-merged as `d6b61d9`:
   - Extended `apps/web/src/app/(operator)/admin/settings/providers/{page.tsx,actions.ts}` with capability-gated (`providers.manage`, added to `LOCAL_SEED_OPERATOR_CAPABILITIES`) controls over existing `packages/db/src/payments/seller.ts` services: locked payment channels, append-only versioned fee-rate schedule (strict integer/decimal validation, omitted channels carried forward), AutoLaris sandbox pass recording, and four-eyes `providers.production_on` switch (ON via `SA-28` `/admin/approvals`, OFF single-operator with `ConfirmSubmit`).
   - Local verification: `map:check` 19/19, `lint`, `typecheck`, Vitest (`t62-routes`, `t62-console`, `t106-autolaris-seller-key`) 46/46, `build` 0 warnings, Playwright `e2e/t106-console.spec.ts` (4/4 across `mobile-320` + `desktop`) + `t62.spec.ts` + `capabilities.spec.ts`, visual review of 6 rendered PNGs (`docs/evidence/m1/*t106-console*.png`). Independent R3 review (4 Warnings + 4 Nits fixed) → **PASS**. CI run `47040908748` **first-try GREEN** (`verify` 46m52s, `image` 2m7s). Track report: `docs/tracks/t106-console-autolaris.md`.
+
+## Hardening batch 1 (task/hardening-batch1, 2026-12-14)
+
+- T-46 review P3: `removeProductMedia` maps the `promo_hub_banner_fk` violation to `DomainError("media_in_use")`. T-68 review: transition event and audit rows store a digest and length of the resolution note, not its text.
+- Commands: `pnpm lint`, `pnpm typecheck`, `pnpm build` clean; Vitest `t46-promotions`, `t68-issues`, `content` 97/97 on `bukalaris_hb1_test`; Playwright `t68`, `t46` 10/10; mutation check: both named tests failed with the fix removed, passed after restore.
+- Stopped here for the owner's self-review request; T-50 (unique index across kinds), T-70 (reserved-slug check), T-62 (`shipping.margin` four-eyes), T-10 (enum, 480 px) not started.

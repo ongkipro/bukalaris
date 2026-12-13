@@ -6,7 +6,7 @@ import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, validClaimableLabel } from "
 import { inStore } from "../platform/tenant.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { maskEmail, maskName } from "../ops/accounts-governance.ts";
-import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
+import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
 
 // M2 content track: store settings/theme (SC-10/11), collections (SC-05/06, SF-02),
 // CMS pages (SC-07/08, SF-05), product media (DATA-6) and storefront search (SF-03).
@@ -381,7 +381,12 @@ export async function removeProductMedia(scope: SellerScope, mediaId: number): P
     const [m] = await scope.exec
       .delete(media)
       .where(and(eq(media.storeId, scope.storeId), eq(media.id, mediaId)))
-      .returning({ id: media.id, storeId: media.storeId, mime: media.mime });
+      .returning({ id: media.id, storeId: media.storeId, mime: media.mime })
+      .catch((err: unknown) => {
+        // T-46: the promo hub banner (`promo_hub_banner_fk`) still points at this image; refuse in words, not a raw FK error.
+        if (pgCode(err) === "23503") throw new DomainError("media_in_use", "Gambar ini dipakai sebagai banner halaman promo. Ganti atau hapus banner di Promosi dulu.");
+        throw err;
+      });
     if (!m) throw notFound("Gambar");
     return mediaKey(m);
   });

@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { checkoutPromotionPreview, placeOrder } from "../src/seller/commerce/checkout.ts";
 import { createProduct } from "../src/seller/commerce/catalog.ts";
-import { createCollection } from "../src/storefront/content.ts";
+import { addProductMedia, createCollection, removeProductMedia } from "../src/storefront/content.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { saveFlashSale, savePromoHub, saveVoucher, sellerPromotions } from "../src/promotions/manage.ts";
 import { storefrontPromotions } from "../src/promotions/storefront.ts";
@@ -208,6 +208,20 @@ describe("T-46 goods and shipping discounts are recorded separately and every li
     }
     // A number that is not a canonical Indonesian mobile identity cannot carry a capped voucher at all.
     expect(await code(buy(s, await cart(s), { voucherCode: v.code, buyerPhone: "81234567891" }))).toBe("voucher_phone");
+  });
+
+  it("review P3: deleting the promo banner image is refused with a domain error, not a raw foreign-key error; after the banner is cleared it deletes", async () => {
+    const s = await makeStore("toko-a");
+    const png = new Uint8Array(33);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    new DataView(png.buffer).setUint32(16, 1200);
+    new DataView(png.buffer).setUint32(20, 400);
+    const img = await addProductMedia(s.owner, s.productId, png, "Banner");
+    const hub = { enabled: true, title: "Promo", subtitle: "", bannerCtaLabel: "", bannerCtaHref: "", freeShipEnabled: false, freeShipThresholdIdr: 0, percentRounding: "floor", featuredCollectionIds: [] };
+    await savePromoHub(s.owner, { ...hub, bannerMediaId: img.id });
+    await expect(removeProductMedia(s.owner, img.id)).rejects.toMatchObject({ code: "media_in_use" });
+    await savePromoHub(s.owner, { ...hub, bannerMediaId: null });
+    expect(await removeProductMedia(s.owner, img.id)).toBe(`${s.storeId}/${img.id}.png`);
   });
 
   it("wave 4 review: the free-shipping threshold never blocks checkout, and a free-shipping voucher it replaces is not consumed", async () => {
