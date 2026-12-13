@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { assignIssue, consoleIssues, exportIssues, issueCsvCell, reportConsoleIssue, transitionIssue, type IssueStatus } from "../src/ops/console-issues.ts";
+import { assignIssue, consoleIssues, exportIssues, issueCsvCell, noteDigest, reportConsoleIssue, transitionIssue, type IssueStatus } from "../src/ops/console-issues.ts";
 import { consoleFunctionHealth, FakeIssueAlertSink } from "../src/ops/console-issue-health.ts";
 import { ISSUE_STATUSES, issueNotification, issueReport, issueReportEvent } from "../src/ops/schema-console.ts";
 import { auditLog, operatorGrant } from "../src/schema.ts";
@@ -149,7 +149,10 @@ describe("PRIV-9, OBS-6 and JOB-13", () => {
     try {
       expect(await sweep("2026-01-15")).toBe(0); expect(await sweep("2026-03-01")).toBe(1); expect(await sweep("2026-03-01")).toBe(0);
       const [kept] = await admin.select().from(issueReport); expect(kept).toMatchObject({ status: "wont_fix", context: {}, description: "[retained metadata only]", resolutionNote: null });
-      expect((await admin.select().from(issueReportEvent))[0]!.reason).toBe("valid retained decision");
+      // The append-only event and audit rows keep a digest and length, never the note text (T-68 review: retention cannot reach them).
+      expect((await admin.select().from(issueReportEvent))[0]!.reason).toBe(noteDigest("valid retained decision"));
+      expect((await admin.select().from(issueReportEvent))[0]!.reason).toMatch(/^catatan sha256:[0-9a-f]{16} · 23 karakter$/);
+      expect((await admin.execute(sql`select count(*)::int as n from audit_log where reason like '%valid retained decision%'`))[0]!.n).toBe(0);
     } finally { await setRetentionPeriod(op, { dataClass: "issue_report", days: null, reason: "clear local policy" }); }
   });
 });

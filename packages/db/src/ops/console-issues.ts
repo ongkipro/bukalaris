@@ -132,13 +132,17 @@ export const ISSUE_TRANSITIONS: Record<IssueStatus, readonly IssueStatus[]> = {
   new: ["triaged", "duplicate", "wont_fix"], triaged: ["in_progress", "resolved", "duplicate", "wont_fix"],
   in_progress: ["triaged", "resolved", "wont_fix"], resolved: ["triaged"], wont_fix: ["triaged"], duplicate: ["triaged"],
 };
+/** `catatan sha256:<16 hex> · <n> karakter`: proves which note was written without keeping its text. */
+export const noteDigest = (note: string) => `catatan sha256:${createHash("sha256").update(note).digest("hex").slice(0, 16)} · ${note.length} karakter`;
 export async function transitionIssue(op: OperatorScope, raw: unknown) {
   await requirePlatformCap(op, "ops.issues.manage");
   const i = z.object({ id: z.number().int().positive(), from: z.enum(ISSUE_STATUSES), to: z.enum(ISSUE_STATUSES), note: z.string().trim().max(2000).default(""), duplicateOf: z.number().int().positive().optional() }).parse(raw);
   const note = scrubText(i.note, 2000);
   if (!ISSUE_TRANSITIONS[i.from].includes(i.to)) throw new DomainError("invalid_transition", "Perubahan status tidak diizinkan.");
   if (["resolved", "wont_fix", "duplicate"].includes(i.to) && !note) throw new DomainError("note_required", "Catatan penyelesaian wajib diisi.");
-  return consoleMutation(op, { capability: "ops.issues.manage", action: "issue.transition", targetKind: "issue", targetId: String(i.id), reasonCode: "issue_triage", reason: note || `${i.from} → ${i.to}` }, async (tx) => {
+  // Event and audit rows are append-only and outlive retention: they keep a digest and the length of the note, the text stays on the report only.
+  const noteRef = note ? noteDigest(note) : null;
+  return consoleMutation(op, { capability: "ops.issues.manage", action: "issue.transition", targetKind: "issue", targetId: String(i.id), reasonCode: "issue_triage", reason: noteRef ?? `${i.from} → ${i.to}` }, async (tx) => {
     // Serialises the duplicate graph, including simultaneous A→B and B→A.
     await tx.execute(sql`select pg_advisory_xact_lock(680068)`);
     if (i.to === "duplicate") {
@@ -148,7 +152,7 @@ export async function transitionIssue(op: OperatorScope, raw: unknown) {
     }
     const [r] = await tx.update(issueReport).set({ status: i.to, duplicateOf: i.to === "duplicate" ? i.duplicateOf! : null, resolutionNote: note || null, resolvedAt: ["resolved", "wont_fix", "duplicate"].includes(i.to) ? new Date() : null, updatedAt: new Date() }).where(and(eq(issueReport.id, i.id), eq(issueReport.status, i.from))).returning({ id: issueReport.id });
     if (!r) throw new DomainError("conflict", "Status sudah berubah. Muat ulang sebelum mencoba lagi.");
-    await tx.insert(issueReportEvent).values({ reportId: i.id, actorUserId: op.userId, kind: "status", fromValue: i.from, toValue: i.to, reason: note || null });
+    await tx.insert(issueReportEvent).values({ reportId: i.id, actorUserId: op.userId, kind: "status", fromValue: i.from, toValue: i.to, reason: noteRef });
     return r;
   });
 }

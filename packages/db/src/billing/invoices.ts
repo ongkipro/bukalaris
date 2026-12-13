@@ -78,7 +78,9 @@ export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInv
       const [existing] = await tx
         .select()
         .from(subscriptionInvoice)
-        .where(and(eq(subscriptionInvoice.storeId, input.storeId), eq(subscriptionInvoice.periodIndex, index), eq(subscriptionInvoice.kind, "subscription"), ne(subscriptionInvoice.status, "void")));
+        .where(and(eq(subscriptionInvoice.storeId, input.storeId), eq(subscriptionInvoice.periodIndex, index), ne(subscriptionInvoice.status, "void")));
+      // One live invoice per (store, period) across kinds (`subscription_invoice_period_uq`): a comp'd period is never billed again.
+      if (existing?.kind === "comp") return { kind: "covered" as const };
       if (existing) return { kind: "invoice" as const, invoice: existing, created: false };
     }
     throw new Error("could not allocate an invoice reference");

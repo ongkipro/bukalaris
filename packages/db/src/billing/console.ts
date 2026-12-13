@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import type { Executor } from "../client.ts";
 import { z } from "zod";
 import { consumeApproval, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
@@ -104,6 +105,17 @@ export async function createInvoiceAsOperator(op: OperatorScope, raw: unknown) {
  * the period first and refuses a period that is already paid (paid history is not rewritten); it creates no revenue, no provider instruction and no
  * seller ledger entry. Replaying the same `requestKey` returns the same invoice without consuming another approval.
  */
+/** Refuses while any of these invoices has a payment instruction that could still take money (pending or unknown, not failed, not expired). */
+async function refuseLiveAttempt(stx: Executor, invoiceIds: string[]) {
+  if (invoiceIds.length === 0) return;
+  const [live] = await stx
+    .select({ id: subscriptionPaymentAttempt.id })
+    .from(subscriptionPaymentAttempt)
+    .where(and(inArray(subscriptionPaymentAttempt.invoiceId, invoiceIds), sql`${subscriptionPaymentAttempt.status} in ('pending','unknown') and ${subscriptionPaymentAttempt.requestState} <> 'failed' and (${subscriptionPaymentAttempt.requestState} <> 'accepted' or ${subscriptionPaymentAttempt.expiresAt} > now())`))
+    .limit(1);
+  if (live) throw new DomainError("attempt_live", "Instruksi pembayaran masih berlaku. Tunggu kedaluwarsa atau selesaikan percobaannya dulu.");
+}
+
 export async function grantComp(op: OperatorScope, raw: unknown): Promise<Invoice> {
   const { approvalId, ...rest } = z.looseObject({ approvalId: z.number().int().positive() }).parse(raw);
   const i = compInput.parse(rest);
@@ -118,6 +130,7 @@ export async function grantComp(op: OperatorScope, raw: unknown): Promise<Invoic
       if (jakartaMidnight(end) <= now) throw new DomainError("period_lapsed", "Periode ini sudah lewat dan tidak ditagih mundur.");
       const existing = await stx.select().from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, i.storeId), eq(subscriptionInvoice.periodIndex, i.periodIndex), sql`${subscriptionInvoice.status} <> 'void'`));
       if (existing.some((e) => e.status === "paid")) throw new DomainError("already_paid", "Periode ini sudah dibayar atau sudah diberi comp; riwayat pembayaran tidak diubah.");
+      await refuseLiveAttempt(stx, existing.map((e) => e.id)); // T-50 review: a comp must not void an invoice the seller may be paying right now
       for (const e of existing) {
         await stx.update(subscriptionInvoice).set({ status: "void", voidedAt: now, voidReason: "comp_replaced" }).where(eq(subscriptionInvoice.id, e.id));
         await recordEvent(stx, { storeId: i.storeId, kind: "invoice_voided", actor: op.userId, invoiceId: e.id, fromStatus: "pending", toStatus: "void", detail: { reason: "comp_replaced" } });
@@ -171,11 +184,7 @@ export async function voidInvoiceAsOperator(op: OperatorScope, raw: unknown) {
   return consoleMutation(op, { capability: "billing.manage", action: "billing.invoice.void", targetKind: "invoice", targetId: i.invoiceId, reason: i.reason, reasonCode: "invoice_void" }, (tx) =>
     withStore(tx, i.storeId, async (stx) => {
       await lockSubscription(stx, i.storeId);
-      const [live] = await stx
-        .select({ id: subscriptionPaymentAttempt.id })
-        .from(subscriptionPaymentAttempt)
-        .where(and(eq(subscriptionPaymentAttempt.invoiceId, i.invoiceId), sql`${subscriptionPaymentAttempt.status} in ('pending','unknown') and ${subscriptionPaymentAttempt.requestState} <> 'failed' and (${subscriptionPaymentAttempt.requestState} <> 'accepted' or ${subscriptionPaymentAttempt.expiresAt} > now())`));
-      if (live) throw new DomainError("attempt_live", "Instruksi pembayaran masih berlaku. Tunggu kedaluwarsa atau selesaikan percobaannya dulu.");
+      await refuseLiveAttempt(stx, [i.invoiceId]);
       const [row] = await stx
         .update(subscriptionInvoice)
         .set({ status: "void", voidedAt: now, voidReason: i.reason })

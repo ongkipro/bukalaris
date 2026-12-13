@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { RESERVED_HOST_LABEL_LIST } from "./platform/host.ts";
 import {
   bigint,
   boolean,
@@ -136,6 +137,9 @@ export const store = pgTable(
   (t) => [
     check("store_status_chk", sql`${t.status} in ('active', 'suspended')`),
     check("store_slug_chk", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+    // T-70: a store can never hold a reserved host label (08 DOM-5). Adding this check is also the pre-activation check: the migration
+    // fails, naming the constraint, while any existing store still uses one.
+    check("store_slug_not_reserved_chk", sql`${t.slug} not in (${sql.raw(RESERVED_HOST_LABEL_LIST.map((l) => `'${l}'`).join(", "))})`),
     check("store_theme_chk", sql`${t.theme} in ('responsive', 'mobile')`),
     check("store_whatsapp_chk", sql`${t.whatsapp} is null or ${t.whatsapp} ~ '^62[0-9]{8,13}$'`),
     check("store_digital_expiry_chk", sql`${t.digitalGrantExpiryDays} is null or ${t.digitalGrantExpiryDays} between 1 and 3650`),
