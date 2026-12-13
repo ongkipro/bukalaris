@@ -1,5 +1,6 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { SubmitButton } from "@/components/submit-button";
+import { QrisCode } from "@/components/qris-code";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { attemptStatusLabel, channelName } from "@/lib/billing";
@@ -18,10 +19,7 @@ export function Instruction({ view }: { view: SubscriptionPaymentView }) {
       {i?.paymentCode && <p>Kode pembayaran: <strong className="select-all break-all font-mono">{i.paymentCode}</strong></p>}
       {i?.url && <p><a href={i.url} rel="noopener noreferrer" className="underline underline-offset-4">Buka halaman pembayaran</a></p>}
       {i?.qr && (
-        <label className="grid gap-1">
-          <span>Kode QR (isi QRIS apa adanya)</span>
-          <textarea readOnly rows={4} defaultValue={i.qr} className="w-full rounded-md border bg-muted/40 p-2 font-mono text-base md:text-sm" data-testid="billing-qr" />
-        </label>
+        <QrisCode payload={i.qr} totalIdr={view.totalIdr} testId="billing-qr" />
       )}
       <p className="text-muted-foreground">Total yang dibayar {rupiah(view.totalIdr)}{view.status === "expired" ? "" : <> · bayar sebelum <span data-testid="billing-expiry">{tanggal(view.expiresAt)}</span></>}.</p>
     </section>

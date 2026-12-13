@@ -70,7 +70,7 @@ export default async function LogDetailPage({ params, searchParams }: PageProps<
             <dt className="text-muted-foreground">Level</dt>
             <dd><LevelBadge level={detail.event.level} /></dd>
             <dt className="text-muted-foreground">Pesan</dt>
-            <dd className="break-words" data-testid="message">{detail.event.message}</dd>
+            <dd className="min-w-0 [overflow-wrap:anywhere]" data-testid="message">{detail.event.message}</dd>
             <dt className="text-muted-foreground">Kode</dt>
             <dd className="font-mono break-all">{detail.event.code ?? "—"}</dd>
             <dt className="text-muted-foreground">Modul / operasi</dt>

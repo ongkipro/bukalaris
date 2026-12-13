@@ -14,7 +14,7 @@ export type ConsoleNavGroup = { label: string; items: ConsoleNavItem[] };
  */
 export function ConsoleNav({ groups, label }: { groups: ConsoleNavGroup[]; label: string }) {
   const pathname = usePathname();
-  const matches = groups.flatMap((g) => g.items.map((item) => ({ group: g, item })).filter(({ item }) => pathname === item.href || (item.href !== "/admin" && pathname.startsWith(`${item.href}/`))));
+  const matches = groups.flatMap((g) => g.items.map((item) => ({ group: g, item })).filter(({ item }) => pathname === item.href || (item.href.split("/").length > 2 && pathname.startsWith(`${item.href}/`))));
   const best = matches.sort((a, b) => b.item.href.length - a.item.href.length)[0];
   const activeGroup = best?.group ?? null;
   const link = "inline-flex min-h-10 items-center border-b-2 border-transparent px-1 text-sm whitespace-nowrap transition-colors outline-none focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -33,7 +33,7 @@ export function ConsoleNav({ groups, label }: { groups: ConsoleNavGroup[]; label
         })}
       </ul>
       {activeGroup && (
-        <ul aria-label={`Menu ${activeGroup.label}`} className="flex flex-wrap gap-x-4 border-t border-white/15 pt-0.5">
+        <ul aria-label={`Menu ${activeGroup.label}`} className="flex flex-wrap gap-x-4 border-t border-current/15 pt-0.5">
           {activeGroup.items.map((item) => {
             const current = best?.item.href === item.href;
             return (

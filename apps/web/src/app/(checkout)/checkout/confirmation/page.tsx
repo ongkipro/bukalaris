@@ -1,4 +1,5 @@
 import { CopyButton } from "@/components/copy-button";
+import { QrisCode } from "@/components/qris-code";
 import { Pixels } from "@/components/pixels/pixels";
 import { SignalEvent } from "@/components/pixels/runtime";
 import { rupiah } from "@/lib/format";
@@ -108,10 +109,7 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
             <p><a href={o.payment.instruction.url} rel="noopener noreferrer" className="inline-flex min-h-6 items-center py-1 underline underline-offset-4" data-testid="payment-url">Buka halaman pembayaran</a></p>
           )}
           {o.payment.instruction.qr && (
-            <label className="grid gap-1">
-              <span>Kode QR (isi QRIS apa adanya)</span>
-              <textarea readOnly rows={4} defaultValue={o.payment.instruction.qr} className="w-full rounded-md border bg-muted/40 p-2 font-mono text-xs" data-testid="payment-qr" />
-            </label>
+            <QrisCode payload={o.payment.instruction.qr} totalIdr={o.payment.totalIdr} testId="payment-qr" />
           )}
           <p className="text-muted-foreground">Bayar sebelum <span data-testid="payment-expiry">{wibStamp(o.payment.instruction.expiresAt)}</span>. Tagihan tertera di atas termasuk biaya layanan.</p>
         </section>

@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
+import { chooseDestination, decodeQr, evidence, login, testPhone, test } from "./helpers";
 
 // T-49: the AutoLaris payment contract end to end against the FAKE adapter (the worker, the second Playwright webServer, runs it).
 // Buyer picks a channel from the provider's list, the worker stores a structured instruction, the signed-reference callback
@@ -52,6 +52,12 @@ test("buyer pays online: provider-listed channel, structured instruction, WIB ex
 
   // The QR payload reaches the page byte for byte; the buyer sees the fee and the total of the attempt.
   await expect(page.getByTestId("payment-qr")).toHaveValue("000201010212\n  QRIS-BYTES-UNCHANGED-6304ABCD ");
+  // T-78: the scannable image decodes back to the same bytes and names the amount; the copy fallback stays one click away.
+  const qrImage = page.getByTestId("payment-qr-image");
+  await expect(qrImage).toBeVisible();
+  expect(await decodeQr(qrImage)).toBe("000201010212\n  QRIS-BYTES-UNCHANGED-6304ABCD ");
+  await expect(qrImage).toHaveAccessibleName(`Kode QRIS untuk membayar ${(await page.getByTestId("payment-total").textContent())!.trim()}`);
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth)).toBe(true);
   const o = (await sql`select subtotal, total from "order" where id = ${orderId}`)[0]!;
   expect(await digits(page, "payment-fee")).toBe(Math.round(Number(o.subtotal) * 0.007)); // 0.7% of the goods omset, not of the payable total
   expect(await digits(page, "payment-total")).toBe(Number(o.total) + Math.round(Number(o.subtotal) * 0.007));
