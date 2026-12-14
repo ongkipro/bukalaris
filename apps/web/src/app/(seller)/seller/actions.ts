@@ -7,6 +7,8 @@ import {
   changeMember,
   createInvitation,
   createProduct,
+  DomainError,
+  duplicateProduct,
   db,
   dbMailer,
   revokeInvitation,
@@ -15,6 +17,7 @@ import {
 } from "@bukalaris/db";
 import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { sellerScope, STORE_COOKIE } from "@/lib/context";
+import { readMedia, unlinkMedia, writeMedia } from "@/lib/media";
 import { userError, withError } from "@/lib/errors";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -73,7 +76,27 @@ export async function updateProductAction(productId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/products/${productId}`);
   const scope = await sellerScope();
   const back = `/seller/products/${productId}`;
-  await run(back, () => `${back}?saved=1`, () => updateProduct(scope, productId, productFields(f)));
+  await run(back, () => `${back}?saved=1`, () => updateProduct(scope, productId, productFields(f), { expectedUpdatedAt: text(f, "expectedUpdatedAt") || undefined }));
+}
+
+/** T-3 SC-03: a draft copy with variants and images; image files are copied inside the insert transaction and removed again if it fails. */
+export async function duplicateProductAction(productId: number, f: FormData) {
+  await requirePortalCsrf(f, `/seller/products/${productId}`);
+  const scope = await sellerScope();
+  const written: string[] = [];
+  await run(`/seller/products/${productId}`, (id) => `/seller/products/${id}?saved=duplicate`, async () => {
+    try {
+      return await duplicateProduct(scope, productId, async (from, to) => {
+        const bytes = await readMedia(from);
+        if (!bytes) throw new DomainError("media_missing", "Salah satu gambar produk asli tidak ditemukan. Hapus gambar itu dari produk asli, lalu duplikat lagi.");
+        await writeMedia(to, bytes);
+        written.push(to);
+      });
+    } catch (err) {
+      await Promise.all(written.map(unlinkMedia));
+      throw err;
+    }
+  });
 }
 
 export async function addVariantAction(productId: number, f: FormData) {
