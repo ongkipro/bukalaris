@@ -12,7 +12,7 @@ import { productStatusLabel, productStatusTone } from "@/lib/status";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ACCESS_LINKS_MAX, canonicalSlug, getProduct, getProductAccessContent, listCatalogHistory, listProductMedia, storeBaseUrl, getTaxonomy, suggestGoogleCategory } from "@bukalaris/db";
 import { notFound } from "next/navigation";
-import { addVariantAction, updateProductAction, updateVariantAction } from "../../actions";
+import { addVariantAction, duplicateProductAction, updateProductAction, updateVariantAction } from "../../actions";
 import { addAccessLinkAction, removeAccessLinkAction, reorderAccessLinkAction, saveAccessNoteAction } from "../digital-actions";
 import { ProductFields, VariantFields } from "../product-fields";
 import { ProductHistory } from "../product-history";
@@ -70,13 +70,22 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           </dd>
         </dl>
       </div>
-      <Notice error={error} saved={saved} />
+      <Notice error={error} saved={saved} savedText={saved === "duplicate" ? "Salinan dibuat sebagai draf. Periksa judul, stok dan SKU sebelum mengaktifkan." : undefined} />
       <form action={updateProductAction.bind(null, p.id)} className="grid gap-4">
         <CsrfField />
+        {/* SC-03 revision conflict: the save is refused when the product changed after this page was rendered. */}
+        <input type="hidden" name="expectedUpdatedAt" value={p.updatedAt.toISOString()} />
         <ProductFields d={p} idHint={p.catalogId} />
         <div>
           <SubmitButton>Simpan produk</SubmitButton>
         </div>
+      </form>
+      <form action={duplicateProductAction.bind(null, p.id)} className="grid gap-2 rounded-lg border px-4 py-3">
+        <CsrfField />
+        <p className="text-sm text-muted-foreground">
+          Duplikat membuat produk draf baru dengan deskripsi, varian, harga dan gambar yang sama. Stok, SKU, GTIN/MPN, slug, koleksi dan tautan akses digital tidak ikut disalin.
+        </p>
+        <SubmitButton variant="outline" size="sm" className="justify-self-start" pendingText="Menduplikat…">Duplikat produk</SubmitButton>
       </form>
 
       {p.kind === "physical" && (

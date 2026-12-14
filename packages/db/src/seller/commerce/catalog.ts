@@ -2,9 +2,10 @@ import { and, asc, count, desc, eq, min, sql, sum } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
 import { digitalPrepaidReady, physicalActivationAllowed, storeMoneyMode } from "../../ledger/boundary.ts";
-import { catalogAudit, orderLine, product, PRODUCT_KINDS, productSlugAlias, store, user, variant, type CatalogAuditAction, type CatalogSnapshot, type ProductKind } from "../../schema.ts";
+import { catalogAudit, media, orderLine, product, PRODUCT_KINDS, productSlugAlias, store, user, variant, type CatalogAuditAction, type CatalogSnapshot, type ProductKind } from "../../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
+import { mediaKey } from "../../storefront/content.ts";
 
 export { PRODUCT_KINDS, type ProductKind } from "../../schema.ts";
 
@@ -219,18 +220,25 @@ async function assertSlugFree(tx: Executor, scope: SellerScope, slugValue: strin
   await tx.delete(productSlugAlias).where(and(eq(productSlugAlias.storeId, scope.storeId), eq(productSlugAlias.slug, slugValue)));
 }
 
-export async function updateProduct(scope: SellerScope, productId: number, raw: unknown): Promise<void> {
+/**
+ * `opts.expectedUpdatedAt` (T-3 SC-03 revision conflict): the `updated_at` the seller's form was rendered with. When the product changed
+ * since (another tab, a teammate), the save is refused instead of silently overwriting their change. Millisecond precision on both sides.
+ */
+export async function updateProduct(scope: SellerScope, productId: number, raw: unknown, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
   requireCap(scope, "catalog.write");
   const input = productInput.parse(raw);
+  const expected = opts.expectedUpdatedAt ? new Date(opts.expectedUpdatedAt) : null;
+  if (expected && Number.isNaN(expected.getTime())) throw new DomainError("stale_edit", STALE_EDIT);
   const { defaultWeightGrams, ...fields } = input;
   try {
     await inStore(scope, async ({ exec: tx }) => {
       const [before] = await tx
-        .select({ title: product.title, slug: product.slug, status: product.status, kind: product.kind })
+        .select({ title: product.title, slug: product.slug, status: product.status, kind: product.kind, updatedAt: product.updatedAt })
         .from(product)
         .where(and(eq(product.storeId, scope.storeId), eq(product.id, productId)))
         .for("update");
       if (!before) throw new DomainError("not_found", "Produk tidak ditemukan.");
+      if (expected && before.updatedAt.getTime() !== expected.getTime()) throw new DomainError("stale_edit", STALE_EDIT);
       const nextKind = fields.kind ?? before.kind;
       const nextFields = { ...fields, kind: nextKind };
       let lockedVariants: (typeof variant.$inferSelect)[] = [];
@@ -291,6 +299,56 @@ export async function updateProduct(scope: SellerScope, productId: number, raw: 
     if (isSlugTaken(err)) throw slugTaken();
     throw err;
   }
+}
+
+const STALE_EDIT = "Produk ini sudah diubah di tempat lain setelah halaman Anda dibuka. Muat ulang halaman untuk melihat versi terbaru, lalu ulangi perubahan Anda.";
+
+/**
+ * T-3 SC-03 "Duplikat": a new DRAFT copy of one of this store's products, with its variants and images, in one transaction. Never copied:
+ * the slug (a new catalog id is the URL), GTIN and MPN (they identify one specific item), SKUs, stock (0), collections, digital access
+ * links and notes, and the history. `copyFile(fromKey, toKey)` copies each image file inside the transaction, so a failed copy leaves no row.
+ */
+export async function duplicateProduct(scope: SellerScope, productId: number, copyFile: (fromKey: string, toKey: string) => Promise<void> = async () => {}): Promise<number> {
+  requireCap(scope, "catalog.write");
+  return inStore(scope, async ({ exec: tx }) => {
+    const [src] = await tx.select().from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, productId))).for("share");
+    if (!src) throw new DomainError("not_found", "Produk tidak ditemukan.");
+    const suffix = " (salinan)";
+    const [p] = await tx
+      .insert(product)
+      .values({
+        storeId: scope.storeId,
+        title: src.title.slice(0, 200 - suffix.length) + suffix,
+        description: src.description,
+        kind: src.kind,
+        status: "draft",
+        slug: null,
+        googleCategoryId: src.googleCategoryId,
+        googleCategoryPath: src.googleCategoryPath,
+        brand: src.brand,
+        gender: src.gender,
+        ageGroup: src.ageGroup,
+      })
+      .returning({ id: product.id, title: product.title, slug: product.slug, status: product.status, kind: product.kind });
+    await audit(tx, scope, { productId: p!.id, action: "product.create", after: productSnapshot(p!) });
+    const variants = await tx.select().from(variant).where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, src.id))).orderBy(asc(variant.id));
+    for (const v of variants) {
+      const [nv] = await tx
+        .insert(variant)
+        .values({ storeId: scope.storeId, productId: p!.id, title: v.title, sku: null, price: v.price, stock: 0, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size })
+        .returning();
+      await audit(tx, scope, { productId: p!.id, variantId: nv!.id, action: "variant.create", after: variantSnapshot(nv!) });
+    }
+    const images = await tx.select().from(media).where(and(eq(media.storeId, scope.storeId), eq(media.productId, src.id))).orderBy(asc(media.position), asc(media.id));
+    for (const m of images) {
+      const [nm] = await tx
+        .insert(media)
+        .values({ storeId: scope.storeId, productId: p!.id, position: m.position, alt: m.alt, mime: m.mime, width: m.width, height: m.height, bytes: m.bytes })
+        .returning({ id: media.id });
+      await copyFile(mediaKey(m), mediaKey({ storeId: scope.storeId, id: nm!.id, mime: m.mime }));
+    }
+    return p!.id;
+  });
 }
 
 export async function addVariant(scope: SellerScope, productId: number, raw: unknown): Promise<number> {

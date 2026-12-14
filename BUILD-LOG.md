@@ -1091,3 +1091,10 @@ dummy content.
 - Open (unchanged): Storefront product-list pagination, Seller/Admin HTTP routes, live provider payload schemas, API-1/API-2 acceptance and the ADR-0001..0003 disposition (owner).
 - Not fixed, outside this task's paths: the ARCH-5 rows HTTP-05, HTTP-07..HTTP-10 in `docs/04-SYSTEM-ARCHITECTURE.md` still say "no rate limit" / "no HTTP rate limit". The `orders.ts` header comment names migration 0013 for `order_status_guard`; the guard was last redefined in 0025.
 - Follow-up in the same branch: ARCH-5 rows HTTP-05 and HTTP-07..HTTP-10 no longer say "no rate limit"; they name `RL-STOREFRONT-API` (T-16, D-41). Parent review spot-checked `ORDER_STATUSES` and `Idempotent-Replayed` against the code; `pnpm map:check`, `python3 docs/check-spec.py`, YAML parse ok.
+
+## T-3 SC-03 product duplicate and stale-save refusal (task/t3-sc03-duplicate, 2026-12-15)
+
+- What changed: `duplicateProduct` and the `expectedUpdatedAt` check in `updateProduct` (`seller/commerce/catalog.ts`); `duplicateProductAction` (image files copied through `lib/media.ts`, removed again on failure) and the hidden `expectedUpdatedAt` field on `/seller/products/[id]`. Decisions D-44.
+- Commands: `pnpm --filter web lint`, `pnpm --filter web typecheck`, `pnpm map:check`, `python3 docs/check-spec.py`, `pnpm build` clean. Vitest `t3-sc03`, `catalog`, `content`, `t44-taxonomy`, `t111-digital-kind` 92/92. Playwright `t3-sc03`, `catalog`, `content`, `feeds`, `admin-product`, `ui` on mobile-320 and desktop: 27 passed plus `t3-sc03` on desktop, which first failed twice on its own selectors (the desktop run clicked the mobile run's copy, then met two images with the same alt) and passed after `exact: true` and `.first()`; screenshots `*-t3-0[12]-*.png` reviewed.
+- Mutation checks (each failed a named test, then restored): stale check off → "a save rendered before another change is refused …" failed; GTIN copied → "copies the product as a draft … never the slug, GTIN …" failed.
+
