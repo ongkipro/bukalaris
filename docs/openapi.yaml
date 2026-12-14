@@ -80,7 +80,16 @@ info:
     Seller provider-account, bank-transfer, store-affiliate, digital-product, seller-terms
     and setup-checklist features are implemented locally on main in T-102 to T-117
     as Next.js server components/actions plus operational HTTP handlers (ARCH-5)
-    rather than /api/v1 HTTP endpoints.'
+    rather than /api/v1 HTTP endpoints.
+
+
+    Operational HTTP handlers (health, readiness, signals, auth, media, catalog feeds,
+    exports, payment-proof downloads, the AutoLaris callback, the Mengantar webhook,
+    the referral link /r/{token}, the hand-off exchange /checkout/h/{code} and the
+    resume link /checkout/r/{token}) are deliberately not modelled here; docs/09-API-SPECIFICATION.md
+    and the ARCH-5 HTTP rows of docs/04-SYSTEM-ARCHITECTURE.md own them. The implemented
+    order, payment-attempt and shipment state machines are the OrderStatus,
+    PaymentAttemptRequestState, PaymentAttemptStatus and ShipmentStatus schemas.'
 servers:
 - url: /api/v1
   description: Proposed relative prefix on the authorized console or verified storefront
@@ -198,7 +207,7 @@ paths:
       security:
       - storefrontToken: []
       x-status: proposed
-      x-implemented: 'GET /api/storefront/v1/products (apps/web/src/app/api/storefront/v1/products/route.ts → packages/db/src/storefront/storefront.ts listPublishedProducts). Channel token required; authenticateChannel resolves the store on the app pool via resolve_channel_store (T-59); served on the app (seller) host in host mode (DOM-5, T-70). Returns {items:[PublicProductSummary]} including catalog_id (T-14); no pagination, search or collection filter yet.'
+      x-implemented: 'GET /api/storefront/v1/products (apps/web/src/app/api/storefront/v1/products/route.ts → packages/db/src/storefront/storefront.ts listPublishedProducts). Channel token required; authenticateChannel resolves the store on the app pool via resolve_channel_store (T-59); served on the app (seller) host in host mode (DOM-5, T-70). Returns {items:[PublicProductSummary]} including catalog_id (T-14); no pagination, search or collection filter yet. Every call passes withChannel (apps/web/src/app/api/storefront/v1/_lib.ts): RL-STOREFRONT-API rate limit and token errors as described on storefrontToken (T-16/T-19, D-41).'
       x-tenant-source: verified-native-host-or-scoped-channel-token
       responses:
         '200':
@@ -244,7 +253,7 @@ paths:
       security:
       - storefrontToken: []
       x-status: proposed
-      x-implemented: 'GET /api/storefront/v1/products/{slug} (apps/web/src/app/api/storefront/v1/products/[slug]/route.ts → packages/db/src/storefront/storefront.ts getPublishedProduct). Channel token required; the token resolves the store via resolve_channel_store (T-59). slug resolves canonical slug, 5+ digit catalog_id, legacy numeric id, or historical product_slug_alias (T-14) and returns catalog_id on the product and each variant.'
+      x-implemented: 'GET /api/storefront/v1/products/{slug} (apps/web/src/app/api/storefront/v1/products/[slug]/route.ts → packages/db/src/storefront/storefront.ts getPublishedProduct). Channel token required; the token resolves the store via resolve_channel_store (T-59). slug resolves canonical slug, 5+ digit catalog_id, legacy numeric id, or historical product_slug_alias (T-14) and returns catalog_id on the product and each variant; an unknown or unpublished product is 404 not_found. Every call passes withChannel (apps/web/src/app/api/storefront/v1/_lib.ts): RL-STOREFRONT-API rate limit and token errors as described on storefrontToken (T-16/T-19, D-41).'
       x-tenant-source: verified-native-host-or-scoped-channel-token
       responses:
         '200':
@@ -398,7 +407,7 @@ paths:
       security:
       - storefrontToken: []
       x-status: proposed
-      x-implemented: 'POST /api/storefront/v1/carts (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. items may be empty. The cart id (random UUID) together with the channel token is the cart capability (DECISIONS D-6); no separate cart_capability and no Idempotency-Key yet.'
+      x-implemented: 'POST /api/storefront/v1/carts (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. items may be empty. The cart id (random UUID) together with the channel token is the cart capability (DECISIONS D-6); no separate cart_capability. Optional Idempotency-Key replays the stored 201 result with Idempotent-Replayed: true (replayable in _lib.ts → packages/db/src/storefront/idempotency.ts idempotent, operation createCart; D-41). items: at most 50, quantity 1..99, 30 distinct lines (assertCartHasRoom); an unknown variant is 404 not_found. A body that is not JSON is 400 invalid_json; a schema failure is 422 validation with field_errors. Every call passes withChannel (apps/web/src/app/api/storefront/v1/_lib.ts): RL-STOREFRONT-API rate limit and token errors as described on storefrontToken (T-16/T-19, D-41).'
       x-tenant-source: verified-native-host-or-scoped-channel-token
       parameters:
       - $ref: '#/components/parameters/StorefrontIdempotencyKey'
@@ -412,6 +421,8 @@ paths:
                 minLength: 1
                 maxLength: 128
               description: Safe support reference.
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -454,7 +465,7 @@ paths:
       security:
       - storefrontToken: []
       x-status: proposed
-      x-implemented: 'GET /api/storefront/v1/carts/{cart_id} (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. 404 cart_not_found for a foreign-store or checked-out cart.'
+      x-implemented: 'GET /api/storefront/v1/carts/{cart_id} (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. 404 cart_not_found for a foreign-store or checked-out cart. Every call passes withChannel (apps/web/src/app/api/storefront/v1/_lib.ts): RL-STOREFRONT-API rate limit and token errors as described on storefrontToken (T-16/T-19, D-41).'
       x-tenant-source: verified-native-host-or-scoped-channel-token
       responses:
         '200':
@@ -506,10 +517,8 @@ paths:
       security:
       - storefrontToken: []
       x-status: proposed
-      x-implemented: 'POST /api/storefront/v1/carts/{cart_id}/items (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. Adds quantity to the variant line (max 99). No revision check or Idempotency-Key yet.'
+      x-implemented: 'POST /api/storefront/v1/carts/{cart_id}/items (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. Adds quantity to the variant line (max 99, 30 distinct lines). cart_id must be a UUID (otherwise 404 cart_not_found) and is lower-cased before use. Optional Idempotency-Key, scoped by store, channel and addCartItem:<cart_id>, replays the stored 200 result with Idempotent-Replayed: true (D-41). No revision check. Every call passes withChannel (apps/web/src/app/api/storefront/v1/_lib.ts): RL-STOREFRONT-API rate limit and token errors as described on storefrontToken (T-16/T-19, D-41).'
       x-tenant-source: verified-native-host-or-scoped-channel-token
-      parameters:
-      - $ref: '#/components/parameters/StorefrontIdempotencyKey'
       responses:
         '200':
           description: Successful result.
@@ -520,6 +529,8 @@ paths:
                 minLength: 1
                 maxLength: 128
               description: Safe support reference.
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -543,13 +554,13 @@ paths:
         '503':
           $ref: '#/components/responses/Unavailable'
       parameters:
+      - $ref: '#/components/parameters/StorefrontIdempotencyKey'
       - name: cart_id
         in: path
         required: true
         schema:
           type: string
-          minLength: 1
-          maxLength: 128
+          format: uuid
       requestBody:
         required: true
         content:
@@ -570,7 +581,7 @@ paths:
       security:
       - storefrontToken: []
       x-status: proposed
-      x-implemented: 'PATCH /api/storefront/v1/carts/{cart_id}/items/{item_id} (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. item_id is the variant id (one line per variant). quantity 0 removes the line.'
+      x-implemented: 'PATCH /api/storefront/v1/carts/{cart_id}/items/{item_id} (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. item_id is the variant id (one line per variant; a non-numeric id is 404 not_found). quantity 0 removes the line. Not replayed: setting a quantity is already idempotent, so no Idempotency-Key (D-41). Every call passes withChannel (apps/web/src/app/api/storefront/v1/_lib.ts): RL-STOREFRONT-API rate limit and token errors as described on storefrontToken (T-16/T-19, D-41).'
       x-tenant-source: verified-native-host-or-scoped-channel-token
       responses:
         '200':
@@ -3691,7 +3702,7 @@ paths:
       security:
       - storefrontToken: []
       x-status: proposed
-      x-implemented: 'POST /api/storefront/v1/carts/{cart_id}/checkout-handoffs (apps/web/src/app/api/storefront/v1/carts/[cartId]/checkout-handoffs/route.ts → packages/db/src/storefront/channels.ts createHandoff). Channel token required; the token resolves the store via resolve_channel_store (T-59). Body is an empty object. checkout_url = <checkoutOrigin>/checkout/h/<43-char code> where checkoutOrigin comes from surfaceOriginsFromEnv (packages/db/src/platform/host.ts, CHECKOUT_ORIGIN / PLATFORM_ORIGIN / BETTER_AUTH_URL fallback, never the request origin, T-70); the code hash is stored, TTL 10 minutes, consumed atomically once by exchangeHandoff via resolve_handoff_store (T-59). Exchange sets the per-store cart cookie and redirects to /checkout?store=<slug>; return destination is the channel''s registered origin + path. Idempotent retry is not implemented: each call issues a new code.'
+      x-implemented: 'POST /api/storefront/v1/carts/{cart_id}/checkout-handoffs (apps/web/src/app/api/storefront/v1/carts/[cartId]/checkout-handoffs/route.ts → packages/db/src/storefront/channels.ts createHandoff). Channel token required; the token resolves the store via resolve_channel_store (T-59). The handler does not read the request body. A foreign or checked-out cart is 404 not_found, an empty cart 409 empty. checkout_url = <checkoutOrigin>/checkout/h/<43-char code> where checkoutOrigin comes from surfaceOriginsFromEnv (packages/db/src/platform/host.ts, CHECKOUT_ORIGIN / PLATFORM_ORIGIN / BETTER_AUTH_URL fallback, never the request origin, T-70); the code hash is stored, TTL 10 minutes, consumed atomically once by exchangeHandoff via resolve_handoff_store (T-59). Exchange sets the per-store cart cookie and redirects to /checkout?store=<slug>; return destination is the channel''s registered origin + path. Deliberately not replayed (D-41): the code is stored only as a SHA-256 hash, so each call issues a new code and an unused one expires. The exchange GET /checkout/h/{code} (HTTP-12) is an operational redirect handler, not modelled here: 303 to /checkout?store=<slug>, Referrer-Policy no-referrer, no-store. Every call passes withChannel (apps/web/src/app/api/storefront/v1/_lib.ts): RL-STOREFRONT-API rate limit and token errors as described on storefrontToken (T-16/T-19, D-41).'
       x-tenant-source: verified-native-host-or-scoped-channel-token
       responses:
         '400':
@@ -3727,7 +3738,7 @@ paths:
           minLength: 1
           maxLength: 128
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -3984,9 +3995,17 @@ components:
     storefrontToken:
       type: http
       scheme: bearer
-      description: Proposed revocable private storefront channel token; one store,
+      description: 'Proposed revocable private storefront channel token; one store,
         published reads/cart/handoff scopes only. Server-side storage required; cannot
-        call Seller or Admin APIs.
+        call Seller or Admin APIs. Implemented (T-16, `blsk_…`, authenticateChannel in
+        packages/db/src/storefront/channels.ts) as `Authorization: Bearer <token>`. A
+        missing, unknown, expired or revoked token is 401 `unauthorized`; a token of a
+        store that is not active is 403 `store_unavailable`. RL-STOREFRONT-API (T-16/T-19,
+        D-41, packages/db/src/storefront/idempotency.ts): 300 requests per minute per
+        channel, then 429 `rate_limited` with Retry-After; 20 failed token checks per 10
+        minutes per client IP, after which every further failed token from that IP is 429
+        with Retry-After while a valid token still passes. Responses are no-store; no CORS
+        headers.'
     checkoutSession:
       type: apiKey
       in: cookie
@@ -3994,6 +4013,15 @@ components:
       description: Proposed host-only HttpOnly checkout session established by one-use
         handoff. Bound to store, cart, channel and checkout; submit requires trusted
         Origin and CSRF.
+  headers:
+    IdempotentReplayed:
+      description: Implemented (T-16/T-19, D-41). Present with the value `true` only
+        when the response is the stored result of an earlier request with the same
+        Idempotency-Key and body.
+      schema:
+        type: string
+        enum:
+        - 'true'
   parameters:
     StorefrontIdempotencyKey:
       name: Idempotency-Key
@@ -4903,6 +4931,7 @@ components:
         quantity:
           type: integer
           minimum: 1
+          maximum: 99
     CartLine:
       type: object
       additionalProperties: false
@@ -4956,11 +4985,12 @@ components:
     CartCreate:
       type: object
       additionalProperties: false
-      required:
-      - items
+      description: Implemented; items defaults to an empty list.
       properties:
         items:
           type: array
+          maxItems: 50
+          default: []
           items:
             $ref: '#/components/schemas/CartItemInput'
     CartCreated:
@@ -4998,6 +5028,7 @@ components:
         quantity:
           type: integer
           minimum: 1
+          maximum: 99
     Address:
       type: object
       additionalProperties: false
@@ -5195,6 +5226,7 @@ components:
           format: date-time
         status:
           type: string
+          description: Proposed values. The implemented order statuses and moves are OrderStatus.
           enum:
           - pending
           - awaiting_payment
@@ -5206,6 +5238,8 @@ components:
           - failed
         payment_status:
           type: string
+          description: Proposed values. The implemented payment states are PaymentAttemptRequestState
+            and PaymentAttemptStatus per payment attempt.
           enum:
           - pending
           - awaiting_payment
@@ -5214,6 +5248,7 @@ components:
           - expired
         fulfillment_status:
           type: string
+          description: Proposed values. The implemented shipment states are ShipmentStatus.
           enum:
           - unfulfilled
           - booking_pending
@@ -5925,3 +5960,128 @@ components:
             $ref: '#/components/schemas/StorefrontChannel'
       required:
       - data
+    OrderStatus:
+      type: string
+      description: 'Implemented order status (T-37, T-111, T-115). Not yet served by any
+        HTTP operation: the seller reads and moves orders through Seller Admin server
+        actions. The proposed Order.status enum above predates it. completed, cancelled
+        and returned are terminal. A digital-only order (no physical line) skips
+        process/ship, and pay takes it straight to completed.'
+      enum:
+      - awaiting_confirmation
+      - on_hold
+      - awaiting_payment
+      - placed
+      - processing
+      - shipped
+      - completed
+      - cancelled
+      - returned
+      x-implemented: 'ORDER_STATUSES in packages/db/src/schema.ts; seller actions TRANSITIONS
+        and applyTransition, courier and four-eyes moves applyProviderTransition in packages/db/src/seller/commerce/orders.ts;
+        the database refuses every other move (order_status_guard, last redefined in migration
+        0025_t111_digital_kind.sql; completed and returned only for the platform/owner roles).
+        Tests: packages/db/test/orders.test.ts, test/t37b-review.test.ts.'
+      x-state-machine:
+        terminal:
+        - completed
+        - cancelled
+        - returned
+        transitions:
+        - {by: 'seller action confirm', from: [awaiting_confirmation, on_hold], to: placed}
+        - {by: 'seller action hold (reason required)', from: [awaiting_confirmation], to: on_hold}
+        - {by: 'seller action reject (reason required, restocks)', from: [awaiting_confirmation, on_hold], to: cancelled}
+        - {by: 'seller action pay, or a verified payment status check (recordPaymentInquiry)', from: [awaiting_payment], to: placed}
+        - {by: 'pay on a digital-only order', from: [awaiting_payment], to: completed}
+        - {by: 'seller action process (physical orders)', from: [placed], to: processing}
+        - {by: 'seller action ship (physical orders)', from: [processing], to: shipped}
+        - {by: 'seller action cancel (reason required, restocks)', from: [awaiting_payment, placed, processing], to: cancelled}
+        - {by: 'courier DELIVERED or four-eyes manual completion; needs a tracking number', from: [placed, processing, shipped], to: completed}
+        - {by: 'courier RTS (restocks)', from: [shipped], to: returned}
+        - {by: 'courier cancellation (restocks)', from: [awaiting_confirmation, on_hold, awaiting_payment, placed, processing, shipped], to: cancelled}
+        - {by: 'courier release of a parcel cancelled before pickup on the seller-owned account; clears the tracking number', from: [shipped], to: processing}
+    PaymentAttemptRequestState:
+      type: string
+      description: 'Implemented (T-49, T-106). Outcome of the one AutoLaris /submit request
+        of a payment attempt. A retry creates a new attempt (attempt_no + 1) and keeps
+        the old one; an unknown outcome is never re-submitted (never a second bill).'
+      enum:
+      - in_progress
+      - accepted
+      - failed
+      - unknown
+      x-implemented: 'payment_attempt.request_state (packages/db/src/payments/schema-payments.ts);
+        storeInstruction and markCreationOutcome in packages/db/src/payments/attempts.ts.
+        Tests: packages/db/test/t49-payments.test.ts.'
+      x-state-machine:
+        terminal:
+        - accepted
+        transitions:
+        - {by: 'storeInstruction (transaction id and instruction stored together, once)', from: [in_progress, failed, unknown], to: accepted}
+        - {by: 'markCreationOutcome failed (definite provider rejection)', from: [in_progress, unknown], to: failed}
+        - {by: 'markCreationOutcome unknown (outcome cannot be told)', from: [in_progress, unknown], to: unknown}
+    PaymentAttemptStatus:
+      type: string
+      description: 'Implemented (T-49, T-106). Settlement status of an accepted payment
+        attempt. A provider callback is evidence only (ADR-0013 decision 22): it schedules
+        a status check on the store key and never settles by itself. paid needs the paid
+        code, an allow-listed status word and the provider amount equal to the attempt
+        total (classifyAdvice); any other answer is pending (code 02) or unknown.'
+      enum:
+      - pending
+      - paid
+      - unknown
+      x-implemented: 'payment_attempt.status (packages/db/src/payments/schema-payments.ts);
+        classifyAdvice in packages/db/src/payments/contract.ts; recordPaymentInquiry in
+        packages/db/src/payments/attempts.ts (sources callback, reconcile, status_check,
+        recheck; a poll only records the observation). On paid the order moves by the
+        pay transition, or a paid terminal order opens a late-payment obligation. Tests:
+        packages/db/test/t49-payments.test.ts, apps/web/e2e/t49.spec.ts.'
+      x-state-machine:
+        terminal:
+        - paid
+        transitions:
+        - {by: 'status check classified paid (accepted attempt with a transaction id, settlement enabled)', from: [pending, unknown], to: paid}
+        - {by: 'status check classified pending or unknown', from: [pending, unknown], to: [pending, unknown]}
+    ShipmentStatus:
+      type: string
+      description: 'Implemented (T-39, T-105, T-115). One provider shipment per order.
+        Booking states come first; tracking states follow from the courier status category
+        through the one mapping table (PARCEL_STATE_MAP); a category the table does not
+        know changes nothing. Not served by any HTTP operation (requestShipment is the
+        Seller Admin server action bookShipmentAction).'
+      enum:
+      - queued
+      - booking
+      - unknown
+      - awaiting_account
+      - awaiting_balance
+      - booked
+      - in_transit
+      - delivered
+      - returned
+      - problem
+      - cancelled
+      - failed
+      x-implemented: 'SHIPMENT_STATUSES in packages/db/src/shipping/schema-fulfillment.ts;
+        RETRYABLE, TERMINAL, booking and tracking in packages/db/src/shipping/fulfillment.ts;
+        PARCEL_STATE_MAP and PARCEL_SHIPMENT_STATUS in packages/db/src/shipping/parcel-state.ts.'
+      x-state-machine:
+        terminal:
+        - delivered
+        - returned
+        - cancelled
+        - failed
+        transitions:
+        - {by: 'booking job calls the provider (no provider order yet)', from: [queued], to: booking}
+        - {by: 'refused before any provider call (order not bookable, COD gate, no pickup address, cost not covered); awaiting_balance when an unpaid provider order already exists', from: [queued], to: [failed, awaiting_balance]}
+        - {by: 'account key missing, provider unavailable or off', from: [queued], to: awaiting_account}
+        - {by: 'paying an earlier unpaid provider order (resi read back by tracking)', from: [queued], to: awaiting_balance}
+        - {by: 'recordBooking (unpaid order, or resi issued)', from: [booking], to: [awaiting_balance, booked, in_transit]}
+        - {by: 'definite rejection, or a lost worker on a platform account', from: [booking], to: failed}
+        - {by: 'timeout, dropped connection, provider 5xx, unreadable answer or lost worker on the seller-owned account (never retried blindly)', from: [booking], to: unknown}
+        - {by: 'provider 409/429 (nothing created; the outbox retries)', from: [booking], to: queued}
+        - {by: 'seller retry (RETRYABLE)', from: [awaiting_account, awaiting_balance, failed], to: queued}
+        - {by: 'releaseUnknownBooking (the seller found no provider order)', from: [unknown], to: failed}
+        - {by: 'linkUnknownBooking (the seller links the provider order that exists)', from: [unknown], to: booked}
+        - {by: 'tracking (webhook HTTP-26 or poll) maps the courier category through PARCEL_STATE_MAP; an unknown category changes nothing', from: [awaiting_balance, booked, in_transit, problem], to: [booked, in_transit, problem, delivered, returned, cancelled]}
