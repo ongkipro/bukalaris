@@ -1121,3 +1121,10 @@ dummy content.
 - Migration proof: `bukalaris_t59c_pop` = `template bukalaris` (10 applied migrations, 10 audit rows, 55 products) migrated as `bukalaris_owner` with `src/migrate.ts` to 35; audit rows and products kept; `audit_log` WITH CHECK `(store_id = app_store_id())`; no `app_audit_writer`; `bukalaris_app` SELECT on `buyer_identifier` false, on `buyer` true.
 - Full Vitest suite 1719/1719 (94 files); `pnpm lint`, `pnpm typecheck`, `pnpm build` clean; Playwright `accounts`, `t57`, `t63`, `privacy`, `auth-csrf`, `t62`, `super-admin` on mobile-320 + desktop 74/74.
 - Independent review (separate agent): no P1/P2. P3 fixed: ADR-0005 decision 3 and `docs/tracks/t59-rls.md` still described the writer variant (corrected); the migration now sets `lock_timeout = 5s` before `ALTER POLICY` on `audit_log`. P3 noted, no change: column grants on `buyer_identifier` are already compared by `isolation-catalog.ts`. Outside the change: the platform login still holds UPDATE/DELETE on `audit_log` until the T-59 contract step.
+
+## Checkpoint 2026-12-15 (checkpoint/2026-12-15)
+
+- Merged since 2026-12-14: PR #47 (T-44), #48 (T-17), #49 (T-3 SC-03), #50 (T-4), #51 (T-3 SC-01/sort), #52 (T-59c). CI `verify` + `image` green on each PR; `main` green at the #52 merge (`73a8726`).
+- Records: `STATUS.md` item 9 and the next verified action (item 10); `docs/DECISIONS.md` D-43..D-46 put back in number order (text unchanged).
+- Checks on `main` after the last merge: `pnpm map:check` ok, `pnpm migrations:check` ok (35 entries), `python3 docs/check-spec.py` PASS, no conflict markers in `BUILD-LOG.md` or `docs/`.
+- Local dev stopped after this checkpoint (owner request): compose `db` stopped (volume kept), no dev or E2E server running; snapshot with `dev-freeze`.
