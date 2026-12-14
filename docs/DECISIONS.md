@@ -695,4 +695,12 @@ Revisit when: Google publishes a newer taxonomy version, a feed is uploaded to M
 5. **QR code.** The enrolment shows the otpauth URI as an SVG QR code drawn by the same `uqr` encoder as QRIS (`components/qr-svg.tsx`), with the manual key and the URI kept as fallbacks. No new dependency.
 
 Revisit when: passkeys or a second MFA method are added, or the operator identity moves to its own auth tables (T-59b).
+||||||| afe47c4
+
+## D-44 — SC-03 product duplicate and stale-save refusal (2026-12-15, T-3, engineering decisions)
+
+1. **Duplicate.** "Duplikat produk" makes a new DRAFT product of the same store with the description, kind, feed category, brand, gender, age group, every variant (title, price, weight, stock tracking, colour, size) and every image (row and file, same order and alt text), in one transaction; the file copy runs inside it and the action removes copied files if it fails. Not copied: the slug (the new catalog id is the URL), GTIN and MPN (they identify one specific item), SKUs, stock (0), collection membership, digital access links and notes, and the history. The copy's history starts with its own `product.create`/`variant.create` rows. Title gets " (salinan)" (cut to fit 200 characters).
+2. **Stale save.** The product form carries the `updated_at` it was rendered with; `updateProduct` refuses (`stale_edit`) when the row changed since, instead of overwriting a teammate's or another tab's change. Millisecond precision on both sides; callers that pass no expectation keep the old behaviour. Ceiling: variants have no `updated_at`, so two variant edits still last-write-wins; the seller's typed values are not kept after the refusal (they reload and redo).
+
+Revisit when: sellers ask to copy collections or access links, or variant edits by several staff collide.
 
