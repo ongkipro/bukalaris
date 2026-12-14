@@ -1047,3 +1047,18 @@ dummy content.
   - Nits recorded in D-41: raw-byte digest; peek-then-count burst.
 - Still open on T-16: product-list cursor pagination, search, collection filter. On T-19: the IAM-11 revocation policy (owner).
 
+## Review P3 batch (task/p3-review-batch, 2026-12-14) — T-45, T-52, T-57
+
+- T-45 (`seller/commerce/privacy.ts`, `abandoned.ts`):
+  - Retention redaction matches only the order's own cart session.
+  - `signResumeToken(…, notAfter)` caps the link at the session purge, and `recoveryMessage` states the real number of days.
+  - `openWhatsAppRecovery` refuses an emptied or ordered cart (`cart_gone`) before stamping.
+- T-52: migration `0032_p3_review_batch.sql` replaces `retention_purge_affiliate_click` with an extra `expires_at <= now()` condition. The existing JOB-27 fixture now ends the attributing click's window (guard lifted for one statement) before the purge.
+- T-57: P3s re-assessed and recorded on the task (no code).
+- Commands: `pnpm lint`, `pnpm typecheck`, `pnpm migrations:check` (32) clean; Vitest `t45-abandoned`, `t52-click`, `privacy` 72/72; full `@bukalaris/db` suite 92 files / 1649 tests; Playwright `t45`, `t52` 26/26 (all projects).
+- Mutation checks, each failing its named test, then restored:
+  - no expiry condition;
+  - retention by contact;
+  - no `cart_gone` check;
+  - no purge cap on the link.
+

@@ -165,6 +165,16 @@ describe("T-52 RL-CLICK: over the limit the buyer is redirected without a click;
   });
 });
 
+/** Time travel of an immutable click's window (the guard trigger is under test elsewhere, so it is lifted only around this statement). */
+async function endWindow(where: ReturnType<typeof sql>) {
+  await admin.execute(sql`alter table affiliate_click disable trigger affiliate_click_guard`);
+  try {
+    await admin.execute(sql`update affiliate_click set expires_at = now() - interval '1 second' where ${where}`);
+  } finally {
+    await admin.execute(sql`alter table affiliate_click enable trigger affiliate_click_guard`);
+  }
+}
+
 describe("T-52 JOB-27 `retention.affiliate_click`: registered, OFF until a period is recorded, never touches financial evidence", () => {
   async function evidence() {
     const { s, a, linkId } = await world().then((w) => ({ ...w, linkId: w.id }));
@@ -173,6 +183,8 @@ describe("T-52 JOB-27 `retention.affiliate_click`: registered, OFF until a perio
     const young = await plantClick(a, s, linkId, { capturedAt: new Date(now - 5 * 86_400_000), expiresAt: new Date(now + 3_600_000) });
     const orphan = await plantClick(a, s, linkId, { capturedAt: new Date(now - 90 * 86_400_000), expiresAt: new Date(now - 80 * 86_400_000) });
     const earned = await buy(s, { clicks: [old] });
+    // Review P3: the sweep also waits for the attribution window; `old` attributed while live, and its window has ended since.
+    await endWindow(sql`id = ${old}`);
     return { s, a, old, young, orphan, earned };
   }
 
@@ -205,6 +217,16 @@ describe("T-52 JOB-27 `retention.affiliate_click`: registered, OFF until a perio
     expect(await purgeClass(platform, "affiliate_click")).toBe(0); // idempotent
     // the retired click can no longer attribute: a later order carrying its (cookie) id earns nothing, and nothing fails
     expect(await attributionOf((await buy(s, { clicks: [old] })).orderId)).toBeUndefined();
+  });
+
+  it("review P3: a click past the retention period but still inside its attribution window is kept until the window ends", async () => {
+    const { a, s } = await world();
+    const l = (await platform.query.affiliateLink.findFirst())!;
+    await plantClick(a, s, l.id, { capturedAt: new Date(Date.now() - 40 * 86_400_000), expiresAt: new Date(Date.now() + 86_400_000) });
+    await setRetentionPeriod(await operatorWith("ops.jobs.manage"), { dataClass: "affiliate_click", days: 30, reason: "uji jendela atribusi" });
+    expect(await purgeClass(platform, "affiliate_click")).toBe(0);
+    await endWindow(sql`true`);
+    expect(await purgeClass(platform, "affiliate_click")).toBe(1);
   });
 
   it("is bounded per run, and only the platform role may call the purge (the app role and the generic purge are closed)", async () => {
