@@ -400,6 +400,8 @@ paths:
       x-status: proposed
       x-implemented: 'POST /api/storefront/v1/carts (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. items may be empty. The cart id (random UUID) together with the channel token is the cart capability (DECISIONS D-6); no separate cart_capability and no Idempotency-Key yet.'
       x-tenant-source: verified-native-host-or-scoped-channel-token
+      parameters:
+      - $ref: '#/components/parameters/StorefrontIdempotencyKey'
       responses:
         '201':
           description: Successful result.
@@ -506,6 +508,8 @@ paths:
       x-status: proposed
       x-implemented: 'POST /api/storefront/v1/carts/{cart_id}/items (M2 channels track, apps/web/src/app/api/storefront/v1/**). Channel token required; the token resolves the store. Adds quantity to the variant line (max 99). No revision check or Idempotency-Key yet.'
       x-tenant-source: verified-native-host-or-scoped-channel-token
+      parameters:
+      - $ref: '#/components/parameters/StorefrontIdempotencyKey'
       responses:
         '200':
           description: Successful result.
@@ -3991,6 +3995,20 @@ components:
         handoff. Bound to store, cart, channel and checkout; submit requires trusted
         Origin and CSRF.
   parameters:
+    StorefrontIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: '^[\x21-\x7e]+$'
+      description: 'Implemented (T-16/T-19). Optional on createCart and addCartItem. Scoped by store, channel and operation (addCartItem also by cart).
+        The first successful result is stored with the mutation for 24 hours; a retry with the same key and body returns it again with
+        `Idempotent-Replayed: true`; the same key with another body (raw bytes) is 409 `idempotency_conflict`; a duplicate of an
+        unfinished request waits up to 5 s, then 409 `idempotency_in_progress`; a malformed key is 400. Errors are
+        not stored. updateCartItem sets a quantity and is idempotent without a key; createCheckoutHandoff is not replayed (D-41).'
     IdempotencyKey:
       name: Idempotency-Key
       in: header

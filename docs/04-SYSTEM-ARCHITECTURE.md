@@ -758,7 +758,7 @@ editor candidate because Puck requires React (T-42 landing pages v1 does not use
   into the platform-owned `/checkout` layout at the dedicated checkout origin (`surfaceOriginsFromEnv(process.env).checkoutOrigin`
   and exact-host dispatch in `packages/db/src/platform/host.ts`, T-70), allowlisted return origin;
   `test/channels.test.ts`, `test/rls-contract.test.ts`, `test/host.test.ts`, `e2e/channels.spec.ts`, `e2e/host-mode.spec.ts`.
-  Open: revocation of an already-exchanged checkout session (IAM-11), Storefront API rate limits, and `Idempotency-Key` replay on cart/handoff mutations.
+  Storefront API rate limits (RL-STOREFRONT-API) and `Idempotency-Key` replay on createCart/addCartItem are implemented (T-16/T-19, D-41; handoffs are deliberately not replayed). Open: revocation of an already-exchanged checkout session (IAM-11).
 - Change history: 2026-09-18 — incorporated independent checkout requirement.
   2026-10-07 — evidence from the channels track. 2026-10-28 — updated for T-59 app-pool resolvers and T-70 checkout origin dispatch.
 

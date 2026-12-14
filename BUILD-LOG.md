@@ -1019,13 +1019,41 @@ dummy content.
 - Full `playwright test` on `bukalaris_hb1_e2e` after the review fixes (all projects, incl. the new `mobile-480`): 322 passed, 7 skipped, 0 failed (33.3 min); lint and typecheck clean.
 - Migration 0030 on populated copies: `bukalaris` dev (6 stores, schema before 0013: applied 0013..0030 cleanly), `bukalaris_uxr` demo (6 stores, at 0029), `bukalaris_t78_e2e` after a full E2E run (4 stores, 3 invoices, at 0029): all `migrations applied`, row counts unchanged.
 
+## Storefront API hardening (task/storefront-api-hardening, 2026-12-14) — T-16/T-19
+
+- `packages/db/src/storefront/idempotency.ts`:
+  - `idempotent()` runs the claim, the mutation and the stored response in one store transaction. A duplicate waits up to 5 s (`lock_timeout`), then gets `idempotency_in_progress`.
+  - `purgeIdempotency()` (24 h) runs from `cleanup.ts`.
+  - RL-STOREFRONT-API helpers on the shared `rate_limit` counter.
+- Table `storefront_idempotency` (tenant RLS, isolation registry, `t59-contract.sql` grant line), migration `0031_t16_storefront_api_guard.sql` (generated + `-- =====` RLS/grants section).
+- HTTP (`apps/web/src/app/api/storefront/v1/_lib.ts`):
+  - `withChannel` counts the channel budget (300 / min) and failed tokens per IP (20 / 10 min). An IP over the failed-token budget gets 429 + `Retry-After` for further failed tokens; a valid token still passes.
+  - `replayable()` on createCart and addCartItem (cart id must be a UUID, lower-cased).
+  - `Idempotent-Replayed: true` on a replay.
+- Docs: `openapi.yaml` `StorefrontIdempotencyKey` (optional) on createCart/addCartItem; docs/16 RL-STOREFRONT-API row; docs/04 HTTP note; D-41; TASKS T-16/T-19 follow-ups.
+- Full `@bukalaris/db` Vitest: 93 files, 1653 tests passed.
+- Commands: `pnpm lint`, `pnpm typecheck`, `pnpm map:check`, `pnpm migrations:check` (32), `python3 docs/check-spec.py`, `pnpm build` clean; Vitest `t16-storefront-api-guard` 8/8; `rls`, `rls-contract`, `channels`, `tenant-isolation` 78/78; Playwright `t16-api-guard`, `channels`, `host-mode` 20/20 (all projects).
+- Mutation checks (each failed a named test, then restored):
+  - no request-digest comparison;
+  - no claim (every retry runs);
+  - no `lock_timeout`;
+  - HTTP: no 429 for a failed token from a blocked IP (`Expected 429, Received 401`).
+- Migration 0031 applied to `bukalaris_hb1_populated3` (populated copy at 0030): RLS enabled and forced, grants app `INSERT,SELECT,UPDATE`, platform `DELETE,SELECT`.
+- Independent review (separate agent): no blocker. Applied:
+  - W1: a valid token is never refused by the IP block.
+  - W2: `lock_timeout` 5 s.
+  - W3: e2e IPs are randomised and `Retry-After` is read from the 429.
+  - W4: the cart id is validated and lower-cased.
+  - Nits recorded in D-41: raw-byte digest; peek-then-count burst.
+- Still open on T-16: product-list cursor pagination, search, collection filter. On T-19: the IAM-11 revocation policy (owner).
+
 ## Review P3 batch (task/p3-review-batch, 2026-12-14) — T-45, T-52, T-57
 
 - T-45 (`seller/commerce/privacy.ts`, `abandoned.ts`):
   - Retention redaction matches only the order's own cart session.
   - `signResumeToken(…, notAfter)` caps the link at the session purge, and `recoveryMessage` states the real number of days.
   - `openWhatsAppRecovery` refuses an emptied or ordered cart (`cart_gone`) before stamping.
-- T-52: migration `0031_p3_review_batch.sql` replaces `retention_purge_affiliate_click` with an extra `expires_at <= now()` condition. The existing JOB-27 fixture now ends the attributing click's window (guard lifted for one statement) before the purge.
+- T-52: migration `0032_p3_review_batch.sql` replaces `retention_purge_affiliate_click` with an extra `expires_at <= now()` condition. The existing JOB-27 fixture now ends the attributing click's window (guard lifted for one statement) before the purge.
 - T-57: P3s re-assessed and recorded on the task (no code).
 - Commands: `pnpm lint`, `pnpm typecheck`, `pnpm migrations:check` (32) clean; Vitest `t45-abandoned`, `t52-click`, `privacy` 72/72; full `@bukalaris/db` suite 92 files / 1649 tests; Playwright `t45`, `t52` 26/26 (all projects).
 - Mutation checks, each failing its named test, then restored:
