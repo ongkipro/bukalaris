@@ -1,6 +1,7 @@
 import "server-only";
-import { affiliateContext, bindSession, completeAffiliateVerification, db, dbMailer, DomainError, listOpenAffiliateStores, listStoreAffiliateOffers, operatorCapabilities, operatorScope, platformDb, previewAffiliateVerification, sellerContext, sessionMfaVerified, startAffiliateSignup, type AffiliateAccount } from "@bukalaris/db";
+import { affiliateContext, bindSession, hasStaffIdentity, completeAffiliateVerification, db, dbMailer, DomainError, listOpenAffiliateStores, listStoreAffiliateOffers, operatorCapabilities, operatorScope, platformDb, previewAffiliateVerification, sellerContext, sessionMfaVerified, startAffiliateSignup, type AffiliateAccount } from "@bukalaris/db";
 import { surfaceCookieNames } from "@bukalaris/db/host";
+import { auditLog } from "@bukalaris/db/schema";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -40,6 +41,12 @@ export async function sellerScope() {
 
 /** Platform operator check for pages outside /admin (e.g. account security). */
 export const isOperator = (userId: string) => operatorScope(platformDb(), userId).then((op) => op !== null);
+
+/** AU-05 (T-17): any staff identity, also a deactivated one, keeps its MFA; and the account-level audit row (no store) for MFA changes. */
+export const isStaffIdentity = (userId: string) => hasStaffIdentity(platformDb(), userId);
+export async function auditAccountMfa(userId: string, action: "mfa.disable" | "mfa.backup_codes.regenerate"): Promise<void> {
+  await platformDb().insert(auditLog).values({ actorUserId: userId, action });
+}
 
 export const operator = cache(async () => {
   const s = await currentSession();

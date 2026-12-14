@@ -685,3 +685,14 @@ Revisit when: a pilot channel shows real traffic, or a channel backend asks for 
 5. **Scope.** Digital products get no taxonomy section (feeds exclude them, ADR-0016 decision 22). The Storefront API does not expose the new fields.
 
 Revisit when: Google publishes a newer taxonomy version, a feed is uploaded to Meta or Google and an attribute is rejected, or sellers ask for Indonesian category names.
+
+## D-43 — AU-05 MFA self-service (2026-12-15, T-17, engineering decisions)
+
+1. **Two proofs.** Regenerating backup codes and switching MFA off need the account password AND a current second factor (an authenticator code, or one backup code, which is used up). The password is checked first, so a wrong password never uses up a backup code. A stolen password plus an open session is not enough.
+2. **Server actions only.** Better Auth's `/two-factor/disable`, `/two-factor/generate-backup-codes` and `/two-factor/get-totp-uri` (which returns the TOTP secret itself, so a stolen password + session could mint codes forever; found by the independent review, open on `main` before this change) ask for the password alone, so a `before` hook in `lib/auth.ts` answers them not-found over HTTP (matched on the resolved endpoint path, so no URL spelling gets through); `(identity)/account/security/actions.ts` calls them through `auth.api` after its own checks. Those calls bypass Better Auth's HTTP limiter, so the actions have their own per-user limit `RL-MFA-MANAGE` (5 attempts / 300 s, a success refunds its attempt). Ceiling: with a session Better Auth does not lock the account after wrong codes (it does only at sign-in), so the fixed window allows about ten guesses across a window edge, each also needing the password.
+3. **Staff keep MFA.** An identity with any `platform_operator` row, also a deactivated one, cannot switch MFA off itself (IAM-9, D-21); a lost device goes through the four-eyes staff MFA reset on SA-38. Staff may regenerate backup codes.
+4. **Evidence and notice.** Each change writes an account-level `audit_log` row (`mfa.disable`, `mfa.backup_codes.regenerate`); switching off also e-mails the account address. Better Auth replaces the session on switch-off, so the user stays signed in; a later step-up (seller money settings, affiliate bank details) asks them to enrol again.
+5. **QR code.** The enrolment shows the otpauth URI as an SVG QR code drawn by the same `uqr` encoder as QRIS (`components/qr-svg.tsx`), with the manual key and the URI kept as fallbacks. No new dependency.
+
+Revisit when: passkeys or a second MFA method are added, or the operator identity moves to its own auth tables (T-59b).
+
