@@ -1072,6 +1072,13 @@ dummy content.
 - Independent review (separate agent): no blocking, security or isolation finding. Fixed: picker focus after the suggestion/clear buttons disappear; one short live status line instead of announcing the list; search errors shown in the dialog; colour/size cleared on digital variants and not offered on `/new`; MPN/colour/size through `plain()` in feeds; category id digits only. Recorded: FK without `NOT VALID` (above), stored path is a snapshot (D-42 item 4).
 - Open: Google restricted GTIN prefixes not refused; Storefront API does not expose the attributes; nothing uploaded to Meta/Google.
 
+## T-3 SC-01 custom range and storefront sort (task/t3-ui-batch2, 2026-12-15)
+
+- What changed: `customRange` + `sellerDashboard(scope, Period | range)` (`seller/commerce/dashboard.ts`), `PeriodSwitcher` with a GET date-range form; `PRODUCT_SORTS`/`toProductSort` and `?sort=` on `getPublishedCollection` and `searchPublishedProducts` (`storefront/content.ts`), `_components/sort-form.tsx` on the collection and search pages. D-46.
+- Commands: `pnpm typecheck`, `pnpm lint`, `pnpm map:check` clean; Vitest `dashboard`, `content` 21/21; `pnpm build`; Playwright `t3-sort-range`, `dashboard`, `content` on mobile-320 + desktop: first run 12/14 (the new spec's `getByRole("alert")` also matched the Next.js route announcer; selector fixed), rerun `t3-sort-range` 4/4.
+- Mutation checks (each failed a named test, then restored): future-day check removed from `customRange` → "refuses malformed, impossible, reversed, future and too-long ranges" failed; `price_asc` ordered descending → "sorts a collection and a search by price or age …" failed.
+- Evidence: `docs/evidence/m1/*t3-0[34]*.png` (320 px reviewed: range form and sort control reflow, no horizontal scroll).
+
 ## T-17 AU-05 MFA self-service and #46 review follow-ups (task/t17-mfa-selfservice, 2026-12-15)
 
 - What changed: `/account/security` shows the TOTP enrolment as a QR code (`components/qr-svg.tsx`, shared with `QrisCode`), and once MFA is on offers "Buat ulang kode cadangan" and, for a non-staff identity, "Nonaktifkan verifikasi dua langkah" (`mfa-manage.tsx`, `actions.ts`). Both need password + authenticator or backup code; the native Better Auth routes are closed over HTTP by a `before` hook in `lib/auth.ts`; per-user limit `RL-MFA-MANAGE`; audit rows and an e-mail notice on switch-off; `hasStaffIdentity` (`platform/accounts.ts`) with the facade in `lib/context.ts` (pool boundary unchanged). Decisions D-43.

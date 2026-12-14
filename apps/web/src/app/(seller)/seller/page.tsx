@@ -1,11 +1,12 @@
 import { log } from "@/lib/log";
 import { EmptyState } from "@/components/empty-state";
+import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { seller } from "@/lib/context";
 import { rupiah, tanggalSaja } from "@/lib/format";
-import { can, PERIODS, sellerDashboard, sellerSetupChecklist, type Period, type SignalEventName } from "@bukalaris/db";
+import { can, customRange, PERIODS, sellerDashboard, startOfJakartaDay, sellerSetupChecklist, type Period, type SignalEventName } from "@bukalaris/db";
 import Link from "next/link";
 import { Bar } from "./_dashboard/bar";
 import { angka, Kpi, rate } from "./_dashboard/kpi";
@@ -15,6 +16,8 @@ import { SetupChecklistCard } from "./_dashboard/setup-checklist";
 
 export const metadata = { title: "Ringkasan — Bukalaris" };
 
+/** `YYYY-MM-DD` of a WIB midnight instant (the `max` of the date inputs). */
+const tanggalIso = (wibMidnight: Date) => new Date(wibMidnight.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 const isPeriod = (p: unknown): p is Period => typeof p === "string" && (PERIODS as readonly string[]).includes(p);
 const FUNNEL_LABEL: Record<SignalEventName, string> = { ViewContent: "Lihat produk", AddToCart: "Tambah ke keranjang", InitiateCheckout: "Mulai checkout", Purchase: "Pembelian" };
 const AWAITING_HREF = "/seller/orders?status=awaiting_confirmation";
@@ -24,9 +27,15 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
   const { ctx } = await seller();
   if (!ctx.ok) return null; // the layout renders the denial
   const sp = await searchParams;
-  const period = isPeriod(sp.period) ? sp.period : "today";
+  const now = new Date();
+  // SC-01 custom range (`?from=&to=`, inclusive WIB days); a bad range falls back to today with a visible reason.
+  const asked = sp.from !== undefined || sp.to !== undefined;
+  const custom = asked ? customRange(sp.from, sp.to, now) : null;
+  const period = custom ? "custom" : isPeriod(sp.period) ? sp.period : "today";
+  const rangeError = asked && !custom ? "Rentang tanggal tidak valid: pilih tanggal mulai tidak lewat dari tanggal akhir, tidak melewati hari ini, paling lama 366 hari." : undefined;
+  const todayWib = tanggalIso(startOfJakartaDay(now));
   // T-117 (SC-01): only the owner sees the setup checklist (staff see nothing of it); it is fetched only for them.
-  const [d, checklist] = await Promise.all([sellerDashboard(ctx.scope, period), can(ctx.scope, "integrations.manage") && ctx.scope.billing.writable
+  const [d, checklist] = await Promise.all([sellerDashboard(ctx.scope, custom ?? (period === "custom" ? "today" : period), now), can(ctx.scope, "integrations.manage") && ctx.scope.billing.writable
       ? // A checklist failure must not take the whole overview down: the card is then left out and the error logged.
         sellerSetupChecklist(ctx.scope).catch((err: unknown) => (void log("error", err, { module: "seller.dashboard", operation: "setup_checklist" }), null))
       : null,
@@ -42,11 +51,13 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
     <section className="grid gap-6">
       <PageHeader title="Ringkasan" description={`Kinerja ${ctx.scope.storeName}. Semua angka dihitung per hari kalender Asia/Jakarta (WIB); uang dalam rupiah bulat.`} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <PeriodSwitcher period={period} />
+        <PeriodSwitcher period={period} from={custom ? String(sp.from) : undefined} to={custom ? String(sp.to) : undefined} today={todayWib} />
         <p className="text-sm text-muted-foreground" data-testid="period-range">
           {PERIOD_LABEL[period]}: {rangeText}
         </p>
       </div>
+
+      <Notice error={rangeError} />
 
       {checklist && <SetupChecklistCard checklist={checklist} />}
 
@@ -79,7 +90,7 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
 
       {kpi.total === 0 ? (
         <EmptyState
-          title={`Belum ada pesanan ${PERIOD_LABEL[period] === "Hari ini" ? "hari ini" : `dalam ${PERIOD_LABEL[period]} terakhir`}`}
+          title={period === "custom" ? "Belum ada pesanan pada rentang ini" : `Belum ada pesanan ${period === "today" ? "hari ini" : `dalam ${PERIOD_LABEL[period]} terakhir`}`}
           action={
             period !== "30d" ? (
               <Link href="/seller?period=30d" className={buttonVariants({ variant: "outline", size: "sm" })}>

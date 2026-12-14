@@ -56,6 +56,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 - Primary requirement: PR-2
 - Constraints: IAM-1, IAM-2, UX-1, UX-2
 - Dependencies: T-1
+- Closed 2026-12-15 (D-46, `task/t3-ui-batch2`): SC-01 custom WIB date range (`customRange`, `?from=&to=`) and storefront sort on SF-03 search and collection pages (`toProductSort`); tests `test/dashboard.test.ts`, `test/content.test.ts`, `e2e/t3-sort-range.spec.ts`. Collection filters stay open (ceiling in D-46).
 - Done when: every Phase 1 screen/action/state/permission is accepted in the
   UX contract, including suspension, publish, validation, conflict, and audit.
 
