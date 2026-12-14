@@ -1,6 +1,7 @@
 "use client";
 
 import { CopyButton } from "@/components/copy-button";
+import { QrSvg } from "@/components/qr-svg";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,8 +12,8 @@ type Enrolment = { totpURI: string; backupCodes: string[] };
 
 /**
  * TOTP enrolment through Better Auth's two-factor HTTP routes: password → secret +
- * backup codes → verify a code → done. The secret is shown as a manual key (no QR
- * encoder dependency); the otpauth URI is offered for apps that accept pasting.
+ * backup codes → verify a code → done. The otpauth URI is shown as a QR code (T-17, `QrSvg`), with the secret as a manual
+ * key and the URI itself for apps that accept pasting.
  */
 export function SecurityEnrol({ email, next }: { email: string; next: string }) {
   const [step, setStep] = useState<"password" | "verify" | "done">("password");
@@ -75,10 +76,12 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
       <form onSubmit={verify} className="grid gap-4">
         <ol className="list-decimal space-y-1 pl-5 text-sm">
           <li>Buka aplikasi autentikator (mis. Aegis, Google Authenticator, 1Password).</li>
-          <li>
-            Tambahkan akun secara manual untuk <span className="font-medium">{email}</span> dengan kunci berikut (berbasis waktu, 6 digit):
-          </li>
+          <li>Pindai kode QR berikut dari aplikasi tersebut.</li>
         </ol>
+        <QrSvg value={enrolment.totpURI} label={`Kode QR verifikasi dua langkah untuk ${email}`} testId="totp-qr" className="size-48 max-w-full justify-self-center rounded-md border" />
+        <p className="text-sm">
+          Tidak bisa memindai? Tambahkan akun secara manual untuk <span className="font-medium">{email}</span> dengan kunci berikut (berbasis waktu, 6 digit):
+        </p>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 p-3">
           <p className="break-all font-mono text-sm" data-testid="totp-secret" aria-label="Kunci rahasia">
             {secret}

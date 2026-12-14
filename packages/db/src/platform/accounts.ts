@@ -219,3 +219,17 @@ export async function revokeSessionsIfOrphaned(exec: Executor, userId: string): 
 export async function countLiveSessions(exec: Executor, userId: string): Promise<number> {
   return (await exec.select({ id: session.id }).from(session).where(and(eq(session.userId, userId), gt(session.expiresAt, new Date())))).length;
 }
+
+// ── AU-05 MFA self-service (T-17) ─────────────────────────────────────────────────────
+
+/** `RL-MFA-MANAGE`: second-factor attempts for regenerating backup codes or turning MFA off, per user; a success refunds its attempt. */
+export const RL_MFA_MANAGE = { limit: 5, windowSec: 300 } as const;
+
+/**
+ * Staff identity (any `platform_operator` row, also a deactivated one): its MFA is never switched off by the account itself (IAM-9, D-21);
+ * the only path is the four-eyes staff MFA reset on SA-38. Platform pool only (the app role cannot read `platform_operator`).
+ */
+export async function hasStaffIdentity(exec: Executor, userId: string): Promise<boolean> {
+  const [row] = await exec.select({ userId: platformOperator.userId }).from(platformOperator).where(eq(platformOperator.userId, userId)).limit(1);
+  return !!row;
+}

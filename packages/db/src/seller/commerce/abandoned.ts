@@ -318,6 +318,8 @@ export async function openWhatsAppRecovery(scope: SellerScope, sessionId: number
     const [lines] = await tx.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(cartLine).where(and(eq(cartLine.storeId, storeId), eq(cartLine.cartId, row.cartId)));
     if (taken || !lines || lines.n === 0) throw new DomainError("cart_gone", "Keranjang pembeli ini sudah kosong atau sudah menjadi pesanan. Muat ulang daftar.");
     const purgeAt = new Date(row.createdAt.getTime() + CHECKOUT_SESSION_PURGE_DAYS * 86_400_000);
+    // #46 review P3-1: under a day before the purge the link could not honestly say "berlaku 1 hari" (or would already be expired): refuse, no stamp.
+    if (purgeAt.getTime() - now.getTime() < 86_400_000) throw new DomainError("cart_expiring", "Keranjang ini akan segera dihapus (disimpan 30 hari), jadi tautan lanjutkan checkout tidak dapat dibuat lagi.");
     const { token, expiresAt } = signResumeToken(storeId, row.publicId, now, process.env, purgeAt);
     const days = Math.max(1, Math.floor((expiresAt.getTime() - now.getTime() + 1000) / 86_400_000)); // +1 s: the token expiry is whole seconds
     await tx.update(checkoutSession).set({ waOpenedAt: sql`clock_timestamp()` }).where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.id, sessionId), eq(checkoutSession.status, "abandoned")));
