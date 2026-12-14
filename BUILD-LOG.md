@@ -1080,6 +1080,26 @@ dummy content.
 - Commands: `pnpm --filter web lint`, `pnpm --filter web typecheck`, `pnpm map:check`, `python3 docs/check-spec.py`, `pnpm build` clean. Vitest `t45-abandoned` 46/46, `t63-staff` + `rls` 69/69 (pool boundary unchanged). Playwright `t17`, `accounts`, `t107` (QRIS through the shared `QrSvg`) 16/16 on mobile-320 and desktop; screenshots `*-t17-0[1-5]-*.png` reviewed (QR at 320 px, regenerated codes, refused and done states, staff view).
 - Mutation checks (each failed a named test, then restored): `cart_expiring` guard removed → "a session less than a day before its purge …" failed; `hasStaffIdentity` forced false → "any platform_operator row is a staff identity …" failed; the `before` hook disabled (rebuilt) → `t17.spec` failed with `two-factor/generate-backup-codes` answering 200 to the password alone.
 
+## T-4 OpenAPI parity (task/t4-openapi-parity, 2026-12-15)
+
+- Scope: documentation only (`docs/openapi.yaml`, `docs/09-API-SPECIFICATION.md`, the T-4 Status line of `docs/TASKS.md`); no code changed.
+- Route inventory: all 25 `route.ts` files under `apps/web/src/app` re-read against docs/09. No path operation added: HTTP-12, HTTP-15, HTTP-17, HTTP-23, HTTP-26, HTTP-27 and HTTP-32 stay in the docs/09 "Operational handlers (not in OpenAPI)" row by that document's convention; `info.description` now names them and points to docs/09 and ARCH-5.
+- Storefront API v1 (HTTP-05..HTTP-11) matched to the handlers and D-41:
+  - `x-implemented` of all seven operations: rate limit and token errors, `Idempotency-Key` on `createCart`/`addCartItem`, none on `updateCartItem`/`createCheckoutHandoff`, status codes read from `_lib.ts`.
+  - `storefrontToken` scheme: 401 `unauthorized`, 403 `store_unavailable`, RL-STOREFRONT-API 429 with `Retry-After`.
+  - New `components.headers.IdempotentReplayed` on the `createCart` 201 and `addCartItem` 200.
+  - `addCartItem` had two `parameters` keys; PyYAML kept the last, so the `Idempotency-Key` parameter was silently dropped. Merged; `cart_id` is `format: uuid` there.
+  - Quantity `maximum: 99` on `CartItemInput`/`CartItemAdd`; `CartCreate.items` optional with `maxItems: 50`; the handoff request body is not required (the handler does not read it).
+- State machines: new component schemas `OrderStatus`, `PaymentAttemptRequestState`, `PaymentAttemptStatus` and `ShipmentStatus` with `x-implemented` and `x-state-machine`. Sources: `orders.ts` `TRANSITIONS`/`applyProviderTransition`, `order_status_guard` (migration 0025), `payments/attempts.ts`, `shipping/fulfillment.ts`, `parcel-state.ts`. The proposed `Order` status fields point to them.
+- Commands:
+  - `python3 docs/check-spec.py`: PASS, 50 paths, 63 operations.
+  - `pnpm map:check`: ok, 118 route files, 140 rows.
+  - Strict YAML parses: a PyYAML duplicate-key loader (scratch script) and the transitive `js-yaml` 4.3.2 both pass. No OpenAPI validator is installed in the repository; none was added.
+  - `git diff --check`: clean.
+- Open (unchanged): Storefront product-list pagination, Seller/Admin HTTP routes, live provider payload schemas, API-1/API-2 acceptance and the ADR-0001..0003 disposition (owner).
+- Not fixed, outside this task's paths: the ARCH-5 rows HTTP-05, HTTP-07..HTTP-10 in `docs/04-SYSTEM-ARCHITECTURE.md` still say "no rate limit" / "no HTTP rate limit". The `orders.ts` header comment names migration 0013 for `order_status_guard`; the guard was last redefined in 0025.
+- Follow-up in the same branch: ARCH-5 rows HTTP-05 and HTTP-07..HTTP-10 no longer say "no rate limit"; they name `RL-STOREFRONT-API` (T-16, D-41). Parent review spot-checked `ORDER_STATUSES` and `Idempotent-Replayed` against the code; `pnpm map:check`, `python3 docs/check-spec.py`, YAML parse ok.
+
 ## T-3 SC-03 product duplicate and stale-save refusal (task/t3-sc03-duplicate, 2026-12-15)
 
 - What changed: `duplicateProduct` and the `expectedUpdatedAt` check in `updateProduct` (`seller/commerce/catalog.ts`); `duplicateProductAction` (image files copied through `lib/media.ts`, removed again on failure) and the hidden `expectedUpdatedAt` field on `/seller/products/[id]`. Decisions D-44.
