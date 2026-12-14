@@ -151,6 +151,7 @@ GRANT SELECT, INSERT, UPDATE ON "store_shipping_sync" TO bukalaris_platform;--> 
 GRANT SELECT ON "store_step_up_proof" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "store_subscription" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "store_terms_acceptance" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, DELETE ON "storefront_idempotency" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "subscription_event" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "subscription_invoice" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "subscription_notice" TO bukalaris_platform;--> statement-breakpoint

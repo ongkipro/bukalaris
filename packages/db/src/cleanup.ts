@@ -8,6 +8,7 @@ import { findDatabaseIdentityError, platformDb, verifyDbIdentity } from "./clien
 import { sanitizeError } from "./ops/jobs/jobs.ts";
 import { redactStaleOrders, retentionDays } from "./seller/commerce/privacy.ts";
 import { purgeSignalContext } from "./storefront/signals.ts";
+import { purgeIdempotency } from "./storefront/idempotency.ts";
 import { purgeProofFiles } from "./payments/bank-transfer.ts";
 import { unlinkProofFile } from "./payments/proof-store.ts";
 
@@ -18,13 +19,14 @@ try {
   await verifyDbIdentity(db); // SEC-25 / T-76: prove bukalaris_platform before any cleanup statement
   const sessions = await sweepCheckoutSessions(db); // T-45: before the carts, so a cart whose session was just purged can go in the same run
   const result = await cleanupIdleCarts(db, { idleHours });
+  const idempotency = await purgeIdempotency(db); // T-16/T-19: Storefront API replay records past 24 hours
   const signals = await purgeSignalContext(db); // T-38: click context / match data older than 30 days
   const proofs = await purgeProofFiles(db, unlinkProofFile); // T-113 (D-33): proof-of-transfer files 90 days after the order closed (retention class payment_proof)
   // T-43: buyer-data retention. Disabled until the privacy owner sets BUYER_DATA_RETENTION_DAYS (Q-11).
   const days = retentionDays();
   const retention = days === null ? { enabled: false } : { enabled: true, days, ...(await redactStaleOrders(db, { days })) };
   console.log(
-    JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "cleanup", idleHours, ...result, checkoutSessions: sessions, proofFiles: proofs, signalContexts: signals.contexts, signalEvents: signals.events, buyerRetention: retention }),
+    JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "cleanup", idleHours, ...result, checkoutSessions: sessions, idempotencyRecords: idempotency, proofFiles: proofs, signalContexts: signals.contexts, signalEvents: signals.events, buyerRetention: retention }),
   );
 } catch (err) {
   const idErr = findDatabaseIdentityError(err);

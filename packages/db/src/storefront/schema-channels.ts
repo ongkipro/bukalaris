@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, foreignKey, index, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { cart, store } from "../schema.ts";
 
 // Headless channels (PR-16, ARCH-7, IAM-11). A channel is a developer-operated
@@ -56,5 +56,28 @@ export const checkoutHandoff = pgTable(
       foreignColumns: [storefrontChannel.storeId, storefrontChannel.id],
     }).onDelete("cascade"),
     index("checkout_handoff_cart_idx").on(t.storeId, t.cartId),
+  ],
+);
+
+// T-16/T-19: Storefront API mutation replay (`Idempotency-Key`). One row per (store, channel, operation, key): the request digest and the
+// first successful response, written in the same transaction as the mutation, so a retry replays it and a changed body is refused.
+// Purged after 24 hours by the cleanup command. Checkout handoffs are not replayed (their one-use code is stored only as a hash; D-41).
+export const storefrontIdempotency = pgTable(
+  "storefront_idempotency",
+  {
+    storeId: bigint("store_id", { mode: "number" }).notNull(),
+    channelId: bigint("channel_id", { mode: "number" }).notNull(),
+    operation: text("operation").notNull(),
+    key: text("key").notNull(),
+    requestSha256: text("request_sha256").notNull(),
+    statusCode: integer("status_code"),
+    response: jsonb("response"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "storefront_idempotency_pk", columns: [t.storeId, t.channelId, t.operation, t.key] }),
+    foreignKey({ name: "storefront_idempotency_channel_fk", columns: [t.storeId, t.channelId], foreignColumns: [storefrontChannel.storeId, storefrontChannel.id] }).onDelete("cascade"),
+    check("storefront_idempotency_key_chk", sql`char_length(${t.key}) between 16 and 128`),
+    index("storefront_idempotency_created_idx").on(t.createdAt),
   ],
 );
