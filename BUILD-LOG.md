@@ -1078,3 +1078,10 @@ dummy content.
 - Commands: `pnpm typecheck`, `pnpm lint`, `pnpm map:check` clean; Vitest `dashboard`, `content` 21/21; `pnpm build`; Playwright `t3-sort-range`, `dashboard`, `content` on mobile-320 + desktop: first run 12/14 (the new spec's `getByRole("alert")` also matched the Next.js route announcer; selector fixed), rerun `t3-sort-range` 4/4.
 - Mutation checks (each failed a named test, then restored): future-day check removed from `customRange` → "refuses malformed, impossible, reversed, future and too-long ranges" failed; `price_asc` ordered descending → "sorts a collection and a search by price or age …" failed.
 - Evidence: `docs/evidence/m1/*t3-0[34]*.png` (320 px reviewed: range form and sort control reflow, no horizontal scroll).
+
+## T-3 SC-03 product duplicate and stale-save refusal (task/t3-sc03-duplicate, 2026-12-15)
+
+- What changed: `duplicateProduct` and the `expectedUpdatedAt` check in `updateProduct` (`seller/commerce/catalog.ts`); `duplicateProductAction` (image files copied through `lib/media.ts`, removed again on failure) and the hidden `expectedUpdatedAt` field on `/seller/products/[id]`. Decisions D-44.
+- Commands: `pnpm --filter web lint`, `pnpm --filter web typecheck`, `pnpm map:check`, `python3 docs/check-spec.py`, `pnpm build` clean. Vitest `t3-sc03`, `catalog`, `content`, `t44-taxonomy`, `t111-digital-kind` 92/92. Playwright `t3-sc03`, `catalog`, `content`, `feeds`, `admin-product`, `ui` on mobile-320 and desktop: 27 passed plus `t3-sc03` on desktop, which first failed twice on its own selectors (the desktop run clicked the mobile run's copy, then met two images with the same alt) and passed after `exact: true` and `.first()`; screenshots `*-t3-0[12]-*.png` reviewed.
+- Mutation checks (each failed a named test, then restored): stale check off → "a save rendered before another change is refused …" failed; GTIN copied → "copies the product as a draft … never the slug, GTIN …" failed.
+
