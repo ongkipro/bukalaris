@@ -289,6 +289,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // ── shared-read ───────────────────────────────────────────────────────────────────────────
   shipping_margin_rule: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT,UPDATE" }, // platform: Owner console edits the margin
   subscription_plan: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT" }, // T-50 versioned billing configuration; append-only, the seller reads the price and the trial/grace days
+  product_taxonomy: { class: "shared-read", app: "SELECT", platform: "SELECT" }, // T-44 Google Product Taxonomy, written only by migrations
   courier_service_policy: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT,UPDATE" }, // COD allow-list (data, not code); administered under T-48
   affiliate_policy: { class: "shared-read", app: "SELECT", platform: "SELECT", platformColumns: columnGrants({ UPDATE: ["arrears_days", "updated_by"] }) }, // T-52 programme limits (one row: rate bounds, attribution window, hold); T-109: the Owner console sets `arrears_days` (C-A8); the other limits' writer is T-54
   // T-109 (ADR-0015 decision 8): the versioned programme terms and affiliate notice (append-only, seeded by migration 0029).

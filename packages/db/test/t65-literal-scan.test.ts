@@ -57,7 +57,7 @@ describe("T-65 no numeric tax parameter literal in non-test tax source (BILL-9, 
 describe("T-65 no VAT or sales-tax rate literal in checkout, order and payment code", () => {
   const roots = ["seller/commerce", "payments", "shipping"].map((d) => join(src, d));
   const files = roots.flatMap((r) => walk(r)).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
-  const taxLine = /vat|ppn|pajak|tax/i;
+  const taxLine = /vat|ppn|pajak|tax(?!onomy)/i; // T-44: "taxonomy" (Google product categories) is not a tax word
   const offending = (text: string) => stripComments(text).split("\n").filter((l) => taxLine.test(l) && literals(l).length > 0);
   it("finds no tax-named line with a numeric literal in checkout/order/payment/shipping source", () => {
     expect(files.length).toBeGreaterThan(5);

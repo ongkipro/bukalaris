@@ -33,6 +33,8 @@ const variantFields = (f: FormData, prefix = "") => ({
   price: text(f, `${prefix}price`),
   weightGrams: text(f, `${prefix}weightGrams`),
   trackStock: f.get(`${prefix}trackStock`) === "on",
+  // T-44: only physical variant forms carry colour and size; an absent field keeps the stored value.
+  ...(f.has(`${prefix}color`) ? { color: text(f, `${prefix}color`), size: text(f, `${prefix}size`) } : {}),
 });
 
 /** Run a mutation; on an expected failure go back with a message, otherwise to `done`. */

@@ -27,6 +27,12 @@ import { inStore, withStore } from "../platform/tenant.ts";
 //   description ≤ 5 000 plain text, availability `in_stock`/`out_of_stock`, price numeric + ISO 4217,
 //   brand ≤ 70, item_group_id ≤ 50) and answer/160589 (RSS 2.0, `xmlns:g="http://base.google.com/ns/1.0"`,
 //   every Merchant attribute carries the `g:` prefix, channel needs title/link/description).
+// T-44 attributes, read 2026-12-14: Google answer/6324436 (google_product_category: the numeric id or the path, not both),
+// 12473440 (gtin 8/12/13/14 digits, valid check digit), 12472746 (identifier_exists yes/no), 12471922 (color ≤ 100, up to
+// three joined by "/"), 12471627 (size ≤ 100); gender male/female/unisex and age_group newborn/infant/toddler/kids/adult from
+// 7052112. Meta catalog fields: the same column names; google_product_category takes the id; gtin digits only; mpn ≤ 100;
+// identifier_exists yes/no (omitted = has an identifier); age_group also accepts values Google refuses, so only the shared set is stored.
+// Rule (PR-24): identifier_exists = no whenever the product has neither GTIN nor MPN.
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 // blfd_<8 char prefix>_<43 char secret> (6 + 32 random bytes, base64url).
@@ -167,6 +173,16 @@ export type FeedItem = {
   link: string;
   imageLink: string;
   brand: string;
+  /** T-44: Google numeric category id, or null. */
+  googleCategoryId: number | null;
+  gtin: string | null;
+  mpn: string | null;
+  /** False when the product has neither GTIN nor MPN: the feeds then send identifier_exists = no. */
+  identifierExists: boolean;
+  color: string | null;
+  size: string | null;
+  gender: string | null;
+  ageGroup: string | null;
 };
 
 /** Plain text for feeds: collapse all whitespace (incl. newlines) and clip; both platforms refuse HTML. */
@@ -194,6 +210,14 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
         variantTitle: variant.title,
         price: variant.price,
         stock: variant.stock,
+        googleCategoryId: product.googleCategoryId,
+        brand: product.brand,
+        gtin: product.gtin,
+        mpn: product.mpn,
+        gender: product.gender,
+        ageGroup: product.ageGroup,
+        color: variant.color,
+        size: variant.size,
       })
       .from(variant)
       .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
@@ -216,7 +240,15 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
         inStock: r.stock > 0,
         link: `${base}/products/${canonicalSlug({ catalogId: r.productCatalogId, slug: r.slug })}`,
         imageLink: `${base}/media/${cover.id}`,
-        brand: plain(scope.storeName, 70),
+        brand: plain(r.brand ?? scope.storeName, 70),
+        googleCategoryId: r.googleCategoryId,
+        gtin: r.gtin,
+        mpn: r.mpn === null ? null : plain(r.mpn, 70),
+        identifierExists: r.gtin !== null || r.mpn !== null,
+        color: r.color === null ? null : plain(r.color, 100),
+        size: r.size === null ? null : plain(r.size, 100),
+        gender: r.gender,
+        ageGroup: r.ageGroup,
       });
     }
     return { items, skipped: productIds.length - covers.size };
@@ -225,7 +257,10 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
 
 // ── Renderers ───────────────────────────────────────────────────────────────
 
-export const META_CSV_COLUMNS = ["id", "item_group_id", "title", "description", "availability", "condition", "price", "link", "image_link", "brand"] as const;
+export const META_CSV_COLUMNS = [
+  "id", "item_group_id", "title", "description", "availability", "condition", "price", "link", "image_link", "brand",
+  "google_product_category", "gtin", "mpn", "identifier_exists", "color", "size", "gender", "age_group",
+] as const;
 /** Every field quoted (RFC 4180): a quote doubles, commas and anything else stay literal. CRLF rows. */
 const csvCell = (v: string) => `"${v.replace(/"/g, '""')}"`;
 
@@ -233,7 +268,11 @@ export function renderMetaCsv(items: FeedItem[]): string {
   const lines = [META_CSV_COLUMNS.join(",")];
   for (const i of items) {
     lines.push(
-      [i.id, i.groupId, i.title, i.description, i.inStock ? "in stock" : "out of stock", "new", `${i.price} ${CURRENCY_IDR}`, i.link, i.imageLink, i.brand]
+      [
+        i.id, i.groupId, i.title, i.description, i.inStock ? "in stock" : "out of stock", "new", `${i.price} ${CURRENCY_IDR}`, i.link, i.imageLink, i.brand,
+        i.googleCategoryId === null ? "" : String(i.googleCategoryId), i.gtin ?? "", i.mpn ?? "", i.identifierExists ? "" : "no",
+        i.color ?? "", i.size ?? "", i.gender ?? "", i.ageGroup ?? "",
+      ]
         .map(csvCell)
         .join(","),
     );
@@ -270,6 +309,16 @@ export function renderGoogleRss(items: FeedItem[], channel: { storeName: string;
       el("g:availability", i.inStock ? "in_stock" : "out_of_stock"),
       el("g:condition", "new"),
       el("g:brand", i.brand),
+      ...[
+        ["g:google_product_category", i.googleCategoryId === null ? null : String(i.googleCategoryId)],
+        ["g:gtin", i.gtin],
+        ["g:mpn", i.mpn],
+        ["g:identifier_exists", i.identifierExists ? null : "no"],
+        ["g:color", i.color],
+        ["g:size", i.size],
+        ["g:gender", i.gender],
+        ["g:age_group", i.ageGroup],
+      ].flatMap(([name, value]) => (value === null ? [] : [el(name!, value)])),
       "</item>",
     );
   }

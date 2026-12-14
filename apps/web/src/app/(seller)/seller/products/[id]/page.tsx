@@ -9,13 +9,16 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { sellerScope } from "@/lib/context";
 import { productStatusLabel, productStatusTone } from "@/lib/status";
-import { ACCESS_LINKS_MAX, canonicalSlug, getProduct, getProductAccessContent, listCatalogHistory, listProductMedia, storeBaseUrl } from "@bukalaris/db";
+import { NativeSelect } from "@/components/ui/native-select";
+import { ACCESS_LINKS_MAX, canonicalSlug, getProduct, getProductAccessContent, listCatalogHistory, listProductMedia, storeBaseUrl, getTaxonomy, suggestGoogleCategory } from "@bukalaris/db";
 import { notFound } from "next/navigation";
 import { addVariantAction, updateProductAction, updateVariantAction } from "../../actions";
 import { addAccessLinkAction, removeAccessLinkAction, reorderAccessLinkAction, saveAccessNoteAction } from "../digital-actions";
 import { ProductFields, VariantFields } from "../product-fields";
 import { ProductHistory } from "../product-history";
 import { ProductImages } from "../product-images";
+import { CategoryPicker } from "../category-picker";
+import { updateFeedAttributesAction } from "../taxonomy-actions";
 
 export default async function ProductPage({ params, searchParams }: PageProps<"/seller/products/[id]">) {
   const { id } = await params;
@@ -24,10 +27,13 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const productId = /^[0-9]{1,15}$/.test(id) ? Number(id) : NaN;
   const p = Number.isSafeInteger(productId) ? await getProduct(scope, productId) : null;
   if (!p) notFound();
-  const [images, history, access] = await Promise.all([
+  const [images, history, access, suggestion, category] = await Promise.all([
     listProductMedia(scope, p.id),
     listCatalogHistory(scope, p.id),
     p.kind === "digital" ? getProductAccessContent(scope, p.id) : Promise.resolve(null),
+    p.kind === "physical" ? suggestGoogleCategory(scope, p.title) : Promise.resolve(null),
+    // The current taxonomy path (a refresh may rename it; the product keeps the id and the path it was saved with).
+    p.kind === "physical" && p.googleCategoryId ? getTaxonomy(scope, p.googleCategoryId) : Promise.resolve(null),
   ]);
   const url = `${storeBaseUrl(scope.storeSlug)}/products/${canonicalSlug(p)}`;
   // Shown as a path; the link and the copy button carry the absolute URL (host mode or path mode, DOM-3).
@@ -72,6 +78,61 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <SubmitButton>Simpan produk</SubmitButton>
         </div>
       </form>
+
+      {p.kind === "physical" && (
+        <section id="atribut-katalog" aria-labelledby="feed-attributes-heading" className="grid scroll-mt-20 gap-4 rounded-lg border p-4" data-testid="feed-attributes-section">
+          <div className="grid gap-1">
+            <h2 id="feed-attributes-heading" className="text-lg font-semibold">Atribut katalog iklan</h2>
+            <p className="text-sm text-muted-foreground">
+              Dipakai feed Meta dan Google Merchant. Tidak mengubah koleksi atau tampilan toko. Semua opsional; tanpa GTIN dan MPN, feed mengirim “identifier_exists = no”.
+            </p>
+          </div>
+          <form action={updateFeedAttributesAction.bind(null, p.id)} className="grid gap-4">
+            <CsrfField />
+            <CategoryPicker initial={category ? { id: category.id, path: category.path } : null} suggestion={suggestion} />
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid content-start gap-2">
+                <Label htmlFor="brand">Merek</Label>
+                <Input id="brand" name="brand" maxLength={70} defaultValue={p.brand ?? ""} placeholder={scope.storeName} aria-describedby="brand-help" />
+                <p id="brand-help" className="text-xs text-muted-foreground">Kosong: nama toko.</p>
+              </div>
+              <div className="grid content-start gap-2">
+                <Label htmlFor="gtin">GTIN / barcode</Label>
+                <Input id="gtin" name="gtin" inputMode="numeric" maxLength={20} defaultValue={p.gtin ?? ""} aria-describedby="gtin-help" className="tabular-nums" />
+                <p id="gtin-help" className="text-xs text-muted-foreground">8, 12, 13 atau 14 digit (EAN/UPC).</p>
+              </div>
+              <div className="grid content-start gap-2">
+                <Label htmlFor="mpn">MPN</Label>
+                <Input id="mpn" name="mpn" maxLength={70} defaultValue={p.mpn ?? ""} aria-describedby="mpn-help" />
+                <p id="mpn-help" className="text-xs text-muted-foreground">Nomor part dari produsen.</p>
+              </div>
+              <div className="grid content-start gap-2">
+                <Label htmlFor="gender">Gender</Label>
+                <NativeSelect id="gender" name="gender" defaultValue={p.gender ?? ""}>
+                  <option value="">Tidak diisi</option>
+                  <option value="female">Wanita</option>
+                  <option value="male">Pria</option>
+                  <option value="unisex">Unisex</option>
+                </NativeSelect>
+              </div>
+              <div className="grid content-start gap-2">
+                <Label htmlFor="ageGroup">Kelompok usia</Label>
+                <NativeSelect id="ageGroup" name="ageGroup" defaultValue={p.ageGroup ?? ""}>
+                  <option value="">Tidak diisi</option>
+                  <option value="adult">Dewasa</option>
+                  <option value="kids">Anak</option>
+                  <option value="toddler">Balita</option>
+                  <option value="infant">Bayi</option>
+                  <option value="newborn">Bayi baru lahir</option>
+                </NativeSelect>
+              </div>
+            </div>
+            <div>
+              <SubmitButton variant="outline" size="sm">Simpan atribut katalog</SubmitButton>
+            </div>
+          </form>
+        </section>
+      )}
 
       <ProductImages productId={p.id} images={images} />
 

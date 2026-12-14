@@ -675,3 +675,13 @@ Revisit when: billing runs on a live provider, or issue notes start carrying buy
 
 Revisit when: a pilot channel shows real traffic, or a channel backend asks for a required key or a handoff replay.
 
+
+## D-42 — Product taxonomy and feed attributes (2026-12-14, T-44, engineering decisions)
+
+1. **Source and language.** The seed is Google's `taxonomy-with-ids.en-US.txt`, version 2021-09-21 (5 595 rows), committed as `packages/db/data/google-product-taxonomy.en-US.txt`. Google publishes no `id-ID` file (HTTP 404 on 2026-12-14), so paths stay English; the seller searches in English or by id, and the Indonesian keywords live in the suggester. A refresh is a new migration holding `taxonomySeedSql()` of the new file: the numeric id is the key, rows are upserted only when they differ, and no row is deleted, so stored `google_category_id` values survive.
+2. **Suggester.** A hand-kept keyword table, Indonesian head-first: the keyword that starts earliest in the title wins, and the longer phrase wins at the same position. Words that name several categories ("tas", "sabun", "masker", "hp", "lampu", "jam", "notebook", "toner", "hijab", "power bank") give no suggestion instead of a guess. The seller always confirms; nothing is set automatically.
+3. **Feed rules.** `identifier_exists = no` whenever the product has neither GTIN nor MPN (PR-24), in both feeds. GTIN is digits only (spaces and dashes stripped) with a valid GS1 check digit; Google's restricted prefixes (02, 04, 2) are not refused yet. `gender` and `age_group` accept only the values both Google and Meta accept (Meta's extra `all ages` and `teen` are left out). The brand is the product's own brand, else the store name as before. Colour and size are per variant, free text up to 100 characters; several colours are written with "/" as Google asks.
+4. **Stored path.** `product.google_category_path` keeps the path the seller saved (history and audit); the product page shows the current taxonomy path read by id, and feeds send only the id, so a refresh that renames a category needs no product update (a migration could not update `product` anyway: it is under FORCE row-level security).
+5. **Scope.** Digital products get no taxonomy section (feeds exclude them, ADR-0016 decision 22). The Storefront API does not expose the new fields.
+
+Revisit when: Google publishes a newer taxonomy version, a feed is uploaded to Meta or Google and an attribute is rejected, or sellers ask for Indonesian category names.

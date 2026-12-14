@@ -2,6 +2,7 @@ export * from "./client.ts";
 export * from "./platform/scoped.ts";
 export * from "./platform/isolation-registry.ts";
 export * from "./seller/commerce/catalog.ts";
+export * from "./seller/commerce/taxonomy.ts";
 export * from "./storefront/storefront.ts";
 export * from "./seller/commerce/checkout.ts";
 export * from "./payments/providers.ts";

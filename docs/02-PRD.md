@@ -667,7 +667,7 @@ implementation. The PR-18 deferral recorded then is superseded by the
 - Statement: The platform shall separate store collections, free-text merchant category labels, and a platform-wide reference `product_taxonomy` (Google Product Taxonomy numeric IDs and paths) with a deterministic Indonesian keyword auto-suggester and optional apparel/feed attributes (`brand`, `gtin`, `gender`, `age_group`, `color`, `size`), emitting `g:identifier_exists = no` automatically when GTIN/MPN is absent.
 - Acceptance: Sellers can accept a one-click suggested Google category or search `product_taxonomy` without altering their storefront collections; Meta CSV and Google Merchant XML feeds include `google_product_category` and truthful `identifier_exists` values; stored numeric `google_category_id` values survive taxonomy refreshes.
 - Constraints: PR-12, DATA-5, DATA-8, TEN-1, UX-10.
-- Evidence: Specification only; implementation tracked under T-44.
+- Evidence: Implemented locally by T-44 (migration `0033`, `packages/db/src/seller/commerce/taxonomy.ts`, `test/t44-taxonomy.test.ts`, `e2e/t44.spec.ts`). Nothing is uploaded to Meta or Google, so platform acceptance is unverified.
 - Change history: 2026-10-26 — adopted 3-layer taxonomy and feed attribute rules.
 
 ### PR-25 — Abandoned checkout capture and 1-click WhatsApp recovery
