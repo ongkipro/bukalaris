@@ -1,17 +1,16 @@
 import { sql } from "drizzle-orm";
 import type { Executor, Tx } from "../client.ts";
-import type { AuditWriter } from "./isolation-registry.ts";
 
 /**
  * Transaction-local contexts for PostgreSQL row-level security (ADR-0005, T-27, T-59). Policies
  * read `app_store_id()`, `app_buyer_id()`, `app_affiliate_id()` (`nullif(current_setting(…, true), '')::bigint`)
- * and `app_audit_writer()`; each setting is written with `set_config(…, true)`, i.e. transaction-local,
+ (T-59c removed `app.audit_writer`: the app role writes no store-less audit row); each setting is written with `set_config(…, true)`, i.e. transaction-local,
  * so a pooled connection never carries a store, buyer or affiliate into the next request. Outside a
  * context the app role sees zero rows of the matching class and cannot write any (fail closed).
  * The ids come from server-verified scopes, never from a browser value.
  */
 
-type Setting = "app.store_id" | "app.buyer_id" | "app.affiliate_id" | "app.audit_writer";
+type Setting = "app.store_id" | "app.buyer_id" | "app.affiliate_id";
 
 /** Contexts a transaction already carries, so nested service calls reuse them instead of opening savepoints. */
 const contexts = new WeakMap<object, ReadonlyMap<Setting, string>>();
@@ -50,10 +49,6 @@ export const withBuyer = <T>(exec: Executor, buyerId: number, fn: (tx: Tx) => Pr
 /** Same for the own-affiliate policies of the `affiliate` class (`app.affiliate_id`; the affiliate portal, ADR-0009). */
 export const withAffiliate = <T>(exec: Executor, affiliateId: number, fn: (tx: Tx) => Promise<T>): Promise<T> =>
   idContext(exec, "app.affiliate_id", "affiliate", affiliateId, fn);
-
-/** Name the writer of a store-less `audit_log` row; the policy admits only the writers of `AUDIT_STORELESS_WRITERS`. */
-export const withAuditWriter = <T>(exec: Executor, writer: AuditWriter, fn: (tx: Tx) => Promise<T>): Promise<T> =>
-  withSetting(exec, "app.audit_writer", "audit writer", writer, fn);
 
 /**
  * Run `fn` with a copy of `scope` whose executor is a transaction in the scope's store
