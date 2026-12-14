@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { addVariant, createProduct } from "../src/seller/commerce/catalog.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
-import { PERIODS, periodRange, sellerDashboard, startOfJakartaDay, type Period } from "../src/seller/commerce/dashboard.ts";
+import { CUSTOM_RANGE_MAX_DAYS, customRange, PERIODS, periodRange, sellerDashboard, startOfJakartaDay, type Period } from "../src/seller/commerce/dashboard.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
 import { membership, order, orderLine, signalEvent } from "../src/schema.ts";
 import { collectFunnelEvent, saveDestination } from "../src/storefront/signals.ts";
@@ -57,6 +57,23 @@ describe("period boundaries (Asia/Jakarta)", () => {
   });
 });
 
+describe("custom range (SC-01)", () => {
+  const now = new Date("2026-10-06T19:30:00Z"); // 2026-10-07 02:30 WIB
+  it("maps inclusive WIB days to [from 00:00 WIB, day after to 00:00 WIB)", () => {
+    expect(customRange("2026-10-01", "2026-10-07", now)).toEqual({ from: new Date("2026-09-30T17:00:00Z"), to: new Date("2026-10-07T17:00:00Z") });
+    expect(customRange("2026-10-07", "2026-10-07", now)).toEqual(periodRange("today", now));
+  });
+  it("refuses malformed, impossible, reversed, future and too-long ranges", () => {
+    for (const [f, t] of [["2026-10-1", "2026-10-07"], ["2026-02-30", "2026-03-01"], ["2026-10-05", "2026-10-04"], ["2026-10-07", "2026-10-08"], [undefined, "2026-10-07"], [["2026-10-01"], "2026-10-07"]] as const) {
+      expect(customRange(f, t, now), `${String(f)}..${t}`).toBeNull();
+    }
+    const start = new Date(Date.parse("2026-10-07T00:00:00+07:00") - (CUSTOM_RANGE_MAX_DAYS - 1) * 86_400_000 + 7 * 3_600_000).toISOString().slice(0, 10);
+    const before = new Date(Date.parse(`${start}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    expect(customRange(start, "2026-10-07", now)).not.toBeNull();
+    expect(customRange(before, "2026-10-07", now)).toBeNull();
+  });
+});
+
 describe("seller dashboard (T-41, PR-22)", () => {
   it("reconciles every KPI with the order rows, across the 23:59 / 00:01 WIB boundary and excluding cancelled revenue", async () => {
     const s = await makeStore("toko-a", { price: 100_000, stock: 100 });
@@ -95,6 +112,14 @@ describe("seller dashboard (T-41, PR-22)", () => {
     expect(today0.kpi.averageOrderValue).toBe(Math.round(400_000 / 3));
     expect((await sellerDashboard(s.owner, "7d", now)).kpi).toMatchObject({ total: 5, orders: 4, cod: { total: 4, confirmed: 2 } });
     expect((await sellerDashboard(s.owner, "30d", now)).kpi).toMatchObject({ total: 6, orders: 5 });
+    // SC-01 custom range: the last 7 WIB days as dates give the same figures as the 7d preset; the day before today alone excludes today's orders.
+    const wibDay = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+    const week = periodRange("7d", now);
+    const custom = await sellerDashboard(s.owner, customRange(wibDay(week.from), wibDay(new Date(week.to.getTime() - 1)), now)!, now);
+    expect(custom.period).toBe("custom");
+    expect(custom.kpi).toEqual((await sellerDashboard(s.owner, "7d", now)).kpi);
+    const dayBefore = wibDay(new Date(startOfJakartaDay(now).getTime() - 1));
+    expect((await sellerDashboard(s.owner, customRange(dayBefore, dayBefore, now)!, now)).kpi).toEqual(await expected(s.storeId, customRange(dayBefore, dayBefore, now)!));
     // The rejected order's goods are not revenue in any period.
     const [rej] = await platform.select().from(order).where(eq(order.id, rejected));
     expect(rej!.status).toBe("cancelled");

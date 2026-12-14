@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, max, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { accountStatusEvent, auditLog, collection, collectionProduct, media, membership, order, page, product, store, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
@@ -464,8 +464,21 @@ export async function listPublishedCollections(scope: StorefrontScope) {
 const sellable = (scope: StorefrontScope) => and(eq(product.storeId, scope.storeId), eq(product.status, "active"));
 const card = { id: product.id, catalogId: product.catalogId, title: product.title, slug: product.slug, minPrice: sql<number | null>`min(${variant.price})`.mapWith(Number) };
 
-/** Published collection with its active products in collection order. */
-export async function getPublishedCollection(scope: StorefrontScope, slugValue: string) {
+/** SF-03/SF-04 sort (`?sort=`): `default` keeps the collection order (or A–Z in search); anything unknown falls back to it. */
+export const PRODUCT_SORTS = ["default", "price_asc", "price_desc", "newest"] as const;
+export type ProductSort = (typeof PRODUCT_SORTS)[number];
+export const toProductSort = (v: unknown): ProductSort => ((PRODUCT_SORTS as readonly unknown[]).includes(v) ? (v as ProductSort) : "default");
+/** Ties always break on the product id, so the order is stable between requests. */
+const sortedBy = (sort: ProductSort, fallback: SQL) => {
+  const minPrice = sql`min(${variant.price})`;
+  if (sort === "price_asc") return [asc(minPrice), asc(product.id)];
+  if (sort === "price_desc") return [desc(minPrice), asc(product.id)];
+  if (sort === "newest") return [desc(product.createdAt), desc(product.id)];
+  return [fallback, asc(product.id)];
+};
+
+/** Published collection with its active products in collection order, or in `sort` order. */
+export async function getPublishedCollection(scope: StorefrontScope, slugValue: string, sort: ProductSort = "default") {
   return inStore(scope, async (scope) => {
     const [c] = await scope.exec
       .select({ id: collection.id, title: collection.title, slug: collection.slug, description: collection.description })
@@ -479,7 +492,7 @@ export async function getPublishedCollection(scope: StorefrontScope, slugValue: 
       .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
       .where(and(sellable(scope), eq(collectionProduct.collectionId, c.id)))
       .groupBy(product.id, collectionProduct.position)
-      .orderBy(asc(collectionProduct.position));
+      .orderBy(...sortedBy(sort, sql`${collectionProduct.position}`));
     return { ...c, products };
   });
 }
@@ -508,7 +521,7 @@ export const SEARCH_LIMIT = 24;
 const searchQuery = z.string().trim().max(100);
 
 /** Case-insensitive substring search over title/description of this store's active products; bounded. */
-export async function searchPublishedProducts(scope: StorefrontScope, rawQ: unknown) {
+export async function searchPublishedProducts(scope: StorefrontScope, rawQ: unknown, sort: ProductSort = "default") {
   return inStore(scope, async (scope) => {
     const q = searchQuery.parse(typeof rawQ === "string" ? rawQ : "");
     if (q.length === 0) return { q, products: [] };
@@ -520,7 +533,7 @@ export async function searchPublishedProducts(scope: StorefrontScope, rawQ: unkn
       .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
       .where(and(sellable(scope), or(ilike(product.title, pattern), ilike(product.description, pattern))))
       .groupBy(product.id)
-      .orderBy(asc(product.title))
+      .orderBy(...sortedBy(sort, sql`${product.title}`))
       .limit(SEARCH_LIMIT);
     return { q, products };
   });

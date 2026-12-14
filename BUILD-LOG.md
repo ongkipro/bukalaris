@@ -1071,3 +1071,10 @@ dummy content.
 - Migration proof: `bukalaris_t44_pop` = `template bukalaris` (55 products, 89 variants, 10 applied migrations) migrated with `src/migrate.ts` as `bukalaris_owner` to 34 migrations; 5 595 taxonomy rows, no product touched, `bukalaris_app` SELECT only, `bukalaris_platform` SELECT. The FK from `product` is added without `NOT VALID`: the column is new and all NULL.
 - Independent review (separate agent): no blocking, security or isolation finding. Fixed: picker focus after the suggestion/clear buttons disappear; one short live status line instead of announcing the list; search errors shown in the dialog; colour/size cleared on digital variants and not offered on `/new`; MPN/colour/size through `plain()` in feeds; category id digits only. Recorded: FK without `NOT VALID` (above), stored path is a snapshot (D-42 item 4).
 - Open: Google restricted GTIN prefixes not refused; Storefront API does not expose the attributes; nothing uploaded to Meta/Google.
+
+## T-3 SC-01 custom range and storefront sort (task/t3-ui-batch2, 2026-12-15)
+
+- What changed: `customRange` + `sellerDashboard(scope, Period | range)` (`seller/commerce/dashboard.ts`), `PeriodSwitcher` with a GET date-range form; `PRODUCT_SORTS`/`toProductSort` and `?sort=` on `getPublishedCollection` and `searchPublishedProducts` (`storefront/content.ts`), `_components/sort-form.tsx` on the collection and search pages. D-46.
+- Commands: `pnpm typecheck`, `pnpm lint`, `pnpm map:check` clean; Vitest `dashboard`, `content` 21/21; `pnpm build`; Playwright `t3-sort-range`, `dashboard`, `content` on mobile-320 + desktop: first run 12/14 (the new spec's `getByRole("alert")` also matched the Next.js route announcer; selector fixed), rerun `t3-sort-range` 4/4.
+- Mutation checks (each failed a named test, then restored): future-day check removed from `customRange` → "refuses malformed, impossible, reversed, future and too-long ranges" failed; `price_asc` ordered descending → "sorts a collection and a search by price or age …" failed.
+- Evidence: `docs/evidence/m1/*t3-0[34]*.png` (320 px reviewed: range form and sort control reflow, no horizontal scroll).
