@@ -11,7 +11,8 @@ import { accessReviewDecision } from "../src/ops/schema-governance.ts";
 import { approvalRequest, operatorGrant, operatorGrantEvent, type PlatformCapability } from "../src/ops/schema-ops.ts";
 import { auditLog, session, twoFactor, user } from "../src/schema.ts";
 import { operatorScope } from "../src/platform/scoped.ts";
-import { admin, makeOperator, platform } from "./helpers.ts";
+import { hasStaffIdentity } from "../src/platform/accounts.ts";
+import { admin, makeOperator, makeUser, platform } from "./helpers.ts";
 
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string; cause?: { code?: string }; name?: string }) => e.code ?? e.cause?.code ?? e.name);
 const state = code;
@@ -80,6 +81,19 @@ describe("SA-38 staff: list, last use, grant and revoke rules", () => {
     await grantStaffCapability(a, { userId: target.userId, capability: "ledger.adjust", reason: "izin ledger untuk bendahara", approvalRequestId: asked.id });
     expect(await grantsOf(target.userId)).toEqual(["ledger.adjust"]);
     await expect(code(grantStaffCapability(await makeOperator(["staff.read"]), { userId: target.userId, capability: "logs.read", reason: "tanpa izin kelola" }))).resolves.toBe("forbidden");
+  });
+});
+
+describe("T-17 AU-05: a staff identity keeps its MFA (self-service switch-off is refused)", () => {
+  it("any platform_operator row is a staff identity, also after deactivation; a plain account is not", async () => {
+    const boss = await makeOperator(["staff.manage", "staff.read"]);
+    await makeOperator(["staff.manage"]);
+    const target = await makeOperator(["tenants.read"]);
+    expect(await hasStaffIdentity(platform, target.userId)).toBe(true);
+    await deactivateStaff(boss, target.userId, why);
+    expect(await operatorScope(platform, target.userId)).toBeNull();
+    expect(await hasStaffIdentity(platform, target.userId)).toBe(true);
+    expect(await hasStaffIdentity(platform, await makeUser("seller-only"))).toBe(false);
   });
 });
 

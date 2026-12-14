@@ -1,7 +1,10 @@
+import { Notice } from "@/components/notice";
 import { Badge } from "@/components/ui/badge";
-import { currentUser, isOperator as checkOperator } from "@/lib/context";
+import { portalCsrfToken } from "@/lib/auth-csrf";
+import { currentUser, isOperator as checkOperator, isStaffIdentity } from "@/lib/context";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { MfaManage } from "./mfa-manage";
 import { SecurityEnrol } from "./security-enrol";
 
 export const metadata = { title: "Keamanan akun — Bukalaris" };
@@ -9,7 +12,7 @@ export const metadata = { title: "Keamanan akun — Bukalaris" };
 export default async function SecurityPage({ searchParams }: PageProps<"/account/security">) {
   const user = await currentUser();
   if (!user) redirect("/login?next=/account/security");
-  const { next } = await searchParams;
+  const { next, mfa, error } = await searchParams;
   const target = next === "/admin" ? "/admin" : "/seller";
   const isOperator = await checkOperator(user.id);
   return (
@@ -24,6 +27,8 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
         {user.email}
         {isOperator && !user.twoFactorEnabled && " · Staf Owner console wajib mengaktifkan verifikasi dua langkah sebelum membuka Owner console."}
       </p>
+      {/* A refused CSRF check redirects here with `?error=` (review P3). */}
+      <Notice error={error} />
       {user.twoFactorEnabled ? (
         <>
           <p className="text-sm">
@@ -33,9 +38,13 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
           <Link href={target} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
             Lanjut ke {target === "/admin" ? "Owner console" : "Seller Admin"}
           </Link>
+          <MfaManage canDisable={!(await isStaffIdentity(user.id))} csrf={await portalCsrfToken()} />
         </>
       ) : (
-        <SecurityEnrol email={user.email} next={target} />
+        <>
+          <Notice saved={mfa === "off" ? "1" : undefined} savedText="Verifikasi dua langkah dinonaktifkan. Pemberitahuan dikirim ke email akun." />
+          <SecurityEnrol email={user.email} next={target} />
+        </>
       )}
     </>
   );

@@ -4,7 +4,7 @@ import { authRateLimitStorage, clientIpHeader, db, dbMailer, platformDb, recordS
 import { hostRootsFromEnv, resolveHostSurface, surfaceCookieNames, surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { account, auditLog, session, twoFactor, user, verification } from "@bukalaris/db/schema";
 import { betterAuth } from "better-auth";
-import { createAuthMiddleware, isAPIError } from "better-auth/api";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { twoFactor as twoFactorPlugin } from "better-auth/plugins/two-factor";
@@ -12,6 +12,9 @@ import { twoFactor as twoFactorPlugin } from "better-auth/plugins/two-factor";
 export const RESET_TOKEN_TTL_SEC = 60 * 60;
 
 /** Second-factor verification endpoints; a success on one of them marks the session as MFA-verified (D-21). */
+// `get-totp-uri` returns the TOTP secret for the password alone: closed too, or a stolen password + session would mint codes forever
+// (T-17 review P1). Enrolment reads the URI from the `/two-factor/enable` answer instead.
+const CLOSED_OVER_HTTP = new Set(["/two-factor/disable", "/two-factor/generate-backup-codes", "/two-factor/get-totp-uri"]);
 const MFA_METHOD = { "/two-factor/verify-totp": "totp", "/two-factor/verify-backup-code": "backup_code", "/two-factor/verify-otp": "otp" } as const;
 
 /**
@@ -141,6 +144,12 @@ function createAuth(surface: AuthSurface) {
     // T-63: an identity the Owner console suspended gets no new session on any surface (existing sessions are deleted at suspension).
     databaseHooks: { session: { create: { before: async (s) => ((await resolveUserSuspended(db(), s.userId)) ? false : undefined) } } },
     hooks: {
+      // T-17: regenerating backup codes and switching MFA off need the password AND a current second factor, which only the AU-05 server
+      // actions check (`(identity)/account/security/actions.ts`, calling `auth.api` without a request). Over HTTP these native routes, which
+      // ask for the password alone, answer not-found. Matched on the resolved endpoint path, so no URL spelling reaches them.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.request && CLOSED_OVER_HTTP.has(ctx.path)) throw new APIError("NOT_FOUND");
+      }),
       // D-21: MFA is bound to the session, not to `user.two_factor_enabled`. A verified code creates the session (sign-in)
       // or re-confirms it (enrolment, step-up); the Owner console accepts only sessions with this record (lib/context.ts).
       after: createAuthMiddleware(async (ctx) => {
