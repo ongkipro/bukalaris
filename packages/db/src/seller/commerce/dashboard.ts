@@ -54,6 +54,27 @@ export function periodRange(period: Period, now = new Date()): { from: Date; to:
   return { from: new Date(today.getTime() - (PERIOD_DAYS[period] - 1) * DAY_MS), to: new Date(today.getTime() + DAY_MS) };
 }
 
+/** SC-01 custom range: inclusive Jakarta calendar days, at most this many. */
+export const CUSTOM_RANGE_MAX_DAYS = 366;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * `[from, to)` for the inclusive Jakarta days `fromDay`..`toDay` (`YYYY-MM-DD`), or null when a day is malformed or not a real
+ * date, the range is reversed, ends after today (WIB), or spans more than `CUSTOM_RANGE_MAX_DAYS`.
+ */
+export function customRange(fromDay: unknown, toDay: unknown, now = new Date()): { from: Date; to: Date } | null {
+  const day = (v: unknown) => {
+    if (typeof v !== "string" || !ISO_DAY.test(v)) return null;
+    const t = Date.parse(`${v}T00:00:00+07:00`);
+    return Number.isNaN(t) || wibDate(new Date(t)) !== v ? null : t; // 2026-02-30 parses to March: refused
+  };
+  const from = day(fromDay);
+  const to = day(toDay);
+  if (from === null || to === null || from > to || to > startOfJakartaDay(now).getTime()) return null;
+  if ((to - from) / DAY_MS + 1 > CUSTOM_RANGE_MAX_DAYS) return null;
+  return { from: new Date(from), to: new Date(to + DAY_MS) };
+}
+
 export type DashboardKpi = {
   /** Every order created in the period, cancelled ones included (drives the empty state). */
   total: number;
@@ -71,7 +92,7 @@ export type CollectedMethod = "cod" | "qris" | "va" | "other";
 export const COLLECTED_METHOD_LABEL: Record<CollectedMethod, string> = { cod: "COD (lewat Mengantar)", qris: "QRIS (lewat AutoLaris)", va: "Virtual account (lewat AutoLaris)", other: "Lainnya (lewat AutoLaris)" };
 export type Collected = { byMethod: { method: CollectedMethod; orders: number; amountIdr: number }[]; orders: number; totalIdr: number; refundedIdr: number; refunds: number };
 export type Dashboard = {
-  period: Period;
+  period: Period | "custom";
   range: { from: Date; to: Date };
   kpi: DashboardKpi;
   awaiting: number;
@@ -87,9 +108,10 @@ const n = (expr: ReturnType<typeof sql>) => sql<number>`coalesce(${expr}, 0)`.ma
 const CANCELLED = sql`${order.status} = 'cancelled'`;
 const REAL = sql`not ${order.testOrder}`;
 
-export async function sellerDashboard(scope: SellerScope, period: Period, now = new Date()): Promise<Dashboard> {
+/** `period` is a preset or a range already validated by `customRange`. */
+export async function sellerDashboard(scope: SellerScope, period: Period | { from: Date; to: Date }, now = new Date()): Promise<Dashboard> {
   requireCap(scope, "orders.read");
-  const range = periodRange(period, now);
+  const range = typeof period === "string" ? periodRange(period, now) : period;
   const inPeriod = (col: typeof order.createdAt | typeof signalEvent.createdAt) => and(gte(col, range.from), lt(col, range.to));
   return inStore(scope, async (scope) => {
     const mine = eq(order.storeId, scope.storeId);
@@ -142,7 +164,7 @@ export async function sellerDashboard(scope: SellerScope, period: Period, now = 
     const k = kpi!;
     const byEvent = new Map(funnelRows.map((r) => [r.event, r.count]));
     return {
-      period,
+      period: typeof period === "string" ? period : "custom",
       range,
       kpi: {
         total: k.total,

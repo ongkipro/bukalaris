@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { maskEmail } from "../src/ops/accounts-governance.ts";
-import { updateProduct } from "../src/seller/commerce/catalog.ts";
+import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
 import {
   addProductMedia,
   coverImages,
@@ -21,6 +21,7 @@ import {
   publishedProductImages,
   removeProductMedia,
   searchPublishedProducts,
+  toProductSort,
   sniffImage,
   updateCollection,
   updateMediaAlt,
@@ -187,6 +188,26 @@ describe("content: storefront search (SF-03)", () => {
     expect((await searchPublishedProducts(a.sf, "")).products).toEqual([]);
     await updateProduct(a.owner, a.productId, { title: "Kaos toko-a", status: "archived" });
     expect((await searchPublishedProducts(a.sf, "kaos")).products).toEqual([]);
+  });
+});
+
+describe("content: storefront sort (SF-03/SF-04)", () => {
+  it("sorts a collection and a search by price or age, keeps the collection order by default, and ignores an unknown sort", async () => {
+    const a = await makeStore("toko-a");
+    const mk = (title: string, price: number) => createProduct(a.owner, { title, status: "active", variant: { title: "U", price, stock: 5, weightGrams: 100 } });
+    const cheap = await mk("Kaos murah", 50_000);
+    const dear = await mk("Kaos mahal", 300_000);
+    // a.productId ("Kaos toko-a") costs 100 000 and is the oldest.
+    await createCollection(a.owner, { title: "Semua", slug: "semua", status: "published", productIds: [dear, a.productId, cheap] });
+    const ids = async (sort?: string) => (await getPublishedCollection(a.sf, "semua", toProductSort(sort)))!.products.map((p) => p.id);
+    expect(await ids()).toEqual([dear, a.productId, cheap]);
+    expect(await ids("price_asc")).toEqual([cheap, a.productId, dear]);
+    expect(await ids("price_desc")).toEqual([dear, a.productId, cheap]);
+    expect(await ids("newest")).toEqual([dear, cheap, a.productId]);
+    expect(await ids("'; drop table product; --")).toEqual([dear, a.productId, cheap]);
+    const found = async (sort: string) => (await searchPublishedProducts(a.sf, "kaos", toProductSort(sort))).products.map((p) => p.id);
+    expect(await found("default")).toEqual([dear, cheap, a.productId]); // A–Z: mahal, murah, toko-a
+    expect(await found("price_asc")).toEqual([cheap, a.productId, dear]);
   });
 });
 
