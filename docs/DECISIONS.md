@@ -695,7 +695,6 @@ Revisit when: Google publishes a newer taxonomy version, a feed is uploaded to M
 5. **QR code.** The enrolment shows the otpauth URI as an SVG QR code drawn by the same `uqr` encoder as QRIS (`components/qr-svg.tsx`), with the manual key and the URI kept as fallbacks. No new dependency.
 
 Revisit when: passkeys or a second MFA method are added, or the operator identity moves to its own auth tables (T-59b).
-||||||| afe47c4
 
 ## D-44 — SC-03 product duplicate and stale-save refusal (2026-12-15, T-3, engineering decisions)
 
