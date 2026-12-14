@@ -663,10 +663,23 @@ describe("T-45 review P3s: the WhatsApp link never outlives its session, an empt
     for (const [action, input] of [["confirm", {}], ["process", {}], ["ship", { trackingNumber: "RESI-P3-1" }]] as const) await transitionOrder(a.owner, orderId, action, input);
     await deliver(a.storeId, orderId);
     await platform.update(order).set({ updatedAt: sql`now() - 40 * interval '1 day'` }).where(eq(order.id, orderId));
+    // #46 review P3-2: placeOrder already cleared the ordered session's contact, so put one back; retention must clear it again (by cart).
+    await admin.execute(sql`update checkout_session set buyer_name = 'Budi lama' where id = ${ordered.row.id}`);
     const newer = await session(a, { buyerName: "Budi baru" });
-    await redactStaleOrders(platform, { days: 30 });
-    expect((await rowOf(ordered.row.id)).buyerName).toBeNull(); // the order already took the contact over (T-43)
+    const out = await redactStaleOrders(platform, { days: 30 });
+    expect(out.counts.checkoutSessions).toBe(1);
+    expect((await rowOf(ordered.row.id)).buyerName).toBe("[dihapus]");
     expect((await rowOf(newer.row.id)).buyerName).toBe("Budi baru");
+  });
+
+  it("a session less than a day before its purge is refused without stamping 'WA dibuka' (#46 review P3-1)", async () => {
+    const a = await makeStore("p3-d");
+    const { row } = await session(a);
+    await abandon(row.id);
+    const at = (days: number) => new Date(row.createdAt.getTime() + days * 86_400_000);
+    expect(await code(openWhatsAppRecovery(a.owner, row.id, { env, now: at(29.5) }))).toBe("cart_expiring");
+    expect(await code(openWhatsAppRecovery(a.owner, row.id, { env, now: at(31) }))).toBe("cart_expiring"); // purge job not run yet
+    expect((await rowOf(row.id)).waOpenedAt).toBeNull();
   });
 
   it("an emptied cart is refused without stamping 'WA dibuka'", async () => {
