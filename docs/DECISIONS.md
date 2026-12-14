@@ -686,14 +686,6 @@ Revisit when: a pilot channel shows real traffic, or a channel backend asks for 
 
 Revisit when: Google publishes a newer taxonomy version, a feed is uploaded to Meta or Google and an attribute is rejected, or sellers ask for Indonesian category names.
 
-## D-46 — Seller overview custom range and storefront sort (2026-12-15, T-3 SC-01/SF-03/SF-04, engineering decisions)
-
-1. **Custom range.** `/seller?from=YYYY-MM-DD&to=YYYY-MM-DD` takes inclusive Asia/Jakarta calendar days (`customRange` in `seller/commerce/dashboard.ts`), at most 366 days, never after today; a malformed, impossible (`2026-02-30`), reversed or future range falls back to today with a visible reason. Plain GET form with native date inputs: no date-picker dependency.
-2. **Sort.** Collection and search pages take `?sort=default|price_asc|price_desc|newest` (`toProductSort`, an allow-list; anything else is `default`). Price is the lowest variant price; ties break on the product id so the order is stable. `default` keeps the seller's collection order, and A–Z in search.
-3. **Not in this slice.** Collection filters (price band, variant attributes) wait for a seller request: catalogs are small and the search is bounded at 24 results.
-
-Revisit when: a store's collection grows past one screen of products, or sellers ask for filters.
-
 ## D-43 — AU-05 MFA self-service (2026-12-15, T-17, engineering decisions)
 
 1. **Two proofs.** Regenerating backup codes and switching MFA off need the account password AND a current second factor (an authenticator code, or one backup code, which is used up). The password is checked first, so a wrong password never uses up a backup code. A stolen password plus an open session is not enough.
@@ -719,3 +711,10 @@ Revisit when: sellers ask to copy collections or access links, or variant edits 
 
 Revisit when: the buyer portal (T-58) is built, or a store-less app-role audit write becomes necessary.
 
+## D-46 — Seller overview custom range and storefront sort (2026-12-15, T-3 SC-01/SF-03/SF-04, engineering decisions)
+
+1. **Custom range.** `/seller?from=YYYY-MM-DD&to=YYYY-MM-DD` takes inclusive Asia/Jakarta calendar days (`customRange` in `seller/commerce/dashboard.ts`), at most 366 days, never after today; a malformed, impossible (`2026-02-30`), reversed or future range falls back to today with a visible reason. Plain GET form with native date inputs: no date-picker dependency.
+2. **Sort.** Collection and search pages take `?sort=default|price_asc|price_desc|newest` (`toProductSort`, an allow-list; anything else is `default`). Price is the lowest variant price; ties break on the product id so the order is stable. `default` keeps the seller's collection order, and A–Z in search.
+3. **Not in this slice.** Collection filters (price band, variant attributes) wait for a seller request: catalogs are small and the search is bounded at 24 results.
+
+Revisit when: a store's collection grows past one screen of products, or sellers ask for filters.
