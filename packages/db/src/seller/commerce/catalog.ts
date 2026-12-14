@@ -34,6 +34,9 @@ export const variantInput = z.strictObject({
   /** T-111: false = unlimited stock (digital default); physical variants always keep true. */
   trackStock: z.boolean().optional(),
   weightGrams: optionalWeight.optional(),
+  /** T-44 feed attributes (physical goods); blank clears, omitted keeps. */
+  color: z.preprocess((v) => (typeof v === "string" ? v.trim() || null : v), z.string().max(100, "Warna maksimal 100 karakter.").nullable()).optional(),
+  size: z.preprocess((v) => (typeof v === "string" ? v.trim() || null : v), z.string().max(100, "Ukuran maksimal 100 karakter.").nullable()).optional(),
 });
 export const productInput = z.strictObject({
   title: z.string().trim().min(1, "Judul wajib diisi.").max(200),
@@ -60,7 +63,8 @@ const physicalWeightCheck = z.object({ weightGrams });
 function normalizeVariantForKind(productKind: ProductKind, raw: { weightGrams?: number | null | undefined; trackStock?: boolean | undefined; stock?: number | undefined }) {
   if (productKind === "digital") {
     const tracked = raw.trackStock ?? false;
-    return { weightGrams: null, trackStock: tracked, stock: tracked ? (raw.stock ?? 0) : 0 };
+    // T-44: colour and size are feed attributes of physical goods; feeds never list a digital product.
+    return { weightGrams: null, trackStock: tracked, stock: tracked ? (raw.stock ?? 0) : 0, color: null, size: null };
   }
   return { weightGrams: physicalWeightCheck.parse({ weightGrams: raw.weightGrams }).weightGrams, trackStock: true, stock: raw.stock ?? 0 };
 }
@@ -116,7 +120,7 @@ function isSlugTaken(err: unknown): boolean {
 }
 
 const productSnapshot = (p: { title: string; slug: string | null; status: string; kind: string }): CatalogSnapshot => ({ title: p.title, slug: p.slug, status: p.status, kind: p.kind });
-const variantSnapshot = (v: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null }): CatalogSnapshot => ({ title: v.title, sku: v.sku, price: v.price, stock: v.stock, trackStock: v.trackStock, weightGrams: v.weightGrams });
+const variantSnapshot = (v: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null; color: string | null; size: string | null }): CatalogSnapshot => ({ title: v.title, sku: v.sku, price: v.price, stock: v.stock, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size });
 const changed = (a: CatalogSnapshot, b: CatalogSnapshot) => Object.keys(a).some((k) => a[k] !== b[k]);
 
 function audit(
@@ -187,7 +191,7 @@ export async function createProduct(scope: SellerScope, raw: unknown): Promise<n
         .insert(product)
         .values({ storeId: scope.storeId, title: input.title, description: input.description, kind: input.kind, status: input.status, slug: input.slug })
         .returning({ id: product.id, title: product.title, slug: product.slug, status: product.status, kind: product.kind });
-      const [v] = await tx.insert(variant).values({ title: input.variant.title, sku: input.variant.sku, price: input.variant.price, ...vNorm, storeId: scope.storeId, productId: p!.id }).returning();
+      const [v] = await tx.insert(variant).values({ title: input.variant.title, sku: input.variant.sku, price: input.variant.price, color: input.variant.color, size: input.variant.size, ...vNorm, storeId: scope.storeId, productId: p!.id }).returning();
       await audit(tx, scope, { productId: p!.id, action: "product.create", after: productSnapshot(p!) });
       await audit(tx, scope, { productId: p!.id, variantId: v!.id, action: "variant.create", after: variantSnapshot(v!) });
       return p!.id;
@@ -301,7 +305,7 @@ export async function addVariant(scope: SellerScope, productId: number, raw: unk
     if (!owned) throw new DomainError("not_found", "Produk tidak ditemukan.");
     const vNorm = normalizeVariantForKind(owned.kind, input);
     // The compound (store_id, product_id) FK also rejects a foreign product at the database.
-    const [v] = await tx.insert(variant).values({ title: input.title, sku: input.sku, price: input.price, ...vNorm, storeId: scope.storeId, productId }).returning();
+    const [v] = await tx.insert(variant).values({ title: input.title, sku: input.sku, price: input.price, color: input.color, size: input.size, ...vNorm, storeId: scope.storeId, productId }).returning();
     await audit(tx, scope, { productId, variantId: v!.id, action: "variant.create", after: variantSnapshot(v!) });
     return v!.id;
   });
@@ -326,8 +330,11 @@ export async function updateVariant(scope: SellerScope, variantId: number, raw: 
         title: input.title,
         sku: input.sku,
         price: input.price,
+        color: input.color,
+        size: input.size,
         weightGrams: vNorm.weightGrams,
         trackStock: vNorm.trackStock,
+        ...("color" in vNorm ? { color: null, size: null } : {}),
         ...(vNorm.trackStock ? {} : { stock: 0 }),
       })
       .where(and(eq(variant.storeId, scope.storeId), eq(variant.id, variantId)))

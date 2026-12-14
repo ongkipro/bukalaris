@@ -81,7 +81,7 @@ test("owner issues the feed token; Meta CSV and Google RSS list sellable variant
   expect(meta.headers()["cache-control"]).toBe("private, max-age=300");
   expect(meta.headers()["x-robots-tag"]).toBe("noindex, nofollow");
   const csv = await meta.text();
-  expect(csv.split("\r\n")[0]).toBe("id,item_group_id,title,description,availability,condition,price,link,image_link,brand");
+  expect(csv.split("\r\n")[0]).toBe("id,item_group_id,title,description,availability,condition,price,link,image_link,brand,google_product_category,gtin,mpn,identifier_exists,color,size,gender,age_group");
   const rows = parseCsv(csv);
   const kaos = rows.filter((r) => r.title!.startsWith("Kaos Katun Basic - "));
   expect(kaos.length).toBeGreaterThanOrEqual(2); // seeded variants

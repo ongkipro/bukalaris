@@ -59,7 +59,7 @@ export function VariantFields({
   prefix?: string;
   /** Known kind on edit/add-variant; omitted on /new where the seller picks kind in the same form. */
   productKind?: "physical" | "digital";
-  d?: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null };
+  d?: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null; color?: string | null; size?: string | null };
 }) {
   const id = (k: string) => `${prefix}${k}`;
   const isDigital = productKind === "digital";
@@ -115,6 +115,18 @@ export function VariantFields({
           <Input id={id("weightGrams")} name={id("weightGrams")} type="number" inputMode="numeric" min={1} step={1} required={!isCreateForm} aria-describedby={id("weight-help")} defaultValue={d?.weightGrams ?? undefined} className="tabular-nums" />
           <p id={id("weight-help")} className="text-xs text-muted-foreground">{isCreateForm ? "Wajib untuk produk fisik; kosongkan bila digital." : "Per satuan; dasar ongkir."}</p>
         </div>
+      )}
+      {!isDigital && !isCreateForm && (
+        <>
+          <div className="grid content-start gap-2">
+            <Label htmlFor={id("color")}>Warna (opsional)</Label>
+            <Input id={id("color")} name={id("color")} maxLength={100} defaultValue={d?.color ?? ""} placeholder="mis. Merah/Hitam" />
+          </div>
+          <div className="grid content-start gap-2">
+            <Label htmlFor={id("size")}>Ukuran (opsional)</Label>
+            <Input id={id("size")} name={id("size")} maxLength={100} defaultValue={d?.size ?? ""} placeholder="mis. L atau 42" />
+          </div>
+        </>
       )}
     </div>
   );

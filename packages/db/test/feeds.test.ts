@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
-import { createFeedToken, escapeXml, feedItems, feedSettings, feedUrls, FEED_FETCH_LIMIT, limitFeedFetch, renderGoogleRss, renderMetaCsv, resolveFeedToken, revokeFeedToken, storeBaseUrl } from "../src/storefront/feeds.ts";
+import { createFeedToken, escapeXml, feedItems, type FeedItem, feedSettings, feedUrls, FEED_FETCH_LIMIT, limitFeedFetch, renderGoogleRss, renderMetaCsv, resolveFeedToken, revokeFeedToken, storeBaseUrl } from "../src/storefront/feeds.ts";
 import { feedToken, media, product } from "../src/schema.ts";
 import { addVariant, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
 
@@ -109,11 +109,21 @@ describe("renderers", () => {
     link: "https://toko-a.bukalaris.com/products/kaos?a=1&b=2",
     imageLink: "https://toko-a.bukalaris.com/media/5",
     brand: "Toko A & B",
-  };
+    googleCategoryId: null,
+    gtin: null,
+    mpn: null,
+    identifierExists: false,
+    color: null,
+    size: null,
+    gender: null,
+    ageGroup: null,
+  } satisfies FeedItem;
 
   it("Meta CSV: header per spec, quoted cells with doubled quotes, availability and price formats, CRLF", () => {
     const csv = renderMetaCsv([item, { ...item, id: "10002", inStock: false }]);
-    expect(csv.startsWith("id,item_group_id,title,description,availability,condition,price,link,image_link,brand\r\n")).toBe(true);
+    expect(
+      csv.startsWith("id,item_group_id,title,description,availability,condition,price,link,image_link,brand,google_product_category,gtin,mpn,identifier_exists,color,size,gender,age_group\r\n"),
+    ).toBe(true);
     expect(csv).toContain(`"Kaos ""Premium"" & <Co> - L"`);
     const [first, second] = parseCsv(csv);
     expect(first).toEqual({
@@ -127,6 +137,14 @@ describe("renderers", () => {
       link: item.link,
       image_link: item.imageLink,
       brand: item.brand,
+      google_product_category: "",
+      gtin: "",
+      mpn: "",
+      identifier_exists: "no",
+      color: "",
+      size: "",
+      gender: "",
+      age_group: "",
     });
     expect(second!.availability).toBe("out of stock");
     expect(csv.endsWith("\r\n")).toBe(true);

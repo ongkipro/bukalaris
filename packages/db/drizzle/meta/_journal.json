@@ -232,6 +232,13 @@
       "when": 1797231789289,
       "tag": "0032_p3_review_batch",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797250230379,
+      "tag": "0033_t44_product_taxonomy",
+      "breakpoints": true
     }
   ]
 }

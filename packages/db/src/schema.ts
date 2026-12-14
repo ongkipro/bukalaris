@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { RESERVED_HOST_LABEL_LIST } from "./platform/host.ts";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -176,6 +177,24 @@ export const membership = pgTable(
 export const PRODUCT_KINDS = ["physical", "digital"] as const;
 export type ProductKind = (typeof PRODUCT_KINDS)[number];
 
+// T-44 (PR-24, DATA-8): Google Product Taxonomy reference rows, the same for every store (shared-read).
+// The numeric Google id is the key, so a refresh keeps every stored product.google_category_id.
+export const productTaxonomy = pgTable(
+  "product_taxonomy",
+  {
+    id: integer("id").primaryKey(),
+    path: text("path").notNull(),
+    name: text("name").notNull(),
+    parentId: integer("parent_id").references((): AnyPgColumn => productTaxonomy.id),
+    isLeaf: boolean("is_leaf").notNull(),
+  },
+  (t) => [check("product_taxonomy_id_chk", sql`${t.id} > 0`), index("product_taxonomy_parent_idx").on(t.parentId)],
+);
+
+/** Feed values both Google Merchant and Meta accept (T-44). */
+export const PRODUCT_GENDERS = ["male", "female", "unisex"] as const;
+export const PRODUCT_AGE_GROUPS = ["newborn", "infant", "toddler", "kids", "adult"] as const;
+
 export const product = pgTable(
   "product",
   {
@@ -191,6 +210,14 @@ export const product = pgTable(
     /** T-111 (ADR-0016 decision 1): applies to every variant; changeable only while no order line refers to this product. */
     kind: text("kind", { enum: PRODUCT_KINDS }).notNull().default("physical"),
     status: text("status", { enum: ["draft", "active", "archived"] }).notNull().default("draft"),
+    // T-44 catalog feed attributes, all optional. google_category_path is the path read from product_taxonomy when the id was set.
+    googleCategoryId: integer("google_category_id").references(() => productTaxonomy.id),
+    googleCategoryPath: text("google_category_path"),
+    brand: text("brand"),
+    gtin: text("gtin"),
+    mpn: text("mpn"),
+    gender: text("gender", { enum: PRODUCT_GENDERS }),
+    ageGroup: text("age_group", { enum: PRODUCT_AGE_GROUPS }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -201,6 +228,12 @@ export const product = pgTable(
     check("product_status_chk", sql`${t.status} in ('draft', 'active', 'archived')`),
     check("product_slug_chk", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and ${t.slug} !~ '^[0-9]+$'`),
     check("product_catalog_id_chk", sql`${t.catalogId} >= 10000`),
+    check("product_google_category_chk", sql`(${t.googleCategoryId} is null) = (${t.googleCategoryPath} is null)`),
+    check("product_brand_chk", sql`char_length(${t.brand}) between 1 and 70`),
+    check("product_gtin_chk", sql`${t.gtin} ~ '^([0-9]{8}|[0-9]{12,14})$'`),
+    check("product_mpn_chk", sql`char_length(${t.mpn}) between 1 and 70`),
+    check("product_gender_chk", sql`${t.gender} in ('male', 'female', 'unisex')`),
+    check("product_age_group_chk", sql`${t.ageGroup} in ('newborn', 'infant', 'toddler', 'kids', 'adult')`),
   ],
 );
 
@@ -219,6 +252,9 @@ export const variant = pgTable(
     trackStock: boolean("track_stock").notNull().default(true),
     /** Parcel weight of one unit in grams (T-61); mandatory > 0 for physical variants, NULL for digital (enforced by variant_kind_guard). */
     weightGrams: integer("weight_grams"),
+    /** T-44 feed attributes (Google: up to 100 characters, several values joined by "/"). */
+    color: text("color"),
+    size: text("size"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -229,6 +265,8 @@ export const variant = pgTable(
     check("variant_stock_chk", sql`${t.stock} >= 0`),
     check("variant_weight_chk", sql`${t.weightGrams} is null or ${t.weightGrams} > 0`),
     check("variant_catalog_id_chk", sql`${t.catalogId} >= 10000`),
+    check("variant_color_chk", sql`char_length(${t.color}) between 1 and 100`),
+    check("variant_size_chk", sql`char_length(${t.size}) between 1 and 100`),
   ],
 );
 

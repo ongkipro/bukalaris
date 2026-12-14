@@ -109,6 +109,7 @@ GRANT SELECT, UPDATE ON "platform_operator" TO bukalaris_platform;--> statement-
 GRANT SELECT ON "product" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "product_access_item" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "product_access_note" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "product_taxonomy" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "promo_hub" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "promo_hub_collection" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "provider_live_setting" TO bukalaris_platform;--> statement-breakpoint

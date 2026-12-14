@@ -12,7 +12,12 @@ const actionLabel: Record<Row["action"], string> = {
   "variant.update": "Varian diubah",
 };
 // Display order (jsonb does not keep key order).
-const fieldLabel: Record<string, string> = { title: "judul", slug: "slug", kind: "jenis", status: "status", sku: "SKU", price: "harga", stock: "stok", trackStock: "hitung stok", weightGrams: "berat" };
+const fieldLabel: Record<string, string> = { title: "judul", slug: "slug", kind: "jenis", status: "status", sku: "SKU", price: "harga", stock: "stok", trackStock: "hitung stok", weightGrams: "berat",
+  // T-44 feed attributes (the category id travels with its path, which is shown instead).
+  googleCategoryPath: "kategori Google", brand: "merek", gtin: "GTIN", mpn: "MPN", gender: "gender", ageGroup: "kelompok usia", color: "warna", size: "ukuran" };
+const HIDDEN = new Set(["googleCategoryId"]);
+/** Optional T-44 fields are left out of a creation entry while empty. */
+const OPTIONAL = new Set(["color", "size"]);
 const FIELDS = Object.keys(fieldLabel);
 const statusLabel: Record<string, string> = productStatusLabel;
 const kindLabel: Record<string, string> = { physical: "Produk fisik", digital: "Produk digital" };
@@ -24,13 +29,15 @@ function show(field: string, v: string | number | boolean | null | undefined) {
   if (field === "weightGrams") return `${v} gram`;
   if (field === "status") return statusLabel[String(v)] ?? String(v);
   if (field === "kind") return kindLabel[String(v)] ?? String(v);
+  if (field === "gender") return ({ female: "Wanita", male: "Pria", unisex: "Unisex" } as Record<string, string>)[String(v)] ?? String(v);
+  if (field === "ageGroup") return ({ adult: "Dewasa", kids: "Anak", toddler: "Balita", infant: "Bayi", newborn: "Bayi baru lahir" } as Record<string, string>)[String(v)] ?? String(v);
   return String(v);
 }
 
 /** Changed fields of one audit row as "field: before → after" lines; creations list the initial values. */
 function changes(before: CatalogSnapshot | null, after: CatalogSnapshot | null) {
   const keys = Object.keys(after ?? before ?? {})
-    .filter((k) => !before || before[k] !== after?.[k])
+    .filter((k) => !HIDDEN.has(k) && (before ? before[k] !== after?.[k] : !(OPTIONAL.has(k) && after?.[k] == null)))
     .sort((a, b) => FIELDS.indexOf(a) - FIELDS.indexOf(b));
   return keys.map((k) => ({ k, text: before ? `${fieldLabel[k] ?? k}: ${show(k, before[k])} → ${show(k, after?.[k])}` : `${fieldLabel[k] ?? k}: ${show(k, after?.[k])}` }));
 }
