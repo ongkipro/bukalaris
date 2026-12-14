@@ -103,9 +103,10 @@ const signature = (key: ResumeKey, storeId: number, publicId: string, exp: numbe
   createHmac("sha256", key.key).update(`${RESUME_PURPOSE}\0${key.keyId}\0${storeId}\0${publicId}\0${exp}`).digest("base64url");
 
 /** `v1.<key_id>.<store_id>.<public_id>.<expiry, unix seconds>.<HMAC>`: bound to the store and the one session, never carrying the session's primary key or any buyer data. */
-export function signResumeToken(storeId: number, publicId: string, now: Date, env: NodeJS.ProcessEnv = process.env): { token: string; expiresAt: Date } {
+export function signResumeToken(storeId: number, publicId: string, now: Date, env: NodeJS.ProcessEnv = process.env, notAfter?: Date): { token: string; expiresAt: Date } {
   const key = resumeKeyring(env)[0]!;
-  const exp = Math.floor(now.getTime() / 1000) + RESUME_LINK_DAYS * 86_400;
+  // A link never outlives its session (review P3): `notAfter` is the session's purge time when that comes sooner than RESUME_LINK_DAYS.
+  const exp = Math.min(Math.floor(now.getTime() / 1000) + RESUME_LINK_DAYS * 86_400, notAfter ? Math.floor(notAfter.getTime() / 1000) : Infinity);
   return { token: `v1.${key.keyId}.${storeId}.${publicId}.${exp}.${signature(key, storeId, publicId, exp)}`, expiresAt: new Date(exp * 1000) };
 }
 
@@ -288,10 +289,10 @@ export async function getAbandonedCarts(scope: SellerScope, now: Date = new Date
 }
 
 /** Seller-facing copy (Indonesian). No promise of delivery or of stock: the link only reopens the saved cart. */
-export function recoveryMessage(input: { storeName: string; buyerName: string | null; resumeUrl: string }): string {
+export function recoveryMessage(input: { storeName: string; buyerName: string | null; resumeUrl: string; days?: number }): string {
   const first = (input.buyerName ?? "").trim().split(/\s+/)[0] ?? "";
   const who = /^\p{L}[\p{L}'-]{1,29}$/u.test(first) /* no dot: `bit.ly` would become a link in WhatsApp (wave 5 review) */ ? first : "Kak";
-  return `Halo ${who}, kami dari ${input.storeName}. Keranjang belanja Anda masih tersimpan. Kalau masih berminat, lanjutkan checkout lewat tautan ini (berlaku ${RESUME_LINK_DAYS} hari): ${input.resumeUrl}`;
+  return `Halo ${who}, kami dari ${input.storeName}. Keranjang belanja Anda masih tersimpan. Kalau masih berminat, lanjutkan checkout lewat tautan ini (berlaku ${input.days ?? RESUME_LINK_DAYS} hari): ${input.resumeUrl}`;
 }
 
 /**
@@ -304,7 +305,7 @@ export async function openWhatsAppRecovery(scope: SellerScope, sessionId: number
   const now = opts.now ?? new Date();
   return inStore(scope, async ({ exec: tx, storeId, storeName, storeSlug }) => {
     const [row] = await tx
-      .select({ publicId: checkoutSession.publicId, status: checkoutSession.status, buyerName: checkoutSession.buyerName, buyerPhone: checkoutSession.buyerPhone })
+      .select({ publicId: checkoutSession.publicId, status: checkoutSession.status, buyerName: checkoutSession.buyerName, buyerPhone: checkoutSession.buyerPhone, cartId: checkoutSession.cartId, createdAt: checkoutSession.createdAt })
       .from(checkoutSession)
       .where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.id, sessionId)))
       .for("update");
@@ -312,11 +313,17 @@ export async function openWhatsAppRecovery(scope: SellerScope, sessionId: number
     if (row.status !== "abandoned") throw new DomainError("not_actionable", "Pembeli ini sudah kembali ke checkout atau menyelesaikan pesanan. Muat ulang daftar.");
     const phone = recoveryPhoneKey(row.buyerPhone);
     if (!phone) throw new DomainError("no_phone", "Pembeli ini belum mengisi nomor HP yang valid, jadi tidak bisa dihubungi lewat WhatsApp.");
-    const { token, expiresAt } = signResumeToken(storeId, row.publicId, now);
+    // Review P3: no "WA dibuka" stamp (and no link) for a cart that was emptied or already became an order; the resume would dead-end anyway.
+    const [taken] = await tx.select({ id: order.id }).from(order).where(and(eq(order.storeId, storeId), eq(order.cartId, row.cartId))).limit(1);
+    const [lines] = await tx.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(cartLine).where(and(eq(cartLine.storeId, storeId), eq(cartLine.cartId, row.cartId)));
+    if (taken || !lines || lines.n === 0) throw new DomainError("cart_gone", "Keranjang pembeli ini sudah kosong atau sudah menjadi pesanan. Muat ulang daftar.");
+    const purgeAt = new Date(row.createdAt.getTime() + CHECKOUT_SESSION_PURGE_DAYS * 86_400_000);
+    const { token, expiresAt } = signResumeToken(storeId, row.publicId, now, process.env, purgeAt);
+    const days = Math.max(1, Math.floor((expiresAt.getTime() - now.getTime() + 1000) / 86_400_000)); // +1 s: the token expiry is whole seconds
     await tx.update(checkoutSession).set({ waOpenedAt: sql`clock_timestamp()` }).where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.id, sessionId), eq(checkoutSession.status, "abandoned")));
     // The resume link opens checkout on the store's own host (ADR-0014 decision 7, T-103), from configuration only.
     const resumeUrl = `${storeLinks(storeSlug, { env: opts.env }).origin}/checkout/r/${token}`;
-    return { url: `https://wa.me/${phone}?text=${encodeURIComponent(recoveryMessage({ storeName, buyerName: row.buyerName, resumeUrl }))}`, resumeUrl, expiresAt };
+    return { url: `https://wa.me/${phone}?text=${encodeURIComponent(recoveryMessage({ storeName, buyerName: row.buyerName, resumeUrl, days }))}`, resumeUrl, expiresAt };
   });
 }
 

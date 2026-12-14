@@ -1018,3 +1018,19 @@ dummy content.
   - Re-run: 53/53 Vitest.
 - Full `playwright test` on `bukalaris_hb1_e2e` after the review fixes (all projects, incl. the new `mobile-480`): 322 passed, 7 skipped, 0 failed (33.3 min); lint and typecheck clean.
 - Migration 0030 on populated copies: `bukalaris` dev (6 stores, schema before 0013: applied 0013..0030 cleanly), `bukalaris_uxr` demo (6 stores, at 0029), `bukalaris_t78_e2e` after a full E2E run (4 stores, 3 invoices, at 0029): all `migrations applied`, row counts unchanged.
+
+## Review P3 batch (task/p3-review-batch, 2026-12-14) — T-45, T-52, T-57
+
+- T-45 (`seller/commerce/privacy.ts`, `abandoned.ts`):
+  - Retention redaction matches only the order's own cart session.
+  - `signResumeToken(…, notAfter)` caps the link at the session purge, and `recoveryMessage` states the real number of days.
+  - `openWhatsAppRecovery` refuses an emptied or ordered cart (`cart_gone`) before stamping.
+- T-52: migration `0031_p3_review_batch.sql` replaces `retention_purge_affiliate_click` with an extra `expires_at <= now()` condition. The existing JOB-27 fixture now ends the attributing click's window (guard lifted for one statement) before the purge.
+- T-57: P3s re-assessed and recorded on the task (no code).
+- Commands: `pnpm lint`, `pnpm typecheck`, `pnpm migrations:check` (32) clean; Vitest `t45-abandoned`, `t52-click`, `privacy` 72/72; full `@bukalaris/db` suite 92 files / 1649 tests; Playwright `t45`, `t52` 26/26 (all projects).
+- Mutation checks, each failing its named test, then restored:
+  - no expiry condition;
+  - retention by contact;
+  - no `cart_gone` check;
+  - no purge cap on the link.
+

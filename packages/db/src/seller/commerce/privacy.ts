@@ -334,12 +334,14 @@ async function redactRows(
 ): Promise<RedactionCounts> {
   const counts = zero();
   if (ids.length === 0) return counts;
-  // T-45: the sessions of this buyer are found by the order's own contact and cart BEFORE the order snapshot is overwritten.
+  // T-45: the sessions of this buyer are found by the order's own contact and cart BEFORE the order snapshot is overwritten. Retention takes only the
+  // order's own cart: a newer session of the same buyer is not stale (review P3); a buyer's erasure request takes every session with that contact.
   const contacts = await tx.select({ cartId: order.cartId, phone: order.buyerPhone, email: order.buyerEmail }).from(order).where(and(eq(order.storeId, storeId), inArray(order.id, ids)));
+  const byContact = meta.source !== "retention";
   const sessionMatch = or(
     ...contacts.map((c) => (c.cartId ? eq(checkoutSession.cartId, c.cartId) : undefined)),
-    ...[...new Set(contacts.map((c) => phoneLookupKey(c.phone)))].map((k) => (k ? phoneKeyEquals(checkoutSession.buyerPhone, k) : undefined)),
-    ...[...new Set(contacts.map((c) => normalizeEmail(c.email)))].map((e) => (e ? sql`lower(${checkoutSession.buyerEmail}) = ${e}` : undefined)),
+    ...(byContact ? [...new Set(contacts.map((c) => phoneLookupKey(c.phone)))].map((k) => (k ? phoneKeyEquals(checkoutSession.buyerPhone, k) : undefined)) : []),
+    ...(byContact ? [...new Set(contacts.map((c) => normalizeEmail(c.email)))].map((e) => (e ? sql`lower(${checkoutSession.buyerEmail}) = ${e}` : undefined)) : []),
   );
   counts.checkoutSessions = await redactSessions(tx, storeId, sessionMatch);
   counts.shipments = await redactShipments(tx, storeId, ids);

@@ -20,9 +20,9 @@ import {
   verifyResumeToken,
 } from "../src/seller/commerce/abandoned.ts";
 import { cleanupIdleCarts, placeOrder } from "../src/seller/commerce/checkout.ts";
-import { exportBuyerData, findBuyerOrders, REDACTED, redactCheckoutSessions, redactOrders } from "../src/seller/commerce/privacy.ts";
+import { exportBuyerData, findBuyerOrders, REDACTED, redactCheckoutSessions, redactOrders, redactStaleOrders } from "../src/seller/commerce/privacy.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
-import { cart, checkoutSession, membership, rateLimit } from "../src/schema.ts";
+import { cart, checkoutSession, membership, order, rateLimit } from "../src/schema.ts";
 import { BILLING_READ_ONLY_ALLOWED, SELLER_CAPABILITIES, can } from "../src/platform/scoped.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
@@ -639,3 +639,43 @@ describe("wave 5 review: the buyer name cannot turn the message into a link", ()
     expect(recoveryMessage({ storeName: "Toko A", buyerName: "Siti Rahayu", resumeUrl: "https://x.test/r/t" })).toContain("Halo Siti,");
   });
 });
+
+describe("T-45 review P3s: the WhatsApp link never outlives its session, an emptied cart is not stamped, retention takes only the order's own cart", () => {
+  it("a session close to its purge gets a link (and a message) that ends at the purge, not after 7 days", async () => {
+    const a = await makeStore("p3-a");
+    const { row } = await session(a);
+    await abandon(row.id);
+    await backdateCreated([row.id], `${CHECKOUT_SESSION_PURGE_DAYS - 3} days`);
+    const now = new Date();
+    const r = await openWhatsAppRecovery(a.owner, row.id, { now, env });
+    expect(r.expiresAt.getTime()).toBeLessThanOrEqual(now.getTime() + 3 * DAY + 1000); // created 27 days ago: purged in 3 days
+    expect(r.expiresAt.getTime()).toBeGreaterThan(now.getTime() + 3 * DAY - 60_000);
+    expect(decodeURIComponent(r.url)).toContain("(berlaku 3 hari)");
+    const fresh = await session(a, { buyerName: "Sari" });
+    await abandon(fresh.row.id);
+    expect(decodeURIComponent((await openWhatsAppRecovery(a.owner, fresh.row.id, { now, env })).url)).toContain(`(berlaku ${RESUME_LINK_DAYS} hari)`);
+  });
+
+  it("retention redacts the session of the order's own cart only; a newer session of the same buyer stays", async () => {
+    const a = await makeStore("p3-c");
+    const ordered = await session(a);
+    const { orderId } = await placeOrder(db, ordered.cartId, buyer({ buyerPhone: PHONE }));
+    for (const [action, input] of [["confirm", {}], ["process", {}], ["ship", { trackingNumber: "RESI-P3-1" }]] as const) await transitionOrder(a.owner, orderId, action, input);
+    await deliver(a.storeId, orderId);
+    await platform.update(order).set({ updatedAt: sql`now() - 40 * interval '1 day'` }).where(eq(order.id, orderId));
+    const newer = await session(a, { buyerName: "Budi baru" });
+    await redactStaleOrders(platform, { days: 30 });
+    expect((await rowOf(ordered.row.id)).buyerName).toBeNull(); // the order already took the contact over (T-43)
+    expect((await rowOf(newer.row.id)).buyerName).toBe("Budi baru");
+  });
+
+  it("an emptied cart is refused without stamping 'WA dibuka'", async () => {
+    const a = await makeStore("p3-b");
+    const { row, cartId } = await session(a);
+    await abandon(row.id);
+    await admin.execute(sql`delete from cart_line where cart_id = ${cartId}`);
+    expect(await code(openWhatsAppRecovery(a.owner, row.id, { env }))).toBe("cart_gone");
+    expect((await rowOf(row.id)).waOpenedAt).toBeNull();
+  });
+});
+
