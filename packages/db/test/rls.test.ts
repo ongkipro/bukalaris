@@ -8,13 +8,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { createDb } from "../src/client.ts";
 import { localRoleUrl } from "../src/local-roles.ts";
-import { AUDIT_STORELESS_WRITERS, DEFINER_FUNCTIONS, expectedPolicy, ISOLATION_REGISTRY, registryRows, ROLES, type AuditWriter, type TableEntry } from "../src/platform/isolation-registry.ts";
+import { DEFINER_FUNCTIONS, expectedPolicy, ISOLATION_REGISTRY, registryRows, ROLES, type TableEntry } from "../src/platform/isolation-registry.ts";
 import { resolveCartStore, resolveChannelStore, resolveFeedStore, resolveHandoffStore, resolveInvitationStore, resolveMemberStores, resolveOrderStore, resolveStoreBySlug } from "../src/platform/resolvers.ts";
 import { membership, product, store } from "../src/schema.ts";
 import { createChannel } from "../src/storefront/channels.ts";
 import { createFeedToken, revokeFeedToken } from "../src/storefront/feeds.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
-import { withAffiliate, withAuditWriter, withBuyer, withStore } from "../src/platform/tenant.ts";
+import { withAffiliate, withBuyer, withStore } from "../src/platform/tenant.ts";
 import { buyer, db, makeStore, platform } from "./helpers.ts";
 import { completenessProblems, definerProblems, readDefiners, readRelations, resolverProblems, tableProblems, type DefinerRow, type Rel } from "./isolation-catalog.ts";
 
@@ -116,7 +116,7 @@ describe("isolation registry: completeness and shape per class (ADR-0005 amendme
       (["tenant", "buyer", "affiliate", "platform", "shared-read", "restricted", "auth"] as const).map((c) => [c, expectedPolicy({ class: c, key: ["tenant", "buyer", "affiliate"].includes(c) ? "k" : undefined, app: "", platform: "" })?.name ?? null]),
     );
     expect(policies).toEqual({ tenant: "tenant_isolation", buyer: "buyer_isolation", affiliate: "affiliate_isolation", platform: null, "shared-read": null, restricted: null, auth: null });
-    expect(expectedPolicy(ISOLATION_REGISTRY.audit_log!)!.withCheck).toContain("app_audit_writer()");
+    expect(expectedPolicy(ISOLATION_REGISTRY.audit_log!)!.withCheck).toBe("(store_id = app_store_id())"); // T-59c: no store-less writer branch
     expect(expectedPolicy(ISOLATION_REGISTRY.store!)!.using).toBe("(id = app_store_id())");
   });
 
@@ -359,7 +359,7 @@ describe("contexts compose in one transaction", () => {
 });
 
 // ── audit_log ───────────────────────────────────────────────────────────────────────────────────
-describe("audit_log: store rows stay isolated, store-less rows only from named writers (ADR-0005 amendment 3)", () => {
+describe("audit_log: store rows stay isolated; the app role writes no store-less row (ADR-0005 amendment 3, T-59c)", () => {
   const insert = (exec: { execute: typeof db.execute }, storeId: number | null, action = "test.action") =>
     run(exec, `insert into audit_log (actor_user_id, store_id, action) values ('u-1', ${storeId ?? "null"}, '${action}')`);
   const count = async (action: string) => (await run<{ n: number }>(platform, `select count(*)::int as n from audit_log where action = '${action}'`))[0]!.n;
@@ -380,34 +380,12 @@ describe("audit_log: store rows stay isolated, store-less rows only from named w
     expect(await count("storeless.nowriter")).toBe(0);
   });
 
-  it("every named writer may insert a store-less row; an unknown writer name may not", async () => {
-    expect(AUDIT_STORELESS_WRITERS.length).toBeGreaterThan(0);
-    for (const writer of AUDIT_STORELESS_WRITERS) {
-      await withAuditWriter(db, writer, (tx) => insert(tx, null, `storeless.${writer}`));
-      expect(await count(`storeless.${writer}`)).toBe(1);
+  it("T-59c: no writer setting opens a store-less row any more, not even the formerly listed one or a raw setting, and the function is gone", async () => {
+    for (const writer of ["account.security", "anything"]) {
+      await expect(db.transaction(async (tx) => { await run(tx, `select set_config('app.audit_writer', '${writer}', true)`); await insert(tx, null, `raw.${writer}`); })).rejects.toMatchObject(rlsViolation);
     }
-    await expect(withAuditWriter(db, "made.up" as AuditWriter, (tx) => insert(tx, null, "storeless.unknown"))).rejects.toMatchObject(rlsViolation);
-    expect(await count("storeless.unknown")).toBe(0);
-  });
-
-  it("a named writer does not widen store isolation: it cannot write a row of a store it has no context for", async () => {
-    const a = await makeStore("toko-a");
-    await expect(withAuditWriter(db, AUDIT_STORELESS_WRITERS[0], (tx) => insert(tx, a.storeId, "writer.foreign"))).rejects.toMatchObject(rlsViolation);
-    await withStore(db, a.storeId, (tx) => withAuditWriter(tx, AUDIT_STORELESS_WRITERS[0], (inner) => insert(inner, a.storeId, "writer.own")));
-    expect(await count("writer.own")).toBe(1);
-  });
-
-  it("the writer name is transaction-local and a raw setting outside the list is not enough", async () => {
-    process.env.DATABASE_POOL_MAX = "1";
-    const one = createDb(localRoleUrl(adminUrl, "bukalaris_app"));
-    delete process.env.DATABASE_POOL_MAX;
-    try {
-      await withAuditWriter(one, AUDIT_STORELESS_WRITERS[0], (tx) => insert(tx, null, "local.writer"));
-      await expect(insert(one, null, "after.tx")).rejects.toMatchObject(rlsViolation);
-      await expect(one.transaction(async (tx) => { await run(tx, `select set_config('app.audit_writer', 'anything', true)`); await insert(tx, null, "raw.setting"); })).rejects.toMatchObject(rlsViolation);
-    } finally {
-      await one.$client.end();
-    }
+    expect(await count("raw.account.security")).toBe(0);
+    expect(await run(platform, `select 1 from pg_proc where proname = 'app_audit_writer'`)).toEqual([]);
   });
 
   it("the app role is append-only on audit_log: it can neither read, update nor delete rows, with or without a store context", async () => {
@@ -418,11 +396,6 @@ describe("audit_log: store rows stay isolated, store-less rows only from named w
     await expect(withStore(db, a.storeId, (tx) => run(tx, `delete from audit_log`))).rejects.toMatchObject(rlsViolation);
   });
 
-  it("the SQL writer list equals AUDIT_STORELESS_WRITERS (a writer added in one place only fails here)", async () => {
-    const src = (await run<{ prosrc: string }>(platform, `select prosrc from pg_proc where proname = 'app_audit_writer'`))[0]!.prosrc;
-    const listed = [...src.matchAll(/'([a-z_.]+)'/g)].map((m) => m[1]).filter((w) => w !== "app.audit_writer");
-    expect(listed.sort()).toEqual([...AUDIT_STORELESS_WRITERS].sort());
-  });
 });
 
 // ── SECURITY DEFINER functions and the resolver role ─────────────────────────────────────────────

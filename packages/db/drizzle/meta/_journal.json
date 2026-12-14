@@ -239,6 +239,13 @@
       "when": 1797250230379,
       "tag": "0033_t44_product_taxonomy",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797270392510,
+      "tag": "0034_t59c_definer_hardening",
+      "breakpoints": true
     }
   ]
 }

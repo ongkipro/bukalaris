@@ -586,7 +586,7 @@ describe("slice 2 and 4: isolation under the real roles", () => {
       (${x!.id}, 'Rumah', 'Budi X', ${canon(800)}, 'Jl. Merdeka No. 1, Bandung 40111', 'b1b1b1b1b1b1b1b1b1b1b1b1', true), (${y!.id}, 'Rumah', 'Siti Y', ${canon(801)}, 'Jl. Braga No. 9, Bandung 40111', 'b1b1b1b1b1b1b1b1b1b1b1b1', true)`);
     return { a, b, xa, xb, yb, x: Number(x!.id), y: Number(y!.id) };
   }
-  const tables = ["buyer", "buyer_identifier", "buyer_order_link", "buyer_address"] as const;
+  const tables = ["buyer", "buyer_order_link", "buyer_address"] as const; // buyer_identifier: no app privilege at all since T-59c (own test below)
   const rowsOf = async (exec: Executor, table: string): Promise<Row[]> => (await exec.execute(sql`select * from ${sql.identifier(table)}`)) as unknown as Row[];
 
   it("store A's context reads nothing of the global identity, and never another store's association", async () => {
@@ -606,26 +606,29 @@ describe("slice 2 and 4: isolation under the real roles", () => {
     const w = await world();
     const asX = await withBuyer(db, w.x, async (tx) => ({
       buyers: await rowsOf(tx, "buyer"),
-      identifiers: await rowsOf(tx, "buyer_identifier"),
       links: await rowsOf(tx, "buyer_order_link"),
       addresses: await rowsOf(tx, "buyer_address"),
     }));
     expect(asX.buyers.map((b) => String(b.id))).toEqual([String(w.x)]);
-    expect(asX.identifiers.map((i) => i.canonical_value).sort()).toEqual([canon(800), email("x")].sort());
     expect(asX.links.map((l) => String(l.order_id)).sort()).toEqual([String(w.xa), String(w.xb)].sort()); // the buyer's own history spans both stores
     expect(new Set(asX.links.map((l) => String(l.store_id)))).toEqual(new Set([String(w.a.storeId), String(w.b.storeId)]));
     expect(asX.addresses).toHaveLength(1);
     expect(asX.addresses[0]).toMatchObject({ recipient_name: "Budi X" });
 
-    const asY = await withBuyer(db, w.y, async (tx) => ({ identifiers: await rowsOf(tx, "buyer_identifier"), links: await rowsOf(tx, "buyer_order_link"), addresses: await rowsOf(tx, "buyer_address") }));
-    expect(asY.identifiers.map((i) => i.canonical_value).sort()).toEqual([canon(801), email("y")].sort());
+    const asY = await withBuyer(db, w.y, async (tx) => ({ links: await rowsOf(tx, "buyer_order_link"), addresses: await rowsOf(tx, "buyer_address") }));
     expect(asY.links.map((l) => String(l.order_id))).toEqual([String(w.yb)]);
     expect(asY.addresses[0]).toMatchObject({ recipient_name: "Siti Y" });
     // An explicit filter on the other buyer's id still returns nothing: the policy, not the query, decides.
-    const spy = await withBuyer(db, w.x, (tx) => tx.execute(sql`select * from buyer_identifier where buyer_id = ${w.y}`));
-    expect(spy).toHaveLength(0);
     const spyLinks = await withBuyer(db, w.x, (tx) => tx.execute(sql`select * from buyer_order_link where store_id = ${w.b.storeId} and order_id = ${w.yb}`));
     expect(spyLinks).toHaveLength(0);
+  });
+
+  it("T-59c: the app login reads no buyer identifier at all, in any buyer, store or no context (a chosen app.buyer_id opens nothing)", async () => {
+    const w = await world();
+    const read = sql`select canonical_value from buyer_identifier`;
+    await expect(withBuyer(db, w.x, (tx) => tx.execute(read))).rejects.toMatchObject(code("42501"));
+    await expect(withStore(db, w.a.storeId, (tx) => tx.execute(read))).rejects.toMatchObject(code("42501"));
+    await expect(db.execute(read)).rejects.toMatchObject(code("42501"));
   });
 
   it("a buyer context together with a store context opens only the buyer's own rows and still only that store's orders", async () => {

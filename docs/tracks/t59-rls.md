@@ -1,5 +1,7 @@
 # T-59 — RLS framework and narrow platform grants (EXPAND step) — track report `t59-rls`
 
+> Superseded in part by T-59c (D-45, migration 0034): the `audit_log` writer variant, `withAuditWriter` and the app SELECT on `buyer_identifier` described below are gone.
+
 Isolated copy, nothing committed. Expand step only: nothing is revoked from any role. The contract migration is written, proven on a scratch schema and **not applied** by anything.
 
 ## What changed

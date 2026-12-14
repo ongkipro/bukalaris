@@ -711,3 +711,11 @@ Revisit when: passkeys or a second MFA method are added, or the operator identit
 
 Revisit when: sellers ask to copy collections or access links, or variant edits by several staff collide.
 
+## D-45 — T-59c: remove the app-role GUC paths instead of wrapping them (2026-12-15, T-59, engineering decisions)
+
+1. **Store-less audit rows.** The `app.audit_writer` setting (any app-role SQL can set it) let the app role insert store-less `audit_log` rows; no code used it, because account-level rows are written by the platform login (`lib/auth.ts`, `lib/context.ts`). Migration 0034 sets the `audit_log` policy to the plain store policy and drops `app_audit_writer()`; `withAuditWriter` and `AUDIT_STORELESS_WRITERS` are gone. A definer insert function is not added: nothing would call it (YAGNI).
+2. **Buyer identifiers.** `bukalaris_app` had SELECT on `buyer_identifier` under the own-buyer policy, and `app.buyer_id` is also a chosen setting, so an injected statement could walk every buyer's phone and e-mail. No app-pool code reads the table, so the grant is revoked. The buyer portal (T-58) adds a read function bound to a verified buyer session, not to the setting alone.
+3. **Not in this slice.** `buyer`, `buyer_order_link` and `buyer_address` keep their own-buyer SELECT (no contact identifiers; the address table is the portal's own data). The operator tables (T-59b) and the contract step are unchanged.
+
+Revisit when: the buyer portal (T-58) is built, or a store-less app-role audit write becomes necessary.
+

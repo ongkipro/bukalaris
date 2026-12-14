@@ -4,7 +4,7 @@ import { platformOperator } from "../schema.ts";
 import { billingAccess, type BillingAccess } from "../billing/access.ts";
 import { resolveMemberStores, resolveStoreBySlug, resolveUserSuspended } from "./resolvers.ts";
 export { slugFromHost } from "./host.ts";
-export { inStore, withAffiliate, withAuditWriter, withBuyer, withStore } from "./tenant.ts";
+export { inStore, withAffiliate, withBuyer, withStore } from "./tenant.ts";
 
 /**
  * Store-scoped data access (TEN-1/TEN-2). Every store-owned query in this

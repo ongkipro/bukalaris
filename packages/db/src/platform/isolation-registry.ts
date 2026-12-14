@@ -12,8 +12,8 @@ export type IsolationClass = "tenant" | "buyer" | "affiliate" | "platform" | "sh
 /**
  * Classes:
  * - tenant: seller-owned rows. ENABLE + FORCE RLS, policy `tenant_isolation` on the store key
- *   (`store_id`, or `id` on the tenant root `store`). `audit_log` is the one variant: it also
- *   admits store-less inserts from the named writers in `AUDIT_STORELESS_WRITERS`.
+ *   (`store_id`, or `id` on the tenant root `store`). Since T-59c `audit_log` has the same policy:
+ *   store-less (account-level) rows come only from the platform login.
  * - buyer: one global buyer's rows. FORCE RLS, `buyer_isolation` on `app.buyer_id`; a `store_id`
  *   column is provenance, never the tenancy key. (No table yet: ADR-0010.)
  * - affiliate: one affiliate's rows. FORCE RLS, `affiliate_isolation` on `app.affiliate_id`. (No table yet: ADR-0009.)
@@ -34,8 +34,6 @@ export interface TableEntry {
   class: IsolationClass;
   /** Column the policy compares: `store_id` (tenant), `id` on `store`, `buyer_id`, `affiliate_id`. */
   key?: string;
-  /** Policy variant for the tenant class; default is the plain key policy. */
-  policy?: "audit-writers";
   /** Privileges `bukalaris_app` holds on the table. */
   app: Privileges;
   /** Column-level grants of `bukalaris_app` beyond the table-level ones. */
@@ -182,14 +180,16 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // T-45: what a hosted-checkout buyer typed (PR-25). The app role captures, marks the recovery, stamps "WA dibuka" and redacts; it never deletes. The platform
   // role (cleanup.ts) sweeps idle sessions to abandoned and purges rows older than 30 days. checkout_session_guard pins the transitions and both stamps.
   checkout_session: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE,DELETE"),
-  // audit_log: append-only for both roles. Rows with a store follow the store policy; store-less rows
-  // only come from a named writer (app.audit_writer, withAuditWriter in tenant.ts).
-  audit_log: { class: "tenant", key: "store_id", policy: "audit-writers", app: "INSERT", platform: "SELECT,INSERT" },
+  // audit_log: append-only for both roles. The app role writes only rows of its own store; store-less (account-level) rows are written
+  // only by the platform login (lib/auth.ts, lib/context.ts). T-59c removed the `app.audit_writer` setting, which any app-role SQL could set.
+  audit_log: tenant("INSERT", "SELECT,INSERT"),
 
   // ── buyer: global buyer identity (T-57, ADR-0010, migration 0013). Own-buyer policy on app.buyer_id; written only by the owner-side
   // resolver buyer_resolve_order() (the platform login holds no table privilege on any of them). The portal (T-58) adds the address write grant.
   buyer: { class: "buyer", key: "id", app: "SELECT", platform: "" },
-  buyer_identifier: { class: "buyer", key: "buyer_id", app: "SELECT", platform: "" }, // canonical phone / e-mail: sensitive, unique across buyers
+  // canonical phone / e-mail: sensitive, unique across buyers. T-59c: no app privilege at all; `app.buyer_id` is a setting any app-role SQL can choose, so
+  // a SELECT grant was a whole-directory read for an injected statement. The buyer portal (T-58) reads its own identifiers through a session-bound function.
+  buyer_identifier: { class: "buyer", key: "buyer_id", app: "", platform: "" },
   buyer_order_link: { class: "buyer", key: "buyer_id", app: "SELECT", platform: "" }, // store_id is provenance and the compound FK to the order, not the tenancy key
   buyer_identity_event: { class: "buyer", key: "buyer_id", app: "", platform: "" }, // append-only evidence; no login role reads it (restricted service reads only, T-72)
   buyer_address: { class: "buyer", key: "buyer_id", app: "SELECT", platform: "" },
@@ -305,20 +305,12 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   seller_terms_review: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT" },
 };
 
-/** Writers that may insert store-less `audit_log` rows from the app role. The SQL function `app_audit_writer()` carries the same list. */
-export const AUDIT_STORELESS_WRITERS = ["account.security"] as const;
-export type AuditWriter = (typeof AUDIT_STORELESS_WRITERS)[number];
-
 /** Expected `pg_policy` shape of an entry, as `pg_get_expr` prints it; null when the class carries no policy. */
 export function expectedPolicy(entry: TableEntry): { name: string; using: string; withCheck: string } | null {
   const key = entry.key ?? "";
   if (entry.class === "tenant") {
     const using = `(${key} = app_store_id())`;
-    return {
-      name: "tenant_isolation",
-      using,
-      withCheck: entry.policy === "audit-writers" ? `((${key} = app_store_id()) OR ((${key} IS NULL) AND (app_audit_writer() IS NOT NULL)))` : using,
-    };
+    return { name: "tenant_isolation", using, withCheck: using };
   }
   if (entry.class === "buyer") return { name: "buyer_isolation", using: `(${key} = app_buyer_id())`, withCheck: `(${key} = app_buyer_id())` };
   if (entry.class === "affiliate") return { name: "affiliate_isolation", using: `(${key} = app_affiliate_id())`, withCheck: `(${key} = app_affiliate_id())` };
