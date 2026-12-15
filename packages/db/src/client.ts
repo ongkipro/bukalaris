@@ -17,6 +17,10 @@ export { assertExpectedDatabaseIdentity, DatabaseIdentityError, findDatabaseIden
 export interface CreateDbOptions {
   /** When set, the pool proves its PostgreSQL role and flags once before running any query (SEC-25, T-76). */
   expectedRole?: ExpectedPoolRole;
+  /** Database name instead of the URL's path. A `database` query parameter in the URL still wins, so a caller that needs certainty refuses one and checks `current_database()`. */
+  database?: string;
+  /** Every connection starts with `default_transaction_read_only` on (a startup parameter; a URL parameter of the same name wins, so check it after connecting). */
+  readOnly?: boolean;
 }
 
 interface GlobalDbState {
@@ -32,7 +36,12 @@ const globalState: GlobalDbState = ((globalThis as Record<symbol, GlobalDbState 
 
 export function createDb(url: string | undefined, name = "DATABASE_URL", opts?: CreateDbOptions) {
   if (!url) throw new Error(`${name} is not set`);
-  const raw = postgres(url, { max: Number(process.env.DATABASE_POOL_MAX ?? 10), onnotice: () => {} });
+  const raw = postgres(url, {
+    max: Number(process.env.DATABASE_POOL_MAX ?? 10),
+    onnotice: () => {},
+    ...(opts?.database && { database: opts.database }),
+    ...(opts?.readOnly && { connection: { default_transaction_read_only: true } }),
+  });
   const guard = opts?.expectedRole ? guardPoolClient(raw, opts.expectedRole, name) : undefined;
   const client = guard ? guard.guardedClient : raw;
   const instance = Object.assign(drizzle(client, { schema }), { $client: client });

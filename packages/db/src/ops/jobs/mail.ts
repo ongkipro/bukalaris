@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
 import { mailOutbox } from "../../schema.ts";
+import { REDACTED } from "../../seller/commerce/privacy.ts";
 import { configuredMailTransport, requireMailConfiguration, type MailDeliveryResult } from "../../platform/mail-transport.ts";
 import { markDispatched, registerPlatformHandler, type JobContext, type Job } from "./jobs.ts";
 import { registerReconciler } from "./manage.ts";
@@ -23,7 +24,8 @@ export async function recordMailDeliveryResult(exec: Executor, mailId: number, p
     await tx.update(mailOutbox).set({
       deliveryStatus: result.status, providerMessageId: result.messageId,
       deliveredAt: result.status === "accepted" ? sql`now()` : mail.deliveredAt,
-      textBody: "", htmlBody: null, bodiesPurgedAt: sql`now()`,
+      // A bounce after the order's redaction keeps the redaction's placeholder (T-33): `mail_privacy_redact` counts any other body as unredacted.
+      textBody: sql`case when ${mailOutbox.textBody} = ${REDACTED} then ${REDACTED} else '' end`, htmlBody: null, bodiesPurgedAt: sql`now()`,
     }).where(eq(mailOutbox.id, mailId));
   });
 }
