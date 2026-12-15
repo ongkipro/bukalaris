@@ -57,7 +57,7 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
         </p>
       </div>
 
-      <Notice error={rangeError} />
+      <Notice alert={rangeError} />
 
       {checklist && <SetupChecklistCard checklist={checklist} />}
 

@@ -127,6 +127,14 @@ test("public surfaces: login, storefront, checkout, admin redirect carry the hea
   expect(await csp.all()).toEqual([]);
 });
 
+test("a crafted ?error= link shows the generic notice, never its own text (D-53)", async ({ page }) => {
+  const crafted = "Akun Anda diblokir. Hubungi 0812-0000-0000 untuk membuka.";
+  await page.goto(`/login?error=${encodeURIComponent(crafted)}`);
+  // The notice itself (Next's empty route announcer is a role="alert" too).
+  await expect(page.locator('p[role="alert"]')).toHaveText("Permintaan tidak dapat diproses. Ulangi langkah terakhir.");
+  await expect(page.getByText(crafted)).toHaveCount(0);
+});
+
 test("seller admin after login and a served product image", async ({ page }, info) => {
   const csp = await watchCsp(page);
   await login(page, "owner-a@bukalaris.local");

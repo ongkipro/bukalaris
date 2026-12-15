@@ -168,7 +168,7 @@ describe("redaction (SEC-19)", () => {
     expect(ev!.payload).toHaveProperty("user");
 
     const counts = await redactOrders(s.owner, { orderIds: [String(id)] });
-    expect(counts).toEqual({ orders: 1, signalContexts: 1, signalEvents: 1, notifications: 3, mails: 4, shipments: 0, checkoutSessions: 0, skipped: 0 });
+    expect(counts).toEqual({ orders: 1, signalContexts: 1, signalEvents: 1, notifications: 3, mails: 4, shipments: 0, checkoutSessions: 0, grants: 0, skipped: 0 });
 
     const after = await orderRow(id);
     expect(after).toMatchObject({ buyerName: REDACTED, buyerPhone: REDACTED, buyerEmail: null, shippingAddress: REDACTED });
@@ -198,7 +198,7 @@ describe("redaction (SEC-19)", () => {
       expect.objectContaining({ storeId: s.storeId, actorUserId: s.ownerId, source: "seller", override: false, reason: null }),
     ]);
     const [log] = await audits(s.storeId, "privacy.redact");
-    expect(JSON.parse(log!.reason!)).toEqual({ source: "seller", orderIds: [id], counts: { orders: 1, signalContexts: 1, signalEvents: 1, notifications: 3, mails: 4, shipments: 0, checkoutSessions: 0 }, override: false, reason: null });
+    expect(JSON.parse(log!.reason!)).toEqual({ source: "seller", orderIds: [id], counts: { orders: 1, signalContexts: 1, signalEvents: 1, notifications: 3, mails: 4, shipments: 0, checkoutSessions: 0, grants: 0 }, override: false, reason: null });
     expect(log!.actorUserId).toBe(s.ownerId);
     expect((await findBuyerOrders(s.owner, PHONE)).orders).toEqual([]); // the phone is gone
   });
@@ -208,7 +208,7 @@ describe("redaction (SEC-19)", () => {
     const id = await completed(s);
     expect((await redactOrders(s.owner, { orderIds: [id] })).orders).toBe(1);
     const snapshot = await orderRow(id);
-    expect(await redactOrders(s.owner, { orderIds: [id] })).toEqual({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, skipped: 1 });
+    expect(await redactOrders(s.owner, { orderIds: [id] })).toEqual({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0, skipped: 1 });
     expect(await orderRow(id)).toEqual(snapshot);
     expect((await audits(s.storeId, "privacy.redact")).length).toBe(1);
     expect((await platform.select().from(orderRedaction).where(eq(orderRedaction.orderId, id))).length).toBe(1);
@@ -268,7 +268,7 @@ describe("retention job (Q-11, disabled by default)", () => {
     await age(recentClosed, 29);
 
     const result = await redactStaleOrders(platform, { days: 30 });
-    expect(result).toEqual({ stores: 2, orders: 2, counts: { orders: 2, signalContexts: 1, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0 } });
+    expect(result).toEqual({ stores: 2, orders: 2, counts: { orders: 2, signalContexts: 1, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0 } });
     expect((await orderRow(oldClosed)).buyerName).toBe(REDACTED);
     expect((await orderRow(oldForeign)).buyerName).toBe(REDACTED);
     expect((await orderRow(oldOpen)).buyerName).toBe("Budi Santoso");
@@ -279,7 +279,7 @@ describe("retention job (Q-11, disabled by default)", () => {
     expect(JSON.parse(logA!.reason!)).toMatchObject({ source: "retention", orderIds: [oldClosed] });
     expect((await audits(b.storeId, "privacy.redact")).length).toBe(1);
 
-    expect(await redactStaleOrders(platform, { days: 30 })).toEqual({ stores: 0, orders: 0, counts: { orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0 } });
+    expect(await redactStaleOrders(platform, { days: 30 })).toEqual({ stores: 0, orders: 0, counts: { orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0 } });
     await expect(redactStaleOrders(platform, { days: 0 })).rejects.toThrow(">= 1");
   });
 });

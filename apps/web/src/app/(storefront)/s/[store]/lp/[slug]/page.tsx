@@ -2,6 +2,7 @@ import { Pixels } from "@/components/pixels/pixels";
 import { cartCsrfToken } from "@/lib/auth-csrf";
 import { CsrfProvider } from "@/lib/auth-csrf-form";
 import { SignalEvent } from "@/components/pixels/runtime";
+import { readNotice } from "@/lib/errors";
 import { mediaUrl } from "@/lib/media";
 import { signalsFor } from "@/lib/signals";
 import { storeOr404 } from "@/lib/storefront";
@@ -41,7 +42,7 @@ export default async function LandingPage({ params, searchParams }: PageProps<"/
         storeHome={base || "/"}
         imageSrc={(m) => mediaUrl(base, m.id)}
         order={{ store: scope.storeSlug, signals, action: orderFromLanding.bind(null, store, slug) }}
-        error={error}
+        error={readNotice(error)}
       />
     </CsrfProvider>
   );

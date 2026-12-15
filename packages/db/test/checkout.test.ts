@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { updateVariant } from "../src/seller/commerce/catalog.ts";
+import { updateProduct, updateVariant } from "../src/seller/commerce/catalog.ts";
 import { getBuyerOrder, orderForIdempotentReplay, placeOrder } from "../src/seller/commerce/checkout.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { FakeAutoLaris } from "../src/payments/fake.ts";
@@ -100,8 +100,17 @@ describe("checkout (PR-4, DATA-2, NFR-2)", () => {
   it("rolls back the whole order when one line is out of stock", async () => {
     const s = await makeStore("toko-a", { stock: 5 });
     const cartId = await setCartLine(s.sf, undefined, { variantId: s.variantId, quantity: 6 }, "add");
-    await expect(placeOrder(db, cartId, buyer())).rejects.toMatchObject({ code: "out_of_stock" });
+    // D-53: the refusal is sealed into ?error= and replayable on any page, so it names no seller-written product or variant title.
+    await expect(placeOrder(db, cartId, buyer())).rejects.toMatchObject({ code: "out_of_stock", message: "Stok salah satu produk di keranjang tidak cukup. Periksa jumlahnya di keranjang." });
     expect(await stockOf(s.variantId)).toBe(5);
+    expect(await platform.select().from(order)).toHaveLength(0);
+  });
+
+  it("refuses a line whose product is no longer sold, without naming the seller's title (D-53)", async () => {
+    const s = await makeStore("toko-a");
+    const cartId = await setCartLine(s.sf, undefined, { variantId: s.variantId, quantity: 1 }, "add");
+    await updateProduct(s.owner, s.productId, { title: "Kaos toko-a", status: "archived" });
+    await expect(placeOrder(db, cartId, buyer())).rejects.toMatchObject({ code: "unavailable", message: "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang Anda." });
     expect(await platform.select().from(order)).toHaveLength(0);
   });
 

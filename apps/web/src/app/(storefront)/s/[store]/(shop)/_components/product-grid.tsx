@@ -1,5 +1,7 @@
+import { buttonVariants } from "@/components/ui/button";
 import { rupiah } from "@/lib/format";
 import { canonicalSlug, type Cover } from "@bukalaris/db";
+import { InfoIcon } from "lucide-react";
 import Link from "next/link";
 import { StoreImage } from "./store-image";
 
@@ -25,6 +27,28 @@ export function ProductGrid({ base, products, covers, priorityCount = 4 }: { bas
         </li>
       ))}
     </ul>
+  );
+}
+
+/** D-51: a refused or used-up cursor shows page one with this note. Information, not an error: a neutral `role="status"`. */
+export function GridNotice({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <p role="status" className="flex items-start gap-2 rounded-lg border bg-muted/50 px-3 py-2.5 text-sm">
+      <InfoIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 break-words">{text}</span>
+    </p>
+  );
+}
+
+/** D-51 grid paging: plain links, so it works without JavaScript and crawlers reach every page; "first" only past page one. */
+export function GridPager({ first, next }: { first?: string; next?: string }) {
+  if (!first && !next) return null;
+  return (
+    <nav aria-label="Halaman produk" className="flex flex-wrap items-center gap-3">
+      {first && <Link href={first} className={buttonVariants({ variant: "outline", size: "lg" })}>Kembali ke awal</Link>}
+      {next && <Link href={next} rel="next" className={`${buttonVariants({ variant: "outline", size: "lg" })} ml-auto`}>Produk berikutnya</Link>}
+    </nav>
   );
 }
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { addVariant, getProduct, listProducts, updateProduct, updateVariant } from "../src/seller/commerce/catalog.ts";
 import { variant } from "../src/schema.ts";
 import { sellerContext, slugFromHost } from "../src/platform/scoped.ts";
-import { getCart, getPublishedProduct, listPublishedProducts, setCartLine } from "../src/storefront/storefront.ts";
+import { getCart, getPublishedProduct, setCartLine } from "../src/storefront/storefront.ts";
+import { listPublishedProductPage } from "../src/storefront/content.ts";
 import { db, makeStore, platform } from "./helpers.ts";
 
 describe("tenant isolation (TEN-1, TEN-2, TEN-5)", () => {
@@ -42,7 +43,7 @@ describe("tenant isolation (TEN-1, TEN-2, TEN-5)", () => {
   it("storefront shows only its own store's published catalog", async () => {
     const a = await makeStore("toko-a");
     const b = await makeStore("toko-b");
-    expect((await listPublishedProducts(a.sf)).map((p) => p.id)).toEqual([a.productId]);
+    expect((await listPublishedProductPage(a.sf, {})).products.map((p) => p.id)).toEqual([a.productId]);
     expect(await getPublishedProduct(a.sf, String(b.productId))).toBeNull();
     await updateProduct(a.owner, a.productId, { title: "Draft", status: "draft" });
     expect(await getPublishedProduct(a.sf, String(a.productId))).toBeNull();

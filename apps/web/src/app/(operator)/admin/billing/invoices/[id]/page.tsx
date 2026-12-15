@@ -36,7 +36,8 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
   const g = await consoleGate("/admin/billing/invoices/[id]");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { id } = await params;
-  const { error, saved, requested } = await searchParams;
+  const { error, saved, requested: rawRequested } = await searchParams;
+  const requested = typeof rawRequested === "string" && /^\d{1,15}$/.test(rawRequested) ? rawRequested : undefined; // a numeric approval id, never a link's own text
   let d: InvoiceDetail;
   try {
     d = await billingInvoiceDetail(g.op, id);
@@ -55,7 +56,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
         back={{ href: "/admin/billing", label: "Kembali ke langganan" }}
       />
       <Notice error={error} saved={saved} />
-      {typeof requested === "string" && <p role="note" className="rounded-lg border px-3 py-2.5 text-sm">Permintaan persetujuan #{requested} dikirim; setelah orang kedua menyetujuinya di <Link href="/admin/approvals" className="underline underline-offset-4">Persetujuan</Link>, jalankan di bawah.</p>}
+      {requested && <p role="note" className="rounded-lg border px-3 py-2.5 text-sm">Permintaan persetujuan #{requested} dikirim; setelah orang kedua menyetujuinya di <Link href="/admin/approvals" className="underline underline-offset-4">Persetujuan</Link>, jalankan di bawah.</p>}
 
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-lg border p-4 text-sm tabular-nums" data-testid="admin-invoice-amounts">
         <dt className="text-muted-foreground">DPP</dt><dd className="text-right">{rupiah(i.dppIdr)}</dd>

@@ -36,7 +36,8 @@ import {
 import { recordSellerRefund, transitionOrder } from "../src/seller/commerce/orders.ts";
 import { redactOrders } from "../src/seller/commerce/privacy.ts";
 import { feedItems } from "../src/storefront/feeds.ts";
-import { getCart, getPublishedProduct, listPublishedProducts, setCartLine } from "../src/storefront/storefront.ts";
+import { getCart, getPublishedProduct, setCartLine } from "../src/storefront/storefront.ts";
+import { listPublishedProductPage } from "../src/storefront/content.ts";
 import { admin, db, makeStore, platform } from "./helpers.ts";
 import { sessionOf } from "./t37-fixtures.ts";
 
@@ -192,7 +193,7 @@ describe("T-112 settlement-only grants, single reader, revocations, privacy and 
     for (let i = 0; i < 4; i++) if ((await runOnce(platform, { workerId: "t112-mail" })).length === 0) break;
 
     const surfaces = JSON.stringify({
-      list: await listPublishedProducts(s.sf),
+      list: await listPublishedProductPage(s.sf, {}),
       pdp: await getPublishedProduct(s.sf, String((await admin.select({ c: sql<string>`catalog_id` }).from(sql`product`).where(sql`id = ${s.digId}`))[0]!.c)),
       cart: await getCart(s.sf, cartId),
       feeds: await feedItems(s.sf),

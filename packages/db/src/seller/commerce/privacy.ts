@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, lt, ne, or, sql, TransactionRollbackError, type SQL, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
-import type { Executor } from "../../client.ts";
+import type { Executor, Tx } from "../../client.ts";
 import { normalizeEmail, phoneLookupKey } from "../../buyer/normalize.ts";
 import { phoneKeyEquals } from "../../buyer/normalize-sql.ts";
 import { revokeOrderDigitalGrantsInTx } from "./digital.ts";
@@ -16,6 +16,7 @@ import {
   orderStatusHistory,
   shipment,
   signalEvent,
+  store,
   type OrderStatus,
   type RedactionSource,
 } from "../../schema.ts";
@@ -261,8 +262,11 @@ export type BuyerExport = Awaited<ReturnType<typeof exportBuyerData>>;
 
 // ── Redaction ──────────────────────────────────────────────────────────────────────────
 
-export type RedactionCounts = { orders: number; signalContexts: number; signalEvents: number; notifications: number; mails: number; shipments: number; checkoutSessions: number };
-const zero = (): RedactionCounts => ({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0 });
+export type RedactionCounts = { orders: number; signalContexts: number; signalEvents: number; notifications: number; mails: number; shipments: number; checkoutSessions: number; grants: number };
+const zero = (): RedactionCounts => ({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0 });
+const addCounts = (into: RedactionCounts, c: RedactionCounts) => {
+  for (const k of Object.keys(into) as (keyof RedactionCounts)[]) into[k] += c[k];
+};
 
 /** A provider status category is an upper-case code such as `ON DELIVERY` or `ACTIVE/WAITING NEXT PROCESS`; anything else may be free text and is not kept (T-47). */
 export const PROVIDER_CODE_RE_SOURCE = "^[A-Z]+([ /_-][A-Z]+)*$";
@@ -294,9 +298,18 @@ async function redactShipments(tx: Executor, storeId: number, ids: number[]): Pr
   return rows.length;
 }
 
-/** Overwrite the typed contact of checkout sessions that match `where` (T-45): REDACTED for name, phone and address, NULL for e-mail, like the order snapshot. Already-redacted rows are skipped. */
-async function redactSessions(tx: Executor, storeId: number, matching: SQL | undefined): Promise<number> {
-  if (!matching) return 0;
+/** A session that still holds typed contact: a field that is neither NULL nor `[dihapus]`, or any e-mail. Never NULL itself. */
+const sessionHoldsData = () =>
+  or(
+    sql`${checkoutSession.buyerName} is distinct from ${REDACTED}::text and ${checkoutSession.buyerName} is not null`,
+    sql`${checkoutSession.buyerPhone} is distinct from ${REDACTED}::text and ${checkoutSession.buyerPhone} is not null`,
+    sql`${checkoutSession.shippingAddress} is distinct from ${REDACTED}::text and ${checkoutSession.shippingAddress} is not null`,
+    isNotNull(checkoutSession.buyerEmail),
+  )!;
+
+/** Overwrite the typed contact of checkout sessions that match `where` (T-45): REDACTED for name, phone and address, NULL for e-mail, like the order snapshot. Already-redacted rows are skipped; returns the ids overwritten. */
+async function redactSessions(tx: Executor, storeId: number, matching: SQL | undefined): Promise<number[]> {
+  if (!matching) return [];
   const rows = await tx
     .update(checkoutSession)
     .set({
@@ -305,55 +318,54 @@ async function redactSessions(tx: Executor, storeId: number, matching: SQL | und
       buyerEmail: null,
       shippingAddress: sql`case when ${checkoutSession.shippingAddress} is null then null else ${REDACTED}::text end`,
     })
-    .where(
-      and(
-        eq(checkoutSession.storeId, storeId),
-        matching,
-        or(
-          sql`${checkoutSession.buyerName} is distinct from ${REDACTED}::text and ${checkoutSession.buyerName} is not null`,
-          sql`${checkoutSession.buyerPhone} is distinct from ${REDACTED}::text and ${checkoutSession.buyerPhone} is not null`,
-          sql`${checkoutSession.shippingAddress} is distinct from ${REDACTED}::text and ${checkoutSession.shippingAddress} is not null`,
-          isNotNull(checkoutSession.buyerEmail),
-        ),
-      ),
-    )
+    .where(and(eq(checkoutSession.storeId, storeId), matching, sessionHoldsData()))
     .returning({ id: checkoutSession.id });
-  return rows.length;
+  return rows.map((r) => r.id);
 }
 
 /**
- * The redaction itself, for orders already verified to belong to `storeId`, to be locked
- * and not yet redacted. Runs inside a store-context transaction; writes the per-order
- * `order_redaction` rows and one `privacy.redact` audit row with the counts.
+ * T-45: the checkout sessions an order redaction overwrites, found by the orders' own cart and contact; read it BEFORE the order snapshot is overwritten.
+ * Retention takes only the order's own cart: a newer session of the same buyer is not stale (review P3); a buyer's erasure request takes every session
+ * with that contact. Shared by the redaction and the restore replay's plan (D-52), so both match the same sessions.
  */
-async function redactRows(
-  tx: Executor,
-  storeId: number,
-  ids: number[],
-  meta: { actorUserId: string; source: RedactionSource; override: boolean; reason: string | null },
-): Promise<RedactionCounts> {
-  const counts = zero();
-  if (ids.length === 0) return counts;
-  // T-45: the sessions of this buyer are found by the order's own contact and cart BEFORE the order snapshot is overwritten. Retention takes only the
-  // order's own cart: a newer session of the same buyer is not stale (review P3); a buyer's erasure request takes every session with that contact.
+async function orderSessions(tx: Executor, storeId: number, ids: number[], source: RedactionSource): Promise<SQL | undefined> {
+  if (ids.length === 0) return undefined;
   const contacts = await tx.select({ cartId: order.cartId, phone: order.buyerPhone, email: order.buyerEmail }).from(order).where(and(eq(order.storeId, storeId), inArray(order.id, ids)));
-  const byContact = meta.source !== "retention";
-  const sessionMatch = or(
+  const byContact = source !== "retention";
+  return or(
     ...contacts.map((c) => (c.cartId ? eq(checkoutSession.cartId, c.cartId) : undefined)),
     ...(byContact ? [...new Set(contacts.map((c) => phoneLookupKey(c.phone)))].map((k) => (k ? phoneKeyEquals(checkoutSession.buyerPhone, k) : undefined)) : []),
     ...(byContact ? [...new Set(contacts.map((c) => normalizeEmail(c.email)))].map((e) => (e ? sql`lower(${checkoutSession.buyerEmail}) = ${e}` : undefined)) : []),
   );
-  counts.checkoutSessions = await redactSessions(tx, storeId, sessionMatch);
+}
+
+type RedactionMeta = { actorUserId: string; source: RedactionSource; override: boolean; reason: string | null };
+
+/**
+ * The overwrite of a redaction, for orders already verified to belong to `storeId`: every buyer-data column, row and copy above plus the
+ * order's digital grants. Runs inside a store-context transaction. Each statement touches only rows that still hold data, so a second run
+ * on the same orders counts zero: the restore replay re-applies records with it and verifies them with a rolled-back second run (SEC-23, D-52).
+ */
+async function scrubOrders(tx: Executor, storeId: number, ids: number[], meta: Pick<RedactionMeta, "actorUserId" | "source">): Promise<RedactionCounts> {
+  const counts = zero();
+  if (ids.length === 0) return counts;
+  counts.checkoutSessions = (await redactSessions(tx, storeId, await orderSessions(tx, storeId, ids, meta.source))).length;
   counts.shipments = await redactShipments(tx, storeId, ids);
   counts.orders = (
     await tx
       .update(order)
       .set({ buyerName: REDACTED, buyerPhone: REDACTED, buyerEmail: null, shippingAddress: sql`case when ${order.shippingAddress} is null then null else ${REDACTED}::text end`, updatedAt: new Date() })
-      .where(and(eq(order.storeId, storeId), inArray(order.id, ids)))
+      .where(
+        and(
+          eq(order.storeId, storeId),
+          inArray(order.id, ids),
+          or(ne(order.buyerName, REDACTED), ne(order.buyerPhone, REDACTED), isNotNull(order.buyerEmail), and(isNotNull(order.shippingAddress), ne(order.shippingAddress, REDACTED))),
+        ),
+      )
       .returning({ id: order.id })
   ).length;
   // T-112 (ADR-0016 C-G3): a redacted order has its active digital grants revoked in the same transaction.
-  for (const id of ids) await revokeOrderDigitalGrantsInTx(tx, storeId, id, meta.actorUserId, "Data pesanan dihapus (redaksi privasi)");
+  for (const id of ids) counts.grants += await revokeOrderDigitalGrantsInTx(tx, storeId, id, meta.actorUserId, "Data pesanan dihapus (redaksi privasi)");
   counts.signalContexts = (
     await tx.delete(orderSignalContext).where(and(eq(orderSignalContext.storeId, storeId), inArray(orderSignalContext.orderId, ids))).returning({ id: orderSignalContext.orderId })
   ).length;
@@ -375,7 +387,17 @@ async function redactRows(
       .where(and(eq(orderNotification.storeId, storeId), inArray(orderNotification.orderId, ids), eq(orderNotification.recipient, "buyer"), ne(orderNotification.toEmail, REDACTED)))
       .returning({ id: orderNotification.id })
   ).length;
+  return counts;
+}
 
+/**
+ * The redaction itself, for orders already verified to belong to `storeId`, to be locked
+ * and not yet redacted. Runs inside a store-context transaction; writes the per-order
+ * `order_redaction` rows and one `privacy.redact` audit row with the counts.
+ */
+async function redactRows(tx: Executor, storeId: number, ids: number[], meta: RedactionMeta): Promise<RedactionCounts> {
+  const counts = await scrubOrders(tx, storeId, ids, meta);
+  if (ids.length === 0) return counts;
   await tx.insert(orderRedaction).values(ids.map((orderId) => ({ storeId, orderId, actorUserId: meta.actorUserId, source: meta.source, override: meta.override, reason: meta.reason })));
   await tx.insert(auditLog).values({
     actorUserId: meta.actorUserId,
@@ -435,7 +457,7 @@ export async function redactCheckoutSessions(scope: SellerScope, rawKey: unknown
   requireCap(scope, "privacy.manage");
   const key = normalizeBuyerKey(rawKey);
   return inStore(scope, async ({ exec: tx }) => {
-    const n = await redactSessions(tx, scope.storeId, sessionMatchesKey(key));
+    const n = (await redactSessions(tx, scope.storeId, sessionMatchesKey(key))).length;
     if (n > 0) await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: "privacy.redact_sessions", reason: `${keyDigest(key)} sessions:${n}` });
     return { checkoutSessions: n };
   });
@@ -471,7 +493,392 @@ export async function redactStaleOrders(exec: Executor, opts: { days: number; li
   const total = zero();
   for (const [storeId, ids] of byStore) {
     const c = await withStore(exec, storeId, (tx) => redactRows(tx, storeId, ids, { actorUserId: RETENTION_ACTOR, source: "retention", override: false, reason: null }));
-    for (const k of Object.keys(total) as (keyof RedactionCounts)[]) total[k] += c[k];
+    addCounts(total, c);
   }
   return { stores: byStore.size, orders: stale.length, counts: total };
+}
+
+// ── Restore replay (SEC-23, PRIV-4; 14-SLA-DISASTER-RECOVERY restore rules 2 and 4; D-52) ──────────────
+//
+// A restored copy must not hold buyer data that the source database had erased. `readErasures` reads what one database knows about erasures;
+// `planReplay` matches the source's to the restored copy and lists every mismatch (a record about another store, order or session here), so that
+// nothing is written unless all of them match; `applyReplay` re-applies them through the redaction's own code; `verifyReplay` runs the same overwrite
+// again on every planned order and session in a transaction that is always rolled back and reports whatever it would still change.
+
+/** Actor of the replay's own writes (its audit rows and any digital grant it revokes); a copied `order_redaction` row keeps the original actor. */
+export const RESTORE_ACTOR = "system:restore";
+/** Ids per statement: postgres.js refuses a statement with more than 65,534 parameters, so every id list goes out in slices of this size. */
+const ID_CHUNK = 1000;
+const chunked = <T>(xs: readonly T[]): T[][] => Array.from({ length: Math.ceil(xs.length / ID_CHUNK) }, (_, i) => xs.slice(i * ID_CHUNK, (i + 1) * ID_CHUNK));
+const groupBy = <T, K>(xs: readonly T[], key: (x: T) => K): Map<K, T[]> => {
+  const m = new Map<K, T[]>();
+  for (const x of xs) {
+    const k = key(x);
+    const g = m.get(k);
+    if (g) g.push(x);
+    else m.set(k, [x]);
+  }
+  return m;
+};
+/** Timestamps cross databases as UTC text with microseconds: a JS Date drops them, and `::text` follows each connection's TimeZone. */
+const utc = (c: SQLWrapper) => sql<string>`to_char(${c} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+/** What identifies an order across databases: its cart (a random uuid), creation time and request hash. */
+export type OrderIdentity = { cartId: string; createdAt: string; requestHash: string };
+/** One `order_redaction` row with the identity of its order in the same database. */
+export type RedactionRecord = Omit<typeof orderRedaction.$inferSelect, "createdAt"> & { createdAt: string; order: OrderIdentity };
+/** One seller session erasure (`redactCheckoutSessions`, SC-24) as its `privacy.redact_sessions` audit row holds it: `<phone|email>:<key digest> sessions:<n>`. */
+export type SessionErasure = { storeId: number; actorUserId: string; createdAt: string; reason: string };
+/**
+ * A checkout session that holds no typed contact and was not completed by an order, with its identity: erased (a redaction leaves `[dihapus]`
+ * or NULL, so an e-mail-only session ends all NULL) or emptied by the buyer. Either way the source holds nothing there, so neither may the copy.
+ */
+export type EmptySession = { storeId: number; id: number; cartId: string; publicId: string; createdAt: string };
+/**
+ * How far a database has got: its newest order and its newest audit row other than the replay's own `privacy.redact_replay` rows (UTC text; neither is ever
+ * deleted), and the last checkout session id it handed out (the cleanup purges sessions after 30 days; the identity sequence keeps counting, and pg_dump
+ * restores it). A restored copy is older than its source and the replay writes none of these, so a copy past its source is a swapped run or a copy
+ * written to after the restore.
+ */
+export type NewestRows = { order: string | null; sessionId: number | null; audit: string | null };
+/** What one database knows about erasures (D-52). */
+export type Erasures = { stores: { id: number; createdAt: string }[]; records: RedactionRecord[]; sessionErasures: SessionErasure[]; emptySessions: EmptySession[]; newest: NewestRows };
+/** The reason `redactCheckoutSessions` writes (`keyDigest` above plus the count). */
+const SESSION_ERASURE_RE = /^(phone|email):([0-9a-f]{16}) sessions:[0-9]+$/;
+
+/** A replay's own row for a session erasure names the erasure, so a later replay into this database sees it as applied (rows of `RESTORE_ACTOR` only). */
+function replayedErasure(storeId: number, reason: string | null): SessionErasure[] {
+  try {
+    const r = JSON.parse(reason ?? "") as { kind?: unknown; erasure?: { actorUserId?: unknown; createdAt?: unknown; reason?: unknown } };
+    const e = r.erasure;
+    return r.kind === "sessions" && typeof e?.actorUserId === "string" && typeof e.createdAt === "string" && typeof e.reason === "string"
+      ? [{ storeId, actorUserId: e.actorUserId, createdAt: e.createdAt, reason: e.reason }]
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Everything one database knows about erasures (platform pool; reads only): its stores, order-redaction records, session erasures, empty sessions
+ * and newest rows. One snapshot: a pool is read in one repeatable-read, read-only transaction; a caller's transaction is its own snapshot.
+ */
+// lazy: whole tables in memory, fine to a few hundred thousand records (D-52 item 7); past that, page through them and compare only those newer than the copy's newest.
+export async function readErasures(exec: Executor): Promise<Erasures> {
+  if (!("rollback" in exec)) return exec.transaction((tx) => readErasures(tx), { isolationLevel: "repeatable read", accessMode: "read only" });
+  const stores = await exec.select({ id: store.id, createdAt: utc(store.createdAt) }).from(store).orderBy(asc(store.id));
+  const records = (
+    await exec
+      .select({ ...getTableColumns(orderRedaction), createdAt: utc(orderRedaction.createdAt), cartId: order.cartId, orderCreatedAt: utc(order.createdAt), requestHash: order.requestHash })
+      .from(orderRedaction)
+      .innerJoin(order, and(eq(order.storeId, orderRedaction.storeId), eq(order.id, orderRedaction.orderId)))
+      .orderBy(asc(orderRedaction.createdAt), asc(orderRedaction.storeId), asc(orderRedaction.orderId))
+  ).map(({ cartId, orderCreatedAt, requestHash, ...r }) => ({ ...r, order: { cartId, createdAt: orderCreatedAt, requestHash } }));
+  const audits = await exec
+    .select({ storeId: auditLog.storeId, actorUserId: auditLog.actorUserId, action: auditLog.action, createdAt: utc(auditLog.createdAt), reason: auditLog.reason })
+    .from(auditLog)
+    .where(
+      and(
+        isNotNull(auditLog.storeId),
+        or(eq(auditLog.action, "privacy.redact_sessions"), and(eq(auditLog.action, "privacy.redact_replay"), eq(auditLog.actorUserId, RESTORE_ACTOR))),
+      ),
+    )
+    .orderBy(asc(auditLog.createdAt), asc(auditLog.id));
+  const sessionErasures = audits.flatMap((a) =>
+    a.action === "privacy.redact_sessions" ? [{ storeId: a.storeId!, actorUserId: a.actorUserId, createdAt: a.createdAt, reason: a.reason ?? "" }] : replayedErasure(a.storeId!, a.reason),
+  );
+  const emptySessions = await exec
+    .select({ storeId: checkoutSession.storeId, id: checkoutSession.id, cartId: checkoutSession.cartId, publicId: checkoutSession.publicId, createdAt: utc(checkoutSession.createdAt) })
+    .from(checkoutSession)
+    .where(and(ne(checkoutSession.status, "recovered"), sql`not (${sessionHoldsData()})`))
+    .orderBy(asc(checkoutSession.storeId), asc(checkoutSession.id));
+  const [newest] = await exec.execute<NewestRows>(sql`select
+    (select ${utc(sql`max(${order.createdAt})`)} from ${order}) as "order",
+    pg_catalog.pg_sequence_last_value(pg_catalog.pg_get_serial_sequence('public.checkout_session', 'id')::regclass)::float8 as "sessionId",
+    (select ${utc(sql`max(${auditLog.createdAt})`)} from ${auditLog} where not (${auditLog.action} = 'privacy.redact_replay' and ${auditLog.actorUserId} = ${RESTORE_ACTOR})) as "audit"`);
+  return { stores, records, sessionErasures, emptySessions, newest: newest! };
+}
+
+/** One original redaction batch (one `redactRows` call: one store, time, actor, source, override and reason). */
+export type ReplayBatch = {
+  storeId: number;
+  createdAt: string;
+  actorUserId: string;
+  source: RedactionSource;
+  override: boolean;
+  reason: string | null;
+  /** Records whose order is in this database: overwritten again and copied when missing. */
+  records: RedactionRecord[];
+  /** Records of orders placed after the dump: nothing here but the session typed on their cart. */
+  absent: RedactionRecord[];
+  /** Sessions the batch leaves without data: those its present orders match (cart and contact, read before any write) and those on its absent orders' carts. */
+  sessions: number[];
+};
+export type ReplayPlan = {
+  /** Why a record is not about the same store, order or session here; non-empty means nothing may be written. */
+  mismatches: string[];
+  batches: ReplayBatch[];
+  /** Session erasures this database lacks, with the sessions here that hold their key. */
+  erasures: { erasure: SessionErasure; sessions: number[] }[];
+  /** Per store: sessions that hold no contact in the source but still do here and that no record above reaches (another session of the buyer of an order placed after the dump, matched by contact). */
+  emptySessions: Map<number, number[]>;
+  /** Source records whose order is not in this database. */
+  absent: number;
+};
+
+const recordKey = (r: { storeId: number; orderId: number }) => `${r.storeId}/${r.orderId}`;
+const sameOrder = (a: OrderIdentity, b: OrderIdentity) => a.cartId === b.cartId && a.createdAt === b.createdAt && a.requestHash === b.requestHash;
+const sameRecord = (a: RedactionRecord, b: RedactionRecord) =>
+  a.actorUserId === b.actorUserId && a.source === b.source && a.override === b.override && a.reason === b.reason && a.createdAt === b.createdAt && sameOrder(a.order, b.order);
+
+/**
+ * Match the source's erasures to this database (platform pool; reads only). `source` null: the source database is lost and only this database's own
+ * records are planned. A mismatch is any record that names a store, order or session here that is not the same one (another creation time, cart, request
+ * hash or session handle), a record or session erasure of this database the source lacks or holds differently, a session erasure whose record cannot be
+ * read, or a newest row here that is newer than the source's (a swapped run: the old database named as the restored copy).
+ */
+export async function planReplay(exec: Executor, source: Erasures | null): Promise<ReplayPlan> {
+  const own = await readErasures(exec);
+  const src: Erasures = source ?? { stores: [], records: [], sessionErasures: [], emptySessions: [], newest: { order: null, sessionId: null, audit: null } };
+  const mismatches: string[] = [];
+  const srcStores = new Map(src.stores.map((s) => [s.id, s.createdAt]));
+  const here = new Set(own.stores.map((s) => s.id));
+  if (source) {
+    for (const s of own.stores) if (srcStores.has(s.id) && srcStores.get(s.id) !== s.createdAt) mismatches.push(`store ${s.id} was created at another time in the source`);
+    if (own.stores.length > 0 && !own.stores.some((s) => srcStores.has(s.id))) mismatches.push("the source holds none of the stores of this database");
+    // The copy is the older of the two. The replay writes no order, session or audit row other than its own replay rows, so a rerun still passes.
+    const past = "swapped databases, or a copy written to after the restore";
+    for (const [k, label] of [["order", "order"], ["audit", "audit row"]] as const) {
+      const [mineAt, theirsAt] = [own.newest[k], src.newest[k]];
+      if (mineAt !== null && (theirsAt === null || mineAt > theirsAt)) mismatches.push(`this database holds a newer ${label} (${mineAt}) than the source (${theirsAt ?? "none"}): ${past}`);
+    }
+    const [mineId, theirsId] = [own.newest.sessionId, src.newest.sessionId];
+    if (mineId !== null && (theirsId === null || mineId > theirsId)) mismatches.push(`this database handed out checkout session id ${mineId}, past the source's last (${theirsId ?? "none"}): ${past}`);
+  }
+
+  // Records. The dump's own have their order here (foreign key); the source must hold each of them unchanged.
+  const mine = new Map(own.records.map((r) => [recordKey(r), r]));
+  const theirs = new Map(src.records.map((r) => [recordKey(r), r]));
+  for (const [k, r] of mine) {
+    const t = theirs.get(k);
+    if (t && !sameRecord(r, t)) mismatches.push(`order ${k}: its redaction record differs in the source`);
+    if (!t && source && srcStores.has(r.storeId)) mismatches.push(`order ${k}: redacted here but not in the source`);
+  }
+  const present: RedactionRecord[] = [...mine.values()];
+  const absent: RedactionRecord[] = [];
+  const sourceOnly = src.records.filter((r) => !mine.has(recordKey(r)));
+  for (const [storeId, rs] of groupBy(sourceOnly, (r) => r.storeId)) {
+    if (!here.has(storeId)) {
+      absent.push(...rs);
+      continue;
+    }
+    for (const part of chunked(rs)) {
+      const found = new Map(
+        (
+          await exec
+            .select({ id: order.id, cartId: order.cartId, createdAt: utc(order.createdAt), requestHash: order.requestHash })
+            .from(order)
+            .where(and(eq(order.storeId, storeId), inArray(order.id, part.map((r) => r.orderId))))
+        ).map((o) => [o.id, o]),
+      );
+      const cartsHere = new Map(
+        (await exec.select({ id: order.id, cartId: order.cartId }).from(order).where(and(eq(order.storeId, storeId), inArray(order.cartId, part.map((r) => r.order.cartId))))).map((o) => [o.cartId, o.id]),
+      );
+      for (const r of part) {
+        const o = found.get(r.orderId);
+        if (o && !sameOrder(o, r.order)) mismatches.push(`order ${recordKey(r)} is another order here (cart, creation time or request differ)`);
+        else if (o) present.push(r);
+        else if (cartsHere.has(r.order.cartId)) mismatches.push(`order ${recordKey(r)}: its cart belongs to order ${storeId}/${cartsHere.get(r.order.cartId)} here`);
+        else absent.push(r);
+      }
+    }
+  }
+
+  // Batches, oldest first, with the sessions each must leave empty.
+  const batchMap = new Map<string, ReplayBatch>();
+  const batchOf = (r: RedactionRecord) => {
+    const k = JSON.stringify([r.storeId, r.createdAt, r.actorUserId, r.source, r.override, r.reason]);
+    let b = batchMap.get(k);
+    if (!b) batchMap.set(k, (b = { storeId: r.storeId, createdAt: r.createdAt, actorUserId: r.actorUserId, source: r.source, override: r.override, reason: r.reason, records: [], absent: [], sessions: [] }));
+    return b;
+  };
+  for (const r of present) batchOf(r).records.push(r);
+  for (const r of absent) batchOf(r).absent.push(r);
+  const batches = [...batchMap.values()].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.storeId - b.storeId));
+  for (const b of batches) {
+    if (!here.has(b.storeId)) continue;
+    const ids = new Set<number>();
+    for (const part of chunked(b.records.map((r) => r.orderId))) {
+      const matching = await orderSessions(exec, b.storeId, part, b.source);
+      if (matching) for (const s of await exec.select({ id: checkoutSession.id }).from(checkoutSession).where(and(eq(checkoutSession.storeId, b.storeId), matching))) ids.add(s.id);
+    }
+    for (const part of chunked(b.absent.map((r) => r.order.cartId))) {
+      for (const s of await exec.select({ id: checkoutSession.id }).from(checkoutSession).where(and(eq(checkoutSession.storeId, b.storeId), inArray(checkoutSession.cartId, part)))) ids.add(s.id);
+    }
+    b.sessions = [...ids].sort((x, y) => x - y);
+  }
+
+  // Session erasures this database lacks (made after the dump): the same key match, through the digest the audit row kept. One that this database
+  // holds and the source lacks is the other direction, as for the records above: the source is not this copy's (or the two are swapped).
+  const erasureKey = (e: SessionErasure) => JSON.stringify([e.storeId, e.actorUserId, e.createdAt, e.reason]);
+  const applied = new Set(own.sessionErasures.map(erasureKey));
+  const known = new Set(src.sessionErasures.map(erasureKey));
+  if (source) {
+    for (const e of own.sessionErasures) if (srcStores.has(e.storeId) && !known.has(erasureKey(e))) mismatches.push(`session erasure of store ${e.storeId} at ${e.createdAt}: made here but not in the source`);
+  }
+  const erasures: ReplayPlan["erasures"] = [];
+  for (const e of src.sessionErasures) {
+    if (applied.has(erasureKey(e)) || !here.has(e.storeId)) continue;
+    applied.add(erasureKey(e));
+    const m = SESSION_ERASURE_RE.exec(e.reason);
+    if (!m) {
+      mismatches.push(`session erasure of store ${e.storeId} at ${e.createdAt}: its record cannot be read`);
+      continue;
+    }
+    const key = m[1] === "phone" ? sql`public.buyer_phone_key(${checkoutSession.buyerPhone})` : sql`lower(${checkoutSession.buyerEmail})`;
+    const rows = await exec
+      .select({ id: checkoutSession.id })
+      .from(checkoutSession)
+      .where(and(eq(checkoutSession.storeId, e.storeId), sql`left(encode(sha256(convert_to(${key}, 'UTF8')), 'hex'), 16) = ${m[2]}`))
+      .orderBy(asc(checkoutSession.id));
+    erasures.push({ erasure: e, sessions: rows.map((r) => r.id) });
+  }
+
+  // Sessions empty in the source, matched by identity: whatever still holds data here and no record above reaches.
+  const planned = new Set([...batches.flatMap((b) => b.sessions), ...erasures.flatMap((e) => e.sessions)]);
+  const emptySessions = new Map<number, number[]>();
+  for (const [storeId, ss] of groupBy(src.emptySessions.filter((s) => here.has(s.storeId)), (s) => s.storeId)) {
+    for (const part of chunked(ss)) {
+      const rows = await exec
+        .select({ id: checkoutSession.id, cartId: checkoutSession.cartId, publicId: checkoutSession.publicId, createdAt: utc(checkoutSession.createdAt), holds: sql<boolean>`${sessionHoldsData()}` })
+        .from(checkoutSession)
+        .where(and(eq(checkoutSession.storeId, storeId), inArray(checkoutSession.id, part.map((s) => s.id))));
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      for (const s of part) {
+        const r = byId.get(s.id);
+        if (!r) continue; // created after the dump
+        if (r.cartId !== s.cartId || r.publicId !== s.publicId || r.createdAt !== s.createdAt) mismatches.push(`checkout session ${storeId}/${s.id} is another session here`);
+        else if (r.holds && !planned.has(s.id)) {
+          const list = emptySessions.get(storeId) ?? [];
+          list.push(s.id);
+          emptySessions.set(storeId, list);
+        }
+      }
+    }
+  }
+  return { mismatches, batches, erasures, emptySessions, absent: absent.length };
+}
+
+/**
+ * Re-apply a plan (platform pool; refused while it has a mismatch). Each original batch in its own store-context transaction: the redaction's own
+ * overwrite (`scrubOrders`) on its present orders, the sessions it planned, the records this database lacks copied verbatim, and one
+ * `privacy.redact_replay` audit row when anything changed, so a source whose only later writes were erasures compares row for row with the copy. Each
+ * session erasure gets its overwrite and one replay row (always: it marks the erasure applied); sessions reached only as empty in the source get one per store.
+ */
+export async function applyReplay(exec: Executor, plan: ReplayPlan): Promise<{ written: number }> {
+  if (plan.mismatches.length > 0) throw new DomainError("replay_mismatch", "The source does not match this database: nothing is replayed.");
+  let written = 0;
+  for (const b of plan.batches) {
+    if (b.records.length === 0 && b.sessions.length === 0) continue;
+    written += await withStore(exec, b.storeId, async (tx) => {
+      const ids = b.records.map((r) => r.orderId);
+      const counts = zero();
+      for (const part of chunked(ids)) addCounts(counts, await scrubOrders(tx, b.storeId, part, { actorUserId: RESTORE_ACTOR, source: b.source }));
+      for (const part of chunked(b.sessions)) counts.checkoutSessions += (await redactSessions(tx, b.storeId, inArray(checkoutSession.id, part))).length;
+      let copied = 0;
+      for (const part of chunked(b.records)) {
+        const rows = part.map(({ order: _o, createdAt, ...r }) => ({ ...r, createdAt: sql`${createdAt}::timestamptz` }));
+        copied += (await tx.insert(orderRedaction).values(rows).onConflictDoNothing().returning({ orderId: orderRedaction.orderId })).length;
+      }
+      if (copied > 0 || Object.values(counts).some((n) => n > 0)) {
+        const reason = JSON.stringify({ source: b.source, orderIds: ids, absentOrderIds: b.absent.map((r) => r.orderId), counts, copied, override: b.override, reason: b.reason, recordedAt: b.createdAt });
+        await tx.insert(auditLog).values({ actorUserId: RESTORE_ACTOR, storeId: b.storeId, action: "privacy.redact_replay", reason });
+      }
+      return copied;
+    });
+  }
+  for (const { erasure: e, sessions } of plan.erasures) {
+    await withStore(exec, e.storeId, async (tx) => {
+      let n = 0;
+      for (const part of chunked(sessions)) n += (await redactSessions(tx, e.storeId, inArray(checkoutSession.id, part))).length;
+      const reason = JSON.stringify({ kind: "sessions", erasure: { actorUserId: e.actorUserId, createdAt: e.createdAt, reason: e.reason }, checkoutSessions: n });
+      await tx.insert(auditLog).values({ actorUserId: RESTORE_ACTOR, storeId: e.storeId, action: "privacy.redact_replay", reason });
+    });
+  }
+  for (const [storeId, ids] of plan.emptySessions) {
+    await withStore(exec, storeId, async (tx) => {
+      const done: number[] = [];
+      for (const part of chunked(ids)) done.push(...(await redactSessions(tx, storeId, inArray(checkoutSession.id, part))));
+      if (done.length > 0) await tx.insert(auditLog).values({ actorUserId: RESTORE_ACTOR, storeId, action: "privacy.redact_replay", reason: JSON.stringify({ kind: "sessions", emptyInSource: done, checkoutSessions: done.length }) });
+    });
+  }
+  return { written };
+}
+
+/** `fn` in a savepoint of `tx` that is always rolled back. */
+async function rolledBack<T>(tx: Tx, fn: (sp: Tx) => Promise<T>): Promise<T> {
+  let out: { value: T } | undefined;
+  await tx
+    .transaction(async (sp) => {
+      out = { value: await fn(sp) };
+      sp.rollback();
+    })
+    .catch((err: unknown) => {
+      if (!(err instanceof TransactionRollbackError)) throw err;
+    });
+  return out!.value;
+}
+
+export type ReplayFailure =
+  | { kind: "order"; storeId: number; orderId: number; recordedAt: string; recorded: boolean; holding: (keyof RedactionCounts)[] }
+  | { kind: "session"; storeId: number; sessionId: number };
+
+/**
+ * Check a replay (SEC-23): every planned order must be recorded here and the redaction's own overwrite run once more on it must change nothing
+ * (contact, shipment, grants, click context, signal user block, mails, notifications, its cart's session); every planned session must hold no
+ * data. One store-context transaction per store, always rolled back, so the check covers exactly what the overwrite writes and cannot drift from it.
+ */
+export async function verifyReplay(exec: Executor, plan: ReplayPlan): Promise<{ orders: number; sessions: number; failures: ReplayFailure[] }> {
+  const byStore = new Map<number, { records: RedactionRecord[]; sessions: Set<number> }>();
+  const of = (storeId: number) => byStore.get(storeId) ?? byStore.set(storeId, { records: [], sessions: new Set() }).get(storeId)!;
+  for (const b of plan.batches) {
+    of(b.storeId).records.push(...b.records);
+    for (const s of b.sessions) of(b.storeId).sessions.add(s);
+  }
+  for (const e of plan.erasures) for (const s of e.sessions) of(e.erasure.storeId).sessions.add(s);
+  for (const [storeId, ids] of plan.emptySessions) for (const s of ids) of(storeId).sessions.add(s);
+  let orders = 0;
+  let sessions = 0;
+  const failures: ReplayFailure[] = [];
+  for (const [storeId, { records, sessions: ids }] of byStore) {
+    if (records.length === 0 && ids.size === 0) continue;
+    orders += records.length;
+    sessions += ids.size;
+    await withStore(exec, storeId, async (tx) => {
+      // Sessions first: an order's second run below overwrites its cart's session and would hide it.
+      for (const part of chunked([...ids].sort((a, b) => a - b))) {
+        for (const id of await redactSessions(tx, storeId, inArray(checkoutSession.id, part))) failures.push({ kind: "session", storeId, sessionId: id });
+      }
+      const recorded = new Set<number>();
+      for (const part of chunked(records.map((r) => r.orderId))) {
+        for (const r of await tx.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, storeId), inArray(orderRedaction.orderId, part)))) recorded.add(r.id);
+      }
+      for (const [source, rs] of groupBy(records, (r) => r.source)) {
+        for (const part of chunked(rs)) {
+          // One run over the slice first, in a savepoint that is rolled back: when it changes nothing, no order of the slice holds data;
+          // otherwise every order of it runs once more on its own, so each failure names its order and what it still holds.
+          const clean = await rolledBack(tx, async (sp) => Object.values(await scrubOrders(sp, storeId, part.map((r) => r.orderId), { actorUserId: RESTORE_ACTOR, source })).every((n) => n === 0));
+          for (const r of part) {
+            const counts = clean ? zero() : await scrubOrders(tx, storeId, [r.orderId], { actorUserId: RESTORE_ACTOR, source });
+            const holding = (Object.keys(counts) as (keyof RedactionCounts)[]).filter((k) => counts[k] > 0);
+            if (!recorded.has(r.orderId) || holding.length > 0) failures.push({ kind: "order", storeId, orderId: r.orderId, recordedAt: r.createdAt, recorded: recorded.has(r.orderId), holding });
+          }
+        }
+      }
+      tx.rollback();
+    }).catch((err: unknown) => {
+      if (!(err instanceof TransactionRollbackError)) throw err;
+    });
+  }
+  return { orders, sessions, failures };
 }

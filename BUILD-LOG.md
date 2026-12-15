@@ -1218,6 +1218,255 @@ dummy content.
   - the five-column invitations table: `accounts.spec` "revoke button inside the viewport" (received 805.875, limit 320).
 - Note: the first version of the 320 px check read `boundingBox()` right after `goto` and got null, because React reveals the streamed rows after the load event. It now waits for the first select to be visible and counts the selects first, so an empty page cannot pass.
 
+## Sealed `?error=` notices (task/notice-signed-error, 2026-12-15, D-53, SEC-29)
+
+- What changed:
+  - `withError` seals the message (`apps/web/src/lib/notice-token.mts`: `v1.<base64url message>.<base-36 expiry>.<HMAC-SHA256>`, key derived from `BETTER_AUTH_SECRET` with the label `bukalaris-notice`, 30 minutes, 500 code points).
+  - `Notice` and the landing renderer show the message only while the seal holds. Any other value shows "Permintaan tidak dapat diproses. Ulangi langkah terakhir.".
+  - Page-composed text uses the new `Notice alert` (seller dashboard range error).
+  - Three handlers built `?error=` themselves, so their messages would have shown only the fixed line: the invitation accept, the catalog-attribute save (`t44.spec` asserts its GTIN message) and the invoice export (from main; its page now composes its text with `Notice alert` over `readNotice`). All three now go through `withError`, and a scan test in `notice-token.test.ts` refuses a new one.
+  - 64 pages rendered `?error=` as given. A crafted link ("Akun Anda diblokir, hubungi 0812…") could make a trusted page say anything in its alert box.
+- Commands:
+  - `pnpm --filter web typecheck`, `pnpm --filter web lint`, `tsc --noEmit` (db), `pnpm map:check`, `python3 docs/check-spec.py`: clean.
+  - Vitest `notice-token`: 15/15.
+  - `pnpm build`: ok.
+  - Playwright `security-headers`, `ui`, `privacy`, `t63`, `t46`, `accounts` (mobile-320 and desktop): 45 passed, 4 failed, 1 skipped, under machine load 13 on 8 cores.
+    - Two failures were the new crafted-link test: `getByRole("alert")` also matched Next's empty route announcer. It now uses `p[role="alert"]`.
+    - Two were mobile-320 timeouts: the t63 suspend click had not navigated in 5 s; the ui.spec logs heading was still on its route skeleton. Neither involves a notice.
+  - `host-mode`: 50/50.
+  - After merging main (T-116, T-71) and sealing the three handlers, at load 2.7:
+    - Vitest `notice-token`: 16/16. `pnpm build`: ok.
+    - Playwright `security-headers`, `t63`, `ui`, `t50`, `accounts`, `t44` (mobile-320 and desktop): 49 passed, 1 skipped, and `t44` failed on both at its feed step. The feeds list only products with a cover image, and `content.spec`, which uploads that image, was not in the run (now noted in `t44.spec`). `content` + `t44`: 8/8.
+    - `host-mode`: 50/50.
+- Mutation checks (each failed a named test, then restored):
+  - the MAC not compared ("refuses a crafted message, an altered message, a moved expiry and another key");
+  - the expiry not checked ("expires after its TTL");
+  - `Notice` showing a raw string again (`security-headers` "a crafted ?error= link shows the generic notice");
+  - a handler writing `?error=` itself again (the catalog-attribute save): "every redirect writes its ?error= through withError".
+- Review round (independent security review of this change; fixes on top of `fe13fae`, uncommitted):
+  - P1: `e2e/auth-csrf.spec.ts` (T82 rendered checkout form) looked for "Sesi formulir berubah" in the redirect URL, where it is now base64url inside the seal, so its four assertions that expect a CSRF refusal could not pass. It now decodes the seal's message part (encoded, not encrypted). No other spec reads message text from a URL or a `location` header.
+  - P2: a seller's own text could be sealed. The two `placeOrder` refusals named the product title (up to 200 characters) and the variant title, and a seal is not bound to its page or host. They now say "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang Anda." and "Stok salah satu produk di keranjang tidak cukup. Periksa jumlahnya di keranjang."; `test/checkout.test.ts` pins both (one new test). No test asserted the old texts.
+    - The other 86 interpolations in `DomainError`/`JobManageError` messages (39 files) are numbers, enum and status labels, fixed labels, capability and provider names checked against their enums, validated courier labels, or a courier parcel id matching `[A-Za-z0-9_-]{1,64}`. `jobs/manage.ts:139` (`input.name`), `reviewAffiliate` and the bootstrap CLI's `email` have no web caller. The web layer passes `userError(err)`, a caught `DomainError` (invoice export), fixed literals or the CSRF refusal to `withError`. The Zod messages reachable through `userError` are fixed: the one default that carries input (unrecognized keys) needs browser-chosen keys, and the redirecting actions build fixed ones.
+    - Per-line display (no UI built): the cart marks a tracked line whose quantity exceeds its stock ("Stok tersisa N; jumlah akan ditolak saat checkout."). Neither the cart (`getCart` does not read `product.status`) nor the checkout summary marks a product that is no longer sold, and the checkout page shows no per-line stock.
+  - P2: `/admin/billing` and `/admin/billing/invoices/[id]` rendered `?requested=` as given, and `?invoice=` went unchecked into a relative link. `?requested=` now shows only as digits (`/^\d{1,15}$/`, as `?approval=` on the providers page) and `?invoice=` only as a UUID (invoice ids are UUIDs, so a digits rule would hide every real note); anything else shows nothing. `e2e/t50.spec.ts` "Owner console" asserts that a crafted text shows on neither page and that `?requested=42` still shows its note. No other page renders a query value as text; the remaining uses are filter-field defaults.
+  - P3: the writer scan (`test/notice-token.test.ts`) missed the pre-change `withError` shape, concatenation, `URLSearchParams` pairs, `` .set(`error`, …) `` and `.mts`/`.mjs`/`.js` files. It now drops `/* */` blocks (not a `/*` inside a string) and lines starting with `//` or `*`, then flags `error=` not followed by `{` outside `lib/notice-token.mts`, `.set(`/`.append(` of `error` with any quote, and a `URLSearchParams(` whose argument names `error`, in every `/\.(m?[jt]sx?)$/` file. Eight writer shapes and five non-writers test the scan itself, and it asserts that it read `lib/errors.ts` and `lib/notice-token.mts`.
+  - P3: `e2e/host-mode.spec.ts` checked only that the landing refusal was not the fixed line, so a raw `v1.…` token on screen passed. It now asserts the exact "Sesi formulir berubah. Muat ulang halaman, lalu coba lagi." (`refuse()` in `lib/auth-csrf.ts`, the first step of `orderFromLanding`).
+  - P3: without a key base every `?error=` page was a 500. `instrumentation.ts` now calls `noticeKey(process.env)` next to the `ORDER_LINK_SECRET` check, in every environment, so the server refuses to serve. Without the base, auth already fell back to Better Auth's default secret and the cart CSRF key to an empty string. RUNBOOK "Rotating `BETTER_AUTH_SECRET`" says so.
+  - P3: `withError` put `?error=` inside the fragment of a path with `#`. `noticeHref` (`notice-token.mts`) splits at the first `#` and puts the query before it, and `withError` calls it. A unit test covers no query, a query, a fragment, both, and a `?` inside the fragment.
+  - Docs: D-53 items 2 and 3 and "Revisit when" (the known limit, its upgrade path, the open item below); SEC-29 items 1 to 3; RUNBOOK; the T-29 follow-up line.
+  - Commands (one `heavy-run --lock bukalaris-env` batch; the static checks outside it):
+    - `pnpm --filter web typecheck`, `pnpm --filter web lint`, db `tsc --noEmit`, `pnpm map:check`, `python3 docs/check-spec.py`: clean.
+    - Vitest `notice-token` and `checkout`: 40/40 (30 and 10).
+    - `pnpm build`: ok (a mutated build for the two e2e mutations, then the final build).
+    - Playwright `auth-csrf`, `security-headers`, `t50`, `content`, `t44` (mobile-320 and desktop): 47 passed.
+    - `host-mode`: 50/50.
+    - Boot check, standalone server: with `BETTER_AUTH_SECRET` unset or 20 characters, `/api/health` and `/login` answer 500 and the log names "Notice signing key is not configured"; with it set, 200 and 200.
+  - Mutation checks (each failed the named test; the file was then restored and compared with `cmp`):
+    - `noticeHref` ignoring `#` (the pre-review composition): "puts the notice in the query before a #fragment, after an existing query" (received `/a#order?error=…`);
+    - the pre-change `withError` shape inlined in the catalog-attribute save: "every redirect writes its ?error= through withError" (the pre-review scan flagged nothing);
+    - the invoice export redirect writing `URLSearchParams([["error", …]])`: the same test (pre-review scan: nothing);
+    - a new `.mjs` file writing `"/login?error=" + …`: the same test, naming the file (pre-review scan: nothing, it read only `.ts`/`.tsx`);
+    - the seller's title back in the refusal: "refuses a line whose product is no longer sold, without naming the seller's title (D-53)";
+    - `/admin/billing` echoing `?requested=` as given: `t50.spec` "Owner console" (`billing-requested` count 1, expected 0);
+    - the landing page showing the raw seal of a valid notice: `host-mode.spec` "T82 configured store-host landing original action refuses a forged token …" (received the `v1.…` token, which the previous assertion accepted).
+  - Open: the affiliate verify page shows the applicant's chosen `displayName` (at most 80 characters) to whoever opens the e-mailed link (`apps/web/src/app/(affiliate-portal)/affiliate/apply/verify/[token]/page.tsx:31`), and the verification e-mail greets with it (`startAffiliateSignup`), at an address the applicant chooses. The cart and checkout do not mark a product that is no longer sold. A fixed message can still be moved to another page or host (D-53 "Revisit when").
+
+## T-33 erasure replay in the restore rehearsal (task/t33-erasure-replay, 2026-12-15)
+
+- Changed: `scrubOrders` extracted from `redactRows` (`packages/db/src/seller/commerce/privacy.ts`): the overwrite half, now shared by the redaction and the restore replay; the order overwrite skips rows already redacted, so a second run counts zero and leaves `updated_at`. New `redactionRecords`, `replayRedactions` (per original batch: the overwrite, the records the dump lacks copied verbatim with their microsecond timestamp, one `privacy.redact_replay` audit row as `system:restore` when anything changed) and `verifyRedactions` (the record is present and a rolled-back second run of the overwrite changes nothing). New entry `packages/db/src/erasure-replay.ts` (ARCH-5 JOB-39): `bukalaris_platform` through `PLATFORM_DATABASE_URL` with the database name replaced, SEC-25 proof for both pools, records of the source and the restored copy; prints `erasure_replayed=N expected=N written=W orders_absent=A source=S`, exit 1 when N differ. `scripts/db-restore-rehearsal.sh` runs it right after `pg_restore` (before the counts, so a source whose only later writes are redactions compares equal), adds `erasure_replayed=N/N` to the summary, fails on a difference or a missing result, and warns when the source database is gone. No migration, table, SECURITY DEFINER function or registry change: the platform role already holds every privilege of the redaction path.
+- Design: a TS entry point instead of shell SQL keeps the column set in one place. `redactRows` is not called verbatim because it would stamp the record with the replay time, audit it as a fresh seller `privacy.redact` and hit the primary key for records already in the dump. The verification reruns the same overwrite and rolls it back, so there is no second column list to drift.
+- Docs: `docs/RUNBOOK.md` ("Restore rehearsal", "After any real restore" step 3, owner decision), T-33 status, SEC-23 status, `docs/13-COMPLIANCE-PRIVACY.md` (redaction record, audit-reason row), ARCH-5 JOB-39.
+- Commands: private `bukalaris_a6erase_e2e` created with `prepareLocalDatabase` (JOB-05 helper), `pnpm db:migrate` (36 migrations), `pnpm db:seed`; `pnpm db:seed:demo` refuses `*_e2e` by design and was not used. `cd packages/db && pnpm typecheck` clean; Vitest `t33-erasure-replay` 2/2, `t33-erasure-replay` + `privacy` 12/12, all 20 files that mention `redact` 381/381 (`heavy-run`); `pnpm map:check` ok (141 rows); `bash -n` ok; `shellcheck -x -P scripts` shows only the two info findings `main` already has (SC2012, SC2329); `git diff --check` clean.
+- Rehearsal proof (orders through `placeOrder` and the transitions to `completed`, outbox run once, redactions through `redactOrders` as owner-a@; scratch scenario script outside the repo): order 1 redacted before `pnpm db:backup`, order 2 after. `pnpm db:restore-rehearsal` printed `erasure_replayed=2 expected=2 written=1 orders_absent=0 source=bukalaris_a6erase_e2e` and `erasure_replayed=2/2 … counts_match=yes … registry_differences=0 … rls_ok=yes`, exit 0 (`order_redaction` 2/2, `audit_log` 4/4, `order_signal_context` 1/1 after the replay).
+- Negative checks: without `PLATFORM_DATABASE_URL`: `erasure: PLATFORM_DATABASE_URL is not set …`, `ERROR: the erasure replay printed no result …`, `erasure_replayed=missing`, exit 1. Source database gone (the same dump copied under another name): `WARNING: source database … is gone …`, `erasure_replayed=1 expected=1 written=0 orders_absent=0 source=none`, exit 0, and order 2's later redaction is not replayed (the open owner decision below).
+- Mutation checks (each failed, then restored byte-identical): entry point without `replayRedactions` → rehearsal exit 1 with `erasure: order 1/2 redacted at 2026-12-15 10:00:45.14831+00 has no order_redaction row and still holds buyer data (orders, signalContexts, signalEvents, notifications, mails)`, `erasure_replayed=1 expected=2`, `counts_match=NO` (`order_redaction` 1/2, `audit_log` 3/4, `order_signal_context` 2/1); restored → the same rehearsal passed again. Replay without the overwrite → both t33 tests failed; verification without the second run → "verification fails a record that was not re-applied …" failed; order overwrite without the still-holding guard → both failed.
+- First-pass open items, as the review rework below settles them: (1) still an owner decision, but the replay now fails closed without the source (`--source-lost` acknowledges the loss, D-52 item 5); (2) fixed in code, no migration needed: `recordMailDeliveryResult` keeps the `[dihapus]` body of a redacted mail (`ops/jobs/mail.ts`), so a late bounce no longer reads as unredacted; (3) was wrong: the source's record joins its order there, so the source order's `cart_id` reaches the copy's session on that cart, and the sessions the source holds empty reach the buyer's other sessions; both are replayed now (D-52 item 1); (4) done: findings and fixes below.
+- Review rework (independent review by a separate agent, same day; every finding fixed, none argued away; design D-52). The entry point, its output line and the lost-source behaviour above are superseded:
+  - P1, erased session data survived the replay and the check passed: the replay now reads three classes from the source. Seller session erasures (`privacy.redact_sessions` rows) are matched again in the copy by their key digest in SQL (`buyer_phone_key` or `lower(e-mail)`), in their own store only, and leave one replay row naming the erasure so a later replay skips it. The cart session of an order placed after the dump is found by the source order's `cart_id`. Sessions that hold no contact in the source and are not `recovered` are emptied in the copy when the same session (cart, public id, creation time) still holds data there.
+  - P2, the check could not see contact-matched sessions or grants: the sessions an order redaction matches by contact are read from the copy before the overwrite (`orderSessions`, shared with `scrubOrders`), kept in the plan and checked one by one; `RedactionCounts.grants` counts revoked digital grants, so an active grant fails the check. The check runs one rolled-back pass per slice of 1000 orders and one per order only when the slice changes something.
+  - P2, no proof that a record belongs to the restored order: each record carries its order's identity (cart, creation time, request hash; timestamps as UTC text with microseconds). `planReplay` lists every mismatch first (another store creation time, no shared store, another order or cart under the id, a copy record the source lacks or holds differently, another session under the id, an unreadable session-erasure row); `applyReplay` refuses a plan with one (`replay_mismatch`), and the entry point writes nothing and exits 1.
+  - P2, connections: both pools are built inside `try`; `createDb` takes `database` and `readOnly` options; a `database` URL parameter is refused (decoded, so `data%62ase` too; postgres.js lets it override the option); `current_database()` is asserted on both pools; the source runs with `default_transaction_read_only`, also asserted; errors go through `sanitizeError` with anything URL-shaped replaced.
+  - P3, `source=none` exited 0: no source and no `--source-lost` is a usage error (exit 2); the rehearsal fails with `erasure_replayed=no_source` and prints `source=<db|none|missing>`.
+  - P3, docs: RUNBOOK "Restore rehearsal" (classes, matching, audit rows, output line, exit codes, the exact in-dump exception, the window measured from the dump actually restored), "After any real restore" step 3 and the owner decision; T-33 and SEC-23 status; `docs/13` redaction record and audit-reason row; ARCH-5 JOB-39; D-52. The in-dump case: the late bounce is fixed in code; an order redacted with an override before payment that is paid later (grant and purchase signal) is documented. The unsliced id list is gone: every id list goes out in slices of 1000; the in-memory read is a `// lazy:` ceiling (D-52 item 7).
+  - Extra check, `order.destination_area_label`: not changed. It names kelurahan to postal code and is outside the inventory, but `destination_area_id` names the same place under `order_area_chk` and shipping an override-redacted open order needs it; left for the privacy owner with `order.request_hash` (D-52 item 8).
+- Rework commands: `pnpm --filter @bukalaris/db typecheck` exit 0; `pnpm map:check` ok (118 route files, 141 rows); `bash -n` and `shellcheck -x -P scripts` on the rehearsal script (only the two info findings `main` already has); `git diff --check` clean. Entry point by hand: no arguments exit 2 (usage); a malformed URL exit 1 with `TypeError: Invalid URL` and no password printed; a `data%62ase` parameter exit 2; a refused port exit 1. Vitest under `heavy-run`, the 23 files that touch `privacy.ts`, the redaction, the mail result or the DB client: 486/488, the two failures being the t33 grants test (fixture: the bank account puts the digital store on its own accounts, where COD shipping is refused (T-107); the COD orders moved to a second store) and one `t45-abandoned` `beforeEach` truncate that hit the 10 s hook timeout under machine load; those two files re-run after the fixture fix: 56/56 (`t33-erasure-replay` 10/10, `t45-abandoned` 46/46), exit 0.
+- Rework rehearsal proof (`bukalaris_a6erase_e2e`; scratch scenario outside the repo: orders through `placeOrder` and the real transitions, sessions through `captureCheckoutSession`, erasures through `redactOrders` and `redactCheckoutSessions` as owner-a@). Before the dump: order A redacted; sessions X (B's phone, another spelling), Y (a buyer who never ordered), Z (typed on a cart ordered later), W (Z's e-mail only). After it: B redacted, Y's phone erased. `pnpm db:restore-rehearsal`: `erasure_replayed=4 expected=4 orders=2/2 sessions=2/2 written=1 orders_absent=0 session_erasures=1 mismatches=0`, `counts_match=yes` (`audit_log` 5/5, `order_redaction` 2/2), `registry_differences=0`, `rls_ok=yes`, exit 0. Then order Z placed on cart Z and redacted with an override: `erasure_replayed=6 expected=6 orders=2/2 sessions=4/4 written=1 orders_absent=1`, exit 1 from the counts only (`order`, `order_line`, `order_redaction`, `signal_event` one more in the source; `audit_log` 7/6). A manual restore of the same dump showed X, Y, Z, W `holds_contact=true` and B not redacted before the replay, all `false` and B redacted after it (four `privacy.redact_replay` rows); a second replay `written=0`, exit 0. The dump copied under a missing source name: without the flag `erasure_replayed=no_source source=missing`, exit 1; with `--source-lost` `erasure_replayed=1/1 source=none`, exit 0. The source re-seeded after the dump: three `erasure: mismatch:` lines (both stores created at another time, order 1/1 redacted only in the copy), `erasure: nothing was written`, `erasure_replayed=0/1(exit_1)`, exit 1, and the copy unchanged (sessions still hold contact, B not redacted). Dumps and scratch databases removed (0 left).
+- Rework mutation checks (scratch `mutate.py`: each mutation applied alone, the named test run with `vitest -t`, the file restored and its SHA-256 compared; all 19 failed their test):
+
+| Id | Broken on purpose | File | Failed test | First failure |
+|---|---|---|---|---|
+| M1 | session erasures not applied | `privacy.ts` | session erasure made after the dump | session still `Budi Santoso` |
+| M2 | digest match without the store | `privacy.ts` | session erasure made after the dump | the other store's session planned |
+| M3 | digest over the raw phone | `privacy.ts` | session erasure made after the dump | the `+62` spelling not found |
+| M4 | carts of absent orders not planned | `privacy.ts` | order placed and redacted after the dump | batch without the cart session |
+| M5 | no empty sessions read from the source | `privacy.ts` | order placed and redacted after the dump | `emptySessions` empty |
+| M6 | planned sessions not checked | `privacy.ts` | sessions matched by contact | no session failure reported |
+| M7 | contact match off (cart only) | `privacy.ts` | sessions matched by contact | batch sessions empty |
+| M8 | revoked grants not counted | `privacy.ts` | check names each order, grants included | `holding` without `grants` |
+| M9 | slice check never drills down | `privacy.ts` | check names each order, grants included | one failure, nothing held |
+| M10 | order identity not compared | `privacy.ts` | refuses a source that is not this copy's | another order: no mismatch |
+| M11 | store creation time not compared | `privacy.ts` | refuses a source that is not this copy's | re-created store: no mismatch |
+| M12 | apply ignores mismatches | `privacy.ts` | refuses a source that is not this copy's | apply resolved `{ written: 1 }` |
+| M13 | copied record cut to seconds | `privacy.ts` | re-applies an order redaction made after the dump | copied record differs |
+| M14 | `database` parameter not refused | `erasure-replay.ts` | opens each database by name and proves it | refused only later, by the `current_database()` check |
+| M15 | `current_database()` not compared | `erasure-replay.ts` | opens each database by name and proves it | another database accepted |
+| M16 | read-only not asserted | `erasure-replay.ts` | opens each database by name and proves it | writable source accepted |
+| M17 | usage accepts a missing source | `erasure-replay.ts` | entry point fails closed | exit 0 instead of 2 |
+| M18 | bounce writes `''` again | `mail.ts` | bounce after the redaction | body not `[dihapus]` |
+| M19 | id lists not sliced | `privacy.ts` | plans 70,000 records in slices | `Failed query` past the parameter limit |
+
+- Open after the rework (D-52 item 8): a contact-matched session of an order placed after the dump that the source has since purged or that the buyer typed again is not found; an order redacted with an override before payment still gets an active grant and a purchase signal when paid (`digital.ts:279` via `orders.ts:341`; the replay revokes them); `order.destination_area_label` (`schema.ts:358`) and `order.request_hash` (`checkout.ts:336`) for the privacy owner (Q-11); erasures after the dump with a lost source: owner decision (T-33). A second review of the rework by a separate agent: not done yet.
+- Second review rework (an independent review of the rework, the same day): no new P1, and the reviewer confirmed every earlier finding fixed by its tests. New findings and fixes:
+  - P2-1. A swapped manual run (`erasure-replay.ts bukalaris bukalaris_restored`) wrote into the old database and exited 0 with `mismatches=0`. The restored database kept the erased session data and went live.
+    - The entry point takes named arguments only: `--restored <db>` with `--source <db>` or `--source-lost`, each exactly once (`util.parseArgs`, strict). A positional argument, an unknown option, both forms, the same database twice or a name outside `bukalaris*` exits 2.
+    - `planReplay` lists two more mismatches before any write. (a) A session erasure of the copy that the source lacks, in a store both hold: the two-way check that records already had. (b) A copy past its source: a newer order, a newer audit row other than the replay's own `system:restore` rows, or a higher last checkout session id.
+    - Sessions are compared by their identity sequence, not by creation time. The cleanup purges sessions after 30 days, so a creation-time check would refuse a platform with no checkout in that time (mutation M23). The replay writes none of these rows, so reruns pass.
+  - P2-2. RUNBOOK "After any real restore" step 1 allowed the application to run during the replay with only billing frozen. Now the web application and the worker stay stopped until step 3 has exited 0. The billing and provider-write freeze is an option only from then until step 4.
+  - P3:
+    - `readErasures` on a pool runs in one repeatable-read, read-only transaction.
+    - Only `privacy.redact_replay` rows by `system:restore` mark a session erasure as applied. A look-alike row by another actor counts as a write after the restore.
+    - Seven new tests in `test/t33-erasure-replay.test.ts` (17 in all):
+      - the reviewer's swapped scenario in process: nothing is written, a rerun passes, a session purged in the source does not trip the session check, and a look-alike audit row does;
+      - a look-alike row does not mark an erasure applied;
+      - the snapshot transaction's isolation and access mode, read from inside it;
+      - 1,101 orders and 1,100 sessions through apply and verify, with buyer data put back into the last order and the last session (second slice) and both found;
+      - the argument parser: 3 forms accepted, 12 refused;
+      - `safeError` strips URLs from a driver error's cause;
+      - the entry point on three scratch databases next to the test database (below).
+    - The three-database test:
+      - Setup: S is migrated from the files, then a store, a typed session K and an emptied session J are copied into it. R and F are created from S as two restores of the dump. Then, in S only, the seller erases K's phone and a buyer types into J. F gets a trigger that keeps `buyer_name`.
+      - A writable source connection exits 1 before anything is read.
+      - `--restored S --source R` exits 1 with both new mismatches and leaves S unchanged, J's typed data included.
+      - `--restored R --source S` exits 0 (`sessions=1/1`) and S stays unchanged. A rerun exits 0 with nothing to do.
+      - F exits 1 naming K and still exits 1 on a rerun.
+      - The three databases are dropped in `finally`.
+    - Docs: only a mismatch writes nothing. After a failed check, the batches already applied stay committed, and a rerun is idempotent. This is now stated in the entry-point header, the rehearsal script comment, RUNBOOK (exit codes, step 3) and D-52 item 12.
+    - `scripts/db-restore-rehearsal.sh` checks the dump-derived source name with `refuse_unless_local_name` before it reaches superuser SQL.
+  - Other docs: RUNBOOK matching paragraph; D-52 items 9 to 12 (appended, so earlier references keep their numbers); ARCH-5 JOB-39; `docs/13`; SEC-23 status; T-33.
+- Second rework commands, all through `heavy-run --lock bukalaris-env`:
+  - one job:
+    - `pnpm --filter @bukalaris/db typecheck`: exit 0.
+    - `pnpm map:check`: ok.
+    - `test/t33-erasure-replay.test.ts`: 17/17, 58 s.
+    - The 23-file regression set of the first rework: 23 files, 495/495 passed, exit 0.
+    - The e2e rehearsal proof below; the shell-guard check; mutations M1 to M41.
+    - Leftovers: 0 scratch databases (`bukalaris_restore_%`, `*_t33[srf]`) and 0 files in `var/backups/`.
+  - a separate rerun of M23 with integer microseconds: the first version (epoch seconds as a float) failed on the message format before reaching the purge check; the rerun fails at the purge check (`t33-erasure-replay.test.ts:378`).
+  - Outside the lock: `bash -n` and `shellcheck -x -P scripts` on the rehearsal script (only the two info findings `main` already has); `git diff --check` clean.
+- Second rework rehearsal proof (same private `bukalaris_a6erase_e2e` scenario, every replay call with named arguments):
+  - Exit codes per step: 5 → 0, 7 → 1 (counts only), 8s → 1, 8 → 0, 8b → 0, 9a → 1, 9b → 0, 9c → 1, 10 → 1, 10b → 1.
+  - New step 8s, a swapped manual run (`--restored bukalaris_a6erase_e2e --source <restored copy>`): five mismatches (newer order, newer audit row, orders B and Z redacted only in the old database, Y's session erasure) and `erasure_replayed=0`. `inspect` shows the old database and the copy unchanged. The right run that follows replays `6/6`, and its rerun (8b) exits 0.
+  - Step 10 (re-seeded source) now also names the session id high-water (`checkout session id 4, past the source's last (none)`).
+  - New step 9c: a dump named `evil'x-<UTC>.dump` dies with `refusing to touch database 'evil'x'` before anything is restored.
+- Second rework mutation checks (scratch `mutate.py` as before: M1 to M41 rerun on the reworked code, with M5 and M17 re-pointed to the new return line and the named-argument parser, all failed their test; M42 by a scratch shell check that removes the guard line from the script, then restores it and compares its SHA-256):
+
+| Id | Broken on purpose | File | Failed test | First failure |
+|---|---|---|---|---|
+| M20 | own session erasure missing from the source: no mismatch | `privacy.ts` | refuses a swapped run | three mismatches instead of four |
+| M21 | newer order or audit row not refused | `privacy.ts` | refuses a swapped run | two mismatches instead of four |
+| M22 | higher last session id not refused | `privacy.ts` | refuses a swapped run | three mismatches instead of four |
+| M23 | session high-water by creation time | `privacy.ts` | refuses a swapped run | the source that purged a session is refused: one mismatch instead of none (rerun with integer microseconds so the message format holds) |
+| M24 | the replay's own audit rows count as newer | `privacy.ts` | refuses a swapped run | the rerun after a replay row refused |
+| M25 | a look-alike replay row skipped as newer | `privacy.ts` | refuses a swapped run | write after the restore not refused |
+| M26 | replay rows of any actor count as applied | `privacy.ts` | counts a session erasure as applied only from the replay's own audit row | erasure not planned, session kept |
+| M27 | `readErasures` outside one transaction | `privacy.ts` | reads one database's erasures in one repeatable-read, read-only transaction | no transaction seen |
+| M28 | snapshot transaction without its settings | `privacy.ts` | reads one database's erasures in one repeatable-read, read-only transaction | `read committed` |
+| M29 | source opened writable | `erasure-replay.ts` | on two real databases | writable source run exits 0 instead of 1 |
+| M30 | apply scrubs the first order slice only | `privacy.ts` | applies and checks more than one slice of 1000 | check fails past the first slice |
+| M31 | apply overwrites the first session slice only | `privacy.ts` | applies and checks more than one slice of 1000 | check fails past the first slice |
+| M32 | apply copies the first record slice only | `privacy.ts` | applies and checks more than one slice of 1000 | `written: 1000` instead of 1101 |
+| M33 | check covers the first session slice only | `privacy.ts` | applies and checks more than one slice of 1000 | last session's data not found |
+| M34 | check reads records of the first slice only | `privacy.ts` | applies and checks more than one slice of 1000 | orders past 1000 reported unrecorded |
+| M35 | check re-runs the first order slice only | `privacy.ts` | applies and checks more than one slice of 1000 | last order's data not found |
+| M36 | URL left in a printed error | `erasure-replay.ts` | never prints a URL from an error | URL in the output |
+| M37 | exit code ignores a failed check | `erasure-replay.ts` | on two real databases | F run exits 0 |
+| M38 | exit code ignores a mismatch | `erasure-replay.ts` | on two real databases | swapped run exits 0 |
+| M39 | positional arguments accepted | `erasure-replay.ts` | takes named arguments only | stray positional accepted |
+| M40 | the same database as copy and source | `erasure-replay.ts` | takes named arguments only | accepted |
+| M41 | a repeated option keeps its last value | `erasure-replay.ts` | takes named arguments only | accepted |
+| M42 | dump name not checked before superuser SQL | `db-restore-rehearsal.sh` | rehearsal step 9c check | restored, then `datname='evil'x'` reached psql |
+
+- Open after the second rework, unchanged from D-52 item 8 (purged or retyped contact sessions of orders placed after the dump; the override-redaction grant path; `destination_area_label` and `request_hash` for Q-11; the lost-source owner decision) plus:
+  - Rerun after a failed check: a session erasure marked applied is not replayed again, and its session is checked again only while the source still holds it empty. A session the source has since purged is not re-checked.
+  - A source whose session sequence was lowered (`setval`, or restored itself from an older dump) is refused as older than the copy. This fails closed.
+
+## SF-01/SF-02 storefront home and collection pages bounded (task/t4-storefront-pages-bounded, 2026-12-15)
+
+- Changed: the store home and collection grids show 24 products a page through `listPublishedProductPage` (D-51). The home keeps the D-47 id cursor. The collection pages in its D-46 sort with a keyset on (sort key, product id), `newest` keyed in exact microseconds, and an opaque base64url cursor bound to the sort and collection. Plain "Produk berikutnya" (`rel="next"`) and "Kembali ke awal" links keep `?sort=`; a refused or exhausted cursor shows page one with a notice (`productGridPage`, `gridHref` in `(shop)/_lib.ts`; `GridPager` in `product-grid.tsx`). `getPublishedCollection` returns the header only; `listPublishedProducts` removed and its four test callers moved. `SortForm` uses a fixed id: `useId()` in a Server Component counts per RSC request, so after a client navigation the select's id repeated the header search field's id and the label "Urutkan" named the search field (found by the new e2e). Docs: ARCH-5 SF-01/SF-02 and the browse/cart contract row, `openapi.yaml` `listStorefrontProducts` pointer, D-51, T-4/T-16 follow-ups.
+- Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint` clean; Vitest `content` 16/16, then `catalog`, `channels`, `content`, `t112-digital-delivery`, `tenant-isolation`, `t16-storefront-api-guard` 49/49; `pnpm map:check` ok (118 route files, 140 rows); `python3 docs/check-spec.py` PASS; `pnpm build` (heavy-run) ok.
+- Mutation checks (each failed a named test, then restored; content.ts compared equal to the saved copy): id continuation always ascending → "pages a collection in every sort without duplicates or gaps …" (`newest` lost rows); collection id not compared → "refuses a cursor of another sort, collection or store …"; sort not compared → the same refusal test; `::bigint` cast removed → the refusal test (Postgres 22003 `99999999999` out of range for integer); `newest` keyed in milliseconds → the paging test; next cursor on an exactly full last page → the paging test and "content: Storefront API product page (T-16)".
+- Playwright: `t4-storefront-pages` on mobile-320 + desktop failed 0/2 before the `SortForm` fix (label lost after the pager's client navigation), 2/2 after; `content`, `t3-sort-range`, `channels`, `theme-mobile`, `t4-storefront-pages` on mobile-320 + desktop 16/16; `host-mode` (host-mode project) 16/16. Evidence `docs/evidence/m1/{desktop,mobile-320}-t4-{home-page-1,home-page-2,collection-sorted-page-2,bad-cursor}.png`; 320 px reflows without horizontal scroll, pager targets 36 px.
+- Not run: full Vitest suite, full Playwright suite, `pnpm verify:docker`; no independent review yet.
+- Open (not changed, pre-existing): `buttonVariants()` used directly as a `className` keeps `border-transparent`, which the built CSS orders after `border-border`, so outline links (the new pager, "Terapkan" and others) render without a border; `<Button>` merges classes with `cn` and is unaffected. `SearchForm` still uses `useId()` in a Server Component, so after a client navigation the inline search can repeat the header field's id (its placeholder still names it). The store home has no `generateMetadata` (title "Bukalaris"). The promo page is bounded (`.limit(100)` on vouchers, flash items and discounted products), but the discounted-products query has no `ORDER BY`, so which 100 appear is arbitrary past 100.
+
+## SF-01/SF-02 review round (task/t4-storefront-pages-bounded, 2026-12-15)
+
+- Independent review (separate agent): no P1/P2, six P3. (1) The keyset `OR` alone is not index-seekable: the id path scanned the store from its first product (`Index Cond: (store_id = 1)`, `Filter: ((id > 5) OR ((id = 5) AND (id > 5)))`). (2) The home kept D-47's id order and bare id cursor, so a seller's newest products sat on the last page and a database id appeared in a storefront URL, as did the sorted cursor's product-id tiebreak (D-8). (3) Notice pages and re-sorted collections were indexable; metadata and page loaded separately. (4) `SearchForm` had the same `useId()` collision as `SortForm`; the notice was an error alert. (5) A collection unpublished or renamed between the header lookup and the list lookup gave a 500. (6) The pager renders without a border (`buttonVariants()` as `className`): left to the global fix.
+- Changed: (1) every keyset adds the index-usable bound `key >= K` (`<= K` descending) beside the exact `OR` (`afterRow`, `content.ts`). (2) The home lists `newest` through the store-wide sorted path; the HTML cursor is base64url `<sort>.<collection slug>.<key>.<catalog id>` (empty slug on the home; the slug charset `[a-z0-9-]` has no dot), parsed by one anchored pattern; ties break on `product.catalog_id` (search too); the Storefront API keeps D-47's id cursor. (3) `homeGrid` and `collectionGrid` (`(shop)/_lib.ts`) are React `cache()` loaders shared by `generateMetadata` and the page; `gridRobots` emits `noindex, follow` when the notice shows and on a collection whose `sort` is not the default; default-order cursor pages stay indexable. (4) `SearchForm` takes a fixed `id` per placement (`sf-search-header`, `sf-search-home`, `sf-search-page`); the notice is `GridNotice`, `role="status"` with an info icon. (5) One lookup: `listPublishedProductPage` returns the collection header it used, `DomainError` `not_found` becomes `notFound()`, and `collectionGrid` answers only its exact slug (the service lower-cases, so `/collections/SEMUA` is a 404). D-51 items 2 to 6 rewritten, ARCH-5 SF-01/SF-02, T-16 follow-up.
+- EXPLAIN (temporary Vitest fixture, deleted afterwards: 5000 products, a 400-product collection, `ANALYZE`, app role under RLS, `explain (analyze, costs off, timing off, summary off)`):
+
+```
+API id path (D-47), cursor 2501, limit 25:
+  Index Scan using product_pkey on product (actual rows=27 loops=1)
+    Index Cond: ((id >= '2501'::bigint) AND (id > '2501'::bigint))
+    Filter: ((store_id = '1'::bigint) AND (status = 'active'::text))
+  Index Scan using variant_product_idx on variant (actual rows=2528 loops=1)   [merge join]
+    Index Cond: (store_id = '1'::bigint)
+Collection default order, page 2:
+  Index Scan using collection_product_order_idx on collection_product (actual rows=34 loops=1)
+    Index Cond: ((collection_id = '1'::bigint) AND ("position" >= '23'::bigint))
+Store-wide newest, page 2 (the home):
+  Limit -> Sort (top-N heapsort, 28kB) -> HashAggregate (rows=4977) -> Hash Join
+    Seq Scan on product (actual rows=4977 loops=1), bound and OR in Filter
+```
+
+  The id path shows the bound in `Index Cond` again (the planner folds the `OR` into `id > 2501`); the collection order seeks on `position >= 23`. Not bounded: the variant side of the id path's merge join starts at the store's first variant (2528 entries read at cursor 2501), and the home's `newest` key has no index, so every home view sorts every active product of the store (D-51 "Revisit when").
+- Commands (heavy-run, lock `bukalaris-env`), run 1: Vitest `catalog`, `channels`, `content`, `t112-digital-delivery`, `tenant-isolation`, `t16-storefront-api-guard` plus the EXPLAIN fixture 7 files, 51/51; db mutations V1 to V9; `pnpm build` ok; Playwright `t4-storefront-pages`, `content`, `t3-sort-range`, `channels`, `theme-mobile` on mobile-320 + desktop 32/32, `host-mode` 16/16; web mutations (one build, t4 desktop); restore, build, t4 desktop 9/9. Run 2: EXPLAIN to a file 1/1; R1 alone; restore, build, `t4-storefront-pages` on mobile-320 + desktop 18/18, evidence refreshed (`docs/evidence/m1/{desktop,mobile-320}-t4-*.png`, 320 px without horizontal scroll). Outside the lock: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint` clean; `pnpm map:check` ok (118 route files, 140 rows); `python3 docs/check-spec.py` PASS. Restored sources compared equal to the saved copies after each mutation run.
+- Mutation checks (each failed a named test, then restored). Vitest `content.test.ts` ("pages …" = "pages a collection and the store in every sort without duplicates or gaps, breaks ties on the catalog id, …"; "refuses …" = "refuses a cursor of another sort or collection and a tampered one; …"; "archived" = "a sorted cursor resumes after the product it ends on is archived"; T-16 = "content: Storefront API product page (T-16)"). Playwright `t4-storefront-pages` desktop: the eight web mutations went into one build together, each test failed at the assertion of its own mutation, the no-JavaScript test passed as the control; R1 was rerun alone because its test first asserted the notice role (N1).
+
+| # | Mutation | Failed |
+|---|---|---|
+| V1 | sorted tiebreak and cursor on the product id (D-8) | "pages …" (`'default.semua.0.5'` for `'default.semua.0.10029'`), "refuses …" |
+| V2 | cursor slug not compared | "refuses …" |
+| V3 | cursor sort not compared | "refuses …" |
+| V4 | `::bigint` cast removed | "refuses …" (Postgres `99999999999` out of range for integer) |
+| V5 | `newest` keyed in milliseconds | "pages …" (newest order) |
+| V6 | next cursor on an exactly full last page | "pages …", T-16 |
+| V7 | `newest` tiebreak ascending | "pages …" (newest order) |
+| V8 | index bound in the wrong direction | "pages …", "refuses …", "archived", T-16 |
+| V9 | cursor refused once its product is no longer sellable | "archived", "refuses …" |
+| H1 | home in the default order | "home: newest products first, 24 a page, …" |
+| H2 | `SearchForm` id from `useId()` | "client navigation through the pager keeps every element id unique, …" (`_S_1_` repeated) |
+| S1 | sort form keeps the cursor | "collection: the sort survives the next link … a new sort starts at page one" (`cursor=` kept) |
+| N1 | notice as `role="alert"` | "a refused or used-up cursor shows page one with a neutral status notice, …" |
+| R1 | home never `noindex` | "robots: a refused cursor's page one says noindex, follow" |
+| R2 | collection `noindex` without the sort condition | "robots: a re-sorted collection says noindex, follow on every page" |
+| R3 | default-order cursor pages `noindex` | "robots: the home and the collection in its own order stay indexable on every page" |
+| Race | `not_found` no longer turned into `notFound()` | "a collection that is not published, a slug that cannot be one, or a slug in another case is a 404" (500) |
+
+  Not mutation-checked: dropping the bound changes no result, only the plan; the EXPLAIN above is its evidence.
+- CI on the branch merged with main (PR #62, run 49562719216): 359 passed, 7 skipped, 1 failed. The failure was `t48.spec.ts:90` on desktop only: its Owner console account row was not found.
+  - SA-07 lists `store_shipping_account` 100 rows per page. By the desktop run, earlier specs had pushed this store's account past page 1.
+  - The spec's "Akun berikutnya" loop counted rows as soon as the URL changed, before the next page had rendered, so it walked past the row.
+  - Fix: the spec opens `/admin/shipping?after=<account id − 1>` (the keyset is `id > after`), so the row is first on the page.
+- Follow-ups in the same PR, found while checking the storefront after D-51:
+  - Every storefront page inherited the root layout's platform title "Bukalaris" and description "bukalaris.com | Buka toko langsung laris". The home had no title of its own, and the collection, search, cart and promo pages carried the platform's description.
+  - The shop layout now has `generateMetadata`. The title is the store's name, and pages still set their own. The description is the store's own, normalised and cut at 160 characters, or none at all: `null` replaces the inherited text, because Next's resolver sets `description` to `metadata.description ?? null`.
+  - The promo hub's discounted list (`storefrontPromotions`) had `GROUP BY … LIMIT 100` and no `ORDER BY`, so the plan decided which 100 products showed, and in what order. It is now ordered by catalog id, the storefront's default order.
+- Tests for the follow-ups:
+  - `e2e/t4-storefront-pages.spec.ts` "metadata: the store's own name and description, never the platform's; a store without a description has none".
+  - `test/t46-promotions.test.ts` "SF-01: the discounted list is the first 100 products in catalogue order, not in the order the rows happen to come back". The test walks `catalog_id_seq` downwards, so insertion order is the reverse of catalogue order (catalog ids are immutable).
+- Commands for the follow-ups (heavy-run, lock `bukalaris-env`):
+  - Vitest `t46-promotions`: 25/25.
+  - `pnpm build`: exit 0.
+  - Playwright `t4-storefront-pages` on mobile-320 + desktop: 20/20.
+  - Web and db typecheck and lint: clean.
+- Follow-up mutation checks. Each failed the named test and was then restored byte-identical:
+  - P1, no `ORDER BY`: the t46 SF-01 test (`t46-promotions.test.ts:430`).
+  - L1, the layout without metadata: the metadata test, title "Bukalaris" (`t4-storefront-pages.spec.ts:197`).
+  - L2, an empty description falls back to the inherited one: the metadata test, one description tag (`:198`).
+- Open: the pager border (`buttonVariants()`, global fix; fixed on `main` by PR #61, merged into this branch). `purchase`, `privacy`, `checkout2` and `signals` click a seeded product on the seed store's home, which is now newest first: "Kaos Katun Basic" stays on page one while `toko-a` has at most 23 newer active products (the seeded "Totebag Kanvas" is one), "Kopi Arabika 250g" while `toko-b` has at most 23; a grep finds about eight product creations a project in specs that sign in to the seed stores, and the full Playwright suite was not run. A same-slug cursor from another store is read as a position in this store's list (unsigned by design). Still pre-existing: the store home has no title; the promo discounted-products query has no `ORDER BY`. Not run: full Vitest, full Playwright, `pnpm verify:docker`.
+
 ## T-25 product image resizing (task/t25-image-variants, 2026-12-15, D-54, backlog A2)
 
 - What changed:

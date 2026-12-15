@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { ZodError } from "zod";
 import { maskEmail } from "../src/ops/accounts-governance.ts";
-import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
+import { addVariant, createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
+import type { SellerScope, StorefrontScope } from "../src/platform/scoped.ts";
 import {
   addProductMedia,
   coverImages,
@@ -22,6 +23,8 @@ import {
   publishedProductImages,
   removeProductMedia,
   listPublishedProductPage,
+  PRODUCT_SORTS,
+  type ProductSort,
   searchPublishedProducts,
   toProductSort,
   sniffImage,
@@ -36,7 +39,7 @@ import {
 } from "../src/storefront/content.ts";
 import { mediaFileKeys } from "../src/storefront/media-variants.ts";
 import { collectionProduct, media, membership, page, user } from "../src/schema.ts";
-import { makeStore, makeUser, platform, seller } from "./helpers.ts";
+import { admin, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { image } from "./images.ts";
 
 // Header-only fixtures: sniffing reads dimensions from the first bytes, never the extension.
@@ -125,11 +128,12 @@ describe("content: collections (SC-05/06, SF-02)", () => {
     expect(await getPublishedCollection(a.sf, "pilihan")).toBeNull(); // draft
     await updateCollection(a.owner, id, { title: "Pilihan", slug: "pilihan", status: "published", productIds: [a.productId] });
     expect(await getPublishedCollection(b.sf, "pilihan")).toBeNull(); // other store
-    const shown = await getPublishedCollection(a.sf, "pilihan");
-    expect(shown?.products.map((p) => p.id)).toEqual([a.productId]);
-    expect(shown?.products[0]?.minPrice).toBe(100_000);
+    expect(await getPublishedCollection(a.sf, "pilihan")).toMatchObject({ id, title: "Pilihan", slug: "pilihan" });
+    const shown = await listPublishedProductPage(a.sf, { collection: "pilihan" }, "default");
+    expect(shown.products.map((p) => p.id)).toEqual([a.productId]);
+    expect(shown.products[0]?.minPrice).toBe(100_000);
     await updateProduct(a.owner, a.productId, { title: "Kaos toko-a", status: "draft" });
-    expect((await getPublishedCollection(a.sf, "pilihan"))?.products).toEqual([]);
+    expect((await listPublishedProductPage(a.sf, { collection: "pilihan" }, "default")).products).toEqual([]);
   });
 });
 
@@ -261,7 +265,7 @@ describe("content: storefront sort (SF-03/SF-04)", () => {
     const dear = await mk("Kaos mahal", 300_000);
     // a.productId ("Kaos toko-a") costs 100 000 and is the oldest.
     await createCollection(a.owner, { title: "Semua", slug: "semua", status: "published", productIds: [dear, a.productId, cheap] });
-    const ids = async (sort?: string) => (await getPublishedCollection(a.sf, "semua", toProductSort(sort)))!.products.map((p) => p.id);
+    const ids = async (sort?: string) => (await listPublishedProductPage(a.sf, { collection: "semua" }, toProductSort(sort))).products.map((p) => p.id);
     expect(await ids()).toEqual([dear, a.productId, cheap]);
     expect(await ids("price_asc")).toEqual([cheap, a.productId, dear]);
     expect(await ids("price_desc")).toEqual([dear, a.productId, cheap]);
@@ -316,6 +320,124 @@ describe("content: Storefront API product page (T-16)", () => {
 
     for (const bad of [{ limit: 0 }, { limit: 101 }, { limit: "abc" }, { limit: 2.5 }, { cursor: "0" }, { cursor: "-1" }, { cursor: "1e3" }, { cursor: "9".repeat(16) }, { q: "x".repeat(101) }, { collection: "Bad Slug!" }])
       await expect(listPublishedProductPage(a.sf, bad)).rejects.toBeInstanceOf(ZodError);
+  });
+});
+
+describe("content: storefront product pages (SF-01/SF-02, D-51)", () => {
+  /** Every page of one list, following the next cursors (at most 20 pages, so a cursor that loops fails instead of hanging). */
+  const walk = async (sf: StorefrontScope, query: Record<string, string | number>, sort?: ProductSort) => {
+    const pages: Awaited<ReturnType<typeof listPublishedProductPage>>[] = [];
+    let cursor: string | null = null;
+    do pages.push(await listPublishedProductPage(sf, cursor ? { ...query, cursor } : query, sort));
+    while ((cursor = pages.at(-1)!.nextCursor) && pages.length < 20);
+    return pages;
+  };
+  const token = (payload: string) => Buffer.from(payload).toString("base64url");
+  const decoded = (cursor: string | null) => Buffer.from(cursor!, "base64url").toString();
+  const mkActive = (owner: SellerScope, title: string, price: number) => createProduct(owner, { title, status: "active", variant: { title: "U", price, stock: 5, weightGrams: 100 } });
+
+  it("pages a collection and the store in every sort without duplicates or gaps, breaks ties on the catalog id, ends with no next cursor and puts no database id in a cursor", async () => {
+    const a = await makeStore("toko-a"); // a.productId: 100 000, one variant
+    const base = Date.UTC(2026, 11, 1, 10) * 1000; // microseconds; every created_at below falls inside one millisecond
+    // [lowest variant price, created_at offset in µs, collection position]: price ties, a created_at tie, rows whose µs order is
+    // the reverse of their creation order, and position ties.
+    const fixture = [[50_000, 5, 2], [100_000, 2, 0], [50_000, 1, 1], [300_000, 5, 0], [100_000, 7, 2], [50_000, 3, 1], [20_000, 5, 0]] as const;
+    type Row = { id: number; cat: string; price: number; us: number; pos: number };
+    const rows: Omit<Row, "cat">[] = [{ id: a.productId, price: 100_000, us: base, pos: 3 }];
+    for (const [i, [price, offset, pos]] of fixture.entries()) {
+      const id = await mkActive(a.owner, `Kaos ${i}`, price + 1_000);
+      await addVariant(a.owner, id, { title: "Hemat", price, stock: 5, weightGrams: 100 });
+      rows.push({ id, price, us: base + offset, pos });
+    }
+    await createCollection(a.owner, { title: "Semua", slug: "semua", status: "published", productIds: rows.map((r) => r.id) });
+    for (const r of rows) {
+      const createdAt = new Date(Math.floor(r.us / 1000)).toISOString().replace("Z", `${String(r.us % 1000).padStart(3, "0")}Z`);
+      await admin.execute(sql`update product set created_at = ${createdAt}::timestamptz where id = ${r.id}`);
+      await admin.execute(sql`update collection_product set position = ${r.pos} where product_id = ${r.id}`);
+    }
+    const cat = new Map((await listPublishedProductPage(a.sf, { limit: 100 })).products.map((p) => [p.id, p.catalogId]));
+    const all: Row[] = rows.map((r) => ({ ...r, cat: cat.get(r.id)! }));
+    const byCat = (x: Row, y: Row) => Number(x.cat) - Number(y.cat);
+    const order = (f: (x: Row, y: Row) => number) => [...all].sort(f).map((r) => r.id);
+    const expected: Record<ProductSort, number[]> = {
+      default: order((x, y) => x.pos - y.pos || byCat(x, y)),
+      price_asc: order((x, y) => x.price - y.price || byCat(x, y)),
+      price_desc: order((x, y) => y.price - x.price || byCat(x, y)),
+      newest: order((x, y) => y.us - x.us || byCat(y, x)),
+    };
+    const keyOf = (sort: ProductSort, r: Row) => ({ default: r.pos, price_asc: r.price, price_desc: r.price, newest: r.us })[sort];
+    const row = (id: number) => all.find((r) => r.id === id)!;
+    for (const sort of PRODUCT_SORTS)
+      for (const limit of [2, 3]) {
+        const pages = await walk(a.sf, { collection: "semua", limit }, sort);
+        expect(pages.flatMap((p) => p.products.map((x) => x.id)), `${sort}, ${limit} per page`).toEqual(expected[sort]);
+        expect(pages.map((p) => p.products.length), `${sort}, ${limit} per page`).toEqual(limit === 2 ? [2, 2, 2, 2] : [3, 3, 2]);
+        expect(pages.at(-1)!.nextCursor).toBeNull(); // also when the last page is exactly full
+        // D-8: the cursor names the collection by its slug and the last product by its public catalog id, never a database id.
+        const last = row(pages[0]!.products.at(-1)!.id);
+        expect(decoded(pages[0]!.nextCursor), `${sort} cursor`).toBe(`${sort}.semua.${keyOf(sort, last)}.${last.cat}`);
+      }
+    // The store home: newest first over the whole store, the same cursor without a collection slug.
+    const home = await walk(a.sf, { limit: 3 }, "newest");
+    expect(home.flatMap((p) => p.products.map((x) => x.id))).toEqual(expected.newest);
+    const homeLast = row(home[0]!.products.at(-1)!.id);
+    expect(decoded(home[0]!.nextCursor)).toBe(`newest..${homeLast.us}.${homeLast.cat}`);
+    // The Storefront API keeps the D-47 id order and its bare id cursor.
+    const api = await walk(a.sf, { limit: 3 });
+    expect(api.flatMap((p) => p.products.map((x) => x.id))).toEqual(rows.map((r) => r.id).sort((x, y) => x - y));
+    expect(api[0]!.nextCursor).toBe(String(api[0]!.products.at(-1)!.id));
+  });
+
+  it("a sorted cursor resumes after the product it ends on is archived", async () => {
+    const a = await makeStore("toko-a"); // a.productId: 100 000, the oldest
+    const ids = [a.productId, await mkActive(a.owner, "Kaos 2", 20_000), await mkActive(a.owner, "Kaos 3", 30_000), await mkActive(a.owner, "Kaos 4", 40_000), await mkActive(a.owner, "Kaos 5", 50_000)];
+    await createCollection(a.owner, { title: "Semua", slug: "semua", status: "published", productIds: ids });
+    const p1 = await listPublishedProductPage(a.sf, { collection: "semua", limit: 2 }, "price_asc");
+    expect(p1.products.map((p) => p.id)).toEqual([ids[1], ids[2]]);
+    await updateProduct(a.owner, ids[2]!, { title: "Kaos 3", status: "archived" });
+    expect((await listPublishedProductPage(a.sf, { collection: "semua", limit: 2, cursor: p1.nextCursor! }, "price_asc")).products.map((p) => p.id)).toEqual([ids[3], ids[4]]);
+
+    const h1 = await listPublishedProductPage(a.sf, { limit: 2 }, "newest"); // the store home
+    expect(h1.products.map((p) => p.id)).toEqual([ids[4], ids[3]]);
+    await updateProduct(a.owner, ids[3]!, { title: "Kaos 4", status: "archived" });
+    expect((await listPublishedProductPage(a.sf, { limit: 2, cursor: h1.nextCursor! }, "newest")).products.map((p) => p.id)).toEqual([ids[1], ids[0]]);
+  });
+
+  it("refuses a cursor of another sort or collection and a tampered one; a forged sort key never errors or leaves the list", async () => {
+    const a = await makeStore("toko-a");
+    const b = await makeStore("toko-b");
+    const members = [a.productId, await mkActive(a.owner, "Kaos dua", 60_000), await mkActive(a.owner, "Kaos tiga", 150_000)];
+    await createCollection(a.owner, { title: "Semua", slug: "semua", status: "published", productIds: members });
+    await createCollection(a.owner, { title: "Lain", slug: "lain", status: "published", productIds: members });
+    await createCollection(b.owner, { title: "Semua", slug: "semua", status: "published", productIds: [b.productId] });
+    const first = await listPublishedProductPage(a.sf, { collection: "semua", limit: 1 }, "price_asc");
+    const cursor = first.nextCursor!;
+    const cat = first.products[0]!.catalogId;
+    expect((await listPublishedProductPage(a.sf, { collection: "semua", limit: 1, cursor }, "price_asc")).products.map((p) => p.id)).toEqual([a.productId]);
+
+    const refused = (sf: StorefrontScope, query: Record<string, string>, sort?: ProductSort) => expect(listPublishedProductPage(sf, query, sort)).rejects.toBeInstanceOf(ZodError);
+    await refused(a.sf, { collection: "semua", cursor }, "newest"); // another sort
+    await refused(a.sf, { collection: "lain", cursor }, "price_asc"); // another collection
+    await refused(a.sf, { cursor }, "price_asc"); // the store-wide list
+    await refused(a.sf, { collection: "semua", cursor }); // the id-ordered list (Storefront API)
+    await refused(a.sf, { collection: "semua", cursor: String(members[1]) }, "price_asc"); // a bare id where a sorted cursor is due
+    await refused(a.sf, { collection: "semua", cursor: (await listPublishedProductPage(a.sf, { limit: 1 }, "newest")).nextCursor! }, "newest"); // the home's cursor
+    for (const bad of ["!!!", "x".repeat(201), token(`price_asc.semua.1e3.${cat}`), token(`price_asc.semua.${"9".repeat(19)}.${cat}`), token(`price_asc.semua.60000.0`), token(`price_asc.semua.60000.9999`), token(`price_asc.semua.60000.${"9".repeat(19)}`), token(`price_asc.semua.60000`), token(`price_asc.Semua.60000.${cat}`), token(`bogus.semua.60000.${cat}`)])
+      await refused(a.sf, { collection: "semua", cursor: bad }, "price_asc");
+
+    // The same slug in another store: the cursor is only a starting point there, the page holds that store's products.
+    expect((await listPublishedProductPage(b.sf, { collection: "semua", cursor }, "price_asc")).products.map((p) => p.id)).toEqual([b.productId]);
+    // A well-formed forged key only moves the starting point inside this collection: beyond the integer position column is an
+    // empty page, not a database error; a key before everything is the whole collection in order.
+    expect((await listPublishedProductPage(a.sf, { collection: "semua", cursor: token("default.semua.99999999999.10000") }, "default")).products).toEqual([]);
+    expect((await listPublishedProductPage(a.sf, { collection: "semua", cursor: token("price_desc.semua.9007199254740991.10000") }, "price_desc")).products.map((p) => p.id)).toEqual([members[2], a.productId, members[1]]);
+    // Keys and catalog ids up to 18 digits stay inside bigint on the store-wide list too: everything, then nothing.
+    expect((await listPublishedProductPage(a.sf, { cursor: token("newest..999999999999999999.10000") }, "newest")).products).toHaveLength(3);
+    expect((await listPublishedProductPage(a.sf, { cursor: token("newest..1.999999999999999999") }, "newest")).products).toEqual([]);
+    // On the id-ordered API list another store's product id is only a position: the page holds this store's products.
+    const after = await listPublishedProductPage(a.sf, { cursor: String(b.productId) });
+    expect(after.products.length).toBeGreaterThan(0);
+    expect(after.products.every((p) => members.includes(p.id))).toBe(true);
   });
 });
 

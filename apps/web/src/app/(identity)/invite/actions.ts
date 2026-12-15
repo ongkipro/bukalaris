@@ -3,7 +3,7 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { STORE_COOKIE, currentUser } from "@/lib/context";
-import { userError } from "@/lib/errors";
+import { userError, withError } from "@/lib/errors";
 import { acceptInvitation, db } from "@bukalaris/db";
 import { hashPassword } from "better-auth/crypto";
 import { cookies } from "next/headers";
@@ -27,7 +27,7 @@ export async function acceptAsCurrentUser(token: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  if (error || !storeId) redirect(`/invite/${encodeURIComponent(token)}?error=${encodeURIComponent(error ?? "Gagal.")}`);
+  if (error || !storeId) redirect(withError(`/invite/${encodeURIComponent(token)}`, error ?? "Gagal."));
   await rememberStore(storeId);
   redirect("/seller/products?saved=1");
 }

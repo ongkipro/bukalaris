@@ -1,4 +1,4 @@
-import { and, asc, eq, min, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { assertCartHasRoom, openCartStore } from "../seller/commerce/checkout.ts";
 import { isCatalogId } from "../seller/commerce/catalog.ts";
@@ -6,23 +6,12 @@ import { cart, cartLine, product, productSlugAlias, variant } from "../schema.ts
 import { DomainError, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
 
-// Public storefront reads and the server cart (SF-01, SF-04, SF-06).
+// Public storefront reads and the server cart (SF-04, SF-06; the SF-01/SF-02 product grids page through
+// `listPublishedProductPage` in content.ts, D-51).
 // Only active products of the host-resolved store are visible; every statement runs in the
 // store-context transaction (`inStore`) that row-level security requires (T-27).
 
 const published = (scope: StorefrontScope) => and(eq(product.storeId, scope.storeId), eq(product.status, "active"));
-
-export async function listPublishedProducts(scope: StorefrontScope) {
-  return inStore(scope, (scope) =>
-    scope.exec
-      .select({ id: product.id, catalogId: product.catalogId, title: product.title, slug: product.slug, kind: product.kind, minPrice: min(variant.price) })
-      .from(product)
-      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
-      .where(published(scope))
-      .groupBy(product.id)
-      .orderBy(asc(product.id)),
-  );
-}
 
 const productCard = { id: product.id, catalogId: product.catalogId, title: product.title, slug: product.slug, kind: product.kind, description: product.description };
 
