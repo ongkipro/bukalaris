@@ -89,13 +89,15 @@ seller membership cannot query whether the buyer also shops at another store.
 
 ## IAM-8 — Phase 1 capability assignments
 
-> **Direction change (D-27, 2026-11-14, ADR-0013 decisions 6 to 8):** implemented locally on `main` (T-104 to T-107, T-115). `integrations.manage` (store owner) also gates entering, replacing and removing the store's own Mengantar key, Mengantar Webhook Secret and AutoLaris key. Each such change additionally needs a fresh step-up (IAM-9), writes an audit entry (who, when, which provider, key fingerprint, never the key) and notifies every store owner. A stored key is never returned to the browser; the screen shows only the connected state, a masked hint and the last successful check. The Platform operator column is unchanged: no Owner console capability reads, uses or changes a seller's sealed key.
+> **Direction change (D-27, 2026-11-14, ADR-0013 decisions 6 to 8):** implemented locally on `main` (T-104 to T-107, T-115). `integrations.manage` (store owner) also gates entering, replacing and removing the store's own Mengantar key, Mengantar Webhook Secret and AutoLaris key (removing the Webhook Secret moved to `integrations.revoke`, D-49). Each such change additionally needs a fresh step-up (IAM-9), writes an audit entry (who, when, which provider, key fingerprint, never the key) and notifies every store owner. A stored key is never returned to the browser; the screen shows only the connected state, a masked hint and the last successful check. The Platform operator column is unchanged: no Owner console capability reads, uses or changes a seller's sealed key.
 
-> **Direction change (D-31, 2026-11-14, ADR-0013 section 10):** implemented locally on `main` (T-113). Listing, changing or removing the store's bank accounts for bank transfer (up to five) needs `integrations.manage` plus a fresh step-up and is audited.
+> **Direction change (D-31, 2026-11-14, ADR-0013 section 10):** implemented locally on `main` (T-113). Listing, changing or removing the store's bank accounts for bank transfer (up to five) needs `integrations.manage` plus a fresh step-up and is audited. Removal moved to `integrations.revoke` (D-49).
 
 > **Direction change (D-27, 2026-11-14, ADR-0013 decisions 24 and 38):** implemented locally on `main` (T-105, T-106, T-107, T-113). Confirming a payment by hand (provider attempt or bank transfer), rejecting a payment proof and recording a seller-paid refund (`order_seller_refund`) require owner-only `finance.confirm_payment` (`packages/db/src/platform/scoped.ts`), a reason and one append-only record (no four-eyes, because it is the seller's own money). Courier, COD and blocked-province settings use `shipping.manage` (owner, T-105); AutoLaris enable/exclusions/fee-bearer preferences use `integrations.manage` (owner, T-106).
 
 > **Direction change (D-29, 2026-11-14, ADR-0015 decisions 1, 5 and 9):** implemented locally on `main` (T-108, T-109, T-110). Approving, rejecting and suspending affiliate memberships of the own store uses `affiliate.blocks.manage`; programme switch, rates and terms acceptance use `affiliate.offers.manage`; recording a payment, correction or reversal and viewing unmasked payee bank details while a commission is payable (audited, usable while billing is read-only) use owner-only `affiliate.payments.manage`; reading the statement uses `affiliate.read`.
+
+> **Direction change (D-49, 2026-12-15, BILL-7):** implemented locally (T-50 follow-up). Taking access away is split from granting it: `members.remove` (remove a member, revoke an invitation), `integrations.revoke` (revoke a storefront channel, remove a bank account or the Mengantar Webhook Secret, both with a fresh step-up) and `marketing.revoke` (forget a marketing server token, revoke the feed token), store owner only, stay usable while billing is read-only. Granting or changing access and removing a provider key stay on `members.manage` / `integrations.manage` / `marketing.manage` and are refused while read-only. Reads behind those capabilities check the role only (`requireRead`).
 
 > **Direction change (D-30, 2026-11-14, ADR-0016 decision 17):** implemented locally on `main` (T-111, T-112). Extending and revoking a digital access grant requires `orders.fulfill` and writes an audit row.
 
@@ -115,6 +117,7 @@ seller membership cannot query whether the buyer also shops at another store.
 | domains.manage | Own store | Explicit grant | Denied by default | `tenants.manage` (domain management, Phase 2, UX-22 SA-19) |
 | members.manage | Own store | Denied | Denied | `members.recover` ◆ (store ownership recovery; decided disabled in Phase 1 — self-service recovery only, IAM-15) |
 | integrations.manage | Own store | Denied by default | Denied | None on seller integrations; platform providers only via `providers.read` / `providers.manage` (IAM-15) |
+| members.remove / integrations.revoke / marketing.revoke (D-49) | Own store | Denied | Denied | None |
 | tenants.manage | Denied | Denied | Denied | Explicit platform grant |
 | logs.read | Denied | Denied | Denied | Explicit platform grant |
 | audit.read | Denied for platform audit | Denied | Denied | Separate audit grant |

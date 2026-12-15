@@ -4,8 +4,18 @@ import { billingAccess } from "../src/billing/access.ts";
 import { paySubscription, recordSubscriptionInquiry } from "../src/billing/attempts.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
 import { listInvoices } from "../src/billing/invoices.ts";
-import { BILLING_READ_ONLY_ALLOWED, DomainError, requireCap, SELLER_CAPABILITIES } from "../src/platform/scoped.ts";
-import { createInvitation } from "../src/platform/accounts.ts";
+import { bindSession, BILLING_READ_ONLY_ALLOWED, DomainError, requireCap, SELLER_CAPABILITIES } from "../src/platform/scoped.ts";
+import { acceptSellerTerms } from "../src/platform/terms.ts";
+import { issueSellerStepUp } from "../src/ledger/stepup.ts";
+import { sellerSetupChecklist } from "../src/payments/setup-checklist.ts";
+import { createInvitation, listInvitations, revokeInvitation } from "../src/platform/accounts.ts";
+import { changeMember, listMembers } from "../src/platform/membership.ts";
+import { addBankAccount, BANK_ACCOUNT_STEP_UP, removeBankAccount, sellerBankTransfer, sellerProofFile } from "../src/payments/bank-transfer.ts";
+import { removeProviderKey, sellerProviderAccounts } from "../src/payments/provider-accounts.ts";
+import { sellerPaymentAttempts, sellerPaymentPreferences } from "../src/payments/seller.ts";
+import { removeWebhookSecret, shippingSync, WEBHOOK_SECRET_SUBJECT } from "../src/shipping/sync.ts";
+import { createFeedToken, feedSettings, revokeFeedToken } from "../src/storefront/feeds.ts";
+import { clearDestinationToken, destinationHealth, listDestinations, saveDestination } from "../src/storefront/signals.ts";
 import { setStoreStatus } from "../src/platform/platform.ts";
 import { FakeAutoLaris } from "../src/payments/fake.ts";
 import { setPaymentAdapter } from "../src/payments/jobs.ts";
@@ -14,18 +24,20 @@ import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { adjustStock, getOrder, listOrders, transitionOrder } from "../src/seller/commerce/orders.ts";
 import { exportBuyerData, findBuyerOrders } from "../src/seller/commerce/privacy.ts";
 import { setPickupArea } from "../src/shipping/shipping.ts";
-import { createChannel } from "../src/storefront/channels.ts";
+import { createChannel, listChannels, revokeChannel } from "../src/storefront/channels.ts";
 import { getStoreSettings, updateStoreSettings } from "../src/storefront/content.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
-import { store } from "../src/schema.ts";
+import { auditLog, membership, store } from "../src/schema.ts";
 import { storefrontScope } from "../src/platform/scoped.ts";
-import { buyer, db, makeOperator, PICKUP_AREA, platform, admin } from "./helpers.ts";
+import { buyer, db, makeOperator, makeUser, PICKUP_AREA, platform, admin } from "./helpers.ts";
+import { sessionOf } from "./t37-fixtures.ts";
 import { attemptsOf, billingStore, type BillingStore, billingTestSetup, drain, eventsOf, providersOf, sellerAs, setSubscription, subscriptionOf } from "./t50-fixtures.ts";
 
 // T-50 access policy (BILL-7, UX-18, IAM-5): trial/active/past_due/suspended arithmetic at the instants, enforced on the server's write paths,
 // with data, storefront, checkout, billing and the data export kept usable, and the operator restriction independent of billing.
 
 billingTestSetup();
+process.env.INTEGRATION_TOKEN_KEY ??= Buffer.alloc(32, 9).toString("base64"); // a dev placeholder for the sealed marketing token (D-49 test)
 const DAY = 86_400_000;
 const code = (p: Promise<unknown>) => p.then(() => "allowed", (e: { code?: string; cause?: { code?: string } }) => e.code ?? e.cause?.code);
 
@@ -63,6 +75,73 @@ describe("trial, active, past_due and suspended at the exact instants (Asia/Jaka
   });
 });
 
+describe("D-49: while read-only the owner-only screens stay readable and access can still be taken away", () => {
+  it("every screen read works; members, invitations, channels, bank accounts, marketing and feed tokens and the webhook secret can be removed; adding, changing and removing a provider key stay refused; the role still applies", async () => {
+    const s = await billingStore("toko-a");
+    const session = await sessionOf(s.ownerId);
+    const trial = bindSession(await s.sellerAt(), session);
+    const [leaving, staying] = [await makeUser("leaving"), await makeUser("staying")];
+    await platform.insert(membership).values([{ storeId: s.storeId, userId: leaving, role: "staff" }, { storeId: s.storeId, userId: staying, role: "staff" }]);
+    const channelInput = { origin: "https://shop.example", returnPath: "/thanks" };
+    const channel = await createChannel(trial, { name: "api", ...channelInput });
+    await createInvitation(trial, { send: async () => {} }, { email: "calon@y.test", role: "staff" }, (t) => t);
+    const [invitation] = await listInvitations(trial);
+    await acceptSellerTerms(trial, { version: 1, agreed: true });
+    const bank = await addBankAccount(trial, { bankCode: "BCA", accountNumber: "1234567890", holderName: "Budi Pemilik", proofId: await issueSellerStepUp(trial, BANK_ACCOUNT_STEP_UP) });
+    await saveDestination(trial, "meta", { pixelId: "123456789012345", token: "EAAB-tok", enabled: true });
+    await createFeedToken(trial);
+    const late = bindSession(await s.sellerAt(new Date(Date.now() + 4 * DAY)), session);
+    expect(late.billing).toMatchObject({ state: "past_due", writable: false });
+
+    // The reads behind `*.manage` (before D-49 these threw billing_read_only and the pages showed the error boundary).
+    for (const read of [sellerProviderAccounts, sellerBankTransfer, sellerPaymentPreferences, listChannels, listInvitations, listDestinations, destinationHealth, feedSettings, sellerPaymentAttempts, shippingSync, sellerSetupChecklist] as ((scope: typeof late) => Promise<unknown>)[])
+      expect(await code(read(late)), read.name).toBe("allowed");
+    expect(await code(sellerProofFile(late, 1, { proofId: "00000000-0000-4000-8000-000000000000", n: 1 }))).toBe("allowed"); // no such proof: null, not refused
+
+    // Taking access away works and is effective.
+    await revokeChannel(late, channel.id);
+    expect((await listChannels(late)).find((c) => c.id === channel.id)).toMatchObject({ status: "revoked" });
+    await revokeInvitation(late, invitation!.id);
+    expect(await listInvitations(late)).toEqual([]);
+    await changeMember(late, leaving, null);
+    expect((await listMembers(late)).map((m) => m.userId)).not.toContain(leaving);
+    await clearDestinationToken(late, "meta");
+    expect((await listDestinations(late)).find((d) => d.provider === "meta")).toMatchObject({ hasToken: false });
+    await revokeFeedToken(late);
+    expect((await feedSettings(late)).token).toBeNull();
+    await removeBankAccount(late, { id: bank.id, proofId: await issueSellerStepUp(late, BANK_ACCOUNT_STEP_UP) });
+    expect((await sellerBankTransfer(late)).accounts).toEqual([]);
+    const removed = await platform.select({ capability: auditLog.actorCapability }).from(auditLog).where(eq(auditLog.action, "bank_account.remove"));
+    expect(removed).toEqual([{ capability: "integrations.revoke" }]); // the audit names the capability that allowed it
+    // The webhook secret removal passes the billing gate and consumes the proof (none is stored here).
+    expect(await code(removeWebhookSecret(late, { proofId: await issueSellerStepUp(late, { action: "integrations.provider_key", subjectId: WEBHOOK_SECRET_SUBJECT }) }))).toBe("not_set");
+
+    // Adding or changing access stays refused while read-only, and so does removing a provider key (it would stop checkout and payments,
+    // and the key could not be added back until the store pays; review P2).
+    expect(await code(changeMember(late, staying, "owner"))).toBe("billing_read_only");
+    expect(await code(createChannel(late, { name: "lagi", ...channelInput }))).toBe("billing_read_only");
+    expect(await code(createInvitation(late, { send: async () => {} }, { email: "lagi@y.test", role: "staff" }, (t) => t))).toBe("billing_read_only");
+    expect(await code(createFeedToken(late))).toBe("billing_read_only");
+    expect(await code(removeProviderKey(late, { provider: "autolaris", proofId: await issueSellerStepUp(late, { action: "integrations.provider_key", subjectId: "autolaris" }) }))).toBe("billing_read_only");
+
+    // The role still applies: staff read none of the owner-only screens and remove nothing.
+    const staffLate = await sellerAs(staying, s.storeId, new Date(Date.now() + 4 * DAY));
+    const proof = "00000000-0000-4000-8000-000000000000";
+    for (const [name, call] of [
+      ["listChannels", () => listChannels(staffLate)],
+      ["sellerProviderAccounts", () => sellerProviderAccounts(staffLate)],
+      ["sellerProofFile", () => sellerProofFile(staffLate, 1, { proofId: proof, n: 1 })],
+      ["changeMember", () => changeMember(staffLate, s.ownerId, null)],
+      ["revokeChannel", () => revokeChannel(staffLate, channel.id)],
+      ["clearDestinationToken", () => clearDestinationToken(staffLate, "meta")],
+      ["revokeFeedToken", () => revokeFeedToken(staffLate)],
+      ["removeBankAccount", () => removeBankAccount(staffLate, { id: bank.id, proofId: proof })],
+      ["removeWebhookSecret", () => removeWebhookSecret(staffLate, { proofId: proof })],
+    ] as const)
+      expect(await code(call()), name).toBe("forbidden");
+  });
+});
+
 describe("Seller Admin is read-only from past_due, on every write path, and nothing is deleted", () => {
   it("every capability is either one of the read/billing/data-protection ones or refused with billing_read_only (a capability added later fails closed)", async () => {
     const s = await billingStore("toko-a");
@@ -72,7 +151,7 @@ describe("Seller Admin is read-only from past_due, on every write path, and noth
     for (const cap of SELLER_CAPABILITIES) {
       expect(outcomes[cap], cap).toBe(BILLING_READ_ONLY_ALLOWED.includes(cap) ? "allowed" : "billing_read_only");
     }
-    expect([...BILLING_READ_ONLY_ALLOWED].sort()).toEqual(["affiliate.payments.manage", "affiliate.read", "billing.pay", "billing.read", "carts.read", "catalog.read", "finance.read", "orders.read", "privacy.manage", "promotions.read", "shipping.read"]);
+    expect([...BILLING_READ_ONLY_ALLOWED].sort()).toEqual(["affiliate.payments.manage", "affiliate.read", "billing.pay", "billing.read", "carts.read", "catalog.read", "finance.read", "integrations.revoke", "marketing.revoke", "members.remove", "orders.read", "privacy.manage", "promotions.read", "shipping.read"]);
     expect(outcomes["finance.payout"]).toBe("billing_read_only"); // the payout request is a write: refused while unpaid (owner decision on netting is deferred in TASKS)
     const now = await s.sellerAt();
     for (const cap of SELLER_CAPABILITIES) expect(() => requireCap(now, cap), cap).not.toThrow(); // an active trial: the owner may do everything

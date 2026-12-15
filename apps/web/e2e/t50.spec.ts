@@ -165,7 +165,37 @@ test("past due: a banner, Seller Admin writes denied by the server, billing and 
   await page.goto("/seller/products");
   await expect(page.getByRole("heading", { name: "Produk", level: 1 })).toBeVisible();
   expect(count(`select count(*) as n from store where id = ${storeId} and status = 'active' and suspended_at is null`)).toBe(1); // billing never sets the operator timestamp
+
+  // D-49: every Seller Admin screen still opens (the owner-only reads behind a write capability used to throw billing_read_only
+  // and show the error boundary on payments, channels, members, marketing and the shipping account).
+  for (const path of SELLER_SCREENS) {
+    expect((await page.goto(path))?.status(), path).toBe(200); // a 404 or an error page would not be 200
+    await expect(page.getByRole("heading", { level: 1 }).first(), path).toBeVisible();
+    await expect(page.getByText("Halaman ini sedang tidak bisa ditampilkan"), path).toHaveCount(0);
+  }
+  // A pickup-area search is refused with the billing reason on the page itself, not an error page.
+  await page.goto("/seller/shipping?q=jakarta");
+  await expect(page.locator("#q-error")).toContainText("hanya bisa dibaca");
+  await expect(page.getByText("Halaman ini sedang tidak bisa ditampilkan")).toHaveCount(0);
+
+  // Taking access away still works while read-only: a pending invitation is revoked through the real form action.
+  const invitee = `calon-${slug}@y.test`;
+  q(`insert into store_invitation (store_id, email, role, token_hash, invited_by, expires_at)
+     select ${storeId}, '${invitee}', 'staff', 'e2e-${slug}', user_id, now() + interval '7 days' from membership where store_id = ${storeId} and role = 'owner'`);
+  await page.goto("/seller/members");
+  await page.getByRole("button", { name: `Batalkan undangan ${invitee}` }).click();
+  await expect(page.getByRole("button", { name: `Batalkan undangan ${invitee}` })).toHaveCount(0);
+  expect(count(`select count(*) as n from store_invitation where store_id = ${storeId} and email = '${invitee}' and revoked_at is not null`)).toBe(1);
+  await evidence(page, info, "t50-readonly-revoke");
 });
+
+/** Every static Seller Admin route (the dynamic ones need a row id). */
+const SELLER_SCREENS = [
+  "/seller", "/seller/affiliates", "/seller/billing", "/seller/channels", "/seller/collections", "/seller/collections/new", "/seller/customers/carts",
+  "/seller/finance", "/seller/inventory", "/seller/landing-pages", "/seller/landing-pages/new", "/seller/marketing", "/seller/members", "/seller/orders",
+  "/seller/pages", "/seller/pages/new", "/seller/payments", "/seller/payments/transactions", "/seller/privacy", "/seller/products", "/seller/products/new",
+  "/seller/promotions", "/seller/settings", "/seller/shipping", "/seller/shipping/account",
+];
 
 test("store A cannot open store B's invoice (not found)", async ({ page }, info) => {
   const slug = `iso-${unique(info)}`;
