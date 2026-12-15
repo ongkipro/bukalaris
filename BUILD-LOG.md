@@ -1164,3 +1164,4 @@ dummy content.
   - no BOM for Excel;
   - this entry and the mutation record.
   Observed, not fixed (repo-wide, pre-existing): `?error=` carries the message text into `Notice` on 59 pages, so a crafted link can show any text in a seller's alert; HTTP-16 and HTTP-23 answer HEAD and cross-site navigations like HTTP-29 did.
+- After merging `main`, CI failed in T-50's billing literal scan (`t50-literal-scan.test.ts`, D-17): `billing/export.ts` is a new billing file without an allow-list entry. `export.ts` now reuses `DAY_MS` and the (now exported) `JAKARTA_OFFSET_MS` of `period.ts` instead of its own copies, and its remaining literals (date bounds, the row ceiling, the ISO and `+07:00` formats) are listed with their reasons. Every billing-related Vitest file: 27 files, 543/543.

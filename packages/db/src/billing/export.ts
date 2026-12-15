@@ -4,7 +4,7 @@ import { issueCsvCell as csvCell } from "../ops/console-issues.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { auditLog } from "../schema.ts";
-import { jakartaDate, jakartaMidnight } from "./period.ts";
+import { DAY_MS, JAKARTA_OFFSET_MS, jakartaDate, jakartaMidnight } from "./period.ts";
 import { subscriptionInvoice } from "./schema-billing.ts";
 
 /** HTTP-29 / SC-31 (T-71 slice 2, TX-P3): the columns a seller sees on the invoice page, as stored (amounts in IDR, the period end exclusive, times in WIB). */
@@ -18,14 +18,13 @@ export const INVOICE_EXPORT_MAX_DAYS = 366;
 export const INVOICE_EXPORT_EARLIEST = "2000-01-01";
 const MAX_ROWS = 1_000; // lazy: one live invoice per period means about 13 rows a year; a larger store gets a refusal, not a truncated file
 
-const DAY_MS = 86_400_000;
 const range = z
   .strictObject({ from: z.iso.date("Tanggal awal tidak valid."), to: z.iso.date("Tanggal akhir tidak valid.") })
   .refine((r) => r.from <= r.to, "Tanggal akhir harus sama dengan atau setelah tanggal awal.")
   .refine((r) => r.from >= INVOICE_EXPORT_EARLIEST && r.to <= "2099-12-31", "Tanggal harus antara 1 Januari 2000 dan 31 Desember 2099.")
   .refine((r) => (Date.parse(r.to) - Date.parse(r.from)) / DAY_MS < INVOICE_EXPORT_MAX_DAYS, `Rentang maksimum ${INVOICE_EXPORT_MAX_DAYS} hari.`);
 
-const wib = (at: Date | null) => (at ? `${new Date(at.getTime() + 7 * 3_600_000).toISOString().slice(0, 19)}+07:00` : "");
+const wib = (at: Date | null) => (at ? `${new Date(at.getTime() + JAKARTA_OFFSET_MS).toISOString().slice(0, 19)}+07:00` : "");
 
 /**
  * The store's own subscription invoices created (WIB calendar date) from `from` to `to` inclusive, as CSV. Every cell goes through the formula
