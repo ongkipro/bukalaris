@@ -1588,6 +1588,20 @@ Left unchanged:
     - The new session opens `/admin`.
     - A second context signed in before enrolment is sent to `/login` (D-21).
     - Each check needs its mutation: swap the hook to `session ?? newSession`; drop `deleteSession` in the library's `replaceSession`; remove the D-21 check in `context.ts`.
-  - Pre-existing, the same in 1.7.7, separate tasks:
+  - **Should-fix done (2026-12-16).** The test is the enrolment branch of the operator test in `e2e/accounts.spec.ts`.
+    - **First draft.** It still passed under two of its three mutations. The reason: once the code is accepted, the enrolment page ends every other session of the user (`security-enrol.tsx` calls `/revoke-other-sessions`). In a browser test that call hides both the library rotation and D-21.
+    - **The fix.** The test now asserts that the page sends that request, then stops it with a route abort, as a tab closed too early would. The rotation and D-21 then each show on their own.
+    - **Positive controls before enrolment.** The captured cookie and the second device each resolve to a session id at `/api/auth/get-session`.
+    - **Mutation check.** Each step was a build, then `playwright test e2e/accounts.spec.ts --project=desktop -g "operator must enrol TOTP"`. Every mutation was restored and checked with `cmp`.
+
+      | Mutation | Result |
+      |---|---|
+      | none | passed (30.5 s) |
+      | MA: the hook reads `session ?? newSession` | failed. The MFA record for the deleted old session violates its foreign key, `verify-totp` errors, and the page never sends the revoke request |
+      | MB: `deleteSession` removed from the library's `replaceSession` | failed: "the replaced session no longer authenticates" (a session id came back) |
+      | MC: the D-21 check removed from `lib/context.ts` | failed: the second device opened `/admin` (`waitForURL` `/login` timed out) |
+      | MD: the page's `/revoke-other-sessions` call removed | failed: the request was never sent (`waitForRequest` timed out) |
+      | clean rebuild | passed (30.1 s) |
+  - Pre-existing, the same in 1.7.7, recorded as T-128 and T-129:
     - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
     - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
