@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Image release gate: build web + migrate images, migrate a throwaway database on the compose
 # network, start the web image against it, prove /api/health 200, a DB-backed route, the Docker
-# HEALTHCHECK, the non-root user and a writable MEDIA_DIR volume. T-84: then run the built outbox
+# HEALTHCHECK, the non-root user, a writable MEDIA_DIR volume and (D-54) sharp's musl build loading
+# and encoding WebP and JPEG the way the server imports it. T-84: then run the built outbox
 # worker and the one-shot cleanup from the migrate image (it carries packages/db with its production
 # dependencies) as bukalaris_platform on the same scratch database and prove one safe queued effect,
 # the scheduler heartbeat, a graceful SIGTERM shutdown and a bounded cleanup with buyer-data retention
-# off. VERIFY_BREAK=worker|effect|cleanup deliberately breaks one step to prove the gate fails. Then
+# off. VERIFY_BREAK=sharp|worker|effect|cleanup deliberately breaks one step to prove the gate fails. Then
 # clean up (containers, volume, database). Images stay tagged bukalaris-{web,migrate}:${IMAGE_TAG:-local} for manual smoke tests.
 # Unique names per run so parallel worktrees do not collide. Optional: VERIFY_PORT=3170 publishes
 # the container on 127.0.0.1:$VERIFY_PORT for a manual look while it runs.
@@ -25,6 +26,8 @@ app_url="postgres://bukalaris_app:bukalaris_app@db:5432/$db"
 platform_url="postgres://bukalaris_platform:bukalaris_platform@db:5432/$db"
 require_db_container
 refuse_unless_local_name "$db"
+break_step="${VERIFY_BREAK:-}"
+case "$break_step" in ""|sharp|worker|effect|cleanup) ;; *) die "VERIFY_BREAK must be sharp, worker, effect or cleanup";; esac
 
 cleanup() {
   docker rm -f "$ctr" "$wkr" "$ctr-cleanup" >/dev/null 2>&1 || true
@@ -88,17 +91,25 @@ for _ in $(seq 1 30); do
 done
 user="$(docker exec "$ctr" id -un)"
 media="$(docker exec "$ctr" sh -c 'echo ok > "$MEDIA_DIR/.write-test" && rm "$MEDIA_DIR/.write-test" && echo writable' 2>&1 || true)"
+# D-54: uploads are resized by sharp in this image. Load it through Turbopack's hashed external, as the server does, and encode both stored formats.
+[ "$break_step" = sharp ] && docker exec "$ctr" sh -c 'rm -r /app/node_modules/.pnpm/@img+sharp-libvips-*' # VERIFY_BREAK=sharp: no libvips
+sharp_out="$(docker exec -w /app/apps/web "$ctr" node -e '
+const ext = require("fs").readdirSync(".next/node_modules").find((d) => d.startsWith("sharp-"));
+const sharp = require(`./.next/node_modules/${ext}`);
+const img = sharp({ create: { width: 64, height: 48, channels: 3, background: "#808080" } });
+Promise.all([img.clone().webp().toBuffer(), img.clone().jpeg().toBuffer()])
+  .then((files) => Promise.all(files.map((f) => sharp(f).metadata())))
+  .then((m) => console.log(`${m.map((x) => x.format).join("+")}/${process.report.getReport().header.glibcVersionRuntime ? "glibc" : "musl"}/vips-${sharp.versions.vips}`))' 2>&1 || true)"
+sharp="$(printf '%s\n' "$sharp_out" | tail -1)"
 t2=$(now_ms)
 
-echo "verify:docker health=$health ready=$ready s_nope=$nope login=$login probe=$probe_ok healthcheck=$hc user=$user media=$media policies=$policies/$want_policies total_ms=$((t2 - t0))"
-[ "$health" = 200 ] && [ "$ready" = 200 ] && [ "$nope" = 404 ] && [ "$login" = 200 ] && [ "$probe_ok" = yes ] && [ "$hc" = healthy ] && [ "$user" = app ] && [ "$media" = writable ] && [ "$policies" = "$want_policies" ] && [ -z "$registry_diff" ] ||
-  { [ -n "$probe_out" ] && printf '%s\n' "$probe_out" >&2; docker logs "$ctr" 2>&1 | tail -40 >&2; die "image smoke test failed"; }
+echo "verify:docker health=$health ready=$ready s_nope=$nope login=$login probe=$probe_ok healthcheck=$hc user=$user media=$media sharp=$sharp policies=$policies/$want_policies total_ms=$((t2 - t0))"
+[ "$health" = 200 ] && [ "$ready" = 200 ] && [ "$nope" = 404 ] && [ "$login" = 200 ] && [ "$probe_ok" = yes ] && [ "$hc" = healthy ] && [ "$user" = app ] && [ "$media" = writable ] && [ "${sharp%/vips-*}" = webp+jpeg/musl ] && [ "$policies" = "$want_policies" ] && [ -z "$registry_diff" ] ||
+  { [ -n "$probe_out" ] && printf '%s\n' "$probe_out" >&2; [ "${sharp%/vips-*}" = webp+jpeg/musl ] || printf '%s\n' "$sharp_out" | head -5 >&2; docker logs "$ctr" 2>&1 | tail -40 >&2; die "image smoke test failed"; }
 
 # ---------------------------------------------------------------------------------------------------
 # T-84: worker and cleanup from the built migrate image, as bukalaris_platform, on the scratch database.
 # ---------------------------------------------------------------------------------------------------
-break_step="${VERIFY_BREAK:-}"
-case "$break_step" in ""|worker|effect|cleanup) ;; *) die "VERIFY_BREAK must be worker, effect or cleanup";; esac
 # Bounded condition wait: poll a SQL predicate (returns t/f) up to $2 seconds.
 wait_sql() { local sql="$1" secs="$2"; for _ in $(seq 1 "$secs"); do [ "$(psql_in "$db" -c "$sql")" = t ] && return 0; sleep 1; done; return 1; }
 
