@@ -1157,6 +1157,28 @@ dummy content.
 - Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm build` clean. Vitest `t44-taxonomy`, `t3-sc03`, `feeds`, `catalog` 86/86 (the only GTIN literal in other fixtures, `4006381333931`, is outside the refused ranges); Playwright `t44`, `feeds` on mobile-320 + desktop 6/6. The full suite runs in CI.
 - Mutation checks (each failed a named test, then restored): the save check removed (the product save resolved); the prefix read on the raw digits (UPC `2…`/`4…` and GTIN-14 not caught); the coupon ranges dropped.
 
+## T-116 Owner console seller-terms form (task/t116-terms-console-form, 2026-12-15)
+
+- What changed: `/admin/settings` (SA-34) gains a "Syarat penjual" section: the current version and its review state, a form recording the adviser review (name, WIB date, note) and a form publishing a new version (title, body, reason), through the audited `recordSellerTermsReview` and `publishSellerTermsVersion`; `consoleSellerTerms` gates the read on `settings.manage`. Services: an identical text is refused (`terms_unchanged`, line breaks normalised first); the form's `baseVersion` refuses a publish over a newer version (`terms_version_stale`); a review is recorded for the current version only, under the same advisory lock as a publish. ARCH-5 SA-34, IAM `settings.manage` row (docs/07), doc 17 test list, TASKS T-116, track note.
+- Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm map:check`, `pnpm build` clean. Vitest `t116-seller-terms`, `t62-routes`, `t105-mengantar-seller-key`, `t106-autolaris-seller-key` 51/51; Playwright `t116-console`, `t116`, `t62`, `t106-console`, `capabilities` on mobile-320 + desktop 30/30 (evidence `t116c-01-reviewed`, `t116c-02-published`). The full suite runs in CI.
+- Mutation checks: 5, each failed a named test and was restored (table in `docs/tracks/t116-seller-terms.md`).
+- Independent review (separate agent): two P2 fixed — the form posts CRLF, so the unchanged v1 text slipped past the identical-text guard and would have been republished as v2 (normalised now, tested); a publish over a version published meanwhile was a silent lost update (`baseVersion`). P3 fixed: a review of an older version, the unvalidated `version` query value in the success text, the consequences for the production switches stated before the confirm, long adviser text wrapping at 320 px, the e2e reset no longer deletes acceptances (append-only, never matched), a test for the gated read, ARCH-5/IAM/doc 17 updates. Not fixed: a pending production-ON approval does not name the terms version (TASKS T-116); a failed server-side publish loses the edited text (client-side limits match the server; stale CSRF or version needs a reload anyway).
+
+## T-71 slice 2 seller invoice CSV export (task/t71-invoice-export, 2026-12-15)
+
+- What changed: `exportSellerInvoices` (`packages/db/src/billing/export.ts`) returns the store's own subscription invoices created (WIB calendar date, both ends inclusive) in a range of at most 366 days, as CSV with the stored values: IDR integers, the period end exclusive, times in WIB. Every cell goes through the T-68 neutraliser (`issueCsvCell`). The file starts with a UTF-8 BOM and uses CRLF. The download is audited as `billing.invoices.export` (range and row count, same transaction as the read). `billing.read`, so staff and a store in arrears keep it. HTTP-29 `GET /seller/billing/invoices/export` and SC-31 `/seller/billing/export` (a plain GET form, linked from SC-28 "Riwayat tagihan"). ARCH-5 rows moved out of Planned surfaces; TASKS T-71 slice 2, T-66 TX-P3, T-50 deferred list.
+- Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm map:check`, `python3 docs/check-spec.py`, `pnpm build` clean. Vitest `t71-invoice-export`, `t50-access`, `t50-invoices` 28/28; Playwright `t50` on mobile-320 + desktop 10/10 (evidence `t71-export-form`, `t71-export-refused`). The full suite runs in CI.
+- Mutation checks (each failed a named test, then restored): no neutraliser; the end date exclusive; no audit row; `z.object` instead of `strictObject` (a `storeId` key accepted); no date bounds; the read limited to 1,000 rows (silent truncation); no BOM.
+- Independent review (separate agent): no P1/P2; six P3 fixed:
+  - a stale refusal notice after a later successful download (the notice now names the refused range);
+  - year 0001 reached the database as a 500 (dates bounded to 2000 to 2099, `min` on the inputs);
+  - the 1,000-row ceiling untested;
+  - HEAD and cross-site or sibling-host navigations ran the export and wrote an audit row (HEAD 405, `Sec-Fetch-Site` cross-site/same-site back to the form, e2e-tested with the anonymous 307 to sign-in);
+  - no BOM for Excel;
+  - this entry and the mutation record.
+  Observed, not fixed (repo-wide, pre-existing): `?error=` carries the message text into `Notice` on 59 pages, so a crafted link can show any text in a seller's alert; HTTP-16 and HTTP-23 answer HEAD and cross-site navigations like HTTP-29 did.
+- After merging `main`, CI failed in T-50's billing literal scan (`t50-literal-scan.test.ts`, D-17): `billing/export.ts` is a new billing file without an allow-list entry. `export.ts` now reuses `DAY_MS` and the (now exported) `JAKARTA_OFFSET_MS` of `period.ts` instead of its own copies, and its remaining literals (date bounds, the row ceiling, the ISO and `+07:00` formats) are listed with their reasons. Every billing-related Vitest file: 27 files, 543/543.
+
 ## Sealed `?error=` notices (task/notice-signed-error, 2026-12-15, D-53, SEC-29)
 
 - What changed:

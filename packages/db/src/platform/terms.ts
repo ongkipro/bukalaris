@@ -2,6 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { consoleMutation } from "../ops/console.ts";
+import { requirePlatformCap } from "../ops/capabilities.ts";
 import { auditLog, sellerTermsReview, sellerTermsVersion, storeTermsAcceptance } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope } from "./scoped.ts";
 import { withStore } from "./tenant.ts";
@@ -159,9 +160,19 @@ export async function assertSellerTermsReviewed(exec: Executor): Promise<void> {
   }
 }
 
+/** Owner console SA-34: the current version and its review state, behind the same capability as the two writes below. */
+export async function consoleSellerTerms(op: OperatorScope): Promise<SellerTermsView> {
+  await requirePlatformCap(op, "settings.manage");
+  return currentSellerTerms(op.exec);
+}
+
+/** A form posts its text as multipart, which turns every line break into CRLF; the stored text uses LF (the seller page splits paragraphs on blank lines). */
+const lf = (v: string) => v.replace(/\r\n?/g, "\n");
 const publishInput = z.strictObject({
-  title: z.string().trim().min(5, "Judul minimal 5 karakter.").max(200),
-  body: z.string().trim().min(50, "Isi syarat minimal 50 karakter.").max(20_000),
+  /** The version the operator edited (D-44 stale-save pattern): a publish in between is refused, never silently replaced. */
+  baseVersion: z.coerce.number().int().nonnegative(),
+  title: z.string().overwrite(lf).trim().min(5, "Judul minimal 5 karakter.").max(200),
+  body: z.string().overwrite(lf).trim().min(50, "Isi syarat minimal 50 karakter.").max(20_000),
   reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500),
 });
 
@@ -173,7 +184,16 @@ export async function publishSellerTermsVersion(op: OperatorScope, raw: unknown)
     { capability: "settings.manage", action: "seller_terms.publish", targetKind: "seller_terms_version", targetId: "latest", reason: input.reason, reasonCode: "terms_publish" },
     async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('seller_terms_version', 0))`);
-      const [latest] = await tx.select({ version: sellerTermsVersion.version }).from(sellerTermsVersion).orderBy(desc(sellerTermsVersion.version)).limit(1);
+      const [latest] = await tx
+        .select({ version: sellerTermsVersion.version, title: sellerTermsVersion.title, body: sellerTermsVersion.body })
+        .from(sellerTermsVersion)
+        .orderBy(desc(sellerTermsVersion.version))
+        .limit(1);
+      if ((latest?.version ?? 0) !== input.baseVersion)
+        throw new DomainError("terms_version_stale", `Syarat penjual sudah diterbitkan sebagai versi ${latest?.version} sejak formulir dibuka. Muat ulang halaman, lalu ulangi perubahan Anda di atas versi terbaru.`);
+      // A republished identical text would only ask every store to accept again (the console form starts from the current text).
+      if (latest && latest.title === input.title && latest.body === input.body)
+        throw new DomainError("terms_unchanged", `Judul dan isi sama dengan versi ${latest.version}. Ubah teksnya dulu sebelum menerbitkan versi baru.`);
       const next = (latest?.version ?? 0) + 1;
       await tx.insert(sellerTermsVersion).values({ version: next, title: input.title, body: input.body, createdBy: op.userId });
       return { version: next };
@@ -197,8 +217,13 @@ export async function recordSellerTermsReview(op: OperatorScope, raw: unknown): 
     op,
     { capability: "settings.manage", action: "seller_terms.review", targetKind: "seller_terms_version", targetId: String(input.version), reason: `${input.adviserName} (${input.reviewedOn}): ${input.note}`.slice(0, 500), reasonCode: "terms_review" },
     async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('seller_terms_version', 0))`); // serialised with a publish
       const [v] = await tx.select({ version: sellerTermsVersion.version }).from(sellerTermsVersion).where(eq(sellerTermsVersion.version, input.version));
       if (!v) throw new DomainError("not_found", `Syarat penjual versi ${input.version} tidak ditemukan.`);
+      // Only the current version's review lifts the production gate; a review of an older one would read as done above a newer draft.
+      const current = await currentSellerTerms(tx);
+      if (current.version !== input.version)
+        throw new DomainError("terms_version_stale", `Versi ${input.version} bukan lagi versi terbaru (sekarang versi ${current.version}). Muat ulang halaman, lalu catat tinjauan untuk versi terbaru.`);
       const [row] = await tx
         .insert(sellerTermsReview)
         .values({ version: input.version, adviserName: input.adviserName, reviewedOn: input.reviewedOn, note: input.note, recordedBy: op.userId })
