@@ -91,7 +91,10 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
       </div>
 
       <div className="grid gap-3">
-        <h2 className="text-base font-semibold">Riwayat tagihan</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Riwayat tagihan</h2>
+          <Link href="/seller/billing/export" className={buttonVariants({ variant: "outline", size: "sm" })}>Ekspor CSV</Link>
+        </div>
         <form method="get" action="/seller/billing" className="grid gap-2 sm:flex sm:flex-wrap sm:items-end">
           <div className="grid gap-1.5 sm:w-64">
             <Label htmlFor="status">Status</Label>

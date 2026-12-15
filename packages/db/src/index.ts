@@ -99,6 +99,7 @@ export * from "./billing/plan.ts";
 export * from "./billing/vat.ts";
 export * from "./billing/state.ts";
 export * from "./billing/invoices.ts";
+export * from "./billing/export.ts";
 export * from "./billing/attempts.ts";
 export * from "./billing/callback.ts";
 export * from "./billing/cycle.ts";
