@@ -1,4 +1,5 @@
 import { MarkdownLite } from "@/app/(storefront)/s/[store]/(shop)/_components/markdown-lite";
+import { mediaSrcSet } from "@/lib/media";
 import type { BrowserSignals, LandingBlock, ResolvedLanding, StoreMedia } from "@bukalaris/db";
 import { ImageIcon } from "lucide-react";
 import Link from "next/link";
@@ -32,8 +33,8 @@ export function LandingRenderer({
   const img = (id: number | null) => (id ? lp.media.get(id) : undefined);
   const Img = ({ media, label, priority }: { media: StoreMedia | undefined; label: string; priority?: boolean }) =>
     media ? (
-      // eslint-disable-next-line @next/next/no-img-element -- local-disk media, no optimizer in this build
-      <img src={imageSrc(media)} alt={media.alt} width={media.width} height={media.height} loading={priority ? "eager" : "lazy"} decoding="async" fetchPriority={priority ? "high" : "auto"} className="lp-img" />
+      // eslint-disable-next-line @next/next/no-img-element -- widths are rendered at upload (D-54); the optimizer is off
+      <img src={imageSrc(media)} srcSet={mediaSrcSet(imageSrc(media), media.width)} sizes="(min-width: 48rem) 656px, 100vw" alt={media.alt} width={media.width} height={media.height} loading={priority ? "eager" : "lazy"} decoding="async" fetchPriority={priority ? "high" : "auto"} className="lp-img" />
     ) : (
       <div role="img" aria-label={label} className="lp-img flex aspect-[4/3] items-center justify-center">
         <ImageIcon className="size-8 opacity-40" aria-hidden />

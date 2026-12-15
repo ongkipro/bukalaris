@@ -65,7 +65,7 @@ constraint no longer accepts. The migration also needs the five roles of `docs/D
 | Command | What it proves | Typical duration (2026-10-06, this machine) |
 |---|---|---|
 | `pnpm verify` | `ops:check` → `migrations:check` → `map:check` → `lint` → `typecheck` → `test` (Vitest, `*_test` DB) → `build` → `e2e` (Playwright against the standalone build and the `*_e2e` DB); stops at the first failure | ~110 s on 2026-10-06; much longer since M3 (263+ E2E tests): E2E alone about 27 min locally, the whole CI job about 40–47 min on the GitHub runner (T-100) |
-| `pnpm verify:docker` | builds `bukalaris-web:local` and `bukalaris-migrate:local`, creates a throwaway `bukalaris_verify_<id>` DB owned by `bukalaris_owner`, migrates it as the owner (`MIGRATION_DATABASE_URL`) twice (the second run proves idempotence), compares the number of policies in `public` with the isolation registry and fails on any registry difference (`scripts/_registry.sh`, T-59), starts the web image as `bukalaris_app` + `bukalaris_platform`, checks `/api/health` 200, `/api/ready` 200, `/s/nope` 404 (DB-backed route), `/login` 200, runs `scripts/bukalaris-probe.sh --mode path --polls 2` against the published loopback port (T-79), Docker `HEALTHCHECK` healthy, process user `app`, writable `MEDIA_DIR` volume; then (T-84) runs the worker and cleanup from the `migrate` image as `bukalaris_platform`: one `approval.expire` job done and its fixture request expired, scheduler heartbeat, graceful SIGTERM (exit 0, no error lines), cleanup exit 0 removing exactly one idle fixture cart with buyer-data retention off; `VERIFY_BREAK=worker\|effect\|cleanup` must make it fail; drops the DB, containers and volume afterwards | ~175 s (≈160 s of it image builds; cached layers make reruns faster) |
+| `pnpm verify:docker` | builds `bukalaris-web:local` and `bukalaris-migrate:local`, creates a throwaway `bukalaris_verify_<id>` DB owned by `bukalaris_owner`, migrates it as the owner (`MIGRATION_DATABASE_URL`) twice (the second run proves idempotence), compares the number of policies in `public` with the isolation registry and fails on any registry difference (`scripts/_registry.sh`, T-59), starts the web image as `bukalaris_app` + `bukalaris_platform`, checks `/api/health` 200, `/api/ready` 200, `/s/nope` 404 (DB-backed route), `/login` 200, runs `scripts/bukalaris-probe.sh --mode path --polls 2` against the published loopback port (T-79), Docker `HEALTHCHECK` healthy, process user `app`, writable `MEDIA_DIR` volume, sharp's musl build loading through the server's hashed external and encoding WebP and JPEG (D-54); then (T-84) runs the worker and cleanup from the `migrate` image as `bukalaris_platform`: one `approval.expire` job done and its fixture request expired, scheduler heartbeat, graceful SIGTERM (exit 0, no error lines), cleanup exit 0 removing exactly one idle fixture cart with buyer-data retention off; `VERIFY_BREAK=sharp\|worker\|effect\|cleanup` must make it fail; drops the DB, containers and volume afterwards | ~175 s (≈160 s of it image builds; cached layers make reruns faster) |
 
 `.github/workflows/ci.yml` runs the same two gates on GitHub on every push to
 `main` and every pull request (job `verify`: `pnpm verify`; job `image`:
@@ -99,7 +99,11 @@ does not exist inside a container.
 ## Media volume
 
 Product images are files under `MEDIA_DIR` (web image default `/data/media`,
-local dev default `./var/media`, both git-ignored). The image pre-creates
+local dev default `./var/media`, both git-ignored): per upload one WebP per stored
+width and one JPEG at the top width (`<storeId>/<id>-<width>.webp|jpg`, D-54); the
+uploaded original is not kept. Rows from before D-54 (local demo data only) have no
+such files: they show no image, and `db:restore-rehearsal` counts them as missing, until
+`pnpm db:seed:demo --reset`. The image pre-creates
 `/data/media` owned by uid/gid `10001:10001` (user `app`), so:
 
 - a Docker named volume mounted at `/data/media` works without any chown
@@ -220,7 +224,7 @@ mail bounce keeps the `[dihapus]` body since T-33).
 The rehearsal then prints per-table row counts of
 the replayed copy next to the live source database, checks that the Drizzle
 migrations journal exists and that no store-owned row points at a missing
-store, asserts every table owner, policy, per-role table/column grant and `SECURITY DEFINER` function against the isolation registry (`scripts/_registry.sh`, T-59) plus the app role's read with and without a store context (`rls_ok`), and verifies that every `media` row exists under `RESTORE_MEDIA_DIR`/`MEDIA_DIR` (`media_refs`) **and** every non-purged `payment_proof` file (`files_purged_at is null`, T-113) exists under `RESTORE_PRIVATE_MEDIA_DIR`/`PRIVATE_MEDIA_DIR` (`private_media_refs`), then drops the scratch database (also on failure). The summary line carries
+store, asserts every table owner, policy, per-role table/column grant and `SECURITY DEFINER` function against the isolation registry (`scripts/_registry.sh`, T-59) plus the app role's read with and without a store context (`rls_ok`), and verifies that every stored file of every `media` row (each WebP width and the JPEG, D-54) exists under `RESTORE_MEDIA_DIR`/`MEDIA_DIR` (`media_refs`) **and** every non-purged `payment_proof` file (`files_purged_at is null`, T-113) exists under `RESTORE_PRIVATE_MEDIA_DIR`/`PRIVATE_MEDIA_DIR` (`private_media_refs`), then drops the scratch database (also on failure). The summary line carries
 `erasure_replayed=<replayed>/<expected>` and `source=<db|none|missing>`. Exit code
 1 when a count differs, the erasure replay fails, mismatches or prints nothing,
 the source database is gone without `--source-lost`, or any check fails. Counts

@@ -30,7 +30,7 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
   return (
     <section className="grid gap-8">
       <header className="grid gap-2">
-        {promo.banner && <StoreImage base={base} image={promo.banner} priority className="mb-2 aspect-[3/1] w-full rounded-lg" />}
+        {promo.banner && <StoreImage base={base} image={promo.banner} sizes="(min-width: 1152px) 1104px, 100vw" priority className="mb-2 aspect-[3/1] w-full rounded-lg" />}
         <h1 className="text-2xl font-semibold tracking-tight text-balance">{promo.hub.title}</h1>
         {promo.hub.subtitle && <p className="max-w-prose text-pretty text-muted-foreground">{promo.hub.subtitle}</p>}
         {promo.hub.bannerCtaLabel && promo.hub.bannerCtaHref && <Link href={`${base}${promo.hub.bannerCtaHref}`} className="inline-flex h-10 w-fit items-center rounded-full border px-4 text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">{promo.hub.bannerCtaLabel}</Link>}

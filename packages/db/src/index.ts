@@ -37,6 +37,7 @@ export * from "./ops/capabilities-approvals.ts";
 export * from "./ops/capabilities-grants.ts";
 export * from "./ops/capabilities-bootstrap.ts";
 export * from "./storefront/content.ts";
+export * from "./storefront/media-variants.ts";
 export * from "./storefront/channels.ts";
 export * from "./storefront/idempotency.ts";
 export * from "./ops/jobs/jobs.ts";

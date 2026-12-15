@@ -4,7 +4,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MEDIA_MAX_PER_PRODUCT } from "@bukalaris/db";
+import { MEDIA_MAX_PER_PRODUCT, mediaWidths } from "@bukalaris/db";
 import { ArrowUpIcon, Trash2Icon } from "lucide-react";
 import { moveMediaUpAction, removeMediaAction, updateMediaAltAction, uploadMediaAction } from "./media-actions";
 
@@ -25,7 +25,7 @@ export function ProductImages({ productId, images }: { productId: number; images
             <li key={img.id} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-3 rounded-lg border p-3 sm:grid-cols-[6rem_minmax(0,1fr)]">
               {/* eslint-disable-next-line @next/next/no-img-element -- seller preview from local disk */}
               <img
-                src={`/seller/products/${productId}/media/${img.id}`}
+                src={`/seller/products/${productId}/media/${img.id}?w=${mediaWidths(img.width)[0]}`}
                 alt={img.alt || `Gambar ${i + 1}`}
                 width={img.width}
                 height={img.height}

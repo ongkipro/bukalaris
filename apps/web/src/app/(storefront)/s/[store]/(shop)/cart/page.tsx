@@ -43,7 +43,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
               return (
                 <li key={l.variantId} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-3 p-4 @xl:grid-cols-[5rem_minmax(0,1fr)_auto] @xl:items-center">
                   <Link href={href} tabIndex={-1} className="row-span-2 @xl:row-span-1">
-                    <StoreImage base={base} image={covers.get(l.productId)} className="aspect-square w-full rounded-lg" />
+                    <StoreImage base={base} image={covers.get(l.productId)} sizes="80px" className="aspect-square w-full rounded-lg" />
                   </Link>
                   <div className="min-w-0">
                     <Link href={href} className="font-medium underline-offset-4 hover:underline">{l.productTitle}</Link>

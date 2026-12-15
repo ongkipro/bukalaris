@@ -49,10 +49,13 @@ function seedCatalog(slug: string, email: string) {
       ids.push(await createProduct(scope, { title, status: "active", variant: { title: "U", price, stock: 5, weightGrams: 100 } }));
     await createCollection(scope, { title: "Semua T4", slug: "semua", status: "published", productIds: [...ids].reverse() });
     const bytes = Buffer.from(${JSON.stringify(PNG.sync.write(cover).toString("base64"))}, "base64");
-    await addProductMedia(scope, ids[1], bytes, "Foto Produk T4 02", async (key) => {
-      const p = join(${JSON.stringify(resolve("var/e2e-media"))}, key);
-      await mkdir(dirname(p), { recursive: true });
-      await writeFile(p, bytes);
+    // D-54: the upload is stored as its rendered files (each WebP width and the JPEG), each under its own key.
+    await addProductMedia(scope, ids[1], bytes, "Foto Produk T4 02", async (files) => {
+      for (const file of files) {
+        const p = join(${JSON.stringify(resolve("var/e2e-media"))}, file.key);
+        await mkdir(dirname(p), { recursive: true });
+        await writeFile(p, file.bytes);
+      }
     });
   `);
 }
@@ -96,7 +99,9 @@ test("home: newest products first, 24 a page, a next link, then the last page wi
   expect(await titles(page)).toEqual([title(2), title(1)]);
   const cover = grid(page).getByRole("img", { name: "Foto Produk T4 02" });
   await expect(cover).toBeVisible();
-  await expect.poll(() => cover.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(64);
+  // D-54: a 64 px upload is stored at its own width only (never enlarged), so the one srcset candidate is the 64 px WebP.
+  // naturalWidth is density-corrected under `sizes`, so it follows the card width: check the decoded file instead.
+  await expect.poll(() => cover.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0 && new URL(el.currentSrc).searchParams.get("w"))).toBe("64");
   await expect(next(page)).toHaveCount(0); // last page
   await expect(page.getByText(/^[0-9]+\+? produk$/)).toHaveCount(0); // no count on a later page
   await evidence(page, info, "t4-home-page-2");
