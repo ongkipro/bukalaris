@@ -1273,4 +1273,8 @@ Store-wide newest, page 2 (the home):
 | Race | `not_found` no longer turned into `notFound()` | "a collection that is not published, a slug that cannot be one, or a slug in another case is a 404" (500) |
 
   Not mutation-checked: dropping the bound changes no result, only the plan; the EXPLAIN above is its evidence.
+- CI on the branch merged with main (PR #62, run 49562719216): 359 passed, 7 skipped, 1 failed. The failure was `t48.spec.ts:90` on desktop only: its Owner console account row was not found.
+  - SA-07 lists `store_shipping_account` 100 rows per page. By the desktop run, earlier specs had pushed this store's account past page 1.
+  - The spec's "Akun berikutnya" loop counted rows as soon as the URL changed, before the next page had rendered, so it walked past the row.
+  - Fix: the spec opens `/admin/shipping?after=<account id − 1>` (the keyset is `id > after`), so the row is first on the page.
 - Open: the pager border (`buttonVariants()`, global fix). `purchase`, `privacy`, `checkout2` and `signals` click a seeded product on the seed store's home, which is now newest first: "Kaos Katun Basic" stays on page one while `toko-a` has at most 23 newer active products (the seeded "Totebag Kanvas" is one), "Kopi Arabika 250g" while `toko-b` has at most 23; a grep finds about eight product creations a project in specs that sign in to the seed stores, and the full Playwright suite was not run. A same-slug cursor from another store is read as a position in this store's list (unsigned by design). Still pre-existing: the store home has no title; the promo discounted-products query has no `ORDER BY`. Not run: full Vitest, full Playwright, `pnpm verify:docker`.
