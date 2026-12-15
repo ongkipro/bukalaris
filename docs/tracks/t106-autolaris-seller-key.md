@@ -149,7 +149,7 @@ Rendered evidence (opened and checked at 320 px: single column, no clipping, no 
 
 ## Open points
 
-- The Owner console screen for locked channels, fee rates and the production switch is not built (`(operator)/**` is outside the Allowed Paths); the services, capability checks and audit rows exist and are tested.
+- The Owner console screen for locked channels, fee rates and the production switch is not built (`(operator)/**` is outside the Allowed Paths); the services, capability checks and audit rows exist and are tested. Closed: SA-35 `/admin/settings/providers` is built (PR #40).
 - T-107: `order_financials` keeps one `expected_gateway_fee_idr`; the fee bearer frozen in `order_financials` (decision 18; it is frozen on the attempt today) and the test-order marker on the order itself (the attempt carries `environment`).
 - A key replaced within one environment keeps the account id; in-flight attempts of the old key are not detected as foreign (ceiling above).
 - The Owner console screen for the four-eyes production switch request/approve flow is not built (services only).

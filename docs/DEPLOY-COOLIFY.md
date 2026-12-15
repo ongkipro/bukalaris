@@ -80,7 +80,7 @@ Variables that only planned tasks will read are listed separately under
 | `ORDER_LINK_SECRET` | required | required | — | HMAC-SHA256 key for buyer order-status links in e-mails (`/o/<id>.<expiry>.<hmac>`, 30-day expiry). Generate per environment (`openssl rand -base64 32`); rotating it invalidates every link already sent. **No fallback since T-126**: the worker exits before claiming and a production web server fails closed (`500`) when unset (see "Secrets in production") |
 | `STORE_ROOT_DOMAIN` | required | — | — | Root of the native storefronts: `<slug>.<STORE_ROOT_DOMAIN>` serves store `<slug>` (`apps/web/src/proxy.ts`); `cname.<STORE_ROOT_DOMAIN>` is the custom-domain target and never a store. Target `bukalaris.id` (D-28, ADR-0014). With `PLATFORM_ROOT_DOMAIN` set to another root, platform and reserved labels on this root answer 404 and its apex and `www` redirect `GET`/`HEAD` to the platform apex (T-102). Default `localhost`. The target needs a second zone and wildcard certificate (`*.bukalaris.id`) beside the platform ones. Reserved platform labels (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, `www`, `api`, `mail`, `status`, `docs`, `assets`, `cdn`, `cname`, `berkah`, `bos`) are refused as store slugs and never resolve as a store; exact platform hosts are matched before the store subtree and the host × path matrix of 08 DOM-5 decides what each host serves (T-70, T-102, `packages/db/src/platform/host.ts`, golden tables `packages/db/test/host.test.ts`). The CRSEC-01 blocker is closed in code; DNS, TLS and wildcard certificates for these hosts remain UNVERIFIED, and an existing store already using a reserved label must be migrated by the owner before activation (there is no automatic reassignment) |
 | `PLATFORM_ROOT_DOMAIN` | required for the two-root layout (ADR-0014) | — | — | Root of the platform surfaces (`owner.`, `app.`, `checkout.`, `affiliate.`, `buyer.`, `logs.` and the apex); target `bukalaris.com` (T-102, ADR-0014 decision 2). Unset: the platform uses `STORE_ROOT_DOMAIN` too (one root, local development and the pre-T-102 layout); a store slug on the platform root then still resolves as a store. The per-surface `*_ORIGIN` values must be hosts on this root. Neither root may be a platform-labelled host of the other (for example a store root `app.bukalaris.com` would shadow the Seller host); nothing checks this at start-up |
-| `INTEGRATION_TOKEN_KEY` | required | required | — | 32 bytes, base64 (`openssl rand -base64 32`) or 64 hex chars. AES-256-GCM key sealing the per-store Meta/TikTok server tokens (T-38). Today there is no key id in the sealed envelope, so rotating it makes stored tokens unreadable and sellers re-enter them; the planned key ring (T-48, "Key ring and rotation") fixes this and this key becomes entry `k1` of the `integration_tokens` ring. Never reuse the `.env.example` placeholder |
+| `INTEGRATION_TOKEN_KEY` | required | required | — | 32 bytes, base64 (`openssl rand -base64 32`) or 64 hex chars. AES-256-GCM key sealing the per-store Meta/TikTok server tokens (T-38). Today there is no key id in the sealed envelope, so rotating it makes stored tokens unreadable and sellers re-enter them; a key ring for these tokens (SEC-22, no task yet) is not built, and once it is this key becomes entry `k1` of it. Never reuse the `.env.example` placeholder |
 | `SIGNALS_LIVE` | optional | optional (worker) | — | `1` lets the outbox worker call Meta Conversions API / TikTok Events API for real; the web app reads it only to label delivery mode on `/seller/marketing`. Unset = simulation (events recorded as `simulated`, nothing leaves the host). Enable only after the owner approves a test-event call and the provider contract is verified (docs/tracks/signals.md) |
 | `PROVIDER_CHECK_FAKE` | never | never | — | E2E harness only (`apps/web/playwright.config.ts`): lets the provider-key connection check (T-104) use the fake adapter in a production build. It is ignored unless every surface origin is a loopback host, so setting it on a real deployment does nothing; do not set it anyway |
 | `MENGANTAR_API_KEY` | optional | optional (worker) | — | When set, checkout area search and courier quotes call the real Mengantar API (read-only operations); unset = `fakeMengantar` fixture adapter. The worker's shipment booking/tracking (T-39) uses the real adapter only when this **and** `MENGANTAR_PICKUP_ADDRESS_ID` are set, else the fake booking adapter. Pass only through the secret store, never files or logs |
@@ -124,7 +124,7 @@ All of these fail closed in production when required and missing; values only in
 | `KEYRING_SHIPPING_CREDENTIALS` | Web, Worker | Seals each store's own Mengantar API key (`T-104`, `T-105`) and per-store Webhook Secret (`T-115`), plus legacy Partner rows (`T-48`); must differ from every other ring (checked at use) |
 | `KEYRING_PAYMENT_CREDENTIALS` | Web, Worker | Seals each store's own AutoLaris H2H API key (`T-104`, `T-106`); must differ from every other ring (`packages/db/src/shipping/credentials.ts`) |
 | `MENGANTAR_SANDBOX_ORIGIN`, `MENGANTAR_PRODUCTION_ORIGIN`, `AUTOLARIS_SANDBOX_ORIGIN`, `AUTOLARIS_PRODUCTION_ORIGIN` | Web, Worker | Fixed provider origins selected by each store account's `environment` (`sandbox` \| `production`, `packages/db/src/payments/provider-accounts.ts`, ADR-0013 decision 10; no free-form URL per store). Unset = fake adapter locally / fails closed in production |
-| `KEYRING_INTEGRATION_TOKENS` | Web, Worker | Optional ring form of `INTEGRATION_TOKEN_KEY` (Meta/TikTok server tokens) |
+| `KEYRING_INTEGRATION_TOKENS` | Web, Worker | Not a ring yet: read only so a shipping key that repeats it is refused (`packages/db/src/shipping/credentials.ts`). Meta/TikTok server tokens use the single `INTEGRATION_TOKEN_KEY` (`v1` envelopes, no key id); the ring is open under SEC-22 |
 | `KEYRING_TAX_IDENTITY`, `IDENTITY_FINGERPRINT_KEY` | Web, Worker | Voluntary tax identity sealing and its distinct fingerprint key (T-65) |
 | `KEYRING_CHECKOUT_RESUME` | Web | Signs the 7-day abandoned-checkout resume links (T-45) |
 | `ACCOUNT_SEARCH_FINGERPRINT_KEY` | Web (Owner console) | Keyed digest of account-search queries in audit rows (T-63); falls back to `BETTER_AUTH_SECRET` when unset, set it in production |
@@ -195,14 +195,17 @@ Per-surface session secrets are distinct by derivation when no
 
 ### Key ring and rotation
 
-Each sealing purpose (`integration_tokens`, `shipping_credentials`,
-`payment_credentials`, `tax_identity`) has its own ring (implemented across T-48,
-T-65, T-104, T-106, T-115), so rotating one cannot strand another. A ring is
+The sealing purposes `shipping_credentials`, `payment_credentials` and
+`tax_identity` each have their own ring (implemented across T-48, T-65, T-104,
+T-106, T-115), so rotating one cannot strand another. `integration_tokens`
+(Meta/TikTok) has no ring yet: it is still the single `INTEGRATION_TOKEN_KEY`,
+sealed without a key id (`packages/db/src/storefront/signals.ts`), and the steps
+below do not apply to it until SEC-22 is built (open work, no task yet). A ring is
 a comma-separated list of `<key_id>:<base64 of 32 bytes>`; the first entry is the
 current key. Every sealed envelope stores the `key_id` beside the ciphertext;
 decryption selects the key by that id, and an unknown id fails closed (the
-credential is unusable, never guessed). Legacy Meta and TikTok envelopes without
-an id are read as `k1`, the current `INTEGRATION_TOKEN_KEY`. Rotation:
+credential is unusable, never guessed). Once the `integration_tokens` ring exists, legacy Meta and TikTok envelopes without
+an id will be read as `k1`, the current `INTEGRATION_TOKEN_KEY`. Rotation:
 
 1. Generate a key, prepend it with a new id and deploy web and worker; new seals
    use it, old envelopes still open.
