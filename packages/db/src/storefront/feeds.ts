@@ -6,7 +6,7 @@ import { hit, type LimitRule } from "../seller/commerce/checkout.ts";
 import type { Executor } from "../client.ts";
 import { coverImages } from "./content.ts";
 import { auditLog, feedToken, media, product, store, variant } from "../schema.ts";
-import { DomainError, requireCap, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
+import { DomainError, requireCap, requireRead, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { resolveFeedStore } from "../platform/resolvers.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 
@@ -75,7 +75,7 @@ export type FeedSettings = {
 };
 
 export async function feedSettings(scope: SellerScope): Promise<FeedSettings> {
-  requireCap(scope, "marketing.manage");
+  requireRead(scope, "marketing.manage");
   return inStore(scope, async (scope) => {
     const [t] = await scope.exec
       .select({ prefix: feedToken.tokenPrefix, createdAt: feedToken.createdAt })
@@ -115,7 +115,7 @@ export async function createFeedToken(scope: SellerScope) {
 
 /** Revoke the active token: both feed URLs answer 404 from now on. */
 export async function revokeFeedToken(scope: SellerScope): Promise<void> {
-  requireCap(scope, "marketing.manage");
+  requireCap(scope, "marketing.revoke"); // D-49: a leaked feed URL is closed even while billing is read-only
   await inStore(scope, async ({ exec: tx }) => {
     const [row] = await tx
       .update(feedToken)

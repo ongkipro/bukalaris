@@ -6,7 +6,7 @@ import { enqueue, registerHandler } from "../ops/jobs/jobs.ts";
 import { dbMailer } from "../platform/accounts.ts";
 import { surfaceOriginsFromEnv } from "../platform/host.ts";
 import { hit, type LimitRule } from "../platform/rate-limit.ts";
-import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
+import { DomainError, requireCap, requireRead, type SellerScope } from "../platform/scoped.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 import { auditLog, membership, order, shipment, user } from "../schema.ts";
 import { keyFingerprint, sealCredential, unsealCredential } from "./credentials.ts";
@@ -192,7 +192,7 @@ export async function setWebhookSecret(scope: SellerScope, raw: unknown): Promis
 
 /** Remove the Webhook Secret (explicit action, step-up). Webhooks are then refused; the scheduled read keeps every parcel correct, only slower. */
 export async function removeWebhookSecret(scope: SellerScope, raw: unknown): Promise<void> {
-  requireCap(scope, "integrations.manage");
+  requireCap(scope, "integrations.revoke"); // D-49: a leaked secret forges webhooks; parcels keep updating by polling
   const { proofId } = z.strictObject({ proofId: z.string() }).parse(raw);
   const { consumeSellerStepUp } = await import("../ledger/stepup.ts");
   await withStore(scope.exec, scope.storeId, async (tx) => {
@@ -203,7 +203,7 @@ export async function removeWebhookSecret(scope: SellerScope, raw: unknown): Pro
       .where(and(eq(storeShippingSync.storeId, scope.storeId), sql`${storeShippingSync.webhookSealedAt} is not null`))
       .returning({ storeId: storeShippingSync.storeId });
     if (rows.length === 0) throw new DomainError("not_set", "Belum ada Webhook Secret tersimpan.");
-    await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "integrations.manage", action: "provider.webhook_secret.remove", subjectKind: "provider_account", subjectId: WEBHOOK_SECRET_SUBJECT, accessLevel: "write", outcome: "allowed" });
+    await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "integrations.revoke", action: "provider.webhook_secret.remove", subjectKind: "provider_account", subjectId: WEBHOOK_SECRET_SUBJECT, accessLevel: "write", outcome: "allowed" });
     await notifyOwners(tx, scope, `Webhook Secret kurir toko ${scope.storeName} dihapus`, `Webhook Secret akun kurir toko ${scope.storeName} dihapus oleh pemilik toko. Status paket tetap diperbarui otomatis secara berkala.`);
   });
 }
@@ -440,7 +440,7 @@ async function openForeignParcels(exec: Executor, storeId: number): Promise<Fore
 
 /** SC-34 "Akun Mengantar": the link with the store's own account. No secret, no envelope, no fingerprint leaves this function. */
 export async function shippingSync(scope: SellerScope): Promise<ShippingSyncView> {
-  requireCap(scope, "shipping.manage");
+  requireRead(scope, "shipping.manage");
   return inStore(scope, async ({ exec }) => {
     const acct = await ownAccount(exec, scope.storeId);
     const [s] = await exec
