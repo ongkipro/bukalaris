@@ -1540,6 +1540,28 @@ Left unchanged:
 - The workflow header now says how to move a pin. The RUNBOOK checklist item is ticked, and the T-26 status line in TASKS is corrected: the workflow has run on every PR since 2026-11-16.
 - Checks: `actionlint .github/workflows/ci.yml` (1.7.12) passed. This PR's own CI run is the hosted proof.
 
+## 2026-12-16 — T-10 theme preview before saving (D-56, branch `task/t10-theme-preview`)
+
+- Built: `/seller/settings/preview?theme=responsive|mobile` (ARCH-5 SC-35), owner only (`settings.manage`), the store's real home in the chosen theme, `inert` frame (no links, search, cart or checkout), `noindex, nofollow`. `/seller/settings` links to it (owner only). Store comes from the seller session; the public storefront reads no preview input.
+- Refactor so the preview does not fork the shell: `(shop)/_components/shell.tsx` (`ShellHeader`, `ShellFooter`) and `home-view.tsx` (`HomeView`) now serve the layout, the home page and the preview. No change in storefront output (t4-storefront-pages, content, theme-mobile specs green).
+- Commands (heavy-run, lock `bukalaris-env`, one script):
+  - `pnpm build`: exit 0 (before the specs, and again after the mutation checks).
+  - Playwright `t10-theme-preview|t4-storefront-pages|content.spec|theme-mobile`, mobile-320 + desktop: 34 passed. After the mutations, the new spec alone on both projects: exit 0.
+  - Cheap checks: `pnpm --filter web typecheck`, `lint`, `pnpm map:check`, `python3 docs/check-spec.py`.
+- Mutation checks (each applied, built, new spec run on desktop, restored byte-identical):
+
+| # | Mutation | Failing test |
+|---|---|---|
+| M1 | owner check removed (`if (false)`) | "preview is for the owner of the store only" (staff saw the frame) |
+| M2 | shop layout takes its theme from an `x-theme` header | "the public storefront ignores every preview input; saving still changes the theme" |
+| M3 | `?theme=` ignored, saved theme always drawn | "owner previews both themes…" and the public-storefront test (its preview step) |
+| M4 | `inert` removed from the frame | "owner previews both themes…" (`inert` property) |
+| M5 | `robots` index true | "owner previews both themes…" (meta robots `noindex`) |
+
+  Not mutation-checked: a query parameter on the public page (a layout cannot read `searchParams`, so there is nothing to mutate there; the negative test still sends five query forms) and the signed-out redirect (seller layout, shared with every page).
+- Screenshots: `docs/evidence/m1/{mobile-320,desktop}-t10-preview-{mobile,responsive}.png`. At 320 px the Mobile preview shows the store's own two products in a two-column grid inside the frame, no horizontal scroll; at 1440 px the Responsif preview shows the wide header with search, collection chips, the grid and footer.
+- Open: previews saved name and description only, home only (D-56 item 6); ARCH-5 ID SC-35 was picked as the next free one, rename if the docs checkpoint takes it.
+
 ## UI slice 1: admin visual foundation and shared shell (task/ui-visual-foundation, 2026-12-16)
 
 - Decided: D-55 (direction A "Petrol" of three; palette roles with measured contrast; system UI stack; 8 px radius; widths; scope; shell; focus; overview hierarchy). `docs/10` baseline rows and UI-8 status updated; task T-127.
@@ -1570,3 +1592,13 @@ Left unchanged:
 - Specs changed: `e2e/helpers.ts` gains `inMenu(page, step)`, which opens the drawer when the "Menu" button is visible, runs the step and closes it with Escape (below 64rem the navigation is hidden until the drawer opens, and `getByRole` skips hidden elements). `dashboard`, `t62`, `t63`, `t68`, `capabilities`, `ops`, `t50`, `t37`, `t104` and `ui` run their navigation assertions and clicks inside it (no change on desktop; `ui` opens the drawer by keyboard before its keyboard walks). `orders.spec.ts:79` counted every button on the page to prove nothing is left to do; the shell now has its own buttons, so it counts buttons in `main`. New `e2e/ui-shell.spec.ts` (8 tests). The rewritten `docs/evidence/m1` baselines were restored; the six new `*-ui-shell-*.png` files there are the new spec's evidence.
 - Not run: the full Playwright suite, Vitest (no package code changed), `pnpm verify:docker`; no independent review and no owner visual approval yet.
 - Open: see T-127 "Left open".
+
+## UI slice 1 merged with main after #67 (task/ui-visual-foundation, 2026-12-16)
+
+- `main` brought #67, the theme preview (D-56). Its frame sits inside the seller admin page, so after D-55 the admin palette on the root would have restyled the store inside it.
+  - The frame now carries `storefront-tokens` with `bg-background text-foreground`, as the landing-page preview does.
+  - The `globals.css` comment names both previews.
+- `e2e/t10-theme-preview.spec.ts` asserts the frame's `--background`, `--foreground` and `--primary` equal those of a `.storefront-tokens` probe and differ from the admin root.
+- Mutation: `storefront-tokens` removed from the frame, rebuilt, then `playwright test e2e/t10-theme-preview.spec.ts --project=desktop`. Result: 1 failed, "the preview frame uses the storefront tokens" (received the admin values `#fff|#142321|#0a6170`). The file was then restored and checked with `cmp`.
+- Clean rebuild: `t10-theme-preview` and `ui-shell` on desktop + mobile-320: 22 passed.
+- Web typecheck and lint 0, `map:check` ok, `token-contrast` exit 0, `check-spec` PASS. Only `BUILD-LOG.md` and `docs/DECISIONS.md` conflicted (append-only; D-55 before D-56).

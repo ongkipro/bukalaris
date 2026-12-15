@@ -61,7 +61,7 @@
   --color-nav-marker: var(--nav-marker);
 }
 
-/* `.storefront-tokens` re-applies these values inside an admin page (the seller's landing-page preview), so the
+/* `.storefront-tokens` re-applies these values inside an admin page (the seller's landing-page and theme previews), so the
    platform tokens below never restyle seller content (UI-1, UI-8, D-55). */
 :root,
 .storefront-tokens {
