@@ -49,10 +49,13 @@ function seedCatalog(slug: string, email: string) {
       ids.push(await createProduct(scope, { title, status: "active", variant: { title: "U", price, stock: 5, weightGrams: 100 } }));
     await createCollection(scope, { title: "Semua T4", slug: "semua", status: "published", productIds: [...ids].reverse() });
     const bytes = Buffer.from(${JSON.stringify(PNG.sync.write(cover).toString("base64"))}, "base64");
-    await addProductMedia(scope, ids[1], bytes, "Foto Produk T4 02", async (key) => {
-      const p = join(${JSON.stringify(resolve("var/e2e-media"))}, key);
-      await mkdir(dirname(p), { recursive: true });
-      await writeFile(p, bytes);
+    // D-54: the upload is stored as its rendered files (each WebP width and the JPEG), each under its own key.
+    await addProductMedia(scope, ids[1], bytes, "Foto Produk T4 02", async (files) => {
+      for (const file of files) {
+        const p = join(${JSON.stringify(resolve("var/e2e-media"))}, file.key);
+        await mkdir(dirname(p), { recursive: true });
+        await writeFile(p, file.bytes);
+      }
     });
   `);
 }
