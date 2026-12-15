@@ -719,6 +719,13 @@ Revisit when: the buyer portal (T-58) is built, or a store-less app-role audit w
 
 Revisit when: a store's collection grows past one screen of products, or sellers ask for filters.
 
+## D-47 — Storefront API product list pages (2026-12-15, T-16 HTTP-05, engineering decisions)
+
+1. **Keyset on the product id.** `GET /api/storefront/v1/products` returns `{items, next_cursor}`: ascending product id, `limit` 1..100 (default 25, the shared `Limit` parameter of `openapi.yaml`), `cursor` = the id of the last item of the previous page. An id cursor stays valid when a product is archived or added, and needs no signed or opaque token: it reveals nothing the item list does not already show. `next_cursor` is null on the last page, also when that page is exactly full (the query reads `limit + 1` rows).
+2. **Filters reuse the storefront.** `q` is the SF-03 search match (`matchesText`, ILIKE with LIKE wildcards escaped); `collection` is the slug of a published collection, membership only, still id order so the cursor holds; an unknown or draft collection is 404 `not_found`. The storefront collection order and `sort` stay on the HTML pages (D-46): a headless consumer sorts its page itself.
+3. **Query errors are 400.** Only the four known keys are read (others are ignored, so cache-busting parameters do no harm); an invalid value is 400 `invalid_query` with `field_errors`, not the 422 used for bodies.
+4. **Breaking for v1 callers that expected every product.** Nothing is deployed and no channel exists outside local tests, so the default page size applies from now on.
+
 ## D-49 — Read-only billing: screens stay readable, access can be taken away (2026-12-15, T-50 BILL-7, engineering decisions)
 
 1. **Reads are not writes.** A read behind a write capability (an owner-only screen such as payment accounts, a buyer's payment proof, channels, invitations, marketing destinations and feeds, shipping sync, the setup checklist) uses `requireRead`: the role check of `requireCap` without the billing gate. BILL-7 makes Seller Admin read-only, not partly unreachable; before this, six screens failed with `billing_read_only` and showed the error boundary, and a payment proof answered 404. Staff still get `forbidden` on every owner-only read. The pickup-area search stays `shipping.manage` (it calls the provider and serves only a setting that cannot be saved while read-only); the page shows the refusal inline.
@@ -727,3 +734,4 @@ Revisit when: a store's collection grows past one screen of products, or sellers
 4. **Not decided here.** Blocking or suspending an affiliate and the other duties BILL-7 still refuses (fulfilment, confirming a transfer, payouts) are the owner's call (backlog B4).
 
 Revisit when: a new owner-only screen is added (its read uses `requireRead`), or the owner decides which duties stay usable while unpaid.
+||||||| base
