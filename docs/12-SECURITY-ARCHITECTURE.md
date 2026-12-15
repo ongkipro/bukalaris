@@ -304,7 +304,7 @@ Proposed requirements; nothing here is built.
 
 > **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-107, T-109). The payout freeze and bank reconciliation below apply only to money Bukalaris holds (subscription billing, and the unused legacy `platform_held` ledger). A store on seller-owned accounts has no platform payout to freeze, and affiliate commission is paid by the seller outside Bukalaris. The grant and erasure rules stand, and a restore must also keep the sealed seller credentials readable under their `key_id` (SEC-26) and back up `PRIVATE_MEDIA_DIR` (T-113).
 
-- Status: Proposed
+- Status: Proposed (implemented locally in the restore rehearsal for the grant registry, T-59, and for the erasure replay, T-33 and D-52: order redactions by the seller and the retention job, seller session erasures and the checkout sessions they emptied, matched to the restored copy before any write (a swapped or written-to copy refused) and verified; buyer erasure, click purges and tax crypto-erasure have no records yet; erasures made after the dump when the source database is lost: owner decision, T-33, and the run fails unless `--source-lost` acknowledges it; nothing deployed)
 - Owner: Bukalaris security owner with the operations owner
 - Source: ADR-0005 amendment, PRIV-4, PRIV-7, PRIV-10; audit of 2026-10-27 (SPV-23).
 - Statement: A restore is not complete until it reapplies the grant registry

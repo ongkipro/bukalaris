@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Restore drill (14-SLA-DISASTER-RECOVERY DR-1): restore a dump into a scratch database, compare
-# per-table row counts with the source database, run consistency queries, verify grants/policies
-# against the isolation registry and verify public + private media files, then drop the scratch DB.
-# Usage: scripts/db-restore-rehearsal.sh [path/to/file.dump]   # default: newest var/backups/*.dump
-# The source database is read from the dump filename (<db>-<UTC>.dump) for the count comparison;
-# counts differ legitimately if the source changed after the dump. Nothing in the source is modified.
+# Restore drill (14-SLA-DISASTER-RECOVERY DR-1): restore a dump into a scratch database, replay the erasure
+# records into it, compare per-table row counts with the source database, run consistency queries, verify
+# grants/policies against the isolation registry and verify public + private media files, then drop the scratch DB.
+# Usage: scripts/db-restore-rehearsal.sh [--source-lost] [path/to/file.dump]   # default: newest var/backups/*.dump
+# The source database is read from the dump filename (<db>-<UTC>.dump) for the erasures made after the dump and
+# the count comparison; counts differ legitimately if the source changed after the dump in other ways than
+# erasures. The replay refuses a source that does not match the dump (D-52). Without the source database the run
+# fails unless --source-lost acknowledges that the erasures made after the dump are lost. Nothing in the source
+# is modified (read-only connection). Needs PLATFORM_DATABASE_URL (env or .env) for the replay.
 source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/_registry.sh"
 
+source_lost=no
+if [ "${1:-}" = "--source-lost" ]; then source_lost=yes; shift; fi
 backup_dir="${BACKUP_DIR:-$ROOT/var/backups}"
 file="${1:-$(ls -1t "$backup_dir"/*.dump 2>/dev/null | head -1 || true)}"
 [ -f "${file:-}" ] || die "no dump found; run scripts/db-backup.sh first"
@@ -15,6 +20,7 @@ src="$(basename "$file" .dump)"; src="${src%-*}"
 scratch="bukalaris_restore_$(date -u +%H%M%S)_$$"
 require_db_ready
 refuse_unless_local_name "$scratch"
+refuse_unless_local_name "$src" # the name comes from the dump file and goes into superuser SQL below
 # Never restore onto the live cluster (T-74, D-21): this cluster's system_identifier must differ from the one
 # recorded as LIVE_SYSTEM_IDENTIFIER (`select system_identifier from pg_control_system()` on production; env or .env).
 # Unset means no live cluster is known here (local use); the summary line says so.
@@ -32,10 +38,48 @@ t0=$(now_ms)
 pg_restore_db "$scratch" < "$file" # keeps owners + grants (RLS)
 t1=$(now_ms)
 log "pg_restore done in $((t1 - t0)) ms"
-
-# Per-table counts: scratch vs source (source skipped when its database is gone).
 have_src=$(psql_in postgres -c "select 1 from pg_database where datname='$src'")
 status=0
+
+# Erasure replay (SEC-23, T-33, D-52): every erasure the source knows (order-redaction records, seller session erasures, the
+# sessions they left without data) is matched to the restored copy, re-applied through the redaction's own code as
+# bukalaris_platform and verified (packages/db/src/erasure-replay.ts: prints erasure_replayed=N expected=N ... and exits non-zero
+# on a source that does not match, which writes nothing, or on a failed check, after which the batches already applied stay
+# committed; a rerun is idempotent). It runs before the counts, so a source whose only later writes were erasures compares equal.
+erasure_args=(--restored "$scratch")
+if [ -n "$have_src" ]; then
+  erasure_args+=(--source "$src")
+  erasure_source="$src"
+elif [ "$source_lost" = yes ]; then
+  erasure_args+=(--source-lost)
+  erasure_source=none
+  log "WARNING: source database $src is gone (--source-lost): only the dump's own erasure records are replayed; erasures made after the dump are lost with it (no journal outside the database, D-52)"
+else
+  erasure_source=missing
+fi
+if [ "$erasure_source" = missing ]; then
+  log "ERROR: source database $src is gone: the erasures made after the dump cannot be replayed; rerun with --source-lost once that loss is accepted (docs/RUNBOOK.md)"
+  erasure=no_source
+  status=1
+else
+  erasure_rc=0
+  erasure_out="$(PLATFORM_DATABASE_URL="$(env_or_dotenv PLATFORM_DATABASE_URL)" node "$ROOT/packages/db/src/erasure-replay.ts" "${erasure_args[@]}")" || erasure_rc=$?
+  [ -z "$erasure_out" ] || printf '%s\n' "$erasure_out"
+  if [[ "$erasure_out" =~ erasure_replayed=([0-9]+)\ expected=([0-9]+) ]]; then
+    erasure="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+    [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] || status=1
+  else
+    log "ERROR: the erasure replay printed no result; the restored copy may hold erased buyer data"
+    erasure=missing
+    status=1
+  fi
+  if [ "$erasure_rc" != 0 ]; then
+    erasure="$erasure(exit_$erasure_rc)"
+    status=1
+  fi
+fi
+
+# Per-table counts: scratch (after the erasure replay) vs source (source skipped when its database is gone).
 counts_match=yes
 printf '%-24s %10s %10s\n' table restored source
 # Capture query output first so set -e aborts on SQL/connection errors instead of swallowing them in process substitution.
@@ -121,7 +165,7 @@ if [ "${#private_media_keys[@]}" -gt 0 ]; then
   done
 fi
 
-echo "rehearsal: dump=${file#"$ROOT"/} scratch=$scratch restore_ms=$((t1 - t0)) migrations=$mig orphan_store_rows=$orphans counts_match=$counts_match policies=$pol/$want_pol/$src_pol registry_differences=$(printf '%s' "$grant_problems" | grep -c . || true) app_without_context=$app_none app_with_context=$app_ctx/$src_ctx rls_ok=$rls_ok live_guard=$live_guard media_refs=$((${#media_keys[@]} - media_missing))/${#media_keys[@]} private_media_refs=$((${#private_media_keys[@]} - private_media_missing))/${#private_media_keys[@]}"
+echo "rehearsal: dump=${file#"$ROOT"/} scratch=$scratch restore_ms=$((t1 - t0)) erasure_replayed=$erasure source=$erasure_source migrations=$mig orphan_store_rows=$orphans counts_match=$counts_match policies=$pol/$want_pol/$src_pol registry_differences=$(printf '%s' "$grant_problems" | grep -c . || true) app_without_context=$app_none app_with_context=$app_ctx/$src_ctx rls_ok=$rls_ok live_guard=$live_guard media_refs=$((${#media_keys[@]} - media_missing))/${#media_keys[@]} private_media_refs=$((${#private_media_keys[@]} - private_media_missing))/${#private_media_keys[@]}"
 [ "$orphans" = 0 ] || status=1
 [ "$media_missing" = 0 ] || status=1
 [ "$private_media_missing" = 0 ] || status=1

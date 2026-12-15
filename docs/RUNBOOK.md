@@ -157,30 +157,122 @@ Self-contained Bash + `curl` (+ `openssl` for HTTPS TLS trust and expiry `--min-
 ```bash
 pnpm db:restore-rehearsal            # newest var/backups/*.dump
 scripts/db-restore-rehearsal.sh var/backups/<file>.dump
+scripts/db-restore-rehearsal.sh --source-lost var/backups/<file>.dump   # source database gone, loss accepted
 RESTORE_MEDIA_DIR=/path/to/media RESTORE_PRIVATE_MEDIA_DIR=/path/to/private-media \
   scripts/db-restore-rehearsal.sh var/backups/<file>.dump
 ```
 
-Restores into `bukalaris_restore_<time>_<pid>`, prints per-table row counts of
-the restored copy next to the live source database, checks that the Drizzle
+Restores into `bukalaris_restore_<time>_<pid>`, then replays the erasures into
+it (SEC-23, T-33, D-52). `packages/db/src/erasure-replay.ts` opens the copy and
+the source database (named by the dump file, `<db>-<UTC>.dump`) as
+`bukalaris_platform`: `PLATFORM_DATABASE_URL` from the environment or `.env`,
+the database passed by name (a `database` URL parameter is refused), each pool
+proving its role (SEC-25) and `current_database()`, the source on a read-only
+connection. From the source it reads three erasure classes: `order_redaction`
+records (seller redaction and the retention job), seller session erasures (the
+`privacy.redact_sessions` audit rows, which keep only a digest of the key) and
+the checkout sessions that hold no contact there. Before it writes anything it
+matches them to the copy: a store the two share must have the same creation
+time, a record about an order in the copy must name the same order (cart,
+creation time, request hash), every record and session erasure of the copy must
+be in the source unchanged, a session must be the same session (cart, public id,
+creation time), and the copy must not be past the source: no newer order, no
+newer audit row other than the replay's own, no higher checkout session id
+handed out (the identity sequence, which the 30-day session purge does not
+lower). One mismatch (`erasure: mismatch: …`; a dump checked against a re-seeded
+or wrong source, the two databases swapped, or a copy written to after the
+restore) and nothing is written, exit 1.
+
+It then re-applies, through the redaction's own code (`scrubOrders` and the
+session overwrite in `seller/commerce/privacy.ts`; no column list in shell SQL):
+each original redaction batch on its orders in the copy, together with the
+sessions it matched (cart and buyer contact, read before the overwrite) and the
+session on the cart of each order placed after the dump (found by the source
+order's `cart_id`); each session erasure the copy lacks, matched again by the
+same key digest; and every other session that holds no contact in the source
+but does in the copy (another session of a buyer whose order was placed after
+the dump, or one the buyer emptied). Missing records are copied verbatim. It
+writes one `privacy.redact_replay` audit row per batch that changed something,
+one per replayed session erasure and one per store for the third kind. Then it
+checks, in a transaction that is rolled back, every planned order (its record is
+there, and the same overwrite run once more changes nothing, digital grants
+included) and every planned session (it holds no data), and prints
+
+```text
+erasure_replayed=<held> expected=<planned orders + sessions> orders=<held>/<n> sessions=<held>/<n> written=<records copied> orders_absent=<records of orders placed after the dump> session_erasures=<replayed> mismatches=<n> source=<source db|none>
+```
+
+Exit 0 only when everything planned holds; 1 on a failure (one `erasure: order
+<store>/<id> …` or `erasure: checkout session <store>/<id> …` line each, internal
+ids only), a mismatch or a connection error; 2 on a usage error. Only a mismatch
+writes nothing: after a failed check the batches applied before it stay
+committed (each is its own transaction), so fix the cause and run it again,
+which is idempotent (what holds is not rewritten, and the replay's own audit rows
+mark its session erasures as applied). A record already
+in the dump changes nothing, except when buyer data came back after it was made
+and before the dump was taken: an order redacted with an override before it was
+paid gets an active digital grant, and in a store with an ad destination a
+purchase signal with an empty `user` block, when the payment lands; the replay
+revokes and strips them and writes its
+audit row, so `audit_log` then has one row more than the source (D-52; a late
+mail bounce keeps the `[dihapus]` body since T-33).
+
+The rehearsal then prints per-table row counts of
+the replayed copy next to the live source database, checks that the Drizzle
 migrations journal exists and that no store-owned row points at a missing
-store, asserts every table owner, policy, per-role table/column grant and `SECURITY DEFINER` function against the isolation registry (`scripts/_registry.sh`, T-59) plus the app role's read with and without a store context (`rls_ok`), and verifies that every `media` row exists under `RESTORE_MEDIA_DIR`/`MEDIA_DIR` (`media_refs`) **and** every non-purged `payment_proof` file (`files_purged_at is null`, T-113) exists under `RESTORE_PRIVATE_MEDIA_DIR`/`PRIVATE_MEDIA_DIR` (`private_media_refs`), then drops the scratch database (also on failure). Exit code 1 when a
-count differs or any check fails. Counts differ legitimately when the source
-changed after the dump was taken. A real restore into a live database is a
-separate, approved action (DR-1); this script never writes to the source.
-Erasure replay (`order_redaction` / buyer erasure) remains a manual post-restore step until automated (T-43 / PRIV-4).
+store, asserts every table owner, policy, per-role table/column grant and `SECURITY DEFINER` function against the isolation registry (`scripts/_registry.sh`, T-59) plus the app role's read with and without a store context (`rls_ok`), and verifies that every `media` row exists under `RESTORE_MEDIA_DIR`/`MEDIA_DIR` (`media_refs`) **and** every non-purged `payment_proof` file (`files_purged_at is null`, T-113) exists under `RESTORE_PRIVATE_MEDIA_DIR`/`PRIVATE_MEDIA_DIR` (`private_media_refs`), then drops the scratch database (also on failure). The summary line carries
+`erasure_replayed=<replayed>/<expected>` and `source=<db|none|missing>`. Exit code
+1 when a count differs, the erasure replay fails, mismatches or prints nothing,
+the source database is gone without `--source-lost`, or any check fails. Counts
+differ legitimately when the source changed after the dump in other ways than
+erasures (a replayed batch or session erasure changes the same row counts as the
+original: the record, one audit row, the deleted click context; an order placed
+after the dump, or a session the buyer emptied after it, does not). A real
+restore into a live database is a separate, approved action (DR-1); this script
+never writes to the source. Buyer erasure, click purges and tax crypto-erasure
+have no records yet (T-58, Q-11, dormant tax engine), so order redactions and
+seller session erasures are the classes replayed.
+
+**Owner decision (open, T-33): erasures when the source database is lost.**
+Erasures made after the dump are read from the source database. When it is gone
+(a real disaster), they are gone with it: the rehearsal fails with
+`erasure_replayed=no_source` unless `--source-lost`
+(`scripts/db-restore-rehearsal.sh --source-lost <dump>`) acknowledges the loss;
+then only the dump's own records are replayed and the summary says `source=none`.
+Every erasure made since the dump that is restored comes back with the data: one
+dump interval at best (RPO 1 hour under D-19), longer when that dump is older
+than the newest one (a corrupt or missing newer dump). No document says where
+such records must live outside the database (SEC-23, PRIV-4 and DR-1 restore
+rule 2 require the replay but name no journal), so none is built. The owner
+chooses: an append-only erasure journal outside the database (for example next
+to the offsite dumps), WAL archiving (DR-1 option C) to shrink the window to
+minutes, or accepting the window.
 
 ### After any real restore (not a rehearsal)
 
 > **Direction note (D-27, D-29, ADR-0013, ADR-0015; implemented in T-107, T-109):** the payout freeze and seller-payout reconciliation in steps 1 and 4 apply only to legacy `platform_held` money. A `seller_owned` store has no platform payout, refund or COD batch, and affiliate commission is paid by the seller outside Bukalaris (T-53 is superseded, so no affiliate payout freeze exists). The billing freeze (`billing_control.jobs_frozen`) for subscription invoices and steps 2 and 3 always apply.
 
-1. Keep the web application and the worker stopped, or billing and provider-write jobs frozen, until step 4 is done. `billing_control.jobs_frozen` (T-50) freezes subscription billing; for legacy `platform_held` stores only, `payout_control.frozen` (T-37, `/admin/payouts`) freezes legacy payouts, refunds and COD batch apply (a restored dump normally carries `frozen = false`; set `frozen = true` as `bukalaris_owner` before starting if any legacy platform-held funds exist).
+1. Keep the web application and the worker stopped until step 3 has exited 0: before the replay the storefront and Seller Admin serve the erased buyer data again, and the worker can send mails that were pending in the dump for orders redacted after it. From then until step 4 is done, keep them stopped or run them with billing and provider-write jobs frozen. `billing_control.jobs_frozen` (T-50) freezes subscription billing; for legacy `platform_held` stores only, `payout_control.frozen` (T-37, `/admin/payouts`) freezes legacy payouts, refunds and COD batch apply (a restored dump normally carries `frozen = false`; set `frozen = true` as `bukalaris_owner` before starting if any legacy platform-held funds exist).
 2. Check isolation on the restored database: grants per role and policies against
    the registry (`scripts/db-restore-rehearsal.sh` / `scripts/_registry.sh`). The roles must exist before the
    restore.
-3. Replay the erasure and restriction records newer than the dump:
-   `order_redaction` replay is not automated yet (T-43), buyer erasure, click
-   purges and tax crypto-erasure follow PRIV-4.
+3. Replay the erasures before anything reads the restored data:
+   `node packages/db/src/erasure-replay.ts --restored <restored db> --source <old db>`
+   with `PLATFORM_DATABASE_URL` of that cluster in the environment (no
+   `database` parameter in it). The old database holds the order redactions and
+   session erasures made after the dump and is only read; the restored one is
+   the only one written. When the old one is lost, run
+   `node packages/db/src/erasure-replay.ts --restored <restored db> --source-lost`
+   only after the owner accepted that loss (owner decision under "Restore
+   rehearsal"). Positional arguments are refused (exit 2). The run must exit 0
+   and show `erasure_replayed=N expected=N` with equal numbers and
+   `mismatches=0`. A mismatch writes nothing: the old database is not the
+   restored dump's source, the two names are swapped, or the restored database
+   was written to after the restore (then go back to step 1). A failed check
+   (exit 1 with `erasure: order …` or `erasure: checkout session …` lines)
+   leaves the batches already applied in place: fix the cause and run the same
+   command again. Buyer erasure, click purges and tax crypto-erasure have no
+   records yet and follow PRIV-4 once they exist.
 4. Reconcile against bank and provider evidence: every `requested`, `processing`
    and `paid` payout (seller and affiliate), subscription invoice and refund. A
    payout that shows `requested` but was already transferred is marked from the

@@ -89,7 +89,7 @@ retention periods (Q-11) and when a request is honoured.
 | Voucher buyer usage | `discount_buyer_usage.phone_fingerprint` | per-buyer voucher cap (T-46): `<key_id>.<HMAC-SHA256>` of the canonical phone under `KEYRING_BUYER_FINGERPRINT`, purpose `promotion.buyer_usage` | seller never reads it (the store sees only the voucher's total `used_count`) | with the voucher row (no purge class: an expired voucher keeps its counters so a code cannot be reused) | not touched by seller redaction; it is a keyed fingerprint, never the number, and cannot be reversed without the key ring |
 | Status note | `order_status_history.note` | tracking number / seller reason | Seller order detail | indefinite | not touched — free text; sellers must not type buyer data into reasons |
 | Stock reason | `stock_adjustment.reason` | restock/adjustment reason (`… #<order>: <reason>`) | Seller inventory | indefinite | not touched — same rule |
-| Audit reason | `audit_log.reason` | redaction/export audit (`privacy.redact`, `privacy.export`) | Owner console | indefinite | holds order ids, counts and a hashed lookup key only; never the raw phone/e-mail |
+| Audit reason | `audit_log.reason` | redaction/export audit (`privacy.redact`, `privacy.redact_sessions`, `privacy.export`; `privacy.redact_replay` after a restore, T-33, D-52) | Owner console | indefinite | holds order ids, internal checkout-session ids, counts and a hashed lookup key only; never the raw phone/e-mail |
 | Seller account e-mail | `user.email`, `user.email_verified` | seller/operator sign-in | Seller members, Owner console | account lifetime | seller data, outside buyer redaction |
 | Seller session IP/UA | `session.ip_address`, `session.user_agent` | Better Auth sessions | account security page | session lifetime | seller data |
 | Store WhatsApp | `store.whatsapp` | storefront contact | storefront | store lifetime | seller data |
@@ -127,8 +127,19 @@ app role. Orders not yet completed/cancelled are refused unless the owner
 confirms an override with a reason. Exports (`/seller/privacy/export`) are
 generated on request, downloaded with `Content-Disposition: attachment` and
 `Cache-Control: no-store`, never stored, and audited as `privacy.export` with a
-hashed key. Backups taken before a redaction still contain the data: a restore
-must re-apply `order_redaction` (PRIV-4), which is not automated yet.
+hashed key. A buyer who never ordered is erased from the checkout sessions
+alone (`redactCheckoutSessions`), audited as `privacy.redact_sessions` with the
+same hashed key. Backups taken before an erasure still contain the data: a
+restore must re-apply every erasure (PRIV-4). `packages/db/src/erasure-replay.ts`
+does this with the redaction's own code for order redactions, session erasures
+(matched again by the hashed key) and the checkout sessions the source holds
+empty, refuses a source that does not match the restored copy or is older
+than it (the two databases swapped), and
+`scripts/db-restore-rehearsal.sh` runs and verifies it (T-33, D-52). Erasures
+made after the restored dump exist only in the source database; when that
+database is lost the run fails unless the loss is acknowledged, and where such
+erasures should live instead is an open owner decision (T-33, `docs/RUNBOOK.md`
+"Restore rehearsal").
 
 ## PRIV-2 — Buyer and affiliate boundary
 
