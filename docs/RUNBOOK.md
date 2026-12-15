@@ -284,7 +284,9 @@ minutes, or accepting the window.
 The secret is the base of every auth secret: the one-host `local` surface uses it
 directly, and the Owner, Seller, Affiliate and Buyer surfaces derive theirs from it
 unless `AUTH_SECRET_<SURFACE>` is set (`surfaceSecret` in `apps/web/src/lib/auth.ts`);
-cart and checkout CSRF tokens are keyed with it directly (`apps/web/src/lib/auth-csrf.ts`).
+cart and checkout CSRF tokens are keyed with it directly (`apps/web/src/lib/auth-csrf.ts`), and
+the `?error=` notice key is derived from it (`apps/web/src/lib/notice-token.mts`, D-53: notices in flight show the fixed line;
+a web server without it, or with fewer than 32 characters, refuses to serve: `apps/web/src/instrumentation.ts`).
 Rotating it signs out every session on the surfaces whose secret comes from it and
 invalidates every rendered form token (the user reloads the page). Passwords are
 hashed separately and are not affected, but stored data does depend on it:

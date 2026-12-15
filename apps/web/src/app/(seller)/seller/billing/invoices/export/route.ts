@@ -2,6 +2,7 @@ import { sellerScope } from "@/lib/context";
 import { DomainError, exportSellerInvoices } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
+import { withError } from "@/lib/errors";
 
 // HTTP-29 (T-71 slice 2, TX-P3): the store's own subscription invoices as a CSV download, generated per request and audited by the service
 // (`billing.invoices.export`). A refused range goes back to the SC-31 form with the reason. Only the seller's own request runs it: a navigation
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
     if (!(err instanceof DomainError)) throw err;
     refused = err;
   }
-  redirect(`/seller/billing/export?${new URLSearchParams({ error: refused.message, from, to })}`); // outside the try: redirect throws
+  redirect(withError(`/seller/billing/export?${new URLSearchParams({ from, to })}`, refused.message)); // outside the try: redirect throws; sealed (D-53)
 }
 
 /** Next would answer HEAD with the GET handler: a link checker or download manager must not run (and audit) an export. */

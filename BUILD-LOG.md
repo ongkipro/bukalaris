@@ -1218,6 +1218,59 @@ dummy content.
   - the five-column invitations table: `accounts.spec` "revoke button inside the viewport" (received 805.875, limit 320).
 - Note: the first version of the 320 px check read `boundingBox()` right after `goto` and got null, because React reveals the streamed rows after the load event. It now waits for the first select to be visible and counts the selects first, so an empty page cannot pass.
 
+## Sealed `?error=` notices (task/notice-signed-error, 2026-12-15, D-53, SEC-29)
+
+- What changed:
+  - `withError` seals the message (`apps/web/src/lib/notice-token.mts`: `v1.<base64url message>.<base-36 expiry>.<HMAC-SHA256>`, key derived from `BETTER_AUTH_SECRET` with the label `bukalaris-notice`, 30 minutes, 500 code points).
+  - `Notice` and the landing renderer show the message only while the seal holds. Any other value shows "Permintaan tidak dapat diproses. Ulangi langkah terakhir.".
+  - Page-composed text uses the new `Notice alert` (seller dashboard range error).
+  - Three handlers built `?error=` themselves, so their messages would have shown only the fixed line: the invitation accept, the catalog-attribute save (`t44.spec` asserts its GTIN message) and the invoice export (from main; its page now composes its text with `Notice alert` over `readNotice`). All three now go through `withError`, and a scan test in `notice-token.test.ts` refuses a new one.
+  - 64 pages rendered `?error=` as given. A crafted link ("Akun Anda diblokir, hubungi 0812…") could make a trusted page say anything in its alert box.
+- Commands:
+  - `pnpm --filter web typecheck`, `pnpm --filter web lint`, `tsc --noEmit` (db), `pnpm map:check`, `python3 docs/check-spec.py`: clean.
+  - Vitest `notice-token`: 15/15.
+  - `pnpm build`: ok.
+  - Playwright `security-headers`, `ui`, `privacy`, `t63`, `t46`, `accounts` (mobile-320 and desktop): 45 passed, 4 failed, 1 skipped, under machine load 13 on 8 cores.
+    - Two failures were the new crafted-link test: `getByRole("alert")` also matched Next's empty route announcer. It now uses `p[role="alert"]`.
+    - Two were mobile-320 timeouts: the t63 suspend click had not navigated in 5 s; the ui.spec logs heading was still on its route skeleton. Neither involves a notice.
+  - `host-mode`: 50/50.
+  - After merging main (T-116, T-71) and sealing the three handlers, at load 2.7:
+    - Vitest `notice-token`: 16/16. `pnpm build`: ok.
+    - Playwright `security-headers`, `t63`, `ui`, `t50`, `accounts`, `t44` (mobile-320 and desktop): 49 passed, 1 skipped, and `t44` failed on both at its feed step. The feeds list only products with a cover image, and `content.spec`, which uploads that image, was not in the run (now noted in `t44.spec`). `content` + `t44`: 8/8.
+    - `host-mode`: 50/50.
+- Mutation checks (each failed a named test, then restored):
+  - the MAC not compared ("refuses a crafted message, an altered message, a moved expiry and another key");
+  - the expiry not checked ("expires after its TTL");
+  - `Notice` showing a raw string again (`security-headers` "a crafted ?error= link shows the generic notice");
+  - a handler writing `?error=` itself again (the catalog-attribute save): "every redirect writes its ?error= through withError".
+- Review round (independent security review of this change; fixes on top of `fe13fae`, uncommitted):
+  - P1: `e2e/auth-csrf.spec.ts` (T82 rendered checkout form) looked for "Sesi formulir berubah" in the redirect URL, where it is now base64url inside the seal, so its four assertions that expect a CSRF refusal could not pass. It now decodes the seal's message part (encoded, not encrypted). No other spec reads message text from a URL or a `location` header.
+  - P2: a seller's own text could be sealed. The two `placeOrder` refusals named the product title (up to 200 characters) and the variant title, and a seal is not bound to its page or host. They now say "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang Anda." and "Stok salah satu produk di keranjang tidak cukup. Periksa jumlahnya di keranjang."; `test/checkout.test.ts` pins both (one new test). No test asserted the old texts.
+    - The other 86 interpolations in `DomainError`/`JobManageError` messages (39 files) are numbers, enum and status labels, fixed labels, capability and provider names checked against their enums, validated courier labels, or a courier parcel id matching `[A-Za-z0-9_-]{1,64}`. `jobs/manage.ts:139` (`input.name`), `reviewAffiliate` and the bootstrap CLI's `email` have no web caller. The web layer passes `userError(err)`, a caught `DomainError` (invoice export), fixed literals or the CSRF refusal to `withError`. The Zod messages reachable through `userError` are fixed: the one default that carries input (unrecognized keys) needs browser-chosen keys, and the redirecting actions build fixed ones.
+    - Per-line display (no UI built): the cart marks a tracked line whose quantity exceeds its stock ("Stok tersisa N; jumlah akan ditolak saat checkout."). Neither the cart (`getCart` does not read `product.status`) nor the checkout summary marks a product that is no longer sold, and the checkout page shows no per-line stock.
+  - P2: `/admin/billing` and `/admin/billing/invoices/[id]` rendered `?requested=` as given, and `?invoice=` went unchecked into a relative link. `?requested=` now shows only as digits (`/^\d{1,15}$/`, as `?approval=` on the providers page) and `?invoice=` only as a UUID (invoice ids are UUIDs, so a digits rule would hide every real note); anything else shows nothing. `e2e/t50.spec.ts` "Owner console" asserts that a crafted text shows on neither page and that `?requested=42` still shows its note. No other page renders a query value as text; the remaining uses are filter-field defaults.
+  - P3: the writer scan (`test/notice-token.test.ts`) missed the pre-change `withError` shape, concatenation, `URLSearchParams` pairs, `` .set(`error`, …) `` and `.mts`/`.mjs`/`.js` files. It now drops `/* */` blocks (not a `/*` inside a string) and lines starting with `//` or `*`, then flags `error=` not followed by `{` outside `lib/notice-token.mts`, `.set(`/`.append(` of `error` with any quote, and a `URLSearchParams(` whose argument names `error`, in every `/\.(m?[jt]sx?)$/` file. Eight writer shapes and five non-writers test the scan itself, and it asserts that it read `lib/errors.ts` and `lib/notice-token.mts`.
+  - P3: `e2e/host-mode.spec.ts` checked only that the landing refusal was not the fixed line, so a raw `v1.…` token on screen passed. It now asserts the exact "Sesi formulir berubah. Muat ulang halaman, lalu coba lagi." (`refuse()` in `lib/auth-csrf.ts`, the first step of `orderFromLanding`).
+  - P3: without a key base every `?error=` page was a 500. `instrumentation.ts` now calls `noticeKey(process.env)` next to the `ORDER_LINK_SECRET` check, in every environment, so the server refuses to serve. Without the base, auth already fell back to Better Auth's default secret and the cart CSRF key to an empty string. RUNBOOK "Rotating `BETTER_AUTH_SECRET`" says so.
+  - P3: `withError` put `?error=` inside the fragment of a path with `#`. `noticeHref` (`notice-token.mts`) splits at the first `#` and puts the query before it, and `withError` calls it. A unit test covers no query, a query, a fragment, both, and a `?` inside the fragment.
+  - Docs: D-53 items 2 and 3 and "Revisit when" (the known limit, its upgrade path, the open item below); SEC-29 items 1 to 3; RUNBOOK; the T-29 follow-up line.
+  - Commands (one `heavy-run --lock bukalaris-env` batch; the static checks outside it):
+    - `pnpm --filter web typecheck`, `pnpm --filter web lint`, db `tsc --noEmit`, `pnpm map:check`, `python3 docs/check-spec.py`: clean.
+    - Vitest `notice-token` and `checkout`: 40/40 (30 and 10).
+    - `pnpm build`: ok (a mutated build for the two e2e mutations, then the final build).
+    - Playwright `auth-csrf`, `security-headers`, `t50`, `content`, `t44` (mobile-320 and desktop): 47 passed.
+    - `host-mode`: 50/50.
+    - Boot check, standalone server: with `BETTER_AUTH_SECRET` unset or 20 characters, `/api/health` and `/login` answer 500 and the log names "Notice signing key is not configured"; with it set, 200 and 200.
+  - Mutation checks (each failed the named test; the file was then restored and compared with `cmp`):
+    - `noticeHref` ignoring `#` (the pre-review composition): "puts the notice in the query before a #fragment, after an existing query" (received `/a#order?error=…`);
+    - the pre-change `withError` shape inlined in the catalog-attribute save: "every redirect writes its ?error= through withError" (the pre-review scan flagged nothing);
+    - the invoice export redirect writing `URLSearchParams([["error", …]])`: the same test (pre-review scan: nothing);
+    - a new `.mjs` file writing `"/login?error=" + …`: the same test, naming the file (pre-review scan: nothing, it read only `.ts`/`.tsx`);
+    - the seller's title back in the refusal: "refuses a line whose product is no longer sold, without naming the seller's title (D-53)";
+    - `/admin/billing` echoing `?requested=` as given: `t50.spec` "Owner console" (`billing-requested` count 1, expected 0);
+    - the landing page showing the raw seal of a valid notice: `host-mode.spec` "T82 configured store-host landing original action refuses a forged token …" (received the `v1.…` token, which the previous assertion accepted).
+  - Open: the affiliate verify page shows the applicant's chosen `displayName` (at most 80 characters) to whoever opens the e-mailed link (`apps/web/src/app/(affiliate-portal)/affiliate/apply/verify/[token]/page.tsx:31`), and the verification e-mail greets with it (`startAffiliateSignup`), at an address the applicant chooses. The cart and checkout do not mark a product that is no longer sold. A fixed message can still be moved to another page or host (D-53 "Revisit when").
+
 ## T-33 erasure replay in the restore rehearsal (task/t33-erasure-replay, 2026-12-15)
 
 - Changed: `scrubOrders` extracted from `redactRows` (`packages/db/src/seller/commerce/privacy.ts`): the overwrite half, now shared by the redaction and the restore replay; the order overwrite skips rows already redacted, so a second run counts zero and leaves `updated_at`. New `redactionRecords`, `replayRedactions` (per original batch: the overwrite, the records the dump lacks copied verbatim with their microsecond timestamp, one `privacy.redact_replay` audit row as `system:restore` when anything changed) and `verifyRedactions` (the record is present and a rolled-back second run of the overwrite changes nothing). New entry `packages/db/src/erasure-replay.ts` (ARCH-5 JOB-39): `bukalaris_platform` through `PLATFORM_DATABASE_URL` with the database name replaced, SEC-25 proof for both pools, records of the source and the restored copy; prints `erasure_replayed=N expected=N written=W orders_absent=A source=S`, exit 1 when N differ. `scripts/db-restore-rehearsal.sh` runs it right after `pg_restore` (before the counts, so a source whose only later writes are redactions compares equal), adds `erasure_replayed=N/N` to the summary, fails on a difference or a missing result, and warns when the source database is gone. No migration, table, SECURITY DEFINER function or registry change: the platform role already holds every privilege of the redaction path.
