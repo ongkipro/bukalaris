@@ -1466,3 +1466,25 @@ Store-wide newest, page 2 (the home):
   - L1, the layout without metadata: the metadata test, title "Bukalaris" (`t4-storefront-pages.spec.ts:197`).
   - L2, an empty description falls back to the inherited one: the metadata test, one description tag (`:198`).
 - Open: the pager border (`buttonVariants()`, global fix; fixed on `main` by PR #61, merged into this branch). `purchase`, `privacy`, `checkout2` and `signals` click a seeded product on the seed store's home, which is now newest first: "Kaos Katun Basic" stays on page one while `toko-a` has at most 23 newer active products (the seeded "Totebag Kanvas" is one), "Kopi Arabika 250g" while `toko-b` has at most 23; a grep finds about eight product creations a project in specs that sign in to the seed stores, and the full Playwright suite was not run. A same-slug cursor from another store is read as a position in this store's list (unsigned by design). Still pre-existing: the store home has no title; the promo discounted-products query has no `ORDER BY`. Not run: full Vitest, full Playwright, `pnpm verify:docker`.
+
+## 2026-12-16 — T-10 theme preview before saving (D-56, branch `task/t10-theme-preview`)
+
+- Built: `/seller/settings/preview?theme=responsive|mobile` (ARCH-5 SC-35), owner only (`settings.manage`), the store's real home in the chosen theme, `inert` frame (no links, search, cart or checkout), `noindex, nofollow`. `/seller/settings` links to it (owner only). Store comes from the seller session; the public storefront reads no preview input.
+- Refactor so the preview does not fork the shell: `(shop)/_components/shell.tsx` (`ShellHeader`, `ShellFooter`) and `home-view.tsx` (`HomeView`) now serve the layout, the home page and the preview. No change in storefront output (t4-storefront-pages, content, theme-mobile specs green).
+- Commands (heavy-run, lock `bukalaris-env`, one script):
+  - `pnpm build`: exit 0 (before the specs, and again after the mutation checks).
+  - Playwright `t10-theme-preview|t4-storefront-pages|content.spec|theme-mobile`, mobile-320 + desktop: 34 passed. After the mutations, the new spec alone on both projects: exit 0.
+  - Cheap checks: `pnpm --filter web typecheck`, `lint`, `pnpm map:check`, `python3 docs/check-spec.py`.
+- Mutation checks (each applied, built, new spec run on desktop, restored byte-identical):
+
+| # | Mutation | Failing test |
+|---|---|---|
+| M1 | owner check removed (`if (false)`) | "preview is for the owner of the store only" (staff saw the frame) |
+| M2 | shop layout takes its theme from an `x-theme` header | "the public storefront ignores every preview input; saving still changes the theme" |
+| M3 | `?theme=` ignored, saved theme always drawn | "owner previews both themes…" and the public-storefront test (its preview step) |
+| M4 | `inert` removed from the frame | "owner previews both themes…" (`inert` property) |
+| M5 | `robots` index true | "owner previews both themes…" (meta robots `noindex`) |
+
+  Not mutation-checked: a query parameter on the public page (a layout cannot read `searchParams`, so there is nothing to mutate there; the negative test still sends five query forms) and the signed-out redirect (seller layout, shared with every page).
+- Screenshots: `docs/evidence/m1/{mobile-320,desktop}-t10-preview-{mobile,responsive}.png`. At 320 px the Mobile preview shows the store's own two products in a two-column grid inside the frame, no horizontal scroll; at 1440 px the Responsif preview shows the wide header with search, collection chips, the grid and footer.
+- Open: previews saved name and description only, home only (D-56 item 6); ARCH-5 ID SC-35 was picked as the next free one, rename if the docs checkpoint takes it.

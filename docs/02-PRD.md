@@ -218,7 +218,7 @@ Phase naming: "Phase 1" in this section is the seller-commerce foundation. "Phas
   the same published catalog and buyer commerce capabilities; switching themes
   does not change store data or the platform-controlled checkout contract.
 - Constraints: UI-1, UI-3, UI-4, UI-5, UX-3, NFR-3.
-- Evidence: Implemented by T-24 (`responsive` default and `mobile` themes via container queries; no horizontal overflow at 320px asserted in `e2e/content.spec.ts`). Open (T-10): keyboard-path evidence inside the themes, a 480px viewport fixture and theme preview before publish.
+- Evidence: Implemented by T-24 (`responsive` default and `mobile` themes via container queries; no horizontal overflow at 320px asserted in `e2e/content.spec.ts`). Open (T-10): keyboard-path evidence inside the themes. Since built: a 480 px viewport project (`mobile-480`, 2026-12-14) and the theme preview before publish (D-56, 2026-12-16).
 - Change history: 2026-09-18 — accepted two built-in themes and responsive default;
   this decision does not approve application implementation.
 
