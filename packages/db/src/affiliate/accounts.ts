@@ -10,7 +10,8 @@ import { account, auditLog, user, verification } from "../schema.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { withAffiliate } from "../platform/tenant.ts";
 import { normalizeAffiliateCode } from "./code.ts";
-import { affiliate, affiliateCode, affiliateLink, AFFILIATE_STATUSES, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
+import { lockStoreEligibility } from "./referral.ts";
+import { affiliate, affiliateCode, affiliateLink, affiliateMembership, AFFILIATE_STATUSES, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
 import { AFFILIATE_VERIFY_TTL_MS, RL_AFF_SIGNUP } from "./settings.ts";
 
 // Platform affiliate identity (T-52 slice 1; IAM-13, ADR-0009 section 1 and 3): a separate account type, never a seller membership and never owned by a store.
@@ -51,6 +52,18 @@ export async function reviewAffiliate(op: OperatorScope, input: { affiliateId: n
     const [row] = await tx.select({ userId: affiliate.userId, status: affiliate.status }).from(affiliate).where(eq(affiliate.id, input.affiliateId));
     if (!row) throw new DomainError("not_found", "Afiliasi tidak ditemukan.");
     await requireNonStaffTarget(tx, row.userId);
+    if (input.to === "active") {
+      // D-50: an account made active (approved or reactivated) can win an order that is between its attribution plan and record in any store
+      // where it is a member; wait for those orders first, store by store in ascending order (the single-store writers cannot deadlock with it).
+      const stores = await tx
+        .selectDistinct({ storeId: affiliateMembership.storeId })
+        .from(affiliateMembership)
+        .where(eq(affiliateMembership.affiliateId, input.affiliateId))
+        .orderBy(asc(affiliateMembership.storeId));
+      // lazy: each wait is bounded by 5 s, so N stores can hold the orders of the stores already taken for up to N × 5 s; one statement under
+      // statement_timeout if affiliates come to belong to many stores (D-50).
+      for (const s of stores) await lockStoreEligibility(tx, s.storeId);
+    }
     try {
       await tx.update(affiliate).set({ status: input.to, statusReason: reason || null, reviewedBy: op.userId, reviewedAt: new Date() }).where(eq(affiliate.id, input.affiliateId));
     } catch (err) {
