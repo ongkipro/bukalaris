@@ -5,7 +5,7 @@ import { consumeSellerStepUp } from "../ledger/stepup.ts";
 import { cutoverError } from "../ledger/boundary.ts";
 import { dbMailer } from "../platform/accounts.ts";
 import { surfaceOriginsAreLoopback } from "../platform/mail-transport.ts";
-import { DomainError, requireCap, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
+import { DomainError, requireCap, requireRead, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { assertSellerTermsAccepted } from "../platform/terms.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 import { auditLog, membership, storePickupArea, user } from "../schema.ts";
@@ -237,7 +237,7 @@ export async function storeReadiness(scope: ReadScope) {
 
 /** The seller screen (owner only): both accounts, the AutoLaris readiness inputs and readiness. Never a key, an envelope or a fingerprint. */
 export async function sellerProviderAccounts(scope: SellerScope) {
-  requireCap(scope, "integrations.manage");
+  requireRead(scope, "integrations.manage");
   return inStore(scope, async ({ exec }) => {
     const [ship, pay, [pickup], dedicated] = await Promise.all([readAccount(exec, scope.storeId, "mengantar"), readAccount(exec, scope.storeId, "autolaris"), exec.select({ storeId: storePickupArea.storeId }).from(storePickupArea).where(eq(storePickupArea.storeId, scope.storeId)), readDedicated(exec, scope.storeId)]);
     const details: PaymentAccountDetails | null = pay ? { originAreaId: pay.originAreaId ?? null, destinationAreaId: pay.destinationAreaId ?? null, shipperEmail: pay.shipperEmail ?? null, senderAddress: pay.senderAddress ?? null, paymentOnlyConfirmedAt: pay.paymentOnlyConfirmedAt ?? null } : null;
@@ -343,6 +343,8 @@ export async function saveProviderKey(scope: SellerScope, raw: unknown): Promise
 
 /** Remove the key (an explicit action, never an empty field): step-up consumed, audited, every owner told. The row stays for history. */
 export async function removeProviderKey(scope: SellerScope, raw: unknown): Promise<ProviderAccountView> {
+  // Not a read-only clean-up (D-49 item 3): removing the key stops checkout and payments for the store, and while unpaid it could not be
+  // added back; a leaked key is revoked at the provider, and Bukalaris never shows it.
   requireCap(scope, "integrations.manage");
   const { provider, proofId } = removeInput.parse(raw);
   return withStore(scope.exec, scope.storeId, async (tx) => {
