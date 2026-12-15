@@ -5,7 +5,7 @@
 import { eq } from "drizzle-orm";
 import { digitalPrepaidReady, physicalActivationAllowed, storeMoneyMode, type MoneyMode } from "../ledger/boundary.ts";
 import { sellerTermsStatus } from "../platform/terms.ts";
-import { requireCap, type SellerScope } from "../platform/scoped.ts";
+import { requireRead, type SellerScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
 import { store } from "../schema.ts";
 import { shippingSync } from "../shipping/sync.ts";
@@ -79,7 +79,7 @@ export function setupChecklist(input: SetupChecklistInput): SetupChecklist {
 
 /** SC-01 "Persiapan toko" (owner only): the checklist of one store. Never a key, a hint, a fingerprint or a webhook secret. Needs `integrations.manage` (and `shipping.manage`, read through `shippingSync`). */
 export async function sellerSetupChecklist(scope: SellerScope): Promise<SetupChecklist> {
-  requireCap(scope, "integrations.manage");
+  requireRead(scope, "integrations.manage"); // D-49: a read (the dashboard still hides the card while billing is read-only)
   const [accounts, sync, terms, [s], moneyMode] = await Promise.all([
     sellerProviderAccounts(scope),
     shippingSync(scope),
