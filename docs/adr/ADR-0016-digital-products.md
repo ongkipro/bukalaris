@@ -1,6 +1,6 @@
 ## ADR-0016: Digital products beside physical products — prepaid only, no shipment, access links granted on payment
 
-- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-30; accepted as a decision, not implementation evidence). Nothing is implemented: every product is physical today (`variant.weight_grams` is mandatory, every order has a shipping address and courier).
+- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-30; accepted as a decision, not implementation evidence). Implemented locally on `main` (T-102..T-117, `PRODUCT_KINDS` physical and digital in `packages/db/src/schema.ts`); nothing deployed.
 - **Date:** 2026-11-14
 - **Author:** Architecture + product planning
 - **Deciders:** Paduka Ongki (product owner)

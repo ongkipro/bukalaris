@@ -1,6 +1,6 @@
 ## ADR-0013: Seller-owned Mengantar and AutoLaris accounts — the seller's money never passes through Bukalaris
 
-- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-27; accepted as a decision, not implementation evidence). Nothing is implemented: the code still runs the platform-managed model of ADR-0006/ADR-0007 on fake adapters.
+- **Status:** Accepted (owner, 2026-11-14, DECISIONS D-27; accepted as a decision, not implementation evidence). Implemented locally on `main` (T-102..T-117) on fake adapters; nothing deployed.
 - **Date:** 2026-11-14
 - **Author:** Architecture + finance planning
 - **Deciders:** Paduka Ongki (product + finance owner)

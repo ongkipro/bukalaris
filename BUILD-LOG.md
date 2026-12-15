@@ -1467,6 +1467,79 @@ Store-wide newest, page 2 (the home):
   - L2, an empty description falls back to the inherited one: the metadata test, one description tag (`:198`).
 - Open: the pager border (`buttonVariants()`, global fix; fixed on `main` by PR #61, merged into this branch). `purchase`, `privacy`, `checkout2` and `signals` click a seeded product on the seed store's home, which is now newest first: "Kaos Katun Basic" stays on page one while `toko-a` has at most 23 newer active products (the seeded "Totebag Kanvas" is one), "Kopi Arabika 250g" while `toko-b` has at most 23; a grep finds about eight product creations a project in specs that sign in to the seed stores, and the full Playwright suite was not run. A same-slug cursor from another store is read as a position in this store's list (unsigned by design). Still pre-existing: the store home has no title; the promo discounted-products query has no `ORDER BY`. Not run: full Vitest, full Playwright, `pnpm verify:docker`.
 
+## Stale documentation lines corrected (task/checkpoint-2026-12-16, 2026-12-16)
+
+Docs only; nothing built or tested. Each line below was checked against the code or test it cites on this branch before the edit. Line numbers are those of the files after the edit.
+
+- `docs/TASKS.md:21` (index, T-44): "Planned product work ... T-44 (taxonomy)" -> removed; T-44 is Done locally 2026-12-14 (`TASKS.md` T-44 Status, migration `0033_t44_product_taxonomy.sql`).
+- `docs/TASKS.md:55` (T-3 Still open): CMS page revisions/preview on SC-07/SC-08, `SA-27`, `SC-30`, `SA-13` and `SC-31` listed as open -> removed or reworded: SC-07/SC-08 closed by D-48 (T-3 "Closed 2026-12-15" bullet), `SC-30` built by T-110 and `SC-31` seller half built by T-71 slice 2 (ARCH-5 rows in `docs/04-SYSTEM-ARCHITECTURE.md`), `SA-13` retired (D-29), `SA-27` has no route and no data for `seller_owned` (`17-UX...` direction change D-27). The nav ceiling reference now points to `storeShell` at `(storefront)/s/[store]/(shop)/_lib.ts:7`.
+- `docs/TASKS.md:121` (T-10): "Still open: 480px Playwright project, `mobile`-theme checkout run, enum alignment" -> only SC-10 preview and UI-5 sign-off remain; evidence: `apps/web/playwright.config.ts` project `mobile-480`, `apps/web/e2e/theme-mobile.spec.ts`, no `mobile-480` left in `docs/openapi.yaml`, follow-up at `:122`.
+- `docs/TASKS.md:221` (T-16): "Still open: rate limiting, Idempotency-Key, cursor pagination" -> only the remaining proposed endpoints; evidence: `packages/db/src/storefront/idempotency.ts` (`RL_STOREFRONT_API`), migration `0031` (`storefront_idempotency`), `listPublishedProductPage` in `packages/db/src/storefront/content.ts`, follow-ups `:222-223` (D-41, D-47).
+- `docs/TASKS.md:252` (T-19): "Still open: rate limiting and Idempotency-Key on createCheckoutHandoff" -> rate limiting built, replay decided against (D-41 item 2); evidence: `packages/db/src/storefront/idempotency.ts`, follow-up `:253`.
+- `docs/TASKS.md:894` (T-49 DEFERRED): "QR image rendering" -> built (T-78); evidence: `apps/web/src/components/qris-code.tsx`, T-78 "Done locally 2026-12-13".
+- `docs/TASKS.md:1125` (T-63 DEFERRED): "SA-17 store ledger statement and SA-53 (T-37 finish)" -> built since, and no data for `seller_owned` (D-27); evidence: `(operator)/admin/stores/[id]/ledger/page.tsx`, `(operator)/admin/money/cod-reconciliation/page.tsx`, `console-routes.ts:24-25`.
+- `docs/TASKS.md:1188` (T-71 Status): "Planned" -> "Partial (slice 2 seller half delivered locally 2026-12-15 ...; Owner register and slice 1 open)"; evidence: `packages/db/src/billing/export.ts`, the follow-up at `:1200`, T-50 line `:951`.
+- `docs/TASKS.md:1267` (T-70 Not done): "no automated pre-activation check ... (OPEN)" -> closed 2026-12-14 by CHECK `store_slug_not_reserved_chk` (`packages/db/drizzle/0030_t50_t70_review.sql`); "session-bound CSRF tokens not done" -> built since by T-82 (`apps/web/src/lib/auth-csrf.ts`, T-82 Done locally 2026-11-05).
+- `docs/TASKS.md:1291` (T-74 DEFERRED): "the access-event class (T-62)" -> purge built; evidence: `retention_purge_access_event` and `retention.access_event` in `packages/db/src/ops/jobs/retention.ts`.
+- `docs/17-UX-FLOWS-SCREEN-CONTRACTS.md:179`: "Not yet: QRIS image (T-78), live AutoLaris" -> "Not yet: live AutoLaris transport"; evidence: T-78 Done, `qris-code.tsx`.
+- `docs/17-UX-FLOWS-SCREEN-CONTRACTS.md:924` and `docs/04-SYSTEM-ARCHITECTURE.md:592` (SA-27): "P1 (T-37, T-49)" / "Planned (P1)" -> "Retired for `seller_owned` (D-27, D-32 item 6)", with "no route built, legacy `platform_held` only" in 04 as its direction change at `04:574` says (the map check accepts only Implemented, Planned, Pending or Retired); evidence: no `/admin/money/reconciliation` route in `(operator)/admin/money/` or `console-routes.ts`, `17-UX...:894`.
+- `docs/RUNBOOK.md:495-499` (restore checklist box): "replaying `order_redaction` after a restore is not automated yet (T-43)" -> the rehearsal replays and prints `erasure_replayed=N expected=N`; evidence: `packages/db/src/erasure-replay.ts`, `scripts/db-restore-rehearsal.sh:46,68`, `RUNBOOK.md` rehearsal section.
+- `docs/DEPLOY-COOLIFY.md:83` and `:196-208`: "`integration_tokens` has its own ring (implemented across T-48 ...)" and "the planned key ring (T-48)" -> rings exist for `shipping_credentials`, `payment_credentials`, `tax_identity`; `integration_tokens` is still the single `INTEGRATION_TOKEN_KEY` with a `v1.<iv>.<ct>.<tag>` envelope and no key id (`packages/db/src/storefront/signals.ts:54-67`), ring is open work under SEC-22 (no task yet), nothing described as built.
+- `docs/adr/ADR-0013-...:3`, `ADR-0014-...:3`, `ADR-0016-...:3`: "Nothing is implemented / one root domain / every product is physical" -> "Implemented locally on `main` (T-102..T-117); nothing deployed"; evidence: `packages/db/src/payments/provider-accounts.ts`, `hostRootsFromEnv` in `packages/db/src/platform/host.ts`, `PRODUCT_KINDS` in `packages/db/src/schema.ts:177`.
+- `docs/15-DELIVERY-MIGRATIONS.md:74-75`: "planned scenarios, bind them in T-18" -> names the commands that run them; evidence: root `package.json` scripts (`test`, `e2e`, `verify`, `verify:docker`, `verify:ledger`, `db:restore-rehearsal`), `.github/workflows/ci.yml`.
+- `docs/README.md:154-156`: staged-pack promotion paragraph deleted; the repository owns the docs (`AGENTS.md`, README status line).
+- `docs/tracks/t104-provider-accounts.md:85` and `docs/tracks/t106-autolaris-seller-key.md:150`: open points get a "Closed:" note; evidence: `PAYMENT_CREDENTIAL_RESEAL` in `packages/db/src/payments/jobs.ts:26`, SA-35 page `(operator)/admin/settings/providers/page.tsx` (PR #40).
+
+Left unchanged:
+
+- `STATUS.md` (S1, S2): owner is rewriting it.
+- Rows about PR #62 and image variants (D-51, D-54): not merged.
+- `docs/TASKS.md:46` and `:111` isolation registry counts (131 tables / 96 definer functions): confirming the number needs an import of `ISOLATION_REGISTRY` and `DEFINER_FUNCTIONS`, which this docs-only run did not do.
+- `docs/tracks/t116-seller-terms.md:55` first bullet: still true until a review is recorded, and the second bullet already records that the SA-34 form is built.
+- `docs/README.md:118` count line (126 tasks, dated 2026-12-01): a recount was not part of the evidence checked.
+- `docs/DEPLOY-COOLIFY.md:127` (`KEYRING_INTEGRATION_TOKENS` "Optional ring form of `INTEGRATION_TOKEN_KEY`") and `docs/TASKS.md:621` (T-38 "new envelopes carry a `key_id`"): the same stale claim as the key ring row, not listed in it. Corrected after the agent run: the variable is read only as a collision check (`packages/db/src/shipping/credentials.ts:28`), and `sealToken` (`packages/db/src/storefront/signals.ts`) writes `v1` envelopes under the single `INTEGRATION_TOKEN_KEY` with no key id. The DEPLOY-COOLIFY row now says so; the TASKS line keeps its history and gains a dated correction.
+
+## Dependency security overrides (task/checkpoint-2026-12-16, 2026-12-16)
+
+- `pnpm audit` on `main` (ec626ee) reported 1 critical, 9 high, 17 moderate and 3 low. `pnpm audit --prod` reported 1 moderate and no high or critical.
+- Every critical and high finding was in development tooling:
+  - `cross-spawn` 7.0.6 under `eslint-config-next`, rated critical and high;
+  - `body-parser` 2.3.0, `systeminformation` 5.33.15, `undici` 7.30.0 and `zod` 4.6.5, under the `shadcn` CLI and `eslint-plugin-react-hooks`.
+- Changed: `pnpm-workspace.yaml` `overrides` gains range-limited entries, so only the vulnerable versions are replaced:
+  - `body-parser@>=2.0.0 <2.4.0`
+  - `cross-spawn@>=7.0.0 <7.1.1`
+  - `systeminformation@<5.33.16`
+  - `undici@>=7.0.0 <7.30.1`
+  - `eslint-plugin-react-hooks>zod` and `@shadcn/registry>zod`, both set to `^4.6.6`
+
+  The first set came from `pnpm audit --fix=override` and was reduced to one entry per package. A plain `zod@<4.6.6` override was tried first and removed. It also rewrote the zod range of the shadcn CLI's MCP SDK, which runs on `zod` 3.25.76, and that left an unmet peer that `main` does not have. The two parent-scoped entries leave `pnpm peers check` clean.
+- Installed after the change: `body-parser` 2.4.0, `cross-spawn` 7.1.2, `systeminformation` 5.33.34, `undici` 7.30.5, `zod` 4.6.7, plus `zod` 3.25.76 for the MCP SDK.
+- `pnpm audit` after the change: 0 critical, 1 high, 13 moderate, 3 low.
+  - The remaining high is `zod` 3.25.76, development tooling only (`shadcn` > `@modelcontextprotocol/sdk`). The 3.x line has no patched release.
+  - The production moderate is `esbuild` 0.18.20 under `better-auth` > `drizzle-kit` > `@esbuild-kit/*`, a development-server advisory. It is left as is: forcing esbuild past 0.24 in that loader chain is a larger change than the advisory warrants.
+- Commands, run under heavy-run with lock `bukalaris-env`, on the first override set:
+  - `pnpm install`: exit 0.
+  - web lint: exit 0, no errors.
+  - web and db typecheck: exit 0.
+  - `pnpm build`: exit 0.
+  - `migrations:check`: ok, 37.
+
+  After the zod entries were re-scoped: `pnpm install` exit 0, `pnpm peers check` "No peer dependency issues found", and web lint and typecheck were run again: lint exit 0, typecheck exit 0. CI runs the full suite on the PR.
+- Open: minor and patch upgrades are left for a dedicated PR with the full suite (`next` 16.5.1, `better-auth` 1.7.30, `drizzle-orm` 0.45.4, `@base-ui/react` 1.9.0, Tailwind 4.3.5, Playwright 1.66, `lucide-react`, `vitest` 5.1.2). The majors (`typescript` 7, `eslint` 10, `postgres` 4, `@types/node` 26) each need their own review.
+
+## CI actions pinned to full commit SHAs (task/checkpoint-2026-12-16, 2026-12-16)
+
+- The 2026-12-16 docs audit (gap G4) flagged that `.github/workflows/ci.yml` pinned actions to major tags, which can move. Its own header said "full-SHA pinning is pending until the tag->SHA mapping is verified", and the RUNBOOK pre-production checklist had the same item open.
+- Changed: each `uses:` now names a full commit SHA, with the exact release in a comment. For every pin, the GitHub API showed that the release tag's commit is that SHA, and that the release is published (not a draft or a prerelease):
+  - `actions/checkout`: `3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1, the commit `v7` pointed at);
+  - `pnpm/action-setup`: `b906affcce14559ad1aafd4ab0e942779e9f58b1` (v4.3.0);
+  - `actions/setup-node`: `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` (v7.2.0);
+  - `actions/cache`: `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` (v6.1.0);
+  - `actions/upload-artifact`: `cf430e030ddbb5b0abf93d22962f4752f3646cd9` (v7.0.2).
+- The pins point at the same commits the major tags resolved to on 2026-12-16, so the jobs run the same action code as the last green runs.
+- The workflow header now says how to move a pin. The RUNBOOK checklist item is ticked, and the T-26 status line in TASKS is corrected: the workflow has run on every PR since 2026-11-16.
+- Checks: `actionlint .github/workflows/ci.yml` (1.7.12) passed. This PR's own CI run is the hosted proof.
+
 ## UI slice 1: admin visual foundation and shared shell (task/ui-visual-foundation, 2026-12-16)
 
 - Decided: D-55 (direction A "Petrol" of three; palette roles with measured contrast; system UI stack; 8 px radius; widths; scope; shell; focus; overview hierarchy). `docs/10` baseline rows and UI-8 status updated; task T-127.

@@ -8,4 +8,10 @@ allowBuilds:
 # T-96: vitest pulls vite in as a peer; pin it to the patched release (GHSA-587h-7wmj-h5pm, fixed in 8.3.3).
 # Remove this override once vitest's own resolution is vite >= 8.3.3 (it pins every vite range while present).
 overrides:
+  body-parser@>=2.0.0 <2.4.0: ^2.4.0
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
+  systeminformation@<5.33.16: ^5.33.16
+  undici@>=7.0.0 <7.30.1: ^7.30.1
   vite: 8.3.5
+  eslint-plugin-react-hooks>zod: ^4.6.6
+  "@shadcn/registry>zod": ^4.6.6
