@@ -1,6 +1,6 @@
 # Bukalaris — status
 
-Updated: 2026-12-16 (checkpoint). Current commit: `git log -1 origin/main` (no hash here: every Records commit would make it stale). Repository PUBLIC on GitHub, nothing deployed. `main` is protected since 2026-11-23: every change reaches it through a pull request with the required checks `verify` and `image` green (admins included, no force push); the owner asked for commit and push of all work (2026-11-16). Pull request open at this checkpoint: #65, the T-25 image variants (D-54), listed in item 11.
+Updated: 2026-12-16 (checkpoint, end of the overnight run). Current commit: `git log -1 origin/main` (no hash here: every Records commit would make it stale). Repository PUBLIC on GitHub, nothing deployed. `main` is protected since 2026-11-23: every change reaches it through a pull request with the required checks `verify` and `image` green (admins included, no force push); the owner asked for commit and push of all work (2026-11-16). Pull requests open at this checkpoint: #68 to #71, plus UI slice 2 if opened; all are listed in item 11.
 
 This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `docs/TASKS.md` and the track reports in `docs/tracks/`. Earlier checkpoints: [`docs/archive/STATUS-history-2026-11-05.md`](docs/archive/STATUS-history-2026-11-05.md).
 
@@ -45,26 +45,38 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
     - Sealed `?error=` notices (PR #63, D-53, SEC-29).
     - **T-33** erasure replay in the restore rehearsal (PR #64, D-52).
     - **SF-01/SF-02** bounded storefront home and collection pages, with sorted keyset cursors, the store's own page title and description, and an ordered promo list (PR #62, D-51).
+    - Checkpoint: STATUS, stale documentation lines, dependency security overrides, CI actions pinned to verified full SHAs (PR #66).
+    - **T-10/SC-10** owner-only theme preview before saving; the public storefront reads no preview input (PR #67, D-56).
+    - **T-25** product images resized once at upload into fixed WebP widths plus one JPEG, metadata stripped, served through `srcset` (PR #65, D-54).
 
     This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
 11. **Next verified action:**
-    - **Land the open work.**
-      - PR #65: T-25 product image variants at upload: resized WebP, metadata stripped (D-54).
+    - **Land the open work.** Each PR has its own evidence and its open items in its description.
+      - **PR #68, better-auth 1.7.7 → 1.7.30.** Eight vendor advisories (2026-11-03); none applies to this configuration.
+        - An independent review rated it merge-ready with one should-fix: an e2e that pins the enrolment session rotation and D-21.
+        - That test is in the PR. Its mutation evidence is still being completed, so check the PR before merging.
+      - **PR #69, T-86.** ADR and specification status lines brought in line with the code and D-27 to D-29 (documentation only).
+      - **PR #70, UI slice 1.** Admin visual foundation and shell (D-55).
+        - Owner approval of the visual direction is open.
+        - When it merges after #67, the theme preview frame must take the storefront tokens (PR item 9).
+      - **PR #71, minor and patch dependency upgrades.** Next 16.5.1, React 19.3.1, @base-ui/react 1.9.0 and others; Node engine `>=22`, because `cn` 0.5 needs it. Merge after the feature PRs.
+      - **UI slice 2: identity pages and the platform home (D-57).** Branch `task/ui-public-identity`, built on #70; look for its PR.
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
-      - SC-10 theme preview before save (T-10).
       - SA-11/SA-24 affiliate account governance, and the four SA-18 risk rules that are still `available: false` (T-72, T-63).
-      - CI actions pinned to full SHAs.
       - The T-52 `affiliate_line_rate` lock: archiving a product mid-order can still fail the order.
       - The CSP origin `analytics-ipv6.tiktokw.us`.
-      - Docs-only remainders: T-86, T-87.
+      - Docs-only remainders: T-86, the owner part and the ARCH-5 Planned rows after #67; T-87 portfolio disposition.
+      - Two pre-existing auth findings from the #68 review, each its own task:
+        - a per-user attempt budget on `/two-factor/verify-*` for already signed-in sessions (today only 3 per 10 s per IP);
+        - dropping the client `trustDevice` flag, or deciding to keep it for sellers.
     - **Partial.**
       - The `integration_tokens` key ring and re-seal job (SEC-22).
       - The boot-time secret guard: `ACCOUNT_SEARCH_FINGERPRINT_KEY` still falls back to `BETTER_AUTH_SECRET`.
       - `rate_limit.key` stores the raw IP.
       - Business-path log events.
       - Buyer e-mails omit the COD fee and the recorded refund.
-    - **UI.** The owner asked for a visual pass on admin and public surfaces: brand tokens, an admin shell matching UI-7 (sidebar on wide screens, drawer on narrow ones), dashboards, then the platform home and storefront. The visual direction is recorded first as D-55.
-    - **Dependencies.** Minor and patch upgrades are pending in a dedicated PR with the full suite: `next` 16.5.1, `better-auth` 1.7.30, `drizzle-orm` 0.45.4, `@base-ui/react` 1.9.0, Tailwind 4.3.5, Playwright 1.66.
+    - **UI.** The owner asked for a visual pass on admin and public surfaces. Slice 1 (admin) is PR #70. Slice 2 (identity pages and the platform home) is on `task/ui-public-identity`. Slice 3 is the storefront, checkout and `/o/` buyer pages: white-label, so the seller's identity leads (UI-1), with a pixel comparison against the current storefront.
+    - **Dependencies.** Minor and patch upgrades are in PR #71 and better-auth in PR #68. Majors each need their own review: TypeScript 7, ESLint 10, `@types/node` 26, postgres.js 4.
     - **Owner decisions first.**
       - Q-11 retention periods and the T-45 legal basis; every purge stays off until then.
       - Q-16 mail provider and sender domain.
