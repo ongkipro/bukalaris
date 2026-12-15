@@ -58,8 +58,9 @@ function seedCatalog(slug: string, email: string) {
 }
 
 let home = "";
+let store: ReturnType<typeof seedFixtureStore> = { email: "", slug: "", name: "" };
 test.beforeAll(() => {
-  const store = seedFixtureStore("t4");
+  store = seedFixtureStore("t4");
   seedCatalog(store.slug, store.email);
   home = `/s/${store.slug}`;
 });
@@ -186,6 +187,26 @@ test("robots: the home and the collection in its own order stay indexable on eve
     await page.goto(url);
     await expect(grid(page), url).toBeVisible();
     expect(await noindex(page), url).toBe(false);
+  }
+});
+
+test("metadata: the store's own name and description, never the platform's; a store without a description has none", async ({ page }) => {
+  const description = page.locator('meta[name="description"]');
+  const setDescription = (text: string) => node(`await admin.$client.unsafe("update store set description = $1 where slug = $2", [${JSON.stringify(text)}, ${JSON.stringify(store.slug)}]);`);
+  await page.goto(home);
+  await expect(page).toHaveTitle(store.name);
+  await expect(description).toHaveCount(0);
+  await page.goto(`${home}/collections/semua`);
+  await expect(page).toHaveTitle(`Semua T4 — ${store.name}`);
+  await expect(description).toHaveCount(0);
+  setDescription("Kopi  dan\nteh pilihan.");
+  try {
+    for (const url of [home, `${home}/collections/semua`]) {
+      await page.goto(url);
+      await expect(description, url).toHaveAttribute("content", "Kopi dan teh pilihan.");
+    }
+  } finally {
+    setDescription("");
   }
 });
 

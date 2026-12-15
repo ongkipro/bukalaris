@@ -2,6 +2,7 @@ import { Pixels } from "@/components/pixels/pixels";
 import { cartCsrfToken } from "@/lib/auth-csrf";
 import { CsrfProvider } from "@/lib/auth-csrf-form";
 import { MessageCircleIcon, ShoppingBagIcon } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SearchForm } from "./_components/search-form";
 import { storeShell, waLink } from "./_lib";
@@ -12,6 +13,16 @@ import { storeShell, waLink } from "./_lib";
  * the responsive theme uses the wide product-first layout. Pages adapt through
  * container queries on <main>, so no page knows which theme is active.
  */
+/**
+ * The root layout's title and description describe the platform, not the store. Every storefront page starts from the store's
+ * own name and description instead; pages set their own title, and a store without a description gets none (`null` replaces the
+ * inherited text rather than falling back to it).
+ */
+export async function generateMetadata({ params }: LayoutProps<"/s/[store]">): Promise<Metadata> {
+  const { scope, profile } = await storeShell((await params).store);
+  return { title: scope.storeName, description: profile.description.trim().replace(/\s+/g, " ").slice(0, 160) || null };
+}
+
 export default async function StoreLayout({ children, params }: LayoutProps<"/s/[store]">) {
   const { scope, base, profile, collections, pages, promo } = await storeShell((await params).store);
   const home = base || "/";

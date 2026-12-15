@@ -10,7 +10,7 @@ import { discount, discountBuyerUsage, discountRedemption, flashSale, flashSaleI
 import { createDb } from "../src/client.ts";
 import { localRoleUrl } from "../src/local-roles.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { auditLog, order, orderFinancials, orderLineFinancials, variant } from "../src/schema.ts";
+import { auditLog, order, orderFinancials, orderLineFinancials, product, variant } from "../src/schema.ts";
 import { admin, buyer, db, DESTINATION, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { billingStore, billingTestSetup, setSubscription } from "./t50-fixtures.ts";
 
@@ -410,6 +410,24 @@ describe("T-46 store isolation, capabilities and billing", () => {
     expect(after.vouchers).toEqual([]);
     expect(after.flashes).toEqual([]);
     expect(((await platform.select().from(flashSaleItem))[0]!).soldCount).toBe(1);
+  });
+
+  it("SF-01: the discounted list is the first 100 products in catalogue order, not in the order the rows happen to come back", async () => {
+    const s = await makeStore("toko-a", { price: 100_000, stock: 10 });
+    await savePromoHub(s.owner, { enabled: true, title: "Promo", subtitle: "", bannerMediaId: null, bannerCtaLabel: "", bannerCtaHref: "", freeShipEnabled: false, freeShipThresholdIdr: 0, percentRounding: "floor", featuredCollectionIds: [] });
+    await saveVoucher(s.owner, percent()); // scope "all": every active product is discounted
+    // Catalogue ids are immutable and drawn from one sequence (product, then its variant). Walk the sequence downwards so each later
+    // product gets a smaller catalogue id: insertion (and product id) order is then the reverse of catalogue order.
+    const start = Number(((await admin.execute(sql`select nextval('catalog_id_seq') as n`)) as unknown as { n: string }[])[0]!.n) + 2_000;
+    for (let i = 0; i < 104; i++) {
+      await admin.execute(sql`select setval('catalog_id_seq', ${start - i * 10})`);
+      await createProduct(s.owner, { title: `Diskon ${i}`, status: "active", variant: { title: "U", price: 50_000, stock: 5, weightGrams: 100 } });
+    }
+    await admin.execute(sql`select setval('catalog_id_seq', ${start + 10})`); // past every id handed out above
+    const all = (await platform.select({ c: product.catalogId }).from(product).where(eq(product.storeId, s.storeId))).map((r) => BigInt(r.c));
+    expect(all).toHaveLength(105);
+    const first100 = all.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, 100).map(String);
+    expect((await storefrontPromotions(s.sf))!.products.map((p) => p.catalogId)).toEqual(first100);
   });
 
   it("the local demo reset removes the promotion rows of demo-* stores only, and only on the owner connection", async () => {

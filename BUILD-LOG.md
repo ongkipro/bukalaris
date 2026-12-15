@@ -1277,4 +1277,20 @@ Store-wide newest, page 2 (the home):
   - SA-07 lists `store_shipping_account` 100 rows per page. By the desktop run, earlier specs had pushed this store's account past page 1.
   - The spec's "Akun berikutnya" loop counted rows as soon as the URL changed, before the next page had rendered, so it walked past the row.
   - Fix: the spec opens `/admin/shipping?after=<account id − 1>` (the keyset is `id > after`), so the row is first on the page.
-- Open: the pager border (`buttonVariants()`, global fix). `purchase`, `privacy`, `checkout2` and `signals` click a seeded product on the seed store's home, which is now newest first: "Kaos Katun Basic" stays on page one while `toko-a` has at most 23 newer active products (the seeded "Totebag Kanvas" is one), "Kopi Arabika 250g" while `toko-b` has at most 23; a grep finds about eight product creations a project in specs that sign in to the seed stores, and the full Playwright suite was not run. A same-slug cursor from another store is read as a position in this store's list (unsigned by design). Still pre-existing: the store home has no title; the promo discounted-products query has no `ORDER BY`. Not run: full Vitest, full Playwright, `pnpm verify:docker`.
+- Follow-ups in the same PR, found while checking the storefront after D-51:
+  - Every storefront page inherited the root layout's platform title "Bukalaris" and description "bukalaris.com | Buka toko langsung laris". The home had no title of its own, and the collection, search, cart and promo pages carried the platform's description.
+  - The shop layout now has `generateMetadata`. The title is the store's name, and pages still set their own. The description is the store's own, normalised and cut at 160 characters, or none at all: `null` replaces the inherited text, because Next's resolver sets `description` to `metadata.description ?? null`.
+  - The promo hub's discounted list (`storefrontPromotions`) had `GROUP BY … LIMIT 100` and no `ORDER BY`, so the plan decided which 100 products showed, and in what order. It is now ordered by catalog id, the storefront's default order.
+- Tests for the follow-ups:
+  - `e2e/t4-storefront-pages.spec.ts` "metadata: the store's own name and description, never the platform's; a store without a description has none".
+  - `test/t46-promotions.test.ts` "SF-01: the discounted list is the first 100 products in catalogue order, not in the order the rows happen to come back". The test walks `catalog_id_seq` downwards, so insertion order is the reverse of catalogue order (catalog ids are immutable).
+- Commands for the follow-ups (heavy-run, lock `bukalaris-env`):
+  - Vitest `t46-promotions`: 25/25.
+  - `pnpm build`: exit 0.
+  - Playwright `t4-storefront-pages` on mobile-320 + desktop: 20/20.
+  - Web and db typecheck and lint: clean.
+- Follow-up mutation checks. Each failed the named test and was then restored byte-identical:
+  - P1, no `ORDER BY`: the t46 SF-01 test (`t46-promotions.test.ts:430`).
+  - L1, the layout without metadata: the metadata test, title "Bukalaris" (`t4-storefront-pages.spec.ts:197`).
+  - L2, an empty description falls back to the inherited one: the metadata test, one description tag (`:198`).
+- Open: the pager border (`buttonVariants()`, global fix; fixed on `main` by PR #61, merged into this branch). `purchase`, `privacy`, `checkout2` and `signals` click a seeded product on the seed store's home, which is now newest first: "Kaos Katun Basic" stays on page one while `toko-a` has at most 23 newer active products (the seeded "Totebag Kanvas" is one), "Kopi Arabika 250g" while `toko-b` has at most 23; a grep finds about eight product creations a project in specs that sign in to the seed stores, and the full Playwright suite was not run. A same-slug cursor from another store is read as a position in this store's list (unsigned by design). Still pre-existing: the store home has no title; the promo discounted-products query has no `ORDER BY`. Not run: full Vitest, full Playwright, `pnpm verify:docker`.
