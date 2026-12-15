@@ -5,6 +5,7 @@ import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { store } from "../schema.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "./capabilities.ts";
 import { consoleMutation } from "./console.ts";
+import { lockStoreEligibility } from "../affiliate/referral.ts";
 
 // T-109 — the Owner console side of affiliate arrears (ADR-0015 decision 7, C-A8, D-39). Services only; the screen is T-110. A `payable` commission
 // older than `affiliate_policy.arrears_days` (strictly, counted from `payable_at`) is overdue; the pair is in arrears when something is overdue and its
@@ -55,6 +56,9 @@ export async function freezeAffiliateProgramme(op: OperatorScope, raw: { storeId
   const input = freezeInput.parse(raw);
   try {
     return await consoleMutation(op, { capability: "affiliate.programme.freeze", action: "affiliate.programme.freeze", targetKind: "store", targetId: String(input.storeId), reason: input.reason, reasonCode: "affiliate_arrears" }, async (tx) => {
+      // D-50: the order reads the freeze in its resolver before its line rates lock the seller policy row, so a freeze must wait for the orders
+      // that are between their attribution plan and record (else the record finds the programme frozen and the order fails).
+      await lockStoreEligibility(tx, input.storeId);
       const [s] = await tx.select({ id: store.id }).from(store).where(eq(store.id, input.storeId));
       if (!s) throw new DomainError("not_found", "Toko tidak ditemukan.");
       const [row] = await tx.insert(affiliateProgrammeFreeze).values({ storeId: input.storeId, reason: input.reason, frozenBy: op.userId }).returning({ id: affiliateProgrammeFreeze.id });
