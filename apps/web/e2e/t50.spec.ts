@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { decodeQr, evidence, login, test } from "./helpers";
+import { decodeQr, evidence, inMenu, login, test } from "./helpers";
 
 // T-50 (platform subscription billing, seller access policy, Owner console billing) against the FAKE AutoLaris adapter. The worker (second Playwright
 // webServer) creates the payment instruction. Database facts and time travel use the superuser URL of the disposable e2e database, never the app under test.
@@ -85,7 +85,7 @@ test("seller billing: trial status and plan, a double Pay gives one invoice and 
   await expect(page.getByText(/Rp\s?175\.000 per toko per bulan/)).toBeVisible();
   await expect(page.getByText("Belum dipungut (Rp0).")).toBeVisible(); // PPN off by default
   await expect(page.getByTestId("billing-banner")).toHaveCount(0); // writable: no restriction banner
-  await expect(page.getByRole("link", { name: "Langganan", exact: true })).toBeVisible();
+  await inMenu(page, () => expect(page.getByRole("link", { name: "Langganan", exact: true })).toBeVisible());
   await expect(page.getByText("Belum ada tagihan")).toBeVisible(); // an empty history differs from no filter matches
   await evidence(page, info, "t50-billing-trial");
 

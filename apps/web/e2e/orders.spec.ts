@@ -76,7 +76,7 @@ test("buyer places an order → seller sees it, processes, ships and completes i
   const history = page.getByRole("region", { name: "Riwayat status" }).getByRole("listitem");
   await expect(history).toHaveCount(4); // created + confirm + process + ship
   await expect(history.last()).toContainText("Diproses → Dikirim");
-  await expect(page.getByRole("button")).toHaveCount(1); // only "Keluar" remains: nothing left to do
+  await expect(page.getByRole("main").getByRole("button")).toHaveCount(0); // only the shell's own buttons (Keluar, Menu) remain: nothing left to do
 
   // Another store's owner cannot open this order (TEN-1, browser path).
   await page.context().clearCookies();

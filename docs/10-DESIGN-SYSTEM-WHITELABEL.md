@@ -6,14 +6,15 @@ Decision: Product name is **Bukalaris**. Use **bukalaris.com | Buka toko langsun
 laris** as the exact brand line, with the tagline kept in Bahasa Indonesia.
 [Product identity](02-PRD.md#product-identity) owns the name, domain and tagline.
 
-Status: The visual baseline below is a proposal dated 2026-09-25. Accepted
-theme and checkout boundaries remain constraints for the final design.
+Status: The visual baseline below is a proposal dated 2026-09-25; the admin
+rows were decided on 2026-12-16 (D-55). Accepted theme and checkout boundaries
+remain constraints for the final design.
 
 | Design concern | Starting proposal for Bukalaris | Still to decide or verify |
 |---|---|---|
-| Operator shell | Persistent store/platform context, clear current location, task title and primary action; separate full-width editing only when the task needs it | Shell dimensions and builder layout in rendered fixtures |
-| Tables and metrics | Readable density, aligned monetary columns and tabular numerals; distinguish zero, missing data, loading and failure | Exact type scale, cell spacing and metric definitions |
-| Tokens | Shared semantic canvas, surface, text, border, action, focus and status roles; seller theme tokens cannot leak into platform checkout | Brand palette, font families, radii and contrast measurements |
+| Operator shell | Persistent store/platform context, clear current location, task title and primary action; separate full-width editing only when the task needs it | **Decided 2026-12-16 (D-55 §5):** 64 px top bar with the context; 16rem sidebar from 64rem, a popover drawer below; the Owner console has a dark top bar and an ink location marker. Builder layout still open |
+| Tables and metrics | Readable density, aligned monetary columns and tabular numerals; distinguish zero, missing data, loading and failure | **Decided (D-55 §3, §7):** 14 px cells, 40 px header in sentence case, tables up to 96rem wide; zero, failure and not-yet-available look different. Metric definitions stay per screen contract |
+| Tokens | Shared semantic canvas, surface, text, border, action, focus and status roles; seller theme tokens cannot leak into platform checkout | **Decided (D-55 §1–§4):** petrol `#0a6170` primary, roles and measured ratios in D-55 (`node scripts/token-contrast.mjs`), the system UI stack, 8 px radius; scoped to the admin shell, so the platform tokens never reach the storefront, landing pages or checkout. Owner approval of the look is open |
 | Forms and pickers | Labelled inputs, linked validation, pending-save feedback, image/library and internal-link selection when content editing needs them | Next.js and shadcn/ui selected; verify installed component APIs |
 | Storefront | Product/media hierarchy, readable prices and options, stable image space and clear purchase progression | Separate responsive and max-480px compositions, actual imagery and approved typography |
 | Motion | Feedback should explain state without delaying routine work; honor reduced-motion preferences | Any animation must justify its purpose; stagger, shimmer, blur and glow require a demonstrated benefit |
@@ -21,8 +22,9 @@ theme and checkout boundaries remain constraints for the final design.
 Proposal: Keep the clean light operator direction already recorded here.
 Choose Bukalaris colors, typography and component shapes through a visual
 comparison, retaining the semantic contracts and existing two-theme boundary.
-Evidence boundary: No rendered Bukalaris interface has been verified. Visual
-approval remains open.
+Evidence boundary: the admin direction was rendered and compared on real
+screens (`docs/evidence/ui-visual/`, D-55); the owner's visual approval remains
+open. Storefront, checkout and the public home are a later slice.
 
 ## UI-1 — Platform and seller brand separation
 
@@ -157,7 +159,7 @@ question and authoritative data definition require it.
 ## UI-8 — Visual ownership and component inventory
 
 - Owner: Bukalaris design owner.
-- Status: Proposed; no approved token palette or component implementation yet.
+- Status: Admin tokens and the shared shell implemented 2026-12-16 (D-55); storefront and checkout tokens unchanged and still open; owner visual approval open.
 
 | Owner | Controls | Must not control |
 |---|---|---|
@@ -227,7 +229,8 @@ searchable tables, clear status labels, accessible form errors, and panels only
 where they group a task. Seller overview shows actions needing attention;
 the Owner console overview shows tenant/provider/system exceptions, not decorative
 metrics. Narrow screens keep primary actions and use explicit detail views for
-secondary columns. Next.js and shadcn/ui are selected; final brand tokens remain pending.
+secondary columns. Next.js and shadcn/ui are selected; the admin tokens are
+decided in D-55 (the storefront's remain pending).
 
 ## Log System component mapping
 

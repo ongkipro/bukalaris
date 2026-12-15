@@ -46,9 +46,25 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* D-55 admin-only roles (defined in the admin scope below; unused elsewhere). */
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger-soft: var(--danger-soft);
+  --color-canvas: var(--canvas);
+  --color-shell: var(--shell);
+  --color-shell-foreground: var(--shell-foreground);
+  --color-shell-muted: var(--shell-muted);
+  --color-nav-current: var(--nav-current);
+  --color-nav-current-foreground: var(--nav-current-foreground);
+  --color-nav-marker: var(--nav-marker);
 }
 
-:root {
+/* `.storefront-tokens` re-applies these values inside an admin page (the seller's landing-page preview), so the
+   platform tokens below never restyle seller content (UI-1, UI-8, D-55). */
+:root,
+.storefront-tokens {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -115,6 +131,107 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* ---------------------------------------------------------------------------
+   D-55 admin tokens: Seller Admin, Owner console and Affiliate portal. They apply only while the document renders the
+   admin shell (`.admin-ui`), so the storefront, landing pages and checkout keep the :root values above exactly, and
+   dialogs portalled to <body> still get them. Contrast ratios are recorded in docs/DECISIONS.md D-55.
+   --------------------------------------------------------------------------- */
+:root:has(.admin-ui) {
+  --canvas: #f4f6f6; /* canvas: the sidebar frame and grouped panels */
+  --background: #ffffff; /* surface: the work area, tables and forms */
+  --foreground: #142321; /* text: 16.2:1 on surface, 15.0:1 on canvas */
+  --card: #ffffff;
+  --card-foreground: #142321;
+  --popover: #ffffff;
+  --popover-foreground: #142321;
+  --primary: #0a6170; /* primary action (petrol); white text 7.1:1 */
+  --primary-foreground: #ffffff;
+  --secondary: #e8eeee;
+  --secondary-foreground: #142321;
+  --muted: #eef2f2;
+  --muted-foreground: #566462; /* muted text: 6.2:1 on surface, 5.7:1 on canvas */
+  --accent: #e3eff0;
+  --accent-foreground: #0a4e5a;
+  --destructive: #b3261e; /* error: 6.5:1 on surface */
+  --border: #dde3e2; /* dividers only */
+  --input: #7e8c8a; /* control boundary: 3.5:1 on surface, 3.2:1 on canvas */
+  --ring: #0a6170; /* focus: 7.1:1 on surface */
+  --radius: 0.5rem;
+  --success: #136c3e;
+  --success-soft: #e7f4ec;
+  --warning: #8a4a00;
+  --warning-soft: #fdf1da;
+  --danger-soft: #fcebea;
+  --shell: #ffffff; /* top bar */
+  --shell-foreground: #142321;
+  --shell-muted: #566462;
+  --nav-current: #e3eff0; /* current location in the navigation; text 7.9:1 */
+  --nav-current-foreground: #0a4e5a;
+  --nav-marker: #0a6170; /* 6.0:1 next to --nav-current */
+}
+/* The Owner console acts on every store: a dark top bar, a cooler canvas and an ink (not petrol) location marker. */
+:root:has(.admin-ui[data-tone="platform"]) {
+  --canvas: #eef1f5;
+  --shell: #1b2330;
+  --shell-foreground: #ffffff; /* 15.8:1 */
+  --shell-muted: #b9c3d0; /* 8.9:1 */
+  --nav-current: #e2e7ef;
+  --nav-current-foreground: #1b2330; /* 12.7:1 */
+  --nav-marker: #1b2330;
+}
+/* Disabled fields stay legible on the light admin surface (the shared primitive uses a tint of the control boundary). */
+.admin-ui :is(input, textarea, select):disabled {
+  background-color: var(--muted);
+}
+/* One visible focus indicator (2 px, ≥ 3:1 on every admin background) instead of the 50 % ring; not on <main> after the skip link. */
+:root:has(.admin-ui) :focus-visible:not([tabindex="-1"]) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  --tw-ring-color: transparent;
+}
+.admin-ui [data-shell-bar] :focus-visible {
+  outline-color: currentColor;
+}
+
+/* Shell navigation (UI-7, D-55): one element, a sidebar from 64rem, a popover drawer below it. Unlayered on purpose: it
+   must beat the browser's [popover] defaults. Without Popover API support it stays a plain block in the page flow. */
+.admin-drawer {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+@media (width >= 64rem) {
+  .admin-drawer {
+    position: static;
+    display: block;
+    inset: auto;
+    margin: 0;
+    width: auto;
+    height: auto;
+    overflow: visible;
+  }
+}
+@media (width < 64rem) {
+  .admin-drawer:popover-open {
+    position: fixed;
+    inset: 0 auto 0 0;
+    margin: 0;
+    width: min(18rem, 88vw);
+    height: 100dvh;
+    max-height: none;
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    background: var(--canvas);
+    color: var(--foreground);
+    padding: 0.75rem;
+    box-shadow: 0 12px 32px rgb(20 35 33 / 0.25);
+  }
+  .admin-drawer::backdrop {
+    background: rgb(20 35 33 / 0.45);
+  }
 }
 
 @layer base {

@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, login, test } from "./helpers";
+import { evidence, inMenu, login, test } from "./helpers";
 
 // T-62 (Owner console shell, navigation, approvals, access evidence, "Lapor masalah"). Database facts are read with the
 // superuser URL of the disposable e2e database, never through the application under test.
@@ -53,8 +53,8 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
   await expect(page.locator("header").getByText("Owner console", { exact: true })).toBeVisible();
   await expect(page).toHaveTitle("Ringkasan — Bukalaris Owner");
   await expect(page.getByRole("heading", { name: "Ringkasan", level: 1 })).toBeVisible();
-  await expect(menu(page).getByRole("list").first().getByRole("link")).toHaveText(["Ringkasan", "Toko", "Afiliasi", "Akun pengguna", "Keuangan", "Platform", "Operasional", "Staf dan akses"]); // T-63 adds account/staff; T-110 adds Afiliasi
-  await expect(menu(page).getByRole("link", { name: "Ringkasan" })).toHaveAttribute("aria-current", "page");
+  await inMenu(page, () => expect(menu(page).getByRole("list").first().getByRole("link")).toHaveText(["Ringkasan", "Toko", "Afiliasi", "Akun pengguna", "Keuangan", "Platform", "Operasional", "Staf dan akses"])); // T-63 adds account/staff; T-110 adds Afiliasi
+  await inMenu(page, () => expect(menu(page).getByRole("link", { name: "Ringkasan" })).toHaveAttribute("aria-current", "page"));
 
   // Store slices sum to the total; cards without a source say so instead of showing 0.
   const text = (await page.getByTestId("card-stores").getByText(/ditangguhkan/).textContent()) ?? "";
@@ -71,9 +71,9 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
     ["Operasional", "Log System", /\/admin\/logs$/],
     ["Platform", "Pengaturan platform", /\/admin\/settings$/],
   ] as const) {
-    await menu(page).getByRole("link", { name: group, exact: true }).click();
+    await inMenu(page, () => menu(page).getByRole("link", { name: group, exact: true }).click());
     await expect(page).toHaveURL(path);
-    await expect(menu(page).getByRole("list", { name: `Menu ${group}` }).getByRole("link", { name: item })).toHaveAttribute("aria-current", "page");
+    await inMenu(page, () => expect(menu(page).getByRole("list", { name: `Menu ${group}` }).getByRole("link", { name: item })).toHaveAttribute("aria-current", "page"));
   }
   await page.goto("/admin/logs");
   await expect(page).toHaveTitle("Log System — Bukalaris Owner");
@@ -85,10 +85,10 @@ test("a staff member with one capability sees exactly that group and item; unlis
   seedStaff(email, ["audit.read"]);
   await login(page, email, "/admin");
   await expect(page.getByRole("heading", { name: "Akses ditolak." })).toBeVisible();
-  await expect(menu(page).getByRole("link")).toHaveText(["Operasional"]);
-  await menu(page).getByRole("link", { name: "Operasional" }).click();
+  await inMenu(page, () => expect(menu(page).getByRole("link")).toHaveText(["Operasional"]));
+  await inMenu(page, () => menu(page).getByRole("link", { name: "Operasional" }).click());
   await expect(page).toHaveURL(/\/admin\/audit$/);
-  await expect(menu(page).getByRole("list", { name: "Menu Operasional" }).getByRole("link")).toHaveText(["Audit"]);
+  await inMenu(page, () => expect(menu(page).getByRole("list", { name: "Menu Operasional" }).getByRole("link")).toHaveText(["Audit"]));
   for (const path of ["/admin/ops", "/admin/issues", "/admin/approvals", "/admin/settings", "/admin/stores", "/admin/staff"]) { // /admin/staff is a live page since T-63: denied, not not-found
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Akses ditolak." }), path).toBeVisible();
@@ -174,7 +174,7 @@ test("Lapor masalah from two pages: keyboard only at both viewports, focus retur
   }
 
   // Page 1: the store list, reached by a client-side navigation so the buffer holds real response correlation ids.
-  await menu(page).getByRole("link", { name: "Toko", exact: true }).click();
+  await inMenu(page, () => menu(page).getByRole("link", { name: "Toko", exact: true }).click());
   await expect(page).toHaveURL(/\/admin\/stores$/);
   await expect(page.getByRole("heading", { name: "Toko", level: 1 })).toBeVisible();
   const known = seen.at(-1)!;
@@ -182,7 +182,7 @@ test("Lapor masalah from two pages: keyboard only at both viewports, focus retur
   await report("stores", `Tombol tidak merespons ${info.project.name}`);
 
   // Page 2: Log System.
-  await menu(page).getByRole("link", { name: "Operasional" }).click();
+  await inMenu(page, () => menu(page).getByRole("link", { name: "Operasional" }).click());
   await expect(page).toHaveURL(/\/admin\/logs$/);
   await expect(page.getByRole("heading", { name: "Log System", level: 1 })).toBeVisible();
   await report("logs", `Daftar log salah ${info.project.name}`);

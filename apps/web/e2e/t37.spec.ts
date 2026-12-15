@@ -2,7 +2,7 @@ import { expect, type Browser, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, enrolTotpViaApi, evidence, login, testPhone, totp, test } from "./helpers";
+import { chooseDestination, enrolTotpViaApi, evidence, inMenu, login, testPhone, totp, test } from "./helpers";
 
 // T-37 (seller ledger, payouts, buyer refunds, COD reconciliation) end to end against the FAKE adapters. The Owner console runs through the T-62 gate with two
 // operators (four-eyes): a requester and a second person who approves in Persetujuan with a fresh second factor. Database facts and time travel use the superuser URL of
@@ -150,7 +150,7 @@ test("seller payout end to end: destination held 72 hours, request with a step-u
   await page.goto("/seller/finance");
   await expect(page).toHaveTitle("Keuangan — Bukalaris");
   await expect(page.getByRole("heading", { name: "Keuangan", level: 1 })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Keuangan", exact: true })).toBeVisible();
+  await inMenu(page, () => expect(page.getByRole("link", { name: "Keuangan", exact: true })).toBeVisible());
   await expect(page.getByTestId("balance-available")).toHaveText(rp(500_000));
   await expect(page.getByTestId("balance-pending")).toHaveText(rp(0));
   await expect(page.getByTestId("balance-processing")).toHaveText(rp(0));

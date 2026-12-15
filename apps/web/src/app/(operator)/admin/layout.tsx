@@ -26,7 +26,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
       navLabel="Owner console"
       groups={op ? consoleNavigation(caps) : []}
       actions={op && caps.includes("ops.issues.report") ? <ReportIssue surface="owner" submit={reportIssueAction.bind(null, csrfToken)} /> : undefined}
-      context={op && <span className="rounded-md border border-current/30 px-2 py-0.5 text-xs">Owner console</span>}
+      context={op && <span className="rounded-md border border-current/50 px-2 py-0.5 text-xs font-medium">Owner console</span>}
     >
       {op ? children : <ShellNotice title="Akses ditolak.">Halaman ini khusus staf Owner console.</ShellNotice>}
     </AdminShell>

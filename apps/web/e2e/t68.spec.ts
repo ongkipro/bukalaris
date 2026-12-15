@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, login, test } from "./helpers";
+import { evidence, inMenu, login, test } from "./helpers";
 
 function runDb<T>(body: string): T {
   const stdout = execFileSync("node", ["--input-type=module", "-e", `
@@ -38,11 +38,11 @@ test("T68 two-page reports: correct ARCH ids and correlation, inert text, assign
     await dialog.getByRole("button", { name: "Kirim laporan" }).focus(); await page.keyboard.press("Enter");
     await expect(page.getByText(/Laporan #\d+ terkirim/)).toBeVisible(); await expect(dialog).toBeHidden(); await expect(trigger).toBeFocused();
   }
-  await menu.getByRole("link", { name: "Toko", exact: true }).click(); await expect(page).toHaveURL(/\/admin\/stores$/);
+  await inMenu(page, () => menu.getByRole("link", { name: "Toko", exact: true }).click()); await expect(page).toHaveURL(/\/admin\/stores$/);
   const known = seen.at(-1)!; expect(known).toBeTruthy();
   query(`insert into system_log (level,module,message,environment,request_id) values ('error','admin.stores','t68 correlation','e2e','${known}')`);
   await report(`=cmd ${tag}`);
-  await menu.getByRole("link", { name: "Operasional", exact: true }).click(); await expect(page).toHaveURL(/\/admin\/logs$/);
+  await inMenu(page, () => menu.getByRole("link", { name: "Operasional", exact: true }).click()); await expect(page).toHaveURL(/\/admin\/logs$/);
   await report(`<script>window.t68Canary=true</script> ${tag}`);
   const rows = query<{ id: string; page_id: string; context: { recentRequests: { requestId: string }[] }; linked_log_event_ids: string[] }[]>(`select id,page_id,context,linked_log_event_ids from issue_report where description like '%${tag}%' order by id`);
   expect(rows.map((r) => r.page_id)).toEqual(["SA-02", "SA-05"]);

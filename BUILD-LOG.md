@@ -1466,3 +1466,34 @@ Store-wide newest, page 2 (the home):
   - L1, the layout without metadata: the metadata test, title "Bukalaris" (`t4-storefront-pages.spec.ts:197`).
   - L2, an empty description falls back to the inherited one: the metadata test, one description tag (`:198`).
 - Open: the pager border (`buttonVariants()`, global fix; fixed on `main` by PR #61, merged into this branch). `purchase`, `privacy`, `checkout2` and `signals` click a seeded product on the seed store's home, which is now newest first: "Kaos Katun Basic" stays on page one while `toko-a` has at most 23 newer active products (the seeded "Totebag Kanvas" is one), "Kopi Arabika 250g" while `toko-b` has at most 23; a grep finds about eight product creations a project in specs that sign in to the seed stores, and the full Playwright suite was not run. A same-slug cursor from another store is read as a position in this store's list (unsigned by design). Still pre-existing: the store home has no title; the promo discounted-products query has no `ORDER BY`. Not run: full Vitest, full Playwright, `pnpm verify:docker`.
+
+## UI slice 1: admin visual foundation and shared shell (task/ui-visual-foundation, 2026-12-16)
+
+- Decided: D-55 (direction A "Petrol" of three; palette roles with measured contrast; system UI stack; 8 px radius; widths; scope; shell; focus; overview hierarchy). `docs/10` baseline rows and UI-8 status updated; task T-127.
+- Changed:
+  - Tokens: `apps/web/src/app/globals.css` adds the admin roles under `:root:has(.admin-ui)` (Owner console overrides under `[data-tone="platform"]`), keeps the storefront values under `:root, .storefront-tokens`, styles the drawer (`.admin-drawer`) and draws one 2 px focus outline on admin pages.
+  - Shell: `AdminShell` (top bar with menu button, brand, store or platform context, tools and account; sidebar from 64rem; work area up to 96rem), `ShellNav` (the `<nav>` is a `popover="auto"` drawer below 64rem), `ShellMenuButton`, `ConsoleNav` restyled as a sidebar with the UX-22 DOM unchanged, `NavLink` for the affiliate list; the unused `external` nav item branch was removed.
+  - Shared: `PageHeader` title 24 px bold; outline buttons draw `--input` (identical under `:root`); table header in sentence case on the canvas; "Lapor masalah" outlined, "Keluar" quiet (icon only below 640 px, name kept).
+  - Overviews: Seller (`/seller`), Owner console (`/admin`) and Affiliate (`/affiliate`) open with "Perlu tindakan"; the Owner console shows page names for open issue reports and lists sources without overview numbers as plain links; the setup checklist heading is now `h3` under that section.
+  - Seller landing-page preview wraps the renderer in `.storefront-tokens`.
+- Commands outside the lock: `pnpm --filter web typecheck` and `pnpm --filter web lint` clean after the last edit; `pnpm map:check` ok (120 route files, 143 rows); `node scripts/token-contrast.mjs` exit 0 (19 pairs for each console).
+- Heavy runs (`heavy-run --lock bukalaris-env`, Playwright on mobile-320 + desktop):
+  - First build: `ui-shell` 12/14. The storefront token test pinned oklch() literals, which the production CSS minifier rewrites to lab(); it now compares the root with a `.storefront-tokens` probe. `ui ops accounts content t62 t63 t68 capabilities dashboard orders t50 t37 t104 t117 t107 t110`: 112 passed, 2 skipped, 2 failed. `accounts.spec.ts:151` failed on both projects with a strict-mode violation: `getByRole("heading", { name: "Ringkasan" })` matches by substring and also found the new h2 "Belum tersedia di ringkasan", which is now "Belum tersedia di sini".
+  - Final build: `ui-shell` 16/16, and 16/16 again after the top bar check was added; `accounts ops dashboard t117` 24 passed, 2 skipped.
+  - Storefront proof: a temporary spec (deleted afterwards) started origin/main 1882590 from a separate standalone build on port 3360 against the same e2e database and compared home, product page and checkout: 0 differing pixels at 320 and 1440 px, on the first and on the final build.
+- Mutation checks (sources backed up, restored and compared with `cmp`; one build per group; the last build is clean):
+
+  | # | Mutation | Failed test (mobile-320 / desktop) |
+  |---|---|---|
+  | M1 | admin tokens on `:root` instead of `:root:has(.admin-ui)` | "storefront home, product page and checkout keep the platform tokens out" (both) |
+  | M2 | drawer `popover="manual"` | "navigation: a sidebar on wide screens, a labelled drawer …" (mobile-320; desktop has no drawer) |
+  | M3 | skip link to `#content` | "skip link: the first Tab lands on it and Enter moves focus into main" (both) |
+  | M4 | Seller layout without the `finance.read` filter | "capability filtering: staff never see the owner-only items …" (both) |
+  | M5 | Owner console token override never matches | "Owner console reads differently from Seller Admin at a glance …" (both) |
+  | M6 | top bar `flex-nowrap` | first survived: the squeezed bar overlapped without scrolling, and `noOverflow` compared with `innerWidth`, which grows when the mobile browser zooms out. After `barFits` (every top bar link and button inside the viewport and clear of the others) and a `clientWidth` comparison: "no horizontal scroll …" failed with "/seller: top bar" (mobile-320) |
+  | M7 | no `aria-current` on section pages | "navigation …", "navigation without JavaScript …", "Owner console reads differently …" (both) |
+  | C1 | `scripts/token-contrast.mjs` on a scratch copy with muted text `#8a9896` | exit 1, "FAIL 2.99:1 (min 4.5) --muted-foreground #8a9896 on --background #ffffff muted text on surface" and five more pairs |
+
+- Specs changed: `e2e/helpers.ts` gains `inMenu(page, step)`, which opens the drawer when the "Menu" button is visible, runs the step and closes it with Escape (below 64rem the navigation is hidden until the drawer opens, and `getByRole` skips hidden elements). `dashboard`, `t62`, `t63`, `t68`, `capabilities`, `ops`, `t50`, `t37`, `t104` and `ui` run their navigation assertions and clicks inside it (no change on desktop; `ui` opens the drawer by keyboard before its keyboard walks). `orders.spec.ts:79` counted every button on the page to prove nothing is left to do; the shell now has its own buttons, so it counts buttons in `main`. New `e2e/ui-shell.spec.ts` (8 tests). The rewritten `docs/evidence/m1` baselines were restored; the six new `*-ui-shell-*.png` files there are the new spec's evidence.
+- Not run: the full Playwright suite, Vitest (no package code changed), `pnpm verify:docker`; no independent review and no owner visual approval yet.
+- Open: see T-127 "Left open".

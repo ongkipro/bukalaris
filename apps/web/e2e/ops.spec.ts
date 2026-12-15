@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, login, test } from "./helpers";
+import { evidence, inMenu, login, test } from "./helpers";
 
 const RID = /^[A-Za-z0-9_-]{8,64}$/;
 const DB_CWD = resolve(process.cwd(), "../../packages/db");
@@ -33,8 +33,8 @@ test.describe("Log System (PR-11)", () => {
     const rid = `e2e-${info.project.name}-${Date.now().toString(36)}`;
     seedEvents(rid);
     await login(page, "admin@bukalaris.local", "/admin");
-    await page.getByRole("link", { name: "Operasional" }).click(); // the group opens on its first item, Log System
-    await expect(page.getByRole("navigation", { name: "Owner console" }).getByRole("link", { name: "Log System" })).toHaveAttribute("aria-current", "page");
+    await inMenu(page, () => page.getByRole("link", { name: "Operasional" }).click()); // the group opens on its first item, Log System
+    await inMenu(page, () => expect(page.getByRole("navigation", { name: "Owner console" }).getByRole("link", { name: "Log System" })).toHaveAttribute("aria-current", "page"));
     await expect(page).toHaveURL(/\/admin\/logs$/);
     await expect(page.getByRole("heading", { name: "Log System" })).toBeVisible();
     await expect(page.getByTestId("freshness")).toContainText("Terakhir diamati");
