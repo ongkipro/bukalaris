@@ -6,23 +6,23 @@ including deliberate ceilings. Newest last.
 
 ## D-1 — M1 stack and pinned versions (2026-10-06, T-1)
 
-Decision: pnpm workspace (`pnpm@11.22.0`), Node 24 (engines `>=20.9.0`, Next 16
+Decision: pnpm workspace (`pnpm@11.22.0`), Node 24 (engines `>=22` since 2026-12-16, `cn` 0.5 requires it; was `>=20.9.0`, Next 16
 minimum). Exact pins, checked against the npm registry on 2026-10-06:
 
 | Package | Version | Note |
 |---|---|---|
-| next / eslint-config-next | 16.4.5 | App Router, Turbopack default, `proxy.ts` replaces middleware. Security bump from 16.3.8 on 2026-11-05 (T-96: GHSA critical RCE in Image Optimization/`use cache`, high Server Actions DoS; vulnerable >=16.0.0 <=16.4.0) |
-| react / react-dom | 19.2.8 | Version paired by `create-next-app@16.3.8` |
+| next / eslint-config-next | 16.5.1 | App Router, Turbopack default, `proxy.ts` replaces middleware. Security bump from 16.3.8 on 2026-11-05 (T-96: GHSA critical RCE in Image Optimization/`use cache`, high Server Actions DoS; vulnerable >=16.0.0 <=16.4.0). Bumped 2026-12-16 (minor/patch, no advisory). |
+| react / react-dom | 19.3.1 | Version paired by `create-next-app@16.3.8`. Bumped 2026-12-16 (minor/patch, no advisory). |
 | typescript | 6.0.3 | 7.x (native) only exposes an `unstable/*` API; typescript-eslint 8.71 supports `<6.1` |
 | eslint | 9.39.5 | eslint-config-next plugins not yet verified on ESLint 10 |
-| tailwindcss / @tailwindcss/postcss | 4.3.3 | |
-| shadcn (+ @base-ui/react 1.8.0, cn 0.4.0) | 4.21.1 | `base-nova` style from `shadcn init -d` |
-| drizzle-orm / drizzle-kit | 0.45.3 / 0.31.11 | Stable lines; 1.0 is still RC |
+| tailwindcss / @tailwindcss/postcss | 4.3.5 | Bumped 2026-12-16 (minor/patch, no advisory). |
+| shadcn (+ @base-ui/react 1.9.0, cn 0.5.2) | 4.24.1 | `base-nova` style from `shadcn init -d`. Bumped 2026-12-16 (minor/patch, no advisory). |
+| drizzle-orm / drizzle-kit | 0.45.4 / 0.31.11 | Stable lines; 1.0 is still RC. Bumped 2026-12-16 (minor/patch, no advisory). |
 | postgres (postgres.js) | 3.4.9 | Pure JS driver, no native build |
 | better-auth | 1.7.7 | See ADR-0004 |
 | zod | 4.6.7 | Security bump from 4.6.5 on 2026-11-05 (T-96: high, memory exhaustion on oversized constrained collections, fixed in 4.6.6) |
-| vitest | 5.0.3 | |
-| @playwright/test | 1.63.0 | |
+| vitest | 5.1.2 | Bumped 2026-12-16 (minor/patch, no advisory). |
+| @playwright/test | 1.66.0 | Bumped 2026-12-16 (minor/patch, no advisory). |
 | PostgreSQL (compose) | 17-alpine | Local dev; host port 5442 |
 
 Telemetry is disabled for Next (`NEXT_TELEMETRY_DISABLED=1` in scripts and
