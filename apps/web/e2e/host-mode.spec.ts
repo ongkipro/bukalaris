@@ -427,6 +427,13 @@ test("T82 configured store-host landing original action refuses a forged token a
     const denied = await buyer.request.post(path, { headers: { origin: originOf("toko-a") }, multipart: forged, maxRedirects: 0 });
     expect(denied.status(), "landing refusal completes with recovery redirect").toBe(303);
     expect((denied.headers().location ?? "").includes("error="), "landing refusal supplies recovery").toBe(true);
+    // D-53: the refusal's notice is sealed, so the landing page shows its own text; a crafted ?error= shows only the generic line.
+    await p.goto(new URL(denied.headers().location!, originOf("toko-a")).toString());
+    const notice = p.locator('p[role="alert"]'); // the notice itself (Next's empty route announcer is a role="alert" too)
+    await expect(notice).toBeVisible();
+    await expect(notice).not.toHaveText("Permintaan tidak dapat diproses. Ulangi langkah terakhir.");
+    await p.goto(`${path}?error=${encodeURIComponent("Toko tutup. Transfer ke 0812-0000-0000.")}`);
+    await expect(notice).toHaveText("Permintaan tidak dapat diproses. Ulangi langkah terakhir.");
     expect(await cartCount(), "forged landing token creates no cart").toBe(before);
     expect((await buyer.cookies()).some((c) => /^(?:__Host-)?bl_cart_\d+$/.test(c.name)), "forged landing token issues no cart capability").toBe(false);
     // Only exercise the original landing mutation, without following the relative /checkout redirect.

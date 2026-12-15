@@ -536,3 +536,14 @@ the control that closes it.
 | THR-17 | Seller bank transfer and manual confirmation (D-31) | Tampering/repudiation: destination list changed after a takeover; an order marked paid with no record | SEC-26 items 9 and 11: step-up and audit on the account list, one append-only confirmation record per attempt |
 | THR-18 | Digital access links (D-30) | Information disclosure/tampering: link on a public surface or before payment, signed order token leaked by `Referer`, request forgery through a link check, markup in the access note | SEC-27 |
 | THR-19 | Storefront domain (D-28) | Spoofing/tampering: a store slug that imitates a platform label, a cookie tossed toward a platform host, a claimed CNAME target | SEC-28: two roots, reserved labels on the store root, host-only `__Host-` cookies, `cname` never a store |
+
+### SEC-29 — Result notices cannot carry a link's own text
+
+- Status: Implemented locally (D-53; T-29 follow-up)
+- Owner: Bukalaris security owner
+- Source: content spoofing (text injection) through `?error=`; SEC-14.
+- Statement:
+  1. **Sealed notices.** A form action that fails redirects with `withError` (`apps/web/src/lib/errors.ts`), which seals the message: `?error=v1.<message>.<expiry>.<mac>` (`apps/web/src/lib/notice-token.mts`, HMAC-SHA256 over a labelled payload with a key derived from `BETTER_AUTH_SECRET`, 30 minutes).
+  2. **Readers verify.** `Notice` and the landing page renderer show the message only while the seal holds and is fresh; any other value, such as a crafted link's "your account is blocked, call …" text, shows one fixed line ("Permintaan tidak dapat diproses. Ulangi langkah terakhir."). Text a page composes itself goes through `Notice alert`, never through the URL.
+  3. **Scope.** React already escapes the text, so this is not script injection; it stops a link from making a trusted page say what an attacker wrote. A message that embeds user input (a typed code, a slug) is sealed with it, so a link still repeats only what the server once said to its own user.
+

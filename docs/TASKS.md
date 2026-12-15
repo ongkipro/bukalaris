@@ -421,6 +421,7 @@ findings, tasks below).
 
 ### T-29 — Security headers and production dependency hygiene
 - Status: Done (merged 2026-10-07) — nonce CSP with strict-dynamic, frame-ancestors none, nosniff/Referrer/Permissions, HSTS only on HTTPS with `ENABLE_HSTS=1`, no X-Powered-By; shadcn CLI moved to devDependencies (`pnpm audit --prod`: 1 moderate left, unreachable at runtime); inbound request id trusted only with `TRUST_PROXY_REQUEST_ID=1`. Report `docs/tracks/hardening.md`. Main after wave-2a merges (2026-10-07): Vitest 104 passed, Playwright 56 passed + 2 skipped (every evidence step also asserts zero CSP violations).
+- Follow-up 2026-12-15 (`task/notice-signed-error`, D-53, SEC-29): `?error=` notices are sealed by `withError` and verified by `Notice` and the landing renderer, so a crafted link shows one fixed line instead of its own text. Tests: `packages/db/test/notice-token.test.ts` (forged, altered, moved expiry, another key, expired, malformed, the code-point cap); `e2e/security-headers.spec.ts` (a crafted `/login?error=`); `e2e/host-mode.spec.ts` (the landing refusal's sealed notice shows its own text, a crafted one the fixed line).
 - Primary requirement: PR-16
 - Constraints: SEC-9, SEC-13, SEC-14, SEC-15
 - Dependencies: T-23, T-25

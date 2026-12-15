@@ -1156,3 +1156,24 @@ dummy content.
 - Changed: `updateProductFeedAttributes` refuses a GTIN in Google's restricted-circulation (02, 04, 2) or coupon (05, 98, 99) ranges, read in the GTIN-13 form (`gtinRestricted`, `packages/db/src/seller/commerce/taxonomy.ts`). Source: Google Merchant Center help 6324461, 160161, 12469034, read 2026-12-15 (no per-length rule; the two coupon lists differ and the union is refused). D-42 item 3 and the T-44 open line updated.
 - Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm build` clean. Vitest `t44-taxonomy`, `t3-sc03`, `feeds`, `catalog` 86/86 (the only GTIN literal in other fixtures, `4006381333931`, is outside the refused ranges); Playwright `t44`, `feeds` on mobile-320 + desktop 6/6. The full suite runs in CI.
 - Mutation checks (each failed a named test, then restored): the save check removed (the product save resolved); the prefix read on the raw digits (UPC `2…`/`4…` and GTIN-14 not caught); the coupon ranges dropped.
+
+## Sealed `?error=` notices (task/notice-signed-error, 2026-12-15, D-53, SEC-29)
+
+- What changed:
+  - `withError` seals the message (`apps/web/src/lib/notice-token.mts`: `v1.<base64url message>.<base-36 expiry>.<HMAC-SHA256>`, key derived from `BETTER_AUTH_SECRET` with the label `bukalaris-notice`, 30 minutes, 500 code points).
+  - `Notice` and the landing renderer show the message only while the seal holds. Any other value shows "Permintaan tidak dapat diproses. Ulangi langkah terakhir.".
+  - Page-composed text uses the new `Notice alert` (seller dashboard range error).
+  - 64 pages rendered `?error=` as given. A crafted link ("Akun Anda diblokir, hubungi 0812…") could make a trusted page say anything in its alert box.
+- Commands:
+  - `pnpm --filter web typecheck`, `pnpm --filter web lint`, `tsc --noEmit` (db), `pnpm map:check`, `python3 docs/check-spec.py`: clean.
+  - Vitest `notice-token`: 15/15.
+  - `pnpm build`: ok.
+  - Playwright `security-headers`, `ui`, `privacy`, `t63`, `t46`, `accounts` (mobile-320 and desktop): 45 passed, 4 failed, 1 skipped, under machine load 13 on 8 cores.
+    - Two failures were the new crafted-link test: `getByRole("alert")` also matched Next's empty route announcer. It now uses `p[role="alert"]`.
+    - Two were mobile-320 timeouts: the t63 suspend click had not navigated in 5 s; the ui.spec logs heading was still on its route skeleton. Neither involves a notice.
+  - `host-mode`: 50/50.
+- Mutation checks (each failed a named test, then restored):
+  - the MAC not compared ("refuses a crafted message, an altered message, a moved expiry and another key");
+  - the expiry not checked ("expires after its TTL");
+  - `Notice` showing a raw string again (`security-headers` "a crafted ?error= link shows the generic notice").
+
