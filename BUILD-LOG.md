@@ -1555,12 +1555,15 @@ Left unchanged:
   `apps/web/src/lib/auth.ts` uses email and password (signup off), the two-factor plugin and `nextCookies`. It uses none of the affected features, so no advisory applies to this configuration. The upgrade is defence in depth.
 - **The 1.7.30 package compared with the installed 1.7.7, read without executing it:**
   - **HTTP endpoints:** the set of `createAuthEndpoint` paths is identical (126). `CLOSED_OVER_HTTP` needs no new entry.
-  - **Password reset (`api/routes/password.mjs`):** the token used to be consumed first, with the password update and the session revocation following outside a transaction. 1.7.30 checks the token, then in one transaction consumes it, revokes the sessions and updates the password. The token is still single use (`INVALID_TOKEN` when already consumed). The request route's unknown-e-mail branch is unchanged, so the AU-02 comment in `auth.ts` now cites 1.7.30.
+  - **Password reset (`api/routes/password.mjs`):** 1.7.30 checks the token and its expiry. It then consumes it, revokes the sessions and writes the password, in that order. The token is still single use under concurrent requests: the consume is one atomic `DELETE … RETURNING` in the drizzle adapter, and a second request gets `INVALID_TOKEN` before it changes anything. These steps run without a database transaction here, because we pass no `transaction` option and the adapter default is off. Revocation now comes before the password write; in 1.7.7 it ran after `onPasswordReset`. The request route's unknown-e-mail branch is unchanged, so the AU-02 comment in `auth.ts` now cites 1.7.30.
   - **Auth tables:** the `@better-auth/core` `db/internal.mjs` diff is imports and exports only. `getAuthTables()` is unchanged; the `schema.ts` comment now says so.
   - **Two-factor secrets:** TOTP secrets and backup codes are still encrypted with `ctx.context.secretConfig` and the backup-code `secret`, the same key sources as 1.7.7 (RUNBOOK line updated).
   - **Secrets:** a missing secret is still refused (`BETTER_AUTH_SECRET is missing`), and the default secret in production (DEPLOY-COOLIFY line updated).
   - **Rate limiting:** the rate limiter still takes `customStorage` (T-83, D-26).
-  - **Two-factor plugin (149 changed lines):** enable, disable and enrol-verify no longer create a new session and delete the old one. There is new trust-device state reading on the sign-in paths. Our `after` hook records MFA on `ctx.context.newSession ?? ctx.context.session`, so the record lands on the session in use. **Open: an independent review** of this change (IAM-9, session rotation on a privilege change) and of the `session.mjs` (23 lines) and `sign-in.mjs` (21 lines) diffs, before merge.
+  - **Two-factor plugin (149 changed lines):** a refactor. The inline create-session, set-cookie and delete-old-session sequence moved into a `replaceSession` helper (`plugins/two-factor/session.mjs`). It is still called on enable with otp, on disable and on enrol-verify, so the session rotation is kept. My first reading said it was dropped, and the independent review corrected that.
+    - The trust-device check moved into `readSignInTwoFactorState`; the checks are unchanged.
+    - One real change: a rotated session keeps the old session's `createdAt`. Our "newest session" display then stops moving on MFA enrolment or disable. D-21 and step-up read `session_mfa.verified_at`, so they are unaffected.
+    - Our `after` hook records MFA on `ctx.context.newSession ?? ctx.context.session`. That resolves to the replacement session at enrolment and the current session for step-up.
 - **Lockfile:**
   - the better-auth family moves to 1.7.30;
   - better-call goes from 1.4.0 to 1.4.6 and `@better-auth/utils` from 0.4.2 to 0.5.2;
@@ -1574,3 +1577,17 @@ Left unchanged:
   - `pnpm build`: exit 0.
   - Playwright `auth-csrf`, `accounts`, `t17` (MFA enrolment, backup codes, recovery), `host-mode` and `t45` on desktop: 23 passed.
   - CI runs the full suite.
+- **Independent review (separate agent, read-only; 2026-12-16): merge-ready with should-fix items.**
+  - No session reaches `/admin` without a verified second factor, and the MFA record lands on the session in use.
+  - The `MFA_METHOD`, `PENDING_MFA` and `CLOSED_OVER_HTTP` paths are unchanged.
+  - The suspended-user veto, `disableSignUp`, the origin check and our `customStorage` rate limiting are unchanged.
+  - Two should-fix doc errors in this entry: "rotation dropped" and "one transaction". Both are corrected above.
+  - Should-fix, before merge: a test that pins the enrolment rotation and D-21. The spec is `e2e/accounts.spec.ts`, the enrolment branch of the operator test.
+    - The session cookie changes across `/two-factor/verify-totp`.
+    - The pre-enrolment cookie no longer authenticates: `/api/auth/get-session` returns null and `/admin` goes to `/login`.
+    - The new session opens `/admin`.
+    - A second context signed in before enrolment is sent to `/login` (D-21).
+    - Each check needs its mutation: swap the hook to `session ?? newSession`; drop `deleteSession` in the library's `replaceSession`; remove the D-21 check in `context.ts`.
+  - Pre-existing, the same in 1.7.7, separate tasks:
+    - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
+    - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
