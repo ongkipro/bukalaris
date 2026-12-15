@@ -493,9 +493,10 @@ with a recorded command and result before the first live deploy.
       `scripts/db-restore-rehearsal.sh` rehearsed against the target
       Postgres container (`DB_CONTAINER=…`) with the result recorded.
 - [ ] Restore procedure re-applies buyer-data redactions: a backup taken
-      before a redaction still holds the contact data, and replaying
-      `order_redaction` after a restore is not automated yet (T-43,
-      `docs/13-COMPLIANCE-PRIVACY.md`).
+      before a redaction still holds the contact data. The restore rehearsal
+      replays them (`packages/db/src/erasure-replay.ts`) and prints
+      `erasure_replayed=N expected=N`; the real-disaster journal question is
+      O13 (`docs/13-COMPLIANCE-PRIVACY.md`).
 - [ ] Secrets and environment set in Coolify only (`BETTER_AUTH_SECRET`,
       `ORDER_LINK_SECRET` — no fallback since T-126, `INTEGRATION_TOKEN_KEY`,
       `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`,
