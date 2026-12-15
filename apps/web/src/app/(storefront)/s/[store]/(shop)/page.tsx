@@ -1,18 +1,27 @@
-import { coverImages, listPublishedProducts } from "@bukalaris/db";
+import { coverImages } from "@bukalaris/db";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { EmptyState, ProductGrid } from "./_components/product-grid";
+import { EmptyState, GridNotice, GridPager, ProductGrid } from "./_components/product-grid";
 import { SearchForm } from "./_components/search-form";
-import { storeShell } from "./_lib";
+import { gridCursor, gridHref, gridRobots, homeGrid, storeShell } from "./_lib";
 
-export default async function StoreHome({ params }: PageProps<"/s/[store]">) {
-  const { scope, base, profile, collections } = await storeShell((await params).store);
-  const products = await listPublishedProducts(scope);
-  const covers = await coverImages(scope, products.map((p) => p.id));
+export async function generateMetadata({ params, searchParams }: PageProps<"/s/[store]">): Promise<Metadata> {
+  const page = await homeGrid((await params).store, gridCursor((await searchParams).cursor));
+  return { robots: gridRobots(page.notice !== undefined) };
+}
+
+export default async function StoreHome({ params, searchParams }: PageProps<"/s/[store]">) {
+  const { store } = await params;
+  const { scope, base, profile, collections } = await storeShell(store);
+  // SF-01 (D-51): one bounded page, newest products first, the cursor in `?cursor=`.
+  const page = await homeGrid(store, gridCursor((await searchParams).cursor));
+  const covers = await coverImages(scope, page.products.map((p) => p.id));
+  const home = base || "/";
   return (
     <div className="grid gap-8">
       <section className="grid gap-3">
         {profile.description && <p className="max-w-prose text-pretty text-muted-foreground @2xl:text-lg">{profile.description}</p>}
-        <SearchForm base={base} className="sf-search-inline max-w-md" />
+        <SearchForm id="sf-search-home" base={base} className="sf-search-inline max-w-md" />
       </section>
       {collections.length > 0 && (
         <section aria-labelledby="koleksi" className="grid gap-3">
@@ -31,13 +40,16 @@ export default async function StoreHome({ params }: PageProps<"/s/[store]">) {
       <section aria-labelledby="produk" className="grid gap-4">
         <div className="flex items-baseline justify-between gap-4">
           <h1 id="produk" className="text-2xl font-semibold tracking-tight">Produk</h1>
-          {products.length > 0 && <p className="text-sm tabular-nums text-muted-foreground">{products.length} produk</p>}
+          {/* Keyset pages know no total: the first page says "24+" like the bounded search, later pages say nothing. */}
+          {!page.cursor && page.products.length > 0 && <p className="text-sm tabular-nums text-muted-foreground">{page.products.length}{page.nextCursor ? "+" : ""} produk</p>}
         </div>
-        {products.length === 0 ? (
+        <GridNotice text={page.notice} />
+        {page.products.length === 0 ? (
           <EmptyState title="Belum ada produk yang dijual." hint="Toko ini sedang menyiapkan katalognya." />
         ) : (
-          <ProductGrid base={base} products={products} covers={covers} />
+          <ProductGrid base={base} products={page.products} covers={covers} />
         )}
+        <GridPager first={page.cursor ? home : undefined} next={page.nextCursor ? gridHref(home, "default", page.nextCursor) : undefined} />
       </section>
     </div>
   );

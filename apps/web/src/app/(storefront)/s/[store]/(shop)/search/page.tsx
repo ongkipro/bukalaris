@@ -16,7 +16,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
   return (
     <section className="grid gap-5">
       <h1 className="text-2xl font-semibold tracking-tight">Cari produk</h1>
-      <SearchForm base={base} q={q} className="max-w-md" autoFocus={q === ""} />
+      <SearchForm id="sf-search-page" base={base} q={q} className="max-w-md" autoFocus={q === ""} />
       {q === "" ? (
         <p className="text-sm text-muted-foreground">Ketik nama produk, lalu tekan Enter.</p>
       ) : (

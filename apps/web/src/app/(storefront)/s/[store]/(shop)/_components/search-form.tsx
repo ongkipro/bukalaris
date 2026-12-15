@@ -1,9 +1,11 @@
 import { SearchIcon } from "lucide-react";
-import { useId } from "react";
 
-/** Plain GET form: works without JavaScript and keeps the query in the URL (SF-03). */
-export function SearchForm({ base, q = "", className = "", autoFocus = false }: { base: string; q?: string; className?: string; autoFocus?: boolean }) {
-  const id = useId(); // the header and the search page may both render this form: ids must stay unique for the label
+/**
+ * Plain GET form: works without JavaScript and keeps the query in the URL (SF-03). The header and a page may both render it,
+ * so each placement passes its own fixed `id` for the label: `useId()` in a Server Component counts per RSC request and repeats
+ * the header's id after a client navigation (D-51).
+ */
+export function SearchForm({ id, base, q = "", className = "", autoFocus = false }: { id: string; base: string; q?: string; className?: string; autoFocus?: boolean }) {
   return (
     <form role="search" action={`${base}/search`} className={`relative ${className}`}>
       <label htmlFor={id} className="sr-only">Cari produk</label>

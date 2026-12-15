@@ -34,7 +34,7 @@ export default async function StoreLayout({ children, params }: LayoutProps<"/s/
               {scope.storeName}
             </Link>
             <div className="flex flex-1 justify-end">
-              <SearchForm base={base} className="sf-search-top w-full max-w-xs" />
+              <SearchForm id="sf-search-header" base={base} className="sf-search-top w-full max-w-xs" />
             </div>
             <Link
               href={`${base}/cart`}
