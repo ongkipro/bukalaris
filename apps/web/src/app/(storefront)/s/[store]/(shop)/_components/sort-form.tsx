@@ -1,11 +1,12 @@
 import { buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { ProductSort } from "@bukalaris/db";
-import { useId } from "react";
 
 /** SF-03/SF-04 sort: a plain GET form (works without JavaScript, the choice stays in the URL); `keep` carries the other query values. */
 export function SortForm({ action, sort, defaultLabel, keep = {} }: { action: string; sort: ProductSort; defaultLabel: string; keep?: Record<string, string> }) {
-  const id = useId();
+  // A fixed id, not useId(): in a Server Component useId counts per RSC request, so after a client-side navigation (the D-51
+  // pager, a collection link) it repeats the header search field's id and the label would name that field. One sort form a page.
+  const id = "sf-sort";
   const labels: Record<ProductSort, string> = { default: defaultLabel, price_asc: "Harga terendah", price_desc: "Harga tertinggi", newest: "Terbaru" };
   return (
     <form action={action} className="flex flex-wrap items-center gap-2 text-sm">

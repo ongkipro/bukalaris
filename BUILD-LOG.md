@@ -1389,3 +1389,80 @@ dummy content.
 - Open after the second rework, unchanged from D-52 item 8 (purged or retyped contact sessions of orders placed after the dump; the override-redaction grant path; `destination_area_label` and `request_hash` for Q-11; the lost-source owner decision) plus:
   - Rerun after a failed check: a session erasure marked applied is not replayed again, and its session is checked again only while the source still holds it empty. A session the source has since purged is not re-checked.
   - A source whose session sequence was lowered (`setval`, or restored itself from an older dump) is refused as older than the copy. This fails closed.
+
+## SF-01/SF-02 storefront home and collection pages bounded (task/t4-storefront-pages-bounded, 2026-12-15)
+
+- Changed: the store home and collection grids show 24 products a page through `listPublishedProductPage` (D-51). The home keeps the D-47 id cursor. The collection pages in its D-46 sort with a keyset on (sort key, product id), `newest` keyed in exact microseconds, and an opaque base64url cursor bound to the sort and collection. Plain "Produk berikutnya" (`rel="next"`) and "Kembali ke awal" links keep `?sort=`; a refused or exhausted cursor shows page one with a notice (`productGridPage`, `gridHref` in `(shop)/_lib.ts`; `GridPager` in `product-grid.tsx`). `getPublishedCollection` returns the header only; `listPublishedProducts` removed and its four test callers moved. `SortForm` uses a fixed id: `useId()` in a Server Component counts per RSC request, so after a client navigation the select's id repeated the header search field's id and the label "Urutkan" named the search field (found by the new e2e). Docs: ARCH-5 SF-01/SF-02 and the browse/cart contract row, `openapi.yaml` `listStorefrontProducts` pointer, D-51, T-4/T-16 follow-ups.
+- Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint` clean; Vitest `content` 16/16, then `catalog`, `channels`, `content`, `t112-digital-delivery`, `tenant-isolation`, `t16-storefront-api-guard` 49/49; `pnpm map:check` ok (118 route files, 140 rows); `python3 docs/check-spec.py` PASS; `pnpm build` (heavy-run) ok.
+- Mutation checks (each failed a named test, then restored; content.ts compared equal to the saved copy): id continuation always ascending → "pages a collection in every sort without duplicates or gaps …" (`newest` lost rows); collection id not compared → "refuses a cursor of another sort, collection or store …"; sort not compared → the same refusal test; `::bigint` cast removed → the refusal test (Postgres 22003 `99999999999` out of range for integer); `newest` keyed in milliseconds → the paging test; next cursor on an exactly full last page → the paging test and "content: Storefront API product page (T-16)".
+- Playwright: `t4-storefront-pages` on mobile-320 + desktop failed 0/2 before the `SortForm` fix (label lost after the pager's client navigation), 2/2 after; `content`, `t3-sort-range`, `channels`, `theme-mobile`, `t4-storefront-pages` on mobile-320 + desktop 16/16; `host-mode` (host-mode project) 16/16. Evidence `docs/evidence/m1/{desktop,mobile-320}-t4-{home-page-1,home-page-2,collection-sorted-page-2,bad-cursor}.png`; 320 px reflows without horizontal scroll, pager targets 36 px.
+- Not run: full Vitest suite, full Playwright suite, `pnpm verify:docker`; no independent review yet.
+- Open (not changed, pre-existing): `buttonVariants()` used directly as a `className` keeps `border-transparent`, which the built CSS orders after `border-border`, so outline links (the new pager, "Terapkan" and others) render without a border; `<Button>` merges classes with `cn` and is unaffected. `SearchForm` still uses `useId()` in a Server Component, so after a client navigation the inline search can repeat the header field's id (its placeholder still names it). The store home has no `generateMetadata` (title "Bukalaris"). The promo page is bounded (`.limit(100)` on vouchers, flash items and discounted products), but the discounted-products query has no `ORDER BY`, so which 100 appear is arbitrary past 100.
+
+## SF-01/SF-02 review round (task/t4-storefront-pages-bounded, 2026-12-15)
+
+- Independent review (separate agent): no P1/P2, six P3. (1) The keyset `OR` alone is not index-seekable: the id path scanned the store from its first product (`Index Cond: (store_id = 1)`, `Filter: ((id > 5) OR ((id = 5) AND (id > 5)))`). (2) The home kept D-47's id order and bare id cursor, so a seller's newest products sat on the last page and a database id appeared in a storefront URL, as did the sorted cursor's product-id tiebreak (D-8). (3) Notice pages and re-sorted collections were indexable; metadata and page loaded separately. (4) `SearchForm` had the same `useId()` collision as `SortForm`; the notice was an error alert. (5) A collection unpublished or renamed between the header lookup and the list lookup gave a 500. (6) The pager renders without a border (`buttonVariants()` as `className`): left to the global fix.
+- Changed: (1) every keyset adds the index-usable bound `key >= K` (`<= K` descending) beside the exact `OR` (`afterRow`, `content.ts`). (2) The home lists `newest` through the store-wide sorted path; the HTML cursor is base64url `<sort>.<collection slug>.<key>.<catalog id>` (empty slug on the home; the slug charset `[a-z0-9-]` has no dot), parsed by one anchored pattern; ties break on `product.catalog_id` (search too); the Storefront API keeps D-47's id cursor. (3) `homeGrid` and `collectionGrid` (`(shop)/_lib.ts`) are React `cache()` loaders shared by `generateMetadata` and the page; `gridRobots` emits `noindex, follow` when the notice shows and on a collection whose `sort` is not the default; default-order cursor pages stay indexable. (4) `SearchForm` takes a fixed `id` per placement (`sf-search-header`, `sf-search-home`, `sf-search-page`); the notice is `GridNotice`, `role="status"` with an info icon. (5) One lookup: `listPublishedProductPage` returns the collection header it used, `DomainError` `not_found` becomes `notFound()`, and `collectionGrid` answers only its exact slug (the service lower-cases, so `/collections/SEMUA` is a 404). D-51 items 2 to 6 rewritten, ARCH-5 SF-01/SF-02, T-16 follow-up.
+- EXPLAIN (temporary Vitest fixture, deleted afterwards: 5000 products, a 400-product collection, `ANALYZE`, app role under RLS, `explain (analyze, costs off, timing off, summary off)`):
+
+```
+API id path (D-47), cursor 2501, limit 25:
+  Index Scan using product_pkey on product (actual rows=27 loops=1)
+    Index Cond: ((id >= '2501'::bigint) AND (id > '2501'::bigint))
+    Filter: ((store_id = '1'::bigint) AND (status = 'active'::text))
+  Index Scan using variant_product_idx on variant (actual rows=2528 loops=1)   [merge join]
+    Index Cond: (store_id = '1'::bigint)
+Collection default order, page 2:
+  Index Scan using collection_product_order_idx on collection_product (actual rows=34 loops=1)
+    Index Cond: ((collection_id = '1'::bigint) AND ("position" >= '23'::bigint))
+Store-wide newest, page 2 (the home):
+  Limit -> Sort (top-N heapsort, 28kB) -> HashAggregate (rows=4977) -> Hash Join
+    Seq Scan on product (actual rows=4977 loops=1), bound and OR in Filter
+```
+
+  The id path shows the bound in `Index Cond` again (the planner folds the `OR` into `id > 2501`); the collection order seeks on `position >= 23`. Not bounded: the variant side of the id path's merge join starts at the store's first variant (2528 entries read at cursor 2501), and the home's `newest` key has no index, so every home view sorts every active product of the store (D-51 "Revisit when").
+- Commands (heavy-run, lock `bukalaris-env`), run 1: Vitest `catalog`, `channels`, `content`, `t112-digital-delivery`, `tenant-isolation`, `t16-storefront-api-guard` plus the EXPLAIN fixture 7 files, 51/51; db mutations V1 to V9; `pnpm build` ok; Playwright `t4-storefront-pages`, `content`, `t3-sort-range`, `channels`, `theme-mobile` on mobile-320 + desktop 32/32, `host-mode` 16/16; web mutations (one build, t4 desktop); restore, build, t4 desktop 9/9. Run 2: EXPLAIN to a file 1/1; R1 alone; restore, build, `t4-storefront-pages` on mobile-320 + desktop 18/18, evidence refreshed (`docs/evidence/m1/{desktop,mobile-320}-t4-*.png`, 320 px without horizontal scroll). Outside the lock: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint` clean; `pnpm map:check` ok (118 route files, 140 rows); `python3 docs/check-spec.py` PASS. Restored sources compared equal to the saved copies after each mutation run.
+- Mutation checks (each failed a named test, then restored). Vitest `content.test.ts` ("pages …" = "pages a collection and the store in every sort without duplicates or gaps, breaks ties on the catalog id, …"; "refuses …" = "refuses a cursor of another sort or collection and a tampered one; …"; "archived" = "a sorted cursor resumes after the product it ends on is archived"; T-16 = "content: Storefront API product page (T-16)"). Playwright `t4-storefront-pages` desktop: the eight web mutations went into one build together, each test failed at the assertion of its own mutation, the no-JavaScript test passed as the control; R1 was rerun alone because its test first asserted the notice role (N1).
+
+| # | Mutation | Failed |
+|---|---|---|
+| V1 | sorted tiebreak and cursor on the product id (D-8) | "pages …" (`'default.semua.0.5'` for `'default.semua.0.10029'`), "refuses …" |
+| V2 | cursor slug not compared | "refuses …" |
+| V3 | cursor sort not compared | "refuses …" |
+| V4 | `::bigint` cast removed | "refuses …" (Postgres `99999999999` out of range for integer) |
+| V5 | `newest` keyed in milliseconds | "pages …" (newest order) |
+| V6 | next cursor on an exactly full last page | "pages …", T-16 |
+| V7 | `newest` tiebreak ascending | "pages …" (newest order) |
+| V8 | index bound in the wrong direction | "pages …", "refuses …", "archived", T-16 |
+| V9 | cursor refused once its product is no longer sellable | "archived", "refuses …" |
+| H1 | home in the default order | "home: newest products first, 24 a page, …" |
+| H2 | `SearchForm` id from `useId()` | "client navigation through the pager keeps every element id unique, …" (`_S_1_` repeated) |
+| S1 | sort form keeps the cursor | "collection: the sort survives the next link … a new sort starts at page one" (`cursor=` kept) |
+| N1 | notice as `role="alert"` | "a refused or used-up cursor shows page one with a neutral status notice, …" |
+| R1 | home never `noindex` | "robots: a refused cursor's page one says noindex, follow" |
+| R2 | collection `noindex` without the sort condition | "robots: a re-sorted collection says noindex, follow on every page" |
+| R3 | default-order cursor pages `noindex` | "robots: the home and the collection in its own order stay indexable on every page" |
+| Race | `not_found` no longer turned into `notFound()` | "a collection that is not published, a slug that cannot be one, or a slug in another case is a 404" (500) |
+
+  Not mutation-checked: dropping the bound changes no result, only the plan; the EXPLAIN above is its evidence.
+- CI on the branch merged with main (PR #62, run 49562719216): 359 passed, 7 skipped, 1 failed. The failure was `t48.spec.ts:90` on desktop only: its Owner console account row was not found.
+  - SA-07 lists `store_shipping_account` 100 rows per page. By the desktop run, earlier specs had pushed this store's account past page 1.
+  - The spec's "Akun berikutnya" loop counted rows as soon as the URL changed, before the next page had rendered, so it walked past the row.
+  - Fix: the spec opens `/admin/shipping?after=<account id − 1>` (the keyset is `id > after`), so the row is first on the page.
+- Follow-ups in the same PR, found while checking the storefront after D-51:
+  - Every storefront page inherited the root layout's platform title "Bukalaris" and description "bukalaris.com | Buka toko langsung laris". The home had no title of its own, and the collection, search, cart and promo pages carried the platform's description.
+  - The shop layout now has `generateMetadata`. The title is the store's name, and pages still set their own. The description is the store's own, normalised and cut at 160 characters, or none at all: `null` replaces the inherited text, because Next's resolver sets `description` to `metadata.description ?? null`.
+  - The promo hub's discounted list (`storefrontPromotions`) had `GROUP BY … LIMIT 100` and no `ORDER BY`, so the plan decided which 100 products showed, and in what order. It is now ordered by catalog id, the storefront's default order.
+- Tests for the follow-ups:
+  - `e2e/t4-storefront-pages.spec.ts` "metadata: the store's own name and description, never the platform's; a store without a description has none".
+  - `test/t46-promotions.test.ts` "SF-01: the discounted list is the first 100 products in catalogue order, not in the order the rows happen to come back". The test walks `catalog_id_seq` downwards, so insertion order is the reverse of catalogue order (catalog ids are immutable).
+- Commands for the follow-ups (heavy-run, lock `bukalaris-env`):
+  - Vitest `t46-promotions`: 25/25.
+  - `pnpm build`: exit 0.
+  - Playwright `t4-storefront-pages` on mobile-320 + desktop: 20/20.
+  - Web and db typecheck and lint: clean.
+- Follow-up mutation checks. Each failed the named test and was then restored byte-identical:
+  - P1, no `ORDER BY`: the t46 SF-01 test (`t46-promotions.test.ts:430`).
+  - L1, the layout without metadata: the metadata test, title "Bukalaris" (`t4-storefront-pages.spec.ts:197`).
+  - L2, an empty description falls back to the inherited one: the metadata test, one description tag (`:198`).
+- Open: the pager border (`buttonVariants()`, global fix; fixed on `main` by PR #61, merged into this branch). `purchase`, `privacy`, `checkout2` and `signals` click a seeded product on the seed store's home, which is now newest first: "Kaos Katun Basic" stays on page one while `toko-a` has at most 23 newer active products (the seeded "Totebag Kanvas" is one), "Kopi Arabika 250g" while `toko-b` has at most 23; a grep finds about eight product creations a project in specs that sign in to the seed stores, and the full Playwright suite was not run. A same-slug cursor from another store is read as a position in this store's list (unsigned by design). Still pre-existing: the store home has no title; the promo discounted-products query has no `ORDER BY`. Not run: full Vitest, full Playwright, `pnpm verify:docker`.

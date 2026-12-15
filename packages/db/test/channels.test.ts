@@ -14,7 +14,8 @@ import {
 } from "../src/storefront/channels.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { checkoutHandoff, membership, storefrontChannel } from "../src/schema.ts";
-import { getCart, listPublishedProducts, setCartLine } from "../src/storefront/storefront.ts";
+import { getCart, setCartLine } from "../src/storefront/storefront.ts";
+import { listPublishedProductPage } from "../src/storefront/content.ts";
 import { buyer, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
 
 const channelFor = (s: Awaited<ReturnType<typeof makeStore>>, over: Record<string, unknown> = {}) =>
@@ -90,7 +91,7 @@ describe("headless channels (SC-21, IAM-11)", () => {
     const a = await makeStore("toko-a");
     const b = await makeStore("toko-b");
     const { scope: scopeA, channel } = await live((await channelFor(a)).token);
-    expect((await listPublishedProducts(scopeA)).map((p) => p.id)).toEqual([a.productId]);
+    expect((await listPublishedProductPage(scopeA, {})).products.map((p) => p.id)).toEqual([a.productId]);
 
     const cartB = await setCartLine(b.sf, undefined, { variantId: b.variantId, quantity: 1 }, "add");
     expect(await ownsOpenCart(scopeA, cartB)).toBe(false);

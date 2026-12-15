@@ -181,16 +181,11 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
 
   // Account health: statuses and results only. Wait for the worker's sweep to provision the store, then recover its key through the console.
   await expect.poll(() => q<{ status: string }[]>(`select status from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.status, { timeout: 120_000, intervals: [1000, 2000] }).toBe("active");
-  await page.goto("/admin/shipping");
+  // SA-07 lists store_shipping_account 100 rows per page by id (`?after=<id>`, exclusive). Earlier specs can fill page 1, so open
+  // the page that starts at this store's account: following "Akun berikutnya" counted rows before the next page had rendered.
+  const accountId = Number(q<{ id: string }[]>(`select id from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.id);
+  await page.goto(`/admin/shipping?after=${accountId - 1}`);
   const row = page.getByRole("row").filter({ has: page.getByRole("cell", { name: String(storeId), exact: true }) }).filter({ hasText: "Akun mitra toko" });
-  // SA-07 paginates store_shipping_account at 100 rows per page (`?after=<id>`); follow "Akun berikutnya" when earlier specs filled page 1.
-  for (let pageIdx = 0; pageIdx < 10 && (await row.count()) === 0; pageIdx++) {
-    const next = page.getByRole("link", { name: "Akun berikutnya" });
-    if ((await next.count()) === 0) break;
-    const prevUrl = page.url();
-    await next.click();
-    await page.waitForURL((u) => u.href !== prevUrl);
-  }
   await expect(row).toContainText("Aktif");
   const html = await page.content();
   expect(html).not.toMatch(/fake-[0-9a-f]{40}/);
