@@ -480,8 +480,9 @@ with a recorded command and result before the first live deploy.
 > **Current model notes (D-27 to D-39; implemented locally in T-102..T-117, T-126):** (1) Two root domains: `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`), two zones and wildcard `*.bukalaris.id`. (2) Two media volumes: public `MEDIA_DIR` and private `PRIVATE_MEDIA_DIR` (T-113 buyer proofs). (3) Four sealing rings including `KEYRING_SHIPPING_CREDENTIALS` and `KEYRING_PAYMENT_CREDENTIALS` plus provider origins (`MENGANTAR_*_ORIGIN`, `AUTOLARIS_*_ORIGIN`). (4) AutoLaris has no IP allow-list (owner statement, D-33 item 1; confirm on first sandbox call); Mengantar Partner Secret rotation, Partner egress-IP allow-list, and seller payout freeze apply **only** to legacy `platform_held` stores, not `seller_owned` stores. (5) Production calls on seller keys require a recorded sandbox pass and per-provider production switch (`SA-07` `/admin/shipping` for Mengantar; `SA-35` `/admin/settings/providers` for AutoLaris, PR #40; ADR-0013 decision 34) plus adviser review of seller terms (T-116) and owner-approved non-draft affiliate terms/notice (D-39 E).
 
 - [ ] `pnpm verify` and `pnpm verify:docker` green at the release commit.
-- [ ] CI workflow executed on the remote at least once; action pins moved from
-      major tags to verified full commit SHAs (`.github/workflows/ci.yml`).
+- [x] CI workflow executed on the remote at least once; action pins moved from
+      major tags to verified full commit SHAs (`.github/workflows/ci.yml`; done
+      2026-12-16, each SHA checked against its upstream release).
 - [ ] Migrate image run first against the target database, then the web
       deploy (Coolify pre-deployment hook is **not** used — it runs in the old
       container and is skipped on the first deploy).
@@ -493,9 +494,10 @@ with a recorded command and result before the first live deploy.
       `scripts/db-restore-rehearsal.sh` rehearsed against the target
       Postgres container (`DB_CONTAINER=…`) with the result recorded.
 - [ ] Restore procedure re-applies buyer-data redactions: a backup taken
-      before a redaction still holds the contact data, and replaying
-      `order_redaction` after a restore is not automated yet (T-43,
-      `docs/13-COMPLIANCE-PRIVACY.md`).
+      before a redaction still holds the contact data. The restore rehearsal
+      replays them (`packages/db/src/erasure-replay.ts`) and prints
+      `erasure_replayed=N expected=N`; the real-disaster journal question is
+      O13 (`docs/13-COMPLIANCE-PRIVACY.md`).
 - [ ] Secrets and environment set in Coolify only (`BETTER_AUTH_SECRET`,
       `ORDER_LINK_SECRET` — no fallback since T-126, `INTEGRATION_TOKEN_KEY`,
       `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`,
