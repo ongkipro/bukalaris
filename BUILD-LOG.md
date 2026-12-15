@@ -1135,9 +1135,19 @@ dummy content.
 - Commands: `tsc --noEmit` (db, web), `pnpm lint`, Vitest `content`, `channels`, `tenant-isolation`, `t16-storefront-api-guard`, `catalog` 41/41; `python3 docs/check-spec.py` PASS; `pnpm build`; Playwright `channels`, `t16-api-guard`, `host-mode`, `host-mode-two-root`, `catalog`, `t112` on mobile-320 + desktop 10/10.
 - Mutation checks (each failed "content: Storefront API product page (T-16)", then restored): cursor `gt` → `gte`; the published-status filter on the collection lookup removed; next cursor `>` → `>=`.
 
+## T-3 SC-07/SC-08 CMS page drafts and live snapshot (task/t3-cms-page-revisions, 2026-12-15)
+
+- Changed: `page` gains `published_title`, `published_body`, `published_at` (migration `0035`, backfilled from the current text of every published page before the CHECK `page_published_snapshot_chk`: published implies a snapshot, kept after unpublish). The storefront page and its navigation read the snapshot; SC-08 saves drafts, publishes, discards the draft (back to the last published version) and unpublishes explicitly; every SC-08 form carries `expectedUpdatedAt` and a stale save is refused (`stale_edit`, as D-44); inline draft preview; the list marks published pages with unpublished changes. `SubmitButton` shows its pending label only on the pressed button when a form has several. D-48.
+- Commands: `tsc --noEmit` (db, web), `pnpm lint`, `pnpm map:check`, `pnpm migrations:check` (36), `python3 docs/check-spec.py`; Vitest `content` 13/13.
+- Mutation checks (each failed a named test, then restored): storefront body read from the draft; navigation title read from the draft; stale check removed; unpublish clearing the snapshot.
+- Migration proof: `bukalaris_t3pages_pop` = `template bukalaris` (12 pages, 12 published, 35 migrations) migrated as `bukalaris_owner` with `src/migrate.ts` to 36; 12/12 published pages keep title and body in the snapshot; CHECK present; scratch database dropped.
+- Playwright `t3-pages`, `content`, `ui` on mobile-320 + desktop 18/18; full Vitest suite 1729/1729 (95 files).
+- Independent review (separate agent): 2 P2 fixed: unpublishing cleared the live snapshot, so a half-written draft was all that remained (now kept; discard works after unpublish too); a slug change on a live page took effect on "Simpan draf" while the messages said nothing live changed (the slug stays immediate, the editor now says so and the messages name title and body only). P3 fixed: the form comment, the stale message ("Muat ulang" was not needed: the form already shows the newer version), the pending label on both buttons, the badge wording, a deploy-together note (D-48 item 6); evidence PNGs staged without the rewritten baselines.
+
 ## T-44 restricted GTIN ranges refused (task/t44-gtin-restricted, 2026-12-15)
 
 - Changed: `updateProductFeedAttributes` refuses a GTIN in Google's restricted-circulation (02, 04, 2) or coupon (05, 98, 99) ranges, read in the GTIN-13 form (`gtinRestricted`, `packages/db/src/seller/commerce/taxonomy.ts`). Source: Google Merchant Center help 6324461, 160161, 12469034, read 2026-12-15 (no per-length rule; the two coupon lists differ and the union is refused). D-42 item 3 and the T-44 open line updated.
 - Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm build` clean. Vitest `t44-taxonomy`, `t3-sc03`, `feeds`, `catalog` 86/86 (the only GTIN literal in other fixtures, `4006381333931`, is outside the refused ranges); Playwright `t44`, `feeds` on mobile-320 + desktop 6/6. The full suite runs in CI.
 - Mutation checks (each failed a named test, then restored): the save check removed (the product save resolved); the prefix read on the raw digits (UPC `2…`/`4…` and GTIN-14 not caught); the coupon ranges dropped.
 ||||||| fd39569
+||||||| 0f16767
