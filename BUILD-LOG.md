@@ -1150,13 +1150,9 @@ dummy content.
 - Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm map:check`, `python3 docs/check-spec.py`, `pnpm build` clean. Vitest `t50-access` 11/11; full suite 1729/1729 (95 files). Playwright `t50`, `accounts`, `channels`, `t113`, `signals`, `feeds`, `t105`, `t106`, `dashboard`, `t17` on mobile-320 + desktop 44/44 (the past-due test walks 25 Seller Admin screens: HTTP 200, no error page; revokes an invitation; evidence `t50-readonly-revoke`).
 - Mutation checks: 12, each failed a named test and was restored (table in `docs/tracks/t50.md`).
 - Independent review (separate agent): P2 fixed — removing a provider key while read-only would stop checkout until the store pays (the key could not be added back), so it stays on `integrations.manage`. P3s fixed: `revokeFeedToken` and `removeWebhookSecret` were missed removal paths; audit rows named the old capability; tests did not cover staff, a token that was really cleared, step-up without a session, or a 404 that would pass a heading check; `sellerSetupChecklist` was still gated; IAM-8 and ADR-0013 were stale. Not decided here: affiliate block/suspend and the other duties BILL-7 still refuses while unpaid (owner, backlog B4).
-||||||| base
 
 ## T-44 restricted GTIN ranges refused (task/t44-gtin-restricted, 2026-12-15)
 
 - Changed: `updateProductFeedAttributes` refuses a GTIN in Google's restricted-circulation (02, 04, 2) or coupon (05, 98, 99) ranges, read in the GTIN-13 form (`gtinRestricted`, `packages/db/src/seller/commerce/taxonomy.ts`). Source: Google Merchant Center help 6324461, 160161, 12469034, read 2026-12-15 (no per-length rule; the two coupon lists differ and the union is refused). D-42 item 3 and the T-44 open line updated.
 - Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm build` clean. Vitest `t44-taxonomy`, `t3-sc03`, `feeds`, `catalog` 86/86 (the only GTIN literal in other fixtures, `4006381333931`, is outside the refused ranges); Playwright `t44`, `feeds` on mobile-320 + desktop 6/6. The full suite runs in CI.
 - Mutation checks (each failed a named test, then restored): the save check removed (the product save resolved); the prefix read on the raw digits (UPC `2…`/`4…` and GTIN-14 not caught); the coupon ranges dropped.
-||||||| fd39569
-||||||| 6457f60
-||||||| 0f16767

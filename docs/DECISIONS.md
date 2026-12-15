@@ -745,5 +745,3 @@ Revisit when: sellers ask to restore an older version (then add an append-only r
 4. **Not decided here.** Blocking or suspending an affiliate and the other duties BILL-7 still refuses (fulfilment, confirming a transfer, payouts) are the owner's call (backlog B4).
 
 Revisit when: a new owner-only screen is added (its read uses `requireRead`), or the owner decides which duties stay usable while unpaid.
-||||||| base
-||||||| 0f16767
