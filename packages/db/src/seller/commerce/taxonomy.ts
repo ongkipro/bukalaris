@@ -160,6 +160,16 @@ export function gtinValid(digits: string): boolean {
   return (10 - (sum % 10)) % 10 === Number(digits.at(-1));
 }
 
+/**
+ * Google Merchant Center does not accept GTINs in the restricted-circulation ranges (prefixes 02, 04, 2) or the coupon ranges
+ * (05, 98, 99; help articles 6324461 and 160161, read 2026-12-15, which do not say per length). The prefix is read in GS1's
+ * GTIN-13 form: a GTIN-12 (UPC) gains a leading 0, a GTIN-14 drops its packaging indicator, a GTIN-8 is read as it is (D-42 item 3).
+ */
+export function gtinRestricted(digits: string): boolean {
+  const gs1 = digits.length === 12 ? `0${digits}` : digits.length === 14 ? digits.slice(1) : digits;
+  return /^(?:0[245]|2|9[89])/.test(gs1);
+}
+
 /** Forms send every field: blank or missing means "none". */
 const blankToNull = (v: unknown) => (v === undefined ? null : typeof v === "string" ? v.trim() || null : v);
 const optionalText = (max: number, label: string) => z.preprocess(blankToNull, z.string().max(max, `${label} maksimal ${max} karakter.`).nullable());
@@ -173,7 +183,11 @@ export const feedAttributesInput = z.strictObject({
   // Google ignores spaces and dashes; Meta wants digits only, so they are stripped before the check.
   gtin: z.preprocess(
     (v) => (v === undefined ? null : typeof v === "string" ? v.replace(/[\s-]/g, "") || null : v),
-    z.string().refine(gtinValid, "GTIN harus 8, 12, 13 atau 14 digit dengan digit pemeriksa yang benar.").nullable(),
+    z
+      .string()
+      .refine(gtinValid, "GTIN harus 8, 12, 13 atau 14 digit dengan digit pemeriksa yang benar.")
+      .refine((d) => !gtinRestricted(d), "GTIN ini termasuk rentang pemakaian internal toko atau kupon (awalan GS1 02, 04, 2, 05, 98, 99) yang tidak diterima Google. Pakai GTIN resmi dari GS1, atau kosongkan dan isi MPN.")
+      .nullable(),
   ),
   mpn: optionalText(70, "MPN"),
   gender: z.preprocess(blankToNull, z.enum(PRODUCT_GENDERS).nullable()),

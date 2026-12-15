@@ -4,7 +4,7 @@ import { z } from "zod";
 import { cartStore, openCartStore } from "../seller/commerce/checkout.ts";
 import type { Executor } from "../client.ts";
 import { auditLog, cart, cartLine, checkoutHandoff, store, storefrontChannel } from "../schema.ts";
-import { DomainError, requireCap, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
+import { DomainError, requireCap, requireRead, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { resolveChannelStore, resolveHandoffStore } from "../platform/resolvers.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 
@@ -75,7 +75,7 @@ const isLive = (c: { status: string; expiresAt: Date | null }) =>
   c.status === "active" && (!c.expiresAt || c.expiresAt.getTime() > Date.now());
 
 export async function listChannels(scope: SellerScope) {
-  requireCap(scope, "integrations.manage");
+  requireRead(scope, "integrations.manage");
   return inStore(scope, async (scope) => {
     const rows = await scope.exec
       .select(channelColumns)
@@ -103,7 +103,7 @@ export async function createChannel(scope: SellerScope, raw: unknown) {
 
 /** Revoke a channel: new API calls and unused handoffs are denied immediately. */
 export async function revokeChannel(scope: SellerScope, channelId: number): Promise<void> {
-  requireCap(scope, "integrations.manage");
+  requireCap(scope, "integrations.revoke");
   await inStore(scope, async ({ exec: tx }) => {
     const [c] = await tx
       .update(storefrontChannel)

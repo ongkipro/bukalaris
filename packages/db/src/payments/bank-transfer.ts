@@ -7,7 +7,7 @@ import { registerPlatformHandler } from "../ops/jobs/jobs.ts";
 import { registerSchedule } from "../ops/jobs/scheduler.ts";
 import { dbMailer } from "../platform/accounts.ts";
 import { hit, type LimitRule } from "../platform/rate-limit.ts";
-import { can, DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
+import { can, DomainError, requireCap, requireRead, type SellerScope } from "../platform/scoped.ts";
 import { assertSellerTermsAccepted } from "../platform/terms.ts";
 import { withStore } from "../platform/tenant.ts";
 import { auditLog, membership, order, user } from "../schema.ts";
@@ -61,7 +61,7 @@ export async function bankTransferReady(exec: Executor, storeId: number): Promis
 // ── Seller: the account list and the switch (SC-32, owner) ───────────────────────────────────────────────────────────
 
 export async function sellerBankTransfer(scope: SellerScope): Promise<BankTransferState> {
-  requireCap(scope, "integrations.manage");
+  requireRead(scope, "integrations.manage");
   return withStore(scope.exec, scope.storeId, (tx) => bankTransferState(tx, scope.storeId));
 }
 
@@ -104,14 +104,14 @@ export async function addBankAccount(scope: SellerScope, raw: unknown): Promise<
 const removeInput = z.strictObject({ id: z.coerce.number().int().positive(), proofId: z.string() });
 /** Remove a listed account (owner, fresh step-up). The row stays as the record of what earlier buyers were shown; orders keep their frozen copy. */
 export async function removeBankAccount(scope: SellerScope, raw: unknown): Promise<void> {
-  requireCap(scope, "integrations.manage");
+  requireCap(scope, "integrations.revoke");
   const input = removeInput.parse(raw);
   await withStore(scope.exec, scope.storeId, async (tx) => {
     await consumeSellerStepUp(tx, scope, input.proofId, BANK_ACCOUNT_STEP_UP);
     const [row] = await tx.update(storeBankAccount).set({ removedAt: sql`now()` as unknown as Date, removedBy: scope.userId, removalStepUpRef: input.proofId })
       .where(and(eq(storeBankAccount.storeId, scope.storeId), eq(storeBankAccount.id, input.id), isNull(storeBankAccount.removedAt))).returning({ bankCode: storeBankAccount.bankCode, accountNumber: storeBankAccount.accountNumber });
     if (!row) throw new DomainError("not_found", "Rekening tidak ditemukan.");
-    await audit(tx, scope, "bank_account.remove", String(input.id), `${row.bankCode} ••••${row.accountNumber.slice(-4)}`);
+    await audit(tx, scope, "bank_account.remove", String(input.id), `${row.bankCode} ••••${row.accountNumber.slice(-4)}`, "integrations.revoke");
   });
 }
 
@@ -260,7 +260,7 @@ export async function sellerBankTransferOrder(scope: SellerScope, orderId: numbe
 }
 /** A proof file for the store's finance role. */
 export async function sellerProofFile(scope: SellerScope, orderId: number, raw: unknown) {
-  requireCap(scope, "finance.confirm_payment");
+  requireRead(scope, "finance.confirm_payment"); // D-49: looking at a proof is a read; confirming it is not
   return withStore(scope.exec, scope.storeId, (tx) => proofFile(tx, scope.storeId, orderId, raw));
 }
 

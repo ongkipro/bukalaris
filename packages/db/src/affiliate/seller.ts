@@ -7,6 +7,7 @@ import { withStore } from "../platform/tenant.ts";
 import { pgCode } from "../ops/capabilities.ts";
 import { affiliateBlock, affiliateOffer, affiliatePolicy, affiliateProgrammeFreeze, affiliateSellerPolicy, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
 import { programmeTermsAccepted } from "./terms.ts";
+import { lockStoreEligibility } from "./referral.ts";
 
 // The seller's own side of the programme (T-52 slice 1; IAM-3): the store policy (closed by default, no invented rate), per-product opt-in with an optional
 // override, and blocks of individual affiliates for this store only. Every function runs in the store's row-level-security context, so another store's rows are
@@ -172,6 +173,7 @@ export async function blockAffiliate(scope: SellerScope, raw: { affiliateId: num
   requireCap(scope, "affiliate.blocks.manage");
   const input = z.strictObject({ affiliateId: ident, reason }).parse(raw);
   await withStore(scope.exec, scope.storeId, async (tx) => {
+    await lockStoreEligibility(tx, scope.storeId); // D-50: an order between its attribution plan and record keeps the affiliate it planned with
     try {
       await tx.insert(affiliateBlock).values({ storeId: scope.storeId, affiliateId: input.affiliateId, reason: input.reason, blockedBy: scope.userId }).onConflictDoNothing();
     } catch (err) {
@@ -186,6 +188,7 @@ export async function unblockAffiliate(scope: SellerScope, affiliateId: number):
   requireCap(scope, "affiliate.blocks.manage");
   const id = ident.parse(affiliateId);
   await withStore(scope.exec, scope.storeId, async (tx) => {
+    await lockStoreEligibility(tx, scope.storeId); // D-50
     const rows = await tx.delete(affiliateBlock).where(and(eq(affiliateBlock.storeId, scope.storeId), eq(affiliateBlock.affiliateId, id))).returning({ id: affiliateBlock.affiliateId });
     if (rows.length === 0) throw new DomainError("not_found", "Blokir tidak ditemukan.");
     await record(tx, scope, "affiliate.unblock", id);

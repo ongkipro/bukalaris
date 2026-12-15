@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { decodeQr, evidence, login, test } from "./helpers";
 
@@ -165,7 +166,37 @@ test("past due: a banner, Seller Admin writes denied by the server, billing and 
   await page.goto("/seller/products");
   await expect(page.getByRole("heading", { name: "Produk", level: 1 })).toBeVisible();
   expect(count(`select count(*) as n from store where id = ${storeId} and status = 'active' and suspended_at is null`)).toBe(1); // billing never sets the operator timestamp
+
+  // D-49: every Seller Admin screen still opens (the owner-only reads behind a write capability used to throw billing_read_only
+  // and show the error boundary on payments, channels, members, marketing and the shipping account).
+  for (const path of SELLER_SCREENS) {
+    expect((await page.goto(path))?.status(), path).toBe(200); // a 404 or an error page would not be 200
+    await expect(page.getByRole("heading", { level: 1 }).first(), path).toBeVisible();
+    await expect(page.getByText("Halaman ini sedang tidak bisa ditampilkan"), path).toHaveCount(0);
+  }
+  // A pickup-area search is refused with the billing reason on the page itself, not an error page.
+  await page.goto("/seller/shipping?q=jakarta");
+  await expect(page.locator("#q-error")).toContainText("hanya bisa dibaca");
+  await expect(page.getByText("Halaman ini sedang tidak bisa ditampilkan")).toHaveCount(0);
+
+  // Taking access away still works while read-only: a pending invitation is revoked through the real form action.
+  const invitee = `calon-${slug}@y.test`;
+  q(`insert into store_invitation (store_id, email, role, token_hash, invited_by, expires_at)
+     select ${storeId}, '${invitee}', 'staff', 'e2e-${slug}', user_id, now() + interval '7 days' from membership where store_id = ${storeId} and role = 'owner'`);
+  await page.goto("/seller/members");
+  await page.getByRole("button", { name: `Batalkan undangan ${invitee}` }).click();
+  await expect(page.getByRole("button", { name: `Batalkan undangan ${invitee}` })).toHaveCount(0);
+  expect(count(`select count(*) as n from store_invitation where store_id = ${storeId} and email = '${invitee}' and revoked_at is not null`)).toBe(1);
+  await evidence(page, info, "t50-readonly-revoke");
 });
+
+/** Every static Seller Admin route (the dynamic ones need a row id). */
+const SELLER_SCREENS = [
+  "/seller", "/seller/affiliates", "/seller/billing", "/seller/channels", "/seller/collections", "/seller/collections/new", "/seller/customers/carts",
+  "/seller/finance", "/seller/inventory", "/seller/landing-pages", "/seller/landing-pages/new", "/seller/marketing", "/seller/members", "/seller/orders",
+  "/seller/pages", "/seller/pages/new", "/seller/payments", "/seller/payments/transactions", "/seller/privacy", "/seller/products", "/seller/products/new",
+  "/seller/promotions", "/seller/settings", "/seller/shipping", "/seller/shipping/account",
+];
 
 test("store A cannot open store B's invoice (not found)", async ({ page }, info) => {
   const slug = `iso-${unique(info)}`;
@@ -241,4 +272,58 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   await page.goto(`/admin/billing/invoices/${first.id}`);
   await expect(page.getByRole("button", { name: "Batalkan" })).toHaveCount(0);
   await evidence(page, info, "t50-admin-viewer");
+});
+
+test("invoice CSV export (SC-31, HTTP-29): the own store's invoices as stored, never another store's, a refused range back on the form, audited", async ({ page, request }, info) => {
+  const slug = `csv-${unique(info)}`;
+  const email = `${slug}@bukalaris.local`;
+  const storeId = seedStore(slug, email);
+  const otherId = seedStore(`${slug}-b`, `${slug}-b@bukalaris.local`);
+  const invoiceOf = (id: number) =>
+    runDb<{ number: string; periodStart: string; periodEnd: string; totalIdr: number }>(`
+      const { ensureSubscriptionInvoice } = await import("./src/billing/invoices.ts");
+      return (await ensureSubscriptionInvoice(db, { storeId: ${id}, source: "seller", actor: "e2e" })).invoice;
+    `);
+  const mine = invoiceOf(storeId);
+  const theirs = invoiceOf(otherId);
+  await loginOwner(page, email);
+  await page.getByRole("link", { name: "Ekspor CSV" }).click();
+  await expect(page.getByRole("heading", { name: "Ekspor invoice langganan", level: 1 })).toBeVisible();
+  await evidence(page, info, "t71-export-form");
+
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Unduh CSV" }).click()]);
+  expect(download.suggestedFilename()).toMatch(new RegExp(`^invoice-langganan-${slug}-\\d{4}-01-01-\\d{4}-\\d{2}-\\d{2}\\.csv$`));
+  const file = readFileSync(await download.path(), "utf8");
+  expect(file.startsWith("\uFEFF")).toBe(true); // UTF-8 byte order mark for Excel
+  const lines = file.slice(1).trimEnd().split("\r\n");
+  expect(lines[0]).toBe('"number","kind","status","period_start","period_end_exclusive","dpp_idr","ppn_enabled","ppn_rate_bps","ppn_idr","total_idr","created_at","due_at","paid_at","settlement_source","voided_at","void_reason"');
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).toContain(`"${mine.number}","subscription","pending","${mine.periodStart}","${mine.periodEnd}"`);
+  expect(lines[1]).toContain(`"${mine.totalIdr}"`);
+  expect(lines.join("\n")).not.toContain(theirs.number);
+
+  // A reversed range is refused by the server (the browser cannot check two fields): back on the form, the reason shown, the dates kept.
+  await page.getByLabel("Dari tanggal").fill("2026-05-01");
+  await page.getByLabel("Sampai tanggal").fill("2026-04-30");
+  await page.getByRole("button", { name: "Unduh CSV" }).click();
+  await expect(page.getByRole("alert")).toContainText("Tanggal akhir harus sama dengan atau setelah tanggal awal.");
+  await expect(page.getByLabel("Dari tanggal")).toHaveValue("2026-05-01");
+  await evidence(page, info, "t71-export-refused");
+
+  const res = await page.request.get("/seller/billing/invoices/export?from=2026-01-01&to=2026-01-31");
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toBe("text/csv; charset=utf-8");
+  expect(res.headers()["cache-control"]).toBe("no-store");
+  // Only the seller's own request runs the export: a HEAD (link checker, download manager) and a navigation from another site get no file and no
+  // audit row; without a session the route sends the browser to sign in.
+  const url = "/seller/billing/invoices/export?from=2026-01-01&to=2026-01-31";
+  expect((await page.request.head(url)).status()).toBe(405);
+  const crossSite = await page.request.get(url, { headers: { "sec-fetch-site": "cross-site" }, maxRedirects: 0 });
+  expect(crossSite.status()).toBe(307);
+  expect(crossSite.headers()["location"]).toBe("/seller/billing/export?from=2026-01-01&to=2026-01-31");
+  const anonymous = await request.get(url, { maxRedirects: 0 });
+  expect(anonymous.status()).toBe(307);
+  expect(anonymous.headers()["location"]).toMatch(/^\/login\b/);
+  expect(count(`select count(*) as n from audit_log where store_id = ${storeId} and action = 'billing.invoices.export' and access_level = 'export'`)).toBe(2);
+  expect(count(`select count(*) as n from audit_log where store_id = ${otherId} and action = 'billing.invoices.export'`)).toBe(0);
 });

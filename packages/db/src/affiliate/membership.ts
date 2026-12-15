@@ -9,6 +9,7 @@ import { auditLog, product, store } from "../schema.ts";
 import { affiliateCommission, affiliateMembership, affiliateOffer, affiliatePolicy, affiliateProgrammeFreeze, affiliateSellerPolicy, COMMISSION_STATUSES, MEMBERSHIP_STATUSES, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
 import { effectiveOfferRate } from "./catalog.ts";
 import { RL_AFF_STORE_APPLY } from "./settings.ts";
+import { ELIGIBILITY_BUSY, lockStoreEligibility } from "./referral.ts";
 
 // Store membership of the affiliate programme and the seller's commission obligations (T-108, ADR-0015 decisions 1 and 4, C-A4). The state machines live in
 // the database (`affiliate_membership_guard`, `affiliate_commission_guard`, migration 0028): these services only name the move. An application is written by
@@ -48,6 +49,7 @@ export async function applyToStore(exec: Executor, affiliateId: number, raw: { s
   } catch (err) {
     if (pgCode(err) === "BKAF1") throw new DomainError("unavailable", "Program afiliasi toko ini tidak tersedia untuk Anda.");
     if (pgCode(err) === "BKAF2") throw new DomainError("notice_stale", "Pemberitahuan untuk afiliator sudah diperbarui. Baca versi terbaru lalu ajukan lagi.");
+    if (pgCode(err) === "55P03") throw new DomainError("busy", ELIGIBILITY_BUSY); // D-50: the automatic approval's bounded wait
     throw err;
   }
 }
@@ -125,6 +127,7 @@ export async function reviewMembership(scope: SellerScope, raw: { membershipId: 
   const input = review.parse(raw);
   const reason = input.to === "active" ? null : input.reason;
   await withStore(scope.exec, scope.storeId, async (tx) => {
+    await lockStoreEligibility(tx, scope.storeId); // D-50: waits for orders between their attribution plan and record
     try {
       const rows = await tx
         .update(affiliateMembership)
