@@ -25,8 +25,9 @@ export async function listMembers(scope: SellerScope) {
  * last owner between the check and the write.
  */
 export async function changeMember(scope: SellerScope, targetUserId: string, role: Role | null): Promise<void> {
-  requireCap(scope, "members.manage");
   const next = z.enum(["owner", "staff"]).nullable().parse(role);
+  // D-49: removing a member is a security clean-up that stays possible while billing is read-only; a role change is not.
+  requireCap(scope, next === null ? "members.remove" : "members.manage");
   await inStore(scope, async ({ exec: tx }) => {
     const rows = await tx
       .select({ userId: membership.userId, role: membership.role })

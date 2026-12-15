@@ -9,7 +9,7 @@ import { consumeApproval, payloadHash, requestApproval } from "../ops/capabiliti
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { hit, type LimitRule } from "../platform/rate-limit.ts";
 import { resolveCartStore, resolveOrderStore } from "../platform/resolvers.ts";
-import { DomainError, requireCap, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
+import { DomainError, requireCap, requireRead, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
 import { assertSellerTermsReviewed } from "../platform/terms.ts";
 import { withStore } from "../platform/tenant.ts";
 import { auditLog, order, store } from "../schema.ts";
@@ -316,7 +316,7 @@ const preferencesInput = z.strictObject({ enabled: z.boolean(), excludedChannels
 export type PaymentPreferences = z.infer<typeof preferencesInput>;
 /** The seller's AutoLaris preferences and the channels they can choose from (priced by the schedule, not locked by the platform). */
 export async function sellerPaymentPreferences(scope: SellerScope) {
-  requireCap(scope, "integrations.manage");
+  requireRead(scope, "integrations.manage");
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const a = await accountRow(tx, scope.storeId);
     const [schedule, locks] = await Promise.all([currentFeeSchedule(tx), lockedChannels(tx)]);
@@ -347,7 +347,7 @@ export type SellerAttemptView = {
 };
 /** The store's recent attempts on its own account (newest first) with their manual confirmation and anomalies. Never a provider id or a callback. */
 export async function sellerPaymentAttempts(scope: SellerScope, limit = 50): Promise<SellerAttemptView[]> {
-  requireCap(scope, "finance.confirm_payment");
+  requireRead(scope, "finance.confirm_payment");
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const rows = await tx.select({
       id: paymentAttempt.id, orderId: paymentAttempt.orderId, attemptNo: paymentAttempt.attemptNo, channelCode: paymentAttempt.channelCode, environment: paymentAttempt.environment, feeBearer: paymentAttempt.feeBearer,

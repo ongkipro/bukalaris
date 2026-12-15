@@ -16,7 +16,7 @@ import {
   type SignalProvider,
   type SignalStatus,
 } from "../schema.ts";
-import { DomainError, requireCap, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
+import { DomainError, requireCap, requireRead, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 export { SIGNAL_PROVIDERS, SIGNAL_STATUSES, type SignalProvider, type SignalStatus } from "../schema.ts";
 
@@ -227,7 +227,7 @@ export type DestinationView = {
 
 /** The store's destinations without any secret (the token is write-only). */
 export async function listDestinations(scope: SellerScope): Promise<DestinationView[]> {
-  requireCap(scope, "marketing.manage");
+  requireRead(scope, "marketing.manage");
   return inStore(scope, async (scope) => {
     const rows = await scope.exec.select().from(signalDestination).where(eq(signalDestination.storeId, scope.storeId));
     return rows.map(({ tokenCiphertext, ...d }) => ({
@@ -273,7 +273,7 @@ export async function saveDestination(scope: SellerScope, providerRaw: unknown, 
 
 /** Forget the stored server token (the browser pixel keeps working). */
 export async function clearDestinationToken(scope: SellerScope, providerRaw: unknown): Promise<void> {
-  requireCap(scope, "marketing.manage");
+  requireCap(scope, "marketing.revoke");
   return inStore(scope, async (scope) => {
     const provider = providerInput.parse(providerRaw);
     await scope.exec
@@ -681,7 +681,7 @@ export type DestinationHealth = {
 
 /** Last 7 days per destination: counts by status, the latest error text and the latest acceptance. */
 export async function destinationHealth(scope: SellerScope, days = 7): Promise<DestinationHealth[]> {
-  requireCap(scope, "marketing.manage");
+  requireRead(scope, "marketing.manage");
   return inStore(scope, async (scope) => {
     const since = sql`now() - ${days} * interval '1 day'`;
     const counts = await scope.exec
