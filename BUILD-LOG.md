@@ -1150,7 +1150,6 @@ dummy content.
 - Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm map:check`, `python3 docs/check-spec.py`, `pnpm build` clean. Vitest `t50-access` 11/11; full suite 1729/1729 (95 files). Playwright `t50`, `accounts`, `channels`, `t113`, `signals`, `feeds`, `t105`, `t106`, `dashboard`, `t17` on mobile-320 + desktop 44/44 (the past-due test walks 25 Seller Admin screens: HTTP 200, no error page; revokes an invitation; evidence `t50-readonly-revoke`).
 - Mutation checks: 12, each failed a named test and was restored (table in `docs/tracks/t50.md`).
 - Independent review (separate agent): P2 fixed — removing a provider key while read-only would stop checkout until the store pays (the key could not be added back), so it stays on `integrations.manage`. P3s fixed: `revokeFeedToken` and `removeWebhookSecret` were missed removal paths; audit rows named the old capability; tests did not cover staff, a token that was really cleared, step-up without a session, or a 404 that would pass a heading check; `sellerSetupChecklist` was still gated; IAM-8 and ADR-0013 were stale. Not decided here: affiliate block/suspend and the other duties BILL-7 still refuses while unpaid (owner, backlog B4).
-||||||| base
 
 ## T-71 slice 2 seller invoice CSV export (task/t71-invoice-export, 2026-12-15)
 
@@ -1165,5 +1164,3 @@ dummy content.
   - no BOM for Excel;
   - this entry and the mutation record.
   Observed, not fixed (repo-wide, pre-existing): `?error=` carries the message text into `Notice` on 59 pages, so a crafted link can show any text in a seller's alert; HTTP-16 and HTTP-23 answer HEAD and cross-site navigations like HTTP-29 did.
-||||||| 6457f60
-||||||| 0f16767
