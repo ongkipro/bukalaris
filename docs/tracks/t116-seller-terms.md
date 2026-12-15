@@ -55,4 +55,14 @@ Reviewer: Antigravity CLI (`agy`) via `ai-ask`, read-only (full diff + new files
 ## Open points
 
 - Seller terms v1 remains marked as draft until a privacy/legal adviser review is recorded via `recordSellerTermsReview` (gates T-105 and T-106 production switches; Q-11 stays open).
-- An Owner console UI form for publishing a new terms version / recording an adviser review can join a console settings task later; the audited services `publishSellerTermsVersion` and `recordSellerTermsReview` are ready now.
+- Done 2026-12-15: the Owner console form on `/admin/settings` (SA-34) records the adviser review and publishes a new version through the audited services (`docs/TASKS.md` T-116 follow-up).
+
+  Mutation checks (each failed `test/t116-seller-terms.test.ts`, then restored):
+
+  | # | Mutation | Failed assertion |
+  |---|---|---|
+  | 1 | the identical-text guard removed | identical republish expected `terms_unchanged` |
+  | 2 | no CRLF normalisation | the unchanged v1 text posted with CRLF expected `terms_unchanged` |
+  | 3 | no `baseVersion` check | a form opened on v1 expected `terms_version_stale` |
+  | 4 | a review of an older version accepted | review of v1 under v2 expected `terms_version_stale` |
+  | 5 | `consoleSellerTerms` without `settings.manage` | the read expected `forbidden` |
