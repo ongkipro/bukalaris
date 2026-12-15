@@ -1128,3 +1128,9 @@ dummy content.
 - Records: `STATUS.md` item 9 and the next verified action (item 10); `docs/DECISIONS.md` D-43..D-46 put back in number order (text unchanged).
 - Checks on `main` after the last merge: `pnpm map:check` ok, `pnpm migrations:check` ok (35 entries), `python3 docs/check-spec.py` PASS, no conflict markers in `BUILD-LOG.md` or `docs/`.
 - Local dev stopped after this checkpoint (owner request): compose `db` stopped (volume kept), no dev or E2E server running; snapshot with `dev-freeze`.
+
+## T-44 restricted GTIN ranges refused (task/t44-gtin-restricted, 2026-12-15)
+
+- Changed: `updateProductFeedAttributes` refuses a GTIN in Google's restricted-circulation (02, 04, 2) or coupon (05, 98, 99) ranges, read in the GTIN-13 form (`gtinRestricted`, `packages/db/src/seller/commerce/taxonomy.ts`). Source: Google Merchant Center help 6324461, 160161, 12469034, read 2026-12-15 (no per-length rule; the two coupon lists differ and the union is refused). D-42 item 3 and the T-44 open line updated.
+- Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm build` clean. Vitest `t44-taxonomy`, `t3-sc03`, `feeds`, `catalog` 86/86 (the only GTIN literal in other fixtures, `4006381333931`, is outside the refused ranges); Playwright `t44`, `feeds` on mobile-320 + desktop 6/6. The full suite runs in CI.
+- Mutation checks (each failed a named test, then restored): the save check removed (the product save resolved); the prefix read on the raw digits (UPC `2…`/`4…` and GTIN-14 not caught); the coupon ranges dropped.

@@ -108,7 +108,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               <div className="grid content-start gap-2">
                 <Label htmlFor="gtin">GTIN / barcode</Label>
                 <Input id="gtin" name="gtin" inputMode="numeric" maxLength={20} defaultValue={p.gtin ?? ""} aria-describedby="gtin-help" className="tabular-nums" />
-                <p id="gtin-help" className="text-xs text-muted-foreground">8, 12, 13 atau 14 digit (EAN/UPC).</p>
+                <p id="gtin-help" className="text-xs text-muted-foreground">8, 12, 13 atau 14 digit (EAN/UPC resmi dari GS1). Kode timbang atau kode internal toko (mis. berawalan 2) tidak diterima Google.</p>
               </div>
               <div className="grid content-start gap-2">
                 <Label htmlFor="mpn">MPN</Label>
