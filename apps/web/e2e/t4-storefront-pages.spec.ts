@@ -99,7 +99,9 @@ test("home: newest products first, 24 a page, a next link, then the last page wi
   expect(await titles(page)).toEqual([title(2), title(1)]);
   const cover = grid(page).getByRole("img", { name: "Foto Produk T4 02" });
   await expect(cover).toBeVisible();
-  await expect.poll(() => cover.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(64);
+  // D-54: a 64 px upload is stored at its own width only (never enlarged), so the one srcset candidate is the 64 px WebP.
+  // naturalWidth is density-corrected under `sizes`, so it follows the card width: check the decoded file instead.
+  await expect.poll(() => cover.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0 && new URL(el.currentSrc).searchParams.get("w"))).toBe("64");
   await expect(next(page)).toHaveCount(0); // last page
   await expect(page.getByText(/^[0-9]+\+? produk$/)).toHaveCount(0); // no count on a later page
   await evidence(page, info, "t4-home-page-2");
