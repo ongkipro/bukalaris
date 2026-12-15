@@ -71,8 +71,12 @@ and headless tokens are initial requirements; future LP must reuse their boundar
 
 ## Behavioral verification plan
 
-These are planned scenarios. Bind them to actual repository commands in T-18;
-no placeholder command is claimed runnable against a nonexistent application.
+These scenarios run through repository commands: `pnpm test` (Domain, Database, API,
+Checkout, Headless, Operations), `pnpm e2e` (Browser, Headless), `pnpm verify` (all of
+these plus `ops:check`, `migrations:check`, `map:check`, lint, typecheck and build; CI in
+`.github/workflows/ci.yml`), `pnpm verify:docker` (image), `pnpm verify:ledger` and
+`pnpm db:restore-rehearsal` (Operations). Rows without such a command (custom-domain
+lifecycle, provider receipt) stay planned.
 
 | Layer | Minimum discriminating proof |
 |---|---|

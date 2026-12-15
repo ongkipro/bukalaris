@@ -1,6 +1,6 @@
 # Bukalaris — status
 
-Updated: 2026-12-15. Current commit: `git log -1 origin/main` (no hash here: every Records commit would make it stale). Repository PUBLIC on GitHub, nothing deployed. `main` is protected since 2026-11-23: every change reaches it through a pull request with the required checks `verify` and `image` green (admins included, no force push); the owner asked for commit and push of all work (2026-11-16). No pull request open.
+Updated: 2026-12-16 (checkpoint). Current commit: `git log -1 origin/main` (no hash here: every Records commit would make it stale). Repository PUBLIC on GitHub, nothing deployed. `main` is protected since 2026-11-23: every change reaches it through a pull request with the required checks `verify` and `image` green (admins included, no force push); the owner asked for commit and push of all work (2026-11-16). Pull request open at this checkpoint: #65, the T-25 image variants (D-54), listed in item 11.
 
 This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `docs/TASKS.md` and the track reports in `docs/tracks/`. Earlier checkpoints: [`docs/archive/STATUS-history-2026-11-05.md`](docs/archive/STATUS-history-2026-11-05.md).
 
@@ -33,7 +33,45 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
 7. Merged 2026-11-23: **T-107** (PR #15: money boundary, migration `0022`), **T-113** (PR #19: bank transfer to the seller's own bank account, migration `0023`, D-36; also fixed the T82 `auth-csrf.spec.ts:469` intermittent), **T-116** (PR #21: versioned seller terms, acceptance gate, adviser-review production gate and notices, migration `0024`; texts stay draft until adviser review is recorded), **T-111** (PR #23: product kind `physical|digital` and checkout/lifecycle/feed rules for digital and mixed orders, migration `0025`), and **T-112** (PR #26: seller access links and notes, settlement-only revocable `digital_grant`, delivery on `/o/<token>` behind `RL-ACCESS-OPEN`, reserved member-area paths answer 404, migration `0026`). Merged 2026-11-25: **T-117** (PR #28: owner-only setup checklist on SC-01, new-store shipping gate with migration `0027`, D-37). Merged 2026-11-25: **T-108** (PR #31: affiliate membership per store and the seller's commission obligation, migration `0028`, D-38). Merged 2026-11-30: **T-109** (PR #33: affiliate payment records, shared statement, arrears and freeze, migration `0029`, D-39; programme terms and affiliate notice stay DRAFT v1 until owner-approved copy) and the T-123 `checkout2.spec.ts:150` rate-window fix (PR #32). Merged 2026-12-01: **T-110** (PR #35 + records PR #36: Seller Admin `SC-30`, Affiliate Portal `AF-01`/`AF-03`/`AF-06`/`AF-09`/`AF-11`, Owner console `SA-55` arrears queue and freeze; release gate D-39 E draft terms carried forward), **T-123** Done (PR #37 `f33faa8`: loopback IP checkout rate-limit isolation across all 57 E2E specs, `t37` TOTP `step: 0 | 1`, `content` cover loop, `t48` pagination, `enrolTotpViaApi` 429 wait), and **T-101** + **T-114** step 6 Done (PR #38 `7cdb9e6`: final documentation alignment across 24 active files). Merged 2026-12-03: **T-76** & **T-77** Done (PR #39 `0614b95`, CI run `47037196876`: SEC-25 runtime DB role identity proof on web/worker/cleanup + `/api/ready`, DEL-2 `pnpm migrations:check` wired into `pnpm verify`/CI + `_provenance` markers and guard on all 5 Mengantar fixtures), and **T-106 follow-up** Done (PR #40 `d6b61d9`, CI run `47040908748`: Owner console AutoLaris controls UI on `SA-35` `/admin/settings/providers` for channel locks, append-only versioned fee rates, sandbox pass recording, and four-eyes `providers.production_on` switch). All active tasks in the 2026-11-14/15 direction work order plus T-76/T-77 are Done locally. Next: owner-gated pre-production items below or planned product/release tasks in `docs/TASKS.md` group 2 (`T-78`, `T-79`, `T-58`, `T-69`). Deferred: T-118 to T-121.
 8. Merged 2026-12-13/14: **T-79** local half (PR #42), **T-78** scannable QRIS plus a UI/UX pass and self-review (PR #43: grouped seller navigation, 320 px fixes, QR decoded in E2E), **hardening batch 1** (PR #44: T-46 and T-68 review P3s, T-50 one live invoice per period and comp refusal, T-70 reserved-slug CHECK, T-10 480 px project and mobile-theme purchase E2E; T-47 closed; migration `0030`; D-40). The repository was made public again on 2026-12-13 (GitHub Actions had refused the private repository's jobs).
 9. Merged 2026-12-14/15: **T-44** taxonomy (PR #47, migration `0033`, D-42), **T-4** OpenAPI parity for Storefront API v1 and the order/payment/shipment state machines (PR #50, docs only), **T-3** SC-03 product duplicate and stale-save refusal (PR #49, D-44), **T-17** AU-05 MFA self-service with the #46 review P3s (PR #48, D-43; also closes Better Auth `get-totp-uri`, `generate-backup-codes` and `disable` over HTTP), **T-3** SC-01 custom WIB date range and storefront sort (PR #51, D-46), **T-59c** app-role GUC paths closed: no store-less audit writer, no app privilege on `buyer_identifier` (PR #52, migration `0034`, D-45). CI on `main` green at the T-59c merge. Local dev DBs need `pnpm db:migrate` for `0034`.
-10. **Next verified action:** owner decisions first — T-59b separate operator identity tables (recommended: one dedicated phase before production), the T-59 contract step (`packages/db/drizzle-pending/t59-contract.sql`; the platform login still holds UPDATE/DELETE on `audit_log`), ADR-0001..0003 and API-1/API-2 acceptance. Decision-free UI remainder: collection filters (D-46 ceiling), SC-07/SC-08 page revisions and preview, SC-09 menus, SA-27; gated items stay as listed in `docs/TASKS.md`.
+10. Merged 2026-12-15/16:
+    - **T-16** Storefront API product list pages: cursor, limit, `q`, collection (PR #54, D-47).
+    - **T-3** SC-07/SC-08 CMS page drafts with a live snapshot (PR #55, D-48).
+    - **T-50** read-only billing keeps screens readable and access removable (PR #56, D-49).
+    - **T-44** GTINs in restricted-circulation and coupon ranges refused (PR #57).
+    - **T-116** Owner console form for the seller-terms review and new versions (PR #58).
+    - **T-71** seller subscription invoice CSV export, SC-31/HTTP-29 (PR #59).
+    - **T-52** one attribution decision per order transaction, stock touch through a job (PR #60, D-50).
+    - **T-28** UI polish: outline links and member tables at 320 px (PR #61).
+    - Sealed `?error=` notices (PR #63, D-53, SEC-29).
+    - **T-33** erasure replay in the restore rehearsal (PR #64, D-52).
+    - **SF-01/SF-02** bounded storefront home and collection pages, with sorted keyset cursors, the store's own page title and description, and an ordered promo list (PR #62, D-51).
+
+    This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
+11. **Next verified action:**
+    - **Land the open work.**
+      - PR #65: T-25 product image variants at upload: resized WebP, metadata stripped (D-54).
+    - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
+      - SC-10 theme preview before save (T-10).
+      - SA-11/SA-24 affiliate account governance, and the four SA-18 risk rules that are still `available: false` (T-72, T-63).
+      - CI actions pinned to full SHAs.
+      - The T-52 `affiliate_line_rate` lock: archiving a product mid-order can still fail the order.
+      - The CSP origin `analytics-ipv6.tiktokw.us`.
+      - Docs-only remainders: T-86, T-87.
+    - **Partial.**
+      - The `integration_tokens` key ring and re-seal job (SEC-22).
+      - The boot-time secret guard: `ACCOUNT_SEARCH_FINGERPRINT_KEY` still falls back to `BETTER_AUTH_SECRET`.
+      - `rate_limit.key` stores the raw IP.
+      - Business-path log events.
+      - Buyer e-mails omit the COD fee and the recorded refund.
+    - **UI.** The owner asked for a visual pass on admin and public surfaces: brand tokens, an admin shell matching UI-7 (sidebar on wide screens, drawer on narrow ones), dashboards, then the platform home and storefront. The visual direction is recorded first as D-55.
+    - **Dependencies.** Minor and patch upgrades are pending in a dedicated PR with the full suite: `next` 16.5.1, `better-auth` 1.7.30, `drizzle-orm` 0.45.4, `@base-ui/react` 1.9.0, Tailwind 4.3.5, Playwright 1.66.
+    - **Owner decisions first.**
+      - Q-11 retention periods and the T-45 legal basis; every purge stays off until then.
+      - Q-16 mail provider and sender domain.
+      - Q-8 custom-domain provider.
+      - The PRIV-9 break-glass cap.
+      - The D-39 item 10 affiliate terms copy.
+      - Still open from before: T-59b separate operator identity tables, the T-59 contract step, ADR-0001..0003 and API-1/API-2 acceptance.
 
 ## Open items that need a person
 
