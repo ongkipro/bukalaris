@@ -39,6 +39,20 @@ test("headless channel: one-time token, external backend via API, one-use handof
   expect(titles).not.toContain("Kopi Arabika 250g"); // other store hidden
   expect(items.find((p) => p.slug === "kaos-katun-basic")).toMatchObject({ id: expect.stringMatching(/^[1-9][0-9]*$/), min_price: { amount: 89_000 } });
 
+  // T-16: one page at a time (keyset cursor on the id), narrowed by q or a published collection; a bad query value is 400.
+  type ProductPage = { items: { id: string; title: string }[]; next_cursor: string | null };
+  const list = async (query: string) => (await (await request.get(`${API}/products?${query}`, { headers })).json()) as ProductPage;
+  const page1 = await list("limit=1");
+  expect(page1.items).toHaveLength(1);
+  expect(page1.next_cursor).toBe(page1.items[0]!.id);
+  const page2 = await list(`limit=1&cursor=${page1.next_cursor}`);
+  expect(Number(page2.items[0]!.id)).toBeGreaterThan(Number(page1.items[0]!.id));
+  expect((await list("q=totebag")).items.map((p) => p.title)).toEqual(["Totebag Kanvas"]);
+  const bad = await request.get(`${API}/products?limit=500`, { headers });
+  expect(bad.status()).toBe(400);
+  expect(await bad.json()).toMatchObject({ code: "invalid_query", field_errors: [{ field: "limit" }] });
+  expect((await request.get(`${API}/products?collection=tidak-ada`, { headers })).status()).toBe(404);
+
   const detail = (await (await request.get(`${API}/products/kaos-katun-basic`, { headers })).json()) as {
     variants: { id: string; title: string; price: { amount: number; currency: string } }[];
   };

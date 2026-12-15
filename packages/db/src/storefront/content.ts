@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, getTableColumns, gt, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { accountStatusEvent, auditLog, collection, collectionProduct, media, membership, order, page, product, store, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
@@ -185,16 +185,27 @@ export const pageInput = z.strictObject({
 });
 export type PageInput = z.input<typeof pageInput>;
 
+/**
+ * SC-08 save (D-48). `save` keeps the edit as the working draft and never touches the live snapshot; `publish` saves and
+ * copies the draft to the live snapshot (`discardPageDraft` and `unpublishPage` are the other two transitions).
+ * The slug is the page's address and applies on every save, like a product slug.
+ */
+export const pageSave = pageInput.omit({ status: true }).extend({ intent: z.enum(["save", "publish"]).default("save") });
+export const PAGE_STALE_EDIT = "Halaman ini sudah diubah di tempat lain setelah Anda membukanya. Formulir sekarang menampilkan versi terbaru; ulangi perubahan Anda.";
+
 function pageError(err: unknown): never {
   if (constraint(err) === "page_store_slug_uq") throw new DomainError("slug_taken", "Slug sudah dipakai halaman lain di toko ini.");
   throw err;
 }
 
+/** The working draft differs from the last published version (shown live while `status` is published). */
+const pageDraftAhead = sql<boolean>`(${page.publishedTitle} is not null and (${page.title} is distinct from ${page.publishedTitle} or ${page.body} is distinct from ${page.publishedBody}))`;
+
 export async function listPages(scope: SellerScope) {
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
     return scope.exec
-      .select({ id: page.id, title: page.title, slug: page.slug, status: page.status, updatedAt: page.updatedAt })
+      .select({ id: page.id, title: page.title, slug: page.slug, status: page.status, draftAhead: pageDraftAhead, updatedAt: page.updatedAt })
       .from(page)
       .where(eq(page.storeId, scope.storeId))
       .orderBy(desc(page.id));
@@ -204,7 +215,10 @@ export async function listPages(scope: SellerScope) {
 export async function getPage(scope: SellerScope, pageId: number) {
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
-    const [row] = await scope.exec.select().from(page).where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
+    const [row] = await scope.exec
+      .select({ ...getTableColumns(page), draftAhead: pageDraftAhead })
+      .from(page)
+      .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
     return row ?? null;
   });
 }
@@ -213,8 +227,9 @@ export async function createPage(scope: SellerScope, raw: unknown): Promise<numb
   requireCap(scope, "catalog.write");
   return inStore(scope, async (scope) => {
     const input = pageInput.parse(raw);
+    const live = input.status === "published" ? { publishedTitle: input.title, publishedBody: input.body, publishedAt: new Date() } : {};
     try {
-      const [p] = await scope.exec.insert(page).values({ ...input, storeId: scope.storeId }).returning({ id: page.id });
+      const [p] = await scope.exec.insert(page).values({ ...input, ...live, storeId: scope.storeId }).returning({ id: page.id });
       return p!.id;
     } catch (err) {
       pageError(err);
@@ -222,20 +237,57 @@ export async function createPage(scope: SellerScope, raw: unknown): Promise<numb
   });
 }
 
-export async function updatePage(scope: SellerScope, pageId: number, raw: unknown): Promise<void> {
+/** Lock the page row and refuse a save made from a form rendered before the last change (same rule as SC-03, D-44). */
+async function lockPage(exec: SellerScope["exec"], storeId: number, pageId: number, expectedUpdatedAt: string | undefined) {
+  const expected = expectedUpdatedAt ? new Date(expectedUpdatedAt) : null;
+  if (expected && Number.isNaN(expected.getTime())) throw new DomainError("stale_edit", PAGE_STALE_EDIT);
+  const [row] = await exec.select().from(page).where(and(eq(page.storeId, storeId), eq(page.id, pageId))).for("update");
+  if (!row) throw notFound("Halaman");
+  if (expected && row.updatedAt.getTime() !== expected.getTime()) throw new DomainError("stale_edit", PAGE_STALE_EDIT);
+  return row;
+}
+
+export async function updatePage(scope: SellerScope, pageId: number, raw: unknown, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
   requireCap(scope, "catalog.write");
+  const { intent, ...draft } = pageSave.parse(raw);
   return inStore(scope, async (scope) => {
-    const input = pageInput.parse(raw);
+    await lockPage(scope.exec, scope.storeId, pageId, opts.expectedUpdatedAt);
+    const now = new Date();
+    const live = intent === "publish" ? { status: "published" as const, publishedTitle: draft.title, publishedBody: draft.body, publishedAt: now } : {};
     try {
-      const updated = await scope.exec
+      await scope.exec
         .update(page)
-        .set({ ...input, updatedAt: new Date() })
-        .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)))
-        .returning({ id: page.id });
-      if (updated.length === 0) throw notFound("Halaman");
+        .set({ ...draft, ...live, updatedAt: now })
+        .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
     } catch (err) {
       pageError(err);
     }
+  });
+}
+
+/** Throw the working draft away: title and body return to the last published version (also after an unpublish). */
+export async function discardPageDraft(scope: SellerScope, pageId: number, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
+  requireCap(scope, "catalog.write");
+  return inStore(scope, async (scope) => {
+    const row = await lockPage(scope.exec, scope.storeId, pageId, opts.expectedUpdatedAt);
+    if (row.publishedTitle === null || row.publishedBody === null)
+      throw new DomainError("not_published", "Halaman ini belum pernah diterbitkan, jadi tidak ada versi terbit untuk dikembalikan.");
+    await scope.exec
+      .update(page)
+      .set({ title: row.publishedTitle, body: row.publishedBody, updatedAt: new Date() })
+      .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
+  });
+}
+
+/** Take the page off the storefront. The draft and the last published version both stay (publish again or discard later). */
+export async function unpublishPage(scope: SellerScope, pageId: number, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
+  requireCap(scope, "catalog.write");
+  return inStore(scope, async (scope) => {
+    await lockPage(scope.exec, scope.storeId, pageId, opts.expectedUpdatedAt);
+    await scope.exec
+      .update(page)
+      .set({ status: "draft", updatedAt: new Date() })
+      .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
   });
 }
 
@@ -500,7 +552,7 @@ export async function getPublishedCollection(scope: StorefrontScope, slugValue: 
 export async function listPublishedPages(scope: StorefrontScope) {
   return inStore(scope, async (scope) => {
     return scope.exec
-      .select({ id: page.id, title: page.title, slug: page.slug })
+      .select({ id: page.id, title: sql<string>`${page.publishedTitle}`, slug: page.slug })
       .from(page)
       .where(and(eq(page.storeId, scope.storeId), eq(page.status, "published")))
       .orderBy(asc(page.id));
@@ -510,7 +562,8 @@ export async function listPublishedPages(scope: StorefrontScope) {
 export async function getPublishedPage(scope: StorefrontScope, slugValue: string) {
   return inStore(scope, async (scope) => {
     const [p] = await scope.exec
-      .select({ id: page.id, title: page.title, slug: page.slug, body: page.body, updatedAt: page.updatedAt })
+      // The live snapshot only (D-48): a saved draft of a published page never reaches the storefront.
+      .select({ id: page.id, title: sql<string>`${page.publishedTitle}`, slug: page.slug, body: sql<string>`${page.publishedBody}`, publishedAt: page.publishedAt })
       .from(page)
       .where(and(eq(page.storeId, scope.storeId), eq(page.status, "published"), eq(page.slug, slugValue)));
     return p ?? null;
@@ -519,23 +572,68 @@ export async function getPublishedPage(scope: StorefrontScope, slugValue: string
 
 export const SEARCH_LIMIT = 24;
 const searchQuery = z.string().trim().max(100);
+// lazy: ILIKE is enough for catalogs of hundreds of products; upgrade to tsvector + GIN when sellers exceed that.
+const matchesText = (q: string) => {
+  const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return or(ilike(product.title, pattern), ilike(product.description, pattern));
+};
 
 /** Case-insensitive substring search over title/description of this store's active products; bounded. */
 export async function searchPublishedProducts(scope: StorefrontScope, rawQ: unknown, sort: ProductSort = "default") {
   return inStore(scope, async (scope) => {
     const q = searchQuery.parse(typeof rawQ === "string" ? rawQ : "");
     if (q.length === 0) return { q, products: [] };
-    // lazy: ILIKE is enough for catalogs of hundreds of products; upgrade to tsvector + GIN when sellers exceed that.
-    const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const products = await scope.exec
       .select(card)
       .from(product)
       .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
-      .where(and(sellable(scope), or(ilike(product.title, pattern), ilike(product.description, pattern))))
+      .where(and(sellable(scope), matchesText(q)))
       .groupBy(product.id)
       .orderBy(...sortedBy(sort, sql`${product.title}`))
       .limit(SEARCH_LIMIT);
     return { q, products };
+  });
+}
+
+/**
+ * Storefront API v1 product list (T-16, HTTP-05): a keyset page on the product id, so a cursor stays valid while the
+ * seller adds or archives products. `q` uses the SF-03 search match; `collection` narrows to one published collection
+ * (404 when there is none). Query values only: the route passes the known keys and maps a ZodError to 400.
+ */
+export const productPageQuery = z.object({
+  limit: z.coerce.number().int("limit harus bilangan bulat.").min(1, "limit minimal 1.").max(100, "limit maksimal 100.").default(25),
+  cursor: z.string().regex(/^[1-9][0-9]{0,14}$/, "cursor tidak valid.").optional(), // ≤ 15 digits: always a safe integer
+  q: searchQuery.optional(),
+  collection: slug.optional(),
+});
+
+export async function listPublishedProductPage(scope: StorefrontScope, raw: unknown) {
+  const input = productPageQuery.parse(raw);
+  return inStore(scope, async (scope) => {
+    let inCollection: SQL | undefined;
+    if (input.collection) {
+      const [c] = await scope.exec
+        .select({ id: collection.id })
+        .from(collection)
+        .where(and(eq(collection.storeId, scope.storeId), eq(collection.status, "published"), eq(collection.slug, input.collection)));
+      if (!c) throw new DomainError("not_found", "Koleksi tidak ditemukan.");
+      inCollection = exists(
+        scope.exec
+          .select({ one: sql`1` })
+          .from(collectionProduct)
+          .where(and(eq(collectionProduct.storeId, product.storeId), eq(collectionProduct.collectionId, c.id), eq(collectionProduct.productId, product.id))),
+      );
+    }
+    const rows = await scope.exec
+      .select(card)
+      .from(product)
+      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
+      .where(and(sellable(scope), input.cursor ? gt(product.id, Number(input.cursor)) : undefined, input.q ? matchesText(input.q) : undefined, inCollection))
+      .groupBy(product.id)
+      .orderBy(asc(product.id))
+      .limit(input.limit + 1);
+    const products = rows.slice(0, input.limit);
+    return { products, nextCursor: rows.length > input.limit ? String(products.at(-1)!.id) : null };
   });
 }
 

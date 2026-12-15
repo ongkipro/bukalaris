@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
+import { ZodError } from "zod";
 import { maskEmail } from "../src/ops/accounts-governance.ts";
 import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
 import {
@@ -20,16 +21,20 @@ import {
   listProductMedia,
   publishedProductImages,
   removeProductMedia,
+  listPublishedProductPage,
   searchPublishedProducts,
   toProductSort,
   sniffImage,
   updateCollection,
   updateMediaAlt,
+  discardPageDraft,
+  listPublishedPages,
+  unpublishPage,
   updatePage,
   updateStoreSettings,
   validateImage,
 } from "../src/storefront/content.ts";
-import { collectionProduct, media, membership, user } from "../src/schema.ts";
+import { collectionProduct, media, membership, page, user } from "../src/schema.ts";
 import { makeStore, makeUser, platform, seller } from "./helpers.ts";
 
 // Header-only fixtures: sniffing reads dimensions from the first bytes, never the extension.
@@ -142,10 +147,64 @@ describe("content: CMS pages (SC-07/08, SF-05)", () => {
     expect(await getPage(b.owner, id)).toBeNull();
     expect(await listPages(b.owner)).toEqual([]);
     await expect(updatePage(b.owner, id, { title: "hijack", slug: "tentang" })).rejects.toMatchObject({ code: "not_found" });
-    await updatePage(a.owner, id, { title: "Tentang", slug: "tentang", body: "Isi", status: "published" });
+    await updatePage(a.owner, id, { title: "Tentang", slug: "tentang", body: "Isi", intent: "publish" });
     expect(await getPublishedPage(a.sf, "tentang")).toMatchObject({ title: "Tentang", body: "Isi" });
     expect(await getPublishedPage(b.sf, "tentang")).toBeNull();
+    await expect(discardPageDraft(b.owner, id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(unpublishPage(b.owner, id)).rejects.toMatchObject({ code: "not_found" });
     await expect(createPage(a.owner, { title: "Dup", slug: "tentang" })).rejects.toMatchObject({ code: "slug_taken" });
+  });
+
+  it("keeps the live page while a draft is edited, publishes, discards and unpublishes it, and refuses a stale save (D-48)", async () => {
+    const a = await makeStore("toko-a");
+    const id = await createPage(a.owner, { title: "Cara pesan", slug: "cara-pesan", body: "Versi 1", status: "published" });
+    const live = async () => (await getPublishedPage(a.sf, "cara-pesan"))?.body ?? null;
+    const nav = async () => (await listPublishedPages(a.sf)).map((p) => p.title);
+    expect(await live()).toBe("Versi 1");
+    expect((await getPage(a.owner, id))?.draftAhead).toBe(false);
+
+    // A draft save changes nothing the buyer sees (title in the navigation included).
+    const opened = (await getPage(a.owner, id))!.updatedAt.toISOString();
+    await updatePage(a.owner, id, { title: "Cara pesan baru", slug: "cara-pesan", body: "Versi 2 (draf)" }, { expectedUpdatedAt: opened });
+    expect(await live()).toBe("Versi 1");
+    expect(await nav()).toEqual(["Cara pesan"]);
+    expect(await getPage(a.owner, id)).toMatchObject({ title: "Cara pesan baru", body: "Versi 2 (draf)", status: "published", draftAhead: true });
+    expect((await listPages(a.owner))[0]).toMatchObject({ id, draftAhead: true });
+
+    // The tab opened before that save is stale: refused, nothing changes.
+    await expect(updatePage(a.owner, id, { title: "Lama", slug: "cara-pesan", body: "Timpa", intent: "publish" }, { expectedUpdatedAt: opened })).rejects.toMatchObject({ code: "stale_edit" });
+    await expect(updatePage(a.owner, id, { title: "Lama", slug: "cara-pesan", body: "Timpa" }, { expectedUpdatedAt: "bukan-tanggal" })).rejects.toMatchObject({ code: "stale_edit" });
+    expect(await live()).toBe("Versi 1");
+    expect((await getPage(a.owner, id))?.body).toBe("Versi 2 (draf)");
+
+    // Discard: the draft returns to the live snapshot.
+    await discardPageDraft(a.owner, id);
+    expect(await getPage(a.owner, id)).toMatchObject({ title: "Cara pesan", body: "Versi 1", draftAhead: false });
+
+    // Publish: the draft becomes live.
+    await updatePage(a.owner, id, { title: "Cara pesan", slug: "cara-pesan", body: "Versi 3", intent: "publish" });
+    expect(await live()).toBe("Versi 3");
+    expect((await getPage(a.owner, id))?.draftAhead).toBe(false);
+
+    // Unpublish while a half-written draft is ahead: off the storefront and the navigation, but the last published version is
+    // kept (review P2), so the seller can still throw the draft away and publish the old text again.
+    await updatePage(a.owner, id, { title: "Cara pesan", slug: "cara-pesan", body: "Versi 4 (setengah jadi)" });
+    await unpublishPage(a.owner, id);
+    expect(await live()).toBeNull();
+    expect(await nav()).toEqual([]);
+    expect(await getPage(a.owner, id)).toMatchObject({ status: "draft", body: "Versi 4 (setengah jadi)", publishedBody: "Versi 3", draftAhead: true });
+    await discardPageDraft(a.owner, id);
+    expect(await getPage(a.owner, id)).toMatchObject({ status: "draft", body: "Versi 3", draftAhead: false });
+    expect(await live()).toBeNull(); // discarding never republishes
+    await updatePage(a.owner, id, { title: "Cara pesan", slug: "cara-pesan", body: "Versi 3", intent: "publish" });
+    expect(await live()).toBe("Versi 3");
+
+    // A page that was never published has nothing to return to; the database refuses a published row without a snapshot;
+    // the old `status` edit field is gone.
+    const fresh = await createPage(a.owner, { title: "Baru", slug: "baru", body: "x" });
+    await expect(discardPageDraft(a.owner, fresh)).rejects.toMatchObject({ code: "not_published" });
+    await expect(platform.update(page).set({ status: "published" }).where(eq(page.id, fresh))).rejects.toMatchObject({ cause: { constraint_name: "page_published_snapshot_chk" } });
+    await expect(updatePage(a.owner, id, { title: "x", slug: "cara-pesan", status: "published" })).rejects.toBeInstanceOf(ZodError);
   });
 });
 
@@ -208,6 +267,52 @@ describe("content: storefront sort (SF-03/SF-04)", () => {
     const found = async (sort: string) => (await searchPublishedProducts(a.sf, "kaos", toProductSort(sort))).products.map((p) => p.id);
     expect(await found("default")).toEqual([dear, cheap, a.productId]); // A–Z: mahal, murah, toko-a
     expect(await found("price_asc")).toEqual([cheap, a.productId, dear]);
+  });
+});
+
+describe("content: Storefront API product page (T-16)", () => {
+  it("pages by product id with a cursor that survives an archive, narrows by q and collection, and stays inside its store", async () => {
+    const a = await makeStore("toko-a");
+    const b = await makeStore("toko-b");
+    const variant = { title: "U", price: 75_000, stock: 5, weightGrams: 100 };
+    const mk = (title: string, status: "active" | "draft" = "active") => createProduct(a.owner, { title, status, variant });
+    const shirt = await mk("Kemeja biru");
+    const tee = await mk("Kaos merah");
+    const cap = await mk("Topi diskon 50%_off");
+    await mk("Kaos draft", "draft");
+    const ids = async (q: Record<string, string | number>, sf = a.sf) => (await listPublishedProductPage(sf, q)).products.map((p) => p.id);
+
+    const first = await listPublishedProductPage(a.sf, { limit: "2" });
+    expect(first.products.map((p) => p.id)).toEqual([a.productId, shirt]);
+    expect(first.nextCursor).toBe(String(shirt));
+    const second = await listPublishedProductPage(a.sf, { limit: 2, cursor: first.nextCursor! });
+    expect(second.products.map((p) => p.id)).toEqual([tee, cap]);
+    expect(second.nextCursor).toBeNull(); // exactly one full last page: no empty page after it
+    expect(await ids({})).toEqual([a.productId, shirt, tee, cap]); // default limit 25, draft never listed
+
+    // q is the SF-03 search match; LIKE wildcards in it are literal.
+    expect(await ids({ q: "  KAOS " })).toEqual([a.productId, tee]);
+    expect(await ids({ q: "50%_" })).toEqual([cap]);
+    expect(await ids({ q: "%" })).toEqual([cap]);
+
+    // Collection: membership only, still id order; unknown or draft collection is not_found.
+    await createCollection(a.owner, { title: "Pilihan", slug: "pilihan", status: "published", productIds: [cap, shirt] });
+    await createCollection(a.owner, { title: "Rahasia", slug: "rahasia", status: "draft", productIds: [tee] });
+    expect(await ids({ collection: "pilihan" })).toEqual([shirt, cap]);
+    expect(await ids({ collection: "pilihan", q: "topi" })).toEqual([cap]);
+    await expect(listPublishedProductPage(a.sf, { collection: "rahasia" })).rejects.toMatchObject({ code: "not_found" });
+    await expect(listPublishedProductPage(a.sf, { collection: "tidak-ada" })).rejects.toMatchObject({ code: "not_found" });
+
+    // A cursor keeps working after the product it names is archived.
+    await updateProduct(a.owner, shirt, { title: "Kemeja biru", status: "archived" });
+    expect(await ids({ limit: 1, cursor: String(shirt) })).toEqual([tee]);
+
+    // Another store sees neither the products nor the collection; a cursor from store A only skips ids in store B.
+    expect(await ids({}, b.sf)).toEqual([b.productId]);
+    await expect(listPublishedProductPage(b.sf, { collection: "pilihan" })).rejects.toMatchObject({ code: "not_found" });
+
+    for (const bad of [{ limit: 0 }, { limit: 101 }, { limit: "abc" }, { limit: 2.5 }, { cursor: "0" }, { cursor: "-1" }, { cursor: "1e3" }, { cursor: "9".repeat(16) }, { q: "x".repeat(101) }, { collection: "Bad Slug!" }])
+      await expect(listPublishedProductPage(a.sf, bad)).rejects.toBeInstanceOf(ZodError);
   });
 });
 
