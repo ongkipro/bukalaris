@@ -3,7 +3,7 @@ import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { account, auditLog, mailOutbox, membership, platformOperator, session, store, storeInvitation, user } from "../schema.ts";
-import { DomainError, requireCap, type Role, type SellerScope } from "./scoped.ts";
+import { DomainError, requireCap, requireRead, type Role, type SellerScope } from "./scoped.ts";
 import { resolveInvitationStore } from "./resolvers.ts";
 import { inStore, withStore } from "./tenant.ts";
 import { requireMailConfiguration, requireLocalMailMode } from "./mail-transport.ts";
@@ -105,7 +105,7 @@ export async function createInvitation(
 }
 
 export async function listInvitations(scope: SellerScope) {
-  requireCap(scope, "members.manage");
+  requireRead(scope, "members.manage");
   return inStore(scope, async (scope) => {
     const rows = await scope.exec
       .select({ id: storeInvitation.id, email: storeInvitation.email, role: storeInvitation.role, expiresAt: storeInvitation.expiresAt, acceptedAt: storeInvitation.acceptedAt, revokedAt: storeInvitation.revokedAt, createdAt: storeInvitation.createdAt })
@@ -117,7 +117,7 @@ export async function listInvitations(scope: SellerScope) {
 }
 
 export async function revokeInvitation(scope: SellerScope, invitationId: number): Promise<void> {
-  requireCap(scope, "members.manage");
+  requireCap(scope, "members.remove");
   await inStore(scope, async ({ exec: tx }) => {
     const [row] = await tx
       .update(storeInvitation)
