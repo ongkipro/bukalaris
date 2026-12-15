@@ -241,7 +241,7 @@ proposals until reconciled with those decisions and implementation evidence.
   and checks proving last-owner protection, revocation, expiry and denied access.
 
 ### T-18 — Establish release, data migration and recovery proof
-- Status: Done for local scope (2026-10-07) — `pnpm verify`, `pnpm verify:docker`, CI workflow file (never executed; actions pinned to major tags, SHA pinning pending), backup + restore rehearsal scripts, media volume, `docs/RUNBOOK.md`. Staging/telemetry/restore-on-target evidence remains for deployment. Report `docs/tracks/release.md`.
+- Status: Done for local scope (2026-10-07) — `pnpm verify`, `pnpm verify:docker`, CI workflow file (executed on every PR since 2026-11-16; actions pinned to verified full commit SHAs since 2026-12-16), backup + restore rehearsal scripts, media volume, `docs/RUNBOOK.md`. Staging/telemetry/restore-on-target evidence remains for deployment. Report `docs/tracks/release.md`.
 - Primary requirement: PR-14
 - Constraints: DEL-1, DEL-2, DEL-3, DR-1, DR-2, SEC-12, NFR-1 through NFR-5
 - Dependencies: T-1, T-9, T-12, T-16, T-17, T-19

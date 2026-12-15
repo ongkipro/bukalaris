@@ -1526,3 +1526,16 @@ Left unchanged:
 
   After the zod entries were re-scoped: `pnpm install` exit 0, `pnpm peers check` "No peer dependency issues found", and web lint and typecheck were run again: lint exit 0, typecheck exit 0. CI runs the full suite on the PR.
 - Open: minor and patch upgrades are left for a dedicated PR with the full suite (`next` 16.5.1, `better-auth` 1.7.30, `drizzle-orm` 0.45.4, `@base-ui/react` 1.9.0, Tailwind 4.3.5, Playwright 1.66, `lucide-react`, `vitest` 5.1.2). The majors (`typescript` 7, `eslint` 10, `postgres` 4, `@types/node` 26) each need their own review.
+
+## CI actions pinned to full commit SHAs (task/checkpoint-2026-12-16, 2026-12-16)
+
+- The 2026-12-16 docs audit (gap G4) flagged that `.github/workflows/ci.yml` pinned actions to major tags, which can move. Its own header said "full-SHA pinning is pending until the tag->SHA mapping is verified", and the RUNBOOK pre-production checklist had the same item open.
+- Changed: each `uses:` now names a full commit SHA, with the exact release in a comment. For every pin, the GitHub API showed that the release tag's commit is that SHA, and that the release is published (not a draft or a prerelease):
+  - `actions/checkout`: `3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1, the commit `v7` pointed at);
+  - `pnpm/action-setup`: `b906affcce14559ad1aafd4ab0e942779e9f58b1` (v4.3.0);
+  - `actions/setup-node`: `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` (v7.2.0);
+  - `actions/cache`: `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` (v6.1.0);
+  - `actions/upload-artifact`: `cf430e030ddbb5b0abf93d22962f4752f3646cd9` (v7.0.2).
+- The pins point at the same commits the major tags resolved to on 2026-12-16, so the jobs run the same action code as the last green runs.
+- The workflow header now says how to move a pin. The RUNBOOK checklist item is ticked, and the T-26 status line in TASKS is corrected: the workflow has run on every PR since 2026-11-16.
+- Checks: `actionlint .github/workflows/ci.yml` (1.7.12) passed. This PR's own CI run is the hosted proof.
