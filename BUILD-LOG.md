@@ -1129,8 +1129,15 @@ dummy content.
 - Checks on `main` after the last merge: `pnpm map:check` ok, `pnpm migrations:check` ok (35 entries), `python3 docs/check-spec.py` PASS, no conflict markers in `BUILD-LOG.md` or `docs/`.
 - Local dev stopped after this checkpoint (owner request): compose `db` stopped (volume kept), no dev or E2E server running; snapshot with `dev-freeze`.
 
+## T-16 product-list pagination, search and collection filter (task/t16-product-list-pagination, 2026-12-15)
+
+- Change: `GET /api/storefront/v1/products` returns one page `{items, next_cursor}` (`listPublishedProductPage` in `packages/db/src/storefront/content.ts`): keyset on the product id, `limit` 1..100 (default 25), `cursor`, `q` (the SF-03 search match, LIKE wildcards literal; `matchesText` now shared with `searchPublishedProducts`), `collection` (published collection only, else 404 `not_found`); unknown query keys ignored, invalid values 400 `invalid_query` with `field_errors`. `openapi.yaml` (`listStorefrontProducts` parameters, `PublicProductList.next_cursor`), docs/09, ARCH-5 HTTP-05, D-47, TASKS T-16/T-4.
+- Commands: `tsc --noEmit` (db, web), `pnpm lint`, Vitest `content`, `channels`, `tenant-isolation`, `t16-storefront-api-guard`, `catalog` 41/41; `python3 docs/check-spec.py` PASS; `pnpm build`; Playwright `channels`, `t16-api-guard`, `host-mode`, `host-mode-two-root`, `catalog`, `t112` on mobile-320 + desktop 10/10.
+- Mutation checks (each failed "content: Storefront API product page (T-16)", then restored): cursor `gt` → `gte`; the published-status filter on the collection lookup removed; next cursor `>` → `>=`.
+
 ## T-44 restricted GTIN ranges refused (task/t44-gtin-restricted, 2026-12-15)
 
 - Changed: `updateProductFeedAttributes` refuses a GTIN in Google's restricted-circulation (02, 04, 2) or coupon (05, 98, 99) ranges, read in the GTIN-13 form (`gtinRestricted`, `packages/db/src/seller/commerce/taxonomy.ts`). Source: Google Merchant Center help 6324461, 160161, 12469034, read 2026-12-15 (no per-length rule; the two coupon lists differ and the union is refused). D-42 item 3 and the T-44 open line updated.
 - Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm build` clean. Vitest `t44-taxonomy`, `t3-sc03`, `feeds`, `catalog` 86/86 (the only GTIN literal in other fixtures, `4006381333931`, is outside the refused ranges); Playwright `t44`, `feeds` on mobile-320 + desktop 6/6. The full suite runs in CI.
 - Mutation checks (each failed a named test, then restored): the save check removed (the product save resolved); the prefix read on the raw digits (UPC `2…`/`4…` and GTIN-14 not caught); the coupon ranges dropped.
+||||||| fd39569

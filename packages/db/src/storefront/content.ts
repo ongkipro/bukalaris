@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gt, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { accountStatusEvent, auditLog, collection, collectionProduct, media, membership, order, page, product, store, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
@@ -519,23 +519,68 @@ export async function getPublishedPage(scope: StorefrontScope, slugValue: string
 
 export const SEARCH_LIMIT = 24;
 const searchQuery = z.string().trim().max(100);
+// lazy: ILIKE is enough for catalogs of hundreds of products; upgrade to tsvector + GIN when sellers exceed that.
+const matchesText = (q: string) => {
+  const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return or(ilike(product.title, pattern), ilike(product.description, pattern));
+};
 
 /** Case-insensitive substring search over title/description of this store's active products; bounded. */
 export async function searchPublishedProducts(scope: StorefrontScope, rawQ: unknown, sort: ProductSort = "default") {
   return inStore(scope, async (scope) => {
     const q = searchQuery.parse(typeof rawQ === "string" ? rawQ : "");
     if (q.length === 0) return { q, products: [] };
-    // lazy: ILIKE is enough for catalogs of hundreds of products; upgrade to tsvector + GIN when sellers exceed that.
-    const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const products = await scope.exec
       .select(card)
       .from(product)
       .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
-      .where(and(sellable(scope), or(ilike(product.title, pattern), ilike(product.description, pattern))))
+      .where(and(sellable(scope), matchesText(q)))
       .groupBy(product.id)
       .orderBy(...sortedBy(sort, sql`${product.title}`))
       .limit(SEARCH_LIMIT);
     return { q, products };
+  });
+}
+
+/**
+ * Storefront API v1 product list (T-16, HTTP-05): a keyset page on the product id, so a cursor stays valid while the
+ * seller adds or archives products. `q` uses the SF-03 search match; `collection` narrows to one published collection
+ * (404 when there is none). Query values only: the route passes the known keys and maps a ZodError to 400.
+ */
+export const productPageQuery = z.object({
+  limit: z.coerce.number().int("limit harus bilangan bulat.").min(1, "limit minimal 1.").max(100, "limit maksimal 100.").default(25),
+  cursor: z.string().regex(/^[1-9][0-9]{0,14}$/, "cursor tidak valid.").optional(), // ≤ 15 digits: always a safe integer
+  q: searchQuery.optional(),
+  collection: slug.optional(),
+});
+
+export async function listPublishedProductPage(scope: StorefrontScope, raw: unknown) {
+  const input = productPageQuery.parse(raw);
+  return inStore(scope, async (scope) => {
+    let inCollection: SQL | undefined;
+    if (input.collection) {
+      const [c] = await scope.exec
+        .select({ id: collection.id })
+        .from(collection)
+        .where(and(eq(collection.storeId, scope.storeId), eq(collection.status, "published"), eq(collection.slug, input.collection)));
+      if (!c) throw new DomainError("not_found", "Koleksi tidak ditemukan.");
+      inCollection = exists(
+        scope.exec
+          .select({ one: sql`1` })
+          .from(collectionProduct)
+          .where(and(eq(collectionProduct.storeId, product.storeId), eq(collectionProduct.collectionId, c.id), eq(collectionProduct.productId, product.id))),
+      );
+    }
+    const rows = await scope.exec
+      .select(card)
+      .from(product)
+      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
+      .where(and(sellable(scope), input.cursor ? gt(product.id, Number(input.cursor)) : undefined, input.q ? matchesText(input.q) : undefined, inCollection))
+      .groupBy(product.id)
+      .orderBy(asc(product.id))
+      .limit(input.limit + 1);
+    const products = rows.slice(0, input.limit);
+    return { products, nextCursor: rows.length > input.limit ? String(products.at(-1)!.id) : null };
   });
 }
 
