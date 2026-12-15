@@ -3,7 +3,7 @@
 Status: Decision (owner D-19, 2026-10-27) for the startup baseline below; the
 scripts and rehearsals that prove it are not yet run on production data. Scope:
 every surface of the one Next.js application (Owner console,
-Seller Admin, storefronts, hosted checkout and the planned Affiliate, Buyer and
+Seller Admin, storefronts, hosted checkout, the Affiliate portal (built locally, `apps/web/src/app/(affiliate-portal)/affiliate/**`) and the planned Buyer and
 Update Log surfaces, ADR-0008) plus the worker and cleanup processes. Owner:
 Bukalaris operations owner. Source: PR-14, PR-16, NFR-2, NFR-5, D-19. The
 availability and recovery numbers are internal operating targets (99.5 %
