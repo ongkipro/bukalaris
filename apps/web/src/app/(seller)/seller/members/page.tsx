@@ -34,16 +34,18 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
           <caption className="sr-only">Anggota toko</caption>
           <TableHeader>
             <TableRow>
-              <TableHead>Nama</TableHead>
-              <TableHead>Email</TableHead>
+              <TableHead>Anggota</TableHead>
               <TableHead>Peran</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {members.map((m) => (
               <TableRow key={m.userId}>
-                <TableCell className="font-medium whitespace-normal">{m.name}</TableCell>
-                <TableCell className="break-all whitespace-normal text-muted-foreground">{m.email}</TableCell>
+                <TableCell className="whitespace-normal">
+                  {/* Name over e-mail in one cell: at 320 px a separate e-mail column left a few characters per line and pushed the role form out of view. */}
+                  <span className="block font-medium">{m.name}</span>
+                  <span className="block break-all text-xs text-muted-foreground">{m.email}</span>
+                </TableCell>
                 <TableCell>
                   {manage ? (
                     <form action={changeMemberAction.bind(null, m.userId)} className="flex flex-wrap items-center gap-2">

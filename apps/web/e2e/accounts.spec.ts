@@ -72,6 +72,17 @@ test("owner invites by e-mail; a new user accepts once, gets the invited role, a
 
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/members");
+  // At 320 px every member's role form stays inside the viewport (a separate e-mail column used to push it out of the table's view).
+  const width = page.viewportSize()!.width;
+  const roleSelects = page.locator('form select[name="role"]');
+  await expect(roleSelects.first()).toBeVisible(); // past the route skeleton: the streamed rows are revealed after the load event
+  const selects = await roleSelects.all();
+  expect(selects.length, "role selects found (members and the invite form)").toBeGreaterThan(1);
+  for (const select of selects) {
+    await expect(select).toBeVisible();
+    const box = (await select.boundingBox())!;
+    expect(box.x + box.width, "role select inside the viewport").toBeLessThanOrEqual(width);
+  }
   for (const [email, role] of [[invitee, "staff"], [revoked, "owner"]] as const) {
     await page.getByLabel("Email", { exact: true }).fill(email);
     await page.getByLabel("Peran", { exact: true }).selectOption(role);
@@ -107,7 +118,7 @@ test("owner invites by e-mail; a new user accepts once, gets the invited role, a
   // Staff has no member management; the owner's pending list no longer shows the accepted invite.
   await page.goto("/seller/members");
   await expect(page.getByRole("button", { name: "Kirim undangan" })).toHaveCount(0);
-  await expect(page.getByRole("cell", { name: invitee, exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: invitee })).toBeVisible(); // the member cell holds the name over the e-mail
 
   await page.goto(inviteLink);
   await expect(page.getByText(/sudah dipakai/)).toBeVisible();
