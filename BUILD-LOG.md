@@ -1179,6 +1179,30 @@ dummy content.
   Observed, not fixed (repo-wide, pre-existing): `?error=` carries the message text into `Notice` on 59 pages, so a crafted link can show any text in a seller's alert; HTTP-16 and HTTP-23 answer HEAD and cross-site navigations like HTTP-29 did.
 - After merging `main`, CI failed in T-50's billing literal scan (`t50-literal-scan.test.ts`, D-17): `billing/export.ts` is a new billing file without an allow-list entry. `export.ts` now reuses `DAY_MS` and the (now exported) `JAKARTA_OFFSET_MS` of `period.ts` instead of its own copies, and its remaining literals (date bounds, the row ceiling, the ISO and `+07:00` formats) are listed with their reasons. Every billing-related Vitest file: 27 files, 543/543.
 
+## T-52 attribution locks and the stock job (task/t52-attribution-locks, 2026-12-15, D-50)
+
+- What changed: migration `0036_t52_attribution_locks.sql`:
+  - `affiliate_resolve_core` and `affiliate_apply` are rebuilt from their `0029` bodies (the programme-freeze check kept). The resolver takes a shared per-store eligibility advisory lock and share-locks the chosen code or link row.
+  - `blockAffiliate`, `unblockAffiliate`, `reviewMembership`, `freezeAffiliateProgramme` (`lockStoreEligibility`), `reviewAffiliate` making an account active (every store where it is a member, ascending) and the automatic approval in `affiliate_apply` take the exclusive form, bounded at 5 s, then `busy`.
+  - `affiliate_variant_touch` fires on price only. A stock count crossing zero leaves an ID-only `affiliate.offer.stock` job (`affiliate_stock_enqueue`), and the worker calls `affiliate_offer_stock_touch` (definer, platform only) after the commit.
+  - Two `DEFINER_FUNCTIONS` entries.
+  - D-50, TASKS T-52, `docs/tracks/t52.md`.
+- Commands:
+  - `tsc --noEmit` (db), `pnpm migrations:check`.
+  - Vitest `t52-race`, `t52-catalog`, `t52-checkout`, `t108-membership`, `t109-affiliate-payments`, `t110-affiliate-helpers`, `rls`, `rls-contract`: 155/155.
+  - The wider affiliate, jobs and RLS set earlier: 305/306. The failure was `t110` "concurrent duplicate verifications" under load, in signup verification code this branch does not touch; it passed alone, then in the 155 run.
+  - Populated proof: a copy of the dev database (`create database … template bukalaris`, owner `bukalaris_owner` like the dev database) migrated from 35 to 37 entries (0035 and 0036). Functions, triggers and grants were present (touch executable by `bukalaris_platform` only), the 64 orders and 89 variants were kept, and a stock update to zero on a product without an offer queued no job. The copy was dropped.
+- Mutation checks: 15, run against the migration file or the source, since the test setup re-migrates from the files; all 15 caught, including a real `40P01` for the old trigger. A first run reported the freeze lock (mutation 6) not caught and the lock was removed; that was wrong, see the second review below. Table in `docs/tracks/t52.md`.
+- First independent review (separate agent), fixes:
+  - P1: the resolver copied from 0028 had dropped the 0029 freeze check, which would have failed every link-referred order of a frozen store.
+  - P2: the price-only trigger stopped the `in_stock` projection; now handled by the job.
+  - P3: a sleep-based deadlock test, the missing link-revoke, unblock, reactivation, automatic-approval and freeze races, an unbounded writer wait, and the D-50/TASKS wording.
+- Second independent review (separate agent), fixes:
+  - P2: a programme freeze committed between the resolver's freeze read and the first line rate's seller-policy row lock still failed the order (the record found the programme frozen). The first run's freeze test paused the order after that lock, so it was blind. `freezeAffiliateProgramme` takes the eligibility lock again; the test pauses the order inside the window (`lock table affiliate_policy in access exclusive mode`). A lift needs none: `placeOrder` records only a planned attribution.
+  - P2: `reviewAffiliate` making an account active took no lock, so a reactivated affiliate's newer click took the attribution (or failed the order as a self-referral). It now locks every store where the account is a member, in ascending store id; new race test.
+  - P3: the race tests now assert that the writer waits for the order's own backend (`pg_blocking_pids`), not for the barrier; the false freeze claims in D-50, TASKS, the track report and two comments corrected; ARCH-5 JOB-20 names the `affiliate.offer.stock` kind.
+  - Left, pre-existing on `main`: archiving a product on the store default rate between the plan and the record fails the order (`affiliate_line_rate` share-locks only the seller policy row); recorded in TASKS T-52.
+
 ## SF-01/SF-02 storefront home and collection pages bounded (task/t4-storefront-pages-bounded, 2026-12-15)
 
 - Changed: the store home and collection grids show 24 products a page through `listPublishedProductPage` (D-51). The home keeps the D-47 id cursor. The collection pages in its D-46 sort with a keyset on (sort key, product id), `newest` keyed in exact microseconds, and an opaque base64url cursor bound to the sort and collection. Plain "Produk berikutnya" (`rel="next"`) and "Kembali ke awal" links keep `?sort=`; a refused or exhausted cursor shows page one with a notice (`productGridPage`, `gridHref` in `(shop)/_lib.ts`; `GridPager` in `product-grid.tsx`). `getPublishedCollection` returns the header only; `listPublishedProducts` removed and its four test callers moved. `SortForm` uses a fixed id: `useId()` in a Server Component counts per RSC request, so after a client navigation the select's id repeated the header search field's id and the label "Urutkan" named the search field (found by the new e2e). Docs: ARCH-5 SF-01/SF-02 and the browse/cart contract row, `openapi.yaml` `listStorefrontProducts` pointer, D-51, T-4/T-16 follow-ups.

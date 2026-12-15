@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import type { Executor } from "../client.ts";
 import type { OrderFinance } from "../ledger/finance.ts";
+import { pgCode } from "../ops/capabilities.ts";
 import { hit, peekHits } from "../platform/rate-limit.ts";
+import { DomainError } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { normalizeAffiliateCode } from "./code.ts";
 import { calculateAffiliateCommission } from "./commission.ts";
@@ -71,6 +73,23 @@ export async function planAffiliateCommission(
   if (commissionIdr <= 0) return null;
   return { affiliateId: Number(r.r_affiliate_id), method: r.r_method as "code" | "link", ratesBps, commissionIdr };
 }
+
+/**
+ * D-50: a writer that changes who is eligible in a store (block, unblock, membership review, programme freeze, an account made active in every
+ * store where it is a member; an automatic approval in `affiliate_apply`) takes this lock first. A lift needs none: a frozen store's order plans no
+ * attribution, so there is no record to contradict. Every order transaction holds its shared form from the attribution plan to its commit (`affiliate_resolve_core`),
+ * so the plan and the record see the same eligibility. Bounded: a writer stuck behind a long order is refused with `busy` instead of holding the store's
+ * next referral orders behind it.
+ */
+export async function lockStoreEligibility(tx: Executor, storeId: number): Promise<void> {
+  await tx.execute(sql`select pg_catalog.set_config('lock_timeout', '5s', true)`);
+  await tx.execute(sql`select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('affiliate_eligibility', ${storeId}::bigint))`).catch((err: unknown) => {
+    if (pgCode(err) === "55P03") throw new DomainError("busy", ELIGIBILITY_BUSY);
+    throw err;
+  });
+  await tx.execute(sql`select pg_catalog.set_config('lock_timeout', '0', true)`);
+}
+export const ELIGIBILITY_BUSY = "Toko sedang memproses pesanan dengan afiliasi. Coba lagi beberapa detik lagi.";
 
 /** After `writeOrderFinancials` froze the line rates: the one writer of the attribution and its obligation (it re-runs the selection and re-derives every rate itself). */
 export async function recordAffiliateAttribution(tx: Executor, input: { storeId: number; orderId: number; referral: ReferralInput }): Promise<number> {
