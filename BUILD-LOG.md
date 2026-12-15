@@ -1202,3 +1202,19 @@ dummy content.
   - P2: `reviewAffiliate` making an account active took no lock, so a reactivated affiliate's newer click took the attribution (or failed the order as a self-referral). It now locks every store where the account is a member, in ascending store id; new race test.
   - P3: the race tests now assert that the writer waits for the order's own backend (`pg_blocking_pids`), not for the barrier; the false freeze claims in D-50, TASKS, the track report and two comments corrected; ARCH-5 JOB-20 names the `affiliate.offer.stock` kind.
   - Left, pre-existing on `main`: archiving a product on the store default rate between the plan and the record fails the order (`affiliate_line_rate` share-locks only the seller policy row); recorded in TASKS T-52.
+
+## UI polish: outline links and member tables at 320 px (task/ui-polish-outline-members, 2026-12-15, T-28 follow-up)
+
+- What changed:
+  - `buttonVariants()` merges its classes with `cn` (tailwind-merge), as `<Button>` does. 52 links styled with it outside `<Button>` (pagers, empty-state actions, filters, the 404 and error pages, the storefront sort "Terapkan") kept both the base `border-transparent` and the outline variant's `border-border`, and the stylesheet order made the border invisible.
+  - Seller members: the name over the e-mail in one "Anggota" column. At 320 px a separate e-mail column left a few characters per line and pushed the role form out of view.
+  - Pending invitations: role, status and expiry stacked in one column with "Batalkan". At 320 px five columns put the button 806 px from the left.
+- Commands:
+  - `pnpm --filter web typecheck`, `pnpm --filter web lint`, `python3 docs/check-spec.py`: clean.
+  - After merging main (T-44, T-116, T-71): `pnpm build`; Playwright `ops` + `accounts` (mobile-320, desktop): 16 passed, 2 skipped. After the invitations change: `accounts` (both): 8/8.
+- Mutation checks (each failed a named test, then restored):
+  - `buttonVariants` without `cn`: `ops.spec` "outline link border" (border `rgba(0, 0, 0, 0)`).
+  - the old members table: `accounts.spec` "role select inside the viewport" (mobile-320).
+  - the five-column invitations table: `accounts.spec` "revoke button inside the viewport" (received 805.875, limit 320).
+- Note: the first version of the 320 px check read `boundingBox()` right after `goto` and got null, because React reveals the streamed rows after the load event. It now waits for the first select to be visible and counts the selects first, so an empty page cannot pass.
+

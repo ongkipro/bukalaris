@@ -117,6 +117,9 @@ test.describe("correlation id and error pages", () => {
     expect(res!.status()).toBe(404);
     await expect(page.getByRole("heading", { name: "Halaman tidak ditemukan" })).toBeVisible();
     await expect(page.getByTestId("request-id")).toHaveText(res!.headers()["x-request-id"]);
+    // A link styled with buttonVariants({ variant: "outline" }) shows its border (the base border-transparent used to win over border-border).
+    const home = page.getByRole("link", { name: "Ke beranda" });
+    expect(await home.evaluate((el) => getComputedStyle(el).borderTopColor), "outline link border").not.toBe("rgba(0, 0, 0, 0)");
     await evidence(page, info, "32-not-found");
 
     expect((await request.get("/api/ready")).status()).toBe(200);
