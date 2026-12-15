@@ -1150,8 +1150,6 @@ dummy content.
 - Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm map:check`, `python3 docs/check-spec.py`, `pnpm build` clean. Vitest `t50-access` 11/11; full suite 1729/1729 (95 files). Playwright `t50`, `accounts`, `channels`, `t113`, `signals`, `feeds`, `t105`, `t106`, `dashboard`, `t17` on mobile-320 + desktop 44/44 (the past-due test walks 25 Seller Admin screens: HTTP 200, no error page; revokes an invitation; evidence `t50-readonly-revoke`).
 - Mutation checks: 12, each failed a named test and was restored (table in `docs/tracks/t50.md`).
 - Independent review (separate agent): P2 fixed — removing a provider key while read-only would stop checkout until the store pays (the key could not be added back), so it stays on `integrations.manage`. P3s fixed: `revokeFeedToken` and `removeWebhookSecret` were missed removal paths; audit rows named the old capability; tests did not cover staff, a token that was really cleared, step-up without a session, or a 404 that would pass a heading check; `sellerSetupChecklist` was still gated; IAM-8 and ADR-0013 were stale. Not decided here: affiliate block/suspend and the other duties BILL-7 still refuses while unpaid (owner, backlog B4).
-||||||| base
-||||||| 0f16767
 
 ## T-116 Owner console seller-terms form (task/t116-terms-console-form, 2026-12-15)
 
@@ -1159,5 +1157,3 @@ dummy content.
 - Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm map:check`, `pnpm build` clean. Vitest `t116-seller-terms`, `t62-routes`, `t105-mengantar-seller-key`, `t106-autolaris-seller-key` 51/51; Playwright `t116-console`, `t116`, `t62`, `t106-console`, `capabilities` on mobile-320 + desktop 30/30 (evidence `t116c-01-reviewed`, `t116c-02-published`). The full suite runs in CI.
 - Mutation checks: 5, each failed a named test and was restored (table in `docs/tracks/t116-seller-terms.md`).
 - Independent review (separate agent): two P2 fixed — the form posts CRLF, so the unchanged v1 text slipped past the identical-text guard and would have been republished as v2 (normalised now, tested); a publish over a version published meanwhile was a silent lost update (`baseVersion`). P3 fixed: a review of an older version, the unvalidated `version` query value in the success text, the consequences for the production switches stated before the confirm, long adviser text wrapping at 320 px, the e2e reset no longer deletes acceptances (append-only, never matched), a test for the gated read, ARCH-5/IAM/doc 17 updates. Not fixed: a pending production-ON approval does not name the terms version (TASKS T-116); a failed server-side publish loses the edited text (client-side limits match the server; stale CSRF or version needs a reload anyway).
-||||||| fd39569
-||||||| 6457f60
