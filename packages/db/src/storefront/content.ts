@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, getTableColumns, gt, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { accountStatusEvent, auditLog, collection, collectionProduct, media, membership, order, page, product, store, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
@@ -520,32 +520,44 @@ const card = { id: product.id, catalogId: product.catalogId, title: product.titl
 export const PRODUCT_SORTS = ["default", "price_asc", "price_desc", "newest"] as const;
 export type ProductSort = (typeof PRODUCT_SORTS)[number];
 export const toProductSort = (v: unknown): ProductSort => ((PRODUCT_SORTS as readonly unknown[]).includes(v) ? (v as ProductSort) : "default");
-/** Ties always break on the product id, so the order is stable between requests. */
-const sortedBy = (sort: ProductSort, fallback: SQL) => {
-  const minPrice = sql`min(${variant.price})`;
-  if (sort === "price_asc") return [asc(minPrice), asc(product.id)];
-  if (sort === "price_desc") return [desc(minPrice), asc(product.id)];
-  if (sort === "newest") return [desc(product.createdAt), desc(product.id)];
-  return [fallback, asc(product.id)];
+/**
+ * A storefront list order: a sort key and its direction, then a tiebreak, so the order is stable between requests (D-46) and a
+ * keyset page can resume after any row (D-51). Price is the lowest variant price; `newest` keys on `created_at` in whole
+ * microseconds, the exact value a cursor carries. Sorted lists break ties on the public catalog id, which follows creation
+ * order like the id, so no database id reaches a storefront cursor (D-8); the Storefront API's unsorted list keys on the
+ * product id itself (`byId`, D-47).
+ */
+type ListOrder = { key: SQL; desc: boolean; tie: SQL; tieDesc: boolean };
+const listOrder = (sort: ProductSort, fallback: SQL): ListOrder => {
+  const tie = sql`${product.catalogId}`;
+  if (sort === "price_asc") return { key: sql`min(${variant.price})`, desc: false, tie, tieDesc: false };
+  if (sort === "price_desc") return { key: sql`min(${variant.price})`, desc: true, tie, tieDesc: false };
+  if (sort === "newest") return { key: sql`(extract(epoch from ${product.createdAt}) * 1000000)::bigint`, desc: true, tie, tieDesc: true };
+  return { key: fallback, desc: false, tie, tieDesc: false };
+};
+const byId: ListOrder = { key: sql`${product.id}`, desc: false, tie: sql`${product.id}`, tieDesc: false };
+const orderOf = (o: ListOrder) => [o.desc ? desc(o.key) : asc(o.key), o.tieDesc ? desc(o.tie) : asc(o.tie)];
+/**
+ * Rows strictly after `(key, tie)` in order `o`. The first conjunct (`key >= K`, `<= K` descending) is the bound an index can
+ * seek on: inside the OR alone the planner filtered every earlier row (D-51 review). The OR is the exact keyset. Cursor values
+ * are compared as bigint, so a forged one cannot overflow an integer column.
+ */
+const afterRow = (o: ListOrder, key: string, tie: string) => {
+  const k = sql`${key}::bigint`;
+  return and(
+    o.desc ? sql`${o.key} <= ${k}` : sql`${o.key} >= ${k}`,
+    or(o.desc ? sql`${o.key} < ${k}` : sql`${o.key} > ${k}`, and(sql`${o.key} = ${k}`, o.tieDesc ? sql`${o.tie} < ${tie}::bigint` : sql`${o.tie} > ${tie}::bigint`)),
+  );
 };
 
-/** Published collection with its active products in collection order, or in `sort` order. */
-export async function getPublishedCollection(scope: StorefrontScope, slugValue: string, sort: ProductSort = "default") {
+/** Published collection of this store (SF-02 header and title); its products come a page at a time from `listPublishedProductPage`. */
+export async function getPublishedCollection(scope: StorefrontScope, slugValue: string) {
   return inStore(scope, async (scope) => {
     const [c] = await scope.exec
       .select({ id: collection.id, title: collection.title, slug: collection.slug, description: collection.description })
       .from(collection)
       .where(and(eq(collection.storeId, scope.storeId), eq(collection.status, "published"), eq(collection.slug, slugValue)));
-    if (!c) return null;
-    const products = await scope.exec
-      .select({ ...card, position: collectionProduct.position })
-      .from(collectionProduct)
-      .innerJoin(product, and(eq(product.storeId, collectionProduct.storeId), eq(product.id, collectionProduct.productId)))
-      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
-      .where(and(sellable(scope), eq(collectionProduct.collectionId, c.id)))
-      .groupBy(product.id, collectionProduct.position)
-      .orderBy(...sortedBy(sort, sql`${collectionProduct.position}`));
-    return { ...c, products };
+    return c ?? null;
   });
 }
 
@@ -589,16 +601,19 @@ export async function searchPublishedProducts(scope: StorefrontScope, rawQ: unkn
       .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
       .where(and(sellable(scope), matchesText(q)))
       .groupBy(product.id)
-      .orderBy(...sortedBy(sort, sql`${product.title}`))
+      .orderBy(...orderOf(listOrder(sort, sql`${product.title}`)))
       .limit(SEARCH_LIMIT);
     return { q, products };
   });
 }
 
 /**
- * Storefront API v1 product list (T-16, HTTP-05): a keyset page on the product id, so a cursor stays valid while the
- * seller adds or archives products. `q` uses the SF-03 search match; `collection` narrows to one published collection
- * (404 when there is none). Query values only: the route passes the known keys and maps a ZodError to 400.
+ * One keyset page of this store's active products, so a cursor stays valid while the seller adds or archives products: the
+ * Storefront API v1 list (T-16, HTTP-05) and the storefront home and collection grids (SF-01/SF-02, D-51). `q` uses the SF-03
+ * search match; `collection` narrows to one published collection (404 when there is none) and its header comes back with the
+ * page. Without `sort` the order is the product id and the cursor is the last id (D-47); with `sort` the order is D-46's
+ * (`default`: the collection order) and the cursor is opaque and bound to that sort and collection. Every bad value, cursor
+ * included, is a ZodError: the API route answers 400, the storefront shows the first page.
  */
 export const productPageQuery = z.object({
   limit: z.coerce.number().int("limit harus bilangan bulat.").min(1, "limit minimal 1.").max(100, "limit maksimal 100.").default(25),
@@ -606,34 +621,45 @@ export const productPageQuery = z.object({
   q: searchQuery.optional(),
   collection: slug.optional(),
 });
+const sortedPageQuery = productPageQuery.extend({ cursor: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, "cursor tidak valid.").optional() });
 
-export async function listPublishedProductPage(scope: StorefrontScope, raw: unknown) {
-  const input = productPageQuery.parse(raw);
+/**
+ * D-51 cursor of a sorted page: base64url of `<sort>.<collection slug, empty store-wide>.<sort key>.<catalog id>` of the last
+ * row. No database id (D-8); a slug never contains a dot. Unsigned: the store comes from the scope, so a forged value only picks
+ * a starting point in this store's list.
+ */
+const sortCursor = (sort: ProductSort, collection: string, key: string, catalogId: string) => Buffer.from(`${sort}.${collection}.${key}.${catalogId}`).toString("base64url");
+/** The row a sorted cursor resumes after; null when it is malformed or was issued for another sort or collection. */
+function readSortCursor(raw: string, sort: ProductSort, collection: string) {
+  // Key: at most 18 digits, always inside bigint. Catalog id: the shape `isCatalogId` (catalog.ts) accepts.
+  const m = /^([a-z_]+)\.([a-z0-9-]*)\.(-?[0-9]{1,18})\.([1-9][0-9]{4,17})$/.exec(Buffer.from(raw, "base64url").toString());
+  return m && m[1] === sort && m[2] === collection ? { key: m[3]!, tie: m[4]! } : null;
+}
+
+export async function listPublishedProductPage(scope: StorefrontScope, raw: unknown, sort?: ProductSort) {
+  const input = (sort ? sortedPageQuery : productPageQuery).parse(raw);
   return inStore(scope, async (scope) => {
-    let inCollection: SQL | undefined;
-    if (input.collection) {
-      const [c] = await scope.exec
-        .select({ id: collection.id })
-        .from(collection)
-        .where(and(eq(collection.storeId, scope.storeId), eq(collection.status, "published"), eq(collection.slug, input.collection)));
-      if (!c) throw new DomainError("not_found", "Koleksi tidak ditemukan.");
-      inCollection = exists(
-        scope.exec
-          .select({ one: sql`1` })
-          .from(collectionProduct)
-          .where(and(eq(collectionProduct.storeId, product.storeId), eq(collectionProduct.collectionId, c.id), eq(collectionProduct.productId, product.id))),
-      );
-    }
-    const rows = await scope.exec
-      .select(card)
+    const c = input.collection ? await getPublishedCollection(scope, input.collection) : null;
+    if (input.collection && !c) throw new DomainError("not_found", "Koleksi tidak ditemukan.");
+    // Store-wide, the `default` sort falls back to the catalog id: the cursor key never carries a database id (D-8).
+    const o = sort ? listOrder(sort, c ? sql`${collectionProduct.position}` : sql`${product.catalogId}`) : byId;
+    const from = !input.cursor ? undefined : sort ? readSortCursor(input.cursor, sort, c?.slug ?? "") : { key: input.cursor, tie: input.cursor };
+    if (from === null) throw new z.ZodError([{ code: "custom", path: ["cursor"], message: "cursor tidak valid.", input: input.cursor }]);
+    let rows = scope.exec
+      .select({ ...card, sortKey: sql<string>`${o.key}`.mapWith(String) })
       .from(product)
       .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
-      .where(and(sellable(scope), input.cursor ? gt(product.id, Number(input.cursor)) : undefined, input.q ? matchesText(input.q) : undefined, inCollection))
-      .groupBy(product.id)
-      .orderBy(asc(product.id))
+      .$dynamic();
+    if (c) rows = rows.innerJoin(collectionProduct, and(eq(collectionProduct.storeId, product.storeId), eq(collectionProduct.collectionId, c.id), eq(collectionProduct.productId, product.id)));
+    const found = await rows
+      .where(and(sellable(scope), input.q ? matchesText(input.q) : undefined))
+      .groupBy(product.id, ...(c ? [collectionProduct.position] : []))
+      .having(from && afterRow(o, from.key, from.tie))
+      .orderBy(...orderOf(o))
       .limit(input.limit + 1);
-    const products = rows.slice(0, input.limit);
-    return { products, nextCursor: rows.length > input.limit ? String(products.at(-1)!.id) : null };
+    const products = found.slice(0, input.limit);
+    const last = found.length > input.limit ? products.at(-1)! : null;
+    return { collection: c, products, nextCursor: last && (sort ? sortCursor(sort, c?.slug ?? "", last.sortKey, last.catalogId) : String(last.id)) };
   });
 }
 

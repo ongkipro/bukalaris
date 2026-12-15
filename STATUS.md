@@ -1,6 +1,6 @@
 # Bukalaris — status
 
-Updated: 2026-12-16 (checkpoint). Current commit: `git log -1 origin/main` (no hash here: every Records commit would make it stale). Repository PUBLIC on GitHub, nothing deployed. `main` is protected since 2026-11-23: every change reaches it through a pull request with the required checks `verify` and `image` green (admins included, no force push); the owner asked for commit and push of all work (2026-11-16). Pull requests open at this checkpoint: #62 (D-51) and the T-25 image variants (D-54), both listed in item 11.
+Updated: 2026-12-16 (checkpoint). Current commit: `git log -1 origin/main` (no hash here: every Records commit would make it stale). Repository PUBLIC on GitHub, nothing deployed. `main` is protected since 2026-11-23: every change reaches it through a pull request with the required checks `verify` and `image` green (admins included, no force push); the owner asked for commit and push of all work (2026-11-16). Pull request open at this checkpoint: #65, the T-25 image variants (D-54), listed in item 11.
 
 This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `docs/TASKS.md` and the track reports in `docs/tracks/`. Earlier checkpoints: [`docs/archive/STATUS-history-2026-11-05.md`](docs/archive/STATUS-history-2026-11-05.md).
 
@@ -44,12 +44,12 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
     - **T-28** UI polish: outline links and member tables at 320 px (PR #61).
     - Sealed `?error=` notices (PR #63, D-53, SEC-29).
     - **T-33** erasure replay in the restore rehearsal (PR #64, D-52).
+    - **SF-01/SF-02** bounded storefront home and collection pages, with sorted keyset cursors, the store's own page title and description, and an ordered promo list (PR #62, D-51).
 
     This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
 11. **Next verified action:**
     - **Land the open work.**
-      - PR #62: bounded storefront home and collection pages (SF-01/SF-02), the store's own page title and description, and an ordered promo list (D-51).
-      - T-25 product image variants at upload: resized WebP, metadata stripped (D-54), on branch `task/t25-image-variants`.
+      - PR #65: T-25 product image variants at upload: resized WebP, metadata stripped (D-54).
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - SC-10 theme preview before save (T-10).
       - SA-11/SA-24 affiliate account governance, and the four SA-18 risk rules that are still `available: false` (T-72, T-63).

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { addVariant, canonicalSlug, createProduct, getProduct, listCatalogHistory, slugifyTitle, updateProduct, updateVariant } from "../src/seller/commerce/catalog.ts";
 import { getBuyerOrder, placeOrder } from "../src/seller/commerce/checkout.ts";
 import { catalogAudit, product, productSlugAlias, variant } from "../src/schema.ts";
-import { getPublishedProduct, listPublishedProducts, setCartLine } from "../src/storefront/storefront.ts";
+import { getPublishedProduct, setCartLine } from "../src/storefront/storefront.ts";
+import { listPublishedProductPage } from "../src/storefront/content.ts";
 import { buyer, db, makeStore, platform } from "./helpers.ts";
 
 const CATALOG_ID = /^[1-9][0-9]{4,}$/;
@@ -48,7 +49,7 @@ describe("catalog ids (T-14, PR-12, DATA-5, D-8)", () => {
     const p = (await getPublishedProduct(s.sf, String(s.productId)))!;
     expect(p.catalogId).toMatch(CATALOG_ID);
     expect(JSON.parse(JSON.stringify(p))).toMatchObject({ catalogId: p.catalogId, variants: [{ catalogId: expect.stringMatching(CATALOG_ID) }] });
-    expect((await listPublishedProducts(s.sf))[0]!.catalogId).toBe(p.catalogId);
+    expect((await listPublishedProductPage(s.sf, {})).products[0]!.catalogId).toBe(p.catalogId);
     // The storefront's canonical segment is the catalog id when there is no readable slug — never the database id.
     expect(canonicalSlug(p)).toBe(p.catalogId);
     expect(canonicalSlug(p)).not.toBe(String(s.productId));
