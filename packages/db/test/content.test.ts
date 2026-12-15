@@ -27,11 +27,14 @@ import {
   sniffImage,
   updateCollection,
   updateMediaAlt,
+  discardPageDraft,
+  listPublishedPages,
+  unpublishPage,
   updatePage,
   updateStoreSettings,
   validateImage,
 } from "../src/storefront/content.ts";
-import { collectionProduct, media, membership, user } from "../src/schema.ts";
+import { collectionProduct, media, membership, page, user } from "../src/schema.ts";
 import { makeStore, makeUser, platform, seller } from "./helpers.ts";
 
 // Header-only fixtures: sniffing reads dimensions from the first bytes, never the extension.
@@ -144,10 +147,64 @@ describe("content: CMS pages (SC-07/08, SF-05)", () => {
     expect(await getPage(b.owner, id)).toBeNull();
     expect(await listPages(b.owner)).toEqual([]);
     await expect(updatePage(b.owner, id, { title: "hijack", slug: "tentang" })).rejects.toMatchObject({ code: "not_found" });
-    await updatePage(a.owner, id, { title: "Tentang", slug: "tentang", body: "Isi", status: "published" });
+    await updatePage(a.owner, id, { title: "Tentang", slug: "tentang", body: "Isi", intent: "publish" });
     expect(await getPublishedPage(a.sf, "tentang")).toMatchObject({ title: "Tentang", body: "Isi" });
     expect(await getPublishedPage(b.sf, "tentang")).toBeNull();
+    await expect(discardPageDraft(b.owner, id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(unpublishPage(b.owner, id)).rejects.toMatchObject({ code: "not_found" });
     await expect(createPage(a.owner, { title: "Dup", slug: "tentang" })).rejects.toMatchObject({ code: "slug_taken" });
+  });
+
+  it("keeps the live page while a draft is edited, publishes, discards and unpublishes it, and refuses a stale save (D-48)", async () => {
+    const a = await makeStore("toko-a");
+    const id = await createPage(a.owner, { title: "Cara pesan", slug: "cara-pesan", body: "Versi 1", status: "published" });
+    const live = async () => (await getPublishedPage(a.sf, "cara-pesan"))?.body ?? null;
+    const nav = async () => (await listPublishedPages(a.sf)).map((p) => p.title);
+    expect(await live()).toBe("Versi 1");
+    expect((await getPage(a.owner, id))?.draftAhead).toBe(false);
+
+    // A draft save changes nothing the buyer sees (title in the navigation included).
+    const opened = (await getPage(a.owner, id))!.updatedAt.toISOString();
+    await updatePage(a.owner, id, { title: "Cara pesan baru", slug: "cara-pesan", body: "Versi 2 (draf)" }, { expectedUpdatedAt: opened });
+    expect(await live()).toBe("Versi 1");
+    expect(await nav()).toEqual(["Cara pesan"]);
+    expect(await getPage(a.owner, id)).toMatchObject({ title: "Cara pesan baru", body: "Versi 2 (draf)", status: "published", draftAhead: true });
+    expect((await listPages(a.owner))[0]).toMatchObject({ id, draftAhead: true });
+
+    // The tab opened before that save is stale: refused, nothing changes.
+    await expect(updatePage(a.owner, id, { title: "Lama", slug: "cara-pesan", body: "Timpa", intent: "publish" }, { expectedUpdatedAt: opened })).rejects.toMatchObject({ code: "stale_edit" });
+    await expect(updatePage(a.owner, id, { title: "Lama", slug: "cara-pesan", body: "Timpa" }, { expectedUpdatedAt: "bukan-tanggal" })).rejects.toMatchObject({ code: "stale_edit" });
+    expect(await live()).toBe("Versi 1");
+    expect((await getPage(a.owner, id))?.body).toBe("Versi 2 (draf)");
+
+    // Discard: the draft returns to the live snapshot.
+    await discardPageDraft(a.owner, id);
+    expect(await getPage(a.owner, id)).toMatchObject({ title: "Cara pesan", body: "Versi 1", draftAhead: false });
+
+    // Publish: the draft becomes live.
+    await updatePage(a.owner, id, { title: "Cara pesan", slug: "cara-pesan", body: "Versi 3", intent: "publish" });
+    expect(await live()).toBe("Versi 3");
+    expect((await getPage(a.owner, id))?.draftAhead).toBe(false);
+
+    // Unpublish while a half-written draft is ahead: off the storefront and the navigation, but the last published version is
+    // kept (review P2), so the seller can still throw the draft away and publish the old text again.
+    await updatePage(a.owner, id, { title: "Cara pesan", slug: "cara-pesan", body: "Versi 4 (setengah jadi)" });
+    await unpublishPage(a.owner, id);
+    expect(await live()).toBeNull();
+    expect(await nav()).toEqual([]);
+    expect(await getPage(a.owner, id)).toMatchObject({ status: "draft", body: "Versi 4 (setengah jadi)", publishedBody: "Versi 3", draftAhead: true });
+    await discardPageDraft(a.owner, id);
+    expect(await getPage(a.owner, id)).toMatchObject({ status: "draft", body: "Versi 3", draftAhead: false });
+    expect(await live()).toBeNull(); // discarding never republishes
+    await updatePage(a.owner, id, { title: "Cara pesan", slug: "cara-pesan", body: "Versi 3", intent: "publish" });
+    expect(await live()).toBe("Versi 3");
+
+    // A page that was never published has nothing to return to; the database refuses a published row without a snapshot;
+    // the old `status` edit field is gone.
+    const fresh = await createPage(a.owner, { title: "Baru", slug: "baru", body: "x" });
+    await expect(discardPageDraft(a.owner, fresh)).rejects.toMatchObject({ code: "not_published" });
+    await expect(platform.update(page).set({ status: "published" }).where(eq(page.id, fresh))).rejects.toMatchObject({ cause: { constraint_name: "page_published_snapshot_chk" } });
+    await expect(updatePage(a.owner, id, { title: "x", slug: "cara-pesan", status: "published" })).rejects.toBeInstanceOf(ZodError);
   });
 });
 

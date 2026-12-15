@@ -1135,6 +1135,15 @@ dummy content.
 - Commands: `tsc --noEmit` (db, web), `pnpm lint`, Vitest `content`, `channels`, `tenant-isolation`, `t16-storefront-api-guard`, `catalog` 41/41; `python3 docs/check-spec.py` PASS; `pnpm build`; Playwright `channels`, `t16-api-guard`, `host-mode`, `host-mode-two-root`, `catalog`, `t112` on mobile-320 + desktop 10/10.
 - Mutation checks (each failed "content: Storefront API product page (T-16)", then restored): cursor `gt` → `gte`; the published-status filter on the collection lookup removed; next cursor `>` → `>=`.
 
+## T-3 SC-07/SC-08 CMS page drafts and live snapshot (task/t3-cms-page-revisions, 2026-12-15)
+
+- Changed: `page` gains `published_title`, `published_body`, `published_at` (migration `0035`, backfilled from the current text of every published page before the CHECK `page_published_snapshot_chk`: published implies a snapshot, kept after unpublish). The storefront page and its navigation read the snapshot; SC-08 saves drafts, publishes, discards the draft (back to the last published version) and unpublishes explicitly; every SC-08 form carries `expectedUpdatedAt` and a stale save is refused (`stale_edit`, as D-44); inline draft preview; the list marks published pages with unpublished changes. `SubmitButton` shows its pending label only on the pressed button when a form has several. D-48.
+- Commands: `tsc --noEmit` (db, web), `pnpm lint`, `pnpm map:check`, `pnpm migrations:check` (36), `python3 docs/check-spec.py`; Vitest `content` 13/13.
+- Mutation checks (each failed a named test, then restored): storefront body read from the draft; navigation title read from the draft; stale check removed; unpublish clearing the snapshot.
+- Migration proof: `bukalaris_t3pages_pop` = `template bukalaris` (12 pages, 12 published, 35 migrations) migrated as `bukalaris_owner` with `src/migrate.ts` to 36; 12/12 published pages keep title and body in the snapshot; CHECK present; scratch database dropped.
+- Playwright `t3-pages`, `content`, `ui` on mobile-320 + desktop 18/18; full Vitest suite 1729/1729 (95 files).
+- Independent review (separate agent): 2 P2 fixed: unpublishing cleared the live snapshot, so a half-written draft was all that remained (now kept; discard works after unpublish too); a slug change on a live page took effect on "Simpan draf" while the messages said nothing live changed (the slug stays immediate, the editor now says so and the messages name title and body only). P3 fixed: the form comment, the stale message ("Muat ulang" was not needed: the form already shows the newer version), the pending label on both buttons, the badge wording, a deploy-together note (D-48 item 6); evidence PNGs staged without the rewritten baselines.
+
 ## T-71 slice 2 seller invoice CSV export (task/t71-invoice-export, 2026-12-15)
 
 - What changed: `exportSellerInvoices` (`packages/db/src/billing/export.ts`) returns the store's own subscription invoices created (WIB calendar date, both ends inclusive) in a range of at most 366 days, as CSV with the stored values: IDR integers, the period end exclusive, times in WIB. Every cell goes through the T-68 neutraliser (`issueCsvCell`). The file starts with a UTF-8 BOM and uses CRLF. The download is audited as `billing.invoices.export` (range and row count, same transaction as the read). `billing.read`, so staff and a store in arrears keep it. HTTP-29 `GET /seller/billing/invoices/export` and SC-31 `/seller/billing/export` (a plain GET form, linked from SC-28 "Riwayat tagihan"). ARCH-5 rows moved out of Planned surfaces; TASKS T-71 slice 2, T-66 TX-P3, T-50 deferred list.
@@ -1148,3 +1157,4 @@ dummy content.
   - no BOM for Excel;
   - this entry and the mutation record.
   Observed, not fixed (repo-wide, pre-existing): `?error=` carries the message text into `Notice` on 59 pages, so a crafted link can show any text in a seller's alert; HTTP-16 and HTTP-23 answer HEAD and cross-site navigations like HTTP-29 did.
+||||||| 0f16767

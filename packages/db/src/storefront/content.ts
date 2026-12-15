@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, gt, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, getTableColumns, gt, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { accountStatusEvent, auditLog, collection, collectionProduct, media, membership, order, page, product, store, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
@@ -185,16 +185,27 @@ export const pageInput = z.strictObject({
 });
 export type PageInput = z.input<typeof pageInput>;
 
+/**
+ * SC-08 save (D-48). `save` keeps the edit as the working draft and never touches the live snapshot; `publish` saves and
+ * copies the draft to the live snapshot (`discardPageDraft` and `unpublishPage` are the other two transitions).
+ * The slug is the page's address and applies on every save, like a product slug.
+ */
+export const pageSave = pageInput.omit({ status: true }).extend({ intent: z.enum(["save", "publish"]).default("save") });
+export const PAGE_STALE_EDIT = "Halaman ini sudah diubah di tempat lain setelah Anda membukanya. Formulir sekarang menampilkan versi terbaru; ulangi perubahan Anda.";
+
 function pageError(err: unknown): never {
   if (constraint(err) === "page_store_slug_uq") throw new DomainError("slug_taken", "Slug sudah dipakai halaman lain di toko ini.");
   throw err;
 }
 
+/** The working draft differs from the last published version (shown live while `status` is published). */
+const pageDraftAhead = sql<boolean>`(${page.publishedTitle} is not null and (${page.title} is distinct from ${page.publishedTitle} or ${page.body} is distinct from ${page.publishedBody}))`;
+
 export async function listPages(scope: SellerScope) {
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
     return scope.exec
-      .select({ id: page.id, title: page.title, slug: page.slug, status: page.status, updatedAt: page.updatedAt })
+      .select({ id: page.id, title: page.title, slug: page.slug, status: page.status, draftAhead: pageDraftAhead, updatedAt: page.updatedAt })
       .from(page)
       .where(eq(page.storeId, scope.storeId))
       .orderBy(desc(page.id));
@@ -204,7 +215,10 @@ export async function listPages(scope: SellerScope) {
 export async function getPage(scope: SellerScope, pageId: number) {
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
-    const [row] = await scope.exec.select().from(page).where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
+    const [row] = await scope.exec
+      .select({ ...getTableColumns(page), draftAhead: pageDraftAhead })
+      .from(page)
+      .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
     return row ?? null;
   });
 }
@@ -213,8 +227,9 @@ export async function createPage(scope: SellerScope, raw: unknown): Promise<numb
   requireCap(scope, "catalog.write");
   return inStore(scope, async (scope) => {
     const input = pageInput.parse(raw);
+    const live = input.status === "published" ? { publishedTitle: input.title, publishedBody: input.body, publishedAt: new Date() } : {};
     try {
-      const [p] = await scope.exec.insert(page).values({ ...input, storeId: scope.storeId }).returning({ id: page.id });
+      const [p] = await scope.exec.insert(page).values({ ...input, ...live, storeId: scope.storeId }).returning({ id: page.id });
       return p!.id;
     } catch (err) {
       pageError(err);
@@ -222,20 +237,57 @@ export async function createPage(scope: SellerScope, raw: unknown): Promise<numb
   });
 }
 
-export async function updatePage(scope: SellerScope, pageId: number, raw: unknown): Promise<void> {
+/** Lock the page row and refuse a save made from a form rendered before the last change (same rule as SC-03, D-44). */
+async function lockPage(exec: SellerScope["exec"], storeId: number, pageId: number, expectedUpdatedAt: string | undefined) {
+  const expected = expectedUpdatedAt ? new Date(expectedUpdatedAt) : null;
+  if (expected && Number.isNaN(expected.getTime())) throw new DomainError("stale_edit", PAGE_STALE_EDIT);
+  const [row] = await exec.select().from(page).where(and(eq(page.storeId, storeId), eq(page.id, pageId))).for("update");
+  if (!row) throw notFound("Halaman");
+  if (expected && row.updatedAt.getTime() !== expected.getTime()) throw new DomainError("stale_edit", PAGE_STALE_EDIT);
+  return row;
+}
+
+export async function updatePage(scope: SellerScope, pageId: number, raw: unknown, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
   requireCap(scope, "catalog.write");
+  const { intent, ...draft } = pageSave.parse(raw);
   return inStore(scope, async (scope) => {
-    const input = pageInput.parse(raw);
+    await lockPage(scope.exec, scope.storeId, pageId, opts.expectedUpdatedAt);
+    const now = new Date();
+    const live = intent === "publish" ? { status: "published" as const, publishedTitle: draft.title, publishedBody: draft.body, publishedAt: now } : {};
     try {
-      const updated = await scope.exec
+      await scope.exec
         .update(page)
-        .set({ ...input, updatedAt: new Date() })
-        .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)))
-        .returning({ id: page.id });
-      if (updated.length === 0) throw notFound("Halaman");
+        .set({ ...draft, ...live, updatedAt: now })
+        .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
     } catch (err) {
       pageError(err);
     }
+  });
+}
+
+/** Throw the working draft away: title and body return to the last published version (also after an unpublish). */
+export async function discardPageDraft(scope: SellerScope, pageId: number, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
+  requireCap(scope, "catalog.write");
+  return inStore(scope, async (scope) => {
+    const row = await lockPage(scope.exec, scope.storeId, pageId, opts.expectedUpdatedAt);
+    if (row.publishedTitle === null || row.publishedBody === null)
+      throw new DomainError("not_published", "Halaman ini belum pernah diterbitkan, jadi tidak ada versi terbit untuk dikembalikan.");
+    await scope.exec
+      .update(page)
+      .set({ title: row.publishedTitle, body: row.publishedBody, updatedAt: new Date() })
+      .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
+  });
+}
+
+/** Take the page off the storefront. The draft and the last published version both stay (publish again or discard later). */
+export async function unpublishPage(scope: SellerScope, pageId: number, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
+  requireCap(scope, "catalog.write");
+  return inStore(scope, async (scope) => {
+    await lockPage(scope.exec, scope.storeId, pageId, opts.expectedUpdatedAt);
+    await scope.exec
+      .update(page)
+      .set({ status: "draft", updatedAt: new Date() })
+      .where(and(eq(page.storeId, scope.storeId), eq(page.id, pageId)));
   });
 }
 
@@ -500,7 +552,7 @@ export async function getPublishedCollection(scope: StorefrontScope, slugValue: 
 export async function listPublishedPages(scope: StorefrontScope) {
   return inStore(scope, async (scope) => {
     return scope.exec
-      .select({ id: page.id, title: page.title, slug: page.slug })
+      .select({ id: page.id, title: sql<string>`${page.publishedTitle}`, slug: page.slug })
       .from(page)
       .where(and(eq(page.storeId, scope.storeId), eq(page.status, "published")))
       .orderBy(asc(page.id));
@@ -510,7 +562,8 @@ export async function listPublishedPages(scope: StorefrontScope) {
 export async function getPublishedPage(scope: StorefrontScope, slugValue: string) {
   return inStore(scope, async (scope) => {
     const [p] = await scope.exec
-      .select({ id: page.id, title: page.title, slug: page.slug, body: page.body, updatedAt: page.updatedAt })
+      // The live snapshot only (D-48): a saved draft of a published page never reaches the storefront.
+      .select({ id: page.id, title: sql<string>`${page.publishedTitle}`, slug: page.slug, body: sql<string>`${page.publishedBody}`, publishedAt: page.publishedAt })
       .from(page)
       .where(and(eq(page.storeId, scope.storeId), eq(page.status, "published"), eq(page.slug, slugValue)));
     return p ?? null;
