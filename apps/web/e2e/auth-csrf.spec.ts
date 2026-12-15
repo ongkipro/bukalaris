@@ -435,8 +435,11 @@ test("T82 a checkout form rendered for one cart cannot order a foreign or closed
         });
         // Cause isolation (review 4d65c038 P2): the refusal must be the CSRF refusal, which submitCheckout raises
         // before placeOrder; the recovery redirect carries that message. Only booleans leave this function.
-        const location = decodeURIComponent((res.headers()["x-action-redirect"] ?? res.headers().location ?? "").replaceAll("+", " "));
-        return { csrfRefused: location.includes("Sesi formulir berubah"), confirmation: location.includes("/checkout/confirmation?order=") };
+        const location = res.headers()["x-action-redirect"] ?? res.headers().location ?? "";
+        // D-53: the message travels sealed in ?error= (v1.<base64url message>.<expiry>.<mac>): encoded, not encrypted, so the spec decodes it.
+        const sealed = new URL(location, origin).searchParams.get("error") ?? "";
+        const message = Buffer.from(sealed.split(".")[1] ?? "", "base64url").toString();
+        return { csrfRefused: message.includes("Sesi formulir berubah"), confirmation: location.includes("/checkout/confirmation?order=") };
       } finally { await ctx.close(); }
     };
     const foreignBefore = await orders(foreign.cookie.value);

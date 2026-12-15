@@ -24,7 +24,10 @@ const field = "grid min-w-0 gap-1.5";
 export default async function AdminBillingPage({ searchParams }: PageProps<"/admin/billing">) {
   const g = await consoleGate("/admin/billing");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const { error, saved, invoice, created, requested, after } = await searchParams;
+  const { error, saved, invoice: rawInvoice, created, requested: rawRequested, after } = await searchParams;
+  // Echoed into a note and a link only in the shape the actions write (a UUID invoice id, a numeric approval id): never a link's own text.
+  const invoice = typeof rawInvoice === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawInvoice) ? rawInvoice : undefined;
+  const requested = typeof rawRequested === "string" && /^\d{1,15}$/.test(rawRequested) ? rawRequested : undefined;
   const o = await billingOverview(g.op, { after: typeof after === "string" && /^\d{1,15}$/.test(after) ? Number(after) : undefined });
   const manage = g.caps.includes("billing.manage");
   const tax = g.caps.includes("tax.manage");
@@ -32,12 +35,12 @@ export default async function AdminBillingPage({ searchParams }: PageProps<"/adm
     <section className="grid gap-8">
       <PageHeader title="Langganan dan tagihan" description="Satu paket semua fitur. Cron, tombol Bayar penjual dan formulir di bawah memakai satu pembuat tagihan: periode yang sama selalu menghasilkan tagihan yang sama." />
       <Notice error={error} saved={saved} savedText="Tersimpan." />
-      {typeof invoice === "string" && (
+      {invoice && (
         <p role="note" className="rounded-lg border px-3 py-2.5 text-sm" data-testid="billing-created">
           {created === "1" ? "Tagihan dibuat." : "Tagihan periode ini sudah ada; tidak dibuat ganda."} <Link href={`/admin/billing/invoices/${invoice}`} className="underline underline-offset-4">Buka tagihan</Link>
         </p>
       )}
-      {typeof requested === "string" && (
+      {requested && (
         <p role="note" className="rounded-lg border px-3 py-2.5 text-sm" data-testid="billing-requested">Permintaan persetujuan #{requested} dikirim. Orang kedua memutuskannya di <Link href="/admin/approvals" className="underline underline-offset-4">Persetujuan</Link>; setelah disetujui, jalankan di sini dengan nomor persetujuan itu.</p>
       )}
 

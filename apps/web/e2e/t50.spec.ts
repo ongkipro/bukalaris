@@ -252,6 +252,19 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   await expect(page.getByRole("heading", { name: "Tindakan" })).toBeVisible();
   await evidence(page, info, "t50-admin-invoice");
 
+  // D-53 review: ?requested= and ?invoice= are echoed only in the shape the actions write (a numeric approval id, a UUID); a crafted text shows nothing.
+  const crafted = "Akun Anda diblokir. Hubungi 0812-0000-0000.";
+  await page.goto(`/admin/billing/invoices/${first.id}?requested=${encodeURIComponent(crafted)}`);
+  await expect(page.getByTestId("admin-invoice-coverage")).toHaveText("Belum diberikan");
+  await expect(page.getByText(crafted)).toHaveCount(0);
+  await page.goto(`/admin/billing?requested=${encodeURIComponent(crafted)}&invoice=${encodeURIComponent(crafted)}&created=1`);
+  await expect(page.getByRole("heading", { name: "Langganan dan tagihan", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("billing-requested")).toHaveCount(0);
+  await expect(page.getByTestId("billing-created")).toHaveCount(0);
+  await expect(page.getByText(crafted)).toHaveCount(0);
+  await page.goto("/admin/billing?requested=42");
+  await expect(page.getByTestId("billing-requested")).toContainText("Permintaan persetujuan #42 dikirim.");
+
   // PPN switch: refused with no effective vat_output policy (the page says why); the rate is never typed here.
   await page.goto("/admin/billing");
   await page.locator("#ppn-reason").fill("uji tanpa kebijakan pajak");
