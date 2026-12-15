@@ -25,6 +25,13 @@ export function sealNotice(message: string, key: string, nowMs: number): string 
   return `v1.${Buffer.from(text, "utf8").toString("base64url")}.${exp.toString(36)}.${tag(key, text, exp)}`;
 }
 
+/** `path` with the sealed message in `?error=`, the one writer of that parameter (`withError`): the query goes before a `#fragment` (split at the first `#`). */
+export function noticeHref(path: string, message: string, key: string, nowMs: number): string {
+  const at = path.indexOf("#");
+  const base = at < 0 ? path : path.slice(0, at);
+  return `${base}${base.includes("?") ? "&" : "?"}error=${encodeURIComponent(sealNotice(message, key, nowMs))}${at < 0 ? "" : path.slice(at)}`;
+}
+
 /** The sealed message, or null for anything else: forged, altered, expired, malformed, oversized or not a string. */
 export function openNotice(value: unknown, key: string, nowMs: number): string | null {
   if (typeof value !== "string" || value.length > MAX_VALUE) return null;

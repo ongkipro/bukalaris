@@ -415,8 +415,9 @@ export async function placeOrder(
       if (cartChanged) {
         throw new DomainError("cart_changed", "Keranjang berubah. Silakan ulangi.");
       }
-      const gone = lines.find((l) => l.productStatus !== "active");
-      if (gone) throw new DomainError("unavailable", `${gone.productTitle} tidak lagi dijual.`);
+      // D-53: no product or variant title in these two messages. The refusal is sealed into `?error=`, and a seal is not bound to its page,
+      // so a seller-written title ("… pesan via WhatsApp 0812…") would become text another store's page or /login shows as Bukalaris's own.
+      if (lines.some((l) => l.productStatus !== "active")) throw new DomainError("unavailable", "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang Anda.");
 
       const subtotal = sumOf(lines);
       const promotion = await checkoutPromotions(tx, storeId, lines, fee, input.voucherCode, input.buyerPhone, true);
@@ -467,7 +468,7 @@ export async function placeOrder(
           .set({ stock: sql`${variant.stock} - ${l.quantity}` })
           .where(and(eq(variant.storeId, storeId), eq(variant.id, l.variantId), gte(variant.stock, l.quantity)))
           .returning({ id: variant.id });
-        if (ok.length === 0) throw new DomainError("out_of_stock", `Stok ${l.productTitle} (${l.variantTitle}) tidak cukup.`);
+        if (ok.length === 0) throw new DomainError("out_of_stock", "Stok salah satu produk di keranjang tidak cukup. Periksa jumlahnya di keranjang.");
       }
       await tx.insert(orderLine).values(
         lines.map((l) => ({
