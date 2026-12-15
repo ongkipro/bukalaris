@@ -57,6 +57,7 @@ test("one-click suggestion and the search dialog set the Google category; GTIN i
   await expect(section(page).getByLabel("MPN")).toHaveValue("KAOS-BASIC");
   await evidence(page, info, "t44-feed-attributes");
 
+  // The feeds list only products with a cover image; content.spec uploads this one's, so run it first when running this spec alone.
   try {
     await page.goto("/seller/marketing");
     const feed = page.getByTestId("feed-section");

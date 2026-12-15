@@ -25,7 +25,7 @@ export function LandingRenderer({
   storeHome: string;
   imageSrc: (m: StoreMedia) => string;
   order: { store: string; signals: BrowserSignals | null } & ({ action: (f: FormData) => Promise<void>; preview?: false } | { action?: undefined; preview: true });
-  error?: string | string[];
+  error?: string;
 }) {
   const { design, blocks } = lp.document;
   const hasOrder = blocks.some((b) => b.type === "order") && lp.product !== null;
@@ -50,7 +50,7 @@ export function LandingRenderer({
       <main id="lp-main" tabIndex={-1} className="flex-1">
         {error && (
           <div className="lp-wrap">
-            <p role="alert" className="lp-sm rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-red-800">{typeof error === "string" ? error : error[0]}</p>
+            <p role="alert" className="lp-sm rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-red-800">{error}</p>
           </div>
         )}
         {blocks.map((b, i) => (
