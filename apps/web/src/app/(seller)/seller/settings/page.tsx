@@ -72,6 +72,20 @@ export default async function SettingsPage({ searchParams }: PageProps<"/seller/
               </span>
             </label>
           ))}
+          {owner && (
+            <p className="text-sm">
+              Lihat beranda toko Anda dengan tema:{" "}
+              {themes.map((t, i) => (
+                <span key={t.value}>
+                  {i > 0 && " · "}
+                  <Link href={`/seller/settings/preview?theme=${t.value}`} data-testid={`settings-preview-${t.value}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">
+                    {themeLabel[t.value]}
+                  </Link>
+                </span>
+              ))}{" "}
+              <span className="text-muted-foreground">(pratinjau, belum disimpan)</span>
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">Ganti tema hanya mengubah tampilan; produk, koleksi, halaman dan checkout tidak berubah.</p>
         </fieldset>
         {owner && (
