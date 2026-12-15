@@ -94,6 +94,13 @@ const capabilities = {
   // they fulfil (`orders.read`), so both see and contact them; viewing is a read, opening the WhatsApp recovery stamps the session (a write).
   "carts.read": ["owner", "staff"],
   "carts.recover": ["owner", "staff"],
+  // T-50 review P3 (D-49): taking access AWAY stays possible while billing is read-only. A debt never forces an owner to keep a former
+  // staff member or a pending invitation, a leaked channel or marketing token, a compromised bank account or webhook secret. Adding or
+  // changing any of them is still `members.manage` / `integrations.manage` / `marketing.manage` and refused while read-only; removing a
+  // provider key also stays `integrations.manage` (it would stop checkout until the store pays, D-49 item 3).
+  "members.remove": ["owner"],
+  "integrations.revoke": ["owner"],
+  "marketing.revoke": ["owner"],
 } as const satisfies Record<string, readonly Role[]>;
 export type Capability = keyof typeof capabilities;
 export const SELLER_CAPABILITIES = Object.keys(capabilities) as readonly Capability[];
@@ -109,10 +116,20 @@ export function can(scope: SellerScope, cap: Capability): boolean {
  * be requested or netted against the debt is an owner decision recorded in TASKS (T-50 deferred).
  */
 // T-109 (D-39 B): recording what the store paid its affiliates is a duty to a third party, like the buyer-data duty of `privacy.manage`.
-export const BILLING_READ_ONLY_ALLOWED: readonly Capability[] = ["catalog.read", "orders.read", "shipping.read", "privacy.manage", "finance.read", "billing.read", "billing.pay", "promotions.read", "carts.read", "affiliate.read", "affiliate.payments.manage"];
+// D-49: removing access (`members.remove`, `integrations.revoke`, `marketing.revoke`) is a security clean-up, never gated by a debt.
+export const BILLING_READ_ONLY_ALLOWED: readonly Capability[] = ["catalog.read", "orders.read", "shipping.read", "privacy.manage", "finance.read", "billing.read", "billing.pay", "promotions.read", "carts.read", "affiliate.read", "affiliate.payments.manage", "members.remove", "integrations.revoke", "marketing.revoke"];
+
+/**
+ * A READ behind a write capability (owner-only screens: provider and bank accounts, channels, invitations, marketing destinations,
+ * payment attempts, shipping sync). The role check of `requireCap` without the billing gate: read-only billing (BILL-7) refuses
+ * writes, never the screens themselves (D-49; before, these pages failed with `billing_read_only` and showed the error boundary).
+ */
+export function requireRead(scope: SellerScope, cap: Capability): void {
+  if (!can(scope, cap)) throw new DomainError("forbidden", "Akses ditolak.");
+}
 
 export function requireCap(scope: SellerScope, cap: Capability): void {
-  if (!can(scope, cap)) throw new DomainError("forbidden", "Akses ditolak.");
+  requireRead(scope, cap);
   if (!scope.billing.writable && !BILLING_READ_ONLY_ALLOWED.includes(cap)) {
     throw new DomainError("billing_read_only", "Langganan belum aktif, sehingga Seller Admin hanya bisa dibaca. Selesaikan pembayaran di menu Langganan; data dan toko Anda tetap aman.");
   }
