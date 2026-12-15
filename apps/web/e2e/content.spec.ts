@@ -112,7 +112,9 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   await expect(page.getByRole("link", { name: "Tanya via WhatsApp" })).toHaveAttribute("href", /wa\.me\/6281234567890/);
   const cover = page.getByTestId("product-grid").getByRole("img", { name: alt });
   await expect(cover).toBeVisible();
-  expect(await cover.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(600);
+  // D-54: the 600 px upload is stored at 320 and 600 px; the browser loads one of them from srcset.
+  await expect.poll(() => cover.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0)).toBe(true);
+  expect(await cover.evaluate((el) => (el as HTMLImageElement).currentSrc)).toMatch(/\/media\/[0-9]+\?w=(320|600)$/);
   await evidence(page, info, "34-storefront-home-mobile-theme");
 
   await page.getByRole("navigation", { name: "Navigasi toko" }).getByRole("link", { name: `Pilihan Ayu ${tag}` }).click();

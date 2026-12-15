@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { mediaKey, RESERVED_PAGE_SLUGS, type Cover } from "./content.ts";
+import { RESERVED_PAGE_SLUGS, type Cover } from "./content.ts";
 import { auditLog, landingPage, landingPageRevision, media, product, variant } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
@@ -322,8 +322,8 @@ export async function unpublishLandingPage(scope: SellerScope, pageId: number): 
 // ── Builder pickers ────────────────────────────────────────────────────────────────────────
 export type StoreMedia = Cover & { productId: number; productTitle: string };
 const mediaRow = { id: media.id, storeId: media.storeId, productId: media.productId, productTitle: product.title, alt: media.alt, mime: media.mime, width: media.width, height: media.height };
-const toStoreMedia = (m: { id: number; storeId: number; productId: number; productTitle: string; alt: string; mime: "image/jpeg" | "image/png" | "image/webp"; width: number; height: number }): StoreMedia => ({
-  id: m.id, alt: m.alt, width: m.width, height: m.height, key: mediaKey(m), productId: m.productId, productTitle: m.productTitle,
+const toStoreMedia = (m: StoreMedia): StoreMedia => ({
+  id: m.id, alt: m.alt, width: m.width, height: m.height, productId: m.productId, productTitle: m.productTitle,
 });
 
 /** Every image of this store (store media = product images), for the hero/image pickers. */

@@ -3,17 +3,12 @@ import { describe, expect, it } from "vitest";
 import { addVariant, duplicateProduct, getProduct, listCatalogHistory, updateProduct } from "../src/seller/commerce/catalog.ts";
 import { updateProductFeedAttributes } from "../src/seller/commerce/taxonomy.ts";
 import { addProductMedia } from "../src/storefront/content.ts";
+import { mediaFileKeys } from "../src/storefront/media-variants.ts";
 import { media, product, variant } from "../src/schema.ts";
 import { makeStore, platform } from "./helpers.ts";
+import { image } from "./images.ts";
 
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string }) => e.code ?? String(e));
-const png = (w: number, h: number) => {
-  const b = new Uint8Array(33);
-  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
-  new DataView(b.buffer).setUint32(16, w);
-  new DataView(b.buffer).setUint32(20, h);
-  return b;
-};
 
 describe("T-3 SC-03 duplicate product", () => {
   it("copies the product as a draft with its variants and images; never the slug, GTIN, MPN, SKU or stock", async () => {
@@ -22,8 +17,8 @@ describe("T-3 SC-03 duplicate product", () => {
     await platform.update(variant).set({ sku: "KP-M", color: "Hitam", size: "M" }).where(eq(variant.id, s.variantId));
     await addVariant(s.owner, s.productId, { title: "L", price: 120_000, stock: 3, weightGrams: 1100, sku: "KP-L" });
     await updateProductFeedAttributes(s.owner, s.productId, { brand: "Merek", gtin: "4006381333931", mpn: "MPN-1", gender: "unisex", ageGroup: "adult" });
-    await addProductMedia(s.owner, s.productId, png(10, 10), "depan");
-    await addProductMedia(s.owner, s.productId, png(20, 20), "belakang");
+    await addProductMedia(s.owner, s.productId, await image(10, 10), "depan");
+    await addProductMedia(s.owner, s.productId, await image(20, 20), "belakang");
     const copies: [string, string][] = [];
     const id = await duplicateProduct(s.owner, s.productId, async (from, to) => void copies.push([from, to]));
 
@@ -37,8 +32,10 @@ describe("T-3 SC-03 duplicate product", () => {
     ]);
     const imgs = await platform.select().from(media).where(eq(media.productId, id)).orderBy(media.position);
     expect(imgs.map((m) => [m.position, m.alt, m.width])).toEqual([[0, "depan", 10], [1, "belakang", 20]]);
-    expect(copies).toHaveLength(2);
-    expect(copies.map(([, to]) => to)).toEqual(imgs.map((m) => `${s.storeId}/${m.id}.png`));
+    // Every stored width of every image is copied to the new row's keys (D-54).
+    const srcImgs = await platform.select().from(media).where(eq(media.productId, s.productId)).orderBy(media.position);
+    expect(copies).toEqual(srcImgs.flatMap((m, i) => mediaFileKeys(m).map((from, k) => [from, mediaFileKeys(imgs[i]!)[k]!])));
+    expect(copies.map(([, to]) => to)).toEqual(imgs.flatMap((m) => [`${s.storeId}/${m.id}-${m.width}.webp`, `${s.storeId}/${m.id}-${m.width}.jpg`]));
     // The source is untouched, and the copy has its own creation history.
     expect(src).toMatchObject({ status: "active", slug: "kaos-polos", gtin: "4006381333931" });
     expect((await listCatalogHistory(s.owner, id)).map((h) => h.action).sort()).toEqual(["product.create", "variant.create", "variant.create"]);
@@ -46,7 +43,7 @@ describe("T-3 SC-03 duplicate product", () => {
 
   it("a failed image copy rolls the whole duplicate back", async () => {
     const s = await makeStore("dup-b");
-    await addProductMedia(s.owner, s.productId, png(10, 10), "x");
+    await addProductMedia(s.owner, s.productId, await image(10, 10), "x");
     const before = (await platform.select().from(product).where(eq(product.storeId, s.storeId))).length;
     await expect(duplicateProduct(s.owner, s.productId, async () => { throw new Error("disk full"); })).rejects.toThrow("disk full");
     expect((await platform.select().from(product).where(eq(product.storeId, s.storeId))).length).toBe(before);

@@ -5,7 +5,7 @@ import { digitalPrepaidReady, physicalActivationAllowed, storeMoneyMode } from "
 import { catalogAudit, media, orderLine, product, PRODUCT_KINDS, productSlugAlias, store, user, variant, type CatalogAuditAction, type CatalogSnapshot, type ProductKind } from "../../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { mediaKey } from "../../storefront/content.ts";
+import { mediaFileKeys } from "../../storefront/media-variants.ts";
 
 export { PRODUCT_KINDS, type ProductKind } from "../../schema.ts";
 
@@ -306,7 +306,8 @@ const STALE_EDIT = "Produk ini sudah diubah di tempat lain setelah halaman Anda 
 /**
  * T-3 SC-03 "Duplikat": a new DRAFT copy of one of this store's products, with its variants and images, in one transaction. Never copied:
  * the slug (a new catalog id is the URL), GTIN and MPN (they identify one specific item), SKUs, stock (0), collections, digital access
- * links and notes, and the history. `copyFile(fromKey, toKey)` copies each image file inside the transaction, so a failed copy leaves no row.
+ * links and notes, and the history. `copyFile(fromKey, toKey)` copies each stored file of every image (all widths, D-54) inside the
+ * transaction, so a failed copy leaves no row.
  */
 export async function duplicateProduct(scope: SellerScope, productId: number, copyFile: (fromKey: string, toKey: string) => Promise<void> = async () => {}): Promise<number> {
   requireCap(scope, "catalog.write");
@@ -345,7 +346,8 @@ export async function duplicateProduct(scope: SellerScope, productId: number, co
         .insert(media)
         .values({ storeId: scope.storeId, productId: p!.id, position: m.position, alt: m.alt, mime: m.mime, width: m.width, height: m.height, bytes: m.bytes })
         .returning({ id: media.id });
-      await copyFile(mediaKey(m), mediaKey({ storeId: scope.storeId, id: nm!.id, mime: m.mime }));
+      const to = mediaFileKeys({ storeId: scope.storeId, id: nm!.id, width: m.width });
+      for (const [i, from] of mediaFileKeys(m).entries()) await copyFile(from, to[i]!);
     }
     return p!.id;
   });

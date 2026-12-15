@@ -148,15 +148,16 @@ test("seller admin after login and a served product image", async ({ page }, inf
   await page.getByRole("button", { name: "Unggah gambar" }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   const src = await page.getByTestId("product-images").getByRole("img", { name: `Piksel ${info.project.name}` }).getAttribute("src");
-  const mediaId = /^\/seller\/products\/[0-9]+\/media\/([0-9]+)$/.exec(src ?? "")?.[1];
+  const mediaId = /^\/seller\/products\/[0-9]+\/media\/([0-9]+)\?w=1$/.exec(src ?? "")?.[1]; // the seller preview asks for the smallest stored width
   expect(mediaId, `unexpected src ${src}`).toBeTruthy();
 
-  // Seller-side and public media routes share imageResponse(): sandboxed CSP, nosniff, inline only.
-  for (const url of [src!, `/s/toko-a/media/${mediaId}`]) {
+  // Seller-side and public media routes share imageResponse(): sandboxed CSP, nosniff, inline only. The upload is
+  // stored re-encoded (D-54): WebP per width (`?w=`), the default URL a JPEG.
+  for (const [url, type] of [[src!, "image/webp"], [`/s/toko-a/media/${mediaId}?w=1`, "image/webp"], [`/s/toko-a/media/${mediaId}`, "image/jpeg"]]) {
     const media = await page.request.get(url);
     expect(media.status(), url).toBe(200);
     const h = media.headers();
-    expect(h["content-type"], url).toBe("image/png");
+    expect(h["content-type"], url).toBe(type);
     expect(h["x-content-type-options"], url).toBe("nosniff");
     expect(h["referrer-policy"], url).toBe("strict-origin-when-cross-origin");
     expect(h["x-frame-options"], url).toBe("DENY");

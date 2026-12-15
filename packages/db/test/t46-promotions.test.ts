@@ -12,6 +12,7 @@ import { localRoleUrl } from "../src/local-roles.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { auditLog, order, orderFinancials, orderLineFinancials, variant } from "../src/schema.ts";
 import { admin, buyer, db, DESTINATION, makeStore, makeUser, platform, seller } from "./helpers.ts";
+import { image } from "./images.ts";
 import { billingStore, billingTestSetup, setSubscription } from "./t50-fixtures.ts";
 
 // T-46: atomic voucher and flash-sale enforcement, the exact discount split in order_financials, store isolation and the named invariants.
@@ -212,16 +213,12 @@ describe("T-46 goods and shipping discounts are recorded separately and every li
 
   it("review P3: deleting the promo banner image is refused with a domain error, not a raw foreign-key error; after the banner is cleared it deletes", async () => {
     const s = await makeStore("toko-a");
-    const png = new Uint8Array(33);
-    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
-    new DataView(png.buffer).setUint32(16, 1200);
-    new DataView(png.buffer).setUint32(20, 400);
-    const img = await addProductMedia(s.owner, s.productId, png, "Banner");
+    const img = await addProductMedia(s.owner, s.productId, await image(1200, 400), "Banner");
     const hub = { enabled: true, title: "Promo", subtitle: "", bannerCtaLabel: "", bannerCtaHref: "", freeShipEnabled: false, freeShipThresholdIdr: 0, percentRounding: "floor", featuredCollectionIds: [] };
     await savePromoHub(s.owner, { ...hub, bannerMediaId: img.id });
     await expect(removeProductMedia(s.owner, img.id)).rejects.toMatchObject({ code: "media_in_use" });
     await savePromoHub(s.owner, { ...hub, bannerMediaId: null });
-    expect(await removeProductMedia(s.owner, img.id)).toBe(`${s.storeId}/${img.id}.png`);
+    expect(await removeProductMedia(s.owner, img.id)).toEqual([...img.keys, `${s.storeId}/${img.id}.png`]);
   });
 
   it("wave 4 review: the free-shipping threshold never blocks checkout, and a free-shipping voucher it replaces is not consumed", async () => {
