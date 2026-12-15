@@ -833,3 +833,34 @@ Open, not fixed here (same class, not a notice): the affiliate verify page shows
 7. **Overviews: action first, then numbers.** The Seller, Owner console and Affiliate overviews open with "Perlu tindakan": the COD confirmation queue and the setup checklist; pending approvals, failed jobs and open issue reports; payments waiting for the affiliate's response. A tile is tinted only when there is work in it. The rest uses three different looks, so nothing missing can be read as a number. Zero is a number with a sentence. A failed source is an alert-coloured sentence ("… tidak dapat dibaca. Ini bukan berarti 0."). A source with no overview number yet is a quiet list of links, not a card. Open issue reports show the page name (`issuePageIdentity`) and the count instead of the ARCH-5 code; an unmapped page keeps its code in brackets. No metric or chart was added (UI-7).
 
 Revisit when: the owner approves or replaces the direction (visual approval is open; this is an engineering pick from rendered evidence), a brand face is chosen (then `next/font/local` for admin surfaces only, licence file included), a dark theme is designed, or the storefront slice defines its own tokens on top of these.
+
+## D-57 — Public Bukalaris pages: the D-55 values under `.brand-ui`, one auth layout (2026-12-16, UI-1, UI-3, UI-8, WEB-01, AU-01 to AU-06, UI slice 2, design decisions)
+
+D-56 is taken by PR #67.
+
+1. **Scope.** `BrandShell` (`apps/web/src/components/brand-shell.tsx`) renders `.brand-ui` on the platform home `/` (WEB-01) and, through `(identity)/layout.tsx`, on every identity page: AU-01 sign-in with its TOTP and backup-code steps, AU-02 recovery and reset, AU-04 invitations, AU-05 account security, AU-06 support recovery. `globals.css` adds `:root:has(.brand-ui)` to the D-55 block and to the focus rule, so these pages get the Seller Admin values exactly (petrol primary, canvas, ink text, control boundary, focus ring) and the 2 px focus outline. No colour was added. The one new pair, the wordmark (`--primary` on `--canvas`), measures 6.55:1. `scripts/token-contrast.mjs` checks it and exits 1 if `.brand-ui` stops sharing the D-55 block.
+2. **Why this scope.**
+   - These pages belong to Bukalaris, not to a seller (UI-1): sign-in, invitations and recovery are platform security messaging.
+   - A separate public palette would be a second brand to keep in step. With the same values, sign-in looks like the product the seller lands in.
+   - The mechanism is the one D-55 already proved: a seller's storefront, landing page or checkout never renders the class, so it never gets the values. The proof is `e2e/ui-public.spec.ts`, which reads the root tokens on seven public pages and on the storefront home, a product page and checkout, plus a one-off pixel comparison of the storefront home and checkout against a build of PR #70 (BUILD-LOG).
+   - The scope is a class on the rendered frame rather than a URL list: `/` sits in `(platform)` and the identity pages in `(identity)`, and either can move host without the scope changing.
+3. **Layout.**
+   - A text wordmark "Bukalaris" in petrol, with no image or logo file. It is not a link, because on the seller and owner hosts `/` is the console, not the home.
+   - One card, at most 28rem wide, with 20 px padding on narrow screens and 32 px from 640 px. Its first element is the page's `<h1>`; the sign-in title was a `<div>` before.
+   - A footer with the brand line "bukalaris.com | Buka toko langsung laris" (docs/10).
+   - The account-only layout was removed; its card moved into the identity layout.
+4. **States and fields.**
+   - Errors and results go through `Notice`. The client forms use `NoticeMessage` (`components/notice-message.tsx`), which has the same markup and no server imports. `Notice` now renders through it and its DOM is unchanged.
+   - `autocomplete` tokens:
+     - The sign-in identifier is `username`, which pairs with `current-password` for password managers; the field stays `type="email"`.
+     - Recovery uses `email`, new passwords `new-password`, and TOTP and backup codes `one-time-code`.
+     - The read-only e-mail on the invitation form is `username`, so a password manager saves the new credential under it. That field has no `name` and is not submitted.
+   - Paste is never blocked (WCAG 2.2 SC 3.3.8). Every target is at least 24 × 24 px, and the pages reflow at 320 px.
+   - The recovery link on the sign-in page already existed and was kept.
+5. **WEB-01.**
+   - The page shows the name in the header, the tagline as `<h1>`, two sentences and one "Masuk" link.
+   - The sentences come from `docs/02-PRD.md`: line 8 (market Indonesia), lines 53–54 (what a seller sets up and manages) and line 34 (D-27: buyer money and COD go to the seller; Bukalaris holds no seller money and earns the subscription only).
+   - "Masuk" goes to the Seller Admin `${APP_ORIGIN}/login`, because the apex serves no `/login` (DOM-5). The page is `force-dynamic` so that a build never bakes in an origin.
+   - No numbers, prices, testimonials, other logos, images or gradient. It is still not a marketing site (D-2).
+
+Revisit when: the owner approves or replaces the look (D-55 approval is still open), a logo is drawn, a marketing site is planned (D-2), or self-service sign-up opens (the home then needs a second way in).

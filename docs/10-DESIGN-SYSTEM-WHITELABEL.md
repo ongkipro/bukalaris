@@ -24,7 +24,8 @@ Choose Bukalaris colors, typography and component shapes through a visual
 comparison, retaining the semantic contracts and existing two-theme boundary.
 Evidence boundary: the admin direction was rendered and compared on real
 screens (`docs/evidence/ui-visual/`, D-55); the owner's visual approval remains
-open. Storefront, checkout and the public home are a later slice.
+open. The public home and the identity pages wear the same values under
+`.brand-ui` (D-57, UI slice 2); storefront and checkout are a later slice.
 
 ## UI-1 — Platform and seller brand separation
 

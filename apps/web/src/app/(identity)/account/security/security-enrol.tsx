@@ -1,6 +1,7 @@
 "use client";
 
 import { CopyButton } from "@/components/copy-button";
+import { NoticeMessage } from "@/components/notice-message";
 import { QrSvg } from "@/components/qr-svg";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,9 +54,9 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
   if (step === "done" && enrolment)
     return (
       <div className="grid gap-4">
-        <p role="status" className="rounded-md bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">
+        <NoticeMessage tone="success">
           Verifikasi dua langkah aktif. Simpan kode cadangan di bawah ini di tempat aman; setiap kode hanya berlaku sekali dan tidak ditampilkan lagi.
-        </p>
+        </NoticeMessage>
         <ul aria-label="Kode cadangan" className="grid grid-cols-2 gap-1 rounded-md border p-3 font-mono text-sm">
           {enrolment.backupCodes.map((c) => (
             <li key={c}>{c}</li>
@@ -64,7 +65,7 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CopyButton value={enrolment.backupCodes.join("\n")} label="semua kode cadangan" />
           {/* Full navigation ensures server MFA status refreshes cleanly even when `next` is the current page (e.g. /affiliate/profile). */}
-          <a href={next} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+          <a href={next} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm font-medium text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
             Lanjut ke {next === "/admin" ? "Owner console" : next.startsWith("/affiliate") ? "Portal Afiliasi" : "Seller Admin"}
           </a>
         </div>
@@ -93,7 +94,7 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
           <p className="mt-1 break-all font-mono" data-testid="totp-uri">{enrolment.totpURI}</p>
         </details>
         {error && (
-          <p id="code-error" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>
+          <NoticeMessage tone="error" id="code-error">{error}</NoticeMessage>
         )}
         <div className="grid gap-2">
           <Label htmlFor="code">Kode 6 digit dari aplikasi</Label>
@@ -107,7 +108,7 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
     <form onSubmit={start} className="grid gap-4">
       <p className="text-sm">Aktifkan verifikasi dua langkah (TOTP). Konfirmasi kata sandi Anda untuk mulai.</p>
       {error && (
-        <p id="pw-error" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>
+        <NoticeMessage tone="error" id="pw-error">{error}</NoticeMessage>
       )}
       <div className="grid gap-2">
         <Label htmlFor="password">Kata sandi</Label>

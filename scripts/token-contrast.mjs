@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // D-55: WCAG 2.x contrast of the admin token pairs in apps/web/src/app/globals.css, for Seller Admin and the Owner console.
+// D-57: the public Bukalaris pages (`.brand-ui`) share the Seller Admin block, so its ratios hold for them too.
 // Text pairs need 4.5:1, control boundaries, focus and location markers 3:1. Exit 1 when a pair fails.
 // Usage: node scripts/token-contrast.mjs
 import { readFileSync } from "node:fs";
@@ -12,6 +13,7 @@ const block = (selector) => {
   return Object.fromEntries([...body.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6})/gi)].map((m) => [m[1], m[2]]));
 };
 const seller = block(":root:has(.admin-ui)");
+if (!css.includes(":root:has(.brand-ui),\n:root:has(.admin-ui) {")) throw new Error("D-57: the .brand-ui scope no longer shares the D-55 block");
 const platform = { ...seller, ...block(':root:has(.admin-ui[data-tone="platform"])') };
 
 const lum = (hex) => {
@@ -31,6 +33,7 @@ const PAIRS = [
   ["muted-foreground", "canvas", 4.5, "muted text on canvas"],
   ["primary-foreground", "primary", 4.5, "primary action label"],
   ["primary", "background", 4.5, "primary as text/link on surface"],
+  ["primary", "canvas", 4.5, "brand wordmark on canvas (D-57 public pages)"],
   ["nav-current-foreground", "nav-current", 4.5, "current location label"],
   ["nav-marker", "nav-current", 3, "current location marker"],
   ["input", "background", 3, "control boundary on surface"],
@@ -47,7 +50,7 @@ const PAIRS = [
 ];
 
 let failed = 0;
-for (const [name, tokens] of [["Seller Admin", seller], ["Owner console", platform]]) {
+for (const [name, tokens] of [["Seller Admin and public pages (D-57)", seller], ["Owner console", platform]]) {
   console.log(`\n${name}`);
   for (const [fg, bg, min, what] of PAIRS) {
     const r = ratio(tokens[fg], tokens[bg]);

@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NoticeMessage } from "@/components/notice-message";
 import { authPost } from "@/lib/auth-client";
 import Link from "next/link";
 import { useState } from "react";
@@ -49,22 +50,22 @@ export function LoginForm({ next }: { next: string }) {
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
       {error && (
-        <p id="login-error" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+        <NoticeMessage tone="error" id="login-error">
           {error}
-        </p>
+        </NoticeMessage>
       )}
       {step === "password" ? (
         <>
           <div className="grid gap-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" name="email" type="email" autoComplete="email" required aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
+            <Input id="email" name="email" type="email" autoComplete="username" required aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="password">Kata sandi</Label>
             <Input id="password" name="password" type="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
           </div>
           <Button type="submit" disabled={pending}>{pending ? "Memproses…" : "Masuk"}</Button>
-          <Link href="/account/recovery" className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-muted-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+          <Link href="/account/recovery" className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
             Lupa kata sandi?
           </Link>
         </>
@@ -92,7 +93,7 @@ export function LoginForm({ next }: { next: string }) {
           <Button type="submit" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi"}</Button>
           <button
             type="button"
-            className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-left text-sm text-muted-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-left text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50"
             onClick={() => {
               setError(null);
               setStep(step === "totp" ? "backup" : "totp");

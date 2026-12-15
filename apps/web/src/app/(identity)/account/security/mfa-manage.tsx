@@ -1,6 +1,7 @@
 "use client";
 
 import { CopyButton } from "@/components/copy-button";
+import { NoticeMessage } from "@/components/notice-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +14,7 @@ function Proof({ id, error }: { id: string; error?: string }) {
   const err = error ? `${id}-error` : undefined;
   return (
     <>
-      {error && <p id={err} role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+      {error && <NoticeMessage tone="error" id={err}>{error}</NoticeMessage>}
       <div className="grid gap-2">
         <Label htmlFor={`${id}-password`}>Kata sandi</Label>
         <Input id={`${id}-password`} name="password" type="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={err} />
@@ -39,9 +40,9 @@ export function MfaManage({ canDisable, csrf }: { canDisable: boolean; csrf: str
         <h2 id="regen-title" className="font-medium">Buat ulang kode cadangan</h2>
         {regen.codes ? (
           <>
-            <p role="status" className="rounded-md bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">
+            <NoticeMessage tone="success">
               Kode cadangan baru dibuat; kode lama tidak berlaku lagi. Simpan di tempat aman; setiap kode hanya berlaku sekali dan tidak ditampilkan lagi.
-            </p>
+            </NoticeMessage>
             <ul aria-label="Kode cadangan" className="grid grid-cols-2 gap-1 rounded-md border p-3 font-mono text-sm">
               {regen.codes.map((c) => <li key={c}>{c}</li>)}
             </ul>

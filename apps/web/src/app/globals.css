@@ -137,7 +137,10 @@
    D-55 admin tokens: Seller Admin, Owner console and Affiliate portal. They apply only while the document renders the
    admin shell (`.admin-ui`), so the storefront, landing pages and checkout keep the :root values above exactly, and
    dialogs portalled to <body> still get them. Contrast ratios are recorded in docs/DECISIONS.md D-55.
+   D-57: the public Bukalaris pages (the platform home and the identity pages, `BrandShell`) reuse the same values under
+   `.brand-ui`; no seller surface renders that class either.
    --------------------------------------------------------------------------- */
+:root:has(.brand-ui),
 :root:has(.admin-ui) {
   --canvas: #f4f6f6; /* canvas: the sidebar frame and grouped panels */
   --background: #ffffff; /* surface: the work area, tables and forms */
@@ -186,6 +189,7 @@
   background-color: var(--muted);
 }
 /* One visible focus indicator (2 px, ≥ 3:1 on every admin background) instead of the 50 % ring; not on <main> after the skip link. */
+:root:has(.brand-ui) :focus-visible:not([tabindex="-1"]),
 :root:has(.admin-ui) :focus-visible:not([tabindex="-1"]) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;

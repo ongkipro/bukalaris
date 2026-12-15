@@ -1,5 +1,4 @@
 import { Notice } from "@/components/notice";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Masuk — Bukalaris" };
@@ -10,16 +9,13 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const target =
     typeof next === "string" && /^\/(seller|admin|account\/security|invite\/[A-Za-z0-9_-]+)(\/[a-z0-9/-]*)?$/.test(next) ? next : "/seller";
   return (
-    <main className="flex flex-1 items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="text-xl">Masuk ke Bukalaris</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Notice error={error} />
-          <LoginForm next={target} />
-        </CardContent>
-      </Card>
-    </main>
+    <>
+      <div>
+        <h1 className="text-xl font-semibold">Masuk ke Bukalaris</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Gunakan email dan kata sandi akun Anda.</p>
+      </div>
+      <Notice error={error} />
+      <LoginForm next={target} />
+    </>
   );
 }
