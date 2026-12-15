@@ -21,6 +21,7 @@ import {
   listProductMedia,
   publishedProductImages,
   removeProductMedia,
+  listPublishedProductPage,
   searchPublishedProducts,
   toProductSort,
   sniffImage,
@@ -266,6 +267,52 @@ describe("content: storefront sort (SF-03/SF-04)", () => {
     const found = async (sort: string) => (await searchPublishedProducts(a.sf, "kaos", toProductSort(sort))).products.map((p) => p.id);
     expect(await found("default")).toEqual([dear, cheap, a.productId]); // A–Z: mahal, murah, toko-a
     expect(await found("price_asc")).toEqual([cheap, a.productId, dear]);
+  });
+});
+
+describe("content: Storefront API product page (T-16)", () => {
+  it("pages by product id with a cursor that survives an archive, narrows by q and collection, and stays inside its store", async () => {
+    const a = await makeStore("toko-a");
+    const b = await makeStore("toko-b");
+    const variant = { title: "U", price: 75_000, stock: 5, weightGrams: 100 };
+    const mk = (title: string, status: "active" | "draft" = "active") => createProduct(a.owner, { title, status, variant });
+    const shirt = await mk("Kemeja biru");
+    const tee = await mk("Kaos merah");
+    const cap = await mk("Topi diskon 50%_off");
+    await mk("Kaos draft", "draft");
+    const ids = async (q: Record<string, string | number>, sf = a.sf) => (await listPublishedProductPage(sf, q)).products.map((p) => p.id);
+
+    const first = await listPublishedProductPage(a.sf, { limit: "2" });
+    expect(first.products.map((p) => p.id)).toEqual([a.productId, shirt]);
+    expect(first.nextCursor).toBe(String(shirt));
+    const second = await listPublishedProductPage(a.sf, { limit: 2, cursor: first.nextCursor! });
+    expect(second.products.map((p) => p.id)).toEqual([tee, cap]);
+    expect(second.nextCursor).toBeNull(); // exactly one full last page: no empty page after it
+    expect(await ids({})).toEqual([a.productId, shirt, tee, cap]); // default limit 25, draft never listed
+
+    // q is the SF-03 search match; LIKE wildcards in it are literal.
+    expect(await ids({ q: "  KAOS " })).toEqual([a.productId, tee]);
+    expect(await ids({ q: "50%_" })).toEqual([cap]);
+    expect(await ids({ q: "%" })).toEqual([cap]);
+
+    // Collection: membership only, still id order; unknown or draft collection is not_found.
+    await createCollection(a.owner, { title: "Pilihan", slug: "pilihan", status: "published", productIds: [cap, shirt] });
+    await createCollection(a.owner, { title: "Rahasia", slug: "rahasia", status: "draft", productIds: [tee] });
+    expect(await ids({ collection: "pilihan" })).toEqual([shirt, cap]);
+    expect(await ids({ collection: "pilihan", q: "topi" })).toEqual([cap]);
+    await expect(listPublishedProductPage(a.sf, { collection: "rahasia" })).rejects.toMatchObject({ code: "not_found" });
+    await expect(listPublishedProductPage(a.sf, { collection: "tidak-ada" })).rejects.toMatchObject({ code: "not_found" });
+
+    // A cursor keeps working after the product it names is archived.
+    await updateProduct(a.owner, shirt, { title: "Kemeja biru", status: "archived" });
+    expect(await ids({ limit: 1, cursor: String(shirt) })).toEqual([tee]);
+
+    // Another store sees neither the products nor the collection; a cursor from store A only skips ids in store B.
+    expect(await ids({}, b.sf)).toEqual([b.productId]);
+    await expect(listPublishedProductPage(b.sf, { collection: "pilihan" })).rejects.toMatchObject({ code: "not_found" });
+
+    for (const bad of [{ limit: 0 }, { limit: 101 }, { limit: "abc" }, { limit: 2.5 }, { cursor: "0" }, { cursor: "-1" }, { cursor: "1e3" }, { cursor: "9".repeat(16) }, { q: "x".repeat(101) }, { collection: "Bad Slug!" }])
+      await expect(listPublishedProductPage(a.sf, bad)).rejects.toBeInstanceOf(ZodError);
   });
 });
 
