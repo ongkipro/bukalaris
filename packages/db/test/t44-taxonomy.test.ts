@@ -5,7 +5,7 @@ import { addVariant as addVariantSvc, createProduct, updateVariant } from "../sr
 import { feedItems, renderGoogleRss, renderMetaCsv } from "../src/storefront/feeds.ts";
 import { catalogAudit, media, product, productTaxonomy, variant } from "../src/schema.ts";
 import { parseTaxonomy, TAXONOMY_FILE, taxonomySeedSql } from "../src/seller/commerce/taxonomy-seed.ts";
-import { gtinValid, searchTaxonomy, suggestGoogleCategory, suggestGoogleCategoryId, SUGGESTER_CATEGORY_IDS, updateProductFeedAttributes } from "../src/seller/commerce/taxonomy.ts";
+import { gtinRestricted, gtinValid, searchTaxonomy, suggestGoogleCategory, suggestGoogleCategoryId, SUGGESTER_CATEGORY_IDS, updateProductFeedAttributes } from "../src/seller/commerce/taxonomy.ts";
 import { admin, makeStore, platform } from "./helpers.ts";
 
 // T-44 (PR-24, DATA-8, UX-10): Google Product Taxonomy reference table, deterministic Indonesian suggester, product feed attributes.
@@ -153,6 +153,12 @@ describe("product feed attributes", () => {
   it("GTIN check digit (GS1) over 8, 12, 13 and 14 digits", () => {
     expect(["96385074", "036000291452", "4006381333931", "10614141000415"].map(gtinValid)).toEqual([true, true, true, true]);
     expect(["96385075", "036000291453", "4006381333932", "10614141000416", "1234567", "12345678901", "abcdefgh"].map(gtinValid)).toEqual([false, false, false, false, false, false, false]);
+    // Google's restricted (02, 04, 2) and coupon (05, 98, 99) ranges, read in the GTIN-13 form; every fixture has a valid check digit.
+    const restricted = ["2001234567893", "200123456788", "400123456782", "500123456789", "9812345678902", "9901234567899", "12001234567890", "20012342", "04123453"];
+    expect(restricted.every(gtinValid)).toBe(true);
+    expect(restricted.map(gtinRestricted)).toEqual(restricted.map(() => true));
+    // A real UPC whose digits start with 02 is GS1 prefix 002 (US), not a restricted number.
+    expect(["96385074", "036000291452", "4006381333931", "10614141000415", "020000000015", "899123456784"].map(gtinRestricted)).toEqual([false, false, false, false, false, false]);
   });
 
   it("stores the category with the path read from the taxonomy, normalises the GTIN, audits the change and clears with blanks", async () => {
@@ -178,6 +184,7 @@ describe("product feed attributes", () => {
     const base = { googleCategoryId: "", brand: "", gtin: "", mpn: "", gender: "", ageGroup: "" };
     await expect(updateProductFeedAttributes(a.owner, a.productId, { ...base, googleCategoryId: "999999999" })).rejects.toMatchObject({ code: "unknown_category" });
     await expect(updateProductFeedAttributes(a.owner, a.productId, { ...base, gtin: "4006381333932" })).rejects.toThrow(/digit pemeriksa/);
+    await expect(updateProductFeedAttributes(a.owner, a.productId, { ...base, gtin: "200-123456788" })).rejects.toThrow(/rentang pemakaian internal toko atau kupon/);
     await expect(updateProductFeedAttributes(a.owner, a.productId, { ...base, gender: "pria" })).rejects.toThrow();
     await expect(updateProductFeedAttributes(a.owner, a.productId, { ...base, googleCategoryId: "1e3" })).rejects.toThrow(/Kategori Google tidak valid/);
     await expect(updateProductFeedAttributes(a.owner, b.productId, { ...base, brand: "X" })).rejects.toMatchObject({ code: "not_found" });
