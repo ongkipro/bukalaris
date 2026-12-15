@@ -718,3 +718,14 @@ Revisit when: the buyer portal (T-58) is built, or a store-less app-role audit w
 3. **Not in this slice.** Collection filters (price band, variant attributes) wait for a seller request: catalogs are small and the search is bounded at 24 results.
 
 Revisit when: a store's collection grows past one screen of products, or sellers ask for filters.
+
+## D-48 — CMS page drafts and live snapshot (2026-12-15, T-3 SC-07/SC-08/SF-05, engineering decisions)
+
+1. **Two versions, no history table.** `page.title`/`page.body` are the seller's working draft; `published_title`, `published_body` and `published_at` are the last published version, which the storefront and its navigation render while `status = 'published'` (`getPublishedPage`, `listPublishedPages`). `page_published_snapshot_chk` requires the snapshot while published and keeps it after an unpublish. Migration `0035` backfills the snapshot of every page published before it from its current text, so nothing a buyer sees changes on deploy.
+2. **Explicit publication.** On SC-08 “Simpan draf” saves without touching the live page, “Simpan & terbitkan” copies the draft to the snapshot, “Batalkan perubahan” restores the draft from the snapshot (also after an unpublish), “Tarik dari toko” takes the page off the storefront and keeps both the draft and the snapshot (independent review P2: clearing the snapshot on unpublish lost the live text for good when a half-written draft was ahead). A failed save or publish changes nothing live (the UX contract's “failed publish preserves live content”). The new-page form keeps its status select: a page can be published when it is created.
+3. **The slug applies on save.** It is the page's address (like a product slug) and is not part of the snapshot; changing it on a published page moves the live page at once, and the editor says so under the slug field (review P2).
+4. **Stale save refused.** Every SC-08 form carries the `updated_at` it was rendered with and the service refuses (`stale_edit`) when the row changed since, the same rule as SC-03 (D-44). The editor form is keyed on that version, so after a refusal or any other change it shows the newest text and the seller redoes the edit.
+5. **Preview stays inline.** The editor renders the saved draft with the storefront's Markdown-lite renderer; there is no storefront-chrome preview route.
+6. **Deploy together.** A web build older than `0035` writes no snapshot (its `createPage` with status published fails the CHECK) and would show drafts as live: the migration and the new web build go out together, the old web stopped first (nothing is deployed yet).
+
+Revisit when: sellers ask to restore an older version (then add an append-only revision table like `landing_page_revision`).
