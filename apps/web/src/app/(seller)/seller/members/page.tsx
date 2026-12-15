@@ -106,25 +106,23 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
               <TableHeader>
                 <TableRow>
                   <TableHead>Email</TableHead>
-                  <TableHead>Peran</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Berlaku sampai</TableHead>
-                  <TableHead><span className="sr-only">Aksi</span></TableHead>
+                  <TableHead>Peran dan status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {invitations.map((i) => (
                   <TableRow key={i.id}>
-                    <TableCell>{i.email}</TableCell>
-                    <TableCell>{roleLabel[i.role]}</TableCell>
-                    <TableCell>
-                      <StatusBadge label={invitationStatusLabel[i.status]} tone={invitationStatusTone[i.status]} />
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      <time dateTime={i.expiresAt.toISOString()}>{tanggal(i.expiresAt)}</time>
-                    </TableCell>
-                    <TableCell numeric>
-                      <form action={revokeInvitationAction.bind(null, i.id)}>
+                    {/* Two columns, like the member rows: at 320 px five columns pushed "Batalkan" out of view. */}
+                    <TableCell className="whitespace-normal break-all">{i.email}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      <span className="flex flex-wrap items-center gap-2">
+                        {roleLabel[i.role]}
+                        <StatusBadge label={invitationStatusLabel[i.status]} tone={invitationStatusTone[i.status]} />
+                      </span>
+                      <span className="mt-1 block text-xs text-muted-foreground">
+                        Berlaku sampai <time dateTime={i.expiresAt.toISOString()}>{tanggal(i.expiresAt)}</time>
+                      </span>
+                      <form action={revokeInvitationAction.bind(null, i.id)} className="mt-2">
         <CsrfField />
                         <SubmitButton size="sm" variant="outline" aria-label={`Batalkan undangan ${i.email}`} pendingText="Membatalkan…">Batalkan</SubmitButton>
                       </form>

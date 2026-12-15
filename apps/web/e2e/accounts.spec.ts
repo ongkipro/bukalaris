@@ -91,6 +91,12 @@ test("owner invites by e-mail; a new user accepts once, gets the invited role, a
     await expect(page.getByRole("cell", { name: email, exact: true })).toBeVisible();
   }
   await evidence(page, info, "40-members-invites");
+  const revokes = await page.getByRole("button", { name: /^Batalkan undangan / }).all();
+  expect(revokes.length, "both new invitations listed").toBeGreaterThanOrEqual(2);
+  for (const revoke of revokes) {
+    const box = (await revoke.boundingBox())!;
+    expect(box.x + box.width, "revoke button inside the viewport").toBeLessThanOrEqual(width);
+  }
   await page.getByRole("button", { name: `Batalkan undangan ${revoked}` }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   await expect(page.getByRole("cell", { name: revoked, exact: true })).toHaveCount(0);
