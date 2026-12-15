@@ -85,7 +85,7 @@ Rendered evidence (opened and checked at 320 px: single column, no clipping, no 
 ## Open points
 
 - Known gap for T-105: the application role can set the readiness-relevant columns `last_result`, `last_checked_at` and `pickup_registered_at` of its own `seller_owned` row without a step-up (only key and environment changes are guarded). The service writes them only after a check; T-105 decides whether the pickup registration and check results move to a definer or worker path.
-- Payment keyring rotation: no re-seal job for `payment_credentials` and the platform role holds SELECT only on `store_payment_account`, so the ring cannot be rotated yet → T-106.
+- Payment keyring rotation: no re-seal job for `payment_credentials` and the platform role holds SELECT only on `store_payment_account`, so the ring cannot be rotated yet → T-106. Closed: the `payment.credentials.reseal` job exists (`packages/db/src/payments/jobs.ts`).
 - The Owner console account label (`KIND_LABEL`) has no entry for `seller_owned` (outside the Allowed Paths).
 
 - C-P10 lists the order account snapshot and the test-order marker under T-104, but the Done-when and Allowed Paths exclude `order`/checkout; left for T-105/T-106.

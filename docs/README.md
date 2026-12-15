@@ -151,10 +151,6 @@ below for this pass. Before coding: establish the repository and pinned stack, v
 financial/provider ownership and policy, domain provisioning, and catalog
 granularity. LP-specific form decisions only block the later LP milestone.
 
-Promote this staged pack through project-init only once development is explicitly
-authorized. The repository copy then owns truth; do not keep editing a rival
-staged copy. Page locators become real repository links in each delivery task.
-
 ### Documentation checks executed on 2026-09-18
 
 - `python3 check-spec.py`: PASS — 50 proposed paths / 63 operations; local
