@@ -1263,6 +1263,13 @@ dummy content.
   - Not run after the review fixes: those other specs, and the `mobile-480` and `host-mode` projects. No e2e opens a collection page with an uploaded image; the collection grid is the same `ProductGrid`, with the same `sizes`, as the home grid.
   - `pnpm verify:docker` (`IMAGE_TAG=a2img`, run before the review fixes; no Dockerfile or dependency change since, so not rerun): exit 0 with `sharp=webp+jpeg/musl/vips-8.18.7`, 104/104 policies, worker and cleanup proofs. With `VERIFY_BREAK=sharp` it exits 1 ("Could not load the "sharp" module using the linuxmusl-x64 runtime"). Web image 327 MB, of which sharp is 19.6 MB (musl libvips 18.1 MB); the migrate image (299 MB) has no sharp or libvips.
   - Restore rehearsal: its new SQL was checked on sample rows (widths 4032, 800, 300, 320, 1920 give exactly the keys of `mediaFileKeys`). The full `pnpm db:restore-rehearsal` was not run.
+  - Run after the agent's report, on the committed tree (heavy-run, lock `bukalaris-env`):
+    - `pnpm build`: exit 0.
+    - Playwright `content`, `feeds`, `security-headers`, `t3-sc03`, `t82-callers`, `t25-images`, `t113`, `t37`, `landing`, `t46`, `catalog`, `purchase`, `theme-mobile`, `host-mode`, `host-mode-two-root`, on every project the config runs them in: 88 passed, 1 skipped, in 10.1 min.
+    - `pnpm db:backup`: exit 0.
+    - `pnpm db:restore-rehearsal`: exit 0, with `media_refs=20/20` (public) and `2/2` (private).
+    - The same rehearsal with one `-320.webp` removed from a copy of the media directory: exit 1, with `media_refs=19/20`, as it must be.
+    - `pnpm verify:docker` was not rerun: no Dockerfile or dependency change since it passed.
 - Mutation checks. Each mutation was applied alone and failed the named tests, then the file was restored and its hash checked. Vitest test names are shortened; t25 means `t25-media-variants`.
 
   | # | Mutation | Failing tests |
