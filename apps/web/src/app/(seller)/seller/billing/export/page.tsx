@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { sellerScope } from "@/lib/context";
+import { readNotice } from "@/lib/errors";
 import { INVOICE_EXPORT_EARLIEST, INVOICE_EXPORT_MAX_DAYS, invoiceExportDefaults } from "@bukalaris/db";
 
 export const metadata = { title: "Ekspor invoice — Bukalaris" };
@@ -16,6 +17,7 @@ const asTyped = (v: string) => v.replaceAll("-", "\u2011");
 /** SC-31 (T-66 screen, T-71 service): the date-range form for the HTTP-29 download; a plain GET form, so it works without JavaScript. */
 export default async function InvoiceExportPage({ searchParams }: PageProps<"/seller/billing/export">) {
   const { error, from, to } = await searchParams;
+  const refusal = readNotice(error);
   await sellerScope();
   const d = invoiceExportDefaults();
   return (
@@ -26,7 +28,7 @@ export default async function InvoiceExportPage({ searchParams }: PageProps<"/se
         back={{ href: "/seller/billing", label: "Kembali ke langganan" }}
       />
       {/* A successful download does not leave the page, so the notice names the refused range: it reads as the earlier attempt. */}
-      <Notice error={typeof error === "string" ? `Unduhan${isYmd(from) && isYmd(to) ? ` ${asTyped(from)} s.d. ${asTyped(to)}` : ""} ditolak: ${error}` : undefined} />
+      <Notice alert={refusal ? `Unduhan${isYmd(from) && isYmd(to) ? ` ${asTyped(from)} s.d. ${asTyped(to)}` : ""} ditolak: ${refusal}` : undefined} />
       <form method="get" action="/seller/billing/invoices/export" className="grid gap-4 rounded-lg border p-4" aria-label="Unduh invoice langganan sebagai CSV">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-1.5">

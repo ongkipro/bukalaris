@@ -543,7 +543,7 @@ the control that closes it.
 - Owner: Bukalaris security owner
 - Source: content spoofing (text injection) through `?error=`; SEC-14.
 - Statement:
-  1. **Sealed notices.** A form action that fails redirects with `withError` (`apps/web/src/lib/errors.ts`), which seals the message: `?error=v1.<message>.<expiry>.<mac>` (`apps/web/src/lib/notice-token.mts`, HMAC-SHA256 over a labelled payload with a key derived from `BETTER_AUTH_SECRET`, 30 minutes).
+  1. **Sealed notices.** A form action that fails redirects with `withError` (`apps/web/src/lib/errors.ts`), which seals the message: `?error=v1.<message>.<expiry>.<mac>` (`apps/web/src/lib/notice-token.mts`, HMAC-SHA256 over a labelled payload with a key derived from `BETTER_AUTH_SECRET`, 30 minutes). No handler writes `?error=` itself; a scan in `packages/db/test/notice-token.test.ts` refuses one.
   2. **Readers verify.** `Notice` and the landing page renderer show the message only while the seal holds and is fresh; any other value, such as a crafted link's "your account is blocked, call …" text, shows one fixed line ("Permintaan tidak dapat diproses. Ulangi langkah terakhir."). Text a page composes itself goes through `Notice alert`, never through the URL.
   3. **Scope.** React already escapes the text, so this is not script injection; it stops a link from making a trusted page say what an attacker wrote. A message that embeds user input (a typed code, a slug) is sealed with it, so a link still repeats only what the server once said to its own user.
 

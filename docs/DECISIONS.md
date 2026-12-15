@@ -748,10 +748,10 @@ Revisit when: a new owner-only screen is added (its read uses `requireRead`), or
 
 ## D-53 — Sealed result notices (2026-12-15, SEC-29, T-29 follow-up, engineering decisions)
 
-1. **Seal instead of codes.** Redirect-based actions put their message in `?error=`, and 64 pages rendered it, so any link could make a page say anything in its alert box. Replacing messages with codes would need a code for every `DomainError` and Zod message; a seal keeps every message and changes one writer (`withError`) and two readers (`Notice`, the landing renderer).
+1. **Seal instead of codes.** Redirect-based actions put their message in `?error=`, and 64 pages rendered it, so any link could make a page say anything in its alert box. Replacing messages with codes would need a code for every `DomainError` and Zod message; a seal keeps every message and changes the writers (`withError`, plus three handlers that built `?error=` themselves: the invitation accept, the catalog-attribute save and the invoice export) and two readers (`Notice`, the landing renderer). A scan test refuses a new handler that writes `?error=` itself, since its message would only ever show the fixed line.
 2. **Format.** `v1.<base64url message>.<base-36 expiry seconds>.<HMAC-SHA256>` over `["bukalaris:notice", 1, message, expiry]`, at most 500 code points, `timingSafeEqual`. The key is derived from `BETTER_AUTH_SECRET` with the label `bukalaris-notice` (the `surfaceSecret` pattern), so no new secret is configured; a rotation only turns the notices in flight into the fixed line.
 3. **30 minutes.** A notice is read right after its redirect; a page reloaded later shows the fixed line, and a crafted link cannot be kept for a later mailing.
-4. **Fixed line, not nothing.** A value that is present but not sealed still shows one alert ("Permintaan tidak dapat diproses. Ulangi langkah terakhir."): the page keeps exactly one `role="alert"`, and a buyer who followed a damaged link learns the request failed.
+4. **Fixed line, not nothing.** A value that is present but not sealed still shows one alert ("Permintaan tidak dapat diproses. Ulangi langkah terakhir."): the page keeps its alert box, and a buyer who followed a damaged link learns the request failed.
 
 Revisit when: a notice has to survive longer than 30 minutes (then use a flash record instead of the URL), or messages move to codes.
 

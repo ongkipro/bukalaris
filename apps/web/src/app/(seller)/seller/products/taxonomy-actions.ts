@@ -2,7 +2,7 @@
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { sellerScope } from "@/lib/context";
-import { userError } from "@/lib/errors";
+import { userError, withError } from "@/lib/errors";
 import { searchTaxonomy, updateProductFeedAttributes, type TaxonomyHit } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
@@ -31,5 +31,5 @@ export async function updateFeedAttributesAction(productId: number, f: FormData)
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? `${back}?error=${encodeURIComponent(error)}#atribut-katalog` : `${back}?saved=1#atribut-katalog`);
+  redirect(error ? `${withError(back, error)}#atribut-katalog` : `${back}?saved=1#atribut-katalog`);
 }

@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { NOTICE_TTL_MS, noticeKey, openNotice, sealNotice } from "../../../apps/web/src/lib/notice-token.mts";
 
@@ -36,5 +39,12 @@ describe("sealed ?error= notices (D-53)", () => {
   it("needs a configured base secret", () => {
     expect(() => noticeKey({})).toThrow();
     expect(() => noticeKey({ BETTER_AUTH_SECRET: "too-short" })).toThrow();
+  });
+
+  it("every redirect writes its ?error= through withError: an unsealed message shows only the fallback", () => {
+    const web = fileURLToPath(new URL("../../../apps/web/src", import.meta.url));
+    const raw = /[?&]error=\$\{|URLSearchParams\(\{[^}]*\berror\b|\.(set|append)\(["']error["']/;
+    const writers = readdirSync(web, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && raw.test(readFileSync(join(web, f), "utf8")));
+    expect(writers, "seal it with withError (apps/web/src/lib/errors.ts)").toEqual([]);
   });
 });

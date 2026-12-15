@@ -1185,6 +1185,7 @@ dummy content.
   - `withError` seals the message (`apps/web/src/lib/notice-token.mts`: `v1.<base64url message>.<base-36 expiry>.<HMAC-SHA256>`, key derived from `BETTER_AUTH_SECRET` with the label `bukalaris-notice`, 30 minutes, 500 code points).
   - `Notice` and the landing renderer show the message only while the seal holds. Any other value shows "Permintaan tidak dapat diproses. Ulangi langkah terakhir.".
   - Page-composed text uses the new `Notice alert` (seller dashboard range error).
+  - Three handlers built `?error=` themselves, so their messages would have shown only the fixed line: the invitation accept, the catalog-attribute save (`t44.spec` asserts its GTIN message) and the invoice export (from main; its page now composes its text with `Notice alert` over `readNotice`). All three now go through `withError`, and a scan test in `notice-token.test.ts` refuses a new one.
   - 64 pages rendered `?error=` as given. A crafted link ("Akun Anda diblokir, hubungi 0812…") could make a trusted page say anything in its alert box.
 - Commands:
   - `pnpm --filter web typecheck`, `pnpm --filter web lint`, `tsc --noEmit` (db), `pnpm map:check`, `python3 docs/check-spec.py`: clean.
@@ -1194,8 +1195,13 @@ dummy content.
     - Two failures were the new crafted-link test: `getByRole("alert")` also matched Next's empty route announcer. It now uses `p[role="alert"]`.
     - Two were mobile-320 timeouts: the t63 suspend click had not navigated in 5 s; the ui.spec logs heading was still on its route skeleton. Neither involves a notice.
   - `host-mode`: 50/50.
+  - After merging main (T-116, T-71) and sealing the three handlers, at load 2.7:
+    - Vitest `notice-token`: 16/16. `pnpm build`: ok.
+    - Playwright `security-headers`, `t63`, `ui`, `t50`, `accounts`, `t44` (mobile-320 and desktop): 49 passed, 1 skipped, and `t44` failed on both at its feed step. The feeds list only products with a cover image, and `content.spec`, which uploads that image, was not in the run (now noted in `t44.spec`). `content` + `t44`: 8/8.
+    - `host-mode`: 50/50.
 - Mutation checks (each failed a named test, then restored):
   - the MAC not compared ("refuses a crafted message, an altered message, a moved expiry and another key");
   - the expiry not checked ("expires after its TTL");
-  - `Notice` showing a raw string again (`security-headers` "a crafted ?error= link shows the generic notice").
+  - `Notice` showing a raw string again (`security-headers` "a crafted ?error= link shows the generic notice");
+  - a handler writing `?error=` itself again (the catalog-attribute save): "every redirect writes its ?error= through withError".
 
