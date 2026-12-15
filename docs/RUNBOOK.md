@@ -291,7 +291,7 @@ Rotating it signs out every session on the surfaces whose secret comes from it a
 invalidates every rendered form token (the user reloads the page). Passwords are
 hashed separately and are not affected, but stored data does depend on it:
 
-- **TOTP secrets and backup codes.** Better Auth 1.7.7's two-factor plugin encrypts
+- **TOTP secrets and backup codes.** Better Auth's two-factor plugin (1.7.7; key source unchanged in 1.7.30) encrypts
   `two_factor.secret` and the backup codes with the surface secret (read from the
   installed package, `better-auth/dist/plugins/two-factor/index.mjs`; not reproduced
   by a test). A rotation that changes a surface secret leaves every TOTP enrolment of
