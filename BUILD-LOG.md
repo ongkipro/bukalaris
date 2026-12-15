@@ -1134,3 +1134,17 @@ dummy content.
 - Change: `GET /api/storefront/v1/products` returns one page `{items, next_cursor}` (`listPublishedProductPage` in `packages/db/src/storefront/content.ts`): keyset on the product id, `limit` 1..100 (default 25), `cursor`, `q` (the SF-03 search match, LIKE wildcards literal; `matchesText` now shared with `searchPublishedProducts`), `collection` (published collection only, else 404 `not_found`); unknown query keys ignored, invalid values 400 `invalid_query` with `field_errors`. `openapi.yaml` (`listStorefrontProducts` parameters, `PublicProductList.next_cursor`), docs/09, ARCH-5 HTTP-05, D-47, TASKS T-16/T-4.
 - Commands: `tsc --noEmit` (db, web), `pnpm lint`, Vitest `content`, `channels`, `tenant-isolation`, `t16-storefront-api-guard`, `catalog` 41/41; `python3 docs/check-spec.py` PASS; `pnpm build`; Playwright `channels`, `t16-api-guard`, `host-mode`, `host-mode-two-root`, `catalog`, `t112` on mobile-320 + desktop 10/10.
 - Mutation checks (each failed "content: Storefront API product page (T-16)", then restored): cursor `gt` → `gte`; the published-status filter on the collection lookup removed; next cursor `>` → `>=`.
+
+## T-71 slice 2 seller invoice CSV export (task/t71-invoice-export, 2026-12-15)
+
+- What changed: `exportSellerInvoices` (`packages/db/src/billing/export.ts`) returns the store's own subscription invoices created (WIB calendar date, both ends inclusive) in a range of at most 366 days, as CSV with the stored values: IDR integers, the period end exclusive, times in WIB. Every cell goes through the T-68 neutraliser (`issueCsvCell`). The file starts with a UTF-8 BOM and uses CRLF. The download is audited as `billing.invoices.export` (range and row count, same transaction as the read). `billing.read`, so staff and a store in arrears keep it. HTTP-29 `GET /seller/billing/invoices/export` and SC-31 `/seller/billing/export` (a plain GET form, linked from SC-28 "Riwayat tagihan"). ARCH-5 rows moved out of Planned surfaces; TASKS T-71 slice 2, T-66 TX-P3, T-50 deferred list.
+- Commands: `tsc --noEmit` (db), `pnpm --filter web typecheck`, `pnpm --filter web lint`, `pnpm map:check`, `python3 docs/check-spec.py`, `pnpm build` clean. Vitest `t71-invoice-export`, `t50-access`, `t50-invoices` 28/28; Playwright `t50` on mobile-320 + desktop 10/10 (evidence `t71-export-form`, `t71-export-refused`). The full suite runs in CI.
+- Mutation checks (each failed a named test, then restored): no neutraliser; the end date exclusive; no audit row; `z.object` instead of `strictObject` (a `storeId` key accepted); no date bounds; the read limited to 1,000 rows (silent truncation); no BOM.
+- Independent review (separate agent): no P1/P2; six P3 fixed:
+  - a stale refusal notice after a later successful download (the notice now names the refused range);
+  - year 0001 reached the database as a 500 (dates bounded to 2000 to 2099, `min` on the inputs);
+  - the 1,000-row ceiling untested;
+  - HEAD and cross-site or sibling-host navigations ran the export and wrote an audit row (HEAD 405, `Sec-Fetch-Site` cross-site/same-site back to the form, e2e-tested with the anonymous 307 to sign-in);
+  - no BOM for Excel;
+  - this entry and the mutation record.
+  Observed, not fixed (repo-wide, pre-existing): `?error=` carries the message text into `Notice` on 59 pages, so a crafted link can show any text in a seller's alert; HTTP-16 and HTTP-23 answer HEAD and cross-site navigations like HTTP-29 did.
