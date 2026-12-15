@@ -2,7 +2,7 @@
 // calendar dates as `YYYY-MM-DD` strings; Indonesia has no DST, so Jakarta is a fixed UTC+7 and instants convert exactly.
 // The same formula is a database invariant (the `subscription_invoice_guard` trigger computes `anchor + k months` in SQL).
 
-const JAKARTA_OFFSET_MS = 7 * 3_600_000;
+export const JAKARTA_OFFSET_MS = 7 * 3_600_000;
 export const DAY_MS = 86_400_000;
 
 export type BillingState = "trial" | "active" | "past_due" | "suspended";
