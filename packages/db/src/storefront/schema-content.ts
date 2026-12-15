@@ -56,6 +56,11 @@ export const page = pgTable(
     // Markdown-lite (paragraphs, headings, lists, bold, links); rendered to elements, never as HTML.
     body: text("body").notNull().default(""),
     status: text("status", { enum: ["draft", "published"] }).notNull().default("draft"),
+    // T-3 SC-07/SC-08 (D-48): the last published version. `title`/`body` above are the seller's working draft; publishing
+    // copies them here, so saving a draft never changes the live page. Required while published, kept after an unpublish.
+    publishedTitle: text("published_title"),
+    publishedBody: text("published_body"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -63,6 +68,10 @@ export const page = pgTable(
     unique("page_store_slug_uq").on(t.storeId, t.slug),
     check("page_status_chk", sql`${t.status} in ('draft', 'published')`),
     check("page_slug_chk", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+    check(
+      "page_published_snapshot_chk",
+      sql`${t.status} <> 'published' or (${t.publishedTitle} is not null and ${t.publishedBody} is not null and ${t.publishedAt} is not null)`,
+    ),
   ],
 );
 

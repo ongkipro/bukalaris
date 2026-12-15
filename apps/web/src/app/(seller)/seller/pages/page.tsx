@@ -43,7 +43,10 @@ export default async function PagesPage() {
                   <Link href={`/seller/pages/${p.id}`} className="font-medium underline-offset-4 hover:underline">{p.title}</Link>
                 </TableCell>
                 <TableCell>
-                  <StatusBadge label={publishStatusLabel[p.status]} tone={publishStatusTone[p.status]} />
+                  <span className="flex flex-wrap gap-1">
+                    <StatusBadge label={publishStatusLabel[p.status]} tone={publishStatusTone[p.status]} />
+                    {p.status === "published" && p.draftAhead && <StatusBadge label="Perubahan belum terbit" tone="warning" />}
+                  </span>
                 </TableCell>
                 <TableCell className="text-muted-foreground max-sm:hidden">
                   <span className="font-mono text-xs">{p.status === "published" ? <a href={`/s/${scope.storeSlug}/pages/${p.slug}`} className="underline underline-offset-4">/pages/{p.slug}</a> : `/pages/${p.slug}`}</span>
