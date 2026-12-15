@@ -497,6 +497,8 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "affiliate_offer_enqueue()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "affiliate_seller_policy_enqueue()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "affiliate_product_touch()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "affiliate_stock_enqueue()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // D-50: the stock touch leaves the order as a job
+  "affiliate_offer_stock_touch(bigint,bigint)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_platform"] }, // D-50: the job's touch
   // T-108: membership and obligation. affiliate_apply() and the two own-reads take the affiliate from app.affiliate_id only; guards and the order hook are never callable.
   "affiliate_apply(bigint,integer,text,text[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] }, // T-109: + the accepted notice version
   "affiliate_own_memberships()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },

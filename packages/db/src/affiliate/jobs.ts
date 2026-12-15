@@ -29,6 +29,20 @@ registerHandler(
 );
 registerProjection(AFFILIATE_CATALOG_PROJECTION, rebuildAffiliateCatalog);
 
+// D-50 `affiliate.offer.stock`: a variant's stock crossing zero (an order, a cancellation restock, a seller edit) leaves this ID-only job instead of touching
+// the product's offer row inside that transaction, where two orders on variants of one product deadlocked on it. The worker touches the offer after the
+// commit (the revision bump leaves the projection job above, which reads stock live). Replaying it only bumps the revision once more.
+export const AFFILIATE_OFFER_STOCK = "affiliate.offer.stock";
+const stockPayload = z.object({ productId: z.number().int().positive() });
+registerHandler(
+  AFFILIATE_OFFER_STOCK,
+  async ({ db }, j) => {
+    const { productId } = stockPayload.parse(j.payload);
+    await db.execute(sql`select public.affiliate_offer_stock_touch(${j.storeId}::bigint, ${productId}::bigint)`);
+  },
+  { replaySafe: true },
+);
+
 // JOB-38 `affiliate.commission.release` (T-108, ADR-0015 decision 4): every minute, on the platform pool, the pending obligations whose `payable_at` (delivery plus
 // the hold the order froze) has passed become `payable`. Delivery and the void before delivery are stamped by the order status trigger, not here. The database
 // guard refuses the move before `payable_at`, so a wrong clock or a stale query cannot release early; SKIP LOCKED lets two workers share a backlog, and a
