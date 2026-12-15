@@ -6,7 +6,7 @@ import { addBankAccount, BANK_ACCOUNT_STEP_UP } from "../src/payments/bank-trans
 import { FakeProviderCheck, saveProviderKey, setProviderCheckTransport } from "../src/payments/provider-accounts.ts";
 import { recordAutoLarisSandboxPass, requestAutoLarisProduction, setAutoLarisProduction } from "../src/payments/seller.ts";
 import { bindSession, type SellerScope } from "../src/platform/scoped.ts";
-import { acceptSellerTerms, currentSellerTerms, publishSellerTermsVersion, recordSellerTermsReview, sellerTermsStatus } from "../src/platform/terms.ts";
+import { acceptSellerTerms, consoleSellerTerms, currentSellerTerms, publishSellerTermsVersion, recordSellerTermsReview, sellerTermsStatus } from "../src/platform/terms.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { auditLog, membership, storeTermsAcceptance } from "../src/schema.ts";
 import { recordMengantarSandboxPass, requestMengantarProductionOn, setMengantarProductionCalls } from "../src/shipping/live-setting.ts";
@@ -104,12 +104,28 @@ describe("T-116 versioned seller terms and acceptance gate", () => {
     await confirmDedicatedAccount(me, { confirmed: true });
 
     const op = await makeOperator([...DEFAULT_OPERATOR_CAPABILITIES, "settings.manage"]);
+    // The console form posts the unchanged v1 text with CRLF line breaks (multipart): still the same text, refused.
+    const v1 = await currentSellerTerms(platform);
+    expect(v1.body).toContain("\n");
+    expect(await code(publishSellerTermsVersion(op, { baseVersion: 1, title: v1.title, body: v1.body.replaceAll("\n", "\r\n"), reason: "Terbit ulang dari formulir" }))).toBe("terms_unchanged");
     const { version } = await publishSellerTermsVersion(op, {
+      baseVersion: 1,
       title: "Syarat Penjual Bukalaris Versi 2",
       body: "Pembaruan teks syarat penjual dengan ketentuan akun milik penjual, catatan platform, uang pengiriman, data pembeli dan hak konten digital.",
       reason: "Pembaruan redaksi setelah tinjauan internal",
     });
     expect(version).toBe(2);
+    // Republishing the same text is refused (the console form starts from the current text): nothing is inserted.
+    const current = await currentSellerTerms(platform);
+    expect(await code(publishSellerTermsVersion(op, { baseVersion: 2, title: current.title, body: `  ${current.body} `, reason: "Terbit ulang tanpa perubahan" }))).toBe("terms_unchanged");
+    // A form opened on v1 cannot replace v2 (stale-save), and a review can only be recorded for the current version.
+    expect(await code(publishSellerTermsVersion(op, { baseVersion: 1, title: "Syarat Penjual Bukalaris Versi 2b", body: `${current.body} Tambahan.`, reason: "Edit dari formulir lama" }))).toBe("terms_version_stale");
+    expect(await code(recordSellerTermsReview(op, { version: 1, adviserName: "Advokat Lama", reviewedOn: "2026-11-23", note: "Tinjauan untuk versi lama" }))).toBe("terms_version_stale");
+    expect((await currentSellerTerms(platform)).version).toBe(2);
+    expect((await currentSellerTerms(platform)).isDraft).toBe(true);
+    // The console read needs the same capability as the writes.
+    expect(await code(consoleSellerTerms(await makeOperator(DEFAULT_OPERATOR_CAPABILITIES)))).toBe("forbidden");
+    expect((await consoleSellerTerms(op)).version).toBe(2);
 
     const status = await sellerTermsStatus(me);
     expect(status).toMatchObject({ acceptedVersion: 1, acceptedCurrent: false, needsReacceptance: true });
