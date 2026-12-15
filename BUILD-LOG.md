@@ -1539,3 +1539,38 @@ Left unchanged:
 - The pins point at the same commits the major tags resolved to on 2026-12-16, so the jobs run the same action code as the last green runs.
 - The workflow header now says how to move a pin. The RUNBOOK checklist item is ticked, and the T-26 status line in TASKS is corrected: the workflow has run on every PR since 2026-11-16.
 - Checks: `actionlint .github/workflows/ci.yml` (1.7.12) passed. This PR's own CI run is the hosted proof.
+
+## better-auth 1.7.7 → 1.7.30 (task/better-auth-1.7.30, 2026-12-16)
+
+- **Why.** The vendor published eight repository advisories on 2026-11-03, all fixed in 1.7.16, and `pnpm audit` reported none of them:
+  - GHSA-hwq2-v29r-p69r (email-change links)
+  - GHSA-g95c-wqvr-8c3j (admin plugin)
+  - GHSA-gv75-j3v8-3crm (passkey)
+  - GHSA-fvxx-76fc-893x (revoked sessions with the cookie cache or secondary storage)
+  - GHSA-c85h-5mrr-mgx4 (organization)
+  - GHSA-x8j7-xh58-rv6x (stripe)
+  - GHSA-9hm7-xhfp-cx58 (OAuth unverified e-mail)
+  - GHSA-48c2-w96j-mv3m (kysely MySQL)
+
+  `apps/web/src/lib/auth.ts` uses email and password (signup off), the two-factor plugin and `nextCookies`. It uses none of the affected features, so no advisory applies to this configuration. The upgrade is defence in depth.
+- **The 1.7.30 package compared with the installed 1.7.7, read without executing it:**
+  - **HTTP endpoints:** the set of `createAuthEndpoint` paths is identical (126). `CLOSED_OVER_HTTP` needs no new entry.
+  - **Password reset (`api/routes/password.mjs`):** the token used to be consumed first, with the password update and the session revocation following outside a transaction. 1.7.30 checks the token, then in one transaction consumes it, revokes the sessions and updates the password. The token is still single use (`INVALID_TOKEN` when already consumed). The request route's unknown-e-mail branch is unchanged, so the AU-02 comment in `auth.ts` now cites 1.7.30.
+  - **Auth tables:** the `@better-auth/core` `db/internal.mjs` diff is imports and exports only. `getAuthTables()` is unchanged; the `schema.ts` comment now says so.
+  - **Two-factor secrets:** TOTP secrets and backup codes are still encrypted with `ctx.context.secretConfig` and the backup-code `secret`, the same key sources as 1.7.7 (RUNBOOK line updated).
+  - **Secrets:** a missing secret is still refused (`BETTER_AUTH_SECRET is missing`), and the default secret in production (DEPLOY-COOLIFY line updated).
+  - **Rate limiting:** the rate limiter still takes `customStorage` (T-83, D-26).
+  - **Two-factor plugin (149 changed lines):** enable, disable and enrol-verify no longer create a new session and delete the old one. There is new trust-device state reading on the sign-in paths. Our `after` hook records MFA on `ctx.context.newSession ?? ctx.context.session`, so the record lands on the session in use. **Open: an independent review** of this change (IAM-9, session rotation on a privilege change) and of the `session.mjs` (23 lines) and `sign-in.mjs` (21 lines) diffs, before merge.
+- **Lockfile:**
+  - the better-auth family moves to 1.7.30;
+  - better-call goes from 1.4.0 to 1.4.6 and `@better-auth/utils` from 0.4.2 to 0.5.2;
+  - a stale zod 4.6.5 copy (below the 4.6.6 fix) dropped out of the tree.
+
+  After the merge with `main` (#66 overrides), `pnpm install --frozen-lockfile` passes, and `pnpm audit --prod` reports only the known moderate (esbuild via drizzle-kit).
+- **Docs:** the DECISIONS versions table, docs/04 stack line, DEPLOY-COOLIFY, RUNBOOK, and the T-96 follow-up in TASKS. The historical 1.7.7 mentions are left as they were: ADR-0004, the D-26 context, and dated evidence lines in TASKS.
+- **Checks (before the merge with `main`):**
+  - db and web typecheck, and web lint: exit 0.
+  - Vitest `accounts.test.ts` plus every test file that touches `rate_limit`: 21 files, 378 tests passed.
+  - `pnpm build`: exit 0.
+  - Playwright `auth-csrf`, `accounts`, `t17` (MFA enrolment, backup codes, recovery), `host-mode` and `t45` on desktop: 23 passed.
+  - CI runs the full suite.
