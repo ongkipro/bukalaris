@@ -10,7 +10,7 @@ import { freezeAffiliateProgramme } from "../src/ops/affiliate-arrears.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { job, product, variant } from "../src/schema.ts";
 import { affiliateOffer } from "../src/affiliate/schema-affiliate.ts";
-import { addVariant, updateProduct, updateVariant } from "../src/seller/commerce/catalog.ts";
+import { addVariant, lockProduct, updateProduct, updateVariant } from "../src/seller/commerce/catalog.ts";
 import { saveAccessNote } from "../src/seller/commerce/digital.ts";
 import { updateProductFeedAttributes } from "../src/seller/commerce/taxonomy.ts";
 import { admin, db, DEFAULT_OPERATOR_CAPABILITIES, makeOperator, makeStore, platform } from "./helpers.ts";
@@ -391,6 +391,17 @@ describe("D-64: the order share-locks its products before its stock updates", ()
     expect(await statusOf(s.productId)).toBe("active");
   }, 20_000);
 
+  it("the 5 s bound covers the lock statement only: the transaction's own statement_timeout is back after it, refused or not", async () => {
+    const after = async (setting: string | null) =>
+      platform.transaction(async (tx) => {
+        if (setting) await tx.execute(sql`select pg_catalog.set_config('statement_timeout', ${setting}, true)`);
+        await lockProduct(tx, () => tx.execute(sql`select 1`));
+        return (await tx.execute(sql`select pg_catalog.current_setting('statement_timeout') as v`))[0]?.v;
+      });
+    expect(await after(null), "the default, no timeout").toBe("0");
+    expect(await after("7s"), "a setting of the transaction's own").toBe("7s");
+  });
+
   it("every exclusive lock and write of a product row in the package comes after the bounded `lockProduct` (D-64)", async () => {
     const root = fileURLToPath(new URL("../", import.meta.url));
     const files = async (dir: string, ext: string) =>
@@ -403,20 +414,25 @@ describe("D-64: the order share-locks its products before its stock updates", ()
     const found: string[] = [];
     for (const { f, text } of await files("src/", ".ts")) {
       // A statement that reads or joins `product` and locks it FOR UPDATE or FOR NO KEY UPDATE, with options or not: only as `lockProduct`'s lock.
-      for (const m of text.matchAll(/(lockProduct\(\w+, \(\) =>\s*)?\w+\s*\.select\([^;]*?\.(?:from|\w+Join)\(product\b[^;]*?\.for\("(?:no key )?update"/g))
+      for (const m of text.matchAll(/(lockProduct\(\w+, \(\) =>\s*)?\w+\s*\.select(?:Distinct(?:On)?)?\([^;]*?\.(?:from|\w+Join)\(product\b[^;]*?\.for\("(?:no key )?update"/g))
         found.push(`${f}: lock${m[1] ? "" : " UNBOUNDED"}`);
       // A product UPDATE or DELETE waits for orders as that lock does, and an access-content write fires `product_access_guard`, which locks the
       // product FOR UPDATE: each only after its function took the bounded lock. A new product (INSERT) waits for no order.
       for (const m of text.matchAll(/\.(update|delete|insert)\((product|productAccessItem|productAccessNote)\)/g))
         if (!(m[1] === "insert" && m[2] === "product")) found.push(`${f}: ${m[2]} write in ${inFunction(text, m.index)}`);
+      // An upsert into `product` locks the row it conflicts with, as an UPDATE does.
+      for (const m of text.matchAll(/\.insert\(product\)[^;]*?\.onConflictDoUpdate\(/g)) found.push(`${f}: product upsert in ${inFunction(text, m.index)}`);
       // Raw SQL that locks or writes a product row.
-      for (const _ of text.matchAll(/sql`[^`]*?(?:\bupdate\s+"?product"?\s|\bdelete\s+from\s+"?product"?\s|\bproduct\b[^`]*?\bfor\s+(?:no\s+key\s+)?update\b)/gi))
+      for (const _ of text.matchAll(/sql`[^`]*?(?:\bupdate\s+(?:(?:public\.)?"?product"?|\$\{product\})\s|\bdelete\s+from\s+(?:(?:public\.)?"?product"?|\$\{product\})\s|\bproduct\b[^`]*?\bfor\s+(?:no\s+key\s+)?update\b)/gi))
         found.push(`${f}: raw SQL UNBOUNDED`);
     }
     // A database function that locks or writes a product row runs inside the statement that fires it.
     for (const { f, text } of await files("drizzle/", ".sql"))
-      for (const m of text.matchAll(/CREATE (?:OR REPLACE )?FUNCTION (public\.\w+)[\s\S]*?\$\$;/g))
-        if (/\bUPDATE\s+public\.product\s|\bDELETE\s+FROM\s+public\.product\s|\bFROM\s+public\.product\b[^;]*?\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b/i.test(m[0])) found.push(`${f}: ${m[1]}`);
+      // Any header case and a quoted or unqualified name; the body runs to its own closing dollar quote, whatever its tag and whatever
+      // follows it, and may name the table with or without its schema. (A body in single quotes is not read; the migrations use none.)
+      for (const m of text.matchAll(/CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:"?\w+"?\.)?"?\w+"?)[^$]*?(\$\w*\$)([\s\S]*?)\2/gi))
+        if (/\bUPDATE\s+(?:public\.)?"?product"?\s|\bDELETE\s+FROM\s+(?:public\.)?"?product"?\s|\bFROM\s+(?:public\.)?"?product"?\b[^;]*?\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b/i.test(m[3]!))
+          found.push(`${f}: ${m[1]!.replaceAll('"', "")}`);
     expect(found.sort(), "a new entry needs its place in the D-64 lock order, then a line here").toEqual([
       "0026_t112_digital_delivery.sql: public.product_access_guard", // fired only by the access-content writes below
       "seller/commerce/catalog.ts: lock",

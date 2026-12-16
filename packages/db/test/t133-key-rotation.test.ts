@@ -402,6 +402,20 @@ describe("T-133 shipping ring rotation keeps what names the key (SEC-22, D-63)",
     expect(Object.fromEntries(pay.map((r) => [r.storeId, r.keyId])), "the other store's payment key moved").toEqual({ [gone]: "gone", [next]: "t133p" });
   });
 
+  it("JOB-23 still fails when only its account sweep meets a missing key, though every Webhook Secret moved", async () => {
+    const s = await seller("t133-acct-only");
+    await s.connect(KEY);
+    await s.setSecret(SECRET);
+    await platform.update(storeShippingAccount).set({ keyId: "gone" }).where(own(s.storeId));
+    vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t133:${newKey()},${SHIP_RING}`);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await enqueuePlatform(platform, { kind: "shipping.credentials.reseal", key: `t133-${ts++}` });
+    const ran = (await runOnce(platform, { workerId: "T133" })).filter((j) => j.kind === "shipping.credentials.reseal");
+    expect(ran.map((j) => [j.status, j.error]), "the account sweep's failure fails the job after the second sweep").toEqual([["pending", "Error: shipping_key_unavailable"]]);
+    expect((await row(s.storeId)).sync.webhookKeyId, "the Webhook Secret sweep ran and moved the secret").toBe("t133");
+    expect(skipLines(log).map((l) => [l.event, l.storeId, l.code])).toEqual([["shipping.credentials.reseal_skipped", s.storeId, "shipping_key_unavailable"]]);
+  });
+
   describe("a seller write that names the key waits for a re-seal holding the account (LOW-3)", () => {
     /** Resolves true once a session waits on a row lock, false after five seconds (the write did not wait). Never rejects. */
     async function waitedOnLock() {

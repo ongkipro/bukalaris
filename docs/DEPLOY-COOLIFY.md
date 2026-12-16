@@ -255,7 +255,10 @@ with `INTEGRATION_TOKEN_KEY` while it is set. Rotation:
    have the seller enter the value again. Many values skipped as unreadable under one
    key id in one run point to wrong key bytes under that id (a typo, the wrong
    backup), not to the sellers' values: compare the key with the offline backup
-   before asking any seller to enter a value again.
+   before asking any seller to enter a value again. The line names the store and
+   the code; the key id is in the rows (`key_id`, `webhook_key_id`, the
+   `v2.<key id>.` prefix of a token). A failed run is retried with backoff (about
+   ten attempts in 40 minutes), each walking the rows still under a missing key.
 4. Verify that no envelope carries the old id: `key_id` in `store_shipping_account`
    and `store_payment_account`, `webhook_key_id` in `store_shipping_sync`, and for the
    tokens `split_part(token_ciphertext, '.', 1) = 'v1'` or

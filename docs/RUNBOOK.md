@@ -353,8 +353,10 @@ Follow DEPLOY-COOLIFY "Key ring and rotation": add the new key as the ring's sec
 entry and deploy web and worker, then move it to the front and deploy again; let the
 ring's re-seal job (JOB-23, JOB-25 or JOB-40) rewrite the envelopes, verify that no
 envelope carries the old id and that the worker logged no `*.reseal_skipped` line
-(many lines under one key id in one run mean that key is wrong: compare it with the
-offline backup before asking any seller to enter a value again), and drop the old key only after every retained backup that holds envelopes under it
+(many lines in one run for rows under one key id mean that key is wrong: the line names
+the store and the code, and the rows hold the key id (`key_id`, `webhook_key_id`, the
+`v2.<key id>.` prefix of a token); compare that key with the offline backup before
+asking any seller to enter a value again), and drop the old key only after every retained backup that holds envelopes under it
 has expired. Keep the offline key backup in step (14, secrets and keys backup).
 
 > **Active rings (D-27, ADR-0013; implemented in T-104, T-106, T-115, T-133):**

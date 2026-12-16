@@ -2229,3 +2229,37 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Saving the same Mengantar key during a rotation unbinds the Webhook Secret (the fingerprint is compared under the first ring key). D-63 ceiling; follow-up T-134.
 - **Mutations.** Seven, each failing a named test and restored, the files compared equal afterwards: a missing key failing the sweep at once (KEYSTOP), the sweep succeeding after passing one (KEYQUIET), JOB-23 stopping after a failed account sweep (HANDLERSTOP), SQLSTATE classes 40 and P0 not the row's own (CLASS), `payment_key_unavailable` not a missing key (PAYKEY), the buyer and resume rings not checking the integration ring (BUYERREUSE, RESUMEREUSE). The tests each one failed are listed on T-133 in `docs/TASKS.md`.
 - **Runs.** `pnpm typecheck` and `pnpm lint` exit 0; the 20 target files 386/386 (382 s). The full suite and the batch checks run on the batch branch.
+
+## Delta review of the batch fix commits: T-133 third-review fixes and the T-52 second-review fixes (task/batch-2026-12-16-2, 2026-12-16)
+
+- **Review.** A separate agent reviewed the two fix commits (a9c1597, e4cf4be): APPROVE WITH NOTES, 1 medium, 4 low, 3 nits. It found no code bug against the stated invariants. Every finding was checked against the code.
+- **Fixed.**
+  - Medium: nothing tested JOB-23's "then fail". The only failure test also put a Webhook Secret under the missing key, so the second sweep failed the job anyway. New test "JOB-23 still fails when only its account sweep meets a missing key, though every Webhook Secret moved".
+  - Low: `lockProduct` set `statement_timeout` back to `0` instead of the transaction's own value. It now reads the value first and restores it. New test "the 5 s bound covers the lock statement only: the transaction's own statement_timeout is back after it, refused or not".
+  - Low: the T-52 source scan missed forms a product writer could take:
+    - raw `update public.product`;
+    - `${product}` in raw SQL;
+    - an upsert into `product`;
+    - `selectDistinct`;
+    - quoted or lowercase function headers in migrations.
+
+    The scan now matches them, and D-64 says it is textual. A simulation of the widened patterns found the same 14 sites as before.
+  - Low: the skip log line names no key id, though the RUNBOOK's diagnostic needs one. D-63, the RUNBOOK and DEPLOY-COOLIFY now say where the rows hold it.
+  - Low: D-63 said a missing key is retried hourly. A failed run is in fact retried with backoff, about ten attempts in 40 minutes. D-63, the RUNBOOK and DEPLOY-COOLIFY now say so.
+  - Nit: when both sweeps fail, JOB-23 reports the Webhook Secret sweep's error. D-63 now says so.
+  - Nit: SQLSTATE 57014 is also a query an operator cancels. Recorded in D-64; the seller reads it as busy and saves again.
+- **Mutations.** Six, each failing a named test and then restored; the files compared equal afterwards and the temporary migration was removed.
+  - JOBTHEN, JOB-23 ending `done` after a failed account sweep: fails the new JOB-23 test (`done` instead of `pending`).
+  - RESET0, restore to `0`: fails the timeout test (`0` instead of `7s`).
+  - NORESET, no restore: fails the same test (`5s` instead of `0`).
+  - RAWPUBLIC, UPSERT and FNQUOTED, a new writer in each form: each fails the scan (15 entries instead of 14).
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - `heavy-run --lock bukalaris-vitest`, the 16 affected files: 233/233 (254 s).
+  - The full suite before these fixes, on e4cf4be: 103 files, 1851/1851 (1789 s).
+  - Batch checks on e4cf4be:
+    - migration proof on a populated copy of the dev database: applied migrations 35 → 39, the JOB-40 kind row 0 → 1;
+    - re-seal proof: vacuous, because the copy holds no token;
+    - clean build;
+    - e2e on 27 specs: 128 passed, 5 skipped, 2 failed. Both failures are `t44`, which needs the cover image that `content.spec.ts` uploads, and that spec was not in the subset;
+    - `pnpm verify:docker`: exit 0.
