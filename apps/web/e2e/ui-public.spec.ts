@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { DEV_PASSWORD, enrolTotpViaApi, login, seedFixtureStore, test } from "./helpers";
+import { DEV_PASSWORD, enrolTotpViaApi, expectCheckout, login, seedFixtureStore, test } from "./helpers";
 
 /**
  * D-57 public Bukalaris pages: the platform home `/` (WEB-01) and the identity pages AU-01..AU-06 in one brand layout. Autocomplete
@@ -107,7 +107,7 @@ test("public pages wear the D-55 values on .brand-ui; storefront, product page a
   expect(await rootTokens(page), "product page").toMatchObject(STOREFRONT);
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Ayu/ })).toBeVisible();
+  await expectCheckout(page, "Toko Ayu");
   expect(await rootTokens(page), "checkout").toMatchObject(STOREFRONT);
   expect((await rootTokens(page)).primary).not.toBe(BRAND.primary);
 });
@@ -125,6 +125,33 @@ test("public pages show one 2 px focus outline in the focus colour", async ({ pa
       });
     await expect.poll(outline, { message: path, timeout: 2_000 }).toBe("solid 2px rgb(10, 97, 112)");
   }
+});
+
+test("buyer pages: the store leads checkout and its tab; fields have a 3:1 boundary and a 2 px ink focus outline (UI-10, D-65)", async ({ page }) => {
+  const outline = (selector: string) => () =>
+    page.locator(selector).evaluate((el) => {
+      const s = getComputedStyle(el);
+      return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`;
+    });
+  // The storefront shell: the store name is the first stop after the skip link.
+  await page.goto("/s/toko-a");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.locator("header a").first()).toBeFocused();
+  await expect.poll(outline("header a >> nth=0"), { timeout: 2_000 }).toBe("solid 2px rgb(23, 23, 23)");
+
+  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
+  await page.getByRole("link", { name: "Checkout" }).click();
+  await expectCheckout(page, "Toko Ayu");
+  await expect(page).toHaveTitle("Checkout — Toko Ayu");
+  await expect(page.getByText("Bukalaris Checkout")).toHaveCount(0);
+  await expect(page.getByRole("contentinfo")).toHaveText("Ditenagai Bukalaris");
+  expect(await page.locator("#q").evaluate((el) => getComputedStyle(el).borderTopColor), "control boundary (--input)").toBe("rgb(133, 133, 133)");
+  await page.getByTestId("buyer-store").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#q")).toBeFocused();
+  await expect.poll(outline("#q"), { timeout: 2_000 }).toBe("solid 2px rgb(23, 23, 23)");
 });
 
 test("public pages keep 24 px targets and reflow at 320 px without horizontal scroll", async ({ page }) => {

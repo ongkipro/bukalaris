@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { evidence, login, test } from "./helpers";
+import { evidence, expectCheckout, login, test } from "./helpers";
 
 // landing track (T-42, PR-9): builder → publish → /lp/<slug> independent of the storefront
 // theme → order section adds to the store cart and hands off to hosted checkout.
@@ -119,7 +119,7 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await evidence(page, info, "63-landing-order-section");
   await section.getByRole("button", { name: "Lanjut ke checkout" }).click();
   await expect(page).toHaveURL(/\/checkout\?store=toko-a$/);
-  await expect(page.getByRole("heading", { name: /Checkout · / })).toBeVisible();
+  await expectCheckout(page);
   await expect(page.getByText("Kaos Katun Basic").first()).toBeVisible();
   await evidence(page, info, "64-landing-checkout-handoff");
   // Same cart as the storefront (D-6): the line is in the store cart.

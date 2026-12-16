@@ -1,7 +1,7 @@
 import { expect, request, type APIRequestContext } from "@playwright/test";
 const request_ = request;
 import { setTimeout as sleep } from "node:timers/promises";
-import { activateNoJs, chooseDestination, DEV_PASSWORD, login, testPhone, test } from "./helpers";
+import { activateNoJs, chooseDestination, DEV_PASSWORD, expectCheckout, login, testPhone, test } from "./helpers";
 import postgres from "postgres";
 
 // These probes deliberately carry session/CSRF material; do not persist request traces.
@@ -464,7 +464,7 @@ test("T82/T-103 store-host checkout binds the cart form to the exact configured 
     const cart = (await store.cookies()).find((c) => /^(?:__Host-)?bl_cart_\d+$/.test(c.name));
     expect(Boolean(cart), "owned store-host cart exists").toBe(true);
     await p.goto("/checkout?store=toko-a");
-    await expect(p.getByRole("heading", { name: /Checkout · / })).toBeVisible();
+    await expectCheckout(p);
     expect(new URL(p.url()).origin).toBe(originOf("toko-a"));
     await chooseDestination(p, "menteng", /^Pilih Menteng/, activateNoJs);
     await p.getByLabel("Nama", { exact: true }).fill("Budi Host Checkout");

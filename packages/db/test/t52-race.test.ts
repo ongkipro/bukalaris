@@ -281,7 +281,7 @@ describe("D-64: the order share-locks its products before its stock updates", ()
     expect(await statusOf(s.productId)).toBe("active");
   });
 
-  it("a variant edit is not queued behind an archive that waits for the order, so the order still gets the variant it needs: no deadlock", async () => {
+  it("a variant edit is not queued behind an archive that waits for the order: it commits while the order is paused", async () => {
     const { s, a, c, edit } = await defaultRateWorld();
     // The order stops before its order row, holding its products shared and no variant yet.
     const h = await hold(sql`lock table "order" in share mode`);
@@ -295,8 +295,8 @@ describe("D-64: the order share-locks its products before its stock updates", ()
       archive = edit({ status: "archived" });
       void archive.catch(() => {});
       await vi.waitFor(async () => expect(await waitingOn(orderPid), "the archive waits for the order").toHaveLength(1), { timeout: 5_000, interval: 10 });
-      // The edit locks the ordered variant, then the product shared. A shared request on a row that is only share-locked is granted at once, even
-      // with the archive waiting for it. Queued behind the archive instead, it would hold the variant the order updates next: a cycle.
+      // The edit takes the product shared, then the ordered variant. A shared request on a row that is only share-locked is granted at once, even
+      // with the archive waiting for it, so the edit commits while the order is paused. Queued behind the archive instead, it would wait for the order.
       priceEdit = updateVariant(s.owner, s.variantId, { title: "Varian baru", price: 120_000, weightGrams: 500 }).then(() => (priced = true));
       void priceEdit.catch(() => {});
       await vi.waitFor(() => expect(priced, "the variant edit commits while the order is paused").toBe(true), { timeout: 5_000, interval: 10 });
@@ -309,6 +309,38 @@ describe("D-64: the order share-locks its products before its stock updates", ()
     await priceEdit;
     expect(await attributionOf(o.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
     expect(await statusOf(s.productId)).toBe("archived");
+    expect((await platform.select({ price: variant.price }).from(variant).where(eq(variant.id, s.variantId)))[0]!.price).toBe(120_000);
+  });
+
+  it("a variant edit takes its product before its variant, as the order does: a kind change that holds the product and then locks its variants does not deadlock with it (D-64)", async () => {
+    const s = await makeStore("d64-varlock");
+    // A kind change at the point where it holds the product and is about to lock the product's variants.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let ready!: (pid: number) => void;
+    let failed!: (e: unknown) => void;
+    const locked = new Promise<number>((res, rej) => ((ready = res), (failed = rej)));
+    const kindChange = admin.transaction(async (tx) => {
+      await tx.execute(sql`select id from product where id = ${s.productId} for update`);
+      const [row] = await tx.execute(sql`select pg_backend_pid() as pid`);
+      ready(Number(row!.pid));
+      await released;
+      await tx.execute(sql`select id from variant where product_id = ${s.productId} for update`);
+    });
+    void kindChange.catch(failed);
+    const pid = await locked;
+    const edit = updateVariant(s.owner, s.variantId, { title: "Varian baru", price: 120_000, weightGrams: 500 });
+    void edit.catch(() => {});
+    try {
+      // The edit waits at the product, holding nothing the kind change needs next.
+      await vi.waitFor(async () => expect(await waitingOn(pid), "the variant edit waits for the product").toHaveLength(1), { timeout: 5_000, interval: 10 });
+    } finally {
+      release();
+      await Promise.allSettled([kindChange, edit]);
+    }
+    type Failure = { code?: string; cause?: { code?: string } };
+    const outcome = (r: PromiseSettledResult<unknown>) => (r.status === "fulfilled" ? "ok" : ((r.reason as Failure).cause?.code ?? (r.reason as Failure).code ?? String(r.reason)));
+    expect((await Promise.allSettled([kindChange, edit])).map(outcome), "neither is aborted as a deadlock (40P01)").toEqual(["ok", "ok"]);
     expect((await platform.select({ price: variant.price }).from(variant).where(eq(variant.id, s.variantId)))[0]!.price).toBe(120_000);
   });
 

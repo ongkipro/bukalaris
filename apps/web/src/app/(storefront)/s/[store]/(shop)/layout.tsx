@@ -26,7 +26,7 @@ export default async function StoreLayout({ children, params }: LayoutProps<"/s/
   const shell = { storeName: scope.storeName, base, whatsapp: profile.whatsapp, collections, pages, promo };
   return (
     <CsrfProvider token={await cartCsrfToken(scope)}>
-    <div data-theme={profile.theme} className="sf flex flex-1 flex-col">
+    <div data-theme={profile.theme} className="sf buyer-ui flex flex-1 flex-col">
       <Pixels storeId={scope.storeId} />
       <a href="#sf-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-3 focus:ring-ring/50">
         Langsung ke konten

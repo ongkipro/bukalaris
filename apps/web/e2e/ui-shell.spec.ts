@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { evidence, inMenu, login, test } from "./helpers";
+import { evidence, expectCheckout, inMenu, login, test } from "./helpers";
 
 /**
  * D-55 / UI-7 admin shell: skip link, sidebar (wide) or labelled drawer (narrow) with the current location, capability-filtered
@@ -155,13 +155,14 @@ test("storefront home, product page and checkout keep the platform tokens out (U
   expect(await storefrontTokens(page)).toEqual(STOREFRONT);
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Ayu/ })).toBeVisible();
+  await expectCheckout(page, "Toko Ayu");
   expect(await storefrontTokens(page)).toEqual(STOREFRONT);
 
-  // The admin shell does get them: the same check on a Seller Admin page finds every token replaced.
+  // The admin shell does get them: the same check on a Seller Admin page finds every token replaced, except the surface white that both
+  // sets share (D-55, D-65).
   await login(page, "owner-a@bukalaris.local");
   const admin = await storefrontTokens(page);
   expect(admin.adminShell).toBe(1);
-  expect(admin.differs).toEqual(["--background", "--foreground", "--primary", "--primary-foreground", "--muted", "--muted-foreground", "--border", "--input", "--ring", "--radius"]);
+  expect(admin.differs).toEqual(["--foreground", "--primary", "--primary-foreground", "--muted", "--muted-foreground", "--border", "--input", "--ring", "--radius"]);
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--primary").trim())).toBe("#0a6170");
 });

@@ -72,6 +72,12 @@ export const DEV_PASSWORD = "bukalaris-dev-123";
  */
 export const activateNoJs = (target: Locator) => target.press("Enter");
 
+/** On a store's checkout (D-65): the page heading is "Checkout" and the frame's top bar names the store (the cart's, never another). */
+export async function expectCheckout(page: Page, store?: string) {
+  await expect(page.getByRole("heading", { name: "Checkout", exact: true })).toBeVisible();
+  if (store) await expect(page.getByTestId("buyer-store")).toHaveText(store);
+}
+
 /** Hosted checkout step 1 (T-34): search the destination area through the fake adapter and pick it (no JS needed). */
 export async function chooseDestination(page: Page, keyword = "menteng", pick: RegExp = /^Pilih Menteng/, activate = (target: Locator) => target.click()) {
   await page.getByLabel(/Cari kelurahan/).fill(keyword);

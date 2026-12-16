@@ -41,9 +41,13 @@ export async function servesStore(slug: string): Promise<boolean> {
 /**
  * The store and cart a checkout request acts for. `requested` is the `?store=` or form value. On a store host it may only name
  * that host's store (absent means the host's store); another slug is refused. On the hosted checkout host (PR-16) only a cart that
- * arrived through the one-use hand-off of a live channel is read; a cart copied or recovered onto that host is not.
+ * arrived through the one-use hand-off of a live channel is read; a cart copied or recovered onto that host is not. Cached per
+ * request, so the page's metadata (the store's name in the title, D-65) and the page share one lookup.
+ *
+ * `home` is the way back (D-65): a hand-off cart returns to its channel, as the confirmation does; otherwise the store's own host or
+ * its path. The hosted checkout host serves no storefront, so there it is undefined without a channel.
  */
-export async function checkoutCart(requested: unknown): Promise<{ scope: StorefrontScope; cartId: string | undefined; home: string } | null> {
+export const checkoutCart = cache(async (requested: unknown): Promise<{ scope: StorefrontScope; cartId: string | undefined; home: string | undefined } | null> => {
   const own = await hostStoreScope();
   const slug = typeof requested === "string" ? requested : "";
   const scope = own !== undefined ? (own && (!slug || slug === own.storeSlug) ? own : null) : slug ? await storefrontScope(db(), slug) : null;
@@ -52,11 +56,11 @@ export async function checkoutCart(requested: unknown): Promise<{ scope: Storefr
   // The cart row must belong to this store (open or already checked out, for the T-97 replay): another store's cart id placed in this
   // store's cookie is never checked out through this host (review finding 3).
   if (cartId && (await cartStore(db(), cartId)) !== scope.storeId) cartId = undefined;
-  if (cartId && own === undefined && resolveHostSurface((await headers()).get("host"), hostRootsFromEnv()).kind === "checkout" && !(await channelReturnTarget(db(), cartId))) {
-    cartId = undefined;
-  }
-  return { scope, cartId, home: own ? "/" : `/s/${encodeURIComponent(scope.storeSlug)}` };
-}
+  const checkoutHost = own === undefined && resolveHostSurface((await headers()).get("host"), hostRootsFromEnv()).kind === "checkout";
+  const channel = cartId ? await channelReturnTarget(db(), cartId) : null;
+  if (cartId && checkoutHost && !channel) cartId = undefined;
+  return { scope, cartId, home: channel ?? (own ? "/" : checkoutHost ? undefined : `/s/${encodeURIComponent(scope.storeSlug)}`) };
+});
 
 /**
  * Client IP for abuse counters (T-30): ONE trusted header chosen by the hosting topology (`CLIENT_IP_HEADER`, D-23): the last `x-forwarded-for` hop (default),

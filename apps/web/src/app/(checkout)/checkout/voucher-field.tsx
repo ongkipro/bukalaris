@@ -27,7 +27,7 @@ export function VoucherField({ step = 5, needsShipping = true }: { step?: number
         <Button type="button" variant="outline" onClick={apply} disabled={pending}>{pending ? "Memeriksa…" : "Terapkan voucher"}</Button>
       </div>
       <p id="voucher-help" className="text-xs text-muted-foreground">
-        {needsShipping ? "Isi nomor HP dan pilih kurir lebih dulu." : "Isi nomor HP lebih dulu."} Pemeriksaan tidak mengubah keranjang; server memeriksa ulang saat pesanan dibuat.
+        {needsShipping ? "Isi nomor HP dan pilih kurir lebih dulu." : "Isi nomor HP lebih dulu."} Pemeriksaan tidak mengubah keranjang; voucher dicek ulang saat pesanan dibuat.
       </p>
       <div id="voucher-result" aria-live="polite" data-testid="voucher-result">
         {result && ("error" in result ? <p role="alert" className="text-sm text-destructive">{result.error}</p> : (

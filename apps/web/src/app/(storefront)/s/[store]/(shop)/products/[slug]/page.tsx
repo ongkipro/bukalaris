@@ -112,7 +112,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             <fieldset className="grid gap-2">
               <legend className="mb-2 text-sm font-medium">Varian</legend>
               {p.variants.map((v) => (
-                <label key={v.id} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3 has-checked:border-foreground has-checked:bg-muted/40 has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+                <label key={v.id} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3 has-checked:border-foreground has-checked:bg-muted/40 has-disabled:cursor-not-allowed has-disabled:opacity-50">
                   <input type="radio" name="variantId" value={v.id} defaultChecked={v.id === sellable[0]!.id} disabled={v.trackStock && v.stock === 0} required className="accent-foreground" />
                   <span className="flex-1 font-medium">{v.title}</span>
                   <span className="text-sm tabular-nums">{rupiah(v.price)}</span>

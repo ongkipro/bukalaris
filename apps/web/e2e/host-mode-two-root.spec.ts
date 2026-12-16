@@ -3,7 +3,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import postgres from "postgres";
-import { activateNoJs, chooseDestination, evidence, login, testPhone, test } from "./helpers";
+import { activateNoJs, chooseDestination, evidence, expectCheckout, login, testPhone, test } from "./helpers";
 
 // T-102 (ADR-0014 §1-3, DOM-5): two root domains on one production build. Platform surfaces live on PLATFORM_ROOT_DOMAIN,
 // native storefronts on STORE_ROOT_DOMAIN. Locally both are siblings under `localhost` (Chrome resolves *.localhost to
@@ -187,7 +187,7 @@ for (const width of [320, 1280]) {
       const page = await buyer.newPage();
       await addKaosToCart(page);
       await page.getByRole("link", { name: "Checkout", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Checkout · Toko Ayu" })).toBeVisible();
+      await expectCheckout(page, "Toko Ayu");
       expect(new URL(page.url()).host, "checkout stays on the store host").toBe(host(STORE_A));
       await chooseDestination(page);
       await page.getByLabel("Nama", { exact: true }).fill("Budi Dua Domain");
@@ -196,6 +196,7 @@ for (const width of [320, 1280]) {
       await evidence(page, info, `t103-two-root-${width}-checkout`);
       await page.getByRole("button", { name: "Buat pesanan" }).click();
       await expect(page.getByRole("heading", { name: "Pesanan diterima" })).toBeVisible({ timeout: 30_000 });
+      await expect(page, "D-65: the store names the confirmation's tab").toHaveTitle("Pesanan diterima — Toko Ayu");
       expect(new URL(page.url()).host, "confirmation on the store host").toBe(host(STORE_A));
       await expect(page.getByTestId("return-link")).toHaveAttribute("href", "/");
       await evidence(page, info, `t103-two-root-${width}-confirmation`);
@@ -208,6 +209,9 @@ for (const width of [320, 1280]) {
       await page.goto(`/o/${token}`);
       await expect(page.getByTestId("order-id")).toHaveText(`#${orderId}`);
       await expect(page.getByTestId("order-status")).toBeVisible();
+      // D-65: the store leads the frame and the tab title.
+      await expect(page.getByTestId("buyer-store")).toHaveText("Toko Ayu");
+      await expect(page).toHaveTitle(`Pesanan #${orderId} — Toko Ayu`);
       await evidence(page, info, `t103-two-root-${width}-order-status`);
 
       // Every Bukalaris cookie this buyer holds is host-only on the store host: no cart or order cookie on another Bukalaris host.
@@ -223,13 +227,16 @@ for (const width of [320, 1280]) {
         const p2 = await other.newPage();
         expect((await p2.goto(`/o/${token}`))?.status(), "another store's order link on a store host").toBe(404);
         await expect(p2.getByText("Budi Dua Domain")).toHaveCount(0);
+        await expect(p2, "the 404's title names no store either (D-65)").toHaveTitle("Status pesanan");
         const order = cookies.find((c) => /bl_order_cart$/.test(c.name))!;
         await other.addCookies([{ ...order, domain: STORE_B }]);
         expect((await p2.goto(`/checkout/confirmation?order=${orderId}`))?.status(), "another store's confirmation on a store host").toBe(404);
+        await expect(p2).toHaveTitle("Checkout");
         // `?store=` naming another store is refused, never served.
         await p2.goto("/checkout?store=toko-a");
         await expect(p2.getByRole("alert").filter({ hasText: "Toko tidak tersedia" })).toBeVisible();
         await expect(p2.getByText("Toko Ayu")).toHaveCount(0);
+        await expect(p2).toHaveTitle("Checkout");
       } finally {
         await other.close();
       }
@@ -297,6 +304,9 @@ test("T-103 the checkout host serves the one-use hand-off of PR-16 and refuses a
     await c.goto("/checkout?store=toko-a");
     await expect(c.getByText("Keranjang kosong atau sudah di-checkout.")).toBeVisible();
     await expect(c.getByRole("button", { name: "Buat pesanan" })).toHaveCount(0);
+    // D-65: the checkout host serves no storefront, so without a channel there is no way back to link: the name is plain text.
+    await expect(c.getByTestId("buyer-store")).toHaveText("Toko Ayu");
+    await expect(c.getByRole("link", { name: /Toko Ayu|Kembali ke toko/ })).toHaveCount(0);
     // A recovery link is redeemed on the store host only.
     expect((await at(`checkout.${PLATFORM}`, "/checkout/r/v1.x.1.y.2.z")).location).toBe("/checkout/h/invalid");
 
@@ -310,8 +320,9 @@ test("T-103 the checkout host serves the one-use hand-off of PR-16 and refuses a
     expect((await at(STORE_A, `/checkout/h/${code}`)).status, "the hand-off is not served on the store host").toBe(404);
     await c.goto(`/checkout/h/${code}`);
     await expect(c).toHaveURL(`${origin(`checkout.${PLATFORM}`)}/checkout?store=toko-a`);
-    await expect(c.getByRole("heading", { name: "Checkout · Toko Ayu" })).toBeVisible();
+    await expectCheckout(c, "Toko Ayu");
     await expect(c.getByTestId("subtotal")).toBeVisible();
+    await expect(c.getByTestId("buyer-store"), "the way back of a hand-off is the channel's registered return").toHaveAttribute("href", "https://headless.example/thanks");
     await sql`update storefront_channel set status = 'revoked', revoked_at = now() where id = ${ch!.id}`;
   } finally {
     await checkout.close();

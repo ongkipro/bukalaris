@@ -176,9 +176,14 @@ async function loadOrder(exec: Executor, storeId: number, orderId: number) {
     .from(orderLine)
     .where(and(eq(orderLine.storeId, storeId), eq(orderLine.orderId, orderId)))
     .orderBy(asc(orderLine.variantId));
+  // T-137 (C-P9): an own-account COD order states the COD fee the buyer bears and the amount the courier collects, through the confirmation
+  // page's own `orderBill`. A platform-held order has no bearer and no expected COD fee (`order_financials_money_mode_chk`), so its bill adds
+  // nothing. A dynamic import: checkout.ts imports this module.
+  const { orderBill } = await import("../../seller/commerce/checkout.ts");
+  const bill = o.paymentMethod === "cod" ? await orderBill(exec, storeId, orderId) : null;
   // T-113 (decision 37): a bank-transfer order carries the destination accounts it froze at submit; the mail shows them with the exact total.
   const [bank] = o.paymentMethod === "bank_transfer" ? await exec.select({ accounts: orderBankTransfer.accounts, expiresAt: orderBankTransfer.expiresAt }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, storeId), eq(orderBankTransfer.orderId, orderId))) : [];
-  return { ...o, lines, bank: bank ?? null };
+  return { ...o, lines, bank: bank ?? null, cod: bill && bill.codFeeIdr > 0 ? { codFeeIdr: bill.codFeeIdr, billIdr: bill.billIdr } : null };
 }
 const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 /** The transfer instruction of a bank-transfer order: the exact total (no unique code) and every frozen destination account. */
@@ -239,6 +244,8 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail): 
 /** Plain text + simple inline-styled HTML (no external assets); every value is escaped in the HTML. */
 export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, to: string): Mail {
   const { subject, lead } = copy(event, recipient, o);
+  // A cancelled order is not collected, so its mails leave out what the courier would have collected (T-137).
+  const cod = event === "cancelled" ? null : o.cod;
   // The buyer's signed status page lives on the store's own host (ADR-0014 decisions 5 and 7, T-103); the seller's link on Seller Admin.
   const link = recipient === "buyer" ? `${storeLinks(o.storeSlug).origin}/o/${signOrderLink(o.id)}` : `${origins().appOrigin}/seller/orders/${o.id}`;
   const linkLabel = recipient === "buyer" ? "Lihat status pesanan" : "Buka pesanan di Seller Admin";
@@ -252,6 +259,7 @@ export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: Or
     ...(o.goodsDiscount > 0 ? [`Diskon barang -${rupiah(o.goodsDiscount)}`] : []),
     ...(o.hasPhysical ? [`Ongkir ${rupiah(o.shippingFee)}${o.shippingDiscount > 0 ? ` (sudah dipotong diskon ongkir ${rupiah(o.shippingDiscount)})` : ""}`] : []),
     `Total ${rupiah(o.total)}`,
+    ...(cod ? [`Biaya COD ${rupiah(cod.codFeeIdr)}`, `Dibayar ke kurir ${rupiah(cod.billIdr)}`] : []),
     ...(route ? [`Pengiriman: ${route}${o.trackingNumber ? ` · resi ${o.trackingNumber}` : ""}`] : []),
     "",
     `${linkLabel}: ${link}`,
@@ -272,6 +280,12 @@ export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: Or
     ...(o.goodsDiscount > 0 ? [`<tr><td style="padding:6px 0">Diskon barang</td><td style="padding:6px 0;text-align:right">-${escapeHtml(rupiah(o.goodsDiscount))}</td></tr>`] : []),
     ...(o.hasPhysical ? [`<tr><td style="padding:6px 0">Ongkir${o.shippingDiscount > 0 ? ` (diskon ongkir ${escapeHtml(rupiah(o.shippingDiscount))})` : ""}</td><td style="padding:6px 0;text-align:right">${escapeHtml(rupiah(o.shippingFee))}</td></tr>`] : []),
     `<tr><td style="padding:6px 0;font-weight:600">Total</td><td style="padding:6px 0;text-align:right;font-weight:600">${escapeHtml(rupiah(o.total))}</td></tr>`,
+    ...(cod
+      ? [
+          `<tr><td style="padding:6px 0">Biaya COD</td><td style="padding:6px 0;text-align:right">${escapeHtml(rupiah(cod.codFeeIdr))}</td></tr>`,
+          `<tr><td style="padding:6px 0;font-weight:600">Dibayar ke kurir</td><td style="padding:6px 0;text-align:right;font-weight:600">${escapeHtml(rupiah(cod.billIdr))}</td></tr>`,
+        ]
+      : []),
     "</table>",
     ...(route ? [`<p style="margin:12px 0;font-size:14px">Pengiriman: ${escapeHtml(route)}${o.trackingNumber ? ` · resi <strong>${escapeHtml(o.trackingNumber)}</strong>` : ""}</p>`] : []),
     `<p style="margin:20px 0"><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 16px;background:#111;color:#fff;text-decoration:none;border-radius:6px">${linkLabel}</a></p>`,

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import { storeMoneyMode } from "../src/ledger/boundary.ts";
@@ -9,7 +9,7 @@ import { prepareReconciliationBatch, requestManualCompletion } from "../src/ledg
 import { releaseStore } from "../src/ledger/release.ts";
 import { verifyLedger } from "../src/ledger/verify.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
-import { signOrderLink } from "../src/ops/jobs/notify.ts";
+import { escapeHtml, rupiah, signOrderLink } from "../src/ops/jobs/notify.ts";
 import { FakeAutoLaris } from "../src/payments/fake.ts";
 import { setPaymentAdapter } from "../src/payments/jobs.ts";
 import { FakeProviderCheck, saveProviderKey, setPaymentAccountDetails, setProviderCheckTransport } from "../src/payments/provider-accounts.ts";
@@ -19,7 +19,7 @@ import { confirmPaymentByHand, FakeAutoLarisAccounts, setPaymentPreferences, set
 import { bindSession, type SellerScope } from "../src/platform/scoped.ts";
 import { acceptSellerTerms } from "../src/platform/terms.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { ledgerEntry, membership, order, orderFinancials, orderSellerRefund, payout, payoutDestination, reconciliationBatch, refund, shipment } from "../src/schema.ts";
+import { ledgerEntry, mailOutbox, membership, order, orderFinancials, orderSellerRefund, payout, payoutDestination, reconciliationBatch, refund, shipment } from "../src/schema.ts";
 import { checkoutPaymentChannels, placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
 import { sellerCollected, sellerDashboard } from "../src/seller/commerce/dashboard.ts";
 import { buyerOrderMoneyForLink, claimDelivery, getOrder, recordSellerRefund, transitionOrder } from "../src/seller/commerce/orders.ts";
@@ -389,6 +389,58 @@ describe("T-107 Seller Admin: collected amounts, refunds recorded by the seller"
     const cartId = await setCartLine(legacy.sf, undefined, { variantId: legacy.variantId, quantity: 1 }, "add");
     const { orderId: legacyOrder } = await placeOrder(db, cartId, buyer({ paymentMethod: "cod" }), providers());
     expect(await code(recordSellerRefund(legacyMe, legacyOrder, input(1_000)))).toBe("platform_held_order");
+  });
+
+  it("C-P9 (T-137): the mails of an own-account COD order state the COD fee the buyer bears and the amount the courier collects, as the order page does", async () => {
+    await admin.execute(sql`truncate mail_outbox restart identity`); // no FK reaches it, so the per-test truncation does not
+    const mails = (orderId: number) => admin.select({ text: mailOutbox.textBody, html: mailOutbox.htmlBody }).from(mailOutbox).where(like(mailOutbox.textBody, `%Pesanan #${orderId} ·%`));
+    // The buyer bears the COD fee: the buyer's and the seller's mail show it under the total, with the amount collected.
+    const s = await ownStore("cp9-mail-buyer", { codBearer: "buyer" });
+    const email = { buyerEmail: "cp9-pembeli@example.invalid" }; // the buyer's mail is sent only to an address given at checkout
+    const orderId = await submit(s, { paymentMethod: "cod", ...email });
+    await drain();
+    const page = (await buyerOrderMoneyForLink(db, signOrderLink(orderId)))!;
+    expect(page.codFeeIdr).toBeGreaterThan(0);
+    expect(page.billIdr).toBe((await orderOf(orderId)).total + page.codFeeIdr);
+    const created = await mails(orderId);
+    expect(created, "the buyer's and the seller's mail").toHaveLength(2);
+    for (const m of created) {
+      expect(m.text).toContain(`Total ${rupiah(page.billIdr - page.codFeeIdr)}\nBiaya COD ${rupiah(page.codFeeIdr)}\nDibayar ke kurir ${rupiah(page.billIdr)}\n`);
+      expect(m.html).toContain(`>Biaya COD</td><td style="padding:6px 0;text-align:right">${escapeHtml(rupiah(page.codFeeIdr))}</td>`);
+      expect(m.html).toContain(`>Dibayar ke kurir</td><td style="padding:6px 0;text-align:right;font-weight:600">${escapeHtml(rupiah(page.billIdr))}</td>`);
+    }
+    // Every later mail of the order states it too: the buyer reads them before the courier comes.
+    await transitionOrder(s.owner, orderId, "confirm");
+    await transitionOrder(s.owner, orderId, "process");
+    await transitionOrder(s.owner, orderId, "ship", { trackingNumber: `CP9-${orderId}` });
+    await drain();
+    const all = await mails(orderId);
+    expect(all, "created (buyer, seller), then confirmed and shipped (buyer)").toHaveLength(4);
+    for (const m of all) expect(m.text).toContain(`Biaya COD ${rupiah(page.codFeeIdr)}\nDibayar ke kurir ${rupiah(page.billIdr)}\n`);
+    // A cancelled order is not collected: its cancellation mails leave both lines out.
+    const rejected = await submit(s, { paymentMethod: "cod", ...email });
+    await transitionOrder(s.owner, rejected, "reject", { reason: "Stok habis di gudang" });
+    await drain();
+    const rejectedMails = await mails(rejected);
+    expect(rejectedMails, "created and cancelled, each to the buyer and the seller").toHaveLength(4);
+    const cancelled = rejectedMails.filter((m) => m.text.includes("dibatalkan"));
+    expect(cancelled).toHaveLength(2);
+    for (const m of cancelled) expect(m.text + m.html).not.toMatch(/Biaya COD|Dibayar ke kurir/);
+    // The seller bears it, a prepaid order, and a platform-held COD order: the courier or the buyer pays the total, and no mail adds a fee.
+    const seller = await ownStore("cp9-mail-seller", { codBearer: "seller" });
+    const prepaid = await ownStore("cp9-mail-prepaid", { payBearer: "buyer", codBearer: "buyer" });
+    const legacy = await makeStore("cp9-mail-legacy");
+    const others = [
+      await submit(seller, { paymentMethod: "cod", ...email }),
+      await submit(prepaid, { paymentMethod: "manual_transfer", paymentChannel: "QRIS", ...email }),
+      (await placeOrder(db, await setCartLine(legacy.sf, undefined, { variantId: legacy.variantId, quantity: 1 }, "add"), buyer({ paymentMethod: "cod", ...email }), providers())).orderId,
+    ];
+    await drain();
+    for (const id of others) {
+      const sent = await mails(id);
+      expect(sent.length, `order ${id}: the buyer's and the seller's mail`).toBe(2);
+      for (const m of sent) expect(m.text + m.html, `order ${id}`).not.toMatch(/Biaya COD|Dibayar ke kurir/);
+    }
   });
 
   it("seller screens name Mengantar: the waybill of the store's own account comes from Mengantar, the platform path stays white-label", () => {

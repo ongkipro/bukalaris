@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor, Tx } from "../client.ts";
@@ -259,6 +260,23 @@ export async function openProviderKey(scope: Pick<SellerScope, "exec" | "storeId
   return unsealCredential(PURPOSE[provider], r.sealed_key, r.key_id, scope.storeId, Number(r.account_id), SEAL_KIND[provider]);
 }
 
+/** A stored key that does not open here: its ring key is gone, its envelope does not open, or it was removed meanwhile. */
+const NOT_OPENED = new Set(["shipping_key_unavailable", "payment_key_unavailable", "shipping_envelope_invalid", "payment_envelope_invalid", "not_connected"]);
+/**
+ * True when `value` is the key already stored for the provider (T-134). A fingerprint is keyed by the ring key that sealed the envelope, so
+ * while a rotation is under way the same key gives another fingerprint under the new first ring key; the stored key itself decides. A key
+ * that does not open here is not the same key; any other failure (a database error) fails the save, which would otherwise unbind the account.
+ */
+async function isStoredKey(scope: SellerScope, provider: Provider, value: string): Promise<boolean> {
+  const stored = await openProviderKey(scope, provider).catch((err: unknown) => {
+    if (NOT_OPENED.has(err instanceof DomainError ? err.code : err instanceof Error ? err.message : "")) return null;
+    throw err;
+  });
+  if (stored === null) return false;
+  const [a, b] = [Buffer.from(stored, "utf8"), Buffer.from(value, "utf8")];
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 // ── Changes ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const providerSchema = z.enum(PROVIDERS, { error: "Penyedia tidak dikenal." });
 const saveInput = z.strictObject({
@@ -316,8 +334,10 @@ export async function saveProviderKey(scope: SellerScope, raw: unknown): Promise
   const result = await runCheck(scope, provider, environment, value);
   if (!result.ok) throw new DomainError("check_failed", `${CHECK_MESSAGE[result.code]} Tidak ada yang diubah; kunci sebelumnya tetap dipakai.`);
   const fingerprint = keyFingerprint(PURPOSE[provider], value);
+  // The same key and environment is the same account, also when a rotation keyed its stored fingerprint by an older ring key (T-134).
+  const sameKey = connected && current!.environment === environment && (current!.keyFingerprint === fingerprint || (await isStoredKey(scope, provider, value)));
   // T-115 (ADR-0013 decision 41): another Mengantar account (a new key or environment) must hold no order Bukalaris did not create for this store.
-  if (provider === "mengantar" && !(connected && current!.keyFingerprint === fingerprint && current!.environment === environment)) {
+  if (provider === "mengantar" && !sameKey) {
     await (await import("../shipping/sync.ts")).assertDedicatedAccount(scope, environment, value);
   }
   // T-107 (review M2): the first own account of a store is refused while platform money of it is in flight (`money_cutover_guard`); the seller sees why.
@@ -329,12 +349,18 @@ export async function saveProviderKey(scope: SellerScope, raw: unknown): Promise
     if (row.revision !== (current?.revision ?? 0) || row.keyFingerprint !== (current?.keyFingerprint ?? null)) throw new DomainError("conflict", "Akun ini baru saja diubah di sesi lain. Muat ulang halaman lalu coba lagi; tidak ada yang diubah.");
     const change = row.status !== "active" ? "connect" : apiKey ? "replace" : "environment";
     // The pickup address is registered with one Mengantar account: another key or environment needs a new registration (T-105).
-    const sameAccount = row.status === "active" && row.keyFingerprint === fingerprint && row.environment === environment;
-    const set = { ...sealCredential(PURPOSE[provider], value, scope.storeId, row.id, SEAL_KIND[provider]), environment, status: "active" as const, keyFingerprint: fingerprint, keyHint: keyHint(value), lastCheckedAt: sql`now()` as unknown as Date, lastResult: "ready", stepUpRef: input.proofId, revision: sql`revision + 1` as unknown as number, updatedAt: sql`now()` as unknown as Date };
+    // The row is the one read above (revision and fingerprint checked), so `sameKey` still holds for it.
+    const sameAccount = sameKey && row.status === "active" && row.environment === environment;
+    // T-134: the same key still sealed under an older ring key keeps its envelope and fingerprint, so what names that fingerprint (the pickup
+    // registration, the Webhook Secret, the dedicated-account confirmation) stays bound; JOB-23 (JOB-25 for AutoLaris) moves them together. The
+    // step-up reference moves only with the envelope (`provider_account_guard`); the proof is still consumed above and the save audited.
+    const kept = sameAccount && row.keyFingerprint !== fingerprint;
+    const sealed = kept ? {} : { ...sealCredential(PURPOSE[provider], value, scope.storeId, row.id, SEAL_KIND[provider]), keyFingerprint: fingerprint, stepUpRef: input.proofId };
+    const set = { ...sealed, environment, status: "active" as const, keyHint: keyHint(value), lastCheckedAt: sql`now()` as unknown as Date, lastResult: "ready", revision: sql`revision + 1` as unknown as number, updatedAt: sql`now()` as unknown as Date };
     const [saved] = provider === "mengantar"
       ? await tx.update(SHIP).set({ ...set, ...(sameAccount ? {} : { pickupRegisteredAt: null }) }).where(and(eq(SHIP.storeId, scope.storeId), eq(SHIP.id, row.id))).returning(SHIP_COLUMNS)
       : await tx.update(PAY).set(set).where(and(eq(PAY.storeId, scope.storeId), eq(PAY.id, row.id))).returning(PAY_COLUMNS);
-    await auditAndNotify(tx, scope, provider, change, environment, fingerprint);
+    await auditAndNotify(tx, scope, provider, change, environment, kept ? row.keyFingerprint! : fingerprint);
     return view(provider, saved);
   }).catch((err: unknown) => {
     throw cutoverError(err);

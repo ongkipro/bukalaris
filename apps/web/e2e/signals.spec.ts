@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, test } from "./helpers";
+import { chooseDestination, evidence, expectCheckout, login, test } from "./helpers";
 
 // signals track (T-38, PR-20). The seller configures Meta + TikTok with fake ids; the buyer
 // funnel fires the browser pixels and the server leg with the SAME event ids. Every
@@ -117,7 +117,7 @@ test("seller configures Meta + TikTok; storefront → checkout → confirmation 
   await added;
   const initiated = page.waitForResponse((r) => r.url().endsWith("/api/signals") && r.status() === 204);
   await page.getByRole("link", { name: "Checkout" }).click();
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Ayu/ })).toBeVisible();
+  await expectCheckout(page, "Toko Ayu");
   await initiated;
   await chooseDestination(page);
   await page.getByLabel("Nama").fill("Budi Santoso");

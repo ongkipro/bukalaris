@@ -16,7 +16,7 @@ remain constraints for the final design.
 | Tables and metrics | Readable density, aligned monetary columns and tabular numerals; distinguish zero, missing data, loading and failure | **Decided (D-55 §3, §7):** 14 px cells, 40 px header in sentence case, tables up to 96rem wide; zero, failure and not-yet-available look different. Metric definitions stay per screen contract |
 | Tokens | Shared semantic canvas, surface, text, border, action, focus and status roles; seller theme tokens cannot leak into platform checkout | **Decided (D-55 §1–§4):** petrol `#0a6170` primary, roles and measured ratios in D-55 (`node scripts/token-contrast.mjs`), the system UI stack, 8 px radius; scoped to the admin shell, so the platform tokens never reach the storefront, landing pages or checkout. Owner approval of the look is open |
 | Forms and pickers | Labelled inputs, linked validation, pending-save feedback, image/library and internal-link selection when content editing needs them | Next.js and shadcn/ui selected; verify installed component APIs |
-| Storefront | Product/media hierarchy, readable prices and options, stable image space and clear purchase progression | Separate responsive and max-480px compositions, actual imagery and approved typography |
+| Storefront | Product/media hierarchy, readable prices and options, stable image space and clear purchase progression | Separate responsive and max-480px compositions, actual imagery and approved typography. **D-65 (2026-12-16):** the neutral buyer tokens pass WCAG (field boundary, focus, muted and error text measured by `scripts/token-contrast.mjs`); seller brand tokens are T-136 |
 | Motion | Feedback should explain state without delaying routine work; honor reduced-motion preferences | Any animation must justify its purpose; stagger, shimmer, blur and glow require a demonstrated benefit |
 
 Proposal: Keep the clean light operator direction already recorded here.
@@ -25,7 +25,9 @@ comparison, retaining the semantic contracts and existing two-theme boundary.
 Evidence boundary: the admin direction was rendered and compared on real
 screens (`docs/evidence/ui-visual/`, D-55); the owner's visual approval remains
 open. The public home and the identity pages wear the same values under
-`.brand-ui` (D-57, UI slice 2); storefront and checkout are a later slice.
+`.brand-ui` (D-57, UI slice 2). The buyer surfaces keep neutral values that now pass
+WCAG, and the store's name leads checkout and the order pages (D-65, UI slice 3a);
+seller brand tokens and the storefront composition are later (T-136).
 
 ## UI-1 — Platform and seller brand separation
 
@@ -160,7 +162,7 @@ question and authoritative data definition require it.
 ## UI-8 — Visual ownership and component inventory
 
 - Owner: Bukalaris design owner.
-- Status: Admin tokens and the shared shell implemented 2026-12-16 (D-55); storefront and checkout tokens unchanged and still open; owner visual approval open.
+- Status: Admin tokens and the shared shell implemented 2026-12-16 (D-55); the buyer-surface tokens raised to WCAG and the store-led buyer frame (D-65); seller brand tokens open (T-136); owner visual approval open for D-65.
 
 | Owner | Controls | Must not control |
 |---|---|---|

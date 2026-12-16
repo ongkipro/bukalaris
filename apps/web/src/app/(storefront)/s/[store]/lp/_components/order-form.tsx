@@ -83,7 +83,7 @@ export function OrderForm({
         </div>
         <Submit preview={preview} />
       </div>
-      <p className="lp-xs lp-muted">Alamat, kurir dan pembayaran diisi di halaman checkout Bukalaris. Harga dan stok dicek ulang oleh server.</p>
+      <p className="lp-xs lp-muted">Alamat, kurir dan pembayaran diisi di halaman checkout. Harga dan stok dihitung ulang saat pesanan dibuat.</p>
     </form>
   );
 }

@@ -2263,3 +2263,129 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
     - clean build;
     - e2e on 27 specs: 128 passed, 5 skipped, 2 failed. Both failures are `t44`, which needs the cover image that `content.spec.ts` uploads, and that spec was not in the subset;
     - `pnpm verify:docker`: exit 0.
+
+## T-134: saving the same provider key during a ring rotation keeps what names it (SEC-22, D-63; task/batch-2026-12-16-3, 2026-12-16)
+
+- **Finding (T-133 third review).** Between a key promotion and the JOB-23 run that moves a seller's key, the stored fingerprint is keyed by the old ring key. `saveProviderKey` compared it with one taken under the new first ring key, so the same key saved again looked like another account. The pickup registration was dropped, the T-115 dedicated-account check ran again, and the Webhook Secret stopped verifying, because it is bound to the fingerprint.
+- **Change** (`packages/db/src/payments/provider-accounts.ts`):
+  - `sameKey`: the same environment and either the same fingerprint or the stored key itself. `isStoredKey` opens the stored envelope and compares it in constant time.
+  - A stored key that does not open here is not the same key: its ring key is gone, its envelope does not open, or it was removed meanwhile. Any other failure, such as a database error, fails the save.
+  - The same key under an older ring key keeps its envelope, fingerprint and step-up reference, so nothing that names the fingerprint changes. JOB-23 (JOB-25 for AutoLaris) moves them together.
+  - The audit row names the fingerprint the account keeps. Both providers follow this rule.
+- **Review (separate agent): CHANGES NEEDED, 1 high, 3 low, 2 nits. Fixed:**
+  - High: the kept path still wrote `stepUpRef`. `provider_account_guard` moves the step-up reference only with the envelope, so the database refused every kept save, and the new test could not have passed. The reference now moves only with a new envelope; the proof is still consumed.
+  - Low: `isStoredKey` swallowed every error, so a passing database error saved the same key as another account. It now passes only the codes of a key that does not open (`NOT_OPENED`) and rethrows the rest.
+  - Low, test gaps, now covered:
+    - the skipped T-115 check (the account holds a foreign order during the save);
+    - the audit fingerprint;
+    - the readiness of another key (`dedicated`, `pickup_registered`);
+    - a stored key whose ring key is gone;
+    - the AutoLaris path;
+    - the database failure.
+  - Low and nit, docs:
+    - the T-134 branch name;
+    - the Done-when bullet amended to the implemented approach;
+    - the title now covers both providers;
+    - D-63 says the fingerprint decides first.
+- **Not changed (nit).** `isStoredKey` opens the old key on every replacement by a different key. One AES-GCM open per key change; skipping it when the envelope is under the first ring key would need the key id here.
+- **Mutations.** Seven, each failing a named test and then restored.
+  - SAMEFP, sameness by fingerprint alone: fails the shipping and AutoLaris same-key tests and the database-failure test.
+  - RESEAL, the kept path seals again: fails both same-key tests.
+  - ANYKEY, any stored key compares equal: fails the earlier-key binding test and the shipping same-key test.
+  - STEPREF, the kept path writes `stepUpRef`: fails both same-key tests.
+  - CATCHALL, every error swallowed: fails the database-failure test (`ok` instead of `57P01`).
+  - LENONLY, the length compared only: fails the same-length test (delta review).
+  - NOENV, `shipping_envelope_invalid` dropped from `NOT_OPENED`: fails the damaged-envelope test (delta review).
+- **Runs.** `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the 9 affected files: 138/138 (177 s); with the delta review's two tests, 140/140 (161 s).
+- **Delta review (separate agent): APPROVE WITH NOTES** (2 low, 2 nits), every first-review fix confirmed in the code.
+  - Low: no test compared two keys of the same length, so a comparison of the length only would have passed. New test inside the rotation window: "another key of the same length … is another account".
+  - Low: nothing tested the `*_envelope_invalid` entries of `NOT_OPENED`, on which D-63's recovery (enter the key again) now depends. New test: "a stored envelope that does not open is not the same key".
+  - Nits: this entry (added); the decrypt on every replacement by another key (kept, above).
+
+## T-135: UI slice 3a, buyer surfaces (D-65; task/ui-slice-3, 2026-12-16)
+
+- **Finding (measured).** On the storefront, checkout and the order page:
+  - the field boundary measured 1.26:1 and the focus ring 1.54:1 (3:1 needed);
+  - muted text on `--muted` measured 4.35:1, and error text on its tint 4.01:1 (4.5:1 needed).
+
+  The platform's name led a seller's checkout ("Bukalaris Checkout", "dicek ulang oleh server", "Transfer bank / e-wallet lewat Bukalaris Bayar"), and the confirmation and the order page had no frame of the store.
+- **Change.**
+  - Tokens: the buyer block of `globals.css` is written in hex, with four raised values (`--input`, `--ring`, `--muted-foreground`, `--destructive`). `scripts/token-contrast.mjs` checks 12 buyer pairs on the composited canvas and the error tint.
+  - Focus: `.buyer-ui` gives a 2 px ink focus outline and ink radios and checkboxes.
+  - Frame: `components/buyer-frame.tsx` puts the store's name first on checkout, the confirmation, the invalid hand-off page and `/o/`, with a quiet "Ditenagai Bukalaris" footer.
+  - Titles: each page's `generateMetadata` shares a cached lookup with the page, so the title follows the page's host rule (T-103).
+  - Words: "Bayar online" with the channels' own names, and "dihitung ulang".
+  - Courier prices take their own row below 640 px.
+  - Details in D-65 and the T-135 entry.
+- **Review (separate agent): CHANGES NEEDED.** 2 high, 1 medium, 3 low, 5 nits, all fixed but one nit.
+  - High: two specs expected the old words and values.
+  - Medium: on the hosted checkout host the store link led to a 404. `checkoutCart` now returns the channel's registered return for a hand-off cart; on that host without a channel it returns nothing, so the name is plain text. Asserted in `host-mode-two-root`.
+  - Low: title asserts that also passed on an empty title are now exact; the nav clipped the focus outline; the entry was marked Done before a run.
+  - Nits fixed: the ellipsis on a long name, a second focus ring on the product page, the leftover "server" and "Bukalaris" words, a misplaced JSDoc.
+  - Left: the inactive-store branch, where the name has no link because an inactive store serves no storefront.
+- **Mutation (the contrast script).** Putting back each old value fails the script:
+  - `--input` 1.26/1.22/1.16;
+  - `--ring` 2.58/2.50;
+  - `--muted-foreground` 4.35;
+  - `--destructive` on its tint 4.01.
+
+  With the new values restored, the script exits 0.
+- **Runs.**
+  - Static checks: `pnpm typecheck`, `pnpm lint` and `pnpm map:check` exit 0.
+  - `heavy-run --lock bukalaris-env`, clean build. The 14 buyer and shell specs on desktop and mobile-320: 85 passed, 1 skipped. Host-mode: 28 passed.
+  - The run before the review fixes: 81 passed, 4 failed (the two specs, on both projects).
+- **Evidence.** `docs/evidence/ui-visual/ui3-*-{320,1440}-{before,after}.png` show checkout, the confirmation and the order page.
+- **Visual acceptance.** UNVERIFIED. The builder looked at the renders, but the owner has not given a verdict.
+
+## T-137: buyer mails state the COD fee of an own-account COD order (C-P9, docs audit P5; task/p5-buyer-mail-money, 2026-12-16)
+
+- **Finding.** On a store on its own accounts whose buyer bears the COD fee, the order page shows "Biaya COD" and "Dibayar ke kurir". The order mails showed only the total, so the mail understated what the courier collects at the door. T-107 listed this as open.
+- **Change.**
+  - `loadOrder` (`ops/jobs/notify.ts`) reads a COD order's bill through `orderBill` (`seller/commerce/checkout.ts`), which the confirmation page already uses. The import is dynamic, because `checkout.ts` imports `notify.ts`.
+  - `renderMail` adds the two rows under the total, in text and HTML (escaped), to the buyer's and the seller's mails of every event but a cancellation, because a cancelled order is not collected.
+  - A seller-borne fee, a prepaid order and a platform-held order add nothing. A platform-held row has no bearer and no expected COD fee (`order_financials_money_mode_chk`), so no money-mode check is needed.
+- **Split off.** A mail when the seller records a refund needs a migration, because `order_notification` allows four events and holds one row per order, event and recipient: **T-138** (open).
+- **Mutations.** Six, each failing the C-P9 test and then restored.
+  - BEARER: `orderBill` counts the fee whatever the bearer.
+  - ZERO: `cod` is set even when there is no fee.
+  - NOTEXT and NOHTML: the rows are left out of one format.
+  - CANCELROWS: the rows stay on a cancellation.
+  - CREATEDONLY: the rows appear on the created mail only.
+  - A seventh, MODE (no money-mode check), passed in the first round. The check was redundant under the constraint, so it was removed.
+- **Runs.** `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the 7 affected files:
+  - the first run failed the new test, because the shared `buyer()` fixture gives no e-mail and only the seller's mail was sent; every order of the test now gives one;
+  - then 83/83 (100 s);
+  - 83/83 after the mode check was removed;
+  - 83/83 (90 s) after the review fixes.
+- **Review (separate agent): APPROVE WITH NOTES** (3 low, 4 nits). The amounts match the order page, the confirmation and the courier amount. The dynamic import cannot fail in the worker or the app.
+  - Low, fixed: the bill rule had a third copy. `orderBill` is now reused, and the new helper is dropped.
+  - Low, fixed: only the created mail was tested. The confirmed, shipped and cancelled mails are now tested too.
+  - Low, fixed: the cancelled mail said "Dibayar ke kurir". Its rows are now left out. The order page still shows them for a cancelled order, which is an owner copy call.
+  - Nits, fixed: the T-107 open clause, the track report line, the requirement order, and this entry.
+  - Nit, left: the test filters mails by their text, as `notify.test.ts` does.
+
+## T-52 follow-up: a variant edit takes its product first (D-64; task/variant-lock-order, 2026-12-16)
+
+- **Finding (recorded in D-64 as pre-existing).** `updateVariant` locked its variant for update and then the product, shared. A kind change (`updateProduct`) locks the product and then its variants. So a variant edit and a kind change of one product made at the same moment could deadlock, and PostgreSQL aborted one of them with 40P01; the seller saw an error and had to save again.
+- **Change** (`packages/db/src/seller/commerce/catalog.ts`). `updateVariant` reads the variant's product id without a lock, takes the product shared, then the variant for update, which is the order's own sequence. A variant never moves to another product. D-64's writer list, its "why there is no cycle" and its open note are updated.
+- **Test** (`packages/db/test/t52-race.test.ts`). A transaction holds the product for update, as a kind change does before it locks the variants. The variant edit must wait at the product while holding nothing. The held transaction then locks the variants, and both must commit.
+- **Mutation.** With the old order put back (OLDORDER), the test fails: `['ok', '40P01']`, the variant edit aborted as a deadlock. Restored afterwards.
+- **Runs.**
+  - `pnpm --filter @bukalaris/db typecheck`: exit 0.
+  - `heavy-run --lock bukalaris-vitest`, the 9 affected files: 153/153 (169 s).
+  - `t52-race` again, after the assertion was changed to name the abort code: 17/17 (37 s).
+
+## Review of the variant lock-order follow-up (task/variant-lock-order, 2026-12-16)
+
+- **Verdict.** A separate agent reviewed it: APPROVE WITH NOTES (3 low, 2 nits). It found no new cycle and no new unbounded wait: while the variant edit waits at its variant it holds only the product, shared, and every exclusive product locker takes the product first through `lockProduct`, holding no variant.
+- **Fixed.**
+  - The T-52 track report gains row 17 (OLDORDER) and marks the old item fixed.
+  - The run adds the two other callers of `updateVariant`, `tenant-isolation` and `shipping`.
+  - The new test rejects at once when the held transaction's first lock fails. Its `finally` waits for both transactions, so a failure cannot leak them into the next test.
+  - The variant lock also matches the product id read before it, so the rule that a variant never moves to another product checks itself.
+  - D-64 now records that a `lockProduct` save can also wait for a variant edit that holds the product shared while it waits for its variant. That wait is bounded.
+  - The renamed archive test's title describes the effect now tested: the edit commits while the order is paused.
+- **Runs.**
+  - `pnpm --filter @bukalaris/db typecheck`: exit 0.
+  - `heavy-run --lock bukalaris-vitest`, the 11 affected files: 175/175 (160 s).
+  - OLDORDER again fails the new test with `['ok', '40P01']`.

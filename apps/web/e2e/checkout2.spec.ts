@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { chooseDestination, evidence, testPhone, login, test } from "./helpers";
+import { chooseDestination, evidence, expectCheckout, login, testPhone, test } from "./helpers";
 
 // checkout2 track (T-34 phase 2, T-35, T-30). The e2e server has no MENGANTAR_* env,
 // so every quote comes from the fake adapter: no network call leaves the test.
@@ -23,7 +23,7 @@ async function cartWithKaos(page: Page) {
   await page.goto("/s/toko-a/products/kaos-katun-basic");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Ayu/ })).toBeVisible();
+  await expectCheckout(page, "Toko Ayu");
 }
 
 test("checkout quotes couriers per destination area; COD gating and the server re-quote hold", async ({ page }, info) => {
@@ -69,7 +69,7 @@ test("a store without a pickup area cannot be checked out; an area without COD h
   await page.getByRole("link", { name: /Kopi Arabika/ }).click();
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Bima/ })).toBeVisible();
+  await expectCheckout(page, "Toko Bima");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("belum mengatur area pickup");
   await expect(page.getByLabel(/Cari kelurahan/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Buat pesanan" })).toHaveCount(0);
@@ -80,7 +80,7 @@ test("a store without a pickup area cannot be checked out; an area without COD h
   await chooseDestination(page, "wamena", /^Pilih Wamena/);
   await expect(courierRadios(page)).toHaveCount(2);
   await expect(page.getByRole("radio", { name: /Bayar di tempat/ })).toHaveCount(0);
-  await expect(page.getByRole("radio", { name: /Transfer bank/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^Bayar online/ })).toBeChecked();
   await expect(page.getByText("COD tidak tersedia untuk area ini.")).toBeVisible();
   await evidence(page, info, "64-checkout-no-cod-area");
 });

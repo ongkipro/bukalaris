@@ -1081,7 +1081,7 @@ Ceiling:
 - A value that does not open stays as it is and is tried again each hour: each run spends one transaction on it and logs it. For a token, the delivery fails with "Token tersimpan tidak terbaca" and the seller enters the token again (SC-23). A Mengantar key is entered again on SC-32, a Webhook Secret on SC-34.
 - A key the server lacks is tried on every attempt for every row that names it, one transaction and one warn line per row: the job system retries the failed job with backoff (from 5 s, doubling to 15 minutes, ten attempts, about 40 minutes), and the next hourly run starts again, until the key is back (the offline backup keeps it) or the seller enters the value again. Skipping, within a run, the rows of a key already found missing would save that work; not done here.
 - Wrong key bytes under a listed key id are not a missing key: every value under that id is skipped as unreadable each hour, and the job succeeds. Many skips under one key id in one run point to the key, not to the sellers' values; DEPLOY-COOLIFY and the RUNBOOK say to compare it with the offline backup before any seller is asked to enter a value again. The warn line names the store and the code, not the key id: the key id is in the rows (`store_shipping_account.key_id`, `store_shipping_sync.webhook_key_id`, `store_payment_account.key_id`, the `v2.<key id>.` prefix of `signal_destination.token_ciphertext`). A check value sealed per key id would catch it at boot; not done here.
-- The fingerprint is keyed by the ring key, so every rotation rewrites what names it. A stable per-purpose fingerprint key would remove that coupling; not done here. Until JOB-23 has moved a seller's key, `saveProviderKey` compares a fingerprint taken under the new key with the stored one. A seller who saves the same key again in that window passes the pickup registration and the dedicated-account confirmation again, and the Webhook Secret stops verifying until it is set again (T-104 behaviour, unchanged; T-134 decides on the key itself).
+- The fingerprint is keyed by the ring key, so every rotation rewrites what names it. A stable per-purpose fingerprint key would remove that coupling; not done here. Until JOB-23 has moved a seller's key, `saveProviderKey` compares a fingerprint taken under the new key with the stored one. Since T-134 a seller who saves the same key again in that window keeps the stored envelope and fingerprint, so the pickup registration, the dedicated-account confirmation and the Webhook Secret stay bound, and JOB-23 moves them together. The fingerprint decides first; when it differs, the stored key is opened and compared in constant time. A stored key that does not open here (its ring key is gone, or its envelope does not open) is not the same key, and saving it again starts over as before; a database failure while it is opened fails the save instead. AutoLaris keys follow the same rule, and JOB-25 moves them.
 - The pickup registration time put back comes from a JavaScript `Date`, so it loses its sub-millisecond digits. Nothing compares it.
 - The legacy `v1` path (the `legacy` branch of `openToken`, `INTEGRATION_TOKEN_KEY` in the boot guard) stays until every deployed database has no `v1.` token (the RUNBOOK check). Nothing is deployed yet, so no deployed database holds one; the path exists for development databases and for the documented migration.
 - `webhook_sealed_at` keeps the time the seller set the secret. An account's `sealed_at` changes on re-seal, as before.
@@ -1114,13 +1114,13 @@ Deadlock review (the lock order):
   - Product edit (`updateProduct`): the product for update. On a kind change, then its variants. The update fires `affiliate_product_touch`, which updates its offer.
   - Feed attributes (`updateProductFeedAttributes`): the product for update only.
   - Digital access content (`addAccessLink`, `reorderAccessLink`, `removeAccessLink`, `saveAccessNote`): the product for update, first; `product_access_guard` locks it again inside its trigger, which then waits for nothing.
-  - Variant edit (`updateVariant`): the variant for update, then the product shared. A price change then updates the offer, which waits, with no bound, for orders that hold that offer shared (step 7).
+  - Variant edit (`updateVariant`): the product shared, then the variant for update. A price change then updates the offer, which waits, with no bound, for orders that hold that offer shared (step 7).
   - `addVariant` and `duplicateProduct`: the product shared, which never waits for an order. A new variant then fires `affiliate_variant_insert_touch`, which updates the product's offer and so waits like a price change.
   - Offer writers: the offer. Creating an offer also locks the seller policy for update. Creating an offer, a media row or a flash-sale item key-share-locks the product through its foreign key, which does not conflict with the order's shared lock. Every media write fires `affiliate_media_touch`, which updates the offer and waits like a price change.
   - The stock job (`affiliate.offer.stock`, JOB-20): the offer, after the order committed.
 - Why there is no cycle:
   - Each writer that locks a product exclusively locks it first. Either it waits for the order at the product, or it holds the product before the order reaches it. In that second case the order holds only the store row, shared, which no product writer needs exclusively.
-  - The variant edit takes the product shared, which does not conflict with the order's shared lock.
+  - The variant edit takes the product shared, which does not conflict with the order's shared lock. It takes the product before its variant, so a kind change, which holds the product and then locks its variants, either waits for the edit or makes it wait, never both.
   - PostgreSQL grants a shared lock on a row that only shared locks hold without queuing it behind a waiting exclusive request. So an archive that waits for the order does not chain a variant edit behind it.
   - The tests show this rather than assume it. One also pins the strength: a bare `UPDATE` of the product, with no lock taken first, waits for the order, which a key-share lock would not make it do.
 - The rejected alternative: the product lock inside `affiliate_line_rate`.
@@ -1138,10 +1138,59 @@ Why:
 
 Ceiling:
 - A product save made while an order for that product is in flight waits up to 5 s, then answers `busy`; during a flash sale the seller may need to save again after the burst. Accepted: the save is interactive, and the order must not wait for it.
-- `updateVariant` locks its variant before the product, and a kind change locks the product before its variants, so two saves of one product made at the same moment can deadlock; PostgreSQL then aborts one and the seller saves again. No order is involved, and this predates D-64; not changed here.
+- Until the follow-up of 2026-12-16 (`task/variant-lock-order`), `updateVariant` locked its variant before the product, so a variant edit and a kind change of one product made at the same moment could deadlock (PostgreSQL aborted one). It now takes the product first, shared, as the order does; a test holds a kind change between its product and variant locks.
+- Since then a variant edit holds the product shared while it waits for its variant (behind `adjustStock`, or a cart add's key-share lock on the variant), so a `lockProduct` save in that moment waits for it too; the 5 s bound covers that wait like any other.
 - Writes that touch a product's affiliate offer wait, with no bound, for orders that hold that offer shared: a new variant, a price edit and every media write (`affiliate_product_touch`, migration 0016). This predates D-64 and forms no cycle with the order; the second review traced it. During a flash sale on a product with an affiliate offer such a save can wait for as long as the orders keep coming. Not changed here.
 - A future writer that locks a variant or an offer exclusively and then the product exclusively would close a cycle with the order. Any new product writer must lock the product first. This file and the `cartLines` comment state the rule. A test scans the TypeScript sources and the migrations for the forms a product lock or write takes: Drizzle selects of `product` locked `for update` (`select`, `selectDistinct`, `selectDistinctOn`), updates and deletes of the product tables, an upsert into `product`, raw SQL that updates, deletes or locks `product` (with or without its schema, or as `${product}`), and SQL functions that do (any header case, quoted or unqualified names, every dollar-quote tag). A new one fails it until its place in this lock order is decided. The scan is textual: a form it does not know, or a `lockProduct` call in a branch, passes it, so a new product writer still needs this review.
 - `lockProduct` covers the lock statement only and puts the transaction's own `statement_timeout` back after it (a role or session may set one). SQLSTATE 57014 is also the code of a query an operator cancels (`pg_cancel_backend`); the seller then reads it as busy and saves again. Accepted.
 - The programme bounds (`affiliate_policy.min_rate_bps`, `max_rate_bps`) are not locked by the order. A runtime writer of them must take the eligibility lock of every store first, or accept failed orders.
 
 Revisit when: a product writer locks its variants or its offer before the product, a product writer is added outside `lockProduct`, or the programme bounds get a runtime writer.
+
+## D-65 — Buyer surfaces: neutral tokens that pass WCAG; the store's name leads checkout and the order pages (2026-12-16, UI-1, UI-3, UI-8, UI-9, UI-10, UI slice 3a, design decisions)
+
+Decision:
+1. **Tokens.** The buyer surfaces keep the neutral values of `:root, .storefront-tokens`: the storefront, landing pages, checkout with its confirmation, and the signed order-status page. A seller's brand is not a platform colour, and D-55 and D-57 keep the petrol values off these pages. The values that measured below WCAG are raised; nothing else changes. `node scripts/token-contrast.mjs` now checks the buyer block as well.
+
+   | Role | Was | Now | Measured now |
+   |---|---|---|---|
+   | Control boundary `--input` | `#e5e5e5`, 1.26:1 on white | `#858585` | 3.69 white, 3.57 checkout canvas, 3.38 `--muted` |
+   | Focus `--ring` | `#a1a1a1` at 50 % (1.54:1) | `#171717`, a 2 px outline | 17.93 white, 17.32 canvas |
+   | Muted text `--muted-foreground` | `#737373`, 4.35:1 on `--muted` | `#666666` | 5.74 white, 5.55 canvas, 5.27 `--muted` |
+   | Error `--destructive` | `#e7000b`, 4.01:1 on its 10 % tint | `#c10007` | 6.42 white, 5.35 tint |
+
+   The block is written in hex instead of oklch, with the same colours as before, so the script can measure it; the old ratios above are the script's, on those hex values. Each old value, put back once, makes the script exit 1.
+2. **Focus and choices.** The 2 px outline of D-55 §6 also applies under `.buyer-ui`, in ink. `.buyer-ui` is set on the storefront shell and on the buyer frame. Radios and checkboxes use the ink action colour (`accent-color`) instead of the browser's blue. Landing pages keep their own accent focus (`lp.css`).
+3. **Frame.** `BuyerFrame` (`components/buyer-frame.tsx`) puts the store's name in the top bar; a long name ends in an ellipsis. "Ditenagai Bukalaris" is a quiet footer line, as in the storefront footer.
+   - In checkout and its confirmation the name is the way back. A cart handed off by a channel (PR-16) returns to the channel's registered return, as the confirmation's "Kembali ke toko" already did. Otherwise it returns to the store's own host or its `/s/<slug>` path.
+   - The hosted checkout host serves no storefront, so there, without a channel, the name is plain text and the empty cart offers no "Kembali ke toko".
+   - On the order-status page the name is plain text, because that page offers no navigation (T-36).
+   - It replaces the bar "Bukalaris Checkout · Harga dan stok dicek ulang oleh server" and the bar "Bukalaris · Status pesanan".
+   - A page without a store has no top bar: an unavailable store, an invalid hand-off, an invalid order link.
+   - The checkout heading is "Checkout", because the bar already names the store. The order-status page drops the store-name line above its heading.
+4. **Titles.** The browser tab names the store, not the platform: "Checkout — Toko Ayu", "Pesanan diterima — Toko Ayu", "Pesanan #15 — Toko Ayu". The storefront pages have done this since PR #62.
+   - The title follows the same host rule as the page (T-103): another store's link on a store host is a 404, and its title names no store.
+   - `checkoutCart` and the two order lookups are cached per request, so the title costs no extra query.
+5. **Words.**
+   - Buyer screens name payment channels by their own names (doc 11). The online option now reads "Bayar online", with its channels listed under it.
+   - It no longer says "lewat Bukalaris Bayar (simulasi, tanpa transaksi nyata)". That text was hard-coded in the page, so a checkout on a live provider would also have claimed a simulation. The fake adapter's channel names carry "(simulasi)" themselves, so the local and e2e builds still say so.
+   - Legacy `platform_held` stores get the same label. The white-label line of doc 17 (buyer screens show `Bukalaris Bayar` rather than a provider brand) belongs to that legacy path; doc 11 and D-27 replaced it for `seller_owned` stores, yet the page showed it to every store. "Bayar online" names no provider brand either.
+   - "dicek ulang oleh server" becomes "dihitung ulang" in checkout and on the landing-page order form, which also stops calling it "halaman checkout Bukalaris". The voucher help says "voucher dicek ulang" instead of "server memeriksa ulang".
+   - The invalid hand-off page's title no longer ends in "— Bukalaris".
+   - With no online channel, the option says why in its own line; the separate note under the list is gone.
+6. **Courier choice below 640 px.** A courier's prices take their own row under its name instead of a narrow right column. At 320 px the right column had wrapped a courier name onto three lines.
+
+Why:
+- **WCAG.** The pages every buyer uses failed it; D-55 had fixed the same pairs on the admin pages only:
+  - 1.4.11 for field boundaries and the focus indicator;
+  - 1.4.3 for muted text on `--muted` and error text on its tint.
+- **White label (UI-1, UI-10).** Approved store identity may identify the seller on the platform's checkout. Instead the platform's name led a seller's checkout, its confirmation, the order page and every one of their tab titles.
+- **Doc 11.** Buyer screens show the payment channel by its own name.
+
+Ceiling:
+- Seller brand tokens are not built: the logo and the colours within contrast limits that UI-1 gives the seller. The storefront still has no colour of the seller's. Landing pages already offer a curated accent palette (`lp.css`); reusing it for the storefront is T-136.
+- The composition of the storefront pages (home, product, cart) is unchanged apart from these tokens.
+- The order-status page links back to no store (T-36).
+- The landing-page accent focus (`lp.css`) was not measured here.
+
+Revisit when: the storefront gets seller brand tokens (T-136), a buyer dark theme is designed, or the owner replaces the look.
