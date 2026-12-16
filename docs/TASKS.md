@@ -1968,3 +1968,17 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: one of the two is true, and the choice is recorded in `docs/DECISIONS.md`.
   - The auth route strips `trustDevice`. A test shows that a verify request carrying it sets no trust cookie.
   - The owner keeps the flag for sellers and affiliates. Operators then get a clear message instead of the loop.
+
+### T-130 — Keep the T82 refusal of repeated cookies working on Next 16.5
+- Status: Done 2026-12-16 in `task/deps-minor-2026-12-16` (PR #71), before the Next 16.5.1 upgrade could merge. Found by CI run 49630156553.
+- Primary requirement: PR-15 (T-82)
+- Risk Level: R2
+- Allowed Paths: `apps/web/src/proxy.ts`, `apps/web/src/lib/host-header.ts`, `apps/web/src/lib/auth-csrf.ts`, the E2E specs, `docs/DECISIONS.md`
+- Finding: on Next 16.5.1 a server action that carried two identical copies of the session cookie changed the product (T82, `auth-csrf.spec.ts:53`).
+  - Route handlers still refused, so only the cookie header that pages and actions read had lost the repeated name.
+  - Bisect: Playwright 1.63 and 1.66 both fail on Next 16.5.1; Next 16.4.5, with every other upgrade, passes.
+- Done when: T82 passes on Next 16.5.1. Removing the proxy's marking makes it fail.
+- Outcome 2026-12-16 (D-58):
+  - The proxy passes the repeated cookie names from the raw header in `x-bl-duplicate-cookies` and always overwrites that header.
+  - `duplicatedCookie` checks that list as well as the header it reads.
+  - Mutation and runs are in BUILD-LOG.

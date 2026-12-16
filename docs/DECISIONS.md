@@ -6,23 +6,23 @@ including deliberate ceilings. Newest last.
 
 ## D-1 — M1 stack and pinned versions (2026-10-06, T-1)
 
-Decision: pnpm workspace (`pnpm@11.22.0`), Node 24 (engines `>=20.9.0`, Next 16
+Decision: pnpm workspace (`pnpm@11.22.0`), Node 24 (engines `>=22` since 2026-12-16, `cn` 0.5 requires it; was `>=20.9.0`, Next 16
 minimum). Exact pins, checked against the npm registry on 2026-10-06:
 
 | Package | Version | Note |
 |---|---|---|
-| next / eslint-config-next | 16.4.5 | App Router, Turbopack default, `proxy.ts` replaces middleware. Security bump from 16.3.8 on 2026-11-05 (T-96: GHSA critical RCE in Image Optimization/`use cache`, high Server Actions DoS; vulnerable >=16.0.0 <=16.4.0) |
-| react / react-dom | 19.2.8 | Version paired by `create-next-app@16.3.8` |
+| next / eslint-config-next | 16.5.1 | App Router, Turbopack default, `proxy.ts` replaces middleware. Security bump from 16.3.8 on 2026-11-05 (T-96: GHSA critical RCE in Image Optimization/`use cache`, high Server Actions DoS; vulnerable >=16.0.0 <=16.4.0). Bumped 2026-12-16 (minor/patch, no advisory). |
+| react / react-dom | 19.3.1 | Version paired by `create-next-app@16.3.8`. Bumped 2026-12-16 (minor/patch, no advisory). |
 | typescript | 6.0.3 | 7.x (native) only exposes an `unstable/*` API; typescript-eslint 8.71 supports `<6.1` |
 | eslint | 9.39.5 | eslint-config-next plugins not yet verified on ESLint 10 |
-| tailwindcss / @tailwindcss/postcss | 4.3.3 | |
-| shadcn (+ @base-ui/react 1.8.0, cn 0.4.0) | 4.21.1 | `base-nova` style from `shadcn init -d` |
-| drizzle-orm / drizzle-kit | 0.45.3 / 0.31.11 | Stable lines; 1.0 is still RC |
+| tailwindcss / @tailwindcss/postcss | 4.3.5 | Bumped 2026-12-16 (minor/patch, no advisory). |
+| shadcn (+ @base-ui/react 1.9.0, cn 0.5.2) | 4.24.1 | `base-nova` style from `shadcn init -d`. Bumped 2026-12-16 (minor/patch, no advisory). |
+| drizzle-orm / drizzle-kit | 0.45.4 / 0.31.11 | Stable lines; 1.0 is still RC. Bumped 2026-12-16 (minor/patch, no advisory). |
 | postgres (postgres.js) | 3.4.9 | Pure JS driver, no native build |
 | better-auth | 1.7.30 | See ADR-0004. Security bump from 1.7.7 on 2026-12-16: eight vendor advisories of 2026-11-03, fixed in 1.7.16; none applies to this configuration (no cookie cache, secondary storage, change-email, admin, organization, passkey or OAuth); HTTP endpoint set unchanged (126) |
 | zod | 4.6.7 | Security bump from 4.6.5 on 2026-11-05 (T-96: high, memory exhaustion on oversized constrained collections, fixed in 4.6.6) |
-| vitest | 5.0.3 | |
-| @playwright/test | 1.63.0 | |
+| vitest | 5.1.2 | Bumped 2026-12-16 (minor/patch, no advisory). |
+| @playwright/test | 1.66.0 | Bumped 2026-12-16 (minor/patch, no advisory). |
 | PostgreSQL (compose) | 17-alpine | Local dev; host port 5442 |
 
 Telemetry is disabled for Next (`NEXT_TELEMETRY_DISABLED=1` in scripts and
@@ -894,3 +894,13 @@ D-56 is taken by PR #67.
    - No numbers, prices, testimonials, other logos, images or gradient. It is still not a marketing site (D-2).
 
 Revisit when: the owner replaces the look (the owner approved it on 2026-12-16, together with D-55), a logo is drawn, a marketing site is planned (D-2), or self-service sign-up opens (the home then needs a second way in).
+
+## D-58 — The proxy reports repeated cookie names; pages and actions can no longer see them (2026-12-16)
+
+Decision: `src/proxy.ts` reads the raw `cookie` header and passes the names that occur more than once in `x-bl-duplicate-cookies`. The proxy always overwrites that header. The T82 checks in `lib/auth-csrf.ts` treat a session, pending-MFA or cart cookie as ambiguous if it is in that list or repeated in the header they read.
+
+Why: on Next 16.5.1 the `cookie` header that pages and server actions read from `headers()` no longer repeats a name. A server action with two copies of the session cookie was accepted; T82 caught it in CI (T-130).
+- Route handlers still receive the raw header.
+- The change came with 16.5.0; most likely it is vercel/next.js#100333 ("Pass request headers explicitly into App request stores"). That pull request also lets cookies set by the proxy override request cookies, and our proxy sets the request-id cookie on most responses.
+
+Ceiling: the list exists only for requests that pass the proxy. Its matcher skips only `_next/static`, `_next/image` and `favicon.ico`, none of which reach these checks. A forged header can only add names, so it can only refuse the forger's own request.

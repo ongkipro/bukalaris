@@ -8,10 +8,14 @@ import { withError } from "./errors";
 import { cache } from "react";
 import { authForHost, surfaceSecret } from "./auth";
 import { createCsrfToken, csrfFormToken, validCsrfOrigin, validCsrfToken, type CsrfBinding } from "./auth-csrf-token.mts";
+import { DUPLICATE_COOKIES_HEADER, duplicateCookieNames } from "./host-header";
 import { cartCookie } from "./storefront";
 
 const refuse = () => new DomainError("csrf", "Sesi formulir berubah. Muat ulang halaman, lalu coba lagi.");
-const duplicatedCookie = (raw: string, name: string) => raw.split(";").filter((part) => part.split("=", 1)[0]?.trim() === name).length > 1;
+// T82: a repeated session or cart cookie is ambiguous. The proxy's list covers pages and actions, where Next 16.5 has
+// already merged repeated names (T-130); the raw header covers requests whose headers arrive as sent.
+const duplicatedCookie = (h: Headers, name: string) =>
+  duplicateCookieNames(h.get("cookie") ?? "").includes(name) || (h.get(DUPLICATE_COOKIES_HEADER) ?? "").split(",").includes(name);
 
 /** Read-only session resolution; never refresh a session merely to issue/check a token. */
 export async function portalCsrfContext(h: Headers) {
@@ -21,7 +25,7 @@ export async function portalCsrfContext(h: Headers) {
   const pendingName = createCookieGetter(auth.options)("two_factor").name;
   const names = [getCookies(auth.options).sessionToken.name, pendingName];
   const raw = h.get("cookie") ?? "";
-  const ambiguous = names.some((name) => duplicatedCookie(raw, name));
+  const ambiguous = names.some((name) => duplicatedCookie(h, name));
   const secret = surfaceSecret(surface, process.env) ?? "";
   if (ambiguous) return { surface, origin, secret, binding: null, ambiguous };
   const current = await auth.api.getSession({ headers: h, query: { disableCookieCache: true, disableRefresh: true } });
@@ -71,7 +75,7 @@ async function cartCsrfContext(scope: StorefrontScope) {
   } else throw refuse();
   // Configuration, never Origin/forwarded headers, selects the MAC audience. Next may render a redirect through its internal loopback host.
   const hostMatches = new URL(origin).host.toLowerCase() === host?.trim().toLowerCase();
-  if (duplicatedCookie(h.get("cookie") ?? "", cartCookie(scope.storeId))) throw refuse();
+  if (duplicatedCookie(h, cartCookie(scope.storeId))) throw refuse();
   const id = (await cookies()).get(cartCookie(scope.storeId))?.value;
   const binding: CsrfBinding = { kind: "cart", surface: surface.kind, origin, storeId: scope.storeId, id: id && await ownsOpenCart(scope, id) ? id : null };
   return { binding, secret: process.env.BETTER_AUTH_SECRET ?? "", hostMatches, cartId: id };

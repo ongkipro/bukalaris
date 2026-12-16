@@ -20,7 +20,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "drizzle-orm": "0.45.3",
+    "drizzle-orm": "0.45.4",
     "postgres": "3.4.9",
     "zod": "4.6.7"
   },
@@ -30,6 +30,6 @@
     "drizzle-kit": "0.31.11",
     "sharp": "0.35.5",
     "typescript": "6.0.3",
-    "vitest": "5.0.3"
+    "vitest": "5.1.2"
   }
 }

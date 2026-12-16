@@ -1737,6 +1737,32 @@ Left unchanged:
     - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
     - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
 
+## Minor and patch dependency upgrades (task/deps-minor-2026-12-16, 2026-12-16)
+
+- Versions (exact pins, old to new): next and eslint-config-next 16.4.5 to 16.5.1; react and react-dom 19.2.8 to 19.3.1; @types/react 19.2.18 to 19.3.4; @types/react-dom 19.2.7 to 19.3.0; @base-ui/react 1.8.0 to 1.9.0; lucide-react 1.52.0 to 1.91.0; tailwindcss and @tailwindcss/postcss 4.3.3 to 4.3.5; drizzle-orm 0.45.3 to 0.45.4; vitest 5.0.3 to 5.1.2; @playwright/test 1.63.0 to 1.66.0; cn 0.4.0 to 0.5.2; shadcn 4.21.1 to 4.24.1. Untouched: better-auth (PR #68), TypeScript 7, ESLint 10, @types/node 26, postgres 4, `overrides` in pnpm-workspace.yaml.
+- Read: bundled Next docs (`node_modules/next/dist/docs`, upgrading/version-16.md and the 16.5 changelog rows). 16.5 removes `experimental.lockDistDir` (we do not set it) and adds `router.prefetch` kinds, `Link` prefetch values and Turbopack options (all additive). Our scripts use `eslint` and `next build/dev/start/typegen`, not `next lint` or `--no-lint`; `next.config.ts` and `src/proxy.ts` use nothing removed. No code or config change was needed.
+- cn 0.5.0 drops Node 20 (needs Node 22+). We import only `cn` (`import { cn } from "cn"`, `src/lib/utils.ts`), unchanged API; 0.5.1/0.5.2 are patches (tailwind-merge parity, type exports). Node is 24 in `.nvmrc` and the Dockerfile, but the root `engines.node` still says `>=20.9.0` (not changed here; follow-up if wanted).
+- @base-ui/react 1.9.0 release notes skimmed; used only in `components/ui/{button,badge,dialog,input}.tsx`. Relevant entries are bug fixes (Dialog nested/trigger association, Field/Input focus, native disabled); no breaking change for these.
+- Commands and results: `pnpm install` ok; `pnpm install --frozen-lockfile` ok (already up to date); `pnpm peers check` no peer dependency issues; playwright chromium installed. Then, under `heavy-run --lock bukalaris-env`: `pnpm -r typecheck` exit 0; `pnpm --filter @bukalaris/web lint` exit 0; `pnpm -s map:check` ok (120 route files, 143 rows); `pnpm -s migrations:check` ok (37 entries); `pnpm build` ok (Next.js 16.5.1 Turbopack); `packages/db` `pnpm vitest run` 99 files, 1796 tests passed; Playwright (`E2E_PORT=3360`, desktop and mobile-320, purchase/content/security-headers/theme-mobile/t4-storefront-pages/accounts) 47 passed, 1 skipped. `git checkout -- docs/evidence` run afterwards; no untracked PNG left.
+- Open issues: none from this change.
+- Follow-up in the same change: `cn` 0.5.2 declares `engines.node >=22`, so the root `engines.node` goes from `>=20.9.0` to `>=22`, and the matching AGENTS.md and D-1 lines change with it. Every runtime already uses Node 24 (`.nvmrc`, both Dockerfile stages, CI through `node-version-file`).
+
+## T-130: T82 refusal of repeated cookies under Next 16.5 (task/deps-minor-2026-12-16, 2026-12-16)
+
+- **The failure.** CI run 49630156553 on #71 was cancelled at 60 minutes after 19 E2E failures.
+  - The first was `[mobile-320] auth-csrf.spec.ts:53` (T82): a server action carrying two identical copies of the session cookie changed the product title.
+  - The other 18 failed only because the seeded product was no longer called "Kaos Katun Basic".
+- **Bisect.** One T82 run each, on the same tree:
+  - Playwright 1.66 and 1.63 both fail on Next 16.5.1.
+  - Next 16.4.5, with every other upgrade kept, passes (1 passed, 14.2 s).
+  - Route handlers kept refusing: csrf-token 403, sign-out refused. Only the header that pages and actions read had lost the repeated name.
+- **Fix (D-58).** The proxy passes the repeated names from the raw header in `x-bl-duplicate-cookies` and always overwrites it. `duplicatedCookie` in `lib/auth-csrf.ts` checks that list as well as the header it reads.
+- **Mutation.** The proxy line that sets the header was removed and the app rebuilt on Next 16.5.1. T82 failed: "identical: original seller mutation did not persist". The line was then restored and checked with `cmp`.
+- **Clean rebuild on Next 16.5.1.** `auth-csrf`, `purchase`, `channels` and `orders` on mobile-320 + desktop: 32 passed.
+- **Merge of main** (after #65 and #68): `BUILD-LOG.md` and `pnpm-lock.yaml` conflicted.
+  - The lockfile was regenerated from the merged manifests: the deps side kept, better-auth 1.7.30 from main.
+  - `pnpm install --frozen-lockfile` passes.
+
 ## UI slice 1: admin visual foundation and shared shell (task/ui-visual-foundation, 2026-12-16)
 
 - Decided: D-55 (direction A "Petrol" of three; palette roles with measured contrast; system UI stack; 8 px radius; widths; scope; shell; focus; overview hierarchy). `docs/10` baseline rows and UI-8 status updated; task T-127.

@@ -23,7 +23,7 @@ implementation evidence. Edit docs only inside this repository.
 
 ## Commands
 
-Requires Node >= 20.9 (24 used), pnpm (version pinned in `package.json`
+Requires Node >= 22 (24 used; `cn` 0.5 needs 22), pnpm (version pinned in `package.json`
 `packageManager`), Docker.
 
 ```bash
