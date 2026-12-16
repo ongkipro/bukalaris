@@ -1960,7 +1960,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - The enrolment e2e, run with the page's revoke request held back, sees the second device signed out.
 
 ### T-129 — Decide on the client `trustDevice` flag
-- Status: Open. Found by the independent review of the better-auth 1.7.30 upgrade (2026-12-16); 1.7.7 behaves the same.
+- Status: Done 2026-12-16 on `task/t129-no-trusted-devices`. The owner chose to remove trusted devices for everyone (D-59). Found by the independent review of the better-auth 1.7.30 upgrade; 1.7.7 behaves the same.
 - Primary requirement: AU-05, IAM-9
 - Risk Level: R2
 - Allowed Paths: `apps/web/src/lib/auth.ts`, `apps/web/src/app/api/auth/`, the identity pages, their tests, and `docs/DECISIONS.md`.
@@ -1969,6 +1969,12 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: one of the two is true, and the choice is recorded in `docs/DECISIONS.md`.
   - The auth route strips `trustDevice`. A test shows that a verify request carrying it sets no trust cookie.
   - The owner keeps the flag for sellers and affiliates. Operators then get a clear message instead of the loop.
+- Outcome 2026-12-16 (D-59):
+  - The `before` hook in `lib/auth.ts` refuses any request whose body asks for `trustDevice`, with 400 `TRUST_DEVICE_DISABLED`. It does so before the endpoint reads the code.
+  - Better Auth issues the trust cookie only when the verify body asks for it (`plugins/two-factor/verify-two-factor.mjs`), so no trust cookie can be created, and every sign-in of an account with MFA asks for a code.
+  - Our forms never sent the flag. Nothing is deployed, so no trust cookie exists to expire.
+  - Test: `e2e/t17.spec.ts` (a verify request with `trustDevice: true` gets 400 `TRUST_DEVICE_DISABLED`). Mutation: without the refusal it got 401.
+
 
 ### T-130 — Keep the T82 refusal of repeated cookies working on Next 16.5
 - Status: Done 2026-12-16 in `task/deps-minor-2026-12-16` (PR #71), before the Next 16.5.1 upgrade could merge. Found by CI run 49630156553.

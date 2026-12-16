@@ -904,3 +904,14 @@ Why: on Next 16.5.1 the `cookie` header that pages and server actions read from 
 - The change came with 16.5.0; most likely it is vercel/next.js#100333 ("Pass request headers explicitly into App request stores"). That pull request also lets cookies set by the proxy override request cookies, and our proxy sets the request-id cookie on most responses.
 
 Ceiling: the list exists only for requests that pass the proxy. Its matcher skips only `_next/static`, `_next/image` and `favicon.ico`, none of which reach these checks. A forged header can only add names, so it can only refuse the forger's own request.
+
+## D-59 — No trusted devices: every sign-in of an account with MFA asks for a code (2026-12-16, AU-05, IAM-9, T-129, owner decision)
+
+Decision (owner, 2026-12-16): the 30-day "trusted device" of Better Auth's two-factor plugin is off for every surface. The `before` hook in `lib/auth.ts` refuses a request whose body carries `trustDevice` with 400 `TRUST_DEVICE_DISABLED`.
+
+Why:
+- With the flag, sellers and affiliates skipped the code for 30 days on that browser.
+- Operators gained nothing from it: D-21 sends a session without a verified code back to `/login`, which only made a loop.
+- Our forms never sent it, so nobody loses a feature they used.
+
+Ceiling: the refusal reads the parsed body, so it covers `/two-factor/verify-totp`, `/verify-backup-code` and `/verify-otp` alike. If a later Better Auth version reads trust from somewhere else (a query or a header), the trust cookie would need its own guard. The upgrade notes are the place to check this.
