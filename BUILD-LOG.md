@@ -2492,3 +2492,24 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - `pnpm lint` and `pnpm typecheck`: exit 0, also after the branch moved onto T-138 and T-139.
   - The six suites that render images through sharp: 65/65.
   - A clean build, then `ui-shell`, `ui-public` and `t25-images` e2e on desktop: 16 passed.
+
+## T-141: a buyer mail recorded while a redaction runs leaves no address behind (SEC-19; task/t141-redaction-race, 2026-12-16)
+
+- **Finding (T-138 review, pre-existing).** The `order.notify` worker read the order and the buyer's address before it opened the transaction that records the notification. A redaction committing in between had already overwritten the order's notification rows. The worker then inserted a new row with the real address, and a later redaction skips an already redacted order, so the address stayed.
+- **Fix.** The handler opens its transaction first, takes `FOR SHARE` on the order row, and reads the order, the refund and the owner addresses through it. Every redaction path updates the order row before it overwrites notifications and mails, so:
+  - either the redaction commits first and the worker reads no buyer address;
+  - or the redaction waits for the worker's commit and then overwrites its row and mail.
+- **Test.** The T-141 test in `privacy.test.ts` runs the real seller redaction and the real handler:
+  - Another transaction holds the order's "created" buyer notification row, which pauses the redaction after its order update.
+  - The worker runs the "confirmed" job meanwhile.
+  - The hold is then released.
+
+  Result: no buyer row or mail of the order holds the address, and no buyer row exists for "confirmed". Lock waits are read from `pg_stat_activity` as the superuser, because the platform role cannot see the app role's wait.
+- **Mutations.** Two, each reproducing the leak ("no buyer address left behind") and then restored:
+  - OUTSIDE: reading before the transaction, as before;
+  - NOLOCK: reading inside it without `FOR SHARE`.
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint`: exit 0, also after the branch moved onto T-140.
+  - The T-138 set of 16 files: 226 passed. The new test first failed only in its lock-wait detector; after that fix, `privacy` and `notify` 20/20.
+  - The T-141 test five times in a row: 5/5.
+- **Open.** The separate agent's review is recorded with the follow-up commit.

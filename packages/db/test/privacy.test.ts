@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { and, eq, getTableColumns, getTableName, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
-import { runOnce } from "../src/ops/jobs/jobs.ts";
+import { getHandler, runOnce } from "../src/ops/jobs/jobs.ts";
+import { ORDER_NOTIFY } from "../src/ops/jobs/notify.ts";
+import { fakeProviders } from "../src/payments/providers.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
 import {
   BUYER_DATA_INVENTORY,
@@ -19,10 +21,10 @@ import {
   retentionDays,
 } from "../src/seller/commerce/privacy.ts";
 import * as schema from "../src/schema.ts";
-import { auditLog, mailOutbox, membership, order, orderLine, orderNotification, orderRedaction, orderSignalContext, signalEvent } from "../src/schema.ts";
+import { auditLog, job, mailOutbox, membership, order, orderLine, orderNotification, orderRedaction, orderSignalContext, signalEvent } from "../src/schema.ts";
 import { saveDestination } from "../src/storefront/signals.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
-import { buyer, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
+import { admin, buyer, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { deliver } from "./deliver.ts";
 
 // Buyer data export and redaction (T-43, SEC-19, PRIV-4). Every service call here runs as
@@ -212,6 +214,52 @@ describe("redaction (SEC-19)", () => {
     expect(await orderRow(id)).toEqual(snapshot);
     expect((await audits(s.storeId, "privacy.redact")).length).toBe(1);
     expect((await platform.select().from(orderRedaction).where(eq(orderRedaction.orderId, id))).length).toBe(1);
+  });
+
+  it("T-141: a buyer mail the worker sends while a redaction runs leaves no buyer address behind: the worker reads the order under a share lock", async () => {
+    const s = await makeStore("priv-race");
+    const id = await placed(s, { buyerEmail: EMAIL });
+    while ((await runOnce(platform, { workerId: "W" })).length > 0); // the "created" mails and their notification rows
+    await transitionOrder(s.owner, id, "confirm"); // leaves the "confirmed" jobs; not run yet
+    const [confirmed] = await platform.select().from(job).where(and(eq(job.kind, ORDER_NOTIFY), eq(job.key, `notify:${id}:confirmed:buyer`)));
+    expect(confirmed, "the buyer's confirmed-mail job").toBeDefined();
+    // As the superuser: another role's wait events are hidden from the platform role.
+    const waiting = async () => Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`))[0]!.n);
+    // Pause the redaction after it locked and scrubbed the order, just before it overwrites the buyer's notification rows: hold the "created" one.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let holding!: () => void;
+    let holdFailed!: (e: unknown) => void;
+    const held = new Promise<void>((res, rej) => ((holding = res), (holdFailed = rej)));
+    const holder = platform.transaction(async (tx) => {
+      const rows = await tx.execute(sql`select 1 from order_notification where order_id = ${id} and event = 'created' and recipient = 'buyer' for update`);
+      expect(rows, "the buyer's created-mail row is held").toHaveLength(1);
+      holding();
+      await released;
+    });
+    void holder.catch(holdFailed);
+    try {
+      await held;
+      const redaction = redactOrders(s.owner, { orderIds: [id], override: true, reason: "pembeli minta datanya dihapus" });
+      void redaction.catch(() => {});
+      await vi.waitFor(async () => expect(await waiting()).toBeGreaterThanOrEqual(1), { timeout: 5_000, interval: 20 });
+      // Meanwhile the worker runs the buyer's "confirmed" job. Before T-141 it read the address before its transaction, then waited on the order only to
+      // insert the row, after the redaction had committed and would not run again.
+      const mail = getHandler(ORDER_NOTIFY)!({ db: platform, providers: fakeProviders }, confirmed!);
+      void mail.catch(() => {});
+      await vi.waitFor(async () => expect(await waiting()).toBeGreaterThanOrEqual(2), { timeout: 5_000, interval: 20 });
+      release();
+      await holder;
+      expect((await redaction).orders).toBe(1);
+      await mail;
+    } finally {
+      release();
+      await holder.catch(() => {});
+    }
+    const rows = await platform.select({ to: orderNotification.toEmail, event: orderNotification.event }).from(orderNotification).where(and(eq(orderNotification.orderId, id), eq(orderNotification.recipient, "buyer")));
+    expect(rows.map((r) => r.to), "no buyer address left behind").not.toContain(EMAIL);
+    expect(rows.map((r) => r.event), "no buyer row for the mail that came after the redaction").not.toContain("confirmed");
+    expect(JSON.stringify(await mailsFor(id))).not.toContain(EMAIL);
   });
 
   it("refuses orders that are not completed/cancelled unless the owner overrides with a reason; the override is recorded", async () => {

@@ -361,12 +361,16 @@ async function ownerEmails(exec: Executor, storeId: number): Promise<string[]> {
 
 registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
   const { orderId, event, recipient, refundId } = notifyPayload.parse(j.payload);
-  const o = await loadOrder(db, j.storeId, orderId);
-  if (!o) return;
-  const refund = refundId === undefined ? undefined : await loadRefund(db, j.storeId, orderId, refundId);
-  if (refund === null) return;
-  const addresses = recipient === "buyer" ? (o.buyerEmail ? [o.buyerEmail] : []) : await ownerEmails(db, j.storeId);
   await db.transaction(async (tx) => {
+    // T-141: read the order in the transaction that records the notification, under a share lock. A redaction updates the order before it overwrites the
+    // notification rows, so it either commits first (this reads no buyer address) or waits for this commit (its overwrite then finds this row).
+    const [held] = await tx.select({ id: order.id }).from(order).where(and(eq(order.storeId, j.storeId), eq(order.id, orderId))).for("share");
+    if (!held) return;
+    const o = await loadOrder(tx, j.storeId, orderId);
+    if (!o) return;
+    const refund = refundId === undefined ? undefined : await loadRefund(tx, j.storeId, orderId, refundId);
+    if (refund === null) return;
+    const addresses = recipient === "buyer" ? (o.buyerEmail ? [o.buyerEmail] : []) : await ownerEmails(tx, j.storeId);
     const mailer = mailerFor(tx);
     for (const to of addresses) {
       const [fresh] = await tx

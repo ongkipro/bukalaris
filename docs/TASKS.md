@@ -2520,3 +2520,26 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - The whole app lints clean.
   - **Deferred, D-68:** TypeScript 7, postgres.js 4 and @types/node 26, with reasons and revisit triggers.
 - Runs: `pnpm lint` (now ESLint 10.17.0) and `pnpm typecheck` exit 0. `heavy-run --lock bukalaris-vitest`, the six suites that render images through sharp (`content`, `demo`, `landing`, `t25-media-variants`, `t3-sc03`, `t46-promotions`): 65/65 (67 s). `heavy-run --lock bukalaris-env`: a clean `pnpm build` exit 0, then `e2e/ui-shell.spec.ts`, `e2e/ui-public.spec.ts` and `e2e/t25-images.spec.ts` on desktop: 16 passed (the icons, the animation utilities and the image pipeline). The full suite runs with the batch.
+
+### T-141 — A buyer mail recorded while a redaction runs leaves no address behind (SEC-19, T-138 review finding 2)
+- Status: Done 2026-12-16 on `task/t141-redaction-race`.
+- Primary requirement: SEC-19 (redaction of buyer personal data, T-43).
+- Finding (T-138 review, pre-existing): the order mail worker read the order, and so the buyer's address, before it opened the transaction that records the notification. A redaction that committed in between had already overwritten the order's notification rows. The worker then inserted a new row with the real address, and a later redaction skips an order it already redacted, so the address stayed. The mail itself lost its body (`mail_enqueue` drops it once `order_redaction` exists), but not the row.
+- Needs: the worker reads the order inside that transaction under a lock a redaction waits for; a race test with the real redaction; a mutation check.
+- Outcome:
+  - **Worker (`ops/jobs/notify.ts`).** The `order.notify` handler opens its transaction first, takes `FOR SHARE` on the order row, and reads the order, the refund and the recipients through it.
+  - **Why it holds.** Every redaction path (the seller's, the retention job's and the restore replay's) updates the order row before it overwrites the notification rows and the mails. If the redaction commits first, the worker reads no buyer address and records no buyer row. If the worker holds the order first, the redaction's update waits for its commit, and the redaction's later statements then find the new row and mail.
+  - **Cost.** A seller's write to the same order waits for the worker's short transaction (a notification row and a mail row).
+- Tests: "T-141: a buyer mail the worker sends while a redaction runs leaves no buyer address behind: the worker reads the order under a share lock" (`packages/db/test/privacy.test.ts`). It runs the real seller redaction and the real handler, and checks, in order:
+  - another transaction holds the order's "created" buyer notification row, so the redaction pauses after it has updated the order, just before it overwrites that row;
+  - the worker runs the buyer's "confirmed" job meanwhile and waits on the order;
+  - after the hold ends, the redaction redacts one order;
+  - no buyer notification row holds the address, there is no buyer row for "confirmed", and no mail of the order holds the address.
+- Mutations: Two, each failing the T-141 test with "no buyer address left behind" (the real address stayed in a buyer notification row next to the overwritten one) and then restored:
+  - OUTSIDE: the handler reads the order before its transaction, as before T-141.
+  - NOLOCK: it reads the order inside the transaction without `FOR SHARE`.
+- Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`:
+  - The T-138 set of 16 files with the new test: 226 passed. The new test failed only in its lock-wait detector: it read `pg_stat_activity` as the platform role, which cannot see the app role's wait. It now reads it as the superuser, as `t133-key-rotation` does.
+  - Then `privacy` and `notify`: 20/20.
+  - The T-141 test five times in a row: 5/5.
+- Independent review: a separate agent reviews this commit; its findings and their fixes are recorded with the follow-up commit.
