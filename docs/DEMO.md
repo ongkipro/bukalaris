@@ -78,7 +78,7 @@ Sign-in is rate limited (3 per 10 s per IP) on a production build.
   address, a no-COD area (Wamena) that pays by transfer.
 - **Outbox:** settled once like the worker would — payment references, order
   e-mails into the dev mail outbox, simulated ad signals (only when
-  `INTEGRATION_TOKEN_KEY` is set; tokens are `demo-*-token-not-real`).
+  `KEYRING_INTEGRATION_TOKENS` is set; tokens are `demo-*-token-not-real`).
 - **Log System:** 8 warn/error events in the last hour, messages prefixed `demo:`.
 - **Wave 4 features (T-47):** per store one published landing page `promo-pekan-ini`
   with hero, benefits and order blocks selling the first active product, one feed

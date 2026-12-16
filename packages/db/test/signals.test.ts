@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { MAX_ATTEMPTS, runOnce } from "../src/ops/jobs/jobs.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
@@ -118,16 +118,18 @@ describe("token sealing (SEC-11)", () => {
     const sealed = sealToken("EAAB-secret-token", 1, "meta");
     expect(sealed).not.toContain("secret");
     expect(openToken(sealed, 1, "meta")).toBe("EAAB-secret-token");
-    const [v, iv, ct, tag] = sealed.split(".");
+    const [v, id, iv, ct, tag] = sealed.split(".");
     const flipped = ct![0] === "A" ? `B${ct!.slice(1)}` : `A${ct!.slice(1)}`;
-    expect(() => openToken(`${v}.${iv}.${flipped}.${tag}`, 1, "meta")).toThrow(/tidak terbaca/);
+    expect(() => openToken(`${v}.${id}.${iv}.${flipped}.${tag}`, 1, "meta")).toThrow(/tidak terbaca/);
     expect(() => openToken(sealed, 2, "meta")).toThrow(/tidak terbaca/);
     expect(() => openToken(sealed, 1, "tiktok")).toThrow(/tidak terbaca/);
-    expect(() => openToken(sealed, 1, "meta", Buffer.alloc(32, 9))).toThrow(/tidak terbaca/);
+    vi.stubEnv("KEYRING_INTEGRATION_TOKENS", `${id}:${Buffer.alloc(32, 9).toString("base64")}`); // the same key id, another key
+    expect(() => openToken(sealed, 1, "meta")).toThrow(/tidak terbaca/);
+    vi.unstubAllEnvs();
     expect(() => openToken("garbage", 1, "meta")).toThrow(/tidak terbaca/);
     // Node accepts a truncated GCM tag unless the length is pinned: the first 4 bytes of the real tag must not open the token.
     const shortTag = Buffer.from(tag!, "base64").subarray(0, 4).toString("base64");
-    expect(() => openToken(`${v}.${iv}.${ct}.${shortTag}`, 1, "meta")).toThrow(/tidak terbaca/);
+    expect(() => openToken(`${v}.${id}.${iv}.${ct}.${shortTag}`, 1, "meta")).toThrow(/tidak terbaca/);
   });
   it("validates the key material", () => {
     expect(tokenKey(KEY)).toHaveLength(32);
@@ -200,7 +202,7 @@ describe("destinations (seller settings)", () => {
     expect(d).toMatchObject({ provider: "meta", pixelId: "123456789012345", hasToken: true, enabled: true });
     expect(JSON.stringify(d)).not.toContain("EAAB");
     const [row] = await platform.execute(sql`select token_ciphertext from signal_destination`);
-    expect(String(row!.token_ciphertext)).toMatch(/^v1\./);
+    expect(String(row!.token_ciphertext)).toMatch(/^v2\.testint\./); // T-133: sealed under the integration ring, with its key id
     expect(String(row!.token_ciphertext)).not.toContain("EAAB");
     expect(openToken(String(row!.token_ciphertext), s.storeId, "meta")).toBe("EAAB-tok");
 

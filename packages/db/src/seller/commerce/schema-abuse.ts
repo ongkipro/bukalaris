@@ -4,7 +4,8 @@ import { integer, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-co
 
 /**
  * One row per (key, window). `key` is `<scope>:<dimension>:<value>`, e.g.
- * `order:ip:203.0.113.7`, `order:cart:<uuid>`, `order:phone:0812…`. Rows are
+ * `order:ip:<key id>.<hmac>` (a keyed fingerprint, never the address, T-132), `order:cart:<uuid>`,
+ * `order:phone:<keyed fingerprint>`. Rows are
  * upserted atomically (`count + 1`) and swept by the cleanup command.
  */
 export const rateLimit = pgTable(

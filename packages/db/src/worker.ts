@@ -19,6 +19,7 @@ import { assertProductionSecrets } from "./platform/boot-secrets.ts";
 import "./storefront/signals.ts"; // registers the signal.* handlers (T-38)
 import "./shipping/fulfillment.ts"; // registers the shipment.* handlers (T-39)
 import "./shipping/jobs.ts"; // T-48 Partner provisioning sweep, bounded account reconciliation, shipping key re-seal (JOB-08, JOB-23)
+import "./storefront/jobs.ts"; // T-133 hourly integration token re-seal (JOB-40)
 import "./buyer/jobs.ts"; // registers the buyer.resolve handler (JOB-10, T-57)
 import "./affiliate/jobs.ts"; // registers the affiliate.catalog.project handler (JOB-20, T-52)
 import "./billing/jobs.ts"; // registers subscription.instruction / subscription.verify, their reconcilers and the hourly billing.cycle schedule (T-50)

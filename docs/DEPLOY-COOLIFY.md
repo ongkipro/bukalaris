@@ -80,7 +80,7 @@ Variables that only planned tasks will read are listed separately under
 | `ORDER_LINK_SECRET` | required | required | — | HMAC-SHA256 key for buyer order-status links in e-mails (`/o/<id>.<expiry>.<hmac>`, 30-day expiry). Generate per environment (`openssl rand -base64 32`); rotating it invalidates every link already sent. **No fallback since T-126**: the worker exits before claiming and a production web server fails closed (`500`) when unset (see "Secrets in production") |
 | `STORE_ROOT_DOMAIN` | required | — | — | Root of the native storefronts: `<slug>.<STORE_ROOT_DOMAIN>` serves store `<slug>` (`apps/web/src/proxy.ts`); `cname.<STORE_ROOT_DOMAIN>` is the custom-domain target and never a store. Target `bukalaris.id` (D-28, ADR-0014). With `PLATFORM_ROOT_DOMAIN` set to another root, platform and reserved labels on this root answer 404 and its apex and `www` redirect `GET`/`HEAD` to the platform apex (T-102). Default `localhost`. The target needs a second zone and wildcard certificate (`*.bukalaris.id`) beside the platform ones. Reserved platform labels (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, `www`, `api`, `mail`, `status`, `docs`, `assets`, `cdn`, `cname`, `berkah`, `bos`) are refused as store slugs and never resolve as a store; exact platform hosts are matched before the store subtree and the host × path matrix of 08 DOM-5 decides what each host serves (T-70, T-102, `packages/db/src/platform/host.ts`, golden tables `packages/db/test/host.test.ts`). The CRSEC-01 blocker is closed in code; DNS, TLS and wildcard certificates for these hosts remain UNVERIFIED, and an existing store already using a reserved label must be migrated by the owner before activation (there is no automatic reassignment) |
 | `PLATFORM_ROOT_DOMAIN` | required for the two-root layout (ADR-0014) | — | — | Root of the platform surfaces (`owner.`, `app.`, `checkout.`, `affiliate.`, `buyer.`, `logs.` and the apex); target `bukalaris.com` (T-102, ADR-0014 decision 2). Unset: the platform uses `STORE_ROOT_DOMAIN` too (one root, local development and the pre-T-102 layout); a store slug on the platform root then still resolves as a store. The per-surface `*_ORIGIN` values must be hosts on this root. Neither root may be a platform-labelled host of the other (for example a store root `app.bukalaris.com` would shadow the Seller host); nothing checks this at start-up |
-| `INTEGRATION_TOKEN_KEY` | required | required | — | 32 bytes, base64 (`openssl rand -base64 32`) or 64 hex chars. AES-256-GCM key sealing the per-store Meta/TikTok server tokens (T-38). Today there is no key id in the sealed envelope, so rotating it makes stored tokens unreadable and sellers re-enter them; a key ring for these tokens (SEC-22, no task yet) is not built, and once it is this key becomes entry `k1` of it. Never reuse the `.env.example` placeholder |
+| `INTEGRATION_TOKEN_KEY` | optional (legacy) | optional (legacy) | — | 32 bytes, base64 (`openssl rand -base64 32`) or 64 hex chars. The single key that sealed the per-store Meta/TikTok server tokens before T-133 (`v1` envelopes, no key id). New tokens are sealed under `KEYRING_INTEGRATION_TOKENS`. While this key is set, `v1` envelopes still open and the hourly re-seal job (JOB-40) moves them to the ring. Remove it once no `v1` envelope is left ("Key ring and rotation"). Checked by the boot guard when set. Never reuse the `.env.example` placeholder |
 | `SIGNALS_LIVE` | optional | optional (worker) | — | `1` lets the outbox worker call Meta Conversions API / TikTok Events API for real; the web app reads it only to label delivery mode on `/seller/marketing`. Unset = simulation (events recorded as `simulated`, nothing leaves the host). Enable only after the owner approves a test-event call and the provider contract is verified (docs/tracks/signals.md) |
 | `PROVIDER_CHECK_FAKE` | never | never | — | E2E harness only (`apps/web/playwright.config.ts`): lets the provider-key connection check (T-104) use the fake adapter in a production build. It is ignored outside the loopback harness, so setting it on a real deployment does nothing; do not set it anyway. The harness needs `PLATFORM_ORIGIN` or `BETTER_AUTH_URL` set, every surface origin on a loopback host, and both host roots `localhost` or under it (T-131) |
 | `MENGANTAR_API_KEY` | optional | optional (worker) | — | When set, checkout area search and courier quotes call the real Mengantar API (read-only operations); unset = `fakeMengantar` fixture adapter. The worker's shipment booking/tracking (T-39) uses the real adapter only when this **and** `MENGANTAR_PICKUP_ADDRESS_ID` are set, else the fake booking adapter. Pass only through the secret store, never files or logs |
@@ -108,8 +108,8 @@ Test-only variables (never set in a deployment): `TEST_DATABASE_URL`,
 
 Secrets to generate per environment (never shared between staging and
 production): three database passwords (`bukalaris_owner`, `bukalaris_app`,
-`bukalaris_platform`), `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`,
-`INTEGRATION_TOKEN_KEY`, and `MENGANTAR_API_KEY` (issued by the provider).
+`bukalaris_platform`), `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`, every key ring
+(`KEYRING_INTEGRATION_TOKENS` among them), and `MENGANTAR_API_KEY` (issued by the provider).
 
 ## Variables read by the build since M3 chain A and T-104..T-115 (verified against `apps/web/src` and `packages/db/src`, 2026-12-01)
 
@@ -124,7 +124,7 @@ All of these fail closed in production when required and missing; values only in
 | `KEYRING_SHIPPING_CREDENTIALS` | Web, Worker | Seals each store's own Mengantar API key (`T-104`, `T-105`) and per-store Webhook Secret (`T-115`), plus legacy Partner rows (`T-48`); must differ from every other ring (checked at use) |
 | `KEYRING_PAYMENT_CREDENTIALS` | Web, Worker | Seals each store's own AutoLaris H2H API key (`T-104`, `T-106`); must differ from every other ring (`packages/db/src/shipping/credentials.ts`) |
 | `MENGANTAR_SANDBOX_ORIGIN`, `MENGANTAR_PRODUCTION_ORIGIN`, `AUTOLARIS_SANDBOX_ORIGIN`, `AUTOLARIS_PRODUCTION_ORIGIN` | Web, Worker | Fixed provider origins selected by each store account's `environment` (`sandbox` \| `production`, `packages/db/src/payments/provider-accounts.ts`, ADR-0013 decision 10; no free-form URL per store). Unset = fake adapter locally / fails closed in production |
-| `KEYRING_INTEGRATION_TOKENS` | Web, Worker | Not a ring yet: read only so a shipping key that repeats it is refused (`packages/db/src/shipping/credentials.ts`). Meta/TikTok server tokens use the single `INTEGRATION_TOKEN_KEY` (`v1` envelopes, no key id); the ring is open under SEC-22 |
+| `KEYRING_INTEGRATION_TOKENS` | Web, Worker | Required (T-133, D-63). The ring of the Meta/TikTok server tokens, `<key_id>:<base64 of 32 bytes>[,...]`. The first entry seals `v2.<key id>.…` envelopes and every entry opens them (`packages/db/src/storefront/signals.ts`). The hourly `integration.tokens.reseal` (JOB-40) moves every envelope to the first entry, `v1` ones included. It may repeat `INTEGRATION_TOKEN_KEY`, its own legacy key; any other purpose's key is refused |
 | `KEYRING_TAX_IDENTITY`, `IDENTITY_FINGERPRINT_KEY` | Web, Worker | Voluntary tax identity sealing and its distinct fingerprint key (T-65) |
 | `KEYRING_CHECKOUT_RESUME` | Web | Signs the 7-day abandoned-checkout resume links (T-45) |
 | `ACCOUNT_SEARCH_FINGERPRINT_KEY` | Web (Owner console) | Keyed digest of account-search queries in audit rows (T-63); required in production since T-131, with no fallback to `BETTER_AUTH_SECRET` |
@@ -181,17 +181,17 @@ throws one error that names every problem, never a value.
   500 (`/api/health` included), so its health check fails.
 - Required for the web server: `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`,
   `ACCOUNT_SEARCH_FINGERPRINT_KEY`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_SHIPPING_CREDENTIALS`,
-  `KEYRING_PAYMENT_CREDENTIALS`, `INTEGRATION_TOKEN_KEY`.
+  `KEYRING_PAYMENT_CREDENTIALS`, `KEYRING_INTEGRATION_TOKENS` (T-133).
 - Required for the worker: `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`,
-  `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `INTEGRATION_TOKEN_KEY`.
+  `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `KEYRING_INTEGRATION_TOKENS`.
 - The migrate process reads no application secret.
 - The secrets the guard lists are checked when set. These are the required ones, plus
   `AUTH_SECRET_<SURFACE>`, `KEYRING_CHECKOUT_RESUME`, `KEYRING_TAX_IDENTITY`,
-  `IDENTITY_FINGERPRINT_KEY` and `KEYRING_INTEGRATION_TOKENS`.
+  `IDENTITY_FINGERPRINT_KEY` and the legacy `INTEGRATION_TOKEN_KEY`.
   - Text secrets need at least 32 characters.
   - Keys and rings go through the validators their features use.
   - No two variables may hold the same secret, whether written as text, hex or base64. The exception is
-    an entry of `KEYRING_INTEGRATION_TOKENS` that repeats `INTEGRATION_TOKEN_KEY` (the migration below).
+    an entry of `KEYRING_INTEGRATION_TOKENS` that repeats `INTEGRATION_TOKEN_KEY` (one purpose, D-63).
 - Not checked by the guard: provider keys such as `MENGANTAR_API_KEY`, the database passwords, and
   `BETTER_AUTH_SECRETS`, which `apps/web/src/lib/auth.ts` refuses on its own.
 - Outside the loopback harness (see `PROVIDER_CHECK_FAKE`), a value that carries a marker word of the
@@ -219,26 +219,53 @@ Per-surface session secrets are distinct by derivation when no
 
 ### Key ring and rotation
 
-The sealing purposes `shipping_credentials`, `payment_credentials` and
-`tax_identity` each have their own ring (implemented across T-48, T-65, T-104,
-T-106, T-115), so rotating one cannot strand another. `integration_tokens`
-(Meta/TikTok) has no ring yet: it is still the single `INTEGRATION_TOKEN_KEY`,
-sealed without a key id (`packages/db/src/storefront/signals.ts`), and the steps
-below do not apply to it until SEC-22 is built (open work, no task yet). A ring is
-a comma-separated list of `<key_id>:<base64 of 32 bytes>`; the first entry is the
-current key. Every sealed envelope stores the `key_id` beside the ciphertext;
-decryption selects the key by that id, and an unknown id fails closed (the
-credential is unusable, never guessed). Once the `integration_tokens` ring exists, legacy Meta and TikTok envelopes without
-an id will be read as `k1`, the current `INTEGRATION_TOKEN_KEY`. Rotation:
+The sealing purposes `shipping_credentials`, `payment_credentials`,
+`integration_tokens` (Meta/TikTok, T-133) and `tax_identity` each have their own
+ring (implemented across T-48, T-65, T-104, T-106, T-115, T-133), so rotating one
+cannot strand another. A ring is a comma-separated list of
+`<key_id>:<base64 of 32 bytes>`; the first entry is the current key. Every sealed
+envelope stores the `key_id`: in a column beside the ciphertext, or, for the
+Meta/TikTok tokens, in the envelope itself (`v2.<key id>.…`). Decryption selects
+the key by that id, and an unknown id fails closed (the credential is unusable,
+never guessed). Meta and TikTok tokens sealed before T-133 (`v1.…`, no key id) open
+with `INTEGRATION_TOKEN_KEY` while it is set. Rotation:
 
-1. Generate a key, prepend it with a new id and deploy web and worker; new seals
-   use it, old envelopes still open.
-2. The hourly re-seal jobs (`shipping.credentials.reseal` / JOB-23 and
-   `payment.credentials.reseal` / JOB-25) rewrite envelopes under the current id
-   (Webhook Secret envelopes in `store_shipping_sync` are not yet covered by the
-   re-seal job; see `docs/tracks/t115-mengantar-lock.md`).
-3. Verify that no envelope carries the old id.
-4. Remove the old entry from the ring, but keep the old key in the offline backup
+1. Generate a key and add it with a new id as the ring's second entry; deploy web
+   and worker. Every instance can now open what the new key seals, and none seals
+   with it yet.
+2. Move the new entry to the front and deploy web and worker again; new seals use
+   it, old envelopes still open. Do not prepend in one step: web and worker are
+   separate services and do not switch at the same moment, and an instance still on
+   the old ring cannot open what an updated one sealed (an ad event sealed so fails
+   for good).
+3. The hourly re-seal jobs rewrite envelopes under the current id, up to 100 per run:
+   - `shipping.credentials.reseal` / JOB-23: the Mengantar keys, then the Webhook
+     Secrets in `store_shipping_sync`. A seller key's fingerprint is keyed by the
+     ring key, so it moves with the envelope, and so do the Webhook Secret and
+     dedicated-account bindings that name it and the store's pickup registration
+     (T-133).
+   - `payment.credentials.reseal` / JOB-25: the AutoLaris keys.
+   - `integration.tokens.reseal` / JOB-40: the Meta/TikTok tokens, `v1` ones included.
+   A value that does not open under its key, or whose write the database refuses, is
+   skipped and logged as `*.reseal_skipped` with its code; the sweep goes on past it
+   and tries it again on the next run. A key the ring lacks is logged the same way
+   with its code (`shipping_key_unavailable`, `payment_key_unavailable`,
+   `integration_key_unavailable`, or `no_token_key` for a `v1` token), the sweep goes
+   on past it, and the job then fails: put the key back from the offline backup, or
+   have the seller enter the value again. Many values skipped as unreadable under one
+   key id in one run point to wrong key bytes under that id (a typo, the wrong
+   backup), not to the sellers' values: compare the key with the offline backup
+   before asking any seller to enter a value again. The line names the store and
+   the code; the key id is in the rows (`key_id`, `webhook_key_id`, the
+   `v2.<key id>.` prefix of a token). A failed run is retried with backoff (about
+   ten attempts in 40 minutes), each walking the rows still under a missing key.
+4. Verify that no envelope carries the old id: `key_id` in `store_shipping_account`
+   and `store_payment_account`, `webhook_key_id` in `store_shipping_sync`, and for the
+   tokens `split_part(token_ciphertext, '.', 1) = 'v1'` or
+   `split_part(token_ciphertext, '.', 2) = '<old id>'` in `signal_destination`; and
+   that the worker logged no `*.reseal_skipped` line since the last run.
+5. Remove the old entry from the ring (for the tokens, also unset
+   `INTEGRATION_TOKEN_KEY` once no `v1.` envelope is left), but keep the old key in the offline backup
    until every retained database backup (14 days on-box, 30 days offsite) that
    holds envelopes under it has expired, because restoring such a backup needs it.
 
@@ -276,7 +303,7 @@ The outbox worker is a long-running second process (`packages/db/src/worker.ts`,
 service from the same Dockerfile, target stage `migrate`, with the command overridden to `node src/worker.ts`, no domain, exactly one replica (claims use
 `FOR UPDATE SKIP LOCKED`, so more replicas are safe but unnecessary), env
 `PLATFORM_DATABASE_URL`, the per-surface origins (`OWNER_ORIGIN`, `APP_ORIGIN`, `CHECKOUT_ORIGIN`; `BETTER_AUTH_URL` only as the local fallback), `STORE_ROOT_DOMAIN` (buyer e-mail links name the store host, T-103), `ORDER_LINK_SECRET`,
-`INTEGRATION_TOKEN_KEY`, optional `SIGNALS_LIVE`, `WORKER_POLL_MS`,
+`KEYRING_INTEGRATION_TOKENS` (and, until its tokens are moved, the legacy `INTEGRATION_TOKEN_KEY`), optional `SIGNALS_LIVE`, `WORKER_POLL_MS`,
 `WORKER_BATCH`, and for shipment booking/tracking (T-39) `MENGANTAR_API_KEY`,
 `MENGANTAR_PICKUP_ADDRESS_ID`, optional `MENGANTAR_PICKUP_TIME_ID` (writes stay
 locked without `MENGANTAR_WRITE_ENABLED=1`; COD needs `ALLOW_COD_BOOKING=1`). It logs JSON lines, stops gracefully on SIGTERM and retries
@@ -418,7 +445,7 @@ failure does not fail the deploy. Plan instead:
 - **Auth & host forwarding:** per-surface origins, secrets and `__Host-` cookies (`T-70`, `T-102`, `T-103`, `T-110`, `T-124`) and shared Postgres rate limits (`T-83`, `D-26`) are built locally; production needs `CLIENT_IP_HEADER=cf-connecting-ip` behind the Cloudflare-only origin firewall (`D-23`) and `GET /api/health` returning `200` (not `421`, `D-25`) on every surface host.
 - **Database roles & T-59 contract:** create the five roles by hand before first migration (see "Database roles"); apply `t59-contract.sql` after initial rollout with owner approval (`D-22`).
 - **Logging, worker, cleanup & e-mail:** external log sink/alerting (`16-OBSERVABILITY`), worker (`node src/worker.ts`) with JOB-21 heartbeat alert, cleanup (`node src/cleanup.ts`, ≥ every 15 min), and real mail transport with SPF/DKIM/DMARC (`Q-16`, `T-73`).
-- **Secrets & key rings:** generate fresh production values for every ring (`KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_CHECKOUT_RESUME`, `INTEGRATION_TOKEN_KEY`, `ORDER_LINK_SECRET` — no fallback since `T-126`, `BETTER_AUTH_SECRET`, `AUTOLARIS_CALLBACK_SECRET`) and rehearse the offline key backup before storing any live seller key.
+- **Secrets & key rings:** generate fresh production values for every ring (`KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_CHECKOUT_RESUME`, `KEYRING_INTEGRATION_TOKENS`, `ORDER_LINK_SECRET` — no fallback since `T-126`, `BETTER_AUTH_SECRET`, `AUTOLARIS_CALLBACK_SECRET`) and rehearse the offline key backup before storing any live seller key.
 - **Two DNS zones & TLS (`D-28`):** `bukalaris.com` (exact platform hosts) and `*.bukalaris.id` (native storefronts) provisioned and verified before routing live traffic. (`*.affiliate` cert concerns deferred `T-55` only.)
 - **Legacy `platform_held` / Partner gates (NOT launch gates for `seller_owned` stores):** `Q-17` COD custody, Mengantar Partner Secret rotation (`D-31` accepted exposure; dormant Partner gate keeps path closed), Partner egress IP allow-list, and post-restore seller payout freeze (`payout_control.frozen`) apply only if a legacy platform-held mode ever returns.
 

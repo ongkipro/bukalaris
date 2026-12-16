@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDb, platformDb, type Db } from "../src/client.ts";
 import { applySqlFile, localRoleUrl, pendingFile, prepareLocalDatabase, wipeLocalDatabase } from "../src/local-roles.ts";
 import { ISOLATION_REGISTRY } from "../src/platform/isolation-registry.ts";
@@ -74,7 +74,8 @@ process.env.PLATFORM_DATABASE_URL = localRoleUrl(scratchUrl, "bukalaris_platform
 
 let admin: Db; // superuser: fixtures only (the narrowed platform role must not be used to build them)
 let app: Db;
-// The outbox worker delivers ad signals, which seal tokens with this key (dev placeholder only).
+// The outbox worker delivers ad signals: it opens the tokens with the integration ring (vitest config); this legacy key opens only `v1`
+// envelopes (T-133; dev placeholder only).
 process.env.INTEGRATION_TOKEN_KEY ??= Buffer.alloc(32, 9).toString("base64");
 let platform: Db;
 
@@ -432,5 +433,71 @@ describe("contract step: T-110 affiliate screen paths on the narrowed roles", ()
     expect((await sellerAffiliateFreezeStatus(owner)).frozen).toBe(true);
     await unfreezeAffiliateProgramme(op, { storeId, reason: "uji kontrak cabut" });
     expect(await listFrozenAffiliateProgrammes(op)).toEqual([]);
+  }, 60_000);
+});
+
+describe("contract step: T-133 re-seal sweeps on the narrowed platform role", () => {
+  it("JOB-40 moves a token, JOB-23 a seller key with its bindings and pickup, and a Webhook Secret, JOB-25 a payment key, all under t59-contract.sql", async () => {
+    const { issueSellerStepUp } = await import("../src/ledger/stepup.ts");
+    const { saveProviderKey } = await import("../src/payments/provider-accounts.ts");
+    const { resealPaymentCredentials } = await import("../src/payments/seller.ts");
+    const { storePaymentAccount } = await import("../src/payments/schema-payments.ts");
+    const { acceptSellerTerms } = await import("../src/platform/terms.ts");
+    const { recordSessionMfa } = await import("../src/ops/capabilities-approvals.ts");
+    const { bindSession } = await import("../src/platform/scoped.ts");
+    const { resealShippingCredentials } = await import("../src/shipping/accounts.ts");
+    const { storeShippingAccount } = await import("../src/shipping/schema-accounts.ts");
+    const { storeShippingSync } = await import("../src/shipping/schema-fulfillment.ts");
+    const { resealWebhookSecrets, setWebhookSecret } = await import("../src/shipping/sync.ts");
+    const { openToken, resealIntegrationTokens } = await import("../src/storefront/signals.ts");
+    const { signalDestination } = await import("../src/schema.ts");
+    const id = randomUUID();
+    const ownerId = randomUUID();
+    await admin.insert(user).values([
+      { id, name: "rings", email: `rings-${id.slice(0, 6)}@test.local` },
+      { id: ownerId, name: "owner", email: `owner-${ownerId.slice(0, 6)}@test.local` },
+    ]);
+    await admin.insert(platformOperator).values({ userId: id });
+    await admin.insert(operatorGrant).values({ userId: id, capability: "tenants.manage" });
+    const op = (await operatorScope(platform, id))!;
+    const storeId = await createStore(op, { slug: "toko-ring", name: "Toko Ring", ownerUserId: ownerId });
+    const ctx = await sellerContext(app, ownerId, storeId);
+    if (!ctx.ok) throw new Error(ctx.reason);
+    const sessionId = randomUUID();
+    await admin.insert(session).values({ id: sessionId, userId: ownerId, token: randomUUID(), expiresAt: new Date(Date.now() + 3_600_000) });
+    await recordSessionMfa(platform, { sessionId, userId: ownerId, method: "totp" });
+    const me = bindSession(ctx.scope, sessionId);
+    // The seller's own values, written through the app role as in production.
+    await acceptSellerTerms(me, { version: 1, agreed: true });
+    await saveDestination(me, "tiktok", { pixelId: "C4RINGABCDEFGHIJKLMN", token: "TT-ring-canary", enabled: true });
+    for (const provider of ["mengantar", "autolaris"] as const) {
+      await saveProviderKey(me, { provider, environment: "sandbox", apiKey: `CANARY-ring-${provider}-0123456789abcdef`, proofId: await issueSellerStepUp(me, { action: "integrations.provider_key", subjectId: provider }) });
+    }
+    await setWebhookSecret(me, { secret: "CANARY-ring-webhook-9f8e7d6c", proofId: await issueSellerStepUp(me, { action: "integrations.provider_key", subjectId: "mengantar_webhook" }) });
+    const pickupAt = new Date("2026-12-01T03:00:00Z");
+    await admin.update(storeShippingAccount).set({ pickupRegisteredAt: pickupAt, pickupAddressId: "ring-pickup-1" }).where(and(eq(storeShippingAccount.storeId, storeId), eq(storeShippingAccount.kind, "seller_owned")));
+
+    const fresh = (rid: string, fill: number) => `${rid}:${Buffer.alloc(32, fill).toString("base64")}`; // three distinct keys: one per purpose
+    const [ship, pay, integ] = [fresh("shipnext", 41), fresh("paynext", 42), fresh("intnext", 43)];
+    vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `${ship},${process.env.KEYRING_SHIPPING_CREDENTIALS}`);
+    vi.stubEnv("KEYRING_PAYMENT_CREDENTIALS", `${pay},${process.env.KEYRING_PAYMENT_CREDENTIALS}`);
+    vi.stubEnv("KEYRING_INTEGRATION_TOKENS", `${integ},${process.env.KEYRING_INTEGRATION_TOKENS}`);
+    try {
+      // The narrowed platform role locks each row and writes only the envelope columns it holds a grant on.
+      for (const sweep of [resealIntegrationTokens, resealShippingCredentials, resealWebhookSecrets, resealPaymentCredentials]) {
+        expect((await sweep(platform)).failed, sweep.name).toBe(0);
+      }
+      const [acct] = await admin.select().from(storeShippingAccount).where(and(eq(storeShippingAccount.storeId, storeId), eq(storeShippingAccount.kind, "seller_owned")));
+      const [sync] = await admin.select().from(storeShippingSync).where(eq(storeShippingSync.storeId, storeId));
+      const [payAcct] = await admin.select().from(storePaymentAccount).where(eq(storePaymentAccount.storeId, storeId));
+      const [dest] = await admin.select().from(signalDestination).where(and(eq(signalDestination.storeId, storeId), eq(signalDestination.provider, "tiktok")));
+      expect([acct!.keyId, sync!.webhookKeyId, payAcct!.keyId, dest!.tokenCiphertext!.split(".")[1]]).toEqual(["shipnext", "shipnext", "paynext", "intnext"]);
+      expect(sync!.webhookFingerprint, "the Webhook Secret stays bound to the re-sealed key").toBe(acct!.keyFingerprint);
+      expect([acct!.pickupRegisteredAt?.toISOString(), acct!.pickupAddressId], "the pickup registration survives the re-seal").toEqual([pickupAt.toISOString(), "ring-pickup-1"]);
+      vi.stubEnv("KEYRING_INTEGRATION_TOKENS", integ);
+      expect(openToken(dest!.tokenCiphertext!, storeId, "tiktok")).toBe("TT-ring-canary");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }, 60_000);
 });

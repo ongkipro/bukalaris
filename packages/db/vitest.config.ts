@@ -16,6 +16,8 @@ export default defineConfig({
       KEYRING_SHIPPING_CREDENTIALS: "testship:dGVzdC1vbmx5LXNoaXBwaW5nLWtleS1zZXBhcmF0ZSE=",
       // T-104: the seller AutoLaris key ring, purpose-separated from the shipping ring (dev/test placeholder).
       KEYRING_PAYMENT_CREDENTIALS: "testpay:dGVzdC1vbmx5LXBheW1lbnQta2V5LXNlcGFyYXRlISE=",
+      // T-133: the Meta/TikTok server-token ring, purpose-separated from the others (dev/test placeholder); legacy `v1` tokens open with INTEGRATION_TOKEN_KEY.
+      KEYRING_INTEGRATION_TOKENS: "testint:dGVzdC1vbmx5LWludGVncmF0aW9uLXRva2VuLWtleSE=",
       // T-45 signed checkout resume links: dev/test placeholder; the missing-ring path is tested with an explicit empty environment.
       KEYRING_CHECKOUT_RESUME: "tr1:dGVzdC1vbmx5LWNoZWNrb3V0LXJlc3VtZS1rZXktMDE=",
       // T-131 (SEC-22): account-search fingerprints have their own key, no fallback to BETTER_AUTH_SECRET; dev/test placeholder.

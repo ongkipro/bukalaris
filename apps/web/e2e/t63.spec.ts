@@ -334,7 +334,7 @@ test("stores: create and suspend with and without a verification record; history
   // Risk queue: reachable, honest about sources that do not exist yet.
   await page.goto("/admin/risk");
   await expect(page.getByRole("heading", { name: "Risiko toko", level: 1 })).toBeVisible();
-  await expect(page.getByText("belum tersedia (subscription state (T-50))")).toBeVisible();
+  await expect(page.getByText("belum tersedia (payout and refund queue (T-37)")).toBeVisible();
 });
 
 test("denied direct URLs: a staff member with one capability gets the denied state on every other governance page; sellers are denied everywhere", async ({ page }, info) => {

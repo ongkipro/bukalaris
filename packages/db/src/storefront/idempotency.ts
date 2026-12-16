@@ -83,10 +83,10 @@ export async function storefrontChannelHit(exec: Executor, channelId: number): P
 export async function storefrontBadTokenBlocked(exec: Executor, ip: string | undefined): Promise<number | null> {
   if (!ip) return null;
   const rule = RL_STOREFRONT_API.badToken;
-  if ((await peekHits(exec, `sfapi:badtoken:${ip}`, rule)) < rule.limit) return null;
+  if ((await peekHits(exec, `sfapi:badtoken:ip:${ip}`, rule)) < rule.limit) return null; // the address is stored as a keyed fingerprint (T-132)
   return rule.windowSec - (Math.floor(Date.now() / 1000) % rule.windowSec); // app clock: skew only shifts the hint
 }
 
 export async function storefrontBadTokenHit(exec: Executor, ip: string | undefined): Promise<void> {
-  if (ip) await hit(exec, `sfapi:badtoken:${ip}`, RL_STOREFRONT_API.badToken);
+  if (ip) await hit(exec, `sfapi:badtoken:ip:${ip}`, RL_STOREFRONT_API.badToken);
 }

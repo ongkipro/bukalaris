@@ -979,6 +979,7 @@ Deferred and outside the order: T-56 (external affiliate sources), T-64 (Complia
 ### T-52 — Implement platform affiliate data model and checkout attribution
 - Status: Slices 1 to 3 and the added assertions delivered locally 2026-10-28 (committed in `302cfa4` on `main`; migration 0016 section T-52; `packages/db/src/affiliate/**`, `GET /r/[token]`, checkout hook, JOB-20, JOB-27 registered OFF; report `docs/tracks/t52.md`; 33 mutation checks). DEFERRED: cross-origin click continuity (first-party storage and handoff decision; link attribution works on a shared origin, typed codes everywhere), window length (7 days placeholder), rate bounds (100 to 2000 bps placeholder), risk thresholds, platform fee on commission (not applied) and click retention period and notice text (owner decisions), the programme-limit writer and every screen (T-54), commission void/credit/hold/wallet (T-53), wiring the SA-18 queue to the fraud counters. Independent review done (2 P2, 5 P3): fixed: a buyer phone with no canonical Indonesian key (`+0812…`, `812…`) now suppresses and counts the commission (fail closed) instead of skipping the self-referral check, the click limiter checks the visitor's IP first and spends a link's budget only on capture-eligible navigations (HEAD, `<img>` and one noisy IP could use up a link's budget and flag its owner). DEFERRED P3s: (closed 2026-12-15, D-50: the plan/record race and the variant touch deadlock), the catalog projection keeps unpublished product data and does not react to store status changes, `blockAffiliate` reveals whether an affiliate id exists, the click retention sweep should also require `expires_at <= now()`.
 - Follow-up 2026-12-15 (`task/t52-attribution-locks`, D-50): the order transaction decides the attribution once. `affiliate_resolve_core` takes a shared store eligibility lock before it reads and share-locks the chosen code or link row with its affiliate and membership. Block, unblock, membership review, programme freeze (`lockStoreEligibility`), an operator making an account active (every store where it is a member) and the automatic approval in `affiliate_apply` take the exclusive form first, so they wait for an order between its plan and its record instead of failing it (a block, revoke or freeze) or moving its attribution (an unblock, a membership or account reactivation, an automatic approval). The wait is bounded at 5 s, then `busy`. A stock count crossing zero no longer touches `affiliate_offer` inside the order (two orders on variants of one product deadlocked): `affiliate_stock_enqueue` leaves an ID-only `affiliate.offer.stock` job and the worker touches the offer after the commit. Migration `0036_t52_attribution_locks.sql` (CREATE OR REPLACE from the `0029` bodies, freeze check kept; two new definer functions in `DEFINER_FUNCTIONS`). Tests: `test/t52-race.test.ts` (a lock barrier holds an order between plan and record: block, code and link revoke, unblock, membership and account reactivation, automatic approval and freeze wait for the order itself (`pg_blocking_pids`, not the barrier; the freeze with the order paused before its line rates); a frozen store places orders without attribution (the `0029` freeze check kept); the 5 s bound refuses with `busy`; two orders on variants of one product do not deadlock and leave the stock job), `test/t52-catalog.test.ts` (the sell-out reaches the catalog through the job). Mutation checks in `docs/tracks/t52.md`. Left (same failure class, outside D-50, already on `main`): `affiliate_line_rate` share-locks only the seller policy row, so archiving a product that uses the store default rate between the plan and the record fails the order ("a line rate … does not match"); share-locking the product row too needs a deadlock review of the seller product edits first.
+- Follow-up 2026-12-16 (`task/g5-product-share-lock`, D-64, docs audit G5): the remainder left by the D-50 follow-up is closed. `placeOrder` reads the cart's lines with `FOR SHARE OF product`, so an archive, retitle or kind change of an ordered product waits for the order, and `affiliate_line_rate` reads the same product at the plan and at the record. The lock is taken before the order's variant locks, in the order the seller product edits lock; D-64 records the deadlock review and the rejected alternative (locking inside `affiliate_line_rate`, which deadlocks with a kind change). No migration. The separate review (CHANGES NEEDED: 1 medium, 3 low, 1 info) found the first ceiling wrong: PostgreSQL grants a new shared lock past a waiting `FOR UPDATE`, so overlapping orders could keep a product save waiting, its connection held, without end. Every exclusive product lock of a seller write (`updateProduct`, `updateProductFeedAttributes`, the four digital access-content writers) now goes through `lockProduct` (`catalog.ts`): 5 s in all, then `busy`, as D-50 (a `statement_timeout` since the second review below). The review's other points: D-64's writer list completed (the access-content writers, `addVariant` and `duplicateProduct` shared, key-share locks through foreign keys); the lock strength pinned by a test; the variant-edit test awaits the edit; the opposite lock order of `updateVariant` and a kind change (two seller saves can deadlock, no order involved) recorded in D-64 as pre-existing. Tests in `test/t52-race.test.ts`: an archive of a product on the store default rate waits for an order between its plan and its record, and the order keeps its rate and its attribution; a kind change waits for an order that already holds a variant, without a deadlock, and is then refused; a variant edit is not queued behind an archive that waits for the order; a bare `UPDATE` of the product waits for the order (the lock is shared, not key-shared); an archive, a feed-attribute save and an access-note save behind an order held past 5 s are refused with `busy` and the order completes; every exclusive lock and write of a product row in the package comes after `lockProduct` (a source scan; fourteen pinned sites since the second review). Mutations: seven, each failing a named test and restored: without the lock the archive, variant-edit, bare-update and busy tests fail; with the lock only inside `affiliate_line_rate` the kind change fails with `deadlock detected` and the variant edit fails; `no key update` fails the variant edit; `key share` fails the bare update; `lock_timeout` 0 times the busy test out; the timeout not turned into `busy` fails it; the feed writer without `lockProduct` fails the scan and times the busy test out. Runs: `heavy-run --lock bukalaris-vitest`, first draft: 15 affected files 302/302, full suite 1826/1826; after the review fixes: 19 affected files 395/395 (445 s), the full `@bukalaris/db` suite 102 files, 1829/1829 (1515 s); e2e with the batch. Track report: `docs/tracks/t52.md`, "Follow-up 2026-12-16". Second review (separate agent, of the batch commits; CHANGES NEEDED, all fixed): (1) a lock timeout counts each wait apart, and PostgreSQL hands the shared lock from one overlapping order to the next, so `lock_timeout` 5 s did not bound a save behind a stream of orders: `lockProduct` now sets `statement_timeout` 5 s (57014 or 55P03 → `busy`), and a test holds two overlapping orders of about 3 s each: the save is refused after 5 s in all (4.9 to 5.9 s measured), the product unchanged; (2) the source scan read select chains only: it now pins every `FOR UPDATE` or `FOR NO KEY UPDATE` select of `product`, every update, delete or insert of `product_access_item` and `product_access_note` and every update or delete of `product` in `src/**`, raw SQL that writes or locks `product`, and every SQL function in `drizzle/` that updates, deletes or locks `public.product` (today `product_access_guard`), each after `lockProduct` in its function; (3) D-64 said `addVariant` never waits: its `affiliate_variant_insert_touch` trigger waits for orders holding the offer like a price change, and media writes fire `affiliate_media_touch`; recorded with the unbounded offer-touch waits (pre-existing, no lock cycle). Mutations after the review, each failing a named test and restored: the bound per wait (`lock_timeout`, PERWAIT) fails the overlapping-orders test (`saved` instead of `busy`); no bound (NOTIMEOUT) fails it, the busy test and the scan (20 s timeouts); 57014 not mapped (BUSYCODE) fails the overlapping and busy tests; the feed writer without `lockProduct` (UNWRAPPED) fails the scan, the overlapping and the busy tests. Runs after the review: `heavy-run --lock bukalaris-vitest`, the 22 affected files (`t52-race`, `t63-governance`, `t110-affiliate-helpers`, the catalog, checkout, digital, taxonomy, promotions, money-boundary, erasure and contract suites) 397/397 (403 s); the full suite and e2e with the batch. Delta review (separate agent, APPROVE WITH NOTES): `lockProduct` now puts the transaction's own `statement_timeout` back instead of `0`, tested (RESET0, NORESET); the scan also catches raw `update public.product`, `${product}` in raw SQL, a product upsert, `selectDistinct` and quoted or lowercase function headers (RAWPUBLIC, UPSERT, FNQUOTED each fail it), and D-64 now calls it textual; 57014 is also a cancelled query, recorded in D-64. Details in `docs/tracks/t52.md`.
 - Follow-up 2026-12-14 (`task/p3-review-batch`): review P3s. Fixed: the click retention sweep also requires `expires_at <= now()`, so a retention period shorter than the attribution window cannot retire a live click (migration `0032_p3_review_batch.sql`, CREATE OR REPLACE with the same signature, owner and grants; test `t52-click.test.ts` "review P3: …", mutation-checked). Left: the block/link-revoke race between plan and record (needs a lock inside `affiliate_resolve`/`affiliate_record_attribution`), the variant touch trigger (needs an ID-only job), the catalog projection, and `blockAffiliate` revealing an id. `blockAffiliate` has no UI caller yet, so the last one is unreachable; T-54 must fix it with the screen.
 - Direction change 2026-11-15 (documents only): attribution rules stand; T-108 adds the active-membership requirement and removes the commission deduction from the seller sale, and the click route moves to the store host (C-D1, T-103, T-108).
 - Primary requirement: PR-28
@@ -1141,6 +1142,7 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
   - Execute Vitest and real-PostgreSQL integration through `pnpm --filter @bukalaris/db test`: allowed and denied cases per capability (SA-23/24 actions, reveal, break-glass), no password, link, token, OTP or API key in any DTO, log, audit reason or export, masking in HTML, RSC and JSON, a reveal without purpose and case refused and an expired reveal masked again, case notes scrubbed of contact and URL shapes, append-only enforcement (UPDATE and DELETE rejected on event tables under the real role), audit-failure aborts the action, concurrent suspend yields one transition, seller and affiliate sessions denied on every `/admin` account call, a store without any verification record can be created and approved (and paid out once T-37 exists).
   - Execute Playwright through `pnpm --filter @bukalaris/web e2e`: staff searches a seller team member by e-mail (case and spacing variants) and by internal id and reaches the same masked record; opens it, sends a recovery link (outcome text "queued, delivery not confirmed"), revokes sessions and watches the stale seller tab fail to mutate; creates, approves and suspends a store with and without a verification record; keyboard-only and 320px runs of the search and detail screens; denied direct URLs for each missing capability. Record only observed results.
 - Added assertions (second documentation pass and owner decisions D-14, D-15, D-19; IAM-15): an MFA reset is four-eyes for store-owner accounts; staff accounts are reset only through `staff.manage` with four-eyes and never through `accounts.*`; buyer search and any per-store breakdown need a case and purpose; staff-executed store ownership recovery (`members.recover`) is decided disabled (returns not-found) in Phase 1 (D-19; sellers use self-service recovery). This task hosts SA-53 (queue of delivered unreconciled COD orders, batch detail with evidence references, prepare then approve by a different staff member under `cod.reconcile_release`; capability `payouts.reconcile`).
+- Follow-up 2026-12-16 (`task/g3-risk-rules`, PR #78): SA-18 wires two of the four unavailable rules. `subscription_past_due` counts a store's subscription in `past_due` or `suspended` (the stored state, oldest = `past_due_at`); `shipping_account_unusable` counts shipments in `awaiting_account` while the order's own shipping account (frozen at checkout, never moved, T-48) is not active, because a provider outage or the provider switch also parks shipments there; a store-level test (any active account) would miss an order whose account was switched off while another account of the store is active, since every store keeps an active `platform_master` row. The rule counts only orders whose money the platform holds (`order_financials.money_mode` is not `seller_owned`): the D-27 direction change in 17-UX (SA-18) drops the `awaiting_account` flag for `seller_owned` stores, whose own account readiness is the seller's. `payout_age` (legacy `platform_held` only under D-27) and `affiliate_fraud` (SEC-20) stay unavailable: their thresholds are OPEN owner decisions, and the queue invents no age or ratio. Test: `packages/db/test/t63-governance.test.ts` (both flags, a suspended subscription too, the order's account `needs_key`, `pending` and `disabled`; not flagged: a booked shipment on the same account, the outage case and a `seller_owned` order; acknowledgement; the flags gone once the subscriptions are paid). E2E `apps/web/e2e/t63.spec.ts` now expects the payout-age line among the unavailable rules (the subscription line it expected is wired). Second review (separate agent, batch PR #78): CHANGES NEEDED, fixed: the t63 e2e expectation (High), the test gaps, the D-27 limit and the SA-18 row sources; open for the owner: an unpaid lapsed trial is stored `suspended` and stays flagged (an acknowledgement lasts at most 90 days), which follows the 17-UX contract ("past-due or grace expiry") but may crowd the queue; accepted ceiling: the queue reads `shipment` three times per load (no partial index). Mutations: four, each failing the new test and restored: the subscription line removed, the account rule renamed, the account-status condition dropped (the outage store is flagged too), and the join on any active account of the store instead of the order's own (the parked store is not flagged). Runs: `heavy-run --lock bukalaris-vitest`, `t63-governance`, `rls-contract`, `t50-cycle`, `t50-access` 53/53 (56 s); the platform role keeps SELECT on `order`, `shipment`, `store_shipping_account` and `store_subscription` under the T-59 contract; e2e with the batch. Mutations after the second review, each failing the rewritten test and restored: `seller_owned` orders flagged too (MONEYMODE), the shipment state ignored (NOSTATUS), only a disabled account counted (DISABLEDONLY), a suspended subscription not flagged (SUSPENDED). Runs after the review: `heavy-run --lock bukalaris-vitest`, the 22 affected files (`t52-race`, `t63-governance`, `t110-affiliate-helpers`, the catalog, checkout, digital, taxonomy, promotions, money-boundary, erasure and contract suites) 397/397 (403 s); the full suite and e2e with the batch; the platform role holds SELECT on `order_financials` (T-59 contract).
 
 ### T-72 — Account governance: affiliate and buyer accounts (search, diagnostics, suspension, buyer identifier and merge requests)
 - Status: Planned (Proposed 2026-10-27; specification only; Phase 1 startup core; split from T-63 so that the store and seller-team slice does not wait for the affiliate and buyer portals)
@@ -1713,6 +1715,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Risk Level: R3
 - Allowed Paths: a new `apps/web/src/app/(seller)/seller/affiliates/**`, the affiliate surface route group under `apps/web/src/app/`, `apps/web/src/app/(operator)/admin/**` (arrears queue and freeze, registered in `console-routes.ts`), `apps/web/src/components/**`, ARCH-5 rows, E2E specs, `docs/evidence/**`
 - Done when: the seller can switch the programme on, accept its terms, set rates, review applicants, suspend a member, see the statement and record a payment with proof. The affiliate can register once, apply to a store, get links and codes per store, read the statement across stores, and confirm or dispute a payment; the application screen and statement state that the seller pays. The Owner console shows stores in arrears and can freeze or unfreeze a programme behind the console gate. E2E at 320 px and desktop: apply → approve → attributed order → delivered → payable → payment recorded → confirmed; a dispute; arrears after the configured age; a frozen store. Responses inspected, not only visible text, for buyer data and unmasked bank details. Rendered evidence under `docs/evidence/`.
+- Follow-up 2026-12-16 (`task/t110-savepoint`): a verification that loses the race for its e-mail answers `invalid` instead of a database error. `completeAffiliateVerification` caught the unique-index error (23505) of its user insert inside the transaction, but postgres.js rejects a transaction with any query error raised in it, even one the code caught; the concurrent S-1 case failed whenever both verifications passed the e-mail check before either committed. The inserts now run in a savepoint, so the transaction commits the spent token. Test: `packages/db/test/t110-affiliate-helpers.test.ts`, a deterministic case that holds the other user uncommitted until the verification waits on the index. Mutation: the inserts back in a try/catch without the savepoint fail the new test with `duplicate key value violates unique constraint "user_email_unique"` (the transaction rejects after the code caught the error); restored. Runs: `heavy-run --lock bukalaris-vitest`, `t110-affiliate-helpers`, `t108-membership`, `t109-affiliate-payments`, `t52-click` and `rls-contract` 70/70 (97 s); the S-1 race and the new test five times in a row, 2/2 each. Second review (separate agent, batch PR #78): the "token is spent" check went through `previewAffiliateVerification`, which answers the same for a kept token once the e-mail is taken, so it could not fail; the test now reads the verification row and expects it gone. Mutation: the token delete moved into the savepoint, so the losing verification keeps its token (TOKENKEPT), fails the new check; restored. Runs after the review: `heavy-run --lock bukalaris-vitest`, the 22 affected files (`t52-race`, `t63-governance`, `t110-affiliate-helpers`, the catalog, checkout, digital, taxonomy, promotions, money-boundary, erasure and contract suites) 397/397 (403 s); the full suite and e2e with the batch.
 
 ### T-111 — Product kind and checkout rules for digital and mixed orders
 - Status: Done 2026-11-23: merged through pull request #23 (CI run 45157072288: DB 84 files / 1571 tests, E2E 303 passed / 6 skipped, image ok); migration `0025`; independent review (`agy`, 3-part + 2-part confirmation): APPROVE; mutations M1–M3, populated-copy proof and evidence in [`docs/tracks/t111-digital-kind.md`](tracks/t111-digital-kind.md)
@@ -2130,3 +2133,220 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - Playwright gives the servers specs spawn an explicit loopback `BETTER_AUTH_URL`;
     - D-61 names direct port access and T-15 custom domains;
     - DEPLOY says the worker reads the buyer ring only for the reuse check.
+
+### T-132 — Rate-limit keys hold no client address (PRIV-1)
+- Status: Done 2026-12-16 on `task/p3-keyed-ip-limits` (D-62), stacked on T-131 (#77).
+- Primary requirement: PRIV-1; 16-OBSERVABILITY "Shared limiter".
+- Risk Level: R2
+- Allowed Paths: `packages/db/src/platform/rate-limit.ts`, `packages/db/src/buyer/fingerprint.ts`, `packages/db/src/affiliate/accounts.ts`, `packages/db/src/storefront/idempotency.ts`, `packages/db/src/seller/commerce/schema-abuse.ts` (comment), `apps/web/e2e/helpers.ts` (comment), the tests that read stored keys, and the docs listed in the outcome.
+- Finding (docs audit 2026-12-16, P3):
+  - Every per-IP limiter key stored the client address in `rate_limit.key`. That covered checkout, cart, voucher, capture, resume, proof, pay-recheck, access-open, seller area and quote, click, signals, affiliate sign-up and the Storefront API bad-token key.
+  - The sign-in keys of T-83 and the affiliate sign-up keys held unkeyed SHA-256 digests.
+- Done when:
+  - no row of `rate_limit` holds a client address, for IPv4 and IPv6;
+  - counting, peeking and refunding still find the same row per address;
+  - the sign-in and affiliate sign-up keys are keyed, so a plain SHA-256 of the value is not in the table;
+  - each change, broken once, makes a named test fail.
+- Outcome (D-62):
+  - `storedKey` in `hit`, `peekHits` and `refundHit` replaces the `:ip:` value with `buyerFingerprint("rate.client_ip", "ip", <scope> NUL <address>)`.
+    - With the scope in the input, one client cannot be linked across limiters and stores.
+    - An `ip:` dimension at the start of a key counts too.
+  - `authRateLimitStorage` uses purpose `rate.auth_client`.
+  - Affiliate sign-up uses `rate.aff_signup_email` and `storedKey`.
+  - The bad-token key gained the `:ip:` dimension.
+  - `FingerprintPurpose` and `FingerprintKind` gained the three purposes and the `ip` kind.
+  - Docs: D-62, the D-26 amendment, 16-OBSERVABILITY (checkout row, shared-limiter paragraph), the 13-COMPLIANCE-PRIVACY inventory row, STATUS.
+- Tests:
+  - `packages/db/test/t132-rate-limit-keys.test.ts`, 6 tests. Each expected key is computed in the test from the configured ring with `createHmac`. So a test fails when the secret, the purpose or the scope is dropped:
+    - No IPv4 or IPv6 address reaches the table, and each stored key is the keyed fingerprint of scope and address. Also checked:
+      - one client cannot be linked across two limiters;
+      - an `ip:` dimension at the start of a key is keyed;
+      - keys without an address are unchanged.
+    - Peek and refund find the stored row.
+    - The same key id with another secret gives another stored key.
+    - The sign-in key is the keyed fingerprint of `<ip>|<path>` under `rate.auth_client`, not the T-83 SHA-256.
+    - With an unusable ring, the sign-in limiter refuses for one window, reports the error and writes no row.
+    - The affiliate sign-up keys are keyed under `rate.aff_signup_email` and `rate.client_ip`, not the old SHA-256.
+  - These tests compute the stored key instead of the raw one: `checkout2`, `t52-click`, `t45-abandoned` and `auth-rate-limit`.
+- Mutations: twelve, each failing a named test and restored: the raw key stored (`STORE`), no scope prefix kept (`NOSCOPE`), a leading `ip:` not matched (`STARTIP`), an unkeyed HMAC (`NOSECRET`), the sign-in limiter on a plain hash (`AUTH`) or another purpose (`AUTHPURPOSE`), the sign-in limiter without its ring-failure catch (`AUTHTRY`), peek and refund on the raw key (`PEEK`, `REFUND`), the affiliate sign-up e-mail on a plain hash (`AFFMAIL`) or another purpose (`AFFPURPOSE`), and the storefront bad-token key without the `ip:` dimension (`BADTOKEN`).
+- Runs: `heavy-run --lock bukalaris-vitest`: 8 affected files 148/148 (136 s); the full `@bukalaris/db` suite 1822/1823 (1502 s), the one failure the pre-existing S-1 race of `t110-affiliate-helpers`, fixed in this batch by the T-110 follow-up; `heavy-run --lock bukalaris-env`: clean build, 19 e2e specs on the desktop, mobile-320 and host-mode projects 91 passed (9.9 min), `pnpm verify:docker` exit 0 (health 200, ready 200, 104/104 policies, worker and cleanup).
+- Independent review (separate agent): APPROVE WITH NOTES.
+  - Medium: the tests checked the key format, not the secret or the purpose. Fixed: expected keys are computed in the test from the ring, and the keyed test keeps the key id but changes the secret.
+  - Low: the sign-in limiter's unusable-ring path had no test. Fixed: a test with an empty ring.
+  - Low: docs were stale or understated.
+    - Doc 16 still described the T-83 SHA-256. Fixed in both rows.
+    - D-62 understated the ring dependency outside production. It now lists the paths that need the ring there.
+  - Low: an `ip:` dimension at the start of a key was stored raw. Fixed: `storedKey` matches `(^|:)ip:`. The step-up refund keeps its own SQL; its keys hold no address (D-62).
+  - Nits applied:
+    - the scope is part of the HMAC input;
+    - `storedKey` documents that it is not idempotent;
+    - D-62 records that addresses are not canonicalized;
+    - the e2e helper comment says it clears every address under the prefixes.
+  - Not changed: the T-57 rotation test checks only the key id (`t57-buyer.test.ts`). The new keyed test covers the shared helper.
+
+### T-133 — Meta and TikTok server tokens on a key ring; re-seal jobs that never strand a value (SEC-22)
+- Status: Done 2026-12-16 on `task/p1-integration-token-ring` (D-63); lands with T-132 in the batch PR #78.
+- Primary requirement: SEC-22; DEPLOY-COOLIFY "Key ring and rotation".
+- Risk Level: R3 (secrets, sealing, a migration).
+- Allowed Paths:
+  - `packages/db/src/storefront/signals.ts`, `packages/db/src/storefront/jobs.ts` (new), `packages/db/src/storefront/schema-signals.ts` (comment);
+  - `packages/db/src/shipping/credentials.ts`, `accounts.ts`, `sync.ts`, `jobs.ts`; `packages/db/src/payments/seller.ts` (JOB-25 on the shared sweep);
+  - `packages/db/src/platform/isolation-registry.ts`, `packages/db/drizzle-pending/t59-contract.sql` (the JOB-40 column grant);
+  - `packages/db/src/platform/boot-secrets.ts`, `packages/db/src/buyer/fingerprint.ts`, `packages/db/src/seller/commerce/abandoned.ts`, `packages/db/src/demo/seed-demo.ts`, `packages/db/src/worker.ts`;
+  - `packages/db/drizzle/0038_t133_integration_token_ring.sql` with its journal entry and snapshot;
+  - `packages/db/vitest.config.ts`, `apps/web/playwright.config.ts`, `scripts/verify-docker.sh`;
+  - the tests listed below and the docs listed in the outcome.
+- Finding (docs audit 2026-12-16, P1):
+  - Meta and TikTok server tokens were sealed under the single `INTEGRATION_TOKEN_KEY`, without a key id. Rotating that key made every stored token unreadable. `KEYRING_INTEGRATION_TOKENS` was read only as a collision check.
+  - The shipping re-seal job did not cover the Webhook Secret envelopes (`store_shipping_sync`).
+  - Found while building:
+    - Re-sealing a seller's Mengantar key changed its fingerprint, but not the Webhook Secret and dedicated-account bindings that name it. A rotation would have stopped every seller-owned store's webhook (401).
+    - The shipping sweep stopped at the first row it could not open.
+  - Found by the separate review of the first draft (CHANGES NEEDED, 2 high, 3 low):
+    - High: under the T-59 contract the platform role held only SELECT on `signal_destination`, so JOB-40 could not lock or update a token.
+    - High: the fingerprint change cleared every seller-owned store's pickup registration (`provider_account_guard`), so checkout would refuse physical orders after a rotation.
+    - Low: `setWebhookSecret` and `confirmDedicatedAccount` read the account without a lock, so a binding written during a re-seal could name the replaced fingerprint.
+    - Low: a database error inside a sweep's transaction still failed the whole run (postgres.js rejects the transaction even when the code catches the query error).
+    - Low: failed rows counted toward the limit of 100.
+  - Found by the second separate review (CHANGES NEEDED, 1 medium, 4 low):
+    - Medium: the evidence was not recorded yet (filled below and in BUILD-LOG).
+    - Low: no test caught the dedicated binding moving into another store (only the webhook binding was covered).
+    - Low: once a row was taken, every failure counted as that row's skip, so a failure that hits every row (a key removed too early, a missing grant, a read-only database) walked all of them each hour while the job reported success.
+    - Low: the lock tests could leave a transaction open, and its locks, when the seller write failed.
+    - Low: RUNBOOK sent sellers to SC-32 for a token (it is SC-23); D-63 put the Mengantar key on SC-34 (it is SC-32); DEPLOY-COOLIFY called a one-step prepend safe with one web and one worker, but they are separate services; DEMO still named `INTEGRATION_TOKEN_KEY`.
+- Done when:
+  - a token sealed under one ring key opens after a new key is prepended. After the re-seal job it opens with the old key removed;
+  - a `v1` token opens with `INTEGRATION_TOKEN_KEY`, and the job moves it to the ring;
+  - after a shipping ring rotation and JOB-23 with the old key removed, a store's webhook still verifies and its dedicated confirmation still shows;
+  - a shipping rotation keeps the pickup registration, so the store stays ready to ship;
+  - a binding to an earlier key, or to another store's account, is not moved;
+  - each sweep skips a value that does not open under its key, or whose write the database refuses, and continues past it; only moved rows count toward the limit;
+  - a key the server lacks is passed and fails the job after the other rows moved; any other failure that is not the row's own fails the job at once; JOB-23 runs its Webhook Secret sweep when the account sweep fails;
+  - the sweeps run on the platform role narrowed by the T-59 contract;
+  - the boot guard requires the ring;
+  - each change, broken once, makes a named test fail.
+- Outcome (D-63):
+  - Tokens:
+    - `sealToken` writes `v2.<key id>.<iv>.<ct>.<tag>` under the first key of `KEYRING_INTEGRATION_TOKENS` (`integrationKeyring`, the shared `credentialKeyring` with purpose `integration_tokens`).
+    - `openToken` picks the key by id. A `v1` envelope opens with `INTEGRATION_TOKEN_KEY` while that is set.
+    - A missing ring on save is the seller-facing `no_token_key`.
+  - JOB-40: the hourly `integration.tokens.reseal` (`resealIntegrationTokens`, registered in the worker-only `storefront/jobs.ts`). Migration 0038 allows the platform kind and grants the platform role `UPDATE (token_ciphertext)` on `signal_destination`; the isolation registry and the T-59 contract carry the same grant.
+  - JOB-23:
+    - `resealShippingCredentials` moves the store's own `store_shipping_sync` webhook and dedicated fingerprints with a re-sealed seller key, where they name that key, and puts back the pickup registration that the guard trigger drops.
+    - `resealWebhookSecrets` re-seals the Webhook Secrets.
+    - The job runs both through `resealShippingKeys` (`shipping/sync.ts`), the second even when the first fails (third review).
+  - `resealSweep` (`shipping/credentials.ts`): the one loop of JOB-23, JOB-25 and JOB-40. It catches a failure outside the row's transaction and counts moved rows toward the limit. `resealRowFailure` decides: a value that does not open under its key (`token_unreadable`, `*_envelope_invalid`) or a database refusal of the row's write (SQLSTATE class 22, 23, 40, P0) is logged with its code and skipped; a key the server lacks (`resealKeyMissing`: `*_key_unavailable`, `no_token_key`, `bad_token_key`) is logged and passed, and the sweep fails the job at its end (third review); anything else fails the job at once. The token sweep checks the key itself first, because `openToken` answers `token_unreadable` for a missing key too.
+  - `setWebhookSecret` and `confirmDedicatedAccount` read the account `FOR SHARE` before binding to its fingerprint.
+  - `openToken` refuses an IV that is not 12 bytes.
+  - Boot guard: requires `KEYRING_INTEGRATION_TOKENS` for web and worker. It checks `INTEGRATION_TOKEN_KEY` only when set, and knows the two `integration_key_*` codes.
+  - The buyer-fingerprint and resume rings refuse a key of the integration ring. The demo seed and the vitest, Playwright and Docker smoke-test configurations use the ring.
+  - Docs:
+    - D-63, and the D-61 amendment;
+    - DEPLOY-COOLIFY: the variable rows, "Secrets in production", and "Key ring and rotation";
+    - RUNBOOK: the smoke test, rotation with the one-time token move, and the go-live checklist;
+    - ARCH-5: JOB-23 and JOB-40;
+    - DEPLOY-COOLIFY and RUNBOOK: a two-step rotation (the new key second, then first; never one step), the `split_part` checks, `k1` as the example key id (also in `scripts/verify-docker.sh`), the job failure on a missing key, the token screen SC-23;
+    - DEMO: the demo's ad signals need `KEYRING_INTEGRATION_TOKENS`;
+    - the SEC-22 status line;
+    - STATUS.
+- Tests:
+  - `packages/db/test/t133-key-rotation.test.ts`, 18 tests:
+    - ring seal and open, an unlisted id, no ring;
+    - a `v1` token with and without the legacy key;
+    - no fallback between the `v1` and `v2` keys, and a short IV;
+    - the integration ring refuses other purposes' keys and accepts its own legacy key in hex;
+    - the token re-seal moves `v1` and old-key tokens, skips one whose tag was altered and continues; the skip line holds the event, store and code only; with the old ring key then removed, the unreadable token that still names it is passed and fails the job;
+    - the limit counts moved tokens only, and a write the database refuses (a test trigger, SQLSTATE 23514) is skipped like an unreadable token; the same trigger raising 42501 fails the sweep;
+    - a token under an unknown ring key id is passed, the tokens after it move, and the sweep then fails with `integration_key_unavailable`; a `v1` token with `INTEGRATION_TOKEN_KEY` unset the same way with `no_token_key`; each passed token is logged with its store and code (third review);
+    - the classification of a re-seal failure: SQLSTATE classes 22, 23, 40 and P0 and the unreadable codes are the row's own; the five key codes are a missing key; 42501, 25006, 08006, 57P01, 53300, a lost connection and a programming error fail the job at once (third review);
+    - the buyer-fingerprint and resume-link rings refuse a key of the integration ring and accept one of their own (third review);
+    - JOB-40 through the worker: kind allowed, registered, scheduled hourly;
+    - the worker imports every module that registers a schedule;
+    - a shipping rotation through JOB-23 in the worker: with the old key removed, the webhook still verifies, the dedicated confirmation still shows, and the store stays ready to ship (pickup kept);
+    - a Webhook Secret and a confirmation given for an earlier key stay unbound;
+    - two stores on one key, both confirmed, one store's account skipped: each secret and each confirmation still names its own store's account;
+    - the shipping sweeps skip an account and a Webhook Secret they cannot open;
+    - an account, a Webhook Secret and an AutoLaris key under a key the ring lacks, on the first of two stores: JOB-23 in the worker moves the second store's key and Webhook Secret, runs its Webhook Secret sweep after the account sweep failed, and fails with `shipping_key_unavailable` for a retry; JOB-25 moves the second store's key and fails with `payment_key_unavailable` (third review);
+    - `setWebhookSecret` waits for a re-seal holding the account and binds to the moved fingerprint;
+    - `confirmDedicatedAccount` in the same race is refused as a conflict;
+    - both lock tests release the holding transaction in `finally`, so a failed write cannot leave a lock behind.
+  - `packages/db/test/rls-contract.test.ts`: the four sweeps on the platform role narrowed by `t59-contract.sql`, with the pickup and the binding kept.
+  - Changed:
+    - `signals.test.ts`: `v2` envelopes, and the same key id with another key;
+    - `sec22-boot-secrets.test.ts`: the required lists, the integration validator code, and another ring that repeats the legacy key, written in hex or in base64 (third review);
+    - `t48-accounts.test.ts`: the sweep result shape.
+- Mutations (31; each broke one invariant once, a named test failed, and every file compared equal to its copy afterwards):
+  - Bindings in `resealShippingCredentials`:
+    - none moved (BINDING): "after JOB-23 and with the old key removed, the webhook still verifies…" and "the binding moves only within the store re-sealed…";
+    - moved by store whatever key they name (BINDINGKEY): "an account or a Webhook Secret that does not open is skipped…" and "a Webhook Secret and a confirmation given for an earlier key stay unbound…";
+    - the webhook binding, then the dedicated one, moved by fingerprint in any store (BINDINGSTORE, DEDSTORE): "the binding moves only within the store re-sealed…";
+    - the pickup registration not put back (PICKUP): the JOB-23 rotation test and the `rls-contract` sweep test.
+  - JOB-23 without the Webhook Secret sweep (WEBHOOKJOB): the JOB-23 rotation test.
+  - `resealSweep` and `resealRowFailure`:
+    - every failure fails the job (SKIP): 4 tests;
+    - no SQLSTATE skipped, or every SQLSTATE skipped (DBSKIP, SYSTEMIC): "the limit counts moved tokens only…";
+    - `shipping_key_unavailable` skipped as the row's own (SHIPKEY): "an account or a Webhook Secret under a key the ring lacks…";
+    - the limit counts every row (LIMIT): "the limit counts moved tokens only…";
+    - the token cursor never advances (CURSOR): "the limit counts…" and "the re-seal moves legacy and old-key tokens…";
+    - the error message logged with the code (LOGCONTENT): "the re-seal moves legacy and old-key tokens…".
+  - Token keys:
+    - an unknown `v2` key id not checked before opening (TOKENKEY): "a key the server lacks fails the sweep…" and "the re-seal moves…";
+    - a `v1` token's legacy key not checked (LEGACYKEY): "a key the server lacks fails the sweep…";
+    - a `v1` token never opens (LEGACY): "a token sealed before the ring opens with INTEGRATION_TOKEN_KEY…" and "the re-seal moves…";
+    - every token opened with the first ring key (KEYID): 5 tests;
+    - a `v2` id missing from the ring falls back to the legacy key (FALLBACK), a `v1` token opens under the first ring key (V1RING), any non-empty IV accepted (IV): "each envelope opens with its own key only…";
+    - sealing under the last ring key (SEALFIRST): "seals under the first ring key with its id…".
+  - Boot guard: the ring not required (REQUIRED) and not validated (VALIDATE): the two `sec22-boot-secrets.test.ts` tests that name the required and the validated secrets.
+  - Purpose separation: the ring may not repeat its own legacy key (OWNPURPOSE), or repeats any other purpose's key (PURPOSECHECK): "the integration ring refuses a key of another purpose and may repeat its own legacy key…".
+  - Migration and grants:
+    - the kind not allowed (JOBKIND): "JOB-40 runs hourly in the worker…";
+    - the column grant left out of migration 0038 (GRANT): `rls.test.ts` "every table has the owner, forced row-level security and p…";
+    - the grant left out of the T-59 contract (CONTRACT): three `rls-contract.test.ts` tests, the four sweeps on the narrowed role among them.
+  - Locks: `setWebhookSecret` and `confirmDedicatedAccount` reading the account without `FOR SHARE` (LOCK, LOCKDED): "setting the Webhook Secret binds it to the fingerprint the account has when the write commits" and "the dedicated-account confirmation is refused as a conflict…".
+  - The worker not importing `storefront/jobs.ts` (WORKER): "the worker imports every module that registers a schedule…".
+- Runs (2026-12-16, on the reviewed code):
+  - `pnpm typecheck`, `pnpm lint`: exit 0; `git diff --check` clean.
+  - Target (`t133-key-rotation`, `signals`, `sec22-boot-secrets`, the T-48, T-104, T-105, T-115, T-117 shipping and payment suites, `rls`, `rls-contract` and the others the change touches): 20 files, 384/384 (357 s).
+  - Full vitest suite: 103 files, 1840/1840 (1511 s).
+  - The migration proof on a populated copy of the dev database, the build, the e2e specs and `pnpm verify:docker` run on the batch branch (T-132 section of the batch PR).
+- Independent reviews (separate agents):
+  - First draft: CHANGES NEEDED (2 high, 3 low); second: CHANGES NEEDED (1 medium, 4 low). Both lists are under "Finding" above, and every item is fixed.
+  - Third review, of this code: APPROVE WITH NOTES. Sound: the loop, the savepoints, the locks, the grants, the boot guard, the procedure and the tests.
+    - Medium: a key the server lacks failed the sweep at the first row that names it, so the rows after it never moved, and JOB-23 never ran its Webhook Secret sweep after the account sweep failed.
+    - Low: wrong key bytes under a known key id look like success until a value fails to open.
+    - Low: re-saving the same Mengantar key during a rotation window unbinds the Webhook Secret (the fingerprint is compared under the first ring key; T-104 behaviour).
+    - Low: the evidence was not recorded yet (above).
+    - Low: claims without a test: the payment sweep's `payment_key_unavailable`, the JOB-23 sweep order, the classification of SQLSTATE classes 22, 40, P0 and of 25006 or a lost connection, the buyer and resume rings refusing an integration key, a base64 legacy key in the boot guard's reuse exception.
+    - The fixes follow in the next section ("Third review fixes").
+- Third review fixes (2026-12-16):
+  - Medium: `resealSweep` passes a row whose key the server lacks (`resealKeyMissing`), logs it with its code, moves the rows after it and fails the job at its end. JOB-23 runs through `resealShippingKeys` (`shipping/sync.ts`), which runs the Webhook Secret sweep even when the account sweep fails.
+  - Low, wrong key bytes: recorded in D-63. DEPLOY-COOLIFY and the RUNBOOK say to compare the key with the offline backup when many values under one key id are skipped in one run, before any seller is asked to enter a value again.
+  - Low, the same key saved again during a rotation: recorded in D-63; follow-up T-134.
+  - Low, untested claims: the tests marked "third review" above. The JOB-23 sweep order is the worker test.
+  - Mutations (seven; each broke one invariant once, a named test failed, and every file compared equal to its copy afterwards):
+    - a missing key fails the sweep at once (KEYSTOP): "a key the server lacks fails the sweep after the tokens under other keys moved…" (the tokens after it stayed `v1` and `v2.testint`) and the shipping and payment test (the other store's key and Webhook Secret stayed on the old key);
+    - the sweep succeeds after passing a missing key (KEYQUIET): the token test, "the re-seal moves legacy and old-key tokens…" and the shipping test (JOB-23 `done` instead of a retry);
+    - JOB-23 stops after a failed account sweep (HANDLERSTOP): the shipping test (the other store's Webhook Secret stayed on the old key);
+    - SQLSTATE classes 40 and P0 not the row's own (CLASS): the classification test;
+    - `payment_key_unavailable` not a missing key (PAYKEY): the classification test and the shipping and payment test (the other store's AutoLaris key stayed on the old key);
+    - the buyer-fingerprint or the resume-link ring not checking the integration ring (BUYERREUSE, RESUMEREUSE): "the buyer fingerprint ring and the resume-link ring refuse a key of the integration ring".
+  - Runs: `pnpm typecheck` and `pnpm lint` exit 0; `heavy-run --lock bukalaris-vitest`, the 20 target files 386/386 (382 s); the full suite, the migration proof, the build, e2e and `pnpm verify:docker` on the batch branch.
+- Delta review of the batch fix commits (separate agent, APPROVE WITH NOTES: 1 medium, 4 low, 3 nits; no code bug against the stated invariants):
+  - Medium: nothing tested JOB-23's "then fail": the only failure test also put the Webhook Secret under the missing key, so the second sweep failed the job anyway. New test "JOB-23 still fails when only its account sweep meets a missing key, though every Webhook Secret moved".
+  - Low: the skip line names no key id, though the RUNBOOK's diagnostic needs one: D-63, the RUNBOOK and DEPLOY-COOLIFY now say where the rows hold it.
+  - Low: a failed run is retried about ten times in 40 minutes, each attempt walking the rows under the missing key; D-63 said once an hour. D-63 now says so; skipping those rows within a run is recorded as not done.
+  - Nit: when both sweeps fail, JOB-23 reports the Webhook Secret sweep's error; D-63 now says so.
+  - (The T-52 items of the same review are on T-52.)
+  - Mutation: JOB-23 ending `done` after a failed account sweep (JOBTHEN) fails "JOB-23 still fails when only its account sweep meets a missing key, though every Webhook Secret moved" (`done` instead of `pending`); restored.
+  - Runs: `pnpm typecheck` and `pnpm lint` exit 0; `heavy-run --lock bukalaris-vitest`, the 16 affected files (`t52-race`, `t133-key-rotation`, catalog, checkout, content, feeds, landing, digital, membership, setup-checklist, erasure, taxonomy, access and isolation suites) 233/233 (254 s); five more mutations on T-52 (track report).
+
+### T-134 — Saving the same Mengantar key during a ring rotation keeps what names it (SEC-22, follow-up of T-133)
+- Status: Open (2026-12-16; from the third review of T-133, low).
+- Primary requirement: SEC-22; D-63 "Ceiling".
+- Risk Level: R3 (sealed credentials, provider bindings).
+- Finding: `saveProviderKey` decides `sameAccount` by comparing the stored fingerprint with one taken under the first ring key. Between a key promotion and the JOB-23 run that moves a seller's key, the stored fingerprint is keyed by the old ring key. Saving the same key again then looks like a new account: the pickup registration is dropped, the dedicated-account confirmation is asked again, and the Webhook Secret stops verifying until the seller sets it again.
+- Done when:
+  - saving the same key for the same environment while its envelope is under an older ring key keeps the pickup registration, the dedicated-account confirmation and the Webhook Secret binding, and moves the fingerprint with the bindings that name it, as JOB-23 does;
+  - a different key still resets them;
+  - a test covers both inside a rotation window, and the change broken once makes it fail.
+- Approach (proposed): decide sameness on the key itself (open the stored envelope and compare in constant time), and move the bindings in the same transaction as `resealShippingCredentials` does.

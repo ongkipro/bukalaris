@@ -13,7 +13,7 @@ export type SignalStatus = (typeof SIGNAL_STATUSES)[number];
 /**
  * One row per store × destination. `pixel_id` is the Meta pixel id, the TikTok pixel code
  * or the Google tag id (`AW-…`, with `conversion_label` for the Purchase action). The
- * server token is AES-256-GCM ciphertext (signals.ts `sealToken`, key `INTEGRATION_TOKEN_KEY`)
+ * server token is AES-256-GCM ciphertext (signals.ts `sealToken`, ring `KEYRING_INTEGRATION_TOKENS`, T-133)
  * and never leaves the server: the UI only shows whether and when one was stored.
  */
 export const signalDestination = pgTable(

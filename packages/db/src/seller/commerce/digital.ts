@@ -4,6 +4,7 @@ import type { Executor } from "../../client.ts";
 import { hit, type LimitRule } from "../../platform/rate-limit.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore, withStore } from "../../platform/tenant.ts";
+import { lockProduct } from "./catalog.ts";
 import { auditLog, digitalGrant, order, orderLine, product, productAccessItem, productAccessNote, store, variant } from "../../schema.ts";
 import { ACCESS_ITEM_TYPES, DIGITAL_GRANT_STATES, RESERVED_ACCESS_ITEM_TYPES, type AccessItemType, type DigitalGrantState } from "./schema-digital.ts";
 
@@ -120,11 +121,11 @@ export async function addAccessLink(scope: SellerScope, productId: number, raw: 
   }
   const { url, host } = validateAccessUrl(input.url);
   return inStore(scope, async ({ exec: tx }) => {
-    const [p] = await tx
+    const [p] = await lockProduct(tx, () => tx
       .select({ id: product.id, kind: product.kind })
       .from(product)
       .where(and(eq(product.storeId, scope.storeId), eq(product.id, productId)))
-      .for("update");
+      .for("update"));
     if (!p) throw new DomainError("not_found", "Produk tidak ditemukan.");
     if (p.kind !== "digital") throw new DomainError("not_digital", "Tautan akses hanya untuk produk digital.");
     const existing = await tx
@@ -160,11 +161,11 @@ export async function addAccessLink(scope: SellerScope, productId: number, raw: 
 export async function reorderAccessLink(scope: SellerScope, productId: number, itemId: number, direction: "up" | "down"): Promise<void> {
   requireCap(scope, "catalog.write");
   await inStore(scope, async ({ exec: tx }) => {
-    const [p] = await tx
+    const [p] = await lockProduct(tx, () => tx
       .select({ id: product.id })
       .from(product)
       .where(and(eq(product.storeId, scope.storeId), eq(product.id, productId)))
-      .for("update");
+      .for("update"));
     if (!p) throw new DomainError("not_found", "Produk tidak ditemukan.");
     const items = await tx
       .select({ id: productAccessItem.id, position: productAccessItem.position })
@@ -202,11 +203,11 @@ export async function reorderAccessLink(scope: SellerScope, productId: number, i
 export async function removeAccessLink(scope: SellerScope, productId: number, itemId: number): Promise<void> {
   requireCap(scope, "catalog.write");
   await inStore(scope, async ({ exec: tx }) => {
-    const [p] = await tx
+    const [p] = await lockProduct(tx, () => tx
       .select({ id: product.id, status: product.status })
       .from(product)
       .where(and(eq(product.storeId, scope.storeId), eq(product.id, productId)))
-      .for("update");
+      .for("update"));
     if (!p) throw new DomainError("not_found", "Produk tidak ditemukan.");
     const deleted = await tx
       .delete(productAccessItem)
@@ -236,11 +237,11 @@ export async function saveAccessNote(scope: SellerScope, productId: number, raw:
   const { note } = noteInput.parse(raw);
   const trimmed = note.trim();
   await inStore(scope, async ({ exec: tx }) => {
-    const [p] = await tx
+    const [p] = await lockProduct(tx, () => tx
       .select({ id: product.id, kind: product.kind, status: product.status })
       .from(product)
       .where(and(eq(product.storeId, scope.storeId), eq(product.id, productId)))
-      .for("update");
+      .for("update"));
     if (!p) throw new DomainError("not_found", "Produk tidak ditemukan.");
     if (p.kind !== "digital") throw new DomainError("not_digital", "Catatan akses hanya untuk produk digital.");
     if (trimmed.length === 0) {

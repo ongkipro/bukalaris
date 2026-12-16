@@ -8,8 +8,9 @@ import { requirePlatformCap } from "../ops/capabilities.ts";
 import { consoleMutation } from "../ops/console.ts";
 import { enqueue } from "../ops/jobs/jobs.ts";
 import { shippingControl, storeShippingAccount, type ProviderEnvironment, type ShippingAccountKind } from "./schema-accounts.ts";
+import { storeShippingSync } from "./schema-fulfillment.ts";
 import { courierServicePolicy, order } from "../schema.ts";
-import { keyFingerprint, sealShippingKey, shippingKeyring, unsealShippingKey } from "./credentials.ts";
+import { keyFingerprint, resealSweep, sealShippingKey, shippingKeyring, unsealShippingKey } from "./credentials.ts";
 import { FakePartnerTransport, PartnerClient, PartnerError, PARTNER_CONFLICT_ROUNDS_MAX, PARTNER_EMAIL_ATTEMPTS, PARTNER_MAX_PAGES, PARTNER_PROVISION_LEASE_MS, partnerRetryDelayMs, PARTNER_SWEEP_BATCH, type PartnerCredentials } from "./mengantar/partner.ts";
 import { mengantarRotationRecorded } from "./mengantar/gate.ts";
 
@@ -161,25 +162,42 @@ export async function syncShippingAccounts(db: Db, client: PartnerClient = defau
   return { checked };
 }
 
-/** JOB-23: one envelope per committed transaction, original store/account/kind AAD retained; old keys stay until all rows have moved. */
-export async function resealShippingCredentials(db: Db, limit = 100) {
+/**
+ * JOB-23: one envelope per committed transaction, original store/account/kind AAD retained; old keys stay until all rows have moved. A row
+ * that does not open, or whose write is refused, is skipped (its code logged, never the message) and the sweep continues past it (T-133,
+ * `resealSweep`). The Webhook Secrets follow in `resealWebhookSecrets` (`sync.ts`).
+ */
+export async function resealShippingCredentials(db: Db, limit = 100): Promise<{ changed: number; failed: number }> {
   const current = shippingKeyring()[0]!;
-  let changed = 0;
-  for (let i = 0; i < limit; i++) {
-    const resealed = await db.transaction(async (tx) => {
-      const [a] = await tx.select().from(storeShippingAccount).where(sql`${storeShippingAccount.sealedKey} is not null and ${storeShippingAccount.keyId} <> ${current.keyId}`).orderBy(asc(storeShippingAccount.id)).limit(1).for("update", { skipLocked: true });
-      if (!a) return false;
+  return resealSweep(
+    db,
+    "shipping.credentials.reseal_skipped",
+    async (tx, after) =>
+      (await tx.select().from(storeShippingAccount).where(sql`${storeShippingAccount.sealedKey} is not null and ${storeShippingAccount.keyId} <> ${current.keyId} and ${storeShippingAccount.id} > ${after}`).orderBy(asc(storeShippingAccount.id)).limit(1).for("update", { skipLocked: true }))[0],
+    async (tx, a) => {
       // The envelope's kind is part of its additional data: a seller's own key (T-104) is re-sealed as `seller_owned`, never as a Partner key.
       const value = unsealShippingKey(a.sealedKey!, a.keyId!, a.storeId, a.id, a.kind);
       const sealed = sealShippingKey(value, a.storeId, a.id, a.kind);
-      // A seller key's fingerprint is keyed by the current ring key (T-104 review): it moves with the envelope. Partner rows carry none.
-      await tx.update(storeShippingAccount).set({ ...sealed, ...(a.kind === "seller_owned" ? { keyFingerprint: keyFingerprint("shipping_credentials", value) } : {}) }).where(eq(storeShippingAccount.id, a.id));
-      return true;
-    });
-    if (!resealed) break;
-    changed++;
-  }
-  return { changed };
+      if (a.kind !== "seller_owned") {
+        await tx.update(storeShippingAccount).set(sealed).where(eq(storeShippingAccount.id, a.id));
+        return;
+      }
+      // A seller key's fingerprint is keyed by the current ring key (T-104 review), so it moves with the envelope. What names the key by that
+      // fingerprint moves with it in the same transaction (T-133); otherwise a rotation would unbind it:
+      // - the Webhook Secret and the dedicated-account confirmation (`store_shipping_sync`), only where they name this key;
+      // - the pickup registration, which `provider_account_guard` drops on any fingerprint change because it belongs to one provider
+      //   account. The account is the same, so the second update puts it back; the fingerprint no longer changes there.
+      const fingerprint = keyFingerprint("shipping_credentials", value);
+      await tx.update(storeShippingAccount).set({ ...sealed, keyFingerprint: fingerprint }).where(eq(storeShippingAccount.id, a.id));
+      if (!a.keyFingerprint || a.keyFingerprint === fingerprint) return;
+      if (a.pickupRegisteredAt || a.pickupAddressId) {
+        await tx.update(storeShippingAccount).set({ pickupRegisteredAt: a.pickupRegisteredAt, pickupAddressId: a.pickupAddressId }).where(eq(storeShippingAccount.id, a.id));
+      }
+      await tx.update(storeShippingSync).set({ webhookFingerprint: fingerprint }).where(and(eq(storeShippingSync.storeId, a.storeId), eq(storeShippingSync.webhookFingerprint, a.keyFingerprint)));
+      await tx.update(storeShippingSync).set({ dedicatedFingerprint: fingerprint }).where(and(eq(storeShippingSync.storeId, a.storeId), eq(storeShippingSync.dedicatedFingerprint, a.keyFingerprint)));
+    },
+    limit,
+  );
 }
 
 /** The automatic part of "every store gets a Bukalaris-generated account": a bounded sweep over pending bindings whose retry time has come. One failure never stops the batch. */

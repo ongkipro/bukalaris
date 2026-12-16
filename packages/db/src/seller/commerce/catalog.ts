@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Executor } from "../../client.ts";
 import { digitalPrepaidReady, physicalActivationAllowed, storeMoneyMode } from "../../ledger/boundary.ts";
 import { catalogAudit, media, orderLine, product, PRODUCT_KINDS, productSlugAlias, store, user, variant, type CatalogAuditAction, type CatalogSnapshot, type ProductKind } from "../../schema.ts";
+import { pgCode } from "../../ops/capabilities.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { mediaFileKeys } from "../../storefront/media-variants.ts";
@@ -221,6 +222,26 @@ async function assertSlugFree(tx: Executor, scope: SellerScope, slugValue: strin
 }
 
 /**
+ * A seller product write's first lock (D-64): the product row, `FOR UPDATE`. Every order in flight for the product holds it shared until it commits,
+ * and PostgreSQL grants a new shared lock past a waiting `FOR UPDATE`, so overlapping orders (a flash sale) could keep the row locked as long as
+ * they keep coming. The wait is bounded: after 5 s in all the write is refused with `busy` and its connection is free again. The bound is
+ * `statement_timeout`, not `lock_timeout` as in D-50: a lock timeout counts each wait apart, and the save waits for one order after another.
+ * It covers the lock statement only: the transaction's own setting (a role or session may set one) is put back after it.
+ */
+export async function lockProduct<T>(tx: Executor, lock: () => PromiseLike<T>): Promise<T> {
+  const previous = String((await tx.execute(sql`select pg_catalog.current_setting('statement_timeout') as v`))[0]?.v ?? "0");
+  await tx.execute(sql`select pg_catalog.set_config('statement_timeout', '5s', true)`);
+  const row = await Promise.resolve(lock()).catch((err: unknown) => {
+    // 57014: the 5 s bound (also a cancelled query); 55P03: a lock timeout, should the transaction have one.
+    if (pgCode(err) === "57014" || pgCode(err) === "55P03") throw new DomainError("busy", PRODUCT_BUSY);
+    throw err;
+  });
+  await tx.execute(sql`select pg_catalog.set_config('statement_timeout', ${previous}, true)`);
+  return row;
+}
+export const PRODUCT_BUSY = "Produk ini sedang dipesan pembeli. Coba simpan lagi beberapa detik lagi.";
+
+/**
  * `opts.expectedUpdatedAt` (T-3 SC-03 revision conflict): the `updated_at` the seller's form was rendered with. When the product changed
  * since (another tab, a teammate), the save is refused instead of silently overwriting their change. Millisecond precision on both sides.
  */
@@ -232,11 +253,11 @@ export async function updateProduct(scope: SellerScope, productId: number, raw: 
   const { defaultWeightGrams, ...fields } = input;
   try {
     await inStore(scope, async ({ exec: tx }) => {
-      const [before] = await tx
+      const [before] = await lockProduct(tx, () => tx
         .select({ title: product.title, slug: product.slug, status: product.status, kind: product.kind, updatedAt: product.updatedAt })
         .from(product)
         .where(and(eq(product.storeId, scope.storeId), eq(product.id, productId)))
-        .for("update");
+        .for("update"));
       if (!before) throw new DomainError("not_found", "Produk tidak ditemukan.");
       if (expected && before.updatedAt.getTime() !== expected.getTime()) throw new DomainError("stale_edit", STALE_EDIT);
       const nextKind = fields.kind ?? before.kind;

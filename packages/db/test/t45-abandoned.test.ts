@@ -29,6 +29,7 @@ import { setCartLine } from "../src/storefront/storefront.ts";
 import { deliver } from "./deliver.ts";
 import { admin, buyer, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { billingStore, billingTestSetup } from "./t50-fixtures.ts";
+import { storedKey } from "../src/platform/rate-limit.ts";
 
 // T-45 (PR-25, DATA-8, UX-15, PRIV-1): capture, sweep, recovery, rates, ranking, signed resume link, seller queue, export and redaction.
 // Services run as bukalaris_app inside the store's RLS context; `platform` is the cleanup/worker pool; `admin` only ages rows (time travel).
@@ -503,7 +504,7 @@ describe("signed resume link (7 days, store- and session-bound)", () => {
     expect(await resumeCheckout(db, crossed2.token)).toEqual({ ok: false, reason: "unknown_session" });
     expect(await resumeCheckout(db, signResumeToken(a.storeId, "55555555-5555-4555-8555-555555555555", new Date()).token)).toEqual({ ok: false, reason: "unknown_session" });
     // rate limit per client IP
-    await admin.execute(sql`insert into rate_limit (key, window_start, count) values ('resume:ip:203.0.113.9', to_timestamp(floor(extract(epoch from now()) / 600) * 600), 10000) on conflict do nothing`);
+    await admin.execute(sql`insert into rate_limit (key, window_start, count) values (${storedKey("resume:ip:203.0.113.9")}, to_timestamp(floor(extract(epoch from now()) / 600) * 600), 10000) on conflict do nothing`);
     expect(await resumeCheckout(db, token, { clientIp: "203.0.113.9" })).toEqual({ ok: false, reason: "rate_limited" });
     // once the order completes the session is recovered and the link is dead
     await placeOrder(db, x.cartId, buyer());

@@ -137,6 +137,7 @@ GRANT SELECT, INSERT, UPDATE ON "shipping_margin_rule" TO bukalaris_platform;-->
 GRANT SELECT, INSERT, UPDATE ON "shipping_partner_budget" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "shipping_webhook_event" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "signal_destination" TO bukalaris_platform;--> statement-breakpoint
+GRANT UPDATE ("token_ciphertext") ON "signal_destination" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "signal_event" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "store" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "store_bank_account" TO bukalaris_platform;--> statement-breakpoint

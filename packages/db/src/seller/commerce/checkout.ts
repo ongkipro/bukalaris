@@ -259,8 +259,14 @@ export async function openCartStore(exec: Executor, cartId: string | undefined):
   return row?.storeId ?? null;
 }
 
-const cartLines = (exec: Executor, storeId: number, cartId: string) =>
-  exec
+/**
+ * The cart's lines with their variant and product. `lock` (the order transaction only, D-64) share-locks every product row of the cart before its status
+ * is read. From then until the order commits, an archive, retitle or kind change of these products waits for the order, so the status checked here is
+ * the status the order commits with, and `affiliate_line_rate` reads the same product at the plan and at the record. The lock comes before every variant
+ * row lock of the order (the stock updates), the order in which seller product edits lock (product, then its variants and its offer).
+ */
+const cartLines = (exec: Executor, storeId: number, cartId: string, lock = false) => {
+  const q = exec
     .select({
       variantId: variant.id,
       productId: product.id,
@@ -279,6 +285,8 @@ const cartLines = (exec: Executor, storeId: number, cartId: string) =>
     .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
     .where(and(eq(cartLine.storeId, storeId), eq(cartLine.cartId, cartId)))
     .orderBy(asc(variant.id)); // stable lock order for the stock updates in placeOrder
+  return lock ? q.for("share", { of: product }) : q;
+};
 
 const sumOf = (lines: { price: number; quantity: number }[]) => lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
 
@@ -408,7 +416,7 @@ export async function placeOrder(
       if (mode === "seller_owned" && picked && !picked.methods.account) throw new DomainError("payment_channel", "Metode pembayaran tidak tersedia. Pilih metode lain.");
       if (hasPhysical && mode === "seller_owned" && quote?.shippingAccountKind !== "seller_owned") throw new DomainError("shipping_not_ready", SHIPPING_NOT_READY_MESSAGE);
 
-      const lines = await cartLines(tx, storeId, cartId);
+      const lines = await cartLines(tx, storeId, cartId, true);
       const cartChanged =
         lines.length !== preview.length ||
         lines.some((l, i) => l.variantId !== preview[i]!.variantId || l.quantity !== preview[i]!.quantity || l.productKind !== preview[i]!.productKind || l.weightGrams !== preview[i]!.weightGrams);

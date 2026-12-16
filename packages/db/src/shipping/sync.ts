@@ -9,7 +9,8 @@ import { hit, type LimitRule } from "../platform/rate-limit.ts";
 import { DomainError, requireCap, requireRead, type SellerScope } from "../platform/scoped.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 import { auditLog, membership, order, shipment, user } from "../schema.ts";
-import { keyFingerprint, sealCredential, unsealCredential } from "./credentials.ts";
+import { resealShippingCredentials } from "./accounts.ts";
+import { keyFingerprint, resealSweep, sealCredential, shippingKeyring, unsealCredential } from "./credentials.ts";
 import { SHIPMENT_TRACK, TERMINAL } from "./fulfillment.ts";
 import { storeShippingAccount, type ProviderEnvironment } from "./schema-accounts.ts";
 import { shipmentStatusEvent, shippingForeignParcel, shippingWebhookEvent, storeShippingSync, type MirroredInvoice } from "./schema-fulfillment.ts";
@@ -87,11 +88,17 @@ export function verifyMengantarSignature(secret: string, timestamp: string, rawB
 // ── The store's link row ─────────────────────────────────────────────────────────────────────────────────────
 
 /** The store's own Mengantar account as the app role may read it (no sealed column). */
-async function ownAccount(exec: Executor, storeId: number) {
-  const [a] = await exec
+/**
+ * The store's own connected Mengantar account. `lock` (inside a write that binds something to the key) share-locks the row until the write
+ * commits: JOB-23 re-seals the key and moves its fingerprint only with the row locked for update, so the binding written here always names
+ * the fingerprint the account has when the write commits (T-133).
+ */
+async function ownAccount(exec: Executor, storeId: number, lock = false) {
+  const q = exec
     .select({ id: storeShippingAccount.id, status: storeShippingAccount.status, environment: storeShippingAccount.environment, keyFingerprint: storeShippingAccount.keyFingerprint })
     .from(storeShippingAccount)
     .where(and(eq(storeShippingAccount.storeId, storeId), eq(storeShippingAccount.kind, "seller_owned")));
+  const [a] = await (lock ? q.for("share") : q);
   return a?.status === "active" && a.environment && a.keyFingerprint ? { id: a.id, environment: a.environment, keyFingerprint: a.keyFingerprint } : null;
 }
 const NOT_CONNECTED = "Hubungkan dulu kunci akun kurir milik toko di Akun penyedia.";
@@ -149,7 +156,7 @@ export async function confirmDedicatedAccount(scope: SellerScope, raw: unknown):
   await limit(scope.exec, `provider-check:store:${scope.storeId}`, PROVIDER_CHECK_LIMIT); // shares RL-PROVIDER-CHECK: one provider read
   await assertDedicatedAccount(scope, acct.environment, await openProviderKey(scope, "mengantar"));
   await withStore(scope.exec, scope.storeId, async (tx) => {
-    const now = await ownAccount(tx, scope.storeId);
+    const now = await ownAccount(tx, scope.storeId, true);
     if (now?.keyFingerprint !== acct.keyFingerprint || now.environment !== acct.environment) throw new DomainError("conflict", "Kunci akun kurir baru saja diganti. Muat ulang halaman lalu konfirmasi lagi.");
     await ensureSyncRow(tx, scope.storeId);
     await tx
@@ -177,7 +184,7 @@ export async function setWebhookSecret(scope: SellerScope, raw: unknown): Promis
   const { consumeSellerStepUp } = await import("../ledger/stepup.ts");
   await withStore(scope.exec, scope.storeId, async (tx) => {
     await consumeSellerStepUp(tx, scope, input.proofId, { action: "integrations.provider_key", subjectId: WEBHOOK_SECRET_SUBJECT });
-    const acct = await ownAccount(tx, scope.storeId);
+    const acct = await ownAccount(tx, scope.storeId, true);
     if (!acct) throw new DomainError("not_connected", NOT_CONNECTED);
     await ensureSyncRow(tx, scope.storeId);
     const sealed = sealCredential("shipping_credentials", secret, scope.storeId, acct.id, WEBHOOK_SEAL_KIND);
@@ -225,6 +232,49 @@ const webhookBody = z.looseObject({
   status_category: z.string().max(60).nullish(),
 });
 const opt = (v: string | null | undefined) => (v?.trim() ? v.trim() : null);
+
+/**
+ * JOB-23 (T-133): each store's Webhook Secret moves to the current shipping ring key like the account key, with the same additional data
+ * (store, the store's own account row, `seller_owned_webhook`). Its binding to the key (`webhook_fingerprint`) moves with the account in
+ * `resealShippingCredentials`; `webhook_sealed_at` keeps the time the seller set the secret. One row per committed transaction; a secret
+ * that does not open, or whose write is refused, is skipped (its code logged) and the sweep continues past it (`resealSweep`).
+ */
+export async function resealWebhookSecrets(db: Db, limit = 100): Promise<{ changed: number; failed: number }> {
+  const current = shippingKeyring()[0]!;
+  return resealSweep(
+    db,
+    "shipping.webhook_secret.reseal_skipped",
+    async (tx, after) => {
+      const [s] = await tx
+        .select({ storeId: storeShippingSync.storeId, sealed: storeShippingSync.sealedWebhookSecret, keyId: storeShippingSync.webhookKeyId })
+        .from(storeShippingSync)
+        .where(sql`${storeShippingSync.sealedWebhookSecret} is not null and ${storeShippingSync.webhookKeyId} <> ${current.keyId} and ${storeShippingSync.storeId} > ${after}`)
+        .orderBy(asc(storeShippingSync.storeId))
+        .limit(1)
+        .for("update", { skipLocked: true });
+      return s && { ...s, id: s.storeId }; // the sync row's key is the store
+    },
+    async (tx, s) => {
+      const [acct] = await tx.select({ id: storeShippingAccount.id }).from(storeShippingAccount).where(and(eq(storeShippingAccount.storeId, s.storeId), eq(storeShippingAccount.kind, "seller_owned")));
+      if (!acct) throw new Error("shipping_envelope_invalid");
+      const secret = unsealCredential("shipping_credentials", s.sealed!, s.keyId!, s.storeId, acct.id, WEBHOOK_SEAL_KIND);
+      const sealed = sealCredential("shipping_credentials", secret, s.storeId, acct.id, WEBHOOK_SEAL_KIND);
+      await tx.update(storeShippingSync).set({ sealedWebhookSecret: sealed.sealedKey, webhookKeyId: sealed.keyId }).where(eq(storeShippingSync.storeId, s.storeId));
+    },
+    limit,
+  );
+}
+
+/**
+ * JOB-23 (T-133): the account keys first (their Webhook Secret and dedicated bindings move with them), then the Webhook Secret envelopes. The
+ * second sweep runs even when the first fails, so an account stuck on a removed key holds back no Webhook Secret. The job then fails with
+ * the first sweep's error, or with the second's when that one fails too.
+ */
+export async function resealShippingKeys(db: Db): Promise<void> {
+  const accounts = await resealShippingCredentials(db).then(() => null, (err: unknown) => ({ err }));
+  await resealWebhookSecrets(db);
+  if (accounts) throw accounts.err;
+}
 
 /**
  * One Mengantar delivery. Verified before anything is stored: the store's Webhook Secret (bound to the connected key), the signature over the

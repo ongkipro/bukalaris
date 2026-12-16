@@ -17,6 +17,8 @@ const LOCAL_SERVER_ENV = { HOSTNAME: "localhost", NODE_OPTIONS: `${process.env.N
 // reuses, a developer's local secret. The disposable e2e database is wiped every run anyway.
 // Set on process.env so the web server, the worker and any server a spec spawns share it.
 process.env.INTEGRATION_TOKEN_KEY = randomBytes(32).toString("base64");
+// T-133 (D-63): new tokens are sealed under the integration ring; INTEGRATION_TOKEN_KEY above only opens tokens sealed before it.
+process.env.KEYRING_INTEGRATION_TOKENS = `e2eint:${randomBytes(32).toString("base64")}`;
 // Callback HMAC of the AutoLaris contract (T-49). Fixed (not random) because specs sign callbacks with it too; the e2e database is
 // disposable and the value is a placeholder, never a real secret.
 process.env.AUTOLARIS_CALLBACK_SECRET = "e2e-only-autolaris-callback-secret-0123456789abcdef";

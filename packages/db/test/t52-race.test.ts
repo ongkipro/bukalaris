@@ -1,3 +1,6 @@
+import { readdir, readFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reviewAffiliate, revokeCode, revokeLink } from "../src/affiliate/accounts.ts";
@@ -5,12 +8,14 @@ import { applyToStore, reviewMembership } from "../src/affiliate/membership.ts";
 import { blockAffiliate, saveAffiliatePolicy, unblockAffiliate } from "../src/affiliate/seller.ts";
 import { freezeAffiliateProgramme } from "../src/ops/affiliate-arrears.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { job, variant } from "../src/schema.ts";
+import { job, product, variant } from "../src/schema.ts";
 import { affiliateOffer } from "../src/affiliate/schema-affiliate.ts";
-import { addVariant } from "../src/seller/commerce/catalog.ts";
+import { addVariant, lockProduct, updateProduct, updateVariant } from "../src/seller/commerce/catalog.ts";
+import { saveAccessNote } from "../src/seller/commerce/digital.ts";
+import { updateProductFeedAttributes } from "../src/seller/commerce/taxonomy.ts";
 import { admin, db, DEFAULT_OPERATOR_CAPABILITIES, makeOperator, makeStore, platform } from "./helpers.ts";
 import { billingTestSetup } from "./t50-fixtures.ts";
-import { attributionOf, buy, code, link, makeAffiliate, member, openStore, optIn, plantClick, resetFixtures } from "./t52-fixtures.ts";
+import { attributionOf, buy, code, finLines, link, makeAffiliate, member, openStore, optIn, plantClick, resetFixtures } from "./t52-fixtures.ts";
 
 // D-50 (T-52 deferred review P3s): the order transaction decides the attribution once. `affiliate_resolve_core` runs at the plan and again at the record;
 // an eligibility change committed in between used to change the result and fail the order. And a stock count crossing zero no longer touches the affiliate
@@ -239,5 +244,210 @@ describe("D-50: the stock touch is not part of the order's stock updates", () =>
     const stockJobs = await platform.select().from(job).where(and(eq(job.kind, "affiliate.offer.stock"), eq(job.storeId, s.storeId)));
     expect(stockJobs.length).toBeGreaterThanOrEqual(1);
     expect(stockJobs.every((j) => JSON.stringify(j.payload) === JSON.stringify({ productId: s.productId }))).toBe(true);
+  });
+});
+
+// D-64 (G5): `affiliate_line_rate` reads the product's status. Before D-64 nothing locked the product row, so an archive committed between the plan and
+// the record turned the record's rate for a product on the store default rate (no offer row to share-lock) into 0, and the order failed ("a line rate
+// … does not match"). The order transaction now share-locks the cart's products when it reads them, before any variant lock.
+describe("D-64: the order share-locks its products before its stock updates", () => {
+  async function defaultRateWorld() {
+    const s = await makeStore("toko-a", { price: 100_000, stock: 200 });
+    await openStore(s, 1_000); // no offer row: the product earns the store default (D-38 B)
+    const a = await makeAffiliate();
+    await member(a, s);
+    const c = await code(a, "HEMAT10");
+    const [p] = await platform.select({ title: product.title, slug: product.slug }).from(product).where(eq(product.id, s.productId));
+    return { s, a, c, edit: (over: Record<string, unknown>) => updateProduct(s.owner, s.productId, { title: p!.title, slug: p!.slug, ...over }) };
+  }
+  const statusOf = async (productId: number) => (await platform.select({ status: product.status }).from(product).where(eq(product.id, productId)))[0]!.status;
+
+  it("an archive of a product on the store default rate waits for an order between its plan and its record; the order keeps its rate and its attribution", async () => {
+    const { s, a, c, edit } = await defaultRateWorld();
+    const o = await raceOrder(() => buy(s, { code: c.code }), () => edit({ status: "archived" }));
+    expect(await attributionOf(o.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+    expect((await finLines(o.orderId)).map((l) => l.commissionRateBps)).toEqual([1_000]);
+    expect(await statusOf(s.productId)).toBe("archived");
+  });
+
+  it("a kind change, which locks the product and then its variants, waits for an order that holds a variant without a deadlock, then is refused", async () => {
+    const { s, a, c, edit } = await defaultRateWorld();
+    let refusal: unknown = "not refused";
+    // Paused before its first line rate, the order already holds the variant it took stock from. A product lock taken only there (inside
+    // `affiliate_line_rate`) would close a cycle: the edit holds the product and waits for that variant.
+    const o = await raceOrder(() => buy(s, { code: c.code }), () => edit({ status: "archived", kind: "digital" }).catch((e: unknown) => (refusal = e)), ORDER_LINE_RATES);
+    expect(await attributionOf(o.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+    expect(refusal).toMatchObject({ code: "product_kind_locked" });
+    expect(await statusOf(s.productId)).toBe("active");
+  });
+
+  it("a variant edit is not queued behind an archive that waits for the order, so the order still gets the variant it needs: no deadlock", async () => {
+    const { s, a, c, edit } = await defaultRateWorld();
+    // The order stops before its order row, holding its products shared and no variant yet.
+    const h = await hold(sql`lock table "order" in share mode`);
+    const order = buy(s, { code: c.code });
+    void order.catch(() => {});
+    let archive: Promise<unknown> | undefined;
+    let priceEdit: Promise<unknown> | undefined;
+    let priced = false;
+    try {
+      const orderPid = await pausedOrder(h.pid);
+      archive = edit({ status: "archived" });
+      void archive.catch(() => {});
+      await vi.waitFor(async () => expect(await waitingOn(orderPid), "the archive waits for the order").toHaveLength(1), { timeout: 5_000, interval: 10 });
+      // The edit locks the ordered variant, then the product shared. A shared request on a row that is only share-locked is granted at once, even
+      // with the archive waiting for it. Queued behind the archive instead, it would hold the variant the order updates next: a cycle.
+      priceEdit = updateVariant(s.owner, s.variantId, { title: "Varian baru", price: 120_000, weightGrams: 500 }).then(() => (priced = true));
+      void priceEdit.catch(() => {});
+      await vi.waitFor(() => expect(priced, "the variant edit commits while the order is paused").toBe(true), { timeout: 5_000, interval: 10 });
+    } finally {
+      await h.release();
+      await Promise.allSettled([order, ...(archive ? [archive] : []), ...(priceEdit ? [priceEdit] : [])]);
+    }
+    const o = await order;
+    await archive;
+    await priceEdit;
+    expect(await attributionOf(o.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+    expect(await statusOf(s.productId)).toBe("archived");
+    expect((await platform.select({ price: variant.price }).from(variant).where(eq(variant.id, s.variantId)))[0]!.price).toBe(120_000);
+  });
+
+  it("a bare update of the product, with no lock taken first, waits for the order too: the order's lock is shared, not key-shared", async () => {
+    const { s, a, c } = await defaultRateWorld();
+    // A plain UPDATE takes the row `FOR NO KEY UPDATE`, which a key-share lock would not stop.
+    const o = await raceOrder(() => buy(s, { code: c.code }), () => admin.update(product).set({ title: "Judul lain" }).where(eq(product.id, s.productId)));
+    expect(await attributionOf(o.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+  });
+
+  it("product writes behind an order held past 5 s are refused with busy; the order completes", async () => {
+    const { s, a, c, edit } = await defaultRateWorld();
+    const h = await hold();
+    const order = buy(s, { code: c.code });
+    void order.catch(() => {});
+    try {
+      await pausedOrder(h.pid);
+      const started = Date.now();
+      // The archive, the feed attributes and a digital-content writer: each takes the product `FOR UPDATE` first (the content writer refuses a
+      // physical product only after its lock, so the lock is what refuses it here).
+      const writes = await Promise.allSettled([
+        edit({ status: "archived" }),
+        updateProductFeedAttributes(s.owner, s.productId, { brand: "Merek" }),
+        saveAccessNote(s.owner, s.productId, { note: "Catatan" }),
+      ]);
+      expect(Date.now() - started).toBeGreaterThanOrEqual(4_900);
+      expect(writes.map((w) => (w.status === "rejected" ? (w.reason as { code?: string }).code : "fulfilled"))).toEqual(["busy", "busy", "busy"]);
+    } finally {
+      await h.release();
+    }
+    expect(await attributionOf((await order).orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+    expect(await statusOf(s.productId)).toBe("active");
+  }, 20_000);
+
+  /** One order's hold on the product as `placeOrder` takes it (`FOR SHARE OF product`), kept until released. */
+  async function shareHolder(productId: number) {
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let ready!: (pid: number) => void;
+    let failed!: (e: unknown) => void;
+    const locked = new Promise<number>((res, rej) => ((ready = res), (failed = rej)));
+    const tx = admin.transaction(async (t) => {
+      await t.execute(sql`select id from product where id = ${productId} for share`);
+      const [row] = await t.execute(sql`select pg_backend_pid() as pid`);
+      ready(Number(row!.pid));
+      await released;
+    });
+    void tx.catch(failed);
+    return { pid: await locked, release: async () => (release(), await tx) };
+  }
+
+  it("orders that overlap, each holding the product less than 5 s, keep a save waiting at most 5 s in all: the bound is on the statement, not on each wait", async () => {
+    const { s, edit } = await defaultRateWorld();
+    const first = await shareHolder(s.productId);
+    const started = Date.now();
+    const at = (ms: number) => sleep(Math.max(0, started + ms - Date.now()));
+    const save = edit({ status: "archived" }).then(
+      () => ({ code: "saved", ms: Date.now() - started }),
+      (e: unknown) => ({ code: (e as { code?: string }).code ?? String(e), ms: Date.now() - started }),
+    );
+    let second: Awaited<ReturnType<typeof shareHolder>> | undefined;
+    try {
+      await vi.waitFor(async () => expect(await waitingOn(first.pid), "the save waits for the first order").toHaveLength(1), { timeout: 2_000, interval: 10 });
+      await at(2_500);
+      const asked = Date.now();
+      second = await shareHolder(s.productId);
+      expect(Date.now() - asked, "the second order takes the product shared past the waiting save").toBeLessThan(500);
+      await at(3_000);
+      await first.release(); // the first order held the product 3 s
+      await vi.waitFor(async () => expect(await waitingOn(second!.pid), "the save now waits for the second order: a new wait").toHaveLength(1), { timeout: 1_000, interval: 10 });
+      await at(6_000); // the second order would have held it 3 s
+    } finally {
+      await first.release();
+      await second?.release();
+    }
+    const r = await save;
+    expect(r.code).toBe("busy");
+    expect(r.ms).toBeGreaterThanOrEqual(4_900);
+    expect(r.ms, "refused at the 5 s bound, not when the second order let go").toBeLessThan(5_900);
+    expect(await statusOf(s.productId)).toBe("active");
+  }, 20_000);
+
+  it("the 5 s bound covers the lock statement only: the transaction's own statement_timeout is back after it, refused or not", async () => {
+    const after = async (setting: string | null) =>
+      platform.transaction(async (tx) => {
+        if (setting) await tx.execute(sql`select pg_catalog.set_config('statement_timeout', ${setting}, true)`);
+        await lockProduct(tx, () => tx.execute(sql`select 1`));
+        return (await tx.execute(sql`select pg_catalog.current_setting('statement_timeout') as v`))[0]?.v;
+      });
+    expect(await after(null), "the default, no timeout").toBe("0");
+    expect(await after("7s"), "a setting of the transaction's own").toBe("7s");
+  });
+
+  it("every exclusive lock and write of a product row in the package comes after the bounded `lockProduct` (D-64)", async () => {
+    const root = fileURLToPath(new URL("../", import.meta.url));
+    const files = async (dir: string, ext: string) =>
+      Promise.all((await readdir(root + dir, { recursive: true })).filter((f) => f.endsWith(ext)).map(async (f) => ({ f, text: await readFile(root + dir + f, "utf8") })));
+    /** The function a match sits in, marked when it had not taken the bounded lock before the match. */
+    const inFunction = (text: string, at: number) => {
+      const fn = [...text.slice(0, at).matchAll(/async function (\w+)/g)].at(-1);
+      return fn && text.slice(fn.index, at).includes("lockProduct(") ? fn[1] : `${fn?.[1] ?? "top level"} UNBOUNDED`;
+    };
+    const found: string[] = [];
+    for (const { f, text } of await files("src/", ".ts")) {
+      // A statement that reads or joins `product` and locks it FOR UPDATE or FOR NO KEY UPDATE, with options or not: only as `lockProduct`'s lock.
+      for (const m of text.matchAll(/(lockProduct\(\w+, \(\) =>\s*)?\w+\s*\.select(?:Distinct(?:On)?)?\([^;]*?\.(?:from|\w+Join)\(product\b[^;]*?\.for\("(?:no key )?update"/g))
+        found.push(`${f}: lock${m[1] ? "" : " UNBOUNDED"}`);
+      // A product UPDATE or DELETE waits for orders as that lock does, and an access-content write fires `product_access_guard`, which locks the
+      // product FOR UPDATE: each only after its function took the bounded lock. A new product (INSERT) waits for no order.
+      for (const m of text.matchAll(/\.(update|delete|insert)\((product|productAccessItem|productAccessNote)\)/g))
+        if (!(m[1] === "insert" && m[2] === "product")) found.push(`${f}: ${m[2]} write in ${inFunction(text, m.index)}`);
+      // An upsert into `product` locks the row it conflicts with, as an UPDATE does.
+      for (const m of text.matchAll(/\.insert\(product\)[^;]*?\.onConflictDoUpdate\(/g)) found.push(`${f}: product upsert in ${inFunction(text, m.index)}`);
+      // Raw SQL that locks or writes a product row.
+      for (const _ of text.matchAll(/sql`[^`]*?(?:\bupdate\s+(?:(?:public\.)?"?product"?|\$\{product\})\s|\bdelete\s+from\s+(?:(?:public\.)?"?product"?|\$\{product\})\s|\bproduct\b[^`]*?\bfor\s+(?:no\s+key\s+)?update\b)/gi))
+        found.push(`${f}: raw SQL UNBOUNDED`);
+    }
+    // A database function that locks or writes a product row runs inside the statement that fires it.
+    for (const { f, text } of await files("drizzle/", ".sql"))
+      // Any header case and a quoted or unqualified name; the body runs to its own closing dollar quote, whatever its tag and whatever
+      // follows it, and may name the table with or without its schema. (A body in single quotes is not read; the migrations use none.)
+      for (const m of text.matchAll(/CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:"?\w+"?\.)?"?\w+"?)[^$]*?(\$\w*\$)([\s\S]*?)\2/gi))
+        if (/\bUPDATE\s+(?:public\.)?"?product"?\s|\bDELETE\s+FROM\s+(?:public\.)?"?product"?\s|\bFROM\s+(?:public\.)?"?product"?\b[^;]*?\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b/i.test(m[3]!))
+          found.push(`${f}: ${m[1]!.replaceAll('"', "")}`);
+    expect(found.sort(), "a new entry needs its place in the D-64 lock order, then a line here").toEqual([
+      "0026_t112_digital_delivery.sql: public.product_access_guard", // fired only by the access-content writes below
+      "seller/commerce/catalog.ts: lock",
+      "seller/commerce/catalog.ts: product write in updateProduct",
+      "seller/commerce/digital.ts: lock",
+      "seller/commerce/digital.ts: lock",
+      "seller/commerce/digital.ts: lock",
+      "seller/commerce/digital.ts: lock",
+      "seller/commerce/digital.ts: productAccessItem write in addAccessLink",
+      "seller/commerce/digital.ts: productAccessItem write in removeAccessLink",
+      "seller/commerce/digital.ts: productAccessItem write in reorderAccessLink",
+      "seller/commerce/digital.ts: productAccessNote write in saveAccessNote",
+      "seller/commerce/digital.ts: productAccessNote write in saveAccessNote",
+      "seller/commerce/taxonomy.ts: lock",
+      "seller/commerce/taxonomy.ts: product write in updateProductFeedAttributes",
+    ]);
   });
 });

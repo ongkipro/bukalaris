@@ -21,6 +21,7 @@ import { cart, cartLine, membership, order, rateLimit, stockAdjustment, variant 
 import { defaultShippingAdapter } from "../src/shipping/shipping.ts";
 import { getCart, setCartLine } from "../src/storefront/storefront.ts";
 import { buyer, db, DESTINATION, makeStore, makeUser, PICKUP_AREA, platform, seller } from "./helpers.ts";
+import { storedKey } from "../src/platform/rate-limit.ts";
 
 const row = async (id: number) => (await platform.select().from(order).where(eq(order.id, id)))[0]!;
 
@@ -268,8 +269,8 @@ describe("abuse controls (T-30, SEC-16)", () => {
     expect(await platform.select().from(order)).toHaveLength(LIMITS.orderPhone.limit);
     // A different phone still gets through; with a known client IP the IP key is counted too.
     await expect(placeOrder(db, await cartFor(s), buyer({ buyerPhone: "081200009999" }), fakeProviders, { clientIp: "203.0.113.9" })).resolves.toMatchObject({ replayed: false });
-    expect(await platform.select().from(rateLimit).where(eq(rateLimit.key, "order:ip:203.0.113.9"))).toMatchObject([{ count: 1 }]);
-    expect((await platform.select().from(rateLimit)).some((r) => r.key.startsWith("order:ip:") && r.key !== "order:ip:203.0.113.9")).toBe(false); // no IP → no IP key
+    expect(await platform.select().from(rateLimit).where(eq(rateLimit.key, storedKey("order:ip:203.0.113.9")))).toMatchObject([{ count: 1 }]);
+    expect((await platform.select().from(rateLimit)).some((r) => r.key.startsWith("order:ip:") && r.key !== storedKey("order:ip:203.0.113.9"))).toBe(false); // no IP → no IP key
     // Cart mutation limiter: per IP and per cart keys.
     for (let i = 0; i < LIMITS.cartCart.limit; i++) await limitCartMutation(db, { clientIp: "198.51.100.1", cartId });
     await expect(limitCartMutation(db, { clientIp: "198.51.100.1", cartId })).rejects.toMatchObject({ code: "rate_limited" });

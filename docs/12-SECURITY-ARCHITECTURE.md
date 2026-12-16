@@ -283,10 +283,10 @@ Proposed requirements. Built locally (not accepted, not deployed): SEC-20 referr
 
 > **Direction change (D-27, D-31, 2026-11-14, ADR-0013):** implemented locally on `main` (T-104 to T-106, T-115, T-126). Sellers now enter their own Mengantar and AutoLaris keys (and Mengantar Webhook Secret), so the legacy "sellers never paste external keys" rule no longer applies. The `shipping_credentials` keyring seals each store's Mengantar key and webhook secret, and the `payment_credentials` keyring seals its AutoLaris key (SEC-26). The Mengantar Partner Secret pasted in chat on 2026-10-27 is not rotated: the owner accepted the exposure on 2026-11-14 (D-31, owner answer 1); no `seller_owned` store uses it, and the T-48 entry gate in the code still refuses every Partner call without rotation evidence. `ORDER_LINK_SECRET` fail-closed production check is implemented in T-126. The rule that an exposed secret is rotated before first use stands for every other secret.
 
-- Status: Proposed (implemented locally for keyrings and `ORDER_LINK_SECRET` in T-48, T-104, T-115, T-126; the production boot guard and the removal of the account-search fallback in T-131, D-61; the `integration_tokens` ring and re-seal job remain open)
+- Status: Proposed (implemented locally for keyrings and `ORDER_LINK_SECRET` in T-48, T-104, T-115, T-126; the production boot guard and the removal of the account-search fallback in T-131, D-61; the `integration_tokens` ring, its re-seal job and the Webhook Secret re-seal in T-133, D-63)
 - Owner: Bukalaris security owner
 - Source: SEC-5, SEC-11, ADR-0007, ADR-0012, ADR-0013; audit of 2026-10-27 (SPV-21).
-- Statement: One key per purpose: Meta and TikTok integration tokens, per-store
+- Statement: One key per purpose: Meta and TikTok integration tokens (`integration_tokens` keyring, T-133), per-store
   Mengantar credentials (`shipping_credentials` keyring — seller-owned keys/webhook secrets under D-27, plus legacy Partner credentials), per-store AutoLaris credentials (`payment_credentials` keyring, T-104), order-link signing (`ORDER_LINK_SECRET`, T-126), the identity fingerprint HMAC (keyed
   fingerprints for search and duplicate detection), tax-identity sealing, and one
   session secret per surface. Sealed values carry a key version; the keyring

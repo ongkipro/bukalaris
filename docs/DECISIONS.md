@@ -423,6 +423,8 @@ Accepted ceilings: a fixed window allows up to twice the limit across a window b
 
 Revisit when: T-90 sets per-bucket failure behaviour; identity-candidate or account dimensions of RL-LOGIN are activated; the hosting topology changes the trusted client-IP header.
 
+Amended by D-62 (2026-12-16, T-132): the key is now `auth:<surface>:<key id>.<hmac>`, a keyed fingerprint under `KEYRING_BUYER_FINGERPRINT` (purpose `rate.auth_client`). An unkeyed SHA-256 of an IPv4 address and a known path can be reversed by enumerating the addresses.
+
 ## D-27 — Sellers connect their own Mengantar and AutoLaris accounts; Bukalaris holds no seller money (2026-11-14, ADR-0013)
 
 Supersedes: D-15 and D-14 for stores on seller-owned accounts; the "platform-managed providers" decision of ADR-0006 and the Partner-provisioning decisions of ADR-0007.
@@ -999,3 +1001,147 @@ Ceiling:
 - Rotation and the `integration_tokens` key ring remain open (SEC-22).
 
 Revisit when: the `integration_tokens` ring lands, a new secret is introduced (add it to the lists in `boot-secrets.ts`), an optional feature becomes a core path, or T-15 wires custom-domain routing (`customDomainStore`), which serves hosts outside the roots.
+
+Amended by D-63 (2026-12-16, T-133): the `integration_tokens` ring landed. Web and worker require `KEYRING_INTEGRATION_TOKENS` instead of `INTEGRATION_TOKEN_KEY`, which is now the ring's legacy key and is checked only when set. `integration_key_unavailable` and `integration_key_purpose_reused` join the known validator codes.
+
+## D-62 — Rate-limit keys hold no client address: keyed fingerprints for the `:ip:` dimension, the sign-in limiter and affiliate sign-up (2026-12-16, PRIV-1, T-132, engineering decision)
+
+Decision:
+- `hit`, `peekHits` and `refundHit` (`packages/db/src/platform/rate-limit.ts`) store each key through `storedKey`.
+  - Callers still pass `<scope>:ip:<address>`. The table holds `<scope>:ip:<key id>.<hmac>`. An `ip:` dimension at the start of a key counts too.
+  - The HMAC is `buyerFingerprint("rate.client_ip", "ip", <scope> NUL <address>)`: the current key of `KEYRING_BUYER_FINGERPRINT`, with the purpose and the kind in the HMAC input (T-57).
+  - The scope is part of the input, so one client gets unrelated fingerprints in different limiters and stores. A reader of the table cannot link them.
+  - Every limiter that counts per address already used the `:ip:` dimension, except the Storefront API bad-token key. That key is now `sfapi:badtoken:ip:<address>`.
+- The sign-in limiter (`authRateLimitStorage`, D-26) stores `auth:<surface>:<key id>.<hmac>` of Better Auth's `<ip>|<path>`, purpose `rate.auth_client`. It no longer stores an unkeyed SHA-256.
+- Affiliate sign-up keys its e-mail dimension with `buyerFingerprint("rate.aff_signup_email", "email", …)`, and its address through `storedKey`. The unkeyed SHA-256 prefix is gone.
+- The ring is the buyer-fingerprint ring for two reasons:
+  - T-57 already keys the phone dimensions of the same counters with it.
+  - The web server requires it at start (D-61).
+  A purpose label separates each use, and no new secret is added.
+
+Why:
+- PRIV-1 and 16-OBSERVABILITY "Shared limiter" say that a key never holds a raw phone number, e-mail address or IP.
+- An unkeyed SHA-256 of an IPv4 address, with or without a known path, can be reversed by enumerating the 2^32 addresses. A keyed HMAC cannot be reversed without the key, which lives outside the database.
+
+Ceiling:
+- A key rotation starts new counters. The stored key carries the key id, so fingerprints under the new key miss the old windows. A window lasts at most a day and older rows are swept, so a rotation can reset the budgets once. Accepted.
+- Rows written before T-132 keep the raw address until the daily sweep removes them. Nothing is deployed, so no deployed data holds them.
+- The rule depends on a convention: an address goes only in the `:ip:` dimension. A future limiter that puts an address elsewhere in its key would store it raw. The module comment states the rule; no code enforces it.
+- Without `KEYRING_BUYER_FINGERPRINT`, a `hit` on an `:ip:` key throws `buyer_key_unavailable`.
+  - In production the web server serves nothing without the ring (D-61).
+  - Outside production, Next fills `x-forwarded-for` from the socket. So every path that counts per address needs the ring: referral clicks, digital-grant pages, cart actions, signals, the Storefront API and affiliate apply. Before T-132 only checkout and vouchers needed it.
+  - Without the ring those paths answer 500. The doc-16 policy says browsing and checkout reads fail open. That matches how a counter-store failure behaves today: per-bucket failure behaviour is T-90.
+  - The vitest and e2e configurations set the ring. A development `.env` must set it too; `.env.example` was not read here.
+- `storedKey` is not idempotent. Callers pass the key as they build it, never a key read back from the table.
+- `refundStepUpAttempt` (`ledger/stepup.ts`, called only by a test) still refunds with its own SQL. Its `stepup:*` keys hold no address.
+- Addresses are not canonicalized. This predates T-132:
+  - an upper-case and a lower-case IPv6 address count separately;
+  - so do an IPv4-mapped IPv6 address and its IPv4 form, and an address with a port;
+  - an IPv6 client can rotate within its /64.
+  `storedKey` is now the one place where they could be normalized.
+
+Revisit when: a limiter needs an address outside the `:ip:` dimension, or the buyer-fingerprint ring is split by purpose.
+
+## D-63 — Meta and TikTok server tokens on a key ring; re-seal jobs that never strand a value (2026-12-16, SEC-22, T-133, engineering decision)
+
+Decision:
+- `KEYRING_INTEGRATION_TOKENS` is the ring of the Meta and TikTok server tokens. It is purpose `integration_tokens` of the shared ring parser (`credentialKeyring`, `packages/db/src/shipping/credentials.ts`): format, duplicate ids and other purposes' keys are checked like the shipping and payment rings.
+  - The envelope is `v2.<key id>.<iv>.<ct>.<tag>` in `signal_destination.token_ciphertext`. The key id is in the envelope, not in a new column, so the table is unchanged. The additional data stays `<store id>:<provider>`.
+  - The first entry seals; every entry opens. An unknown key id, a missing ring, an IV that is not 12 bytes or a tampered envelope is `token_unreadable`. A `v2` id never falls back to the legacy key, and a `v1` token never to a ring key.
+  - A token sealed before T-133 (`v1.<iv>.<ct>.<tag>`, no key id) opens with `INTEGRATION_TOKEN_KEY` while that is set. That key no longer seals anything.
+  - The ring may repeat `INTEGRATION_TOKEN_KEY`, its own legacy key: one purpose (D-61). Any other purpose's key is refused.
+- JOB-40, the hourly `integration.tokens.reseal` (`storefront/jobs.ts`, loaded by the worker only), moves every token that is not under the first ring key to it, `v1` tokens included. Migration 0038 allows the platform job kind and grants the platform role `UPDATE (token_ciphertext)` on `signal_destination`, the one column the job writes (also in the isolation registry and the T-59 contract).
+- JOB-23 also re-seals the Webhook Secrets (`resealWebhookSecrets`, `shipping/sync.ts`), with the additional data they were sealed with.
+- A seller's Mengantar key fingerprint is keyed by the current ring key (T-104), so it changes when JOB-23 re-seals the key. In the same transaction:
+  - the Webhook Secret and dedicated-account bindings in `store_shipping_sync` move with it, only in the store re-sealed and only where they name the key being re-sealed (a binding to an earlier key stays unbound);
+  - the pickup registration, which `provider_account_guard` drops on any fingerprint change, is put back: the provider account is the same.
+- `setWebhookSecret` and `confirmDedicatedAccount` share-lock the account row while they bind to its fingerprint. A binding written during a re-seal therefore names the fingerprint the account has when it commits; a confirmation that read the fingerprint before the re-seal fails as a conflict and the seller confirms again.
+- The four sweeps (two in JOB-23, JOB-25, JOB-40) share `resealSweep` (`shipping/credentials.ts`).
+  - A row's own failure is skipped, its code logged (`*.reseal_skipped`, never a message or a value), and the sweep goes on past it. That is a value that does not open under the key it names, or a write the database refuses for this row (SQLSTATE class 22, 23, 40 or P0, `resealRowFailure`).
+  - A key the server lacks for a row (removed too early, or `INTEGRATION_TOKEN_KEY` unset or malformed while a `v1` token remains; `resealKeyMissing`) is logged the same way and passed, and the sweep fails the job once it has walked the other rows. A row under a removed key holds back no row under another key, and the failure still shows each hour.
+  - Any other failure fails the job at once, which the job system retries: a lost connection, a missing grant, a read-only database. Such a failure hits every row the same way.
+  - JOB-23 runs its Webhook Secret sweep even when the account sweep fails, then fails: with the Webhook Secret sweep's error when that sweep fails too, otherwise with the account sweep's (`resealShippingKeys`).
+  - The failure is caught outside the transaction: postgres.js rejects a transaction with any query error raised in it, even one the code caught. The limit counts moved rows only.
+  - Before T-133 the shipping sweep threw at the first row that did not open, so the rows after it never moved.
+- The boot guard requires `KEYRING_INTEGRATION_TOKENS` for web and worker. It checks `INTEGRATION_TOKEN_KEY` only when set (amends D-61).
+
+Why:
+- SEC-22: sealed values carry a key version, the ring decrypts with every listed version, and a re-seal job rotates stored values, so a rotation never makes a stored token unreadable. Before T-133, rotating `INTEGRATION_TOKEN_KEY` made every stored Meta and TikTok token unreadable.
+- The shipping re-seal had two defects that a rotation would have exposed:
+  - The bindings still named the old fingerprint after the re-seal. Every seller-owned store's Webhook Secret then stopped verifying (401), and its dedicated-account confirmation stopped showing.
+  - The Webhook Secrets themselves were never re-sealed, so the old shipping key could never be removed.
+- The separate review of the first draft found two more:
+  - Under the narrowed T-59 grants the platform role could not lock or update `signal_destination`, so JOB-40 would have failed on every run.
+  - The fingerprint change cleared every seller-owned store's pickup registration through `provider_account_guard`, so after a rotation checkout refused physical orders until each seller saved the pickup address again.
+- The third review found that a key the server lacks stopped the sweep at the first row that names it: the rows after it never moved, even under a key the server has, and JOB-23 never reached its Webhook Secret sweep.
+- The second review found that every failure after a row was taken counted as that row's skip. A failure that hits every row (a key removed too early, a missing grant, a read-only database) would have walked all of them each hour, one transaction and one warn line per row, while the job reported success.
+
+Ceiling:
+- The token's key id is in the envelope text. The re-seal query compares `split_part` of that text, not an indexed column. The table holds one row per store and provider. Accepted.
+- A value that does not open stays as it is and is tried again each hour: each run spends one transaction on it and logs it. For a token, the delivery fails with "Token tersimpan tidak terbaca" and the seller enters the token again (SC-23). A Mengantar key is entered again on SC-32, a Webhook Secret on SC-34.
+- A key the server lacks is tried on every attempt for every row that names it, one transaction and one warn line per row: the job system retries the failed job with backoff (from 5 s, doubling to 15 minutes, ten attempts, about 40 minutes), and the next hourly run starts again, until the key is back (the offline backup keeps it) or the seller enters the value again. Skipping, within a run, the rows of a key already found missing would save that work; not done here.
+- Wrong key bytes under a listed key id are not a missing key: every value under that id is skipped as unreadable each hour, and the job succeeds. Many skips under one key id in one run point to the key, not to the sellers' values; DEPLOY-COOLIFY and the RUNBOOK say to compare it with the offline backup before any seller is asked to enter a value again. The warn line names the store and the code, not the key id: the key id is in the rows (`store_shipping_account.key_id`, `store_shipping_sync.webhook_key_id`, `store_payment_account.key_id`, the `v2.<key id>.` prefix of `signal_destination.token_ciphertext`). A check value sealed per key id would catch it at boot; not done here.
+- The fingerprint is keyed by the ring key, so every rotation rewrites what names it. A stable per-purpose fingerprint key would remove that coupling; not done here. Until JOB-23 has moved a seller's key, `saveProviderKey` compares a fingerprint taken under the new key with the stored one. A seller who saves the same key again in that window passes the pickup registration and the dedicated-account confirmation again, and the Webhook Secret stops verifying until it is set again (T-104 behaviour, unchanged; T-134 decides on the key itself).
+- The pickup registration time put back comes from a JavaScript `Date`, so it loses its sub-millisecond digits. Nothing compares it.
+- The legacy `v1` path (the `legacy` branch of `openToken`, `INTEGRATION_TOKEN_KEY` in the boot guard) stays until every deployed database has no `v1.` token (the RUNBOOK check). Nothing is deployed yet, so no deployed database holds one; the path exists for development databases and for the documented migration.
+- `webhook_sealed_at` keeps the time the seller set the secret. An account's `sealed_at` changes on re-seal, as before.
+- `.env.example` was not read or changed here. It should gain `KEYRING_INTEGRATION_TOKENS` with a marker word, as D-61 notes for the other secrets. Until a developer's `.env` sets it, saving a token in development shows the "not set" message, and existing `v1` tokens still open with `INTEGRATION_TOKEN_KEY`.
+
+Revisit when: another sealed field joins `signal_destination`, a report needs the token key id as a column, the payment ring gains a binding like the shipping one, a fingerprint must survive a rotation unchanged, or production has no `v1.` token left (remove the legacy path).
+
+## D-64 — The order transaction share-locks the cart's products before its stock updates (2026-12-16, T-52 follow-up, G5, engineering decision)
+
+Decision:
+- `placeOrder` reads the cart's lines with `FOR SHARE OF product` (`cartLines(..., lock = true)`, `packages/db/src/seller/commerce/checkout.ts`).
+  - The lock is taken in the statement that reads the product's status, so the status the order checks is the status it commits with. A change committed first is seen, and the order is refused as "no longer sold", as before.
+  - From then until the order commits, a product edit (archive, retitle, kind change, feed attributes, digital access content) waits for the order.
+  - So `affiliate_line_rate` reads the same product at the plan and at the record. An archive between them no longer fails the order.
+- That wait is bounded. Every exclusive product lock of a seller write goes through `lockProduct` (`catalog.ts`): the lock statement runs under `statement_timeout` 5 s, then the write is refused with `busy` ("Produk ini sedang dipesan pembeli…").
+  - PostgreSQL grants a new shared lock past a waiting `FOR UPDATE`, so orders that overlap (a flash sale) could otherwise keep a save waiting, and its connection held, for as long as they keep coming.
+  - `lock_timeout`, which D-50 uses for its advisory lock, would not bound this: it counts each wait apart, and the save waits for one order after another.
+- No migration: `affiliate_line_rate` keeps its locks. The product is already locked when it runs.
+
+Deadlock review (the lock order):
+- The order transaction locks in this order:
+  1. the store row, shared;
+  2. the cart's products, shared (D-64);
+  3. promotion rows;
+  4. the order row;
+  5. its variants, for the stock updates, in ascending variant id;
+  6. the eligibility lock (D-50), with the chosen code or link, the affiliate and the membership;
+  7. the seller policy, then each product's offer, shared and in ascending product id.
+- Seller and worker writers:
+  - Product edit (`updateProduct`): the product for update. On a kind change, then its variants. The update fires `affiliate_product_touch`, which updates its offer.
+  - Feed attributes (`updateProductFeedAttributes`): the product for update only.
+  - Digital access content (`addAccessLink`, `reorderAccessLink`, `removeAccessLink`, `saveAccessNote`): the product for update, first; `product_access_guard` locks it again inside its trigger, which then waits for nothing.
+  - Variant edit (`updateVariant`): the variant for update, then the product shared. A price change then updates the offer, which waits, with no bound, for orders that hold that offer shared (step 7).
+  - `addVariant` and `duplicateProduct`: the product shared, which never waits for an order. A new variant then fires `affiliate_variant_insert_touch`, which updates the product's offer and so waits like a price change.
+  - Offer writers: the offer. Creating an offer also locks the seller policy for update. Creating an offer, a media row or a flash-sale item key-share-locks the product through its foreign key, which does not conflict with the order's shared lock. Every media write fires `affiliate_media_touch`, which updates the offer and waits like a price change.
+  - The stock job (`affiliate.offer.stock`, JOB-20): the offer, after the order committed.
+- Why there is no cycle:
+  - Each writer that locks a product exclusively locks it first. Either it waits for the order at the product, or it holds the product before the order reaches it. In that second case the order holds only the store row, shared, which no product writer needs exclusively.
+  - The variant edit takes the product shared, which does not conflict with the order's shared lock.
+  - PostgreSQL grants a shared lock on a row that only shared locks hold without queuing it behind a waiting exclusive request. So an archive that waits for the order does not chain a variant edit behind it.
+  - The tests show this rather than assume it. One also pins the strength: a bare `UPDATE` of the product, with no lock taken first, waits for the order, which a key-share lock would not make it do.
+- The rejected alternative: the product lock inside `affiliate_line_rate`.
+  - It would come after the stock updates. A kind change holds the product and waits for the variants, so it would deadlock with an order that holds a variant and waits for the product.
+  - When the product is already archived, its row does not match, so the function would not lock it at all.
+
+Why:
+- The same failure class as D-50: anything the plan reads must not change before the record. The product row was the one unlocked input of `affiliate_line_rate`:
+  - the store row is shared from the start;
+  - the seller policy and an existing offer are shared by the plan;
+  - a new offer waits for the policy;
+  - the programme bounds are written only by migrations.
+- The separate review found the first draft's ceiling wrong. It said a product edit waits at most one order's bounds. Overlapping orders keep the shared lock with no gap, so an archive during a flash sale could wait without end while the seller's repeated saves each held a connection. The bound above replaces that claim.
+- A second review found the first bound per wait: `lock_timeout` started again at each order the save waited for, so overlapping orders that each held the product less than 5 s still held the save without end. The bound is now on the statement. A test holds two overlapping orders for 3 s each and the save is refused at 5 s.
+
+Ceiling:
+- A product save made while an order for that product is in flight waits up to 5 s, then answers `busy`; during a flash sale the seller may need to save again after the burst. Accepted: the save is interactive, and the order must not wait for it.
+- `updateVariant` locks its variant before the product, and a kind change locks the product before its variants, so two saves of one product made at the same moment can deadlock; PostgreSQL then aborts one and the seller saves again. No order is involved, and this predates D-64; not changed here.
+- Writes that touch a product's affiliate offer wait, with no bound, for orders that hold that offer shared: a new variant, a price edit and every media write (`affiliate_product_touch`, migration 0016). This predates D-64 and forms no cycle with the order; the second review traced it. During a flash sale on a product with an affiliate offer such a save can wait for as long as the orders keep coming. Not changed here.
+- A future writer that locks a variant or an offer exclusively and then the product exclusively would close a cycle with the order. Any new product writer must lock the product first. This file and the `cartLines` comment state the rule. A test scans the TypeScript sources and the migrations for the forms a product lock or write takes: Drizzle selects of `product` locked `for update` (`select`, `selectDistinct`, `selectDistinctOn`), updates and deletes of the product tables, an upsert into `product`, raw SQL that updates, deletes or locks `product` (with or without its schema, or as `${product}`), and SQL functions that do (any header case, quoted or unqualified names, every dollar-quote tag). A new one fails it until its place in this lock order is decided. The scan is textual: a form it does not know, or a `lockProduct` call in a branch, passes it, so a new product writer still needs this review.
+- `lockProduct` covers the lock statement only and puts the transaction's own `statement_timeout` back after it (a role or session may set one). SQLSTATE 57014 is also the code of a query an operator cancels (`pg_cancel_backend`); the seller then reads it as busy and saves again. Accepted.
+- The programme bounds (`affiliate_policy.min_rate_bps`, `max_rate_bps`) are not locked by the order. A runtime writer of them must take the eligibility lock of every store first, or accept failed orders.
+
+Revisit when: a product writer locks its variants or its offer before the product, a product writer is added outside `lockProduct`, or the programme bounds get a runtime writer.

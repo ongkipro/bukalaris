@@ -13,7 +13,8 @@ import postgres from "postgres";
  * Every E2E spec runs from loopback (`127.0.0.1`/`::1`) against one shared `*_e2e` database, so cumulative storefront
  * and checkout submits across 300+ tests exhaust `order:ip` (60 / 10 min; CI run 46605630645 `t57.spec.ts:111` at
  * 08:59:33.014Z returned "Coba lagi dalam 27 detik") and sibling per-IP checkout counters (`seller-area:ip`, `cart:ip`,
- * etc.). Clearing ONLY those loopback-IP keys before each test isolates unrelated specs while keeping every limiter
+ * etc.). Clearing every per-address key under those prefixes (stored as keyed fingerprints since T-132, so loopback rows cannot be
+ * told apart) before each test isolates unrelated specs while keeping every limiter
  * active inside a test and leaving auth (`auth:*`), webhook (`autolaris-cb:*`), affiliate (`aff-*`), step-up, per-cart
  * (`order:cart:*`) and per-phone (`order:phone:*`) buckets untouched.
  */
