@@ -2497,7 +2497,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
       - `t136-store-brand`: 8/8, then three times in a row: 8/8 each;
       - `t136-store-brand`, `content`, `rls`, `rls-contract` and `catalog`: 5 files, 95/95 in 113.1 s.
     - `heavy-run --lock bukalaris-env`:
-      - Red run: the host-mode spec against the a570f2d build (before these fixes). The first test failed at the new CSP check: `app.<root>/s/<slug>/logo/1` answered 404 with no CSP. The second test passed, since it covers behaviour that already held. The first red attempt had stopped at two wrong button names in the spec ("Ganti logo" after an upload, "Ganti" exact), which were fixed.
+      - Red run: the host-mode spec against the T-143 build (c7b42e9 after the batch rebase, before these fixes). The first test failed at the new CSP check: `app.<root>/s/<slug>/logo/1` answered 404 with no CSP. The second test passed, since it covers behaviour that already held. The first red attempt had stopped at two wrong button names in the spec ("Ganti logo" after an upload, "Ganti" exact), which were fixed.
       - `pnpm build` exit 0. At 320 and 1440 px, `t136-brand`, `t25-images`, `security-headers`, `t113`, `t10-theme-preview`, `ui-public` and `content`: 39 passed, 1 skipped (2.9 min).
       - The whole `host-mode` project: 54 passed and 1 failed. The new refused-upload check also matched Next's route announcer, which is an `alert` too; the locator now filters by the notice text. After that fix, `host-mode-t136-logo` passed three times in a row: 2/2 each.
 
@@ -2808,7 +2808,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - `heavy-run --lock bukalaris-vitest`:
     - the nine files that drive a booking or a tracking read (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 144/144 in 177.4 s;
     - the T-144 tests and the two T-142 review lock tests, first and then three times in a row: 6/6 each.
-- Independent review (a separate agent, 2026-12-17): CHANGES REQUESTED. Two Medium findings, both reproduced against 2a308b9, two Low findings and three nits. All are fixed in the follow-up commit (D-70).
+- Independent review (a separate agent, 2026-12-17): CHANGES REQUESTED. Two Medium findings, both reproduced against the T-144 commit (994a23c after the batch rebase), two Low findings and three nits. All are fixed in the follow-up commit (D-70).
   - Finding 1 (Medium): a worker's lease could run out during the live re-quote, before its move to `booking`. A second worker then claimed the job, moved the shipment to `booking` and called the courier. The first worker went on:
     - its move to `booking` changed nothing;
     - it then met the account's dispatch lease (409), and its retry write put the shipment back to `queued`;

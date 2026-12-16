@@ -2645,7 +2645,7 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 
 ## T-144 review follow-up: the booking claim, a definite answer settles a block, guarded writes before the call (task/t142-booking-redaction, 2026-12-17, D-70)
 
-- **Review.** A separate agent: CHANGES REQUESTED. Two Medium findings, both reproduced against 2a308b9, two Low findings and three nits; the findings, fixes, tests and mutations are listed on T-144.
+- **Review.** A separate agent: CHANGES REQUESTED. Two Medium findings, both reproduced against the T-144 commit (994a23c after the batch rebase), two Low findings and three nits; the findings, fixes, tests and mutations are listed on T-144.
 - **Code (`shipping/fulfillment.ts`).**
   - The move to `booking` is a claim: a compare-and-set on `queued` and the attempt (`setShipmentIf`). A worker that loses it stops before the provider call.
   - The lost-lease branch and the six writes before the call use the same compare-and-set.
