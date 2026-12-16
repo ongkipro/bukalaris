@@ -84,7 +84,6 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - T-134: saving the same Mengantar key while a key-ring rotation is under way unbinds the Webhook Secret (D-63).
       - Docs-only remainders:
         - the T-86 owner part: the ADR-0001..0003 disposition (the rest merged in #69);
-        - the ARCH-5 Planned rows;
         - the T-87 portfolio disposition.
     - **Partial.**
       - Business-path log events.

@@ -141,8 +141,8 @@ Routes as served by the single Next.js app (DECISIONS D-2); interface copy is
 Bahasa Indonesia with shared status labels (`apps/web/src/lib/status.ts`). Browser
 evidence is captured at 320px and desktop by `apps/web/e2e/*.spec.ts` into
 `docs/evidence/m1/`. Full route/action/service/test locators live in
-[04-SYSTEM-ARCHITECTURE.md](04-SYSTEM-ARCHITECTURE.md) ARCH-5 (118 route files,
-140 current rows, 133 Implemented).
+[04-SYSTEM-ARCHITECTURE.md](04-SYSTEM-ARCHITECTURE.md) ARCH-5 (121 route files,
+145 current rows, 138 Implemented; `pnpm map:check`, 2026-12-16).
 
 | Pages | Route on `main` | State evidence | Not yet |
 |---|---|---|---|
