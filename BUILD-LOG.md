@@ -1872,3 +1872,51 @@ Changed lines and evidence:
 Left for the owner / other work: ADR-0001..0003, API-1/API-2, Proposed statuses and UX statuses (row O12); doc 04 ARCH-5 Planned rows (open PR #67 edits that table) and the T-4 OpenAPI order/payment/shipment parity slice.
 
 Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s map:check` ok (120 route files, 143 rows); `git diff --check` clean.
+
+## The 2026-12-16 batch: #70, #72, #71, #73 and #74 in one pull request (task/batch-2026-12-16)
+
+- **Owner decisions (2026-12-16).**
+  - The five reviewed PRs land as one pull request. Every PR appends to this log, so merging them one by one meant a conflict and a new CI run (about an hour) after each merge.
+  - `main` gets its protection back, as a ruleset (below).
+- **Repository setting.**
+  - Found: no classic protection on `main` (`GET .../branches/main/protection`: 404 "Branch not protected") and no ruleset.
+  - Created the repository ruleset `main` (id 29667816) through the REST API, matching the 2026-11-23 setting: pull request required (no review), required checks `verify` and `image` from GitHub Actions (integration 15368), not strict, no bypass actors, no deletion, no non-fast-forward.
+  - Read back through `GET .../rules/branches/main`: the four rules, `current_user_can_bypass: never`.
+  - The first merge through it: #69.
+- **#69 T-86 merged** as `db16f35`. Its CI: verify 42m56s, image 2m2s.
+- **The merge.**
+  - Branches merged in order onto `main` at `db16f35`: `task/ui-public-identity` (#72, which contains #70), `task/deps-minor-2026-12-16` (#71), `task/ci-timeout-80` (#73) and `task/t129-no-trusted-devices` (#74).
+  - Conflicts came only in this log, `docs/DECISIONS.md` and `docs/TASKS.md`. They were resolved as appends; D-55 to D-59 and T-126 to T-130 are in order.
+  - Checks:
+    - every file outside the three docs is identical to the PR head (116, 11, 3 and 5 files);
+    - no line that a PR added to the three docs is missing.
+- **The PRs' own CI before the batch.**
+  - #70 green on `09a9370` (verify 57m21s, image 2m18s); #71 green on `4c4e8b6` (verify 50m51s, image 1m47s); #73 green on `37e2d5a` (verify 47m24s); #74 green on `3ddf0ca` (verify 57m49s).
+  - #72 red on `7cea019` (run 49709376625): 399 passed, 7 skipped, and one failure, in t50.
+- **t50 root cause.**
+  - The page snapshot in the run's artifact shows 50 store rows and the "Toko berikutnya" link. `/admin/billing` lists 50 stores a page by store id, so the test's new store was on page two once earlier specs had created 50 stores.
+  - Fix: the test opens `/admin/billing?after=<its store id - 1>`.
+- **T-130 review follow-up.** The independent review approved with two Low notes (details on T-130).
+  - The proxy keeps an inbound `x-bl-duplicate-cookies` list and adds the names it finds (`duplicateCookieList`). Next's internal hops re-enter with an already merged cookie header and now keep the first pass's list.
+  - T82 has a third mode, `listed`.
+  - D-58 names the real cause: Next 16.5.1 reads draft mode before every action. The installed `action-handler.js` was compared with 16.4.5.
+- **T-129 test.** The check moved to the sign-in code step, where Better Auth sets the trust cookie. A valid code with `trustDevice: true` gets 400 and no trust cookie, and the normal step still signs in.
+- **Local verification on the batch** (Next 16.5.1, Playwright 1.66):
+  - Frozen install; web typecheck and lint 0; `map:check` ok; `token-contrast` exit 0; `check-spec` pass.
+  - Mutant build with two independent mutations:
+    - M1: the proxy ignores the inbound list. T82 failed at "listed: ambiguous live issuer refused" (403 expected, 200 received).
+    - M2: the `trustDevice` refusal removed. t17 failed at "no trust cookie after a request that asks for one": the request set `better-auth.trust_device`.
+    - 10 other tests passed.
+  - Files restored and checked with `cmp`.
+  - Clean build: `auth-csrf`, `t17`, `t50`, `accounts`, `t10-theme-preview`, `ui-shell` and `ui-public` on desktop + mobile-320, 76 passed (6.5m).
+- **Independent review of T-129 and the T-130 follow-up.** A separate agent, read-only, working on stable copies. Verdict: APPROVE WITH NOTES, nothing exploitable. Its three Low notes are all addressed in the batch:
+  - **T82 lacked a mode with a repeated cookie plus an unrelated inbound list.** A change that let an inbound list replace the computed names would still have passed. Added the mode `unrelated`.
+    - Mutation M3 (an inbound list replaces the computed names): T82 failed at "unrelated: original seller mutation did not persist"; the title changed.
+  - **Trust-cookie renewal at sign-in.** Better Auth renews an existing trust cookie without reading the body, and skips the code while the cookie's `trust-device-*` row exists. Migration `0037_t129_trust_device_rows` deletes such rows, and D-59 names the renewal path.
+    - Populated proof: `bukalaris_t129_pop` = `template bukalaris` (35 migrations, 55 products). One `trust-device-*` row and one other verification row were inserted, then the copy was migrated as `bukalaris_owner` with `src/migrate.ts` to 38 entries.
+    - Result: the trust row is gone; the other row and the 55 products stay. The copy was dropped.
+    - `verification` has no RLS, so the owner's delete applies.
+  - **Stale wording.** The t17 comment and the T-129 record now describe the new check and its mutation (M2 above).
+- **Contract tests on the batch:** `rls-contract`, `rls` and `tenant-isolation`, 3 files, 69 tests passed. The test database migrates to 0037 at setup.
+- **Final e2e after the review fixes:** `auth-csrf` and `t17` on desktop + mobile-320, 26 passed (2.5m).
+- **STATUS** updated: the ruleset, the merged list (#68, #69, the batch), and T-128 as the next action.

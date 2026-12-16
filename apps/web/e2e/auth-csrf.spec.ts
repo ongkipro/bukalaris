@@ -75,11 +75,14 @@ test("T82 duplicate live-session and cart cookies refuse original mutations with
     const live = allCookies.find((c) => /session_token$/.test(c.name));
     expect(Boolean(live), "live session cookie exists").toBe(true);
     const rawCookie = allCookies.map((c) => `${c.name}=${c.value}`).join("; ");
-    for (const mode of ["identical", "conflicting"] as const) {
-      const cookie = `${rawCookie}; ${live!.name}=${mode === "identical" ? live!.value : "invalid"}`;
-      expect((await transport.get("/api/auth/csrf-token", { headers: { cookie } })).status(), `${mode}: ambiguous live issuer refused`).toBe(403);
-      expect((await transport.post("/api/auth/sign-out", { headers: { origin, cookie, "x-bl-csrf": await form.locator('input[name="_csrf"]').inputValue() }, data: {} })).status(), `${mode}: ambiguous sign-out refused`).toBe(403);
-      await transport.post(path, { headers: { origin, cookie }, multipart: payload, maxRedirects: 0 });
+    // "listed": one copy of each cookie, but the request already carries the proxy's list, as Next's internal hops do (D-58).
+    // "unrelated": a repeated session cookie plus an inbound list naming another cookie; the proxy must add to it, not replace it.
+    for (const mode of ["identical", "conflicting", "listed", "unrelated"] as const) {
+      const cookie = mode === "listed" ? rawCookie : `${rawCookie}; ${live!.name}=${mode === "conflicting" ? "invalid" : live!.value}`;
+      const listed: Record<string, string> = mode === "listed" ? { "x-bl-duplicate-cookies": live!.name } : mode === "unrelated" ? { "x-bl-duplicate-cookies": "bl_unrelated" } : {};
+      expect((await transport.get("/api/auth/csrf-token", { headers: { cookie, ...listed } })).status(), `${mode}: ambiguous live issuer refused`).toBe(403);
+      expect((await transport.post("/api/auth/sign-out", { headers: { origin, cookie, ...listed, "x-bl-csrf": await form.locator('input[name="_csrf"]').inputValue() }, data: {} })).status(), `${mode}: ambiguous sign-out refused`).toBe(403);
+      await transport.post(path, { headers: { origin, cookie, ...listed }, multipart: payload, maxRedirects: 0 });
       await native.goto(path);
       await expect(title, `${mode}: original seller mutation did not persist`).toHaveValue(originalTitle);
     }

@@ -897,13 +897,19 @@ Revisit when: the owner replaces the look (the owner approved it on 2026-12-16, 
 
 ## D-58 — The proxy reports repeated cookie names; pages and actions can no longer see them (2026-12-16)
 
-Decision: `src/proxy.ts` reads the raw `cookie` header and passes the names that occur more than once in `x-bl-duplicate-cookies`. The proxy always overwrites that header. The T82 checks in `lib/auth-csrf.ts` treat a session, pending-MFA or cart cookie as ambiguous if it is in that list or repeated in the header they read.
+Decision: `src/proxy.ts` reads the raw `cookie` header and passes the names that occur more than once in `x-bl-duplicate-cookies`. A list that arrives with the request is kept and the proxy adds the names it finds (`duplicateCookieList` in `lib/host-header.ts`). The T82 checks in `lib/auth-csrf.ts` treat a session, pending-MFA or cart cookie as ambiguous if it is in that list or repeated in the header they read.
 
 Why: on Next 16.5.1 the `cookie` header that pages and server actions read from `headers()` no longer repeats a name. A server action with two copies of the session cookie was accepted; T82 caught it in CI (T-130).
 - Route handlers still receive the raw header.
-- The change came with 16.5.0; most likely it is vercel/next.js#100333 ("Pass request headers explicitly into App request stores"). That pull request also lets cookies set by the proxy override request cookies, and our proxy sets the request-id cookie on most responses.
+- The cause, found by the independent review and checked in the installed code:
+  - When anything reads the request cookies, Next merges them with the cookies the proxy sets, keyed by name, and writes the result back to the request's `cookie` header. Our proxy sets the request-id cookie on most responses.
+  - 16.5.1 reads draft mode before every action (`executeActionAndPrepareForRender` in `action-handler.js`), and that read builds the cookies first. 16.4.5 read it only after the action.
+  - Pages were already exposed in 16.4.5 whenever a `cookies()` call ran before the check. The list covers them too.
+- Internal hops. Next re-enters the app for a redirect render or a forwarded action, with a cookie header rebuilt from the merged cookies.
+  - In production the proxy refuses these hops with 421, because their Host is the listener (DOM-5).
+  - In one-host path mode they run. They keep the first pass's list, because an inbound list is kept (review finding, 2026-12-16).
 
-Ceiling: the list exists only for requests that pass the proxy. Its matcher skips only `_next/static`, `_next/image` and `favicon.ico`, none of which reach these checks. A forged header can only add names, so it can only refuse the forger's own request.
+Ceiling: the list exists only for requests that pass the proxy. Its matcher skips only `_next/static`, `_next/image` and `favicon.ico`, none of which reach these checks. A list sent by the client can only add names, so it can only refuse that client's own request.
 
 ## D-59 — No trusted devices: every sign-in of an account with MFA asks for a code (2026-12-16, AU-05, IAM-9, T-129, owner decision)
 
@@ -915,3 +921,5 @@ Why:
 - Our forms never sent it, so nobody loses a feature they used.
 
 Ceiling: the refusal reads the parsed body, so it covers `/two-factor/verify-totp`, `/verify-backup-code` and `/verify-otp` alike. If a later Better Auth version reads trust from somewhere else (a query or a header), the trust cookie would need its own guard. The upgrade notes are the place to check this.
+
+Renewal (independent review, 2026-12-16): at sign-in Better Auth also renews an existing trust cookie without reading the body (`plugins/two-factor/index.mjs`), and skips the code while the cookie's `trust-device-*` row in `verification` exists. No such row can be created any more. Migration 0037 deletes any row a database already holds, and an older dump that is restored runs 0037 again at its next migration.

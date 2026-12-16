@@ -12,8 +12,8 @@ import { DUPLICATE_COOKIES_HEADER, duplicateCookieNames } from "./host-header";
 import { cartCookie } from "./storefront";
 
 const refuse = () => new DomainError("csrf", "Sesi formulir berubah. Muat ulang halaman, lalu coba lagi.");
-// T82: a repeated session or cart cookie is ambiguous. The proxy's list covers pages and actions, where Next 16.5 has
-// already merged repeated names (T-130); the raw header covers requests whose headers arrive as sent.
+// T82: a repeated session or cart cookie is ambiguous. The proxy's list covers pages and actions, whose cookie header Next
+// may already have merged by name (T-130, D-58); the raw header covers requests whose headers arrive as sent.
 const duplicatedCookie = (h: Headers, name: string) =>
   duplicateCookieNames(h.get("cookie") ?? "").includes(name) || (h.get(DUPLICATE_COOKIES_HEADER) ?? "").split(",").includes(name);
 

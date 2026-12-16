@@ -232,7 +232,8 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   `);
 
   await login(page, manager, "/admin");
-  await page.goto("/admin/billing");
+  // The store list pages by store id, 50 at a time: open it at this store, which the stores of earlier specs can push past page one.
+  await page.goto(`/admin/billing?after=${storeId - 1}`);
   await expect(page.getByRole("heading", { name: "Langganan dan tagihan", level: 1 })).toBeVisible();
   await expect(page.getByTestId("billing-plan")).toContainText(/Rp\s175\.000/);
   await expect(page.getByTestId("billing-ppn-state")).toContainText("Mati");

@@ -170,7 +170,7 @@ export async function authHeaders(page: Page): Promise<Record<string, string>> {
 }
 
 /** POST a Better Auth `/two-factor/*` route; waits out the production 3 / 10 s per-IP rate limit (T-123, same rule as `submitTotp`). */
-async function postTwoFactor(page: Page, url: string, body: () => Record<string, unknown>) {
+export async function postTwoFactor(page: Page, url: string, body: () => Record<string, unknown>) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const res = await page.request.post(url, { headers: await authHeaders(page), data: body() });
     if (res.status() !== 429) return res;
