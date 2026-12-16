@@ -73,12 +73,13 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       {signals && viewed && <SignalEvent config={signals} store={scope.storeSlug} name="ViewContent" items={[{ id: viewed.catalogId, quantity: 1, price: viewed.price }]} value={viewed.price} />}
       <div className="grid gap-3">
-        <StoreImage base={base} image={images[0]} priority className="aspect-square w-full rounded-xl" fallbackLabel={`Belum ada foto untuk ${p.title}`} />
+        {/* 7/12 of the wrap from a 768px container (816px viewport), at most 616px; full width below. */}
+        <StoreImage base={base} image={images[0]} sizes="(min-width: 1152px) 616px, (min-width: 816px) 54vw, 100vw" priority className="aspect-square w-full rounded-xl" fallbackLabel={`Belum ada foto untuk ${p.title}`} />
         {images.length > 1 && (
           <ul className="grid grid-cols-4 gap-2 @3xl:grid-cols-5" aria-label="Foto lainnya">
             {images.slice(1).map((img) => (
               <li key={img.id}>
-                <StoreImage base={base} image={img} className="aspect-square w-full rounded-lg" />
+                <StoreImage base={base} image={img} sizes="(min-width: 1152px) 117px, (min-width: 816px) 11vw, 25vw" className="aspect-square w-full rounded-lg" />
               </li>
             ))}
           </ul>

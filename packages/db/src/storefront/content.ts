@@ -7,6 +7,7 @@ import { inStore } from "../platform/tenant.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { maskEmail, maskName } from "../ops/accounts-governance.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
+import { MEDIA_MAX_PIXELS, MEDIA_PIXELS_MESSAGE, mediaFileKeys, renderedKeys, renderVariants } from "./media-variants.ts";
 
 // M2 content track: store settings/theme (SC-10/11), collections (SC-05/06, SF-02),
 // CMS pages (SC-07/08, SF-05), product media (DATA-6) and storefront search (SF-03).
@@ -293,7 +294,7 @@ export async function unpublishPage(scope: SellerScope, pageId: number, opts: { 
 
 // ---------------------------------------------------------------------------
 // Product media. Bytes are sniffed, never trusted from the file name or declared type
-// (SEC-8). Dimensions are read from the header so <img> can reserve space without sharp.
+// (SEC-8), and bounded before sharp renders the stored widths (D-54, media-variants.ts).
 // ---------------------------------------------------------------------------
 export const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
 export const MEDIA_MAX_PER_PRODUCT = 10;
@@ -346,6 +347,7 @@ export function validateImage(b: Uint8Array) {
   return { ...img, bytes: b.length };
 }
 
+/** Key of an uploaded original as stored before D-54 (never written now; removed with its row). */
 export const mediaKey = (m: { storeId: number; id: number; mime: ImageMime }) => `${m.storeId}/${m.id}.${mediaExt[m.mime]}`;
 
 const alt = z.string().trim().max(300);
@@ -362,20 +364,23 @@ export async function listProductMedia(scope: SellerScope, productId: number) {
 }
 
 /**
- * Insert the metadata row for validated bytes. `persist(key)` stores the file inside the
- * transaction, so a failed write leaves no orphan row.
+ * Insert the metadata row for validated bytes. Sniffing, the byte, side and pixel caps and the
+ * per-product count run before sharp renders the stored widths; `persist(files)` writes them inside
+ * the insert transaction, so a failed write leaves no orphan row. The row keeps the upload's type and
+ * size and its upright dimensions.
  */
 export async function addProductMedia(
   scope: SellerScope,
   productId: number,
   bytes: Uint8Array,
   rawAlt: unknown,
-  persist: (key: string) => Promise<void> = async () => {},
+  persist: (files: { key: string; bytes: Uint8Array }[]) => Promise<void> = async () => {},
 ) {
   requireCap(scope, "catalog.write");
   const img = validateImage(bytes);
+  if (img.width * img.height > MEDIA_MAX_PIXELS) throw new DomainError("too_many_pixels", MEDIA_PIXELS_MESSAGE);
   const altText = alt.parse(rawAlt ?? "");
-  return inStore(scope, async ({ exec: tx }) => {
+  const nextPosition = async (tx: SellerScope["exec"]) => {
     const [owned] = await tx.select({ id: product.id }).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, productId)));
     if (!owned) throw notFound("Produk");
     const [{ n, last }] = (await tx
@@ -383,13 +388,19 @@ export async function addProductMedia(
       .from(media)
       .where(and(eq(media.storeId, scope.storeId), eq(media.productId, productId)))) as [{ n: number; last: number | null }];
     if (n >= MEDIA_MAX_PER_PRODUCT) throw new DomainError("too_many", `Maksimal ${MEDIA_MAX_PER_PRODUCT} gambar per produk.`);
+    return (last ?? -1) + 1;
+  };
+  await inStore(scope, ({ exec }) => nextPosition(exec)); // refuse a foreign product or an 11th image before the render (SEC-8)
+  const out = await renderVariants(bytes, scope.storeId);
+  return inStore(scope, async ({ exec: tx }) => {
+    const position = await nextPosition(tx);
     const [m] = await tx
       .insert(media)
-      .values({ storeId: scope.storeId, productId, position: (last ?? -1) + 1, alt: altText, ...img })
+      .values({ storeId: scope.storeId, productId, position, alt: altText, mime: img.mime, bytes: img.bytes, width: out.width, height: out.height })
       .returning({ id: media.id });
-    const key = mediaKey({ storeId: scope.storeId, id: m!.id, mime: img.mime });
-    await persist(key);
-    return { id: m!.id, key };
+    const files = renderedKeys({ storeId: scope.storeId, id: m!.id }, out);
+    await persist(files);
+    return { id: m!.id, width: out.width, height: out.height, keys: files.map((f) => f.key) };
   });
 }
 
@@ -426,31 +437,30 @@ export async function moveMediaUp(scope: SellerScope, mediaId: number): Promise<
   });
 }
 
-/** Delete the row; returns the storage key so the caller can unlink the file. */
-export async function removeProductMedia(scope: SellerScope, mediaId: number): Promise<string> {
+/** Delete the row; returns its storage keys (every width, and a pre-D-54 original) so the caller can unlink the files. */
+export async function removeProductMedia(scope: SellerScope, mediaId: number): Promise<string[]> {
   requireCap(scope, "catalog.write");
   return inStore(scope, async (scope) => {
     const [m] = await scope.exec
       .delete(media)
       .where(and(eq(media.storeId, scope.storeId), eq(media.id, mediaId)))
-      .returning({ id: media.id, storeId: media.storeId, mime: media.mime })
+      .returning({ id: media.id, storeId: media.storeId, mime: media.mime, width: media.width })
       .catch((err: unknown) => {
         // T-46: the promo hub banner (`promo_hub_banner_fk`) still points at this image; refuse in words, not a raw FK error.
         if (pgCode(err) === "23503") throw new DomainError("media_in_use", "Gambar ini dipakai sebagai banner halaman promo. Ganti atau hapus banner di Promosi dulu.");
         throw err;
       });
     if (!m) throw notFound("Gambar");
-    return mediaKey(m);
+    return [...mediaFileKeys(m), mediaKey(m)];
   });
 }
 
 // ---------------------------------------------------------------------------
 // Storefront reads: only this store's published content.
 // ---------------------------------------------------------------------------
-export type Cover = { id: number; alt: string; width: number; height: number; key: string };
-const coverOf = (m: { id: number; storeId: number; alt: string; mime: ImageMime; width: number; height: number }): Cover => ({
-  id: m.id, alt: m.alt, width: m.width, height: m.height, key: mediaKey(m),
-});
+/** What a storefront `<img>` needs; the URL and its widths follow from id and width (media-variants.ts). */
+export type Cover = { id: number; alt: string; width: number; height: number };
+const coverOf = (m: Cover): Cover => ({ id: m.id, alt: m.alt, width: m.width, height: m.height });
 
 /** Store profile for the storefront shell (theme, description, WhatsApp). */
 export async function getStorefrontStore(scope: StorefrontScope) {
@@ -463,15 +473,15 @@ export async function getStorefrontStore(scope: StorefrontScope) {
   });
 }
 
-/** Published metadata for the media route handler; null when the file is not this store's. */
+/** Published metadata for the media route handler (its file comes from `mediaFile`); null when the image is not this store's. */
 export async function getPublicMedia(scope: StorefrontScope, mediaId: number) {
   return inStore(scope, async (scope) => {
     const [m] = await scope.exec
-      .select({ id: media.id, storeId: media.storeId, mime: media.mime, bytes: media.bytes, productStatus: product.status })
+      .select({ id: media.id, storeId: media.storeId, width: media.width, productStatus: product.status })
       .from(media)
       .innerJoin(product, and(eq(product.storeId, media.storeId), eq(product.id, media.productId)))
       .where(and(eq(media.storeId, scope.storeId), eq(media.id, mediaId)));
-    return m ? { ...m, key: mediaKey(m) } : null;
+    return m ?? null;
   });
 }
 
