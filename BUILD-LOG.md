@@ -2374,3 +2374,18 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - `pnpm --filter @bukalaris/db typecheck`: exit 0.
   - `heavy-run --lock bukalaris-vitest`, the 9 affected files: 153/153 (169 s).
   - `t52-race` again, after the assertion was changed to name the abort code: 17/17 (37 s).
+
+## Review of the variant lock-order follow-up (task/variant-lock-order, 2026-12-16)
+
+- **Verdict.** A separate agent reviewed it: APPROVE WITH NOTES (3 low, 2 nits). It found no new cycle and no new unbounded wait: while the variant edit waits at its variant it holds only the product, shared, and every exclusive product locker takes the product first through `lockProduct`, holding no variant.
+- **Fixed.**
+  - The T-52 track report gains row 17 (OLDORDER) and marks the old item fixed.
+  - The run adds the two other callers of `updateVariant`, `tenant-isolation` and `shipping`.
+  - The new test rejects at once when the held transaction's first lock fails. Its `finally` waits for both transactions, so a failure cannot leak them into the next test.
+  - The variant lock also matches the product id read before it, so the rule that a variant never moves to another product checks itself.
+  - D-64 now records that a `lockProduct` save can also wait for a variant edit that holds the product shared while it waits for its variant. That wait is bounded.
+  - The renamed archive test's title describes the effect now tested: the edit commits while the order is paused.
+- **Runs.**
+  - `pnpm --filter @bukalaris/db typecheck`: exit 0.
+  - `heavy-run --lock bukalaris-vitest`, the 11 affected files: 175/175 (160 s).
+  - OLDORDER again fails the new test with `['ok', '40P01']`.

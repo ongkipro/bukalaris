@@ -398,14 +398,15 @@ export async function updateVariant(scope: SellerScope, variantId: number, raw: 
   const input = variantInput.partial({ stock: true }).parse(raw);
   await inStore(scope, async ({ exec: tx }) => {
     // D-64: the product first, shared, then the variant, as the order does. A kind change holds the product and then locks its variants, so a
-    // variant held first while the product is awaited would close a cycle with it. A variant never moves to another product.
+    // variant held first while the product is awaited would close a cycle with it. A variant never moves to another product; the lock below also
+    // matches the product id, so one that did would read as not found.
     const [ref] = await tx.select({ productId: variant.productId }).from(variant).where(and(eq(variant.storeId, scope.storeId), eq(variant.id, variantId)));
     if (!ref) throw new DomainError("not_found", "Varian tidak ditemukan.");
     const [p] = await tx.select({ kind: product.kind }).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, ref.productId))).for("share");
     const [before] = await tx
       .select()
       .from(variant)
-      .where(and(eq(variant.storeId, scope.storeId), eq(variant.id, variantId)))
+      .where(and(eq(variant.storeId, scope.storeId), eq(variant.id, variantId), eq(variant.productId, ref.productId)))
       .for("update");
     if (!before) throw new DomainError("not_found", "Varian tidak ditemukan.");
     const vNorm = normalizeVariantForKind(p!.kind, { weightGrams: input.weightGrams, trackStock: input.trackStock ?? before.trackStock, stock: before.stock });

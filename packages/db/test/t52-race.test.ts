@@ -281,7 +281,7 @@ describe("D-64: the order share-locks its products before its stock updates", ()
     expect(await statusOf(s.productId)).toBe("active");
   });
 
-  it("a variant edit is not queued behind an archive that waits for the order, so the order still gets the variant it needs: no deadlock", async () => {
+  it("a variant edit is not queued behind an archive that waits for the order: it commits while the order is paused", async () => {
     const { s, a, c, edit } = await defaultRateWorld();
     // The order stops before its order row, holding its products shared and no variant yet.
     const h = await hold(sql`lock table "order" in share mode`);
@@ -318,7 +318,8 @@ describe("D-64: the order share-locks its products before its stock updates", ()
     let release!: () => void;
     const released = new Promise<void>((r) => (release = r));
     let ready!: (pid: number) => void;
-    const locked = new Promise<number>((r) => (ready = r));
+    let failed!: (e: unknown) => void;
+    const locked = new Promise<number>((res, rej) => ((ready = res), (failed = rej)));
     const kindChange = admin.transaction(async (tx) => {
       await tx.execute(sql`select id from product where id = ${s.productId} for update`);
       const [row] = await tx.execute(sql`select pg_backend_pid() as pid`);
@@ -326,7 +327,7 @@ describe("D-64: the order share-locks its products before its stock updates", ()
       await released;
       await tx.execute(sql`select id from variant where product_id = ${s.productId} for update`);
     });
-    void kindChange.catch(() => {});
+    void kindChange.catch(failed);
     const pid = await locked;
     const edit = updateVariant(s.owner, s.variantId, { title: "Varian baru", price: 120_000, weightGrams: 500 });
     void edit.catch(() => {});
@@ -335,6 +336,7 @@ describe("D-64: the order share-locks its products before its stock updates", ()
       await vi.waitFor(async () => expect(await waitingOn(pid), "the variant edit waits for the product").toHaveLength(1), { timeout: 5_000, interval: 10 });
     } finally {
       release();
+      await Promise.allSettled([kindChange, edit]);
     }
     type Failure = { code?: string; cause?: { code?: string } };
     const outcome = (r: PromiseSettledResult<unknown>) => (r.status === "fulfilled" ? "ok" : ((r.reason as Failure).cause?.code ?? (r.reason as Failure).code ?? String(r.reason)));
