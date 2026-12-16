@@ -2336,3 +2336,30 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - The run before the review fixes: 81 passed, 4 failed (the two specs, on both projects).
 - **Evidence.** `docs/evidence/ui-visual/ui3-*-{320,1440}-{before,after}.png` show checkout, the confirmation and the order page.
 - **Visual acceptance.** UNVERIFIED. The builder looked at the renders, but the owner has not given a verdict.
+
+## T-137: buyer mails state the COD fee of an own-account COD order (C-P9, docs audit P5; task/p5-buyer-mail-money, 2026-12-16)
+
+- **Finding.** On a store on its own accounts whose buyer bears the COD fee, the order page shows "Biaya COD" and "Dibayar ke kurir". The order mails showed only the total, so the mail understated what the courier collects at the door. T-107 listed this as open.
+- **Change.**
+  - `loadOrder` (`ops/jobs/notify.ts`) reads a COD order's bill through `orderBill` (`seller/commerce/checkout.ts`), which the confirmation page already uses. The import is dynamic, because `checkout.ts` imports `notify.ts`.
+  - `renderMail` adds the two rows under the total, in text and HTML (escaped), to the buyer's and the seller's mails of every event but a cancellation, because a cancelled order is not collected.
+  - A seller-borne fee, a prepaid order and a platform-held order add nothing. A platform-held row has no bearer and no expected COD fee (`order_financials_money_mode_chk`), so no money-mode check is needed.
+- **Split off.** A mail when the seller records a refund needs a migration, because `order_notification` allows four events and holds one row per order, event and recipient: **T-138** (open).
+- **Mutations.** Six, each failing the C-P9 test and then restored.
+  - BEARER: `orderBill` counts the fee whatever the bearer.
+  - ZERO: `cod` is set even when there is no fee.
+  - NOTEXT and NOHTML: the rows are left out of one format.
+  - CANCELROWS: the rows stay on a cancellation.
+  - CREATEDONLY: the rows appear on the created mail only.
+  - A seventh, MODE (no money-mode check), passed in the first round. The check was redundant under the constraint, so it was removed.
+- **Runs.** `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the 7 affected files:
+  - the first run failed the new test, because the shared `buyer()` fixture gives no e-mail and only the seller's mail was sent; every order of the test now gives one;
+  - then 83/83 (100 s);
+  - 83/83 after the mode check was removed;
+  - 83/83 (90 s) after the review fixes.
+- **Review (separate agent): APPROVE WITH NOTES** (3 low, 4 nits). The amounts match the order page, the confirmation and the courier amount. The dynamic import cannot fail in the worker or the app.
+  - Low, fixed: the bill rule had a third copy. `orderBill` is now reused, and the new helper is dropped.
+  - Low, fixed: only the created mail was tested. The confirmed, shipped and cancelled mails are now tested too.
+  - Low, fixed: the cancelled mail said "Dibayar ke kurir". Its rows are now left out. The order page still shows them for a cancelled order, which is an owner copy call.
+  - Nits, fixed: the T-107 open clause, the track report line, the requirement order, and this entry.
+  - Nit, left: the test filters mails by their text, as `notify.test.ts` does.
