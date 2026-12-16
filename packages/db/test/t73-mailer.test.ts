@@ -291,6 +291,10 @@ describe("production refuses to start without an explicit, installed provider (Q
     expect(() => requireMailConfiguration({ ...local, BETTER_AUTH_URL: "http://localhost:3100", PLATFORM_ORIGIN: "https://bukalaris.com" })).toThrow(/loopback/);
     expect(() => requireMailConfiguration({ ...local, BETTER_AUTH_URL: "http://localhost:3100", APP_ORIGIN: "https://app.bukalaris.com" })).toThrow(/loopback/);
     expect(() => requireMailConfiguration({ ...local, PLATFORM_ORIGIN: "http://localhost:3100", OWNER_ORIGIN: "http://owner.localhost:3100" })).not.toThrow();
+    // T-131 review: the localhost default of an unset origin is not the harness, and neither is a server that routes a public root.
+    expect(() => requireMailConfiguration(local), "no origin set").toThrow(/loopback/);
+    expect(() => requireMailConfiguration({ ...local, BETTER_AUTH_URL: "http://localhost:3100", STORE_ROOT_DOMAIN: "bukalaris.com" }), "a public store root").toThrow(/loopback/);
+    expect(() => requireMailConfiguration({ ...local, BETTER_AUTH_URL: "http://localhost:3100", PLATFORM_ROOT_DOMAIN: "bukalaris.com" }), "a public platform root").toThrow(/loopback/);
   });
 
   it("wave 2 review: the recipient must be one plain address and the subject cannot carry a header line break", async () => {

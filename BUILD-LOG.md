@@ -1963,3 +1963,53 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - t17: "a wrong code after a correct one still fits", 429 instead of 401.
   - Restored and checked with `cmp`.
 - **Final run, after a clean build.** `t17`, `accounts`, `capabilities`, `t110`, `auth-csrf`, `t82-callers` and `t104` on desktop + mobile-320: 54 passed (8.5m). Web typecheck and lint 0; `map:check` ok.
+
+## T-131: production boot guard for secrets (SEC-22, D-61; task/p2-boot-secret-guard, 2026-12-16)
+
+- **Branch.** Stacked on T-128 (#76).
+- **Finding (docs audit P2).** At start only the presence of `ORDER_LINK_SECRET` and the length of `BETTER_AUTH_SECRET` were checked; every other secret failed at its first use. `ACCOUNT_SEARCH_FINGERPRINT_KEY` fell back to `BETTER_AUTH_SECRET`.
+- **Change.**
+  - `packages/db/src/platform/boot-secrets.ts` `assertProductionSecrets("web" | "worker")`, production only. It collects every problem into one `SEC-22: …` error that names variables and never values:
+    - required secrets per process;
+    - text secrets of at least 32 characters;
+    - keys and rings through the features' own validators;
+    - no secret shared by two variables in any encoding;
+    - outside loopback, no placeholder marker words.
+  - Called in `instrumentation.ts` `register`, replacing the separate `ORDER_LINK_SECRET` check, and in `worker.ts` before any job is claimed.
+  - `queryFingerprint` has no fallback.
+  - `vitest.config.ts` and `playwright.config.ts` set an account-search key. `verify-docker.sh` gives web and worker throwaway values for the required secrets.
+  - Docs: D-61, T-131, SEC-22 status, DEPLOY-COOLIFY ("Secrets in production" and the variable table), RUNBOOK fallbacks, STATUS.
+- **Tests.**
+  - `packages/db/test/sec22-boot-secrets.test.ts`, 10 tests, including a worker spawn that must exit non-zero naming the missing variable.
+  - The existing `host-mode-t126-order-link` spec proves the web wiring.
+- **Mutations.** Each failed a named test; files were restored and checked with `cmp`:
+  - required check off;
+  - reuse check off;
+  - placeholder check off;
+  - validators off;
+  - fallback restored;
+  - worker call removed;
+  - web call removed (t126: 200 instead of 500).
+- **Runs.**
+  - vitest `sec22-boot-secrets`, `t63-accounts`, `notify`: 53 passed.
+  - Clean build, then the nine host-mode specs plus `ops`, `security-headers`, `t63` and `auth-csrf`: 101 passed, 3 skipped (desktop-only server-spawning tests on mobile-320), 5.4m.
+  - `pnpm verify:docker` exit 0: web health 200, ready 200, healthy; worker effect yes, exit 0.
+  - The first attempt filtered the host-mode specs with `--project=desktop` and ran none of them; that run was stopped and repeated with `--project=host-mode`.
+- **Independent review (separate agent).**
+  - First pass: CHANGES NEEDED, six findings, all fixed:
+    - `loopbackHarness` replaces `surfaceOriginsAreLoopback` for the guard, local mail and `PROVIDER_CHECK_FAKE`. It needs an explicit origin, loopback origins and loopback host roots. Before, unset origins defaulted to localhost, so a server with public roots counted as local.
+    - The RUNBOOK smoke test sets every required secret.
+    - `INTEGRATION_TOKEN_KEY` is required for web and worker; the worker no longer requires the buyer ring.
+    - The required lists are pinned in the test, and the test asserts the exact problem sentences.
+    - The reuse check trims, reads hex in either case and accepts the integration ring repeating its key.
+    - Docs: the web server answers 500 and fails its health check, the worker exits.
+  - Re-review: APPROVE WITH NOTES, every note applied:
+    - eleven known validator codes only;
+    - the text form is trimmed;
+    - Playwright sets an explicit loopback `BETTER_AUTH_URL` for spawned servers;
+    - two doc corrections.
+- **Runs after the fixes.**
+  - vitest: 5 files, 89 passed, then 3 files, 47 passed.
+  - Ten more mutations, each caught by a named test: the explicit-origin check off, the root check off, the message instead of the code, case-sensitive hex, no trim, no purpose map, the token key dropped from the worker list, the old marker words, any code-shaped message accepted, and the untrimmed text form.
+  - Clean build, then e2e of the first-pass specs plus `t104`, `t106` and `t106-console`: 113 passed, 3 skipped (8.7m).
+  - `pnpm verify:docker` exit 0.

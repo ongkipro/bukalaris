@@ -15,6 +15,7 @@ import { schedulerTick } from "./ops/jobs/scheduler.ts";
 import { requireOrderLinkSecret } from "./ops/jobs/notify.ts"; // registers the order e-mail handler (T-36)
 import "./ops/jobs/mail.ts"; // T-73 delivery and credential-body expiry sweep
 import { configuredMailTransport, requireMailConfiguration } from "./platform/mail-transport.ts";
+import { assertProductionSecrets } from "./platform/boot-secrets.ts";
 import "./storefront/signals.ts"; // registers the signal.* handlers (T-38)
 import "./shipping/fulfillment.ts"; // registers the shipment.* handlers (T-39)
 import "./shipping/jobs.ts"; // T-48 Partner provisioning sweep, bounded account reconciliation, shipping key re-seal (JOB-08, JOB-23)
@@ -36,6 +37,7 @@ const log = (event: string, fields: Record<string, unknown> = {}) =>
 
 // Fail before claiming anything: production cannot silently use the local mail sink.
 configuredMailTransport(requireMailConfiguration());
+assertProductionSecrets("worker"); // SEC-22 (T-131, D-61)
 requireOrderLinkSecret();
 const db = platformDb(); // worker role: bukalaris_platform (BYPASSRLS), PLATFORM_DATABASE_URL only
 let stopping = false;

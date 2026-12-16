@@ -4,7 +4,7 @@ import type { Executor, Tx } from "../client.ts";
 import { consumeSellerStepUp } from "../ledger/stepup.ts";
 import { cutoverError } from "../ledger/boundary.ts";
 import { dbMailer } from "../platform/accounts.ts";
-import { surfaceOriginsAreLoopback } from "../platform/mail-transport.ts";
+import { loopbackHarness } from "../platform/mail-transport.ts";
 import { DomainError, requireCap, requireRead, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { assertSellerTermsAccepted } from "../platform/terms.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
@@ -84,13 +84,13 @@ let checkOverride: ProviderCheckTransport | null = null;
 export function setProviderCheckTransport(t: ProviderCheckTransport | null) { checkOverride = t; }
 /**
  * The fake runs only outside production (the rule of `shipping/accounts.ts`), or in the e2e production build that sets the explicit
- * `PROVIDER_CHECK_FAKE=1` with every surface origin on loopback (so the flag alone, set by mistake on a real deployment, does
+ * `PROVIDER_CHECK_FAKE=1` in the loopback harness (`loopbackHarness`: explicit loopback origins and loopback roots; so the flag alone, set by mistake on a real deployment, does
  * nothing: the rule of local mail), and never for a provider whose origin is configured. Anything else is refused and nothing is stored, so a
  * production server cannot record a passed check (and readiness) for a key no provider has seen.
  * lazy: the live transport and the audited per-provider production switch (decision 34) arrive with T-105 / T-106.
  */
 export function fakeCheckAllowed(origin: string | null, env: NodeJS.ProcessEnv = process.env): boolean {
-  return origin === null && (env.NODE_ENV !== "production" || (env.PROVIDER_CHECK_FAKE === "1" && surfaceOriginsAreLoopback(env)));
+  return origin === null && (env.NODE_ENV !== "production" || (env.PROVIDER_CHECK_FAKE === "1" && loopbackHarness(env)));
 }
 /** T-105 / T-106: the live check of each provider, used only for a configured origin (loaded on use: the provider modules import this one). */
 const LIVE_CHECK: Partial<Record<Provider, () => Promise<ProviderCheckTransport>>> = {

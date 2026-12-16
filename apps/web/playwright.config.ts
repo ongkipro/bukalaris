@@ -31,11 +31,15 @@ process.env.PROVIDER_CHECK_FAKE = "1";
 process.env.KEYRING_CHECKOUT_RESUME = "e2er1:ZTJlLW9ubHktY2hlY2tvdXQtcmVzdW1lLWtleS0wMSE=";
 // Buyer order-status links (T-36): required, no fallback to BETTER_AUTH_SECRET (SEC-22); specs sign links with it too.
 process.env.ORDER_LINK_SECRET = "e2e-only-order-link-secret-0123456789abcdef";
+// T-131 (SEC-22, D-61): the production boot guard requires the account-search fingerprint key; no fallback to BETTER_AUTH_SECRET.
+process.env.ACCOUNT_SEARCH_FINGERPRINT_KEY = "e2e-only-account-search-fingerprint-key-0123456789";
 // T-113: buyer proof-of-transfer files, private and apart from the public media; one absolute path every server (and the worker) shares.
 process.env.PRIVATE_MEDIA_DIR = resolve("var/e2e-private-media");
 // T-73: the production build the suite runs against has no mail provider; local mode is allowed only on a loopback origin.
 // Set on process.env so every server a spec spawns inherits it.
 process.env.MAIL_MODE = "local";
+// T-131: a server a spec spawns inherits this environment; an explicit loopback origin keeps it in the loopback harness without `.env`.
+process.env.BETTER_AUTH_URL ??= `http://localhost:${PORT}`;
 // Three database roles as in production (ADR-0005): the web app runs as bukalaris_app with
 // RLS applied, operators and the worker as bukalaris_platform, the global setup migrates as
 // bukalaris_owner; the superuser URL only creates roles/database. Same local placeholder

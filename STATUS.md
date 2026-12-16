@@ -70,6 +70,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - second-factor codes checked on a signed-in session share one budget per user, from any address (`RL-MFA-VERIFY`, 5 per 5 minutes, refunded on a correct code);
       - enrolment ends the user's other sessions on the server;
       - a step-up code checked by a server action never completes a pending enrolment.
+    - **T-131** (PR #77, D-61, SEC-22): a production worker exits, and a production web server answers every request with 500, when a required secret is missing, or a set secret is short, malformed, shared with another purpose or, outside the loopback harness, a placeholder; the account-search fingerprint no longer falls back to `BETTER_AUTH_SECRET`.
 
     This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
 11. **Next verified action:**
@@ -83,7 +84,6 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
         - the T-87 portfolio disposition.
     - **Partial.**
       - The `integration_tokens` key ring and re-seal job (SEC-22).
-      - The boot-time secret guard: `ACCOUNT_SEARCH_FINGERPRINT_KEY` still falls back to `BETTER_AUTH_SECRET`.
       - `rate_limit.key` stores the raw IP.
       - Business-path log events.
       - Buyer e-mails omit the COD fee and the recorded refund.

@@ -374,12 +374,14 @@ describe("T-104 seller provider accounts: sealed keys, environment, connection c
     expect((await payRow(s.storeId))!).toMatchObject({ sealedKey: before.sealedKey, keyFingerprint: before.keyFingerprint, lastResult: "ready", lastCheckedAt: before.lastCheckedAt, revision: before.revision });
     expect(await shipRow(s.storeId)).toBeUndefined();
     expect(fakeCheckAllowed(null, { NODE_ENV: "production" })).toBe(false);
-    expect(fakeCheckAllowed(null, { NODE_ENV: "production", PROVIDER_CHECK_FAKE: "1" })).toBe(true);
+    expect(fakeCheckAllowed(null, { NODE_ENV: "production", PROVIDER_CHECK_FAKE: "1", BETTER_AUTH_URL: "http://localhost:3100" })).toBe(true);
     expect(fakeCheckAllowed(null, { NODE_ENV: "production", PROVIDER_CHECK_FAKE: "true" })).toBe(false);
     // The flag is honoured only in the loopback harness: on a real deployment it does nothing.
+    expect(fakeCheckAllowed(null, { NODE_ENV: "production", PROVIDER_CHECK_FAKE: "1" }), "no origin set: the localhost default is not the harness (T-131 review)").toBe(false);
+    expect(fakeCheckAllowed(null, { NODE_ENV: "production", PROVIDER_CHECK_FAKE: "1", BETTER_AUTH_URL: "http://localhost:3100", STORE_ROOT_DOMAIN: "bukalaris.com" }), "a public store root (T-131 review)").toBe(false);
     expect(fakeCheckAllowed(null, { NODE_ENV: "production", PROVIDER_CHECK_FAKE: "1", APP_ORIGIN: "https://app.bukalaris.com" })).toBe(false);
     expect(fakeCheckAllowed(null, { NODE_ENV: "production", PROVIDER_CHECK_FAKE: "1", PLATFORM_ORIGIN: "https://bukalaris.com", BETTER_AUTH_URL: "https://bukalaris.com" })).toBe(false);
-    expect(fakeCheckAllowed(null, { NODE_ENV: "production", PROVIDER_CHECK_FAKE: "1", APP_ORIGIN: "http://app.localhost:3300" })).toBe(true);
+    expect(fakeCheckAllowed(null, { NODE_ENV: "production", PROVIDER_CHECK_FAKE: "1", BETTER_AUTH_URL: "http://localhost:3300", APP_ORIGIN: "http://app.localhost:3300" })).toBe(true);
     expect(fakeCheckAllowed("https://h2h.example.invalid", { NODE_ENV: "test" })).toBe(false);
     expect(fakeCheckAllowed(null, { NODE_ENV: "test" })).toBe(true);
   });
