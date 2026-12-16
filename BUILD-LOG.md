@@ -2013,3 +2013,13 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Ten more mutations, each caught by a named test: the explicit-origin check off, the root check off, the message instead of the code, case-sensitive hex, no trim, no purpose map, the token key dropped from the worker list, the old marker words, any code-shaped message accepted, and the untrimmed text form.
   - Clean build, then e2e of the first-pass specs plus `t104`, `t106` and `t106-console`: 113 passed, 3 skipped (8.7m).
   - `pnpm verify:docker` exit 0.
+
+## T-110 follow-up: a verification that loses the race for its e-mail answers `invalid` (task/t110-savepoint, 2026-12-16)
+
+- **Finding.** The full suite of T-132 failed once in `t110-affiliate-helpers.test.ts` "concurrent duplicate verifications … without 23505 crashes (S-1)" with `PostgresError: duplicate key value violates unique constraint "user_email_unique"`. `completeAffiliateVerification` caught the 23505 of its user insert inside the transaction and returned `invalid`. postgres.js 3.4.9 (`src/index.js`, `scope`) records every query error raised in a transaction and rejects the transaction after the callback returns, even when the code caught the error. So whenever the second verification passed the e-mail check before the first committed, the caller got the raw database error instead of `invalid`. The test was flaky because that order is a matter of timing.
+- **Change.** `packages/db/src/affiliate/accounts.ts`: the user and credential inserts run in a savepoint (`tx.transaction`). A 23505 rolls back the savepoint only; the transaction commits the spent token and answers `invalid`. Every other error still propagates. A repository search found no other caught 23505 inside a transaction; the other handlers rethrow a `DomainError`, which postgres.js propagates as is.
+- **Test.** `packages/db/test/t110-affiliate-helpers.test.ts`, new deterministic case: another transaction holds an uncommitted user with the same e-mail, the verification waits on the unique index (seen in `pg_stat_activity`), the other commits, and the verification answers `invalid`, its token is spent, and no second user or credential exists.
+- **Mutation.** NOSAVEPOINT, the two inserts back in a try/catch on the outer transaction: the new test fails with `PostgresError: duplicate key value violates unique constraint "user_email_unique"`, because postgres.js rejects the transaction after the caught error. Restored.
+- **Runs** (`heavy-run --lock bukalaris-vitest`, worktree `t110sp`):
+  - `t110-affiliate-helpers`, `t108-membership`, `t109-affiliate-payments`, `t52-click`, `rls-contract`: 5 files, 70/70 passed, 97 s.
+  - The S-1 race and the new test, five runs in a row: 2/2 each.

@@ -337,13 +337,23 @@ export async function completeAffiliateVerification(
     if (existing) return { ok: false, code: "invalid" } as const;
 
     const userId = randomUUID();
-    try {
-      await tx.insert(user).values({ id: userId, email: payload.email, name: payload.displayName, emailVerified: true });
-      await tx.insert(account).values({ id: randomUUID(), accountId: userId, providerId: "credential", userId, password: payload.passwordHash });
-    } catch (err) {
-      if (pgCode(err) === "23505") return { ok: false, code: "invalid" } as const;
-      throw err;
-    }
+    const email = payload.email, displayName = payload.displayName, passwordHash = payload.passwordHash; // checked above; a closure loses the narrowing
+    // A verification that loses the race for its e-mail (the other one committed after the check above) is refused by the unique index.
+    // The inserts run in a savepoint: postgres.js rejects a whole transaction with any query error raised in it, even one the code
+    // catches, so only a savepoint lets this transaction commit the spent token and answer `invalid` (T-110 follow-up).
+    const created = await tx
+      .transaction(async (sp) => {
+        await sp.insert(user).values({ id: userId, email, name: displayName, emailVerified: true });
+        await sp.insert(account).values({ id: randomUUID(), accountId: userId, providerId: "credential", userId, password: passwordHash });
+      })
+      .then(
+        () => true,
+        (err: unknown) => {
+          if (pgCode(err) === "23505") return false;
+          throw err;
+        },
+      );
+    if (!created) return { ok: false, code: "invalid" } as const;
     return { ok: true, userId, email: payload.email, displayName: payload.displayName, contactPhone: payload.contactPhone } as const;
   });
 
