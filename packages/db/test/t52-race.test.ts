@@ -1,4 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -342,20 +343,95 @@ describe("D-64: the order share-locks its products before its stock updates", ()
     expect(await statusOf(s.productId)).toBe("active");
   }, 20_000);
 
-  it("every exclusive product lock in the package goes through the bounded `lockProduct`", async () => {
-    const src = fileURLToPath(new URL("../src/", import.meta.url));
-    const files = (await readdir(src, { recursive: true })).filter((f) => f.endsWith(".ts"));
-    const unbounded: string[] = [];
-    let bounded = 0;
-    for (const f of files) {
-      const text = await readFile(src + f, "utf8");
-      // A `select … from(product) … for("update")` chain in one statement, and whether `lockProduct` wraps it.
-      for (const m of text.matchAll(/(lockProduct\(\w+, \(\) =>\s*)?\w+\s*\.select\([^;]*?\.from\(product\)[^;]*?\.for\("update"\)/g)) {
-        if (m[1]) bounded++;
-        else unbounded.push(`${f}: ${m[0].slice(0, 80)}`);
-      }
+  /** One order's hold on the product as `placeOrder` takes it (`FOR SHARE OF product`), kept until released. */
+  async function shareHolder(productId: number) {
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let ready!: (pid: number) => void;
+    let failed!: (e: unknown) => void;
+    const locked = new Promise<number>((res, rej) => ((ready = res), (failed = rej)));
+    const tx = admin.transaction(async (t) => {
+      await t.execute(sql`select id from product where id = ${productId} for share`);
+      const [row] = await t.execute(sql`select pg_backend_pid() as pid`);
+      ready(Number(row!.pid));
+      await released;
+    });
+    void tx.catch(failed);
+    return { pid: await locked, release: async () => (release(), await tx) };
+  }
+
+  it("orders that overlap, each holding the product less than 5 s, keep a save waiting at most 5 s in all: the bound is on the statement, not on each wait", async () => {
+    const { s, edit } = await defaultRateWorld();
+    const first = await shareHolder(s.productId);
+    const started = Date.now();
+    const at = (ms: number) => sleep(Math.max(0, started + ms - Date.now()));
+    const save = edit({ status: "archived" }).then(
+      () => ({ code: "saved", ms: Date.now() - started }),
+      (e: unknown) => ({ code: (e as { code?: string }).code ?? String(e), ms: Date.now() - started }),
+    );
+    let second: Awaited<ReturnType<typeof shareHolder>> | undefined;
+    try {
+      await vi.waitFor(async () => expect(await waitingOn(first.pid), "the save waits for the first order").toHaveLength(1), { timeout: 2_000, interval: 10 });
+      await at(2_500);
+      const asked = Date.now();
+      second = await shareHolder(s.productId);
+      expect(Date.now() - asked, "the second order takes the product shared past the waiting save").toBeLessThan(500);
+      await at(3_000);
+      await first.release(); // the first order held the product 3 s
+      await vi.waitFor(async () => expect(await waitingOn(second!.pid), "the save now waits for the second order: a new wait").toHaveLength(1), { timeout: 1_000, interval: 10 });
+      await at(6_000); // the second order would have held it 3 s
+    } finally {
+      await first.release();
+      await second?.release();
     }
-    expect(unbounded).toEqual([]);
-    expect(bounded, "updateProduct, updateProductFeedAttributes and the four access-content writers").toBe(6);
+    const r = await save;
+    expect(r.code).toBe("busy");
+    expect(r.ms).toBeGreaterThanOrEqual(4_900);
+    expect(r.ms, "refused at the 5 s bound, not when the second order let go").toBeLessThan(5_900);
+    expect(await statusOf(s.productId)).toBe("active");
+  }, 20_000);
+
+  it("every exclusive lock and write of a product row in the package comes after the bounded `lockProduct` (D-64)", async () => {
+    const root = fileURLToPath(new URL("../", import.meta.url));
+    const files = async (dir: string, ext: string) =>
+      Promise.all((await readdir(root + dir, { recursive: true })).filter((f) => f.endsWith(ext)).map(async (f) => ({ f, text: await readFile(root + dir + f, "utf8") })));
+    /** The function a match sits in, marked when it had not taken the bounded lock before the match. */
+    const inFunction = (text: string, at: number) => {
+      const fn = [...text.slice(0, at).matchAll(/async function (\w+)/g)].at(-1);
+      return fn && text.slice(fn.index, at).includes("lockProduct(") ? fn[1] : `${fn?.[1] ?? "top level"} UNBOUNDED`;
+    };
+    const found: string[] = [];
+    for (const { f, text } of await files("src/", ".ts")) {
+      // A statement that reads or joins `product` and locks it FOR UPDATE or FOR NO KEY UPDATE, with options or not: only as `lockProduct`'s lock.
+      for (const m of text.matchAll(/(lockProduct\(\w+, \(\) =>\s*)?\w+\s*\.select\([^;]*?\.(?:from|\w+Join)\(product\b[^;]*?\.for\("(?:no key )?update"/g))
+        found.push(`${f}: lock${m[1] ? "" : " UNBOUNDED"}`);
+      // A product UPDATE or DELETE waits for orders as that lock does, and an access-content write fires `product_access_guard`, which locks the
+      // product FOR UPDATE: each only after its function took the bounded lock. A new product (INSERT) waits for no order.
+      for (const m of text.matchAll(/\.(update|delete|insert)\((product|productAccessItem|productAccessNote)\)/g))
+        if (!(m[1] === "insert" && m[2] === "product")) found.push(`${f}: ${m[2]} write in ${inFunction(text, m.index)}`);
+      // Raw SQL that locks or writes a product row.
+      for (const _ of text.matchAll(/sql`[^`]*?(?:\bupdate\s+"?product"?\s|\bdelete\s+from\s+"?product"?\s|\bproduct\b[^`]*?\bfor\s+(?:no\s+key\s+)?update\b)/gi))
+        found.push(`${f}: raw SQL UNBOUNDED`);
+    }
+    // A database function that locks or writes a product row runs inside the statement that fires it.
+    for (const { f, text } of await files("drizzle/", ".sql"))
+      for (const m of text.matchAll(/CREATE (?:OR REPLACE )?FUNCTION (public\.\w+)[\s\S]*?\$\$;/g))
+        if (/\bUPDATE\s+public\.product\s|\bDELETE\s+FROM\s+public\.product\s|\bFROM\s+public\.product\b[^;]*?\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b/i.test(m[0])) found.push(`${f}: ${m[1]}`);
+    expect(found.sort(), "a new entry needs its place in the D-64 lock order, then a line here").toEqual([
+      "0026_t112_digital_delivery.sql: public.product_access_guard", // fired only by the access-content writes below
+      "seller/commerce/catalog.ts: lock",
+      "seller/commerce/catalog.ts: product write in updateProduct",
+      "seller/commerce/digital.ts: lock",
+      "seller/commerce/digital.ts: lock",
+      "seller/commerce/digital.ts: lock",
+      "seller/commerce/digital.ts: lock",
+      "seller/commerce/digital.ts: productAccessItem write in addAccessLink",
+      "seller/commerce/digital.ts: productAccessItem write in removeAccessLink",
+      "seller/commerce/digital.ts: productAccessItem write in reorderAccessLink",
+      "seller/commerce/digital.ts: productAccessNote write in saveAccessNote",
+      "seller/commerce/digital.ts: productAccessNote write in saveAccessNote",
+      "seller/commerce/taxonomy.ts: lock",
+      "seller/commerce/taxonomy.ts: product write in updateProductFeedAttributes",
+    ]);
   });
 });

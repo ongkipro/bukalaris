@@ -180,7 +180,7 @@ export const RISK_RULES = [
   { key: "payment_unknown", source: "payment_attempt.status = unknown", rule: "Pembayaran berstatus tidak pasti (menunggu verifikasi)", owner: "finance.read", available: true },
   { key: "late_payment_open", source: "late_payment_obligation.status = open", rule: "Pembayaran terlambat; pengembalian dana ke pembeli terutang", owner: "refunds.process", available: true },
   { key: "subscription_past_due", source: "store_subscription.status in (past_due, suspended)", rule: "Langganan lewat jatuh tempo atau masa tenggang habis", owner: "billing.read", available: true },
-  { key: "shipping_account_unusable", source: "shipment.status = awaiting_account while the order's own shipping account (frozen at checkout) is not active; a provider outage parks shipments there too and is not flagged", rule: "Akun pengiriman perlu kunci atau dinonaktifkan; pesanan menunggu akun", owner: "shipping.manage", available: true },
+  { key: "shipping_account_unusable", source: "shipment.status = awaiting_account while the order's own shipping account (frozen at checkout) is not active, on orders whose money the platform holds (D-27 drops the flag for seller_owned stores); a provider outage parks shipments there too and is not flagged", rule: "Akun pengiriman perlu kunci atau dinonaktifkan; pesanan menunggu akun", owner: "shipping.manage", available: true },
   { key: "payout_age", source: "payout and refund queue (T-37); legacy platform_held stores only (D-27); accepted age OPEN", rule: "Pencairan atau pengembalian lebih tua dari batas yang diterima", owner: "payouts.process", available: false },
   { key: "affiliate_fraud", source: "affiliate counters (T-52); thresholds OPEN (SEC-20)", rule: "Indikator penipuan afiliasi", owner: "affiliate.accounts.review", available: false },
 ] as const;
@@ -216,8 +216,9 @@ export async function riskQueue(op: OperatorScope, raw: unknown = {}): Promise<R
       union all select store_id, 'subscription_past_due', count(*), min(past_due_at) from store_subscription where status in ('past_due', 'suspended') group by store_id
       union all select sh.store_id, 'shipping_account_unusable', count(*), min(sh.created_at) from shipment sh
         join "order" o on o.store_id = sh.store_id and o.id = sh.order_id
+        left join order_financials f on f.store_id = o.store_id and f.order_id = o.id
         left join store_shipping_account a on a.store_id = o.store_id and a.id = o.shipping_account_id
-        where sh.status = 'awaiting_account' and a.status is distinct from 'active' group by sh.store_id
+        where sh.status = 'awaiting_account' and a.status is distinct from 'active' and f.money_mode is distinct from 'seller_owned' group by sh.store_id
     ) r on r.store_id = s.id
     order by s.id, r.key`)) as unknown as { store_id: string; store_name: string; store_slug: string; key: string; count: number; oldest: Date | string | null }[];
   const acks = (await op.exec.execute(sql`

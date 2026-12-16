@@ -2134,3 +2134,19 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Info, pre-existing: `updateVariant` (variant, then product shared) and a kind change (product, then variants) lock in opposite orders, so two seller saves of one product can deadlock; PostgreSQL aborts one. No order is involved. Recorded in D-64; not changed.
   - Nit: the variant-edit test did not await the edit. Fixed.
   - Confirmed: no deadlock path with the order, the lock early enough, the three first mutations' outcomes.
+
+## Second review of the batch commits: T-52, T-63 and T-110 follow-ups (task/batch-2026-12-16-2, 2026-12-16)
+
+- **Review.** A separate agent reviewed the batch commits of the T-52, T-63 and T-110 follow-ups: CHANGES NEEDED. Every finding was checked against the code and found true.
+- **Fixed.**
+  - High (T-63): `apps/web/e2e/t63.spec.ts` still expected the subscription line among the unavailable rules; it now expects the payout-age line.
+  - High (T-52, D-64): `lock_timeout` counts each lock wait apart, and PostgreSQL grants a new shared lock past a waiting `FOR UPDATE`, so a stream of overlapping orders kept a product save waiting past 5 s. `lockProduct` now sets `statement_timeout` 5 s and maps 57014 (and 55P03) to `busy`; a test holds two overlapping orders of about 3 s each and measures the refusal at 4.9 to 5.9 s.
+  - Medium (T-52): the source scan read select chains only. It now pins every exclusive lock and write of a product row in `src/**`, raw SQL included, and every SQL function in `drizzle/` that updates, deletes or locks `public.product`, each after `lockProduct` in its function (fourteen sites).
+  - Medium (T-52): D-64 said `addVariant` never waits. Its `affiliate_variant_insert_touch` trigger waits like a price change, and media writes fire `affiliate_media_touch`; D-64 now says so and records the unbounded offer-touch waits as pre-existing.
+  - Medium (T-63): the account rule contradicted D-27, which drops the `awaiting_account` flag for `seller_owned` stores. It now counts only orders whose `order_financials.money_mode` is not `seller_owned`; the SA-18 row in ARCH-5 lists `order` and `order_financials` among its sources.
+  - Low (T-63): the test now covers a suspended subscription, the order's account in `needs_key`, `pending` and `disabled`, a booked shipment on the same account, the outage case and a `seller_owned` order.
+  - Low (T-110): the "token is spent" check could not fail (`previewAffiliateVerification` answers the same once the e-mail is taken). The test reads the verification row.
+- **Open for the owner.** An unpaid trial that lapsed is stored `suspended`, so it stays flagged as past-due (an acknowledgement lasts at most 90 days). That follows the SA-18 contract ("past-due or grace expiry"), but it may crowd the queue.
+- **Accepted ceiling.** The queue reads `shipment` three times per load (no partial index); recorded on T-63.
+- **Mutations.** Nine, each failing a named test and restored, the files compared equal afterwards: PERWAIT, NOTIMEOUT, BUSYCODE, UNWRAPPED (T-52, listed in `docs/tracks/t52.md`); MONEYMODE, NOSTATUS, DISABLEDONLY, SUSPENDED (T-63); TOKENKEPT (T-110).
+- **Runs.** `pnpm typecheck` and `pnpm lint` exit 0; `heavy-run --lock bukalaris-vitest`, the 22 affected files 397/397 (403 s). The full suite, the migration proof, the build, the e2e specs and `pnpm verify:docker` run on the whole batch (PR #78).

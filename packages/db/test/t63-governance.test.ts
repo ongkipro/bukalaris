@@ -276,12 +276,24 @@ describe("SA-16 optional verification record: informational, versioned, masked",
 });
 
 describe("SA-18 risk queue: flags derived from authoritative state, acknowledge with reason and expiry", () => {
-  async function awaitingBalanceShipment(slug: string, status: "awaiting_balance" | "awaiting_account" = "awaiting_balance") {
-    const s = await makeStore(slug);
+  async function shipmentIn(s: Awaited<ReturnType<typeof makeStore>>, status: "awaiting_balance" | "awaiting_account" | "booked") {
     const cart = await setCartLine(s.sf, undefined, { variantId: s.variantId, quantity: 1 }, "add");
     const { orderId } = await placeOrder(db, cart, buyer());
-    await admin.insert(shipment).values({ storeId: s.storeId, orderId, requestedBy: s.ownerId, status, providerOrderId: "po-t63", courierCode: "jne", originAreaId: "a1", destinationAreaId: "b1", weightKg: 1 });
-    return { ...s, orderId };
+    await admin.insert(shipment).values({ storeId: s.storeId, orderId, requestedBy: s.ownerId, status, providerOrderId: `po-t63-${orderId}`, courierCode: "jne", originAreaId: "a1", destinationAreaId: "b1", weightKg: 1 });
+    return orderId;
+  }
+  async function awaitingBalanceShipment(slug: string, status: "awaiting_balance" | "awaiting_account" = "awaiting_balance") {
+    const s = await makeStore(slug);
+    return { ...s, orderId: await shipmentIn(s, status) };
+  }
+  const accountOf = async (orderId: number) =>
+    ((await admin.select({ accountId: order.shippingAccountId }).from(order).where(eq(order.id, orderId))) as [{ accountId: number }])[0].accountId;
+  /** Fixture only: the order's money record as a `seller_owned` order's (D-27); replica mode skips the append-only guard of the record. */
+  async function asSellerOwned(orderId: number) {
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`update order_financials set money_mode = 'seller_owned', payment_fee_bearer = 'seller', cod_fee_bearer = 'seller', fee_rate_version = 1 where order_id = ${orderId}`);
+    });
   }
 
   it("a flag appears from the shipment state and disappears when the state does; unavailable sources are named, never zero", async () => {
@@ -296,28 +308,39 @@ describe("SA-18 risk queue: flags derived from authoritative state, acknowledge 
     expect(await admin.select({ n: sql<number>`count(*)::int` }).from(order).where(eq(order.id, s.orderId))).toEqual([{ n: 1 }]); // derived: nothing was written by reading
   });
 
-  it("a past-due subscription and shipments parked for want of an account raise their flags; shipments parked by a provider outage do not", async () => {
+  it("a past-due or suspended subscription and shipments parked for want of an account raise their flags; booked shipments, an outage and a seller_owned order do not", async () => {
     const op = await makeOperator(STAFF);
+    const flags = async () => (await riskQueue(op)).flags.map((f) => [f.storeId, f.key, f.count]);
     const pastDueAt = new Date(Date.now() - 2 * 86_400_000);
     const late = await makeStore("toko-telat");
     await setSubscription(late.storeId, { status: "past_due", pastDueAt, graceEndsAt: new Date(Date.now() + 5 * 86_400_000) });
+    const lapsed = await makeStore("toko-lewat-tenggang");
+    await setSubscription(lapsed.storeId, { status: "suspended", pastDueAt, graceEndsAt: new Date(Date.now() - 86_400_000) });
     const parked = await awaitingBalanceShipment("toko-tanpa-akun", "awaiting_account");
+    await shipmentIn(parked, "booked"); // on the same account, already with the courier: it waits for nothing
     // The account the order was frozen to at checkout is switched off afterwards, while another account of the store is active: the order is
     // not moved to another account (T-48), so its shipment waits.
-    const [{ accountId }] = (await admin.select({ accountId: order.shippingAccountId }).from(order).where(eq(order.id, parked.orderId))) as [{ accountId: number }];
-    await admin.update(storeShippingAccount).set({ status: "disabled" }).where(eq(storeShippingAccount.id, accountId));
+    const accountId = await accountOf(parked.orderId);
     await admin.update(storeShippingAccount).set({ status: "active", mengantarSellerId: "ms-t63", sealedKey: "fixture-not-sealed", keyId: "k1", sealedAt: new Date() })
       .where(and(eq(storeShippingAccount.storeId, parked.storeId), eq(storeShippingAccount.kind, "partner_managed")));
     // The same shipment state while the order's own account stays active: the provider was down or switched off, not the account.
     await awaitingBalanceShipment("toko-gangguan", "awaiting_account");
-    const q = await riskQueue(op);
-    expect(q.flags.map((f) => [f.storeId, f.key, f.count])).toEqual([
-      [late.storeId, "subscription_past_due", 1],
-      [parked.storeId, "shipping_account_unusable", 1],
-    ]);
-    expect(q.flags[0]!.oldestAt?.toISOString(), "the subscription flag is as old as the subscription's past-due instant").toBe(pastDueAt.toISOString());
+    // An order whose money the platform does not hold: D-27 leaves the readiness of the store's own accounts to the seller.
+    const own = await awaitingBalanceShipment("toko-akun-sendiri", "awaiting_account");
+    await asSellerOwned(own.orderId);
+    await admin.update(storeShippingAccount).set({ status: "disabled" }).where(eq(storeShippingAccount.id, await accountOf(own.orderId)));
+    for (const status of ["needs_key", "pending", "disabled"] as const) {
+      await admin.update(storeShippingAccount).set({ status }).where(eq(storeShippingAccount.id, accountId));
+      expect(await flags(), `the order's account is ${status}`).toEqual([
+        [late.storeId, "subscription_past_due", 1],
+        [lapsed.storeId, "subscription_past_due", 1],
+        [parked.storeId, "shipping_account_unusable", 1],
+      ]);
+    }
+    expect((await riskQueue(op)).flags[0]!.oldestAt?.toISOString(), "the subscription flag is as old as the subscription's past-due instant").toBe(pastDueAt.toISOString());
     await acknowledgeRisk(op, parked.storeId, { flagKey: "shipping_account_unusable", reason: "penjual sedang mengganti kunci", expiresAt: new Date(Date.now() + 3_600_000) });
-    await setSubscription(late.storeId, { status: "active", pastDueAt: null, graceEndsAt: null, currentPeriodStart: new Date(Date.now() - 86_400_000), currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000) }); // paid
+    for (const paid of [late, lapsed])
+      await setSubscription(paid.storeId, { status: "active", pastDueAt: null, graceEndsAt: null, currentPeriodStart: new Date(Date.now() - 86_400_000), currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000) });
     expect(await riskQueue(op)).toMatchObject({ flags: [], hiddenAcknowledged: 1 });
   });
 

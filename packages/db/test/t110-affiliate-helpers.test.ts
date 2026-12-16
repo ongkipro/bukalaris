@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { eq, sql } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   affiliateContext,
@@ -158,6 +158,8 @@ describe("T-110 affiliate screen helpers", () => {
       async () => "hash-race",
       (t) => ((token = t), `https://affiliate.bukalaris.com/affiliate/apply/verify/${t}`),
     );
+    const verifications = () => admin.select({ id: verification.id }).from(verification).where(like(verification.identifier, "affiliate-verify:%"));
+    expect(await verifications(), "the signup left its one verification").toHaveLength(1);
     // Another verification for the same e-mail has inserted its user and not committed yet. This one's check does not see that user, so its
     // insert waits on the unique e-mail index and fails once the other commits: the order the flaky concurrent case above hits by chance.
     let release!: () => void;
@@ -180,7 +182,7 @@ describe("T-110 affiliate screen helpers", () => {
     release();
     await other;
     expect(await verifying).toEqual({ ok: false, code: "invalid" });
-    expect(await previewAffiliateVerification(db, token), "the token is spent").toEqual({ status: "invalid" });
+    expect(await verifications(), "the token is spent: its verification row is gone").toEqual([]);
     expect(await admin.select({ id: user.id }).from(user).where(eq(user.email, "balapan@example.com")), "only the other user").toHaveLength(1);
     expect(await admin.select({ id: account.id }).from(account).where(eq(account.password, "hash-race")), "no credential of the loser").toEqual([]);
   });

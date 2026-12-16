@@ -1047,7 +1047,9 @@ Decision:
   - The lock is taken in the statement that reads the product's status, so the status the order checks is the status it commits with. A change committed first is seen, and the order is refused as "no longer sold", as before.
   - From then until the order commits, a product edit (archive, retitle, kind change, feed attributes, digital access content) waits for the order.
   - So `affiliate_line_rate` reads the same product at the plan and at the record. An archive between them no longer fails the order.
-- That wait is bounded. Every exclusive product lock of a seller write goes through `lockProduct` (`catalog.ts`): `lock_timeout` 5 s, then the write is refused with `busy` ("Produk ini sedang dipesan pembeli…"), as D-50 bounds its writers. PostgreSQL grants a new shared lock past a waiting `FOR UPDATE`, so orders that overlap (a flash sale) could otherwise keep a save waiting, and its connection held, for as long as they keep coming.
+- That wait is bounded. Every exclusive product lock of a seller write goes through `lockProduct` (`catalog.ts`): the lock statement runs under `statement_timeout` 5 s, then the write is refused with `busy` ("Produk ini sedang dipesan pembeli…").
+  - PostgreSQL grants a new shared lock past a waiting `FOR UPDATE`, so orders that overlap (a flash sale) could otherwise keep a save waiting, and its connection held, for as long as they keep coming.
+  - `lock_timeout`, which D-50 uses for its advisory lock, would not bound this: it counts each wait apart, and the save waits for one order after another.
 - No migration: `affiliate_line_rate` keeps its locks. The product is already locked when it runs.
 
 Deadlock review (the lock order):
@@ -1063,9 +1065,9 @@ Deadlock review (the lock order):
   - Product edit (`updateProduct`): the product for update. On a kind change, then its variants. The update fires `affiliate_product_touch`, which updates its offer.
   - Feed attributes (`updateProductFeedAttributes`): the product for update only.
   - Digital access content (`addAccessLink`, `reorderAccessLink`, `removeAccessLink`, `saveAccessNote`): the product for update, first; `product_access_guard` locks it again inside its trigger, which then waits for nothing.
-  - Variant edit (`updateVariant`): the variant for update, then the product shared. A price change then updates the offer.
-  - `addVariant` and `duplicateProduct`: the product shared, which never waits for an order.
-  - Offer writers: the offer. Creating an offer also locks the seller policy for update. Creating an offer, a media row or a flash-sale item key-share-locks the product through its foreign key, which does not conflict with the order's shared lock.
+  - Variant edit (`updateVariant`): the variant for update, then the product shared. A price change then updates the offer, which waits, with no bound, for orders that hold that offer shared (step 7).
+  - `addVariant` and `duplicateProduct`: the product shared, which never waits for an order. A new variant then fires `affiliate_variant_insert_touch`, which updates the product's offer and so waits like a price change.
+  - Offer writers: the offer. Creating an offer also locks the seller policy for update. Creating an offer, a media row or a flash-sale item key-share-locks the product through its foreign key, which does not conflict with the order's shared lock. Every media write fires `affiliate_media_touch`, which updates the offer and waits like a price change.
   - The stock job (`affiliate.offer.stock`, JOB-20): the offer, after the order committed.
 - Why there is no cycle:
   - Each writer that locks a product exclusively locks it first. Either it waits for the order at the product, or it holds the product before the order reaches it. In that second case the order holds only the store row, shared, which no product writer needs exclusively.
@@ -1083,11 +1085,13 @@ Why:
   - a new offer waits for the policy;
   - the programme bounds are written only by migrations.
 - The separate review found the first draft's ceiling wrong. It said a product edit waits at most one order's bounds. Overlapping orders keep the shared lock with no gap, so an archive during a flash sale could wait without end while the seller's repeated saves each held a connection. The bound above replaces that claim.
+- A second review found the first bound per wait: `lock_timeout` started again at each order the save waited for, so overlapping orders that each held the product less than 5 s still held the save without end. The bound is now on the statement. A test holds two overlapping orders for 3 s each and the save is refused at 5 s.
 
 Ceiling:
 - A product save made while an order for that product is in flight waits up to 5 s, then answers `busy`; during a flash sale the seller may need to save again after the burst. Accepted: the save is interactive, and the order must not wait for it.
 - `updateVariant` locks its variant before the product, and a kind change locks the product before its variants, so two saves of one product made at the same moment can deadlock; PostgreSQL then aborts one and the seller saves again. No order is involved, and this predates D-64; not changed here.
-- A future writer that locks a variant or an offer exclusively and then the product exclusively would close a cycle with the order. Any new product writer must lock the product first. This file and the `cartLines` comment state the rule.
+- Writes that touch a product's affiliate offer wait, with no bound, for orders that hold that offer shared: a new variant, a price edit and every media write (`affiliate_product_touch`, migration 0016). This predates D-64 and forms no cycle with the order; the second review traced it. During a flash sale on a product with an affiliate offer such a save can wait for as long as the orders keep coming. Not changed here.
+- A future writer that locks a variant or an offer exclusively and then the product exclusively would close a cycle with the order. Any new product writer must lock the product first. This file and the `cartLines` comment state the rule. A test pins every exclusive lock and write of a product row, in the TypeScript sources and in database functions; a new one fails it until its place in this lock order is decided.
 - The programme bounds (`affiliate_policy.min_rate_bps`, `max_rate_bps`) are not locked by the order. A runtime writer of them must take the eligibility lock of every store first, or accept failed orders.
 
 Revisit when: a product writer locks its variants or its offer before the product, a product writer is added outside `lockProduct`, or the programme bounds get a runtime writer.

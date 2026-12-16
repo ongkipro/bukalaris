@@ -224,15 +224,17 @@ async function assertSlugFree(tx: Executor, scope: SellerScope, slugValue: strin
 /**
  * A seller product write's first lock (D-64): the product row, `FOR UPDATE`. Every order in flight for the product holds it shared until it commits,
  * and PostgreSQL grants a new shared lock past a waiting `FOR UPDATE`, so overlapping orders (a flash sale) could keep the row locked as long as
- * they keep coming. The wait is bounded like D-50's: after 5 s the write is refused with `busy` and its connection is free again.
+ * they keep coming. The wait is bounded: after 5 s in all the write is refused with `busy` and its connection is free again. The bound is
+ * `statement_timeout`, not `lock_timeout` as in D-50: a lock timeout counts each wait apart, and the save waits for one order after another.
  */
 export async function lockProduct<T>(tx: Executor, lock: () => PromiseLike<T>): Promise<T> {
-  await tx.execute(sql`select pg_catalog.set_config('lock_timeout', '5s', true)`);
+  await tx.execute(sql`select pg_catalog.set_config('statement_timeout', '5s', true)`);
   const row = await Promise.resolve(lock()).catch((err: unknown) => {
-    if (pgCode(err) === "55P03") throw new DomainError("busy", PRODUCT_BUSY);
+    // 57014: the 5 s bound; 55P03: a lock timeout, should the transaction have one.
+    if (pgCode(err) === "57014" || pgCode(err) === "55P03") throw new DomainError("busy", PRODUCT_BUSY);
     throw err;
   });
-  await tx.execute(sql`select pg_catalog.set_config('lock_timeout', '0', true)`);
+  await tx.execute(sql`select pg_catalog.set_config('statement_timeout', '0', true)`);
   return row;
 }
 export const PRODUCT_BUSY = "Produk ini sedang dipesan pembeli. Coba simpan lagi beberapa detik lagi.";
