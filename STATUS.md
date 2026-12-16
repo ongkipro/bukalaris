@@ -78,13 +78,11 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
 
     This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
 11. **Next verified action:**
-    - **Batch of 2026-12-17 (checkpoint, branch `task/batch-2026-12-17`).**
-      - Committed with their reviews and fixes: T-142, T-144 (D-70), T-136 (D-69) and T-143.
-      - T-145 is done: the rerun passed after the escape fix, and an independent visual review passed the render.
-      - T-146: CI's production audit found a new critical vite advisory (GHSA-p4f5-76q4-ffq7, also failing `main`); the T-96 override now pins vite 8.3.8.
-      - Next:
-        1. on the batch branch: `ops:check`, `migrations:check`, `map:check`, lint, typecheck, the full `@bukalaris/db` suite, build, and e2e at both widths plus `host-mode`;
-        2. the PR (#81, draft), CI (`verify`, `image`), and the squash merge.
+    - **Batch of 2026-12-17 (PR #81).**
+      - T-142, T-144 (D-70), T-136 (D-69), T-143, T-145 and T-146 (vite 8.3.8 for a new critical advisory that also fails `main`'s audit).
+      - Each task has its reviews and fixes.
+      - Verified on the batch branch: the full `@bukalaris/db` suite, the build, and e2e at both widths plus `host-mode` (`BUILD-LOG.md`).
+      - Merged once CI passes. The owner has not seen T-136's visuals; D-70 is an engineering decision to confirm.
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - SA-11/SA-24 affiliate account governance (T-72).
       - The CSP origin `analytics-ipv6.tiktokw.us`.

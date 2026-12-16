@@ -2757,3 +2757,17 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Finding.** CI's production audit failed on PR #81 (run 49887723153) with a critical vite advisory published 2026-12-16: a network-exposed dev server permits remote code execution, `>=8.3.0 <8.3.7`. The path is `better-auth > vitest > vite`; `main` fails the same step.
 - **Change.** The T-96 override `vite` goes from 8.3.5 to 8.3.8; the lockfile moves vite and its `rolldown` (1.2.19) only.
 - **Runs.** `pnpm audit --prod --audit-level high` exit 0, with two moderate advisories left (esbuild, semver). Three database-free vitest files on vite 8.3.8: 55/55.
+
+## Batch of 2026-12-17 verification (task/batch-2026-12-17, 2026-12-17)
+
+- **Branch.**
+  - The T-142/T-144 commits were replayed onto `9f43c68`, main's squash commit of batch 4. The only extra line is batch 4's verification record, a docs-only conflict in this log.
+  - The T-136, T-143 and T-145 commits were replayed on top of them, with docs-only conflicts in this log, `docs/TASKS.md` and `docs/DECISIONS.md` (task and decision order kept).
+  - Authors and dates are kept, and there are no co-author lines.
+- **Checks on the combined tree (`723ac6c`).** `pnpm typecheck`, `lint`, `map:check`, `ops:check` and `migrations:check`: exit 0.
+- **Full `@bukalaris/db` suite (`723ac6c`).** 104 files, 1893/1893 (1630 s).
+- **T-146 (`9abbb13`).** `pnpm audit --prod --audit-level high` exit 0, with vite 8.3.8 installed.
+- **Build and e2e (`9abbb13`).** `pnpm build` exit 0.
+  - At 320 and 1440 px (and 480 px for `purchase`): 175 passed and 1 skipped (16.6 min). The specs are every one a task of the batch touches: `t136-brand`, `t25-images`, `security-headers`, `t113`, `t10-theme-preview`, `ui-public`, `content`, `landing`, `t3-pages`, `capabilities`, `t116`, `t52`, `t63`, `ui`, `ui-shell`, `t37`, `t50`, `t49`, `t106`, `checkout2`, `purchase`, `orders`, `fulfillment`, `privacy`, `notify` and `t45`.
+  - The whole `host-mode` project: 55 passed (1.5 min).
+- **CI.** The first run failed at the production audit on a vite advisory published the day before (T-146). The run on this record's commit is the merge gate.
