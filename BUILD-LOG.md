@@ -1995,4 +1995,21 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Clean build, then the nine host-mode specs plus `ops`, `security-headers`, `t63` and `auth-csrf`: 101 passed, 3 skipped (desktop-only server-spawning tests on mobile-320), 5.4m.
   - `pnpm verify:docker` exit 0: web health 200, ready 200, healthy; worker effect yes, exit 0.
   - The first attempt filtered the host-mode specs with `--project=desktop` and ran none of them; that run was stopped and repeated with `--project=host-mode`.
-- **Independent review:** T131_REVIEW
+- **Independent review (separate agent).**
+  - First pass: CHANGES NEEDED, six findings, all fixed:
+    - `loopbackHarness` replaces `surfaceOriginsAreLoopback` for the guard, local mail and `PROVIDER_CHECK_FAKE`. It needs an explicit origin, loopback origins and loopback host roots. Before, unset origins defaulted to localhost, so a server with public roots counted as local.
+    - The RUNBOOK smoke test sets every required secret.
+    - `INTEGRATION_TOKEN_KEY` is required for web and worker; the worker no longer requires the buyer ring.
+    - The required lists are pinned in the test, and the test asserts the exact problem sentences.
+    - The reuse check trims, reads hex in either case and accepts the integration ring repeating its key.
+    - Docs: the web server answers 500 and fails its health check, the worker exits.
+  - Re-review: APPROVE WITH NOTES, every note applied:
+    - eleven known validator codes only;
+    - the text form is trimmed;
+    - Playwright sets an explicit loopback `BETTER_AUTH_URL` for spawned servers;
+    - two doc corrections.
+- **Runs after the fixes.**
+  - vitest: 5 files, 89 passed, then 3 files, 47 passed.
+  - Ten more mutations, each caught by a named test: the explicit-origin check off, the root check off, the message instead of the code, case-sensitive hex, no trim, no purpose map, the token key dropped from the worker list, the old marker words, any code-shaped message accepted, and the untrimmed text form.
+  - Clean build, then e2e of the first-pass specs plus `t104`, `t106` and `t106-console`: 113 passed, 3 skipped (8.7m).
+  - `pnpm verify:docker` exit 0.

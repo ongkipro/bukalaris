@@ -120,7 +120,7 @@ All of these fail closed in production when required and missing; values only in
 | Variable | Used by | Notes |
 |---|---|---|
 | `AUTOLARIS_CALLBACK_SECRET` | Web, Worker | HMAC of the signed AutoLaris callback reference (T-49, T-106), at least 32 bytes. Without it the instruction job and every callback fail closed |
-| `KEYRING_BUYER_FINGERPRINT` | Web, Worker | Key ring `<id>:<base64 of 32 bytes>[,...]` for the keyed buyer contact fingerprints (T-57, T-46 voucher caps, rate-limit keys). Web only needs it at checkout |
+| `KEYRING_BUYER_FINGERPRINT` | Web | Key ring `<id>:<base64 of 32 bytes>[,...]` for the keyed buyer contact fingerprints (T-57, T-46 voucher caps, rate-limit keys). The web server requires it at start (T-131). The worker reads it only to refuse a shipping or payment key that repeats it |
 | `KEYRING_SHIPPING_CREDENTIALS` | Web, Worker | Seals each store's own Mengantar API key (`T-104`, `T-105`) and per-store Webhook Secret (`T-115`), plus legacy Partner rows (`T-48`); must differ from every other ring (checked at use) |
 | `KEYRING_PAYMENT_CREDENTIALS` | Web, Worker | Seals each store's own AutoLaris H2H API key (`T-104`, `T-106`); must differ from every other ring (`packages/db/src/shipping/credentials.ts`) |
 | `MENGANTAR_SANDBOX_ORIGIN`, `MENGANTAR_PRODUCTION_ORIGIN`, `AUTOLARIS_SANDBOX_ORIGIN`, `AUTOLARIS_PRODUCTION_ORIGIN` | Web, Worker | Fixed provider origins selected by each store account's `environment` (`sandbox` \| `production`, `packages/db/src/payments/provider-accounts.ts`, ADR-0013 decision 10; no free-form URL per store). Unset = fake adapter locally / fails closed in production |

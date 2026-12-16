@@ -38,6 +38,8 @@ process.env.PRIVATE_MEDIA_DIR = resolve("var/e2e-private-media");
 // T-73: the production build the suite runs against has no mail provider; local mode is allowed only on a loopback origin.
 // Set on process.env so every server a spec spawns inherits it.
 process.env.MAIL_MODE = "local";
+// T-131: a server a spec spawns inherits this environment; an explicit loopback origin keeps it in the loopback harness without `.env`.
+process.env.BETTER_AUTH_URL ??= `http://localhost:${PORT}`;
 // Three database roles as in production (ADR-0005): the web app runs as bukalaris_app with
 // RLS applied, operators and the worker as bukalaris_platform, the global setup migrates as
 // bukalaris_owner; the superuser URL only creates roles/database. Same local placeholder

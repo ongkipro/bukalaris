@@ -30,10 +30,15 @@ const PLACEHOLDER = /placeholder|not-a-(?:real-)?secret|change-?me|example|(?:de
 /** Variables that may hold the same key on purpose: a ring whose first entry carries the single key it replaces (DEPLOY-COOLIFY). */
 const PURPOSE: Record<string, string> = { KEYRING_INTEGRATION_TOKENS: "INTEGRATION_TOKEN_KEY" };
 const purposeOf = (name: string) => PURPOSE[name] ?? name;
-/** A validator's fixed code (`bad_token_key`, `tax_key_unavailable`), never its message text. */
-function codeOf(err: unknown): string {
+/** The fixed codes the validators throw. Anything else is reported as `invalid`, so no message text can reach the error. */
+const CODES = new Set([
+  "no_token_key", "bad_token_key", "buyer_key_unavailable", "buyer_key_purpose_reused", "shipping_key_unavailable", "shipping_key_purpose_reused",
+  "payment_key_unavailable", "payment_key_purpose_reused", "resume_key_unavailable", "tax_key_unavailable", "tax_key_purpose_reused",
+]);
+/** A validator's code (`bad_token_key`, `tax_key_unavailable`) when it is a known one, else `invalid`; never its message text. */
+export function validatorCode(err: unknown): string {
   const code = (err as { code?: unknown } | null)?.code ?? (err as Error | null)?.message;
-  return typeof code === "string" && /^[a-z][a-z0-9_]*$/.test(code) ? code : "invalid";
+  return typeof code === "string" && CODES.has(code) ? code : "invalid";
 }
 
 /** The validators the features themselves use: format, ring ids, and their own purpose-reuse rules. */
@@ -47,10 +52,10 @@ const VALIDATE: Record<string, (env: NodeJS.ProcessEnv) => unknown> = {
   IDENTITY_FINGERPRINT_KEY: () => fingerprintKey(),
 };
 
-/** The keys a value can stand for, as hex: its text, and the 32 bytes it decodes to as hex or base64 (as `tokenKey` reads it). */
+/** The keys a value can stand for, as hex: its text, and the 32 bytes it decodes to as hex or base64 (as `tokenKey` reads it); surrounding whitespace ignored. */
 function keysOf(raw: string): string[] {
-  const out = [Buffer.from(raw, "utf8").toString("hex")];
   const value = raw.trim();
+  const out = [Buffer.from(value, "utf8").toString("hex")];
   const decoded = /^[0-9a-f]{64}$/i.test(value) ? Buffer.from(value, "hex") : Buffer.from(value, "base64");
   if (decoded.length === 32) out.push(decoded.toString("hex"));
   return out;
@@ -71,7 +76,7 @@ export function assertProductionSecrets(role: SecretRole): void {
     try {
       validate(env);
     } catch (err) {
-      problems.push(`${name} is not usable (${codeOf(err)})`);
+      problems.push(`${name} is not usable (${validatorCode(err)})`);
     }
   }
   // One secret, one purpose: no two variables may hold the same key, whichever encoding each is written in.

@@ -972,10 +972,10 @@ Decision:
     - `AUTH_SECRET_<SURFACE>`, which is derived from `BETTER_AUTH_SECRET` when unset.
 - **The secrets the guard lists are checked when set.** These are the required ones, the optional ones above, and `KEYRING_INTEGRATION_TOKENS`.
   - Text secrets need at least 32 characters.
-  - Keys and rings go through the validators their features use (`tokenKey`, `buyerFingerprintKeyring`, `credentialKeyring`, `resumeKeyring`, `taxKeyring`, `fingerprintKey`), with those validators' own purpose rules. A failure is reported by the validator's fixed code, never its message.
+  - Keys and rings go through the validators their features use (`tokenKey`, `buyerFingerprintKeyring`, `credentialKeyring`, `resumeKeyring`, `taxKeyring`, `fingerprintKey`), with those validators' own purpose rules. A failure is reported by one of the validators' eleven known codes, or as `invalid`, never by its message.
   - Not checked here: provider keys such as `MENGANTAR_API_KEY`, the database passwords, and `BETTER_AUTH_SECRETS`, which `apps/web/src/lib/auth.ts` refuses on its own.
 - **One secret, one purpose.** No two variables may hold the same secret.
-  - Each value is compared as text and, when it reads as 32 bytes, as those bytes. Hex is read in either case, base64 in either alphabet, and surrounding whitespace is ignored.
+  - Each value is compared as text and, when it reads as 32 bytes, as those bytes. Hex is read in either case and base64 in either alphabet. Surrounding whitespace is ignored in both forms.
   - Ring entries are compared by their keys.
   - One exception: an entry of `KEYRING_INTEGRATION_TOKENS` may repeat `INTEGRATION_TOKEN_KEY`. This is the documented migration to that ring.
 - **Placeholders.** Outside the loopback harness, a value is refused when it carries a marker word of the committed development, test, CI or smoke-test values: `placeholder`, `not-a-secret`, `not-a-real-secret`, `change-me`, `example`, or `dev-only`, `test-only`, `e2e-only`, `ci-only`, `verify-only`.
@@ -994,8 +994,8 @@ Ceiling:
 - Placeholders are found by marker words: a placeholder without one passes.
 - `.env.example` was neither changed nor read here. Its values should carry a marker word; the owner has not confirmed this yet.
 - The length is checked, not the entropy: a 32-character text with little entropy passes.
-- The loopback exemption trusts configuration. A deployment that sets loopback origins and loopback roots counts as local. It routes no public host unless a proxy rewrites the Host header to a loopback name.
+- The loopback exemption trusts configuration. A deployment that sets loopback origins and loopback roots counts as local. It answers only a loopback Host, but any client that reaches its port directly, or through a proxy that rewrites Host, can send one.
 - The web server answers 500 instead of exiting. The SEC-22 test asks for a non-zero exit: the worker meets it, and the web server meets its intent, since nothing is served.
 - Rotation and the `integration_tokens` key ring remain open (SEC-22).
 
-Revisit when: the `integration_tokens` ring lands, a new secret is introduced (add it to the lists in `boot-secrets.ts`), or an optional feature becomes a core path.
+Revisit when: the `integration_tokens` ring lands, a new secret is introduced (add it to the lists in `boot-secrets.ts`), an optional feature becomes a core path, or T-15 wires custom-domain routing (`customDomainStore`), which serves hosts outside the roots.

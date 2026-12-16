@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryFingerprint } from "../src/ops/accounts-governance.ts";
-import { assertProductionSecrets, REQUIRED_SECRETS, type SecretRole } from "../src/platform/boot-secrets.ts";
+import { assertProductionSecrets, REQUIRED_SECRETS, type SecretRole, validatorCode } from "../src/platform/boot-secrets.ts";
 
 /** Pinned here, not read from the code, so dropping a required secret from the guard fails this test. */
 const REQUIRED = {
@@ -76,6 +76,8 @@ describe("SEC-22 production boot guard (T-131)", () => {
     const set = complete();
     stub({ ...set, ORDER_LINK_SECRET: set.BETTER_AUTH_SECRET! });
     expect(problems("web")).toContain("BETTER_AUTH_SECRET and ORDER_LINK_SECRET hold the same secret");
+    stub({ ...set, ORDER_LINK_SECRET: `${set.BETTER_AUTH_SECRET!}\n` });
+    expect(problems("web"), "a text secret and the same text with a newline").toContain("BETTER_AUTH_SECRET and ORDER_LINK_SECRET hold the same secret");
     // The shipping ring's key, written as hex in a text secret that no feature check compares with the rings.
     const key = keyBytes();
     stub({ ...complete(), KEYRING_SHIPPING_CREDENTIALS: ring(key), ACCOUNT_SEARCH_FINGERPRINT_KEY: key.toString("hex") });
@@ -149,6 +151,14 @@ describe("SEC-22 production boot guard (T-131)", () => {
       "KEYRING_CHECKOUT_RESUME is not usable (resume_key_unavailable)",
       "ORDER_LINK_SECRET is shorter than 32 characters",
     ]);
+  });
+
+  it("reports only the validators' known codes, never other text", () => {
+    expect(validatorCode(new Error("tax_key_unavailable"))).toBe("tax_key_unavailable");
+    expect(validatorCode(Object.assign(new Error("INTEGRATION_TOKEN_KEY harus 32 byte (base64 atau hex)."), { code: "bad_token_key" }))).toBe("bad_token_key");
+    expect(validatorCode(new Error("ab".repeat(32))), "a code-shaped message that is not a known code").toBe("invalid");
+    expect(validatorCode(new Error("Kunci penandatangan tautan pemulihan tidak valid."))).toBe("invalid");
+    expect(validatorCode("tax_key_unavailable"), "not an error").toBe("invalid");
   });
 
   it("the account-search fingerprint has its own key and no fallback to BETTER_AUTH_SECRET", () => {

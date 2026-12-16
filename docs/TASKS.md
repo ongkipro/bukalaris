@@ -2071,17 +2071,18 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - The reuse check trims, reads hex in either case and accepts the integration ring repeating its single key.
     - The marker words add `verify-only` and `not-a-real-secret`.
 - Tests:
-  - `packages/db/test/sec22-boot-secrets.test.ts`, 10 tests:
+  - `packages/db/test/sec22-boot-secrets.test.ts`, 11 tests:
     - nothing outside production;
     - a complete distinct set passes;
     - the required lists, pinned as literals, and every required variable of each process, missing;
     - a short text secret;
     - the same secret as text twice, as hex against a ring key, and a per-surface auth secret equal to the base;
-    - the same secret as upper-case hex, base64url, and hex with a trailing newline;
+    - the same secret as upper-case hex, base64url, and hex with a trailing newline, and a text secret repeated with a newline;
     - the integration ring repeating its single key is allowed;
     - set secrets through the feature validators, reported by fixed codes;
     - a placeholder refused outside the loopback harness and accepted inside. The refused cases: a public origin, no origin set, a public store root, a public platform root. The smoke-test marker words are refused too;
     - the exact list of problem sentences, so no value can appear;
+    - only the validators' eleven known codes are reported, anything else as `invalid`;
     - no account-search fallback;
     - the worker exits non-zero naming the missing variable.
   - `e2e/host-mode-t126-order-link.spec.ts` (a production server without `ORDER_LINK_SECRET` answers no request) now proves the web wiring.
@@ -2103,9 +2104,29 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - **No purpose map:** the integration-ring case failed in the same test.
     - **`INTEGRATION_TOKEN_KEY` dropped from the worker list:** "names every required secret that is missing…" failed.
     - **The old marker words:** "refuses a placeholder outside the loopback harness…" failed.
-- Runs:
+  - After the re-review notes, each in its own run:
+    - **Any code-shaped message accepted:** "reports only the validators' known codes, never other text" failed.
+    - **Untrimmed text form:** "a text secret and the same text with a newline" failed in "refuses one secret used for two purposes…".
+- Runs, first pass:
   - vitest `sec22-boot-secrets`, `t63-accounts` and `notify`: 3 files, 53 tests passed.
-  - After the review fixes: vitest `sec22-boot-secrets`, `t73-mailer`, `t104-provider-accounts`, `notify` and `t63-accounts`, 5 files, 89 tests passed.
-  - T131_RUNS2
   - After a clean build: the nine `host-mode-*` specs, `ops`, `security-headers`, `t63` and `auth-csrf` (desktop, mobile-320, host-mode): 101 passed, 3 skipped (5.4m). The three skips are the desktop-only server-spawning tests on mobile-320.
   - `pnpm verify:docker` exit 0: web health 200, ready 200, healthcheck healthy; worker effect yes, exit 0.
+- Runs after the review fixes:
+  - vitest `sec22-boot-secrets`, `t73-mailer`, `t104-provider-accounts`, `notify` and `t63-accounts`: 5 files, 89 tests passed.
+  - After the re-review notes: `sec22-boot-secrets`, `t73-mailer` and `t104-provider-accounts`, 3 files, 47 tests passed.
+  - After a clean build, the e2e subset ran on desktop, mobile-320 and host-mode: 113 passed, 3 skipped (8.7m). The subset was the same specs as the first pass plus `t104`, `t106` and `t106-console`, which use the fake provider check in the loopback harness. The three skips are the desktop-only server-spawning tests on mobile-320.
+  - `pnpm verify:docker` exit 0: web health 200, ready 200, healthcheck healthy; worker effect yes, exit 0.
+- Independent review (separate agent):
+  - First pass: CHANGES NEEDED, six findings, all fixed (see "After the review" above):
+    1. Medium: the loopback exemption covered a server with public roots and unset origins.
+    2. Medium: the RUNBOOK hand smoke test lacked the new required secrets.
+    3. Low-medium: `INTEGRATION_TOKEN_KEY` was required in DEPLOY but optional in code.
+    4. Low: test gaps (lists read from the code, validator text unchecked, encodings).
+    5. Low: reuse edge cases (a trailing newline, the integration ring migration).
+    6. Low: docs said "refuses to start" and "every set secret".
+  - Re-review: APPROVE WITH NOTES. Every note is applied:
+    - only the eleven known validator codes are reported;
+    - the text form is trimmed;
+    - Playwright gives the servers specs spawn an explicit loopback `BETTER_AUTH_URL`;
+    - D-61 names direct port access and T-15 custom domains;
+    - DEPLOY says the worker reads the buyer ring only for the reuse check.
