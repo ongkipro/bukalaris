@@ -2605,7 +2605,6 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - **Why it holds.** If the redaction commits first, the booking stores no provider text. If the redaction holds the order, the booking's write waits for it and then sees the record. If the booking holds the order first, the redaction waits for its commit, and its shipment scrub then finds the text.
   - **Not changed.**
     - The booking reads the buyer's contact before the provider call and sends it to the courier, as before. This task covers only what the booking stores.
-    - A retryable courier answer (409, 429) is thrown to the job runner, which keeps its sanitized text in `job.last_error` until the job completes. A dead job keeps it, and a redaction does not touch job rows.
 - Tests: three in `packages/db/test/fulfillment.test.ts` ("T-142: booking writes after a redaction (SEC-19)"). A booking adapter stops in `createOrder` until released:
   - "a redaction that commits while the courier books leaves no courier text on the shipment: its status is kept as a code only": the courier answers "Diterima oleh Budi Santoso", and the shipment is booked with its resi and the status `[dihapus]`;
   - "a courier error that names the buyer, answered after a redaction, is kept as [dihapus]": a 422 naming the buyer ends `failed` with the error `[dihapus]`;
@@ -2615,4 +2614,40 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - NOSCRUBERROR (an error keeps the courier's text): the second test keeps the error naming the buyer.
   - NOLOCK (the guard without the share lock): the third test. The redaction's shipment scrub ran before the courier answered, and it found nothing to scrub, so it left the shipment row unlocked. The booking then writes the courier's text without waiting. It waits only at the order's move to shipped. After the redaction commits, the text is still there.
 - Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 135/135 (156 s); the three T-142 tests three times in a row: 3/3 each.
-- Independent review: a separate agent reviews this commit; its findings and their fixes are recorded with the follow-up commit.
+- Independent review (a separate agent, 2026-12-17): APPROVE WITH NOTES. Its four findings are fixed in the follow-up below; two older problems it found are recorded as T-144 and under "Still open".
+- Review follow-up (2026-12-17, same branch):
+  - **Finding 1 (Medium), three error and status writes without a failing test.** The unpaid branch of `recordBooking`, the `unknown` outcome and the 409/429 retry could each go back to keeping courier text without any test failing.
+    - The catch block now makes one `setBookingError` call for every outcome. The unknown, refusal or failure, and retry patches are chosen first, so no error write can bypass the redaction check.
+    - New cases: an unpaid booking (no resi) keeps no courier text; a status code (`PENDING PICKUP`) stays while free text becomes `[dihapus]`; a 429 naming the buyer ends `queued` with `[dihapus]`.
+  - **Finding 2 (Low), a new deadlock between a booking error write and a tracking read.** The tracking read took the order `FOR SHARE`, then the shipment, then the order `FOR UPDATE` in `shipOrder`. A booking error write that took the order shared in between waited for the shipment, and the read's upgrade waited for the booking.
+    - `applyTracking` now takes the order `FOR UPDATE` from the start, the mode its transaction needs later.
+    - This also removes the older cycle between two tracking reads of one parcel (a webhook read and the sweep), which the review found by reasoning. The new test reproduced it before the fix: SHARELOCK below.
+    - `bookingGuard` keeps its share lock: every other transaction that locks the order and then the shipment now takes the order `FOR UPDATE`, so it waits before it holds the shipment.
+    - `test/privacy.test.ts` simulates a tracking read's locks by hand; its simulation now takes the order `FOR UPDATE` too.
+  - **Finding 3 (Low), courier text in the job row.** A retried 409/429 rethrew the courier's error, so `job.last_error`, the worker's JSON log line and the Owner console's job list kept it past a redaction. The job now records `Booking deferred: HTTP <status>, nothing created; retried with backoff.`; the courier's text stays on the shipment row, where a redaction finds it. The 409 retry test asserts the new job error.
+  - **Finding 4 (Nit).** The redaction-during-booking tests now settle the worker in `finally`, as the third test did.
+  - Tests: `packages/db/test/fulfillment.test.ts`:
+    - "T-142: booking writes after a redaction (SEC-19)": three booking answers (a resi, unpaid, a status code), two errors (422, 429), and the redaction paused at the buyer's mail row;
+    - "T-142 review finding 2: booking and tracking writes on one order wait in turn": a booking error written while a tracking read holds the order and the shipment, and two tracking reads of one parcel. Each pauses the read at its status-event insert by holding `shipment_status_event` in SHARE mode.
+  - Mutations, each failing named tests and then restored:
+    - NOSCRUBSTATUS (the result keeps the courier's text): the resi case, the unpaid case and the paused-redaction test fail.
+    - NOSCRUBERROR (an error keeps the courier's text): the 422 and 429 cases fail; the shipment keeps "Mengantar: penerima Budi Santoso 081234567890 tidak valid".
+    - NOLOCK (the guard without its share lock): the paused-redaction test fails.
+    - SHARELOCK (`applyTracking` takes the order `FOR SHARE` again): both deadlock tests fail with `PostgresError: deadlock detected`. This reproduces the new cycle and the older one between two reads.
+    - UNPAIDBRANCH (the unpaid branch writes `r.providerStatus`): the unpaid case fails.
+    - ALWAYSREDACT (a redacted order's status code is dropped as well): the status-code case fails.
+    - RETHROW (a retried booking rethrows the courier's error): the 429 case and the 409 retry test fail; the job keeps "Budi Santoso 0812…".
+  - Runs:
+    - `pnpm typecheck` exit 0.
+    - `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking, a tracking read or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 140/140 in 188.4 s.
+    - The T-142 tests, the two deadlock tests and the 409 retry test, three times in a row: 9/9 each.
+  - Still open (older, found by the review):
+    - Upper-case free text (for example `DITERIMA OLEH BUDI SANTOSO`) passes `PROVIDER_CODE_RE`, the rule the redaction and the tracking read share, and is kept as a code. Tightening it changes the shared rule in SQL and TypeScript; not done here.
+    - With two workers, a booking error written after a concurrent tracking read booked the parcel overwrites the shipment's state: T-144.
+
+### T-144 — A booking write never overwrites a shipment a concurrent tracking read already moved on (T-142 review, older problem)
+- Status: Open (found 2026-12-17 by the T-142 review).
+- Primary requirement: the T-39 booking flow (ADR-0006 decision 7, ADR-0013 decision 43: the tracking read is the single writer of parcel state).
+- Finding: with two workers, a pay of an unpaid courier order can fail (a timeout, 5xx or 422) after the courier has paid it. If a tracking read finds the resi in between, it books the parcel and ships the order; the booking job then writes `awaiting_balance` and its error over the booked shipment, which keeps its resi while the order is shipped. The success path's "paid, waiting for the resi" write can overwrite it the same way; the next read with a mapped status repairs it.
+- Needs: under the order and shipment locks, a booking write applies only while the shipment is still in the state this attempt left it (`booking` for a new order, `queued` for a pay) and its attempt is current; a skipped write ends the job without its follow-ups. The T-142 review test "a booking error written while a tracking read holds the order and the shipment …" then asserts the shipment stays booked.
+

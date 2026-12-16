@@ -2603,3 +2603,21 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - NOLOCK: no share lock.
 - **Runs.**
 `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 135/135 (156 s); the three T-142 tests three times in a row: 3/3 each.
+
+## T-142 review follow-up: one error write, the tracking read's order lock, no courier text in the job (task/t142-booking-redaction, 2026-12-17)
+
+- Independent review of the T-142 commit (a separate agent): APPROVE WITH NOTES; four findings fixed, two older problems recorded (T-144; the upper-case status rule).
+- `shipping/fulfillment.ts`:
+  - one `setBookingError` call in the booking job's catch block;
+  - `applyTracking` takes the order `FOR UPDATE`;
+  - a retried 409/429 rethrows the HTTP status only.
+- Tests in `test/fulfillment.test.ts`:
+  - the T-142 cases are now parametrized: three answers and two errors;
+  - two deadlock tests: a booking error against a tracking read, and two tracking reads;
+  - the 409 test asserts the new job error.
+- `test/privacy.test.ts`: the hand-made tracking read takes the order `FOR UPDATE`.
+- Docs: the T-142 entry (review follow-up), the new T-144, and the docs/13 "Shipment tracking text" row.
+- Runs:
+    - `pnpm typecheck` exit 0.
+    - `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking, a tracking read or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 140/140 in 188.4 s.
+    - The T-142 tests, the two deadlock tests and the 409 retry test, three times in a row: 9/9 each.

@@ -26,7 +26,7 @@ import {
   type BookingResult,
   type TrackingResult,
 } from "../src/shipping/fulfillment.ts";
-import { runOnce } from "../src/ops/jobs/jobs.ts";
+import { enqueue, runOnce } from "../src/ops/jobs/jobs.ts";
 import { firstOrder, mengantarBooking, toBookingResult, toCreateOrderCourier, toTrackingResult } from "../src/shipping/mengantar/booking.ts";
 import { MengantarClient, MengantarError } from "../src/shipping/mengantar/client.ts";
 import { ORDER_NOTIFY, signOrderLink } from "../src/ops/jobs/notify.ts";
@@ -214,7 +214,8 @@ describe("booking through the outbox (T-39, PR-5)", () => {
     setBookingAdapter(adapter);
     const orderId = await placed(s);
     await bookShipment(s.owner, orderId);
-    expect(await run()).toMatchObject([{ status: "pending", attempts: 1, error: expect.stringContaining("Sedang ada proses") }]);
+    // T-142 review finding 3: the job keeps the status only; the courier's text is on the shipment row, where a redaction finds it.
+    expect(await run()).toMatchObject([{ status: "pending", attempts: 1, error: "Error: Booking deferred: HTTP 409, nothing created; retried with backoff." }]);
     expect(await row(orderId)).toMatchObject({ status: "queued", providerOrderId: null, lastError: expect.stringContaining("Sedang ada proses") });
     const [j] = await shipmentJobs(orderId);
     expect(j!.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 3_000); // backoff, not immediately due
@@ -329,47 +330,54 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
   }
   /** Free text from the courier that names the buyer: not a status code (`PROVIDER_CODE_RE`). */
   const NAMED = "Diterima oleh Budi Santoso";
-  const answered = (input: BookingInput): BookingResult => ({ providerOrderId: `MGT-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: `RESI-${input.orderId}`, paid: true, providerStatus: NAMED });
+  /** A courier answer: with a resi (paid), or an unpaid order without one yet. */
+  const answer =
+    (resi: boolean, providerStatus: string | null) =>
+    (input: BookingInput): BookingResult => ({ providerOrderId: `MGT-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: resi ? `RESI-${input.orderId}` : null, paid: resi, providerStatus });
+  const answered = answer(true, NAMED);
   const reason = "pembeli minta datanya dihapus";
   /** Backends of this database waiting on a lock in a statement that matches `re` (as the superuser, who sees every role's wait). */
   const waitingIn = async (re: string) =>
     Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ~* ${re}`))[0]!.n);
-
-  it("a redaction that commits while the courier books leaves no courier text on the shipment: its status is kept as a code only", async () => {
+  /** The buyer asks for erasure while the courier books: the seller redacts the open order (with an override) while the courier call is open. */
+  async function redactWhileBooking(courier: (input: BookingInput) => BookingResult) {
     const s = await makeStore("toko-a");
-    const p = paused(answered);
+    const p = paused(courier);
     setBookingAdapter(p.adapter);
     const orderId = await placed(s);
     await bookShipment(s.owner, orderId);
     const worker = run();
     try {
       await p.calling;
-      // The buyer asks for erasure while the courier books: the seller redacts the open order with an override.
       expect((await redactOrders(s.owner, { orderIds: [orderId], override: true, reason })).orders).toBe(1);
     } finally {
       p.release();
+      await Promise.allSettled([worker]);
     }
-    expect(await worker).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
-    expect(await row(orderId)).toMatchObject({ status: "booked", trackingNumber: `RESI-${orderId}`, providerStatus: REDACTED });
+    return { orderId, outcomes: await worker };
+  }
+
+  it.each([
+    ["with a resi", true, NAMED, { status: "booked", providerStatus: REDACTED }],
+    ["unpaid, without a resi yet", false, NAMED, { status: "awaiting_balance", providerStatus: REDACTED }],
+    ["whose status is a code", true, "PENDING PICKUP", { status: "booked", providerStatus: "PENDING PICKUP" }],
+  ] as const)("a booking %s, answered after a redaction committed, keeps no courier text: a status code stays, free text is [dihapus]", async (_, resi, status, expected) => {
+    const { orderId, outcomes } = await redactWhileBooking(answer(resi, status));
+    expect(outcomes).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+    expect(await row(orderId)).toMatchObject({ ...expected, trackingNumber: resi ? `RESI-${orderId}` : null });
   });
 
-  it("a courier error that names the buyer, answered after a redaction, is kept as [dihapus]", async () => {
-    const s = await makeStore("toko-a");
-    const p = paused(() => {
-      throw new MengantarError("http", "Mengantar: penerima Budi Santoso 081234567890 tidak valid", 422);
+  it.each([
+    [422, "failed", "done"],
+    [429, "queued", "pending"],
+  ] as const)("a courier error %i that names the buyer, answered after a redaction, is kept as [dihapus], and its job keeps no courier text", async (code, status, jobStatus) => {
+    const { orderId, outcomes } = await redactWhileBooking(() => {
+      throw new MengantarError("http", "Mengantar: penerima Budi Santoso 081234567890 tidak valid", code);
     });
-    setBookingAdapter(p.adapter);
-    const orderId = await placed(s);
-    await bookShipment(s.owner, orderId);
-    const worker = run();
-    try {
-      await p.calling;
-      expect((await redactOrders(s.owner, { orderIds: [orderId], override: true, reason })).orders).toBe(1);
-    } finally {
-      p.release();
-    }
-    expect(await worker).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
-    expect(await row(orderId)).toMatchObject({ status: "failed", lastError: REDACTED });
+    expect(outcomes).toMatchObject([{ kind: SHIPMENT_BOOK, status: jobStatus }]);
+    expect(await row(orderId)).toMatchObject({ status, lastError: REDACTED });
+    // Review finding 3: a retried job's error (the job list in the Owner console, the worker's log line) carries the HTTP status only.
+    expect([outcomes[0]!.error, ...(await shipmentJobs(orderId)).map((j) => j.lastError)].join(" ")).not.toMatch(/Budi|0812/);
   });
 
   it("a courier answer that arrives while a redaction runs waits for it, then keeps no courier text", async () => {
@@ -411,6 +419,115 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
       await Promise.allSettled([holder, redaction, worker]);
     }
     expect(await row(orderId)).toMatchObject({ status: "booked", providerStatus: REDACTED });
+  });
+});
+
+describe("T-142 review finding 2: booking and tracking writes on one order wait in turn", () => {
+  /** An unpaid courier order: the shipment waits in `awaiting_balance` with the courier's order id and no resi. */
+  const unpaid = (input: BookingInput): BookingResult => ({ providerOrderId: `MGT-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: null, paid: false, providerStatus: null });
+  /** The courier's read once the order is paid: the resi appears. */
+  const paidRead = (orderId: number): TrackingResult => ({ trackingNumber: `RESI-${orderId}`, providerStatus: "PENDING PICKUP", paid: true, history: [{ at: "07-10-2026 10:00", desc: "Order dibayar" }] });
+  const waitingIn = async (re: string) =>
+    Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ~* ${re}`))[0]!.n);
+  /** Holds `shipment_status_event` in SHARE mode until released: a tracking read then waits at its status-event insert, inside its transaction. */
+  function holdStatusEvents() {
+    let held!: () => void;
+    const holding = new Promise<void>((r) => (held = r));
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    const tx = admin.transaction(async (t) => {
+      await t.execute(sql`lock table shipment_status_event in share mode`);
+      held();
+      await released;
+    });
+    return { holding, release, tx };
+  }
+  const deadlocks = (outcomes: { error?: string }[]) => outcomes.filter((o) => /deadlock/i.test(o.error ?? ""));
+  const trackJob = (storeId: number, orderId: number, key: string) => enqueue(platform, { kind: SHIPMENT_TRACK, storeId, key: `track:${orderId}:${key}`, payload: { orderId } });
+
+  it("a booking error written while a tracking read holds the order and the shipment waits for the read", async () => {
+    const s = await makeStore("toko-a");
+    let failPay!: () => void;
+    const payFails = new Promise<void>((r) => (failPay = r));
+    let paying!: () => void;
+    const payCalled = new Promise<void>((r) => (paying = r));
+    const adapter = scripted({
+      createOrder: async (input) => unpaid(input),
+      async payUnpaid() {
+        paying();
+        await payFails;
+        throw new MengantarError("http", "Mengantar: saldo tidak cukup", 422);
+      },
+    });
+    setBookingAdapter(adapter);
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+    expect(await run("W0")).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+    expect(await row(orderId)).toMatchObject({ status: "awaiting_balance", providerOrderId: `MGT-${orderId}` });
+    adapter.tracks.push(paidRead(orderId));
+    await bookShipment(s.owner, orderId); // the seller topped up: the retry pays the courier's unpaid order
+
+    const h = holdStatusEvents();
+    const booking = run("W1");
+    let reading: ReturnType<typeof run> | undefined;
+    try {
+      await payCalled;
+      await h.holding;
+      // A webhook enqueues a read while the pay call is open; a second worker runs it and stops at its status-event insert.
+      await trackJob(s.storeId, orderId, "wh");
+      reading = run("W2");
+      await vi.waitFor(async () => expect(await waitingIn('^insert into "shipment_status_event"'), "the read holds the shipment").toBe(1), { timeout: 5_000, interval: 20 });
+      failPay(); // the pay call fails: the booking job writes its error, and waits for the read
+      await vi.waitFor(async () => expect(await waitingIn('^select "shipping_account_kind" from "order"|^update "shipment"'), "the error write waits").toBe(1), { timeout: 5_000, interval: 20 });
+      h.release(); // the read goes on and ships the order, taking the order FOR UPDATE
+    } finally {
+      failPay();
+      h.release();
+      await Promise.allSettled([h.tx, booking, reading]);
+    }
+    const outcomes = [...(await booking), ...(await reading!)];
+    expect(deadlocks(outcomes), "no job was aborted as a deadlock").toEqual([]);
+    expect(outcomes.map((o) => [o.kind, o.status]).sort()).toEqual([
+      [SHIPMENT_BOOK, "done"],
+      [SHIPMENT_TRACK, "done"],
+    ]);
+    expect(await orderRow(orderId)).toMatchObject({ status: "shipped", trackingNumber: `RESI-${orderId}` });
+  });
+
+  it("two tracking reads of one parcel, the first finding the resi, wait in turn instead of deadlocking", async () => {
+    const s = await makeStore("toko-a");
+    const adapter = scripted({ createOrder: async (input) => unpaid(input) });
+    setBookingAdapter(adapter);
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+    expect(await run("W0")).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+    adapter.tracks.push(paidRead(orderId));
+
+    // A webhook read and the parcel sweep's read of the same parcel, each on its own worker.
+    const h = holdStatusEvents();
+    let first: ReturnType<typeof run> | undefined;
+    let second: ReturnType<typeof run> | undefined;
+    try {
+      await h.holding;
+      await trackJob(s.storeId, orderId, "wh");
+      first = run("W1");
+      await vi.waitFor(async () => expect(await waitingIn('^insert into "shipment_status_event"'), "the first read holds the shipment").toBe(1), { timeout: 5_000, interval: 20 });
+      await trackJob(s.storeId, orderId, "sweep");
+      second = run("W2");
+      await vi.waitFor(async () => expect(await waitingIn('^select .*from "(order|shipment)"'), "the second read waits").toBe(1), { timeout: 5_000, interval: 20 });
+      h.release(); // the first read ships the order, taking the order FOR UPDATE
+    } finally {
+      h.release();
+      await Promise.allSettled([h.tx, first, second]);
+    }
+    const outcomes = [...(await first!), ...(await second!)];
+    expect(deadlocks(outcomes), "no read was aborted as a deadlock").toEqual([]);
+    expect(outcomes.map((o) => [o.kind, o.status])).toEqual([
+      [SHIPMENT_TRACK, "done"],
+      [SHIPMENT_TRACK, "done"],
+    ]);
+    expect(await row(orderId)).toMatchObject({ status: "booked", trackingNumber: `RESI-${orderId}` });
+    expect(await orderRow(orderId)).toMatchObject({ status: "shipped", trackingNumber: `RESI-${orderId}` });
   });
 });
 

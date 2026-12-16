@@ -484,7 +484,8 @@ const scrubProviderStatus = (status: string | null): string | null => (status ==
 /**
  * T-142 (T-141 review finding 3): a booking write that may carry provider text (its status, an error) takes the order first, the row every redaction
  * locks, and learns whether the order is already redacted, as `applyTracking` does. A redaction then either committed first (the caller keeps no provider
- * text) or waits for this commit (its shipment scrub then finds the text).
+ * text) or waits for this commit (its shipment scrub then finds the text). A share lock is enough: every other transaction that locks the order and
+ * then the shipment takes the order FOR UPDATE (`applyTracking`, the redaction), so it waits here before it holds the shipment.
  */
 async function bookingGuard(tx: Executor, s: ShipmentView): Promise<{ own: boolean; redacted: boolean }> {
   const [o] = await tx.select({ kind: order.shippingAccountKind }).from(order).where(and(eq(order.storeId, s.storeId), eq(order.id, s.orderId))).for("share");
@@ -624,24 +625,32 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
       await withShippingDispatch(db, account, () => adapter.payUnpaid(s.providerBatchId ?? s.providerOrderId!, s.courierCode));
     }
   } catch (err) {
-    if (!isRetryableBookingError(err) || j.attempts >= MAX_ATTEMPTS) {
-      if (own && !s.providerOrderId && (isUncertainWrite(err) || isUnreadable(err))) {
-        // ADR-0013 decision 30: the provider may have created the order; blocked until the seller releases or links it.
-        await setBookingError(db, s, { status: "unknown", lastError: bookingErrorMessage(err, true) });
-        return;
-      }
-      const codRefused = own && input.paymentMethod === "cod" && isCodRefusal(err);
-      // Confirmation review 3: an uncertain pay-unpaid on the store's own account stays `awaiting_balance` (retrying it cannot create a second
-      // order) and says so; the release/link wording belongs to `unknown` only.
-      const payUncertain = own && s.providerOrderId && isUncertainWrite(err);
-      await setBookingError(db, s, { status: fallback, lastError: codRefused ? COD_REFUSED_MESSAGE : payUncertain ? `${PAY_UNCERTAIN_MESSAGE} (${sanitizeError(err)})` : bookingErrorMessage(err, own && !s.providerOrderId) });
-      if (codRefused) await refuseCourierCod(db, s);
-      // A definite rejection created nothing, so the reserved debit is returned; an unknown outcome keeps it until the outcome is proven (T-48 kinds).
-      if (!s.providerOrderId && !own && !isUncertainWrite(err)) await reverseShippingReservation(db, s.storeId, orderId);
-      return;
-    }
-    await setBookingError(db, s, { status: "queued", lastError: sanitizeError(err) });
-    throw err; // 409 / 429: the provider created nothing; the outbox retries with backoff
+    // 409 / 429 (the provider, or the account's dispatch lease): nothing was created; the outbox retries with backoff.
+    const retry = isRetryableBookingError(err) && j.attempts < MAX_ATTEMPTS;
+    // ADR-0013 decision 30: on the store's own account the provider may have created the order; blocked until the seller releases or links it.
+    const unknown = !retry && own && !s.providerOrderId && (isUncertainWrite(err) || isUnreadable(err));
+    const codRefused = !retry && !unknown && own && input.paymentMethod === "cod" && isCodRefusal(err);
+    // Confirmation review 3: an uncertain pay-unpaid on the store's own account stays `awaiting_balance` (retrying it cannot create a second
+    // order) and says so; the release/link wording belongs to `unknown` only.
+    const payUncertain = own && s.providerOrderId && isUncertainWrite(err);
+    // T-142 review finding 1: the one write of a booking error, so every outcome passes the redaction check.
+    await setBookingError(
+      db,
+      s,
+      retry
+        ? { status: "queued", lastError: sanitizeError(err) }
+        : unknown
+          ? { status: "unknown", lastError: bookingErrorMessage(err, true) }
+          : { status: fallback, lastError: codRefused ? COD_REFUSED_MESSAGE : payUncertain ? `${PAY_UNCERTAIN_MESSAGE} (${sanitizeError(err)})` : bookingErrorMessage(err, own && !s.providerOrderId) },
+    );
+    // T-142 review finding 3: the job keeps the status only. The courier's text stays on the shipment row, where a redaction finds it; the job's
+    // `last_error`, the worker's log line and the Owner console's job list would keep it past a redaction.
+    if (retry) throw new Error(`Booking deferred: HTTP ${(err as MengantarError).status}, nothing created; retried with backoff.`);
+    if (unknown) return;
+    if (codRefused) await refuseCourierCod(db, s);
+    // A definite rejection created nothing, so the reserved debit is returned; an unknown outcome keeps it until the outcome is proven (T-48 kinds).
+    if (!s.providerOrderId && !own && !isUncertainWrite(err)) await reverseShippingReservation(db, s.storeId, orderId);
+    return;
   }
   if (!result) {
     // Paid: read the resi back through a tracking poll (a read; retried by the outbox on its own,
@@ -668,7 +677,9 @@ async function applyTracking(db: Db, s0: ShipmentView, t: TrackingResult, nextPo
     const now = new Date();
     // T-47: an order redacted with an override may still be polled; its provider text stays stripped (timestamps and status codes are kept).
     // Wave 5 review: take the order row first (the same row `redactOrders` locks FOR UPDATE), so a poll that started before a redaction cannot write its provider text back after it.
-    const [o] = await tx.select({ kind: order.shippingAccountKind }).from(order).where(and(eq(order.storeId, s0.storeId), eq(order.id, s0.orderId))).for("share");
+    // T-142 review finding 2: FOR UPDATE, the mode `shipOrder`/`applyProviderTransition` take later in this transaction. A share lock upgraded after the
+    // shipment lock deadlocked against a second reader (a webhook read and the sweep) or a booking error write that took the order shared in between.
+    const [o] = await tx.select({ kind: order.shippingAccountKind }).from(order).where(and(eq(order.storeId, s0.storeId), eq(order.id, s0.orderId))).for("update");
     const [s] = await tx.select().from(shipment).where(eq(shipment.id, s0.id)).for("update");
     if (!o || !s) return;
     const own = o.kind === "seller_owned";

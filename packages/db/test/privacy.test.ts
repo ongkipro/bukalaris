@@ -395,14 +395,14 @@ describe("retention job (Q-11, disabled by default)", () => {
     await transitionOrder(s.owner, id, "reject", { reason: "pembeli membatalkan" });
     await admin.insert(shipment).values({ storeId: s.storeId, orderId: id, requestedBy: s.ownerId, status: "cancelled", providerOrderId: `po-priv-${id}`, courierCode: "jne", originAreaId: "a1", destinationAreaId: "b1", weightKg: 1, lastError: "Penerima Budi Santoso tidak di tempat" });
     await stale(id);
-    // A tracking read (`applyTracking`) takes the order shared, then the shipment for update.
+    // A tracking read (`applyTracking`) takes the order, then the shipment, both for update (the order FOR UPDATE since the T-142 review).
     let go!: () => void;
     const turn = new Promise<void>((r) => (go = r));
     let ready!: (pid: number) => void;
     let failed!: (e: unknown) => void;
     const holding = new Promise<number>((res, rej) => ((ready = res), (failed = rej)));
     const tracking = platform.transaction(async (tx) => {
-      await tx.execute(sql`select 1 from "order" where id = ${id} for share`);
+      await tx.execute(sql`select 1 from "order" where id = ${id} for update`);
       ready(await pidOf(tx));
       await turn;
       await tx.execute(sql`select 1 from shipment where order_id = ${id} for update`);
