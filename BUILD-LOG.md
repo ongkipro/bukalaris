@@ -1736,3 +1736,14 @@ Left unchanged:
   - Pre-existing, the same in 1.7.7, recorded as T-128 and T-129:
     - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
     - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
+
+## T-129: no trusted devices (task/t129-no-trusted-devices, 2026-12-16)
+
+- **Owner decision (D-59).** Trusted devices are removed for everyone.
+- **Change.** The `before` hook in `apps/web/src/lib/auth.ts` refuses a request whose body carries `trustDevice` (400 `TRUST_DEVICE_DISABLED`).
+  - It runs before the endpoint reads the code.
+  - Better Auth 1.7.30 creates the trust cookie only in `verify-two-factor.mjs`, when `ctx.body.trustDevice` is set.
+- **Test.** In `e2e/t17.spec.ts`, after the closed-route checks, one verify request with `trustDevice: true` and a wrong code gets 400 with that code. One request only, so the test stays clear of the verify rate limit.
+- **Mutation.** The refusal was removed and the app rebuilt. t17 failed with "trustDevice refused": expected 400, received 401 (the endpoint read the code). The file was then restored and checked with `cmp`.
+- **Clean rebuild.** `t17` and `accounts` on desktop + mobile-320: 12 passed.
+- **Checks.** Web typecheck and lint 0.

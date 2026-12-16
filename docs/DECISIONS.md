@@ -834,3 +834,14 @@ Revisit when: a theme needs images wider than 1920 px or another format (AVIF); 
 4. **The public storefront reads no preview input.** The shop layout renders `store.theme` from the database and nothing else. A negative e2e sends `?theme=`, `?preview=`, cookies and headers to `/s/<slug>`; the mutation M2 (layout reads a header) fails it.
 5. **Nothing in the preview can be used.** The frame is `inert`: links, the search box, the cart link and checkout are not focusable or clickable, so a seller cannot check out as a buyer from it. The page is `noindex, nofollow`, is linked only from `/seller/settings`, and is not in any sitemap or public nav.
 6. **Known limits.** It previews the saved profile (name, description) with the chosen theme, not unsaved edits to those fields. It draws the home only, not product or collection pages; the container queries follow the frame's width inside the admin shell, so the responsive theme at a 320 px viewport shows its narrow layout, as it does for a buyer. Upgrade path: a preview route per page type, or an unsaved-form draft stored server-side with an expiry.
+
+## D-59 — No trusted devices: every sign-in of an account with MFA asks for a code (2026-12-16, AU-05, IAM-9, T-129, owner decision)
+
+Decision (owner, 2026-12-16): the 30-day "trusted device" of Better Auth's two-factor plugin is off for every surface. The `before` hook in `lib/auth.ts` refuses a request whose body carries `trustDevice` with 400 `TRUST_DEVICE_DISABLED`.
+
+Why:
+- With the flag, sellers and affiliates skipped the code for 30 days on that browser.
+- Operators gained nothing from it: D-21 sends a session without a verified code back to `/login`, which only made a loop.
+- Our forms never sent it, so nobody loses a feature they used.
+
+Ceiling: the refusal reads the parsed body, so it covers `/two-factor/verify-totp`, `/verify-backup-code` and `/verify-otp` alike. If a later Better Auth version reads trust from somewhere else (a query or a header), the trust cookie would need its own guard. The upgrade notes are the place to check this.

@@ -35,6 +35,11 @@ test("a seller enrols with a QR code, regenerates backup codes and switches MFA 
     const res = await page.request.post(`/api/auth/${path}`, { headers, data: { password: DEV_PASSWORD } });
     expect(res.status(), path).toBe(404);
   }
+  // T-129 (D-59): no trusted devices. A verify request that asks for one is refused before its code is read. The check reads
+  // the body, not the path; one request keeps this test clear of the verify rate limit.
+  const trust = await page.request.post("/api/auth/two-factor/verify-totp", { headers, data: { code: "000000", trustDevice: true } });
+  expect(trust.status(), "trustDevice refused").toBe(400);
+  expect(((await trust.json()) as { code?: string }).code, "trustDevice refused").toBe("TRUST_DEVICE_DISABLED");
 
   // Regenerate: a wrong password is refused and uses up nothing; then password + authenticator code.
   const regen = page.getByRole("region", { name: "Buat ulang kode cadangan" });

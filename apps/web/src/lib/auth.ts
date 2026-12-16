@@ -149,6 +149,10 @@ function createAuth(surface: AuthSurface) {
       // ask for the password alone, answer not-found. Matched on the resolved endpoint path, so no URL spelling reaches them.
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.request && CLOSED_OVER_HTTP.has(ctx.path)) throw new APIError("NOT_FOUND");
+        // T-129 (D-59): no trusted devices; every sign-in of an account with MFA asks for a code. Better Auth issues the 30-day
+        // trust cookie only when a verify request asks for it (`trustDevice`); our forms never do, so a request that asks is refused.
+        if ((ctx.body as { trustDevice?: unknown } | undefined)?.trustDevice)
+          throw new APIError("BAD_REQUEST", { code: "TRUST_DEVICE_DISABLED", message: "Perangkat tepercaya tidak tersedia." });
       }),
       // D-21: MFA is bound to the session, not to `user.two_factor_enabled`. A verified code creates the session (sign-in)
       // or re-confirms it (enrolment, step-up); the Owner console accepts only sessions with this record (lib/context.ts).
