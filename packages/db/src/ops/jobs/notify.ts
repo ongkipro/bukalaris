@@ -362,8 +362,9 @@ async function ownerEmails(exec: Executor, storeId: number): Promise<string[]> {
 registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
   const { orderId, event, recipient, refundId } = notifyPayload.parse(j.payload);
   await db.transaction(async (tx) => {
-    // T-141: read the order in the transaction that records the notification, under a share lock. A redaction updates the order before it overwrites the
-    // notification rows, so it either commits first (this reads no buyer address) or waits for this commit (its overwrite then finds this row).
+    // T-141: read the order in the transaction that records the notification, under a share lock. A redaction locks the order before it overwrites anything
+    // (`scrubOrders`), so it either commits first (this reads no buyer address) or waits for this commit (its overwrite then finds this row). Share, not
+    // key share: key share would not wait for a plain update of the order, the only lock retention and the restore replay took before the T-141 review.
     const [held] = await tx.select({ id: order.id }).from(order).where(and(eq(order.storeId, j.storeId), eq(order.id, orderId))).for("share");
     if (!held) return;
     const o = await loadOrder(tx, j.storeId, orderId);

@@ -2552,18 +2552,48 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Needs: the worker reads the order inside that transaction under a lock a redaction waits for; a race test with the real redaction; a mutation check.
 - Outcome:
   - **Worker (`ops/jobs/notify.ts`).** The `order.notify` handler opens its transaction first, takes `FOR SHARE` on the order row, and reads the order, the refund and the recipients through it.
-  - **Why it holds.** Every redaction path (the seller's, the retention job's and the restore replay's) updates the order row before it overwrites the notification rows and the mails. If the redaction commits first, the worker reads no buyer address and records no buyer row. If the worker holds the order first, the redaction's update waits for its commit, and the redaction's later statements then find the new row and mail.
+  - **Why it holds.** Every redaction path (the seller's, the retention job's and the restore replay's) locks its orders for update, in id order, before it overwrites anything (`scrubOrders`, since the review). If the redaction holds the order first, the worker waits, then reads no buyer address and records no buyer row. If the worker holds the order first, the redaction waits for its commit and then finds the new row and mail. The worker's lock is `FOR SHARE`, not `FOR KEY SHARE`: it also waits for a plain update of the order, the only lock retention and the replay took before the review.
+  - **Retention (review fix).** Retention reads its list of stale orders before any lock. An order a seller redaction recorded meanwhile no longer fails the store's run on the record's key (`23505`, which also skipped every later store of that run): `redactRows` records with `ON CONFLICT DO NOTHING`, leaves that order to the seller's record, and audits only the orders it recorded.
   - **Cost.** A seller's write to the same order waits for the worker's short transaction (a notification row and a mail row).
 - Tests: "T-141: a buyer mail the worker sends while a redaction runs leaves no buyer address behind: the worker reads the order under a share lock" (`packages/db/test/privacy.test.ts`). It runs the real seller redaction and the real handler, and checks, in order:
   - another transaction holds the order's "created" buyer notification row, so the redaction pauses after it has updated the order, just before it overwrites that row;
   - the worker runs the buyer's "confirmed" job meanwhile and waits on the order;
   - after the hold ends, the redaction redacts one order;
   - no buyer notification row holds the address, there is no buyer row for "confirmed", and no mail of the order holds the address.
+
+  Since the review, the test waits for the two statements it means: the redaction's overwrite of the buyer rows, then the worker's share lock (or, before T-141, its insert). Its background transactions are settled even when it fails. Three more tests (same file, retention job):
+  - "T-141 review: a retention run that starts while the worker's buyer mail is still open waits for it, then strips that row and mail too". The worker's mailer stays open after the notification row and the mail exist. Retention starts, and the test sees it wait for the worker's backend. After the release, both buyer rows read `[dihapus]` and no mail of the order keeps the address.
+  - "T-141 review: retention takes each order before its shipment, as a tracking read does, so the two wait in turn instead of deadlocking". A transaction takes the order `FOR SHARE`, as `applyTracking` does. Retention waits for it, and then that transaction takes the shipment `FOR UPDATE`. Both finish, and retention strips the shipment's provider text.
+  - "T-141 review: an order a seller redacts while retention runs keeps the seller's record; retention goes on with the next store". A seller redaction is paused after it has locked and scrubbed the order. Retention lists the order, waits, and after the release leaves the order to the seller's record. It then redacts the next store's order; there is one audit row for the first store, the seller's.
 - Mutations: Two, each failing the T-141 test with "no buyer address left behind" (the real address stayed in a buyer notification row next to the overwritten one) and then restored:
   - OUTSIDE: the handler reads the order before its transaction, as before T-141.
   - NOLOCK: it reads the order inside the transaction without `FOR SHARE`.
+
+  After the review, OUTSIDE and NOLOCK ran again against all four T-141 tests and fail the T-141 test alone, at the same assertion. Four more, each failing and then restored:
+  - KEYSHARE_NOSCRUBLOCK (the reviewer's first regression: a key-share lock in the worker, and no order lock in the scrub). The retention test fails at "every buyer row stripped, the worker's too": the worker's row kept the address. The T-141 test fails too, since no worker waits at a share lock any more. So does the lock-order test, with a deadlock.
+  - REORDER_NOSCRUBLOCK (the second regression: the order update after the mail and notification overwrite, and no order lock in the scrub). The retention test fails at the same assertion. The lock-order test fails with a deadlock. The stale-list test fails because retention now waits at the notification rows instead of the order.
+  - NOSCRUBLOCK (no order lock in the scrub). Only the lock-order test fails, with `deadlock detected` (40P01): retention held the shipment and waited for the order the tracking read held, which then waited for the shipment.
+  - NOCONFLICT (the record without `ON CONFLICT DO NOTHING`). Only the stale-list test fails: 23505 on `order_redaction_store_id_order_id_pk`.
 - Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`:
   - The T-138 set of 16 files with the new test: 226 passed. The new test failed only in its lock-wait detector: it read `pg_stat_activity` as the platform role, which cannot see the app role's wait. It now reads it as the superuser, as `t133-key-rotation` does.
   - Then `privacy` and `notify`: 20/20.
   - The T-141 test five times in a row: 5/5.
-- Independent review: a separate agent reviews this commit; its findings and their fixes are recorded with the follow-up commit.
+- Independent review (a separate agent, 2026-12-16, static): approve with notes. The fix holds on all three redaction paths, and the worker's share lock creates no deadlock cycle. Fixed:
+  - Medium: the test covered only the seller path, which locks the order first. Two regressions would reopen the leak on retention and the replay and still pass it: a key-share lock in the worker, or the mail and notification overwrite moved above the order update. The retention test above now fails on each of them, as the mutations show.
+  - Low (pre-existing): retention and the replay did not lock their orders first. A retention run and a tracking read (order shared, then the shipment) could deadlock, and the abort skipped every later store of that cleanup run. A seller redaction committed between retention's list and its write failed the run on the record's key. The scrub now locks the orders first; the record tolerates the seller's.
+  - Nit: the lock-wait detector counted every waiter of the database, and the background transactions were not awaited on failure.
+
+  Recorded as T-142: the booking job writes the provider's status and error text without the lock-check-scrub step of `applyTracking`.
+- Runs after the review:
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - The first run failed the three new tests in their setup: a COD order awaiting confirmation is cancelled with `reject`, not `cancel`. The tests were fixed.
+  - `heavy-run --lock bukalaris-vitest`, the 15 files that run a redaction path: 330/330 (314 s). They are `privacy`, `notify`, `t33-erasure-replay`, `t45-abandoned`, `t47-shipment-privacy`, `t108-membership`, `t111-digital-kind`, `t112-digital-delivery`, `t50-access`, `t57-buyer`, `t57-normalize`, `t73-mailer`, `rls-contract`, `fulfillment` and `jobs`.
+  - The four T-141 tests three times in a row: 4/4 each.
+
+### T-142 — Booking writes after a redaction: the booking job's provider text gets the redaction check (SEC-19, T-141 review finding 3)
+- Status: Open (found 2026-12-16).
+- Primary requirement: SEC-19 (redaction of buyer personal data, T-43).
+- Finding (T-141 review, pre-existing): `shipment.book` reads the buyer's contact outside any transaction (`bookingInput`). It stores the provider's status as returned (`recordBooking`), and its error text (`lastError`) outside any transaction. Neither write takes the order lock or does the check-and-scrub that `applyTracking` does. A redaction with an override that lands while a booking is in flight therefore leaves provider text written after it, and later redactions skip the order. The booking never stores the contact it read, so this is not the T-141 race. Whether booking responses or errors ever carry personal text depends on the provider.
+- Needs:
+  - the booking's writes of provider status and error text take the order `FOR SHARE` first and, when the order has an `order_redaction` row, store only a status code and a stripped error (`applyTracking`'s rule);
+  - a race test with a mutation check.

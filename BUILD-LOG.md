@@ -2553,3 +2553,29 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Kept (D-67 ceilings).**
   - `affiliate_product_touch` keeps its unused variant and media branches.
   - Later touches are not coalesced.
+
+## T-141 review fixes (2026-12-16)
+
+- **Review.** A separate agent approved T-141 with notes, from a static reading. The fix holds on all three redaction paths, and the worker's share lock creates no deadlock cycle. Its findings: one Medium, two Low and a Nit.
+- **Code (`seller/commerce/privacy.ts`).**
+  - `scrubOrders` locks its orders `FOR UPDATE`, in id order, before it overwrites anything. This is what the seller path already did. Retention and the restore replay no longer rely on statement order or on the worker's lock strength.
+  - Retention can no longer deadlock with a tracking read, which takes the order shared and then the shipment.
+  - `redactRows` records with `ON CONFLICT DO NOTHING` and audits only the orders it recorded. So a seller redaction committed between retention's list and its write no longer fails that store's run on `order_redaction`'s key, an abort that also skipped every later store of the cleanup run.
+  - The worker's comment says why its lock is `FOR SHARE` and not `FOR KEY SHARE`.
+- **Tests (`privacy.test.ts`).**
+  - The T-141 test now waits for the exact statements: the redaction's overwrite of the buyer rows, then the worker's share lock. It settles its background transactions even when it fails.
+  - Worker-first race through retention: the worker's mail stays open after its row and mail exist. Retention waits for it and then strips both.
+  - Lock order against a tracking read: a transaction holds the order shared, retention waits, and that transaction then takes the shipment. Both finish.
+  - A seller redaction between retention's list and its write: retention leaves the order to the seller's record and goes on with the next store.
+- **Mutations.** Six, each failing a named test and then restored:
+  - OUTSIDE and NOLOCK fail the T-141 test at "no buyer address left behind".
+  - KEYSHARE_NOSCRUBLOCK and REORDER_NOSCRUBLOCK are the reviewer's two regressions, each with the scrub's order lock removed. Each fails the retention race at "every buyer row stripped, the worker's too".
+  - NOSCRUBLOCK fails the lock-order test with `deadlock detected` (40P01).
+  - NOCONFLICT fails the stale-list test with 23505.
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - First run: the three new tests failed in their setup, because a COD order awaiting confirmation is cancelled with `reject`. Fixed.
+  - The 15 files that run a redaction path: 330/330 (314 s).
+  - The four T-141 tests three times in a row: 4/4 each.
+  - The six mutations.
+- **Open.** The third finding is pre-existing and is now T-142. The booking job writes the provider's status and error text without `applyTracking`'s lock-check-scrub step, so a redaction with an override during a booking can be followed by provider text.

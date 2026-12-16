@@ -5,7 +5,8 @@ import { PgTable } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { getHandler, runOnce } from "../src/ops/jobs/jobs.ts";
-import { ORDER_NOTIFY } from "../src/ops/jobs/notify.ts";
+import { ORDER_NOTIFY, setNotifyMailer } from "../src/ops/jobs/notify.ts";
+import { dbMailer } from "../src/platform/accounts.ts";
 import { fakeProviders } from "../src/payments/providers.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
 import {
@@ -21,7 +22,7 @@ import {
   retentionDays,
 } from "../src/seller/commerce/privacy.ts";
 import * as schema from "../src/schema.ts";
-import { auditLog, job, mailOutbox, membership, order, orderLine, orderNotification, orderRedaction, orderSignalContext, signalEvent } from "../src/schema.ts";
+import { auditLog, job, mailOutbox, membership, order, orderLine, orderNotification, orderRedaction, orderSignalContext, shipment, signalEvent } from "../src/schema.ts";
 import { saveDestination } from "../src/storefront/signals.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { admin, buyer, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
@@ -66,6 +67,15 @@ const mailsFor = (id: number) =>
     .from(mailOutbox)
     .where(sql`${mailOutbox.subject} ~ ${`#${id}([^0-9]|$)`}`)
     .orderBy(mailOutbox.id);
+/** Backends of this database waiting on a lock in a statement that matches `re`. As the superuser: another role's wait events are hidden from the platform role. */
+const waitingIn = async (re: string) =>
+  Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ~* ${re}`))[0]!.n);
+/** Backends of this database that wait for backend `pid`. */
+const waitingFor = async (pid: number) =>
+  Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and ${pid}::integer = any(pg_blocking_pids(pid))`))[0]!.n);
+const pidOf = async (tx: { execute: typeof platform.execute }) => Number((await tx.execute(sql`select pg_backend_pid() as pid`))[0]!.pid);
+/** A closed order made stale for a one-day retention run. */
+const stale = (id: number) => platform.update(order).set({ updatedAt: sql`now() - interval '2 days'` }).where(eq(order.id, id));
 
 describe("inventory (PRIV-1)", () => {
   const doc = readFileSync(fileURLToPath(new URL("../../../docs/13-COMPLIANCE-PRIVACY.md", import.meta.url)), "utf8");
@@ -223,8 +233,6 @@ describe("redaction (SEC-19)", () => {
     await transitionOrder(s.owner, id, "confirm"); // leaves the "confirmed" jobs; not run yet
     const [confirmed] = await platform.select().from(job).where(and(eq(job.kind, ORDER_NOTIFY), eq(job.key, `notify:${id}:confirmed:buyer`)));
     expect(confirmed, "the buyer's confirmed-mail job").toBeDefined();
-    // As the superuser: another role's wait events are hidden from the platform role.
-    const waiting = async () => Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`))[0]!.n);
     // Pause the redaction after it locked and scrubbed the order, just before it overwrites the buyer's notification rows: hold the "created" one.
     let release!: () => void;
     const released = new Promise<void>((r) => (release = r));
@@ -238,23 +246,25 @@ describe("redaction (SEC-19)", () => {
       await released;
     });
     void holder.catch(holdFailed);
+    let redaction: ReturnType<typeof redactOrders> | undefined;
+    let mail: Promise<unknown> | undefined;
     try {
       await held;
-      const redaction = redactOrders(s.owner, { orderIds: [id], override: true, reason: "pembeli minta datanya dihapus" });
+      redaction = redactOrders(s.owner, { orderIds: [id], override: true, reason: "pembeli minta datanya dihapus" });
       void redaction.catch(() => {});
-      await vi.waitFor(async () => expect(await waiting()).toBeGreaterThanOrEqual(1), { timeout: 5_000, interval: 20 });
+      await vi.waitFor(async () => expect(await waitingIn('^update "order_notification"'), "the redaction waits at the buyer's rows").toBe(1), { timeout: 5_000, interval: 20 });
       // Meanwhile the worker runs the buyer's "confirmed" job. Before T-141 it read the address before its transaction, then waited on the order only to
       // insert the row, after the redaction had committed and would not run again.
-      const mail = getHandler(ORDER_NOTIFY)!({ db: platform, providers: fakeProviders }, confirmed!);
+      mail = getHandler(ORDER_NOTIFY)!({ db: platform, providers: fakeProviders }, confirmed!);
       void mail.catch(() => {});
-      await vi.waitFor(async () => expect(await waiting()).toBeGreaterThanOrEqual(2), { timeout: 5_000, interval: 20 });
+      await vi.waitFor(async () => expect(await waitingIn('for share|^insert into "order_notification"'), "the worker waits for the redaction").toBe(1), { timeout: 5_000, interval: 20 });
       release();
       await holder;
       expect((await redaction).orders).toBe(1);
       await mail;
     } finally {
       release();
-      await holder.catch(() => {});
+      await Promise.allSettled([holder, redaction, mail]);
     }
     const rows = await platform.select({ to: orderNotification.toEmail, event: orderNotification.event }).from(orderNotification).where(and(eq(orderNotification.orderId, id), eq(orderNotification.recipient, "buyer")));
     expect(rows.map((r) => r.to), "no buyer address left behind").not.toContain(EMAIL);
@@ -329,5 +339,135 @@ describe("retention job (Q-11, disabled by default)", () => {
 
     expect(await redactStaleOrders(platform, { days: 30 })).toEqual({ stores: 0, orders: 0, counts: { orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0 } });
     await expect(redactStaleOrders(platform, { days: 0 })).rejects.toThrow(">= 1");
+  });
+
+  it("T-141 review: a retention run that starts while the worker's buyer mail is still open waits for it, then strips that row and mail too", async () => {
+    const s = await makeStore("priv-rw");
+    const id = await placed(s, { buyerEmail: EMAIL });
+    while ((await runOnce(platform, { workerId: "W" })).length > 0); // the "created" mails and rows
+    await transitionOrder(s.owner, id, "reject", { reason: "pembeli membatalkan" }); // a COD order awaiting confirmation: leaves the "cancelled" jobs; not run yet
+    const [cancelled] = await platform.select().from(job).where(and(eq(job.kind, ORDER_NOTIFY), eq(job.key, `notify:${id}:cancelled:buyer`)));
+    expect(cancelled, "the buyer's cancelled-mail job").toBeDefined();
+    await stale(id);
+    // The worker sends the buyer's "cancelled" mail and stays open after its row and its mail exist.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let sent!: (pid: number) => void;
+    const sending = new Promise<number>((r) => (sent = r));
+    setNotifyMailer((exec) => ({
+      async send(m) {
+        await dbMailer(exec).send(m);
+        sent(await pidOf(exec));
+        await released;
+      },
+    }));
+    let mail: Promise<unknown> | undefined;
+    let retention: ReturnType<typeof redactStaleOrders> | undefined;
+    try {
+      mail = getHandler(ORDER_NOTIFY)!({ db: platform, providers: fakeProviders }, cancelled!);
+      void mail.catch(() => {});
+      const worker = await sending;
+      let settled = false;
+      retention = redactStaleOrders(platform, { days: 1 });
+      void retention.then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      // Retention takes the order first, so it waits for the worker. Without that lock, and with a key-share lock in the worker, it ran past it.
+      await vi.waitFor(async () => expect(settled || (await waitingFor(worker)) === 1, "retention waits for the worker").toBe(true), { timeout: 5_000, interval: 20 });
+      release();
+      await mail;
+      expect((await retention).counts.orders).toBe(1);
+    } finally {
+      release();
+      setNotifyMailer(dbMailer);
+      await Promise.allSettled([mail, retention]);
+    }
+    const rows = await platform.select({ to: orderNotification.toEmail, event: orderNotification.event }).from(orderNotification).where(and(eq(orderNotification.orderId, id), eq(orderNotification.recipient, "buyer")));
+    expect(rows.map((r) => r.event).sort(), "the worker's row was written").toEqual(["cancelled", "created"]);
+    expect(rows.map((r) => r.to), "every buyer row stripped, the worker's too").toEqual([REDACTED, REDACTED]);
+    expect(JSON.stringify(await mailsFor(id)), "no mail keeps the buyer's address").not.toContain(EMAIL);
+  });
+
+  it("T-141 review: retention takes each order before its shipment, as a tracking read does, so the two wait in turn instead of deadlocking", async () => {
+    const s = await makeStore("priv-rt");
+    const id = await placed(s, { buyerEmail: EMAIL });
+    await transitionOrder(s.owner, id, "reject", { reason: "pembeli membatalkan" });
+    await admin.insert(shipment).values({ storeId: s.storeId, orderId: id, requestedBy: s.ownerId, status: "cancelled", providerOrderId: `po-priv-${id}`, courierCode: "jne", originAreaId: "a1", destinationAreaId: "b1", weightKg: 1, lastError: "Penerima Budi Santoso tidak di tempat" });
+    await stale(id);
+    // A tracking read (`applyTracking`) takes the order shared, then the shipment for update.
+    let go!: () => void;
+    const turn = new Promise<void>((r) => (go = r));
+    let ready!: (pid: number) => void;
+    let failed!: (e: unknown) => void;
+    const holding = new Promise<number>((res, rej) => ((ready = res), (failed = rej)));
+    const tracking = platform.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from "order" where id = ${id} for share`);
+      ready(await pidOf(tx));
+      await turn;
+      await tx.execute(sql`select 1 from shipment where order_id = ${id} for update`);
+    });
+    void tracking.catch(failed);
+    let retention: ReturnType<typeof redactStaleOrders> | undefined;
+    try {
+      const reader = await holding;
+      retention = redactStaleOrders(platform, { days: 1 });
+      void retention.catch(() => {});
+      await vi.waitFor(async () => expect(await waitingFor(reader), "retention waits for the tracking read").toBe(1), { timeout: 5_000, interval: 20 });
+      go();
+      await tracking; // before the review retention held the shipment by now, and one of the two was aborted as a deadlock
+      expect((await retention).counts).toMatchObject({ orders: 1, shipments: 1 });
+    } finally {
+      go();
+      await Promise.allSettled([tracking, retention]);
+    }
+    expect((await platform.select({ lastError: shipment.lastError }).from(shipment).where(eq(shipment.orderId, id)))[0]!.lastError).toBe(REDACTED);
+  });
+
+  it("T-141 review: an order a seller redacts while retention runs keeps the seller's record; retention goes on with the next store", async () => {
+    const a = await makeStore("priv-rs");
+    const b = await makeStore("priv-rn");
+    const id = await placed(a, { buyerEmail: EMAIL });
+    const next = await placed(b, { buyerPhone: "089900003333" });
+    while ((await runOnce(platform, { workerId: "W" })).length > 0); // the buyer's "created" row
+    await transitionOrder(a.owner, id, "reject", { reason: "pembeli membatalkan" });
+    await transitionOrder(b.owner, next, "reject", { reason: "pembeli membatalkan" });
+    await stale(id);
+    await stale(next);
+    // Pause the seller's redaction after it locked and scrubbed the order: hold the buyer's "created" row, which it overwrites last.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let holding!: () => void;
+    let holdFailed!: (e: unknown) => void;
+    const held = new Promise<void>((res, rej) => ((holding = res), (holdFailed = rej)));
+    const holder = platform.transaction(async (tx) => {
+      const rows = await tx.execute(sql`select 1 from order_notification where order_id = ${id} and event = 'created' and recipient = 'buyer' for update`);
+      expect(rows, "the buyer's created-mail row is held").toHaveLength(1);
+      holding();
+      await released;
+    });
+    void holder.catch(holdFailed);
+    let seller: ReturnType<typeof redactOrders> | undefined;
+    let retention: ReturnType<typeof redactStaleOrders> | undefined;
+    try {
+      await held;
+      seller = redactOrders(a.owner, { orderIds: [id] });
+      void seller.catch(() => {});
+      await vi.waitFor(async () => expect(await waitingIn('^update "order_notification"'), "the seller's redaction waits at the buyer's rows").toBe(1), { timeout: 5_000, interval: 20 });
+      // Retention reads its list before the seller commits, so the order is on it; it then waits for the order.
+      retention = redactStaleOrders(platform, { days: 1 });
+      void retention.catch(() => {});
+      await vi.waitFor(async () => expect(await waitingIn('"order" '), "retention waits for the order").toBe(1), { timeout: 5_000, interval: 20 });
+      release();
+      expect((await seller).orders).toBe(1);
+      expect((await retention).counts.orders, "retention overwrote the next store's order only").toBe(1);
+    } finally {
+      release();
+      await Promise.allSettled([holder, seller, retention]);
+    }
+    const records = await platform.select({ order: orderRedaction.orderId, source: orderRedaction.source }).from(orderRedaction);
+    expect(records.sort((x, y) => x.order - y.order)).toEqual([{ order: id, source: "seller" as const }, { order: next, source: "retention" as const }].sort((x, y) => x.order - y.order));
+    expect((await audits(a.storeId, "privacy.redact")).map((l) => JSON.parse(l.reason!).source), "one record of the order: the seller's").toEqual(["seller"]);
+    expect((await orderRow(next)).buyerName).toBe(REDACTED);
   });
 });
