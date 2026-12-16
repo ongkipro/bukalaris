@@ -2167,8 +2167,8 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - With an unusable ring, the sign-in limiter refuses for one window, reports the error and writes no row.
     - The affiliate sign-up keys are keyed under `rate.aff_signup_email` and `rate.client_ip`, not the old SHA-256.
   - These tests compute the stored key instead of the raw one: `checkout2`, `t52-click`, `t45-abandoned` and `auth-rate-limit`.
-- Mutations: T132_MUTATIONS
-- Runs: T132_RUNS
+- Mutations: twelve, each failing a named test and restored: the raw key stored (`STORE`), no scope prefix kept (`NOSCOPE`), a leading `ip:` not matched (`STARTIP`), an unkeyed HMAC (`NOSECRET`), the sign-in limiter on a plain hash (`AUTH`) or another purpose (`AUTHPURPOSE`), the sign-in limiter without its ring-failure catch (`AUTHTRY`), peek and refund on the raw key (`PEEK`, `REFUND`), the affiliate sign-up e-mail on a plain hash (`AFFMAIL`) or another purpose (`AFFPURPOSE`), and the storefront bad-token key without the `ip:` dimension (`BADTOKEN`).
+- Runs: `heavy-run --lock bukalaris-vitest`: 8 affected files 148/148 (136 s); the full `@bukalaris/db` suite 1822/1823 (1502 s), the one failure the pre-existing S-1 race of `t110-affiliate-helpers`, fixed in this batch by the T-110 follow-up; `heavy-run --lock bukalaris-env`: clean build, 19 e2e specs on the desktop, mobile-320 and host-mode projects 91 passed (9.9 min), `pnpm verify:docker` exit 0 (health 200, ready 200, 104/104 policies, worker and cleanup).
 - Independent review (separate agent): APPROVE WITH NOTES.
   - Medium: the tests checked the key format, not the secret or the purpose. Fixed: expected keys are computed in the test from the ring, and the keyed test keeps the key id but changes the secret.
   - Low: the sign-in limiter's unusable-ring path had no test. Fixed: a test with an empty ring.

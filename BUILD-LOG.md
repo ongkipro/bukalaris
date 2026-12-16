@@ -2014,6 +2014,54 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Clean build, then e2e of the first-pass specs plus `t104`, `t106` and `t106-console`: 113 passed, 3 skipped (8.7m).
   - `pnpm verify:docker` exit 0.
 
+
+## T-132: rate-limit keys hold no client address (PRIV-1, D-62; task/p3-keyed-ip-limits, 2026-12-16)
+
+- **Branch.** Written on T-131 (#77) before it merged; lands in the batch PR #78.
+- **Finding (docs audit P3).**
+  - Every per-address limiter stored the client address in `rate_limit.key`: checkout, cart, voucher, capture, resume, proof, pay-recheck, access-open, seller area and quote, click, signals, affiliate sign-up and the Storefront API bad-token key.
+  - The sign-in keys of T-83 and the affiliate sign-up e-mail key held unkeyed SHA-256 digests. An IPv4 address behind such a digest is found by trying every address.
+- **Change.**
+  - `storedKey` (`packages/db/src/platform/rate-limit.ts`) runs in `hit`, `peekHits` and `refundHit`. It replaces an `ip:` dimension with `buyerFingerprint("rate.client_ip", "ip", <scope> NUL <address>)`. The dimension may be `:ip:` or start the key. Callers still pass the address.
+  - `authRateLimitStorage` keys Better Auth's `<ip>|<path>` under purpose `rate.auth_client`. The fingerprint is computed inside the `try`, so an unusable ring is a one-window 429, never a bypass.
+  - Affiliate sign-up keys the e-mail under `rate.aff_signup_email` and the address through `storedKey`. The Storefront API bad-token key gained the `:ip:` dimension.
+  - `FingerprintPurpose` gained the three purposes; `FingerprintKind` (`phone`, `email`, `ip`) is a named type.
+  - No migration: old raw-address rows expire with their window (one day at most).
+  - Docs:
+    - D-62, with the D-26 amendment;
+    - 16-OBSERVABILITY: the sign-in row, RL-LOGIN and the shared-limiter paragraph;
+    - the 13-COMPLIANCE-PRIVACY inventory row;
+    - STATUS;
+    - the e2e helper comment.
+- **Tests.**
+  - `packages/db/test/t132-rate-limit-keys.test.ts`, 6 tests. The expected keys are computed in the test from the configured ring with `createHmac`.
+  - `checkout2`, `t52-click`, `t45-abandoned` and `auth-rate-limit` compute the stored key instead of the raw one.
+- **Mutations** (each failed named tests, then was restored):
+  - STORE, the raw key stored: three `t132` tests fail.
+  - NOSCOPE, the scope prefix dropped: the address test and the affiliate sign-up test fail.
+  - STARTIP, a leading `ip:` not matched: the address test fails.
+  - NOSECRET, the HMAC under a zero key: four `t132` tests fail.
+  - AUTH, the sign-in limiter on a plain SHA-256: `auth-rate-limit` "stores no raw client address" and two `t132` tests fail.
+  - AUTHPURPOSE, the sign-in limiter under the `rate.client_ip` purpose: the sign-in test fails.
+  - AUTHTRY, no catch around the ring: "the sign-in limiter refuses for one window and reports the error when the ring is unusable" fails.
+  - PEEK and REFUND, on the raw key: "peek and refund find the same stored row" fails (PEEK also fails the T-16 storefront guard test).
+  - AFFMAIL, the e-mail on a plain hash, and AFFPURPOSE, under another purpose: the affiliate sign-up test fails.
+  - BADTOKEN, the storefront bad-token key without its `ip:` dimension: the address test fails.
+- **Runs** (worktree `p3ip`):
+  - `heavy-run --lock bukalaris-vitest`: 8 affected files, 148/148 passed, 136 s.
+  - Full `@bukalaris/db` suite: 1822/1823 passed, 1502 s. The failure was the S-1 race of `t110-affiliate-helpers` ("concurrent duplicate verifications … without 23505 crashes"), unrelated to T-132 and pre-existing; the T-110 follow-up of this batch finds its cause and fixes it.
+  - `heavy-run --lock bukalaris-env`: clean build exit 0; 19 e2e specs (`purchase`, `checkout2`, `shipping`, `signals`, `t106`, `t110`, `host-mode-t110`, `t111`, `t112`, `t113`, `t117`, `t16-api-guard`, `t17`, `t45`, `t46`, `t49`, `t52`, `t57`, `host-mode-t83-rate-limit`) on desktop, mobile-320 and host-mode: 91 passed, 9.9 min.
+  - `pnpm verify:docker` exit 0: health 200, ready 200, login 200, 104/104 policies, the worker's heartbeat and effect, cleanup.
+- **Independent review (separate agent).** APPROVE WITH NOTES.
+  - Medium: the first tests checked the key format, not the secret or the purpose. Fixed with independently computed HMACs and a same-id, other-secret ring.
+  - Low: the unusable-ring path of the sign-in limiter had no test. Fixed.
+  - Low: doc 16 still described the T-83 SHA-256, and D-62 understated the ring dependency outside production. Fixed.
+  - Low: a key that starts with `ip:` was stored raw. Fixed.
+  - Nits applied:
+    - the scope is in the HMAC input, so one client is not linkable across limiters;
+    - `storedKey` is documented as not idempotent;
+    - D-62 records that addresses are not canonicalized.
+
 ## T-110 follow-up: a verification that loses the race for its e-mail answers `invalid` (task/t110-savepoint, 2026-12-16)
 
 - **Finding.** The full suite of T-132 failed once in `t110-affiliate-helpers.test.ts` "concurrent duplicate verifications … without 23505 crashes (S-1)" with `PostgresError: duplicate key value violates unique constraint "user_email_unique"`. `completeAffiliateVerification` caught the 23505 of its user insert inside the transaction and returned `invalid`. postgres.js 3.4.9 (`src/index.js`, `scope`) records every query error raised in a transaction and rejects the transaction after the callback returns, even when the code caught the error. So whenever the second verification passed the e-mail check before the first committed, the caller got the raw database error instead of `invalid`. The test was flaky because that order is a matter of timing.
