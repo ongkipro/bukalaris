@@ -34,9 +34,12 @@ export function canonicalPhone(value: string): string | null {
 /** Last four digits only. */
 export const maskPhone = (value: string | null | undefined): string => (value && /\d{4}$/.test(value) ? `***${value.slice(-4)}` : "***");
 
-/** A keyed fingerprint of a canonical query (never the query itself) so audit can count and correlate without storing contact text. */
+/**
+ * A keyed fingerprint of a canonical query (never the query itself) so audit can count and correlate without storing contact text.
+ * SEC-22: its own key, no fallback to another secret; production does not start without it (`assertProductionSecrets`).
+ */
 export function queryFingerprint(canonical: string, env: NodeJS.ProcessEnv = process.env): string | null {
-  const secret = env.ACCOUNT_SEARCH_FINGERPRINT_KEY ?? env.BETTER_AUTH_SECRET;
+  const secret = env.ACCOUNT_SEARCH_FINGERPRINT_KEY;
   return secret ? createHmac("sha256", `bukalaris.account-search:${secret}`).update(canonical).digest("hex").slice(0, 16) : null;
 }
 

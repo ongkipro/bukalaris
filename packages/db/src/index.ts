@@ -31,6 +31,7 @@ export * from "./member-area/index.ts";
 export * from "./platform/accounts.ts";
 export { resolveUserSuspended } from "./platform/resolvers.ts";
 export * from "./platform/mail-transport.ts";
+export * from "./platform/boot-secrets.ts";
 export * from "./ops/ops.ts";
 export * from "./ops/capabilities.ts";
 export * from "./ops/capabilities-approvals.ts";

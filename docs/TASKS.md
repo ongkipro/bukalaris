@@ -1923,7 +1923,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Executed locally (this device has no Docker, so no database): the same assertions as a Node script on the real modules: 4-byte tag refused (signals and tax), unset secret refused with `BETTER_AUTH_SECRET` set; worker run with `NODE_ENV=production`, `MAIL_MODE=local`, no `ORDER_LINK_SECRET`: exit 1, "ORDER_LINK_SECRET is not set"; `pnpm build`, then `server.js` without the variable: `/api/health` 500, with it: 200.
   - Mutations (same script; files restored, `sha256sum -c` OK): `authTagLength` removed → the 4-byte tag opened both values; fallback restored → a link was signed and the worker passed the check to the database step.
   - Independent review after the merge (2026-11-23, Antigravity CLI `agy` via `ai-ask`, read-only, diff and file excerpts attached; Codex and Claude were unavailable: 401 and weekly limit): APPROVE, no weakened check. Low 1 (the "no link is verified" test never called `verifyOrderLink`): fixed in the Records pull request, a link signed with `BETTER_AUTH_SECRET` now makes `verifyOrderLink` throw. Low 2 (a whitespace-only value passes `!s`): left to the SEC-22 start-up check below. Info 3 (`host-mode-two-root.spec.ts` signs with `""` when the variable is missing): kept, the server refuses that link.
-  - Left open: `ACCOUNT_SEARCH_FINGERPRINT_KEY` still falls back to `BETTER_AUTH_SECRET` (`accounts-governance.ts`); start-up rejection of placeholder, short or reused secrets (SEC-22) is not built.
+  - Left open (both done in T-131, D-61, 2026-12-16): `ACCOUNT_SEARCH_FINGERPRINT_KEY` still falls back to `BETTER_AUTH_SECRET` (`accounts-governance.ts`); start-up rejection of placeholder, short or reused secrets (SEC-22) is not built.
 
 ### T-127 — UI slice 1: admin visual foundation and shared shell (D-55)
 - Status: Done 2026-12-16 on `task/ui-visual-foundation` (PR #70). The owner approved the visual direction on 2026-12-16.
@@ -2048,3 +2048,44 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Second review 2026-12-16 (the follow-up above): APPROVE WITH NOTES.
   - No mode sent a repeated cookie together with an unrelated inbound list, so a list that replaced the computed names would have passed. Added the T82 mode `unrelated`.
   - Mutation: with an inbound list replacing the computed names, T82 failed at "unrelated: original seller mutation did not persist".
+
+### T-131 — Production boot guard for secrets (SEC-22)
+- Status: Done 2026-12-16 on `task/p2-boot-secret-guard` (D-61), stacked on T-128 (#76).
+- Primary requirement: SEC-22 (PR-14)
+- Risk Level: R2
+- Allowed Paths: `packages/db/src/platform/boot-secrets.ts`, `packages/db/src/index.ts`, `packages/db/src/worker.ts`, `packages/db/src/ops/accounts-governance.ts`, `apps/web/src/instrumentation.ts`, `packages/db/vitest.config.ts`, `apps/web/playwright.config.ts`, `scripts/verify-docker.sh`, the tests, `docs/`
+- Finding (docs audit 2026-12-16, P2): only the presence of `ORDER_LINK_SECRET` and the length of `BETTER_AUTH_SECRET` were checked at start, and `ACCOUNT_SEARCH_FINGERPRINT_KEY` fell back to `BETTER_AUTH_SECRET` (left open by T-126).
+- Done when:
+  - a production web server or worker refuses to start when a required secret is missing, or a set secret is short, malformed, shared with another purpose or, outside loopback, a placeholder;
+  - the error names the variables and no value;
+  - the account-search fingerprint has no fallback;
+  - each guard removed once makes a named check fail.
+- Outcome 2026-12-16 (D-61):
+  - `assertProductionSecrets("web" | "worker")` runs in `instrumentation.ts` `register` and before the worker claims a job; it replaces the separate `ORDER_LINK_SECRET` check in `register`.
+  - Required per process, as listed in D-61. Optional secrets are checked when set.
+  - The e2e, vitest and image smoke-test environments set the new required values.
+- Tests:
+  - `packages/db/test/sec22-boot-secrets.test.ts`, 10 tests:
+    - nothing outside production;
+    - a complete distinct set passes;
+    - every required variable of each process, missing;
+    - a short text secret;
+    - the same secret as text twice, as hex against a ring key, and a per-surface auth secret equal to the base;
+    - optional secrets through the feature validators;
+    - a placeholder refused outside loopback and accepted on loopback;
+    - no value in the error;
+    - no account-search fallback;
+    - the worker exits non-zero naming the missing variable.
+  - `e2e/host-mode-t126-order-link.spec.ts` (a production server without `ORDER_LINK_SECRET` answers no request) now proves the web wiring.
+- Mutations (each caught by a named assertion; files restored and checked with `cmp`):
+  - The required check off: "names every required secret that is missing" and the worker test failed.
+  - The reuse check off: "refuses one secret used for two purposes" failed.
+  - The placeholder check off: "refuses a placeholder outside the loopback harness" failed.
+  - The validators off: "checks optional secrets when they are set" failed.
+  - The fallback restored: "the account-search fingerprint has its own key and no fallback" failed.
+  - The worker call removed: "the worker exits non-zero before claiming a job" failed.
+  - The web call removed: `host-mode-t126-order-link` "without ORDER_LINK_SECRET a production server answers no request" got 200 instead of 500.
+- Runs:
+  - vitest `sec22-boot-secrets`, `t63-accounts` and `notify`: 3 files, 53 tests passed.
+  - After a clean build: the nine `host-mode-*` specs, `ops`, `security-headers`, `t63` and `auth-csrf` (desktop, mobile-320, host-mode): 101 passed, 3 skipped (5.4m). The three skips are the desktop-only server-spawning tests on mobile-320.
+  - `pnpm verify:docker` exit 0: web health 200, ready 200, healthcheck healthy; worker effect yes, exit 0.

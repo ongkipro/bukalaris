@@ -306,10 +306,14 @@ hashed separately and are not affected, but stored data does depend on it:
   base rotates.
 - **Fallbacks.** `ORDER_LINK_SECRET` has none since T-126: the worker and a
   production web server refuse to run without it, and changing it invalidates every
-  order-status link already mailed (`packages/db/src/ops/jobs/notify.ts`). When
-  `ACCOUNT_SEARCH_FINGERPRINT_KEY` is unset, new account-search fingerprints no longer
-  match those in earlier audit rows (`packages/db/src/ops/accounts-governance.ts`).
-  Set it explicitly before the first production rotation.
+  order-status link already mailed (`packages/db/src/ops/jobs/notify.ts`).
+  `ACCOUNT_SEARCH_FINGERPRINT_KEY` has none since T-131: production does not start
+  without it. Changing it means new account-search fingerprints no longer match those in
+  earlier audit rows (`packages/db/src/ops/accounts-governance.ts`).
+  Since T-131 (D-61) a production web server or worker refuses to start when a required secret is
+  missing, a set secret is short, malformed or shared with another purpose, or, outside
+  loopback, a value carries a placeholder marker word. The error names the variables
+  (`SEC-22: …`).
 
 1. Generate: `openssl rand -base64 32`.
 2. Local: replace the value in `.env`, restart `pnpm dev` or the container.

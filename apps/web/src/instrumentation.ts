@@ -2,16 +2,15 @@ import type { Instrumentation } from "next";
 
 /**
  * Process boot guards:
- * - SEC-22: a production server without its own order-link secret refuses to serve.
+ * - SEC-22 (T-131, D-61): a production server whose secrets are missing, short, malformed, reused or placeholders refuses to serve.
  * - D-53: a server without a notice key base (`BETTER_AUTH_SECRET`, at least 32 characters) refuses to serve.
  * - SEC-25 (T-76): prove once at boot that DATABASE_URL (bukalaris_app, NOBYPASSRLS) and
  *   PLATFORM_DATABASE_URL (bukalaris_platform, non-superuser) connect as their expected roles.
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  if (process.env.NODE_ENV === "production" && !process.env.ORDER_LINK_SECRET) {
-    throw new Error("ORDER_LINK_SECRET is not set");
-  }
+  const { assertProductionSecrets } = await import("@bukalaris/db");
+  assertProductionSecrets("web");
   // D-53: every ?error= notice is sealed and opened with a key derived from BETTER_AUTH_SECRET; without one (missing or short) every
   // such page would be a 500, so refuse to serve at boot instead. Dynamic import: node:crypto stays out of the edge bundle.
   const { noticeKey } = await import("./lib/notice-token.mts");

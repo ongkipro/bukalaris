@@ -127,7 +127,7 @@ All of these fail closed in production when required and missing; values only in
 | `KEYRING_INTEGRATION_TOKENS` | Web, Worker | Not a ring yet: read only so a shipping key that repeats it is refused (`packages/db/src/shipping/credentials.ts`). Meta/TikTok server tokens use the single `INTEGRATION_TOKEN_KEY` (`v1` envelopes, no key id); the ring is open under SEC-22 |
 | `KEYRING_TAX_IDENTITY`, `IDENTITY_FINGERPRINT_KEY` | Web, Worker | Voluntary tax identity sealing and its distinct fingerprint key (T-65) |
 | `KEYRING_CHECKOUT_RESUME` | Web | Signs the 7-day abandoned-checkout resume links (T-45) |
-| `ACCOUNT_SEARCH_FINGERPRINT_KEY` | Web (Owner console) | Keyed digest of account-search queries in audit rows (T-63); falls back to `BETTER_AUTH_SECRET` when unset, set it in production |
+| `ACCOUNT_SEARCH_FINGERPRINT_KEY` | Web (Owner console) | Keyed digest of account-search queries in audit rows (T-63); required in production since T-131, with no fallback to `BETTER_AUTH_SECRET` |
 | `ACCOUNT_SEARCH_LIMIT`, `ACCOUNT_SEARCH_WINDOW_SECONDS` | Web | Optional account-search rate limit (defaults 30 per window) |
 | `AUTH_SECRET_OWNER`, `AUTH_SECRET_SELLER`, `AUTH_SECRET_AFFILIATE`, `AUTH_SECRET_BUYER` | Web | Optional per-surface auth secrets (T-70). When unset each surface derives its secret from `BETTER_AUTH_SECRET` by HMAC domain separation (`bukalaris-auth-surface:<surface>`), so a cookie of one surface never verifies on another; set explicit values to rotate one surface independently and to keep its encrypted TOTP enrolments readable when `BETTER_AUTH_SECRET` rotates |
 | `ISSUE_REPORT_BURST_LIMIT`, `ISSUE_REPORT_HOURLY_LIMIT`, `ISSUE_EXPORT_MAX_ROWS` | Web (Owner console) | Optional "Lapor masalah" limits per staff member (defaults 3 per minute and 10 per hour, RL-ISSUE) and the issue export row cap (default 1000, at most 10000) (T-68) |
@@ -172,13 +172,24 @@ Owners: T-70 for session and link secrets, T-48 and T-65 for the rings. Test:
 start each process with each required variable removed and assert a non-zero exit
 that names that variable.
 
-Current build (checked 2026-11-16): **not met in full.** No start-up check rejects
-a placeholder, short or reused value of `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`
-or `INTEGRATION_TOKEN_KEY` (Better Auth itself, 1.7.7 and again in 1.7.30, refuses a missing secret in
-production when an auth instance is first created and only warns about a short or
-low-entropy one), and the worker starts without `INTEGRATION_TOKEN_KEY` (T-84
-note). `ACCOUNT_SEARCH_FINGERPRINT_KEY` still falls back to `BETTER_AUTH_SECRET`
-(`packages/db/src/ops/accounts-governance.ts`).
+Current build (T-131, D-61, 2026-12-16): **met for the web server and the worker.**
+`assertProductionSecrets` (`packages/db/src/platform/boot-secrets.ts`) runs before either process
+serves or claims anything (`apps/web/src/instrumentation.ts`, `packages/db/src/worker.ts`). It throws
+one error that names every problem, never a value.
+- Required for the web server: `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`,
+  `ACCOUNT_SEARCH_FINGERPRINT_KEY`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_SHIPPING_CREDENTIALS`,
+  `KEYRING_PAYMENT_CREDENTIALS`.
+- Required for the worker: the same without `BETTER_AUTH_SECRET` and `ACCOUNT_SEARCH_FINGERPRINT_KEY`.
+- The migrate process reads no application secret.
+- Every secret that is set, required or not, is checked:
+  - text secrets need at least 32 characters;
+  - keys and rings go through the validators their features use;
+  - no two variables may hold the same secret, whether written as text, hex or base64.
+- Outside the loopback harness, a value that carries a marker word of the committed development, test
+  and CI values is refused: `placeholder`, `not-a-secret`, `change-me`, `example`, or `dev-only`,
+  `test-only`, `e2e-only`, `ci-only`.
+- `ACCOUNT_SEARCH_FINGERPRINT_KEY` no longer falls back to `BETTER_AUTH_SECRET`.
+- Not covered: a placeholder without a marker word, and entropy (only the length is checked).
 What does fail closed: the worker does not start without a valid mail
 configuration (production needs `MAIL_PROVIDER` and `MAIL_FROM`;
 `packages/db/src/worker.ts`, T-73) or without `ORDER_LINK_SECRET`, which no longer

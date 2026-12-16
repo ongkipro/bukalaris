@@ -954,3 +954,34 @@ Ceiling:
 - A double submit of the enrolment code can end the session the browser keeps: each request deletes the other's new session. The user then signs in again.
 
 Revisit when: Better Auth adds an attempt limit for codes on a signed-in session, a step-up flow moves to the HTTP routes, or the server actions' code checks should share this budget (count them in the same hook).
+
+## D-61 — Production boot guard for secrets: required per process, one secret per purpose, no placeholders outside loopback (2026-12-16, SEC-22, T-131, engineering decision)
+
+Decision:
+- `assertProductionSecrets(role)` (`packages/db/src/platform/boot-secrets.ts`) runs when a production web server or worker starts. It throws one error that names every problem and never a value.
+- **Required per process.** These are the secrets the core paths cannot serve without.
+  - Web: `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`, `ACCOUNT_SEARCH_FINGERPRINT_KEY`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`.
+  - Worker: the same without `BETTER_AUTH_SECRET` and `ACCOUNT_SEARCH_FINGERPRINT_KEY`.
+  - Optional features still fail closed at use when their secret is absent:
+    - `INTEGRATION_TOKEN_KEY` (ad server tokens);
+    - `KEYRING_CHECKOUT_RESUME` (resume links);
+    - `KEYRING_TAX_IDENTITY` and `IDENTITY_FINGERPRINT_KEY` (the dormant tax identity);
+    - `AUTH_SECRET_<SURFACE>`, which is derived from `BETTER_AUTH_SECRET` when unset.
+- **Every secret that is set is checked.**
+  - Text secrets need at least 32 characters.
+  - Keys and rings go through the validators their features use (`tokenKey`, `buyerFingerprintKeyring`, `credentialKeyring`, `resumeKeyring`, `taxKeyring`, `fingerprintKey`), with those validators' own purpose rules.
+- **One secret, one purpose.** No two variables may hold the same secret. Each value is compared as text and, when it reads as 32 bytes of hex or base64, as those bytes; ring entries are compared by their keys.
+- **Placeholders.** Outside the loopback harness, a value that carries a marker word of the committed development, test and CI values is refused: `placeholder`, `not-a-secret`, `change-me`, `example`, or `dev-only`, `test-only`, `e2e-only`, `ci-only`. The harness is the one local mail already uses: every surface origin on a loopback host.
+- `ACCOUNT_SEARCH_FINGERPRINT_KEY` no longer falls back to `BETTER_AUTH_SECRET`. Outside production, without the key, the audit row records `unkeyed`.
+
+Why:
+- SEC-22 asks production processes to fail closed at start.
+- Before T-131 only the presence of `ORDER_LINK_SECRET` and the length of `BETTER_AUTH_SECRET` were checked at start. Every other secret failed at its first use, and the account-search key silently reused the auth secret.
+
+Ceiling:
+- Placeholders are found by marker words: a placeholder without one passes. `.env.example` was not changed here; its values should carry a marker word.
+- The length is checked, not the entropy: a 32-character text with little entropy passes.
+- The loopback exemption trusts the configured origins. A deployment whose origins are all loopback serves no public host.
+- Rotation and the `integration_tokens` key ring remain open (SEC-22).
+
+Revisit when: the `integration_tokens` ring lands, a new secret is introduced (add it to the lists in `boot-secrets.ts`), or an optional feature becomes a core path.
