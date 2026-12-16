@@ -2579,3 +2579,11 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - The four T-141 tests three times in a row: 4/4 each.
   - The six mutations.
 - **Open.** The third finding is pre-existing and is now T-142. The booking job writes the provider's status and error text without `applyTracking`'s lock-check-scrub step, so a redaction with an override during a booking can be followed by provider text.
+
+## Batch 4 verification (task/batch-2026-12-16-4, 2026-12-17)
+
+- **Branch.** The batch's eight commits were replayed onto `ae0fc0e`, main's squash commit of batch 3. It has the same tree as the batch-3 tip they were made on. Authors and dates are kept, and there are no co-author lines.
+- **Checks on the tip (`016b415`).** `pnpm ops:check`, `migrations:check`, `map:check`, `lint` and `typecheck`: exit 0.
+- **Full `@bukalaris/db` suite.** 103 files, 1867/1867 (1620 s).
+- **Build and e2e, desktop.** `pnpm build` exit 0. The specs `t107`, `notify`, `t52`, `t49`, `privacy`, `t45`, `ui-shell`, `ui-public` and `t25-images`: 36 passed (1.9 min). The worker's "database does not exist" lines come from it starting before the e2e database exists.
+- **Rendered evidence.** The T-107 spec renders the seller refund form's mail note for an order whose buyer left an e-mail, and no note for the test order. The builder looked at the screenshot; there is no independent visual verdict.
