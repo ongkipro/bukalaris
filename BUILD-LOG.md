@@ -1736,3 +1736,21 @@ Left unchanged:
   - Pre-existing, the same in 1.7.7, recorded as T-128 and T-129:
     - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
     - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
+
+## T-86 documentation reconciliation (task/t86-doc-reconciliation, 2026-12-16)
+
+Documentation only; no code. Part of T-86 that needs no owner decision. Nothing was marked Accepted; "Proposed" statuses stay (README: Proposed = not accepted by the owner, even when code exists).
+
+Changed lines and evidence:
+- `docs/adr/ADR-0007-hybrid-mengantar-shipping-accounts.md` line 3: added the historical-filename note (title is Partner provisioning; file keeps the interim "hybrid" name). The supersession (decisions 1, 2, 4, 5, 6 by ADR-0013) already matched D-27 and ADR-0013 line 7.
+- `docs/adr/ADR-0009-platform-owned-affiliate-programme.md` line 3: superseded parts now also name the platform-approval gate and keep click capture, as ADR-0015 line 7 and D-29 state.
+- `docs/adr/ADR-0008-platform-architecture-and-routing.md` line 3: "affiliate routes not implemented" was stale. Affiliate portal exists: `apps/web/src/app/(affiliate-portal)/affiliate/{login,apply,(portal)/links,(portal)/profile}/page.tsx`, referral click `apps/web/src/app/(public-services)/r/[token]/route.ts`. Buyer portal is only `(buyer)/buyer/members/.gitkeep`; no update-log route (`find`/`rg`), so those stay "not implemented".
+- `docs/adr/ADR-0006-*.md`: no change; status already matches D-27 (decision 1 and seller-ledger parts superseded by ADR-0013).
+- `docs/03-TECHNICAL-DESIGN.md` line 57: landing-page builder "planned" -> built locally for human authors: `apps/web/src/app/(seller)/seller/landing-pages/`, `packages/db/src/storefront/landing.ts`; MCP (PR-9) still planned.
+- `docs/12-SECURITY-ARCHITECTURE.md` line 229: "nothing here is built" was false. Now names SEC-20 as built (`(public-services)/r/[token]/route.ts` with GET and HEAD handlers, `classifyClickRequest` in `packages/db/src/affiliate/code.ts`) and points to the per-section "Implemented locally" lines of SEC-22 and SEC-26 to SEC-29.
+- `docs/14-SLA-DISASTER-RECOVERY.md` line 6: "planned Affiliate ... surfaces" -> Affiliate portal built (same paths as ADR-0008); Buyer and Update Log stay planned.
+- `docs/TASKS.md` T-86: dated follow-up line; status unchanged (open).
+
+Left for the owner / other work: ADR-0001..0003, API-1/API-2, Proposed statuses and UX statuses (row O12); doc 04 ARCH-5 Planned rows (open PR #67 edits that table) and the T-4 OpenAPI order/payment/shipment parity slice.
+
+Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s map:check` ok (120 route files, 143 rows); `git diff --check` clean.

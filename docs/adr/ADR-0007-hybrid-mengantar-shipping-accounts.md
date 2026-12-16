@@ -1,6 +1,6 @@
 ## ADR-0007: Platform-managed Mengantar Partner seller provisioning, shipping discounts, and cashback ledger
 
-- **Status:** **Partly superseded 2026-11-14 by [ADR-0013](ADR-0013-seller-owned-shipping-and-payment-accounts.md) (D-27):** decisions 1, 2, 4, 5 and 6; sellers connect their own Mengantar key. Accepted (owner, 2026-10-28, DECISIONS D-20; accepted as a decision, not implementation evidence)
+- **Status:** **Partly superseded 2026-11-14 by [ADR-0013](ADR-0013-seller-owned-shipping-and-payment-accounts.md) (D-27):** decisions 1, 2, 4, 5 and 6; sellers connect their own Mengantar key. Accepted (owner, 2026-10-28, DECISIONS D-20; accepted as a decision, not implementation evidence). Historical filename: the file is still named `hybrid-mengantar-shipping-accounts` after the interim hybrid draft; the content is the Platform-managed Partner provisioning decision below, and the filename is kept so existing links stay valid
 - **Date:** 2026-10-27
 - **Revised:** 2026-10-27 (supersedes the interim hybrid/`own_key`/two-systems draft: all shipping is 100% Bukalaris-managed; Bukalaris generates a new Partner-managed Mengantar account for every store, including sellers who previously had an external Mengantar account, so shipping management, shipping discounts, margin, and shipping cashback stay in Bukalaris's hands)
 - **Author:** Architecture + finance planning

@@ -54,8 +54,7 @@
 - Status: Proposed
 - Owner: Bukalaris product owner
 - Decision: Seller CMS creates draft/published content. A section-based,
-  independently styled landing-page builder is planned after Phase 1 with MCP support
-  (PR-9). Landing pages render within the host-resolved storefront and use its
+  independently styled landing-page builder is built locally for human authors (Seller Admin `apps/web/src/app/(seller)/seller/landing-pages/**`, `packages/db/src/storefront/landing.ts`); MCP support (PR-9) is still planned. Landing pages render within the host-resolved storefront and use its
   existing catalog, cart, and checkout; the builder cannot modify checkout
   logic, payment, shipping, or server-derived pricing.
 - Proposal: The Seller CMS and MCP adapter use the same content validation and

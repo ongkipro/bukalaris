@@ -226,7 +226,7 @@ orchestrator. Observed facts only; each finding has a remediation task.
 
 Controls added by the 2026-10-27 documentation audit for the Owner console,
 buyer identity, affiliate programme, public intake and key management. All are
-Proposed requirements; nothing here is built.
+Proposed requirements. Built locally (not accepted, not deployed): SEC-20 referral click endpoint (`apps/web/src/app/(public-services)/r/[token]/route.ts`, `classifyClickRequest` in `packages/db/src/affiliate/code.ts`), SEC-22 keyrings (see its status line) and SEC-26 to SEC-29 as their own status lines say; the rest is not built.
 
 ### SEC-20 — Referral click endpoint
 
