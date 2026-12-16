@@ -27,8 +27,9 @@ export function mediaWidths(width: number): number[] {
   return [...MEDIA_WIDTHS.filter((w) => w < top), top];
 }
 
-type MediaRef = { storeId: number; id: number; width: number };
-const variantKey = (m: MediaRef, w: number, ext: "webp" | "jpg") => `${m.storeId}/${m.id}-${w}.${ext}`;
+/** A stored image: a product image (`id` = media row) or, with `logo`, a store logo (`id` = `store.logo_version`, T-136). */
+type MediaRef = { storeId: number; id: number; width: number; logo?: boolean };
+const variantKey = (m: MediaRef, w: number, ext: "webp" | "jpg") => `${m.storeId}/${m.logo ? "logo-" : ""}${m.id}-${w}.${ext}`;
 
 /** Every stored file of one image (the JPEG last: it is written last at upload). */
 export const mediaFileKeys = (m: MediaRef): string[] => [...mediaWidths(m.width).map((w) => variantKey(m, w, "webp")), variantKey(m, Math.min(m.width, TOP), "jpg")];
@@ -128,5 +129,5 @@ export function renderVariants(bytes: Uint8Array, storeId: number): Promise<Rend
 }
 
 /** Stored keys of a rendered upload, aligned with `mediaFileKeys` of its row. */
-export const renderedKeys = (m: { storeId: number; id: number }, out: RenderedImage) =>
+export const renderedKeys = (m: { storeId: number; id: number; logo?: boolean }, out: RenderedImage) =>
   out.files.map((f) => ({ key: variantKey({ ...m, width: out.width }, f.width, f.ext), bytes: f.bytes }));

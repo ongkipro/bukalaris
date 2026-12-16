@@ -2,6 +2,7 @@
 // D-55: WCAG 2.x contrast of the admin token pairs in apps/web/src/app/globals.css, for Seller Admin and the Owner console.
 // D-57: the public Bukalaris pages (`.brand-ui`) share the Seller Admin block, so its ratios hold for them too.
 // D-65: the buyer surfaces (storefront, checkout, order status: `:root, .storefront-tokens`), on white, the checkout canvas and --muted.
+// T-136 (D-69): each store accent (`[data-store-accent="…"]`) over the buyer tokens.
 // Text pairs need 4.5:1, control boundaries, focus and location markers 3:1. Exit 1 when a pair fails.
 // Usage: node scripts/token-contrast.mjs
 import { readFileSync } from "node:fs";
@@ -71,8 +72,19 @@ const BUYER_PAIRS = [
   ["destructive", "danger-tint", 4.5, "error text on its 10 % tint (bg-destructive/10)"],
 ];
 
+// The action label on the action and on its hover colour, the radio and checkbox fill (`accent-color`) and the focus outline.
+const ACCENT_PAIRS = [
+  ["primary-foreground", "primary", 4.5, "action label"],
+  ["primary-foreground", "primary-hover", 4.5, "action label on hover"],
+  ["primary", "background", 3, "radio and checkbox fill on surface"],
+  ["ring", "background", 3, "focus outline on surface"],
+  ["ring", "muted", 3, "focus outline on --muted"],
+];
+const ACCENTS = ["teal", "emerald", "amber", "rose", "indigo"]; // `ink` is the buyer block itself
+const accentSets = ACCENTS.map((a) => [`Store accent ${a} (T-136, D-69)`, { ...buyer, ...block(`[data-store-accent="${a}"]`) }, ACCENT_PAIRS]);
+
 let failed = 0;
-for (const [name, tokens, pairs] of [["Seller Admin and public pages (D-57)", seller, PAIRS], ["Owner console", platform, PAIRS], ["Buyer surfaces: storefront, checkout, order status (D-65)", buyer, BUYER_PAIRS]]) {
+for (const [name, tokens, pairs] of [["Seller Admin and public pages (D-57)", seller, PAIRS], ["Owner console", platform, PAIRS], ["Buyer surfaces: storefront, checkout, order status (D-65)", buyer, BUYER_PAIRS], ...accentSets]) {
   console.log(`\n${name}`);
   for (const [fg, bg, min, what] of pairs) {
     const r = ratio(tokens[fg], tokens[bg]);

@@ -1188,7 +1188,7 @@ Why:
 - **Doc 11.** Buyer screens show the payment channel by its own name.
 
 Ceiling:
-- Seller brand tokens are not built: the logo and the colours within contrast limits that UI-1 gives the seller. The storefront still has no colour of the seller's. Landing pages already offer a curated accent palette (`lp.css`); reusing it for the storefront is T-136.
+- Seller brand tokens are not built: the logo and the colours within contrast limits that UI-1 gives the seller. The storefront still has no colour of the seller's. Landing pages already offer a curated accent palette (`lp.css`); reusing it for the storefront is T-136. Built 2026-12-17 (D-69).
 - The composition of the storefront pages (home, product, cart) is unchanged apart from these tokens.
 - The order-status page links back to no store (T-36).
 - The landing-page accent focus (`lp.css`) was not measured here.
@@ -1255,6 +1255,40 @@ Decision:
 Sources: nextjs.org/docs/app/api-reference/config/eslint; eslint.org/docs/latest/use/migrate-to-10.0.0; devblogs.microsoft.com/typescript/announcing-typescript-7-0/; the postgres.js v4.0.0 and v4.2.0 release notes and the 4.1.1 README; the npm registry's dist-tags on 2026-12-16.
 
 Revisit when: TypeScript 7.1 is the latest release, the three plugins list ESLint 10, the runtime moves past Node 24, or a task takes on the postgres.js 4 audit.
+
+## D-69 — Seller brand tokens: the landing palette as the store accent and a logo rendered like a product image; checkout keeps the neutral tokens (2026-12-17, UI-1, UI-8, UI-10, T-136, engineering decision)
+
+Decision:
+1. **One palette.** `ACCENTS` (`schema.ts`) is the landing pages' palette: `ink` (the default, the neutral look of D-65), teal, emerald, amber, rose and indigo. `store.accent` holds one of them (`store_accent_chk`), and `LP_ACCENTS` is the same list. The seller picks it in Settings, next to the theme. Each option is drawn as the store's own button in that accent with the buyer tokens, so the unsaved choice is previewed without a script.
+2. **Where it shows.** The storefront shell sets `data-store-accent` (none for `ink`). The accent restyles:
+   - the primary action (`--primary`, `--primary-foreground`) and its hover. An accent store takes its measured `--primary-hover`, because the default lighter mix (`hover:bg-primary/80`) drops every accent's label below 4.5:1;
+   - the focus outline (`--ring`), and the fill of radios and checkboxes;
+   - link underlines. Link text stays ink, so no accent can make a link unreadable.
+
+   Checkout, its confirmation and the order-status page never carry the attribute (UI-10): they keep the D-65 tokens.
+3. **Measured.** The accents are the landing colours (`lp.css`) in sRGB hex, in `globals.css`. `node scripts/token-contrast.mjs` measures each one:
+   - the label on the action and on its hover colour, at 4.5:1;
+   - the fill and the focus outline on white and on `--muted`, at 3:1.
+
+   The lowest results are rose's label (4.74:1) and amber's outline on `--muted` (3.44:1). Amber is the light one: it has a dark label and a hover that lightens it.
+4. **Logo.** An upload is sniffed, bounded and rendered like a product image (SEC-8, D-54): WebP at the stored widths plus one JPEG. The upload itself is not kept, and SVG is never accepted.
+   - The files live under `<storeId>/logo-<version>-<w>`.
+   - `store.logo_version` only grows. It is taken under the store row (`FOR UPDATE`), so two uploads never write the same files, and a removal keeps it.
+   - The previous logo's files are removed after the commit, so a failed upload keeps the logo buyers see.
+5. **Serving.**
+   - `GET /s/<store>/logo/<version>` (HTTP-36) serves only the store's current version, immutable and sandboxed like a product image. A replaced or removed logo answers 404.
+   - The seller host serves no storefront path, so Seller Admin reads its own logo through `GET /seller/settings/logo/<version>` (HTTP-37, membership, no cache).
+6. **Drawing.** The logo stands for the name in the storefront header and in the buyer frame (checkout, confirmation, order status), with the name as its text alternative.
+   - Size: 32 px high on a phone and 40 px from 40rem, at most 160 or 240 px wide.
+   - The footer keeps the name.
+   - The hosted checkout host (PR-16) serves no storefront, so its frame keeps the name.
+
+Ceilings:
+- The theme preview (SC-35) draws the saved accent. Only the per-option buttons in Settings show an unsaved one.
+- A logo is one image for every background. The shell is white, so a light logo on a transparent background can be faint; there is no dark variant.
+- The composition and type of the storefront are unchanged; only these tokens are new.
+
+Revisit when: a seller asks for a colour outside the palette (it must pass the same pairs), the storefront gets a dark theme, or a logo is needed in mails or feeds.
 
 ## D-70 — The courier's answer to a blocked booking attempt settles the block (2026-12-17, ADR-0006 decision 7, ADR-0013 decision 30, T-144 review, engineering decision)
 

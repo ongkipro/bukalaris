@@ -2658,3 +2658,39 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
     - the nine files that drive a booking, a tracking read or a redaction: 150/150 in 223.1 s;
     - six mutations (NOCLAIM, PRECALLUNCONDITIONAL, LOSTLEASEUNCONDITIONAL, NOBLOCKREPLACE, ANYBLOCKREPLACE, UNCERTAINDEFINITE), each failing named tests, then restored.
   - Two earlier runs failed on test setup: no debit was reserved at the fake re-quote, and the finding 4 test's booked row lacked `paid`. Both were fixed in the tests.
+
+## T-136: seller brand tokens: a measured accent from the landing palette and a store logo (UI-1, D-69; task/t136-store-brand, 2026-12-17)
+
+- **Code.**
+  - `ACCENTS` and the store columns, migration 0041.
+  - The settings and logo services (`storefront/content.ts`).
+  - Logo keys in `media-variants.ts` and `lib/media.ts`.
+  - Two logo routes: HTTP-36, public, and HTTP-37, Seller Admin.
+  - The proxy's anchored `IMAGE_ROUTE`.
+  - The shell, the preview and the buyer frame draw the logo.
+  - The accent tokens in `globals.css`.
+  - Five pairs per accent in `scripts/token-contrast.mjs`.
+- **Docs.**
+  - D-69.
+  - The T-136 entry, and the new T-143 (storefront paths on the seller host).
+  - The UI-8 status.
+  - The ARCH-5 rows SC-10, HTTP-36 and HTTP-37.
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint` exit 0; `node scripts/token-contrast.mjs` exit 0 (25 accent pairs pass; lowest: rose label 4.74:1, amber outline on `--muted` 3.44:1); `pnpm map:check` ok.
+  - `heavy-run --lock bukalaris-vitest`:
+    - `t136-store-brand`, `content`, `landing`, `t25-media-variants`, `rls-contract`, `rls` and `demo`: 7 files, 104/104 in 150.9 s;
+    - the race test, three times in a row: 1/1 each.
+  - `heavy-run --lock bukalaris-env`, after `pnpm build` (exit 0), at 320 and 1440 px:
+    - First run: `t10-theme-preview`, `content`, `ui`, `ui-shell`, `ui-public`, `t25-images`, `security-headers`, `landing`, `t116` and `theme-mobile`: 69 passed, 1 skipped. The new spec failed at both widths because of its own seed: the product had no slug, so the spec opened a wrong URL. Fixed in the spec.
+    - After the anchored `IMAGE_ROUTE` and a rebuild: `t136-brand`, `t25-images` and `security-headers` 13 passed, 1 skipped. In the `host-mode` project, `host-mode-t136-logo` and `host-mode` passed 17/17.
+    - After the visual review fixes and a rebuild: `t136-brand` and `t10-theme-preview` 8/8; `host-mode-t136-logo` 1/1.
+  - Rendered evidence: settings, storefront home, product page, checkout, and checkout past the destination step, at 320 and 1440 px (`docs/evidence/m1/*-t136-*.png`, not committed). Viewed by the builder and reviewed independently:
+    - first verdict REVISE: "(bawaan)" overran its card at 320 px; the sample buttons read "Checkout" next to "checkout stays neutral"; "kepala toko" reads as "store manager"; the checkout captures showed no choices; the link underline had no assertion;
+    - all five fixed: the row wraps, the samples read "Beli", the help text says "bagian atas toko", a checkout capture past the destination step asserts ink radios, and the spec asserts the teal underline;
+    - re-check after the fixes: PASS (the same independent reviewer, 2026-12-17). Its one optional note, top-aligned option content when a neighbour's label wraps, was applied (`content-start`). It also noted an older checkout issue: with COD chosen, the disabled online method keeps a checked radio and a dark border (T-145).
+  - Migration 0041 on a populated copy of the dev database (`create database bukalaris_t136_pop template bukalaris`), 2026-12-17:
+    - 35 → 42 migrations (0035 to 0041 applied), migrate exit 0;
+    - the 6 stores got accent `ink`, version 0 and no logo size;
+    - both checks validated; the app role's store UPDATE grants are exactly `accent`, `description`, `logo_height`, `logo_version`, `logo_width`, `name`, `theme` and `whatsapp`;
+    - in a rolled-back transaction, 4 of 4 bad rows were refused (unknown accent, one size without the other, a zero width, a negative version) and a valid accent and logo were saved;
+    - the copy was dropped.

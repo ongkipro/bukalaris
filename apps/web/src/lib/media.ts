@@ -1,19 +1,20 @@
 import "server-only";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import { mediaWidths } from "@bukalaris/db";
+import { mediaWidths, type StoreLogo } from "@bukalaris/db";
 
 /**
  * Local-disk media store. `MEDIA_DIR` (default `./var/media`, git-ignored) must be a
  * persistent volume in Docker. Keys come from packages/db (`<storeId>/<id>-<width>.<ext>`
- * per stored width, D-54; `<storeId>/<id>.<ext>` for a pre-D-54 original), never from a request.
+ * per stored width, D-54; `<storeId>/<id>.<ext>` for a pre-D-54 original; `<storeId>/logo-<version>-<width>.<ext>`
+ * for a store logo, T-136), never from a request.
  */
 // lazy: single-host disk store; upgrade path is an S3/R2 adapter with the same key.
 // turbopackIgnore: the directory is runtime configuration, not a build-time asset.
 const root = resolve(/*turbopackIgnore: true*/ process.env.MEDIA_DIR ?? "var/media");
 
 function pathOf(key: string): string {
-  if (!/^[0-9]+\/[0-9]+(-[0-9]{1,4})?\.(jpg|png|webp)$/.test(key)) throw new Error(`bad media key: ${key}`);
+  if (!/^[0-9]+\/(logo-)?[0-9]+(-[0-9]{1,4})?\.(jpg|png|webp)$/.test(key)) throw new Error(`bad media key: ${key}`);
   const p = join(/*turbopackIgnore: true*/ root, key);
   if (!isAbsolute(p) || !p.startsWith(root + sep)) throw new Error("media path escaped MEDIA_DIR");
   return p;
@@ -59,3 +60,32 @@ export const mediaUrl = (base: string, id: number) => `${base}/media/${id}`;
 
 /** `srcset` of an image URL: one WebP candidate per stored width (`mediaWidths`, D-54). */
 export const mediaSrcSet = (url: string, width: number) => mediaWidths(width).map((w) => `${url}?w=${w} ${w}w`).join(", ");
+
+/** T-136: the logo's URL carries its version, so a replaced logo is a new URL and the old one may stay cached as immutable. */
+export const logoUrl = (base: string, logo: StoreLogo) => `${base}/logo/${logo.version}`;
+
+/**
+ * Logo `<img>` attributes (D-69). The CSS draws a logo at most 40 CSS px high and 240 px wide (`LOGO_CLASS`); the intrinsic width and
+ * height keep its shape and reserve its space, and `sizes` names the drawn width, so the browser picks the smallest stored width
+ * that covers it at the screen's density.
+ */
+export type LogoImage = ReturnType<typeof logoImage>;
+export function logoImage(base: string, logo: StoreLogo) {
+  const src = logoUrl(base, logo);
+  const shown = Math.min(240, Math.max(1, Math.round((40 * logo.width) / logo.height)));
+  return { src, srcSet: mediaSrcSet(src, logo.width), sizes: `${shown}px`, width: logo.width, height: logo.height };
+}
+/** 32 px high on a phone, 40 px from 40rem, never wider than 160 or 240 px; a wider logo is scaled down inside that box. */
+export const LOGO_CLASS = "block h-8 w-auto max-w-[min(10rem,100%)] object-contain object-left sm:h-10 sm:max-w-[min(15rem,100%)]";
+
+/**
+ * T-136: write a logo's files. Its version is taken under the store row inside the transaction, so no other upload writes the same
+ * keys; a file left by an attempt whose transaction rolled back (same version) is replaced rather than refused.
+ */
+export async function writeLogo(files: { key: string; bytes: Uint8Array }[], written: string[]): Promise<void> {
+  for (const file of files) {
+    written.push(file.key); // before the write: a half-written file is removed too (unlinkMedia ignores ENOENT)
+    await unlinkMedia(file.key);
+    await writeMedia(file.key, file.bytes);
+  }
+}

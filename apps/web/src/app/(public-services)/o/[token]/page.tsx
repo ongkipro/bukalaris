@@ -9,7 +9,7 @@ import { rupiah, tanggalIso } from "@/lib/format";
 import { CopyButton } from "@/components/copy-button";
 import { QrisCode } from "@/components/qris-code";
 import { BUYER_REFUND_METHOD_LABEL, BUYER_STATUS_LABEL, buyerBankTransfer, buyerOrderMoneyForLink, buyerOrderPayment, db, getOrderForLink, getRefundForLink, getShipmentForLink, providerStatusLabel, resolveBuyerOrder, resolveOrderDigitalGrants, SHIPMENT_STATUS_LABEL, shipmentTimeline } from "@bukalaris/db";
-import { clientIp, servesStore } from "@/lib/storefront";
+import { buyerLogo, clientIp, servesStore } from "@/lib/storefront";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -71,7 +71,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
   const p = pay?.payment?.sellerAccount ? pay.payment : null;
   const paySaved = typeof saved === "string" && saved in paymentSavedText ? saved : undefined;
   return (
-    <BuyerFrame storeName={o.storeName} narrow>
+    <BuyerFrame storeName={o.storeName} logo={await buyerLogo(o.storeSlug)} narrow>
     <section className="grid gap-4 rounded-xl border bg-background p-6" aria-labelledby="status-heading">
       <h1 id="status-heading" className="text-2xl font-semibold tracking-tight">
         Pesanan <span className="font-mono" data-testid="order-id">#{o.id}</span>

@@ -5,7 +5,7 @@ import { Pixels } from "@/components/pixels/pixels";
 import { SignalEvent } from "@/components/pixels/runtime";
 import { rupiah } from "@/lib/format";
 import { browserMatch, signalsFor } from "@/lib/signals";
-import { hostStoreScope, ORDER_COOKIE, servesStore } from "@/lib/storefront";
+import { buyerLogo, hostStoreScope, ORDER_COOKIE, servesStore } from "@/lib/storefront";
 import { Notice } from "@/components/notice";
 import { cartCsrfToken } from "@/lib/auth-csrf";
 import { buyerBankTransfer, channelReturnTarget, db, getBuyerOrder, purchaseEventId, signOrderLink, storefrontScope } from "@bukalaris/db";
@@ -53,7 +53,7 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
   // T-113: a bank-transfer order shows the seller's accounts and the exact total; the proof upload lives on the signed order-status page.
   const bank = o.paymentMethod === "bank_transfer" ? await buyerBankTransfer(db(), { storeId: o.storeId, orderId: o.id }) : null;
   return (
-    <BuyerFrame storeName={o.storeName} home={back} narrow>
+    <BuyerFrame storeName={o.storeName} home={back} logo={await buyerLogo(o.storeSlug)} narrow>
     <section className="grid gap-4 rounded-xl border bg-background p-6" aria-labelledby="done" data-purchase-event={o.paymentMethod === "cod" && signals ? purchaseEventId(o.id) : undefined}>
       <Pixels storeId={o.storeId} match={match} />
       {signals && o.paymentMethod === "cod" && (

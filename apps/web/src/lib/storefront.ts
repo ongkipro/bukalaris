@@ -1,10 +1,11 @@
 import "server-only";
-import { cartStore, channelReturnTarget, db, resolveClientIp, storefrontScope, type StorefrontScope } from "@bukalaris/db";
+import { cartStore, channelReturnTarget, db, getStorefrontStore, resolveClientIp, storefrontScope, type StorefrontScope } from "@bukalaris/db";
 import { hostRootsFromEnv, resolveHostSurface, surfaceCookieNames } from "@bukalaris/db/host";
 import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { HOST_STORE_HEADER } from "./host-header";
+import { logoImage, type LogoImage } from "./media";
 
 /** One cart cookie per store, so carts in different stores (path mode) never replace each other. `__Host-bl_cart_<storeId>` in production (DOM-6). */
 export const cartCookie = (storeId: number) => surfaceCookieNames().storeCart(storeId);
@@ -61,6 +62,20 @@ export const checkoutCart = cache(async (requested: unknown): Promise<{ scope: S
   if (cartId && checkoutHost && !channel) cartId = undefined;
   return { scope, cartId, home: channel ?? (own ? "/" : checkoutHost ? undefined : `/s/${encodeURIComponent(scope.storeSlug)}`) };
 });
+
+/**
+ * T-136 (D-69): the store's logo for the buyer frame (checkout, its confirmation, the order-status page), at a URL this host serves:
+ * a store host serves its storefront at the root, the one-host path mode under `/s/<slug>`. The hosted checkout host (PR-16) serves no
+ * storefront, so there the frame keeps the name. A store that is not active shows its name too (`storefrontScope` is active stores only).
+ */
+export async function buyerLogo(slug: string): Promise<LogoImage | undefined> {
+  const own = await hostStoreScope();
+  if (own === undefined && resolveHostSurface((await headers()).get("host"), hostRootsFromEnv()).kind === "checkout") return undefined;
+  const scope = own ?? (await storefrontScope(db(), slug));
+  if (!scope || scope.storeSlug !== slug) return undefined;
+  const { logo } = await getStorefrontStore(scope);
+  return logo ? logoImage(own ? "" : `/s/${encodeURIComponent(slug)}`, logo) : undefined;
+}
 
 /**
  * Client IP for abuse counters (T-30): ONE trusted header chosen by the hosting topology (`CLIENT_IP_HEADER`, D-23): the last `x-forwarded-for` hop (default),

@@ -2398,11 +2398,71 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Visual acceptance: UNVERIFIED until the owner looks at the evidence (the builder's own critique is not a verdict).
 
 ### T-136 — Storefront seller brand tokens: an accent from the landing-page palette, and a logo (UI-1)
-- Status: Open (2026-12-16; from D-65).
+- Status: Done 2026-12-17 on `task/t136-store-brand` (D-69).
 - Primary requirement: UI-1 ("a seller controls approved store identity tokens: logo, name, colors within contrast-safe constraints"), UI-8 (seller brand row).
 - Finding: the storefront shows the store's name only, in neutral ink; landing pages already let the seller pick a curated accent (`lp.css`: teal, emerald, amber, rose, indigo). There is no store logo.
 - Proposal: a store-level accent from the same curated palette (measured, so no seller colour can fail contrast) applied to the storefront's primary action, links and focus; a logo upload on the store's media with the name as its text alternative. Checkout keeps the neutral platform layout and shows the name or logo only (UI-10).
 - Needs: a migration (store accent and logo columns), the seller settings form with a preview (D-56), the storefront shell, e2e at 320 and 1440 px, measured pairs in `scripts/token-contrast.mjs`.
+- Outcome (D-69):
+  - **Data.** Migration 0041 adds `store.accent` (`store_accent_chk`: the `ACCENTS` palette, default `ink`) and `logo_version`, `logo_width` and `logo_height` (`store_logo_chk`), and grants the app role UPDATE on those four columns only.
+    - The migration sets a 5 s lock timeout.
+    - `LP_ACCENTS` is now `ACCENTS`, so a landing page and its store offer one palette.
+  - **Services** (`storefront/content.ts`):
+    - `updateStoreSettings` saves the accent;
+    - `setStoreLogo` renders an upload like a product image, takes the next version under the store row, writes the files in its transaction and returns the previous files;
+    - `removeStoreLogo` clears the logo and keeps the version;
+    - `getStoreSettings` and `getStorefrontStore` return the accent and the logo.
+  - **Settings (SC-10).**
+    - A "Warna aksen toko" choice: each option shows the store's own button in that accent.
+    - A "Logo toko" section: upload, replace and remove, owner only.
+    - The logo is shown through `GET /seller/settings/logo/<version>` (HTTP-37).
+  - **Storefront.**
+    - The shell carries `data-store-accent`, which sets the primary action, its measured hover, the focus outline, the radio and checkbox fill and the link underlines.
+    - The header draws the logo, with the name as its text.
+    - `GET /s/<store>/logo/<version>` (HTTP-36) serves the current version only.
+    - The proxy's `IMAGE_ROUTE` now names the image routes exactly: the store host, `/s/<slug>` and the two Seller Admin routes. They keep their own sandboxing CSP, and no other path that merely ends in `/media/<n>` or `/logo/<n>` skips the page CSP.
+  - **Buyer frame.** Checkout, its confirmation and the order-status page draw the logo but no accent (UI-10). On the hosted checkout host the frame keeps the name.
+  - **Contrast.** `scripts/token-contrast.mjs` measures five pairs per accent, 25 in all; every pair passes.
+  - **Found on the way:** the seller host serves no storefront path, so "Lihat toko", the store address in Settings and the theme preview's product images break on split hosts. Recorded as T-143.
+- Tests:
+  - `packages/db/test/t136-store-brand.test.ts`, five tests:
+    - the owner's accent: staff refused, an unknown accent refused by the service and by `store_accent_chk`, one palette with landing pages;
+    - a token block per accent in `globals.css`;
+    - the logo lifecycle: keys, the widths the route serves, replacement, removal, the audit trail and `store_logo_chk`;
+    - owner only, non-images refused, and a failed write keeping the logo;
+    - "a second upload waits for the first to commit and takes the next version".
+  - `test/content.test.ts`: the storefront profile now includes the accent and the logo.
+  - `apps/web/e2e/t136-brand.spec.ts`, at 320 and 1440 px: Settings → teal and a logo; the storefront shell, focus outline, primary action and its hover; checkout with the logo in neutral tokens; the logo route's 404s; removal.
+  - `apps/web/e2e/host-mode-t136-logo.spec.ts`, on split hosts as in production:
+    - an upload on the seller host, whose logo is served by HTTP-37, while `/s/<slug>/logo/1` answers 404 there;
+    - the store host's header logo through HTTP-36;
+    - both image responses carry the image CSP, and a page on the same host keeps the nonce CSP.
+- Mutations: Five, each failing named T-136 tests and then restored:
+  - NOCAP (`setStoreLogo` without `requireCap`): "only the owner changes the logo; …" fails, because a staff upload resolved instead of being refused.
+  - NOLOCK (the version read without `FOR UPDATE`): "a second upload waits for the first …" fails, because the second upload did not wait.
+  - NOSTALE (no previous files handed back): the lifecycle test and the race test fail, each with an empty stale list.
+  - RESET (a removal resets the version): the lifecycle test fails, because the next upload took version 1 instead of 3 and would reuse its keys.
+  - ANYACCENT (the service takes any accent string): the accent test fails, because the refusal came from the database check and not from the service.
+- Runs:
+  - `pnpm typecheck` and `pnpm lint` exit 0; `node scripts/token-contrast.mjs` exit 0 (25 accent pairs pass; lowest: rose label 4.74:1, amber outline on `--muted` 3.44:1); `pnpm map:check` ok.
+  - `heavy-run --lock bukalaris-vitest`:
+    - `t136-store-brand`, `content`, `landing`, `t25-media-variants`, `rls-contract`, `rls` and `demo`: 7 files, 104/104 in 150.9 s;
+    - the race test, three times in a row: 1/1 each.
+  - `heavy-run --lock bukalaris-env`, after `pnpm build` (exit 0), at 320 and 1440 px:
+    - First run: `t10-theme-preview`, `content`, `ui`, `ui-shell`, `ui-public`, `t25-images`, `security-headers`, `landing`, `t116` and `theme-mobile`: 69 passed, 1 skipped. The new spec failed at both widths because of its own seed: the product had no slug, so the spec opened a wrong URL. Fixed in the spec.
+    - After the anchored `IMAGE_ROUTE` and a rebuild: `t136-brand`, `t25-images` and `security-headers` 13 passed, 1 skipped. In the `host-mode` project, `host-mode-t136-logo` and `host-mode` passed 17/17.
+    - After the visual review fixes and a rebuild: `t136-brand` and `t10-theme-preview` 8/8; `host-mode-t136-logo` 1/1.
+  - Rendered evidence: settings, storefront home, product page, checkout, and checkout past the destination step, at 320 and 1440 px (`docs/evidence/m1/*-t136-*.png`, not committed). Viewed by the builder and reviewed independently:
+    - first verdict REVISE: "(bawaan)" overran its card at 320 px; the sample buttons read "Checkout" next to "checkout stays neutral"; "kepala toko" reads as "store manager"; the checkout captures showed no choices; the link underline had no assertion;
+    - all five fixed: the row wraps, the samples read "Beli", the help text says "bagian atas toko", a checkout capture past the destination step asserts ink radios, and the spec asserts the teal underline;
+    - re-check after the fixes: PASS (the same independent reviewer, 2026-12-17). Its one optional note, top-aligned option content when a neighbour's label wraps, was applied (`content-start`). It also noted an older checkout issue: with COD chosen, the disabled online method keeps a checked radio and a dark border (T-145).
+  - Migration 0041 on a populated copy of the dev database (`create database bukalaris_t136_pop template bukalaris`), 2026-12-17:
+    - 35 → 42 migrations (0035 to 0041 applied), migrate exit 0;
+    - the 6 stores got accent `ink`, version 0 and no logo size;
+    - both checks validated; the app role's store UPDATE grants are exactly `accent`, `description`, `logo_height`, `logo_version`, `logo_width`, `name`, `theme` and `whatsapp`;
+    - in a rolled-back transaction, 4 of 4 bad rows were refused (unknown accent, one size without the other, a zero width, a negative version) and a valid accent and logo were saved;
+    - the copy was dropped.
+- Independent review: a separate agent reviews this change; its findings and their fixes are recorded with the follow-up commit.
 
 ### T-137 — Buyer mails state the COD fee of an own-account COD order (C-P9, docs audit P5)
 - Status: Done 2026-12-16 on `task/p5-buyer-mail-money`.
@@ -2645,6 +2705,16 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - Upper-case free text (for example `DITERIMA OLEH BUDI SANTOSO`) passes `PROVIDER_CODE_RE`, the rule the redaction and the tracking read share, and is kept as a code. Tightening it changes the shared rule in SQL and TypeScript; not done here.
     - With two workers, a booking error written after a concurrent tracking read booked the parcel overwrites the shipment's state: T-144.
 
+### T-143 — Seller Admin reaches the storefront by its public address on split hosts (DOM-5, T-136 finding)
+- Status: Open (found 2026-12-17).
+- Primary requirement: DOM-5 (exact-host dispatch, `docs/08-DOMAIN-ROUTING.md`).
+- Finding: the seller host (`app.<root>`) serves `/seller`, sign-in and a few shared paths, and answers 404 for any other path (`dispatchHostPath`, case `seller`). Seller Admin still reaches the storefront by its path, which only the one-host path mode serves:
+  - "Lihat toko" in the Seller Admin top bar (`(seller)/seller/layout.tsx`) and the store address in Settings link to `/s/<slug>`;
+  - the theme preview (SC-35) draws product images from `/s/<slug>/media/<id>`.
+
+  Local runs and the desktop and phone e2e projects use the one-host path mode, where these work. The T-136 logo already uses a Seller Admin route (HTTP-37).
+- Needs: the store's public address for a link (the store host on split hosts, `/s/<slug>` in path mode), the preview's product images through a Seller Admin route, and a host-mode e2e that opens both.
+
 ### T-144 — A booking write never overwrites a shipment a concurrent tracking read already moved on (T-142 review, older problem)
 - Status: Done 2026-12-17 on `task/t142-booking-redaction`.
 - Primary requirement: the T-39 booking flow (ADR-0006 decision 7, ADR-0013 decision 43: the tracking read is the single writer of parcel state).
@@ -2712,3 +2782,10 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - Two first runs failed on test setup, not on the code:
       - The test stores' courier re-quote equals the buyer's ongkir, so no debit was reserved and there was nothing to return. The block tests now use a COD order whose courier costs Rp 3.000 more.
       - The finding 4 test's own booked row lacked `paid`, which `shipment_resi_chk` requires.
+
+### T-145 — Checkout: an online method disabled under COD still looks selected (UI-10, found by the T-136 visual review)
+- Status: Open (found 2026-12-17).
+- Primary requirement: UI-10 (the buyer frame) and the checkout form's clarity (UI-9).
+- Finding: with "Bayar di tempat (COD)" chosen, the nested online methods are disabled, but the default one (for example "Virtual account BCA") keeps its checked radio and its dark selected border. A buyer can read it as chosen alongside COD. Seen in `desktop-t136-checkout-choices.png`.
+- Needs: a disabled method drawn without the selected state, without JavaScript (the form works without it), and the purchase e2e checking it at 320 and 1440 px.
+

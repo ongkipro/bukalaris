@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { accountStatusEvent, auditLog, collection, collectionProduct, media, membership, order, page, product, store, user, variant } from "../schema.ts";
+import { accountStatusEvent, ACCENTS, auditLog, collection, collectionProduct, media, membership, order, page, product, store, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, validClaimableLabel } from "../platform/host.ts";
 import { inStore } from "../platform/tenant.ts";
@@ -45,15 +45,25 @@ export const storeSettingsInput = z.strictObject({
   description: z.string().trim().max(2000).default(""),
   whatsapp: whatsapp.prefault(""),
   theme: z.enum(["responsive", "mobile"]).default("responsive"),
+  accent: z.enum(ACCENTS).default("ink"),
 });
+
+/** T-136 (D-69): a store's logo as the shell, the buyer frame and the logo route need it; null when the store has none. */
+export type StoreLogo = { version: number; width: number; height: number };
+const logoColumns = { version: store.logoVersion, width: store.logoWidth, height: store.logoHeight };
+const logoOf = (r: { version: number; width: number | null; height: number | null }): StoreLogo | null =>
+  r.width === null || r.height === null ? null : { version: r.version, width: r.width, height: r.height };
+/** The stored files of a logo, as `mediaFile` and `mediaFileKeys` take them (media-variants.ts). */
+export const logoRef = (storeId: number, logo: StoreLogo) => ({ storeId, id: logo.version, width: logo.width, logo: true });
 
 export async function getStoreSettings(scope: SellerScope) {
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
-      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme })
+      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme, accent: store.accent, ...logoColumns })
       .from(store)
       .where(eq(store.id, scope.storeId));
-    return row!;
+    const { version, width, height, ...settings } = row!;
+    return { ...settings, logo: logoOf({ version, width, height }) };
   });
 }
 
@@ -63,6 +73,45 @@ export async function updateStoreSettings(scope: SellerScope, raw: unknown): Pro
   await inStore(scope, async ({ exec: tx }) => {
     await tx.update(store).set(input).where(eq(store.id, scope.storeId));
     await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: `store.settings:${input.theme}` });
+  });
+}
+
+/**
+ * T-136 (D-69): replace the store's logo. The bytes are sniffed, bounded and rendered like a product image (SEC-8, D-54) before
+ * any lock. One transaction then takes the next version under the store row (so two uploads never share one), writes the files
+ * through `persist` and records them. Returns the new logo and the previous logo's files, which the caller removes after the commit.
+ */
+export async function setStoreLogo(
+  scope: SellerScope,
+  bytes: Uint8Array,
+  persist: (files: { key: string; bytes: Uint8Array }[]) => Promise<void> = async () => {},
+): Promise<{ logo: StoreLogo; stale: string[] }> {
+  requireCap(scope, "settings.manage");
+  const img = validateImage(bytes);
+  if (img.width * img.height > MEDIA_MAX_PIXELS) throw new DomainError("too_many_pixels", MEDIA_PIXELS_MESSAGE);
+  const out = await renderVariants(bytes, scope.storeId);
+  return inStore(scope, async ({ exec: tx }) => {
+    const [before] = await tx.select(logoColumns).from(store).where(eq(store.id, scope.storeId)).for("update");
+    const logo = { version: before!.version + 1, width: out.width, height: out.height };
+    await tx.update(store).set({ logoVersion: logo.version, logoWidth: logo.width, logoHeight: logo.height }).where(eq(store.id, scope.storeId));
+    await persist(renderedKeys({ storeId: scope.storeId, id: logo.version, logo: true }, out));
+    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: `store.logo:${logo.version}` });
+    const old = logoOf(before!);
+    return { logo, stale: old ? mediaFileKeys(logoRef(scope.storeId, old)) : [] };
+  });
+}
+
+/** T-136: remove the store's logo (the shell shows the name again). Returns its files, which the caller removes after the commit. */
+export async function removeStoreLogo(scope: SellerScope): Promise<string[]> {
+  requireCap(scope, "settings.manage");
+  return inStore(scope, async ({ exec: tx }) => {
+    const [before] = await tx.select(logoColumns).from(store).where(eq(store.id, scope.storeId)).for("update");
+    const old = logoOf(before!);
+    if (!old) return [];
+    // The version stays, so the next logo takes a new one and never a key whose file may still be cached.
+    await tx.update(store).set({ logoWidth: null, logoHeight: null }).where(eq(store.id, scope.storeId));
+    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: "store.logo:removed" });
+    return mediaFileKeys(logoRef(scope.storeId, old));
   });
 }
 
@@ -462,14 +511,15 @@ export async function removeProductMedia(scope: SellerScope, mediaId: number): P
 export type Cover = { id: number; alt: string; width: number; height: number };
 const coverOf = (m: Cover): Cover => ({ id: m.id, alt: m.alt, width: m.width, height: m.height });
 
-/** Store profile for the storefront shell (theme, description, WhatsApp). */
+/** Store profile for the storefront shell (theme, description, WhatsApp) and its brand tokens (accent, logo; T-136). */
 export async function getStorefrontStore(scope: StorefrontScope) {
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
-      .select({ description: store.description, whatsapp: store.whatsapp, theme: store.theme })
+      .select({ description: store.description, whatsapp: store.whatsapp, theme: store.theme, accent: store.accent, ...logoColumns })
       .from(store)
       .where(eq(store.id, scope.storeId));
-    return row!;
+    const { version, width, height, ...profile } = row!;
+    return { ...profile, logo: logoOf({ version, width, height }) };
   });
 }
 

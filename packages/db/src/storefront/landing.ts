@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { RESERVED_PAGE_SLUGS, type Cover } from "./content.ts";
-import { auditLog, landingPage, landingPageRevision, media, product, variant } from "../schema.ts";
+import { ACCENTS, auditLog, landingPage, landingPageRevision, media, product, variant } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
 
@@ -16,7 +16,8 @@ export { LANDING_STATUSES, type LandingStatus } from "../schema.ts";
 // ── Document (schema version 1) ────────────────────────────────────────────────────────────
 export const LANDING_SCHEMA_VERSION = 1;
 /** Small accent palette; the renderer maps a token to CSS variables (no inline styles under the nonce CSP). */
-export const LP_ACCENTS = ["ink", "teal", "emerald", "amber", "rose", "indigo"] as const;
+/** The landing pages share the store palette (T-136, D-69). */
+export const LP_ACCENTS = ACCENTS;
 export type LpAccent = (typeof LP_ACCENTS)[number];
 export const LP_FONT_SCALES = ["compact", "regular", "large"] as const;
 export type LpFontScale = (typeof LP_FONT_SCALES)[number];

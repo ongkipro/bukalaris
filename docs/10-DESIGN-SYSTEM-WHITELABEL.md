@@ -162,7 +162,7 @@ question and authoritative data definition require it.
 ## UI-8 — Visual ownership and component inventory
 
 - Owner: Bukalaris design owner.
-- Status: Admin tokens and the shared shell implemented 2026-12-16 (D-55); the buyer-surface tokens raised to WCAG and the store-led buyer frame (D-65); seller brand tokens open (T-136); owner visual approval open for D-65.
+- Status: Admin tokens and the shared shell implemented 2026-12-16 (D-55); the buyer-surface tokens raised to WCAG and the store-led buyer frame (D-65); seller brand tokens (a measured accent from the landing palette and a logo) implemented 2026-12-17 (T-136, D-69); owner visual approval open for D-65 and D-69.
 
 | Owner | Controls | Must not control |
 |---|---|---|
