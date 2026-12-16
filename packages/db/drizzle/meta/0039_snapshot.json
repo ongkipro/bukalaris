@@ -1,5 +1,5 @@
 {
-  "id": "7f64a927-35a6-4f87-8f0f-2a4de3b88a36",
+  "id": "9f3600a3-ecf1-46f5-9d30-0bcb16419a70",
   "prevId": "019b0eec-70ea-4c04-9ffb-a6ef35bb00b7",
   "version": "7",
   "dialect": "postgresql",
@@ -2098,29 +2098,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "order_seller_refund_order_idx": {
-          "name": "order_seller_refund_order_idx",
-          "columns": [
-            {
-              "expression": "store_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "order_seller_refund_order_fk": {
           "name": "order_seller_refund_order_fk",
@@ -2139,7 +2117,17 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "order_seller_refund_order_uq": {
+          "name": "order_seller_refund_order_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "store_id",
+            "order_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "order_seller_refund_chk": {
@@ -6467,6 +6455,23 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "order_notification_refund_fk": {
+          "name": "order_notification_refund_fk",
+          "tableFrom": "order_notification",
+          "tableTo": "order_seller_refund",
+          "columnsFrom": [
+            "store_id",
+            "order_id",
+            "refund_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "order_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -6491,7 +6496,7 @@
         },
         "order_notification_refund_chk": {
           "name": "order_notification_refund_chk",
-          "value": "(\"order_notification\".\"event\" = 'refunded') = (\"order_notification\".\"refund_id\" is not null)"
+          "value": "(\"order_notification\".\"event\" = 'refunded') = (\"order_notification\".\"refund_id\" is not null) and (\"order_notification\".\"event\" <> 'refunded' or \"order_notification\".\"recipient\" = 'buyer')"
         },
         "order_notification_recipient_chk": {
           "name": "order_notification_recipient_chk",

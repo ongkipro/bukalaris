@@ -2435,22 +2435,27 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 
     The usual order summary and the signed link follow.
   - **Labels.** `BUYER_REFUND_METHOD_LABEL` moved from the order page into `notify.ts`, so the page and the mail share one set of words.
+  - **Seller form.** When the order carries an e-mail, the refund form says the buyer gets one with the amount, the day and the method, and that the reason and the reference are not sent (review finding 3).
   - **Migration 0039.**
     - `order_notification.refund_id` is added.
     - The unique key becomes `(order_id, event, recipient, to_email, refund_id)` with `NULLS NOT DISTINCT`.
     - `refunded` joins the event check.
-    - `order_notification_refund_chk` holds that a `refunded` row names its refund and that no other row names one.
-    - There is no foreign key. This is a ceiling, recorded in D-66.
+    - `order_notification_refund_chk` holds that a `refunded` row names its refund and goes to the buyer, and that no other row names a refund.
+    - `(store_id, order_id, refund_id)` references `order_seller_refund (store_id, order_id, id)`, on delete cascade (refunds are append-only, so only the demo reset deletes one). The new unique key `order_seller_refund_order_uq` replaces `order_seller_refund_order_idx`. The key is added `NOT VALID`, then validated.
+    - `bukalaris_app` keeps SELECT on `order_notification` and updates only `to_email` (the T-43 redaction); the registry names the column grant.
 - Tests: "C-P9 (T-138): each refund the seller records mails the buyer once, with the amount, the day and the method in the buyer's words, never the seller's note or reference" (`packages/db/test/t107-money-boundary.test.ts`). It checks, in order:
   - two refunds on one order give two mails to the buyer;
   - each mail carries its line in the text and the HTML, with the day written out by hand as the oracle;
   - "Ke metode pembayaran Anda" for an AutoLaris refund, and no provider name;
-  - neither the seller's note nor the reference appears;
+  - neither the seller's note, nor the reference, nor the provider's name appears in any refund mail's subject, text or HTML;
+  - each job's payload is the four ids and nothing else;
   - each refund has its own notification row;
   - re-running both jobs (a lost lease) sends nothing again;
   - an order without a buyer e-mail enqueues no refund job;
-  - the database refuses a `refunded` row without a refund and another event's row with one (23514).
-- Mutations: Seven, each failing the T-138 test with a named assertion and then restored:
+  - the database refuses, each by its constraint's name: a `refunded` row without a refund, another event's row with one, a `refunded` row to the seller (23514), and a row naming another order's refund (23503);
+  - the app role cannot change which refund a row names (42501);
+  - every order is placed before the refund day is read, so a WIB midnight during the test cannot put an order after its refund day (review finding 4).
+- Mutations: Ten (the last three after the review), each failing the T-138 test with a named assertion and then restored; the first seven ran again on the reviewed test:
   - NOENQ (no enqueue in `recordSellerRefund`): "one mail, to the buyer" (`[]`).
   - ONEKEY (the job key without the refund id): the second refund's mail is missing (1 of 2).
   - OLDUQ (migration 0039 keeps the old unique key): the second refund's mail is missing (1 of 2).
@@ -2458,6 +2463,18 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - SELLERWORDS (the seller's method labels): the line "… · Ke metode pembayaran Anda" is missing.
   - NOTE (the worker reads the seller's note and prints it): "never the seller's note or reference".
   - NOEMAIL (no e-mail check at enqueue): the order without an e-mail gets a refund job.
-- Migration on a populated copy of the dev database (`create database … template bukalaris`), as `bukalaris_owner`: 35 → 40 migrations applied. The 141 notification rows across 4 events are kept, `refund_id` is null on all of them, and the four constraints read as intended. A duplicate of an existing row is still refused (23505). The copy was dropped.
-- Runs: `pnpm typecheck`, `pnpm lint` and `pnpm map:check` exit 0. `heavy-run --lock bukalaris-vitest`, the 15 affected files (`t107-money-boundary`, `notify`, `privacy`, `rls-contract`, `rls`, `fulfillment`, `jobs`, `t73-mailer`, `t111-digital-kind`, `t112-digital-delivery`, `t113-bank-transfer`, `t33-erasure-replay`, `t37b-money`, `t48-copy-guard`, `t108-membership`): 225/225 (242 s). Clean build, then `e2e/t107.spec.ts` and `e2e/notify.spec.ts` on desktop (records a refund in Seller Admin and reads it on the buyer's order page with the worker running): 3 passed.
-- Independent review: a separate agent reviews this commit; its findings and their fixes are recorded with the follow-up commit.
+  - SELLERREFUND (the check without its recipient clause): a `refunded` row to the seller is accepted.
+  - NOFK (no foreign key): a row naming another order's refund is accepted.
+  - APPUPDATE (the app role keeps UPDATE on the whole table): rewriting the refund id gives `23505`, not `42501`.
+- Migration on a populated copy of the dev database (`create database … template bukalaris`), as `bukalaris_owner`, after the review fixes: 35 → 40 migrations applied. The 141 notification rows across 4 events are kept and `refund_id` is null on all of them. The five constraints are valid and read as intended. `order_seller_refund_order_idx` is gone. `bukalaris_app` holds SELECT on the table and UPDATE on `to_email` only. A duplicate of an existing row is still refused (23505). The dev database holds no refunds, so the new unique key was built on an empty table; it cannot fail on rows, because `id` is the primary key.
+- Runs: `pnpm typecheck`, `pnpm lint` and `pnpm map:check` exit 0. `heavy-run --lock bukalaris-vitest`, the 15 affected files (`t107-money-boundary`, `notify`, `privacy`, `rls-contract`, `rls`, `fulfillment`, `jobs`, `t73-mailer`, `t111-digital-kind`, `t112-digital-delivery`, `t113-bank-transfer`, `t33-erasure-replay`, `t37b-money`, `t48-copy-guard`, `t108-membership`): 225/225 (242 s). Clean build, then `e2e/t107.spec.ts` and `e2e/notify.spec.ts` on desktop (records a refund in Seller Admin and reads it on the buyer's order page with the worker running): 3 passed. After the review fixes: `pnpm typecheck` and `pnpm lint` exit 0; the same files plus `demo` (the demo reset now cascades a refund's notifications): 16 files, 226/226 (277 s).
+- Independent review (a separate agent, 2026-12-16): approve with notes; no High or Medium finding. Fixed:
+  - 1: the foreign key's absence was argued wrongly (only a NO ACTION key breaks the demo reset), and "the worker is the only writer" was not enforced. Now a cascading key and the `to_email` column grant (D-66 amended).
+  - 3: the seller form says the buyer is mailed.
+  - 4: the test could fail around WIB midnight.
+  - 5: the payload, every mail's subject, and the constraint names are checked.
+  - 6: the payload and the check require the buyer as the recipient.
+  - 7: the mail's day formatter keeps `tanggalIso`'s rule (a value that is not `YYYY-MM-DD` is shown as is). It is not shared, because a client bundle imports `apps/web/src/lib/format.ts`.
+  - 8: the records, and the SC-13 row of ARCH-5 names `enqueueRefundNotification`.
+
+  Finding 2 (pre-existing): the worker read the buyer's address before its transaction, so a redaction that committed in between left the address in a new notification row. It became T-141.

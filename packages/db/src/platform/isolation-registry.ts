@@ -81,7 +81,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   signal_destination: { ...tenant("SELECT,INSERT,UPDATE", "SELECT"), platformColumns: columnGrants({ UPDATE: ["token_ciphertext"] }) }, // T-133: column UPDATE for the token re-seal (JOB-40)
   signal_event: tenant("SELECT,INSERT,UPDATE", "SELECT,INSERT,UPDATE"), // app UPDATE: T-43 redaction strips the user block; platform INSERT: the payment verification enqueues the prepaid Purchase (T-49)
   order_signal_context: tenant("SELECT,INSERT,DELETE", "SELECT,DELETE"), // app DELETE: T-43 redaction
-  order_notification: tenant("SELECT,UPDATE", "SELECT,INSERT,UPDATE"), // app: T-43 redaction reads recipients and overwrites the buyer address
+  order_notification: { ...tenant("SELECT", "SELECT,INSERT,UPDATE"), appColumns: columnGrants({ UPDATE: ["to_email"] }) }, // app: T-43 redaction reads recipients and overwrites the buyer address, that column only (T-138)
   order_redaction: tenant("SELECT,INSERT", "SELECT,INSERT"),
   feed_token: tenant("SELECT,INSERT,UPDATE", ""),
   shipment: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"), // app: requests and counters; results come from the worker

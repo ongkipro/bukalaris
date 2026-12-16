@@ -2416,3 +2416,34 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - The 15 affected Vitest files: 225/225 (242 s).
   - A clean build, then `e2e/t107.spec.ts` and `e2e/notify.spec.ts` on desktop: 3 passed.
 - **Open.** The separate agent's review is recorded with the follow-up commit.
+
+## T-138 review fixes (2026-12-16)
+
+- **Review.** A separate agent approved T-138 with notes; it had no High or Medium finding.
+- **Database (migration 0039, not merged yet, so amended in place).**
+  - `order_notification (store_id, order_id, refund_id)` now references `order_seller_refund (store_id, order_id, id)`, on delete cascade. The key is added `NOT VALID`, then validated.
+  - A new unique key, `order_seller_refund_order_uq`, replaces `order_seller_refund_order_idx`.
+  - `order_notification_refund_chk` also requires the buyer as the recipient.
+  - `bukalaris_app` loses UPDATE on the table and keeps UPDATE on `to_email` only, for the T-43 redaction. The registry entry now has `appColumns`.
+  - D-66 drops its no-key ceiling.
+- **Code.**
+  - The notify payload refuses a refund mail to the seller.
+  - The mail's day keeps `tanggalIso`'s rule for a value that is not `YYYY-MM-DD`.
+  - The seller's refund form says the buyer is mailed when the order has an e-mail.
+  - The ARCH-5 SC-13 row names `enqueueRefundNotification`.
+- **Test.** The T-138 test now checks:
+  - every refund mail's subject;
+  - each job's payload;
+  - four refusals, each by its constraint name (three 23514 and one 23503);
+  - the app role's 42501 on rewriting a refund id.
+
+  It also places every order before it reads the refund day, so a WIB midnight cannot fail it.
+- **Mutations.** Ten in all, each failing the T-138 test at its own assertion; the first seven ran again. The three new ones:
+  - SELLERREFUND: the check without its recipient clause;
+  - NOFK: no foreign key;
+  - APPUPDATE: the app role keeps table-wide UPDATE, which gives 23505 instead of 42501.
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - The 15 affected Vitest files plus `demo`: 16 files, 226/226 (277 s).
+  - Populated copy of the dev database: 35 → 40 migrations. The 141 notification rows are kept, the five constraints are valid, the old index is gone, `bukalaris_app` holds SELECT and `to_email` UPDATE only, and a duplicate is still refused (23505).
+- **Open.** Finding 2 predates T-138: the worker read the buyer's address before its transaction, so a redaction committing in between left the address behind. It is now T-141.

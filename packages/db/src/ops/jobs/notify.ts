@@ -201,6 +201,8 @@ async function loadOrder(exec: Executor, storeId: number, orderId: number) {
 }
 const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const wibDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
+/** "16 Des 2026": a stored YYYY-MM-DD day as the order page shows it (`tanggalIso` in apps/web/src/lib/format.ts, which a client bundle imports). */
+const wibDay = (ymd: string) => (/^\d{4}-\d{2}-\d{2}$/.test(ymd) ? wibDate.format(new Date(`${ymd}T00:00:00+07:00`)) : ymd);
 
 /** What a refund mail says of the refund: amount, day and method. The seller's note and reference are never read here (as on the order page). */
 type RefundForMail = { amountIdr: number; refundedOn: string; method: SellerRefundMethod };
@@ -229,7 +231,7 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
       case "refunded": {
         if (!refund) throw new Error("a refund mail needs its refund");
         // The refunded day is a WIB calendar day typed by the seller: read at WIB midnight, as the order page does.
-        const day = wibDate.format(new Date(`${refund.refundedOn}T00:00:00+07:00`));
+        const day = wibDay(refund.refundedOn);
         return {
           subject: `Refund pesanan ${n} dari ${o.storeName}`,
           lead: [
@@ -337,7 +339,8 @@ export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: Or
 
 const notifyPayload = z
   .object({ orderId: z.number().int().positive(), event: z.enum(NOTIFY_EVENTS), recipient: z.enum(NOTIFY_RECIPIENTS), refundId: z.number().int().positive().optional() })
-  .refine((p) => (p.event === "refunded") === (p.refundId !== undefined), "a refund mail names its refund, and only a refund mail does");
+  .refine((p) => (p.event === "refunded") === (p.refundId !== undefined), "a refund mail names its refund, and only a refund mail does")
+  .refine((p) => p.event !== "refunded" || p.recipient === "buyer", "a refund mail goes to the buyer");
 
 /** Intent and order_notification commit together; the mail.deliver worker performs external I/O after commit. */
 let mailerFor: (exec: Executor) => Mailer = dbMailer;

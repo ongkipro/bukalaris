@@ -1201,7 +1201,9 @@ Decision:
 1. **Event.** `refunded` joins the order mail events. `recordSellerRefund` enqueues it in the seller's own transaction, keyed `notify:<order>:refunded:<refund>:buyer`. It goes to the buyer only, and only when the order carries an e-mail. The seller recorded the refund, so no seller copy is sent.
 2. **Once per refund.** `order_notification` gains `refund_id` (migration 0039).
    - The unique key becomes `(order_id, event, recipient, to_email, refund_id)` with `NULLS NOT DISTINCT`. Every other event keeps one row per address, and each refund gets its own row.
-   - A check holds that a `refunded` row names its refund and that no other row names one.
+   - A check holds that a `refunded` row names its refund, goes to the buyer, and that no other row names a refund.
+   - The refund is a key: `(store_id, order_id, refund_id)` references `order_seller_refund (store_id, order_id, id)`, a new unique key that also serves the per-order reads. A row cannot name another order's refund. It cascades on delete: refunds are append-only (`payment_evidence_guard`), so only the demo reset (`reset_demo_payments`) deletes one.
+   - The app role updates only `to_email` (the T-43 redaction). The worker alone writes the event, the recipient and the refund.
 3. **Words.** The mail states what the order page states:
    - the amount;
    - the day, a WIB calendar day;
@@ -1209,9 +1211,4 @@ Decision:
    - "Dibayar langsung oleh <toko> dan dicatat pada pesanan ini. Hubungi penjual bila belum Anda terima."
 
    The worker reads only those three columns of the refund, so the seller's note and reference cannot reach the mail.
-- Ceiling: `refund_id` has no foreign key.
-  - Why it holds: the only writer, the worker, names a refund it read under the same store and order.
-  - Why there is none: `reset_demo_payments` removes refunds before the demo reset removes notifications, so a key would break the reset.
-  - Upgrade path: a `(store_id, order_id, id)` key on `order_seller_refund`, and a demo reset that removes notifications first.
-
-Revisit when: a refund can be edited or voided, a seller copy is asked for, or `order_notification` gets a second writer.
+Revisit when: a refund can be edited or voided (the key acts on delete only), or a seller copy is asked for (the check allows the buyer only).
