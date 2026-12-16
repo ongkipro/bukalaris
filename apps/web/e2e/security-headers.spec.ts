@@ -2,7 +2,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { deflateSync } from "node:zlib";
 import { THIRD_PARTY } from "../src/lib/security-headers";
-import { login, test } from "./helpers";
+import { expectCheckout, login, test } from "./helpers";
 
 // T-29 / SEC-14: every HTML surface carries the same security headers; the CSP is nonce based
 // (fresh 128-bit nonce per response) and the pages still run without a single CSP violation.
@@ -98,7 +98,7 @@ test("public surfaces: login, storefront, checkout, admin redirect carry the hea
 
   const checkoutRes = (await page.goto("/checkout?store=toko-a"))!;
   expectHtmlHeaders(checkoutRes.headers(), "/checkout");
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Ayu/ })).toBeVisible();
+  await expectCheckout(page, "Toko Ayu");
   seen.push(checkoutRes.headers()["content-security-policy"]!);
 
   // Unauthenticated /admin redirects to login; the redirect response is protected too.

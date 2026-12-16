@@ -38,7 +38,7 @@ export function ShellHeader({ storeName, base, collections, pages, promo }: Shel
       </Link>
     </div>
     {nav.length > 0 && (
-      <nav aria-label="Navigasi toko" className="sf-wrap -mt-1 overflow-x-auto pb-2 [scrollbar-width:none]">
+      <nav aria-label="Navigasi toko" className="sf-wrap -mt-1 overflow-x-auto pt-1 pb-2 [scrollbar-width:none]">
         <ul className="flex gap-1 text-sm">
           {nav.map((item) => (
             <li key={item.href} className="shrink-0">

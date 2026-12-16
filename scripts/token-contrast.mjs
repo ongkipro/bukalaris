@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // D-55: WCAG 2.x contrast of the admin token pairs in apps/web/src/app/globals.css, for Seller Admin and the Owner console.
 // D-57: the public Bukalaris pages (`.brand-ui`) share the Seller Admin block, so its ratios hold for them too.
+// D-65: the buyer surfaces (storefront, checkout, order status: `:root, .storefront-tokens`), on white, the checkout canvas and --muted.
 // Text pairs need 4.5:1, control boundaries, focus and location markers 3:1. Exit 1 when a pair fails.
 // Usage: node scripts/token-contrast.mjs
 import { readFileSync } from "node:fs";
@@ -49,10 +50,31 @@ const PAIRS = [
   ["shell-muted", "shell", 4.5, "top bar secondary text"],
 ];
 
+// A colour drawn at `alpha` over `bg`, as the browser composites a Tailwind `/NN` opacity (the checkout canvas is `bg-muted/40`).
+const over = (fg, alpha, bg) =>
+  "#" + [1, 3, 5].map((i) => Math.round(parseInt(fg.slice(i, i + 2), 16) * alpha + parseInt(bg.slice(i, i + 2), 16) * (1 - alpha)).toString(16).padStart(2, "0")).join("");
+const buyer = block(".storefront-tokens");
+buyer.canvas = over(buyer.muted, 0.4, buyer.background);
+buyer["danger-tint"] = over(buyer.destructive, 0.1, buyer.background);
+const BUYER_PAIRS = [
+  ["foreground", "background", 4.5, "text on surface"],
+  ["muted-foreground", "background", 4.5, "muted text on surface"],
+  ["muted-foreground", "canvas", 4.5, "muted text on the checkout canvas (muted/40)"],
+  ["muted-foreground", "muted", 4.5, "muted text on --muted"],
+  ["primary-foreground", "primary", 4.5, "primary action label"],
+  ["input", "background", 3, "control boundary on surface"],
+  ["input", "canvas", 3, "control boundary on the checkout canvas"],
+  ["input", "muted", 3, "control boundary on --muted"],
+  ["ring", "background", 3, "focus outline on surface"],
+  ["ring", "canvas", 3, "focus outline on the checkout canvas"],
+  ["destructive", "background", 4.5, "error text on surface"],
+  ["destructive", "danger-tint", 4.5, "error text on its 10 % tint (bg-destructive/10)"],
+];
+
 let failed = 0;
-for (const [name, tokens] of [["Seller Admin and public pages (D-57)", seller], ["Owner console", platform]]) {
+for (const [name, tokens, pairs] of [["Seller Admin and public pages (D-57)", seller, PAIRS], ["Owner console", platform, PAIRS], ["Buyer surfaces: storefront, checkout, order status (D-65)", buyer, BUYER_PAIRS]]) {
   console.log(`\n${name}`);
-  for (const [fg, bg, min, what] of PAIRS) {
+  for (const [fg, bg, min, what] of pairs) {
     const r = ratio(tokens[fg], tokens[bg]);
     const ok = r >= min;
     if (!ok) failed++;

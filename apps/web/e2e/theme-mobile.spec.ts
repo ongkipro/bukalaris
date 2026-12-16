@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, testPhone, test } from "./helpers";
+import { chooseDestination, evidence, expectCheckout, testPhone, test } from "./helpers";
 
 // T-10: the full buyer purchase path in the `mobile` theme (a 480 CSS px column at every viewport), run at 320 px, 480 px and desktop.
 // Workers run one at a time (playwright.config.ts), so switching toko-a's theme here and back afterwards cannot leak into another spec.
@@ -29,7 +29,7 @@ test("mobile theme: storefront → cart → checkout → confirmation inside a 4
   expect(await noOverflow()).toBe(true);
   await page.getByRole("link", { name: "Checkout" }).click();
 
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Ayu/ })).toBeVisible();
+  await expectCheckout(page, "Toko Ayu");
   await chooseDestination(page);
   await page.getByLabel("Nama").fill("Sari Mobile");
   await page.getByLabel("Nomor HP").fill(testPhone());

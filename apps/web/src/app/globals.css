@@ -61,42 +61,44 @@
   --color-nav-marker: var(--nav-marker);
 }
 
-/* `.storefront-tokens` re-applies these values inside an admin page (the seller's landing-page and theme previews), so the
-   platform tokens below never restyle seller content (UI-1, UI-8, D-55). */
+/* Buyer surfaces: the storefront, landing pages, checkout and the order-status link. `.storefront-tokens` re-applies these
+   values inside an admin page (the seller's landing-page and theme previews), so the platform tokens below never restyle
+   seller content (UI-1, UI-8, D-55). D-65: neutral as before (the seller's brand is not a platform colour), with the three
+   values that failed WCAG raised; `node scripts/token-contrast.mjs` checks every pair. */
 :root,
 .storefront-tokens {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --background: #ffffff;
+  --foreground: #0a0a0a; /* 19.8:1 on surface */
+  --card: #ffffff;
+  --card-foreground: #0a0a0a;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0a;
+  --primary: #171717; /* primary action; label 17.2:1 */
+  --primary-foreground: #fafafa;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #171717;
+  --muted: #f5f5f5;
+  --muted-foreground: #666666; /* 5.7:1 on surface, 5.3:1 on --muted (was #737373, 4.35:1 there) */
+  --accent: #f5f5f5;
+  --accent-foreground: #171717;
+  --destructive: #c10007; /* error: 6.4:1 on surface, 5.35:1 on its 10 % tint (was #e7000b, 4.01:1 there) */
+  --border: #e5e5e5; /* dividers only */
+  --input: #858585; /* control boundary: 3.7:1 on surface, 3.4:1 on --muted (was #e5e5e5, 1.3:1) */
+  --ring: #171717; /* focus outline: 17.9:1 on surface (was #a1a1a1 at 50 %, 1.5:1) */
+  --chart-1: #d4d4d4;
+  --chart-2: #737373;
+  --chart-3: #525252;
+  --chart-4: #404040;
+  --chart-5: #262626;
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: #fafafa;
+  --sidebar-foreground: #0a0a0a;
+  --sidebar-primary: #171717;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #f5f5f5;
+  --sidebar-accent-foreground: #171717;
+  --sidebar-border: #e5e5e5;
+  --sidebar-ring: #a1a1a1;
 }
 
 .dark {
@@ -197,6 +199,16 @@
 }
 .admin-ui [data-shell-bar] :focus-visible {
   outline-color: currentColor;
+}
+/* D-65: the same 2 px focus outline on the buyer surfaces (the storefront shell and the platform buyer frame); radios and
+   checkboxes take the ink action colour instead of the browser's blue. Landing pages keep their own accent focus (lp.css). */
+.buyer-ui :focus-visible:not([tabindex="-1"]) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  --tw-ring-color: transparent;
+}
+.buyer-ui :is(input[type="radio"], input[type="checkbox"]) {
+  accent-color: var(--primary);
 }
 
 /* Shell navigation (UI-7, D-55): one element, a sidebar from 64rem, a popover drawer below it. Unlayered on purpose: it

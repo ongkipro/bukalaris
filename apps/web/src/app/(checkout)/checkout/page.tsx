@@ -1,3 +1,4 @@
+import { BuyerFrame } from "@/components/buyer-frame";
 import { Notice } from "@/components/notice";
 import { cartCsrfToken } from "@/lib/auth-csrf";
 import { CsrfField } from "@/lib/auth-csrf-form";
@@ -11,14 +12,21 @@ import { rupiah } from "@/lib/format";
 import { signalsFor } from "@/lib/signals";
 import { checkoutCart, clientIp } from "@/lib/storefront";
 import { buyerCodFee, checkoutPaymentChannels, checkoutShippingOptions, checkoutSummary, codFeeLabel, db, DomainError, feeLabel, type CodFeeTerms, formatShippingQuote, searchDestinationAreas, type Area, type FeeSchedule, type PaymentChannel, type ShippingOption } from "@bukalaris/db";
+import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
 import { submitCheckout } from "./actions";
 import { CaptureProgress } from "./capture-progress";
 import { VoucherField } from "./voucher-field";
 
 const optionClass =
-  "flex cursor-pointer items-center gap-3 rounded-lg border p-3 has-checked:border-foreground has-checked:bg-muted/40 has-focus-visible:ring-3 has-focus-visible:ring-ring/50";
+  "flex cursor-pointer items-center gap-3 rounded-lg border p-3 has-checked:border-foreground has-checked:bg-muted/40";
 const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
+
+/** The tab names the store the buyer is buying from, not the platform (UI-1, D-65; the store pages do the same since PR #62). */
+export async function generateMetadata({ searchParams }: PageProps<"/checkout">): Promise<Metadata> {
+  const ctx = await checkoutCart((await searchParams).store);
+  return { title: ctx ? `Checkout — ${ctx.scope.storeName}` : "Checkout" };
+}
 
 /**
  * Hosted checkout. Step 1 (GET, works without JS): search the destination area through
@@ -30,21 +38,34 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   // The store comes from the URL only to pick which cart cookie to read; the cart row itself must belong to that active store.
   // On a store host only that host's store is served; the checkout host reads only a handed-off cart (T-103, `checkoutCart`).
   const ctx = await checkoutCart(sp.store);
-  if (!ctx) return <p role="alert" className="rounded-lg border bg-background p-6">Toko tidak tersedia atau sedang tidak menerima pesanan.</p>;
+  if (!ctx)
+    return (
+      <BuyerFrame>
+        <p role="alert" className="rounded-lg border bg-background p-6">Toko tidak tersedia atau sedang tidak menerima pesanan.</p>
+      </BuyerFrame>
+    );
   const { scope, cartId, home } = ctx;
   const found = await checkoutSummary(db(), cartId);
   const summary = found?.storeId === scope.storeId ? found : null;
   if (!summary)
     return (
-      <section className="grid gap-3 rounded-xl border bg-background p-6">
-        <p>Keranjang kosong atau sudah di-checkout.</p>
-        <a href={home} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-          Kembali ke toko
-        </a>
-      </section>
+      <BuyerFrame storeName={scope.storeName} home={home}>
+        <section className="grid gap-3 rounded-xl border bg-background p-6">
+          <p>Keranjang kosong atau sudah di-checkout.</p>
+          {home && (
+            <a href={home} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline underline-offset-4">
+              Kembali ke toko
+            </a>
+          )}
+        </section>
+      </BuyerFrame>
     );
   if (summary.store.status !== "active")
-    return <p role="alert" className="rounded-lg border bg-background p-6">{summary.store.name} sedang tidak menerima pesanan.</p>;
+    return (
+      <BuyerFrame storeName={summary.store.name}>
+        <p role="alert" className="rounded-lg border bg-background p-6">{summary.store.name} sedang tidak menerima pesanan.</p>
+      </BuyerFrame>
+    );
 
   const needsShipping = summary.hasPhysical;
   const hasDigital = summary.hasDigital;
@@ -100,6 +121,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   const pick = (id: string) => `${here}&q=${encodeURIComponent(q)}&area=${id}`;
 
   return (
+    <BuyerFrame storeName={summary.store.name} home={home}>
     <div className="grid gap-6">
       <Pixels storeId={scope.storeId} />
       {signals && (
@@ -112,7 +134,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
           value={summary.subtotal}
         />
       )}
-      <h1 className="text-2xl font-semibold tracking-tight">Checkout · {summary.store.name}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Checkout</h1>
       <Notice error={str(sp.error) || undefined} />
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section aria-labelledby="ringkasan" className="rounded-xl border bg-background p-4 lg:sticky lg:top-6 lg:order-2">
@@ -167,7 +189,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                   {area && (
                     <p className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="destination-area">
                       <span><span className="text-muted-foreground">Dikirim ke:</span> {area.label}</span>
-                      <a href={`${here}&q=${encodeURIComponent(q)}`} className="inline-flex min-h-6 items-center rounded-sm px-1 underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50">Ubah</a>
+                      <a href={`${here}&q=${encodeURIComponent(q)}`} className="inline-flex min-h-6 items-center rounded-sm px-1 underline underline-offset-4">Ubah</a>
                     </p>
                   )}
                 </>
@@ -199,13 +221,14 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                     <p role="alert" className="text-sm text-destructive">Belum ada kurir yang melayani area ini. Coba area lain.</p>
                   )}
                   {options.map((o) => (
-                    <label key={o.courier} className={optionClass}>
+                    <label key={o.courier} className={`${optionClass} flex-wrap sm:flex-nowrap`}>
                       <input type="radio" name="courier" value={o.courier} defaultChecked={o.courier === defaultCourier?.courier} required />
                       <span className="min-w-0 flex-1">
                         {o.label}
                         {o.etd && <span className="block text-xs text-muted-foreground">Estimasi {o.etd.replace(/\bdays?\b/gi, "hari")}</span>}
                       </span>
-                      <span className="text-right text-sm tabular-nums">
+                      {/* Below 640 px the prices take their own row under the name (aligned with it), so a long courier name is not squeezed. */}
+                      <span className="w-full pl-7 text-sm tabular-nums sm:w-auto sm:pl-0 sm:text-right">
                         <span className="block">Transfer {rupiah(o.prepaid.buyerFee)}</span>
                         <span className="block text-xs text-muted-foreground">{hasDigital ? "COD tidak tersedia (produk digital)" : o.cod ? `COD ${rupiah(o.cod.buyerFee)}` : "Tidak melayani COD"}</span>
                         {!hasDigital && o.cod && buyerCodFee(codFee, summary.subtotal, summary.subtotal + o.cod.buyerFee) > 0 && (
@@ -264,7 +287,11 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                 )}
                 <label className={optionClass}>
                   <input type="radio" name="paymentMethod" value="manual_transfer" defaultChecked={!codOffered && channels.length > 0} disabled={channels.length === 0} required />
-                  <span>Transfer bank / e-wallet lewat Bukalaris Bayar (simulasi, tanpa transaksi nyata)</span>
+                  {/* Buyer screens name the payment channels themselves, never the platform or the provider (doc 11, ADR-0013 section 8). */}
+                  <span className="flex-1">
+                    Bayar online
+                    <span className="block text-xs text-muted-foreground">{channels.length > 0 ? "Pilih metodenya di bawah. Instruksi pembayaran tampil setelah pesanan dibuat." : (channelError ?? "Belum tersedia untuk toko ini.")}</span>
+                  </span>
                 </label>
                 {channels.length > 0 && (
                   <fieldset className="ml-3 grid gap-2 border-l-2 pl-3 group-has-[input[name=paymentMethod][value=cod]:checked]/pay:opacity-60 sm:ml-4 sm:pl-4" aria-label="Metode pembayaran online">
@@ -280,7 +307,6 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                     ))}
                   </fieldset>
                 )}
-                {channels.length === 0 && !bankTransfer && <p role="note" className="text-xs text-muted-foreground">{channelError ?? "Pembayaran online belum tersedia untuk toko ini."}</p>}
                 {bankTransfer && (
                   <label className={optionClass}>
                     <input type="radio" name="paymentMethod" value="bank_transfer" defaultChecked={!codOffered && channels.length === 0} required />
@@ -303,7 +329,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                 <Input id="affiliateCode" name="affiliateCode" autoComplete="off" autoCapitalize="characters" maxLength={64} aria-describedby="affiliate-help" />
                 <p id="affiliate-help" className="text-xs text-muted-foreground">Kode yang tidak dikenal atau sudah tidak berlaku tidak menghalangi pesanan.</p>
               </fieldset>
-              <p className="text-sm text-muted-foreground">{needsShipping ? "Harga, stok dan ongkir dicek ulang oleh server saat pesanan dibuat." : "Harga dan stok dicek ulang oleh server saat pesanan dibuat."}</p>
+              <p className="text-sm text-muted-foreground">{needsShipping ? "Harga, stok dan ongkir dihitung ulang saat pesanan dibuat." : "Harga dan stok dihitung ulang saat pesanan dibuat."}</p>
               <Button type="submit" size="lg" className="h-11 text-base sm:justify-self-start sm:px-8" disabled={(needsShipping && options.length === 0) || (!codOffered && channels.length === 0 && !bankTransfer)}>
                 Buat pesanan
               </Button>
@@ -312,5 +338,6 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
         </div>
       </div>
     </div>
+    </BuyerFrame>
   );
 }

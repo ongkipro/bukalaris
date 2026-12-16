@@ -2301,3 +2301,38 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Low: no test compared two keys of the same length, so a comparison of the length only would have passed. New test inside the rotation window: "another key of the same length … is another account".
   - Low: nothing tested the `*_envelope_invalid` entries of `NOT_OPENED`, on which D-63's recovery (enter the key again) now depends. New test: "a stored envelope that does not open is not the same key".
   - Nits: this entry (added); the decrypt on every replacement by another key (kept, above).
+
+## T-135: UI slice 3a, buyer surfaces (D-65; task/ui-slice-3, 2026-12-16)
+
+- **Finding (measured).** On the storefront, checkout and the order page:
+  - the field boundary measured 1.26:1 and the focus ring 1.54:1 (3:1 needed);
+  - muted text on `--muted` measured 4.35:1, and error text on its tint 4.01:1 (4.5:1 needed).
+
+  The platform's name led a seller's checkout ("Bukalaris Checkout", "dicek ulang oleh server", "Transfer bank / e-wallet lewat Bukalaris Bayar"), and the confirmation and the order page had no frame of the store.
+- **Change.**
+  - Tokens: the buyer block of `globals.css` is written in hex, with four raised values (`--input`, `--ring`, `--muted-foreground`, `--destructive`). `scripts/token-contrast.mjs` checks 12 buyer pairs on the composited canvas and the error tint.
+  - Focus: `.buyer-ui` gives a 2 px ink focus outline and ink radios and checkboxes.
+  - Frame: `components/buyer-frame.tsx` puts the store's name first on checkout, the confirmation, the invalid hand-off page and `/o/`, with a quiet "Ditenagai Bukalaris" footer.
+  - Titles: each page's `generateMetadata` shares a cached lookup with the page, so the title follows the page's host rule (T-103).
+  - Words: "Bayar online" with the channels' own names, and "dihitung ulang".
+  - Courier prices take their own row below 640 px.
+  - Details in D-65 and the T-135 entry.
+- **Review (separate agent): CHANGES NEEDED.** 2 high, 1 medium, 3 low, 5 nits, all fixed but one nit.
+  - High: two specs expected the old words and values.
+  - Medium: on the hosted checkout host the store link led to a 404. `checkoutCart` now returns the channel's registered return for a hand-off cart; on that host without a channel it returns nothing, so the name is plain text. Asserted in `host-mode-two-root`.
+  - Low: title asserts that also passed on an empty title are now exact; the nav clipped the focus outline; the entry was marked Done before a run.
+  - Nits fixed: the ellipsis on a long name, a second focus ring on the product page, the leftover "server" and "Bukalaris" words, a misplaced JSDoc.
+  - Left: the inactive-store branch, where the name has no link because an inactive store serves no storefront.
+- **Mutation (the contrast script).** Putting back each old value fails the script:
+  - `--input` 1.26/1.22/1.16;
+  - `--ring` 2.58/2.50;
+  - `--muted-foreground` 4.35;
+  - `--destructive` on its tint 4.01.
+
+  With the new values restored, the script exits 0.
+- **Runs.**
+  - Static checks: `pnpm typecheck`, `pnpm lint` and `pnpm map:check` exit 0.
+  - `heavy-run --lock bukalaris-env`, clean build. The 14 buyer and shell specs on desktop and mobile-320: 85 passed, 1 skipped. Host-mode: 28 passed.
+  - The run before the review fixes: 81 passed, 4 failed (the two specs, on both projects).
+- **Evidence.** `docs/evidence/ui-visual/ui3-*-{320,1440}-{before,after}.png` show checkout, the confirmation and the order page.
+- **Visual acceptance.** UNVERIFIED. The builder looked at the renders, but the owner has not given a verdict.

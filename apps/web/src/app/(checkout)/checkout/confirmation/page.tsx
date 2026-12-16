@@ -1,3 +1,4 @@
+import { BuyerFrame } from "@/components/buyer-frame";
 import { CopyButton } from "@/components/copy-button";
 import { QrisCode } from "@/components/qris-code";
 import { Pixels } from "@/components/pixels/pixels";
@@ -11,8 +12,10 @@ import { buyerBankTransfer, channelReturnTarget, db, getBuyerOrder, purchaseEven
 import { BankTransferInstruction } from "@/components/bank-transfer";
 import { recheckPaymentAction, retryPaymentAction } from "../actions";
 import { PaymentActions, paymentSavedText } from "../payment-actions";
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 
 /** The provider returns `YYYYMMDDHHMMSS` in WIB or a ready-made stamp: show the first as `dd/mm/yyyy hh:mm WIB`, anything else as returned. */
 const wibStamp = (s: string) => {
@@ -20,13 +23,25 @@ const wibStamp = (s: string) => {
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]} WIB` : s;
 };
 
-export default async function ConfirmationPage({ searchParams }: PageProps<"/checkout/confirmation">) {
-  const { order, saved, error } = await searchParams;
+/** The order this browser placed (its order cookie is the authority), on a host that serves its store; cached per request. */
+const placedOrder = cache(async (order: unknown) => {
   const id = typeof order === "string" && /^[0-9]{1,15}$/.test(order) ? Number(order) : null;
   const cartId = (await cookies()).get(ORDER_COOKIE)?.value;
   const o = id ? await getBuyerOrder(db(), id, cartId) : null;
-  // A store host shows only its own store's order (T-103).
-  if (!o || !(await servesStore(o.storeSlug))) notFound();
+  // A store host shows only its own store's order (T-103); the title below follows the same rule, so it never names another store.
+  return o && (await servesStore(o.storeSlug)) ? { o, cartId } : null;
+});
+
+export async function generateMetadata({ searchParams }: PageProps<"/checkout/confirmation">): Promise<Metadata> {
+  const found = await placedOrder((await searchParams).order);
+  return { title: found ? `Pesanan diterima — ${found.o.storeName}` : "Checkout" };
+}
+
+export default async function ConfirmationPage({ searchParams }: PageProps<"/checkout/confirmation">) {
+  const { order, saved, error } = await searchParams;
+  const found = await placedOrder(order);
+  if (!found) notFound();
+  const { o, cartId } = found;
   // Headless buyers return to the channel's registered origin + path (allowlist, channels track).
   const back = (await channelReturnTarget(db(), cartId)) ?? ((await hostStoreScope()) ? "/" : `/s/${o.storeSlug}`);
   const signals = await signalsFor(o.storeId);
@@ -38,7 +53,8 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
   // T-113: a bank-transfer order shows the seller's accounts and the exact total; the proof upload lives on the signed order-status page.
   const bank = o.paymentMethod === "bank_transfer" ? await buyerBankTransfer(db(), { storeId: o.storeId, orderId: o.id }) : null;
   return (
-    <section className="mx-auto grid w-full max-w-2xl gap-4 rounded-xl border bg-background p-6" aria-labelledby="done" data-purchase-event={o.paymentMethod === "cod" && signals ? purchaseEventId(o.id) : undefined}>
+    <BuyerFrame storeName={o.storeName} home={back} narrow>
+    <section className="grid gap-4 rounded-xl border bg-background p-6" aria-labelledby="done" data-purchase-event={o.paymentMethod === "cod" && signals ? purchaseEventId(o.id) : undefined}>
       <Pixels storeId={o.storeId} match={match} />
       {signals && o.paymentMethod === "cod" && (
         <SignalEvent
@@ -155,7 +171,8 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
       <p className="text-xs text-muted-foreground" data-testid="payee-notice">
         Pembayaran pesanan ini diterima langsung oleh {o.storeName}; Bukalaris hanya menyimpan catatan transaksi.
       </p>
-      <a href={back} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50" data-testid="return-link">Kembali ke toko</a>
+      <a href={back} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline underline-offset-4" data-testid="return-link">Kembali ke toko</a>
     </section>
+    </BuyerFrame>
   );
 }

@@ -1,3 +1,4 @@
+import { BuyerFrame } from "@/components/buyer-frame";
 import { Notice } from "@/components/notice";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +10,9 @@ import { CopyButton } from "@/components/copy-button";
 import { QrisCode } from "@/components/qris-code";
 import { BUYER_STATUS_LABEL, buyerBankTransfer, buyerOrderMoneyForLink, buyerOrderPayment, db, getOrderForLink, getRefundForLink, getShipmentForLink, providerStatusLabel, resolveBuyerOrder, resolveOrderDigitalGrants, SHIPMENT_STATUS_LABEL, shipmentTimeline } from "@bukalaris/db";
 import { clientIp, servesStore } from "@/lib/storefront";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { PaymentActions, paymentSavedText } from "../../../(checkout)/checkout/payment-actions";
 import { recheckPaymentByLinkAction, retryPaymentByLinkAction, submitRefundDestinationAction, uploadProofByLinkAction } from "./actions";
 import { BankTransferInstruction, PROOF_STATUS_LABEL } from "@/components/bank-transfer";
@@ -30,6 +33,18 @@ const formatTimelineAt = (at: Date | string) => {
   return at ? `${at} WIB` : "—";
 };
 
+/** The order a signed link grants, on a host that serves its store (T-103); cached per request for the title and the page. */
+const linkedOrder = cache(async (token: string) => {
+  const o = await getOrderForLink(db(), token);
+  // On a store host only that store's orders: another store's valid link is the same not-found as an invalid one, and its title names no store.
+  return o && (await servesStore(o.storeSlug)) ? o : null;
+});
+
+export async function generateMetadata({ params }: PageProps<"/o/[token]">): Promise<Metadata> {
+  const o = await linkedOrder((await params).token);
+  return { title: o ? `Pesanan #${o.id} — ${o.storeName}` : "Status pesanan" };
+}
+
 /**
  * Buyer order status behind a signed, expiring link (`/o/<orderId>.<expiry>.<hmac>`, T-36).
  * Shows that order's status, lines, totals, courier, tracking number and destination area
@@ -38,9 +53,8 @@ const formatTimelineAt = (at: Date | string) => {
 export default async function OrderStatusPage({ params, searchParams }: PageProps<"/o/[token]">) {
   const { token } = await params;
   const { error, saved } = await searchParams;
-  const o = await getOrderForLink(db(), token);
-  // On a store host only that store's orders (T-103): another store's valid link is the same not-found as an invalid one.
-  if (!o || !(await servesStore(o.storeSlug))) notFound();
+  const o = await linkedOrder(token);
+  if (!o) notFound();
   // A refund exists only for a verified gateway payment on a cancelled or returned order (or a late payment): the buyer tells us where to send it.
   const refund = await getRefundForLink(db(), token);
   // T-107 (C-P9): an order paid to the store's own accounts: the COD fee the buyer bears and the refunds the seller recorded on the order.
@@ -60,9 +74,9 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
   const p = pay?.payment?.sellerAccount ? pay.payment : null;
   const paySaved = typeof saved === "string" && saved in paymentSavedText ? saved : undefined;
   return (
+    <BuyerFrame storeName={o.storeName} narrow>
     <section className="grid gap-4 rounded-xl border bg-background p-6" aria-labelledby="status-heading">
-      <p className="text-sm font-medium text-muted-foreground">{o.storeName}</p>
-      <h1 id="status-heading" className="-mt-2 text-2xl font-semibold tracking-tight">
+      <h1 id="status-heading" className="text-2xl font-semibold tracking-tight">
         Pesanan <span className="font-mono" data-testid="order-id">#{o.id}</span>
       </h1>
       <p role="status" className="rounded-lg bg-muted/60 p-3">
@@ -320,5 +334,6 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
       </p>
       <p className="text-xs text-muted-foreground">Dipesan {dt.format(o.createdAt)} WIB. Hubungi penjual bila ada pertanyaan tentang pesanan ini.</p>
     </section>
+    </BuyerFrame>
   );
 }

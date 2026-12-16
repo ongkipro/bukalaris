@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { chooseDestination, evidence, testPhone, login, test } from "./helpers";
+import { chooseDestination, evidence, expectCheckout, login, testPhone, test } from "./helpers";
 
 const API = "/api/storefront/v1";
 
@@ -77,7 +77,7 @@ test("headless channel: one-time token, external backend via API, one-use handof
   // The buyer's browser follows the one-use URL and lands on the clean hosted checkout.
   await page.goto(checkout_url);
   await expect(page).toHaveURL(/\/checkout\?store=toko-a$/);
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Ayu/ })).toBeVisible();
+  await expectCheckout(page, "Toko Ayu");
   await expect(page.getByTestId("subtotal")).toHaveText("Rp 178.000");
   await evidence(page, info, "32-handoff-checkout");
   await chooseDestination(page);

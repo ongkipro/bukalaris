@@ -87,7 +87,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
     - **Partial.**
       - Business-path log events.
       - Buyer e-mails omit the COD fee and the recorded refund.
-    - **UI.** The owner asked for a visual pass on admin and public surfaces. Slices 1 (admin) and 2 (identity pages and the platform home) are merged and approved by the owner. Slice 3 is the storefront, checkout and `/o/` buyer pages: white-label, so the seller's identity leads (UI-1), with a pixel comparison against the current storefront.
+    - **UI.** The owner asked for a visual pass on admin and public surfaces. Slices 1 (admin) and 2 (identity pages and the platform home) are merged and approved by the owner. Slice 3a (T-135, D-65): the buyer surfaces' neutral tokens pass WCAG, and the store's name leads checkout, its confirmation and the order page and their tab titles. Next: seller brand tokens on the storefront (T-136).
     - **Dependencies.** Minor and patch upgrades and better-auth 1.7.30 are merged. Majors each need their own review: TypeScript 7, ESLint 10, `@types/node` 26, postgres.js 4.
     - **Owner decisions first.**
       - Q-11 retention periods and the T-45 legal basis; every purge stays off until then.

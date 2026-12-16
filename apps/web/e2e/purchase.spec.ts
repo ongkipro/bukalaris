@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { chooseDestination, evidence, testPhone, test } from "./helpers";
+import { chooseDestination, evidence, expectCheckout, testPhone, test } from "./helpers";
 
 test("buyer: storefront → cart → hosted checkout → confirmation", async ({ page }, info) => {
   await page.goto("/s/toko-a");
@@ -17,7 +17,7 @@ test("buyer: storefront → cart → hosted checkout → confirmation", async ({
   await evidence(page, info, "12-cart");
   await page.getByRole("link", { name: "Checkout" }).click();
 
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Ayu/ })).toBeVisible();
+  await expectCheckout(page, "Toko Ayu");
   await expect(page.getByTestId("subtotal")).toHaveText("Rp 178.000");
   await chooseDestination(page);
   // A tampered hidden price field is ignored: the server derives totals.
@@ -65,10 +65,10 @@ test("carts of two stores coexist in path mode and checkout uses the right one",
   await expect(page.getByRole("link", { name: /Kopi Arabika/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Checkout" }).click();
   await expect(page).toHaveURL(/\/checkout\?store=toko-a$/);
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Ayu/ })).toBeVisible();
+  await expectCheckout(page, "Toko Ayu");
   await expect(page.getByText(/Kaos Katun Basic · M × 1/)).toBeVisible();
 
   await page.goto("/checkout?store=toko-b");
-  await expect(page.getByRole("heading", { name: /Checkout · Toko Bima/ })).toBeVisible();
+  await expectCheckout(page, "Toko Bima");
   await expect(page.getByText(/Kopi Arabika 250g · Biji × 1/)).toBeVisible();
 });
