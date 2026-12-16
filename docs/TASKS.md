@@ -2056,7 +2056,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Allowed Paths: `packages/db/src/platform/boot-secrets.ts`, `packages/db/src/index.ts`, `packages/db/src/worker.ts`, `packages/db/src/ops/accounts-governance.ts`, `apps/web/src/instrumentation.ts`, `packages/db/vitest.config.ts`, `apps/web/playwright.config.ts`, `scripts/verify-docker.sh`, the tests, `docs/`
 - Finding (docs audit 2026-12-16, P2): only the presence of `ORDER_LINK_SECRET` and the length of `BETTER_AUTH_SECRET` were checked at start, and `ACCOUNT_SEARCH_FINGERPRINT_KEY` fell back to `BETTER_AUTH_SECRET` (left open by T-126).
 - Done when:
-  - a production web server or worker refuses to start when a required secret is missing, or a set secret is short, malformed, shared with another purpose or, outside loopback, a placeholder;
+  - a production worker exits, and a production web server answers every request with 500, when a required secret is missing, or a set secret is short, malformed, shared with another purpose or, outside the loopback harness, a placeholder;
   - the error names the variables and no value;
   - the account-search fingerprint has no fallback;
   - each guard removed once makes a named check fail.
@@ -2064,19 +2064,28 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - `assertProductionSecrets("web" | "worker")` runs in `instrumentation.ts` `register` and before the worker claims a job; it replaces the separate `ORDER_LINK_SECRET` check in `register`.
   - Required per process, as listed in D-61. Optional secrets are checked when set.
   - The e2e, vitest and image smoke-test environments set the new required values.
+  - After the review:
+    - `loopbackHarness` (`mail-transport.ts`) replaces `surfaceOriginsAreLoopback` for the guard, local mail and `PROVIDER_CHECK_FAKE`. It needs an explicit origin, loopback origins and loopback host roots.
+    - `INTEGRATION_TOKEN_KEY` is required for web and worker; the worker no longer requires the buyer ring.
+    - Validator failures are reported by fixed codes.
+    - The reuse check trims, reads hex in either case and accepts the integration ring repeating its single key.
+    - The marker words add `verify-only` and `not-a-real-secret`.
 - Tests:
   - `packages/db/test/sec22-boot-secrets.test.ts`, 10 tests:
     - nothing outside production;
     - a complete distinct set passes;
-    - every required variable of each process, missing;
+    - the required lists, pinned as literals, and every required variable of each process, missing;
     - a short text secret;
     - the same secret as text twice, as hex against a ring key, and a per-surface auth secret equal to the base;
-    - optional secrets through the feature validators;
-    - a placeholder refused outside loopback and accepted on loopback;
-    - no value in the error;
+    - the same secret as upper-case hex, base64url, and hex with a trailing newline;
+    - the integration ring repeating its single key is allowed;
+    - set secrets through the feature validators, reported by fixed codes;
+    - a placeholder refused outside the loopback harness and accepted inside. The refused cases: a public origin, no origin set, a public store root, a public platform root. The smoke-test marker words are refused too;
+    - the exact list of problem sentences, so no value can appear;
     - no account-search fallback;
     - the worker exits non-zero naming the missing variable.
   - `e2e/host-mode-t126-order-link.spec.ts` (a production server without `ORDER_LINK_SECRET` answers no request) now proves the web wiring.
+  - `t73-mailer` and `t104-provider-accounts`: local mail and the fake provider check refuse a server with no origin set or with a public root.
 - Mutations (each caught by a named assertion; files restored and checked with `cmp`):
   - The required check off: "names every required secret that is missing" and the worker test failed.
   - The reuse check off: "refuses one secret used for two purposes" failed.
@@ -2085,7 +2094,18 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - The fallback restored: "the account-search fingerprint has its own key and no fallback" failed.
   - The worker call removed: "the worker exits non-zero before claiming a job" failed.
   - The web call removed: `host-mode-t126-order-link` "without ORDER_LINK_SECRET a production server answers no request" got 200 instead of 500.
+  - After the review, each in its own run:
+    - **Explicit-origin check off:** "no origin set" failed in `sec22` "refuses a placeholder outside the loopback harness…", in `t73` "wave 2 review: local mail in production…" and in `t104` "the fake check never answers in production…".
+    - **Root check off:** "a public store root" failed in the same three tests.
+    - **Validator message instead of code:** "checks every set secret with the validator its feature uses…" and "names variables and fixed check codes, never a value" failed.
+    - **Case-sensitive hex:** "upper-case hex" failed in "refuses one secret used for two purposes…".
+    - **No trim:** "hex and a newline" failed in the same test.
+    - **No purpose map:** the integration-ring case failed in the same test.
+    - **`INTEGRATION_TOKEN_KEY` dropped from the worker list:** "names every required secret that is missing…" failed.
+    - **The old marker words:** "refuses a placeholder outside the loopback harness…" failed.
 - Runs:
   - vitest `sec22-boot-secrets`, `t63-accounts` and `notify`: 3 files, 53 tests passed.
+  - After the review fixes: vitest `sec22-boot-secrets`, `t73-mailer`, `t104-provider-accounts`, `notify` and `t63-accounts`, 5 files, 89 tests passed.
+  - T131_RUNS2
   - After a clean build: the nine `host-mode-*` specs, `ops`, `security-headers`, `t63` and `auth-csrf` (desktop, mobile-320, host-mode): 101 passed, 3 skipped (5.4m). The three skips are the desktop-only server-spawning tests on mobile-320.
   - `pnpm verify:docker` exit 0: web health 200, ready 200, healthcheck healthy; worker effect yes, exit 0.

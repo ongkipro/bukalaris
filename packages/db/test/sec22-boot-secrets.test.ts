@@ -5,6 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryFingerprint } from "../src/ops/accounts-governance.ts";
 import { assertProductionSecrets, REQUIRED_SECRETS, type SecretRole } from "../src/platform/boot-secrets.ts";
 
+/** Pinned here, not read from the code, so dropping a required secret from the guard fails this test. */
+const REQUIRED = {
+  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "INTEGRATION_TOKEN_KEY"],
+  worker: ["ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "INTEGRATION_TOKEN_KEY"],
+};
+
 // T-131 (SEC-22, D-61): the production boot guard of the web server and the worker.
 const SECRETS = [
   "BETTER_AUTH_SECRET", "AUTH_SECRET_OWNER", "AUTH_SECRET_SELLER", "AUTH_SECRET_AFFILIATE", "AUTH_SECRET_BUYER", "ORDER_LINK_SECRET",
@@ -18,13 +24,13 @@ const keyBytes = () => randomBytes(32);
 const ring = (key = keyBytes(), id = "k1") => `${id}:${key.toString("base64")}`;
 const complete = (): Record<string, string> => ({
   BETTER_AUTH_SECRET: text(), ORDER_LINK_SECRET: text(), AUTOLARIS_CALLBACK_SECRET: text(), ACCOUNT_SEARCH_FINGERPRINT_KEY: text(),
-  KEYRING_BUYER_FINGERPRINT: ring(), KEYRING_SHIPPING_CREDENTIALS: ring(), KEYRING_PAYMENT_CREDENTIALS: ring(),
+  KEYRING_BUYER_FINGERPRINT: ring(), KEYRING_SHIPPING_CREDENTIALS: ring(), KEYRING_PAYMENT_CREDENTIALS: ring(), INTEGRATION_TOKEN_KEY: keyBytes().toString("base64"),
 });
-/** Production, the given secrets and nothing else; every surface origin falls back to `origin`. */
-function stub(vars: Record<string, string>, origin = "https://app.bukalaris.test", nodeEnv = "production") {
-  vi.stubEnv("NODE_ENV", nodeEnv);
-  vi.stubEnv("BETTER_AUTH_URL", origin);
-  for (const name of ORIGINS) vi.stubEnv(name, undefined);
+const CONTEXT = ["NODE_ENV", "BETTER_AUTH_URL", "PLATFORM_ROOT_DOMAIN", "STORE_ROOT_DOMAIN", ...ORIGINS];
+/** Production behind a public origin with default roots, the given secrets and nothing else; `env` overrides that context. */
+function stub(vars: Record<string, string>, env: Record<string, string | undefined> = {}) {
+  const context: Record<string, string | undefined> = { NODE_ENV: "production", BETTER_AUTH_URL: "https://app.bukalaris.test", ...env };
+  for (const name of CONTEXT) vi.stubEnv(name, context[name]);
   for (const name of SECRETS) vi.stubEnv(name, vars[name]);
 }
 const problems = (role: SecretRole) => {
@@ -39,7 +45,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("SEC-22 production boot guard (T-131)", () => {
   it("checks nothing outside production", () => {
-    stub({}, "https://app.bukalaris.test", "development");
+    stub({}, { NODE_ENV: "development" });
     expect(problems("web")).toBe("");
   });
 
@@ -50,14 +56,15 @@ describe("SEC-22 production boot guard (T-131)", () => {
   });
 
   it("names every required secret that is missing, and only those of the process", () => {
+    expect(REQUIRED_SECRETS).toEqual(REQUIRED);
     for (const role of ["web", "worker"] as const) {
-      for (const name of REQUIRED_SECRETS[role]) {
+      for (const name of REQUIRED[role]) {
         stub({ ...complete(), [name]: "" });
         expect(problems(role), `${role} without ${name}`).toContain(`${name} is not set`);
       }
     }
-    stub({ ...complete(), ACCOUNT_SEARCH_FINGERPRINT_KEY: "", BETTER_AUTH_SECRET: "" });
-    expect(problems("worker"), "the worker serves no sign-in and no account search").toBe("");
+    stub({ ...complete(), ACCOUNT_SEARCH_FINGERPRINT_KEY: "", BETTER_AUTH_SECRET: "", KEYRING_BUYER_FINGERPRINT: "" });
+    expect(problems("worker"), "the worker serves no sign-in, no account search and no checkout").toBe("");
   });
 
   it("refuses a text secret shorter than 32 characters", () => {
@@ -77,34 +84,71 @@ describe("SEC-22 production boot guard (T-131)", () => {
     const again = complete();
     stub({ ...again, AUTH_SECRET_SELLER: again.BETTER_AUTH_SECRET! });
     expect(problems("web")).toContain("BETTER_AUTH_SECRET and AUTH_SECRET_SELLER hold the same secret");
+    // Upper-case hex, base64url and a trailing newline spell the same 32 bytes.
+    const paid = keyBytes();
+    for (const [how, spelled] of [["upper-case hex", paid.toString("hex").toUpperCase()], ["base64url", paid.toString("base64url")], ["hex and a newline", `${paid.toString("hex")}\n`]]) {
+      stub({ ...complete(), KEYRING_PAYMENT_CREDENTIALS: ring(paid), ACCOUNT_SEARCH_FINGERPRINT_KEY: spelled! });
+      expect(problems("web"), how).toContain("ACCOUNT_SEARCH_FINGERPRINT_KEY and KEYRING_PAYMENT_CREDENTIALS hold the same secret");
+    }
+    // The documented migration is one purpose: the integration ring's first entry repeats the single key it replaces.
+    const token = keyBytes();
+    stub({ ...complete(), INTEGRATION_TOKEN_KEY: token.toString("hex"), KEYRING_INTEGRATION_TOKENS: ring(token) });
+    expect(problems("web")).toBe("");
   });
 
-  it("checks optional secrets when they are set, with the validators the features use", () => {
+  it("checks every set secret with the validator its feature uses, and reports the validator's fixed code", () => {
     stub({ ...complete(), KEYRING_CHECKOUT_RESUME: "r1:not-32-bytes" });
-    expect(problems("web")).toContain("KEYRING_CHECKOUT_RESUME is not usable");
+    expect(problems("web")).toContain("KEYRING_CHECKOUT_RESUME is not usable (resume_key_unavailable)");
     stub({ ...complete(), INTEGRATION_TOKEN_KEY: "too-short" });
-    expect(problems("worker")).toContain("INTEGRATION_TOKEN_KEY is not usable");
+    expect(problems("worker")).toContain("INTEGRATION_TOKEN_KEY is not usable (bad_token_key)");
     stub({ ...complete(), KEYRING_TAX_IDENTITY: ring() }); // the tax ring needs its own fingerprint key too
     expect(problems("web")).toContain("KEYRING_TAX_IDENTITY is not usable (tax_key_unavailable)");
   });
 
-  it("refuses a placeholder outside the loopback harness and accepts it on loopback", () => {
+  it("refuses a placeholder outside the loopback harness and accepts it inside", () => {
     const words = { ...complete(), AUTOLARIS_CALLBACK_SECRET: "e2e-only-autolaris-callback-secret-0123456789abcdef" };
+    const refused = "AUTOLARIS_CALLBACK_SECRET is a placeholder value";
     stub(words);
-    expect(problems("web")).toContain("AUTOLARIS_CALLBACK_SECRET is a placeholder value");
-    stub(words, "http://localhost:3000");
-    expect(problems("web")).toBe("");
+    expect(problems("web"), "a public origin").toContain(refused);
+    stub(words, { BETTER_AUTH_URL: "http://localhost:3000" });
+    expect(problems("web"), "the harness: an explicit loopback origin, default roots").toBe("");
+    stub(words, { PLATFORM_ORIGIN: "http://localhost:3000", BETTER_AUTH_URL: undefined, PLATFORM_ROOT_DOMAIN: "platform.localhost", STORE_ROOT_DOMAIN: "store.localhost" });
+    expect(problems("web"), "the harness: an explicit platform origin, two loopback roots").toBe("");
+    stub(words, { BETTER_AUTH_URL: undefined });
+    expect(problems("web"), "no origin set: the localhost default is not the harness").toContain(refused);
+    stub(words, { BETTER_AUTH_URL: "http://localhost:3000", STORE_ROOT_DOMAIN: "bukalaris.com" });
+    expect(problems("web"), "loopback origins but a public store root").toContain(refused);
+    stub(words, { BETTER_AUTH_URL: "http://localhost:3000", PLATFORM_ROOT_DOMAIN: "bukalaris.com" });
+    expect(problems("web"), "loopback origins but a public platform root").toContain(refused);
+    // The marker words of the Docker smoke test.
+    stub({ ...complete(), ORDER_LINK_SECRET: "verify-only-1234-order-link-0123456789" });
+    expect(problems("web")).toContain("ORDER_LINK_SECRET is a placeholder value");
+    stub({ ...complete(), BETTER_AUTH_SECRET: "x-not-a-real-secret-0123456789-0123456789" });
+    expect(problems("web")).toContain("BETTER_AUTH_SECRET is a placeholder value");
     // A ring entry whose 32 bytes are readable placeholder text.
     stub({ ...complete(), KEYRING_BUYER_FINGERPRINT: ring(Buffer.from("e2e-only-buyer-fingerprint-key!!")) });
     expect(problems("worker")).toContain("KEYRING_BUYER_FINGERPRINT is a placeholder value");
   });
 
-  it("names variables and checks, never a value", () => {
-    const set: Record<string, string> = { ...complete(), ORDER_LINK_SECRET: "short-but-secret", AUTOLARIS_CALLBACK_SECRET: "placeholder-0123456789-0123456789-0123" };
+  it("names variables and fixed check codes, never a value", () => {
+    const set: Record<string, string> = {
+      ...complete(),
+      ORDER_LINK_SECRET: "short-but-secret",
+      AUTOLARIS_CALLBACK_SECRET: "placeholder-0123456789-0123456789-0123",
+      KEYRING_CHECKOUT_RESUME: `r1:${Buffer.from("secret-but-not-32-bytes").toString("base64")}`,
+      INTEGRATION_TOKEN_KEY: "an-integration-key-that-is-not-32-bytes",
+    };
     stub({ ...set, AUTH_SECRET_BUYER: set.BETTER_AUTH_SECRET! });
     const message = problems("web");
     expect(message).toMatch(/^SEC-22: /);
-    for (const value of Object.values(set)) expect(message).not.toContain(value);
+    // Every problem is one fixed sentence about variable names, so no value can appear in any spelling.
+    expect(message.slice("SEC-22: ".length).split("; ").sort()).toEqual([
+      "AUTOLARIS_CALLBACK_SECRET is a placeholder value",
+      "BETTER_AUTH_SECRET and AUTH_SECRET_BUYER hold the same secret",
+      "INTEGRATION_TOKEN_KEY is not usable (bad_token_key)",
+      "KEYRING_CHECKOUT_RESUME is not usable (resume_key_unavailable)",
+      "ORDER_LINK_SECRET is shorter than 32 characters",
+    ]);
   });
 
   it("the account-search fingerprint has its own key and no fallback to BETTER_AUTH_SECRET", () => {

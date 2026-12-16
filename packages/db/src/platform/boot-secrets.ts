@@ -3,11 +3,12 @@ import { resumeKeyring } from "../seller/commerce/abandoned.ts";
 import { credentialKeyring } from "../shipping/credentials.ts";
 import { tokenKey } from "../storefront/signals.ts";
 import { fingerprintKey, taxKeyring } from "../tax/seal.ts";
-import { surfaceOriginsAreLoopback } from "./mail-transport.ts";
+import { loopbackHarness } from "./mail-transport.ts";
 
-// SEC-22 (T-131, D-61): every configured secret is checked once when a production process starts. A missing, short, malformed,
-// reused or placeholder secret stops the process before it serves anything, instead of failing one feature at its first use.
-// The error names variables and checks, never a value.
+// SEC-22 (T-131, D-61): the secrets listed here are checked once when a production process starts. A missing, short, malformed,
+// reused or placeholder secret makes the worker exit before it claims a job, and the web server answer every request, its health
+// check included, with 500 (Next keeps the failed `register()`), instead of one feature failing at its first use.
+// The error names variables and fixed check codes, never a value.
 
 export type SecretRole = "web" | "worker";
 
@@ -20,12 +21,20 @@ const KEYS = ["INTEGRATION_TOKEN_KEY"];
 
 /** What each process cannot serve its core paths without. Every other secret is checked only when it is set. */
 export const REQUIRED_SECRETS: Record<SecretRole, readonly string[]> = {
-  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS"],
-  worker: ["ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS"],
+  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "INTEGRATION_TOKEN_KEY"],
+  worker: ["ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "INTEGRATION_TOKEN_KEY"],
 };
 
 /** Words the committed development, test and CI values carry. Outside the loopback harness such a value never serves. */
-const PLACEHOLDER = /placeholder|not-a-secret|change-?me|example|(?:dev|test|e2e|ci)-only/i;
+const PLACEHOLDER = /placeholder|not-a-(?:real-)?secret|change-?me|example|(?:dev|test|e2e|ci|verify)-only/i;
+/** Variables that may hold the same key on purpose: a ring whose first entry carries the single key it replaces (DEPLOY-COOLIFY). */
+const PURPOSE: Record<string, string> = { KEYRING_INTEGRATION_TOKENS: "INTEGRATION_TOKEN_KEY" };
+const purposeOf = (name: string) => PURPOSE[name] ?? name;
+/** A validator's fixed code (`bad_token_key`, `tax_key_unavailable`), never its message text. */
+function codeOf(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code ?? (err as Error | null)?.message;
+  return typeof code === "string" && /^[a-z][a-z0-9_]*$/.test(code) ? code : "invalid";
+}
 
 /** The validators the features themselves use: format, ring ids, and their own purpose-reuse rules. */
 const VALIDATE: Record<string, (env: NodeJS.ProcessEnv) => unknown> = {
@@ -39,8 +48,9 @@ const VALIDATE: Record<string, (env: NodeJS.ProcessEnv) => unknown> = {
 };
 
 /** The keys a value can stand for, as hex: its text, and the 32 bytes it decodes to as hex or base64 (as `tokenKey` reads it). */
-function keysOf(value: string): string[] {
-  const out = [Buffer.from(value, "utf8").toString("hex")];
+function keysOf(raw: string): string[] {
+  const out = [Buffer.from(raw, "utf8").toString("hex")];
+  const value = raw.trim();
   const decoded = /^[0-9a-f]{64}$/i.test(value) ? Buffer.from(value, "hex") : Buffer.from(value, "base64");
   if (decoded.length === 32) out.push(decoded.toString("hex"));
   return out;
@@ -61,13 +71,13 @@ export function assertProductionSecrets(role: SecretRole): void {
     try {
       validate(env);
     } catch (err) {
-      problems.push(`${name} is not usable (${err instanceof Error ? err.message : "invalid"})`);
+      problems.push(`${name} is not usable (${codeOf(err)})`);
     }
   }
   // One secret, one purpose: no two variables may hold the same key, whichever encoding each is written in.
   const owner = new Map<string, string>();
   const reused = new Set<string>();
-  const loopback = surfaceOriginsAreLoopback(env);
+  const loopback = loopbackHarness(env);
   for (const name of [...TEXT, ...RINGS, ...KEYS]) {
     const value = env[name];
     if (!value) continue;
@@ -75,7 +85,7 @@ export function assertProductionSecrets(role: SecretRole): void {
       const keys = keysOf(material);
       for (const key of keys) {
         const first = owner.get(key);
-        if (first && first !== name) reused.add(`${first} and ${name} hold the same secret`);
+        if (first && purposeOf(first) !== purposeOf(name)) reused.add(`${first} and ${name} hold the same secret`);
         else owner.set(key, name);
       }
       if (!loopback && keys.some((key) => PLACEHOLDER.test(Buffer.from(key, "hex").toString("latin1")))) problems.push(`${name} is a placeholder value`);

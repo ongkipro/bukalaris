@@ -82,7 +82,7 @@ Variables that only planned tasks will read are listed separately under
 | `PLATFORM_ROOT_DOMAIN` | required for the two-root layout (ADR-0014) | — | — | Root of the platform surfaces (`owner.`, `app.`, `checkout.`, `affiliate.`, `buyer.`, `logs.` and the apex); target `bukalaris.com` (T-102, ADR-0014 decision 2). Unset: the platform uses `STORE_ROOT_DOMAIN` too (one root, local development and the pre-T-102 layout); a store slug on the platform root then still resolves as a store. The per-surface `*_ORIGIN` values must be hosts on this root. Neither root may be a platform-labelled host of the other (for example a store root `app.bukalaris.com` would shadow the Seller host); nothing checks this at start-up |
 | `INTEGRATION_TOKEN_KEY` | required | required | — | 32 bytes, base64 (`openssl rand -base64 32`) or 64 hex chars. AES-256-GCM key sealing the per-store Meta/TikTok server tokens (T-38). Today there is no key id in the sealed envelope, so rotating it makes stored tokens unreadable and sellers re-enter them; a key ring for these tokens (SEC-22, no task yet) is not built, and once it is this key becomes entry `k1` of it. Never reuse the `.env.example` placeholder |
 | `SIGNALS_LIVE` | optional | optional (worker) | — | `1` lets the outbox worker call Meta Conversions API / TikTok Events API for real; the web app reads it only to label delivery mode on `/seller/marketing`. Unset = simulation (events recorded as `simulated`, nothing leaves the host). Enable only after the owner approves a test-event call and the provider contract is verified (docs/tracks/signals.md) |
-| `PROVIDER_CHECK_FAKE` | never | never | — | E2E harness only (`apps/web/playwright.config.ts`): lets the provider-key connection check (T-104) use the fake adapter in a production build. It is ignored unless every surface origin is a loopback host, so setting it on a real deployment does nothing; do not set it anyway |
+| `PROVIDER_CHECK_FAKE` | never | never | — | E2E harness only (`apps/web/playwright.config.ts`): lets the provider-key connection check (T-104) use the fake adapter in a production build. It is ignored outside the loopback harness, so setting it on a real deployment does nothing; do not set it anyway. The harness needs `PLATFORM_ORIGIN` or `BETTER_AUTH_URL` set, every surface origin on a loopback host, and both host roots `localhost` or under it (T-131) |
 | `MENGANTAR_API_KEY` | optional | optional (worker) | — | When set, checkout area search and courier quotes call the real Mengantar API (read-only operations); unset = `fakeMengantar` fixture adapter. The worker's shipment booking/tracking (T-39) uses the real adapter only when this **and** `MENGANTAR_PICKUP_ADDRESS_ID` are set, else the fake booking adapter. Pass only through the secret store, never files or logs |
 | `MENGANTAR_BASE_URL` | optional | optional (worker) | — | Overrides the Mengantar base URL (default in `packages/db/src/shipping/mengantar/client.ts`) |
 | `MENGANTAR_WRITE_ENABLED` | never in production until approved | never until approved (worker) | — | `1` unlocks Mengantar write operations (create order, `payUnpaid`, upsert origin, …) in the client; shipment booking runs in the worker, so that is where it would take effect. Stays unset until the owner approves a write test (T-39 request/response shapes are unverified); with credentials but no flag a booking fails with a "booking disabled" message and no request is sent (`test/fulfillment.test.ts`) |
@@ -132,7 +132,7 @@ All of these fail closed in production when required and missing; values only in
 | `AUTH_SECRET_OWNER`, `AUTH_SECRET_SELLER`, `AUTH_SECRET_AFFILIATE`, `AUTH_SECRET_BUYER` | Web | Optional per-surface auth secrets (T-70). When unset each surface derives its secret from `BETTER_AUTH_SECRET` by HMAC domain separation (`bukalaris-auth-surface:<surface>`), so a cookie of one surface never verifies on another; set explicit values to rotate one surface independently and to keep its encrypted TOTP enrolments readable when `BETTER_AUTH_SECRET` rotates |
 | `ISSUE_REPORT_BURST_LIMIT`, `ISSUE_REPORT_HOURLY_LIMIT`, `ISSUE_EXPORT_MAX_ROWS` | Web (Owner console) | Optional "Lapor masalah" limits per staff member (defaults 3 per minute and 10 per hour, RL-ISSUE) and the issue export row cap (default 1000, at most 10000) (T-68) |
 | `REVEAL_WINDOW_SECONDS`, `SUPPORT_RECOVERY_TTL_SECONDS` | Web | Optional: how long a protected reveal stays open (default 300) and how long a support recovery link lives (default 3600, minimum 60) |
-| `MAIL_MODE`, `MAIL_PROVIDER`, `MAIL_FROM`, `MAIL_TRANSPORT_TIMEOUT_MS` | Web, Worker | Production requires `MAIL_PROVIDER` and `MAIL_FROM` and an installed matching transport; `MAIL_MODE=local` is refused in production unless every surface origin is loopback (T-73). No transport adapter is installed yet (Q-16 OPEN) |
+| `MAIL_MODE`, `MAIL_PROVIDER`, `MAIL_FROM`, `MAIL_TRANSPORT_TIMEOUT_MS` | Web, Worker | Production requires `MAIL_PROVIDER` and `MAIL_FROM` and an installed matching transport; `MAIL_MODE=local` is refused in production outside the loopback harness (T-73). Since T-131 the harness also needs an explicit origin and loopback host roots; see `PROVIDER_CHECK_FAKE`. No transport adapter is installed yet (Q-16 OPEN) |
 | `CLIENT_IP_HEADER` | Web | `x-forwarded-for` (default: last hop set by Traefik) or `cf-connecting-ip` (behind Cloudflare, only with the Cloudflare-only origin firewall of D-23). One header is trusted, never a mix; a typo refuses the request path loudly. Set `cf-connecting-ip` in production |
 | `SCHEDULER_TICK_MS` | Worker | Periodic enqueuer tick (default 30000, 1000 to 300000); any replica may run it |
 | `MENGANTAR_PARTNER_SECRET_ROTATED_AT`, `MENGANTAR_PARTNER_OLD_SECRET_REVOKED` | Worker *(legacy T-48 only)* | Legacy Partner entry gate (unused for `seller_owned` stores; stays unset per D-31) |
@@ -172,24 +172,37 @@ Owners: T-70 for session and link secrets, T-48 and T-65 for the rings. Test:
 start each process with each required variable removed and assert a non-zero exit
 that names that variable.
 
-Current build (T-131, D-61, 2026-12-16): **met for the web server and the worker.**
-`assertProductionSecrets` (`packages/db/src/platform/boot-secrets.ts`) runs before either process
-serves or claims anything (`apps/web/src/instrumentation.ts`, `packages/db/src/worker.ts`). It throws
-one error that names every problem, never a value.
+Current build (T-131, D-61, 2026-12-16): **met for the worker. The web server serves nothing but does
+not exit.** `assertProductionSecrets` (`packages/db/src/platform/boot-secrets.ts`) runs before either
+process serves or claims anything (`apps/web/src/instrumentation.ts`, `packages/db/src/worker.ts`). It
+throws one error that names every problem, never a value.
+- The worker then exits non-zero.
+- Next keeps the web server's failed `register()`. The server stays up and answers every request with
+  500 (`/api/health` included), so its health check fails.
 - Required for the web server: `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`,
   `ACCOUNT_SEARCH_FINGERPRINT_KEY`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_SHIPPING_CREDENTIALS`,
-  `KEYRING_PAYMENT_CREDENTIALS`.
-- Required for the worker: the same without `BETTER_AUTH_SECRET` and `ACCOUNT_SEARCH_FINGERPRINT_KEY`.
+  `KEYRING_PAYMENT_CREDENTIALS`, `INTEGRATION_TOKEN_KEY`.
+- Required for the worker: `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`,
+  `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `INTEGRATION_TOKEN_KEY`.
 - The migrate process reads no application secret.
-- Every secret that is set, required or not, is checked:
-  - text secrets need at least 32 characters;
-  - keys and rings go through the validators their features use;
-  - no two variables may hold the same secret, whether written as text, hex or base64.
-- Outside the loopback harness, a value that carries a marker word of the committed development, test
-  and CI values is refused: `placeholder`, `not-a-secret`, `change-me`, `example`, or `dev-only`,
-  `test-only`, `e2e-only`, `ci-only`.
+- The secrets the guard lists are checked when set. These are the required ones, plus
+  `AUTH_SECRET_<SURFACE>`, `KEYRING_CHECKOUT_RESUME`, `KEYRING_TAX_IDENTITY`,
+  `IDENTITY_FINGERPRINT_KEY` and `KEYRING_INTEGRATION_TOKENS`.
+  - Text secrets need at least 32 characters.
+  - Keys and rings go through the validators their features use.
+  - No two variables may hold the same secret, whether written as text, hex or base64. The exception is
+    an entry of `KEYRING_INTEGRATION_TOKENS` that repeats `INTEGRATION_TOKEN_KEY` (the migration below).
+- Not checked by the guard: provider keys such as `MENGANTAR_API_KEY`, the database passwords, and
+  `BETTER_AUTH_SECRETS`, which `apps/web/src/lib/auth.ts` refuses on its own.
+- Outside the loopback harness (see `PROVIDER_CHECK_FAKE`), a value that carries a marker word of the
+  committed development, test, CI or smoke-test values is refused: `placeholder`, `not-a-secret`,
+  `not-a-real-secret`, `change-me`, `example`, or `dev-only`, `test-only`, `e2e-only`, `ci-only`,
+  `verify-only`.
 - `ACCOUNT_SEARCH_FINGERPRINT_KEY` no longer falls back to `BETTER_AUTH_SECRET`.
-- Not covered: a placeholder without a marker word, and entropy (only the length is checked).
+- Not covered:
+  - a placeholder without a marker word;
+  - entropy (only the length is checked);
+  - `.env.example`, which the guard does not read.
 What does fail closed: the worker does not start without a valid mail
 configuration (production needs `MAIL_PROVIDER` and `MAIL_FROM`;
 `packages/db/src/worker.ts`, T-73) or without `ORDER_LINK_SECRET`, which no longer

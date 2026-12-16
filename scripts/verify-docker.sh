@@ -75,7 +75,8 @@ fi
 rand_text() { head -c 36 /dev/urandom | base64 | tr -d '\n=+/'; }
 rand_ring() { printf 'v1:%s' "$(head -c 32 /dev/urandom | base64 | tr -d '\n')"; }
 shared_secrets=(-e AUTOLARIS_CALLBACK_SECRET="$(rand_text)" -e KEYRING_BUYER_FINGERPRINT="$(rand_ring)"
-  -e KEYRING_SHIPPING_CREDENTIALS="$(rand_ring)" -e KEYRING_PAYMENT_CREDENTIALS="$(rand_ring)")
+  -e KEYRING_SHIPPING_CREDENTIALS="$(rand_ring)" -e KEYRING_PAYMENT_CREDENTIALS="$(rand_ring)"
+  -e INTEGRATION_TOKEN_KEY="$(head -c 32 /dev/urandom | base64 | tr -d '\n')")
 docker run -d --name "$ctr" --network "$DB_NETWORK" "${publish[@]}" \
   -v "$vol:/data/media" \
   -e DATABASE_URL="$app_url" -e PLATFORM_DATABASE_URL="$platform_url" -e BETTER_AUTH_URL="http://localhost:${VERIFY_PORT:-3000}" -e MAIL_MODE=local \

@@ -959,19 +959,31 @@ Revisit when: Better Auth adds an attempt limit for codes on a signed-in session
 
 Decision:
 - `assertProductionSecrets(role)` (`packages/db/src/platform/boot-secrets.ts`) runs when a production web server or worker starts. It throws one error that names every problem and never a value.
+- **What a failed check does.**
+  - The worker exits non-zero before it claims a job.
+  - The web server is not exited. Next keeps the failed `register()`, so the server stays up, answers every request with 500 (`/api/health` included), and its health check fails. This is the T-126 behaviour, tested by `host-mode-t126-order-link`.
 - **Required per process.** These are the secrets the core paths cannot serve without.
-  - Web: `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`, `ACCOUNT_SEARCH_FINGERPRINT_KEY`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`.
-  - Worker: the same without `BETTER_AUTH_SECRET` and `ACCOUNT_SEARCH_FINGERPRINT_KEY`.
+  - Web: `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`, `ACCOUNT_SEARCH_FINGERPRINT_KEY`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `INTEGRATION_TOKEN_KEY`.
+  - Worker: `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`, `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `INTEGRATION_TOKEN_KEY`. No worker job reads the buyer fingerprint ring.
+  - `INTEGRATION_TOKEN_KEY` is required in both, as DEPLOY-COOLIFY already listed it: the web server seals the ad server tokens and the worker opens them.
   - Optional features still fail closed at use when their secret is absent:
-    - `INTEGRATION_TOKEN_KEY` (ad server tokens);
     - `KEYRING_CHECKOUT_RESUME` (resume links);
     - `KEYRING_TAX_IDENTITY` and `IDENTITY_FINGERPRINT_KEY` (the dormant tax identity);
     - `AUTH_SECRET_<SURFACE>`, which is derived from `BETTER_AUTH_SECRET` when unset.
-- **Every secret that is set is checked.**
+- **The secrets the guard lists are checked when set.** These are the required ones, the optional ones above, and `KEYRING_INTEGRATION_TOKENS`.
   - Text secrets need at least 32 characters.
-  - Keys and rings go through the validators their features use (`tokenKey`, `buyerFingerprintKeyring`, `credentialKeyring`, `resumeKeyring`, `taxKeyring`, `fingerprintKey`), with those validators' own purpose rules.
-- **One secret, one purpose.** No two variables may hold the same secret. Each value is compared as text and, when it reads as 32 bytes of hex or base64, as those bytes; ring entries are compared by their keys.
-- **Placeholders.** Outside the loopback harness, a value that carries a marker word of the committed development, test and CI values is refused: `placeholder`, `not-a-secret`, `change-me`, `example`, or `dev-only`, `test-only`, `e2e-only`, `ci-only`. The harness is the one local mail already uses: every surface origin on a loopback host.
+  - Keys and rings go through the validators their features use (`tokenKey`, `buyerFingerprintKeyring`, `credentialKeyring`, `resumeKeyring`, `taxKeyring`, `fingerprintKey`), with those validators' own purpose rules. A failure is reported by the validator's fixed code, never its message.
+  - Not checked here: provider keys such as `MENGANTAR_API_KEY`, the database passwords, and `BETTER_AUTH_SECRETS`, which `apps/web/src/lib/auth.ts` refuses on its own.
+- **One secret, one purpose.** No two variables may hold the same secret.
+  - Each value is compared as text and, when it reads as 32 bytes, as those bytes. Hex is read in either case, base64 in either alphabet, and surrounding whitespace is ignored.
+  - Ring entries are compared by their keys.
+  - One exception: an entry of `KEYRING_INTEGRATION_TOKENS` may repeat `INTEGRATION_TOKEN_KEY`. This is the documented migration to that ring.
+- **Placeholders.** Outside the loopback harness, a value is refused when it carries a marker word of the committed development, test, CI or smoke-test values: `placeholder`, `not-a-secret`, `not-a-real-secret`, `change-me`, `example`, or `dev-only`, `test-only`, `e2e-only`, `ci-only`, `verify-only`.
+- **The loopback harness** is `loopbackHarness` (`packages/db/src/platform/mail-transport.ts`). Local mail and `PROVIDER_CHECK_FAKE` use the same function. It needs three things:
+  - `PLATFORM_ORIGIN` or `BETTER_AUTH_URL` is set;
+  - every surface origin is on a loopback host;
+  - both host roots are `localhost` or under it.
+  Before the T-131 review the harness checked only the origins. An unset origin defaults to localhost, so a server with public roots and unset origins counted as local.
 - `ACCOUNT_SEARCH_FINGERPRINT_KEY` no longer falls back to `BETTER_AUTH_SECRET`. Outside production, without the key, the audit row records `unkeyed`.
 
 Why:
@@ -979,9 +991,11 @@ Why:
 - Before T-131 only the presence of `ORDER_LINK_SECRET` and the length of `BETTER_AUTH_SECRET` were checked at start. Every other secret failed at its first use, and the account-search key silently reused the auth secret.
 
 Ceiling:
-- Placeholders are found by marker words: a placeholder without one passes. `.env.example` was not changed here; its values should carry a marker word.
+- Placeholders are found by marker words: a placeholder without one passes.
+- `.env.example` was neither changed nor read here. Its values should carry a marker word; the owner has not confirmed this yet.
 - The length is checked, not the entropy: a 32-character text with little entropy passes.
-- The loopback exemption trusts the configured origins. A deployment whose origins are all loopback serves no public host.
+- The loopback exemption trusts configuration. A deployment that sets loopback origins and loopback roots counts as local. It routes no public host unless a proxy rewrites the Host header to a loopback name.
+- The web server answers 500 instead of exiting. The SEC-22 test asks for a non-zero exit: the worker meets it, and the web server meets its intent, since nothing is served.
 - Rotation and the `integration_tokens` key ring remain open (SEC-22).
 
 Revisit when: the `integration_tokens` ring lands, a new secret is introduced (add it to the lists in `boot-secrets.ts`), or an optional feature becomes a core path.

@@ -80,11 +80,15 @@ docker build -f apps/web/Dockerfile -t bukalaris-web .
 docker build -f apps/web/Dockerfile --target migrate -t bukalaris-migrate .
 docker run --rm --network bukalaris_default \
   -e MIGRATION_DATABASE_URL=postgres://bukalaris_owner:bukalaris_owner@db:5432/bukalaris bukalaris-migrate
+# Every secret the web server requires (DEPLOY-COOLIFY "Secrets in production"); without one, every request answers 500.
 docker run -d --name web-smoke --network bukalaris_default -p 127.0.0.1:3170:3000 \
   -v bukalaris-media:/data/media \
   -e DATABASE_URL=postgres://bukalaris_app:bukalaris_app@db:5432/bukalaris \
   -e PLATFORM_DATABASE_URL=postgres://bukalaris_platform:bukalaris_platform@db:5432/bukalaris \
   -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" -e ORDER_LINK_SECRET="$(openssl rand -base64 32)" \
+  -e AUTOLARIS_CALLBACK_SECRET="$(openssl rand -base64 32)" -e ACCOUNT_SEARCH_FINGERPRINT_KEY="$(openssl rand -base64 32)" \
+  -e KEYRING_BUYER_FINGERPRINT="v1:$(openssl rand -base64 32)" -e KEYRING_SHIPPING_CREDENTIALS="v1:$(openssl rand -base64 32)" \
+  -e KEYRING_PAYMENT_CREDENTIALS="v1:$(openssl rand -base64 32)" -e INTEGRATION_TOKEN_KEY="$(openssl rand -base64 32)" \
   -e BETTER_AUTH_URL=http://localhost:3170 -e STORE_ROOT_DOMAIN=localhost bukalaris-web
 curl -i http://localhost:3170/api/health          # 200 {"ok":true}
 docker inspect -f '{{.State.Health.Status}}' web-smoke   # healthy after ~30 s
@@ -310,10 +314,12 @@ hashed separately and are not affected, but stored data does depend on it:
   `ACCOUNT_SEARCH_FINGERPRINT_KEY` has none since T-131: production does not start
   without it. Changing it means new account-search fingerprints no longer match those in
   earlier audit rows (`packages/db/src/ops/accounts-governance.ts`).
-  Since T-131 (D-61) a production web server or worker refuses to start when a required secret is
-  missing, a set secret is short, malformed or shared with another purpose, or, outside
-  loopback, a value carries a placeholder marker word. The error names the variables
-  (`SEC-22: …`).
+  Since T-131 (D-61) a production worker exits, and a production web server answers every
+  request with 500, when:
+  - a required secret is missing;
+  - a set secret is short, malformed or shared with another purpose;
+  - outside the loopback harness, a value carries a placeholder marker word.
+  The error (`SEC-22: …`) names the variables, never a value.
 
 1. Generate: `openssl rand -base64 32`.
 2. Local: replace the value in `.env`, restart `pnpm dev` or the container.

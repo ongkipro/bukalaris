@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { surfaceOriginsFromEnv } from "./host.ts";
+import { hostRootsFromEnv, surfaceOriginsFromEnv } from "./host.ts";
 
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -17,10 +17,17 @@ export type MailConfiguration = { mode: "local" } | { mode: "provider"; provider
 const providerName = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
 export const MAIL_TRANSPORT_TIMEOUT_MS_DEFAULT = 30_000;
 
-/** True when every surface origin is a loopback host (`*.localhost` is loopback by RFC 6761): the explicit local production-build harness. */
-export function surfaceOriginsAreLoopback(env: Environment = process.env): boolean {
-  return Object.values(surfaceOriginsFromEnv(env as NodeJS.ProcessEnv)).every((origin) => {
-    try { const host = new URL(origin).hostname; return LOOPBACK_HOSTS.includes(host) || host.endsWith(".localhost"); } catch { return false; }
+/**
+ * The explicit local production-build harness: `PLATFORM_ORIGIN` or `BETTER_AUTH_URL` is set, every surface origin is a loopback host and
+ * both host roots are loopback (`*.localhost` is loopback by RFC 6761). Unset origins and roots default to localhost, so defaults alone never
+ * qualify, and neither does a server that routes a public root (T-131 review).
+ */
+export function loopbackHarness(env: Environment = process.env): boolean {
+  if (!env.PLATFORM_ORIGIN && !env.BETTER_AUTH_URL) return false;
+  const loopback = (host: string) => LOOPBACK_HOSTS.includes(host) || host.endsWith(".localhost");
+  const roots = hostRootsFromEnv(env as NodeJS.ProcessEnv);
+  return loopback(roots.platform) && loopback(roots.store) && Object.values(surfaceOriginsFromEnv(env as NodeJS.ProcessEnv)).every((origin) => {
+    try { return loopback(new URL(origin).hostname); } catch { return false; }
   });
 }
 
@@ -30,7 +37,7 @@ export function requireMailConfiguration(env: Environment = process.env): MailCo
     // Explicit local production-build harness only. DEV_OUTBOX alone must never change delivery mode.
     if (env.NODE_ENV === "production") {
       // Every surface origin must be loopback: since T-70 BETTER_AUTH_URL is only a fallback and the real origins are the *_ORIGIN variables.
-      if (env.MAIL_MODE !== "local" || !surfaceOriginsAreLoopback(env)) throw new Error("local mail is forbidden outside the explicit loopback harness");
+      if (env.MAIL_MODE !== "local" || !loopbackHarness(env)) throw new Error("local mail is forbidden outside the explicit loopback harness");
     }
     return { mode };
   }
