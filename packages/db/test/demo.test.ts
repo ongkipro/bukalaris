@@ -22,11 +22,14 @@ describe("demo seed", () => {
     expect(c.orders).toBe(16 * stores.length);
     expect([...c.statuses].sort()).toEqual(ORDER_STATUSES.filter((s) => s !== "returned").sort()); // the demo plan has no RTS order (returned is reached through the courier writer; ledger tests cover it)
     expect(c.jobsFailed).toBe(0);
-    // Every media row has its PNG on disk (the seed writes through addProductMedia's persist hook).
+    // Every media row has its stored widths on disk (the seed writes through addProductMedia's persist hook): at
+    // imageSize 32 one WebP and one JPEG of 32 px (D-54); the generated PNG itself is never stored.
     const files = (await readdir(mediaDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile());
-    expect(files.length).toBe(c.media);
-    const png = await readFile(join(files[0]!.parentPath, files[0]!.name));
-    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect(files.length).toBe(2 * c.media);
+    expect(files.filter((f) => /^[0-9]+-32\.webp$/.test(f.name))).toHaveLength(c.media);
+    expect(files.filter((f) => /^[0-9]+-32\.jpg$/.test(f.name))).toHaveLength(c.media);
+    const webp = files.find((f) => f.name.endsWith(".webp"))!;
+    expect((await readFile(join(webp.parentPath, webp.name))).subarray(8, 12).toString()).toBe("WEBP");
 
     const second = await seedDemo(platform, { mediaDir, imageSize: 32, stores });
     expect(second.skipped).toBe(true);

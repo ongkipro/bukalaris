@@ -174,7 +174,7 @@ that names that variable.
 
 Current build (checked 2026-11-16): **not met in full.** No start-up check rejects
 a placeholder, short or reused value of `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`
-or `INTEGRATION_TOKEN_KEY` (Better Auth 1.7.7 itself refuses a missing secret in
+or `INTEGRATION_TOKEN_KEY` (Better Auth itself, 1.7.7 and again in 1.7.30, refuses a missing secret in
 production when an auth instance is first created and only warns about a short or
 low-entropy one), and the worker starts without `INTEGRATION_TOKEN_KEY` (T-84
 note). `ACCOUNT_SEARCH_FINGERPRINT_KEY` still falls back to `BETTER_AUTH_SECRET`

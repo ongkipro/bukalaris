@@ -103,7 +103,7 @@ function createAuth(surface: AuthSurface) {
       enabled: true,
       // Accounts are provisioned by the platform (seed / invitation); no public signup (IAM named boundary).
       disableSignUp: true,
-      // AU-02 recovery: the HTTP route answers identically for unknown e-mails (verified in 1.7.7 password.mjs).
+      // AU-02 recovery: the HTTP route answers identically for unknown e-mails (verified in 1.7.30 password.mjs; unchanged since 1.7.7).
       resetPasswordTokenExpiresIn: RESET_TOKEN_TTL_SEC,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user: u, url }) => {

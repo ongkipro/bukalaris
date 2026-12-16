@@ -37,8 +37,10 @@ import {
   updateStoreSettings,
   validateImage,
 } from "../src/storefront/content.ts";
+import { mediaFileKeys } from "../src/storefront/media-variants.ts";
 import { collectionProduct, media, membership, page, user } from "../src/schema.ts";
 import { admin, makeStore, makeUser, platform, seller } from "./helpers.ts";
+import { image } from "./images.ts";
 
 // Header-only fixtures: sniffing reads dimensions from the first bytes, never the extension.
 const png = (w: number, h: number) => {
@@ -222,9 +224,9 @@ describe("content: product media", () => {
       platform.insert(media).values({ storeId: a.storeId, productId: b.productId, position: 0, mime: "image/png", width: 1, height: 1, bytes: 1 }),
     ).rejects.toMatchObject({ cause: { constraint_name: "media_product_fk" } });
 
-    const first = await addProductMedia(a.owner, a.productId, png(800, 600), "Tampak depan");
-    const second = await addProductMedia(a.owner, a.productId, jpeg(640, 640), "");
-    expect(first.key).toBe(`${a.storeId}/${first.id}.png`);
+    const first = await addProductMedia(a.owner, a.productId, await image(800, 600, "png"), "Tampak depan");
+    const second = await addProductMedia(a.owner, a.productId, await image(640, 640, "jpeg"), "");
+    expect(first.keys).toEqual([320, 640, 800].map((w) => `${a.storeId}/${first.id}-${w}.webp`).concat(`${a.storeId}/${first.id}-800.jpg`));
     expect((await listProductMedia(a.owner, a.productId)).map((m) => m.id)).toEqual([first.id, second.id]);
     expect((await coverImages(a.sf, [a.productId])).get(a.productId)?.alt).toBe("Tampak depan");
     expect((await publishedProductImages(a.sf, a.productId)).length).toBe(2);
@@ -233,10 +235,11 @@ describe("content: product media", () => {
     await expect(updateMediaAlt(b.owner, first.id, "hijack")).rejects.toMatchObject({ code: "not_found" });
     await expect(removeProductMedia(b.owner, first.id)).rejects.toMatchObject({ code: "not_found" });
     expect(await getPublicMedia(b.sf, first.id)).toBeNull();
-    expect(await getPublicMedia(a.sf, first.id)).toMatchObject({ mime: "image/png", key: first.key });
+    expect(await getPublicMedia(a.sf, first.id)).toEqual({ id: first.id, storeId: a.storeId, width: 800, productStatus: "active" });
 
     await updateMediaAlt(a.owner, first.id, "Depan");
-    expect(await removeProductMedia(a.owner, second.id)).toBe(`${a.storeId}/${second.id}.jpg`);
+    // Every stored width goes with the row, and a pre-D-54 original under the old key if one is left.
+    expect(await removeProductMedia(a.owner, second.id)).toEqual([...mediaFileKeys({ storeId: a.storeId, id: second.id, width: 640 }), `${a.storeId}/${second.id}.jpg`]);
     expect(await listProductMedia(a.owner, a.productId)).toMatchObject([{ id: first.id, alt: "Depan" }]);
   });
 });

@@ -23,18 +23,11 @@ import {
   type LandingDocument,
 } from "../src/storefront/landing.ts";
 import { makeStore, platform } from "./helpers.ts";
+import { image } from "./images.ts";
 
 // landing track (T-42, PR-9): store-owned pages with immutable revisions, draft/published
 // pointers, expected-revision checks and document validation; all under RLS (`db` = app role).
 
-/** Header-only PNG so a media row can exist (content.ts sniffs bytes, never a file name). */
-const png = (w: number, h: number) => {
-  const b = new Uint8Array(33);
-  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
-  new DataView(b.buffer).setUint32(16, w);
-  new DataView(b.buffer).setUint32(20, h);
-  return b;
-};
 
 const withOrder = (doc: LandingDocument, productId: number): LandingDocument => appendBlock(doc, { ...newBlock("order"), productId } as never);
 
@@ -93,9 +86,9 @@ describe("landing: pages and revisions", () => {
     expect(() => landingDocument.parse({ ...base, blocks: [{ ...newBlock("hero"), extra: 1 }] })).toThrow();
 
     await expect(saveDraft(a.owner, id, rev, withOrder(base, b.productId))).rejects.toMatchObject({ code: "foreign_product" });
-    const bMedia = await addProductMedia(b.owner, b.productId, png(10, 10), "b");
+    const bMedia = await addProductMedia(b.owner, b.productId, await image(10, 10), "b");
     await expect(saveDraft(a.owner, id, rev, appendBlock(base, { ...newBlock("image"), mediaId: bMedia.id } as never))).rejects.toMatchObject({ code: "foreign_media" });
-    const aMedia = await addProductMedia(a.owner, a.productId, png(10, 10), "Kaos A");
+    const aMedia = await addProductMedia(a.owner, a.productId, await image(10, 10), "Kaos A");
     expect((await listStoreMedia(a.owner)).map((m) => m.id)).toEqual([aMedia.id]);
     const ok = await saveDraft(a.owner, id, rev, appendBlock(withOrder(base, a.productId), { ...newBlock("image"), mediaId: aMedia.id } as never));
     expect(ok).toBeGreaterThan(rev);
