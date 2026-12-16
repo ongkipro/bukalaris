@@ -7,12 +7,14 @@ import { reviewAffiliate, revokeCode, revokeLink } from "../src/affiliate/accoun
 import { applyToStore, reviewMembership } from "../src/affiliate/membership.ts";
 import { blockAffiliate, saveAffiliatePolicy, unblockAffiliate } from "../src/affiliate/seller.ts";
 import { freezeAffiliateProgramme } from "../src/ops/affiliate-arrears.ts";
+import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { job, product, variant } from "../src/schema.ts";
+import { job, media, product, variant } from "../src/schema.ts";
 import { affiliateOffer } from "../src/affiliate/schema-affiliate.ts";
 import { addVariant, lockProduct, updateProduct, updateVariant } from "../src/seller/commerce/catalog.ts";
 import { saveAccessNote } from "../src/seller/commerce/digital.ts";
 import { updateProductFeedAttributes } from "../src/seller/commerce/taxonomy.ts";
+import { removeProductMedia, updateMediaAlt } from "../src/storefront/content.ts";
 import { admin, db, DEFAULT_OPERATOR_CAPABILITIES, makeOperator, makeStore, platform } from "./helpers.ts";
 import { billingTestSetup } from "./t50-fixtures.ts";
 import { attributionOf, buy, code, finLines, link, makeAffiliate, member, openStore, optIn, plantClick, resetFixtures } from "./t52-fixtures.ts";
@@ -244,6 +246,52 @@ describe("D-50: the stock touch is not part of the order's stock updates", () =>
     const stockJobs = await platform.select().from(job).where(and(eq(job.kind, "affiliate.offer.stock"), eq(job.storeId, s.storeId)));
     expect(stockJobs.length).toBeGreaterThanOrEqual(1);
     expect(stockJobs.every((j) => JSON.stringify(j.payload) === JSON.stringify({ productId: s.productId }))).toBe(true);
+  });
+});
+
+// T-139 (D-64 follow-up): a price edit, a new variant and an image write touched the product's affiliate offer inside the seller's save, so the save
+// waited for every order that held the offer shared, as long as orders kept coming. They now leave the job a stock count crossing zero leaves (D-50).
+const drainJobs = async () => {
+  for (let i = 0; i < 8; i++) if ((await runOnce(platform, { workerId: "t139" })).length === 0) break;
+};
+describe("T-139: a seller save that touches the product's affiliate offer does not wait for orders", () => {
+  it("a price edit, a new variant, an image change and an image removal do not wait for an order that holds the product's affiliate offer: the job touches the offer after the commit (T-139, D-64)", async () => {
+    const { s, offerId } = await world();
+    const [image] = await admin.insert(media).values({ storeId: s.storeId, productId: s.productId, position: 0, alt: "", mime: "image/webp", bytes: 1, width: 1, height: 1 }).returning({ id: media.id });
+    await drainJobs(); // the setup's own touch and projection
+    const revision = async () => (await admin.select({ r: affiliateOffer.revision }).from(affiliateOffer).where(eq(affiliateOffer.id, offerId)))[0]!.r;
+    const before = await revision();
+    // An order in flight holds the offer shared (D-64 step 7) until it commits: here an admin transaction holds it.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let ready!: () => void;
+    let failed!: (e: unknown) => void;
+    const locked = new Promise<void>((res, rej) => ((ready = res), (failed = rej)));
+    const order = admin.transaction(async (tx) => {
+      await tx.execute(sql`select id from affiliate_offer where id = ${offerId} for share`);
+      ready();
+      await released;
+    });
+    void order.catch(failed);
+    await locked;
+    const saves: Promise<unknown>[] = [];
+    try {
+      // Each save commits while the offer is held. With the touch inside the save, each would wait until the order commits.
+      const within = (p: Promise<unknown>) => (saves.push(p), Promise.race([p.then(() => "committed"), sleep(3_000).then(() => "waiting for the order")]));
+      expect(await within(updateVariant(s.owner, s.variantId, { title: "Varian baru", price: 120_000, weightGrams: 500 })), "a price edit").toBe("committed");
+      expect(await within(addVariant(s.owner, s.productId, { title: "Merah", price: 90_000, stock: 1, weightGrams: 500 })), "a new variant").toBe("committed");
+      expect(await within(updateMediaAlt(s.owner, image!.id, "Kaos tampak depan")), "an image change").toBe("committed");
+      expect(await within(removeProductMedia(s.owner, image!.id)), "an image removal").toBe("committed");
+      expect(await revision(), "nothing touched the held offer").toBe(before);
+    } finally {
+      release();
+      await Promise.allSettled([order, ...saves]);
+    }
+    // After the commit the worker touches the offer: one job per save, then the projection reads the new lowest price live.
+    const touches = await admin.select({ key: job.key }).from(job).where(and(eq(job.kind, "affiliate.offer.stock"), eq(job.storeId, s.storeId), eq(job.status, "pending")));
+    expect(touches, "one touch job per save").toHaveLength(4);
+    await drainJobs();
+    expect(await revision()).toBeGreaterThan(before);
   });
 });
 

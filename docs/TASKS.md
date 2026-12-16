@@ -2478,3 +2478,31 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - 8: the records, and the SC-13 row of ARCH-5 names `enqueueRefundNotification`.
 
   Finding 2 (pre-existing): the worker read the buyer's address before its transaction, so a redaction that committed in between left the address in a new notification row. It became T-141.
+
+### T-139 — A seller save that touches a product's affiliate offer does not wait for orders (D-64 follow-up)
+- Status: Done 2026-12-16 on `task/t139-offer-touch-job` (D-67).
+- Primary requirement: the D-64 open note (docs audit G5, second review); no new requirement.
+- Finding: a price edit, a new variant and every image write touched the product's `affiliate_offer` row inside the seller's save. An order in flight holds that row shared, so during a flash sale on a product with an affiliate offer the save could wait for as long as orders kept coming.
+- Needs:
+  - a migration: the three triggers leave the D-50 job instead of the synchronous touch; the product trigger keeps its touch (its writers hold the product for update);
+  - the registry and the JOB-20 row follow the renamed function;
+  - a race test with a mutation check.
+- Outcome (D-67):
+  - **Migration 0040.** `affiliate_stock_enqueue` is renamed `affiliate_offer_touch_enqueue` and reads the old row on a delete. `affiliate_variant_touch` (price), `affiliate_variant_insert_touch` and `affiliate_media_touch` call it. The stock trigger follows the rename.
+  - **Registry.** The definer entry is renamed; owner-only, no EXECUTE grant.
+  - **Worker.** Unchanged: the `affiliate.offer.stock` handler touches the offer after the commit.
+- Tests: "a price edit, a new variant, an image change and an image removal do not wait for an order that holds the product's affiliate offer: the job touches the offer after the commit (T-139, D-64)" (`packages/db/test/t52-race.test.ts`). While another transaction holds the offer `FOR SHARE`, it checks, in order:
+  - a price edit, a new variant, an image alt change and an image removal each commit within 3 s;
+  - the offer's revision has not moved;
+  - after the hold ends there is one touch job per save, and the worker's drain grows the revision.
+- Mutations: Four, each failing the T-139 test with a named assertion and then restored:
+  - SYNCPRICE (the price trigger back on the synchronous touch): "a price edit" reads "waiting for the order".
+  - SYNCINSERT (the new-variant trigger back): "a new variant" reads "waiting for the order".
+  - SYNCMEDIA (the media trigger back): "an image change" reads "waiting for the order".
+  - NODELETE (the function reads the new row only): "one touch job per save" gets 3 of 4; the image removal left none.
+- Migration on a populated copy of the dev database (`create database … template bukalaris`), as `bukalaris_owner`: 35 → 41 migrations applied.
+  - `affiliate_offer_touch_enqueue` is owned by `bukalaris_owner`, a security definer with `search_path=pg_catalog, pg_temp`, and executable by its owner only. `affiliate_stock_enqueue` is gone.
+  - The variant price, variant insert, media and stock triggers call the new function. The product trigger keeps `affiliate_product_touch`.
+  - The dev database holds no affiliate offer. So the proof gave one product an offer in the copy and edited a variant's price in the same transaction: the offer's revision stayed 1 and one touch job was queued (rolled back).
+- Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the 15 affected files (`t52-race`, `t52-catalog`, `t52-checkout`, `t52-click`, `t52-literal-scan`, `t52-policy`, `t52-schema`, `t108-membership`, `rls`, `rls-contract`, `catalog`, `content`, `t25-media-variants`, `demo`, `jobs`): 312/312 (222 s).
+- Independent review: a separate agent reviews this commit; its findings and their fixes are recorded with the follow-up commit.

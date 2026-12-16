@@ -30,8 +30,10 @@ registerHandler(
 registerProjection(AFFILIATE_CATALOG_PROJECTION, rebuildAffiliateCatalog);
 
 // D-50 `affiliate.offer.stock`: a variant's stock crossing zero (an order, a cancellation restock, a seller edit) leaves this ID-only job instead of touching
-// the product's offer row inside that transaction, where two orders on variants of one product deadlocked on it. The worker touches the offer after the
-// commit (the revision bump leaves the projection job above, which reads stock live). Replaying it only bumps the revision once more.
+// the product's offer row inside that transaction, where two orders on variants of one product deadlocked on it. Since T-139 a price edit, a new variant
+// and every image write leave it too (`affiliate_offer_touch_enqueue`): touched inside the seller's save, the offer made the save wait for every order
+// that held it shared (D-64). The worker touches the offer after the commit (the revision bump leaves the projection job above, which reads the product
+// live). Replaying it only bumps the revision once more.
 export const AFFILIATE_OFFER_STOCK = "affiliate.offer.stock";
 const stockPayload = z.object({ productId: z.number().int().positive() });
 registerHandler(

@@ -2447,3 +2447,29 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - The 15 affected Vitest files plus `demo`: 16 files, 226/226 (277 s).
   - Populated copy of the dev database: 35 → 40 migrations. The 141 notification rows are kept, the five constraints are valid, the old index is gone, `bukalaris_app` holds SELECT and `to_email` UPDATE only, and a duplicate is still refused (23505).
 - **Open.** Finding 2 predates T-138: the worker read the buyer's address before its transaction, so a redaction committing in between left the address behind. It is now T-141.
+
+## T-139: a seller save that touches a product's affiliate offer no longer waits for orders (D-67; task/t139-offer-touch-job, 2026-12-16)
+
+- **What changed.**
+  - Migration 0040 renames `affiliate_stock_enqueue` to `affiliate_offer_touch_enqueue`. On a delete the function now reads the old row. Three triggers now call it: `affiliate_variant_touch` (price), `affiliate_variant_insert_touch` and `affiliate_media_touch`.
+  - It leaves the ID-only `affiliate.offer.stock` job (D-50) instead of touching `affiliate_offer` inside the seller's save. The worker touches the offer after the commit.
+  - The product trigger keeps its synchronous touch: its writers hold the product for update first.
+  - The registry's definer entry is renamed. D-64's writer list and open note, D-50 item 4 and the ARCH-5 JOB-20 row follow. D-67 records the decision.
+- **Test.** The T-139 test in `t52-race.test.ts` holds the offer `FOR SHARE` the way an order in flight does. Each of these commits within 3 s:
+  - a price edit;
+  - a new variant;
+  - an image alt change;
+  - an image removal.
+
+  The revision stays put while the offer is held. After the hold there is one touch job per save, and draining them grows the revision.
+- **Mutations.** Four, each failing the test at its own assertion and then restored:
+  - SYNCPRICE, SYNCINSERT and SYNCMEDIA (each trigger put back on the synchronous touch);
+  - NODELETE (the function reads the new row only; an image removal leaves no job).
+- **Migration proof.** On a populated copy of the dev database: 35 → 41 migrations.
+  - The function's owner, definer setting, `search_path` and owner-only EXECUTE are as the registry says.
+  - The five triggers point where intended.
+  - In the copy, a price edit on a product given an offer left the revision at 1 and queued one touch job (rolled back).
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - The 15 affected Vitest files: 312/312 (222 s).
+- **Open.** The separate agent's review is recorded with the follow-up commit.
