@@ -9,12 +9,12 @@ import { hit, type LimitRule } from "../platform/rate-limit.ts";
 import { DomainError, requireCap, requireRead, type SellerScope } from "../platform/scoped.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 import { auditLog, membership, order, shipment, user } from "../schema.ts";
+import { storableCategory } from "../seller/commerce/privacy.ts";
 import { resealShippingCredentials } from "./accounts.ts";
 import { keyFingerprint, resealSweep, sealCredential, shippingKeyring, unsealCredential } from "./credentials.ts";
 import { SHIPMENT_TRACK, TERMINAL } from "./fulfillment.ts";
 import { storeShippingAccount, type ProviderEnvironment } from "./schema-accounts.ts";
 import { shipmentStatusEvent, shippingForeignParcel, shippingWebhookEvent, storeShippingSync, type MirroredInvoice } from "./schema-fulfillment.ts";
-import { storableCategory } from "./parcel-state.ts";
 import { openSellerKeyAsWorker, sellerMengantar, type AccountOrder, type SellerMengantar } from "./seller.ts";
 
 // T-115 — Mengantar account lock, dedicated-account check and parcel sync (ADR-0013 section 11, decisions 40 to 45; decisions 30, 31).

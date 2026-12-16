@@ -2771,3 +2771,21 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - At 320 and 1440 px (and 480 px for `purchase`): 175 passed and 1 skipped (16.6 min). The specs are every one a task of the batch touches: `t136-brand`, `t25-images`, `security-headers`, `t113`, `t10-theme-preview`, `ui-public`, `content`, `landing`, `t3-pages`, `capabilities`, `t116`, `t52`, `t63`, `ui`, `ui-shell`, `t37`, `t50`, `t49`, `t106`, `checkout2`, `purchase`, `orders`, `fulfillment`, `privacy`, `notify` and `t45`.
   - The whole `host-mode` project: 55 passed (1.5 min).
 - **CI.** The first run failed at the production audit on a vite advisory published the day before (T-146). The run on this record's commit is the merge gate.
+
+## PR #81 merged (main `130c1f1`, 2026-12-17)
+
+- CI on the batch head `35b2a01`: `verify` passed (49m39s) and `image` passed (2m18s), run 49899832981, attempt 3.
+- Attempts 1 and 2 of that run failed before any step of ours: the runner's pull of the Postgres service image `postgres:17-alpine` was refused by Docker Hub ("failed to fetch oauth token", then "authentication required"). The failed job was rerun with `gh run rerun --failed`.
+- Squash-merged with `--match-head-commit 35b2a01`; the tree of `130c1f1` equals that of `35b2a01`.
+
+## T-147: documented courier status categories only (task/t147-provider-codes, 2026-12-17)
+
+- **Finding.** Upper-case free text naming the receiver (`DITERIMA OLEH BUDI SANTOSO`) passed the T-47 shape rule. It was kept:
+  - in the status history, the webhook inbox and foreign parcels, which no redaction revisits;
+  - on a redacted order's shipment.
+- **Change (D-71).** `KNOWN_CATEGORIES` (the map's keys plus the sheet's 15 unmapped problem categories) is the only thing these places keep. Matching is trimmed, printable ASCII and upper-cased, and a kept category is stored trimmed. The live shipment of an unredacted order is unchanged.
+- **Runs.**
+  - `pnpm typecheck` exit 0; `pnpm map:check` exit 0.
+  - `heavy-run --lock bukalaris-vitest`, first run: new tests 10/10; 13 files 289/289 (306.3 s); race rows ×3 5/5; six mutations each failing.
+  - Second run, after the review fixes: new tests 14/14; 13 files 293/293 (287.5 s); race and read rows ×3 9/9; nine mutations each failing, files restored byte for byte.
+- **Review (separate agent).** Request changes, no privacy hole: one major (D-71 understated the seller-side loss when a read carries the courier's status text), two minor (no upper-case case on the read path; old rows not rewritten), two nits (SQL/TypeScript edge inputs; stale docs). All handled; the details are in `docs/TASKS.md` T-147. One finding outside the task became T-148.

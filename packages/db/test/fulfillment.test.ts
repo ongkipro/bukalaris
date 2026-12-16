@@ -336,7 +336,7 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
     });
     return { adapter, calling, release };
   }
-  /** Free text from the courier that names the buyer: not a status code (`PROVIDER_CODE_RE`). */
+  /** Free text from the courier that names the buyer: not a documented category (T-147). */
   const NAMED = "Diterima oleh Budi Santoso";
   /** A courier answer: with a resi (paid), or an unpaid order without one yet. */
   const answer =
@@ -367,7 +367,10 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
     ["with a resi", true, NAMED, { status: "booked", providerStatus: REDACTED }],
     ["unpaid, without a resi yet", false, NAMED, { status: "awaiting_balance", providerStatus: REDACTED }],
     ["whose status is a code", true, "PENDING PICKUP", { status: "booked", providerStatus: "PENDING PICKUP" }],
-  ] as const)("a booking %s, answered after a redaction committed, keeps no courier text: a status code stays, free text is [dihapus]", async (_, resi, status, expected) => {
+    // T-147 (D-71): upper case passes any shape rule; only a documented category stays.
+    ["whose status is upper-case free text", true, NAMED.toUpperCase(), { status: "booked", providerStatus: REDACTED }],
+    ["whose status is an undocumented code", true, "WAREHOUSE HOLD", { status: "booked", providerStatus: REDACTED }],
+  ] as const)("a booking %s, answered after a redaction committed, keeps no courier text: a documented category stays, anything else is [dihapus]", async (_, resi, status, expected) => {
     const { orderId, outcomes } = await redactWhileBooking(answer(resi, status));
     expect(outcomes).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
     expect(await row(orderId)).toMatchObject({ ...expected, trackingNumber: resi ? `RESI-${orderId}` : null });

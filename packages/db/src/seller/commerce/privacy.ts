@@ -22,6 +22,7 @@ import {
 } from "../../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore, withStore } from "../../platform/tenant.ts";
+import { isKnownCategory, KNOWN_CATEGORIES } from "../../shipping/parcel-state.ts";
 
 // Buyer data export and redaction (T-43, SEC-19, PRIV-4). Engineering mechanism only: it
 // gives the store owner a way to locate, hand over and irreversibly remove one buyer's
@@ -268,22 +269,33 @@ const addCounts = (into: RedactionCounts, c: RedactionCounts) => {
   for (const k of Object.keys(into) as (keyof RedactionCounts)[]) into[k] += c[k];
 };
 
-/** A provider status category is an upper-case code such as `ON DELIVERY` or `ACTIVE/WAITING NEXT PROCESS`; anything else may be free text and is not kept (T-47). */
-export const PROVIDER_CODE_RE_SOURCE = "^[A-Z]+([ /_-][A-Z]+)*$";
+/**
+ * The value a provider status keeps where nothing revisits it (the status history, the webhook inbox, a foreign parcel) and on a redacted order
+ * (T-47, T-147 / D-71): a category the documentation names, trimmed; anything else, which may be free text naming the receiver in any case,
+ * becomes REDACTED; null for nothing.
+ */
+export function storableCategory(raw: string | null | undefined): string | null {
+  const v = raw?.trim();
+  if (!v) return null;
+  return isKnownCategory(v) ? v : REDACTED;
+}
 
 /**
  * Strip the provider's free text from the shipments of these orders (T-47): every tracking line keeps its timestamp (`at`) and any other key but its
- * `desc` becomes REDACTED; `last_error` becomes REDACTED when present; `provider_status` stays while it is a status code. Status, resi, courier, amounts and
- * every timestamp are untouched. A row that is already stripped is not selected, so a second run changes nothing.
+ * `desc` becomes REDACTED; `last_error` becomes REDACTED when present; `provider_status` stays while it is a documented category (T-147: the list of
+ * `isKnownCategory`, spaces trimmed and upper-cased by the database; a value a write of a redacted order kept, trimmed and in ASCII, stays here too).
+ * Status, resi, courier, amounts and every timestamp are untouched.
+ * A row that is already stripped is not selected, so a second run changes nothing.
  */
 async function redactShipments(tx: Executor, storeId: number, ids: number[]): Promise<number> {
   const stripped = sql`coalesce((select jsonb_agg(case when jsonb_typeof(e) = 'object' then e || jsonb_build_object('desc', ${REDACTED}::text) else e end order by n) from jsonb_array_elements(${shipment.trackingHistory}) with ordinality as t(e, n)), '[]'::jsonb)`;
+  const known = inArray(sql`upper(btrim(${shipment.providerStatus}))`, [...KNOWN_CATEGORIES]);
   const rows = await tx
     .update(shipment)
     .set({
       trackingHistory: stripped,
       lastError: sql`case when ${shipment.lastError} is null then null else ${REDACTED}::text end`,
-      providerStatus: sql`case when ${shipment.providerStatus} is null or (char_length(${shipment.providerStatus}) <= 40 and ${shipment.providerStatus} ~ ${PROVIDER_CODE_RE_SOURCE}) then ${shipment.providerStatus} else ${REDACTED}::text end`,
+      providerStatus: sql`case when ${shipment.providerStatus} is null or (${known}) then ${shipment.providerStatus} else ${REDACTED}::text end`,
     })
     .where(
       and(
@@ -291,7 +303,7 @@ async function redactShipments(tx: Executor, storeId: number, ids: number[]): Pr
         inArray(shipment.orderId, ids),
         sql`(exists (select 1 from jsonb_array_elements(${shipment.trackingHistory}) e where e ->> 'desc' is distinct from ${REDACTED}::text)
           or (${shipment.lastError} is not null and ${shipment.lastError} <> ${REDACTED}::text)
-          or (${shipment.providerStatus} is not null and ${shipment.providerStatus} <> ${REDACTED}::text and not (char_length(${shipment.providerStatus}) <= 40 and ${shipment.providerStatus} ~ ${PROVIDER_CODE_RE_SOURCE})))`,
+          or (${shipment.providerStatus} is not null and ${shipment.providerStatus} <> ${REDACTED}::text and not (${known})))`,
       ),
     )
     .returning({ id: shipment.id });

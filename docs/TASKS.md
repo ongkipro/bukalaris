@@ -2739,7 +2739,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking, a tracking read or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 140/140 in 188.4 s.
     - The T-142 tests, the two deadlock tests and the 409 retry test, three times in a row: 9/9 each.
   - Still open (older, found by the review):
-    - Upper-case free text (for example `DITERIMA OLEH BUDI SANTOSO`) passes `PROVIDER_CODE_RE`, the rule the redaction and the tracking read share, and is kept as a code. Tightening it changes the shared rule in SQL and TypeScript; not done here.
+    - Upper-case free text (for example `DITERIMA OLEH BUDI SANTOSO`) passes `PROVIDER_CODE_RE`, the rule the redaction and the tracking read share, and is kept as a code. Tightening it changes the shared rule in SQL and TypeScript; not done here. Closed by T-147 (D-71).
     - With two workers, a booking error written after a concurrent tracking read booked the parcel overwrites the shipment's state: T-144.
 
 ### T-143 — Seller Admin reaches the storefront by its public address on split hosts (DOM-5, T-136 finding)
@@ -2893,3 +2893,63 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - `auth-csrf`, `client-ip` and `notice-token` on vite 8.3.8: 55/55.
   - The full suite and the e2e run in CI on this branch.
 
+
+### T-147 — A courier status is kept only as a documented category where nothing revisits it (SEC-19, T-142 review, older finding)
+- Status: Done 2026-12-17 on `task/t147-provider-codes`.
+- Primary requirement: SEC-19 (redaction of buyer personal data, T-43).
+- Finding (T-142 review, recorded under T-142 "Still open"): upper-case free text such as `DITERIMA OLEH BUDI SANTOSO` passed `PROVIDER_CODE_RE` (`^[A-Z]+([ /_-][A-Z]+)*$`, at most 40 characters). Three places used that rule:
+  - the status history, the webhook inbox and foreign parcels (`storableCategory`). No redaction revisits these tables, and the history and the inbox are append-only by grant, so a receiver's name stayed for good;
+  - the redaction's shipment scrub (`redactShipments`, SQL);
+  - booking and tracking writes of a redacted order (`scrubProviderStatus`).
+- Decision: D-71. It is an engineering decision that narrows ADR-0013 decision 42, for the owner to confirm.
+- Outcome:
+  - `shipping/parcel-state.ts`:
+    - `UNMAPPED_CATEGORIES`: the 15 problem categories of the Order Status Reference Sheet that the map leaves raw;
+    - `KNOWN_CATEGORIES`: the map's keys plus those;
+    - `isKnownCategory`: the value, trimmed, must be printable ASCII and upper-case to an entry;
+    - `displayableCategory` keeps the shape rule for the live shipment. The module no longer imports privacy.ts.
+  - `seller/commerce/privacy.ts`:
+    - `storableCategory` moves here. It stores a documented category trimmed and anything else as `[dihapus]`.
+    - `redactShipments` keeps `provider_status` while `upper(btrim(provider_status))` is in the list.
+    - `PROVIDER_CODE_RE_SOURCE` is removed.
+  - `shipping/fulfillment.ts`: `scrubProviderStatus` keeps a documented category trimmed, which the redaction's SQL also keeps. `sync.ts` imports `storableCategory` from privacy.ts.
+  - Unchanged: the shipment of an order that is not redacted keeps the courier's value as received, and the seller still sees an upper-case code there.
+- Tests:
+  - `t115-mengantar-lock`:
+    - "the documented categories are the map plus every problem category of the Order Status Reference Sheet snapshot, which stay unmapped". It reads the snapshot table and checks `isKnownCategory` on edge inputs (`on hold\n`, `ON  HOLD`, `MIßING`, `pıcked up`);
+    - "an unknown status category stays raw on the shipment … the history stores the redaction marker" (before: stored as received);
+    - "T-147 (D-71): upper-case free text and an undocumented category are stored as the redaction marker in the status history, the webhook inbox and a foreign parcel; a documented problem category is stored as received".
+  - `t47-shipment-privacy`:
+    - "provider_status stays while it is a documented category and is replaced otherwise, upper-case free text and undocumented codes included". It uses five orders: `ON DELIVERY`, mixed-case free text, upper-case free text, `on hold` and `WAREHOUSE HOLD`;
+    - "a redacted order read again with the courier status %j keeps %j on the shipment and in its history" (review finding 2). Four rows: upper-case free text, `WAREHOUSE HOLD`, `on hold\n` and `MIßING`. Each ends with the restore verification (`verifyReplay`, D-52), which runs the redaction's SQL again and must find the order clean.
+  - `fulfillment` (the T-142 table): two new rows, upper-case free text and an undocumented code, each answered after a redaction committed.
+- Mutations (second run). Each failed its named tests; then the three files were restored and compared byte for byte.
+  - REGEXSTORE (`storableCategory` accepts the shape again): the unknown-category test and the T-147 test fail.
+  - REGEXSQL (the redaction SQL keeps the shape again): the t47 test fails, and so does the `on hold\n` read, because the restore verification reports the order.
+  - NOUPPERSQL (the SQL compares without `upper()`): the same two fail.
+  - REGEXSCRUB (both writes of a redacted order keep the shape again): both new T-142 rows and two read rows fail.
+  - CALLSITE (only the tracking read's call site keeps the shape, the reviewer's mutation): three read rows fail.
+  - NOTRIM (a kept category is stored untrimmed): the `on hold\n` row fails.
+  - NOASCII (a category may hold characters outside ASCII): the `MIßING` row and the snapshot test fail.
+  - NOUNMAPPED (the problem categories leave the list): the snapshot test, the T-147 test and two t47 tests fail.
+  - DROPONE (`CLOSE BY SYSTEM` leaves the list): the snapshot test fails.
+- Independent review (separate agent): request changes before merge; no privacy hole. Every writer of the four status columns applies the rule, the SQL never keeps a value the TypeScript rule replaces, and no import cycle was added. Handled:
+  - **Major, decision record.** D-71 understated what sellers lose. A tracking read and the account list take `statusCategory`, else `status`. The documentation of `GET /order` lists only `status`, the courier's own status text, so a courier status that is not a category name (for example JNE `RETURN PROCESS`) would be stored as `[dihapus]`. D-71 now states this ceiling, the foreign-parcel loss and the revisit trigger (the first live read). It also says that the review asked for the owner's acceptance.
+  - **Minor, test gap.** The tracking read of a redacted order had no upper-case case: putting the old rule back at that call site alone passed all tests. Fix: the four-row read test above. CALLSITE now fails it.
+  - **Minor, rows written before the change.** Not rewritten; nothing is provisioned and the fake adapters answer documented categories only. Recorded in D-71.
+  - **Nit, SQL and TypeScript.** They disagreed on odd inputs (a tab, a non-breaking space or `ß` around or inside a category), with TypeScript keeping what SQL replaces. A redacted order could then keep a value that a restore's verification reports. Fix: writes store the category trimmed, and a category must be printable ASCII. NOTRIM and NOASCII prove both.
+  - **Nit, stale docs.** Fixed: the T-115 report (items 6 and 11), the SC-13 row of ARCH-5 (`docs/04`), the T-142 open item (closed here), `docs/13`.
+  - **Outside T-147.** A failed tracking read's provider message still reaches `job.last_error` and the worker's log; T-142's rule covers booking only. This becomes T-148.
+- Runs:
+  - `pnpm typecheck` exit 0; `pnpm map:check` exit 0.
+  - `heavy-run --lock bukalaris-vitest`, first run:
+    - the new and changed tests: 10/10;
+    - the thirteen files that redact, track, scan or take webhooks: `fulfillment`, `privacy`, `t108-membership`, `t111-digital-kind`, `t112-digital-delivery`, `t115-mengantar-lock`, `t133-key-rotation`, `t33-erasure-replay`, `t45-abandoned`, `t47-shipment-privacy`, `t57-buyer`, `t73-mailer`, `rls-contract`. Result: 289/289 in 306.3 s;
+    - the T-142 race rows three times: 5/5 each;
+    - six mutations, each failing its tests.
+  - After the doc edits: the privacy inventory tests and the snapshot test, 3/3.
+  - After the review fixes (second run):
+    - the new and changed tests: 14/14;
+    - the thirteen files: 293/293 in 287.5 s;
+    - the race rows and the read rows three times: 9/9 each;
+    - the nine mutations above.
