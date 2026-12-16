@@ -69,7 +69,7 @@ function sellerOwnedStoreWithPaidOrders(slug: string, email: string, apiKey: str
     for (const n of [1, 2]) {
       const cartId = await setCartLine(sf, undefined, { variantId: Number(v.id), quantity: n }, "add");
       const quote = await shippingOptions(sf, "b1b1b1b1b1b1b1b1b1b1b1b1", { lines: [{ quantity: n, weightGrams: 1000 }], subtotal: 100000 * n });
-      const { orderId } = await placeOrder(app, cartId, { shippingQuote: formatShippingQuote(quote.options), idempotencyKey: randomUUID(), buyerName: "Budi Santoso", buyerPhone: "08129" + String(Date.now() % 1000000).padStart(6, "0") + n, shippingAddress: "Jl. Merdeka No. 1, Bandung 40111",
+      const { orderId } = await placeOrder(app, cartId, { shippingQuote: formatShippingQuote(quote.options), idempotencyKey: randomUUID(), buyerName: "Budi Santoso", buyerPhone: "08129" + String(Date.now() % 1000000).padStart(6, "0") + n, buyerEmail: n === 2 ? "budi.t107@example.com" : undefined, shippingAddress: "Jl. Merdeka No. 1, Bandung 40111",
         destinationAreaId: "b1b1b1b1b1b1b1b1b1b1b1b1", destinationAreaLabel: "Menteng, Menteng, Jakarta Pusat, DKI Jakarta 10310", courier: "JNE", paymentMethod: "manual_transfer", paymentChannel: "QRIS" }, fakeProviders);
       const [a] = await admin.$client.unsafe("select id from payment_attempt where order_id = $1", [orderId]);
       await confirmPaymentByHand(ctx.scope, { attemptId: a.id, reason: "uang masuk di mutasi AutoLaris", evidence: "MUT-" + orderId });
@@ -107,6 +107,8 @@ test("seller-owned store: the order records the money and a refund made by the s
   await expect(page.getByTestId("test-order")).toHaveText("Pesanan uji");
   await expect(page.getByTestId("order-money")).toContainText("Dibayar langsung ke akun AutoLaris milik toko Anda");
   await expect(page.getByTestId("order-bill")).toHaveText(rp(bills[0]!));
+  // T-138: the buyer of the test order left no e-mail, so the refund form promises no mail.
+  await expect(page.getByText("Pembeli langsung menerima e-mail")).toHaveCount(0);
 
   // Record a refund on the real order (a record only), then see it on the order.
   await page.goto(`/seller/orders/${realOrder}`);
@@ -116,6 +118,9 @@ test("seller-owned store: the order records the money and a refund made by the s
   await expect(page.getByRole("button", { name: "Booking sekarang" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Kirim dengan Bukalaris Kirim" })).toHaveCount(0);
   const form = page.getByRole("form", { name: "Catat refund" });
+  // T-138: the real order's buyer left an e-mail, so the form says what the buyer's mail carries and what it leaves out.
+  await expect(form).toContainText("Pembeli langsung menerima e-mail berisi jumlah, tanggal, dan cara refund; alasan dan referensi tidak ikut dikirim.");
+  await evidence(page, info, "t107-seller-refund-form");
   await form.getByLabel("Jumlah refund (Rp)").fill("25000");
   await form.getByLabel("Cara refund").selectOption("bank_transfer");
   await form.getByLabel(/Referensi transfer/).fill("TRF-T107-1");
