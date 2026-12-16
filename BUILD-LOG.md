@@ -2473,3 +2473,22 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - `pnpm typecheck` and `pnpm lint`: exit 0.
   - The 15 affected Vitest files: 312/312 (222 s).
 - **Open.** The separate agent's review is recorded with the follow-up commit.
+
+## T-140: dependency upgrades: ESLint 10 and the patch releases; the remaining majors deferred (D-68; task/t140-deps, 2026-12-16)
+
+- **What changed.**
+  - `eslint` 9.39.5 → 10.17.0 (apps/web). ESLint 9 reached end of life on 2026-08-06.
+  - `lucide-react` 1.91.0 → 1.92.0 and `tw-animate-css` 1.4.0 → 1.5.0 (apps/web).
+  - `sharp` 0.35.5 → 0.35.6 (apps/web, packages/db).
+  - Exact pins, as before. The flat ESLint config needs no change.
+- **ESLint 10, checked.**
+  - `pnpm peers check` warns that `eslint-plugin-import`, `eslint-plugin-jsx-a11y` and `eslint-plugin-react` do not list ESLint 10. Their latest releases still do not.
+  - A probe file with deliberate faults gave the same six findings, at the same lines and severities, under 9.39.5 and 10.17.0. So those plugins run under 10.
+- **Deferred (D-68).**
+  - TypeScript 7: 7.0 has no compiler API; 7.1 is in beta on the registry.
+  - postgres.js 4: a rewrite in which the server decides parameter types. It needs an audit of every `Date` written to a `date` or `timestamp` column.
+  - @types/node 26: the runtime is Node 24.
+- **Runs.**
+  - `pnpm lint` and `pnpm typecheck`: exit 0, also after the branch moved onto T-138 and T-139.
+  - The six suites that render images through sharp: 65/65.
+  - A clean build, then `ui-shell`, `ui-public` and `t25-images` e2e on desktop: 16 passed.

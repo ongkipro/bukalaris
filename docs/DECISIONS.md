@@ -1223,3 +1223,17 @@ Decision:
 3. **What changes for a reader.** The projection sees a price, a new variant or an image one worker cycle later than before, which is how a stock count crossing zero already reaches it. The seller's own pages read the product live and do not change.
 
 Revisit when: a write that touches the offer is added (it leaves the job unless it holds the product for update), or the projection needs a price the moment the seller saves it.
+
+## D-68 — ESLint 10 now; TypeScript 7, postgres.js 4 and @types/node 26 wait (2026-12-16, T-140, engineering decision)
+
+Context: `pnpm outdated -r` on 2026-12-16 listed four majors. ESLint 9 reached end of life on 2026-08-06.
+
+Decision:
+1. **ESLint 10 now (10.17.0).** The Next.js ESLint page lists ESLint 10 for `eslint-config-next` 16.4 and later. The flat config needs no change. Three plugins that `eslint-config-next` bundles do not list ESLint 10 in their peers yet (`eslint-plugin-import` 2.32.0, `eslint-plugin-jsx-a11y` 6.10.2, `eslint-plugin-react` 7.37.5, still the latest releases). A probe with deliberate faults gave the same findings under 9.39.5 and 10.17.0, so they run under 10.
+2. **TypeScript 7 waits.** 7.0 (7.0.2 is the latest release) ships without the compiler API that typescript-eslint's type-aware rules and other tools load. The TypeScript team says 7.1 brings it back; on 2026-12-16 the registry has 7.1.0-beta.
+3. **postgres.js 4 waits.** 4.x (4.3.0 is current) is a rewrite in which the server decides parameter types. That changes how a JavaScript `Date` is written to `timestamp` and `date` columns outside UTC, and the code writes WIB calendar days. It needs its own task: an audit of every `Date` written to a `date` or `timestamp` column, then the full suite.
+4. **@types/node 26 waits.** The runtime is Node 24. Types for 26 would accept APIs the runtime lacks.
+
+Sources: nextjs.org/docs/app/api-reference/config/eslint; eslint.org/docs/latest/use/migrate-to-10.0.0; devblogs.microsoft.com/typescript/announcing-typescript-7-0/; the postgres.js v4.0.0 and v4.2.0 release notes and the 4.1.1 README; the npm registry's dist-tags on 2026-12-16.
+
+Revisit when: TypeScript 7.1 is the latest release, the three plugins list ESLint 10, the runtime moves past Node 24, or a task takes on the postgres.js 4 audit.

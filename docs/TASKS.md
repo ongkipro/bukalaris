@@ -2506,3 +2506,17 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - The dev database holds no affiliate offer. So the proof gave one product an offer in the copy and edited a variant's price in the same transaction: the offer's revision stayed 1 and one touch job was queued (rolled back).
 - Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the 15 affected files (`t52-race`, `t52-catalog`, `t52-checkout`, `t52-click`, `t52-literal-scan`, `t52-policy`, `t52-schema`, `t108-membership`, `rls`, `rls-contract`, `catalog`, `content`, `t25-media-variants`, `demo`, `jobs`): 312/312 (222 s).
 - Independent review: a separate agent reviews this commit; its findings and their fixes are recorded with the follow-up commit.
+
+### T-140 — Dependency upgrades of 2026-12-16 (late): ESLint 10 and the patch releases; the remaining majors deferred with reasons (D-68)
+- Status: Done 2026-12-16 on `task/t140-deps`.
+- Primary requirement: none in the PRD. The owner asked on 2026-12-16 to update the system where it needs it ("update juga sistem jika ada yang perlu di update").
+- Finding: `pnpm outdated -r` listed four majors (ESLint 10, TypeScript 7, postgres.js 4, @types/node 26) and three patch or minor releases (lucide-react 1.92.0, tw-animate-css 1.5.0, sharp 0.35.6). ESLint 9 reached end of life on 2026-08-06.
+- Outcome (D-68):
+  - **Bumped:** `eslint` 9.39.5 → 10.17.0 (apps/web); `lucide-react` 1.91.0 → 1.92.0, `tw-animate-css` 1.4.0 → 1.5.0 (apps/web); `sharp` 0.35.5 → 0.35.6 (apps/web, packages/db). Exact pins, as before.
+  - **ESLint 10 checked, not assumed:**
+    - The config needs no change: flat config, and lookup from the linted file's directory finds the same `apps/web/eslint.config.mjs`.
+    - `pnpm peers check` reports that `eslint-plugin-import` 2.32.0, `eslint-plugin-jsx-a11y` 6.10.2 and `eslint-plugin-react` 7.37.5 do not list ESLint 10 yet, as the Next.js ESLint page says. The workspace sets no strict peers, so this is a warning.
+    - A probe file with deliberate faults gave the same six findings, at the same lines and severities, under 9.39.5 and 10.17.0. The rules were typescript-eslint `no-unused-vars` twice, `react-hooks/rules-of-hooks`, `@next/next/no-img-element`, `jsx-a11y/alt-text` and `react/jsx-key`. So the bundled plugins run under 10 and are not silently skipped.
+    - The whole app lints clean.
+  - **Deferred, D-68:** TypeScript 7, postgres.js 4 and @types/node 26, with reasons and revisit triggers.
+- Runs: `pnpm lint` (now ESLint 10.17.0) and `pnpm typecheck` exit 0. `heavy-run --lock bukalaris-vitest`, the six suites that render images through sharp (`content`, `demo`, `landing`, `t25-media-variants`, `t3-sc03`, `t46-promotions`): 65/65 (67 s). `heavy-run --lock bukalaris-env`: a clean `pnpm build` exit 0, then `e2e/ui-shell.spec.ts`, `e2e/ui-public.spec.ts` and `e2e/t25-images.spec.ts` on desktop: 16 passed (the icons, the animation utilities and the image pipeline). The full suite runs with the batch.
