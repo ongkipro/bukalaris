@@ -26,8 +26,9 @@
   },
   "devDependencies": {
     "@types/node": "24.19.1",
-    "better-auth": "1.7.7",
+    "better-auth": "1.7.30",
     "drizzle-kit": "0.31.11",
+    "sharp": "0.35.5",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }

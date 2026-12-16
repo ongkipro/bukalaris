@@ -256,10 +256,12 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
     if (!ctx.ok) throw new Error(`seed-demo: no seller scope (${ctx.reason})`);
     return ctx.scope;
   };
-  const persist = async (key: string, bytes: Uint8Array) => {
-    const p = join(mediaRoot, key);
-    await mkdir(dirname(p), { recursive: true });
-    await writeFile(p, bytes); // overwrite: a dropped database may leave files of the same ids behind
+  const persist = async (files: { key: string; bytes: Uint8Array }[]) => {
+    for (const f of files) {
+      const p = join(mediaRoot, f.key);
+      await mkdir(dirname(p), { recursive: true });
+      await writeFile(p, f.bytes); // overwrite: a dropped database may leave files of the same ids behind
+    }
   };
 
   const adminId = await makeUser(DEMO_ADMIN.email, DEMO_ADMIN.name);
@@ -297,7 +299,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       if (p.draft) continue;
       for (let k = 0; k < (i < 3 ? 2 : 1); k++) {
         const bytes = placeholderPng({ hue: s.hue + i * 9, initials: initialsOf(p.title), size: imageSize, flip: k === 1 });
-        await addProductMedia(owner, productId, bytes, k === 0 ? p.title : `${p.title} (tampak lain)`, (key) => persist(key, bytes));
+        await addProductMedia(owner, productId, bytes, k === 0 ? p.title : `${p.title} (tampak lain)`, persist);
       }
     }
     for (const c of s.collections) {

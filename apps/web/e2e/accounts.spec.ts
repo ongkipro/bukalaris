@@ -148,10 +148,15 @@ async function startAdminSignIn(page: Page, email: string) {
   throw new Error("sign-in kept being rate limited");
 }
 
-test("operator must enrol TOTP before the Owner console opens, then signs in with a code", async ({ page }, info) => {
+test("operator must enrol TOTP before the Owner console opens, then signs in with a code", async ({ page, browser }, info) => {
   const email = "admin@bukalaris.local";
   const outcome = await startAdminSignIn(page, email);
   if (outcome === "enrol") {
+    // D-21 needs a second device: a session signed in before enrolment must not open the Owner console after it.
+    const early = await browser.newContext();
+    const earlyPage = await early.newPage();
+    expect(await startAdminSignIn(earlyPage, email)).toBe("enrol");
+
     // Not enrolled yet (first project of the run): /admin is gated server-side.
     await page.goto("/admin");
     await page.waitForURL((u) => u.pathname === "/account/security");
@@ -163,8 +168,40 @@ test("operator must enrol TOTP before the Owner console opens, then signs in wit
     const secret = (await page.getByTestId("totp-secret").textContent())!.trim();
     expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
     await evidence(page, info, "51-mfa-secret");
+    const sessionCookie = async () => (await page.context().cookies()).find((c) => /(^|__Host-)bl_owner$|session_token$/.test(c.name));
+    const sessionIdOf = async (p: Page) =>
+      ((await (await p.goto("/api/auth/get-session"))!.json()) as { session?: { id?: string } } | null)?.session?.id ?? null;
+    const before = await sessionCookie();
+    expect(before?.value, "session cookie before enrolment").toBeTruthy();
+    // Positive controls: a browser holding only that cookie is signed in, and so is the second device.
+    const stale = await browser.newContext();
+    await stale.addCookies([before!]);
+    const stalePage = await stale.newPage();
+    expect(await sessionIdOf(stalePage), "the captured cookie authenticates before enrolment").toBeTruthy();
+    const earlyId = await sessionIdOf(earlyPage);
+    expect(earlyId, "the second device is signed in before enrolment").toBeTruthy();
+    // Once the code is accepted the page drops every other session (security-enrol.tsx). The test lets that request be sent and
+    // then stops it, as a tab closed too early would, so that each server-side guarantee shows on its own.
+    const revoke = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/auth/revoke-other-sessions" && r.method() === "POST", { timeout: 60_000 });
+    await page.route("**/api/auth/revoke-other-sessions", (route) => route.abort());
     await submitTotp(page, secret);
+    await revoke;
+    await page.unroute("**/api/auth/revoke-other-sessions");
     await expect(page.getByRole("status")).toContainText("aktif");
+    // Enrolment replaces the session (Better Auth `replaceSession`): a new cookie, and the old one no longer authenticates.
+    const after = await sessionCookie();
+    expect(after?.value, "session cookie after enrolment").toBeTruthy();
+    expect(after!.value).not.toBe(before!.value);
+    expect(await sessionIdOf(stalePage), "the replaced session no longer authenticates").toBeNull();
+    await stalePage.goto("/admin");
+    await stalePage.waitForURL((u) => u.pathname === "/login", { timeout: 15_000 });
+    await stale.close();
+    // D-21: the second device's session predates enrolment and never verified a code. The revoke did not run, so the session
+    // still exists, and /admin still sends it to sign in again.
+    expect(await sessionIdOf(earlyPage), "without the revoke the second device's session still exists").toBe(earlyId);
+    await earlyPage.goto("/admin");
+    await earlyPage.waitForURL((u) => u.pathname === "/login", { timeout: 15_000 });
+    await early.close();
     await expect(page.getByRole("list", { name: "Kode cadangan" }).getByRole("listitem")).toHaveCount(10);
     saveTotpSecret(email, secret);
     await evidence(page, info, "52-mfa-backup-codes");

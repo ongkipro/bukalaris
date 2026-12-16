@@ -127,9 +127,12 @@ rls_ok=$([ "$pol" = "$want_pol" ] && [ "$pol" = "$src_pol" ] && [ -z "$grant_pro
 
 # Public media references: every media row of the restored database has its file in the restored media directory
 # (RESTORE_MEDIA_DIR, else MEDIA_DIR; relative paths are relative to apps/web like the web app's own resolution).
+# Every stored file of each row (`mediaFileKeys` in packages/db/src/storefront/media-variants.ts, D-54): one WebP per
+# width of the `MEDIA_WIDTHS` ladder below the row's width (capped at 1920), the top-width WebP and the JPEG. A missing
+# WebP breaks its `srcset` candidate, so each counts.
 media_dir="${RESTORE_MEDIA_DIR:-$(env_or_dotenv MEDIA_DIR)}"; media_dir="${media_dir:-var/media}"
 [[ "$media_dir" = /* ]] || media_dir="$ROOT/apps/web/$media_dir"
-media_raw="$(psql_in "$scratch" -c "select store_id || '/' || id || '.' || case mime when 'image/jpeg' then 'jpg' when 'image/png' then 'png' else 'webp' end from media order by 1")"
+media_raw="$(psql_in "$scratch" -c "select m.store_id || '/' || m.id || '-' || w || '.webp' from media m, unnest(array[320, 640, 960, 1280]) w where w < least(m.width, 1920) union all select store_id || '/' || id || '-' || least(width, 1920) || '.' || ext from media, unnest(array['webp', 'jpg']) ext order by 1")"
 media_keys=()
 if [ -n "$media_raw" ]; then
   while IFS= read -r k; do [ -n "$k" ] && media_keys+=("$k"); done <<< "$media_raw"

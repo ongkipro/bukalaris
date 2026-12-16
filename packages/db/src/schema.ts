@@ -37,7 +37,7 @@ const catalogIdColumn = customType<{ data: string; driverData: string }>({
 const catalogId = () => catalogIdColumn("catalog_id").notNull().default(sql`nextval('catalog_id_seq')`).unique();
 
 // ---------------------------------------------------------------------------
-// Better Auth core tables (fields verified against better-auth 1.7.7 getAuthTables()).
+// Better Auth core tables (fields verified against better-auth 1.7.7 getAuthTables(); unchanged in 1.7.30).
 // ---------------------------------------------------------------------------
 export const user = pgTable("user", {
   id: text("id").primaryKey(),

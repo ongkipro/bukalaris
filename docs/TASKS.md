@@ -121,6 +121,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 ### T-10 — Specify the two built-in storefront themes
 - Status: Partial (re-checked 2026-10-28; report `docs/tracks/audit-partial.md`) — both built-in themes (`responsive` default, `mobile` capped at 480 CSS px via `[data-theme="mobile"] .sf-shell` in `apps/web/src/app/globals.css:136-169` and container queries in `apps/web/src/app/(storefront)/s/[store]/(shop)/layout.tsx:22-59`) are implemented (T-24), extended with `/s/[store]/promo` (`SF-12`, T-46), and verified at 320px and 1440px desktop without horizontal overflow (`e2e/content.spec.ts:105-160` including keyboard `Tab`/`Enter` add-to-cart at lines 151-160, `e2e/purchase.spec.ts`, `e2e/t46.spec.ts`, and LP theme-independence in `e2e/landing.spec.ts`). Still open: theme preview before publish on `SC-10` `/seller/settings` (unbuilt work) and design-owner visual sign-off on `UI-5` in `docs/10-DESIGN-SYSTEM-WHITELABEL.md` (owner decision).
 - Follow-up 2026-12-14 (`task/hardening-batch1`): `mobile-480` → `mobile` in `docs/openapi.yaml` (two enums) and `docs/09`; Playwright project `mobile-480` (480 px, purchase specs only) and `e2e/theme-mobile.spec.ts`: the full purchase path in the `mobile` theme at 320 px, 480 px and desktop with keyboard add-to-cart, a ≤ 480 px storefront shell and no horizontal scroll (9/9 runs green). Left: theme preview before publish on SC-10 (unbuilt) and the UI-5 design sign-off (owner).
+- Follow-up 2026-12-16 (`task/t10-theme-preview`, D-56): theme preview before saving built: `/seller/settings/preview?theme=` (ARCH-5 SC-35), owner only, the store's real home in the chosen theme, `inert` frame, `noindex`; the public storefront reads no preview input (`e2e/t10-theme-preview.spec.ts`, mobile-320 + desktop, mutation table in `BUILD-LOG.md`). Left: the UI-5 design sign-off (owner); the preview draws the home with saved name and description only (D-56 item 6).
 - Primary requirement: PR-8
 - Constraints: UI-1, UI-3, UI-4, UI-5, UX-3, NFR-3
 - Dependencies: T-1, T-3
@@ -380,7 +381,7 @@ the orchestrator merges, consolidates migrations and records evidence here.
   by the theme.
 
 ### T-25 — Collections, CMS pages, search and product media
-- Status: Done (merged 2026-10-07) — collections, CMS pages (safe markdown-lite), search, product media with content sniffing and path-confined storage. Open: object storage, resizing. Integration evidence on `main` (2026-10-07): Vitest 88 passed, Playwright 41 passed + 1 skipped after merging all wave-1 branches.
+- Status: Done (merged 2026-10-07) — collections, CMS pages (safe markdown-lite), search, product media with content sniffing and path-confined storage. Integration evidence on `main` (2026-10-07): Vitest 88 passed, Playwright 41 passed + 1 skipped after merging all wave-1 branches. Resizing done 2026-12-15 (backlog A2, D-54, `task/t25-image-variants`): each upload is re-encoded once by sharp into WebP at 320–1920 px (never enlarged) and one JPEG at the top width; the original and its EXIF/GPS, XMP and ICC data are not kept; a 2^26-pixel cap from the header and in libvips; the owner and count are checked before the render; `srcset`/`sizes` on the storefront, landing pages and seller list; `/_next/image` is off. A 2^24-pixel cap for progressive or interlaced files and a bounded render line (8 places, 2 per store) came from the independent review. Evidence in `BUILD-LOG.md`: `test/t25-media-variants.test.ts`, mutation table M1–M22 and E1–E2, `e2e/t25-images.spec.ts` (mobile-320, desktop, plus a host-mode check), `pnpm verify:docker` with sharp's musl build. Not rerun after the review fixes: `verify:docker` (no Dockerfile or dependency change) and the other e2e specs. Open: object storage; buyer transfer proofs (T-113) still keep their EXIF/GPS.
 - Primary requirement: PR-2
 - Constraints: DATA-6, TEN-5, SEC-2, SEC-8, NFR-3
 - Dependencies: T-24
@@ -1523,6 +1524,7 @@ Common contract for T-80 to T-94: Allowed Paths are scope ceilings, not instruct
 - Risk Level: R3
 - Change: next/eslint-config-next 16.3.8 → 16.4.5, zod 4.6.5 → 4.6.7, pnpm override vite 8.3.5 (dev peer of vitest).
 - Evidence: `pnpm audit --prod --audit-level high` exit 0 (1 moderate esbuild via drizzle-kit, unchanged). Full verify on the upgraded tree (run be1f96845): map ok, lint, typecheck, DB 76 files / 1427 tests passed (notify.test.ts included; the earlier T-85 timeouts were load), build ok, E2E 259 passed / 2 skipped (pre-existing ops DB-down and HSTS proxy cases) / 2 failed — `t52.spec.ts` "a duplicate submit yields one order…" at 320 and desktop, a T-82 regression tracked as T-97, not caused by the upgrade; host-mode incl. #31/D-25 421 matrix and all T-82 cases passed on 16.4.5; verify:docker with worker passed (web 10d30b259af6, migrate 21f436ca7c32). Independent review 3ef33d6b ACCEPT WITH NOTES: lockfile consistent, D-25/#31/T-82 framework assumptions unchanged in 16.4.5 source; P1 docs applied (DECISIONS D-1 rows, D-25 re-verification, hardening.md audit-after section); P2 override removal condition recorded. Remaining full-audit highs are dev tooling only (shadcn CLI, eslint-plugin-react-hooks) and do not ship.
+- Follow-up 2026-12-16 (`task/better-auth-1.7.30`): better-auth 1.7.7 → 1.7.30 for eight vendor advisories of 2026-11-03 (fixed in 1.7.16) that `pnpm audit` did not report; none applies to this configuration (no cookie cache, secondary storage, change-email, admin, organization, passkey or OAuth). Library diff read against our config and independently reviewed (BUILD-LOG): merge-ready with one should-fix, an e2e that pins the enrolment session rotation and D-21. That test is in the operator enrolment branch of `e2e/accounts.spec.ts`, and four mutations (MA to MD, BUILD-LOG) each made it fail. Two pre-existing findings are recorded as T-128 (the per-user TOTP attempt budget) and T-129 (the client `trustDevice` flag).
 
 ### T-97 — Keep the idempotent duplicate checkout submit after T-82
 - Status: Done locally 2026-11-05 — `submitCheckout` accepts a duplicate submit of the same rendered form only when Origin/Host pass, the token is the MAC of this exact cart (same surface, origin, store, cart id) and this store already holds the order for this cart under the form's own idempotency key; `placeOrder` then only replays. `captureProgress` and every other cart action stay strict. Evidence: bb084acf1 lint/types, DB checkout 37/37 (new `orderForIdempotentReplay` isolation test), build, t52+auth-csrf+purchase 40/40 at 320+desktop; mutations bc216343e + b29a1201b — M1 no replay (t52 + replay assertion fail), M2 key-blind (rekey refusal fails), M3 token-blind (forged-token refusal fails), each restored by fingerprint, rebuilt, 40/40 positive. Independent review 976a47cb ACCEPT WITH NOTES (no P0/P1); P2s applied (forged-token case + M3). Known limit: a resubmit after the browser has dropped the cart cookie is still refused (correct).
@@ -1919,3 +1921,26 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Mutations (same script; files restored, `sha256sum -c` OK): `authTagLength` removed → the 4-byte tag opened both values; fallback restored → a link was signed and the worker passed the check to the database step.
   - Independent review after the merge (2026-11-23, Antigravity CLI `agy` via `ai-ask`, read-only, diff and file excerpts attached; Codex and Claude were unavailable: 401 and weekly limit): APPROVE, no weakened check. Low 1 (the "no link is verified" test never called `verifyOrderLink`): fixed in the Records pull request, a link signed with `BETTER_AUTH_SECRET` now makes `verifyOrderLink` throw. Low 2 (a whitespace-only value passes `!s`): left to the SEC-22 start-up check below. Info 3 (`host-mode-two-root.spec.ts` signs with `""` when the variable is missing): kept, the server refuses that link.
   - Left open: `ACCOUNT_SEARCH_FINGERPRINT_KEY` still falls back to `BETTER_AUTH_SECRET` (`accounts-governance.ts`); start-up rejection of placeholder, short or reused secrets (SEC-22) is not built.
+
+### T-128 — Per-user attempt budget for second-factor codes on a signed-in session
+- Status: Open. Found by the independent review of the better-auth 1.7.30 upgrade (2026-12-16); 1.7.7 behaves the same.
+- Primary requirement: AU-05, IAM-9
+- Risk Level: R2
+- Allowed Paths: `apps/web/src/lib/auth.ts`, `apps/web/src/app/(identity)/account/security/`, the rate-limit helpers in `packages/db/src/platform/`, and their tests.
+- Finding: `/two-factor/verify-totp`, `/verify-backup-code` and `/verify-otp` on an existing session are limited only by the per-IP rule: 3 per 10 s. Someone holding a session from before enrolment can keep guessing codes from many addresses.
+  - The enrolment page ends the user's other sessions once a code is verified, but it does so from the browser (`security-enrol.tsx` → `/revoke-other-sessions`). A tab closed too early leaves those sessions open.
+- Done when:
+  - After the budget is used up, failed codes for one user are refused with 429 from any client IP. A test proves it with two IPs set through `CLIENT_IP_HEADER`.
+  - The verify hook ends the user's other sessions on the server at enrolment.
+  - The enrolment e2e, run with the page's revoke request held back, sees the second device signed out.
+
+### T-129 — Decide on the client `trustDevice` flag
+- Status: Open. Found by the independent review of the better-auth 1.7.30 upgrade (2026-12-16); 1.7.7 behaves the same.
+- Primary requirement: AU-05, IAM-9
+- Risk Level: R2
+- Allowed Paths: `apps/web/src/lib/auth.ts`, `apps/web/src/app/api/auth/`, the identity pages, their tests, and `docs/DECISIONS.md`.
+- Finding: Better Auth accepts `trustDevice: true` from the client on `/two-factor/verify-*`. With it, sellers and affiliates skip the code for 30 days on that browser.
+  - Operators gain no bypass: a trusted-device sign-in creates a session without a verified code, so D-21 sends `/admin` back to `/login`. That is a loop with no explanation.
+- Done when: one of the two is true, and the choice is recorded in `docs/DECISIONS.md`.
+  - The auth route strips `trustDevice`. A test shows that a verify request carrying it sets no trust cookie.
+  - The owner keeps the flag for sellers and affiliates. Operators then get a clear message instead of the loop.
