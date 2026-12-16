@@ -2646,8 +2646,32 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - With two workers, a booking error written after a concurrent tracking read booked the parcel overwrites the shipment's state: T-144.
 
 ### T-144 — A booking write never overwrites a shipment a concurrent tracking read already moved on (T-142 review, older problem)
-- Status: Open (found 2026-12-17 by the T-142 review).
+- Status: Done 2026-12-17 on `task/t142-booking-redaction`.
 - Primary requirement: the T-39 booking flow (ADR-0006 decision 7, ADR-0013 decision 43: the tracking read is the single writer of parcel state).
 - Finding: with two workers, a pay of an unpaid courier order can fail (a timeout, 5xx or 422) after the courier has paid it. If a tracking read finds the resi in between, it books the parcel and ships the order; the booking job then writes `awaiting_balance` and its error over the booked shipment, which keeps its resi while the order is shipped. The success path's "paid, waiting for the resi" write can overwrite it the same way; the next read with a mapped status repairs it.
 - Needs: under the order and shipment locks, a booking write applies only while the shipment is still in the state this attempt left it (`booking` for a new order, `queued` for a pay) and its attempt is current; a skipped write ends the job without its follow-ups. The T-142 review test "a booking error written while a tracking read holds the order and the shipment …" then asserts the shipment stays booked.
-
+- Outcome (`shipping/fulfillment.ts`):
+  - `bookingWrite` takes the order (`bookingGuard`), then the shipment FOR UPDATE, and writes only while the shipment is where this attempt left it (`booking` for a new order, `queued` for a pay) and the attempt is current.
+  - All three writes after the provider call go through it: the error write (`setBookingError`), the "paid, waiting for the resi" write and its read-back job, and `recordBooking`.
+  - A skipped write ends the job without its follow-ups: no retry, no COD refusal, no return of the reserved debit. The reservation belongs to the order, and a newer attempt may already hold it again.
+  - Not changed: the move to `booking` before the call stays unconditional. The job checks for `queued` just before it, and only a second worker after a lost lease could move a queued shipment of the current attempt; that worker finds `booking` and blocks the shipment (the T-39 rule).
+- Tests (`test/fulfillment.test.ts`):
+  - the T-142 review test "a booking error written while a tracking read holds the order and the shipment …" now also asserts the shipment stays booked with the resi;
+  - "a pay answered (paid / busy) after a tracking read found the resi …": the shipment stays booked, the order shipped, no second read-back job, and no retry after the 409;
+  - "a booking answered after a second worker blocked the shipment …": a lost lease, the second worker blocks the shipment, and the late answer with a resi changes nothing (no resi, no shipped order, no poll);
+  - "an error answered for an attempt that was replaced …": the shipment keeps the next attempt queued.
+- Mutations: Five, each failing named T-144 tests and then restored:
+  - NOGUARD (no state or attempt check): all six fail.
+    - The T-142 review test: the 422 error was written over the read's booked parcel.
+    - Both pay tests: the paid answer put the booked parcel back to `awaiting_balance`, and the 409 answer deferred the job for a retry.
+    - The second-worker test: the late resi overwrote the block.
+    - The replaced-attempt test: the old error was written.
+  - NOATTEMPT (the state check only): "an error answered for an attempt that was replaced …" fails, because the old attempt's error was written over the next attempt's queue.
+  - NOSKIPRETURN (the follow-ups run after a skipped write): "a pay answered (busy) …" fails, because the job was deferred for a retry instead of ending.
+  - RECORDUNGUARDED (`recordBooking` writes unguarded): "a booking answered after a second worker blocked the shipment …" fails, because the late resi overwrote the block.
+  - PAIDUNGUARDED (the paid write unguarded): "a pay answered (paid) …" fails, because the booked parcel went back to `awaiting_balance`.
+- Runs:
+  - `tsc --noEmit` in `packages/db` exit 0.
+  - `heavy-run --lock bukalaris-vitest`:
+    - the nine files that drive a booking or a tracking read (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 144/144 in 177.4 s;
+    - the T-144 tests and the two T-142 review lock tests, first and then three times in a row: 6/6 each.

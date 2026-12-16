@@ -492,10 +492,25 @@ async function bookingGuard(tx: Executor, s: ShipmentView): Promise<{ own: boole
   const [r] = await tx.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, s.storeId), eq(orderRedaction.orderId, s.orderId)));
   return { own: o?.kind === "seller_owned", redacted: r !== undefined };
 }
-/** T-142: a booking error after the provider call, kept as the redaction keeps any error of a redacted order: `[dihapus]`. */
-const setBookingError = (db: Db, s: ShipmentView, patch: { status: ShipmentStatus; lastError: string }) =>
-  withStore(db, s.storeId, async (tx) => {
-    const { redacted } = await bookingGuard(tx, s);
+/**
+ * T-144 (T-142 review): a booking write after the provider call applies only while the shipment is where this attempt left it (`booking`
+ * for a new order, `queued` for the pay of an unpaid one) and the attempt is still the current one. Otherwise something else moved it on
+ * while the call was open (a tracking read that found the resi, ADR-0013 decision 43; a second worker after a lost lease; the seller), and
+ * that state stands: the write is skipped and the caller ends the job without its follow-ups. Locks: the order (`bookingGuard`), then the
+ * shipment, as every writer of both rows takes them.
+ */
+async function bookingWrite(db: Db, s: ShipmentView, attempt: number, write: (tx: Executor, g: { own: boolean; redacted: boolean }) => Promise<void>): Promise<boolean> {
+  return withStore(db, s.storeId, async (tx) => {
+    const g = await bookingGuard(tx, s);
+    const [cur] = await tx.select({ status: shipment.status, attempt: shipment.bookingAttempts }).from(shipment).where(eq(shipment.id, s.id)).for("update");
+    if (!cur || cur.attempt !== attempt || cur.status !== (s.providerOrderId ? "queued" : "booking")) return false;
+    await write(tx, g);
+    return true;
+  });
+}
+/** T-142: a booking error after the provider call, kept as the redaction keeps any error of a redacted order: `[dihapus]`. False when skipped (T-144). */
+const setBookingError = (db: Db, s: ShipmentView, attempt: number, patch: { status: ShipmentStatus; lastError: string }) =>
+  bookingWrite(db, s, attempt, async (tx, { redacted }) => {
     await setShipment(tx, s.id, redacted ? { ...patch, lastError: REDACTED } : patch);
   });
 /** T-115 (decision 45): Mengantar's documented per-parcel figures of a store on its own account, merged over what was read before. */
@@ -507,10 +522,9 @@ const instant = (v: string | null | undefined) => {
   return Number.isNaN(t) ? null : new Date(t);
 };
 
-/** Store a booking result: resi → `booked` + order shipped + first poll scheduled; no resi → `awaiting_balance`. */
-async function recordBooking(db: Db, s: ShipmentView, r: BookingResult): Promise<void> {
-  await withStore(db, s.storeId, async (tx) => {
-    const { own, redacted } = await bookingGuard(tx, s);
+/** Store a booking result: resi → `booked` + order shipped + first poll scheduled; no resi → `awaiting_balance`. Skipped when the shipment moved on (T-144). */
+async function recordBooking(db: Db, s: ShipmentView, attempt: number, r: BookingResult): Promise<void> {
+  await bookingWrite(db, s, attempt, async (tx, { own, redacted }) => {
     // A status event keeps a code only (`storableCategory`); the shipment keeps the provider's text unless the order is redacted.
     const providerStatus = redacted ? scrubProviderStatus(r.providerStatus) : r.providerStatus;
     if (r.providerStatus) await recordStatusEvent(tx, s, r.providerOrderId, r.providerStatus, "booking", null);
@@ -634,15 +648,18 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
     // order) and says so; the release/link wording belongs to `unknown` only.
     const payUncertain = own && s.providerOrderId && isUncertainWrite(err);
     // T-142 review finding 1: the one write of a booking error, so every outcome passes the redaction check.
-    await setBookingError(
+    const written = await setBookingError(
       db,
       s,
+      attempt,
       retry
         ? { status: "queued", lastError: sanitizeError(err) }
         : unknown
           ? { status: "unknown", lastError: bookingErrorMessage(err, true) }
           : { status: fallback, lastError: codRefused ? COD_REFUSED_MESSAGE : payUncertain ? `${PAY_UNCERTAIN_MESSAGE} (${sanitizeError(err)})` : bookingErrorMessage(err, own && !s.providerOrderId) },
     );
+    // T-144: a shipment that moved on keeps its state, and this error's follow-ups (the retry, the COD refusal, the debit's return) go with the write.
+    if (!written) return;
     // T-142 review finding 3: the job keeps the status only. The courier's text stays on the shipment row, where a redaction finds it; the job's
     // `last_error`, the worker's log line and the Owner console's job list would keep it past a redaction.
     if (retry) throw new Error(`Booking deferred: HTTP ${(err as MengantarError).status}, nothing created; retried with backoff.`);
@@ -655,13 +672,14 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
   if (!result) {
     // Paid: read the resi back through a tracking poll (a read; retried by the outbox on its own,
     // so a failed read never repeats the payment). `applyTracking` ships the order once the resi appears.
-    await withStore(db, s.storeId, async (tx) => {
+    // T-144: unless a tracking read already found it while the pay call was open; that read keeps its own poll chain.
+    await bookingWrite(db, s, attempt, async (tx) => {
       await setShipment(tx, s.id, { status: "awaiting_balance", lastError: PAID_WAITING_MESSAGE });
       await enqueue(tx, { kind: SHIPMENT_TRACK, storeId: s.storeId, key: `track:${orderId}:pay:${attempt}`, payload: { orderId, poll: 0 } });
     });
     return;
   }
-  await recordBooking(db, s, result);
+  await recordBooking(db, s, attempt, result);
 });
 
 

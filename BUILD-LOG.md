@@ -2621,3 +2621,24 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
     - `pnpm typecheck` exit 0.
     - `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking, a tracking read or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 140/140 in 188.4 s.
     - The T-142 tests, the two deadlock tests and the 409 retry test, three times in a row: 9/9 each.
+
+## T-144: a booking write keeps a shipment that moved on (task/t142-booking-redaction, 2026-12-17)
+
+- **Code.** `bookingWrite` (`shipping/fulfillment.ts`) locks the order and then the shipment, and writes only while the shipment is where this attempt left it. The error write, the paid write with its read-back job, and `recordBooking` all go through it. A skipped write ends the job without its follow-ups.
+- **Tests.** The T-142 review test also asserts the booked shipment. Four new tests: the pay paid or busy after a tracking read found the resi, the answer after a second worker blocked the shipment, and the error for a replaced attempt.
+- **Mutations.**
+  - NOGUARD (no state or attempt check): all six fail.
+    - The T-142 review test: the 422 error was written over the read's booked parcel.
+    - Both pay tests: the paid answer put the booked parcel back to `awaiting_balance`, and the 409 answer deferred the job for a retry.
+    - The second-worker test: the late resi overwrote the block.
+    - The replaced-attempt test: the old error was written.
+  - NOATTEMPT (the state check only): "an error answered for an attempt that was replaced …" fails, because the old attempt's error was written over the next attempt's queue.
+  - NOSKIPRETURN (the follow-ups run after a skipped write): "a pay answered (busy) …" fails, because the job was deferred for a retry instead of ending.
+  - RECORDUNGUARDED (`recordBooking` writes unguarded): "a booking answered after a second worker blocked the shipment …" fails, because the late resi overwrote the block.
+  - PAIDUNGUARDED (the paid write unguarded): "a pay answered (paid) …" fails, because the booked parcel went back to `awaiting_balance`.
+- **Runs.**
+  - `tsc --noEmit` in `packages/db` exit 0.
+  - `heavy-run --lock bukalaris-vitest`:
+    - the nine files that drive a booking or a tracking read (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 144/144 in 177.4 s;
+    - the T-144 tests and the two T-142 review lock tests, first and then three times in a row: 6/6 each.
+
