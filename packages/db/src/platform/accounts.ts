@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { account, auditLog, mailOutbox, membership, platformOperator, session, store, storeInvitation, user } from "../schema.ts";
@@ -215,6 +215,14 @@ export async function revokeSessionsIfOrphaned(exec: Executor, userId: string): 
   return (await exec.delete(session).where(eq(session.userId, userId)).returning({ id: session.id })).length;
 }
 
+/**
+ * T-128 (D-60): end every session of a user except `keepSessionId`, expired rows included and with no row limit (Better Auth's
+ * `listSessions` returns at most 100 rows). Returns the number ended.
+ */
+export async function endOtherSessions(exec: Executor, userId: string, keepSessionId: string): Promise<number> {
+  return (await exec.delete(session).where(and(eq(session.userId, userId), ne(session.id, keepSessionId))).returning({ id: session.id })).length;
+}
+
 /** Live (unexpired) sessions of a user — used by tests to prove revocation. */
 export async function countLiveSessions(exec: Executor, userId: string): Promise<number> {
   return (await exec.select({ id: session.id }).from(session).where(and(eq(session.userId, userId), gt(session.expiresAt, new Date())))).length;
@@ -224,6 +232,9 @@ export async function countLiveSessions(exec: Executor, userId: string): Promise
 
 /** `RL-MFA-MANAGE`: second-factor attempts for regenerating backup codes or turning MFA off, per user; a success refunds its attempt. */
 export const RL_MFA_MANAGE = { limit: 5, windowSec: 300 } as const;
+
+/** `RL-MFA-VERIFY` (T-128): second-factor codes checked over HTTP on a signed-in session, per user from any address; a correct code refunds. */
+export const RL_MFA_VERIFY = { limit: 5, windowSec: 300 } as const;
 
 /**
  * Staff identity (any `platform_operator` row, also a deactivated one): its MFA is never switched off by the account itself (IAM-9, D-21);

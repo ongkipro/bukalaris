@@ -41,6 +41,7 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
     const res = await authPost("/two-factor/verify-totp", { code });
     if (!res.ok) {
       setPending(false);
+      if (res.code === "MFA_ATTEMPTS_EXCEEDED") return setError("Terlalu banyak kode yang salah. Tunggu beberapa menit lalu coba lagi.");
       return setError(res.status === 429 ? "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi." : "Kode tidak cocok. Periksa jam perangkat dan coba kode berikutnya.");
     }
     // Sessions opened before enrolment never passed a second factor: drop them.

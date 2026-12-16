@@ -1920,3 +1920,46 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Contract tests on the batch:** `rls-contract`, `rls` and `tenant-isolation`, 3 files, 69 tests passed. The test database migrates to 0037 at setup.
 - **Final e2e after the review fixes:** `auth-csrf` and `t17` on desktop + mobile-320, 26 passed (2.5m).
 - **STATUS** updated: the ruleset, the merged list (#68, #69, the batch), and T-128 as the next action.
+
+## T-128: per-user budget for second-factor codes on a signed-in session; enrolment ends the other sessions on the server (task/t128-mfa-attempt-budget, 2026-12-16)
+
+- **Branch.** Built on `task/batch-2026-12-16` (#75), because it changes the auth hooks next to T-129.
+- **Finding, checked in the installed code.** better-auth 1.7.30 limits attempts only at the sign-in code step:
+  - `beginAttempt(5)` and the account lockout apply only when `isSignIn` (`plugins/two-factor/totp/index.mjs`);
+  - on a signed-in session, `beginAttempt` does nothing (`verify-two-factor.mjs`).
+- **Change (D-60, `RL-MFA-VERIFY`).**
+  - `lib/auth.ts`: the `before` hook counts `mfa-verify:<userId>` (`hit`, 5 / 300 s) for `/two-factor/verify-*` over HTTP with a signed-in session (`getSessionFromCtx`, no refresh). Over the budget it answers 429 `MFA_ATTEMPTS_EXCEEDED`.
+  - The `after` hook refunds a correct code (`refundHit`). When enrolment replaced the session, it deletes the user's other sessions: first through `internalAdapter.listSessions` / `deleteSessions`, after the review through `endOtherSessions` (below).
+  - `RL_MFA_VERIFY` lives in `platform/accounts.ts`.
+  - The enrolment page names the per-user refusal.
+  - `docs/16` has the row, and D-60 records the decision.
+- **Tests.**
+  - New `t17` "T-128": four addresses through `x-forwarded-for` cover the budget, the refund, the refusal, and a correct code refused once the budget is used up.
+  - `accounts` operator enrolment: with the page's revoke held back, the second device's session is gone. D-21 keeps its own check in `capabilities.spec.ts`.
+- **Mutations, first round (before the review).** Two mutant builds; each mutation was caught by a named assertion:
+  - MB (the budget never refuses): t17 "the sixth counted code is refused", 401 instead of 429.
+  - MR (no server-side revoke): accounts "the server ended the second device's session at enrolment"; the session was still there.
+  - MF (no refund): t17 "a wrong code after a correct one still fits", 429 instead of 401.
+  - Files restored and checked with `cmp`.
+- **Clean build, first round.** `t17`, `accounts`, `capabilities`, `t110` and `auth-csrf` on desktop + mobile-320: 44 passed (5.7m). Web typecheck and lint 0.
+- **Independent review (separate agent, read-only): CHANGES NEEDED.** Five findings:
+  1. Medium: `listSessions` returns at most 100 rows, so the revoke could miss the newest sessions of a busy account.
+  2. Low: the revoke ran only for HTTP requests.
+  3. Low: D-60 overstated "one budget".
+  4. Low: the budget test could straddle a window edge.
+  5. Info: "never skipped" was too strong.
+- **Fixes.**
+  - `endOtherSessions` (`platform/accounts.ts`) is one `DELETE` with no row limit; the revoke no longer needs a request.
+  - The accounts test writes 150 expired rows first, with a positive control on the count, and asserts that none is left.
+  - The t17 budget test starts well inside a 5-minute window.
+  - D-60 is reworded.
+- **Re-review: APPROVE WITH NOTES.** The re-review traced finding 2 to its root: a server action's code check (step-up, AU-05 manage) on an account with a pending enrolment made Better Auth complete the enrolment and replace the session under the running action.
+  - Such checks are now refused with `MFA_NOT_ENABLED` in the `before` hook. The step-up shows its "belum aktif" message.
+  - New t17 test "a seller step-up never completes a pending enrolment".
+  - The other notes are done: collision-free stale-row ids, and the page's own revoke called "narrower" in D-60.
+- **Second round.** One mutant build with MR2 (the revoke through the capped `listSessions`), MN (no refusal of server-action code checks while MFA is off) and MF (no refund): 3 failed, each on its named assertion.
+  - accounts: "the server ended the second device's session at enrolment".
+  - t17: "the step-up names the inactive second factor".
+  - t17: "a wrong code after a correct one still fits", 429 instead of 401.
+  - Restored and checked with `cmp`.
+- **Final run, after a clean build.** `t17`, `accounts`, `capabilities`, `t110`, `auth-csrf`, `t82-callers` and `t104` on desktop + mobile-320: 54 passed (8.5m). Web typecheck and lint 0; `map:check` ok.

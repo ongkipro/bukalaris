@@ -152,6 +152,13 @@ test("operator must enrol TOTP before the Owner console opens, then signs in wit
   const email = "admin@bukalaris.local";
   const outcome = await startAdminSignIn(page, email);
   if (outcome === "enrol") {
+    // T-128: 150 stale session rows from long ago. Better Auth lists at most 100 sessions, so ending the others must not go
+    // through that list. They are written before the second device signs in, as older rows would be.
+    const oldRows = await sql`insert into session (id, token, user_id, expires_at, created_at, updated_at)
+      select 't128-old-' || md5(random()::text || g), md5(random()::text || g) || md5(random()::text), u.id,
+        now() - interval '20 days', now() - interval '50 days', now() - interval '50 days'
+      from generate_series(1, 150) g, "user" u where u.email = ${email}`;
+    expect(oldRows.count, "150 stale session rows written for the operator").toBe(150);
     // D-21 needs a second device: a session signed in before enrolment must not open the Owner console after it.
     const early = await browser.newContext();
     const earlyPage = await early.newPage();
@@ -196,9 +203,11 @@ test("operator must enrol TOTP before the Owner console opens, then signs in wit
     await stalePage.goto("/admin");
     await stalePage.waitForURL((u) => u.pathname === "/login", { timeout: 15_000 });
     await stale.close();
-    // D-21: the second device's session predates enrolment and never verified a code. The revoke did not run, so the session
-    // still exists, and /admin still sends it to sign in again.
-    expect(await sessionIdOf(earlyPage), "without the revoke the second device's session still exists").toBe(earlyId);
+    // T-128 (D-60): the second device's session predates enrolment and never verified a code. The page's revoke did not run, but
+    // the server ended every other session at enrolment. (D-21 for a live session without a code record: capabilities.spec.ts.)
+    expect(await sessionIdOf(earlyPage), "the server ended the second device's session at enrolment").toBeNull();
+    const [left] = await sql<{ n: number }[]>`select count(*)::int as n from session where id like 't128-old-%'`;
+    expect(left!.n, "no stale session row of the user is left").toBe(0);
     await earlyPage.goto("/admin");
     await earlyPage.waitForURL((u) => u.pathname === "/login", { timeout: 15_000 });
     await early.close();
