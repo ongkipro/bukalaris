@@ -94,7 +94,7 @@ export function resumeKeyring(env: NodeJS.ProcessEnv = process.env): ResumeKey[]
   const others: Buffer[] = [];
   const token = env.INTEGRATION_TOKEN_KEY;
   if (token) others.push(/^[0-9a-f]{64}$/i.test(token) ? Buffer.from(token, "hex") : Buffer.from(token, "base64"));
-  for (const entry of [...(env.KEYRING_BUYER_FINGERPRINT?.split(",") ?? []), ...(env.KEYRING_SHIPPING_CREDENTIALS?.split(",") ?? [])]) others.push(Buffer.from(entry.slice(entry.indexOf(":") + 1), "base64"));
+  for (const entry of [...(env.KEYRING_BUYER_FINGERPRINT?.split(",") ?? []), ...(env.KEYRING_SHIPPING_CREDENTIALS?.split(",") ?? []), ...(env.KEYRING_INTEGRATION_TOKENS?.split(",") ?? [])]) others.push(Buffer.from(entry.slice(entry.indexOf(":") + 1), "base64"));
   if (ring.some((k) => others.some((o) => o.length === k.key.length && timingSafeEqual(o, k.key)))) throw new DomainError("resume_key_unavailable", "Kunci penandatangan tautan pemulihan tidak boleh sama dengan kunci lain.");
   return ring;
 }

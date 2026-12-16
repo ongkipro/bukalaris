@@ -7,8 +7,8 @@ import { assertProductionSecrets, REQUIRED_SECRETS, type SecretRole, validatorCo
 
 /** Pinned here, not read from the code, so dropping a required secret from the guard fails this test. */
 const REQUIRED = {
-  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "INTEGRATION_TOKEN_KEY"],
-  worker: ["ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "INTEGRATION_TOKEN_KEY"],
+  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
+  worker: ["ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
 };
 
 // T-131 (SEC-22, D-61): the production boot guard of the web server and the worker.
@@ -24,7 +24,7 @@ const keyBytes = () => randomBytes(32);
 const ring = (key = keyBytes(), id = "k1") => `${id}:${key.toString("base64")}`;
 const complete = (): Record<string, string> => ({
   BETTER_AUTH_SECRET: text(), ORDER_LINK_SECRET: text(), AUTOLARIS_CALLBACK_SECRET: text(), ACCOUNT_SEARCH_FINGERPRINT_KEY: text(),
-  KEYRING_BUYER_FINGERPRINT: ring(), KEYRING_SHIPPING_CREDENTIALS: ring(), KEYRING_PAYMENT_CREDENTIALS: ring(), INTEGRATION_TOKEN_KEY: keyBytes().toString("base64"),
+  KEYRING_BUYER_FINGERPRINT: ring(), KEYRING_SHIPPING_CREDENTIALS: ring(), KEYRING_PAYMENT_CREDENTIALS: ring(), KEYRING_INTEGRATION_TOKENS: ring(),
 });
 const CONTEXT = ["NODE_ENV", "BETTER_AUTH_URL", "PLATFORM_ROOT_DOMAIN", "STORE_ROOT_DOMAIN", ...ORIGINS];
 /** Production behind a public origin with default roots, the given secrets and nothing else; `env` overrides that context. */
@@ -92,17 +92,22 @@ describe("SEC-22 production boot guard (T-131)", () => {
       stub({ ...complete(), KEYRING_PAYMENT_CREDENTIALS: ring(paid), ACCOUNT_SEARCH_FINGERPRINT_KEY: spelled! });
       expect(problems("web"), how).toContain("ACCOUNT_SEARCH_FINGERPRINT_KEY and KEYRING_PAYMENT_CREDENTIALS hold the same secret");
     }
-    // The documented migration is one purpose: the integration ring's first entry repeats the single key it replaces.
+    // The documented migration is one purpose: the integration ring may repeat the single key it replaces (T-133, D-63).
     const token = keyBytes();
     stub({ ...complete(), INTEGRATION_TOKEN_KEY: token.toString("hex"), KEYRING_INTEGRATION_TOKENS: ring(token) });
     expect(problems("web")).toBe("");
+    // That exception is the integration ring's own: another ring that repeats the legacy key is refused.
+    stub({ ...complete(), INTEGRATION_TOKEN_KEY: token.toString("hex"), KEYRING_PAYMENT_CREDENTIALS: ring(token) });
+    expect(problems("web")).toContain("KEYRING_PAYMENT_CREDENTIALS and INTEGRATION_TOKEN_KEY hold the same secret");
   });
 
   it("checks every set secret with the validator its feature uses, and reports the validator's fixed code", () => {
     stub({ ...complete(), KEYRING_CHECKOUT_RESUME: "r1:not-32-bytes" });
     expect(problems("web")).toContain("KEYRING_CHECKOUT_RESUME is not usable (resume_key_unavailable)");
     stub({ ...complete(), INTEGRATION_TOKEN_KEY: "too-short" });
-    expect(problems("worker")).toContain("INTEGRATION_TOKEN_KEY is not usable (bad_token_key)");
+    expect(problems("worker"), "the legacy key is optional but checked when set").toContain("INTEGRATION_TOKEN_KEY is not usable (bad_token_key)");
+    stub({ ...complete(), KEYRING_INTEGRATION_TOKENS: "i1:not-32-bytes" });
+    expect(problems("worker")).toContain("KEYRING_INTEGRATION_TOKENS is not usable (integration_key_unavailable)");
     stub({ ...complete(), KEYRING_TAX_IDENTITY: ring() }); // the tax ring needs its own fingerprint key too
     expect(problems("web")).toContain("KEYRING_TAX_IDENTITY is not usable (tax_key_unavailable)");
   });

@@ -158,11 +158,11 @@ describe("credentials never leave the sealed column (canary tests)", () => {
     const old = process.env.KEYRING_SHIPPING_CREDENTIALS!;
     const next = `rotated:${Buffer.alloc(32, 7).toString("base64")}`;
     process.env.KEYRING_SHIPPING_CREDENTIALS = `${next},${old}`;
-    expect(await resealShippingCredentials(platform)).toEqual({ changed: 1 });
+    expect(await resealShippingCredentials(platform)).toEqual({ changed: 1, failed: 0 });
     const after = (await partnerRows(s.storeId))[0]!;
     expect(after.keyId).toBe("rotated");
     expect(after.sealedKey).not.toBe(before.sealedKey);
-    expect(await resealShippingCredentials(platform)).toEqual({ changed: 0 });
+    expect(await resealShippingCredentials(platform)).toEqual({ changed: 0, failed: 0 });
     process.env.KEYRING_SHIPPING_CREDENTIALS = next; // old key retired once no envelope carries it
     expect(unsealShippingKey(after.sealedKey!, after.keyId!, s.storeId, after.id)).toMatch(/^fake-/);
     expect(registeredKinds()).toContain("shipping.credentials.reseal");

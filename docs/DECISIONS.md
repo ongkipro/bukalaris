@@ -1002,6 +1002,8 @@ Ceiling:
 
 Revisit when: the `integration_tokens` ring lands, a new secret is introduced (add it to the lists in `boot-secrets.ts`), an optional feature becomes a core path, or T-15 wires custom-domain routing (`customDomainStore`), which serves hosts outside the roots.
 
+Amended by D-63 (2026-12-16, T-133): the `integration_tokens` ring landed. Web and worker require `KEYRING_INTEGRATION_TOKENS` instead of `INTEGRATION_TOKEN_KEY`, which is now the ring's legacy key and is checked only when set. `integration_key_unavailable` and `integration_key_purpose_reused` join the known validator codes.
+
 ## D-62 — Rate-limit keys hold no client address: keyed fingerprints for the `:ip:` dimension, the sign-in limiter and affiliate sign-up (2026-12-16, PRIV-1, T-132, engineering decision)
 
 Decision:
@@ -1039,6 +1041,49 @@ Ceiling:
   `storedKey` is now the one place where they could be normalized.
 
 Revisit when: a limiter needs an address outside the `:ip:` dimension, or the buyer-fingerprint ring is split by purpose.
+
+## D-63 — Meta and TikTok server tokens on a key ring; re-seal jobs that never strand a value (2026-12-16, SEC-22, T-133, engineering decision)
+
+Decision:
+- `KEYRING_INTEGRATION_TOKENS` is the ring of the Meta and TikTok server tokens. It is purpose `integration_tokens` of the shared ring parser (`credentialKeyring`, `packages/db/src/shipping/credentials.ts`): format, duplicate ids and other purposes' keys are checked like the shipping and payment rings.
+  - The envelope is `v2.<key id>.<iv>.<ct>.<tag>` in `signal_destination.token_ciphertext`. The key id is in the envelope, not in a new column, so the table is unchanged. The additional data stays `<store id>:<provider>`.
+  - The first entry seals; every entry opens. An unknown key id, a missing ring, an IV that is not 12 bytes or a tampered envelope is `token_unreadable`. A `v2` id never falls back to the legacy key, and a `v1` token never to a ring key.
+  - A token sealed before T-133 (`v1.<iv>.<ct>.<tag>`, no key id) opens with `INTEGRATION_TOKEN_KEY` while that is set. That key no longer seals anything.
+  - The ring may repeat `INTEGRATION_TOKEN_KEY`, its own legacy key: one purpose (D-61). Any other purpose's key is refused.
+- JOB-40, the hourly `integration.tokens.reseal` (`storefront/jobs.ts`, loaded by the worker only), moves every token that is not under the first ring key to it, `v1` tokens included. Migration 0038 allows the platform job kind and grants the platform role `UPDATE (token_ciphertext)` on `signal_destination`, the one column the job writes (also in the isolation registry and the T-59 contract).
+- JOB-23 also re-seals the Webhook Secrets (`resealWebhookSecrets`, `shipping/sync.ts`), with the additional data they were sealed with.
+- A seller's Mengantar key fingerprint is keyed by the current ring key (T-104), so it changes when JOB-23 re-seals the key. In the same transaction:
+  - the Webhook Secret and dedicated-account bindings in `store_shipping_sync` move with it, only in the store re-sealed and only where they name the key being re-sealed (a binding to an earlier key stays unbound);
+  - the pickup registration, which `provider_account_guard` drops on any fingerprint change, is put back: the provider account is the same.
+- `setWebhookSecret` and `confirmDedicatedAccount` share-lock the account row while they bind to its fingerprint. A binding written during a re-seal therefore names the fingerprint the account has when it commits; a confirmation that read the fingerprint before the re-seal fails as a conflict and the seller confirms again.
+- The four sweeps (two in JOB-23, JOB-25, JOB-40) share `resealSweep` (`shipping/credentials.ts`).
+  - A row's own failure is skipped, its code logged (`*.reseal_skipped`, never a message or a value), and the sweep goes on past it. That is a value that does not open under the key it names, or a write the database refuses for this row (SQLSTATE class 22, 23, 40 or P0, `resealRowFailure`).
+  - Any other failure fails the job, which the job system retries: a key the server lacks (removed too early, or `INTEGRATION_TOKEN_KEY` unset while a `v1` token remains), a lost connection, a missing grant, a read-only database. Such a failure hits every row the same way.
+  - The failure is caught outside the transaction: postgres.js rejects a transaction with any query error raised in it, even one the code caught. The limit counts moved rows only.
+  - Before T-133 the shipping sweep threw at the first row that did not open, so the rows after it never moved.
+- The boot guard requires `KEYRING_INTEGRATION_TOKENS` for web and worker. It checks `INTEGRATION_TOKEN_KEY` only when set (amends D-61).
+
+Why:
+- SEC-22: sealed values carry a key version, the ring decrypts with every listed version, and a re-seal job rotates stored values, so a rotation never makes a stored token unreadable. Before T-133, rotating `INTEGRATION_TOKEN_KEY` made every stored Meta and TikTok token unreadable.
+- The shipping re-seal had two defects that a rotation would have exposed:
+  - The bindings still named the old fingerprint after the re-seal. Every seller-owned store's Webhook Secret then stopped verifying (401), and its dedicated-account confirmation stopped showing.
+  - The Webhook Secrets themselves were never re-sealed, so the old shipping key could never be removed.
+- The separate review of the first draft found two more:
+  - Under the narrowed T-59 grants the platform role could not lock or update `signal_destination`, so JOB-40 would have failed on every run.
+  - The fingerprint change cleared every seller-owned store's pickup registration through `provider_account_guard`, so after a rotation checkout refused physical orders until each seller saved the pickup address again.
+- The second review found that every failure after a row was taken counted as that row's skip. A failure that hits every row (a key removed too early, a missing grant, a read-only database) would have walked all of them each hour, one transaction and one warn line per row, while the job reported success.
+
+Ceiling:
+- The token's key id is in the envelope text. The re-seal query compares `split_part` of that text, not an indexed column. The table holds one row per store and provider. Accepted.
+- A value that does not open stays as it is and is tried again each hour: each run spends one transaction on it and logs it. For a token, the delivery fails with "Token tersimpan tidak terbaca" and the seller enters the token again (SC-23). A Mengantar key is entered again on SC-32, a Webhook Secret on SC-34.
+- A key the server lacks fails the job at the first row that names it, so the rows after that row wait until the key is back (the offline backup keeps it) or the seller enters the value again.
+- The fingerprint is keyed by the ring key, so every rotation rewrites what names it. A stable per-purpose fingerprint key would remove that coupling; not done here. Until JOB-23 has moved a seller's key, `saveProviderKey` compares a fingerprint taken under the new key with the stored one. A seller who saves the same key again in that window passes the pickup registration and the dedicated-account confirmation again (T-104 behaviour, unchanged).
+- The pickup registration time put back comes from a JavaScript `Date`, so it loses its sub-millisecond digits. Nothing compares it.
+- The legacy `v1` path (the `legacy` branch of `openToken`, `INTEGRATION_TOKEN_KEY` in the boot guard) stays until every deployed database has no `v1.` token (the RUNBOOK check). Nothing is deployed yet, so no deployed database holds one; the path exists for development databases and for the documented migration.
+- `webhook_sealed_at` keeps the time the seller set the secret. An account's `sealed_at` changes on re-seal, as before.
+- `.env.example` was not read or changed here. It should gain `KEYRING_INTEGRATION_TOKENS` with a marker word, as D-61 notes for the other secrets. Until a developer's `.env` sets it, saving a token in development shows the "not set" message, and existing `v1` tokens still open with `INTEGRATION_TOKEN_KEY`.
+
+Revisit when: another sealed field joins `signal_destination`, a report needs the token key id as a column, the payment ring gains a binding like the shipping one, a fingerprint must survive a rotation unchanged, or production has no `v1.` token left (remove the legacy path).
 
 ## D-64 — The order transaction share-locks the cart's products before its stock updates (2026-12-16, T-52 follow-up, G5, engineering decision)
 

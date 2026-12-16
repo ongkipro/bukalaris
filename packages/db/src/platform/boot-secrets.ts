@@ -21,19 +21,20 @@ const KEYS = ["INTEGRATION_TOKEN_KEY"];
 
 /** What each process cannot serve its core paths without. Every other secret is checked only when it is set. */
 export const REQUIRED_SECRETS: Record<SecretRole, readonly string[]> = {
-  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "INTEGRATION_TOKEN_KEY"],
-  worker: ["ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "INTEGRATION_TOKEN_KEY"],
+  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
+  worker: ["ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
 };
 
 /** Words the committed development, test and CI values carry. Outside the loopback harness such a value never serves. */
 const PLACEHOLDER = /placeholder|not-a-(?:real-)?secret|change-?me|example|(?:dev|test|e2e|ci|verify)-only/i;
-/** Variables that may hold the same key on purpose: a ring whose first entry carries the single key it replaces (DEPLOY-COOLIFY). */
+/** Variables that may hold the same key on purpose: a ring that carries the single key it replaces (T-133, D-63, DEPLOY-COOLIFY). */
 const PURPOSE: Record<string, string> = { KEYRING_INTEGRATION_TOKENS: "INTEGRATION_TOKEN_KEY" };
 const purposeOf = (name: string) => PURPOSE[name] ?? name;
 /** The fixed codes the validators throw. Anything else is reported as `invalid`, so no message text can reach the error. */
 const CODES = new Set([
   "no_token_key", "bad_token_key", "buyer_key_unavailable", "buyer_key_purpose_reused", "shipping_key_unavailable", "shipping_key_purpose_reused",
   "payment_key_unavailable", "payment_key_purpose_reused", "resume_key_unavailable", "tax_key_unavailable", "tax_key_purpose_reused",
+  "integration_key_unavailable", "integration_key_purpose_reused",
 ]);
 /** A validator's code (`bad_token_key`, `tax_key_unavailable`) when it is a known one, else `invalid`; never its message text. */
 export function validatorCode(err: unknown): string {
@@ -47,6 +48,7 @@ const VALIDATE: Record<string, (env: NodeJS.ProcessEnv) => unknown> = {
   KEYRING_BUYER_FINGERPRINT: () => buyerFingerprintKeyring(),
   KEYRING_SHIPPING_CREDENTIALS: (env) => credentialKeyring("shipping_credentials", env),
   KEYRING_PAYMENT_CREDENTIALS: (env) => credentialKeyring("payment_credentials", env),
+  KEYRING_INTEGRATION_TOKENS: (env) => credentialKeyring("integration_tokens", env),
   KEYRING_CHECKOUT_RESUME: (env) => resumeKeyring(env),
   KEYRING_TAX_IDENTITY: () => taxKeyring(),
   IDENTITY_FINGERPRINT_KEY: () => fingerprintKey(),

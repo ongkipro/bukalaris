@@ -2183,3 +2183,136 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - D-62 records that addresses are not canonicalized;
     - the e2e helper comment says it clears every address under the prefixes.
   - Not changed: the T-57 rotation test checks only the key id (`t57-buyer.test.ts`). The new keyed test covers the shared helper.
+
+### T-133 — Meta and TikTok server tokens on a key ring; re-seal jobs that never strand a value (SEC-22)
+- Status: Done 2026-12-16 on `task/p1-integration-token-ring` (D-63); lands with T-132 in the batch PR #78.
+- Primary requirement: SEC-22; DEPLOY-COOLIFY "Key ring and rotation".
+- Risk Level: R3 (secrets, sealing, a migration).
+- Allowed Paths:
+  - `packages/db/src/storefront/signals.ts`, `packages/db/src/storefront/jobs.ts` (new), `packages/db/src/storefront/schema-signals.ts` (comment);
+  - `packages/db/src/shipping/credentials.ts`, `accounts.ts`, `sync.ts`, `jobs.ts`; `packages/db/src/payments/seller.ts` (JOB-25 on the shared sweep);
+  - `packages/db/src/platform/isolation-registry.ts`, `packages/db/drizzle-pending/t59-contract.sql` (the JOB-40 column grant);
+  - `packages/db/src/platform/boot-secrets.ts`, `packages/db/src/buyer/fingerprint.ts`, `packages/db/src/seller/commerce/abandoned.ts`, `packages/db/src/demo/seed-demo.ts`, `packages/db/src/worker.ts`;
+  - `packages/db/drizzle/0038_t133_integration_token_ring.sql` with its journal entry and snapshot;
+  - `packages/db/vitest.config.ts`, `apps/web/playwright.config.ts`, `scripts/verify-docker.sh`;
+  - the tests listed below and the docs listed in the outcome.
+- Finding (docs audit 2026-12-16, P1):
+  - Meta and TikTok server tokens were sealed under the single `INTEGRATION_TOKEN_KEY`, without a key id. Rotating that key made every stored token unreadable. `KEYRING_INTEGRATION_TOKENS` was read only as a collision check.
+  - The shipping re-seal job did not cover the Webhook Secret envelopes (`store_shipping_sync`).
+  - Found while building:
+    - Re-sealing a seller's Mengantar key changed its fingerprint, but not the Webhook Secret and dedicated-account bindings that name it. A rotation would have stopped every seller-owned store's webhook (401).
+    - The shipping sweep stopped at the first row it could not open.
+  - Found by the separate review of the first draft (CHANGES NEEDED, 2 high, 3 low):
+    - High: under the T-59 contract the platform role held only SELECT on `signal_destination`, so JOB-40 could not lock or update a token.
+    - High: the fingerprint change cleared every seller-owned store's pickup registration (`provider_account_guard`), so checkout would refuse physical orders after a rotation.
+    - Low: `setWebhookSecret` and `confirmDedicatedAccount` read the account without a lock, so a binding written during a re-seal could name the replaced fingerprint.
+    - Low: a database error inside a sweep's transaction still failed the whole run (postgres.js rejects the transaction even when the code catches the query error).
+    - Low: failed rows counted toward the limit of 100.
+  - Found by the second separate review (CHANGES NEEDED, 1 medium, 4 low):
+    - Medium: the evidence was not recorded yet (filled below and in BUILD-LOG).
+    - Low: no test caught the dedicated binding moving into another store (only the webhook binding was covered).
+    - Low: once a row was taken, every failure counted as that row's skip, so a failure that hits every row (a key removed too early, a missing grant, a read-only database) walked all of them each hour while the job reported success.
+    - Low: the lock tests could leave a transaction open, and its locks, when the seller write failed.
+    - Low: RUNBOOK sent sellers to SC-32 for a token (it is SC-23); D-63 put the Mengantar key on SC-34 (it is SC-32); DEPLOY-COOLIFY called a one-step prepend safe with one web and one worker, but they are separate services; DEMO still named `INTEGRATION_TOKEN_KEY`.
+- Done when:
+  - a token sealed under one ring key opens after a new key is prepended. After the re-seal job it opens with the old key removed;
+  - a `v1` token opens with `INTEGRATION_TOKEN_KEY`, and the job moves it to the ring;
+  - after a shipping ring rotation and JOB-23 with the old key removed, a store's webhook still verifies and its dedicated confirmation still shows;
+  - a shipping rotation keeps the pickup registration, so the store stays ready to ship;
+  - a binding to an earlier key, or to another store's account, is not moved;
+  - each sweep skips a value that does not open under its key, or whose write the database refuses, and continues past it; only moved rows count toward the limit;
+  - a key the server lacks, or any failure that is not the row's own, fails the job instead of being skipped;
+  - the sweeps run on the platform role narrowed by the T-59 contract;
+  - the boot guard requires the ring;
+  - each change, broken once, makes a named test fail.
+- Outcome (D-63):
+  - Tokens:
+    - `sealToken` writes `v2.<key id>.<iv>.<ct>.<tag>` under the first key of `KEYRING_INTEGRATION_TOKENS` (`integrationKeyring`, the shared `credentialKeyring` with purpose `integration_tokens`).
+    - `openToken` picks the key by id. A `v1` envelope opens with `INTEGRATION_TOKEN_KEY` while that is set.
+    - A missing ring on save is the seller-facing `no_token_key`.
+  - JOB-40: the hourly `integration.tokens.reseal` (`resealIntegrationTokens`, registered in the worker-only `storefront/jobs.ts`). Migration 0038 allows the platform kind and grants the platform role `UPDATE (token_ciphertext)` on `signal_destination`; the isolation registry and the T-59 contract carry the same grant.
+  - JOB-23:
+    - `resealShippingCredentials` moves the store's own `store_shipping_sync` webhook and dedicated fingerprints with a re-sealed seller key, where they name that key, and puts back the pickup registration that the guard trigger drops.
+    - `resealWebhookSecrets` re-seals the Webhook Secrets.
+    - The job runs both.
+  - `resealSweep` (`shipping/credentials.ts`): the one loop of JOB-23, JOB-25 and JOB-40. It catches a failure outside the row's transaction and counts moved rows toward the limit. `resealRowFailure` decides: a value that does not open under its key (`token_unreadable`, `*_envelope_invalid`) or a database refusal of the row's write (SQLSTATE class 22, 23, 40, P0) is logged with its code and skipped; anything else, a key the server lacks included, fails the job. The token sweep checks the key itself first, because `openToken` answers `token_unreadable` for a missing key too.
+  - `setWebhookSecret` and `confirmDedicatedAccount` read the account `FOR SHARE` before binding to its fingerprint.
+  - `openToken` refuses an IV that is not 12 bytes.
+  - Boot guard: requires `KEYRING_INTEGRATION_TOKENS` for web and worker. It checks `INTEGRATION_TOKEN_KEY` only when set, and knows the two `integration_key_*` codes.
+  - The buyer-fingerprint and resume rings refuse a key of the integration ring. The demo seed and the vitest, Playwright and Docker smoke-test configurations use the ring.
+  - Docs:
+    - D-63, and the D-61 amendment;
+    - DEPLOY-COOLIFY: the variable rows, "Secrets in production", and "Key ring and rotation";
+    - RUNBOOK: the smoke test, rotation with the one-time token move, and the go-live checklist;
+    - ARCH-5: JOB-23 and JOB-40;
+    - DEPLOY-COOLIFY and RUNBOOK: a two-step rotation (the new key second, then first; never one step), the `split_part` checks, `k1` as the example key id (also in `scripts/verify-docker.sh`), the job failure on a missing key, the token screen SC-23;
+    - DEMO: the demo's ad signals need `KEYRING_INTEGRATION_TOKENS`;
+    - the SEC-22 status line;
+    - STATUS.
+- Tests:
+  - `packages/db/test/t133-key-rotation.test.ts`, 16 tests:
+    - ring seal and open, an unlisted id, no ring;
+    - a `v1` token with and without the legacy key;
+    - no fallback between the `v1` and `v2` keys, and a short IV;
+    - the integration ring refuses other purposes' keys and accepts its own legacy key in hex;
+    - the token re-seal moves `v1` and old-key tokens, skips one whose tag was altered and continues; the skip line holds the event, store and code only; with the old ring key then removed, the unreadable token that still names it fails the job;
+    - the limit counts moved tokens only, and a write the database refuses (a test trigger, SQLSTATE 23514) is skipped like an unreadable token; the same trigger raising 42501 fails the sweep;
+    - an unknown ring key id fails the sweep with `integration_key_unavailable`, and a `v1` token with `INTEGRATION_TOKEN_KEY` unset with `no_token_key`; neither is logged as a skip;
+    - JOB-40 through the worker: kind allowed, registered, scheduled hourly;
+    - the worker imports every module that registers a schedule;
+    - a shipping rotation through JOB-23 in the worker: with the old key removed, the webhook still verifies, the dedicated confirmation still shows, and the store stays ready to ship (pickup kept);
+    - a Webhook Secret and a confirmation given for an earlier key stay unbound;
+    - two stores on one key, both confirmed, one store's account skipped: each secret and each confirmation still names its own store's account;
+    - the shipping sweeps skip an account and a Webhook Secret they cannot open;
+    - an account and a Webhook Secret under a key the ring lacks fail both shipping sweeps with `shipping_key_unavailable`;
+    - `setWebhookSecret` waits for a re-seal holding the account and binds to the moved fingerprint;
+    - `confirmDedicatedAccount` in the same race is refused as a conflict;
+    - both lock tests release the holding transaction in `finally`, so a failed write cannot leave a lock behind.
+  - `packages/db/test/rls-contract.test.ts`: the four sweeps on the platform role narrowed by `t59-contract.sql`, with the pickup and the binding kept.
+  - Changed:
+    - `signals.test.ts`: `v2` envelopes, and the same key id with another key;
+    - `sec22-boot-secrets.test.ts`: the required lists, the integration validator code, and another ring that repeats the legacy key;
+    - `t48-accounts.test.ts`: the sweep result shape.
+- Mutations (31; each broke one invariant once, a named test failed, and every file compared equal to its copy afterwards):
+  - Bindings in `resealShippingCredentials`:
+    - none moved (BINDING): "after JOB-23 and with the old key removed, the webhook still verifies…" and "the binding moves only within the store re-sealed…";
+    - moved by store whatever key they name (BINDINGKEY): "an account or a Webhook Secret that does not open is skipped…" and "a Webhook Secret and a confirmation given for an earlier key stay unbound…";
+    - the webhook binding, then the dedicated one, moved by fingerprint in any store (BINDINGSTORE, DEDSTORE): "the binding moves only within the store re-sealed…";
+    - the pickup registration not put back (PICKUP): the JOB-23 rotation test and the `rls-contract` sweep test.
+  - JOB-23 without the Webhook Secret sweep (WEBHOOKJOB): the JOB-23 rotation test.
+  - `resealSweep` and `resealRowFailure`:
+    - every failure fails the job (SKIP): 4 tests;
+    - no SQLSTATE skipped, or every SQLSTATE skipped (DBSKIP, SYSTEMIC): "the limit counts moved tokens only…";
+    - `shipping_key_unavailable` skipped as the row's own (SHIPKEY): "an account or a Webhook Secret under a key the ring lacks…";
+    - the limit counts every row (LIMIT): "the limit counts moved tokens only…";
+    - the token cursor never advances (CURSOR): "the limit counts…" and "the re-seal moves legacy and old-key tokens…";
+    - the error message logged with the code (LOGCONTENT): "the re-seal moves legacy and old-key tokens…".
+  - Token keys:
+    - an unknown `v2` key id not checked before opening (TOKENKEY): "a key the server lacks fails the sweep…" and "the re-seal moves…";
+    - a `v1` token's legacy key not checked (LEGACYKEY): "a key the server lacks fails the sweep…";
+    - a `v1` token never opens (LEGACY): "a token sealed before the ring opens with INTEGRATION_TOKEN_KEY…" and "the re-seal moves…";
+    - every token opened with the first ring key (KEYID): 5 tests;
+    - a `v2` id missing from the ring falls back to the legacy key (FALLBACK), a `v1` token opens under the first ring key (V1RING), any non-empty IV accepted (IV): "each envelope opens with its own key only…";
+    - sealing under the last ring key (SEALFIRST): "seals under the first ring key with its id…".
+  - Boot guard: the ring not required (REQUIRED) and not validated (VALIDATE): the two `sec22-boot-secrets.test.ts` tests that name the required and the validated secrets.
+  - Purpose separation: the ring may not repeat its own legacy key (OWNPURPOSE), or repeats any other purpose's key (PURPOSECHECK): "the integration ring refuses a key of another purpose and may repeat its own legacy key…".
+  - Migration and grants:
+    - the kind not allowed (JOBKIND): "JOB-40 runs hourly in the worker…";
+    - the column grant left out of migration 0038 (GRANT): `rls.test.ts` "every table has the owner, forced row-level security and p…";
+    - the grant left out of the T-59 contract (CONTRACT): three `rls-contract.test.ts` tests, the four sweeps on the narrowed role among them.
+  - Locks: `setWebhookSecret` and `confirmDedicatedAccount` reading the account without `FOR SHARE` (LOCK, LOCKDED): "setting the Webhook Secret binds it to the fingerprint the account has when the write commits" and "the dedicated-account confirmation is refused as a conflict…".
+  - The worker not importing `storefront/jobs.ts` (WORKER): "the worker imports every module that registers a schedule…".
+- Runs (2026-12-16, on the reviewed code):
+  - `pnpm typecheck`, `pnpm lint`: exit 0; `git diff --check` clean.
+  - Target (`t133-key-rotation`, `signals`, `sec22-boot-secrets`, the T-48, T-104, T-105, T-115, T-117 shipping and payment suites, `rls`, `rls-contract` and the others the change touches): 20 files, 384/384 (357 s).
+  - Full vitest suite: 103 files, 1840/1840 (1511 s).
+  - The migration proof on a populated copy of the dev database, the build, the e2e specs and `pnpm verify:docker` run on the batch branch (T-132 section of the batch PR).
+- Independent reviews (separate agents):
+  - First draft: CHANGES NEEDED (2 high, 3 low); second: CHANGES NEEDED (1 medium, 4 low). Both lists are under "Finding" above, and every item is fixed.
+  - Third review, of this code: APPROVE WITH NOTES. Sound: the loop, the savepoints, the locks, the grants, the boot guard, the procedure and the tests.
+    - Medium: a key the server lacks failed the sweep at the first row that names it, so the rows after it never moved, and JOB-23 never ran its Webhook Secret sweep after the account sweep failed.
+    - Low: wrong key bytes under a known key id look like success until a value fails to open.
+    - Low: re-saving the same Mengantar key during a rotation window unbinds the Webhook Secret (the fingerprint is compared under the first ring key; T-104 behaviour).
+    - Low: the evidence was not recorded yet (above).
+    - Low: claims without a test: the payment sweep's `payment_key_unavailable`, the JOB-23 sweep order, the classification of SQLSTATE classes 22, 40, P0 and of 25006 or a lost connection, the buyer and resume rings refusing an integration key, a base64 legacy key in the boot guard's reuse exception.
+    - The fixes follow in the next section ("Third review fixes").

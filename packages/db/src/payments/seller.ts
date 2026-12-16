@@ -13,7 +13,7 @@ import { DomainError, requireCap, requireRead, type OperatorScope, type SellerSc
 import { assertSellerTermsReviewed } from "../platform/terms.ts";
 import { withStore } from "../platform/tenant.ts";
 import { auditLog, order, store } from "../schema.ts";
-import { credentialKeyring, keyFingerprint, sealCredential, unsealCredential } from "../shipping/credentials.ts";
+import { credentialKeyring, keyFingerprint, resealSweep, sealCredential, unsealCredential } from "../shipping/credentials.ts";
 import type { ProviderEnvironment } from "../shipping/schema-accounts.ts";
 import { applySellerSettlement, PAYMENT_INSTRUCTION, PAYMENT_VERIFY, type Attempt } from "./attempts.ts";
 import { COD_FEE_CODE, isPricedChannel, paymentFee, PaymentContractError, type FeeSchedule, type PaymentChannel, type SubmitProfile } from "./contract.ts";
@@ -500,30 +500,22 @@ export async function setAutoLarisProduction(op: OperatorScope, raw: unknown) {
 // ── Payment keyring rotation (JOB-23 for `payment_credentials`; the T-104 open point) ─────────────────────────────────
 /**
  * One envelope per committed transaction under the leading ring key; the store/row/kind additional data is kept; the fingerprint moves with
- * it. A row that does not open is skipped (code logged, never the message) and the sweep continues past it (review finding 1).
+ * it. A row that does not open, or whose write is refused, is skipped (code logged, never the message) and the sweep continues past it
+ * (review finding 1; `resealSweep`, T-133).
  */
 export async function resealPaymentCredentials(db: Db, limit = 100): Promise<{ changed: number; failed: number }> {
   const current = credentialKeyring("payment_credentials")[0]!;
-  let changed = 0, failed = 0, after = 0;
-  for (let i = 0; i < limit; i++) {
-    const step = await db.transaction(async (tx) => {
-      const [a] = await tx.select({ id: storePaymentAccount.id, storeId: storePaymentAccount.storeId, sealedKey: storePaymentAccount.sealedKey, keyId: storePaymentAccount.keyId })
+  return resealSweep(
+    db,
+    "payment.credentials.reseal_skipped",
+    async (tx, after) =>
+      (await tx.select({ id: storePaymentAccount.id, storeId: storePaymentAccount.storeId, sealedKey: storePaymentAccount.sealedKey, keyId: storePaymentAccount.keyId })
         .from(storePaymentAccount).where(sql`${storePaymentAccount.sealedKey} is not null and ${storePaymentAccount.keyId} <> ${current.keyId} and ${storePaymentAccount.id} > ${after}`)
-        .orderBy(asc(storePaymentAccount.id)).limit(1).for("update", { skipLocked: true });
-      if (!a) return null;
-      try {
-        const value = unsealCredential("payment_credentials", a.sealedKey!, a.keyId!, a.storeId, a.id, "autolaris");
-        await tx.update(storePaymentAccount).set({ ...sealCredential("payment_credentials", value, a.storeId, a.id, "autolaris"), keyFingerprint: keyFingerprint("payment_credentials", value) }).where(eq(storePaymentAccount.id, a.id));
-        return { id: a.id, ok: true };
-      } catch (err) {
-        logCode("payment.credentials.reseal_skipped", a.storeId, err);
-        return { id: a.id, ok: false };
-      }
-    });
-    if (!step) break;
-    after = step.id;
-    if (step.ok) changed++;
-    else failed++;
-  }
-  return { changed, failed };
+        .orderBy(asc(storePaymentAccount.id)).limit(1).for("update", { skipLocked: true }))[0],
+    async (tx, a) => {
+      const value = unsealCredential("payment_credentials", a.sealedKey!, a.keyId!, a.storeId, a.id, "autolaris");
+      await tx.update(storePaymentAccount).set({ ...sealCredential("payment_credentials", value, a.storeId, a.id, "autolaris"), keyFingerprint: keyFingerprint("payment_credentials", value) }).where(eq(storePaymentAccount.id, a.id));
+    },
+    limit,
+  );
 }

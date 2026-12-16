@@ -239,9 +239,9 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
   // Checkout counts orders per buyer phone (T-30); the demo phones are a fixed test range, so a
   // re-seed inside the 10-minute window would otherwise be refused. Dev-only counters, no service.
   await db.execute(sql`delete from rate_limit where key like ${"order:phone:%"}`); // the key is a keyed fingerprint since T-57: no prefix of the demo range remains, so every phone counter of this local database goes
-  const tokens = !!process.env.INTEGRATION_TOKEN_KEY;
+  const tokens = !!process.env.KEYRING_INTEGRATION_TOKENS; // T-133: new server tokens are sealed under the integration ring
   setBookingAdapter(fakeMengantarBooking); // T-47: demo shipments are always the in-process fake courier, even when real Mengantar variables are set in the environment
-  if (!tokens) log("seed-demo: INTEGRATION_TOKEN_KEY is not set; ad destinations get no server token (browser pixel only, no simulated delivery)");
+  if (!tokens) log("seed-demo: KEYRING_INTEGRATION_TOKENS is not set; ad destinations get no server token (browser pixel only, no simulated delivery)");
 
   // Users: Better Auth owns sign-up; a credential user is a `user` + `account` row (as in seed.ts).
   const hash = await hashPassword(DEMO_PASSWORD);

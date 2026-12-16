@@ -267,6 +267,13 @@
       "when": 1797402471120,
       "tag": "0037_t129_trust_device_rows",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797412311474,
+      "tag": "0038_t133_integration_token_ring",
+      "breakpoints": true
     }
   ]
 }

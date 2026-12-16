@@ -78,7 +78,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   checkout_handoff: tenant("SELECT,INSERT,UPDATE", ""),
   storefront_idempotency: tenant("SELECT,INSERT,UPDATE", "SELECT,DELETE"), // T-16/T-19 replay records; the cleanup purges them
   job: tenant("SELECT,INSERT", "SELECT,INSERT,UPDATE"),
-  signal_destination: tenant("SELECT,INSERT,UPDATE", "SELECT"),
+  signal_destination: { ...tenant("SELECT,INSERT,UPDATE", "SELECT"), platformColumns: columnGrants({ UPDATE: ["token_ciphertext"] }) }, // T-133: column UPDATE for the token re-seal (JOB-40)
   signal_event: tenant("SELECT,INSERT,UPDATE", "SELECT,INSERT,UPDATE"), // app UPDATE: T-43 redaction strips the user block; platform INSERT: the payment verification enqueues the prepaid Purchase (T-49)
   order_signal_context: tenant("SELECT,INSERT,DELETE", "SELECT,DELETE"), // app DELETE: T-43 redaction
   order_notification: tenant("SELECT,UPDATE", "SELECT,INSERT,UPDATE"), // app: T-43 redaction reads recipients and overwrites the buyer address

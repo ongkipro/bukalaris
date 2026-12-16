@@ -1,8 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Executor } from "../client.ts";
+import type { Db, Executor } from "../client.ts";
 import { enqueue, MAX_ATTEMPTS, registerHandler } from "../ops/jobs/jobs.ts";
+import { integrationKeyring, resealSweep, type ShippingKey } from "../shipping/credentials.ts";
 import { REDACTED } from "../seller/commerce/privacy.ts";
 import { phoneLookupKey } from "../buyer/normalize.ts";
 import {
@@ -50,9 +51,12 @@ const TIKTOK_EVENTS_URL = `https://business-api.tiktok.com/open_api/${TIKTOK_MAR
 /** Meta rejects any event older than 7 days; such a row is a permanent failure, not a retry. */
 const MAX_EVENT_AGE_S = 7 * 24 * 3600;
 
-// ── Token sealing (SEC-11) ──────────────────────────────────────────────────
-// AES-256-GCM, key from INTEGRATION_TOKEN_KEY (32 bytes, base64 or hex). The AAD binds a
-// ciphertext to its store+provider row, so a token copied onto another row cannot be opened.
+// ── Token sealing (SEC-11, SEC-22, T-133) ───────────────────────────────────
+// AES-256-GCM under the `integration_tokens` ring (`KEYRING_INTEGRATION_TOKENS`, D-63): `v2.<key id>.<iv>.<ct>.<tag>`. The first ring key
+// seals, every listed key opens, and the hourly re-seal job (JOB-40) moves envelopes to the first key, so a rotation never makes a stored
+// token unreadable. Envelopes sealed before the ring (`v1.<iv>.<ct>.<tag>`, no key id) open with `INTEGRATION_TOKEN_KEY` (32 bytes, base64
+// or hex) while it is set, and the re-seal job moves them too. The AAD binds a ciphertext to its store+provider row, so a token copied
+// onto another row cannot be opened.
 
 export const TOKEN_KEY_ENV = "INTEGRATION_TOKEN_KEY";
 export function tokenKey(raw = process.env[TOKEN_KEY_ENV]): Buffer {
@@ -62,27 +66,80 @@ export function tokenKey(raw = process.env[TOKEN_KEY_ENV]): Buffer {
   return key;
 }
 const aad = (storeId: number, provider: string) => Buffer.from(`${storeId}:${provider}`);
+const unreadable = () => new DomainError("token_unreadable", "Token tersimpan tidak terbaca.");
 
-export function sealToken(plain: string, storeId: number, provider: string, key = tokenKey()): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  cipher.setAAD(aad(storeId, provider));
-  const ct = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
-  return `v1.${iv.toString("base64")}.${ct.toString("base64")}.${cipher.getAuthTag().toString("base64")}`;
+/** The ring key new tokens are sealed under; a seller-facing error when the server has no usable ring. */
+function currentTokenKey(): ShippingKey {
+  try {
+    return integrationKeyring()[0]!;
+  } catch {
+    throw new DomainError("no_token_key", "Kunci token integrasi (KEYRING_INTEGRATION_TOKENS) belum diatur dengan benar di server.");
+  }
 }
 
-/** Throws `token_unreadable` on a wrong key, a tampered ciphertext or a row mismatch (AAD). */
-export function openToken(sealed: string, storeId: number, provider: string, key = tokenKey()): string {
-  const [v, iv, ct, tag] = sealed.split(".");
-  if (v !== "v1" || !iv || !ct || !tag) throw new DomainError("token_unreadable", "Token tersimpan tidak terbaca.");
+export function sealToken(plain: string, storeId: number, provider: string, key: ShippingKey = currentTokenKey()): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key.key, iv);
+  cipher.setAAD(aad(storeId, provider));
+  const ct = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  return `v2.${key.keyId}.${iv.toString("base64")}.${ct.toString("base64")}.${cipher.getAuthTag().toString("base64")}`;
+}
+
+/** Throws `token_unreadable` on an unknown or unset key, a wrong key, a tampered ciphertext or a row mismatch (AAD). */
+export function openToken(sealed: string, storeId: number, provider: string): string {
+  const parts = sealed.split(".");
+  const legacy = parts[0] === "v1" && parts.length === 4;
+  if (!legacy && !(parts[0] === "v2" && parts.length === 5)) throw unreadable();
+  let key: Buffer | undefined;
   try {
-    const d = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64"), { authTagLength: 16 });
-    d.setAAD(aad(storeId, provider));
-    d.setAuthTag(Buffer.from(tag, "base64"));
-    return Buffer.concat([d.update(Buffer.from(ct, "base64")), d.final()]).toString("utf8");
+    key = legacy ? tokenKey() : integrationKeyring().find((k) => k.keyId === parts[1])?.key;
   } catch {
-    throw new DomainError("token_unreadable", "Token tersimpan tidak terbaca.");
+    throw unreadable();
   }
+  if (!key) throw unreadable();
+  const [iv, ct, tag] = parts.slice(legacy ? 1 : 2).map((x) => Buffer.from(x, "base64")) as [Buffer, Buffer, Buffer];
+  if (iv.length !== 12) throw unreadable(); // the IV `sealToken` writes, as `unsealCredential` pins it
+  try {
+    const d = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
+    d.setAAD(aad(storeId, provider));
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(ct), d.final()]).toString("utf8");
+  } catch {
+    throw unreadable();
+  }
+}
+
+export const INTEGRATION_TOKEN_RESEAL = "integration.tokens.reseal";
+/**
+ * JOB-40 (SEC-22, D-63): one destination per committed transaction. A legacy `v1` envelope, or one under an older ring key, is opened and
+ * sealed under the first ring key with the same store+provider AAD. A token that does not open under its key, or whose write is refused, is
+ * skipped (its code logged, never the message) and the sweep continues past it; a key the server lacks fails the job (`resealSweep`). The
+ * platform role writes only `token_ciphertext` here (its column grant, migration 0038).
+ */
+export async function resealIntegrationTokens(db: Db, limit = 100): Promise<{ changed: number; failed: number }> {
+  const ring = integrationKeyring(), current = ring[0]!;
+  return resealSweep(
+    db,
+    "integration.tokens.reseal_skipped",
+    async (tx, after) =>
+      (await tx
+        .select({ id: signalDestination.id, storeId: signalDestination.storeId, provider: signalDestination.provider, sealed: signalDestination.tokenCiphertext })
+        .from(signalDestination)
+        .where(sql`${signalDestination.tokenCiphertext} is not null and ${signalDestination.id} > ${after}
+          and not (split_part(${signalDestination.tokenCiphertext}, '.', 1) = 'v2' and split_part(${signalDestination.tokenCiphertext}, '.', 2) = ${current.keyId})`)
+        .orderBy(asc(signalDestination.id))
+        .limit(1)
+        .for("update", { skipLocked: true }))[0],
+    async (tx, d) => {
+      // `openToken` answers `token_unreadable` for a missing key too; here a missing key is the server's, not this token's, so it fails the job.
+      const [version, keyId] = d.sealed!.split(".");
+      if (version === "v1") tokenKey(); // `no_token_key`, `bad_token_key`
+      else if (version === "v2" && !ring.some((k) => k.keyId === keyId)) throw new Error("integration_key_unavailable");
+      const sealed = sealToken(openToken(d.sealed!, d.storeId, d.provider), d.storeId, d.provider, current);
+      await tx.update(signalDestination).set({ tokenCiphertext: sealed }).where(eq(signalDestination.id, d.id));
+    },
+    limit,
+  );
 }
 
 // ── Normalization and hashing (PR-20 "Matching") ───────────────────────────

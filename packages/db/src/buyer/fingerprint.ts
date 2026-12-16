@@ -4,7 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 // reference may name a phone number, an e-mail address or a client address (T-132) only through an HMAC under a key that lives outside
 // the database, never as the value itself. One key ring for one purpose: `KEYRING_BUYER_FINGERPRINT` = `<key_id>:<base64 of 32 bytes>[,<key_id>:<base64>...]`,
 // the first entry is current (it fingerprints new values), every entry is listed for lookups across a rotation. A key that equals one of
-// the tax-identity keys or the integration token key is refused, so one leaked secret never opens a second purpose. An absent or
+// the tax-identity keys or an integration token key is refused, so one leaked secret never opens a second purpose. An absent or
 // malformed ring fails closed (`buyer_key_unavailable`); there is no fallback to another secret and no unkeyed hash.
 
 export const BUYER_FINGERPRINT_RING_ENV = "KEYRING_BUYER_FINGERPRINT";
@@ -30,7 +30,7 @@ function parseKey(entry: string, code: string): BuyerFingerprintKey {
 /** Keys of the other purposes that may be configured; unparseable values are somebody else's problem and are skipped here. */
 function otherPurposeKeys(): Buffer[] {
   const keys: Buffer[] = [];
-  for (const entry of [...(process.env.KEYRING_TAX_IDENTITY?.split(",") ?? []), process.env.IDENTITY_FINGERPRINT_KEY ?? ""]) {
+  for (const entry of [...(process.env.KEYRING_TAX_IDENTITY?.split(",") ?? []), ...(process.env.KEYRING_INTEGRATION_TOKENS?.split(",") ?? []), process.env.IDENTITY_FINGERPRINT_KEY ?? ""]) {
     try {
       keys.push(parseKey(entry, "skip").key);
     } catch {}

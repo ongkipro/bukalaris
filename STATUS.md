@@ -72,6 +72,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - a step-up code checked by a server action never completes a pending enrolment.
     - **T-131** (PR #77, D-61, SEC-22): a production worker exits, and a production web server answers every request with 500, when a required secret is missing, or a set secret is short, malformed, shared with another purpose or, outside the loopback harness, a placeholder; the account-search fingerprint no longer falls back to `BETTER_AUTH_SECRET`.
     - **T-132** (PR #78, D-62, PRIV-1): rate-limit keys hold no client address. The `:ip:` dimension, the sign-in limiter and affiliate sign-up store keyed fingerprints under `KEYRING_BUYER_FINGERPRINT`.
+    - **T-133** (PR #78, D-63, SEC-22): Meta and TikTok server tokens are sealed under the `KEYRING_INTEGRATION_TOKENS` ring, with the key id in the envelope. The hourly re-seal jobs move tokens, Mengantar keys and Webhook Secrets to the first ring key, so a rotation never strands a stored value. A shipping re-seal keeps each store's Webhook Secret, dedicated-account confirmation and pickup registration; a value that does not open is skipped and retried hourly.
     - **T-63 follow-up** (PR #78): the SA-18 risk queue raises a past-due or suspended subscription and shipments whose order's own shipping account is no longer active, on orders whose money the platform holds (D-27). The payout age and the affiliate fraud indicator stay listed as unavailable until the owner sets their thresholds (OPEN).
     - **T-52 follow-up** (PR #78, D-64, docs audit G5): the order transaction share-locks the cart's products before its stock updates. An archive between the attribution plan and its record no longer fails the order; the deadlock review is in D-64.
 
@@ -85,7 +86,6 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
         - the ARCH-5 Planned rows;
         - the T-87 portfolio disposition.
     - **Partial.**
-      - The `integration_tokens` key ring and re-seal job (SEC-22).
       - Business-path log events.
       - Buyer e-mails omit the COD fee and the recorded refund.
     - **UI.** The owner asked for a visual pass on admin and public surfaces. Slices 1 (admin) and 2 (identity pages and the platform home) are merged and approved by the owner. Slice 3 is the storefront, checkout and `/o/` buyer pages: white-label, so the seller's identity leads (UI-1), with a pixel comparison against the current storefront.

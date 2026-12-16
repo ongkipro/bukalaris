@@ -87,8 +87,8 @@ docker run -d --name web-smoke --network bukalaris_default -p 127.0.0.1:3170:300
   -e PLATFORM_DATABASE_URL=postgres://bukalaris_platform:bukalaris_platform@db:5432/bukalaris \
   -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" -e ORDER_LINK_SECRET="$(openssl rand -base64 32)" \
   -e AUTOLARIS_CALLBACK_SECRET="$(openssl rand -base64 32)" -e ACCOUNT_SEARCH_FINGERPRINT_KEY="$(openssl rand -base64 32)" \
-  -e KEYRING_BUYER_FINGERPRINT="v1:$(openssl rand -base64 32)" -e KEYRING_SHIPPING_CREDENTIALS="v1:$(openssl rand -base64 32)" \
-  -e KEYRING_PAYMENT_CREDENTIALS="v1:$(openssl rand -base64 32)" -e INTEGRATION_TOKEN_KEY="$(openssl rand -base64 32)" \
+  -e KEYRING_BUYER_FINGERPRINT="k1:$(openssl rand -base64 32)" -e KEYRING_SHIPPING_CREDENTIALS="k1:$(openssl rand -base64 32)" \
+  -e KEYRING_PAYMENT_CREDENTIALS="k1:$(openssl rand -base64 32)" -e KEYRING_INTEGRATION_TOKENS="k1:$(openssl rand -base64 32)" \
   -e BETTER_AUTH_URL=http://localhost:3170 -e STORE_ROOT_DOMAIN=localhost bukalaris-web
 curl -i http://localhost:3170/api/health          # 200 {"ok":true}
 docker inspect -f '{{.State.Health.Status}}' web-smoke   # healthy after ~30 s
@@ -349,13 +349,21 @@ as exposed and is replaced before the first partner call, sandbox included.
 
 ## Rotating a sealing key (key ring)
 
-Follow DEPLOY-COOLIFY "Key ring and rotation": prepend the new key id to the ring,
-deploy web and worker, let the re-seal job (JOB-23) rewrite the envelopes, verify
-that no envelope carries the old id, and drop the old key only after every
-retained backup that holds envelopes under it has expired. Keep the offline key
-backup in step (14, secrets and keys backup).
+Follow DEPLOY-COOLIFY "Key ring and rotation": add the new key as the ring's second
+entry and deploy web and worker, then move it to the front and deploy again; let the
+ring's re-seal job (JOB-23, JOB-25 or JOB-40) rewrite the envelopes, verify that no
+envelope carries the old id and that the worker logged no `*.reseal_skipped` line,
+and drop the old key only after every retained backup that holds envelopes under it
+has expired. Keep the offline key backup in step (14, secrets and keys backup).
 
-> **Active rings (D-27, ADR-0013; implemented in T-104, T-106, T-115):** `KEYRING_SHIPPING_CREDENTIALS` (`shipping_credentials`) seals each store's own Mengantar API key and Webhook Secret, and `KEYRING_PAYMENT_CREDENTIALS` (`payment_credentials`) seals each store's own AutoLaris key (both re-sealed by hourly worker jobs). Losing either ring without an offline backup requires affected sellers to re-enter their keys.
+> **Active rings (D-27, ADR-0013; implemented in T-104, T-106, T-115, T-133):**
+> - `KEYRING_SHIPPING_CREDENTIALS` (`shipping_credentials`) seals each store's own Mengantar API key and Webhook Secret.
+> - `KEYRING_PAYMENT_CREDENTIALS` (`payment_credentials`) seals each store's own AutoLaris key.
+> - `KEYRING_INTEGRATION_TOKENS` (`integration_tokens`, D-63) seals each store's Meta and TikTok server tokens.
+>
+> Hourly worker jobs re-seal all three. Losing a ring without an offline backup requires affected sellers to re-enter their keys or tokens.
+>
+> **Moving the Meta/TikTok tokens onto the ring (once, T-133):** set `KEYRING_INTEGRATION_TOKENS` to a fresh key and keep `INTEGRATION_TOKEN_KEY`, then deploy web and worker. JOB-40 re-seals the `v1.` tokens under the ring on its hourly runs, up to 100 per run; a token that does not open is logged as `integration.tokens.reseal_skipped` and tried again every hour. The job fails instead (`no_token_key`) while a `v1.` token remains and `INTEGRATION_TOKEN_KEY` is unset: set it back. When `select count(*) from signal_destination where split_part(token_ciphertext, '.', 1) = 'v1'` returns 0, unset `INTEGRATION_TOKEN_KEY`. A `v1.` token skipped every hour does not open with that key either: its seller has to enter the token again (SC-23, `/seller/marketing`).
 
 ## Console bootstrap and recovery (T-60: script exists; the two named people are an owner action)
 
@@ -513,7 +521,7 @@ with a recorded command and result before the first live deploy.
       `erasure_replayed=N expected=N`; the real-disaster journal question is
       O13 (`docs/13-COMPLIANCE-PRIVACY.md`).
 - [ ] Secrets and environment set in Coolify only (`BETTER_AUTH_SECRET`,
-      `ORDER_LINK_SECRET` — no fallback since T-126, `INTEGRATION_TOKEN_KEY`,
+      `ORDER_LINK_SECRET` — no fallback since T-126, `KEYRING_INTEGRATION_TOKENS`,
       `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`,
       `KEYRING_BUYER_FINGERPRINT`, `KEYRING_CHECKOUT_RESUME`,
       `AUTOLARIS_CALLBACK_SECRET`, `PLATFORM_ROOT_DOMAIN`, `STORE_ROOT_DOMAIN`,
