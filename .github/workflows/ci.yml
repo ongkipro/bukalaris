@@ -25,7 +25,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     # T-100: measured on the runner: install ~1.5 min, DB tests ~10.5 min, build ~2 min, E2E ~22-25 min (about 40 min in total).
-    timeout-minutes: 60
+    # 2026-12-16: green runs took 44-58 min (the E2E suite grew), too close to 60. 80 leaves room and still ends a hung run.
+    timeout-minutes: 80
     services:
       postgres:
         image: postgres:17-alpine
