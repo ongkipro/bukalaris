@@ -1,6 +1,6 @@
 import { dispatchHostPath, hostRootsFromEnv, resolveHostSurface, surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { NextResponse, type NextRequest } from "next/server";
-import { HOST_STORE_HEADER, WWW_REDIRECT_HEADER } from "./lib/host-header";
+import { DUPLICATE_COOKIES_HEADER, duplicateCookieNames, HOST_STORE_HEADER, WWW_REDIRECT_HEADER } from "./lib/host-header";
 import { REQUEST_ID_COOKIE, REQUEST_ID_HEADER, validRequestId } from "./lib/request-id";
 import { CSP_HEADER, contentSecurityPolicy, HSTS_HEADER, HSTS_VALUE, newNonce, NONCE_HEADER } from "./lib/security-headers";
 
@@ -29,6 +29,10 @@ export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.delete(HOST_STORE_HEADER);
   headers.delete(WWW_REDIRECT_HEADER);
+  // T-130: the T82 refusal of repeated session and cart cookies needs the raw header, which only the proxy still sees.
+  headers.delete(DUPLICATE_COOKIES_HEADER);
+  const duplicates = duplicateCookieNames(request.headers.get("cookie") ?? "");
+  if (duplicates.length > 0) headers.set(DUPLICATE_COOKIES_HEADER, duplicates.join(","));
   // Correlation id (OBS): minted here. An inbound x-request-id is honoured only with
   // TRUST_PROXY_REQUEST_ID=1, i.e. when the reverse proxy in front is known to set or overwrite
   // it; otherwise a client could pick the id its log lines carry. Never identity or authorization.

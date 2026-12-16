@@ -1746,3 +1746,19 @@ Left unchanged:
 - Commands and results: `pnpm install` ok; `pnpm install --frozen-lockfile` ok (already up to date); `pnpm peers check` no peer dependency issues; playwright chromium installed. Then, under `heavy-run --lock bukalaris-env`: `pnpm -r typecheck` exit 0; `pnpm --filter @bukalaris/web lint` exit 0; `pnpm -s map:check` ok (120 route files, 143 rows); `pnpm -s migrations:check` ok (37 entries); `pnpm build` ok (Next.js 16.5.1 Turbopack); `packages/db` `pnpm vitest run` 99 files, 1796 tests passed; Playwright (`E2E_PORT=3360`, desktop and mobile-320, purchase/content/security-headers/theme-mobile/t4-storefront-pages/accounts) 47 passed, 1 skipped. `git checkout -- docs/evidence` run afterwards; no untracked PNG left.
 - Open issues: none from this change.
 - Follow-up in the same change: `cn` 0.5.2 declares `engines.node >=22`, so the root `engines.node` goes from `>=20.9.0` to `>=22`, and the matching AGENTS.md and D-1 lines change with it. Every runtime already uses Node 24 (`.nvmrc`, both Dockerfile stages, CI through `node-version-file`).
+
+## T-130: T82 refusal of repeated cookies under Next 16.5 (task/deps-minor-2026-12-16, 2026-12-16)
+
+- **The failure.** CI run 49630156553 on #71 was cancelled at 60 minutes after 19 E2E failures.
+  - The first was `[mobile-320] auth-csrf.spec.ts:53` (T82): a server action carrying two identical copies of the session cookie changed the product title.
+  - The other 18 failed only because the seeded product was no longer called "Kaos Katun Basic".
+- **Bisect.** One T82 run each, on the same tree:
+  - Playwright 1.66 and 1.63 both fail on Next 16.5.1.
+  - Next 16.4.5, with every other upgrade kept, passes (1 passed, 14.2 s).
+  - Route handlers kept refusing: csrf-token 403, sign-out refused. Only the header that pages and actions read had lost the repeated name.
+- **Fix (D-58).** The proxy passes the repeated names from the raw header in `x-bl-duplicate-cookies` and always overwrites it. `duplicatedCookie` in `lib/auth-csrf.ts` checks that list as well as the header it reads.
+- **Mutation.** The proxy line that sets the header was removed and the app rebuilt on Next 16.5.1. T82 failed: "identical: original seller mutation did not persist". The line was then restored and checked with `cmp`.
+- **Clean rebuild on Next 16.5.1.** `auth-csrf`, `purchase`, `channels` and `orders` on mobile-320 + desktop: 32 passed.
+- **Merge of main** (after #65 and #68): `BUILD-LOG.md` and `pnpm-lock.yaml` conflicted.
+  - The lockfile was regenerated from the merged manifests: the deps side kept, better-auth 1.7.30 from main.
+  - `pnpm install --frozen-lockfile` passes.

@@ -834,3 +834,13 @@ Revisit when: a theme needs images wider than 1920 px or another format (AVIF); 
 4. **The public storefront reads no preview input.** The shop layout renders `store.theme` from the database and nothing else. A negative e2e sends `?theme=`, `?preview=`, cookies and headers to `/s/<slug>`; the mutation M2 (layout reads a header) fails it.
 5. **Nothing in the preview can be used.** The frame is `inert`: links, the search box, the cart link and checkout are not focusable or clickable, so a seller cannot check out as a buyer from it. The page is `noindex, nofollow`, is linked only from `/seller/settings`, and is not in any sitemap or public nav.
 6. **Known limits.** It previews the saved profile (name, description) with the chosen theme, not unsaved edits to those fields. It draws the home only, not product or collection pages; the container queries follow the frame's width inside the admin shell, so the responsive theme at a 320 px viewport shows its narrow layout, as it does for a buyer. Upgrade path: a preview route per page type, or an unsaved-form draft stored server-side with an expiry.
+
+## D-58 — The proxy reports repeated cookie names; pages and actions can no longer see them (2026-12-16)
+
+Decision: `src/proxy.ts` reads the raw `cookie` header and passes the names that occur more than once in `x-bl-duplicate-cookies`. The proxy always overwrites that header. The T82 checks in `lib/auth-csrf.ts` treat a session, pending-MFA or cart cookie as ambiguous if it is in that list or repeated in the header they read.
+
+Why: on Next 16.5.1 the `cookie` header that pages and server actions read from `headers()` no longer repeats a name. A server action with two copies of the session cookie was accepted; T82 caught it in CI (T-130).
+- Route handlers still receive the raw header.
+- The change came with 16.5.0; most likely it is vercel/next.js#100333 ("Pass request headers explicitly into App request stores"). That pull request also lets cookies set by the proxy override request cookies, and our proxy sets the request-id cookie on most responses.
+
+Ceiling: the list exists only for requests that pass the proxy. Its matcher skips only `_next/static`, `_next/image` and `favicon.ico`, none of which reach these checks. A forged header can only add names, so it can only refuse the forger's own request.
