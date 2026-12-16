@@ -31,7 +31,7 @@ export default async function AffiliatePortalLayout({ children }: { children: Re
         nav={s.ctx.ok ? affiliateNav : []}
         context={
           s.ctx.ok && (
-            <span className="truncate text-muted-foreground">
+            <span className="truncate font-medium">
               {s.ctx.affiliate.displayName} · {affiliateAccountStatusLabel[s.ctx.affiliate.status] ?? s.ctx.affiliate.status}
             </span>
           )

@@ -1,18 +1,18 @@
-import { ConsoleNav, type ConsoleNavGroup } from "@/components/console-nav";
+import { ConsoleNav, ShellMenuButton, ShellNav, type ConsoleNavGroup } from "@/components/console-nav";
 import { NavLink } from "@/components/nav-link";
-import { buttonVariants } from "@/components/ui/button";
 import { cn } from "cn";
+import { LogOutIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export type NavItem = { href: string; label: string; external?: boolean };
+export type NavItem = { href: string; label: string };
 
 /**
- * Shared operator shell for Seller Admin (`tone="seller"`) and the Owner console (`tone="platform"`, dark header
- * so an operator always knows which console they are in). One layout: skip link → brand + account row →
- * context row (store or platform) + navigation → main. Seller Admin and the Owner console pass permission-filtered
- * `groups` (UX-22) whose two rows wrap, so nothing is clipped and the page never overflows at 320 CSS px (NFR-3).
- * The flat `nav` strip (affiliate portal) scrolls horizontally inside the header on narrow screens.
+ * Shared operator shell for Seller Admin and the Affiliate portal (`tone="seller"`) and the Owner console (`tone="platform"`:
+ * dark top bar, cooler canvas and an ink location marker, so an operator always knows they act on every store). D-55, UI-7:
+ * skip link → top bar (menu button below 64rem, brand, store/platform context, tools, account) → sidebar navigation (a
+ * drawer below 64rem) + main. `.admin-ui` switches the admin tokens on (globals.css); nothing outside this shell gets them.
+ * Seller Admin and the Owner console pass permission-filtered `groups` (UX-22); the Affiliate portal a flat `nav`.
  */
 export function AdminShell({
   tone,
@@ -31,10 +31,10 @@ export function AdminShell({
   brand: string;
   home: string;
   nav?: NavItem[];
-  /** Owner console: grouped navigation, already filtered by the viewer's capabilities. */
+  /** Grouped navigation, already filtered by the viewer's capabilities. */
   groups?: ConsoleNavGroup[];
   navLabel?: string;
-  /** Text-labelled header actions that sit before the account controls (for example "Lapor masalah"). */
+  /** Text-labelled tools that sit before the account controls (for example "Lapor masalah"). */
   actions?: ReactNode;
   /** Persistent scope indicator (store name + role, or the platform label), plus the switcher when there is one. */
   context?: ReactNode;
@@ -44,59 +44,66 @@ export function AdminShell({
 }) {
   const platform = tone === "platform";
   const items = nav ?? [];
-  const hasNav = items.length > 0 || (groups?.length ?? 0) > 0;
+  const hasGroups = (groups?.length ?? 0) > 0;
+  const hasNav = items.length > 0 || hasGroups;
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="admin-ui flex flex-1 flex-col" data-tone={tone}>
       <a
         href="#main"
-        className="sr-only z-50 rounded-lg bg-foreground px-3 py-2 text-sm font-medium text-background focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Lewati ke konten utama
       </a>
-      <header className={cn("border-b", platform ? "bg-foreground text-background" : "bg-background")}>
-        <div className="mx-auto w-full max-w-6xl px-4">
-          <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-            <Link href={home} className="flex min-w-0 items-baseline gap-1.5 rounded-sm font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-              Bukalaris
-              {platform && <span>·</span>}
-              <span className={cn("truncate text-sm font-normal", platform ? "opacity-70" : "text-muted-foreground")}>{brand}</span>
-            </Link>
-            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 text-sm">
-              <span className={cn("truncate max-md:hidden", platform ? "opacity-70" : "text-muted-foreground")}>{email}</span>
-              {actions}
-              <form action={signOut}>
-                <button type="submit" className={cn(buttonVariants({ variant: platform ? "secondary" : "ghost", size: "sm" }))}>
-                  Keluar
-                </button>
-              </form>
-            </div>
-          </div>
-          {(hasNav || context) && (
-            <div className="flex flex-col md:flex-row md:items-start md:gap-6">
-              {context && <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 text-sm md:order-last md:ml-auto md:py-0.5", platform && "opacity-90")}>{context}</div>}
-              {groups && groups.length > 0 && <ConsoleNav groups={groups} label={navLabel ?? "Owner console"} />}
-              {items.length > 0 && (
-                <nav aria-label={navLabel ?? (platform ? "Owner console" : "Seller")} className="relative -mx-4 flex min-w-0 gap-x-4 overflow-x-auto px-4 [scrollbar-width:none] md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden">
-                  {items.map((item) =>
-                    item.external ? (
-                      <a key={item.href} href={item.href} className="inline-flex h-10 shrink-0 items-center px-1 text-sm whitespace-nowrap opacity-70 outline-none hover:opacity-100 focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring/50">
-                        {item.label}
-                      </a>
-                    ) : (
-                      <NavLink key={item.href} href={item.href}>
-                        {item.label}
-                      </NavLink>
-                    ),
-                  )}
-                </nav>
-              )}
+      <header data-shell-bar className="z-30 border-b bg-shell text-shell-foreground lg:sticky lg:top-0">
+        <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 lg:h-16 lg:flex-nowrap lg:px-6 lg:py-0">
+          {hasNav && <ShellMenuButton />}
+          <Link href={home} className="flex min-w-0 shrink-0 items-baseline gap-1.5 rounded-sm text-base font-bold tracking-tight">
+            Bukalaris
+            {platform && <span className="font-normal text-shell-muted">·</span>}
+            <span className="truncate text-sm font-medium text-shell-muted">{brand}</span>
+          </Link>
+          {context && (
+            <div className="order-last flex min-w-0 basis-full flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-sm lg:order-none lg:basis-auto lg:border-l lg:border-current/20 lg:pb-0 lg:pl-3">
+              {context}
             </div>
           )}
+          <div className="ml-auto flex min-w-0 items-center gap-1.5 text-sm">
+            {actions}
+            <span className="truncate pl-1.5 text-shell-muted max-md:hidden">{email}</span>
+            <form action={signOut}>
+              <button type="submit" className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-shell-muted transition-colors hover:bg-current/10 hover:text-shell-foreground">
+                <LogOutIcon className="size-4" aria-hidden />
+                <span className="max-sm:sr-only">Keluar</span>
+              </button>
+            </form>
+          </div>
         </div>
       </header>
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:py-8">
-        {children}
-      </main>
+      <div className="flex flex-1 flex-col lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+        {hasNav && (
+          <div className="lg:border-r lg:bg-canvas">
+            <div className="lg:sticky lg:top-16 lg:max-h-[calc(100dvh-4rem)] lg:overflow-y-auto lg:px-3 lg:py-4">
+            <ShellNav label={navLabel ?? (platform ? "Owner console" : "Seller")}>
+              {hasGroups ? (
+                <ConsoleNav groups={groups!} />
+              ) : (
+                <ul className="grid gap-0.5">
+                  {items.map((item) => (
+                    <li key={item.href}>
+                      <NavLink href={item.href}>{item.label}</NavLink>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </ShellNav>
+            </div>
+          </div>
+        )}
+        {/* Tables may use the width; forms and prose keep their own measure (D-55). */}
+        <main id="main" tabIndex={-1} className={cn("w-full min-w-0 flex-1 px-4 py-6 outline-none sm:py-8 lg:px-8", !hasNav && "lg:col-span-2")}>
+          <div className="mx-auto w-full max-w-[96rem]">{children}</div>
+        </main>
+      </div>
     </div>
   );
 }
@@ -104,7 +111,7 @@ export function AdminShell({
 /** Denial/blocked panel rendered by a layout when the shell has no scope to show pages for. */
 export function ShellNotice({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div role="alert" className="mx-auto max-w-xl rounded-lg border p-6">
+    <div role="alert" className="mx-auto max-w-xl rounded-lg border bg-card p-6">
       <h1 className="text-lg font-semibold">{title}</h1>
       <p className="mt-2 text-sm text-muted-foreground">{children}</p>
     </div>

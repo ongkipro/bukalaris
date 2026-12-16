@@ -260,6 +260,13 @@
       "when": 1797325978812,
       "tag": "0036_t52_attribution_locks",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797402471120,
+      "tag": "0037_t129_trust_device_rows",
+      "breakpoints": true
     }
   ]
 }

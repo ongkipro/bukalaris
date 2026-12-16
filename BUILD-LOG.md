@@ -1737,6 +1737,124 @@ Left unchanged:
     - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
     - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
 
+## T-129: no trusted devices (task/t129-no-trusted-devices, 2026-12-16)
+
+- **Owner decision (D-59).** Trusted devices are removed for everyone.
+- **Change.** The `before` hook in `apps/web/src/lib/auth.ts` refuses a request whose body carries `trustDevice` (400 `TRUST_DEVICE_DISABLED`).
+  - It runs before the endpoint reads the code.
+  - Better Auth 1.7.30 creates the trust cookie only in `verify-two-factor.mjs`, when `ctx.body.trustDevice` is set.
+- **Test.** In `e2e/t17.spec.ts`, after the closed-route checks, one verify request with `trustDevice: true` and a wrong code gets 400 with that code. One request only, so the test stays clear of the verify rate limit.
+- **Mutation.** The refusal was removed and the app rebuilt. t17 failed with "trustDevice refused": expected 400, received 401 (the endpoint read the code). The file was then restored and checked with `cmp`.
+- **Clean rebuild.** `t17` and `accounts` on desktop + mobile-320: 12 passed.
+- **Checks.** Web typecheck and lint 0.
+
+## CI verify timeout 60 → 80 minutes (task/ci-timeout-80, 2026-12-16)
+
+- `.github/workflows/ci.yml`: `verify` now has `timeout-minutes: 80`. The comment records why.
+- Measured: green `verify` runs on 2026-12-16 took 44 to 58 minutes: #67 44m28s, #66 49m25s, #65 50m49s, #69 56m3s, #70 57m41s, #68 57m59s, #72 58m5s. That leaves at most two minutes of margin under the old 60.
+- The `image` job is unchanged (about 2 minutes, `timeout-minutes: 30`).
+- Upgrade path, if runs keep growing: shard the E2E projects across jobs (T-100 follow-up in `docs/TASKS.md`).
+
+## Minor and patch dependency upgrades (task/deps-minor-2026-12-16, 2026-12-16)
+
+- Versions (exact pins, old to new): next and eslint-config-next 16.4.5 to 16.5.1; react and react-dom 19.2.8 to 19.3.1; @types/react 19.2.18 to 19.3.4; @types/react-dom 19.2.7 to 19.3.0; @base-ui/react 1.8.0 to 1.9.0; lucide-react 1.52.0 to 1.91.0; tailwindcss and @tailwindcss/postcss 4.3.3 to 4.3.5; drizzle-orm 0.45.3 to 0.45.4; vitest 5.0.3 to 5.1.2; @playwright/test 1.63.0 to 1.66.0; cn 0.4.0 to 0.5.2; shadcn 4.21.1 to 4.24.1. Untouched: better-auth (PR #68), TypeScript 7, ESLint 10, @types/node 26, postgres 4, `overrides` in pnpm-workspace.yaml.
+- Read: bundled Next docs (`node_modules/next/dist/docs`, upgrading/version-16.md and the 16.5 changelog rows). 16.5 removes `experimental.lockDistDir` (we do not set it) and adds `router.prefetch` kinds, `Link` prefetch values and Turbopack options (all additive). Our scripts use `eslint` and `next build/dev/start/typegen`, not `next lint` or `--no-lint`; `next.config.ts` and `src/proxy.ts` use nothing removed. No code or config change was needed.
+- cn 0.5.0 drops Node 20 (needs Node 22+). We import only `cn` (`import { cn } from "cn"`, `src/lib/utils.ts`), unchanged API; 0.5.1/0.5.2 are patches (tailwind-merge parity, type exports). Node is 24 in `.nvmrc` and the Dockerfile, but the root `engines.node` still says `>=20.9.0` (not changed here; follow-up if wanted).
+- @base-ui/react 1.9.0 release notes skimmed; used only in `components/ui/{button,badge,dialog,input}.tsx`. Relevant entries are bug fixes (Dialog nested/trigger association, Field/Input focus, native disabled); no breaking change for these.
+- Commands and results: `pnpm install` ok; `pnpm install --frozen-lockfile` ok (already up to date); `pnpm peers check` no peer dependency issues; playwright chromium installed. Then, under `heavy-run --lock bukalaris-env`: `pnpm -r typecheck` exit 0; `pnpm --filter @bukalaris/web lint` exit 0; `pnpm -s map:check` ok (120 route files, 143 rows); `pnpm -s migrations:check` ok (37 entries); `pnpm build` ok (Next.js 16.5.1 Turbopack); `packages/db` `pnpm vitest run` 99 files, 1796 tests passed; Playwright (`E2E_PORT=3360`, desktop and mobile-320, purchase/content/security-headers/theme-mobile/t4-storefront-pages/accounts) 47 passed, 1 skipped. `git checkout -- docs/evidence` run afterwards; no untracked PNG left.
+- Open issues: none from this change.
+- Follow-up in the same change: `cn` 0.5.2 declares `engines.node >=22`, so the root `engines.node` goes from `>=20.9.0` to `>=22`, and the matching AGENTS.md and D-1 lines change with it. Every runtime already uses Node 24 (`.nvmrc`, both Dockerfile stages, CI through `node-version-file`).
+
+## T-130: T82 refusal of repeated cookies under Next 16.5 (task/deps-minor-2026-12-16, 2026-12-16)
+
+- **The failure.** CI run 49630156553 on #71 was cancelled at 60 minutes after 19 E2E failures.
+  - The first was `[mobile-320] auth-csrf.spec.ts:53` (T82): a server action carrying two identical copies of the session cookie changed the product title.
+  - The other 18 failed only because the seeded product was no longer called "Kaos Katun Basic".
+- **Bisect.** One T82 run each, on the same tree:
+  - Playwright 1.66 and 1.63 both fail on Next 16.5.1.
+  - Next 16.4.5, with every other upgrade kept, passes (1 passed, 14.2 s).
+  - Route handlers kept refusing: csrf-token 403, sign-out refused. Only the header that pages and actions read had lost the repeated name.
+- **Fix (D-58).** The proxy passes the repeated names from the raw header in `x-bl-duplicate-cookies` and always overwrites it. `duplicatedCookie` in `lib/auth-csrf.ts` checks that list as well as the header it reads.
+- **Mutation.** The proxy line that sets the header was removed and the app rebuilt on Next 16.5.1. T82 failed: "identical: original seller mutation did not persist". The line was then restored and checked with `cmp`.
+- **Clean rebuild on Next 16.5.1.** `auth-csrf`, `purchase`, `channels` and `orders` on mobile-320 + desktop: 32 passed.
+- **Merge of main** (after #65 and #68): `BUILD-LOG.md` and `pnpm-lock.yaml` conflicted.
+  - The lockfile was regenerated from the merged manifests: the deps side kept, better-auth 1.7.30 from main.
+  - `pnpm install --frozen-lockfile` passes.
+
+## UI slice 1: admin visual foundation and shared shell (task/ui-visual-foundation, 2026-12-16)
+
+- Decided: D-55 (direction A "Petrol" of three; palette roles with measured contrast; system UI stack; 8 px radius; widths; scope; shell; focus; overview hierarchy). `docs/10` baseline rows and UI-8 status updated; task T-127.
+- Changed:
+  - Tokens: `apps/web/src/app/globals.css` adds the admin roles under `:root:has(.admin-ui)` (Owner console overrides under `[data-tone="platform"]`), keeps the storefront values under `:root, .storefront-tokens`, styles the drawer (`.admin-drawer`) and draws one 2 px focus outline on admin pages.
+  - Shell: `AdminShell` (top bar with menu button, brand, store or platform context, tools and account; sidebar from 64rem; work area up to 96rem), `ShellNav` (the `<nav>` is a `popover="auto"` drawer below 64rem), `ShellMenuButton`, `ConsoleNav` restyled as a sidebar with the UX-22 DOM unchanged, `NavLink` for the affiliate list; the unused `external` nav item branch was removed.
+  - Shared: `PageHeader` title 24 px bold; outline buttons draw `--input` (identical under `:root`); table header in sentence case on the canvas; "Lapor masalah" outlined, "Keluar" quiet (icon only below 640 px, name kept).
+  - Overviews: Seller (`/seller`), Owner console (`/admin`) and Affiliate (`/affiliate`) open with "Perlu tindakan"; the Owner console shows page names for open issue reports and lists sources without overview numbers as plain links; the setup checklist heading is now `h3` under that section.
+  - Seller landing-page preview wraps the renderer in `.storefront-tokens`.
+- Commands outside the lock: `pnpm --filter web typecheck` and `pnpm --filter web lint` clean after the last edit; `pnpm map:check` ok (120 route files, 143 rows); `node scripts/token-contrast.mjs` exit 0 (19 pairs for each console).
+- Heavy runs (`heavy-run --lock bukalaris-env`, Playwright on mobile-320 + desktop):
+  - First build: `ui-shell` 12/14. The storefront token test pinned oklch() literals, which the production CSS minifier rewrites to lab(); it now compares the root with a `.storefront-tokens` probe. `ui ops accounts content t62 t63 t68 capabilities dashboard orders t50 t37 t104 t117 t107 t110`: 112 passed, 2 skipped, 2 failed. `accounts.spec.ts:151` failed on both projects with a strict-mode violation: `getByRole("heading", { name: "Ringkasan" })` matches by substring and also found the new h2 "Belum tersedia di ringkasan", which is now "Belum tersedia di sini".
+  - Final build: `ui-shell` 16/16, and 16/16 again after the top bar check was added; `accounts ops dashboard t117` 24 passed, 2 skipped.
+  - Storefront proof: a temporary spec (deleted afterwards) started origin/main 1882590 from a separate standalone build on port 3360 against the same e2e database and compared home, product page and checkout: 0 differing pixels at 320 and 1440 px, on the first and on the final build.
+- Mutation checks (sources backed up, restored and compared with `cmp`; one build per group; the last build is clean):
+
+  | # | Mutation | Failed test (mobile-320 / desktop) |
+  |---|---|---|
+  | M1 | admin tokens on `:root` instead of `:root:has(.admin-ui)` | "storefront home, product page and checkout keep the platform tokens out" (both) |
+  | M2 | drawer `popover="manual"` | "navigation: a sidebar on wide screens, a labelled drawer …" (mobile-320; desktop has no drawer) |
+  | M3 | skip link to `#content` | "skip link: the first Tab lands on it and Enter moves focus into main" (both) |
+  | M4 | Seller layout without the `finance.read` filter | "capability filtering: staff never see the owner-only items …" (both) |
+  | M5 | Owner console token override never matches | "Owner console reads differently from Seller Admin at a glance …" (both) |
+  | M6 | top bar `flex-nowrap` | first survived: the squeezed bar overlapped without scrolling, and `noOverflow` compared with `innerWidth`, which grows when the mobile browser zooms out. After `barFits` (every top bar link and button inside the viewport and clear of the others) and a `clientWidth` comparison: "no horizontal scroll …" failed with "/seller: top bar" (mobile-320) |
+  | M7 | no `aria-current` on section pages | "navigation …", "navigation without JavaScript …", "Owner console reads differently …" (both) |
+  | C1 | `scripts/token-contrast.mjs` on a scratch copy with muted text `#8a9896` | exit 1, "FAIL 2.99:1 (min 4.5) --muted-foreground #8a9896 on --background #ffffff muted text on surface" and five more pairs |
+
+- Specs changed: `e2e/helpers.ts` gains `inMenu(page, step)`, which opens the drawer when the "Menu" button is visible, runs the step and closes it with Escape (below 64rem the navigation is hidden until the drawer opens, and `getByRole` skips hidden elements). `dashboard`, `t62`, `t63`, `t68`, `capabilities`, `ops`, `t50`, `t37`, `t104` and `ui` run their navigation assertions and clicks inside it (no change on desktop; `ui` opens the drawer by keyboard before its keyboard walks). `orders.spec.ts:79` counted every button on the page to prove nothing is left to do; the shell now has its own buttons, so it counts buttons in `main`. New `e2e/ui-shell.spec.ts` (8 tests). The rewritten `docs/evidence/m1` baselines were restored; the six new `*-ui-shell-*.png` files there are the new spec's evidence.
+- Not run: the full Playwright suite, Vitest (no package code changed), `pnpm verify:docker`; no independent review and no owner visual approval yet.
+- Open: see T-127 "Left open".
+
+## UI slice 1 merged with main after #67 (task/ui-visual-foundation, 2026-12-16)
+
+- `main` brought #67, the theme preview (D-56). Its frame sits inside the seller admin page, so after D-55 the admin palette on the root would have restyled the store inside it.
+  - The frame now carries `storefront-tokens` with `bg-background text-foreground`, as the landing-page preview does.
+  - The `globals.css` comment names both previews.
+- `e2e/t10-theme-preview.spec.ts` asserts the frame's `--background`, `--foreground` and `--primary` equal those of a `.storefront-tokens` probe and differ from the admin root.
+- Mutation: `storefront-tokens` removed from the frame, rebuilt, then `playwright test e2e/t10-theme-preview.spec.ts --project=desktop`. Result: 1 failed, "the preview frame uses the storefront tokens" (received the admin values `#fff|#142321|#0a6170`). The file was then restored and checked with `cmp`.
+- Clean rebuild: `t10-theme-preview` and `ui-shell` on desktop + mobile-320: 22 passed.
+- Web typecheck and lint 0, `map:check` ok, `token-contrast` exit 0, `check-spec` PASS. Only `BUILD-LOG.md` and `docs/DECISIONS.md` conflicted (append-only; D-55 before D-56).
+
+## UI slice 2: public Bukalaris pages and one auth layout (task/ui-public-identity, 2026-12-16)
+
+- Base: PR #70 (`origin/task/ui-visual-foundation` 1c1aada). Decided: D-57 (the D-55 values under `.brand-ui` for the platform home and the identity pages; one auth layout). Task: T-127 follow-up.
+- Changed:
+  - Scope: `apps/web/src/app/globals.css` adds `:root:has(.brand-ui)` to the D-55 block and to the 2 px focus rule; `scripts/token-contrast.mjs` checks the new pair (wordmark `--primary` on `--canvas`: 6.55:1, 6.27:1 on the Owner console canvas) and exits 1 when `.brand-ui` stops sharing the D-55 block.
+  - Layout: new `components/brand-shell.tsx` (`.brand-ui`, text wordmark, brand line footer, a content column the page passes in) and `(identity)/layout.tsx` (one card, max 28rem; the page's `<h1>` first). `(identity)/account/layout.tsx` removed; `/login` and `/invite/[token]` drop their own `<main>` and card. `/login` gets a real `<h1>` ("Masuk ke Bukalaris", was a `<div>`) and a helper line; `/account/recovery/reset` gets a helper line on the valid link.
+  - States: new `components/notice-message.tsx`, the `Notice` markup without server imports (`Notice` imports `@bukalaris/db` through `lib/errors.ts`, so the client forms could not use it); `Notice` renders through it with an unchanged DOM. Every inline `role="alert"` / `role="status"` paragraph of the identity pages now goes through `Notice` (server) or `NoticeMessage` (client); ids and `aria-describedby` are kept.
+  - Fields: sign-in identifier `autocomplete="username"` (was `email`; the field stays `type="email"`, `name="email"`, `id="email"`); read-only invitation e-mail `autocomplete="username"`; the others were already right and are now asserted (`email` on recovery, `current-password`, `new-password`, `one-time-code`).
+  - WEB-01: `(platform)/page.tsx` is the brand page: wordmark, `<h1>` "Buka toko langsung laris", two sentences, "Masuk" to `${APP_ORIGIN}/login` (`surfaceOriginsFromEnv`, `force-dynamic`). Copy sources in `docs/02-PRD.md`: line 8 (Market: Indonesia), lines 53–54 ("Seller configures store profile, catalog, inventory, collections, CMS pages, menus, branding tokens, enabled delivery/payment methods, and order handling."), line 34 (D-27: "Buyer money and COD cash go to the seller; Bukalaris holds no seller money and earns the subscription only").
+  - Docs: D-57; ARCH-5 rows AU-01, AU-02, AU-04, AU-05, AU-06 and WEB-01 (`docs/04`); `docs/10` evidence line; T-127 follow-up.
+  - Links: the identity pages' text links ("Lupa kata sandi?", "Kembali ke halaman masuk", "Ke halaman masuk", "Minta tautan baru", "Masuk dengan kata sandi baru", "Lanjut ke …") and the code-type toggle are petrol and underlined (`text-primary underline`, 7.10:1 on the card). In the first screenshots they were plain grey or black text and did not read as links.
+- Commands outside the lock: `pnpm --filter web typecheck` and `pnpm --filter web lint` clean after the last edit; `pnpm -s map:check` ok (120 route files, 143 rows); `node scripts/token-contrast.mjs` exit 0 (20 pairs for each set; new: wordmark 6.55:1, 6.27:1 on the Owner console canvas).
+- Heavy runs (`heavy-run --lock bukalaris-env`, `E2E_PORT=3370`, Playwright on mobile-320 + desktop):
+  - First build: `ui-public` 8/10. The two failures were the focus check reading `outline-color` during the 150 ms `transition-colors` animation (`oklab(… / 0.85)` on the way to the ring colour); the check now polls (2 s). No product change.
+  - Storefront proof: a temporary spec (deleted afterwards) started a standalone build of `origin/task/ui-visual-foundation` 1c1aada (worktree `ui2pub-base`) on port 3375 against the same e2e database and compared the storefront home and checkout (`/checkout`, one cart shared by both servers through the host cookie): 0 differing pixels at 320 × 720 and 1440 × 900. Images: `docs/evidence/ui-visual/ui2-storefront-{home,checkout}-{320,1440}-{before,after}.png`.
+  - Final build (after the link change): `ui-public` 10/10 (5 tests on mobile-320 and desktop); the evidence re-shoot again 0 differing pixels for the storefront home and checkout at both widths; `accounts t17 auth-csrf security-headers ui-shell` 57 passed, 1 skipped (`security-headers.spec.ts:182` is desktop-only by design); `host-mode.spec` on its own `host-mode` project (the mobile-320 and desktop projects ignore it in `playwright.config.ts`) 16 passed. The temporary evidence spec was deleted afterwards.
+- Mutation checks (one build with all seven; sources backed up, restored and compared with `cmp`, then a clean rebuild):
+
+  | # | Mutation | Failed test (projects) and message |
+  |---|---|---|
+  | M1 | sign-in identifier `autocomplete="email"` | "auth fields carry the right autocomplete tokens and accept paste …" (both): "autocomplete of #email on /login" |
+  | M2 | `onPaste={(e) => e.preventDefault()}` on the reset form's confirm field | same test, soft assertion (both): "paste into #confirm on /account/recovery/reset" |
+  | M3 | the D-55 block on `:root` instead of `:root:has(.brand-ui)` | "public pages wear the D-55 values on .brand-ui; storefront, product page and checkout keep theirs" (both): "storefront home", `canvas` "#f4f6f6" instead of "" |
+  | M4 | the `.brand-ui` focus rule removed | "public pages show one 2 px focus outline in the focus colour" (both): "/login", "none 1px oklab(… / 0.5)" instead of "solid 2px rgb(10, 97, 112)" |
+  | M5 | "Masuk" to `${APP_ORIGIN}/masuk` | "WEB-01: / is the brand page …" (both): URL "http://localhost:3370/masuk" |
+  | M6 | auth card `min-w-[22rem]` | "public pages keep 24 px targets and reflow at 320 px …" (mobile-320): "horizontal scroll" on all seven identity URLs; desktop unaffected |
+  | M7 | "Lupa kata sandi?" without `min-h-6 py-1` | same test (both): "/login: targets under 24 px", `a "Lupa kata sandi?" 109×20` |
+  | C1 | `node scripts/token-contrast.mjs` on the M3 CSS | exit 1: "D-57: the .brand-ui scope no longer shares the D-55 block" |
+
+- Specs: new `e2e/ui-public.spec.ts` (5 tests). No existing spec was changed. The rewritten `docs/evidence/m1` baselines were restored with `git checkout -- docs/evidence/m1`.
+- Not run: the full Playwright suite, Vitest (no package code changed), `pnpm verify:docker`; no independent review and no owner visual approval.
+- Open: see the T-127 follow-up.
+
 ## T-86 documentation reconciliation (task/t86-doc-reconciliation, 2026-12-16)
 
 Documentation only; no code. Part of T-86 that needs no owner decision. Nothing was marked Accepted; "Proposed" statuses stay (README: Proposed = not accepted by the owner, even when code exists).
@@ -1754,3 +1872,51 @@ Changed lines and evidence:
 Left for the owner / other work: ADR-0001..0003, API-1/API-2, Proposed statuses and UX statuses (row O12); doc 04 ARCH-5 Planned rows (open PR #67 edits that table) and the T-4 OpenAPI order/payment/shipment parity slice.
 
 Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s map:check` ok (120 route files, 143 rows); `git diff --check` clean.
+
+## The 2026-12-16 batch: #70, #72, #71, #73 and #74 in one pull request (task/batch-2026-12-16)
+
+- **Owner decisions (2026-12-16).**
+  - The five reviewed PRs land as one pull request. Every PR appends to this log, so merging them one by one meant a conflict and a new CI run (about an hour) after each merge.
+  - `main` gets its protection back, as a ruleset (below).
+- **Repository setting.**
+  - Found: no classic protection on `main` (`GET .../branches/main/protection`: 404 "Branch not protected") and no ruleset.
+  - Created the repository ruleset `main` (id 29667816) through the REST API, matching the 2026-11-23 setting: pull request required (no review), required checks `verify` and `image` from GitHub Actions (integration 15368), not strict, no bypass actors, no deletion, no non-fast-forward.
+  - Read back through `GET .../rules/branches/main`: the four rules, `current_user_can_bypass: never`.
+  - The first merge through it: #69.
+- **#69 T-86 merged** as `db16f35`. Its CI: verify 42m56s, image 2m2s.
+- **The merge.**
+  - Branches merged in order onto `main` at `db16f35`: `task/ui-public-identity` (#72, which contains #70), `task/deps-minor-2026-12-16` (#71), `task/ci-timeout-80` (#73) and `task/t129-no-trusted-devices` (#74).
+  - Conflicts came only in this log, `docs/DECISIONS.md` and `docs/TASKS.md`. They were resolved as appends; D-55 to D-59 and T-126 to T-130 are in order.
+  - Checks:
+    - every file outside the three docs is identical to the PR head (116, 11, 3 and 5 files);
+    - no line that a PR added to the three docs is missing.
+- **The PRs' own CI before the batch.**
+  - #70 green on `09a9370` (verify 57m21s, image 2m18s); #71 green on `4c4e8b6` (verify 50m51s, image 1m47s); #73 green on `37e2d5a` (verify 47m24s); #74 green on `3ddf0ca` (verify 57m49s).
+  - #72 red on `7cea019` (run 49709376625): 399 passed, 7 skipped, and one failure, in t50.
+- **t50 root cause.**
+  - The page snapshot in the run's artifact shows 50 store rows and the "Toko berikutnya" link. `/admin/billing` lists 50 stores a page by store id, so the test's new store was on page two once earlier specs had created 50 stores.
+  - Fix: the test opens `/admin/billing?after=<its store id - 1>`.
+- **T-130 review follow-up.** The independent review approved with two Low notes (details on T-130).
+  - The proxy keeps an inbound `x-bl-duplicate-cookies` list and adds the names it finds (`duplicateCookieList`). Next's internal hops re-enter with an already merged cookie header and now keep the first pass's list.
+  - T82 has a third mode, `listed`.
+  - D-58 names the real cause: Next 16.5.1 reads draft mode before every action. The installed `action-handler.js` was compared with 16.4.5.
+- **T-129 test.** The check moved to the sign-in code step, where Better Auth sets the trust cookie. A valid code with `trustDevice: true` gets 400 and no trust cookie, and the normal step still signs in.
+- **Local verification on the batch** (Next 16.5.1, Playwright 1.66):
+  - Frozen install; web typecheck and lint 0; `map:check` ok; `token-contrast` exit 0; `check-spec` pass.
+  - Mutant build with two independent mutations:
+    - M1: the proxy ignores the inbound list. T82 failed at "listed: ambiguous live issuer refused" (403 expected, 200 received).
+    - M2: the `trustDevice` refusal removed. t17 failed at "no trust cookie after a request that asks for one": the request set `better-auth.trust_device`.
+    - 10 other tests passed.
+  - Files restored and checked with `cmp`.
+  - Clean build: `auth-csrf`, `t17`, `t50`, `accounts`, `t10-theme-preview`, `ui-shell` and `ui-public` on desktop + mobile-320, 76 passed (6.5m).
+- **Independent review of T-129 and the T-130 follow-up.** A separate agent, read-only, working on stable copies. Verdict: APPROVE WITH NOTES, nothing exploitable. Its three Low notes are all addressed in the batch:
+  - **T82 lacked a mode with a repeated cookie plus an unrelated inbound list.** A change that let an inbound list replace the computed names would still have passed. Added the mode `unrelated`.
+    - Mutation M3 (an inbound list replaces the computed names): T82 failed at "unrelated: original seller mutation did not persist"; the title changed.
+  - **Trust-cookie renewal at sign-in.** Better Auth renews an existing trust cookie without reading the body, and skips the code while the cookie's `trust-device-*` row exists. Migration `0037_t129_trust_device_rows` deletes such rows, and D-59 names the renewal path.
+    - Populated proof: `bukalaris_t129_pop` = `template bukalaris` (35 migrations, 55 products). One `trust-device-*` row and one other verification row were inserted, then the copy was migrated as `bukalaris_owner` with `src/migrate.ts` to 38 entries.
+    - Result: the trust row is gone; the other row and the 55 products stay. The copy was dropped.
+    - `verification` has no RLS, so the owner's delete applies.
+  - **Stale wording.** The t17 comment and the T-129 record now describe the new check and its mutation (M2 above).
+- **Contract tests on the batch:** `rls-contract`, `rls` and `tenant-isolation`, 3 files, 69 tests passed. The test database migrates to 0037 at setup.
+- **Final e2e after the review fixes:** `auth-csrf` and `t17` on desktop + mobile-320, 26 passed (2.5m).
+- **STATUS** updated: the ruleset, the merged list (#68, #69, the batch), and T-128 as the next action.

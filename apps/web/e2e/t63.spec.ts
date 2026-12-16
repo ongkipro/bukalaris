@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { DEV_PASSWORD, evidence, login, test } from "./helpers";
+import { DEV_PASSWORD, evidence, inMenu, login, test } from "./helpers";
 
 // T-63 (account governance for stores and seller team accounts). Database facts are read and fixtures are seeded with the superuser /
 // platform URLs of the disposable e2e database, never through the application under test. Every account here carries the project
@@ -63,7 +63,7 @@ test("search: e-mail in any case or spacing and the internal id reach the same m
   seedStaff(staff, SUPPORT);
   const userId = seedSeller(target);
   await login(page, staff, "/admin");
-  await expect(menu(page).getByRole("link", { name: "Akun pengguna", exact: true })).toBeVisible();
+  await inMenu(page, () => expect(menu(page).getByRole("link", { name: "Akun pengguna", exact: true })).toBeVisible());
   await page.goto("/admin/accounts");
   await expect(page.getByRole("heading", { name: "Cari akun", level: 1 })).toBeVisible();
   // Keyboard only: focus the field, type, Enter.
@@ -341,8 +341,8 @@ test("denied direct URLs: a staff member with one capability gets the denied sta
   const email = `cases-only-${tag(info)}-t63@bukalaris.local`;
   seedStaff(email, ["cases.read"]);
   await login(page, email, "/admin");
-  await expect(menu(page).getByRole("link")).toHaveText(["Ringkasan"]);
-  await menu(page).getByRole("link", { name: "Ringkasan" }).click();
+  await inMenu(page, () => expect(menu(page).getByRole("link")).toHaveText(["Ringkasan"]));
+  await inMenu(page, () => menu(page).getByRole("link", { name: "Ringkasan" }).click());
   await expect(page).toHaveURL(/\/admin\/cases$/);
   for (const path of ["/admin/accounts", "/admin/accounts/seller/anything12345", "/admin/risk", "/admin/stores/1/verification", "/admin/staff", "/admin/staff/anything12345", "/admin/staff/access-reviews", "/admin/staff/break-glass"]) {
     await page.goto(path);

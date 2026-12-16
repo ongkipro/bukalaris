@@ -97,6 +97,19 @@ async function watchCsp(page: Page) {
   await page.evaluate(recordCsp); // the current one
 }
 
+/**
+ * Below 64rem the admin shell navigation is a drawer behind the "Menu" button (UI-7, D-55); wide screens show it as a sidebar.
+ * `inMenu` opens the drawer when the button is shown, runs `step`, then closes the drawer (Escape) if it is still open, so it
+ * never covers what the test does next. A link followed inside `step` closes the drawer itself.
+ */
+export async function inMenu<T>(page: Page, step: () => Promise<T>): Promise<T> {
+  const button = page.getByRole("button", { name: "Menu", exact: true });
+  if (await button.isVisible()) await button.click();
+  const result = await step();
+  if (await page.locator("#shell-nav:popover-open").count()) await page.keyboard.press("Escape");
+  return result;
+}
+
 export async function evidence(page: Page, info: TestInfo, step: string) {
   await watchCsp(page);
   const violations = await page.evaluate(() => (window as unknown as { __blCsp?: string[] }).__blCsp ?? []);
@@ -157,7 +170,7 @@ export async function authHeaders(page: Page): Promise<Record<string, string>> {
 }
 
 /** POST a Better Auth `/two-factor/*` route; waits out the production 3 / 10 s per-IP rate limit (T-123, same rule as `submitTotp`). */
-async function postTwoFactor(page: Page, url: string, body: () => Record<string, unknown>) {
+export async function postTwoFactor(page: Page, url: string, body: () => Record<string, unknown>) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const res = await page.request.post(url, { headers: await authHeaders(page), data: body() });
     if (res.status() !== 429) return res;

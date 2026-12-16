@@ -53,7 +53,8 @@ export default async function ThemePreviewPage({ searchParams }: PageProps<"/sel
         ))}
       </nav>
       {/* `inert`: the frame is a picture of the shop, so no link, search, cart or checkout inside it can be used (D-56). overflow-hidden keeps the sticky header inside the frame. */}
-      <div inert data-testid="theme-preview" data-preview-theme={theme} className="overflow-hidden rounded-xl border">
+      {/* `storefront-tokens`: the preview shows the store as buyers see it, not in the admin palette (UI-1, D-55). */}
+      <div inert data-testid="theme-preview" data-preview-theme={theme} className="storefront-tokens overflow-hidden rounded-xl border bg-background text-foreground">
         <div data-theme={theme} className="sf">
           <div className="sf-shell flex w-full flex-col bg-background">
             <ShellHeader {...shell} />

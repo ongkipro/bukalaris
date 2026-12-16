@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { login, test } from "./helpers";
+import { inMenu, login, test } from "./helpers";
 
 // T-60 (IAM-15, D-21): the Owner console shows only what the operator's capabilities allow, a direct URL still ends in the
 // denied state, and a session without its own verified second-factor record is sent back to sign in.
@@ -52,7 +52,7 @@ test("an operator with only logs.read sees only the Operasional group with Log S
   // The landing page (dashboard) is denied, and the navigation shows exactly the permitted group.
   await expect(page.getByRole("heading", { name: "Akses ditolak." })).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Owner console" });
-  await expect(menu.getByRole("link")).toHaveText(["Operasional"]);
+  await inMenu(page, () => expect(menu.getByRole("link")).toHaveText(["Operasional"]));
   await expect(page.getByRole("link", { name: "Ongkir" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Toko", exact: true })).toHaveCount(0);
 
@@ -72,9 +72,9 @@ test("an operator with only logs.read sees only the Operasional group with Log S
     await expect(page.getByRole("heading", { name: "Akses ditolak." }), path).toBeVisible();
     await expect(page.getByRole("main").getByText(capability).first(), path).toBeVisible();
   }
-  await menu.getByRole("link", { name: "Operasional" }).click();
+  await inMenu(page, () => menu.getByRole("link", { name: "Operasional" }).click());
   await expect(page.getByRole("heading", { name: "Log System" })).toBeVisible();
-  await expect(menu.getByRole("list", { name: "Menu Operasional" }).getByRole("link")).toHaveText(["Log System"]);
+  await inMenu(page, () => expect(menu.getByRole("list", { name: "Menu Operasional" }).getByRole("link")).toHaveText(["Log System"]));
 });
 
 test("a staff member with no capability sees no navigation and no data", async ({ page }) => {

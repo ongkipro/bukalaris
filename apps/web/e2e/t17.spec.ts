@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import postgres from "postgres";
-import { authHeaders, DEV_PASSWORD, evidence, login, saveTotpSecret, submitTotp, totp, test } from "./helpers";
+import { authHeaders, DEV_PASSWORD, evidence, login, postTwoFactor, saveTotpSecret, submitTotp, totp, test } from "./helpers";
 
 // T-17 AU-05 self-service: QR enrolment, backup-code regeneration and switching MFA off, each behind password + a current second factor.
 const url = process.env.E2E_DATABASE_URL;
@@ -11,7 +11,7 @@ test.afterAll(() => sql.end());
 const SELLER = "owner-b@bukalaris.local";
 const codesOn = async (page: import("@playwright/test").Page) => (await page.getByRole("list", { name: "Kode cadangan" }).getByRole("listitem").allTextContents()).map((c) => c.trim());
 
-test("a seller enrols with a QR code, regenerates backup codes and switches MFA off with password plus a second factor", async ({ page }, info) => {
+test("a seller enrols with a QR code, regenerates backup codes and switches MFA off with password plus a second factor", async ({ page, browser, baseURL }, info) => {
   await login(page, SELLER);
   await page.goto("/account/security");
   await expect(page.getByText("Belum aktif")).toBeVisible();
@@ -34,6 +34,36 @@ test("a seller enrols with a QR code, regenerates backup codes and switches MFA 
   for (const path of ["two-factor/get-totp-uri", "two-factor/generate-backup-codes", "two-factor/disable", "two-factor/disable/", "two-factor//disable"]) {
     const res = await page.request.post(`/api/auth/${path}`, { headers, data: { password: DEV_PASSWORD } });
     expect(res.status(), path).toBe(404);
+  }
+  // T-129 (D-59): no trusted devices. A second browser reaches the sign-in code step, the only place Better Auth creates a
+  // trust cookie (a sign-in only renews one whose row exists; migration 0037 deleted those). A request there with a valid code
+  // that asks to trust the browser is refused before the code is read and sets no trust cookie; the step then signs in as usual.
+  const other = await browser.newContext({ baseURL });
+  try {
+    const step = await other.newPage();
+    for (let attempt = 0; ; attempt++) {
+      await step.goto("/login?next=/seller/products");
+      await step.getByLabel("Email").fill(SELLER);
+      await step.getByLabel("Kata sandi").fill(DEV_PASSWORD);
+      await step.getByRole("button", { name: "Masuk" }).click();
+      const outcome = await Promise.race([
+        step.getByLabel("Kode autentikator").waitFor().then(() => "code" as const),
+        step.getByText("Terlalu banyak percobaan").waitFor().then(() => "429" as const),
+      ]);
+      if (outcome === "code") break;
+      expect(attempt, "sign-in kept being rate limited").toBeLessThan(3);
+      await step.waitForTimeout(11_000);
+    }
+    const trustCookies = async () => (await other.cookies()).map((c) => c.name).filter((name) => /_td$|trust_device/.test(name));
+    const trust = await postTwoFactor(step, `${new URL(step.url()).origin}/api/auth/two-factor/verify-totp`, () => ({ code: totp(secret), trustDevice: true }));
+    expect(await trustCookies(), "no trust cookie after a request that asks for one").toEqual([]);
+    expect(trust.status(), "trustDevice refused").toBe(400);
+    expect(((await trust.json()) as { code?: string }).code, "trustDevice refused").toBe("TRUST_DEVICE_DISABLED");
+    await submitTotp(step, secret);
+    await step.waitForURL((u) => u.pathname === "/seller/products");
+    expect(await trustCookies(), "no trust cookie after the sign-in").toEqual([]);
+  } finally {
+    await other.close();
   }
 
   // Regenerate: a wrong password is refused and uses up nothing; then password + authenticator code.

@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NoticeMessage } from "@/components/notice-message";
 import { authPost } from "@/lib/auth-client";
 import Link from "next/link";
 import { useState } from "react";
@@ -36,26 +37,22 @@ export function ResetForm({ token }: { token: string }) {
   if (state === "done")
     return (
       <>
-        <p role="status" className="rounded-md bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">
-          Kata sandi berhasil diubah. Semua sesi lama telah dikeluarkan.
-        </p>
-        <Link href="/login" className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">Masuk dengan kata sandi baru</Link>
+        <NoticeMessage tone="success">Kata sandi berhasil diubah. Semua sesi lama telah dikeluarkan.</NoticeMessage>
+        <Link href="/login" className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">Masuk dengan kata sandi baru</Link>
       </>
     );
   if (state === "expired")
     return (
       <>
-        <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-          Tautan sudah kedaluwarsa atau sudah dipakai.
-        </p>
-        <Link href="/account/recovery" className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">Minta tautan baru</Link>
+        <NoticeMessage tone="error">Tautan sudah kedaluwarsa atau sudah dipakai.</NoticeMessage>
+        <Link href="/account/recovery" className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">Minta tautan baru</Link>
       </>
     );
 
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
       {error && (
-        <p id="reset-error" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>
+        <NoticeMessage tone="error" id="reset-error">{error}</NoticeMessage>
       )}
       <div className="grid gap-2">
         <Label htmlFor="password">Kata sandi baru</Label>

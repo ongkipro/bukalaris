@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
+import { chooseDestination, evidence, inMenu, login, testPhone, test } from "./helpers";
 
 /**
  * T-41 — Seller overview at /seller: period switcher (WIB), KPI tiles, work-queue link, funnel note,
@@ -27,7 +27,7 @@ test("empty store: explicit empty state, work queue at zero, funnel note when si
   await login(page, "owner-b@bukalaris.local");
   await page.goto("/seller");
   await expect(page.getByRole("heading", { name: "Ringkasan", level: 1 })).toBeVisible();
-  await expect(nav(page).getByRole("link", { name: "Ringkasan" })).toHaveAttribute("aria-current", "page");
+  await inMenu(page, () => expect(nav(page).getByRole("link", { name: "Ringkasan" })).toHaveAttribute("aria-current", "page"));
   await expect(page.getByText("Belum ada pesanan hari ini")).toBeVisible();
   await expect(page.getByTestId("kpi-awaiting")).toContainText("0");
   await expect(page.getByTestId("kpi-orders")).toHaveCount(0);
@@ -71,8 +71,8 @@ test("owner: a new COD order shows in the KPIs with the work-queue link; period 
   // Nav: "Ringkasan" is current only on /seller itself.
   await page.getByRole("link", { name: "Konfirmasi sekarang" }).click();
   await expect(page).toHaveURL(/\/seller\/orders\?status=awaiting_confirmation$/);
-  await expect(nav(page).getByRole("link", { name: "Ringkasan" })).not.toHaveAttribute("aria-current", "page");
-  await expect(nav(page).getByRole("link", { name: "Pesanan", exact: true })).toHaveAttribute("aria-current", "page");
+  await inMenu(page, () => expect(nav(page).getByRole("link", { name: "Ringkasan" })).not.toHaveAttribute("aria-current", "page"));
+  await inMenu(page, () => expect(nav(page).getByRole("link", { name: "Pesanan", exact: true })).toHaveAttribute("aria-current", "page"));
 
   // Unknown period falls back to today instead of erroring.
   await page.goto("/seller?period=year");

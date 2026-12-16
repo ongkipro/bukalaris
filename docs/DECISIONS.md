@@ -6,23 +6,23 @@ including deliberate ceilings. Newest last.
 
 ## D-1 — M1 stack and pinned versions (2026-10-06, T-1)
 
-Decision: pnpm workspace (`pnpm@11.22.0`), Node 24 (engines `>=20.9.0`, Next 16
+Decision: pnpm workspace (`pnpm@11.22.0`), Node 24 (engines `>=22` since 2026-12-16, `cn` 0.5 requires it; was `>=20.9.0`, Next 16
 minimum). Exact pins, checked against the npm registry on 2026-10-06:
 
 | Package | Version | Note |
 |---|---|---|
-| next / eslint-config-next | 16.4.5 | App Router, Turbopack default, `proxy.ts` replaces middleware. Security bump from 16.3.8 on 2026-11-05 (T-96: GHSA critical RCE in Image Optimization/`use cache`, high Server Actions DoS; vulnerable >=16.0.0 <=16.4.0) |
-| react / react-dom | 19.2.8 | Version paired by `create-next-app@16.3.8` |
+| next / eslint-config-next | 16.5.1 | App Router, Turbopack default, `proxy.ts` replaces middleware. Security bump from 16.3.8 on 2026-11-05 (T-96: GHSA critical RCE in Image Optimization/`use cache`, high Server Actions DoS; vulnerable >=16.0.0 <=16.4.0). Bumped 2026-12-16 (minor/patch, no advisory). |
+| react / react-dom | 19.3.1 | Version paired by `create-next-app@16.3.8`. Bumped 2026-12-16 (minor/patch, no advisory). |
 | typescript | 6.0.3 | 7.x (native) only exposes an `unstable/*` API; typescript-eslint 8.71 supports `<6.1` |
 | eslint | 9.39.5 | eslint-config-next plugins not yet verified on ESLint 10 |
-| tailwindcss / @tailwindcss/postcss | 4.3.3 | |
-| shadcn (+ @base-ui/react 1.8.0, cn 0.4.0) | 4.21.1 | `base-nova` style from `shadcn init -d` |
-| drizzle-orm / drizzle-kit | 0.45.3 / 0.31.11 | Stable lines; 1.0 is still RC |
+| tailwindcss / @tailwindcss/postcss | 4.3.5 | Bumped 2026-12-16 (minor/patch, no advisory). |
+| shadcn (+ @base-ui/react 1.9.0, cn 0.5.2) | 4.24.1 | `base-nova` style from `shadcn init -d`. Bumped 2026-12-16 (minor/patch, no advisory). |
+| drizzle-orm / drizzle-kit | 0.45.4 / 0.31.11 | Stable lines; 1.0 is still RC. Bumped 2026-12-16 (minor/patch, no advisory). |
 | postgres (postgres.js) | 3.4.9 | Pure JS driver, no native build |
 | better-auth | 1.7.30 | See ADR-0004. Security bump from 1.7.7 on 2026-12-16: eight vendor advisories of 2026-11-03, fixed in 1.7.16; none applies to this configuration (no cookie cache, secondary storage, change-email, admin, organization, passkey or OAuth); HTTP endpoint set unchanged (126) |
 | zod | 4.6.7 | Security bump from 4.6.5 on 2026-11-05 (T-96: high, memory exhaustion on oversized constrained collections, fixed in 4.6.6) |
-| vitest | 5.0.3 | |
-| @playwright/test | 1.63.0 | |
+| vitest | 5.1.2 | Bumped 2026-12-16 (minor/patch, no advisory). |
+| @playwright/test | 1.66.0 | Bumped 2026-12-16 (minor/patch, no advisory). |
 | PostgreSQL (compose) | 17-alpine | Local dev; host port 5442 |
 
 Telemetry is disabled for Next (`NEXT_TELEMETRY_DISABLED=1` in scripts and
@@ -826,6 +826,35 @@ Open, not fixed here (same class, not a notice): the affiliate verify page shows
 
 Revisit when: a theme needs images wider than 1920 px or another format (AVIF); sellers meet `busy`, or upload latency shows the per-process line (then a render worker with its own memory limit); object storage replaces `MEDIA_DIR`; or an environment holds media rows from before D-54 that cannot be seeded again (then a one-shot backfill from the originals).
 
+## D-55 — Admin visual foundation: petrol tokens scoped to the admin shell, one sidebar shell (2026-12-16, UI-7, UI-8, UI slice 1, design decisions)
+
+1. **Direction A "Petrol", of three rendered.** The three directions were applied to the same two real screens, the seller overview and the orders table (`docs/evidence/ui-visual/d55-directions.png`): A petrol `#0a6170` with neutral ink, B cobalt `#1f4fbf`, C ink buttons with a turmeric `#d89a00` location marker. A was picked because it is not the signature colour of a large Indonesian marketplace (Tokopedia's green, Shopee's orange, Lazada's navy and pink, Bukalapak's crimson, Blibli's blue). B sits next to the blues of Blibli and Traveloka and is also the default of most generated SaaS dashboards. C's turmeric clashes with the amber warning status, its marker reaches only 2.2:1 on its tint, and ink buttons do not stand out from ink text. A muted dark cyan looks calm next to money (a seller confirming COD orders on a phone) and leaves red, amber and green to status. Colour has three jobs only: the primary action, the current location and status, and status always carries text.
+2. **Palette as roles** (admin only; `node scripts/token-contrast.mjs` checks every pair below and exits 1 on a failure; text needs 4.5:1, boundaries, focus and markers 3:1):
+
+   | Role | Token | Seller Admin / Affiliate portal | Owner console | Measured |
+   |---|---|---|---|---|
+   | Surface (work area, tables, forms) | `--background`, `--card` | `#ffffff` | same | — |
+   | Canvas (sidebar frame, grouped panels, table header) | `--canvas` | `#f4f6f6` | `#eef1f5` | text 14.98 / 14.35 |
+   | Text | `--foreground` | `#142321` | same | 16.25 on surface |
+   | Muted text | `--muted-foreground` | `#566462` | same | 6.19 surface, 5.70 / 5.46 canvas, 5.53 warning tint |
+   | Border (dividers only) | `--border` | `#dde3e2` | same | decorative |
+   | Control boundary | `--input` | `#7e8c8a` | same | 3.50 surface, 3.22 / 3.09 canvas |
+   | Primary action | `--primary` / `--primary-foreground` | `#0a6170` / `#ffffff` | same | 7.10 |
+   | Focus | `--ring` (2 px outline, 2 px offset) | `#0a6170` | same; top bar uses its text colour | 7.10 surface, 6.55 / 6.27 canvas |
+   | Current location | `--nav-current`, `--nav-current-foreground`, `--nav-marker` | `#e3eff0`, `#0a4e5a`, `#0a6170` | `#e2e7ef`, `#1b2330`, `#1b2330` | label 7.94 / 12.72, marker 6.04 / 12.72 |
+   | Top bar | `--shell`, `--shell-foreground`, `--shell-muted` | `#ffffff`, `#142321`, `#566462` | `#1b2330`, `#ffffff`, `#b9c3d0` | 16.25 / 6.19; 15.79 / 8.86 |
+   | Success | `--success` on `--success-soft` | `#136c3e` on `#e7f4ec` | same | 5.72 |
+   | Warning | `--warning` on `--warning-soft` | `#8a4a00` on `#fdf1da` | same | 6.13 |
+   | Error | `--destructive` on `--danger-soft` | `#b3261e` on `#fcebea` | same | 6.54 surface, 5.67 tint |
+
+3. **Type, shape, density, widths.** The system UI stack stays, with no webfont: Android phones (where most sellers work) get Roboto, Apple and Windows get their own faces, and there are no bytes and no licence file to ship. The storefront already uses the same stack. Scale: page title 24 px bold (20 px on narrow screens), section title 16 px semibold, body and table cells 14 px, meta and table headers 12 px in sentence case (no longer uppercase), KPI values 24 px bold with tabular numerals. Radius 8 px (`--radius: 0.5rem`, was 10 px). Rows: sidebar items 36 px (44 px in the drawer, for touch), table header 40 px, top bar 64 px (56 px or more on narrow screens, where it wraps). Widths: the work area is no longer capped at 72rem. Tables may use up to 96rem beside the 16rem sidebar; forms and prose keep their own measure (`max-w-3xl` or less, `max-w-prose`).
+4. **Scope.** The tokens sit in `:root:has(.admin-ui)`, so only a document that renders the admin shell gets them, dialogs portalled to `<body>` included. Storefront, landing pages and checkout keep the `:root` values unchanged. The standing proof is `e2e/ui-shell.spec.ts`, which compares the computed root tokens on the home page, a product page and checkout. A one-off pixel comparison of those three pages against an origin/main build found 0 differing pixels at 320 and 1440 px (`docs/evidence/ui-visual/storefront-*-before.png` / `-after.png`, 1440 px). The seller's landing-page preview inside Seller Admin re-applies the storefront values with `.storefront-tokens`. The shared primitives change only where the storefront renders the same either way: the outline button now draws `--input`, which equals `--border` under `:root`.
+5. **One shell for the three surfaces** (`AdminShell`). Top bar: the menu button below 64rem, the brand, the store or platform context, tools ("Lapor masalah", outlined), then the account (e-mail from 768 px, and a quiet "Keluar" that shows only its icon below 640 px; its accessible name stays). From 64rem the navigation is a sidebar; below that it is a drawer. The Owner console has a dark top bar, a cooler canvas, an ink location marker and the "Owner console" chip; Seller Admin has a white top bar, a petrol marker and the store name and role. Navigation is still filtered by capability exactly as before, and the UX-22 DOM is kept (the section list first, then the active section's pages), so keyboard order and the existing assertions hold. Ceiling: showing a section's pages directly under it needs that order changed, and with it the `t62` "first list holds the groups" assertion. The drawer is `popover="auto"` on the `<nav>` itself. The browser closes it on Escape or a click outside and returns focus to the menu button, with or without JavaScript (the menu button opens it through `popovertarget`, so no script is needed; `ui-shell.spec.ts` checks this with JavaScript off); with JavaScript it also closes when a link inside it is followed. Without Popover API support the navigation renders as a plain block under the top bar. The drawer is not modal, so the page behind stays reachable. Chrome's navigation-drawer guidance prefers a modal `<dialog>`, but that needs JavaScript (or invoker commands) to open; it is the upgrade path if an inert background is ever required.
+6. **Focus.** Admin pages show one 2 px `--ring` outline with a 2 px offset on `:focus-visible`. The rule is unlayered so it beats `outline-none`, and it replaces the 50 % ring, which measured below 3:1. In the top bar the outline takes the bar's text colour. `<main>` after the skip link gets no outline.
+7. **Overviews: action first, then numbers.** The Seller, Owner console and Affiliate overviews open with "Perlu tindakan": the COD confirmation queue and the setup checklist; pending approvals, failed jobs and open issue reports; payments waiting for the affiliate's response. A tile is tinted only when there is work in it. The rest uses three different looks, so nothing missing can be read as a number. Zero is a number with a sentence. A failed source is an alert-coloured sentence ("… tidak dapat dibaca. Ini bukan berarti 0."). A source with no overview number yet is a quiet list of links, not a card. Open issue reports show the page name (`issuePageIdentity`) and the count instead of the ARCH-5 code; an unmapped page keeps its code in brackets. No metric or chart was added (UI-7).
+
+Revisit when: the owner replaces the direction (the owner approved Direction A "Petrol" on 2026-12-16, together with D-57), a brand face is chosen (then `next/font/local` for admin surfaces only, licence file included), a dark theme is designed, or the storefront slice defines its own tokens on top of these.
+
 ## D-56 — Theme preview before saving: a seller-only route, not a public input (2026-12-16, SC-10, T-10, engineering decisions)
 
 1. **A seller route that draws the home in a chosen theme.** `/seller/settings/preview?theme=responsive|mobile` (ARCH-5 SC-35) renders the store's real home (header, description, collections, first grid page, footer) inside `data-theme=<chosen>`. The settings page links to it from the theme choice. Chosen over a pane inside the settings form (needs client state and a second render path) and over a draft cookie on the storefront (a public input; the storefront must have none).
@@ -834,3 +863,63 @@ Revisit when: a theme needs images wider than 1920 px or another format (AVIF); 
 4. **The public storefront reads no preview input.** The shop layout renders `store.theme` from the database and nothing else. A negative e2e sends `?theme=`, `?preview=`, cookies and headers to `/s/<slug>`; the mutation M2 (layout reads a header) fails it.
 5. **Nothing in the preview can be used.** The frame is `inert`: links, the search box, the cart link and checkout are not focusable or clickable, so a seller cannot check out as a buyer from it. The page is `noindex, nofollow`, is linked only from `/seller/settings`, and is not in any sitemap or public nav.
 6. **Known limits.** It previews the saved profile (name, description) with the chosen theme, not unsaved edits to those fields. It draws the home only, not product or collection pages; the container queries follow the frame's width inside the admin shell, so the responsive theme at a 320 px viewport shows its narrow layout, as it does for a buyer. Upgrade path: a preview route per page type, or an unsaved-form draft stored server-side with an expiry.
+
+## D-57 — Public Bukalaris pages: the D-55 values under `.brand-ui`, one auth layout (2026-12-16, UI-1, UI-3, UI-8, WEB-01, AU-01 to AU-06, UI slice 2, design decisions)
+
+D-56 is taken by PR #67.
+
+1. **Scope.** `BrandShell` (`apps/web/src/components/brand-shell.tsx`) renders `.brand-ui` on the platform home `/` (WEB-01) and, through `(identity)/layout.tsx`, on every identity page: AU-01 sign-in with its TOTP and backup-code steps, AU-02 recovery and reset, AU-04 invitations, AU-05 account security, AU-06 support recovery. `globals.css` adds `:root:has(.brand-ui)` to the D-55 block and to the focus rule, so these pages get the Seller Admin values exactly (petrol primary, canvas, ink text, control boundary, focus ring) and the 2 px focus outline. No colour was added. The one new pair, the wordmark (`--primary` on `--canvas`), measures 6.55:1. `scripts/token-contrast.mjs` checks it and exits 1 if `.brand-ui` stops sharing the D-55 block.
+2. **Why this scope.**
+   - These pages belong to Bukalaris, not to a seller (UI-1): sign-in, invitations and recovery are platform security messaging.
+   - A separate public palette would be a second brand to keep in step. With the same values, sign-in looks like the product the seller lands in.
+   - The mechanism is the one D-55 already proved: a seller's storefront, landing page or checkout never renders the class, so it never gets the values. The proof is `e2e/ui-public.spec.ts`, which reads the root tokens on seven public pages and on the storefront home, a product page and checkout, plus a one-off pixel comparison of the storefront home and checkout against a build of PR #70 (BUILD-LOG).
+   - The scope is a class on the rendered frame rather than a URL list: `/` sits in `(platform)` and the identity pages in `(identity)`, and either can move host without the scope changing.
+3. **Layout.**
+   - A text wordmark "Bukalaris" in petrol, with no image or logo file. It is not a link, because on the seller and owner hosts `/` is the console, not the home.
+   - One card, at most 28rem wide, with 20 px padding on narrow screens and 32 px from 640 px. Its first element is the page's `<h1>`; the sign-in title was a `<div>` before.
+   - A footer with the brand line "bukalaris.com | Buka toko langsung laris" (docs/10).
+   - The account-only layout was removed; its card moved into the identity layout.
+4. **States and fields.**
+   - Errors and results go through `Notice`. The client forms use `NoticeMessage` (`components/notice-message.tsx`), which has the same markup and no server imports. `Notice` now renders through it and its DOM is unchanged.
+   - `autocomplete` tokens:
+     - The sign-in identifier is `username`, which pairs with `current-password` for password managers; the field stays `type="email"`.
+     - Recovery uses `email`, new passwords `new-password`, and TOTP and backup codes `one-time-code`.
+     - The read-only e-mail on the invitation form is `username`, so a password manager saves the new credential under it. That field has no `name` and is not submitted.
+   - Paste is never blocked (WCAG 2.2 SC 3.3.8). Every target is at least 24 × 24 px, and the pages reflow at 320 px.
+   - The recovery link on the sign-in page already existed and was kept.
+5. **WEB-01.**
+   - The page shows the name in the header, the tagline as `<h1>`, two sentences and one "Masuk" link.
+   - The sentences come from `docs/02-PRD.md`: line 8 (market Indonesia), lines 53–54 (what a seller sets up and manages) and line 34 (D-27: buyer money and COD go to the seller; Bukalaris holds no seller money and earns the subscription only).
+   - "Masuk" goes to the Seller Admin `${APP_ORIGIN}/login`, because the apex serves no `/login` (DOM-5). The page is `force-dynamic` so that a build never bakes in an origin.
+   - No numbers, prices, testimonials, other logos, images or gradient. It is still not a marketing site (D-2).
+
+Revisit when: the owner replaces the look (the owner approved it on 2026-12-16, together with D-55), a logo is drawn, a marketing site is planned (D-2), or self-service sign-up opens (the home then needs a second way in).
+
+## D-58 — The proxy reports repeated cookie names; pages and actions can no longer see them (2026-12-16)
+
+Decision: `src/proxy.ts` reads the raw `cookie` header and passes the names that occur more than once in `x-bl-duplicate-cookies`. A list that arrives with the request is kept and the proxy adds the names it finds (`duplicateCookieList` in `lib/host-header.ts`). The T82 checks in `lib/auth-csrf.ts` treat a session, pending-MFA or cart cookie as ambiguous if it is in that list or repeated in the header they read.
+
+Why: on Next 16.5.1 the `cookie` header that pages and server actions read from `headers()` no longer repeats a name. A server action with two copies of the session cookie was accepted; T82 caught it in CI (T-130).
+- Route handlers still receive the raw header.
+- The cause, found by the independent review and checked in the installed code:
+  - When anything reads the request cookies, Next merges them with the cookies the proxy sets, keyed by name, and writes the result back to the request's `cookie` header. Our proxy sets the request-id cookie on most responses.
+  - 16.5.1 reads draft mode before every action (`executeActionAndPrepareForRender` in `action-handler.js`), and that read builds the cookies first. 16.4.5 read it only after the action.
+  - Pages were already exposed in 16.4.5 whenever a `cookies()` call ran before the check. The list covers them too.
+- Internal hops. Next re-enters the app for a redirect render or a forwarded action, with a cookie header rebuilt from the merged cookies.
+  - In production the proxy refuses these hops with 421, because their Host is the listener (DOM-5).
+  - In one-host path mode they run. They keep the first pass's list, because an inbound list is kept (review finding, 2026-12-16).
+
+Ceiling: the list exists only for requests that pass the proxy. Its matcher skips only `_next/static`, `_next/image` and `favicon.ico`, none of which reach these checks. A list sent by the client can only add names, so it can only refuse that client's own request.
+
+## D-59 — No trusted devices: every sign-in of an account with MFA asks for a code (2026-12-16, AU-05, IAM-9, T-129, owner decision)
+
+Decision (owner, 2026-12-16): the 30-day "trusted device" of Better Auth's two-factor plugin is off for every surface. The `before` hook in `lib/auth.ts` refuses a request whose body carries `trustDevice` with 400 `TRUST_DEVICE_DISABLED`.
+
+Why:
+- With the flag, sellers and affiliates skipped the code for 30 days on that browser.
+- Operators gained nothing from it: D-21 sends a session without a verified code back to `/login`, which only made a loop.
+- Our forms never sent it, so nobody loses a feature they used.
+
+Ceiling: the refusal reads the parsed body, so it covers `/two-factor/verify-totp`, `/verify-backup-code` and `/verify-otp` alike. If a later Better Auth version reads trust from somewhere else (a query or a header), the trust cookie would need its own guard. The upgrade notes are the place to check this.
+
+Renewal (independent review, 2026-12-16): at sign-in Better Auth also renews an existing trust cookie without reading the body (`plugins/two-factor/index.mjs`), and skips the code while the cookie's `trust-device-*` row in `verification` exists. No such row can be created any more. Migration 0037 deletes any row a database already holds, and an older dump that is restored runs 0037 again at its next migration.
