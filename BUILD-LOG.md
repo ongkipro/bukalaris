@@ -2389,3 +2389,30 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - `pnpm --filter @bukalaris/db typecheck`: exit 0.
   - `heavy-run --lock bukalaris-vitest`, the 11 affected files: 175/175 (160 s).
   - OLDORDER again fails the new test with `['ok', '40P01']`.
+
+## T-138: a buyer mail for each refund the seller records (C-P9, D-66; task/t138-refund-mail, 2026-12-16)
+
+- **What changed.**
+  - `recordSellerRefund` enqueues `enqueueRefundNotification` in its own transaction, keyed `notify:<order>:refunded:<refund>:buyer`. It is for the buyer only, and only when the order carries an e-mail.
+  - The worker reads the refund's amount, day and method under the same store and order. The mail states them in the buyer's words:
+    - `Refund Rp … · <day> · <method>`;
+    - the order page's sentence that the seller paid it directly.
+  - `BUYER_REFUND_METHOD_LABEL` moved from the order page into `notify.ts`, so the page and the mail share it.
+  - Migration 0039:
+    - `order_notification.refund_id`;
+    - the unique key `(order_id, event, recipient, to_email, refund_id)` with `NULLS NOT DISTINCT`;
+    - `refunded` in the event check;
+    - `order_notification_refund_chk`.
+  - There is no foreign key. That is a ceiling in D-66: the demo reset removes refunds before notifications.
+- **Tests.** "C-P9 (T-138): each refund the seller records mails the buyer once, …" in `t107-money-boundary.test.ts`.
+  - Two refunds give two mails, with the day written out by hand as the oracle and the buyer's words for the method.
+  - No note or reference appears, and there is one notification row per refund.
+  - A replayed job sends nothing again, and an order without an e-mail gets no job.
+  - The two check refusals (23514) hold.
+- **Mutations.** Seven, each failing the new test with a named assertion and then restored: NOENQ, ONEKEY, OLDUQ (the migration's old unique key), NOCHK, SELLERWORDS, NOTE and NOEMAIL.
+- **Migration proof.** On a populated copy of the dev database: 35 → 40 migrations. The 141 notification rows are kept, `refund_id` is null on all of them, the constraints are as intended, and a duplicate of an existing row is still refused (23505).
+- **Runs.**
+  - `pnpm typecheck`, `pnpm lint` and `pnpm map:check`: exit 0.
+  - The 15 affected Vitest files: 225/225 (242 s).
+  - A clean build, then `e2e/t107.spec.ts` and `e2e/notify.spec.ts` on desktop: 3 passed.
+- **Open.** The separate agent's review is recorded with the follow-up commit.

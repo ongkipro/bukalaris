@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, like, sql } from "drizzle-orm";
+import { and, eq, like, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import { storeMoneyMode } from "../src/ledger/boundary.ts";
@@ -8,8 +8,8 @@ import { requestPayout, setPayoutDestination } from "../src/ledger/payouts.ts";
 import { prepareReconciliationBatch, requestManualCompletion } from "../src/ledger/reconciliation.ts";
 import { releaseStore } from "../src/ledger/release.ts";
 import { verifyLedger } from "../src/ledger/verify.ts";
-import { runOnce } from "../src/ops/jobs/jobs.ts";
-import { escapeHtml, rupiah, signOrderLink } from "../src/ops/jobs/notify.ts";
+import { getHandler, runOnce } from "../src/ops/jobs/jobs.ts";
+import { escapeHtml, ORDER_NOTIFY, rupiah, signOrderLink } from "../src/ops/jobs/notify.ts";
 import { FakeAutoLaris } from "../src/payments/fake.ts";
 import { setPaymentAdapter } from "../src/payments/jobs.ts";
 import { FakeProviderCheck, saveProviderKey, setPaymentAccountDetails, setProviderCheckTransport } from "../src/payments/provider-accounts.ts";
@@ -19,7 +19,7 @@ import { confirmPaymentByHand, FakeAutoLarisAccounts, setPaymentPreferences, set
 import { bindSession, type SellerScope } from "../src/platform/scoped.ts";
 import { acceptSellerTerms } from "../src/platform/terms.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { ledgerEntry, mailOutbox, membership, order, orderFinancials, orderSellerRefund, payout, payoutDestination, reconciliationBatch, refund, shipment } from "../src/schema.ts";
+import { job, ledgerEntry, mailOutbox, membership, order, orderFinancials, orderNotification, orderSellerRefund, payout, payoutDestination, reconciliationBatch, refund, shipment } from "../src/schema.ts";
 import { checkoutPaymentChannels, placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
 import { sellerCollected, sellerDashboard } from "../src/seller/commerce/dashboard.ts";
 import { buyerOrderMoneyForLink, claimDelivery, getOrder, recordSellerRefund, transitionOrder } from "../src/seller/commerce/orders.ts";
@@ -441,6 +441,51 @@ describe("T-107 Seller Admin: collected amounts, refunds recorded by the seller"
       expect(sent.length, `order ${id}: the buyer's and the seller's mail`).toBe(2);
       for (const m of sent) expect(m.text + m.html, `order ${id}`).not.toMatch(/Biaya COD|Dibayar ke kurir/);
     }
+  });
+
+  it("C-P9 (T-138): each refund the seller records mails the buyer once, with the amount, the day and the method in the buyer's words, never the seller's note or reference", async () => {
+    await admin.execute(sql`truncate mail_outbox restart identity`); // no FK reaches it, so the per-test truncation does not
+    const refundMails = (orderId: number) =>
+      admin.select({ to: mailOutbox.toEmail, text: mailOutbox.textBody, html: mailOutbox.htmlBody }).from(mailOutbox).where(like(mailOutbox.subject, `Refund pesanan #${orderId} %`)).orderBy(mailOutbox.id);
+    const refundJobs = (orderId: number) => admin.select().from(job).where(and(eq(job.kind, ORDER_NOTIFY), like(job.key, `notify:${orderId}:refunded:%`))).orderBy(job.id);
+    const byId = (a: number, b: number) => a - b;
+    const s = await ownStore("t138-refund", { payBearer: "buyer" });
+    const email = "t138-pembeli@example.invalid";
+    const orderId = await submit(s, { paymentMethod: "manual_transfer", paymentChannel: "QRIS", buyerEmail: email });
+    await drain();
+    await confirmPaymentByHand(s.me, { attemptId: (await attemptOf(orderId)).id, reason: "uang masuk di mutasi", evidence: `MUT-${orderId}` });
+    const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+    // The day as the buyer reads it on the order page, written out by hand: "16 Des 2026".
+    const [y, m, d] = today.split("-").map(Number);
+    const day = `${d} ${["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"][m! - 1]} ${y}`;
+    const first = await recordSellerRefund(s.me, orderId, { amountIdr: 12_345, refundedOn: today, method: "bank_transfer", reference: "TRF-T138-RAHASIA", reason: "Catatan internal penjual T-138" });
+    await drain();
+    const one = await refundMails(orderId);
+    expect(one.map((x) => x.to), "one mail, to the buyer").toEqual([email]);
+    expect(one[0]!.text).toContain(`Refund ${rupiah(12_345)} · ${day} · Transfer bank\n`);
+    expect(one[0]!.html).toContain(`>${escapeHtml(`Refund ${rupiah(12_345)} · ${day} · Transfer bank`)}</p>`);
+    expect(one[0]!.text + one[0]!.html, "never the seller's note or reference").not.toMatch(/TRF-T138-RAHASIA|Catatan internal/);
+    // A second refund of the same order is its own mail; the method is in the buyer's words, never the provider's name.
+    const second = await recordSellerRefund(s.me, orderId, { amountIdr: 1_000, refundedOn: today, method: "autolaris", reason: "Sisa ongkir dikembalikan" });
+    await drain();
+    const two = await refundMails(orderId);
+    expect(two).toHaveLength(2);
+    expect(two[1]!.text).toContain(`Refund ${rupiah(1_000)} · ${day} · Ke metode pembayaran Anda\n`);
+    expect(two[1]!.text + two[1]!.html).not.toContain("AutoLaris");
+    const rows = await admin.select({ refundId: orderNotification.refundId }).from(orderNotification).where(and(eq(orderNotification.orderId, orderId), eq(orderNotification.event, "refunded")));
+    expect(rows.map((r) => r.refundId!).sort(byId), "one notification row per refund").toEqual([first, second].sort(byId));
+    // A re-run of each refund's job (a lost lease) sends nothing again: the refund id is in the notification's unique key.
+    const jobs = await refundJobs(orderId);
+    expect(jobs.map((j) => j.key)).toEqual([`notify:${orderId}:refunded:${first}:buyer`, `notify:${orderId}:refunded:${second}:buyer`]);
+    for (const j of jobs) await getHandler(ORDER_NOTIFY)!({ db: platform, providers: providers() }, j);
+    expect(await refundMails(orderId)).toHaveLength(2);
+    // An order without a buyer e-mail enqueues no refund mail.
+    const quiet = await paidPrepaid(s);
+    await recordSellerRefund(s.me, quiet, { amountIdr: 1_000, refundedOn: today, method: "cash", reason: "Dikembalikan tunai di toko" });
+    expect(await refundJobs(quiet)).toEqual([]);
+    // The database: a refund mail's row names its refund, and only a refund mail's row names one.
+    expect(await pgCode(admin.insert(orderNotification).values({ storeId: s.storeId, orderId, event: "refunded", recipient: "buyer", toEmail: "lain@example.invalid" }))).toBe("23514");
+    expect(await pgCode(admin.insert(orderNotification).values({ storeId: s.storeId, orderId, event: "confirmed", recipient: "buyer", toEmail: "lain@example.invalid", refundId: first }))).toBe("23514");
   });
 
   it("seller screens name Mengantar: the waybill of the store's own account comes from Mengantar, the platform path stays white-label", () => {

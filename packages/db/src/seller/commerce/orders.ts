@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNotNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
-import { enqueueOrderNotifications, verifyOrderLink } from "../../ops/jobs/notify.ts";
+import { enqueueOrderNotifications, enqueueRefundNotification, verifyOrderLink } from "../../ops/jobs/notify.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { withStore } from "../../platform/tenant.ts";
 import { auditLog, order, orderFinancials, orderLine, orderSellerRefund, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, type OrderStatus } from "../../schema.ts";
@@ -209,6 +209,7 @@ export async function recordSellerRefund(scope: SellerScope, orderId: number, ra
       .returning({ id: orderSellerRefund.id });
     const note = `Refund Rp ${idr.format(input.amountIdr)} dicatat penjual (${SELLER_REFUND_METHOD_LABEL[input.method].toLowerCase()}, ${input.refundedOn}): ${input.reason}`.slice(0, 500);
     await tx.insert(orderStatusHistory).values({ storeId: scope.storeId, orderId, fromStatus: o.status, toStatus: o.status, actorUserId: scope.userId, note });
+    await enqueueRefundNotification(tx, scope.storeId, orderId, row!.id); // T-138: the buyer's mail commits with the record
     // T-112 (ADR-0016 decision 18): refunding revokes any active digital grants on the order.
     await revokeOrderDigitalGrantsInTx(tx, scope.storeId, orderId, scope.userId, `Refund: ${input.reason}`.slice(0, 500));
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "finance.confirm_payment", action: "order.seller_refund.record", subjectKind: "order", subjectId: String(orderId), outcome: "allowed", reason: `amount:${input.amountIdr}` });

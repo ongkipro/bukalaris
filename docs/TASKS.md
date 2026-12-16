@@ -1688,7 +1688,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Mutations (11, each restored with its SHA-256 verified, the named test failing for each): M1 `sale` written for a seller-owned order (`bookSale` boundary removed) → "no ledger row for a seller_owned order …"; M2 payout request allowed (`requestPayout` refusal removed) → "payout request refused: …"; M1b/M2b database guard off for order-level and store-level rows → "the database refuses every platform money row …"; M3 buyer billed the COD fee whatever the bearer and M9 no COD fee → "fee-bearer matrix …"; M5 test orders counted → "dashboard totals …"; M6/M6b refund above the bill accepted (service, database) → "a refund is recorded on the order …"; M7 platform QRIS/VA fallback re-opened → "the platform account is never used …"; M8 `verify:ledger` invariant 9 removed → "verify:ledger passes with mixed data …". Table in the track report.
   - Checks: final `pnpm verify` (private env, `bukalaris_t107*`, port 4300, under `heavy-run --lock bukalaris-env`, log `verify-t107-final.log`): map ok (105 route files, 127 rows), lint and typecheck clean, DB **80 files / 1519 tests passed**, build ok, E2E **290 passed, 4 skipped**, exit 0; `t107.spec.ts` green at mobile-320 and desktop. `pnpm verify:ledger` on the E2E database with mixed data: OK, no violation (8 stores on their own accounts, 8 seller-owned orders outside the books). Migration proven on a populated copy of the dev database (6 stores, 64 orders; backfill moved exactly the 7 own-account attempt orders; counts unchanged; 0 unvalidated constraints; copy dropped).
   - Deviations: new migration and schema (`ledger/schema-ledger.ts`, `seller/commerce/schema-orders.ts`), registry and T-59 block, `index.ts`, `payments/contract.ts` and `payments/seller.ts` (the `COD` row is no channel), `shipping/shipping.ts` and `shipping/fulfillment.ts`, buyer pages `(checkout)/checkout/page.tsx`, `confirmation/page.tsx`, `(public-services)/o/[token]/page.tsx` (C-P9), `demo/seed-demo.ts`, docs 04 and DECISIONS, test edits in `t105`, `t106`, `t48-copy-guard` and `e2e/t105.spec.ts`.
-  - Open: seller shipping screen still labels `cod_fee_bearer` "Disimpan, belum diterapkan" (SC-22, outside the Allowed Paths); COD rate, minimum and VAT UNVERIFIED (Ceiling T-107-1); buyer e-mails do not show recorded refunds (T-138; they state the COD fee since T-137), and the buyer portal (T-58, not built) shows neither; the signed order page shows both (C-P9); buyer timeline text for own-account stores; legacy platform-held balance of a converted store stays frozen (Ceiling T-107-1).
+  - Open: seller shipping screen still labels `cod_fee_bearer` "Disimpan, belum diterapkan" (SC-22, outside the Allowed Paths); COD rate, minimum and VAT UNVERIFIED (Ceiling T-107-1); buyer e-mails state the COD fee (T-137) and each recorded refund (T-138, D-66); the buyer portal (T-58, not built) shows neither; the signed order page shows both (C-P9); buyer timeline text for own-account stores; legacy platform-held balance of a converted store stays frozen (Ceiling T-107-1).
 
 ### T-108 — Affiliate membership per store and commission as a seller obligation
 - Status: Done (2026-11-25; squash-merged to `main` as `f3ab89c` through pull request #31; CI run 45610573281 green on re-run: DB 87 files / 1606 tests, E2E 309 passed / 6 skipped, image ok; two independent reviews, every finding fixed; owner-delegated decisions D-38 A to D; track report [`docs/tracks/t108-affiliate-membership.md`](tracks/t108-affiliate-membership.md)). Local only
@@ -2418,7 +2418,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Runs: `pnpm typecheck` and `pnpm lint` exit 0; `heavy-run --lock bukalaris-vitest`, the 7 affected files (`t107-money-boundary`, `notify`, `t111-digital-kind`, `t113-bank-transfer`, `t73-mailer`, `jobs`, `rls-contract`): the first run failed the new test (the shared `buyer()` fixture gives no e-mail, so only the seller's mail was sent; every order of the test now gives one), then 83/83 (100 s), 83/83 after the mode check was removed, and 83/83 (90 s) after the review fixes.
 
 ### T-138 — A buyer mail when the seller records a refund (C-P9)
-- Status: Open (2026-12-16; split from T-137).
+- Status: Done 2026-12-16 on `task/t138-refund-mail` (D-66).
 - Primary requirement: C-P9 (T-107); ADR-0013 decision 26.
 - Finding: the order page lists the refunds the seller recorded (amount, day, method). No mail tells the buyer one was recorded.
 - Needs:
@@ -2426,3 +2426,38 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - `recordSellerRefund` enqueues the mail in its transaction;
   - the mail names the amount, the day and the method in the buyer's words, and never the seller's note or reference (as the page);
   - tests with a mutation check.
+- Outcome (D-66):
+  - **Enqueue.** `recordSellerRefund` (`seller/commerce/orders.ts`) calls `enqueueRefundNotification` (`ops/jobs/notify.ts`) in its own transaction. The job is keyed `notify:<order>:refunded:<refund>:buyer`. It is for the buyer only, and only when the order carries an e-mail.
+  - **Worker.** The worker reads the refund's amount, day and method under the same store and order, and nothing else of it. The mail's lead says, in order:
+    - "<toko> mencatat refund untuk pesanan Anda.";
+    - `Refund Rp … · <day> · <method in the buyer's words>`;
+    - the order page's sentence "Dibayar langsung oleh <toko> dan dicatat pada pesanan ini. Hubungi penjual bila belum Anda terima."
+
+    The usual order summary and the signed link follow.
+  - **Labels.** `BUYER_REFUND_METHOD_LABEL` moved from the order page into `notify.ts`, so the page and the mail share one set of words.
+  - **Migration 0039.**
+    - `order_notification.refund_id` is added.
+    - The unique key becomes `(order_id, event, recipient, to_email, refund_id)` with `NULLS NOT DISTINCT`.
+    - `refunded` joins the event check.
+    - `order_notification_refund_chk` holds that a `refunded` row names its refund and that no other row names one.
+    - There is no foreign key. This is a ceiling, recorded in D-66.
+- Tests: "C-P9 (T-138): each refund the seller records mails the buyer once, with the amount, the day and the method in the buyer's words, never the seller's note or reference" (`packages/db/test/t107-money-boundary.test.ts`). It checks, in order:
+  - two refunds on one order give two mails to the buyer;
+  - each mail carries its line in the text and the HTML, with the day written out by hand as the oracle;
+  - "Ke metode pembayaran Anda" for an AutoLaris refund, and no provider name;
+  - neither the seller's note nor the reference appears;
+  - each refund has its own notification row;
+  - re-running both jobs (a lost lease) sends nothing again;
+  - an order without a buyer e-mail enqueues no refund job;
+  - the database refuses a `refunded` row without a refund and another event's row with one (23514).
+- Mutations: Seven, each failing the T-138 test with a named assertion and then restored:
+  - NOENQ (no enqueue in `recordSellerRefund`): "one mail, to the buyer" (`[]`).
+  - ONEKEY (the job key without the refund id): the second refund's mail is missing (1 of 2).
+  - OLDUQ (migration 0039 keeps the old unique key): the second refund's mail is missing (1 of 2).
+  - NOCHK (no `order_notification_refund_chk`): a `refunded` row without a refund is `allowed`.
+  - SELLERWORDS (the seller's method labels): the line "… · Ke metode pembayaran Anda" is missing.
+  - NOTE (the worker reads the seller's note and prints it): "never the seller's note or reference".
+  - NOEMAIL (no e-mail check at enqueue): the order without an e-mail gets a refund job.
+- Migration on a populated copy of the dev database (`create database … template bukalaris`), as `bukalaris_owner`: 35 → 40 migrations applied. The 141 notification rows across 4 events are kept, `refund_id` is null on all of them, and the four constraints read as intended. A duplicate of an existing row is still refused (23505). The copy was dropped.
+- Runs: `pnpm typecheck`, `pnpm lint` and `pnpm map:check` exit 0. `heavy-run --lock bukalaris-vitest`, the 15 affected files (`t107-money-boundary`, `notify`, `privacy`, `rls-contract`, `rls`, `fulfillment`, `jobs`, `t73-mailer`, `t111-digital-kind`, `t112-digital-delivery`, `t113-bank-transfer`, `t33-erasure-replay`, `t37b-money`, `t48-copy-guard`, `t108-membership`): 225/225 (242 s). Clean build, then `e2e/t107.spec.ts` and `e2e/notify.spec.ts` on desktop (records a refund in Seller Admin and reads it on the buyer's order page with the worker running): 3 passed.
+- Independent review: a separate agent reviews this commit; its findings and their fixes are recorded with the follow-up commit.
