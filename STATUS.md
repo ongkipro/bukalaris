@@ -78,6 +78,11 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
 
     This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
 11. **Next verified action:**
+    - **Batch of 2026-12-17 (PR #81).**
+      - T-142, T-144 (D-70), T-136 (D-69), T-143, T-145 and T-146 (vite 8.3.8 for a new critical advisory that also fails `main`'s audit).
+      - Each task has its reviews and fixes.
+      - Verified on the batch branch: the full `@bukalaris/db` suite, the build, and e2e at both widths plus `host-mode` (`BUILD-LOG.md`).
+      - Merged once CI passes. The owner has not seen T-136's visuals; D-70 is an engineering decision to confirm.
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - SA-11/SA-24 affiliate account governance (T-72).
       - The CSP origin `analytics-ipv6.tiktokw.us`.
@@ -86,7 +91,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
         - the T-87 portfolio disposition.
     - **Partial.**
       - Business-path log events.
-    - **UI.** The owner asked for a visual pass on admin and public surfaces. Slices 1 (admin) and 2 (identity pages and the platform home) are merged and approved by the owner. Slice 3a (T-135, D-65): the buyer surfaces' neutral tokens pass WCAG, and the store's name leads checkout, its confirmation and the order page and their tab titles. Next: seller brand tokens on the storefront (T-136).
+    - **UI.** The owner asked for a visual pass on admin and public surfaces. Slices 1 (admin) and 2 (identity pages and the platform home) are merged and approved by the owner. Slice 3a (T-135, D-65): the buyer surfaces' neutral tokens pass WCAG, and the store's name leads checkout, its confirmation and the order page and their tab titles. Slice 3b (T-136, D-69): a store accent from the landing palette and a store logo on the storefront, while checkout keeps the neutral tokens; an independent visual review passed it, and the owner has not seen it yet.
     - **Dependencies.** Minor and patch upgrades and better-auth 1.7.30 are merged. Majors each need their own review: TypeScript 7, ESLint 10, `@types/node` 26, postgres.js 4.
     - **Owner decisions first.**
       - Q-11 retention periods and the T-45 legal basis; every purge stays off until then.

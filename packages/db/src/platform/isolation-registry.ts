@@ -56,7 +56,7 @@ const columnGrants = (byPrivileges: Record<Privileges, string[]>): Record<string
 export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // ── tenant: store policy ──────────────────────────────────────────────────────────────────
   // T-81: settings only; identity and lifecycle belong to the platform writer, not a tenant UPDATE.
-  store: { ...tenant("SELECT", "SELECT,INSERT,UPDATE", "id"), appColumns: Object.fromEntries(["description", "name", "theme", "whatsapp"].map((column) => [column, "UPDATE"])) },
+  store: { ...tenant("SELECT", "SELECT,INSERT,UPDATE", "id"), appColumns: Object.fromEntries(["accent", "description", "logo_height", "logo_version", "logo_width", "name", "theme", "whatsapp"].map((column) => [column, "UPDATE"])) },
   membership: tenant("SELECT,INSERT,UPDATE,DELETE", "SELECT,INSERT"),
   store_invitation: tenant("SELECT,INSERT,UPDATE", ""),
   product: tenant("SELECT,INSERT,UPDATE", "SELECT"),

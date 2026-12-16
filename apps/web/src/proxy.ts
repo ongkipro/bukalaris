@@ -4,6 +4,12 @@ import { DUPLICATE_COOKIES_HEADER, duplicateCookieList, HOST_STORE_HEADER, WWW_R
 import { REQUEST_ID_COOKIE, REQUEST_ID_HEADER, validRequestId } from "./lib/request-id";
 import { CSP_HEADER, contentSecurityPolicy, HSTS_HEADER, HSTS_VALUE, newNonce, NONCE_HEADER } from "./lib/security-headers";
 
+/**
+ * The image routes, which send their own sandboxing CSP (`imageResponse`, lib/media.ts): a product image and the store logo (T-136)
+ * under `/s/<slug>` (the store host's paths are tested after its rewrite), and the two Seller Admin image routes. Matched against the
+ * path the request is served at, and only when the host serves it (T-136 review finding 3): a 404 page, whatever its path, keeps the CSP.
+ */
+const IMAGE_ROUTE = /^\/s\/[a-z0-9]+(?:-[a-z0-9]+)*\/(?:media|logo)\/[0-9]{1,15}$|^\/seller\/(?:products\/[0-9]{1,15}\/media|settings\/logo)\/[0-9]{1,15}$/;
 /** T-113: the two proof-of-transfer download routes (HTTP-34, HTTP-35) set their own sandboxing CSP; anchored, case-insensitive UUID. */
 const PROOF_DOWNLOAD = /^\/(?:o\/[^/]+|seller\/orders\/[0-9]{1,15})\/proof\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[1-3]$/i;
 
@@ -42,18 +48,6 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const https = (request.headers.get("x-forwarded-proto") ?? request.nextUrl.protocol.replace(":", "")) === "https";
   const hsts = https && process.env.ENABLE_HSTS === "1";
-  // JSON API routes carry no HTML and image routes (`.../media/<id>`, storefront, host mode and
-  // seller) set their own sandboxing CSP in lib/media.ts, which a proxy header would overwrite.
-  // T-113: so do the proof-of-transfer downloads (`.../proof/<uuid>/<n>`, payments/proof-store.ts `proofResponse`).
-  // Everything else gets a fresh nonce that Next reads from the request header and applies to
-  // its inline scripts.
-  let csp: string | null = null;
-  if (!pathname.startsWith("/api/") && !/\/media\/[0-9]+$/.test(pathname) && !PROOF_DOWNLOAD.test(pathname)) {
-    const nonce = newNonce();
-    csp = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development", https });
-    headers.set(NONCE_HEADER, nonce);
-    headers.set(CSP_HEADER, csp);
-  }
   const proto = request.headers.get("x-forwarded-proto") ?? request.nextUrl.protocol.replace(":", "");
   const decision = dispatchHostPath({
     host: request.headers.get("host"),
@@ -65,6 +59,19 @@ export function proxy(request: NextRequest) {
     devOutbox: process.env.DEV_OUTBOX === "1" && process.env.NODE_ENV !== "production",
     checkoutOrigin: surfaceOriginsFromEnv(process.env).checkoutOrigin,
   });
+  // JSON API routes carry no HTML, and the image routes (`IMAGE_ROUTE`) set their own sandboxing CSP in lib/media.ts, which a proxy
+  // header would overwrite. T-113: so do the proof-of-transfer downloads (`.../proof/<uuid>/<n>`, payments/proof-store.ts `proofResponse`).
+  // Both are recognised on the path the host serves (after a store host's rewrite), so a refused or redirected path keeps the CSP.
+  // Everything else gets a fresh nonce that Next reads from the request header and applies to its inline scripts.
+  const served = decision.action === "rewrite" ? decision.pathname : decision.action === "pass" ? pathname : null;
+  const ownCsp = served !== null && (IMAGE_ROUTE.test(served) || PROOF_DOWNLOAD.test(served));
+  let csp: string | null = null;
+  if (!pathname.startsWith("/api/") && !ownCsp) {
+    const nonce = newNonce();
+    csp = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development", https });
+    headers.set(NONCE_HEADER, nonce);
+    headers.set(CSP_HEADER, csp);
+  }
   const finish = (res: NextResponse) => {
     res.headers.set(REQUEST_ID_HEADER, requestId);
     if (!decision.noCookies) {

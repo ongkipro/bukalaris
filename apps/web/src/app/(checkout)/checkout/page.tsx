@@ -10,7 +10,7 @@ import { Pixels } from "@/components/pixels/pixels";
 import { SignalEvent } from "@/components/pixels/runtime";
 import { rupiah } from "@/lib/format";
 import { signalsFor } from "@/lib/signals";
-import { checkoutCart, clientIp } from "@/lib/storefront";
+import { buyerLogo, checkoutCart, clientIp } from "@/lib/storefront";
 import { buyerCodFee, checkoutPaymentChannels, checkoutShippingOptions, checkoutSummary, codFeeLabel, db, DomainError, feeLabel, type CodFeeTerms, formatShippingQuote, searchDestinationAreas, type Area, type FeeSchedule, type PaymentChannel, type ShippingOption } from "@bukalaris/db";
 import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
@@ -45,11 +45,12 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
       </BuyerFrame>
     );
   const { scope, cartId, home } = ctx;
+  const logo = await buyerLogo(scope.storeSlug);
   const found = await checkoutSummary(db(), cartId);
   const summary = found?.storeId === scope.storeId ? found : null;
   if (!summary)
     return (
-      <BuyerFrame storeName={scope.storeName} home={home}>
+      <BuyerFrame storeName={scope.storeName} home={home} logo={logo}>
         <section className="grid gap-3 rounded-xl border bg-background p-6">
           <p>Keranjang kosong atau sudah di-checkout.</p>
           {home && (
@@ -62,7 +63,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
     );
   if (summary.store.status !== "active")
     return (
-      <BuyerFrame storeName={summary.store.name}>
+      <BuyerFrame storeName={summary.store.name} logo={logo}>
         <p role="alert" className="rounded-lg border bg-background p-6">{summary.store.name} sedang tidak menerima pesanan.</p>
       </BuyerFrame>
     );
@@ -121,7 +122,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   const pick = (id: string) => `${here}&q=${encodeURIComponent(q)}&area=${id}`;
 
   return (
-    <BuyerFrame storeName={summary.store.name} home={home}>
+    <BuyerFrame storeName={summary.store.name} home={home} logo={logo}>
     <div className="grid gap-6">
       <Pixels storeId={scope.storeId} />
       {signals && (
@@ -293,8 +294,11 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                     <span className="block text-xs text-muted-foreground">{channels.length > 0 ? "Pilih metodenya di bawah. Instruksi pembayaran tampil setelah pesanan dibuat." : (channelError ?? "Belum tersedia untuk toko ini.")}</span>
                   </span>
                 </label>
+                {/* T-145: the online methods belong to "Bayar online": hidden while COD or bank transfer is chosen, so none of them reads as chosen
+                    beside it. Pure CSS (:has); a browser without :has shows them as before, and the server ignores the channel of another method.
+                    In a Tailwind arbitrary value "_" means a space, so the value's underscore is escaped. */}
                 {channels.length > 0 && (
-                  <fieldset className="ml-3 grid gap-2 border-l-2 pl-3 group-has-[input[name=paymentMethod][value=cod]:checked]/pay:opacity-60 sm:ml-4 sm:pl-4" aria-label="Metode pembayaran online">
+                  <fieldset className="ml-3 grid gap-2 border-l-2 pl-3 group-has-[input[name=paymentMethod]:not([value=manual\_transfer]):checked]/pay:hidden sm:ml-4 sm:pl-4" aria-label="Metode pembayaran online">
                     <legend className="mb-1 text-sm text-muted-foreground">Pilih metode jika membayar online</legend>
                     {channels.map((c, i) => (
                       <label key={c.code} className={optionClass}>

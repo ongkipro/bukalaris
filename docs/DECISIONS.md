@@ -1188,7 +1188,7 @@ Why:
 - **Doc 11.** Buyer screens show the payment channel by its own name.
 
 Ceiling:
-- Seller brand tokens are not built: the logo and the colours within contrast limits that UI-1 gives the seller. The storefront still has no colour of the seller's. Landing pages already offer a curated accent palette (`lp.css`); reusing it for the storefront is T-136.
+- Seller brand tokens are not built: the logo and the colours within contrast limits that UI-1 gives the seller. The storefront still has no colour of the seller's. Landing pages already offer a curated accent palette (`lp.css`); reusing it for the storefront is T-136. Built 2026-12-17 (D-69).
 - The composition of the storefront pages (home, product, cart) is unchanged apart from these tokens.
 - The order-status page links back to no store (T-36).
 - The landing-page accent focus (`lp.css`) was not measured here.
@@ -1255,3 +1255,58 @@ Decision:
 Sources: nextjs.org/docs/app/api-reference/config/eslint; eslint.org/docs/latest/use/migrate-to-10.0.0; devblogs.microsoft.com/typescript/announcing-typescript-7-0/; the postgres.js v4.0.0 and v4.2.0 release notes and the 4.1.1 README; the npm registry's dist-tags on 2026-12-16.
 
 Revisit when: TypeScript 7.1 is the latest release, the three plugins list ESLint 10, the runtime moves past Node 24, or a task takes on the postgres.js 4 audit.
+
+## D-69 — Seller brand tokens: the landing palette as the store accent and a logo rendered like a product image; checkout keeps the neutral tokens (2026-12-17, UI-1, UI-8, UI-10, T-136, engineering decision)
+
+Decision:
+1. **One palette.** `ACCENTS` (`schema.ts`) is the landing pages' palette: `ink` (the default, the neutral look of D-65), teal, emerald, amber, rose and indigo. `store.accent` holds one of them (`store_accent_chk`), and `LP_ACCENTS` is the same list. The seller picks it in Settings, next to the theme. Each option is drawn as the store's own button in that accent with the buyer tokens, so the unsaved choice is previewed without a script.
+2. **Where it shows.** The storefront shell sets `data-store-accent` (none for `ink`). The accent restyles:
+   - the primary action (`--primary`, `--primary-foreground`) and its hover. An accent store takes its measured `--primary-hover`, because the default lighter mix (`hover:bg-primary/80`) drops the white label of every accent but amber below 4.5:1 (3.54 to 4.11:1);
+   - the focus outline (`--ring`), and the fill of radios and checkboxes;
+   - link underlines. Link text stays ink, so no accent can make a link unreadable.
+
+   Checkout, its confirmation and the order-status page never carry the attribute (UI-10): they keep the D-65 tokens.
+3. **Measured.** The accents are the landing colours (`lp.css`) in sRGB hex, in `globals.css`. `node scripts/token-contrast.mjs` measures every accent block it finds there, and the T-136 test runs it:
+   - the label on the action and on its hover colour, at 4.5:1;
+   - the fill and the focus outline on white and on `--muted`, at 3:1.
+
+   The lowest results are rose's label (4.74:1) and amber's outline on `--muted` (3.44:1). Amber is the light one: it has a dark label and a hover that lightens it.
+4. **Logo.** An upload is sniffed, bounded and rendered like a product image (SEC-8, D-54): WebP at the stored widths plus one JPEG. The upload itself is not kept, and SVG is never accepted.
+   - The files live under `<storeId>/logo-<version>-<w>`.
+   - `store.logo_version` only grows, and a removal keeps it. It is taken under the store row, so no two uploads write the same files at the same time. The lock is `FOR NO KEY UPDATE`: the store's new carts and orders, whose foreign-key checks share the row, do not wait for the file writes.
+   - When writing or recording an upload fails, its own files are removed while the row is still held. The upload that takes that version next cannot have written yet, so this cleanup never removes its files.
+   - The previous logo's files are removed after the commit, so a failed upload keeps the logo buyers see.
+   - A Settings write to the store row (the settings, a logo upload or a removal) waits at most 5 s for it, like a product save (`lockProduct`), then answers busy (`STORE_BUSY`). Every order holds the row shared while it is placed.
+5. **Serving.**
+   - `GET /s/<store>/logo/<version>` (HTTP-36) serves only the store's current version, immutable and sandboxed like a product image. A replaced or removed logo answers 404.
+   - The seller host serves no storefront path, so Seller Admin reads its own logo through `GET /seller/settings/logo/<version>` (HTTP-37, membership, no cache).
+   - The proxy leaves the CSP to these routes only on the path the host serves, after a store host's rewrite. A path shaped like one on a host that does not serve it, such as `/logo/1` on the seller host, is a 404 page with the page CSP.
+6. **Drawing.** The logo stands for the name in the storefront header and in the buyer frame (checkout, confirmation, order status), with the name as its text alternative.
+   - Size: 32 px high on a phone and 40 px from 40rem, at most 160 or 240 px wide.
+   - The footer keeps the name.
+   - The hosted checkout host (PR-16) serves no storefront, so its frame keeps the name.
+
+Ceilings:
+- The theme preview (SC-35) draws the saved accent. Only the per-option buttons in Settings show an unsaved one.
+- A logo is one image for every background. The shell is white, so a light logo on a transparent background can be faint; there is no dark variant.
+- The composition and type of the storefront are unchanged; only these tokens are new.
+- Logo URLs are numbered per store and cached as immutable. If an address (a slug, or later a custom domain) ever passes to another store, a browser or a cache can still hold the earlier store's logo under the same URL. Revisit with T-15 (custom domains): a version from one global sequence.
+
+Revisit when: a seller asks for a colour outside the palette (it must pass the same pairs), the storefront gets a dark theme, or a logo is needed in mails or feeds.
+
+## D-70 — The courier's answer to a blocked booking attempt settles the block (2026-12-17, ADR-0006 decision 7, ADR-0013 decision 30, T-144 review, engineering decision)
+
+Context: when a worker's lease runs out during a provider call, a second worker blocks the shipment, because the courier may hold an order. On the store's own account the block is `unknown` (ADR-0013 decision 30); on a platform account it is `failed` with "ask Bukalaris first" (T-39). The first worker can still be inside that call and receive the courier's answer.
+
+Decision:
+1. **A definite answer of the same attempt settles the block.**
+   - A courier order is recorded as any booking is: the parcel is booked or unpaid, and the order ships with its resi.
+   - A refusal that proves no order was made (a 4xx other than 409/429, or 409/429 after the last retry) makes the shipment `failed` with the reason, and on a platform account the reserved debit comes back.
+   - This also holds when the seller released the block in the meantime. The courier's answer is what the seller's check would have found, and ADR-0006 decision 7 keeps a returned order instead of booking a second one.
+2. **An answer that proves nothing leaves the block for a person**, as decision 30 says: a 409/429 that would be retried, a timeout, a dropped connection, a 5xx, an unreadable success.
+3. **An answer for a replaced attempt is never written.** Once the seller has booked again, that new attempt has its own answer.
+4. **One worker per attempt calls the courier.** The move to `booking` is a compare-and-set on `queued` and the attempt. Every other write of the booking job is conditional on the status and attempt it was decided from (`setShipmentIf`), so a worker that took over after a lost lease never writes over the first worker's progress.
+
+Ceiling: a courier order answered for an attempt the seller already replaced is not recorded. On the store's own account the scan finds it as a foreign parcel (T-115); on a platform account Bukalaris finds it in its courier account.
+
+Revisit when: the courier offers a lookup by idempotency key, which would let any worker settle an unknown outcome by itself.

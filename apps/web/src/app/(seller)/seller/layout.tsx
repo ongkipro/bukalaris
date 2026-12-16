@@ -1,4 +1,5 @@
 import { CsrfField, CsrfProvider } from "@/lib/auth-csrf-form";
+import { storefrontUrl } from "@/lib/storefront";
 import { portalCsrfToken } from "@/lib/auth-csrf";
 import { AdminShell, ShellNotice } from "@/components/admin-shell";
 import type { ConsoleNavGroup } from "@/components/console-nav";
@@ -71,7 +72,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
             <span className="min-w-0 truncate font-medium">
               {ctx.scope.storeName} · {roleLabel[ctx.scope.role]}
             </span>
-            <a href={`/s/${ctx.scope.storeSlug}`} className="inline-flex min-h-6 shrink-0 items-center text-sm underline underline-offset-4">Lihat toko</a>
+            <a href={storefrontUrl(ctx.scope.storeSlug)} className="inline-flex min-h-6 shrink-0 items-center text-sm underline underline-offset-4">Lihat toko</a>
             {ctx.stores.length > 1 && (
               <form action={switchStore} className="flex items-center gap-1.5">
         <CsrfField />

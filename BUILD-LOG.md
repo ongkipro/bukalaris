@@ -2587,3 +2587,187 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Full `@bukalaris/db` suite.** 103 files, 1867/1867 (1620 s).
 - **Build and e2e, desktop.** `pnpm build` exit 0. The specs `t107`, `notify`, `t52`, `t49`, `privacy`, `t45`, `ui-shell`, `ui-public` and `t25-images`: 36 passed (1.9 min). The worker's "database does not exist" lines come from it starting before the e2e database exists.
 - **Rendered evidence.** The T-107 spec renders the seller refund form's mail note for an order whose buyer left an e-mail, and no note for the test order. The builder looked at the screenshot; there is no independent visual verdict.
+
+## T-142: booking writes after a redaction keep no courier text (SEC-19, T-141 review finding 3; task/t142-booking-redaction, 2026-12-17)
+
+- **Finding (pre-existing).** The booking job stored the provider's status as returned, and its error text, without taking the order or checking for a redaction. `applyTracking` does both. A redaction with an override that landed while a booking was in flight could therefore be followed by courier text, and later redactions skip the order.
+- **Code (`shipping/fulfillment.ts`).**
+  - `bookingGuard` takes the order `FOR SHARE` and reads whether the order is redacted.
+  - `recordBooking` uses it and keeps only a status code on a redacted order.
+  - `setBookingError` writes the three error outcomes after the provider call under the same guard, with `[dihapus]` on a redacted order.
+- **Docs.** The T-142 entry, and the docs/13 shipment-text row.
+- **Tests.** Three races in `fulfillment.test.ts`: a redaction during the courier call (on the success path and the error path), and a courier answer while a redaction holds the order.
+- **Mutations.** Three, each failing named T-142 tests:
+  - NOSCRUBSTATUS: no scrub of the status;
+  - NOSCRUBERROR: no scrub of the error;
+  - NOLOCK: no share lock.
+- **Runs.**
+`pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 135/135 (156 s); the three T-142 tests three times in a row: 3/3 each.
+
+## T-142 review follow-up: one error write, the tracking read's order lock, no courier text in the job (task/t142-booking-redaction, 2026-12-17)
+
+- Independent review of the T-142 commit (a separate agent): APPROVE WITH NOTES; four findings fixed, two older problems recorded (T-144; the upper-case status rule).
+- `shipping/fulfillment.ts`:
+  - one `setBookingError` call in the booking job's catch block;
+  - `applyTracking` takes the order `FOR UPDATE`;
+  - a retried 409/429 rethrows the HTTP status only.
+- Tests in `test/fulfillment.test.ts`:
+  - the T-142 cases are now parametrized: three answers and two errors;
+  - two deadlock tests: a booking error against a tracking read, and two tracking reads;
+  - the 409 test asserts the new job error.
+- `test/privacy.test.ts`: the hand-made tracking read takes the order `FOR UPDATE`.
+- Docs: the T-142 entry (review follow-up), the new T-144, and the docs/13 "Shipment tracking text" row.
+- Runs:
+    - `pnpm typecheck` exit 0.
+    - `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking, a tracking read or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 140/140 in 188.4 s.
+    - The T-142 tests, the two deadlock tests and the 409 retry test, three times in a row: 9/9 each.
+
+## T-144: a booking write keeps a shipment that moved on (task/t142-booking-redaction, 2026-12-17)
+
+- **Code.** `bookingWrite` (`shipping/fulfillment.ts`) locks the order and then the shipment, and writes only while the shipment is where this attempt left it. The error write, the paid write with its read-back job, and `recordBooking` all go through it. A skipped write ends the job without its follow-ups.
+- **Tests.** The T-142 review test also asserts the booked shipment. Four new tests: the pay paid or busy after a tracking read found the resi, the answer after a second worker blocked the shipment, and the error for a replaced attempt.
+- **Mutations.**
+  - NOGUARD (no state or attempt check): all six fail.
+    - The T-142 review test: the 422 error was written over the read's booked parcel.
+    - Both pay tests: the paid answer put the booked parcel back to `awaiting_balance`, and the 409 answer deferred the job for a retry.
+    - The second-worker test: the late resi overwrote the block.
+    - The replaced-attempt test: the old error was written.
+  - NOATTEMPT (the state check only): "an error answered for an attempt that was replaced …" fails, because the old attempt's error was written over the next attempt's queue.
+  - NOSKIPRETURN (the follow-ups run after a skipped write): "a pay answered (busy) …" fails, because the job was deferred for a retry instead of ending.
+  - RECORDUNGUARDED (`recordBooking` writes unguarded): "a booking answered after a second worker blocked the shipment …" fails, because the late resi overwrote the block.
+  - PAIDUNGUARDED (the paid write unguarded): "a pay answered (paid) …" fails, because the booked parcel went back to `awaiting_balance`.
+- **Runs.**
+  - `tsc --noEmit` in `packages/db` exit 0.
+  - `heavy-run --lock bukalaris-vitest`:
+    - the nine files that drive a booking or a tracking read (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 144/144 in 177.4 s;
+    - the T-144 tests and the two T-142 review lock tests, first and then three times in a row: 6/6 each.
+
+
+## T-144 review follow-up: the booking claim, a definite answer settles a block, guarded writes before the call (task/t142-booking-redaction, 2026-12-17, D-70)
+
+- **Review.** A separate agent: CHANGES REQUESTED. Two Medium findings, both reproduced against the T-144 commit (994a23c after the batch rebase), two Low findings and three nits; the findings, fixes, tests and mutations are listed on T-144.
+- **Code (`shipping/fulfillment.ts`).**
+  - The move to `booking` is a claim: a compare-and-set on `queued` and the attempt (`setShipmentIf`). A worker that loses it stops before the provider call.
+  - The lost-lease branch and the six writes before the call use the same compare-and-set.
+  - `bookingWrite` lets a definite answer of the same attempt replace a block (`unknown` or `failed`). A definite answer is a courier order, or a refusal that proves none was made. A retry or an uncertain answer leaves the block.
+- **Docs.** D-70; the T-144 entry corrected: five of six NOGUARD tests, the reservation sentence, and the unconditional move to `booking`.
+- **Runs.**
+  - `pnpm typecheck` exit 0.
+  - `heavy-run --lock bukalaris-vitest`:
+    - the T-144 and T-142 review finding 2 tests: 12/12, then three times in a row: 12/12 each;
+    - the nine files that drive a booking, a tracking read or a redaction: 150/150 in 223.1 s;
+    - six mutations (NOCLAIM, PRECALLUNCONDITIONAL, LOSTLEASEUNCONDITIONAL, NOBLOCKREPLACE, ANYBLOCKREPLACE, UNCERTAINDEFINITE), each failing named tests, then restored.
+  - Two earlier runs failed on test setup: no debit was reserved at the fake re-quote, and the finding 4 test's booked row lacked `paid`. Both were fixed in the tests.
+
+## T-136: seller brand tokens: a measured accent from the landing palette and a store logo (UI-1, D-69; task/t136-store-brand, 2026-12-17)
+
+- **Code.**
+  - `ACCENTS` and the store columns, migration 0041.
+  - The settings and logo services (`storefront/content.ts`).
+  - Logo keys in `media-variants.ts` and `lib/media.ts`.
+  - Two logo routes: HTTP-36, public, and HTTP-37, Seller Admin.
+  - The proxy's anchored `IMAGE_ROUTE`.
+  - The shell, the preview and the buyer frame draw the logo.
+  - The accent tokens in `globals.css`.
+  - Five pairs per accent in `scripts/token-contrast.mjs`.
+- **Docs.**
+  - D-69.
+  - The T-136 entry, and the new T-143 (storefront paths on the seller host).
+  - The UI-8 status.
+  - The ARCH-5 rows SC-10, HTTP-36 and HTTP-37.
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint` exit 0; `node scripts/token-contrast.mjs` exit 0 (25 accent pairs pass; lowest: rose label 4.74:1, amber outline on `--muted` 3.44:1); `pnpm map:check` ok.
+  - `heavy-run --lock bukalaris-vitest`:
+    - `t136-store-brand`, `content`, `landing`, `t25-media-variants`, `rls-contract`, `rls` and `demo`: 7 files, 104/104 in 150.9 s;
+    - the race test, three times in a row: 1/1 each.
+  - `heavy-run --lock bukalaris-env`, after `pnpm build` (exit 0), at 320 and 1440 px:
+    - First run: `t10-theme-preview`, `content`, `ui`, `ui-shell`, `ui-public`, `t25-images`, `security-headers`, `landing`, `t116` and `theme-mobile`: 69 passed, 1 skipped. The new spec failed at both widths because of its own seed: the product had no slug, so the spec opened a wrong URL. Fixed in the spec.
+    - After the anchored `IMAGE_ROUTE` and a rebuild: `t136-brand`, `t25-images` and `security-headers` 13 passed, 1 skipped. In the `host-mode` project, `host-mode-t136-logo` and `host-mode` passed 17/17.
+    - After the visual review fixes and a rebuild: `t136-brand` and `t10-theme-preview` 8/8; `host-mode-t136-logo` 1/1.
+  - Rendered evidence: settings, storefront home, product page, checkout, and checkout past the destination step, at 320 and 1440 px (`docs/evidence/m1/*-t136-*.png`, not committed). Viewed by the builder and reviewed independently:
+    - first verdict REVISE: "(bawaan)" overran its card at 320 px; the sample buttons read "Checkout" next to "checkout stays neutral"; "kepala toko" reads as "store manager"; the checkout captures showed no choices; the link underline had no assertion;
+    - all five fixed: the row wraps, the samples read "Beli", the help text says "bagian atas toko", a checkout capture past the destination step asserts ink radios, and the spec asserts the teal underline;
+    - re-check after the fixes: PASS (the same independent reviewer, 2026-12-17). Its one optional note, top-aligned option content when a neighbour's label wraps, was applied (`content-start`). It also noted an older checkout issue: with COD chosen, the disabled online method keeps a checked radio and a dark border (T-145).
+  - Migration 0041 on a populated copy of the dev database (`create database bukalaris_t136_pop template bukalaris`), 2026-12-17:
+    - 35 → 42 migrations (0035 to 0041 applied), migrate exit 0;
+    - the 6 stores got accent `ink`, version 0 and no logo size;
+    - both checks validated; the app role's store UPDATE grants are exactly `accent`, `description`, `logo_height`, `logo_version`, `logo_width`, `name`, `theme` and `whatsapp`;
+    - in a rolled-back transaction, 4 of 4 bad rows were refused (unknown accent, one size without the other, a zero width, a negative version) and a valid accent and logo were saved;
+    - the copy was dropped.
+
+## T-143: Seller Admin reaches the store by its public address (task/t136-store-brand, 2026-12-17)
+
+- **Code.**
+  - `storefrontUrl` (`lib/storefront.ts`, over `storeLinks`) is now used by every Seller Admin and Owner console link to a store's public page: "Lihat toko", the Settings address, the collection, page and landing-page lists and editors, the landing-page preview and the Owner console store page.
+  - The theme preview draws product images through HTTP-14 (`imageBase` on `HomeView` and `ProductGrid`).
+  - HTTP-14 now follows the store switch: one reader, `storePreference`, serves the pages, HTTP-14 and HTTP-37.
+- **Tests.** `e2e/host-mode-t143-seller-links.spec.ts`, three tests on split hosts.
+- **Runs.**
+  - `pnpm lint`, `pnpm typecheck` exit 0; `pnpm map:check` ok.
+  - `heavy-run --lock bukalaris-env`:
+    - Red run first: the new spec against the T-136 build, which has no T-143 code. All three tests failed, each at its own assertion:
+      - "Lihat toko" was `/s/<slug>`;
+      - the preview image came from `/s/<slug>/media/1`;
+      - after the store switch the image route answered 404.
+    - Then `pnpm build` (exit 0). At 320 and 1440 px, 106 passed (13.4 min): `t136-brand`, `t10-theme-preview`, `content`, `landing`, `t3-pages`, `t25-images`, `capabilities`, `t116`, `t52`, `t63`, `ui`, `ui-shell`, `t37` and `t50`.
+    - The whole `host-mode` project, `host-mode-t143-seller-links` included: 54 passed (1.5 min).
+  - Rendered: the Settings address at 320 and 1440 px (`*-t136-seller-settings.png`, not committed). The full address wraps inside the header at 320 px; viewed by the builder.
+- **Open.** The Storefront API's `canonical_path` stays the path-mode path; it is an API contract question, recorded on T-143.
+
+
+## T-136 review follow-up: failed-upload cleanup under the store lock, a bounded non-key lock, CSP after host dispatch (task/t136-store-brand, 2026-12-17)
+
+- **Review.** A separate agent: APPROVE WITH NOTES, four Low findings and five nits; the findings, fixes, tests and mutations are listed on T-136.
+- **Code.**
+  - `setStoreLogo` takes `discard` and removes a failed upload's files inside its transaction. Both logo services take the store row FOR NO KEY UPDATE.
+  - Every Settings write to the store row waits at most 5 s (`lockProduct`, `STORE_BUSY`). The upload action keeps no cleanup of its own.
+  - The proxy dispatches the host first and leaves the CSP to an image or proof route only on the path the host serves. `IMAGE_ROUTE` has no optional prefix.
+  - `scripts/token-contrast.mjs` reads the accents from `globals.css`. The product card title's hover underline takes the accent.
+- **Docs.** D-69: the lock, the cleanup, the bounded wait, the proxy rule and the per-store logo number ceiling; the hover wording; STATUS.md.
+- **Runs.**
+  - `pnpm lint`, `pnpm typecheck` exit 0; `pnpm map:check` ok; the contrast script exit 0.
+  - `heavy-run --lock bukalaris-vitest`:
+    - `t136-store-brand` 8/8, and three times in a row 8/8 each;
+    - with `content`, `rls`, `rls-contract` and `catalog`: 95/95 in 113.1 s;
+    - six mutations, each failing named tests, then restored.
+  - `heavy-run --lock bukalaris-env`:
+    - The red run against the old build failed at the new CSP check (an image-shaped 404 on the seller host had no CSP).
+    - After `pnpm build` (exit 0): at 320 and 1440 px, 39 passed and 1 skipped. The `host-mode` project: 54 passed and 1 failed, the route announcer matching the new alert check. After the locator fix, `host-mode-t136-logo` passed 2/2 three times in a row.
+
+## T-145 checkpoint: checkout shows the online methods only under "Bayar online" (task/t136-store-brand, 2026-12-17, in progress)
+
+- **Code.** `(checkout)/checkout/page.tsx`: the online methods' fieldset is hidden (`group-has-[…]/pay:hidden`, pure CSS) while COD or bank transfer is chosen.
+- **Tests.** `t49.spec.ts` checks that the group is hidden under COD, shown with its first method under "Bayar online", and hidden again under COD. `t106.spec.ts` chooses "Bayar online" before it reads the list.
+- **Runs.**
+  - The red run against the build without T-145 failed at the new hidden check.
+  - After `pnpm build`, the eight checkout and order specs at 320, 480 and 1440 px: 40 passed, 2 failed (that check at 320 and 1440 px). `host-mode-two-root`: 12 passed.
+- **Gotcha.** In a Tailwind arbitrary value `_` is a space: `[value=manual_transfer]` compiled to an invalid selector, and the minifier emptied it to `:has(:is())`. The value's underscore is now escaped (`manual\_transfer`); a probe with the app's Tailwind 4.3.5 compiler shows the right selector.
+- **Open.** The rebuild and rerun after the escape fix, the rendered checkout choices, and an independent visual verdict.
+
+## T-145 done: the escaped class holds on the batch branch (task/batch-2026-12-17, 2026-12-17)
+
+- **Runs.**
+  - `pnpm build` exit 0; the built stylesheet carries the `:not([value=manual_transfer])` selector.
+  - `t49`, `t106`, `t136-brand`, `checkout2`, `purchase`, `t37`, `orders` and `fulfillment` at 320, 480 and 1440 px: 42 passed (7.3 min).
+  - `host-mode-two-root`: 12 passed.
+- **Visual.** Renders of the payment step with COD and with "Bayar online" chosen, at 320 and 1440 px. A separate agent's verdict: PASS, with no REVISE item.
+
+## T-146: vite 8.3.8 for GHSA-p4f5-76q4-ffq7 (task/batch-2026-12-17, 2026-12-17)
+
+- **Finding.** CI's production audit failed on PR #81 (run 49887723153) with a critical vite advisory published 2026-12-16: a network-exposed dev server permits remote code execution, `>=8.3.0 <8.3.7`. The path is `better-auth > vitest > vite`; `main` fails the same step.
+- **Change.** The T-96 override `vite` goes from 8.3.5 to 8.3.8; the lockfile moves vite and its `rolldown` (1.2.19) only.
+- **Runs.** `pnpm audit --prod --audit-level high` exit 0, with two moderate advisories left (esbuild, semver). Three database-free vitest files on vite 8.3.8: 55/55.
+
+## Batch of 2026-12-17 verification (task/batch-2026-12-17, 2026-12-17)
+
+- **Branch.**
+  - The T-142/T-144 commits were replayed onto `9f43c68`, main's squash commit of batch 4. The only extra line is batch 4's verification record, a docs-only conflict in this log.
+  - The T-136, T-143 and T-145 commits were replayed on top of them, with docs-only conflicts in this log, `docs/TASKS.md` and `docs/DECISIONS.md` (task and decision order kept).
+  - Authors and dates are kept, and there are no co-author lines.
+- **Checks on the combined tree (`723ac6c`).** `pnpm typecheck`, `lint`, `map:check`, `ops:check` and `migrations:check`: exit 0.
+- **Full `@bukalaris/db` suite (`723ac6c`).** 104 files, 1893/1893 (1630 s).
+- **T-146 (`9abbb13`).** `pnpm audit --prod --audit-level high` exit 0, with vite 8.3.8 installed.
+- **Build and e2e (`9abbb13`).** `pnpm build` exit 0.
+  - At 320 and 1440 px (and 480 px for `purchase`): 175 passed and 1 skipped (16.6 min). The specs are every one a task of the batch touches: `t136-brand`, `t25-images`, `security-headers`, `t113`, `t10-theme-preview`, `ui-public`, `content`, `landing`, `t3-pages`, `capabilities`, `t116`, `t52`, `t63`, `ui`, `ui-shell`, `t37`, `t50`, `t49`, `t106`, `checkout2`, `purchase`, `orders`, `fulfillment`, `privacy`, `notify` and `t45`.
+  - The whole `host-mode` project: 55 passed (1.5 min).
+- **CI.** The first run failed at the production audit on a vite advisory published the day before (T-146). The run on this record's commit is the merge gate.

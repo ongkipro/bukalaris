@@ -101,6 +101,50 @@
   --sidebar-ring: #a1a1a1;
 }
 
+/* T-136 (UI-1, D-69): the store's accent, set by the storefront shell and the seller's previews with `data-store-accent` (the
+   neutral `ink` sets none). The landing pages' palette (lp.css) in sRGB hex, so `node scripts/token-contrast.mjs` measures every
+   pair: the action label on the action and on its hover colour (4.5:1), and the focus outline on white and on --muted (3:1).
+   Amber is the light one: a dark label, and a hover that lightens it. Checkout and the order-status page never carry the attribute (UI-10). */
+[data-store-accent="teal"] {
+  --primary: #007980;
+  --primary-foreground: #ffffff;
+  --primary-hover: #00676d;
+  --ring: #007980;
+}
+[data-store-accent="emerald"] {
+  --primary: #007f43;
+  --primary-foreground: #ffffff;
+  --primary-hover: #006c39;
+  --ring: #007f43;
+}
+[data-store-accent="amber"] {
+  --primary: #be7200;
+  --primary-foreground: #0a0a0a;
+  --primary-hover: #c4801a;
+  --ring: #be7200;
+}
+[data-store-accent="rose"] {
+  --primary: #d13760;
+  --primary-foreground: #ffffff;
+  --primary-hover: #b22f52;
+  --ring: #d13760;
+}
+[data-store-accent="indigo"] {
+  --primary: #4b53c2;
+  --primary-foreground: #ffffff;
+  --primary-hover: #4047a5;
+  --ring: #4b53c2;
+}
+/* The default button's hover (`hover:bg-primary/80`) lightens the action colour: fine for ink, but below 4.5:1 for the white label
+   of every accent but amber, so an accent store's buttons take its measured hover colour. Link text stays ink; only the underline
+   takes the accent. */
+[data-store-accent] .hover\:bg-primary\/80:hover {
+  background-color: var(--primary-hover);
+}
+[data-store-accent] a {
+  text-decoration-color: var(--primary);
+}
+
 .dark {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);

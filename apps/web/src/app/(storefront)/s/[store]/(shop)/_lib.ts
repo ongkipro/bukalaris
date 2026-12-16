@@ -18,6 +18,9 @@ export const storeShell = cache(async (slug: string) => {
   return { scope, base, profile, collections, pages, promo };
 });
 
+/** T-136 (D-69): the shell's `data-store-accent`; the neutral `ink` sets none, so its tokens stay exactly the buyer tokens of D-65. */
+export const storeAccentAttr = (accent: string) => (accent === "ink" ? undefined : accent);
+
 /** wa.me deep link for a normalized Indonesian number (62…). */
 export const waLink = (number: string, storeName: string) =>
   `https://wa.me/${number}?text=${encodeURIComponent(`Halo ${storeName}, saya mau tanya produk.`)}`;

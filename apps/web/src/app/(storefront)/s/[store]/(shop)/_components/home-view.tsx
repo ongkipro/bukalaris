@@ -5,8 +5,9 @@ import { EmptyState, GridNotice, GridPager, ProductGrid } from "./product-grid";
 import { SearchForm } from "./search-form";
 
 /** SF-01 body: description, search, collections and one grid page. Shared by the home page and the seller theme preview (D-56). */
-export function HomeView({ base, description, collections, page, covers }: {
+export function HomeView({ base, description, collections, page, covers, imageBase }: {
   base: string;
+  imageBase?: (productId: number) => string;
   description: string;
   collections: { id: number; slug: string; title: string }[];
   page: Awaited<ReturnType<typeof homeGrid>>;
@@ -43,7 +44,7 @@ export function HomeView({ base, description, collections, page, covers }: {
         {page.products.length === 0 ? (
           <EmptyState title="Belum ada produk yang dijual." hint="Toko ini sedang menyiapkan katalognya." />
         ) : (
-          <ProductGrid base={base} products={page.products} covers={covers} />
+          <ProductGrid base={base} products={page.products} covers={covers} imageBase={imageBase} />
         )}
         <GridPager first={page.cursor ? home : undefined} next={page.nextCursor ? gridHref(home, "default", page.nextCursor) : undefined} />
       </section>

@@ -1,4 +1,5 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { storefrontUrl } from "@/lib/storefront";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
@@ -18,7 +19,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
   const c = Number.isSafeInteger(collectionId) ? await getCollection(scope, collectionId) : null;
   if (!c) notFound();
   const products = await listProducts(scope);
-  const url = `/s/${scope.storeSlug}/collections/${c.slug}`;
+  const url = storefrontUrl(scope.storeSlug, `/collections/${c.slug}`);
   return (
     <section className="grid max-w-3xl gap-6">
       <PageHeader
@@ -28,7 +29,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
         description={
           <>
             ID koleksi <span className="font-mono" data-testid="collection-id">{c.id}</span> ·{" "}
-            {c.status === "published" ? <a href={url} className="underline underline-offset-4">{url}</a> : <span>{url} (draf, belum tampil)</span>}
+            {c.status === "published" ? <a href={url} className="break-words underline underline-offset-4">{url}</a> : <span className="break-words">{url} (draf, belum tampil)</span>}
           </>
         }
       />

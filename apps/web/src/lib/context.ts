@@ -21,12 +21,14 @@ const currentSession = cache(async () => {
 export const currentUser = cache(async () => (await currentSession())?.user ?? null);
 const currentSessionId = cache(async () => (await currentSession())?.session.id ?? null);
 
+/** The store the seller switched to: only a preference, which `sellerContext` honours for a member of that active store. */
+export const storePreference = async () => Number((await cookies()).get(STORE_COOKIE)?.value) || undefined;
+
 /** Seller context from the session; the store cookie is only a membership-checked preference. */
 export const seller = cache(async () => {
   const u = await currentUser();
   if (!u) redirect("/login?next=/seller");
-  const pref = Number((await cookies()).get(STORE_COOKIE)?.value) || undefined;
-  const ctx = await sellerContext(db(), u.id, pref);
+  const ctx = await sellerContext(db(), u.id, await storePreference());
   // The money step-up binds to the server-side session of THIS request (T-37 review P3-8), never to a form value.
   const sid = await currentSessionId();
   return { user: u, ctx: ctx.ok && sid ? { ...ctx, scope: bindSession(ctx.scope, sid) } : ctx };

@@ -1,4 +1,6 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { storefrontUrl } from "@/lib/storefront";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { SubmitButton } from "@/components/submit-button";
@@ -6,10 +8,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { sellerScope } from "@/lib/context";
+import { LOGO_CLASS, logoImage } from "@/lib/media";
 import { themeLabel } from "@/lib/status";
-import { getStoreSettings, sellerTermsStatus } from "@bukalaris/db";
+import { ACCENTS, getStoreSettings, sellerTermsStatus } from "@bukalaris/db";
 import Link from "next/link";
-import { updateSettingsAction } from "./actions";
+import { accentLabel } from "../landing-pages/labels";
+import { removeLogoAction, updateSettingsAction, uploadLogoAction } from "./actions";
 
 export const metadata = { title: "Pengaturan toko — Bukalaris" };
 
@@ -29,7 +33,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/seller/
         title="Pengaturan toko"
         description={
           <>
-            Alamat toko: <a href={`/s/${s.slug}`} className="font-mono underline underline-offset-4">/s/{s.slug}</a>. {owner ? "Perubahan langsung tampil di toko." : "Hanya pemilik toko yang dapat mengubah pengaturan."}
+            Alamat toko: <a href={storefrontUrl(s.slug)} className="font-mono break-words underline underline-offset-4">{storefrontUrl(s.slug)}</a>. {owner ? "Perubahan langsung tampil di toko." : "Hanya pemilik toko yang dapat mengubah pengaturan."}
           </>
         }
       />
@@ -59,6 +63,30 @@ export default async function SettingsPage({ searchParams }: PageProps<"/seller/
             <Label htmlFor="whatsapp">Nomor WhatsApp (opsional)</Label>
             <Input id="whatsapp" name="whatsapp" type="tel" inputMode="tel" placeholder="0812xxxxxxxx" defaultValue={s.whatsapp ?? ""} aria-describedby="whatsapp-help" />
             <p id="whatsapp-help" className="text-xs text-muted-foreground">Pembeli dapat tombol “Tanya via WhatsApp” di toko. Nomor Indonesia saja.</p>
+          </div>
+        </fieldset>
+        <fieldset disabled={!owner} className="grid gap-3" aria-describedby="accent-help">
+          <legend className="mb-1 text-sm font-medium">Warna aksen toko</legend>
+          <p id="accent-help" className="-mt-1 text-xs text-muted-foreground">
+            Untuk tombol utama, garis bawah tautan dan tanda fokus di toko. Setiap warna sudah diukur agar tetap terbaca. Halaman checkout tetap netral.
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {ACCENTS.map((a) => (
+              <label
+                key={a}
+                className="grid cursor-pointer content-start gap-2 rounded-lg border p-3 has-checked:border-foreground has-checked:bg-muted/40 has-disabled:cursor-not-allowed has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+              >
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+                  <input type="radio" name="accent" value={a} defaultChecked={s.accent === a} className="accent-foreground" />
+                  {accentLabel[a]}
+                  {a === "ink" && <span className="font-normal text-muted-foreground">(bawaan)</span>}
+                </span>
+                {/* The store's own button in this accent, drawn with the buyer tokens (not the admin palette) like the theme preview (D-56). */}
+                <span aria-hidden data-store-accent={a === "ink" ? undefined : a} className="storefront-tokens flex rounded-md border bg-background p-2">
+                  <span className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground">Beli</span>
+                </span>
+              </label>
+            ))}
           </div>
         </fieldset>
         <fieldset disabled={!owner} className="grid gap-3">
@@ -94,6 +122,37 @@ export default async function SettingsPage({ searchParams }: PageProps<"/seller/
           </div>
         )}
       </form>
+      <section id="logo" aria-labelledby="settings-logo-heading" className="grid gap-3 rounded-lg border p-4" data-testid="settings-logo">
+        <h2 id="settings-logo-heading" className="font-medium">Logo toko</h2>
+        {s.logo ? (
+          <div className="storefront-tokens flex min-h-16 items-center rounded-md border bg-background px-4 py-3">
+            {/* eslint-disable-next-line @next/next/no-img-element -- widths are rendered at upload (D-54); the optimizer is off */}
+            <img {...logoImage("/seller/settings", s.logo)} alt={`Logo ${s.name}`} className={LOGO_CLASS} data-testid="settings-logo-image" />
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Belum ada logo. Bagian atas toko, checkout dan halaman status pesanan menampilkan nama toko.</p>
+        )}
+        {owner && (
+          <form action={uploadLogoAction} className="grid gap-2">
+            <CsrfField />
+            <Label htmlFor="logo-file">Pilih berkas logo</Label>
+            <Input id="logo-file" name="logo" type="file" required accept="image/png,image/jpeg,image/webp" aria-describedby="logo-help" />
+            <p id="logo-help" className="text-xs text-muted-foreground">
+              PNG, JPG atau WebP, maksimal 5 MB. Tampil setinggi 32 sampai 40 px di bagian atas toko, checkout dan halaman status pesanan, dengan nama toko sebagai teks
+              alternatifnya. Logo berlatar transparan atau putih paling rapi.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <SubmitButton pendingText="Mengunggah…">{s.logo ? "Ganti logo" : "Unggah logo"}</SubmitButton>
+            </div>
+          </form>
+        )}
+        {owner && s.logo && (
+          <form action={removeLogoAction}>
+            <CsrfField />
+            <ConfirmSubmit variant="outline" message="Hapus logo toko? Toko kembali menampilkan nama toko.">Hapus logo</ConfirmSubmit>
+          </form>
+        )}
+      </section>
       <section aria-labelledby="settings-terms-heading" className="grid gap-1.5 rounded-lg border p-4 text-sm" data-testid="settings-terms-notice">
         <h2 id="settings-terms-heading" className="font-medium">Syarat penjual (versi {terms.current.version}{terms.current.isDraft ? " · draf" : ""})</h2>
         <p className="text-muted-foreground">

@@ -124,6 +124,16 @@ test("checkout offers the provider's channels with their fee, and a virtual acco
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);
   const group = page.getByRole("group", { name: "Metode pembayaran online" });
+  const online = page.locator('input[name="paymentMethod"][value="manual_transfer"]');
+  // T-145: COD is chosen first, so no online method shows (none can read as chosen beside it); "Bayar online" opens the list, COD closes it.
+  await expect(page.locator('input[name="paymentMethod"][value="cod"]')).toBeChecked();
+  await expect(group).toBeHidden();
+  await online.check();
+  await expect(group).toBeVisible();
+  await expect(group.getByRole("radio").first()).toBeChecked();
+  await page.locator('input[name="paymentMethod"][value="cod"]').check();
+  await expect(group).toBeHidden();
+  await online.check();
   await expect(group.getByRole("radio")).toHaveCount(4); // exactly the fake provider's list: VABCA, QRIS, VABNI, OVO
   await expect(group.getByText("Biaya layanan Rp6.500")).toBeVisible();
   await expect(group.getByText(/Biaya layanan 0,7% dari nilai belanja/)).toBeVisible();
@@ -131,7 +141,6 @@ test("checkout offers the provider's channels with their fee, and a virtual acco
   await page.getByLabel("Nama").fill("Budi Santoso");
   await page.getByLabel("Nomor HP").fill(testPhone());
   await page.getByLabel("Alamat lengkap").fill("Jl. Merdeka No. 1, Bandung 40111");
-  await page.locator('input[name="paymentMethod"][value="manual_transfer"]').check();
   await page.locator('input[name="paymentChannel"][value="VABCA"]').check();
   await page.getByRole("button", { name: "Buat pesanan" }).click();
   await expect(page.getByRole("heading", { name: "Pesanan diterima" })).toBeVisible();

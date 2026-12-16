@@ -1,4 +1,5 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { storefrontUrl } from "@/lib/storefront";
 import "@/app/(storefront)/s/[store]/lp/lp.css";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Notice } from "@/components/notice";
@@ -30,7 +31,7 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
   const p = Number.isSafeInteger(pageId) ? await getLandingPage(scope, pageId) : null;
   if (!p) notFound();
   const [media, products] = await Promise.all([listStoreMedia(scope), listOrderableProducts(scope)]);
-  const url = `/s/${scope.storeSlug}/lp/${p.slug}`;
+  const url = storefrontUrl(scope.storeSlug, `/lp/${p.slug}`);
   const live = p.status === "published";
   const upToDate = live && p.publishedRevisionId === p.draftRevisionId;
   const ctx = { pageId: p.id, expectedRevisionId: p.draft.id, media, products };
@@ -45,7 +46,7 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
         badge={<StatusBadge label={publishStatusLabel[p.status]} tone={publishStatusTone[p.status]} />}
         description={
           <>
-            ID <span className="font-mono" data-testid="lp-id">{p.id}</span> · {live ? <a href={url} className="underline underline-offset-4">{url}</a> : <span>{url} (draf, belum tampil)</span>}
+            ID <span className="font-mono" data-testid="lp-id">{p.id}</span> · {live ? <a href={url} className="break-words underline underline-offset-4">{url}</a> : <span className="break-words">{url} (draf, belum tampil)</span>}
             <br />
             Draf revisi <span data-testid="draft-revision">{p.draft.revisionNumber}</span> ({tanggal(p.draft.createdAt)})
             {p.published && <> · publik revisi {p.published.revisionNumber}{upToDate ? " (sama dengan draf)" : " — draf belum dipublikasikan"}</>}

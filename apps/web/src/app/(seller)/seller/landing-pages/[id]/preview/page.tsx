@@ -1,4 +1,5 @@
 import { LandingRenderer } from "@/app/(storefront)/s/[store]/lp/_components/landing-renderer";
+import { storefrontUrl } from "@/lib/storefront";
 import { buttonVariants } from "@/components/ui/button";
 import { sellerScope } from "@/lib/context";
 import { getDraftLandingPage } from "@bukalaris/db";
@@ -31,7 +32,7 @@ export default async function LandingPreview({ params }: PageProps<"/seller/land
         <LandingRenderer
           lp={lp}
           storeName={scope.storeName}
-          storeHome={`/s/${scope.storeSlug}`}
+          storeHome={storefrontUrl(scope.storeSlug)}
           imageSrc={(m) => `/seller/products/${m.productId}/media/${m.id}`}
           order={{ store: scope.storeSlug, signals: null, preview: true }}
         />

@@ -288,6 +288,13 @@
       "when": 1797434817554,
       "tag": "0040_t139_offer_touch_job",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797441644568,
+      "tag": "0041_t136_store_brand",
+      "breakpoints": true
     }
   ]
 }

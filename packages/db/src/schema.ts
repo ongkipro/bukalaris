@@ -115,6 +115,13 @@ export const verification = pgTable("verification", {
 // ---------------------------------------------------------------------------
 // Tenancy. M1: the store is the tenant root (see docs/DECISIONS.md D-3).
 // ---------------------------------------------------------------------------
+/**
+ * T-136 (UI-1, D-69): the curated accent palette a seller picks from, for the storefront (`store.accent`) and for each landing page
+ * (`LP_ACCENTS`). `ink` is the neutral default. Every colour is measured against the buyer tokens (`scripts/token-contrast.mjs`).
+ */
+export const ACCENTS = ["ink", "teal", "emerald", "amber", "rose", "indigo"] as const;
+export type Accent = (typeof ACCENTS)[number];
+
 export const store = pgTable(
   "store",
   {
@@ -129,6 +136,15 @@ export const store = pgTable(
     description: text("description").notNull().default(""),
     whatsapp: text("whatsapp"),
     theme: text("theme", { enum: ["responsive", "mobile"] }).notNull().default("responsive"),
+    /** T-136 (D-69): the storefront's accent; checkout stays neutral (UI-10). */
+    accent: text("accent", { enum: ACCENTS }).notNull().default("ink"),
+    /**
+     * T-136 (D-69): the store logo, rendered at upload like a product image (D-54) under `<storeId>/logo-<version>-<w>.webp`.
+     * `logo_width`/`logo_height` are null when there is no logo. The version only grows, so a new logo never reuses a key.
+     */
+    logoVersion: integer("logo_version").notNull().default(0),
+    logoWidth: integer("logo_width"),
+    logoHeight: integer("logo_height"),
     /** Optional default expiry in days for newly issued digital grants (D-31 OPEN-G4: null = no default expiry). */
     digitalGrantExpiryDays: integer("digital_grant_expiry_days"),
     /** T-117 (D-37): stores that existed when migration 0027 ran keep shipping on the platform account until T-118; a new store ships only on its own Mengantar account. Set by the migration and the platform role only — never by the seller (not in `appColumns`). */
@@ -142,6 +158,11 @@ export const store = pgTable(
     // fails, naming the constraint, while any existing store still uses one.
     check("store_slug_not_reserved_chk", sql`${t.slug} not in (${sql.raw(RESERVED_HOST_LABEL_LIST.map((l) => `'${l}'`).join(", "))})`),
     check("store_theme_chk", sql`${t.theme} in ('responsive', 'mobile')`),
+    check("store_accent_chk", sql`${t.accent} in (${sql.raw(ACCENTS.map((a) => `'${a}'`).join(", "))})`),
+    check(
+      "store_logo_chk",
+      sql`${t.logoVersion} >= 0 and (${t.logoWidth} is null) = (${t.logoHeight} is null) and (${t.logoWidth} is null or (${t.logoVersion} > 0 and ${t.logoWidth} between 1 and 10000 and ${t.logoHeight} between 1 and 10000))`,
+    ),
     check("store_whatsapp_chk", sql`${t.whatsapp} is null or ${t.whatsapp} ~ '^62[0-9]{8,13}$'`),
     check("store_digital_expiry_chk", sql`${t.digitalGrantExpiryDays} is null or ${t.digitalGrantExpiryDays} between 1 and 3650`),
   ],

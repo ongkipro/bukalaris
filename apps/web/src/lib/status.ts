@@ -75,6 +75,7 @@ const AUDIT_VERB: Record<string, (id?: string, arg?: string) => string> = {
   "store.active": () => "Toko diaktifkan kembali",
   "store.suspended": () => "Toko ditangguhkan",
   "store.settings": (theme) => `Pengaturan toko disimpan${theme ? ` (tema ${themeName(theme)})` : ""}`,
+  "store.logo": (id) => (id === "removed" ? "Logo toko dihapus" : "Logo toko diunggah"),
   "channel.create": (id) => `Channel #${id} dibuat`,
   "channel.revoke": (id) => `Channel #${id} dicabut`,
   "invite.create": (id, role) => `Undangan #${id} dikirim${role ? ` (${roleLabel[role as Role] ?? role})` : ""}`,

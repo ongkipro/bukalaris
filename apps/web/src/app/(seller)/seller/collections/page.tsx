@@ -1,4 +1,5 @@
 import { EmptyState } from "@/components/empty-state";
+import { storefrontUrl } from "@/lib/storefront";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -46,7 +47,7 @@ export default async function CollectionsPage() {
                 </TableCell>
                 <TableCell numeric>{c.products}</TableCell>
                 <TableCell className="text-muted-foreground max-sm:hidden">
-                  <span className="font-mono text-xs">{c.status === "published" ? <a href={`/s/${scope.storeSlug}/collections/${c.slug}`} className="underline underline-offset-4">/collections/{c.slug}</a> : `/collections/${c.slug}`}</span>
+                  <span className="font-mono text-xs">{c.status === "published" ? <a href={storefrontUrl(scope.storeSlug, `/collections/${c.slug}`)} className="underline underline-offset-4">/collections/{c.slug}</a> : `/collections/${c.slug}`}</span>
                 </TableCell>
               </TableRow>
             ))}

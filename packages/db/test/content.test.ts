@@ -87,7 +87,7 @@ describe("content: store settings and theme (SC-10/11, PR-8)", () => {
     await expect(updateStoreSettings(staff, { name: "X", theme: "mobile" })).rejects.toMatchObject({ code: "forbidden" });
 
     await updateStoreSettings(a.owner, { name: "Toko Ayu", description: "Kaos lokal.", whatsapp: "0812-3456-7890", theme: "mobile" });
-    expect(await getStorefrontStore(a.sf)).toEqual({ description: "Kaos lokal.", whatsapp: "6281234567890", theme: "mobile" });
+    expect(await getStorefrontStore(a.sf)).toEqual({ description: "Kaos lokal.", whatsapp: "6281234567890", theme: "mobile", accent: "ink", logo: null });
     await expect(updateStoreSettings(a.owner, { name: "Toko Ayu", whatsapp: "+1 555 0100", theme: "mobile" })).rejects.toThrow(/WhatsApp/);
     await expect(updateStoreSettings(a.owner, { name: "Toko Ayu", theme: "neon" })).rejects.toThrow();
   });

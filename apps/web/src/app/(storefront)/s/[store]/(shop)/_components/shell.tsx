@@ -1,3 +1,4 @@
+import { LOGO_CLASS, type LogoImage } from "@/lib/media";
 import { MessageCircleIcon, ShoppingBagIcon } from "lucide-react";
 import Link from "next/link";
 import { waLink } from "../_lib";
@@ -10,10 +11,12 @@ export type ShellData = {
   collections: { id: number; slug: string; title: string }[];
   pages: { id: number; slug: string; title: string }[];
   promo: unknown;
+  /** T-136: drawn in place of the name in the header, with the name as its text; the footer keeps the name. */
+  logo: LogoImage | null;
 };
 
 /** Header (store name, search, cart, navigation) of the storefront shell; shared by the `(shop)` layout and the seller theme preview (D-56). */
-export function ShellHeader({ storeName, base, collections, pages, promo }: ShellData) {
+export function ShellHeader({ storeName, base, collections, pages, promo, logo }: ShellData) {
   const home = base || "/";
   const nav = [
     ...(promo ? [{ href: `${base}/promo`, label: "Promo" }] : []),
@@ -24,7 +27,12 @@ export function ShellHeader({ storeName, base, collections, pages, promo }: Shel
   <header className="sf-header sticky top-0 z-20 border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80">
     <div className="sf-wrap flex items-center gap-3 py-3">
       <Link href={home} className="min-w-0 truncate rounded-md text-lg font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-        {storeName}
+        {logo ? (
+          // eslint-disable-next-line @next/next/no-img-element -- widths are rendered at upload (D-54); the optimizer is off
+          <img {...logo} alt={storeName} className={LOGO_CLASS} decoding="async" fetchPriority="high" data-testid="store-logo" />
+        ) : (
+          storeName
+        )}
       </Link>
       <div className="flex flex-1 justify-end">
         <SearchForm id="sf-search-header" base={base} className="sf-search-top w-full max-w-xs" />
