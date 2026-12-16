@@ -1736,3 +1736,10 @@ Left unchanged:
   - Pre-existing, the same in 1.7.7, recorded as T-128 and T-129:
     - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
     - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
+
+## CI verify timeout 60 → 80 minutes (task/ci-timeout-80, 2026-12-16)
+
+- `.github/workflows/ci.yml`: `verify` now has `timeout-minutes: 80`. The comment records why.
+- Measured: green `verify` runs on 2026-12-16 took 44 to 58 minutes: #67 44m28s, #66 49m25s, #65 50m49s, #69 56m3s, #70 57m41s, #68 57m59s, #72 58m5s. That leaves at most two minutes of margin under the old 60.
+- The `image` job is unchanged (about 2 minutes, `timeout-minutes: 30`).
+- Upgrade path, if runs keep growing: shard the E2E projects across jobs (T-100 follow-up in `docs/TASKS.md`).
