@@ -2479,7 +2479,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 
   Finding 2 (pre-existing): the worker read the buyer's address before its transaction, so a redaction that committed in between left the address in a new notification row. It became T-141.
 
-### T-139 — A seller save that touches a product's affiliate offer does not wait for orders (D-64 follow-up)
+### T-139 — Seller saves and the worker do not wait without bound for orders that hold a product's affiliate offer (D-64 follow-up)
 - Status: Done 2026-12-16 on `task/t139-offer-touch-job` (D-67).
 - Primary requirement: the D-64 open note (docs audit G5, second review); no new requirement.
 - Finding: a price edit, a new variant and every image write touched the product's `affiliate_offer` row inside the seller's save. An order in flight holds that row shared, so during a flash sale on a product with an affiliate offer the save could wait for as long as orders kept coming.
@@ -2490,22 +2490,46 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Outcome (D-67):
   - **Migration 0040.** `affiliate_stock_enqueue` is renamed `affiliate_offer_touch_enqueue` and reads the old row on a delete. `affiliate_variant_touch` (price), `affiliate_variant_insert_touch` and `affiliate_media_touch` call it. The stock trigger follows the rename.
   - **Registry.** The definer entry is renamed; owner-only, no EXECUTE grant.
-  - **Worker.** Unchanged: the `affiliate.offer.stock` handler touches the offer after the commit.
-- Tests: "a price edit, a new variant, an image change and an image removal do not wait for an order that holds the product's affiliate offer: the job touches the offer after the commit (T-139, D-64)" (`packages/db/test/t52-race.test.ts`). While another transaction holds the offer `FOR SHARE`, it checks, in order:
-  - a price edit, a new variant, an image alt change and an image removal each commit within 3 s;
-  - the offer's revision has not moved;
-  - after the hold ends there is one touch job per save, and the worker's drain grows the revision.
-- Mutations: Four, each failing the T-139 test with a named assertion and then restored:
+  - **Worker (review fix).**
+    - `affiliate_offer_stock_touch` now takes the offer `FOR UPDATE SKIP LOCKED` and returns whether it touched it.
+    - When an order holds the offer, the handler leaves the touch as a new job 30 s later (`stock:<product>:after:<job>`). The shared worker never waits for an order, and a long sale spends no attempt.
+  - **Offer writers (review fix).** `optInProduct` (re-activating an offer), `setOfferStatus` and `setOfferRate` wait at most 5 s for orders, then answer busy. They use `lockProduct`'s bound, which now takes the busy wording.
+  - **Images (review fix).** The media trigger fires on an insert, a delete and a change of `position` or `product_id`. An alt edit leaves no touch: the projection reads an image's id and position only.
+  - **Migration safety (review fix).** 0040 starts with `SET LOCAL lock_timeout = '5s'`, as 0034 and 0036 do.
+- Tests: "a price edit, a new variant, an image move and an image removal commit while an order holds the offer; the worker skips the held offer and touches it later; the offer's own writers answer busy after 5 s (T-139, D-67)" (`packages/db/test/t52-race.test.ts`). While another transaction holds the offer `FOR SHARE`, it checks, in order:
+  - a price edit, a new variant, an image move and an image removal each commit within 3 s, and leave one touch job each;
+  - an alt edit leaves no touch;
+  - the worker's drain returns within 3 s, the revision has not moved, and each touch is left for later once;
+  - pausing the offer, changing its rate and opting the product in again each answer `busy` (all three at once, within 9 s).
+
+  After the hold ends and the later touches are due, the drain leaves none pending and the revision has grown.
+- Mutations: Ten on the reviewed test (the first four as before T-139's review, run again), each failing it with a named assertion and then restored:
   - SYNCPRICE (the price trigger back on the synchronous touch): "a price edit" reads "waiting for the order".
   - SYNCINSERT (the new-variant trigger back): "a new variant" reads "waiting for the order".
-  - SYNCMEDIA (the media trigger back): "an image change" reads "waiting for the order".
-  - NODELETE (the function reads the new row only): "one touch job per save" gets 3 of 4; the image removal left none.
-- Migration on a populated copy of the dev database (`create database … template bukalaris`), as `bukalaris_owner`: 35 → 41 migrations applied.
-  - `affiliate_offer_touch_enqueue` is owned by `bukalaris_owner`, a security definer with `search_path=pg_catalog, pg_temp`, and executable by its owner only. `affiliate_stock_enqueue` is gone.
-  - The variant price, variant insert, media and stock triggers call the new function. The product trigger keeps `affiliate_product_touch`.
-  - The dev database holds no affiliate offer. So the proof gave one product an offer in the copy and edited a variant's price in the same transaction: the offer's revision stayed 1 and one touch job was queued (rolled back).
-- Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the 15 affected files (`t52-race`, `t52-catalog`, `t52-checkout`, `t52-click`, `t52-literal-scan`, `t52-policy`, `t52-schema`, `t108-membership`, `rls`, `rls-contract`, `catalog`, `content`, `t25-media-variants`, `demo`, `jobs`): 312/312 (222 s).
-- Independent review: a separate agent reviews this commit; its findings and their fixes are recorded with the follow-up commit.
+  - SYNCMEDIA (the media trigger back): "an image move" reads "waiting for the order".
+  - NODELETE (the function reads the new row only): "one touch job per save" gets 3 of 4.
+  - WAITTOUCH (the worker's touch without `SKIP LOCKED`): "the worker" reads "waiting for the order".
+  - NOSUCCESSOR (no later job when the offer is held): "each touch left for later, once" gets none.
+  - ALTJOB (the media trigger on every update): "an alt edit leaves no touch" gets 5.
+  - NOBOUNDSTATUS, NOBOUNDRATE and NOBOUNDOPTIN (each offer writer without the bound): "pause, rate and opt-in" reads "waiting for the order" for that writer.
+- Migration on a populated copy of the dev database (`create database … template bukalaris`), as `bukalaris_owner`, after the review fixes: 35 → 41 migrations applied.
+  - `affiliate_offer_stock_touch` returns a boolean, is a security definer with `search_path=pg_catalog, pg_temp`, and is executable by its owner and `bukalaris_platform` only.
+  - The media trigger fires on `INSERT OR DELETE OR UPDATE OF position, product_id`.
+  - A price edit on a product given an offer left the revision at 1 and one touch job. The worker's touch on that offer, held by no order, returned true and raised the revision to 2 (rolled back).
+- Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the 15 affected files (`t52-race`, `t52-catalog`, `t52-checkout`, `t52-click`, `t52-literal-scan`, `t52-policy`, `t52-schema`, `t108-membership`, `rls`, `rls-contract`, `catalog`, `content`, `t25-media-variants`, `demo`, `jobs`): 312/312 (222 s). After the review fixes:
+  - `pnpm typecheck` and `pnpm lint` exit 0.
+  - The first run failed `t52-literal-scan`: the 30 s delay was a literal in `jobs.ts`. It is now `OFFER_TOUCH_RETRY_MS` in `affiliate/settings.ts`.
+  - The second run failed once in `t52-race`'s D-64 overlap test, which checks a product without an offer and which this change does not touch. The test missed its 1 s polling window for the save's second wait while the machine's load average was about 5. The rerun passed.
+  - Third run: 15 files, 312/312 (236 s), then the ten mutations.
+- Independent review (a separate agent, 2026-12-16): request changes. Fixed:
+  - High: the first version moved the unbounded wait into the worker. The worker serves every store, so a touch waiting on a held offer would have stopped every store's jobs. Now it skips and retries later.
+  - Low: 0040 had no lock timeout.
+  - Low: the title and D-67 claimed more than the change gave. The offer's own writers still waited without bound; now they are bounded too.
+  - Nit: the test only checked the revision. Its comment no longer claims the projection; `t52-catalog` covers what the projection writes.
+  - Nit: an alt edit left a pointless touch.
+  - Nit: the job and function names kept from D-50 are now stated in D-67, and the offer's revision comment is corrected.
+
+  Kept, recorded as a ceiling in D-67: the unused branches of `affiliate_product_touch`, and no coalescing of later touches.
 
 ### T-140 — Dependency upgrades of 2026-12-16 (late): ESLint 10 and the patch releases; the remaining majors deferred with reasons (D-68)
 - Status: Done 2026-12-16 on `task/t140-deps`.

@@ -2513,3 +2513,43 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - The T-138 set of 16 files: 226 passed. The new test first failed only in its lock-wait detector; after that fix, `privacy` and `notify` 20/20.
   - The T-141 test five times in a row: 5/5.
 - **Open.** The separate agent's review is recorded with the follow-up commit.
+
+## T-139 review fixes (2026-12-16)
+
+- **Review.** A separate agent requested changes. It found one High, two Low and four Nit findings; one Nit was already done.
+- **Database (migration 0040, not merged yet, so amended in place).**
+  - `SET LOCAL lock_timeout = '5s'` comes first, as in 0034 and 0036.
+  - `affiliate_offer_stock_touch` returns a boolean. It takes the offer `FOR UPDATE SKIP LOCKED` and returns false when an order holds it (true when the product has no offer). It is granted to `bukalaris_platform` again, and only to it.
+  - The media trigger fires on `INSERT OR DELETE OR UPDATE OF position, product_id`, so an alt edit leaves no touch.
+- **Code.**
+  - The `affiliate.offer.stock` handler leaves a held touch as a new job 30 s later (`stock:<product>:after:<job>`; `OFFER_TOUCH_RETRY_MS` in `affiliate/settings.ts`). So the shared worker never waits for an order, and a long sale spends no attempt.
+  - `lockProduct` takes the busy wording. `optInProduct` (when it re-activates an offer), `setOfferStatus` and `setOfferRate` wait at most 5 s for orders, then answer busy.
+  - The comment on the offer's revision says which writes bump it after their commit.
+- **Docs.** The fixes are written into:
+  - D-67, rewritten: never wait, skip and retry, the names kept from D-50, the offer writers bounded, and its ceilings;
+  - D-64's writer list and open note;
+  - D-50 item 4;
+  - the JOB-20 row;
+  - the T-139 entry.
+- **Test.** The T-139 test runs while another transaction holds the offer `FOR SHARE`. Within that hold:
+  - four saves commit and leave four touch jobs;
+  - an alt edit leaves none;
+  - the worker's drain returns within 3 s, the revision is unchanged, and each touch is left for later once;
+  - pause, rate and opt-in each answer busy.
+
+  After the release and the later touches, nothing is pending and the revision grew.
+- **Mutations.** Ten, each failing the T-139 test at its own assertion. SYNCPRICE, SYNCINSERT, SYNCMEDIA and NODELETE ran again on the new trigger text. The six new ones:
+  - WAITTOUCH: the worker's touch without `SKIP LOCKED`; "the worker" waits for the order.
+  - NOSUCCESSOR: no later job when the offer is held; "each touch left for later" gets none.
+  - ALTJOB: the media trigger on every update; "an alt edit leaves no touch" gets 5.
+  - NOBOUNDSTATUS, NOBOUNDRATE and NOBOUNDOPTIN: each offer writer without the bound; that writer waits for the order instead of answering busy.
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - First run: `t52-literal-scan` refused the 30 s literal in `jobs.ts`. It is now the named setting above.
+  - Second run: `t52-race`'s D-64 overlap test failed once. That test, from batch 3, checks a product without an offer, a path this change does not touch. It missed its 1 s polling window for the save's second wait while the machine's load average was about 5.
+  - Third run: 15 files, 312/312 (236 s), and the ten mutations.
+  - Populated copy of the dev database: 35 → 41 migrations, and the touch function, its grants and the media trigger as intended.
+  - A price edit left the revision at 1 with one touch job. The worker's touch on an offer held by no order returned true and raised the revision to 2 (rolled back).
+- **Kept (D-67 ceilings).**
+  - `affiliate_product_touch` keeps its unused variant and media branches.
+  - Later touches are not coalesced.

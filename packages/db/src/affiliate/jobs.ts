@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
-import { registerHandler, registerPlatformHandler } from "../ops/jobs/jobs.ts";
+import { enqueue, registerHandler, registerPlatformHandler } from "../ops/jobs/jobs.ts";
 import { registerProjection } from "../ops/jobs/manage.ts";
 import { registerSchedule } from "../ops/jobs/scheduler.ts";
 import { projectOffers, rebuildAffiliateCatalog } from "./catalog.ts";
-import { AFFILIATE_RELEASE_BATCH } from "./settings.ts";
+import { AFFILIATE_RELEASE_BATCH, OFFER_TOUCH_RETRY_MS } from "./settings.ts";
 
 // JOB-20 `affiliate.catalog.project` (T-52): the offer triggers of migration 0016 leave one ID-only job per offer revision (and one per store policy revision); the worker projects the live row on the platform
 // pool. Importing this module registers the handler, the kind's policy (bulk, replay-safe) and the `affiliate_catalog` full rebuild of JOB-22 (a side effect, like
@@ -33,14 +33,17 @@ registerProjection(AFFILIATE_CATALOG_PROJECTION, rebuildAffiliateCatalog);
 // the product's offer row inside that transaction, where two orders on variants of one product deadlocked on it. Since T-139 a price edit, a new variant
 // and every image write leave it too (`affiliate_offer_touch_enqueue`): touched inside the seller's save, the offer made the save wait for every order
 // that held it shared (D-64). The worker touches the offer after the commit (the revision bump leaves the projection job above, which reads the product
-// live). Replaying it only bumps the revision once more.
+// live). It never waits for an order either (D-67): the worker serves every store. When an order holds the offer, the touch is left for 30 s later as a new
+// job, so a long sale spends no attempt. Replaying it only bumps the revision once more, or leaves the same later job.
 export const AFFILIATE_OFFER_STOCK = "affiliate.offer.stock";
 const stockPayload = z.object({ productId: z.number().int().positive() });
 registerHandler(
   AFFILIATE_OFFER_STOCK,
   async ({ db }, j) => {
     const { productId } = stockPayload.parse(j.payload);
-    await db.execute(sql`select public.affiliate_offer_stock_touch(${j.storeId}::bigint, ${productId}::bigint)`);
+    const [r] = await db.execute<{ touched: boolean }>(sql`select public.affiliate_offer_stock_touch(${j.storeId}::bigint, ${productId}::bigint) as touched`);
+    if (r?.touched) return;
+    await enqueue(db, { kind: AFFILIATE_OFFER_STOCK, storeId: j.storeId, key: `stock:${productId}:after:${j.id}`, payload: { productId }, runAt: new Date(Date.now() + OFFER_TOUCH_RETRY_MS) });
   },
   { replaySafe: true },
 );

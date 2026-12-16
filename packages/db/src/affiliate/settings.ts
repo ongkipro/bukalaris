@@ -33,6 +33,8 @@ export const RL_CODE = { invalid: { limit: 10, windowSec: 600 } } as const;
 export const AFFILIATE_CATALOG_PAGE = 30;
 /** Offers one store-wide projection job handles per run (a store with more is projected by repeated jobs of its next revision). */
 export const AFFILIATE_PROJECT_BATCH = 200;
+/** D-67: when an order holds an offer, the worker leaves its touch for this long instead of waiting (the worker serves every store). */
+export const OFFER_TOUCH_RETRY_MS = 30 * 1000;
 
 /** Phase-1 risk flag thresholds (SA-18). OPEN in SEC-20: PLACEHOLDERS so the counters can be read as flags; the console may override them per call. */
 export const AFFILIATE_RISK_THRESHOLDS = {
