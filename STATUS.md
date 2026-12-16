@@ -85,6 +85,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - The owner has not seen T-136's visuals; D-70 is an engineering decision to confirm.
     - **Batch of 2026-12-17, second (T-147, T-148).**
       - T-147 (D-71): the status history, the webhook inbox and foreign parcels store a courier status category only when the documentation names it, and a redacted order keeps only such a category. Upper-case free text naming the receiver passed the old shape rule. D-71 narrows ADR-0013 decision 42 and is for the owner to confirm.
+      - T-148: a failed tracking read's job keeps the error kind and HTTP status only, as a booking's does (T-142); the courier's text could name the receiver.
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - SA-11/SA-24 affiliate account governance (T-72).
       - The CSP origin `analytics-ipv6.tiktokw.us`.

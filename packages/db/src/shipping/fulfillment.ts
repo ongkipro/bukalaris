@@ -821,6 +821,14 @@ registerHandler(SHIPMENT_TRACK, async ({ db }, j) => {
     return;
   }
   adapter ??= (await accountBookingAdapter(db, account)).adapter;
-  const t = await adapter.track({ providerOrderId: s.providerOrderId, trackingNumber: s.trackingNumber, shippingAccountId: account.id, shippingAccountKind: account.kind });
+  let t: TrackingResult;
+  try {
+    t = await adapter.track({ providerOrderId: s.providerOrderId, trackingNumber: s.trackingNumber, shippingAccountId: account.id, shippingAccountKind: account.kind });
+  } catch (err) {
+    // T-148 (T-147 review): as for a booking (T-142 review finding 3), a failed read's job keeps the error kind and HTTP status only. The courier's text
+    // could name the receiver, and the job's `last_error`, the worker's log line and the Owner console's job list are never redacted.
+    if (err instanceof MengantarError) throw new Error(`Tracking read failed: ${err.code}, HTTP ${err.status}.`);
+    throw err;
+  }
   await applyTracking(db, s, t, poll === undefined ? undefined : poll + 1);
 });

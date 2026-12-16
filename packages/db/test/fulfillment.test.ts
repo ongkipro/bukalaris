@@ -389,6 +389,23 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
     expect([outcomes[0]!.error, ...(await shipmentJobs(orderId)).map((j) => j.lastError)].join(" ")).not.toMatch(/Budi|0812/);
   });
 
+  // T-148 (T-147 review): a failed tracking read's job, like a booking's, keeps the error kind and HTTP status only: its `last_error`, the worker's
+  // log line and the Owner console's job list are never redacted.
+  it.each([
+    ["an HTTP refusal", new MengantarError("http", "Mengantar: paket untuk Budi Santoso 081234567890 tidak ditemukan", 404), "Tracking read failed: http, HTTP 404."],
+    ["a refusal inside a 200 answer", new MengantarError("provider", "Mengantar: penerima Budi Santoso 081234567890 belum valid", 200), "Tracking read failed: provider, HTTP 200."],
+  ] as const)("a tracking read that fails with %s naming the buyer keeps no courier text in its job (T-148)", async (_, error, kept) => {
+    const s = await makeStore("toko-a");
+    setBookingAdapter(scripted({ async track() { throw error; } }));
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+    await run("book");
+    await refreshTracking(s.owner, orderId);
+    const outcomes = (await run("track")).filter((o) => o.kind === SHIPMENT_TRACK);
+    expect(outcomes).toMatchObject([{ status: "pending", error: `Error: ${kept}` }]);
+    expect([outcomes[0]!.error, ...(await shipmentJobs(orderId)).map((j) => j.lastError)].join(" ")).not.toMatch(/Budi|0812/);
+  });
+
   it("a courier answer that arrives while a redaction runs waits for it, then keeps no courier text", async () => {
     const s = await makeStore("toko-a");
     const p = paused(answered);

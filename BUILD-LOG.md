@@ -2789,3 +2789,9 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - `heavy-run --lock bukalaris-vitest`, first run: new tests 10/10; 13 files 289/289 (306.3 s); race rows ×3 5/5; six mutations each failing.
   - Second run, after the review fixes: new tests 14/14; 13 files 293/293 (287.5 s); race and read rows ×3 9/9; nine mutations each failing, files restored byte for byte.
 - **Review (separate agent).** Request changes, no privacy hole: one major (D-71 understated the seller-side loss when a read carries the courier's status text), two minor (no upper-case case on the read path; old rows not rewritten), two nits (SQL/TypeScript edge inputs; stale docs). All handled; the details are in `docs/TASKS.md` T-147. One finding outside the task became T-148.
+
+## T-148: a failed tracking read keeps no courier text in its job (task/t147-provider-codes, 2026-12-17)
+
+- **Finding (T-147 review).** A failed read's courier message reached `job.last_error`, the worker's job log line and the Owner console's job list, which are never redacted. T-142's HTTP-status-only rule covered booking only.
+- **Change.** The `shipment.track` handler rethrows a `MengantarError` as `Tracking read failed: <kind>, HTTP <status>.`; the retry is unchanged.
+- **Runs.** `pnpm --filter @bukalaris/db typecheck` exit 0. The new rows 2/2; `fulfillment` and `t115-mengantar-lock` 57/57. Mutation NOWRAP: both rows fail with the courier's text in the job error; file restored byte for byte.

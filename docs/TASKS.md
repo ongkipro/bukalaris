@@ -2953,3 +2953,22 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - the thirteen files: 293/293 in 287.5 s;
     - the race rows and the read rows three times: 9/9 each;
     - the nine mutations above.
+
+### T-148 — A failed tracking read keeps no courier text in its job (SEC-19, T-147 review)
+- Status: Done 2026-12-17 on `task/t147-provider-codes`.
+- Primary requirement: SEC-19 (redaction of buyer personal data, T-43).
+- Finding (T-147 review, outside that task, older): a failed tracking read throws the courier's message (`Mengantar: …`).
+  - The job runner stores it in `job.last_error`; the worker logs it with the job's outcome (`worker.ts`, `log("job", o)`); the Owner console's job list shows it.
+  - None of these is redacted.
+  - T-142's rule (the job keeps the HTTP status only) covered the booking job only.
+- Outcome (`shipping/fulfillment.ts`, the `shipment.track` handler):
+  - A `MengantarError` from the read is rethrown as `Tracking read failed: <kind>, HTTP <status>.`.
+  - The retry with backoff is unchanged, because the runner retries any error.
+  - Other errors, such as our own account checks, keep their message.
+- Tests (`fulfillment`): "a tracking read that fails with %s naming the buyer keeps no courier text in its job (T-148)". Two rows: an HTTP 404 refusal, and a refusal inside a 200 answer.
+- Mutation NOWRAP (the handler rethrows the courier's error):
+  - Both rows fail; the job's error reads "MengantarError: Mengantar: paket untuk Budi Santoso 081234567890 tidak ditemukan".
+  - The file was then restored and compared byte for byte.
+- Runs:
+  - `pnpm --filter @bukalaris/db typecheck` exit 0.
+  - `heavy-run --lock bukalaris-vitest`: the two rows 2/2; `fulfillment` and `t115-mengantar-lock` 57/57.
