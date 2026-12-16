@@ -13,9 +13,9 @@ export const angka = (n: number) => new Intl.NumberFormat("id-ID").format(n);
  */
 export function Kpi({ label, value, hint, tone, testId }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "warning"; testId?: string }) {
   return (
-    <div data-testid={testId} className={cn("grid content-start gap-1 rounded-lg border p-4", tone === "warning" && "border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/40")}>
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-2xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">{value}</dd>
+    <div data-testid={testId} className={cn("grid content-start gap-1 rounded-lg border bg-card p-4", tone === "warning" && "border-warning/50 bg-warning-soft")}>
+      <dt className={cn("text-sm text-muted-foreground", tone === "warning" && "font-medium text-warning")}>{label}</dt>
+      <dd className="text-2xl font-bold tracking-[-0.02em] tabular-nums [overflow-wrap:anywhere]">{value}</dd>
       {hint && <dd className="text-xs text-muted-foreground text-pretty">{hint}</dd>}
     </div>
   );

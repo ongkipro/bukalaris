@@ -40,11 +40,11 @@ export function SetupChecklistCard({ checklist }: { checklist: SetupChecklist })
   }
   const unlocked = (Object.keys(CAN_LABEL) as (keyof typeof CAN_LABEL)[]).filter((k) => checklist.can[k]).map((k) => CAN_LABEL[k]);
   return (
-    <section aria-labelledby="setup-checklist-heading" className="grid gap-3 rounded-lg border p-4 text-sm" data-testid="setup-checklist">
+    <section aria-labelledby="setup-checklist-heading" className="grid max-w-3xl gap-3 rounded-lg border bg-canvas p-4 text-sm" data-testid="setup-checklist">
       <div className="grid gap-1">
-        <h2 id="setup-checklist-heading" className="text-base font-semibold">
+        <h3 id="setup-checklist-heading" className="text-base font-semibold">
           Persiapan toko
-        </h2>
+        </h3>
         <p className="text-muted-foreground">Selesaikan langkah berikut agar semua jenis produk dan pembayaran bisa diaktifkan.</p>
       </div>
       {checklist.legacyPlatformModel && (

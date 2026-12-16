@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NoticeMessage } from "@/components/notice-message";
 import { authPost } from "@/lib/auth-client";
 import { useState } from "react";
 import { acceptAsNewAccount } from "../actions";
@@ -32,11 +33,11 @@ export function NewAccountForm({ token, email }: { token: string; email: string 
     <form onSubmit={onSubmit} className="grid gap-4">
       <p className="text-sm text-muted-foreground">Belum ada akun untuk alamat ini. Buat kata sandi untuk menyelesaikan pendaftaran.</p>
       {error && (
-        <p id="acc-error" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>
+        <NoticeMessage tone="error" id="acc-error">{error}</NoticeMessage>
       )}
       <div className="grid gap-2">
         <Label htmlFor="email">Email</Label>
-        <Input id="email" value={email} readOnly aria-readonly />
+        <Input id="email" value={email} autoComplete="username" readOnly aria-readonly />
       </div>
       <div className="grid gap-2">
         <Label htmlFor="name">Nama</Label>

@@ -3,8 +3,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 /**
- * Page header pattern for Seller and Super Admin: optional back link, one h1 (with optional inline badge),
- * a one-line description and the primary action. On narrow screens the action drops under the title.
+ * Page header for the admin surfaces (D-55): optional back link, one h1 (24 px bold; 20 px on narrow screens) with an
+ * optional inline badge, a one-line description and the page's one primary action (a default `Button`; anything else
+ * passed beside it uses the lighter `outline`/`ghost` variants). On narrow screens the action drops under the title.
  */
 export function PageHeader({
   title,
@@ -29,7 +30,7 @@ export function PageHeader({
           </Link>
         )}
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="min-w-0 text-xl font-semibold tracking-tight text-balance sm:text-2xl">{title}</h1>
+          <h1 className="min-w-0 text-xl font-bold tracking-[-0.02em] text-balance sm:text-2xl">{title}</h1>
           {badge}
         </div>
         {/* Descriptions carry URLs and ids: let any token break rather than widen the page at 320 px. */}

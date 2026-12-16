@@ -26,7 +26,8 @@ export default async function LandingPreview({ params }: PageProps<"/seller/land
         </p>
         <Link href={`/seller/landing-pages/${lp.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Kembali ke editor</Link>
       </div>
-      <div className="flex overflow-hidden rounded-lg border" data-testid="lp-preview">
+      {/* `storefront-tokens`: the preview shows the seller's page as buyers see it, not in the admin palette (UI-1, D-55). */}
+      <div className="storefront-tokens flex overflow-hidden rounded-lg border bg-background text-foreground" data-testid="lp-preview">
         <LandingRenderer
           lp={lp}
           storeName={scope.storeName}

@@ -50,35 +50,39 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
   return (
     <section className="grid gap-6">
       <PageHeader title="Ringkasan" description={`Kinerja ${ctx.scope.storeName}. Semua angka dihitung per hari kalender Asia/Jakarta (WIB); uang dalam rupiah bulat.`} />
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+
+      <Notice alert={rangeError} />
+
+      {/* What needs action comes first (D-55, UI-7). The work queue is not period-bound: an old unanswered COD order must never hide behind "today". */}
+      <section aria-labelledby="todo-heading" className="grid gap-3">
+        <h2 id="todo-heading" className="text-base font-semibold">Perlu tindakan</h2>
+        <dl className="grid max-w-md gap-3">
+          <Kpi
+            testId="kpi-awaiting"
+            label="Menunggu konfirmasi COD"
+            tone={d.awaiting > 0 ? "warning" : undefined}
+            value={angka(d.awaiting)}
+            hint={
+              d.awaiting > 0 ? (
+                <Link href={AWAITING_HREF} className="font-medium text-foreground underline underline-offset-4">
+                  Konfirmasi sekarang
+                </Link>
+              ) : (
+                "Semua pesanan COD sudah ditanggapi (semua periode)."
+              )
+            }
+          />
+        </dl>
+        {checklist && <SetupChecklistCard checklist={checklist} />}
+      </section>
+
+      {/* Numbers follow, for the chosen period. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-6">
         <PeriodSwitcher period={period} from={custom ? String(sp.from) : undefined} to={custom ? String(sp.to) : undefined} today={todayWib} />
         <p className="text-sm text-muted-foreground" data-testid="period-range">
           {PERIOD_LABEL[period]}: {rangeText}
         </p>
       </div>
-
-      <Notice alert={rangeError} />
-
-      {checklist && <SetupChecklistCard checklist={checklist} />}
-
-      {/* The work queue is not period-bound: an old unanswered COD order must never hide behind "today". */}
-      <dl className="grid max-w-md gap-3">
-        <Kpi
-          testId="kpi-awaiting"
-          label="Menunggu konfirmasi COD"
-          tone={d.awaiting > 0 ? "warning" : undefined}
-          value={angka(d.awaiting)}
-          hint={
-            d.awaiting > 0 ? (
-              <Link href={AWAITING_HREF} className="font-medium text-foreground underline underline-offset-4">
-                Konfirmasi sekarang
-              </Link>
-            ) : (
-              "Semua pesanan COD sudah ditanggapi (semua periode)."
-            )
-          }
-        />
-      </dl>
 
       {d.collected && (
         <section aria-labelledby="collected-heading" className="grid max-w-2xl gap-2" data-testid="dashboard-collected">

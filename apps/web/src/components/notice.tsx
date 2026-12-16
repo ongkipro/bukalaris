@@ -1,5 +1,5 @@
-import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import { readNotice } from "@/lib/errors";
+import { NoticeMessage } from "./notice-message";
 
 /**
  * Result banner for redirect-based form actions (`?error=` / `?saved=1`).
@@ -9,20 +9,8 @@ import { readNotice } from "@/lib/errors";
  */
 export function Notice({ error, alert, saved, savedText = "Tersimpan." }: { error?: string | string[]; alert?: string; saved?: string | string[]; savedText?: string }) {
   const text = alert ?? readNotice(error);
-  if (text)
-    return (
-      <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-        <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <span className="min-w-0 break-words">{text}</span>
-      </p>
-    );
-  if (saved)
-    return (
-      <p role="status" className="flex items-start gap-2 rounded-lg border border-emerald-600/30 bg-emerald-600/5 px-3 py-2.5 text-sm text-emerald-800 dark:text-emerald-300">
-        <CircleCheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <span>{savedText}</span>
-      </p>
-    );
+  if (text) return <NoticeMessage tone="error">{text}</NoticeMessage>;
+  if (saved) return <NoticeMessage tone="success">{savedText}</NoticeMessage>;
   return null;
 }
 

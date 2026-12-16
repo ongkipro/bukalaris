@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { evidence, login, test } from "./helpers";
+import { evidence, inMenu, login, test } from "./helpers";
 
 /**
  * T-28 — Seller and Super Admin UI consistency pass. Every seller/admin page is captured at 320 px and
@@ -19,19 +19,29 @@ async function tabTo(page: Page, target: Locator, max = 40) {
 
 const nav = (page: Page, name: "Seller" | "Owner console") => page.getByRole("navigation", { name, exact: true });
 
+/** Narrow screens: reach the "Menu" button by Tab and open the drawer with Enter (UI-7, D-55); wide screens show the sidebar. */
+async function openMenuByKeyboard(page: Page) {
+  const button = page.getByRole("button", { name: "Menu", exact: true });
+  if (!(await button.isVisible())) return;
+  await tabTo(page, button);
+  await page.keyboard.press("Enter");
+}
+
 test.describe("Seller Admin shell and pages", () => {
   test("shell: skip link, scrollable nav with active state, keyboard navigation", async ({ page }, info) => {
     await login(page, "owner-a@bukalaris.local");
     await expect(page.getByRole("heading", { name: "Produk", level: 1 })).toBeVisible();
-    await expect(nav(page, "Seller").getByRole("link", { name: "Produk", exact: true })).toHaveAttribute("aria-current", "page");
+    await inMenu(page, () => expect(nav(page, "Seller").getByRole("link", { name: "Produk", exact: true })).toHaveAttribute("aria-current", "page"));
     await expect(page.getByText("Toko Ayu · Pemilik")).toBeVisible();
     await evidence(page, info, "70-ui-seller-products");
 
-    // Grouped nav (like the Owner console): both rows wrap, nothing scrolls or clips, the page never overflows at 320 px.
+    // Grouped nav (sidebar, or the drawer below 64rem): nothing scrolls sideways or clips, the page never overflows at 320 px.
     const strip = nav(page, "Seller");
-    expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
-    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(strip.getByRole("link", { name: "Katalog" })).toHaveAttribute("data-group-active", "true");
+    await inMenu(page, async () => {
+      expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
+      expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth)).toBe(true);
+      await expect(strip.getByRole("link", { name: "Katalog" })).toHaveAttribute("data-group-active", "true");
+    });
 
     // Keyboard: on a fresh document the first Tab lands on the skip link; Enter moves focus into <main>.
     // (After the login redirect, React's client navigation keeps the old focus start point, so reload first.)
@@ -41,14 +51,17 @@ test.describe("Seller Admin shell and pages", () => {
     await page.keyboard.press("Enter");
     expect(await page.evaluate(() => document.activeElement?.id)).toBe("main");
 
-    // Keyboard: reach the active nav item, step to the next one and activate it.
+    // Keyboard: (narrow: open the drawer,) reach the active nav item, step to the next one and activate it.
+    await openMenuByKeyboard(page);
     await tabTo(page, strip.getByRole("link", { name: "Produk", exact: true }));
     await page.keyboard.press("Tab");
     await expect(strip.getByRole("link", { name: "Inventaris" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/seller\/inventory$/);
-    await expect(nav(page, "Seller").getByRole("link", { name: "Inventaris" })).toHaveAttribute("aria-current", "page");
-    await expect(nav(page, "Seller").getByRole("link", { name: "Produk", exact: true })).not.toHaveAttribute("aria-current", "page");
+    await inMenu(page, async () => {
+      await expect(nav(page, "Seller").getByRole("link", { name: "Inventaris" })).toHaveAttribute("aria-current", "page");
+      await expect(nav(page, "Seller").getByRole("link", { name: "Produk", exact: true })).not.toHaveAttribute("aria-current", "page");
+    });
     await expect(page.getByRole("heading", { name: "Inventaris", level: 1 })).toBeVisible(); // past the route skeleton
     await evidence(page, info, "71-ui-seller-inventory");
   });
@@ -164,16 +177,17 @@ test.describe("Owner console shell and pages", () => {
     await login(page, "admin@bukalaris.local", "/admin");
     await page.goto("/admin/stores");
     await expect(page.getByRole("heading", { name: "Toko", level: 1 })).toBeVisible();
-    await expect(nav(page, "Owner console").getByRole("link", { name: "Daftar toko" })).toHaveAttribute("aria-current", "page");
+    await inMenu(page, () => expect(nav(page, "Owner console").getByRole("link", { name: "Daftar toko" })).toHaveAttribute("aria-current", "page"));
     await evidence(page, info, "90-ui-admin-stores");
 
     await page.goto("/admin");
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Lewati ke konten utama" })).toBeFocused();
+    await openMenuByKeyboard(page);
     await tabTo(page, nav(page, "Owner console").getByRole("link", { name: "Operasional" }));
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/admin\/logs$/);
-    await expect(nav(page, "Owner console").getByRole("link", { name: "Log System" })).toHaveAttribute("aria-current", "page");
+    await inMenu(page, () => expect(nav(page, "Owner console").getByRole("link", { name: "Log System" })).toHaveAttribute("aria-current", "page"));
     await expect(page.getByRole("heading", { name: "Log System", level: 1 })).toBeVisible(); // past the route skeleton
     await evidence(page, info, "91-ui-admin-logs");
     const event = page.getByRole("table").getByRole("link", { name: /^Detail kejadian/ }).first();

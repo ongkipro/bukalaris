@@ -23,7 +23,7 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
           {user.twoFactorEnabled ? "Verifikasi dua langkah aktif" : "Belum aktif"}
         </Badge>
       </div>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm break-words text-muted-foreground">
         {user.email}
         {isOperator && !user.twoFactorEnabled && " · Staf Owner console wajib mengaktifkan verifikasi dua langkah sebelum membuka Owner console."}
       </p>
@@ -35,7 +35,7 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
             Setiap kali masuk, Anda diminta kode dari aplikasi autentikator. Kode cadangan yang Anda simpan dapat dipakai jika
             aplikasi tidak tersedia.
           </p>
-          <Link href={target} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+          <Link href={target} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
             Lanjut ke {target === "/admin" ? "Owner console" : "Seller Admin"}
           </Link>
           <MfaManage canDisable={!(await isStaffIdentity(user.id))} csrf={await portalCsrfToken()} />

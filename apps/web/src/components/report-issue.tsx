@@ -162,7 +162,7 @@ export function ReportIssue({ submit, surface }: { submit: ReportIssueSubmit; su
         type="button"
         onClick={open}
         data-control-id="shell.report-issue"
-        className="inline-flex h-7 items-center rounded-lg bg-secondary px-2.5 text-[0.8rem] font-medium text-secondary-foreground outline-none hover:bg-secondary/80 focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="inline-flex h-8 items-center rounded-md border border-current/50 px-2.5 text-sm font-medium outline-none hover:bg-current/10 focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         Lapor masalah
       </button>

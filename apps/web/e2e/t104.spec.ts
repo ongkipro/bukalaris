@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { enrolTotpViaApi, evidence, login, seedFixtureStore, totp, test } from "./helpers";
+import { enrolTotpViaApi, evidence, inMenu, login, seedFixtureStore, totp, test } from "./helpers";
 
 // T-104 (SC-32): the store owner connects, replaces, checks and removes the store's own Mengantar and AutoLaris keys on the FAKE connection
 // check (no provider call leaves the process). Every key is a canary: the spec reads every response body the browser received (HTML, RSC
@@ -63,7 +63,7 @@ test("seller connects, replaces, checks and removes the store's own provider key
   await expect(page).toHaveURL(/\/seller\/payments$/);
   await expect(page).toHaveTitle("Akun penyedia — Bukalaris");
   await expect(page.getByRole("heading", { name: "Akun penyedia", level: 1 })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Akun penyedia", exact: true }).first()).toBeAttached();
+  await inMenu(page, () => expect(page.getByRole("link", { name: "Akun penyedia", exact: true }).first()).toBeAttached());
   await expect(page.getByTestId("readiness-payment")).toContainText("Belum siap");
   await expect(page.getByTestId("readiness-shipping")).toContainText("Kunci API belum dihubungkan.");
   await expect(page.getByTestId("autolaris-status")).toHaveText("Belum terhubung");

@@ -1737,6 +1737,80 @@ Left unchanged:
     - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
     - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
 
+## UI slice 1: admin visual foundation and shared shell (task/ui-visual-foundation, 2026-12-16)
+
+- Decided: D-55 (direction A "Petrol" of three; palette roles with measured contrast; system UI stack; 8 px radius; widths; scope; shell; focus; overview hierarchy). `docs/10` baseline rows and UI-8 status updated; task T-127.
+- Changed:
+  - Tokens: `apps/web/src/app/globals.css` adds the admin roles under `:root:has(.admin-ui)` (Owner console overrides under `[data-tone="platform"]`), keeps the storefront values under `:root, .storefront-tokens`, styles the drawer (`.admin-drawer`) and draws one 2 px focus outline on admin pages.
+  - Shell: `AdminShell` (top bar with menu button, brand, store or platform context, tools and account; sidebar from 64rem; work area up to 96rem), `ShellNav` (the `<nav>` is a `popover="auto"` drawer below 64rem), `ShellMenuButton`, `ConsoleNav` restyled as a sidebar with the UX-22 DOM unchanged, `NavLink` for the affiliate list; the unused `external` nav item branch was removed.
+  - Shared: `PageHeader` title 24 px bold; outline buttons draw `--input` (identical under `:root`); table header in sentence case on the canvas; "Lapor masalah" outlined, "Keluar" quiet (icon only below 640 px, name kept).
+  - Overviews: Seller (`/seller`), Owner console (`/admin`) and Affiliate (`/affiliate`) open with "Perlu tindakan"; the Owner console shows page names for open issue reports and lists sources without overview numbers as plain links; the setup checklist heading is now `h3` under that section.
+  - Seller landing-page preview wraps the renderer in `.storefront-tokens`.
+- Commands outside the lock: `pnpm --filter web typecheck` and `pnpm --filter web lint` clean after the last edit; `pnpm map:check` ok (120 route files, 143 rows); `node scripts/token-contrast.mjs` exit 0 (19 pairs for each console).
+- Heavy runs (`heavy-run --lock bukalaris-env`, Playwright on mobile-320 + desktop):
+  - First build: `ui-shell` 12/14. The storefront token test pinned oklch() literals, which the production CSS minifier rewrites to lab(); it now compares the root with a `.storefront-tokens` probe. `ui ops accounts content t62 t63 t68 capabilities dashboard orders t50 t37 t104 t117 t107 t110`: 112 passed, 2 skipped, 2 failed. `accounts.spec.ts:151` failed on both projects with a strict-mode violation: `getByRole("heading", { name: "Ringkasan" })` matches by substring and also found the new h2 "Belum tersedia di ringkasan", which is now "Belum tersedia di sini".
+  - Final build: `ui-shell` 16/16, and 16/16 again after the top bar check was added; `accounts ops dashboard t117` 24 passed, 2 skipped.
+  - Storefront proof: a temporary spec (deleted afterwards) started origin/main 1882590 from a separate standalone build on port 3360 against the same e2e database and compared home, product page and checkout: 0 differing pixels at 320 and 1440 px, on the first and on the final build.
+- Mutation checks (sources backed up, restored and compared with `cmp`; one build per group; the last build is clean):
+
+  | # | Mutation | Failed test (mobile-320 / desktop) |
+  |---|---|---|
+  | M1 | admin tokens on `:root` instead of `:root:has(.admin-ui)` | "storefront home, product page and checkout keep the platform tokens out" (both) |
+  | M2 | drawer `popover="manual"` | "navigation: a sidebar on wide screens, a labelled drawer …" (mobile-320; desktop has no drawer) |
+  | M3 | skip link to `#content` | "skip link: the first Tab lands on it and Enter moves focus into main" (both) |
+  | M4 | Seller layout without the `finance.read` filter | "capability filtering: staff never see the owner-only items …" (both) |
+  | M5 | Owner console token override never matches | "Owner console reads differently from Seller Admin at a glance …" (both) |
+  | M6 | top bar `flex-nowrap` | first survived: the squeezed bar overlapped without scrolling, and `noOverflow` compared with `innerWidth`, which grows when the mobile browser zooms out. After `barFits` (every top bar link and button inside the viewport and clear of the others) and a `clientWidth` comparison: "no horizontal scroll …" failed with "/seller: top bar" (mobile-320) |
+  | M7 | no `aria-current` on section pages | "navigation …", "navigation without JavaScript …", "Owner console reads differently …" (both) |
+  | C1 | `scripts/token-contrast.mjs` on a scratch copy with muted text `#8a9896` | exit 1, "FAIL 2.99:1 (min 4.5) --muted-foreground #8a9896 on --background #ffffff muted text on surface" and five more pairs |
+
+- Specs changed: `e2e/helpers.ts` gains `inMenu(page, step)`, which opens the drawer when the "Menu" button is visible, runs the step and closes it with Escape (below 64rem the navigation is hidden until the drawer opens, and `getByRole` skips hidden elements). `dashboard`, `t62`, `t63`, `t68`, `capabilities`, `ops`, `t50`, `t37`, `t104` and `ui` run their navigation assertions and clicks inside it (no change on desktop; `ui` opens the drawer by keyboard before its keyboard walks). `orders.spec.ts:79` counted every button on the page to prove nothing is left to do; the shell now has its own buttons, so it counts buttons in `main`. New `e2e/ui-shell.spec.ts` (8 tests). The rewritten `docs/evidence/m1` baselines were restored; the six new `*-ui-shell-*.png` files there are the new spec's evidence.
+- Not run: the full Playwright suite, Vitest (no package code changed), `pnpm verify:docker`; no independent review and no owner visual approval yet.
+- Open: see T-127 "Left open".
+
+## UI slice 1 merged with main after #67 (task/ui-visual-foundation, 2026-12-16)
+
+- `main` brought #67, the theme preview (D-56). Its frame sits inside the seller admin page, so after D-55 the admin palette on the root would have restyled the store inside it.
+  - The frame now carries `storefront-tokens` with `bg-background text-foreground`, as the landing-page preview does.
+  - The `globals.css` comment names both previews.
+- `e2e/t10-theme-preview.spec.ts` asserts the frame's `--background`, `--foreground` and `--primary` equal those of a `.storefront-tokens` probe and differ from the admin root.
+- Mutation: `storefront-tokens` removed from the frame, rebuilt, then `playwright test e2e/t10-theme-preview.spec.ts --project=desktop`. Result: 1 failed, "the preview frame uses the storefront tokens" (received the admin values `#fff|#142321|#0a6170`). The file was then restored and checked with `cmp`.
+- Clean rebuild: `t10-theme-preview` and `ui-shell` on desktop + mobile-320: 22 passed.
+- Web typecheck and lint 0, `map:check` ok, `token-contrast` exit 0, `check-spec` PASS. Only `BUILD-LOG.md` and `docs/DECISIONS.md` conflicted (append-only; D-55 before D-56).
+
+## UI slice 2: public Bukalaris pages and one auth layout (task/ui-public-identity, 2026-12-16)
+
+- Base: PR #70 (`origin/task/ui-visual-foundation` 1c1aada). Decided: D-57 (the D-55 values under `.brand-ui` for the platform home and the identity pages; one auth layout). Task: T-127 follow-up.
+- Changed:
+  - Scope: `apps/web/src/app/globals.css` adds `:root:has(.brand-ui)` to the D-55 block and to the 2 px focus rule; `scripts/token-contrast.mjs` checks the new pair (wordmark `--primary` on `--canvas`: 6.55:1, 6.27:1 on the Owner console canvas) and exits 1 when `.brand-ui` stops sharing the D-55 block.
+  - Layout: new `components/brand-shell.tsx` (`.brand-ui`, text wordmark, brand line footer, a content column the page passes in) and `(identity)/layout.tsx` (one card, max 28rem; the page's `<h1>` first). `(identity)/account/layout.tsx` removed; `/login` and `/invite/[token]` drop their own `<main>` and card. `/login` gets a real `<h1>` ("Masuk ke Bukalaris", was a `<div>`) and a helper line; `/account/recovery/reset` gets a helper line on the valid link.
+  - States: new `components/notice-message.tsx`, the `Notice` markup without server imports (`Notice` imports `@bukalaris/db` through `lib/errors.ts`, so the client forms could not use it); `Notice` renders through it with an unchanged DOM. Every inline `role="alert"` / `role="status"` paragraph of the identity pages now goes through `Notice` (server) or `NoticeMessage` (client); ids and `aria-describedby` are kept.
+  - Fields: sign-in identifier `autocomplete="username"` (was `email`; the field stays `type="email"`, `name="email"`, `id="email"`); read-only invitation e-mail `autocomplete="username"`; the others were already right and are now asserted (`email` on recovery, `current-password`, `new-password`, `one-time-code`).
+  - WEB-01: `(platform)/page.tsx` is the brand page: wordmark, `<h1>` "Buka toko langsung laris", two sentences, "Masuk" to `${APP_ORIGIN}/login` (`surfaceOriginsFromEnv`, `force-dynamic`). Copy sources in `docs/02-PRD.md`: line 8 (Market: Indonesia), lines 53–54 ("Seller configures store profile, catalog, inventory, collections, CMS pages, menus, branding tokens, enabled delivery/payment methods, and order handling."), line 34 (D-27: "Buyer money and COD cash go to the seller; Bukalaris holds no seller money and earns the subscription only").
+  - Docs: D-57; ARCH-5 rows AU-01, AU-02, AU-04, AU-05, AU-06 and WEB-01 (`docs/04`); `docs/10` evidence line; T-127 follow-up.
+  - Links: the identity pages' text links ("Lupa kata sandi?", "Kembali ke halaman masuk", "Ke halaman masuk", "Minta tautan baru", "Masuk dengan kata sandi baru", "Lanjut ke …") and the code-type toggle are petrol and underlined (`text-primary underline`, 7.10:1 on the card). In the first screenshots they were plain grey or black text and did not read as links.
+- Commands outside the lock: `pnpm --filter web typecheck` and `pnpm --filter web lint` clean after the last edit; `pnpm -s map:check` ok (120 route files, 143 rows); `node scripts/token-contrast.mjs` exit 0 (20 pairs for each set; new: wordmark 6.55:1, 6.27:1 on the Owner console canvas).
+- Heavy runs (`heavy-run --lock bukalaris-env`, `E2E_PORT=3370`, Playwright on mobile-320 + desktop):
+  - First build: `ui-public` 8/10. The two failures were the focus check reading `outline-color` during the 150 ms `transition-colors` animation (`oklab(… / 0.85)` on the way to the ring colour); the check now polls (2 s). No product change.
+  - Storefront proof: a temporary spec (deleted afterwards) started a standalone build of `origin/task/ui-visual-foundation` 1c1aada (worktree `ui2pub-base`) on port 3375 against the same e2e database and compared the storefront home and checkout (`/checkout`, one cart shared by both servers through the host cookie): 0 differing pixels at 320 × 720 and 1440 × 900. Images: `docs/evidence/ui-visual/ui2-storefront-{home,checkout}-{320,1440}-{before,after}.png`.
+  - Final build (after the link change): `ui-public` 10/10 (5 tests on mobile-320 and desktop); the evidence re-shoot again 0 differing pixels for the storefront home and checkout at both widths; `accounts t17 auth-csrf security-headers ui-shell` 57 passed, 1 skipped (`security-headers.spec.ts:182` is desktop-only by design); `host-mode.spec` on its own `host-mode` project (the mobile-320 and desktop projects ignore it in `playwright.config.ts`) 16 passed. The temporary evidence spec was deleted afterwards.
+- Mutation checks (one build with all seven; sources backed up, restored and compared with `cmp`, then a clean rebuild):
+
+  | # | Mutation | Failed test (projects) and message |
+  |---|---|---|
+  | M1 | sign-in identifier `autocomplete="email"` | "auth fields carry the right autocomplete tokens and accept paste …" (both): "autocomplete of #email on /login" |
+  | M2 | `onPaste={(e) => e.preventDefault()}` on the reset form's confirm field | same test, soft assertion (both): "paste into #confirm on /account/recovery/reset" |
+  | M3 | the D-55 block on `:root` instead of `:root:has(.brand-ui)` | "public pages wear the D-55 values on .brand-ui; storefront, product page and checkout keep theirs" (both): "storefront home", `canvas` "#f4f6f6" instead of "" |
+  | M4 | the `.brand-ui` focus rule removed | "public pages show one 2 px focus outline in the focus colour" (both): "/login", "none 1px oklab(… / 0.5)" instead of "solid 2px rgb(10, 97, 112)" |
+  | M5 | "Masuk" to `${APP_ORIGIN}/masuk` | "WEB-01: / is the brand page …" (both): URL "http://localhost:3370/masuk" |
+  | M6 | auth card `min-w-[22rem]` | "public pages keep 24 px targets and reflow at 320 px …" (mobile-320): "horizontal scroll" on all seven identity URLs; desktop unaffected |
+  | M7 | "Lupa kata sandi?" without `min-h-6 py-1` | same test (both): "/login: targets under 24 px", `a "Lupa kata sandi?" 109×20` |
+  | C1 | `node scripts/token-contrast.mjs` on the M3 CSS | exit 1: "D-57: the .brand-ui scope no longer shares the D-55 block" |
+
+- Specs: new `e2e/ui-public.spec.ts` (5 tests). No existing spec was changed. The rewritten `docs/evidence/m1` baselines were restored with `git checkout -- docs/evidence/m1`.
+- Not run: the full Playwright suite, Vitest (no package code changed), `pnpm verify:docker`; no independent review and no owner visual approval.
+- Open: see the T-127 follow-up.
+
 ## T-86 documentation reconciliation (task/t86-doc-reconciliation, 2026-12-16)
 
 Documentation only; no code. Part of T-86 that needs no owner decision. Nothing was marked Accepted; "Proposed" statuses stay (README: Proposed = not accepted by the owner, even when code exists).

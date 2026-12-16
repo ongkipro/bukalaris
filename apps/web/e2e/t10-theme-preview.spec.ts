@@ -23,6 +23,17 @@ test("owner previews both themes with the store's own catalog; nothing in the fr
   await expect(frame.locator("[data-theme=mobile]")).toHaveCount(1);
   expect(await shellWidth(page)).toBeLessThanOrEqual(480);
   await expect(frame.getByRole("heading", { level: 3 }).first()).toHaveText(publicTitles[0]!);
+  // D-55: the frame carries the storefront tokens, as buyers see the shop, not the admin palette of the page around it.
+  const tokens = await frame.evaluate((el) => {
+    const probe = document.body.appendChild(document.createElement("div"));
+    probe.className = "storefront-tokens";
+    const read = (n: Element) => ["--background", "--foreground", "--primary"].map((k) => getComputedStyle(n).getPropertyValue(k).trim()).join("|");
+    const out = { frame: read(el), store: read(probe), admin: read(document.documentElement) };
+    probe.remove();
+    return out;
+  });
+  expect(tokens.admin, "the admin palette differs from the storefront tokens").not.toBe(tokens.store);
+  expect(tokens.frame, "the preview frame uses the storefront tokens").toBe(tokens.store);
   await evidence(page, info, "t10-preview-mobile");
 
   await page.getByTestId("preview-theme-responsive").click();

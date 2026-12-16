@@ -59,6 +59,8 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
   );
   const eligibleStores = openStores.filter((st) => !joinedStoreIds.has(st.storeId));
   const noticeParagraphs = notice.body.split("\n\n").filter(Boolean);
+  // What needs the affiliate first (D-55): seller-recorded payments that wait for a confirmation or a dispute.
+  const awaitingResponse = statement.payments.filter((p) => p.kind === "payment" && p.reversedBy === null && !p.response).length;
 
   return (
     <section className="grid max-w-5xl gap-6">
@@ -80,6 +82,18 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
           <p className="text-xs">Tautan, kode, dan pengajuan baru dinonaktifkan sementara, tetapi catatan komisi yang sudah ada tetap ditampilkan.</p>
         </aside>
       )}
+
+      <section aria-labelledby="aff-todo-heading" data-testid="affiliate-todo" className={awaitingResponse > 0 ? "grid gap-1 rounded-lg border border-warning/50 bg-warning-soft p-4 text-sm" : "grid gap-1 rounded-lg border bg-card p-4 text-sm"}>
+        <h2 id="aff-todo-heading" className={awaitingResponse > 0 ? "font-semibold text-warning" : "font-semibold"}>Perlu tindakan</h2>
+        {awaitingResponse > 0 ? (
+          <p>
+            <span className="font-semibold tabular-nums">{awaitingResponse}</span> pembayaran dari penjual menunggu konfirmasi atau sengketa dari Anda.{" "}
+            <a href="#aff-payments-heading" className="font-medium underline underline-offset-4">Tanggapi pembayaran</a>
+          </p>
+        ) : (
+          <p className="text-muted-foreground">Tidak ada pembayaran yang menunggu tanggapan Anda.</p>
+        )}
+      </section>
 
       <p role="note" data-testid="affiliate-seller-pays-notice" className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
         {SELLER_PAYS_DISCLOSURE}

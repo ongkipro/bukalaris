@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NoticeMessage } from "@/components/notice-message";
 import { authPost } from "@/lib/auth-client";
 import { useState } from "react";
 
@@ -22,20 +23,20 @@ export function RecoveryForm() {
 
   if (state === "sent")
     return (
-      <p role="status" className="rounded-md bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">
+      <NoticeMessage tone="success">
         Jika email tersebut terdaftar, tautan pengaturan ulang sudah dikirim. Periksa kotak masuk Anda; tautan berlaku 60 menit.
-      </p>
+      </NoticeMessage>
     );
 
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
       {state === "throttled" && (
-        <p id="recovery-error" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+        <NoticeMessage tone="error" id="recovery-error">
           Terlalu banyak permintaan. Coba lagi dalam satu menit.
-        </p>
+        </NoticeMessage>
       )}
       {state === "offline" && (
-        <p id="recovery-error" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">Tidak dapat terhubung. Coba lagi.</p>
+        <NoticeMessage tone="error" id="recovery-error">Tidak dapat terhubung. Coba lagi.</NoticeMessage>
       )}
       <div className="grid gap-2">
         <Label htmlFor="email">Email</Label>
