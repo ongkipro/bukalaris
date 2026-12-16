@@ -381,7 +381,7 @@ the orchestrator merges, consolidates migrations and records evidence here.
   by the theme.
 
 ### T-25 — Collections, CMS pages, search and product media
-- Status: Done (merged 2026-10-07) — collections, CMS pages (safe markdown-lite), search, product media with content sniffing and path-confined storage. Open: object storage, resizing. Integration evidence on `main` (2026-10-07): Vitest 88 passed, Playwright 41 passed + 1 skipped after merging all wave-1 branches.
+- Status: Done (merged 2026-10-07) — collections, CMS pages (safe markdown-lite), search, product media with content sniffing and path-confined storage. Integration evidence on `main` (2026-10-07): Vitest 88 passed, Playwright 41 passed + 1 skipped after merging all wave-1 branches. Resizing done 2026-12-15 (backlog A2, D-54, `task/t25-image-variants`): each upload is re-encoded once by sharp into WebP at 320–1920 px (never enlarged) and one JPEG at the top width; the original and its EXIF/GPS, XMP and ICC data are not kept; a 2^26-pixel cap from the header and in libvips; the owner and count are checked before the render; `srcset`/`sizes` on the storefront, landing pages and seller list; `/_next/image` is off. A 2^24-pixel cap for progressive or interlaced files and a bounded render line (8 places, 2 per store) came from the independent review. Evidence in `BUILD-LOG.md`: `test/t25-media-variants.test.ts`, mutation table M1–M22 and E1–E2, `e2e/t25-images.spec.ts` (mobile-320, desktop, plus a host-mode check), `pnpm verify:docker` with sharp's musl build. Not rerun after the review fixes: `verify:docker` (no Dockerfile or dependency change) and the other e2e specs. Open: object storage; buyer transfer proofs (T-113) still keep their EXIF/GPS.
 - Primary requirement: PR-2
 - Constraints: DATA-6, TEN-5, SEC-2, SEC-8, NFR-3
 - Dependencies: T-24
@@ -1524,6 +1524,7 @@ Common contract for T-80 to T-94: Allowed Paths are scope ceilings, not instruct
 - Risk Level: R3
 - Change: next/eslint-config-next 16.3.8 → 16.4.5, zod 4.6.5 → 4.6.7, pnpm override vite 8.3.5 (dev peer of vitest).
 - Evidence: `pnpm audit --prod --audit-level high` exit 0 (1 moderate esbuild via drizzle-kit, unchanged). Full verify on the upgraded tree (run be1f96845): map ok, lint, typecheck, DB 76 files / 1427 tests passed (notify.test.ts included; the earlier T-85 timeouts were load), build ok, E2E 259 passed / 2 skipped (pre-existing ops DB-down and HSTS proxy cases) / 2 failed — `t52.spec.ts` "a duplicate submit yields one order…" at 320 and desktop, a T-82 regression tracked as T-97, not caused by the upgrade; host-mode incl. #31/D-25 421 matrix and all T-82 cases passed on 16.4.5; verify:docker with worker passed (web 10d30b259af6, migrate 21f436ca7c32). Independent review 3ef33d6b ACCEPT WITH NOTES: lockfile consistent, D-25/#31/T-82 framework assumptions unchanged in 16.4.5 source; P1 docs applied (DECISIONS D-1 rows, D-25 re-verification, hardening.md audit-after section); P2 override removal condition recorded. Remaining full-audit highs are dev tooling only (shadcn CLI, eslint-plugin-react-hooks) and do not ship.
+- Follow-up 2026-12-16 (`task/better-auth-1.7.30`): better-auth 1.7.7 → 1.7.30 for eight vendor advisories of 2026-11-03 (fixed in 1.7.16) that `pnpm audit` did not report; none applies to this configuration (no cookie cache, secondary storage, change-email, admin, organization, passkey or OAuth). Library diff read against our config and independently reviewed (BUILD-LOG): merge-ready with one should-fix, an e2e that pins the enrolment session rotation and D-21. That test is in the operator enrolment branch of `e2e/accounts.spec.ts`, and four mutations (MA to MD, BUILD-LOG) each made it fail. Two pre-existing findings are recorded as T-128 (the per-user TOTP attempt budget) and T-129 (the client `trustDevice` flag).
 
 ### T-97 — Keep the idempotent duplicate checkout submit after T-82
 - Status: Done locally 2026-11-05 — `submitCheckout` accepts a duplicate submit of the same rendered form only when Origin/Host pass, the token is the MAC of this exact cart (same surface, origin, store, cart id) and this store already holds the order for this cart under the form's own idempotency key; `placeOrder` then only replays. `captureProgress` and every other cart action stay strict. Evidence: bb084acf1 lint/types, DB checkout 37/37 (new `orderForIdempotentReplay` isolation test), build, t52+auth-csrf+purchase 40/40 at 320+desktop; mutations bc216343e + b29a1201b — M1 no replay (t52 + replay assertion fail), M2 key-blind (rekey refusal fails), M3 token-blind (forged-token refusal fails), each restored by fingerprint, rebuilt, 40/40 positive. Independent review 976a47cb ACCEPT WITH NOTES (no P0/P1); P2s applied (forged-token case + M3). Known limit: a resubmit after the browser has dropped the cart cookie is still refused (correct).
@@ -1922,7 +1923,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Left open: `ACCOUNT_SEARCH_FINGERPRINT_KEY` still falls back to `BETTER_AUTH_SECRET` (`accounts-governance.ts`); start-up rejection of placeholder, short or reused secrets (SEC-22) is not built.
 
 ### T-127 — UI slice 1: admin visual foundation and shared shell (D-55)
-- Status: Done locally 2026-12-16 on `task/ui-visual-foundation`, uncommitted; owner visual approval open.
+- Status: Done 2026-12-16 on `task/ui-visual-foundation` (PR #70). The owner approved the visual direction on 2026-12-16.
 - Primary requirement: PR-2 (UI-7, UI-8, UI-1)
 - Constraints: UI-3, NFR-3 (320 px), UX-22 (capability-filtered navigation), D-55
 - Dependencies: T-28, T-62
@@ -1934,4 +1935,27 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Verified: `pnpm --filter web typecheck`, `pnpm --filter web lint` and `pnpm map:check` clean; `node scripts/token-contrast.mjs` exit 0. On the final build (mobile-320 + desktop): `ui-shell` 16/16; `accounts`, `ops`, `dashboard`, `t117` 24 passed, 2 skipped. On the first build: `ui ops accounts content t62 t63 t68 capabilities dashboard orders t50 t37 t104 t117 t107 t110` 112 passed, 2 skipped, 2 failed (`accounts.spec.ts:151`, fixed; see BUILD-LOG). Storefront home, product page and checkout: 0 differing pixels against an origin/main build at 320 and 1440 px.
   - Mutations: M1 to M7 and the contrast script each failed a named test or check; the table is in BUILD-LOG.
   - Evidence: `docs/evidence/ui-visual/` (`d55-directions.png`, storefront before/after, seller and Owner console pages at 320/768/1440, drawers at 320/768).
-  - Left open: owner visual approval of D-55; `ui-shell.spec.ts` signs in no affiliate (the portal shell is covered by `t107` and `t110` only); build item 5 is partial (table header, card surface and outline border done; form spacing in shared components and per-page form widths not done); section pages are listed after the section list (UX-22 DOM), and nesting them needs the `t62` "first list holds the groups" assertion changed; the drawer is a non-modal popover (`<dialog>` is the upgrade path); the Owner console top bar takes three rows at 320 px; the setup checklist pushes the numbers below the fold for a new store; the "Ringkasan" section's "Dashboard" page name predates this slice; `scripts/token-contrast.mjs` is not part of `pnpm verify`.
+  - Left open: `ui-shell.spec.ts` signs in no affiliate (the portal shell is covered by `t107` and `t110` only); build item 5 is partial (table header, card surface and outline border done; form spacing in shared components and per-page form widths not done); section pages are listed after the section list (UX-22 DOM), and nesting them needs the `t62` "first list holds the groups" assertion changed; the drawer is a non-modal popover (`<dialog>` is the upgrade path); the Owner console top bar takes three rows at 320 px; the setup checklist pushes the numbers below the fold for a new store; the "Ringkasan" section's "Dashboard" page name predates this slice; `scripts/token-contrast.mjs` is not part of `pnpm verify`.
+
+### T-128 — Per-user attempt budget for second-factor codes on a signed-in session
+- Status: Open. Found by the independent review of the better-auth 1.7.30 upgrade (2026-12-16); 1.7.7 behaves the same.
+- Primary requirement: AU-05, IAM-9
+- Risk Level: R2
+- Allowed Paths: `apps/web/src/lib/auth.ts`, `apps/web/src/app/(identity)/account/security/`, the rate-limit helpers in `packages/db/src/platform/`, and their tests.
+- Finding: `/two-factor/verify-totp`, `/verify-backup-code` and `/verify-otp` on an existing session are limited only by the per-IP rule: 3 per 10 s. Someone holding a session from before enrolment can keep guessing codes from many addresses.
+  - The enrolment page ends the user's other sessions once a code is verified, but it does so from the browser (`security-enrol.tsx` → `/revoke-other-sessions`). A tab closed too early leaves those sessions open.
+- Done when:
+  - After the budget is used up, failed codes for one user are refused with 429 from any client IP. A test proves it with two IPs set through `CLIENT_IP_HEADER`.
+  - The verify hook ends the user's other sessions on the server at enrolment.
+  - The enrolment e2e, run with the page's revoke request held back, sees the second device signed out.
+
+### T-129 — Decide on the client `trustDevice` flag
+- Status: Open. Found by the independent review of the better-auth 1.7.30 upgrade (2026-12-16); 1.7.7 behaves the same.
+- Primary requirement: AU-05, IAM-9
+- Risk Level: R2
+- Allowed Paths: `apps/web/src/lib/auth.ts`, `apps/web/src/app/api/auth/`, the identity pages, their tests, and `docs/DECISIONS.md`.
+- Finding: Better Auth accepts `trustDevice: true` from the client on `/two-factor/verify-*`. With it, sellers and affiliates skip the code for 30 days on that browser.
+  - Operators gain no bypass: a trusted-device sign-in creates a session without a verified code, so D-21 sends `/admin` back to `/login`. That is a loop with no explanation.
+- Done when: one of the two is true, and the choice is recorded in `docs/DECISIONS.md`.
+  - The auth route strips `trustDevice`. A test shows that a verify request carrying it sets no trust cookie.
+  - The owner keeps the flag for sellers and affiliates. Operators then get a clear message instead of the loop.

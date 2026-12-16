@@ -1562,6 +1562,181 @@ Left unchanged:
 - Screenshots: `docs/evidence/m1/{mobile-320,desktop}-t10-preview-{mobile,responsive}.png`. At 320 px the Mobile preview shows the store's own two products in a two-column grid inside the frame, no horizontal scroll; at 1440 px the Responsif preview shows the wide header with search, collection chips, the grid and footer.
 - Open: previews saved name and description only, home only (D-56 item 6); ARCH-5 ID SC-35 was picked as the next free one, rename if the docs checkpoint takes it.
 
+## T-25 product image resizing (task/t25-image-variants, 2026-12-15, D-54, backlog A2)
+
+- What changed:
+  - Uploads are re-encoded once by sharp 0.35.5 (`packages/db/src/storefront/media-variants.ts`, new): WebP (q80) at 320, 640, 960, 1280 and 1920 px, never enlarged, plus one JPEG (q80, flattened on white) at the top width. The EXIF orientation is applied; no EXIF/GPS, XMP, IPTC or ICC data survives; the original is not stored. One decode to raw pixels, then every width from them. Bounds: `limitInputPixels` 2^26, 2^24 for progressive/multi-scan JPEG and interlaced PNG, default `failOn`, a 30 s timeout per pipeline, only the JPEG/PNG/WebP buffer loaders, cache off, concurrency 1, one render per process, and a line of at most 8 uploads (2 per store; the rest `busy`).
+  - `addProductMedia` order: sniff, 5 MB, 10000 px per side, then 2^26 pixels (`too_many_pixels`). Next, the owner and the 10-image count, checked before the render (SEC-8). Then the render, and finally the insert plus `persist(files)` in one transaction. A failed upload removes the files it wrote. `removeProductMedia` returns every key, plus a pre-D-54 original. `duplicateProduct` copies every file. The demo seed writes every file.
+  - HTTP-13/14: `?w=<width>` serves one stored WebP width; no `w` serves the JPEG (also the feeds' `image_link`); any other value is a 404 (`mediaFile`).
+  - `StoreImage` takes a required `sizes` and emits `srcset`, in the grid, the product image and thumbnails, the cart and the promo banner. Landing pages get `srcset`. The seller list asks for the smallest width.
+  - `next.config.ts` sets `images.unoptimized: true`, so `/_next/image` answers 404 (it accepted any local URL before).
+  - `sharp` is pinned exactly in the `apps/web` dependencies and the `packages/db` devDependencies. It was already in the lockfile as Next's optional dependency.
+  - `scripts/verify-docker.sh` loads sharp in the web image through Turbopack's hashed external, encodes WebP and JPEG, and requires musl. New `VERIFY_BREAK=sharp`.
+  - `scripts/db-restore-rehearsal.sh` checks every stored file of each row.
+  - Docs: D-54, ARCH-5 HTTP-13/14, RUNBOOK "Media volume", the `verify:docker` and rehearsal descriptions, TASKS T-25.
+- No schema change, no migration and no new table. The `media` row keeps its columns: the upload's type and size, now with the upright dimensions.
+- Measured (dev machine, `renderVariants`, fresh process; the process rise is above a ~315 MB baseline):
+
+  | Input | Time | Rise |
+  |---|---|---|
+  | 12 MP noisy JPEG with GPS EXIF (4.7 MB; files: 1920 WebP 684 KB, 1920 JPEG 614 KB, 640 WebP 16 KB) | 1.0 s | +52 MB |
+  | 48 MP JPEG | 0.7 s | +56 MB |
+  | 48 MP JPEG, orientation 6 | 1.5 s | +101 MB |
+  | 64 MP JPEG | 0.9 s | +55 MB |
+  | 50 MP PNG (every width from the source instead: 4.6 s) | 1.7 s | +118 MB |
+  | 16-bit RGBA PNG at 8192², not interlaced | 4.0 s | +140 MB |
+  | 4:4:4 progressive JPEG at 8192² (refused since the review fix) | 1.6 s | +413 MB |
+  | 16-bit RGBA interlaced PNG at 8192² (refused since the review fix) | 5.3 s | +618 MB |
+  | the same three kinds at 2^24 px (progressive 4:4:4 JPEG, progressive CMYK JPEG, 16-bit RGBA interlaced PNG) | 0.8 to 2.4 s | +125 / +163 / +178 MB |
+  | 100 MP PNG | 1 ms | refused from the header |
+
+- Commands:
+  - Cheap checks, all clean: `pnpm --filter web typecheck`, `pnpm --filter web lint`, `packages/db` typecheck, `pnpm map:check` (120 route files, 142 rows), `python3 docs/check-spec.py`, `pnpm -s migrations:check`.
+  - Vitest, the touched files, on the final code (`t25-media-variants`, `content`, `t3-sc03`, `t46-promotions`, `landing`, `demo`, `t111-digital-kind`, `t47-shipment-privacy`, `feeds`): 9 files, 96 passed.
+  - Final run after the review fixes, as one `heavy-run` script: typecheck and lint (web, db), the 9 Vitest files (96 passed), `pnpm build`, then Playwright `e2e/t25-images.spec.ts` on mobile-320 and desktop. Every step exited 0, with 4 Playwright tests passed. The spec uploads a phone photo of 4 to 5 MB, with EXIF, through the seller form and checks:
+    - the six stored files;
+    - `srcset` and `sizes` on the home grid and the product page;
+    - the picked candidate covers its slot and is at most 640 px wide;
+    - only `?w=` WebP files are fetched, under a tenth of the upload's bytes;
+    - the default URL (`src`, and the feeds' `image_link`, whose URL shape `feeds.test.ts` checks) is a 1920 px JPEG without EXIF, ICC or XMP;
+    - host mode on `toko-a.localhost` works, and `toko-b.localhost` gets a 404;
+    - no horizontal overflow at each screenshot;
+    - removal deletes every file;
+    - `/_next/image` is a 404.
+  - An earlier Playwright run, before the review fixes: `content`, `feeds`, `security-headers`, `t3-sc03`, `t82-callers` and `t25-images` on both projects. 23 passed, 1 skipped and 2 failed on a t25 assertion of mine (`toMatchObject` with absent EXIF keys); after the fix t25 passed 4/4.
+  - Not run after the review fixes: those other specs, and the `mobile-480` and `host-mode` projects. No e2e opens a collection page with an uploaded image; the collection grid is the same `ProductGrid`, with the same `sizes`, as the home grid.
+  - `pnpm verify:docker` (`IMAGE_TAG=a2img`, run before the review fixes; no Dockerfile or dependency change since, so not rerun): exit 0 with `sharp=webp+jpeg/musl/vips-8.18.7`, 104/104 policies, worker and cleanup proofs. With `VERIFY_BREAK=sharp` it exits 1 ("Could not load the "sharp" module using the linuxmusl-x64 runtime"). Web image 327 MB, of which sharp is 19.6 MB (musl libvips 18.1 MB); the migrate image (299 MB) has no sharp or libvips.
+  - Restore rehearsal: its new SQL was checked on sample rows (widths 4032, 800, 300, 320, 1920 give exactly the keys of `mediaFileKeys`). The full `pnpm db:restore-rehearsal` was not run.
+  - Run after the agent's report, on the committed tree (heavy-run, lock `bukalaris-env`):
+    - `pnpm build`: exit 0.
+    - Playwright `content`, `feeds`, `security-headers`, `t3-sc03`, `t82-callers`, `t25-images`, `t113`, `t37`, `landing`, `t46`, `catalog`, `purchase`, `theme-mobile`, `host-mode`, `host-mode-two-root`, on every project the config runs them in: 88 passed, 1 skipped, in 10.1 min.
+    - `pnpm db:backup`: exit 0.
+    - `pnpm db:restore-rehearsal`: exit 0, with `media_refs=20/20` (public) and `2/2` (private).
+    - The same rehearsal with one `-320.webp` removed from a copy of the media directory: exit 1, with `media_refs=19/20`, as it must be.
+    - `pnpm verify:docker` was not rerun: no Dockerfile or dependency change since it passed.
+- Mutation checks. Each mutation was applied alone and failed the named tests, then the file was restored and its hash checked. Vitest test names are shortened; t25 means `t25-media-variants`.
+
+  | # | Mutation | Failing tests |
+  |---|---|---|
+  | M1 | widths not capped at 1920 | t25 phone photo, never enlarges, pixel cap |
+  | M2 | small images enlarged | t25 never enlarges |
+  | M3 | PNG instead of WebP | t25 phone photo, never enlarges |
+  | M4 | WebP instead of the JPEG | t25 phone photo, never enlarges |
+  | M5 | encoded from the source with `keepMetadata()` | t25 phone photo |
+  | M6 | `autoOrient: false` | t25 orientation |
+  | M7 | no header pixel check | t25 pixel cap |
+  | M8 | `limitInputPixels: false` | t25 pixel cap |
+  | M9 | cap lowered to 50.4 MP | t25 pixel cap (64 MP refused) |
+  | M9b | cap raised to 2^27 | t25 pixel cap |
+  | M10 | `failOn: "none"` | t25 truncated |
+  | M11 | render before sniffing | t25 sniffs first, pixel cap, count before the render |
+  | M12 | no loader block | t25 sniffs first |
+  | M13 | no line | t25 one at a time |
+  | M14 | no owner and count check before the render | t25 count before the render; content "validates bytes, orders images…" |
+  | M15 | removal returns only the old key | content "validates bytes…"; t46 "deleting the promo banner image…" |
+  | M16 | duplicate copies only the JPEG | t3-sc03 "copies the product as a draft…" |
+  | M17 | `?w=` without the strict pattern | t25 phone photo (`0640`, ` 640` served) |
+  | M18 | no store filter in `getPublicMedia` | t25 phone photo (the platform-pool read). The first run missed it because RLS also hides the row; the assertion was added after the review. |
+  | M19 | no 2^24 cap for interlaced input | t25 interlaced cap |
+  | M20 | no per-store place limit | t25 the line |
+  | M21 | no total place limit | t25 the line |
+  | M22 | places never released | t25 the line and the later tests |
+  | E1 | `images.unoptimized` removed, rebuilt | e2e "the Next.js image optimizer is off" on both projects (`/_next/image?url=/api/health` answered 421, not 404) |
+  | E2 | grid `sizes` set to `100vw`, rebuilt | e2e t25 main test on both projects, at its `sizes` attribute check |
+
+  In the E1 run the main t25 test also failed, on a host-mode assertion of mine (`naturalWidth` is density-corrected for a `w` candidate). It was fixed before the final run and now reads the served file.
+- Independent review (separate agent, read-only, on a frozen snapshot of the change). Findings and fixes:
+  - P1: progressive and multi-scan JPEG and interlaced PNG are decoded as a whole frame before any shrink. At 2^26 px, crafted files under 3 MB raised the process by 413 MB (4:4:4 JPEG) and 618 MB (16-bit RGBA PNG, 5.3 s), so D-54's memory claim was too low. Fixed: a 2^24 px cap for libvips `interlaced` input, checked from the header before the decode; the worst case measured now is +178 MB. New test "interlaced cap" and mutation M19; D-54 numbers corrected.
+  - P2: the render line had no limit, and concurrent uploads all passed the pre-render count check. Fixed: at most 8 uploads in the line and 2 per store; the rest are refused at once with `busy`. New test "the line" and mutations M20–M22.
+  - P3: a failed upload left the files already written. The action now removes them, as `duplicateProductAction` does; each key is recorded before its write.
+  - P3: every render failure showed the seller `bad_image`. Now only decoding maps to `bad_image`/`too_many_pixels`; an encoder failure propagates as an internal error.
+  - P3: the restore rehearsal checked only the JPEG. It now lists every stored file.
+  - P3, tests:
+    - The e2e byte sum could miss late bodies; it now awaits them.
+    - Host mode was untested; the e2e now loads the image on `toko-a.localhost` (host-relative candidates, `?w=` kept by the rewrite) and gets a 404 on `toko-b.localhost`.
+    - M18 was recorded as missed; fixed, see the table.
+    - Left: both projects run at DPR 1. The slot check multiplies by `devicePixelRatio`, but no DPR-2 run exists.
+  - P3, outside D-54: buyer transfer proofs (T-113) are still stored and served as uploaded, EXIF/GPS included. Recorded as open.
+- Open:
+  - Object storage: T-25 stays open for it.
+  - Buyer transfer proofs keep their EXIF/GPS. A follow-up could re-encode them the same way.
+  - Pre-D-54 demo rows show no image, and the rehearsal counts them as missing, until `pnpm db:seed:demo --reset`. `duplicateProduct` on such a row fails with `media_missing`.
+  - On `main` since this branch: `f3fef89` (D-53). `docs/DECISIONS.md` and `BUILD-LOG.md` conflict only as appends. The other shared files (`security-headers.spec.ts`, `landing-renderer.tsx`, RUNBOOK, TASKS, docs/04) merge cleanly (`git merge-file`).
+  - Pre-existing: the e2e web server's worker logs `relation "job" does not exist` until global setup has migrated the database.
+
+## T-25 merged with main after #62 and #66 (task/t25-image-variants, 2026-12-16)
+
+- The merge with `main` after #62 broke two lines of #62's `e2e/t4-storefront-pages.spec.ts`. Both are fixed in the spec; no app code changed:
+  - **Cover seed.** The seed wrote its cover through the old single-key `addProductMedia` writer. Under D-54 the writer receives every rendered file, so `join()` got an array and the seed threw. The seed now writes each file under its own key.
+  - **Cover assertion.** The assertion expected `naturalWidth` 64, the stored original. Under D-54 the cover is served through `srcset` with a `64w` candidate (a 64 px upload is never enlarged), so `naturalWidth` is density-corrected to the card width under `sizes`: 160 at 320 px and 261 on desktop. The spec now waits until the image is decoded from its only candidate, `?w=64`.
+- `pnpm-lock.yaml` merged without a conflict (sharp from this branch, the security overrides from #66); `pnpm install --frozen-lockfile` passes on the merged tree.
+
+## better-auth 1.7.7 → 1.7.30 (task/better-auth-1.7.30, 2026-12-16)
+
+- **Why.** The vendor published eight repository advisories on 2026-11-03, all fixed in 1.7.16, and `pnpm audit` reported none of them:
+  - GHSA-hwq2-v29r-p69r (email-change links)
+  - GHSA-g95c-wqvr-8c3j (admin plugin)
+  - GHSA-gv75-j3v8-3crm (passkey)
+  - GHSA-fvxx-76fc-893x (revoked sessions with the cookie cache or secondary storage)
+  - GHSA-c85h-5mrr-mgx4 (organization)
+  - GHSA-x8j7-xh58-rv6x (stripe)
+  - GHSA-9hm7-xhfp-cx58 (OAuth unverified e-mail)
+  - GHSA-48c2-w96j-mv3m (kysely MySQL)
+
+  `apps/web/src/lib/auth.ts` uses email and password (signup off), the two-factor plugin and `nextCookies`. It uses none of the affected features, so no advisory applies to this configuration. The upgrade is defence in depth.
+- **The 1.7.30 package compared with the installed 1.7.7, read without executing it:**
+  - **HTTP endpoints:** the set of `createAuthEndpoint` paths is identical (126). `CLOSED_OVER_HTTP` needs no new entry.
+  - **Password reset (`api/routes/password.mjs`):** 1.7.30 checks the token and its expiry. It then consumes it, revokes the sessions and writes the password, in that order. The token is still single use under concurrent requests: the consume is one atomic `DELETE … RETURNING` in the drizzle adapter, and a second request gets `INVALID_TOKEN` before it changes anything. These steps run without a database transaction here, because we pass no `transaction` option and the adapter default is off. Revocation now comes before the password write; in 1.7.7 it ran after `onPasswordReset`. The request route's unknown-e-mail branch is unchanged, so the AU-02 comment in `auth.ts` now cites 1.7.30.
+  - **Auth tables:** the `@better-auth/core` `db/internal.mjs` diff is imports and exports only. `getAuthTables()` is unchanged; the `schema.ts` comment now says so.
+  - **Two-factor secrets:** TOTP secrets and backup codes are still encrypted with `ctx.context.secretConfig` and the backup-code `secret`, the same key sources as 1.7.7 (RUNBOOK line updated).
+  - **Secrets:** a missing secret is still refused (`BETTER_AUTH_SECRET is missing`), and the default secret in production (DEPLOY-COOLIFY line updated).
+  - **Rate limiting:** the rate limiter still takes `customStorage` (T-83, D-26).
+  - **Two-factor plugin (149 changed lines):** a refactor. The inline create-session, set-cookie and delete-old-session sequence moved into a `replaceSession` helper (`plugins/two-factor/session.mjs`). It is still called on enable with otp, on disable and on enrol-verify, so the session rotation is kept. My first reading said it was dropped, and the independent review corrected that.
+    - The trust-device check moved into `readSignInTwoFactorState`; the checks are unchanged.
+    - One real change: a rotated session keeps the old session's `createdAt`. Our "newest session" display then stops moving on MFA enrolment or disable. D-21 and step-up read `session_mfa.verified_at`, so they are unaffected.
+    - Our `after` hook records MFA on `ctx.context.newSession ?? ctx.context.session`. That resolves to the replacement session at enrolment and the current session for step-up.
+- **Lockfile:**
+  - the better-auth family moves to 1.7.30;
+  - better-call goes from 1.4.0 to 1.4.6 and `@better-auth/utils` from 0.4.2 to 0.5.2;
+  - a stale zod 4.6.5 copy (below the 4.6.6 fix) dropped out of the tree.
+
+  After the merge with `main` (#66 overrides), `pnpm install --frozen-lockfile` passes, and `pnpm audit --prod` reports only the known moderate (esbuild via drizzle-kit).
+- **Docs:** the DECISIONS versions table, docs/04 stack line, DEPLOY-COOLIFY, RUNBOOK, and the T-96 follow-up in TASKS. The historical 1.7.7 mentions are left as they were: ADR-0004, the D-26 context, and dated evidence lines in TASKS.
+- **Checks (before the merge with `main`):**
+  - db and web typecheck, and web lint: exit 0.
+  - Vitest `accounts.test.ts` plus every test file that touches `rate_limit`: 21 files, 378 tests passed.
+  - `pnpm build`: exit 0.
+  - Playwright `auth-csrf`, `accounts`, `t17` (MFA enrolment, backup codes, recovery), `host-mode` and `t45` on desktop: 23 passed.
+  - CI runs the full suite.
+- **Independent review (separate agent, read-only; 2026-12-16): merge-ready with should-fix items.**
+  - No session reaches `/admin` without a verified second factor, and the MFA record lands on the session in use.
+  - The `MFA_METHOD`, `PENDING_MFA` and `CLOSED_OVER_HTTP` paths are unchanged.
+  - The suspended-user veto, `disableSignUp`, the origin check and our `customStorage` rate limiting are unchanged.
+  - Two should-fix doc errors in this entry: "rotation dropped" and "one transaction". Both are corrected above.
+  - Should-fix, before merge: a test that pins the enrolment rotation and D-21. The spec is `e2e/accounts.spec.ts`, the enrolment branch of the operator test.
+    - The session cookie changes across `/two-factor/verify-totp`.
+    - The pre-enrolment cookie no longer authenticates: `/api/auth/get-session` returns null and `/admin` goes to `/login`.
+    - The new session opens `/admin`.
+    - A second context signed in before enrolment is sent to `/login` (D-21).
+    - Each check needs its mutation: swap the hook to `session ?? newSession`; drop `deleteSession` in the library's `replaceSession`; remove the D-21 check in `context.ts`.
+  - **Should-fix done (2026-12-16).** The test is the enrolment branch of the operator test in `e2e/accounts.spec.ts`.
+    - **First draft.** It still passed under two of its three mutations. The reason: once the code is accepted, the enrolment page ends every other session of the user (`security-enrol.tsx` calls `/revoke-other-sessions`). In a browser test that call hides both the library rotation and D-21.
+    - **The fix.** The test now asserts that the page sends that request, then stops it with a route abort, as a tab closed too early would. The rotation and D-21 then each show on their own.
+    - **Positive controls before enrolment.** The captured cookie and the second device each resolve to a session id at `/api/auth/get-session`.
+    - **Mutation check.** Each step was a build, then `playwright test e2e/accounts.spec.ts --project=desktop -g "operator must enrol TOTP"`. Every mutation was restored and checked with `cmp`.
+
+      | Mutation | Result |
+      |---|---|
+      | none | passed (30.5 s) |
+      | MA: the hook reads `session ?? newSession` | failed. The MFA record for the deleted old session violates its foreign key, `verify-totp` errors, and the page never sends the revoke request |
+      | MB: `deleteSession` removed from the library's `replaceSession` | failed: "the replaced session no longer authenticates" (a session id came back) |
+      | MC: the D-21 check removed from `lib/context.ts` | failed: the second device opened `/admin` (`waitForURL` `/login` timed out) |
+      | MD: the page's `/revoke-other-sessions` call removed | failed: the request was never sent (`waitForRequest` timed out) |
+      | clean rebuild | passed (30.1 s) |
+  - Pre-existing, the same in 1.7.7, recorded as T-128 and T-129:
+    - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
+    - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
+
 ## UI slice 1: admin visual foundation and shared shell (task/ui-visual-foundation, 2026-12-16)
 
 - Decided: D-55 (direction A "Petrol" of three; palette roles with measured contrast; system UI stack; 8 px radius; widths; scope; shell; focus; overview hierarchy). `docs/10` baseline rows and UI-8 status updated; task T-127.
