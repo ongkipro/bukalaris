@@ -923,3 +923,34 @@ Why:
 Ceiling: the refusal reads the parsed body, so it covers `/two-factor/verify-totp`, `/verify-backup-code` and `/verify-otp` alike. If a later Better Auth version reads trust from somewhere else (a query or a header), the trust cookie would need its own guard. The upgrade notes are the place to check this.
 
 Renewal (independent review, 2026-12-16): at sign-in Better Auth also renews an existing trust cookie without reading the body (`plugins/two-factor/index.mjs`), and skips the code while the cookie's `trust-device-*` row in `verification` exists. No such row can be created any more. Migration 0037 deletes any row a database already holds, and an older dump that is restored runs 0037 again at its next migration.
+
+## D-60 — Second-factor codes on a signed-in session: one budget per user over HTTP; enrolment ends the other sessions on the server (2026-12-16, AU-05, IAM-9, T-128, engineering decision)
+
+Decision:
+- **One budget per user over HTTP.** The auth `before` hook counts every code checked over HTTP on a signed-in session (`/two-factor/verify-totp`, `/verify-backup-code`, `/verify-otp`) against `mfa-verify:<userId>` on the shared Postgres counter: 5 per 300 s, from any client address (`RL-MFA-VERIFY`).
+  - A code over the budget gets 429 `MFA_ATTEMPTS_EXCEEDED` before it is read.
+  - A correct code gives its slot back (`refundHit` in the `after` hook), so enrolment and step-up by the account's owner do not run out.
+- **What is not counted here.**
+  - The sign-in code step has no session yet. Better Auth 1.7.30 limits each challenge there to 5 attempts and locks the account after 10 consecutive failures.
+  - Server actions that call `auth.api` without a request keep their own per-user budgets and are not counted here: `RL-MFA-MANAGE` (5 / 300 s), the seller step-up (`stepup:user`, 5 / 900 s) and `RL-AFF-STEPUP` (5 / 300 s).
+- **Enrolment ends the other sessions on the server.** Enrolment replaces the session (Better Auth `replaceSession`). The `after` hook then deletes every other session row of the user in one statement (`endOtherSessions`), expired rows included.
+  - It does not go through Better Auth's `listSessions`, which returns at most 100 rows. On an account with more rows than that, the newest sessions could be left open (independent review).
+  - It does not depend on an HTTP request.
+  - The enrolment page's own `/revoke-other-sessions` request is narrower: Better Auth ends only live sessions among at most 100 listed rows.
+- **A server action never completes an enrolment.**
+  - A code checked without an HTTP request is refused with `MFA_NOT_ENABLED` while the user's second factor is not on. This covers the seller and affiliate step-ups and the AU-05 manage actions.
+  - Without the refusal, Better Auth would complete a pending enrolment and replace the session under the running action (independent re-review).
+  - The step-up then shows its own message ("… verifikasi dua langkah belum aktif …"). Enrolment stays on the security page.
+
+Why:
+- On a signed-in session Better Auth applies no attempt limit of its own; the only limit was the per-address rule (3 per 10 s). Someone holding a session from before enrolment could guess codes from many addresses.
+- The revoke at enrolment ran only in the browser, so a tab closed too early left the older sessions open (found by the review of the better-auth 1.7.30 upgrade).
+
+Ceiling:
+- A fixed window, as `RL-LOGIN` (D-26): up to twice the limit across a window boundary.
+- The budgets add up. A user's codes in 5 minutes are bounded by the sum of the budgets on the paths open to them, not by 5.
+- Someone who already holds the user's session can use up the budget and keep the user from enrolling or stepping up for up to 5 minutes.
+- If the counter fails, the request fails. If the session lookup in the hook fails, that one request is not counted; the endpoint then reads the session again.
+- A double submit of the enrolment code can end the session the browser keeps: each request deletes the other's new session. The user then signs in again.
+
+Revisit when: Better Auth adds an attempt limit for codes on a signed-in session, a step-up flow moves to the HTTP routes, or the server actions' code checks should share this budget (count them in the same hook).

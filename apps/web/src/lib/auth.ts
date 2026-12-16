@@ -1,10 +1,10 @@
 import "server-only";
 import { createHmac } from "node:crypto";
-import { authRateLimitStorage, clientIpHeader, db, dbMailer, platformDb, recordSessionMfa, resolveUserSuspended, sanitizeError } from "@bukalaris/db";
+import { authRateLimitStorage, clientIpHeader, db, dbMailer, endOtherSessions, hit, platformDb, recordSessionMfa, refundHit, resolveUserSuspended, RL_MFA_VERIFY, sanitizeError } from "@bukalaris/db";
 import { hostRootsFromEnv, resolveHostSurface, surfaceCookieNames, surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { account, auditLog, session, twoFactor, user, verification } from "@bukalaris/db/schema";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { twoFactor as twoFactorPlugin } from "better-auth/plugins/two-factor";
@@ -16,6 +16,7 @@ export const RESET_TOKEN_TTL_SEC = 60 * 60;
 // (T-17 review P1). Enrolment reads the URI from the `/two-factor/enable` answer instead.
 const CLOSED_OVER_HTTP = new Set(["/two-factor/disable", "/two-factor/generate-backup-codes", "/two-factor/get-totp-uri"]);
 const MFA_METHOD = { "/two-factor/verify-totp": "totp", "/two-factor/verify-backup-code": "backup_code", "/two-factor/verify-otp": "otp" } as const;
+const mfaVerifyKey = (userId: string) => `mfa-verify:${userId}`;
 
 /**
  * One Better Auth instance per surface (T-70 slice 3, ADR-0008 §1, DOM-6): the Owner console, Seller Admin,
@@ -153,6 +154,19 @@ function createAuth(surface: AuthSurface) {
         // trust cookie only when a verify request asks for it (`trustDevice`); our forms never do, so a request that asks is refused.
         if ((ctx.body as { trustDevice?: unknown } | undefined)?.trustDevice)
           throw new APIError("BAD_REQUEST", { code: "TRUST_DEVICE_DISABLED", message: "Perangkat tepercaya tidak tersedia." });
+        // T-128 (D-60): a code checked over HTTP on a signed-in session (enrolment, step-up) counts against one budget per user,
+        // so guesses sent from many addresses share it; a correct code gives its slot back (after hook). The sign-in code step
+        // has no session yet: Better Auth limits each challenge to 5 attempts and locks the account after 10 failures.
+        if (Object.hasOwn(MFA_METHOD, ctx.path)) {
+          const signedIn = await getSessionFromCtx(ctx, { disableRefresh: true });
+          // A server action (no HTTP request) checks a code only as a step-up. On an account whose enrolment is still pending,
+          // Better Auth would complete the enrolment and replace the session under the running action; enrolment belongs to the
+          // security page (AU-05), so the code is refused and the action shows its own "not active yet" message.
+          if (!ctx.request && signedIn && (signedIn.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled !== true)
+            throw new APIError("FORBIDDEN", { code: "MFA_NOT_ENABLED", message: "Verifikasi dua langkah belum aktif." });
+          if (ctx.request && signedIn && (await hit(db(), mfaVerifyKey(signedIn.user.id), RL_MFA_VERIFY)).count > RL_MFA_VERIFY.limit)
+            throw new APIError("TOO_MANY_REQUESTS", { code: "MFA_ATTEMPTS_EXCEEDED", message: "Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi." });
+        }
       }),
       // D-21: MFA is bound to the session, not to `user.two_factor_enabled`. A verified code creates the session (sign-in)
       // or re-confirms it (enrolment, step-up); the Owner console accepts only sessions with this record (lib/context.ts).
@@ -161,6 +175,15 @@ function createAuth(surface: AuthSurface) {
         if (!method || isAPIError(ctx.context.returned)) return;
         const s = ctx.context.newSession ?? ctx.context.session;
         if (s) await recordSessionMfa(platformDb(), { sessionId: s.session.id, userId: s.user.id, method });
+        // The session the request came with; none at the sign-in code step.
+        const signedIn = ctx.context.session;
+        if (!signedIn) return;
+        // T-128 (D-60): enrolment replaces the session (Better Auth `replaceSession`). Every other session of the user ends here,
+        // on the server and without a row limit; the enrolment page's own request is narrower and a tab closed too early skips it.
+        const kept = ctx.context.newSession;
+        if (kept && kept.session.id !== signedIn.session.id) await endOtherSessions(db(), signedIn.user.id, kept.session.id);
+        // Only HTTP requests were counted (before hook): a correct code gives its slot back.
+        if (ctx.request) await refundHit(db(), mfaVerifyKey(signedIn.user.id), RL_MFA_VERIFY);
       }),
     },
     plugins: [

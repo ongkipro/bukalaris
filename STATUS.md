@@ -66,10 +66,13 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - **CI timeout of 80 minutes** (PR #73). Green runs took 44 to 58 minutes.
       - **T-129** no trusted devices: every sign-in of an account with MFA asks for a code (PR #74, D-59, owner decision). Migration 0037 deletes any stale trust-device row.
       - An e2e fix in t50. The Owner console billing list shows 50 stores a page. Once earlier specs have created 50 stores, the test's new store is on page two, so the test now opens the list at its own store.
+    - **T-128** (PR #76, D-60):
+      - second-factor codes checked on a signed-in session share one budget per user, from any address (`RL-MFA-VERIFY`, 5 per 5 minutes, refunded on a correct code);
+      - enrolment ends the user's other sessions on the server;
+      - a step-up code checked by a server action never completes a pending enrolment.
 
     This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
 11. **Next verified action:**
-    - **T-128.** A per-user attempt budget for second-factor codes on a signed-in session; today the only limit is 3 per 10 s per IP. It also moves the revoke of other sessions at enrolment from the browser to the server. R2 auth work: it needs a mutation check and an independent review.
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - SA-11/SA-24 affiliate account governance, and the four SA-18 risk rules that are still `available: false` (T-72, T-63).
       - The T-52 `affiliate_line_rate` lock: archiving a product mid-order can still fail the order.

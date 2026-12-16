@@ -77,7 +77,7 @@ provider/job stage behavior at the configured sink.
 Status: Active starting values (checked 2026-12-01; numbers remain configurable
 after a pilot). Source: ADR-0009 §8, ADR-0010 §5, 12-SECURITY SEC-20/SEC-21;
 audit of 2026-10-27 (SPV-19, OPS-12) and D-33. Implemented locally on `main`:
-`RL-LOGIN` (IP dimension, T-83), `RL-AFF-SIGNUP` and `RL-AFF-STEPUP` (T-110),
+`RL-LOGIN` (IP dimension, T-83), `RL-AFF-SIGNUP` and `RL-AFF-STEPUP` (T-110), `RL-MFA-VERIFY` (T-128),
 `RL-CLICK` and `RL-CODE` (T-52/T-103), `RL-ACCT-SEARCH` (T-63), `RL-ISSUE` (T-68),
 `RL-FEED-CATALOG` (T-40), `RL-PARTNER-MENGANTAR` (legacy T-48), `RL-AUTOLARIS-CB`
 (T-49/T-106: 120 / min per IP, 10 / 10 min per signed reference), `RL-MENGANTAR-WH`
@@ -147,6 +147,7 @@ Status: **Implemented locally on `main`** across T-103 to T-115 (decided as star
 | RL-ACCESS-OPEN | Buyer opens a digital access link from the order-status page or portal | Order → IP | 429 with `Retry-After` | 60 / 10 min per order; 120 / 10 min per IP | T-112 — implemented locally |
 | RL-AFF-STORE-APPLY | Affiliate applies to one store's programme | Affiliate → store → day | 429; no hint about the store's decision | 20 stores / day per affiliate; 1 open application per affiliate and store | T-108 — implemented locally (`applyToStore`, `affiliate/membership.ts`) |
 | RL-MFA-MANAGE | AU-05 second-factor attempts for regenerating backup codes or switching MFA off (the Better Auth HTTP limiter does not see these server-side calls) | User (`mfa-manage:<userId>`) | refused with retry message; a successful verification refunds the attempt | 5 attempts / 300 s (5 min) per user | T-17 — implemented locally (`(identity)/account/security/actions.ts`, `platform/accounts.ts`) |
+| RL-MFA-VERIFY | Second-factor code checked over HTTP on a signed-in session: enrolment, step-up, or any client that posts `/two-factor/verify-*` with a session (the sign-in code step has no session and keeps Better Auth's own limits: 5 attempts per challenge, account lockout after 10 failures) | User (`mfa-verify:<userId>`), from any client address; server actions keep their own budgets (RL-MFA-MANAGE, step-up, RL-AFF-STEPUP) | 429 `MFA_ATTEMPTS_EXCEEDED` before the code is read; a correct code refunds its attempt | 5 codes / 300 s (5 min) per user | T-128 — implemented locally (`lib/auth.ts` hooks, `platform/accounts.ts`; D-60) |
 | RL-AFF-STEPUP | Affiliate step-up TOTP verification for changing own bank details (`AF-06`) | Affiliate user (`aff-stepup:<userId>`) | 429 / refused with retry message; successful verification refunds the attempt | 5 failed attempts / 300 s (5 min) per affiliate user | T-110 — implemented locally (`lib/step-up.ts` `verifyAffiliateStepUp`, `affiliate/settings.ts`) |
 | RL-CLICK (store host) | Referral click `GET /r/<token>` on the store host (C-D1) | as RL-CLICK | as RL-CLICK: redirect without capturing a click | as RL-CLICK | T-103, T-108 — implemented locally (`HTTP-27`) |
 

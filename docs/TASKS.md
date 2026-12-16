@@ -1949,7 +1949,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Left open: the affiliate sign-in `/affiliate/login` (AF surface) is not an identity page and keeps its own frame; no show-password toggle (web.dev recommends one, but an `aria-label` containing "kata sandi" would also match the `getByLabel("Kata sandi")` sign-in helper every spec uses, so it needs that helper changed first); a pending invitation with the new-account form and the TOTP verify step were not screenshotted; the Bukalaris wordmark is text until a logo exists; `scripts/token-contrast.mjs` is still not part of `pnpm verify`.
 
 ### T-128 — Per-user attempt budget for second-factor codes on a signed-in session
-- Status: Open. Found by the independent review of the better-auth 1.7.30 upgrade (2026-12-16); 1.7.7 behaves the same.
+- Status: Done 2026-12-16 on `task/t128-mfa-attempt-budget` (D-60). Found by the independent review of the better-auth 1.7.30 upgrade; 1.7.7 behaves the same.
 - Primary requirement: AU-05, IAM-9
 - Risk Level: R2
 - Allowed Paths: `apps/web/src/lib/auth.ts`, `apps/web/src/app/(identity)/account/security/`, the rate-limit helpers in `packages/db/src/platform/`, and their tests.
@@ -1959,6 +1959,43 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - After the budget is used up, failed codes for one user are refused with 429 from any client IP. A test proves it with two IPs set through `CLIENT_IP_HEADER`.
   - The verify hook ends the user's other sessions on the server at enrolment.
   - The enrolment e2e, run with the page's revoke request held back, sees the second device signed out.
+- Outcome 2026-12-16 (D-60, `RL-MFA-VERIFY`):
+  - The auth `before` hook counts every code checked over HTTP on a signed-in session against `mfa-verify:<userId>`: 5 per 300 s on the shared counter, from any address. Over the budget the request gets 429 `MFA_ATTEMPTS_EXCEEDED` before the code is read.
+  - The `after` hook gives a correct code its slot back. At enrolment, where Better Auth replaces the session, it deletes every other session row of the user on the server: one statement, expired rows included, no row limit (`endOtherSessions`).
+  - A code checked by a server action (no HTTP request) is refused with `MFA_NOT_ENABLED` while the user's second factor is not on, so a step-up never completes a pending enrolment.
+  - The sign-in code step keeps Better Auth's own limits: 5 attempts per challenge, and an account lockout after 10 failures.
+  - The enrolment page names the per-user refusal ("Terlalu banyak kode yang salah. Tunggu beberapa menit lalu coba lagi.").
+- Tests:
+  - `e2e/t17.spec.ts` "T-128". A fresh store owner enables TOTP and sends codes over HTTP from four addresses set through `x-forwarded-for`, so no address reaches the per-address rule:
+    - 4 wrong codes, then a correct one (200, refunded);
+    - another wrong code still fits (401);
+    - the next is refused (429 `MFA_ATTEMPTS_EXCEEDED`);
+    - a correct code from a fourth address is refused too.
+  - `e2e/accounts.spec.ts`, operator enrolment:
+    - setup: 150 expired session rows written first, with a positive control on the count, and the page's `/revoke-other-sessions` request held back;
+    - result: after enrolment the second device's session and every stale row are gone.
+  - `e2e/t17.spec.ts` "T-128: a seller step-up never completes a pending enrolment". A valid code for a pending secret, sent through the provider-key step-up:
+    - the step-up shows its "belum aktif" message;
+    - `two_factor_enabled` stays false.
+  - D-21 for a live session without a code record stays covered by `capabilities.spec.ts`.
+- Mutations, first round (before the review; each caught by a named assertion):
+  - The budget never refuses: "the sixth counted code is refused" got 401.
+  - No server-side revoke: "the server ended the second device's session at enrolment" got a live session id.
+  - No refund: "a wrong code after a correct one still fits" got 429.
+- Independent review (2026-12-16, separate agent, read-only): CHANGES NEEDED; after the fixes, APPROVE WITH NOTES.
+  - Medium, fixed: the revoke went through Better Auth's `listSessions`, which returns at most 100 rows, so an account with more rows kept its newest sessions. It is now one `DELETE` (`endOtherSessions`).
+  - Low, fixed: the revoke ran only for HTTP requests. The re-review traced the root cause: a server action's code check could complete a pending enrolment and replace the session under the running action. Such checks are now refused while MFA is off, and the revoke no longer needs a request.
+  - Low, fixed: D-60 said "one budget per user". It now says "over HTTP" and names the three server-action budgets, whose sum is the ceiling.
+  - Low, fixed: the budget test could straddle a 5-minute window edge. It now starts well inside a window.
+  - Info, fixed: D-60 said the budget is "never skipped". A failed session lookup in the hook skips the count for that request.
+  - Re-review notes, all done: a positive control and collision-free ids on the stale-row insert; a test for the server-action path; the page's own revoke called "narrower" in D-60.
+- Mutations, second round (one mutant build; each mutation was caught by a named assertion):
+  - MR2, the revoke through Better Auth's capped `listSessions`: accounts "the server ended the second device's session at enrolment"; the session was still there.
+  - MN, no refusal of a server-action code check while MFA is off: t17 "the step-up names the inactive second factor"; the message did not appear.
+  - MF, no refund: t17 "a wrong code after a correct one still fits", 429 instead of 401.
+  - Restored and checked with `cmp`.
+- Final run, after a clean build: `t17`, `accounts`, `capabilities`, `t110`, `auth-csrf`, `t82-callers` and `t104` on desktop + mobile-320, 54 passed (8.5m). Web typecheck and lint 0.
+
 
 ### T-129 — Decide on the client `trustDevice` flag
 - Status: Done 2026-12-16 on `task/t129-no-trusted-devices` (PR #74, landed in the 2026-12-16 batch). The owner chose to remove trusted devices for everyone (D-59). Found by the independent review of the better-auth 1.7.30 upgrade; 1.7.7 behaves the same.

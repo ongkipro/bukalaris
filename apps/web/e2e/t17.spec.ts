@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import postgres from "postgres";
-import { authHeaders, DEV_PASSWORD, evidence, login, postTwoFactor, saveTotpSecret, submitTotp, totp, test } from "./helpers";
+import { authHeaders, DEV_PASSWORD, evidence, login, postTwoFactor, saveTotpSecret, seedFixtureStore, submitTotp, totp, test } from "./helpers";
 
 // T-17 AU-05 self-service: QR enrolment, backup-code regeneration and switching MFA off, each behind password + a current second factor.
 const url = process.env.E2E_DATABASE_URL;
@@ -114,4 +114,57 @@ test("an Owner console staff identity can regenerate backup codes but never swit
   await expect(off.getByText("wajib memakai verifikasi dua langkah")).toBeVisible();
   await expect(off.getByRole("button")).toHaveCount(0);
   await evidence(page, info, "t17-05-staff");
+});
+
+test("T-128: a seller step-up never completes a pending enrolment", async ({ page }) => {
+  const { email } = seedFixtureStore("t128s");
+  await login(page, email, "/seller");
+  const origin = new URL(page.url()).origin;
+  const enable = await postTwoFactor(page, `${origin}/api/auth/two-factor/enable`, () => ({ password: DEV_PASSWORD, method: "totp" }));
+  expect(enable.ok(), "enrolment started").toBeTruthy();
+  const secret = new URL(((await enable.json()) as { totpURI: string }).totpURI).searchParams.get("secret")!;
+  // A valid code for the pending secret, sent through a server action (the provider key step-up) instead of the security page.
+  await page.goto("/seller/payments");
+  const form = page.getByRole("form", { name: "Simpan kunci AutoLaris" });
+  await form.getByLabel("Kunci API").fill("T128-never-stored-0123456789abcdef");
+  await form.getByLabel(/Kode verifikasi/).fill(totp(secret));
+  await form.getByRole("button", { name: "Simpan dan cek" }).click();
+  await expect(page.locator("p[role=alert]"), "the step-up names the inactive second factor").toContainText("verifikasi dua langkah belum aktif");
+  const [row] = await sql<{ on: boolean }[]>`select two_factor_enabled as on from "user" where email = ${email}`;
+  expect(row!.on, "the enrolment is still pending").toBe(false);
+});
+
+test("T-128: codes checked on a signed-in session share one budget per user, whatever the client address", async ({ page }) => {
+  test.setTimeout(180_000);
+  const { email } = seedFixtureStore("t128");
+  await login(page, email);
+  const origin = new URL(page.url()).origin;
+  // Enabled but not yet verified: a code sent on this session is the enrolment step.
+  const enable = await postTwoFactor(page, `${origin}/api/auth/two-factor/enable`, () => ({ password: DEV_PASSWORD, method: "totp" }));
+  expect(enable.ok(), `two-factor/enable ${enable.status()}`).toBeTruthy();
+  const secret = new URL(((await enable.json()) as { totpURI: string }).totpURI).searchParams.get("secret")!;
+  // A code outside the three windows the server accepts.
+  const wrong = () => {
+    const accepted = [-30_000, 0, 30_000].map((shift) => totp(secret, Date.now() + shift));
+    let n = 0;
+    while (accepted.includes(String(n).padStart(6, "0"))) n++;
+    return String(n).padStart(6, "0");
+  };
+  const verify = async (ip: string, code: string) =>
+    page.request.post(`${origin}/api/auth/two-factor/verify-totp`, { headers: { ...(await authHeaders(page)), "x-forwarded-for": ip }, data: { code } });
+  // The budget is a fixed 5-minute window (clock-aligned, like every `hit` counter): start well inside one, so the codes below
+  // cannot straddle a window edge.
+  const left = 300 - (Math.floor(Date.now() / 1000) % 300);
+  if (left < 60) await page.waitForTimeout((left + 1) * 1000);
+  // Budget: 5 codes per user in 5 minutes, from any address. No address here reaches the per-address rule (3 per 10 s).
+  for (const ip of ["198.51.100.1", "198.51.100.2", "198.51.100.1", "198.51.100.2"])
+    expect((await verify(ip, wrong())).status(), `a wrong code from ${ip}`).toBe(401);
+  // A correct code is the fifth, and gives its slot back (it also completes enrolment; the page keeps the new session).
+  expect((await verify("198.51.100.1", totp(secret))).status(), "a correct code within the budget").toBe(200);
+  expect((await verify("198.51.100.3", wrong())).status(), "a wrong code after a correct one still fits").toBe(401);
+  const refused = await verify("198.51.100.3", wrong());
+  expect(refused.status(), "the sixth counted code is refused").toBe(429);
+  expect(((await refused.json()) as { code?: string }).code, "refused by the per-user budget").toBe("MFA_ATTEMPTS_EXCEEDED");
+  // The budget belongs to the user, not to an address: a correct code from a fourth address is refused as well.
+  expect((await verify("198.51.100.4", totp(secret))).status(), "a correct code once the budget is used up").toBe(429);
 });
