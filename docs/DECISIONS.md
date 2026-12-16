@@ -19,7 +19,7 @@ minimum). Exact pins, checked against the npm registry on 2026-10-06:
 | shadcn (+ @base-ui/react 1.8.0, cn 0.4.0) | 4.21.1 | `base-nova` style from `shadcn init -d` |
 | drizzle-orm / drizzle-kit | 0.45.3 / 0.31.11 | Stable lines; 1.0 is still RC |
 | postgres (postgres.js) | 3.4.9 | Pure JS driver, no native build |
-| better-auth | 1.7.7 | See ADR-0004 |
+| better-auth | 1.7.30 | See ADR-0004. Security bump from 1.7.7 on 2026-12-16: eight vendor advisories of 2026-11-03, fixed in 1.7.16; none applies to this configuration (no cookie cache, secondary storage, change-email, admin, organization, passkey or OAuth); HTTP endpoint set unchanged (126) |
 | zod | 4.6.7 | Security bump from 4.6.5 on 2026-11-05 (T-96: high, memory exhaustion on oversized constrained collections, fixed in 4.6.6) |
 | vitest | 5.0.3 | |
 | @playwright/test | 1.63.0 | |

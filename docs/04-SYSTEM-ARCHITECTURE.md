@@ -735,7 +735,7 @@ wallets, or cross-seller carts during the initial milestone.
 
 Stack status (updated 2026-12-01): repository established with pinned versions
 (DECISIONS D-1, T-96: Next.js 16.4.5, React 19.2.8, Drizzle 0.45.3, PostgreSQL 17,
-Better Auth 1.7.7); RLS implemented (ADR-0005); jobs via a PostgreSQL outbox
+Better Auth 1.7.30); RLS implemented (ADR-0005); jobs via a PostgreSQL outbox
 (T-32). No deployment exists (DEPLOY-COOLIFY is a draft). React remains the
 editor candidate because Puck requires React (T-42 landing pages v1 does not use it).
 

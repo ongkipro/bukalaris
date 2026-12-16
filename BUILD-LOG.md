@@ -1670,3 +1670,69 @@ Left unchanged:
   - **Cover seed.** The seed wrote its cover through the old single-key `addProductMedia` writer. Under D-54 the writer receives every rendered file, so `join()` got an array and the seed threw. The seed now writes each file under its own key.
   - **Cover assertion.** The assertion expected `naturalWidth` 64, the stored original. Under D-54 the cover is served through `srcset` with a `64w` candidate (a 64 px upload is never enlarged), so `naturalWidth` is density-corrected to the card width under `sizes`: 160 at 320 px and 261 on desktop. The spec now waits until the image is decoded from its only candidate, `?w=64`.
 - `pnpm-lock.yaml` merged without a conflict (sharp from this branch, the security overrides from #66); `pnpm install --frozen-lockfile` passes on the merged tree.
+
+## better-auth 1.7.7 → 1.7.30 (task/better-auth-1.7.30, 2026-12-16)
+
+- **Why.** The vendor published eight repository advisories on 2026-11-03, all fixed in 1.7.16, and `pnpm audit` reported none of them:
+  - GHSA-hwq2-v29r-p69r (email-change links)
+  - GHSA-g95c-wqvr-8c3j (admin plugin)
+  - GHSA-gv75-j3v8-3crm (passkey)
+  - GHSA-fvxx-76fc-893x (revoked sessions with the cookie cache or secondary storage)
+  - GHSA-c85h-5mrr-mgx4 (organization)
+  - GHSA-x8j7-xh58-rv6x (stripe)
+  - GHSA-9hm7-xhfp-cx58 (OAuth unverified e-mail)
+  - GHSA-48c2-w96j-mv3m (kysely MySQL)
+
+  `apps/web/src/lib/auth.ts` uses email and password (signup off), the two-factor plugin and `nextCookies`. It uses none of the affected features, so no advisory applies to this configuration. The upgrade is defence in depth.
+- **The 1.7.30 package compared with the installed 1.7.7, read without executing it:**
+  - **HTTP endpoints:** the set of `createAuthEndpoint` paths is identical (126). `CLOSED_OVER_HTTP` needs no new entry.
+  - **Password reset (`api/routes/password.mjs`):** 1.7.30 checks the token and its expiry. It then consumes it, revokes the sessions and writes the password, in that order. The token is still single use under concurrent requests: the consume is one atomic `DELETE … RETURNING` in the drizzle adapter, and a second request gets `INVALID_TOKEN` before it changes anything. These steps run without a database transaction here, because we pass no `transaction` option and the adapter default is off. Revocation now comes before the password write; in 1.7.7 it ran after `onPasswordReset`. The request route's unknown-e-mail branch is unchanged, so the AU-02 comment in `auth.ts` now cites 1.7.30.
+  - **Auth tables:** the `@better-auth/core` `db/internal.mjs` diff is imports and exports only. `getAuthTables()` is unchanged; the `schema.ts` comment now says so.
+  - **Two-factor secrets:** TOTP secrets and backup codes are still encrypted with `ctx.context.secretConfig` and the backup-code `secret`, the same key sources as 1.7.7 (RUNBOOK line updated).
+  - **Secrets:** a missing secret is still refused (`BETTER_AUTH_SECRET is missing`), and the default secret in production (DEPLOY-COOLIFY line updated).
+  - **Rate limiting:** the rate limiter still takes `customStorage` (T-83, D-26).
+  - **Two-factor plugin (149 changed lines):** a refactor. The inline create-session, set-cookie and delete-old-session sequence moved into a `replaceSession` helper (`plugins/two-factor/session.mjs`). It is still called on enable with otp, on disable and on enrol-verify, so the session rotation is kept. My first reading said it was dropped, and the independent review corrected that.
+    - The trust-device check moved into `readSignInTwoFactorState`; the checks are unchanged.
+    - One real change: a rotated session keeps the old session's `createdAt`. Our "newest session" display then stops moving on MFA enrolment or disable. D-21 and step-up read `session_mfa.verified_at`, so they are unaffected.
+    - Our `after` hook records MFA on `ctx.context.newSession ?? ctx.context.session`. That resolves to the replacement session at enrolment and the current session for step-up.
+- **Lockfile:**
+  - the better-auth family moves to 1.7.30;
+  - better-call goes from 1.4.0 to 1.4.6 and `@better-auth/utils` from 0.4.2 to 0.5.2;
+  - a stale zod 4.6.5 copy (below the 4.6.6 fix) dropped out of the tree.
+
+  After the merge with `main` (#66 overrides), `pnpm install --frozen-lockfile` passes, and `pnpm audit --prod` reports only the known moderate (esbuild via drizzle-kit).
+- **Docs:** the DECISIONS versions table, docs/04 stack line, DEPLOY-COOLIFY, RUNBOOK, and the T-96 follow-up in TASKS. The historical 1.7.7 mentions are left as they were: ADR-0004, the D-26 context, and dated evidence lines in TASKS.
+- **Checks (before the merge with `main`):**
+  - db and web typecheck, and web lint: exit 0.
+  - Vitest `accounts.test.ts` plus every test file that touches `rate_limit`: 21 files, 378 tests passed.
+  - `pnpm build`: exit 0.
+  - Playwright `auth-csrf`, `accounts`, `t17` (MFA enrolment, backup codes, recovery), `host-mode` and `t45` on desktop: 23 passed.
+  - CI runs the full suite.
+- **Independent review (separate agent, read-only; 2026-12-16): merge-ready with should-fix items.**
+  - No session reaches `/admin` without a verified second factor, and the MFA record lands on the session in use.
+  - The `MFA_METHOD`, `PENDING_MFA` and `CLOSED_OVER_HTTP` paths are unchanged.
+  - The suspended-user veto, `disableSignUp`, the origin check and our `customStorage` rate limiting are unchanged.
+  - Two should-fix doc errors in this entry: "rotation dropped" and "one transaction". Both are corrected above.
+  - Should-fix, before merge: a test that pins the enrolment rotation and D-21. The spec is `e2e/accounts.spec.ts`, the enrolment branch of the operator test.
+    - The session cookie changes across `/two-factor/verify-totp`.
+    - The pre-enrolment cookie no longer authenticates: `/api/auth/get-session` returns null and `/admin` goes to `/login`.
+    - The new session opens `/admin`.
+    - A second context signed in before enrolment is sent to `/login` (D-21).
+    - Each check needs its mutation: swap the hook to `session ?? newSession`; drop `deleteSession` in the library's `replaceSession`; remove the D-21 check in `context.ts`.
+  - **Should-fix done (2026-12-16).** The test is the enrolment branch of the operator test in `e2e/accounts.spec.ts`.
+    - **First draft.** It still passed under two of its three mutations. The reason: once the code is accepted, the enrolment page ends every other session of the user (`security-enrol.tsx` calls `/revoke-other-sessions`). In a browser test that call hides both the library rotation and D-21.
+    - **The fix.** The test now asserts that the page sends that request, then stops it with a route abort, as a tab closed too early would. The rotation and D-21 then each show on their own.
+    - **Positive controls before enrolment.** The captured cookie and the second device each resolve to a session id at `/api/auth/get-session`.
+    - **Mutation check.** Each step was a build, then `playwright test e2e/accounts.spec.ts --project=desktop -g "operator must enrol TOTP"`. Every mutation was restored and checked with `cmp`.
+
+      | Mutation | Result |
+      |---|---|
+      | none | passed (30.5 s) |
+      | MA: the hook reads `session ?? newSession` | failed. The MFA record for the deleted old session violates its foreign key, `verify-totp` errors, and the page never sends the revoke request |
+      | MB: `deleteSession` removed from the library's `replaceSession` | failed: "the replaced session no longer authenticates" (a session id came back) |
+      | MC: the D-21 check removed from `lib/context.ts` | failed: the second device opened `/admin` (`waitForURL` `/login` timed out) |
+      | MD: the page's `/revoke-other-sessions` call removed | failed: the request was never sent (`waitForRequest` timed out) |
+      | clean rebuild | passed (30.1 s) |
+  - Pre-existing, the same in 1.7.7, recorded as T-128 and T-129:
+    - TOTP verification on an already signed-in session has no per-user attempt budget, only 3 per 10 s per IP. A stolen session from before enrolment could guess codes until one hits. Fix with a per-user budget on `/two-factor/verify-*` and/or revoking the user's other sessions at enrolment.
+    - Clients may send `trustDevice: true`, which lets sellers and affiliates skip TOTP for 30 days. Operators still loop back to `/login`, so there is no bypass. Optionally strip it in the auth route.
