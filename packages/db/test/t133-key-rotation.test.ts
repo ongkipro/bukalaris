@@ -2,19 +2,20 @@ import { createCipheriv, randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, SQL, sql, StringChunk } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import { enqueuePlatform, registeredKinds, runOnce } from "../src/ops/jobs/jobs.ts";
 import { registeredSchedules } from "../src/ops/jobs/scheduler.ts";
 import { buyerFingerprintKeyring } from "../src/buyer/fingerprint.ts";
-import { saveProviderKey, shippingReadiness } from "../src/payments/provider-accounts.ts";
+import { openProviderKey, saveProviderKey, shippingReadiness } from "../src/payments/provider-accounts.ts";
 import { storePaymentAccount } from "../src/payments/schema-payments.ts";
 import { resealPaymentCredentials } from "../src/payments/seller.ts";
 import { bindSession, DomainError } from "../src/platform/scoped.ts";
 import { acceptSellerTerms } from "../src/platform/terms.ts";
-import { signalDestination } from "../src/schema.ts";
+import { auditLog, signalDestination } from "../src/schema.ts";
 import { resealShippingCredentials } from "../src/shipping/accounts.ts";
+import { fakeSellerMengantar } from "../src/shipping/seller.ts";
 import { RESUME_KEYRING_ENV, resumeKeyring } from "../src/seller/commerce/abandoned.ts";
 import { integrationKeyring, resealKeyMissing, resealRowFailure, shippingKeyring } from "../src/shipping/credentials.ts";
 import "../src/shipping/jobs.ts"; // the worker's registrations: JOB-23
@@ -24,6 +25,7 @@ import { setPickupAddress } from "../src/shipping/shipping.ts";
 import { confirmDedicatedAccount, mengantarWebhookSignature, receiveMengantarWebhook, resealWebhookSecrets, setWebhookSecret, shippingSync } from "../src/shipping/sync.ts";
 import "../src/storefront/jobs.ts"; // the worker's registrations: JOB-40
 import { INTEGRATION_TOKEN_RESEAL, openToken, resealIntegrationTokens, saveDestination, sealToken } from "../src/storefront/signals.ts";
+import type { Tx } from "../src/client.ts";
 import { admin, db, makeStore, platform } from "./helpers.ts";
 import { sessionOf } from "./t37-fixtures.ts";
 
@@ -34,6 +36,7 @@ import { sessionOf } from "./t37-fixtures.ts";
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  fakeSellerMengantar.accounts.clear();
 });
 
 const RING = process.env.KEYRING_INTEGRATION_TOKENS!; // the configured test ring, id `testint`
@@ -315,6 +318,138 @@ describe("T-133 shipping ring rotation keeps what names the key (SEC-22, D-63)",
     expect(after.acct.keyFingerprint, "the fingerprint is keyed by the ring key, so it moved").not.toBe(before.acct.keyFingerprint);
     expect([after.acct.keyId, after.sync.webhookKeyId, after.sync.webhookSealedAt]).toEqual(["t133", "t133", before.sync.webhookSealedAt]);
     expect(await resealWebhookSecrets(platform), "nothing left on an old key").toEqual({ changed: 0, failed: 0 });
+  });
+
+  it("the same key saved again while a rotation is under way keeps the pickup registration, the confirmation and the Webhook Secret (T-134)", async () => {
+    const s = await seller("t134-same");
+    await s.connect(KEY);
+    await confirmDedicatedAccount(s.me, { confirmed: true });
+    await setPickupAddress(s.me, { addressText: "Jl. Braga No. 10, Bandung", contactName: "Budi Pemilik", contactPhone: "081234567890" });
+    await s.setSecret(SECRET);
+    const accepted = await deliver(s.storeId, SECRET);
+    expect(accepted.status).toBe(200);
+    const before = await row(s.storeId);
+    // The new key is first and JOB-23 has not run: the stored fingerprint is keyed by the old ring key.
+    vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t134:${newKey()},${SHIP_RING}`);
+    // The account now also holds an order from elsewhere: the T-115 check would refuse a new account, so the save passing shows it was not
+    // run again for the account already checked.
+    fakeSellerMengantar.accounts.set(KEY, [{ providerOrderId: "T134FOREIGN1", trackingNumber: "T134RESI1", status: "DELIVERED", createdAt: "2026-01-02T03:04:05.000Z" }]);
+    await s.connect(KEY);
+    fakeSellerMengantar.accounts.delete(KEY);
+    const after = await row(s.storeId);
+    expect([after.acct.keyId, after.acct.keyFingerprint, after.acct.sealedKey], "the stored envelope and fingerprint are kept for JOB-23").toEqual([before.acct.keyId, before.acct.keyFingerprint, before.acct.sealedKey]);
+    expect(after.acct.revision, "the save itself was recorded").toBe(before.acct.revision + 1);
+    expect(after.acct.stepUpRef, "the step-up reference moves only with the envelope").toBe(before.acct.stepUpRef);
+    const audit = await platform.select({ reason: auditLog.reason }).from(auditLog).where(and(eq(auditLog.storeId, s.storeId), eq(auditLog.action, "provider.key.replace")));
+    expect(audit, "the save is audited under the fingerprint the account keeps").toEqual([{ reason: `environment=sandbox; fingerprint=${before.acct.keyFingerprint}` }]);
+    expect(await shippingReadiness(s.me), "the pickup registration stays").toEqual({ ready: true, missing: [] });
+    expect((await shippingSync(s.me)).dedicated.confirmedAt, "the confirmation stays").not.toBeNull();
+    expect(await deliver(s.storeId, SECRET), "the Webhook Secret stays bound").toEqual(accepted);
+    // JOB-23 then moves the key with everything that names it.
+    await enqueuePlatform(platform, { kind: "shipping.credentials.reseal", key: `t134-${ts++}` });
+    await drain();
+    expect((await row(s.storeId)).acct.keyId).toBe("t134");
+    expect(await shippingReadiness(s.me)).toEqual({ ready: true, missing: [] });
+    expect(await deliver(s.storeId, SECRET)).toEqual(accepted);
+    // Another key is another account, as before: a new pickup registration, confirmation and Webhook Secret are needed.
+    await s.connect(`${KEY}-other`);
+    expect(await shippingReadiness(s.me), "another key needs its own confirmation and pickup registration").toEqual({ ready: false, missing: ["dedicated", "pickup_registered"] });
+    const sync = await shippingSync(s.me);
+    expect([sync.dedicated.confirmedAt, sync.webhook.secretSet], "the confirmation and the Webhook Secret were bound to the other key").toEqual([null, false]);
+  });
+
+  it("the same key whose ring key is gone cannot be compared: it is sealed again as another account (T-134, D-63)", async () => {
+    const s = await seller("t134-gone");
+    await s.connect(KEY);
+    await confirmDedicatedAccount(s.me, { confirmed: true });
+    await setPickupAddress(s.me, { addressText: "Jl. Braga No. 10, Bandung", contactName: "Budi Pemilik", contactPhone: "081234567890" });
+    await s.setSecret(SECRET);
+    expect(await shippingReadiness(s.me)).toEqual({ ready: true, missing: [] });
+    // The ring no longer holds the key that sealed the stored envelope, so the stored key does not open and the save starts over.
+    vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t134g:${newKey()}`);
+    await s.connect(KEY);
+    expect((await row(s.storeId)).acct.keyId).toBe("t134g");
+    expect(await shippingReadiness(s.me)).toEqual({ ready: false, missing: ["dedicated", "pickup_registered"] });
+    const sync = await shippingSync(s.me);
+    expect([sync.dedicated.confirmedAt, sync.webhook.secretSet]).toEqual([null, false]);
+  });
+
+  it("another key of the same length saved while a rotation is under way is another account: every byte is compared, not the length (T-134)", async () => {
+    const s = await seller("t134-len");
+    await s.connect(KEY);
+    await confirmDedicatedAccount(s.me, { confirmed: true });
+    await setPickupAddress(s.me, { addressText: "Jl. Braga No. 10, Bandung", contactName: "Budi Pemilik", contactPhone: "081234567890" });
+    await s.setSecret(SECRET);
+    expect(await shippingReadiness(s.me)).toEqual({ ready: true, missing: [] });
+    const before = await row(s.storeId);
+    // Inside the rotation window: the new key is first and JOB-23 has not run, so the fingerprints differ and the stored key is opened.
+    vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t134l:${newKey()},${SHIP_RING}`);
+    const other = `${KEY.slice(0, -1)}0`;
+    expect([other.length, other === KEY]).toEqual([KEY.length, false]);
+    await s.connect(other);
+    const after = await row(s.storeId);
+    expect([after.acct.keyId, after.acct.keyFingerprint === before.acct.keyFingerprint], "sealed again under the first ring key").toEqual(["t134l", false]);
+    expect(await openProviderKey(s.me, "mengantar"), "the new key is the one stored").toBe(other);
+    expect(await shippingReadiness(s.me)).toEqual({ ready: false, missing: ["dedicated", "pickup_registered"] });
+    const sync = await shippingSync(s.me);
+    expect([sync.dedicated.confirmedAt, sync.webhook.secretSet]).toEqual([null, false]);
+  });
+
+  it("a stored envelope that does not open is not the same key: the key saved again is sealed as another account, never refused (T-134, D-63)", async () => {
+    const s = await seller("t134-bad");
+    await s.connect(KEY);
+    await confirmDedicatedAccount(s.me, { confirmed: true });
+    await setPickupAddress(s.me, { addressText: "Jl. Braga No. 10, Bandung", contactName: "Budi Pemilik", contactPhone: "081234567890" });
+    await s.setSecret(SECRET);
+    // The stored envelope's tag no longer verifies under its listed key; D-63's recovery is to enter the key again.
+    const { acct } = await row(s.storeId);
+    await admin.update(storeShippingAccount).set({ sealedKey: tamper(acct.sealedKey!) }).where(eq(storeShippingAccount.id, acct.id));
+    await expect(openProviderKey(s.me, "mengantar")).rejects.toThrow("shipping_envelope_invalid");
+    vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t134b:${newKey()},${SHIP_RING}`);
+    await s.connect(KEY);
+    expect((await row(s.storeId)).acct.keyId).toBe("t134b");
+    expect(await openProviderKey(s.me, "mengantar")).toBe(KEY);
+    expect(await shippingReadiness(s.me)).toEqual({ ready: false, missing: ["dedicated", "pickup_registered"] });
+  });
+
+  it("a database failure while the stored key is opened fails the save: the account, its bindings and the step-up proof are left as they were (T-134)", async () => {
+    const s = await seller("t134-fault");
+    await s.connect(KEY);
+    await confirmDedicatedAccount(s.me, { confirmed: true });
+    await setPickupAddress(s.me, { addressText: "Jl. Braga No. 10, Bandung", contactName: "Budi Pemilik", contactPhone: "081234567890" });
+    const before = await row(s.storeId);
+    vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t134f:${newKey()},${SHIP_RING}`);
+    const proofId = await issueSellerStepUp(s.me, { action: "integrations.provider_key", subjectId: "mengantar" });
+    // The comparison's envelope read fails as a lost connection would; every other statement runs.
+    const real = db.transaction.bind(db);
+    const envelopeRead = (q: unknown) => q instanceof SQL && q.queryChunks.some((c) => c instanceof StringChunk && c.value.some((v) => v.includes("provider_key_envelope")));
+    vi.spyOn(db, "transaction").mockImplementation(((fn: (tx: Tx) => Promise<unknown>) =>
+      real(async (tx) => {
+        const execute = tx.execute.bind(tx);
+        tx.execute = ((q: SQL) => (envelopeRead(q) ? Promise.reject(Object.assign(new Error("connection lost"), { code: "57P01" })) : execute(q))) as unknown as typeof tx.execute;
+        return fn(tx);
+      })) as typeof db.transaction);
+    const saved = await saveProviderKey(s.me, { provider: "mengantar", environment: "sandbox", apiKey: KEY, proofId }).then(() => "ok", (err: { code?: string }) => err.code ?? String(err));
+    vi.mocked(db.transaction).mockRestore();
+    expect(saved, "the failure reaches the seller instead of a save as another account").toBe("57P01");
+    const after = await row(s.storeId);
+    expect([after.acct.keyId, after.acct.keyFingerprint, after.acct.sealedKey, after.acct.revision, after.acct.pickupRegisteredAt]).toEqual([before.acct.keyId, before.acct.keyFingerprint, before.acct.sealedKey, before.acct.revision, before.acct.pickupRegisteredAt]);
+    expect((await admin.execute(sql`select consumed_at from store_step_up_proof where id = ${proofId}`))[0]).toEqual({ consumed_at: null });
+  });
+
+  it("the same AutoLaris key saved again during a payment ring rotation keeps its envelope until JOB-25 moves it (T-134)", async () => {
+    const s = await seller("t134-pay");
+    const save = async () => saveProviderKey(s.me, { provider: "autolaris", environment: "sandbox", apiKey: "CANARY-T134-pay-key-0123456789abcdef", proofId: await issueSellerStepUp(s.me, { action: "integrations.provider_key", subjectId: "autolaris" }) });
+    const pay = async () => (await platform.select().from(storePaymentAccount).where(eq(storePaymentAccount.storeId, s.storeId)))[0]!;
+    await save();
+    const before = await pay();
+    vi.stubEnv("KEYRING_PAYMENT_CREDENTIALS", `t134p:${newKey()},${process.env.KEYRING_PAYMENT_CREDENTIALS}`);
+    await save();
+    const after = await pay();
+    expect([after.keyId, after.keyFingerprint, after.sealedKey, after.stepUpRef], "the envelope, fingerprint and step-up reference are kept").toEqual([before.keyId, before.keyFingerprint, before.sealedKey, before.stepUpRef]);
+    expect([after.revision, after.lastResult]).toEqual([before.revision + 1, "ready"]);
+    expect(await resealPaymentCredentials(platform)).toMatchObject({ failed: 0 });
+    expect((await pay()).keyId, "JOB-25 moves it").toBe("t134p");
   });
 
   it("a Webhook Secret and a confirmation given for an earlier key stay unbound after the re-seal", async () => {

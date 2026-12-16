@@ -81,7 +81,6 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - SA-11/SA-24 affiliate account governance (T-72).
       - The CSP origin `analytics-ipv6.tiktokw.us`.
-      - T-134: saving the same Mengantar key while a key-ring rotation is under way unbinds the Webhook Secret (D-63).
       - Docs-only remainders:
         - the T-86 owner part: the ADR-0001..0003 disposition (the rest merged in #69);
         - the T-87 portfolio disposition.

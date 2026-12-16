@@ -2263,3 +2263,41 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
     - clean build;
     - e2e on 27 specs: 128 passed, 5 skipped, 2 failed. Both failures are `t44`, which needs the cover image that `content.spec.ts` uploads, and that spec was not in the subset;
     - `pnpm verify:docker`: exit 0.
+
+## T-134: saving the same provider key during a ring rotation keeps what names it (SEC-22, D-63; task/batch-2026-12-16-3, 2026-12-16)
+
+- **Finding (T-133 third review).** Between a key promotion and the JOB-23 run that moves a seller's key, the stored fingerprint is keyed by the old ring key. `saveProviderKey` compared it with one taken under the new first ring key, so the same key saved again looked like another account. The pickup registration was dropped, the T-115 dedicated-account check ran again, and the Webhook Secret stopped verifying, because it is bound to the fingerprint.
+- **Change** (`packages/db/src/payments/provider-accounts.ts`):
+  - `sameKey`: the same environment and either the same fingerprint or the stored key itself. `isStoredKey` opens the stored envelope and compares it in constant time.
+  - A stored key that does not open here is not the same key: its ring key is gone, its envelope does not open, or it was removed meanwhile. Any other failure, such as a database error, fails the save.
+  - The same key under an older ring key keeps its envelope, fingerprint and step-up reference, so nothing that names the fingerprint changes. JOB-23 (JOB-25 for AutoLaris) moves them together.
+  - The audit row names the fingerprint the account keeps. Both providers follow this rule.
+- **Review (separate agent): CHANGES NEEDED, 1 high, 3 low, 2 nits. Fixed:**
+  - High: the kept path still wrote `stepUpRef`. `provider_account_guard` moves the step-up reference only with the envelope, so the database refused every kept save, and the new test could not have passed. The reference now moves only with a new envelope; the proof is still consumed.
+  - Low: `isStoredKey` swallowed every error, so a passing database error saved the same key as another account. It now passes only the codes of a key that does not open (`NOT_OPENED`) and rethrows the rest.
+  - Low, test gaps, now covered:
+    - the skipped T-115 check (the account holds a foreign order during the save);
+    - the audit fingerprint;
+    - the readiness of another key (`dedicated`, `pickup_registered`);
+    - a stored key whose ring key is gone;
+    - the AutoLaris path;
+    - the database failure.
+  - Low and nit, docs:
+    - the T-134 branch name;
+    - the Done-when bullet amended to the implemented approach;
+    - the title now covers both providers;
+    - D-63 says the fingerprint decides first.
+- **Not changed (nit).** `isStoredKey` opens the old key on every replacement by a different key. One AES-GCM open per key change; skipping it when the envelope is under the first ring key would need the key id here.
+- **Mutations.** Seven, each failing a named test and then restored.
+  - SAMEFP, sameness by fingerprint alone: fails the shipping and AutoLaris same-key tests and the database-failure test.
+  - RESEAL, the kept path seals again: fails both same-key tests.
+  - ANYKEY, any stored key compares equal: fails the earlier-key binding test and the shipping same-key test.
+  - STEPREF, the kept path writes `stepUpRef`: fails both same-key tests.
+  - CATCHALL, every error swallowed: fails the database-failure test (`ok` instead of `57P01`).
+  - LENONLY, the length compared only: fails the same-length test (delta review).
+  - NOENV, `shipping_envelope_invalid` dropped from `NOT_OPENED`: fails the damaged-envelope test (delta review).
+- **Runs.** `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the 9 affected files: 138/138 (177 s); with the delta review's two tests, 140/140 (161 s).
+- **Delta review (separate agent): APPROVE WITH NOTES** (2 low, 2 nits), every first-review fix confirmed in the code.
+  - Low: no test compared two keys of the same length, so a comparison of the length only would have passed. New test inside the rotation window: "another key of the same length … is another account".
+  - Low: nothing tested the `*_envelope_invalid` entries of `NOT_OPENED`, on which D-63's recovery (enter the key again) now depends. New test: "a stored envelope that does not open is not the same key".
+  - Nits: this entry (added); the decrypt on every replacement by another key (kept, above).
