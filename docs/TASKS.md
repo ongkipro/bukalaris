@@ -2877,3 +2877,19 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - The hint and the legend stay as they are: the legend's "jika membayar online" keeps the no-`:has` fallback honest.
   - At 320 px nothing overflows, and every option is a whole-card target of about 64 px.
 
+### T-146 — Close the vite advisory GHSA-p4f5-76q4-ffq7 in the production audit (found by CI on PR #81)
+- Status: Done 2026-12-17 on `task/batch-2026-12-17`.
+- Primary requirement: PR-14 (SEC-15)
+- Risk Level: R3
+- Finding:
+  - CI's production audit (`pnpm audit --prod --audit-level high`) failed on PR #81 (run 49887723153) with a critical advisory, "Vite: Network-exposed development server permits remote code execution". It was published 2026-12-16 17:26 UTC, and the vulnerable range is `>=8.3.0 <8.3.7`.
+  - The production tree reaches vite through `better-auth > vitest > vite`, and the T-96 override pinned 8.3.5.
+  - `main` fails the same step since the advisory was published; no code of this batch is involved. Nothing in production runs vite; it is the test runner's bundler.
+- Change:
+  - The T-96 override `vite: 8.3.5` becomes `8.3.8`: the latest 8.3 patch, released 2026-11-11. The fix is in 8.3.7.
+  - The lockfile moves vite to 8.3.8 and its `rolldown` to 1.2.19; better-auth's and vitest's entries change only in their resolved peer.
+- Evidence:
+  - `pnpm audit --prod --audit-level high` exit 0. Two moderate advisories remain (esbuild and semver), below the blocking level, as in the failed run.
+  - `auth-csrf`, `client-ip` and `notice-token` on vite 8.3.8: 55/55.
+  - The full suite and the e2e run in CI on this branch.
+

@@ -81,6 +81,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
     - **Batch of 2026-12-17 (checkpoint, branch `task/batch-2026-12-17`).**
       - Committed with their reviews and fixes: T-142, T-144 (D-70), T-136 (D-69) and T-143.
       - T-145 is done: the rerun passed after the escape fix, and an independent visual review passed the render.
+      - T-146: CI's production audit found a new critical vite advisory (GHSA-p4f5-76q4-ffq7, also failing `main`); the T-96 override now pins vite 8.3.8.
       - Next:
         1. on the batch branch: `ops:check`, `migrations:check`, `map:check`, lint, typecheck, the full `@bukalaris/db` suite, build, and e2e at both widths plus `host-mode`;
         2. the PR (#81, draft), CI (`verify`, `image`), and the squash merge.

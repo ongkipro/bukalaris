@@ -2751,3 +2751,9 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - `t49`, `t106`, `t136-brand`, `checkout2`, `purchase`, `t37`, `orders` and `fulfillment` at 320, 480 and 1440 px: 42 passed (7.3 min).
   - `host-mode-two-root`: 12 passed.
 - **Visual.** Renders of the payment step with COD and with "Bayar online" chosen, at 320 and 1440 px. A separate agent's verdict: PASS, with no REVISE item.
+
+## T-146: vite 8.3.8 for GHSA-p4f5-76q4-ffq7 (task/batch-2026-12-17, 2026-12-17)
+
+- **Finding.** CI's production audit failed on PR #81 (run 49887723153) with a critical vite advisory published 2026-12-16: a network-exposed dev server permits remote code execution, `>=8.3.0 <8.3.7`. The path is `better-auth > vitest > vite`; `main` fails the same step.
+- **Change.** The T-96 override `vite` goes from 8.3.5 to 8.3.8; the lockfile moves vite and its `rolldown` (1.2.19) only.
+- **Runs.** `pnpm audit --prod --audit-level high` exit 0, with two moderate advisories left (esbuild, semver). Three database-free vitest files on vite 8.3.8: 55/55.
