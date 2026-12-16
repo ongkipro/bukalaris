@@ -1,5 +1,5 @@
 import { and, eq, inArray, like, sql } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import {
   BOOKABLE,
@@ -23,6 +23,7 @@ import {
   WRITE_DISABLED_MESSAGE,
   type BookingAdapter,
   type BookingInput,
+  type BookingResult,
   type TrackingResult,
 } from "../src/shipping/fulfillment.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
@@ -33,7 +34,8 @@ import { PROVIDER_ACTOR, transitionOrder } from "../src/seller/commerce/orders.t
 import { job, order, orderStatusHistory, shipment } from "../src/schema.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { buyer, db, makeStore, makeUser, openMengantarGate, platform, seller } from "./helpers.ts";
+import { admin, buyer, db, makeStore, makeUser, openMengantarGate, platform, seller } from "./helpers.ts";
+import { REDACTED, redactOrders } from "../src/seller/commerce/privacy.ts";
 
 // Shipment booking + tracking through the outbox (T-39). Every provider call goes to a
 // scripted adapter injected with `setBookingAdapter`; nothing reaches the network.
@@ -305,6 +307,110 @@ describe("booking through the outbox (T-39, PR-5)", () => {
     expect(await row(orderId)).toMatchObject({ status: "failed", lastError: expect.stringContaining('"Dibatalkan"') });
     expect(await getShipment(b.owner, orderId)).toBeNull();
     await expect(refreshTracking(b.owner, orderId)).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("T-142: booking writes after a redaction (SEC-19)", () => {
+  /** A booking adapter that stops in `createOrder` until released, then answers (or throws) with `answer`. */
+  function paused(answer: (input: BookingInput) => BookingResult) {
+    let called!: () => void;
+    const calling = new Promise<void>((r) => (called = r));
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    const adapter = scripted({
+      async createOrder(input) {
+        adapter.calls.createOrder++;
+        called();
+        await released;
+        return answer(input);
+      },
+    });
+    return { adapter, calling, release };
+  }
+  /** Free text from the courier that names the buyer: not a status code (`PROVIDER_CODE_RE`). */
+  const NAMED = "Diterima oleh Budi Santoso";
+  const answered = (input: BookingInput): BookingResult => ({ providerOrderId: `MGT-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: `RESI-${input.orderId}`, paid: true, providerStatus: NAMED });
+  const reason = "pembeli minta datanya dihapus";
+  /** Backends of this database waiting on a lock in a statement that matches `re` (as the superuser, who sees every role's wait). */
+  const waitingIn = async (re: string) =>
+    Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ~* ${re}`))[0]!.n);
+
+  it("a redaction that commits while the courier books leaves no courier text on the shipment: its status is kept as a code only", async () => {
+    const s = await makeStore("toko-a");
+    const p = paused(answered);
+    setBookingAdapter(p.adapter);
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+    const worker = run();
+    try {
+      await p.calling;
+      // The buyer asks for erasure while the courier books: the seller redacts the open order with an override.
+      expect((await redactOrders(s.owner, { orderIds: [orderId], override: true, reason })).orders).toBe(1);
+    } finally {
+      p.release();
+    }
+    expect(await worker).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+    expect(await row(orderId)).toMatchObject({ status: "booked", trackingNumber: `RESI-${orderId}`, providerStatus: REDACTED });
+  });
+
+  it("a courier error that names the buyer, answered after a redaction, is kept as [dihapus]", async () => {
+    const s = await makeStore("toko-a");
+    const p = paused(() => {
+      throw new MengantarError("http", "Mengantar: penerima Budi Santoso 081234567890 tidak valid", 422);
+    });
+    setBookingAdapter(p.adapter);
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+    const worker = run();
+    try {
+      await p.calling;
+      expect((await redactOrders(s.owner, { orderIds: [orderId], override: true, reason })).orders).toBe(1);
+    } finally {
+      p.release();
+    }
+    expect(await worker).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+    expect(await row(orderId)).toMatchObject({ status: "failed", lastError: REDACTED });
+  });
+
+  it("a courier answer that arrives while a redaction runs waits for it, then keeps no courier text", async () => {
+    const s = await makeStore("toko-a");
+    const p = paused(answered);
+    setBookingAdapter(p.adapter);
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+    // Pause the redaction after it locked the order and ran its shipment scrub (nothing to scrub yet): hold the buyer's "created" mail row, which it overwrites last.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let holding!: () => void;
+    let holdFailed!: (e: unknown) => void;
+    const held = new Promise<void>((res, rej) => ((holding = res), (holdFailed = rej)));
+    const holder = platform.transaction(async (tx) => {
+      const rows = await tx.execute(sql`select 1 from order_notification where order_id = ${orderId} and event = 'created' and recipient = 'buyer' for update`);
+      expect(rows, "the buyer's created-mail row is held").toHaveLength(1);
+      holding();
+      await released;
+    });
+    void holder.catch(holdFailed);
+    const worker = run();
+    let redaction: ReturnType<typeof redactOrders> | undefined;
+    try {
+      await held;
+      await p.calling;
+      redaction = redactOrders(s.owner, { orderIds: [orderId], override: true, reason });
+      void redaction.catch(() => {});
+      await vi.waitFor(async () => expect(await waitingIn('^update "order_notification"'), "the redaction waits at the buyer's rows").toBe(1), { timeout: 5_000, interval: 20 });
+      // The courier answers while the redaction holds the order: the booking's write waits for it (before T-142 it wrote the courier's text first).
+      p.release();
+      await vi.waitFor(async () => expect(await waitingIn('"order" '), "the booking waits for the redaction").toBe(1), { timeout: 5_000, interval: 20 });
+      release();
+      expect((await redaction).orders).toBe(1);
+      expect(await worker).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+    } finally {
+      p.release();
+      release();
+      await Promise.allSettled([holder, redaction, worker]);
+    }
+    expect(await row(orderId)).toMatchObject({ status: "booked", providerStatus: REDACTED });
   });
 });
 

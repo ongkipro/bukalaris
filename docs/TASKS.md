@@ -2592,9 +2592,27 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - The four T-141 tests three times in a row: 4/4 each.
 
 ### T-142 — Booking writes after a redaction: the booking job's provider text gets the redaction check (SEC-19, T-141 review finding 3)
-- Status: Open (found 2026-12-16).
+- Status: Done 2026-12-17 on `task/t142-booking-redaction`.
 - Primary requirement: SEC-19 (redaction of buyer personal data, T-43).
 - Finding (T-141 review, pre-existing): `shipment.book` reads the buyer's contact outside any transaction (`bookingInput`). It stores the provider's status as returned (`recordBooking`), and its error text (`lastError`) outside any transaction. Neither write takes the order lock or does the check-and-scrub that `applyTracking` does. A redaction with an override that lands while a booking is in flight therefore leaves provider text written after it, and later redactions skip the order. The booking never stores the contact it read, so this is not the T-141 race. Whether booking responses or errors ever carry personal text depends on the provider.
 - Needs:
   - the booking's writes of provider status and error text take the order `FOR SHARE` first and, when the order has an `order_redaction` row, store only a status code and a stripped error (`applyTracking`'s rule);
   - a race test with a mutation check.
+- Outcome (`shipping/fulfillment.ts`):
+  - **Guard.** `bookingGuard` takes the order `FOR SHARE`, the row every redaction locks first (T-141 review), and reads whether the order has an `order_redaction` row, as `applyTracking` does.
+  - **Result.** `recordBooking` runs under the guard. On a redacted order it keeps the provider's status as `applyTracking` would: a status code stays, and free text becomes `[dihapus]`. The resi, the status mapping and the order's move to shipped are unchanged, and a status event already keeps a code only.
+  - **Errors.** The three error writes after the provider call (unknown outcome, refusal or failure, retry) go through `setBookingError`, under the same guard. On a redacted order the error is kept as `[dihapus]`, which is what the redaction does to any error it finds.
+  - **Why it holds.** If the redaction commits first, the booking stores no provider text. If the redaction holds the order, the booking's write waits for it and then sees the record. If the booking holds the order first, the redaction waits for its commit, and its shipment scrub then finds the text.
+  - **Not changed.**
+    - The booking reads the buyer's contact before the provider call and sends it to the courier, as before. This task covers only what the booking stores.
+    - A retryable courier answer (409, 429) is thrown to the job runner, which keeps its sanitized text in `job.last_error` until the job completes. A dead job keeps it, and a redaction does not touch job rows.
+- Tests: three in `packages/db/test/fulfillment.test.ts` ("T-142: booking writes after a redaction (SEC-19)"). A booking adapter stops in `createOrder` until released:
+  - "a redaction that commits while the courier books leaves no courier text on the shipment: its status is kept as a code only": the courier answers "Diterima oleh Budi Santoso", and the shipment is booked with its resi and the status `[dihapus]`;
+  - "a courier error that names the buyer, answered after a redaction, is kept as [dihapus]": a 422 naming the buyer ends `failed` with the error `[dihapus]`;
+  - "a courier answer that arrives while a redaction runs waits for it, then keeps no courier text": the redaction pauses after it has locked the order and run its shipment scrub (nothing to scrub yet), because another transaction holds the buyer's "created" mail row. The courier answers, the test sees the booking wait for the redaction, and after the release the status is `[dihapus]`.
+- Mutations: Three, each failing named T-142 tests and then restored:
+  - NOSCRUBSTATUS (the result keeps the courier's text): the first and the third test keep "Diterima oleh Budi Santoso".
+  - NOSCRUBERROR (an error keeps the courier's text): the second test keeps the error naming the buyer.
+  - NOLOCK (the guard without the share lock): the third test. The redaction's shipment scrub ran before the courier answered, and it found nothing to scrub, so it left the shipment row unlocked. The booking then writes the courier's text without waiting. It waits only at the order's move to shipped. After the redaction commits, the text is still there.
+- Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 135/135 (156 s); the three T-142 tests three times in a row: 3/3 each.
+- Independent review: a separate agent reviews this commit; its findings and their fixes are recorded with the follow-up commit.

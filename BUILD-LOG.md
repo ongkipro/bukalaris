@@ -2587,3 +2587,19 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Full `@bukalaris/db` suite.** 103 files, 1867/1867 (1620 s).
 - **Build and e2e, desktop.** `pnpm build` exit 0. The specs `t107`, `notify`, `t52`, `t49`, `privacy`, `t45`, `ui-shell`, `ui-public` and `t25-images`: 36 passed (1.9 min). The worker's "database does not exist" lines come from it starting before the e2e database exists.
 - **Rendered evidence.** The T-107 spec renders the seller refund form's mail note for an order whose buyer left an e-mail, and no note for the test order. The builder looked at the screenshot; there is no independent visual verdict.
+
+## T-142: booking writes after a redaction keep no courier text (SEC-19, T-141 review finding 3; task/t142-booking-redaction, 2026-12-17)
+
+- **Finding (pre-existing).** The booking job stored the provider's status as returned, and its error text, without taking the order or checking for a redaction. `applyTracking` does both. A redaction with an override that landed while a booking was in flight could therefore be followed by courier text, and later redactions skip the order.
+- **Code (`shipping/fulfillment.ts`).**
+  - `bookingGuard` takes the order `FOR SHARE` and reads whether the order is redacted.
+  - `recordBooking` uses it and keeps only a status code on a redacted order.
+  - `setBookingError` writes the three error outcomes after the provider call under the same guard, with `[dihapus]` on a redacted order.
+- **Docs.** The T-142 entry, and the docs/13 shipment-text row.
+- **Tests.** Three races in `fulfillment.test.ts`: a redaction during the courier call (on the success path and the error path), and a courier answer while a redaction holds the order.
+- **Mutations.** Three, each failing named T-142 tests:
+  - NOSCRUBSTATUS: no scrub of the status;
+  - NOSCRUBERROR: no scrub of the error;
+  - NOLOCK: no share lock.
+- **Runs.**
+`pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 135/135 (156 s); the three T-142 tests three times in a row: 3/3 each.

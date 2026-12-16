@@ -480,8 +480,23 @@ async function recordStatusEvent(tx: Executor, s: { id: number; storeId: number 
   if (!raw) return;
   await tx.insert(shipmentStatusEvent).values({ storeId: s.storeId, shipmentId: s.id, providerOrderId, category: raw, parcelState: parcelStateOf(raw), source, providerChangedAt });
 }
-const ownOrder = async (tx: Executor, storeId: number, orderId: number) =>
-  (await tx.select({ kind: order.shippingAccountKind }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId))))[0]?.kind === "seller_owned";
+const scrubProviderStatus = (status: string | null): string | null => (status === null || (status.length <= 40 && new RegExp(PROVIDER_CODE_RE_SOURCE).test(status)) ? status : REDACTED);
+/**
+ * T-142 (T-141 review finding 3): a booking write that may carry provider text (its status, an error) takes the order first, the row every redaction
+ * locks, and learns whether the order is already redacted, as `applyTracking` does. A redaction then either committed first (the caller keeps no provider
+ * text) or waits for this commit (its shipment scrub then finds the text).
+ */
+async function bookingGuard(tx: Executor, s: ShipmentView): Promise<{ own: boolean; redacted: boolean }> {
+  const [o] = await tx.select({ kind: order.shippingAccountKind }).from(order).where(and(eq(order.storeId, s.storeId), eq(order.id, s.orderId))).for("share");
+  const [r] = await tx.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, s.storeId), eq(orderRedaction.orderId, s.orderId)));
+  return { own: o?.kind === "seller_owned", redacted: r !== undefined };
+}
+/** T-142: a booking error after the provider call, kept as the redaction keeps any error of a redacted order: `[dihapus]`. */
+const setBookingError = (db: Db, s: ShipmentView, patch: { status: ShipmentStatus; lastError: string }) =>
+  withStore(db, s.storeId, async (tx) => {
+    const { redacted } = await bookingGuard(tx, s);
+    await setShipment(tx, s.id, redacted ? { ...patch, lastError: REDACTED } : patch);
+  });
 /** T-115 (decision 45): Mengantar's documented per-parcel figures of a store on its own account, merged over what was read before. */
 const figuresPatch = (own: boolean, current: ProviderFigures, read: ProviderFigures | undefined, now: Date) =>
   own && read && Object.keys(read).length > 0 ? { providerFigures: { ...current, ...read }, providerFiguresAt: now } : {};
@@ -494,11 +509,13 @@ const instant = (v: string | null | undefined) => {
 /** Store a booking result: resi → `booked` + order shipped + first poll scheduled; no resi → `awaiting_balance`. */
 async function recordBooking(db: Db, s: ShipmentView, r: BookingResult): Promise<void> {
   await withStore(db, s.storeId, async (tx) => {
-    const own = await ownOrder(tx, s.storeId, s.orderId);
+    const { own, redacted } = await bookingGuard(tx, s);
+    // A status event keeps a code only (`storableCategory`); the shipment keeps the provider's text unless the order is redacted.
+    const providerStatus = redacted ? scrubProviderStatus(r.providerStatus) : r.providerStatus;
     if (r.providerStatus) await recordStatusEvent(tx, s, r.providerOrderId, r.providerStatus, "booking", null);
     const figures = figuresPatch(own, {}, r.figures, new Date());
     if (!r.trackingNumber) {
-      await setShipment(tx, s.id, { status: "awaiting_balance", providerOrderId: r.providerOrderId, providerBatchId: r.providerBatchId, providerStatus: r.providerStatus, paid: false, lastError: UNPAID_MESSAGE, lastTrackedAt: new Date(), ...figures });
+      await setShipment(tx, s.id, { status: "awaiting_balance", providerOrderId: r.providerOrderId, providerBatchId: r.providerBatchId, providerStatus, paid: false, lastError: UNPAID_MESSAGE, lastTrackedAt: new Date(), ...figures });
       return;
     }
     const mapped = mapProviderStatus(r.providerStatus)?.status;
@@ -507,7 +524,7 @@ async function recordBooking(db: Db, s: ShipmentView, r: BookingResult): Promise
       providerOrderId: r.providerOrderId,
       providerBatchId: r.providerBatchId,
       trackingNumber: r.trackingNumber,
-      providerStatus: r.providerStatus,
+      providerStatus,
       paid: true,
       bookedAt: s.bookedAt ?? new Date(),
       lastTrackedAt: new Date(),
@@ -610,20 +627,20 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
     if (!isRetryableBookingError(err) || j.attempts >= MAX_ATTEMPTS) {
       if (own && !s.providerOrderId && (isUncertainWrite(err) || isUnreadable(err))) {
         // ADR-0013 decision 30: the provider may have created the order; blocked until the seller releases or links it.
-        await setShipment(db, s.id, { status: "unknown", lastError: bookingErrorMessage(err, true) });
+        await setBookingError(db, s, { status: "unknown", lastError: bookingErrorMessage(err, true) });
         return;
       }
       const codRefused = own && input.paymentMethod === "cod" && isCodRefusal(err);
       // Confirmation review 3: an uncertain pay-unpaid on the store's own account stays `awaiting_balance` (retrying it cannot create a second
       // order) and says so; the release/link wording belongs to `unknown` only.
       const payUncertain = own && s.providerOrderId && isUncertainWrite(err);
-      await setShipment(db, s.id, { status: fallback, lastError: codRefused ? COD_REFUSED_MESSAGE : payUncertain ? `${PAY_UNCERTAIN_MESSAGE} (${sanitizeError(err)})` : bookingErrorMessage(err, own && !s.providerOrderId) });
+      await setBookingError(db, s, { status: fallback, lastError: codRefused ? COD_REFUSED_MESSAGE : payUncertain ? `${PAY_UNCERTAIN_MESSAGE} (${sanitizeError(err)})` : bookingErrorMessage(err, own && !s.providerOrderId) });
       if (codRefused) await refuseCourierCod(db, s);
       // A definite rejection created nothing, so the reserved debit is returned; an unknown outcome keeps it until the outcome is proven (T-48 kinds).
       if (!s.providerOrderId && !own && !isUncertainWrite(err)) await reverseShippingReservation(db, s.storeId, orderId);
       return;
     }
-    await setShipment(db, s.id, { status: "queued", lastError: sanitizeError(err) });
+    await setBookingError(db, s, { status: "queued", lastError: sanitizeError(err) });
     throw err; // 409 / 429: the provider created nothing; the outbox retries with backoff
   }
   if (!result) {
@@ -638,7 +655,6 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
   await recordBooking(db, s, result);
 });
 
-const scrubProviderStatus = (status: string | null): string | null => (status === null || (status.length <= 40 && new RegExp(PROVIDER_CODE_RE_SOURCE).test(status)) ? status : REDACTED);
 
 /**
  * Apply one tracking read: the SINGLE writer of parcel state (ADR-0013 decision 43; a webhook only enqueues this read). History, provider
