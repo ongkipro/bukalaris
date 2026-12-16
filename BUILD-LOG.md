@@ -2733,3 +2733,13 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - `heavy-run --lock bukalaris-env`:
     - The red run against the old build failed at the new CSP check (an image-shaped 404 on the seller host had no CSP).
     - After `pnpm build` (exit 0): at 320 and 1440 px, 39 passed and 1 skipped. The `host-mode` project: 54 passed and 1 failed, the route announcer matching the new alert check. After the locator fix, `host-mode-t136-logo` passed 2/2 three times in a row.
+
+## T-145 checkpoint: checkout shows the online methods only under "Bayar online" (task/t136-store-brand, 2026-12-17, in progress)
+
+- **Code.** `(checkout)/checkout/page.tsx`: the online methods' fieldset is hidden (`group-has-[…]/pay:hidden`, pure CSS) while COD or bank transfer is chosen.
+- **Tests.** `t49.spec.ts` checks that the group is hidden under COD, shown with its first method under "Bayar online", and hidden again under COD. `t106.spec.ts` chooses "Bayar online" before it reads the list.
+- **Runs.**
+  - The red run against the build without T-145 failed at the new hidden check.
+  - After `pnpm build`, the eight checkout and order specs at 320, 480 and 1440 px: 40 passed, 2 failed (that check at 320 and 1440 px). `host-mode-two-root`: 12 passed.
+- **Gotcha.** In a Tailwind arbitrary value `_` is a space: `[value=manual_transfer]` compiled to an invalid selector, and the minifier emptied it to `:has(:is())`. The value's underscore is now escaped (`manual\_transfer`); a probe with the app's Tailwind 4.3.5 compiler shows the right selector.
+- **Open.** The rebuild and rerun after the escape fix, the rendered checkout choices, and an independent visual verdict.

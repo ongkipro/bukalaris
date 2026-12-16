@@ -110,6 +110,7 @@ test("AutoLaris on the store's own key: seller preferences, buyer channels witho
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await bp.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(bp);
+  await bp.locator('input[name="paymentMethod"][value="manual_transfer"]').check(); // the online methods show under "Bayar online" (T-145)
   const group = bp.getByRole("group", { name: "Metode pembayaran online" });
   await expect(group.getByRole("radio")).toHaveCount(3);
   await expect(group.locator('input[value="OVO"]')).toHaveCount(0);
@@ -118,7 +119,6 @@ test("AutoLaris on the store's own key: seller preferences, buyer channels witho
   await bp.getByLabel("Nama").fill("Budi Santoso");
   await bp.getByLabel("Nomor HP").fill(testPhone());
   await bp.getByLabel("Alamat lengkap").fill("Jl. Merdeka No. 1, Bandung 40111");
-  await bp.locator('input[name="paymentMethod"][value="manual_transfer"]').check();
   await bp.locator('input[name="paymentChannel"][value="VABCA"]').check();
   await bp.getByRole("button", { name: "Buat pesanan" }).click();
   await expect(bp.getByRole("heading", { name: "Pesanan diterima" })).toBeVisible();

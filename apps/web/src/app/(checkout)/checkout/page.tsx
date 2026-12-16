@@ -294,8 +294,11 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                     <span className="block text-xs text-muted-foreground">{channels.length > 0 ? "Pilih metodenya di bawah. Instruksi pembayaran tampil setelah pesanan dibuat." : (channelError ?? "Belum tersedia untuk toko ini.")}</span>
                   </span>
                 </label>
+                {/* T-145: the online methods belong to "Bayar online": hidden while COD or bank transfer is chosen, so none of them reads as chosen
+                    beside it. Pure CSS (:has); a browser without :has shows them as before, and the server ignores the channel of another method.
+                    In a Tailwind arbitrary value "_" means a space, so the value's underscore is escaped. */}
                 {channels.length > 0 && (
-                  <fieldset className="ml-3 grid gap-2 border-l-2 pl-3 group-has-[input[name=paymentMethod][value=cod]:checked]/pay:opacity-60 sm:ml-4 sm:pl-4" aria-label="Metode pembayaran online">
+                  <fieldset className="ml-3 grid gap-2 border-l-2 pl-3 group-has-[input[name=paymentMethod]:not([value=manual\_transfer]):checked]/pay:hidden sm:ml-4 sm:pl-4" aria-label="Metode pembayaran online">
                     <legend className="mb-1 text-sm text-muted-foreground">Pilih metode jika membayar online</legend>
                     {channels.map((c, i) => (
                       <label key={c.code} className={optionClass}>
