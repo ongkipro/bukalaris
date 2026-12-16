@@ -80,11 +80,11 @@ export const LOGO_CLASS = "block h-8 w-auto max-w-[min(10rem,100%)] object-conta
 
 /**
  * T-136: write a logo's files. Its version is taken under the store row inside the transaction, so no other upload writes the same
- * keys; a file left by an attempt whose transaction rolled back (same version) is replaced rather than refused.
+ * keys meanwhile; a file left by an attempt whose COMMIT failed (same version) is replaced rather than refused. A failed write is
+ * cleaned up by `setStoreLogo` under the same lock (review finding 1).
  */
-export async function writeLogo(files: { key: string; bytes: Uint8Array }[], written: string[]): Promise<void> {
+export async function writeLogo(files: { key: string; bytes: Uint8Array }[]): Promise<void> {
   for (const file of files) {
-    written.push(file.key); // before the write: a half-written file is removed too (unlinkMedia ignores ENOENT)
     await unlinkMedia(file.key);
     await writeMedia(file.key, file.bytes);
   }

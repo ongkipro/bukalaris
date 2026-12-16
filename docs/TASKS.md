@@ -2420,7 +2420,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - The shell carries `data-store-accent`, which sets the primary action, its measured hover, the focus outline, the radio and checkbox fill and the link underlines.
     - The header draws the logo, with the name as its text.
     - `GET /s/<store>/logo/<version>` (HTTP-36) serves the current version only.
-    - The proxy's `IMAGE_ROUTE` now names the image routes exactly: the store host, `/s/<slug>` and the two Seller Admin routes. They keep their own sandboxing CSP, and no other path that merely ends in `/media/<n>` or `/logo/<n>` skips the page CSP.
+    - The proxy's `IMAGE_ROUTE` names the image routes exactly: `/s/<slug>/media|logo/<n>` and the two Seller Admin routes. They keep their own sandboxing CSP. Since the review (finding 3) the proxy matches them on the path the host serves, after a store host's rewrite, so a 404 keeps the page CSP whatever its path.
   - **Buyer frame.** Checkout, its confirmation and the order-status page draw the logo but no accent (UI-10). On the hosted checkout host the frame keeps the name.
   - **Contrast.** `scripts/token-contrast.mjs` measures five pairs per accent, 25 in all; every pair passes.
   - **Found on the way:** the seller host serves no storefront path, so "Lihat toko", the store address in Settings and the theme preview's product images break on split hosts. Recorded as T-143.
@@ -2462,7 +2462,44 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - both checks validated; the app role's store UPDATE grants are exactly `accent`, `description`, `logo_height`, `logo_version`, `logo_width`, `name`, `theme` and `whatsapp`;
     - in a rolled-back transaction, 4 of 4 bad rows were refused (unknown accent, one size without the other, a zero width, a negative version) and a valid accent and logo were saved;
     - the copy was dropped.
-- Independent review: a separate agent reviews this change; its findings and their fixes are recorded with the follow-up commit.
+- Independent review (a separate agent, 2026-12-17): APPROVE WITH NOTES, with four Low findings and five nits. All are fixed in the follow-up commit.
+  - Finding 1: the upload action removed a failed upload's files after the transaction. The next upload takes the same version, so this cleanup could delete its files. Now `setStoreLogo` takes a `discard` callback and calls it inside its transaction, while it still holds the store row, when writing or recording fails. The action no longer cleans up, and `writeLogo` no longer tracks the written keys.
+  - Finding 2: both logo services held the store row FOR UPDATE while the files were written. The foreign-key checks of the store's new carts and orders share that row, so they waited.
+    - Both services now take FOR NO KEY UPDATE.
+    - Every Settings write to the store row (the settings, a logo upload or a removal) waits at most 5 s (`lockProduct`), then answers busy (`STORE_BUSY`).
+  - Finding 3: the proxy tested `IMAGE_ROUTE` before host dispatch. So a path shaped like an image route on a host that does not serve it answered a 404 page without any CSP: `/logo/1` or `/s/<slug>/logo/1` on the seller host, `/seller/settings/logo/1` on a store host.
+    - The proxy now dispatches first and leaves the CSP to a route only on the path the host serves. The proof downloads (T-113) follow the same rule.
+    - `IMAGE_ROUTE` lost its optional `/s/<slug>` prefix; a store host's path is tested after its rewrite.
+  - Finding 4, test gaps: a suspended store's logo, the store preference without membership, and a refused upload. All three are now in the host-mode spec.
+  - Nits:
+    - The hover wording in `globals.css` and D-69: the default hover drops only the white labels below 4.5:1; amber's dark label stays at 7.03:1.
+    - `scripts/token-contrast.mjs` reads the accents from the stylesheet, and the T-136 test runs it.
+    - STATUS.md is updated.
+    - The product card title's hover underline takes the accent (`decoration-primary`).
+    - D-69 records a ceiling for per-store logo numbers (revisit with T-15).
+  - Tests:
+    - `t136-store-brand.test.ts` now has eight tests. New:
+      - "a failed upload removes its own files while it still holds the store row";
+      - "an upload holds the store row without blocking the store's new rows, whose foreign-key checks share it" (a cart insert under a 2 s lock timeout);
+      - "an upload, a removal or a settings save waits at most 5 s behind an order that holds the store, then answers busy".
+      - The race test now looks for `for no key update`, and the token test runs the contrast script.
+    - `host-mode-t136-logo.spec.ts`:
+      - the first test adds a refused SVG upload that keeps the logo, three image-shaped 404s with the page CSP, and a suspended store's logo answering 404;
+      - a second test covers HTTP-37 with the store cookie: it serves the switched store while the seller is a member (404, no logo there), then the seller's own store once that membership is gone (200), and 403 without any store.
+  - Mutations: six, each failing named tests, and then restored.
+    - NODISCARD (no cleanup on failure) and DISCARDLATE (cleanup after the rollback): "a failed upload removes its own files …" fails. NODISCARD saw no cleanup, and DISCARDLATE saw it run with the row no longer held.
+    - FORUPDATE (the upload's lock back to FOR UPDATE): the foreign-key test fails, because the cart insert hit its lock timeout. The race test fails too, because no wait `for no key update` was found.
+    - UNBOUNDED (the upload's lock without the bound) and UNBOUNDEDSETTINGS (the settings save without it): the busy test fails, because the call was still waiting after 8 s.
+    - BADACCENT (a lime block whose white label fails 4.5:1): the token test fails, because the contrast script exits 1.
+  - Runs:
+    - `pnpm lint`, `pnpm typecheck` exit 0; `pnpm map:check` ok (123 route files, 147 rows); `node scripts/token-contrast.mjs` exit 0.
+    - `heavy-run --lock bukalaris-vitest`:
+      - `t136-store-brand`: 8/8, then three times in a row: 8/8 each;
+      - `t136-store-brand`, `content`, `rls`, `rls-contract` and `catalog`: 5 files, 95/95 in 113.1 s.
+    - `heavy-run --lock bukalaris-env`:
+      - Red run: the host-mode spec against the a570f2d build (before these fixes). The first test failed at the new CSP check: `app.<root>/s/<slug>/logo/1` answered 404 with no CSP. The second test passed, since it covers behaviour that already held. The first red attempt had stopped at two wrong button names in the spec ("Ganti logo" after an upload, "Ganti" exact), which were fixed.
+      - `pnpm build` exit 0. At 320 and 1440 px, `t136-brand`, `t25-images`, `security-headers`, `t113`, `t10-theme-preview`, `ui-public` and `content`: 39 passed, 1 skipped (2.9 min).
+      - The whole `host-mode` project: 54 passed and 1 failed. The new refused-upload check also matched Next's route announcer, which is an `alert` too; the locator now filters by the notice text. After that fix, `host-mode-t136-logo` passed three times in a row: 2/2 each.
 
 ### T-137 — Buyer mails state the COD fee of an own-account COD order (C-P9, docs audit P5)
 - Status: Done 2026-12-16 on `task/p5-buyer-mail-money`.

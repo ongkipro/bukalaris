@@ -1261,23 +1261,26 @@ Revisit when: TypeScript 7.1 is the latest release, the three plugins list ESLin
 Decision:
 1. **One palette.** `ACCENTS` (`schema.ts`) is the landing pages' palette: `ink` (the default, the neutral look of D-65), teal, emerald, amber, rose and indigo. `store.accent` holds one of them (`store_accent_chk`), and `LP_ACCENTS` is the same list. The seller picks it in Settings, next to the theme. Each option is drawn as the store's own button in that accent with the buyer tokens, so the unsaved choice is previewed without a script.
 2. **Where it shows.** The storefront shell sets `data-store-accent` (none for `ink`). The accent restyles:
-   - the primary action (`--primary`, `--primary-foreground`) and its hover. An accent store takes its measured `--primary-hover`, because the default lighter mix (`hover:bg-primary/80`) drops every accent's label below 4.5:1;
+   - the primary action (`--primary`, `--primary-foreground`) and its hover. An accent store takes its measured `--primary-hover`, because the default lighter mix (`hover:bg-primary/80`) drops the white label of every accent but amber below 4.5:1 (3.54 to 4.11:1);
    - the focus outline (`--ring`), and the fill of radios and checkboxes;
    - link underlines. Link text stays ink, so no accent can make a link unreadable.
 
    Checkout, its confirmation and the order-status page never carry the attribute (UI-10): they keep the D-65 tokens.
-3. **Measured.** The accents are the landing colours (`lp.css`) in sRGB hex, in `globals.css`. `node scripts/token-contrast.mjs` measures each one:
+3. **Measured.** The accents are the landing colours (`lp.css`) in sRGB hex, in `globals.css`. `node scripts/token-contrast.mjs` measures every accent block it finds there, and the T-136 test runs it:
    - the label on the action and on its hover colour, at 4.5:1;
    - the fill and the focus outline on white and on `--muted`, at 3:1.
 
    The lowest results are rose's label (4.74:1) and amber's outline on `--muted` (3.44:1). Amber is the light one: it has a dark label and a hover that lightens it.
 4. **Logo.** An upload is sniffed, bounded and rendered like a product image (SEC-8, D-54): WebP at the stored widths plus one JPEG. The upload itself is not kept, and SVG is never accepted.
    - The files live under `<storeId>/logo-<version>-<w>`.
-   - `store.logo_version` only grows. It is taken under the store row (`FOR UPDATE`), so two uploads never write the same files, and a removal keeps it.
+   - `store.logo_version` only grows, and a removal keeps it. It is taken under the store row, so no two uploads write the same files at the same time. The lock is `FOR NO KEY UPDATE`: the store's new carts and orders, whose foreign-key checks share the row, do not wait for the file writes.
+   - When writing or recording an upload fails, its own files are removed while the row is still held. The upload that takes that version next cannot have written yet, so this cleanup never removes its files.
    - The previous logo's files are removed after the commit, so a failed upload keeps the logo buyers see.
+   - A Settings write to the store row (the settings, a logo upload or a removal) waits at most 5 s for it, like a product save (`lockProduct`), then answers busy (`STORE_BUSY`). Every order holds the row shared while it is placed.
 5. **Serving.**
    - `GET /s/<store>/logo/<version>` (HTTP-36) serves only the store's current version, immutable and sandboxed like a product image. A replaced or removed logo answers 404.
    - The seller host serves no storefront path, so Seller Admin reads its own logo through `GET /seller/settings/logo/<version>` (HTTP-37, membership, no cache).
+   - The proxy leaves the CSP to these routes only on the path the host serves, after a store host's rewrite. A path shaped like one on a host that does not serve it, such as `/logo/1` on the seller host, is a 404 page with the page CSP.
 6. **Drawing.** The logo stands for the name in the storefront header and in the buyer frame (checkout, confirmation, order status), with the name as its text alternative.
    - Size: 32 px high on a phone and 40 px from 40rem, at most 160 or 240 px wide.
    - The footer keeps the name.
@@ -1287,6 +1290,7 @@ Ceilings:
 - The theme preview (SC-35) draws the saved accent. Only the per-option buttons in Settings show an unsaved one.
 - A logo is one image for every background. The shell is white, so a light logo on a transparent background can be faint; there is no dark variant.
 - The composition and type of the storefront are unchanged; only these tokens are new.
+- Logo URLs are numbered per store and cached as immutable. If an address (a slug, or later a custom domain) ever passes to another store, a browser or a cache can still hold the earlier store's logo under the same URL. Revisit with T-15 (custom domains): a version from one global sequence.
 
 Revisit when: a seller asks for a colour outside the palette (it must pass the same pairs), the storefront gets a dark theme, or a logo is needed in mails or feeds.
 

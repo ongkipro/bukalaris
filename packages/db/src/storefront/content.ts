@@ -4,6 +4,7 @@ import { accountStatusEvent, ACCENTS, auditLog, collection, collectionProduct, m
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, validClaimableLabel } from "../platform/host.ts";
 import { inStore } from "../platform/tenant.ts";
+import { lockProduct } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { maskEmail, maskName } from "../ops/accounts-governance.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
@@ -67,35 +68,55 @@ export async function getStoreSettings(scope: SellerScope) {
   });
 }
 
+/**
+ * T-136 review finding 2: a Settings write waits at most 5 s for the store row (`lockProduct`'s bound), then answers busy. Every order
+ * holds the row shared while it is placed (`placeOrder`), so during a rush an unbounded wait could hold the seller's request and a pooled
+ * connection for as long as orders keep coming.
+ */
+export const STORE_BUSY = "Toko sedang menerima pesanan pembeli. Coba simpan lagi beberapa detik lagi.";
+
 export async function updateStoreSettings(scope: SellerScope, raw: unknown): Promise<void> {
   requireCap(scope, "settings.manage"); // owner only; refused while the subscription is past due (T-50), like every Seller Admin write
   const input = storeSettingsInput.parse(raw);
   await inStore(scope, async ({ exec: tx }) => {
-    await tx.update(store).set(input).where(eq(store.id, scope.storeId));
+    await lockProduct(tx, () => tx.update(store).set(input).where(eq(store.id, scope.storeId)), STORE_BUSY);
     await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: `store.settings:${input.theme}` });
   });
 }
 
 /**
  * T-136 (D-69): replace the store's logo. The bytes are sniffed, bounded and rendered like a product image (SEC-8, D-54) before
- * any lock. One transaction then takes the next version under the store row (so two uploads never share one), writes the files
- * through `persist` and records them. Returns the new logo and the previous logo's files, which the caller removes after the commit.
+ * any lock. One transaction then takes the next version under the store row (so two committed uploads never share one), writes the
+ * files through `persist` and records them. Returns the new logo and the previous logo's files, which the caller removes after the commit.
+ *
+ * Review finding 1: when writing or recording fails, `discard` removes this attempt's files while the store row is still held. An
+ * upload that then takes the same version (this one rolls back) can never lose its files to this cleanup. A failed COMMIT leaves them:
+ * live if the commit happened after all, otherwise replaced by the next attempt of that version (`writeLogo` replaces a file).
+ * Review finding 2: FOR NO KEY UPDATE, which still serializes the store's writers but lets new carts, orders and audit rows of the store
+ * (their foreign-key checks take FOR KEY SHARE) go on while the files are written; the wait for it is bounded (`STORE_BUSY`).
  */
 export async function setStoreLogo(
   scope: SellerScope,
   bytes: Uint8Array,
   persist: (files: { key: string; bytes: Uint8Array }[]) => Promise<void> = async () => {},
+  discard: (keys: string[]) => Promise<void> = async () => {},
 ): Promise<{ logo: StoreLogo; stale: string[] }> {
   requireCap(scope, "settings.manage");
   const img = validateImage(bytes);
   if (img.width * img.height > MEDIA_MAX_PIXELS) throw new DomainError("too_many_pixels", MEDIA_PIXELS_MESSAGE);
   const out = await renderVariants(bytes, scope.storeId);
   return inStore(scope, async ({ exec: tx }) => {
-    const [before] = await tx.select(logoColumns).from(store).where(eq(store.id, scope.storeId)).for("update");
+    const [before] = await lockProduct(tx, () => tx.select(logoColumns).from(store).where(eq(store.id, scope.storeId)).for("no key update"), STORE_BUSY);
     const logo = { version: before!.version + 1, width: out.width, height: out.height };
     await tx.update(store).set({ logoVersion: logo.version, logoWidth: logo.width, logoHeight: logo.height }).where(eq(store.id, scope.storeId));
-    await persist(renderedKeys({ storeId: scope.storeId, id: logo.version, logo: true }, out));
-    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: `store.logo:${logo.version}` });
+    const files = renderedKeys({ storeId: scope.storeId, id: logo.version, logo: true }, out);
+    try {
+      await persist(files);
+      await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: `store.logo:${logo.version}` });
+    } catch (err) {
+      await discard(files.map((f) => f.key)).catch(() => undefined); // the failure itself is what the seller needs to see
+      throw err;
+    }
     const old = logoOf(before!);
     return { logo, stale: old ? mediaFileKeys(logoRef(scope.storeId, old)) : [] };
   });
@@ -105,7 +126,7 @@ export async function setStoreLogo(
 export async function removeStoreLogo(scope: SellerScope): Promise<string[]> {
   requireCap(scope, "settings.manage");
   return inStore(scope, async ({ exec: tx }) => {
-    const [before] = await tx.select(logoColumns).from(store).where(eq(store.id, scope.storeId)).for("update");
+    const [before] = await lockProduct(tx, () => tx.select(logoColumns).from(store).where(eq(store.id, scope.storeId)).for("no key update"), STORE_BUSY);
     const old = logoOf(before!);
     if (!old) return [];
     // The version stays, so the next logo takes a new one and never a key whose file may still be cached.

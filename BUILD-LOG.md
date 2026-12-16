@@ -2714,3 +2714,22 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Rendered: the Settings address at 320 and 1440 px (`*-t136-seller-settings.png`, not committed). The full address wraps inside the header at 320 px; viewed by the builder.
 - **Open.** The Storefront API's `canonical_path` stays the path-mode path; it is an API contract question, recorded on T-143.
 
+
+## T-136 review follow-up: failed-upload cleanup under the store lock, a bounded non-key lock, CSP after host dispatch (task/t136-store-brand, 2026-12-17)
+
+- **Review.** A separate agent: APPROVE WITH NOTES, four Low findings and five nits; the findings, fixes, tests and mutations are listed on T-136.
+- **Code.**
+  - `setStoreLogo` takes `discard` and removes a failed upload's files inside its transaction. Both logo services take the store row FOR NO KEY UPDATE.
+  - Every Settings write to the store row waits at most 5 s (`lockProduct`, `STORE_BUSY`). The upload action keeps no cleanup of its own.
+  - The proxy dispatches the host first and leaves the CSP to an image or proof route only on the path the host serves. `IMAGE_ROUTE` has no optional prefix.
+  - `scripts/token-contrast.mjs` reads the accents from `globals.css`. The product card title's hover underline takes the accent.
+- **Docs.** D-69: the lock, the cleanup, the bounded wait, the proxy rule and the per-store logo number ceiling; the hover wording; STATUS.md.
+- **Runs.**
+  - `pnpm lint`, `pnpm typecheck` exit 0; `pnpm map:check` ok; the contrast script exit 0.
+  - `heavy-run --lock bukalaris-vitest`:
+    - `t136-store-brand` 8/8, and three times in a row 8/8 each;
+    - with `content`, `rls`, `rls-contract` and `catalog`: 95/95 in 113.1 s;
+    - six mutations, each failing named tests, then restored.
+  - `heavy-run --lock bukalaris-env`:
+    - The red run against the old build failed at the new CSP check (an image-shaped 404 on the seller host had no CSP).
+    - After `pnpm build` (exit 0): at 320 and 1440 px, 39 passed and 1 skipped. The `host-mode` project: 54 passed and 1 failed, the route announcer matching the new alert check. After the locator fix, `host-mode-t136-logo` passed 2/2 three times in a row.

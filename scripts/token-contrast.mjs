@@ -80,7 +80,9 @@ const ACCENT_PAIRS = [
   ["ring", "background", 3, "focus outline on surface"],
   ["ring", "muted", 3, "focus outline on --muted"],
 ];
-const ACCENTS = ["teal", "emerald", "amber", "rose", "indigo"]; // `ink` is the buyer block itself
+// Every accent block in the stylesheet (`ink` has none: it is the buyer block itself), so a new accent is measured as soon as it exists.
+const ACCENTS = [...css.matchAll(/\[data-store-accent="([a-z]+)"\] \{/g)].map((m) => m[1]);
+if (ACCENTS.length === 0) throw new Error("no store accent block in globals.css");
 const accentSets = ACCENTS.map((a) => [`Store accent ${a} (T-136, D-69)`, { ...buyer, ...block(`[data-store-accent="${a}"]`) }, ACCENT_PAIRS]);
 
 let failed = 0;

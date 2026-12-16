@@ -28,7 +28,7 @@ export function ProductGrid({ base, products, covers, priorityCount = 4, imageBa
             className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <StoreImage base={imageBase?.(p.id) ?? base} image={covers.get(p.id)} sizes={CARD_SIZES} priority={i < priorityCount} className="aspect-square w-full rounded-lg" />
-            <h3 className="mt-3 line-clamp-2 text-sm leading-snug font-medium text-balance group-hover:underline @2xl:text-base">{p.title}</h3>
+            <h3 className="mt-3 line-clamp-2 text-sm leading-snug font-medium text-balance decoration-primary group-hover:underline @2xl:text-base">{p.title}</h3>
             <p className="mt-1 text-sm tabular-nums text-foreground/80">{rupiah(p.minPrice)}</p>
           </Link>
         </li>

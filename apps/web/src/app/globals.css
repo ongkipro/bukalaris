@@ -135,8 +135,9 @@
   --primary-hover: #4047a5;
   --ring: #4b53c2;
 }
-/* The default button's hover (`hover:bg-primary/80`) lightens the action colour: fine for ink, but below 4.5:1 for an accent's
-   label, so an accent store's buttons take its measured hover colour. Link text stays ink; only the underline takes the accent. */
+/* The default button's hover (`hover:bg-primary/80`) lightens the action colour: fine for ink, but below 4.5:1 for the white label
+   of every accent but amber, so an accent store's buttons take its measured hover colour. Link text stays ink; only the underline
+   takes the accent. */
 [data-store-accent] .hover\:bg-primary\/80:hover {
   background-color: var(--primary-hover);
 }
