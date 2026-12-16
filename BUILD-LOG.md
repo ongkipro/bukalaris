@@ -2363,3 +2363,14 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Low, fixed: the cancelled mail said "Dibayar ke kurir". Its rows are now left out. The order page still shows them for a cancelled order, which is an owner copy call.
   - Nits, fixed: the T-107 open clause, the track report line, the requirement order, and this entry.
   - Nit, left: the test filters mails by their text, as `notify.test.ts` does.
+
+## T-52 follow-up: a variant edit takes its product first (D-64; task/variant-lock-order, 2026-12-16)
+
+- **Finding (recorded in D-64 as pre-existing).** `updateVariant` locked its variant for update and then the product, shared. A kind change (`updateProduct`) locks the product and then its variants. So a variant edit and a kind change of one product made at the same moment could deadlock, and PostgreSQL aborted one of them with 40P01; the seller saw an error and had to save again.
+- **Change** (`packages/db/src/seller/commerce/catalog.ts`). `updateVariant` reads the variant's product id without a lock, takes the product shared, then the variant for update, which is the order's own sequence. A variant never moves to another product. D-64's writer list, its "why there is no cycle" and its open note are updated.
+- **Test** (`packages/db/test/t52-race.test.ts`). A transaction holds the product for update, as a kind change does before it locks the variants. The variant edit must wait at the product while holding nothing. The held transaction then locks the variants, and both must commit.
+- **Mutation.** With the old order put back (OLDORDER), the test fails: `['ok', '40P01']`, the variant edit aborted as a deadlock. Restored afterwards.
+- **Runs.**
+  - `pnpm --filter @bukalaris/db typecheck`: exit 0.
+  - `heavy-run --lock bukalaris-vitest`, the 9 affected files: 153/153 (169 s).
+  - `t52-race` again, after the assertion was changed to name the abort code: 17/17 (37 s).
