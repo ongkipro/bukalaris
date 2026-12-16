@@ -1,4 +1,5 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { storefrontUrl } from "@/lib/storefront";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -25,7 +26,7 @@ export default async function PageEditor({ params, searchParams }: PageProps<"/s
   const pageId = /^[0-9]{1,15}$/.test(id) ? Number(id) : NaN;
   const p = Number.isSafeInteger(pageId) ? await getPage(scope, pageId) : null;
   if (!p) notFound();
-  const url = `/s/${scope.storeSlug}/pages/${p.slug}`;
+  const url = storefrontUrl(scope.storeSlug, `/pages/${p.slug}`);
   const live = p.status === "published";
   const savedKey = typeof saved === "string" ? saved : undefined;
   const savedText =
@@ -50,7 +51,7 @@ export default async function PageEditor({ params, searchParams }: PageProps<"/s
         description={
           <>
             ID halaman <span className="font-mono" data-testid="page-id">{p.id}</span> ·{" "}
-            {live ? <a href={url} className="underline underline-offset-4">{url}</a> : <span>{url} (draf, belum tampil)</span>}
+            {live ? <a href={url} className="break-words underline underline-offset-4">{url}</a> : <span className="break-words">{url} (draf, belum tampil)</span>}
           </>
         }
       />

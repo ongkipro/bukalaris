@@ -1,6 +1,6 @@
 import "server-only";
 import { cartStore, channelReturnTarget, db, getStorefrontStore, resolveClientIp, storefrontScope, type StorefrontScope } from "@bukalaris/db";
-import { hostRootsFromEnv, resolveHostSurface, surfaceCookieNames } from "@bukalaris/db/host";
+import { hostRootsFromEnv, resolveHostSurface, storeLinks, surfaceCookieNames } from "@bukalaris/db/host";
 import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -10,6 +10,13 @@ import { logoImage, type LogoImage } from "./media";
 /** One cart cookie per store, so carts in different stores (path mode) never replace each other. `__Host-bl_cart_<storeId>` in production (DOM-6). */
 export const cartCookie = (storeId: number) => surfaceCookieNames().storeCart(storeId);
 export const ORDER_COOKIE = surfaceCookieNames().orderCart;
+
+/**
+ * T-143 (docs/08 link origins): a link from Seller Admin or the Owner console to a store's public page. Their hosts serve no storefront
+ * path, so the link carries the store's address from configuration (`storeLinks`): its own host on split hosts, `/s/<slug>` on the
+ * platform origin in the one-host path mode.
+ */
+export const storefrontUrl = (slug: string, path = "") => `${storeLinks(slug).storefront}${path}`;
 
 /** Active store for /s/[store]/*; unknown and suspended stores are a plain 404 (PR-1, PR-3). */
 export const storeOr404 = cache(async (slug: string) => {

@@ -1,4 +1,5 @@
 import { EmptyState } from "@/components/empty-state";
+import { storefrontUrl } from "@/lib/storefront";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -49,7 +50,7 @@ export default async function PagesPage() {
                   </span>
                 </TableCell>
                 <TableCell className="text-muted-foreground max-sm:hidden">
-                  <span className="font-mono text-xs">{p.status === "published" ? <a href={`/s/${scope.storeSlug}/pages/${p.slug}`} className="underline underline-offset-4">/pages/{p.slug}</a> : `/pages/${p.slug}`}</span>
+                  <span className="font-mono text-xs">{p.status === "published" ? <a href={storefrontUrl(scope.storeSlug, `/pages/${p.slug}`)} className="underline underline-offset-4">/pages/{p.slug}</a> : `/pages/${p.slug}`}</span>
                 </TableCell>
                 <TableCell numeric className="text-muted-foreground max-sm:hidden">
                   <time dateTime={p.updatedAt.toISOString()}>{tanggalSaja(p.updatedAt)}</time>

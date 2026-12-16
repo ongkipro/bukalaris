@@ -16,8 +16,9 @@ import { homeGrid, storeAccentAttr, storeShell } from "@/app/(storefront)/s/[sto
 export const metadata: Metadata = { title: "Pratinjau tema — Bukalaris", robots: { index: false, follow: false } };
 
 const themes = ["responsive", "mobile"] as const;
-/** T-136: the seller host serves the store's logo under Seller Admin (`settings/logo/[version]`), not under the storefront path. */
+/** T-136, T-143: the seller host serves no storefront path, so the logo and the product images come through Seller Admin's own routes. */
 const SELLER_LOGO_BASE = "/seller/settings";
+const sellerImageBase = (productId: number) => `/seller/products/${productId}`;
 
 export default async function ThemePreviewPage({ searchParams }: PageProps<"/seller/settings/preview">) {
   const scope = await sellerScope();
@@ -62,7 +63,7 @@ export default async function ThemePreviewPage({ searchParams }: PageProps<"/sel
           <div className="sf-shell flex w-full flex-col bg-background">
             <ShellHeader {...shell} />
             <div className="sf-wrap @container py-6">
-              <HomeView base={base} description={profile.description} collections={collections} page={page} covers={covers} />
+              <HomeView base={base} description={profile.description} collections={collections} page={page} covers={covers} imageBase={sellerImageBase} />
             </div>
             <ShellFooter {...shell} />
           </div>

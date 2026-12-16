@@ -1,4 +1,5 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { storefrontUrl } from "@/lib/storefront";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -32,7 +33,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/seller/
         title="Pengaturan toko"
         description={
           <>
-            Alamat toko: <a href={`/s/${s.slug}`} className="font-mono underline underline-offset-4">/s/{s.slug}</a>. {owner ? "Perubahan langsung tampil di toko." : "Hanya pemilik toko yang dapat mengubah pengaturan."}
+            Alamat toko: <a href={storefrontUrl(s.slug)} className="font-mono break-words underline underline-offset-4">{storefrontUrl(s.slug)}</a>. {owner ? "Perubahan langsung tampil di toko." : "Hanya pemilik toko yang dapat mengubah pengaturan."}
           </>
         }
       />

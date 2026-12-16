@@ -1,4 +1,5 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { storefrontUrl } from "@/lib/storefront";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -50,7 +51,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
         badge={<StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />}
         description={
           <>
-            ID <span className="font-mono">{s.id}</span> · <a href={`/s/${s.slug}`} className="underline underline-offset-4">/s/{s.slug}</a> · tema {themeName(s.theme)} · dibuat{" "}
+            ID <span className="font-mono">{s.id}</span> · <a href={storefrontUrl(s.slug)} className="break-words underline underline-offset-4">{storefrontUrl(s.slug)}</a> · tema {themeName(s.theme)} · dibuat{" "}
             <time dateTime={s.createdAt.toISOString()}>{tanggal(s.createdAt)}</time>
           </>
         }

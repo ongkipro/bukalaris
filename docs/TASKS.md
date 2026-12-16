@@ -2706,14 +2706,40 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - With two workers, a booking error written after a concurrent tracking read booked the parcel overwrites the shipment's state: T-144.
 
 ### T-143 — Seller Admin reaches the storefront by its public address on split hosts (DOM-5, T-136 finding)
-- Status: Open (found 2026-12-17).
-- Primary requirement: DOM-5 (exact-host dispatch, `docs/08-DOMAIN-ROUTING.md`).
+- Status: Done 2026-12-17 on `task/t136-store-brand`.
+- Primary requirement: DOM-5 (exact-host dispatch, `docs/08-DOMAIN-ROUTING.md`), and its link-origin table ("Storefront pages … product URL preview in Seller Admin: the store's primary origin from `storeLinks`").
 - Finding: the seller host (`app.<root>`) serves `/seller`, sign-in and a few shared paths, and answers 404 for any other path (`dispatchHostPath`, case `seller`). Seller Admin still reaches the storefront by its path, which only the one-host path mode serves:
   - "Lihat toko" in the Seller Admin top bar (`(seller)/seller/layout.tsx`) and the store address in Settings link to `/s/<slug>`;
   - the theme preview (SC-35) draws product images from `/s/<slug>/media/<id>`.
 
   Local runs and the desktop and phone e2e projects use the one-host path mode, where these work. The T-136 logo already uses a Seller Admin route (HTTP-37).
 - Needs: the store's public address for a link (the store host on split hosts, `/s/<slug>` in path mode), the preview's product images through a Seller Admin route, and a host-mode e2e that opens both.
+- Outcome:
+  - **Links.** `storefrontUrl(slug, path)` (`lib/storefront.ts`) gives a store's public address from configuration (`storeLinks`): its own host on split hosts, `/s/<slug>` on the platform origin in the one-host path mode. It is used by:
+    - "Lihat toko" in the Seller Admin top bar;
+    - the store address in Settings, which now shows the full address;
+    - the public links in the collection, page and landing-page lists and their editors;
+    - the landing-page preview's store link;
+    - the store link on the Owner console's store page (SA-03), whose host serves no storefront path either.
+  - **Theme preview (SC-35).** `HomeView` and `ProductGrid` take an `imageBase`. The preview draws each product's images through the Seller Admin image route `/seller/products/<id>/media/<mediaId>` (HTTP-14), as the landing-page preview already did. The logo comes through HTTP-37.
+  - **Found on the way, fixed:** HTTP-14 resolved the seller's first store and ignored the store switch, so after a switch the product editor's images answered 404. The preference is now read in one place (`storePreference`, `lib/context.ts`) by the pages, HTTP-14 and HTTP-37. `sellerContext` honours it only for a member of that active store, as before.
+  - **Not changed:**
+    - `promotions/actions.ts` revalidates `/s/<slug>/promo`, the internal route path that the store host rewrites to; it is right as it is.
+    - The Storefront API's `canonical_path` (`docs/openapi.yaml`) stays the path-mode path. Whether a channel should get the store's address instead is an API contract question, left to the API's own task.
+- Tests: `apps/web/e2e/host-mode-t143-seller-links.spec.ts` runs on split hosts, as production does:
+  - "Lihat toko" carries the store's configured address, the old path answers 404 on the seller host, and the link opens the store; Settings links the same address;
+  - the theme preview's product image is drawn through HTTP-14 on the seller host and loads;
+  - a seller with two stores switches to the second one, uploads a product photo, and its thumbnail loads (HTTP-14 answers 200).
+- Runs:
+  - `pnpm lint`, `pnpm typecheck` exit 0; `pnpm map:check` ok.
+  - `heavy-run --lock bukalaris-env`:
+    - Red run first: the new spec against the T-136 build, which has no T-143 code. All three tests failed, each at its own assertion:
+      - "Lihat toko" was `/s/<slug>`;
+      - the preview image came from `/s/<slug>/media/1`;
+      - after the store switch the image route answered 404.
+    - Then `pnpm build` (exit 0). At 320 and 1440 px, 106 passed (13.4 min): `t136-brand`, `t10-theme-preview`, `content`, `landing`, `t3-pages`, `t25-images`, `capabilities`, `t116`, `t52`, `t63`, `ui`, `ui-shell`, `t37` and `t50`.
+    - The whole `host-mode` project, `host-mode-t143-seller-links` included: 54 passed (1.5 min).
+  - Rendered: the Settings address at 320 and 1440 px (`*-t136-seller-settings.png`, not committed). The full address wraps inside the header at 320 px; viewed by the builder.
 
 ### T-144 — A booking write never overwrites a shipment a concurrent tracking read already moved on (T-142 review, older problem)
 - Status: Done 2026-12-17 on `task/t142-booking-redaction`.

@@ -11,7 +11,14 @@ export type CardProduct = { id: number; catalogId: string; title: string; slug: 
 const CARD_SIZES = "(min-width: 1072px) 261px, (min-width: 704px) 33vw, 50vw";
 
 /** Container-query grid: 2 columns in the 480px mobile theme, up to 4 in the responsive theme. */
-export function ProductGrid({ base, products, covers, priorityCount = 4 }: { base: string; products: CardProduct[]; covers: Map<number, Cover>; priorityCount?: number }) {
+/** `imageBase`: where a product's images are served, when not under `base` (the seller theme preview: Seller Admin's own image route, T-143). */
+export function ProductGrid({ base, products, covers, priorityCount = 4, imageBase }: {
+  base: string;
+  products: CardProduct[];
+  covers: Map<number, Cover>;
+  priorityCount?: number;
+  imageBase?: (productId: number) => string;
+}) {
   return (
     <ul className="grid grid-cols-2 gap-x-3 gap-y-6 @2xl:grid-cols-3 @2xl:gap-x-5 @5xl:grid-cols-4" data-testid="product-grid">
       {products.map((p, i) => (
@@ -20,7 +27,7 @@ export function ProductGrid({ base, products, covers, priorityCount = 4 }: { bas
             href={`${base}/products/${canonicalSlug(p)}`}
             className="group block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <StoreImage base={base} image={covers.get(p.id)} sizes={CARD_SIZES} priority={i < priorityCount} className="aspect-square w-full rounded-lg" />
+            <StoreImage base={imageBase?.(p.id) ?? base} image={covers.get(p.id)} sizes={CARD_SIZES} priority={i < priorityCount} className="aspect-square w-full rounded-lg" />
             <h3 className="mt-3 line-clamp-2 text-sm leading-snug font-medium text-balance group-hover:underline @2xl:text-base">{p.title}</h3>
             <p className="mt-1 text-sm tabular-nums text-foreground/80">{rupiah(p.minPrice)}</p>
           </Link>

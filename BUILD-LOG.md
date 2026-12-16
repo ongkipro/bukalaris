@@ -2694,3 +2694,23 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
     - both checks validated; the app role's store UPDATE grants are exactly `accent`, `description`, `logo_height`, `logo_version`, `logo_width`, `name`, `theme` and `whatsapp`;
     - in a rolled-back transaction, 4 of 4 bad rows were refused (unknown accent, one size without the other, a zero width, a negative version) and a valid accent and logo were saved;
     - the copy was dropped.
+
+## T-143: Seller Admin reaches the store by its public address (task/t136-store-brand, 2026-12-17)
+
+- **Code.**
+  - `storefrontUrl` (`lib/storefront.ts`, over `storeLinks`) is now used by every Seller Admin and Owner console link to a store's public page: "Lihat toko", the Settings address, the collection, page and landing-page lists and editors, the landing-page preview and the Owner console store page.
+  - The theme preview draws product images through HTTP-14 (`imageBase` on `HomeView` and `ProductGrid`).
+  - HTTP-14 now follows the store switch: one reader, `storePreference`, serves the pages, HTTP-14 and HTTP-37.
+- **Tests.** `e2e/host-mode-t143-seller-links.spec.ts`, three tests on split hosts.
+- **Runs.**
+  - `pnpm lint`, `pnpm typecheck` exit 0; `pnpm map:check` ok.
+  - `heavy-run --lock bukalaris-env`:
+    - Red run first: the new spec against the T-136 build, which has no T-143 code. All three tests failed, each at its own assertion:
+      - "Lihat toko" was `/s/<slug>`;
+      - the preview image came from `/s/<slug>/media/1`;
+      - after the store switch the image route answered 404.
+    - Then `pnpm build` (exit 0). At 320 and 1440 px, 106 passed (13.4 min): `t136-brand`, `t10-theme-preview`, `content`, `landing`, `t3-pages`, `t25-images`, `capabilities`, `t116`, `t52`, `t63`, `ui`, `ui-shell`, `t37` and `t50`.
+    - The whole `host-mode` project, `host-mode-t143-seller-links` included: 54 passed (1.5 min).
+  - Rendered: the Settings address at 320 and 1440 px (`*-t136-seller-settings.png`, not committed). The full address wraps inside the header at 320 px; viewed by the builder.
+- **Open.** The Storefront API's `canonical_path` stays the path-mode path; it is an API contract question, recorded on T-143.
+
