@@ -2847,21 +2847,33 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
       - The finding 4 test's own booked row lacked `paid`, which `shipment_resi_chk` requires.
 
 ### T-145 — Checkout: an online method disabled under COD still looks selected (UI-10, found by the T-136 visual review)
-- Status: In progress (2026-12-17, checkpoint commit on `task/t136-store-brand`): the fix is written and the spec catches the bug; the rerun after the escape fix below is pending.
+- Status: Done 2026-12-17 on `task/batch-2026-12-17` (a checkpoint commit first, then this record).
 - Primary requirement: UI-10 (the buyer frame) and the checkout form's clarity (UI-9).
 - Finding: with "Bayar di tempat (COD)" chosen, the nested online methods are disabled, but the default one (for example "Virtual account BCA") keeps its checked radio and its dark selected border. A buyer can read it as chosen alongside COD. Seen in `desktop-t136-checkout-choices.png`.
 - Needs: a disabled method drawn without the selected state, without JavaScript (the form works without it), and the purchase e2e checking it at 320 and 1440 px.
-- Outcome so far (`(checkout)/checkout/page.tsx`): the online methods are a sub-choice of "Bayar online".
+- Outcome (`(checkout)/checkout/page.tsx`): the online methods are a sub-choice of "Bayar online".
   - They are hidden while COD or bank transfer is chosen, so none of them can read as chosen beside it. The rule is pure CSS: a `group-has-[…]/pay:hidden` variant on the online methods' fieldset.
   - A browser without `:has` shows them as before. The server reads the channel only for "Bayar online" (`checkout.ts`, `pickStorePaymentChannel`).
 - Tests (`apps/web/e2e/t49.spec.ts`; `t106.spec.ts` chooses "Bayar online" before it reads the list):
   - with COD chosen, the online group is hidden;
   - "Bayar online" shows it, with its first method chosen;
   - COD hides it again.
-- Runs so far (`heavy-run --lock bukalaris-env`):
+- Runs (`heavy-run --lock bukalaris-env`):
   - `pnpm typecheck`, `pnpm lint` exit 0.
   - Red run: `t49` on the build without T-145 failed at the new check (`expect(group).toBeHidden()`, line 130).
   - After `pnpm build` (exit 0), `t49`, `t106`, `t136-brand`, `checkout2`, `purchase`, `t37`, `orders` and `fulfillment` at 320, 480 and 1440 px: 40 passed, 2 failed. The two failures were the same `t49` check at 320 and 1440 px: the group stayed visible. `host-mode-two-root`: 12 passed.
   - Cause: in a Tailwind arbitrary value `_` means a space. The class's `[value=manual_transfer]` was compiled to `[value=manual transfer]`, an invalid selector, which the minifier reduced to an empty `:has(:is())`. So the rule never matched. A probe with the app's Tailwind 4.3.5 compiler shows the escaped `manual\_transfer` compiling to `[value=manual_transfer]`.
-- Next: rebuild, then rerun the specs above at 320, 480 and 1440 px and `host-mode-two-root`. Then render the checkout choices with COD and with "Bayar online" (`t136-checkout-choices`), and get an independent visual verdict.
+  - After the escape fix, on the batch branch:
+    - `pnpm build` exit 0. The built stylesheet has `:where(.group\/pay):has(:is(input[name=paymentMethod]:not([value=manual_transfer]):checked))`.
+    - The same eight specs at 320, 480 and 1440 px: 42 passed (7.3 min).
+    - `host-mode-two-root`: 12 passed.
+- Rendered:
+  - COD chosen: `t136-checkout-choices` at 320 and 1440 px;
+  - "Bayar online" chosen: `t106-checkout-channels` at 320 and 1440 px.
+  - Viewed by the builder; the PNGs are not committed.
+- Independent visual review (a separate agent, 2026-12-17): PASS, with no REVISE item.
+  - With COD chosen, only COD reads as chosen; the list leaves no legend, line or gap behind.
+  - Under "Bayar online", the indented list with its left line reads as a sub-choice, with exactly one method chosen.
+  - The hint and the legend stay as they are: the legend's "jika membayar online" keeps the no-`:has` fallback honest.
+  - At 320 px nothing overflows, and every option is a whole-card target of about 64 px.
 

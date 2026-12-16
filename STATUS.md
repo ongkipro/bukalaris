@@ -80,11 +80,10 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
 11. **Next verified action:**
     - **Batch of 2026-12-17 (checkpoint, branch `task/batch-2026-12-17`).**
       - Committed with their reviews and fixes: T-142, T-144 (D-70), T-136 (D-69) and T-143.
-      - T-145 is a checkpoint commit: the escape fix is written, and the rerun is pending (`docs/TASKS.md`).
+      - T-145 is done: the rerun passed after the escape fix, and an independent visual review passed the render.
       - Next:
-        1. `pnpm build`, then the T-145 specs at 320, 480 and 1440 px and `host-mode-two-root`, the rendered checkout choices and an independent visual verdict;
-        2. on the batch branch: `ops:check`, `migrations:check`, `map:check`, lint, typecheck, the full `@bukalaris/db` suite, build, and e2e at both widths plus `host-mode`;
-        3. the PR, CI (`verify`, `image`), and the squash merge.
+        1. on the batch branch: `ops:check`, `migrations:check`, `map:check`, lint, typecheck, the full `@bukalaris/db` suite, build, and e2e at both widths plus `host-mode`;
+        2. the PR (#81, draft), CI (`verify`, `image`), and the squash merge.
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - SA-11/SA-24 affiliate account governance (T-72).
       - The CSP origin `analytics-ipv6.tiktokw.us`.

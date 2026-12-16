@@ -2743,3 +2743,11 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - After `pnpm build`, the eight checkout and order specs at 320, 480 and 1440 px: 40 passed, 2 failed (that check at 320 and 1440 px). `host-mode-two-root`: 12 passed.
 - **Gotcha.** In a Tailwind arbitrary value `_` is a space: `[value=manual_transfer]` compiled to an invalid selector, and the minifier emptied it to `:has(:is())`. The value's underscore is now escaped (`manual\_transfer`); a probe with the app's Tailwind 4.3.5 compiler shows the right selector.
 - **Open.** The rebuild and rerun after the escape fix, the rendered checkout choices, and an independent visual verdict.
+
+## T-145 done: the escaped class holds on the batch branch (task/batch-2026-12-17, 2026-12-17)
+
+- **Runs.**
+  - `pnpm build` exit 0; the built stylesheet carries the `:not([value=manual_transfer])` selector.
+  - `t49`, `t106`, `t136-brand`, `checkout2`, `purchase`, `t37`, `orders` and `fulfillment` at 320, 480 and 1440 px: 42 passed (7.3 min).
+  - `host-mode-two-root`: 12 passed.
+- **Visual.** Renders of the payment step with COD and with "Bayar online" chosen, at 320 and 1440 px. A separate agent's verdict: PASS, with no REVISE item.
