@@ -2090,3 +2090,47 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - First run: the outage fixture could not connect a seller-owned key while the store's order was open (the T-107 cutover guard). Second run: the replacement fixture hit the unique (store, kind) row every store already has. Reading why showed the rule itself was wrong (every store keeps an active `platform_master`), and it was rebuilt on the order's account.
   - `t63-governance`, `rls-contract`, `t50-cycle`, `t50-access`: 4 files, 53/53 passed, 56 s.
   - The platform role keeps SELECT on the four tables the query reads under the T-59 contract (`drizzle-pending/t59-contract.sql`).
+
+## T-52 follow-up: the order share-locks its products before its stock updates (D-64, docs audit G5; task/g5-product-share-lock, 2026-12-16)
+
+- **Branch.** Lands in the batch PR #78.
+- **Finding (docs audit G5, left by the D-50 follow-up).** `affiliate_line_rate` reads the product's status, and nothing locked the product row. An archive committed between the attribution plan and its record turned the record's rate for a product on the store default rate (no offer row to share-lock) into 0, and the order failed with "a line rate … does not match". The audit asked for a deadlock review of the seller product edits first.
+- **Change.**
+  - `cartLines(..., lock = true)` in `placeOrder` reads the cart with `FOR SHARE OF product` (`packages/db/src/seller/commerce/checkout.ts`). The status check reads the locked row, so it is the status the order commits with. Product edits wait for the order.
+  - No migration.
+  - D-64 records:
+    - the lock order of the order transaction and of every product, variant and offer writer;
+    - why no cycle forms;
+    - the rejected alternative: locking inside `affiliate_line_rate`, which deadlocks with a kind change.
+  - After the review: `lockProduct` (`catalog.ts`) bounds every exclusive product lock of a seller write to 5 s (`lock_timeout`), then `busy` ("Produk ini sedang dipesan pembeli…"), as D-50 bounds its writers. Six sites: `updateProduct`, `updateProductFeedAttributes` (`taxonomy.ts`) and the four access-content writers (`digital.ts`).
+  - The T-52 follow-up line in TASKS, STATUS and the t52 track report were updated.
+- **Tests (`test/t52-race.test.ts`, 6 new).**
+  - An archive of a product on the store default rate waits for an order between its plan and its record. The order keeps its rate and its attribution.
+  - A kind change waits for an order that already holds a variant, without a deadlock, and is then refused.
+  - A variant edit is not queued behind an archive that waits for the order. It commits while the order is paused, and all three finish.
+  - A bare `UPDATE` of the product, with no lock taken first, waits for the order: the order's lock is shared, not key-shared.
+  - An archive, a feed-attribute save and an access-note save behind an order held past 5 s are refused with `busy`; the order completes with its attribution.
+  - A source scan: every `select … from(product) … for("update")` in the package goes through `lockProduct` (six sites).
+- **Mutations** (each failed a named test, then was restored):
+  - NOLOCK, `cartLines(tx, storeId, cartId)` without the lock: "an archive of a product on the store default rate waits for an order between its plan and its record…" ("the archive waits for the order": got no waiter) and "a variant edit is not queued behind an archive…" fail.
+  - LATELOCK, no lock in `cartLines` and `FOR SHARE OF s, pr` inside `affiliate_line_rate` (after the stock updates): "a kind change … waits for an order that holds a variant without a deadlock, then is refused" fails with `deadlock detected`; the variant-edit test fails too.
+  - STRONG, `no key update` instead of `share`: "a variant edit is not queued behind an archive…" fails ("the variant edit commits while the order is paused": false).
+  - After the review fixes, the three again plus four new ones (`heavy-run`, `t52-race`):
+    - NOLOCK now fails four tests: the archive, the variant edit, the bare update and the busy test (no product lock, nothing waits).
+    - LATELOCK fails the kind change (`deadlock detected`) and the variant edit; STRONG fails the variant edit.
+    - KEYSHARE, `key share` instead of `share`: the bare-`UPDATE` test fails (the update no longer waits).
+    - NOTIMEOUT, `lock_timeout` 0 in `lockProduct`: the busy test times out at 20 s (the writers wait for the order without end).
+    - BUSYCODE, the 55P03 mapping removed: the busy test fails (the writers fail with the raw lock-timeout error).
+    - UNWRAPPED, `updateProductFeedAttributes` locking without `lockProduct`: the source scan fails, and the busy test times out.
+- **Runs** (`heavy-run --lock bukalaris-vitest`, worktree `g5lock`):
+  - First draft: 15 affected files 302/302 (257 s); the full `@bukalaris/db` suite 102 files, 1826/1826 (1561 s).
+  - After the review fixes: 19 affected files (the first 15 plus `t44-taxonomy`, `t3-sc03`, `t112-digital-delivery`, `t33-erasure-replay`) 395/395 (445 s); the full suite 102 files, 1829/1829 (1515 s).
+  - E2E: with the batch.
+- **Independent review (separate agent, CHANGES NEEDED: 1 medium, 3 low, 1 info).**
+  - Medium: D-64's ceiling said a product edit waits at most one order's bounds. PostgreSQL grants a new shared lock past a waiting `FOR UPDATE`, so overlapping orders (a flash sale) could keep a save waiting without end, each repeated save holding a pooled connection. Fixed: `lockProduct`, the 5 s bound and `busy`, with a test and the scan.
+  - Low: evidence not recorded yet (now here, in TASKS and in the t52 track report).
+  - Low: D-64's writer list missed the four access-content writers (exclusive, first lock), `addVariant` and `duplicateProduct` (shared) and the key-share locks taken through foreign keys. Completed.
+  - Low: the lock strength was not pinned (a key-share mutation passed every test). Fixed: the bare-`UPDATE` test.
+  - Info, pre-existing: `updateVariant` (variant, then product shared) and a kind change (product, then variants) lock in opposite orders, so two seller saves of one product can deadlock; PostgreSQL aborts one. No order is involved. Recorded in D-64; not changed.
+  - Nit: the variant-edit test did not await the edit. Fixed.
+  - Confirmed: no deadlock path with the order, the lock early enough, the three first mutations' outcomes.

@@ -1,3 +1,5 @@
+import { readdir, readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reviewAffiliate, revokeCode, revokeLink } from "../src/affiliate/accounts.ts";
@@ -5,12 +7,14 @@ import { applyToStore, reviewMembership } from "../src/affiliate/membership.ts";
 import { blockAffiliate, saveAffiliatePolicy, unblockAffiliate } from "../src/affiliate/seller.ts";
 import { freezeAffiliateProgramme } from "../src/ops/affiliate-arrears.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { job, variant } from "../src/schema.ts";
+import { job, product, variant } from "../src/schema.ts";
 import { affiliateOffer } from "../src/affiliate/schema-affiliate.ts";
-import { addVariant } from "../src/seller/commerce/catalog.ts";
+import { addVariant, updateProduct, updateVariant } from "../src/seller/commerce/catalog.ts";
+import { saveAccessNote } from "../src/seller/commerce/digital.ts";
+import { updateProductFeedAttributes } from "../src/seller/commerce/taxonomy.ts";
 import { admin, db, DEFAULT_OPERATOR_CAPABILITIES, makeOperator, makeStore, platform } from "./helpers.ts";
 import { billingTestSetup } from "./t50-fixtures.ts";
-import { attributionOf, buy, code, link, makeAffiliate, member, openStore, optIn, plantClick, resetFixtures } from "./t52-fixtures.ts";
+import { attributionOf, buy, code, finLines, link, makeAffiliate, member, openStore, optIn, plantClick, resetFixtures } from "./t52-fixtures.ts";
 
 // D-50 (T-52 deferred review P3s): the order transaction decides the attribution once. `affiliate_resolve_core` runs at the plan and again at the record;
 // an eligibility change committed in between used to change the result and fail the order. And a stock count crossing zero no longer touches the affiliate
@@ -239,5 +243,119 @@ describe("D-50: the stock touch is not part of the order's stock updates", () =>
     const stockJobs = await platform.select().from(job).where(and(eq(job.kind, "affiliate.offer.stock"), eq(job.storeId, s.storeId)));
     expect(stockJobs.length).toBeGreaterThanOrEqual(1);
     expect(stockJobs.every((j) => JSON.stringify(j.payload) === JSON.stringify({ productId: s.productId }))).toBe(true);
+  });
+});
+
+// D-64 (G5): `affiliate_line_rate` reads the product's status. Before D-64 nothing locked the product row, so an archive committed between the plan and
+// the record turned the record's rate for a product on the store default rate (no offer row to share-lock) into 0, and the order failed ("a line rate
+// … does not match"). The order transaction now share-locks the cart's products when it reads them, before any variant lock.
+describe("D-64: the order share-locks its products before its stock updates", () => {
+  async function defaultRateWorld() {
+    const s = await makeStore("toko-a", { price: 100_000, stock: 200 });
+    await openStore(s, 1_000); // no offer row: the product earns the store default (D-38 B)
+    const a = await makeAffiliate();
+    await member(a, s);
+    const c = await code(a, "HEMAT10");
+    const [p] = await platform.select({ title: product.title, slug: product.slug }).from(product).where(eq(product.id, s.productId));
+    return { s, a, c, edit: (over: Record<string, unknown>) => updateProduct(s.owner, s.productId, { title: p!.title, slug: p!.slug, ...over }) };
+  }
+  const statusOf = async (productId: number) => (await platform.select({ status: product.status }).from(product).where(eq(product.id, productId)))[0]!.status;
+
+  it("an archive of a product on the store default rate waits for an order between its plan and its record; the order keeps its rate and its attribution", async () => {
+    const { s, a, c, edit } = await defaultRateWorld();
+    const o = await raceOrder(() => buy(s, { code: c.code }), () => edit({ status: "archived" }));
+    expect(await attributionOf(o.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+    expect((await finLines(o.orderId)).map((l) => l.commissionRateBps)).toEqual([1_000]);
+    expect(await statusOf(s.productId)).toBe("archived");
+  });
+
+  it("a kind change, which locks the product and then its variants, waits for an order that holds a variant without a deadlock, then is refused", async () => {
+    const { s, a, c, edit } = await defaultRateWorld();
+    let refusal: unknown = "not refused";
+    // Paused before its first line rate, the order already holds the variant it took stock from. A product lock taken only there (inside
+    // `affiliate_line_rate`) would close a cycle: the edit holds the product and waits for that variant.
+    const o = await raceOrder(() => buy(s, { code: c.code }), () => edit({ status: "archived", kind: "digital" }).catch((e: unknown) => (refusal = e)), ORDER_LINE_RATES);
+    expect(await attributionOf(o.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+    expect(refusal).toMatchObject({ code: "product_kind_locked" });
+    expect(await statusOf(s.productId)).toBe("active");
+  });
+
+  it("a variant edit is not queued behind an archive that waits for the order, so the order still gets the variant it needs: no deadlock", async () => {
+    const { s, a, c, edit } = await defaultRateWorld();
+    // The order stops before its order row, holding its products shared and no variant yet.
+    const h = await hold(sql`lock table "order" in share mode`);
+    const order = buy(s, { code: c.code });
+    void order.catch(() => {});
+    let archive: Promise<unknown> | undefined;
+    let priceEdit: Promise<unknown> | undefined;
+    let priced = false;
+    try {
+      const orderPid = await pausedOrder(h.pid);
+      archive = edit({ status: "archived" });
+      void archive.catch(() => {});
+      await vi.waitFor(async () => expect(await waitingOn(orderPid), "the archive waits for the order").toHaveLength(1), { timeout: 5_000, interval: 10 });
+      // The edit locks the ordered variant, then the product shared. A shared request on a row that is only share-locked is granted at once, even
+      // with the archive waiting for it. Queued behind the archive instead, it would hold the variant the order updates next: a cycle.
+      priceEdit = updateVariant(s.owner, s.variantId, { title: "Varian baru", price: 120_000, weightGrams: 500 }).then(() => (priced = true));
+      void priceEdit.catch(() => {});
+      await vi.waitFor(() => expect(priced, "the variant edit commits while the order is paused").toBe(true), { timeout: 5_000, interval: 10 });
+    } finally {
+      await h.release();
+      await Promise.allSettled([order, ...(archive ? [archive] : []), ...(priceEdit ? [priceEdit] : [])]);
+    }
+    const o = await order;
+    await archive;
+    await priceEdit;
+    expect(await attributionOf(o.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+    expect(await statusOf(s.productId)).toBe("archived");
+    expect((await platform.select({ price: variant.price }).from(variant).where(eq(variant.id, s.variantId)))[0]!.price).toBe(120_000);
+  });
+
+  it("a bare update of the product, with no lock taken first, waits for the order too: the order's lock is shared, not key-shared", async () => {
+    const { s, a, c } = await defaultRateWorld();
+    // A plain UPDATE takes the row `FOR NO KEY UPDATE`, which a key-share lock would not stop.
+    const o = await raceOrder(() => buy(s, { code: c.code }), () => admin.update(product).set({ title: "Judul lain" }).where(eq(product.id, s.productId)));
+    expect(await attributionOf(o.orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+  });
+
+  it("product writes behind an order held past 5 s are refused with busy; the order completes", async () => {
+    const { s, a, c, edit } = await defaultRateWorld();
+    const h = await hold();
+    const order = buy(s, { code: c.code });
+    void order.catch(() => {});
+    try {
+      await pausedOrder(h.pid);
+      const started = Date.now();
+      // The archive, the feed attributes and a digital-content writer: each takes the product `FOR UPDATE` first (the content writer refuses a
+      // physical product only after its lock, so the lock is what refuses it here).
+      const writes = await Promise.allSettled([
+        edit({ status: "archived" }),
+        updateProductFeedAttributes(s.owner, s.productId, { brand: "Merek" }),
+        saveAccessNote(s.owner, s.productId, { note: "Catatan" }),
+      ]);
+      expect(Date.now() - started).toBeGreaterThanOrEqual(4_900);
+      expect(writes.map((w) => (w.status === "rejected" ? (w.reason as { code?: string }).code : "fulfilled"))).toEqual(["busy", "busy", "busy"]);
+    } finally {
+      await h.release();
+    }
+    expect(await attributionOf((await order).orderId)).toMatchObject({ affiliateId: a.affiliateId, method: "code" });
+    expect(await statusOf(s.productId)).toBe("active");
+  }, 20_000);
+
+  it("every exclusive product lock in the package goes through the bounded `lockProduct`", async () => {
+    const src = fileURLToPath(new URL("../src/", import.meta.url));
+    const files = (await readdir(src, { recursive: true })).filter((f) => f.endsWith(".ts"));
+    const unbounded: string[] = [];
+    let bounded = 0;
+    for (const f of files) {
+      const text = await readFile(src + f, "utf8");
+      // A `select … from(product) … for("update")` chain in one statement, and whether `lockProduct` wraps it.
+      for (const m of text.matchAll(/(lockProduct\(\w+, \(\) =>\s*)?\w+\s*\.select\([^;]*?\.from\(product\)[^;]*?\.for\("update"\)/g)) {
+        if (m[1]) bounded++;
+        else unbounded.push(`${f}: ${m[0].slice(0, 80)}`);
+      }
+    }
+    expect(unbounded).toEqual([]);
+    expect(bounded, "updateProduct, updateProductFeedAttributes and the four access-content writers").toBe(6);
   });
 });

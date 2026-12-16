@@ -3,6 +3,7 @@ import { z } from "zod";
 import { catalogAudit, product, PRODUCT_AGE_GROUPS, PRODUCT_GENDERS, productTaxonomy } from "../../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
+import { lockProduct } from "./catalog.ts";
 
 // T-44 (PR-24, DATA-8, UX-10): the Google category of a product and its optional feed attributes. Three layers stay separate:
 // store collections (storefront), the seller's free text, and the platform-wide `product_taxonomy` reference (feeds only).
@@ -208,7 +209,7 @@ export async function updateProductFeedAttributes(scope: SellerScope, productId:
       gender: product.gender,
       ageGroup: product.ageGroup,
     };
-    const [before] = await tx.select(cols).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, productId))).for("update");
+    const [before] = await lockProduct(tx, () => tx.select(cols).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, productId))).for("update"));
     if (!before) throw new DomainError("not_found", "Produk tidak ditemukan.");
     let googleCategoryPath: string | null = null;
     if (input.googleCategoryId !== null) {

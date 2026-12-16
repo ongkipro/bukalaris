@@ -1039,3 +1039,55 @@ Ceiling:
   `storedKey` is now the one place where they could be normalized.
 
 Revisit when: a limiter needs an address outside the `:ip:` dimension, or the buyer-fingerprint ring is split by purpose.
+
+## D-64 — The order transaction share-locks the cart's products before its stock updates (2026-12-16, T-52 follow-up, G5, engineering decision)
+
+Decision:
+- `placeOrder` reads the cart's lines with `FOR SHARE OF product` (`cartLines(..., lock = true)`, `packages/db/src/seller/commerce/checkout.ts`).
+  - The lock is taken in the statement that reads the product's status, so the status the order checks is the status it commits with. A change committed first is seen, and the order is refused as "no longer sold", as before.
+  - From then until the order commits, a product edit (archive, retitle, kind change, feed attributes, digital access content) waits for the order.
+  - So `affiliate_line_rate` reads the same product at the plan and at the record. An archive between them no longer fails the order.
+- That wait is bounded. Every exclusive product lock of a seller write goes through `lockProduct` (`catalog.ts`): `lock_timeout` 5 s, then the write is refused with `busy` ("Produk ini sedang dipesan pembeli…"), as D-50 bounds its writers. PostgreSQL grants a new shared lock past a waiting `FOR UPDATE`, so orders that overlap (a flash sale) could otherwise keep a save waiting, and its connection held, for as long as they keep coming.
+- No migration: `affiliate_line_rate` keeps its locks. The product is already locked when it runs.
+
+Deadlock review (the lock order):
+- The order transaction locks in this order:
+  1. the store row, shared;
+  2. the cart's products, shared (D-64);
+  3. promotion rows;
+  4. the order row;
+  5. its variants, for the stock updates, in ascending variant id;
+  6. the eligibility lock (D-50), with the chosen code or link, the affiliate and the membership;
+  7. the seller policy, then each product's offer, shared and in ascending product id.
+- Seller and worker writers:
+  - Product edit (`updateProduct`): the product for update. On a kind change, then its variants. The update fires `affiliate_product_touch`, which updates its offer.
+  - Feed attributes (`updateProductFeedAttributes`): the product for update only.
+  - Digital access content (`addAccessLink`, `reorderAccessLink`, `removeAccessLink`, `saveAccessNote`): the product for update, first; `product_access_guard` locks it again inside its trigger, which then waits for nothing.
+  - Variant edit (`updateVariant`): the variant for update, then the product shared. A price change then updates the offer.
+  - `addVariant` and `duplicateProduct`: the product shared, which never waits for an order.
+  - Offer writers: the offer. Creating an offer also locks the seller policy for update. Creating an offer, a media row or a flash-sale item key-share-locks the product through its foreign key, which does not conflict with the order's shared lock.
+  - The stock job (`affiliate.offer.stock`, JOB-20): the offer, after the order committed.
+- Why there is no cycle:
+  - Each writer that locks a product exclusively locks it first. Either it waits for the order at the product, or it holds the product before the order reaches it. In that second case the order holds only the store row, shared, which no product writer needs exclusively.
+  - The variant edit takes the product shared, which does not conflict with the order's shared lock.
+  - PostgreSQL grants a shared lock on a row that only shared locks hold without queuing it behind a waiting exclusive request. So an archive that waits for the order does not chain a variant edit behind it.
+  - The tests show this rather than assume it. One also pins the strength: a bare `UPDATE` of the product, with no lock taken first, waits for the order, which a key-share lock would not make it do.
+- The rejected alternative: the product lock inside `affiliate_line_rate`.
+  - It would come after the stock updates. A kind change holds the product and waits for the variants, so it would deadlock with an order that holds a variant and waits for the product.
+  - When the product is already archived, its row does not match, so the function would not lock it at all.
+
+Why:
+- The same failure class as D-50: anything the plan reads must not change before the record. The product row was the one unlocked input of `affiliate_line_rate`:
+  - the store row is shared from the start;
+  - the seller policy and an existing offer are shared by the plan;
+  - a new offer waits for the policy;
+  - the programme bounds are written only by migrations.
+- The separate review found the first draft's ceiling wrong. It said a product edit waits at most one order's bounds. Overlapping orders keep the shared lock with no gap, so an archive during a flash sale could wait without end while the seller's repeated saves each held a connection. The bound above replaces that claim.
+
+Ceiling:
+- A product save made while an order for that product is in flight waits up to 5 s, then answers `busy`; during a flash sale the seller may need to save again after the burst. Accepted: the save is interactive, and the order must not wait for it.
+- `updateVariant` locks its variant before the product, and a kind change locks the product before its variants, so two saves of one product made at the same moment can deadlock; PostgreSQL then aborts one and the seller saves again. No order is involved, and this predates D-64; not changed here.
+- A future writer that locks a variant or an offer exclusively and then the product exclusively would close a cycle with the order. Any new product writer must lock the product first. This file and the `cartLines` comment state the rule.
+- The programme bounds (`affiliate_policy.min_rate_bps`, `max_rate_bps`) are not locked by the order. A runtime writer of them must take the eligibility lock of every store first, or accept failed orders.
+
+Revisit when: a product writer locks its variants or its offer before the product, a product writer is added outside `lockProduct`, or the programme bounds get a runtime writer.
