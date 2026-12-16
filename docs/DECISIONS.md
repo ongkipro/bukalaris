@@ -1255,3 +1255,20 @@ Decision:
 Sources: nextjs.org/docs/app/api-reference/config/eslint; eslint.org/docs/latest/use/migrate-to-10.0.0; devblogs.microsoft.com/typescript/announcing-typescript-7-0/; the postgres.js v4.0.0 and v4.2.0 release notes and the 4.1.1 README; the npm registry's dist-tags on 2026-12-16.
 
 Revisit when: TypeScript 7.1 is the latest release, the three plugins list ESLint 10, the runtime moves past Node 24, or a task takes on the postgres.js 4 audit.
+
+## D-70 — The courier's answer to a blocked booking attempt settles the block (2026-12-17, ADR-0006 decision 7, ADR-0013 decision 30, T-144 review, engineering decision)
+
+Context: when a worker's lease runs out during a provider call, a second worker blocks the shipment, because the courier may hold an order. On the store's own account the block is `unknown` (ADR-0013 decision 30); on a platform account it is `failed` with "ask Bukalaris first" (T-39). The first worker can still be inside that call and receive the courier's answer.
+
+Decision:
+1. **A definite answer of the same attempt settles the block.**
+   - A courier order is recorded as any booking is: the parcel is booked or unpaid, and the order ships with its resi.
+   - A refusal that proves no order was made (a 4xx other than 409/429, or 409/429 after the last retry) makes the shipment `failed` with the reason, and on a platform account the reserved debit comes back.
+   - This also holds when the seller released the block in the meantime. The courier's answer is what the seller's check would have found, and ADR-0006 decision 7 keeps a returned order instead of booking a second one.
+2. **An answer that proves nothing leaves the block for a person**, as decision 30 says: a 409/429 that would be retried, a timeout, a dropped connection, a 5xx, an unreadable success.
+3. **An answer for a replaced attempt is never written.** Once the seller has booked again, that new attempt has its own answer.
+4. **One worker per attempt calls the courier.** The move to `booking` is a compare-and-set on `queued` and the attempt. Every other write of the booking job is conditional on the status and attempt it was decided from (`setShipmentIf`), so a worker that took over after a lost lease never writes over the first worker's progress.
+
+Ceiling: a courier order answered for an attempt the seller already replaced is not recorded. On the store's own account the scan finds it as a foreign parcel (T-115); on a platform account Bukalaris finds it in its courier account.
+
+Revisit when: the courier offers a lookup by idempotency key, which would let any worker settle an unknown outcome by itself.

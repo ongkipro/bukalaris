@@ -380,6 +380,13 @@ async function accountBookingAdapter(db: Db, account: ShippingAccountView): Prom
 
 const loadShipment = async (db: Db, storeId: number, orderId: number) => (await db.select().from(shipment).where(and(eq(shipment.storeId, storeId), eq(shipment.orderId, orderId))))[0] ?? null;
 const setShipment = (db: Executor, id: number, patch: Partial<typeof shipment.$inferInsert>) => db.update(shipment).set({ ...patch, updatedAt: new Date() }).where(eq(shipment.id, id));
+/**
+ * T-144 review findings 1 and 4: a write of the booking job other than a provider answer applies only while the shipment is still as this run
+ * loaded it (its status and attempt). After a lost lease two workers can run one job: whichever moves the shipment first decides, and the
+ * other's write changes nothing. False when it was skipped.
+ */
+const setShipmentIf = async (db: Db, s: ShipmentView, attempt: number, patch: Partial<typeof shipment.$inferInsert>) =>
+  (await db.update(shipment).set({ ...patch, updatedAt: new Date() }).where(and(eq(shipment.id, s.id), eq(shipment.status, s.status), eq(shipment.bookingAttempts, attempt))).returning({ id: shipment.id })).length > 0;
 
 /**
  * Only 409 (parallel batch on the account) and 429 (rate limit) prove the provider created
@@ -485,7 +492,9 @@ const scrubProviderStatus = (status: string | null): string | null => (status ==
  * T-142 (T-141 review finding 3): a booking write that may carry provider text (its status, an error) takes the order first, the row every redaction
  * locks, and learns whether the order is already redacted, as `applyTracking` does. A redaction then either committed first (the caller keeps no provider
  * text) or waits for this commit (its shipment scrub then finds the text). A share lock is enough: every other transaction that locks the order and
- * then the shipment takes the order FOR UPDATE (`applyTracking`, the redaction), so it waits here before it holds the shipment.
+ * then the shipment takes the order FOR UPDATE (`applyTracking`, the redaction), so it waits here before it holds the shipment. `recordBooking`
+ * upgrades it in `shipOrder`; that is safe because two booking writes of one shipment never run at once: the move to `booking` lets one
+ * worker per attempt call the provider (T-144 review finding 3), and the writes of a pay never ship the order.
  */
 async function bookingGuard(tx: Executor, s: ShipmentView): Promise<{ own: boolean; redacted: boolean }> {
   const [o] = await tx.select({ kind: order.shippingAccountKind }).from(order).where(and(eq(order.storeId, s.storeId), eq(order.id, s.orderId))).for("share");
@@ -495,22 +504,35 @@ async function bookingGuard(tx: Executor, s: ShipmentView): Promise<{ own: boole
 /**
  * T-144 (T-142 review): a booking write after the provider call applies only while the shipment is where this attempt left it (`booking`
  * for a new order, `queued` for the pay of an unpaid one) and the attempt is still the current one. Otherwise something else moved it on
- * while the call was open (a tracking read that found the resi, ADR-0013 decision 43; a second worker after a lost lease; the seller), and
- * that state stands: the write is skipped and the caller ends the job without its follow-ups. Locks: the order (`bookingGuard`), then the
- * shipment, as every writer of both rows takes them.
+ * while the call was open (a tracking read that found the resi, ADR-0013 decision 43; the seller), and that state stands: the write is
+ * skipped and the caller ends the job without its follow-ups. Locks: the order (`bookingGuard`), then the shipment, as every writer of both
+ * rows takes them.
+ *
+ * T-144 review finding 2: a `definite` answer to a new order (a courier order, or a refusal that proves none was made) also replaces the
+ * block a second worker wrote after a lost lease (`unknown` or `failed`, which hold no courier order), or the seller's release of it. The
+ * courier's answer is what happened: ADR-0006 decision 7 keeps a returned order, so it is never booked a second time, and a refusal returns
+ * the reserved debit. An answer that proves nothing (a retry, an uncertain write) leaves the block.
  */
-async function bookingWrite(db: Db, s: ShipmentView, attempt: number, write: (tx: Executor, g: { own: boolean; redacted: boolean }) => Promise<void>): Promise<boolean> {
+async function bookingWrite(
+  db: Db,
+  s: ShipmentView,
+  attempt: number,
+  definite: boolean,
+  write: (tx: Executor, g: { own: boolean; redacted: boolean }) => Promise<void>,
+): Promise<boolean> {
   return withStore(db, s.storeId, async (tx) => {
     const g = await bookingGuard(tx, s);
     const [cur] = await tx.select({ status: shipment.status, attempt: shipment.bookingAttempts }).from(shipment).where(eq(shipment.id, s.id)).for("update");
-    if (!cur || cur.attempt !== attempt || cur.status !== (s.providerOrderId ? "queued" : "booking")) return false;
+    if (!cur || cur.attempt !== attempt) return false;
+    const blocked = definite && !s.providerOrderId && (cur.status === "unknown" || cur.status === "failed");
+    if (cur.status !== (s.providerOrderId ? "queued" : "booking") && !blocked) return false;
     await write(tx, g);
     return true;
   });
 }
 /** T-142: a booking error after the provider call, kept as the redaction keeps any error of a redacted order: `[dihapus]`. False when skipped (T-144). */
-const setBookingError = (db: Db, s: ShipmentView, attempt: number, patch: { status: ShipmentStatus; lastError: string }) =>
-  bookingWrite(db, s, attempt, async (tx, { redacted }) => {
+const setBookingError = (db: Db, s: ShipmentView, attempt: number, definite: boolean, patch: { status: ShipmentStatus; lastError: string }) =>
+  bookingWrite(db, s, attempt, definite, async (tx, { redacted }) => {
     await setShipment(tx, s.id, redacted ? { ...patch, lastError: REDACTED } : patch);
   });
 /** T-115 (decision 45): Mengantar's documented per-parcel figures of a store on its own account, merged over what was read before. */
@@ -524,7 +546,7 @@ const instant = (v: string | null | undefined) => {
 
 /** Store a booking result: resi → `booked` + order shipped + first poll scheduled; no resi → `awaiting_balance`. Skipped when the shipment moved on (T-144). */
 async function recordBooking(db: Db, s: ShipmentView, attempt: number, r: BookingResult): Promise<void> {
-  await bookingWrite(db, s, attempt, async (tx, { own, redacted }) => {
+  await bookingWrite(db, s, attempt, true, async (tx, { own, redacted }) => {
     // A status event keeps a code only (`storableCategory`); the shipment keeps the provider's text unless the order is redacted.
     const providerStatus = redacted ? scrubProviderStatus(r.providerStatus) : r.providerStatus;
     if (r.providerStatus) await recordStatusEvent(tx, s, r.providerOrderId, r.providerStatus, "booking", null);
@@ -579,26 +601,34 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
     // A worker died between the provider call and the write: the provider may hold an order. Never book again blindly. On the store's own
     // account (ADR-0013 decision 30) the shipment is blocked as an unknown outcome until the seller releases it or links the order; a platform
     // account keeps the T-39 rule (failed, the seller asks Bukalaris before retrying), since the seller cannot inspect that account (review M1).
+    // T-144 review finding 4: only while the shipment is still in this attempt's `booking`; an answer recorded since this run read it stands.
     const [o] = await db.select({ kind: order.shippingAccountKind }).from(order).where(and(eq(order.storeId, s.storeId), eq(order.id, s.orderId)));
-    if (o?.kind === "seller_owned") await setShipment(db, s.id, { status: "unknown", lastError: `Booking terputus sebelum hasilnya tersimpan. ${OWN_UNCERTAIN_MESSAGE}` });
-    else await setShipment(db, s.id, { status: "failed", lastError: "Booking terputus sebelum hasil tersimpan; hubungi Bukalaris sebelum mencoba lagi." });
+    await setShipmentIf(
+      db,
+      s,
+      attempt,
+      o?.kind === "seller_owned"
+        ? { status: "unknown", lastError: `Booking terputus sebelum hasilnya tersimpan. ${OWN_UNCERTAIN_MESSAGE}` }
+        : { status: "failed", lastError: "Booking terputus sebelum hasil tersimpan; hubungi Bukalaris sebelum mencoba lagi." },
+    );
     return;
   }
   if (s.status !== "queued") return; // already handled (re-run after a lost lease)
+  // T-144 review: every write before the provider call applies only while the shipment is still queued for this attempt (`setShipmentIf`).
   const input = await bookingInput(db, j.storeId, orderId, s);
   if (!input) return;
   if (!BOOKABLE.includes(input.status)) {
-    await setShipment(db, s.id, { status: s.providerOrderId ? "awaiting_balance" : "failed", lastError: `Pesanan berstatus "${ORDER_STATUS_LABEL[input.status]}" saat booking dijalankan; tidak dibooking.` });
+    await setShipmentIf(db, s, attempt, { status: s.providerOrderId ? "awaiting_balance" : "failed", lastError: `Pesanan berstatus "${ORDER_STATUS_LABEL[input.status]}" saat booking dijalankan; tidak dibooking.` });
     return;
   }
   // T-105: the Q-17 gate and the free-return COD list guard platform-held money only; a store on its own account collects its own COD.
   const own = input.shippingAccountKind === "seller_owned";
   if (!own && input.paymentMethod === "cod" && !codBookingAllowed()) {
-    await setShipment(db, s.id, { status: s.providerOrderId ? "awaiting_balance" : "failed", lastError: COD_BOOKING_MESSAGE });
+    await setShipmentIf(db, s, attempt, { status: s.providerOrderId ? "awaiting_balance" : "failed", lastError: COD_BOOKING_MESSAGE });
     return;
   }
   if (!own && input.paymentMethod === "cod" && !(await codAllowedCouriers(db)).has(s.courierCode.toLowerCase())) {
-    await setShipment(db, s.id, { status: s.providerOrderId ? "awaiting_balance" : "failed", lastError: COD_COURIER_MESSAGE });
+    await setShipmentIf(db, s, attempt, { status: s.providerOrderId ? "awaiting_balance" : "failed", lastError: COD_COURIER_MESSAGE });
     return;
   }
   let account: ShippingAccountView;
@@ -608,12 +638,12 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
     const chosen = await accountBookingAdapter(db, account);
     adapter = chosen.adapter;
     if (own && !chosen.pickupAddressId) {
-      await setShipment(db, s.id, { status: s.providerOrderId ? "awaiting_balance" : "failed", lastError: NO_PICKUP_MESSAGE });
+      await setShipmentIf(db, s, attempt, { status: s.providerOrderId ? "awaiting_balance" : "failed", lastError: NO_PICKUP_MESSAGE });
       return;
     }
   } catch (err) {
     if (!(err instanceof DomainError) || !["awaiting_account", "provider_unavailable", "provider_off"].includes(err.code)) throw err;
-    await setShipment(db, s.id, { status: "awaiting_account", lastError: err.message });
+    await setShipmentIf(db, s, attempt, { status: "awaiting_account", lastError: err.message });
     return;
   }
   if (!s.providerOrderId && !own) {
@@ -621,7 +651,7 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
     // call when it cannot be covered. The provider is called only after this commits. A store on its own account pays its courier itself (ADR-0013 C-P7).
     const failure = await reserveBooking(db, s, input);
     if (failure) {
-      await setShipment(db, s.id, { status: "failed", lastError: failure });
+      await setShipmentIf(db, s, attempt, { status: "failed", lastError: failure });
       return;
     }
   }
@@ -629,10 +659,12 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
   // account and adapter above are derived from the order snapshot, not current store routing.
   const fallback: ShipmentStatus = s.providerOrderId ? "awaiting_balance" : "failed";
   const request: BookingInput = { ...input, pickupType: own ? s.pickupType : undefined, idempotencyKey: `bk-${s.storeId}-${orderId}-${attempt}` };
+  // T-144 review finding 1: the move to `booking` claims this attempt's provider call. A second worker that took the job after a lost lease may
+  // have claimed it while this run re-quoted; this run then stops here, before the provider call and before any write.
+  if (!s.providerOrderId && !(await setShipmentIf(db, s, attempt, { status: "booking" }))) return;
   let result: BookingResult | null = null;
   try {
     if (!s.providerOrderId) {
-      await setShipment(db, s.id, { status: "booking" });
       result = await withShippingDispatch(db, account, () => adapter.createOrder(request));
     } else {
       // Unpaid order from an earlier attempt (seller topped up and retried): pay the batch.
@@ -647,11 +679,14 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
     // Confirmation review 3: an uncertain pay-unpaid on the store's own account stays `awaiting_balance` (retrying it cannot create a second
     // order) and says so; the release/link wording belongs to `unknown` only.
     const payUncertain = own && s.providerOrderId && isUncertainWrite(err);
-    // T-142 review finding 1: the one write of a booking error, so every outcome passes the redaction check.
+    // T-142 review finding 1: the one write of a booking error, so every outcome passes the redaction check. T-144 review finding 2: an
+    // answer that proves nothing was created (not a retry, not an uncertain or unreadable write) is definite.
+    const definite = !retry && !isUncertainWrite(err) && !isUnreadable(err);
     const written = await setBookingError(
       db,
       s,
       attempt,
+      definite,
       retry
         ? { status: "queued", lastError: sanitizeError(err) }
         : unknown
@@ -673,7 +708,7 @@ registerHandler(SHIPMENT_BOOK, async ({ db }, j) => {
     // Paid: read the resi back through a tracking poll (a read; retried by the outbox on its own,
     // so a failed read never repeats the payment). `applyTracking` ships the order once the resi appears.
     // T-144: unless a tracking read already found it while the pay call was open; that read keeps its own poll chain.
-    await bookingWrite(db, s, attempt, async (tx) => {
+    await bookingWrite(db, s, attempt, true, async (tx) => {
       await setShipment(tx, s.id, { status: "awaiting_balance", lastError: PAID_WAITING_MESSAGE });
       await enqueue(tx, { kind: SHIPMENT_TRACK, storeId: s.storeId, key: `track:${orderId}:pay:${attempt}`, payload: { orderId, poll: 0 } });
     });

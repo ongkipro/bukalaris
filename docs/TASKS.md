@@ -2653,15 +2653,15 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Outcome (`shipping/fulfillment.ts`):
   - `bookingWrite` takes the order (`bookingGuard`), then the shipment FOR UPDATE, and writes only while the shipment is where this attempt left it (`booking` for a new order, `queued` for a pay) and the attempt is current.
   - All three writes after the provider call go through it: the error write (`setBookingError`), the "paid, waiting for the resi" write and its read-back job, and `recordBooking`.
-  - A skipped write ends the job without its follow-ups: no retry, no COD refusal, no return of the reserved debit. The reservation belongs to the order, and a newer attempt may already hold it again.
-  - Not changed: the move to `booking` before the call stays unconditional. The job checks for `queued` just before it, and only a second worker after a lost lease could move a queued shipment of the current attempt; that worker finds `booking` and blocks the shipment (the T-39 rule).
+  - A skipped write ends the job without its follow-ups: no retry, no COD refusal, no return of the reserved debit. The reservation belongs to the order: when the attempt was replaced, the next attempt holds it. After the review, a definite answer to a blocked attempt is no longer skipped (finding 2 below).
+  - This commit left the move to `booking` before the call unconditional. Its reasoning was that a second worker after a lost lease finds `booking` and blocks the shipment. The independent review showed that reasoning wrong (finding 1 below), and the follow-up makes the move a claim.
 - Tests (`test/fulfillment.test.ts`):
   - the T-142 review test "a booking error written while a tracking read holds the order and the shipment …" now also asserts the shipment stays booked with the resi;
   - "a pay answered (paid / busy) after a tracking read found the resi …": the shipment stays booked, the order shipped, no second read-back job, and no retry after the 409;
   - "a booking answered after a second worker blocked the shipment …": a lost lease, the second worker blocks the shipment, and the late answer with a resi changes nothing (no resi, no shipped order, no poll);
   - "an error answered for an attempt that was replaced …": the shipment keeps the next attempt queued.
 - Mutations: Five, each failing named T-144 tests and then restored:
-  - NOGUARD (no state or attempt check): all six fail.
+  - NOGUARD (no state or attempt check): five of the six fail. The T-142 review test "two tracking reads …" passes, because it writes no booking answer. This line first said "all six"; the review corrected it, and the run log shows 5 failed, 1 passed.
     - The T-142 review test: the 422 error was written over the read's booked parcel.
     - Both pay tests: the paid answer put the booked parcel back to `awaiting_balance`, and the 409 answer deferred the job for a retry.
     - The second-worker test: the late resi overwrote the block.
@@ -2675,3 +2675,40 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - `heavy-run --lock bukalaris-vitest`:
     - the nine files that drive a booking or a tracking read (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 144/144 in 177.4 s;
     - the T-144 tests and the two T-142 review lock tests, first and then three times in a row: 6/6 each.
+- Independent review (a separate agent, 2026-12-17): CHANGES REQUESTED. Two Medium findings, both reproduced against 2a308b9, two Low findings and three nits. All are fixed in the follow-up commit (D-70).
+  - Finding 1 (Medium): a worker's lease could run out during the live re-quote, before its move to `booking`. A second worker then claimed the job, moved the shipment to `booking` and called the courier. The first worker went on:
+    - its move to `booking` changed nothing;
+    - it then met the account's dispatch lease (409), and its retry write put the shipment back to `queued`;
+    - the second worker's resi was skipped by the T-144 guard, and no job was left to book.
+
+    The shipment stayed `queued` with the courier's order unrecorded. Fix: the move to `booking` is a claim, a compare-and-set on `queued` and the attempt (`setShipmentIf`). A worker that loses the claim stops before the provider call.
+  - Finding 2 (Medium): an answer that arrived after a second worker blocked the shipment was skipped. That block is the lost-lease branch: `failed` on a platform account, `unknown` on the store's own. So the courier's order and resi were lost. On a platform account the seller could retry, which booked a second courier order, and a definite refusal no longer returned the debit.
+
+    Fix: a definite answer of the same attempt replaces the block (`unknown` or `failed`), or the seller's release of it. A definite answer is a courier order, or a refusal that proves none was made. A retry or an uncertain answer leaves the block.
+  - Finding 3 (Low): a deadlock was possible between two booking writes of one shipment: both held the order shared, and one upgraded it in `shipOrder`. It needed finding 1's double run. With the claim, one worker per attempt calls the courier, and the writes of a pay never ship the order. This is recorded on `bookingGuard`.
+  - Finding 4 (Low, older): the lost-lease branch wrote without a condition. An answer that committed between its read and its write could be overwritten, for example `failed` over a booked, shipped parcel. Fix: the same compare-and-set, on `booking` and the attempt.
+  - Found while fixing: the writes before the provider call were unconditional too. They cover an order no longer bookable, the COD gate and list, no pickup address, no usable account, and a refused reservation. A worker that took over after a lost lease could write `failed` over a booking the first worker had claimed meanwhile. They now go through `setShipmentIf` on `queued`.
+  - Nits: the NOGUARD count (five of six, corrected above) and the reservation sentence. The review also named `requestBooking`, which no file of the repository names.
+  - Tests (`test/fulfillment.test.ts`, the T-144 block):
+    - "a worker whose lease ran out before it claimed the booking stops there; the worker that claimed it records the resi" (finding 1, the reviewer's reproduction);
+    - "a worker that took the job after a lost lease writes nothing over the booking the first worker claimed meanwhile" (the writes before the call);
+    - "a resi answered after a second worker blocked the shipment replaces the block: the courier's order is kept and never booked twice" (finding 2). It replaces the T-144 test that asserted the block stays.
+    - "an answer after a second worker blocked the shipment", for three answers on a COD order whose courier costs Rp 3.000 more than the buyer pays:
+      - refused (422): the refusal replaces the block, and the debit comes back as a `shipping_debit_reversal`;
+      - timed out, or busy (409): the block and the debit stay, and nothing is queued again.
+    - "a second worker's block is not written over an answer recorded after it read the shipment" (finding 4).
+  - Mutations: six, each failing named tests, and then restored.
+    - NOCLAIM (the move to `booking` without its compare-and-set): the finding 1 test fails. The first worker went on to the account's dispatch lease, and its retry wrote "account dispatch busy" over the second worker's booking.
+    - PRECALLUNCONDITIONAL (the writes before the call without the compare-and-set): the "writes nothing over the booking the first worker claimed" test fails.
+    - LOSTLEASEUNCONDITIONAL (the lost-lease branch without it): the finding 4 test fails, because the block overwrote the booked shipment.
+    - NOBLOCKREPLACE (no answer replaces a block): the resi test and the 422 case fail, because the block stays.
+    - ANYBLOCKREPLACE (any answer replaces a block): the 409 and timeout cases fail, because the uncertain answer replaced the block.
+    - UNCERTAINDEFINITE (a timeout counts as definite): the timeout case fails.
+  - Runs:
+    - `pnpm typecheck` exit 0.
+    - `heavy-run --lock bukalaris-vitest`:
+      - the T-144 tests and the T-142 review finding 2 tests: 12/12, then three times in a row: 12/12 each;
+      - the nine files that drive a booking, a tracking read or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 150/150 in 223.1 s.
+    - Two first runs failed on test setup, not on the code:
+      - The test stores' courier re-quote equals the buyer's ongkir, so no debit was reserved and there was nothing to return. The block tests now use a COD order whose courier costs Rp 3.000 more.
+      - The finding 4 test's own booked row lacked `paid`, which `shipment_resi_chk` requires.

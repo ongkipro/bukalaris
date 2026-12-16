@@ -2642,3 +2642,19 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
     - the nine files that drive a booking or a tracking read (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 144/144 in 177.4 s;
     - the T-144 tests and the two T-142 review lock tests, first and then three times in a row: 6/6 each.
 
+
+## T-144 review follow-up: the booking claim, a definite answer settles a block, guarded writes before the call (task/t142-booking-redaction, 2026-12-17, D-70)
+
+- **Review.** A separate agent: CHANGES REQUESTED. Two Medium findings, both reproduced against 2a308b9, two Low findings and three nits; the findings, fixes, tests and mutations are listed on T-144.
+- **Code (`shipping/fulfillment.ts`).**
+  - The move to `booking` is a claim: a compare-and-set on `queued` and the attempt (`setShipmentIf`). A worker that loses it stops before the provider call.
+  - The lost-lease branch and the six writes before the call use the same compare-and-set.
+  - `bookingWrite` lets a definite answer of the same attempt replace a block (`unknown` or `failed`). A definite answer is a courier order, or a refusal that proves none was made. A retry or an uncertain answer leaves the block.
+- **Docs.** D-70; the T-144 entry corrected: five of six NOGUARD tests, the reservation sentence, and the unconditional move to `booking`.
+- **Runs.**
+  - `pnpm typecheck` exit 0.
+  - `heavy-run --lock bukalaris-vitest`:
+    - the T-144 and T-142 review finding 2 tests: 12/12, then three times in a row: 12/12 each;
+    - the nine files that drive a booking, a tracking read or a redaction: 150/150 in 223.1 s;
+    - six mutations (NOCLAIM, PRECALLUNCONDITIONAL, LOSTLEASEUNCONDITIONAL, NOBLOCKREPLACE, ANYBLOCKREPLACE, UNCERTAINDEFINITE), each failing named tests, then restored.
+  - Two earlier runs failed on test setup: no debit was reserved at the fake re-quote, and the finding 4 test's booked row lacked `paid`. Both were fixed in the tests.

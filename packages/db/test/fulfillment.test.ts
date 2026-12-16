@@ -31,7 +31,9 @@ import { firstOrder, mengantarBooking, toBookingResult, toCreateOrderCourier, to
 import { MengantarClient, MengantarError } from "../src/shipping/mengantar/client.ts";
 import { ORDER_NOTIFY, signOrderLink } from "../src/ops/jobs/notify.ts";
 import { PROVIDER_ACTOR, transitionOrder } from "../src/seller/commerce/orders.ts";
-import { job, order, orderStatusHistory, shipment } from "../src/schema.ts";
+import { job, ledgerEntry, order, orderStatusHistory, shipment } from "../src/schema.ts";
+import { setRequoteAdapter } from "../src/ledger/booking.ts";
+import { fakeMengantar, type ProviderQuote } from "../src/payments/providers.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { admin, buyer, db, makeStore, makeUser, openMengantarGate, platform, seller } from "./helpers.ts";
@@ -56,6 +58,12 @@ const makeDue = (orderId: number) =>
     .set({ nextAttemptAt: sql`now() - interval '1 second'`, lockedUntil: sql`case when ${job.lockedUntil} is null then null else now() - interval '1 second' end` })
     .where(and(inArray(job.kind, KINDS), like(job.key, `%:${orderId}:%`)));
 const row = async (orderId: number) => (await platform.select().from(shipment).where(eq(shipment.orderId, orderId)))[0] ?? null;
+/** Backends of this database waiting on a lock in a statement that matches `re` (as the superuser, who sees every role's wait). */
+const waitingIn = async (re: string) =>
+  Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ~* ${re}`))[0]!.n);
+/** The order's shipping debit and its reversal (ADR-0006 decision 7), in order. */
+const debits = async (orderId: number) =>
+  (await admin.select({ kind: ledgerEntry.kind }).from(ledgerEntry).where(and(eq(ledgerEntry.orderId, orderId), like(ledgerEntry.kind, "shipping_debit%"))).orderBy(ledgerEntry.id)).map((r) => r.kind);
 const orderRow = async (orderId: number) => (await platform.select({ status: order.status, trackingNumber: order.trackingNumber }).from(order).where(eq(order.id, orderId)))[0]!;
 const history = async (orderId: number) =>
   (await platform.select({ from: orderStatusHistory.fromStatus, to: orderStatusHistory.toStatus, actor: orderStatusHistory.actorUserId, note: orderStatusHistory.note }).from(orderStatusHistory).where(eq(orderStatusHistory.orderId, orderId)).orderBy(orderStatusHistory.id));
@@ -337,8 +345,6 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
   const answered = answer(true, NAMED);
   const reason = "pembeli minta datanya dihapus";
   /** Backends of this database waiting on a lock in a statement that matches `re` (as the superuser, who sees every role's wait). */
-  const waitingIn = async (re: string) =>
-    Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ~* ${re}`))[0]!.n);
   /** The buyer asks for erasure while the courier books: the seller redacts the open order (with an override) while the courier call is open. */
   async function redactWhileBooking(courier: (input: BookingInput) => BookingResult) {
     const s = await makeStore("toko-a");
@@ -429,8 +435,6 @@ const paidRead = (orderId: number): TrackingResult => ({ trackingNumber: `RESI-$
 const trackJob = (storeId: number, orderId: number, key: string) => enqueue(platform, { kind: SHIPMENT_TRACK, storeId, key: `track:${orderId}:${key}`, payload: { orderId } });
 
 describe("T-142 review finding 2: booking and tracking writes on one order wait in turn", () => {
-  const waitingIn = async (re: string) =>
-    Number((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ~* ${re}`))[0]!.n);
   /** Holds `shipment_status_event` in SHARE mode until released: a tracking read then waits at its status-event insert, inside its transaction. */
   function holdStatusEvents() {
     let held!: () => void;
@@ -579,36 +583,196 @@ describe("T-144: a booking write keeps a shipment that moved on while the provid
     expect((await shipmentJobs(orderId)).map((j) => j.key)).not.toContain(`track:${orderId}:pay:${attempt}`);
   });
 
-  it("a booking answered after a second worker blocked the shipment leaves the block in place", async () => {
-    const s = await makeStore("toko-a");
-    const create = gate();
-    const adapter = scripted({
+  /** A courier whose create call waits at `create`, then answers with an order and a resi, or throws `fail()`. */
+  function gatedCreate(create: ReturnType<typeof gate>, fail?: () => Error) {
+    const adapter: Scripted = scripted({
       async createOrder(input) {
+        adapter.calls.createOrder++;
         await create.wait();
+        if (fail) throw fail();
         return { providerOrderId: `MGT-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: `RESI-${input.orderId}`, paid: true, providerStatus: "PENDING PICKUP" };
       },
     });
+    return adapter;
+  }
+  /** The live re-quote before the reservation (ADR-0006 decision 7); `wait(n)` may hold or replace the n-th estimate. */
+  function requotes(wait: (n: number) => Promise<ProviderQuote[] | void>) {
+    let n = 0;
+    setRequoteAdapter({ ...fakeMengantar, async estimate(input) { return (await wait(++n)) ?? fakeMengantar.estimate(input); } });
+  }
+  afterEach(() => setRequoteAdapter(null));
+
+  it("a worker whose lease ran out before it claimed the booking stops there; the worker that claimed it records the resi (review finding 1)", async () => {
+    const s = await makeStore("toko-a");
+    const create = gate();
+    const adapter = gatedCreate(create);
+    setBookingAdapter(adapter);
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+    const quote = gate();
+    requotes(async (n) => (n === 1 ? quote.wait() : undefined));
+
+    const w1 = run("W1");
+    let w2: ReturnType<typeof run> | undefined;
+    try {
+      await quote.entered; // W1 re-quotes, before the move to `booking`
+      await makeDue(orderId); // and its lease runs out
+      w2 = run("W2");
+      await create.entered; // W2 claimed the booking and is inside the provider call
+      quote.open();
+      await w1;
+      // W1 found the booking claimed and stopped before the provider call. Unclaimed, it called the provider, met the account's dispatch
+      // lease (409) and put the shipment back to `queued`, so W2's resi was skipped and no job was left to book it.
+      expect(await row(orderId)).toMatchObject({ status: "booking", lastError: null });
+    } finally {
+      quote.open();
+      create.open();
+    }
+    expect(await w2!).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+    expect(adapter.calls.createOrder).toBe(1);
+    expect(await row(orderId)).toMatchObject({ status: "booked", providerOrderId: `MGT-${orderId}`, trackingNumber: `RESI-${orderId}` });
+    expect(await orderRow(orderId)).toMatchObject({ status: "shipped", trackingNumber: `RESI-${orderId}` });
+  });
+
+  it("a worker that took the job after a lost lease writes nothing over the booking the first worker claimed meanwhile", async () => {
+    const s = await makeStore("toko-a");
+    const create = gate();
+    const adapter = gatedCreate(create);
+    setBookingAdapter(adapter);
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+    const q1 = gate();
+    const q2 = gate();
+    // The second re-quote finds no rate for the courier any more: its worker would mark the shipment failed (`quote_unavailable`).
+    requotes(async (n) => (n === 1 ? q1.wait() : n === 2 ? q2.wait().then(() => []) : undefined));
+
+    const w1 = run("W1");
+    try {
+      await q1.entered; // W1 re-quotes
+      await makeDue(orderId);
+      const w2 = run("W2");
+      await q2.entered; // W2 read the shipment `queued` and re-quotes too
+      q1.open();
+      await create.entered; // W1 reserved, claimed the booking and is inside the provider call
+      q2.open();
+      expect(await w2).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+      expect(await row(orderId)).toMatchObject({ status: "booking", lastError: null });
+    } finally {
+      q1.open();
+      q2.open();
+      create.open();
+    }
+    await w1;
+    expect(adapter.calls.createOrder).toBe(1);
+    expect(await row(orderId)).toMatchObject({ status: "booked", trackingNumber: `RESI-${orderId}`, lastError: null });
+  });
+
+  it("a resi answered after a second worker blocked the shipment replaces the block: the courier's order is kept and never booked twice (review finding 2)", async () => {
+    const s = await makeStore("toko-a");
+    const create = gate();
+    const adapter = gatedCreate(create);
     setBookingAdapter(adapter);
     const orderId = await placed(s);
     await bookShipment(s.owner, orderId);
 
     const booking = run("W1");
-    let blocked: { status: string; lastError: string | null } | undefined;
     try {
       await create.entered;
-      // The first worker's lease is lost while its call is open: a second worker finds the shipment in `booking` and blocks it.
+      // The first worker's lease is lost while its call is open: a second worker finds the shipment in `booking` and blocks it (T-39).
       await makeDue(orderId);
       expect(await run("W2")).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
-      const r = await row(orderId);
-      blocked = { status: r!.status, lastError: r!.lastError };
-      expect(["unknown", "failed"]).toContain(blocked.status);
+      expect(await row(orderId)).toMatchObject({ status: "failed", lastError: expect.stringContaining("Booking terputus") });
     } finally {
       create.open();
     }
     await booking;
-    expect(await row(orderId)).toMatchObject({ ...blocked, providerOrderId: null, trackingNumber: null });
-    expect((await orderRow(orderId)).status).not.toBe("shipped");
-    expect((await shipmentJobs(orderId)).map((j) => j.kind)).toEqual([SHIPMENT_BOOK]);
+    // The late answer is this attempt's courier order: it replaces the block, ships the order and starts the tracking reads.
+    expect(await row(orderId)).toMatchObject({ status: "booked", providerOrderId: `MGT-${orderId}`, trackingNumber: `RESI-${orderId}`, lastError: null });
+    expect(await orderRow(orderId)).toMatchObject({ status: "shipped", trackingNumber: `RESI-${orderId}` });
+    expect((await shipmentJobs(orderId)).map((j) => j.key)).toEqual([`shipment:${orderId}:0`, `track:${orderId}:0`]);
+    await expect(bookShipment(s.owner, orderId)).rejects.toMatchObject({ code: "already_booked" });
+    expect(adapter.calls.createOrder).toBe(1);
+  });
+
+  it.each([
+    ["refused (422): the refusal replaces the block and the reserved debit comes back", () => new MengantarError("http", "Mengantar: alamat penerima tidak dikenal", 422), true],
+    ["timed out: the block stays, and so does the debit", () => new MengantarError("timeout", "Mengantar timed out after 8000 ms"), false],
+    ["busy (409): the block stays, and nothing is queued again", () => new MengantarError("http", "Mengantar: Sedang ada proses pembuatan order", 409), false],
+  ] as const)("an answer after a second worker blocked the shipment: %s (review finding 2)", async (_, fail, definite) => {
+    const s = await makeStore("toko-a");
+    const create = gate();
+    setBookingAdapter(gatedCreate(create, fail));
+    // A COD order whose courier now costs Rp 3.000 more than the buyer pays: the reservation debits the seller against the COD remittance
+    // (ADR-0006 decision 7), so a refusal must give the debit back.
+    process.env.ALLOW_COD_BOOKING = "1";
+    const orderId = await placed(s, { paymentMethod: "cod" });
+    setRequoteAdapter({
+      ...fakeMengantar,
+      async estimate(input) {
+        return (await fakeMengantar.estimate(input)).map((q) => ({ ...q, providerCost: q.providerCost + 3_000, providerCostCod: q.providerCostCod + 3_000 }));
+      },
+    });
+    await bookShipment(s.owner, orderId);
+
+    const booking = run("W1");
+    try {
+      await create.entered;
+      await makeDue(orderId);
+      expect(await run("W2")).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+    } finally {
+      create.open();
+    }
+    await booking;
+    const r = (await row(orderId))!;
+    expect(r).toMatchObject({ status: "failed", providerOrderId: null, bookingAttempts: 0 });
+    if (definite) {
+      expect(r.lastError).not.toContain("Booking terputus");
+      expect(await debits(orderId)).toEqual(["shipping_debit", "shipping_debit_reversal"]);
+    } else {
+      expect(r.lastError).toContain("Booking terputus");
+      expect(await debits(orderId)).toEqual(["shipping_debit"]);
+    }
+    expect((await shipmentJobs(orderId)).map((j) => `${j.key} ${j.status}`)).toEqual([`shipment:${orderId}:0 done`]);
+  });
+
+  it("a second worker's block is not written over an answer recorded after it read the shipment (review finding 4)", async () => {
+    const s = await makeStore("toko-a");
+    const create = gate();
+    setBookingAdapter(gatedCreate(create));
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+
+    const booking = run("W1");
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let holding!: () => void;
+    const held = new Promise<void>((r) => (holding = r));
+    let recorded: Promise<void> | undefined;
+    try {
+      await create.entered;
+      await makeDue(orderId);
+      // A stand-in for an answer that commits between the second worker's read and its write: a transaction holds the shipment row, the
+      // second worker reads `booking` and waits at its write, then the transaction records the parcel and commits.
+      recorded = admin.transaction(async (t) => {
+        await t.execute(sql`select 1 from shipment where order_id = ${orderId} for update`);
+        holding();
+        await released;
+        await t.update(shipment).set({ status: "booked", providerOrderId: `MGT-${orderId}`, trackingNumber: `RESI-${orderId}`, paid: true, bookedAt: new Date() }).where(eq(shipment.orderId, orderId));
+      });
+      await held;
+      const w2 = run("W2");
+      await vi.waitFor(async () => expect(await waitingIn('^update "shipment"'), "the block waits at its write").toBe(1), { timeout: 5_000, interval: 20 });
+      release();
+      await recorded;
+      expect(await w2).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
+      expect(await row(orderId)).toMatchObject({ status: "booked", trackingNumber: `RESI-${orderId}`, lastError: null });
+    } finally {
+      release();
+      create.open();
+      await recorded?.catch(() => undefined);
+    }
+    await booking;
+    expect(await row(orderId)).toMatchObject({ status: "booked", trackingNumber: `RESI-${orderId}`, lastError: null });
   });
 
   it("an error answered for an attempt that was replaced is not written over the new attempt", async () => {
