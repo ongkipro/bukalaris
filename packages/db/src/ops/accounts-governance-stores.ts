@@ -169,19 +169,20 @@ export async function activeVerificationReveals(op: OperatorScope, storeId: numb
 
 // ── SA-18 risk queue ────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
- * Flags are derived at read time from authoritative state, each with its source and rule (UX-22). A rule whose source does not exist yet
- * is listed as unavailable and never counts as zero. Thresholds are named defaults, not owner decisions (D-22 item 3): any count
- * above zero raises a flag; no age or ratio is invented.
+ * Flags are derived at read time from authoritative state, each with its source and rule (UX-22). A rule whose source does not exist yet,
+ * or whose threshold is an open owner decision, is listed as unavailable and never counts as zero. Thresholds are named defaults, not owner
+ * decisions (D-22 item 3): any count above zero raises a flag; no age or ratio is invented. That is why the payout age (an accepted age,
+ * OPEN; legacy `platform_held` stores only under D-27) and the affiliate fraud indicator (ratio thresholds OPEN, SEC-20) stay unavailable.
  */
 export const RISK_RULES = [
   { key: "shipment_awaiting_balance", source: "shipment.status = awaiting_balance", rule: "Pengiriman menunggu saldo ongkir", owner: "shipping.manage", available: true },
   { key: "shipment_problem", source: "shipment.status in (problem, failed)", rule: "Pengiriman bermasalah atau gagal dipesan", owner: "shipping.manage", available: true },
   { key: "payment_unknown", source: "payment_attempt.status = unknown", rule: "Pembayaran berstatus tidak pasti (menunggu verifikasi)", owner: "finance.read", available: true },
   { key: "late_payment_open", source: "late_payment_obligation.status = open", rule: "Pembayaran terlambat; pengembalian dana ke pembeli terutang", owner: "refunds.process", available: true },
-  { key: "subscription_past_due", source: "subscription state (T-50)", rule: "Langganan lewat jatuh tempo atau masa tenggang habis", owner: "billing.read", available: false },
-  { key: "shipping_account_unusable", source: "Partner shipping account state (T-48)", rule: "Akun pengiriman perlu kunci atau dinonaktifkan; pesanan menunggu akun", owner: "shipping.manage", available: false },
-  { key: "payout_age", source: "payout and refund queue (T-37)", rule: "Pencairan atau pengembalian lebih tua dari batas yang diterima", owner: "payouts.process", available: false },
-  { key: "affiliate_fraud", source: "affiliate counters (T-52)", rule: "Indikator penipuan afiliasi", owner: "affiliate.accounts.review", available: false },
+  { key: "subscription_past_due", source: "store_subscription.status in (past_due, suspended)", rule: "Langganan lewat jatuh tempo atau masa tenggang habis", owner: "billing.read", available: true },
+  { key: "shipping_account_unusable", source: "shipment.status = awaiting_account while the order's own shipping account (frozen at checkout) is not active; a provider outage parks shipments there too and is not flagged", rule: "Akun pengiriman perlu kunci atau dinonaktifkan; pesanan menunggu akun", owner: "shipping.manage", available: true },
+  { key: "payout_age", source: "payout and refund queue (T-37); legacy platform_held stores only (D-27); accepted age OPEN", rule: "Pencairan atau pengembalian lebih tua dari batas yang diterima", owner: "payouts.process", available: false },
+  { key: "affiliate_fraud", source: "affiliate counters (T-52); thresholds OPEN (SEC-20)", rule: "Indikator penipuan afiliasi", owner: "affiliate.accounts.review", available: false },
 ] as const;
 
 export interface RiskFlag {
@@ -212,6 +213,11 @@ export async function riskQueue(op: OperatorScope, raw: unknown = {}): Promise<R
       union all select store_id, 'shipment_problem', count(*), min(created_at) from shipment where status in ('problem', 'failed') group by store_id
       union all select store_id, 'payment_unknown', count(*), min(created_at) from payment_attempt where status = 'unknown' group by store_id
       union all select store_id, 'late_payment_open', count(*), min(created_at) from late_payment_obligation where status = 'open' group by store_id
+      union all select store_id, 'subscription_past_due', count(*), min(past_due_at) from store_subscription where status in ('past_due', 'suspended') group by store_id
+      union all select sh.store_id, 'shipping_account_unusable', count(*), min(sh.created_at) from shipment sh
+        join "order" o on o.store_id = sh.store_id and o.id = sh.order_id
+        left join store_shipping_account a on a.store_id = o.store_id and a.id = o.shipping_account_id
+        where sh.status = 'awaiting_account' and a.status is distinct from 'active' group by sh.store_id
     ) r on r.store_id = s.id
     order by s.id, r.key`)) as unknown as { store_id: string; store_name: string; store_slug: string; key: string; count: number; oldest: Date | string | null }[];
   const acks = (await op.exec.execute(sql`

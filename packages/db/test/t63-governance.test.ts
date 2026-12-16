@@ -9,6 +9,8 @@ import { setCartLine } from "../src/storefront/storefront.ts";
 import { accountStatusEvent, accountVerification, auditLog, order, shipment, supportCase, supportCaseNote } from "../src/schema.ts";
 import { sellerContext, storefrontScope } from "../src/platform/scoped.ts";
 import { admin, buyer, db, makeOperator, makeStore, platform } from "./helpers.ts";
+import { storeShippingAccount } from "../src/shipping/schema-accounts.ts";
+import { setSubscription } from "./t50-fixtures.ts";
 
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string; cause?: { code?: string }; name?: string }) => e.code ?? e.cause?.code ?? e.name);
 const sqlState = (p: Promise<unknown>) => p.then(() => "ok", (e: { cause?: { code?: string }; code?: string }) => e.cause?.code ?? e.code);
@@ -274,11 +276,11 @@ describe("SA-16 optional verification record: informational, versioned, masked",
 });
 
 describe("SA-18 risk queue: flags derived from authoritative state, acknowledge with reason and expiry", () => {
-  async function awaitingBalanceShipment(slug: string) {
+  async function awaitingBalanceShipment(slug: string, status: "awaiting_balance" | "awaiting_account" = "awaiting_balance") {
     const s = await makeStore(slug);
     const cart = await setCartLine(s.sf, undefined, { variantId: s.variantId, quantity: 1 }, "add");
     const { orderId } = await placeOrder(db, cart, buyer());
-    await admin.insert(shipment).values({ storeId: s.storeId, orderId, requestedBy: s.ownerId, status: "awaiting_balance", providerOrderId: "po-t63", courierCode: "jne", originAreaId: "a1", destinationAreaId: "b1", weightKg: 1 });
+    await admin.insert(shipment).values({ storeId: s.storeId, orderId, requestedBy: s.ownerId, status, providerOrderId: "po-t63", courierCode: "jne", originAreaId: "a1", destinationAreaId: "b1", weightKg: 1 });
     return { ...s, orderId };
   }
 
@@ -287,11 +289,36 @@ describe("SA-18 risk queue: flags derived from authoritative state, acknowledge 
     const op = await makeOperator(STAFF);
     let q = await riskQueue(op);
     expect(q.flags.map((f) => [f.storeId, f.key, f.count])).toEqual([[s.storeId, "shipment_awaiting_balance", 1]]);
-    expect(q.unavailableRules.map((r) => r.key)).toEqual(expect.arrayContaining(["subscription_past_due", "shipping_account_unusable", "payout_age", "affiliate_fraud"]));
+    expect(q.unavailableRules.map((r) => r.key), "the two rules whose threshold is an open owner decision").toEqual(["payout_age", "affiliate_fraud"]);
     await admin.update(shipment).set({ status: "booked" }).where(eq(shipment.orderId, s.orderId));
     q = await riskQueue(op);
     expect(q.flags).toEqual([]);
     expect(await admin.select({ n: sql<number>`count(*)::int` }).from(order).where(eq(order.id, s.orderId))).toEqual([{ n: 1 }]); // derived: nothing was written by reading
+  });
+
+  it("a past-due subscription and shipments parked for want of an account raise their flags; shipments parked by a provider outage do not", async () => {
+    const op = await makeOperator(STAFF);
+    const pastDueAt = new Date(Date.now() - 2 * 86_400_000);
+    const late = await makeStore("toko-telat");
+    await setSubscription(late.storeId, { status: "past_due", pastDueAt, graceEndsAt: new Date(Date.now() + 5 * 86_400_000) });
+    const parked = await awaitingBalanceShipment("toko-tanpa-akun", "awaiting_account");
+    // The account the order was frozen to at checkout is switched off afterwards, while another account of the store is active: the order is
+    // not moved to another account (T-48), so its shipment waits.
+    const [{ accountId }] = (await admin.select({ accountId: order.shippingAccountId }).from(order).where(eq(order.id, parked.orderId))) as [{ accountId: number }];
+    await admin.update(storeShippingAccount).set({ status: "disabled" }).where(eq(storeShippingAccount.id, accountId));
+    await admin.update(storeShippingAccount).set({ status: "active", mengantarSellerId: "ms-t63", sealedKey: "fixture-not-sealed", keyId: "k1", sealedAt: new Date() })
+      .where(and(eq(storeShippingAccount.storeId, parked.storeId), eq(storeShippingAccount.kind, "partner_managed")));
+    // The same shipment state while the order's own account stays active: the provider was down or switched off, not the account.
+    await awaitingBalanceShipment("toko-gangguan", "awaiting_account");
+    const q = await riskQueue(op);
+    expect(q.flags.map((f) => [f.storeId, f.key, f.count])).toEqual([
+      [late.storeId, "subscription_past_due", 1],
+      [parked.storeId, "shipping_account_unusable", 1],
+    ]);
+    expect(q.flags[0]!.oldestAt?.toISOString(), "the subscription flag is as old as the subscription's past-due instant").toBe(pastDueAt.toISOString());
+    await acknowledgeRisk(op, parked.storeId, { flagKey: "shipping_account_unusable", reason: "penjual sedang mengganti kunci", expiresAt: new Date(Date.now() + 3_600_000) });
+    await setSubscription(late.storeId, { status: "active", pastDueAt: null, graceEndsAt: null, currentPeriodStart: new Date(Date.now() - 86_400_000), currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000) }); // paid
+    expect(await riskQueue(op)).toMatchObject({ flags: [], hiddenAcknowledged: 1 });
   });
 
   it("an acknowledgement hides the flag until its expiry (count reported), and the source still raises it afterwards", async () => {

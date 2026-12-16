@@ -2023,3 +2023,22 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Runs** (`heavy-run --lock bukalaris-vitest`, worktree `t110sp`):
   - `t110-affiliate-helpers`, `t108-membership`, `t109-affiliate-payments`, `t52-click`, `rls-contract`: 5 files, 70/70 passed, 97 s.
   - The S-1 race and the new test, five runs in a row: 2/2 each.
+
+## T-63 follow-up: two SA-18 risk rules wired from authoritative state (task/g3-risk-rules, 2026-12-16)
+
+- **Finding (docs audit G3).** Four SA-18 rules were listed as unavailable although the sources of two exist: the subscription state (T-50) and the shipments parked for want of an account (T-105).
+- **Change.** `packages/db/src/ops/accounts-governance-stores.ts`:
+  - `subscription_past_due`: a store's subscription in `past_due` or `suspended` (the stored state, not the effective status), oldest at `past_due_at`.
+  - `shipping_account_unusable`: shipments in `awaiting_account` whose order's own shipping account (frozen at checkout, T-48) is not active. A provider outage or the provider switch also parks shipments in `awaiting_account`; their orders' accounts stay active and are not flagged. The first draft tested for any active account of the store and its test failed to build its fixture; while fixing it, the rule turned out to be wrong: every store keeps an active `platform_master` row, so it would never fire. The rule now joins the order's frozen account.
+  - `payout_age` (legacy `platform_held` stores only under D-27) and `affiliate_fraud` (SEC-20) stay unavailable, with the reason in their source text: their thresholds are open owner decisions, and the queue invents no age or ratio (D-22 item 3).
+  - Docs: the SA-18 ARCH-5 row, STATUS, and a follow-up line on T-63 in TASKS.
+- **Test.** `packages/db/test/t63-governance.test.ts`: both flags appear with their counts and the subscription's past-due instant; the parked store's order account is switched off while another account of the store is active, and it is flagged; a store whose order's account is active and whose shipment is parked (an outage) is not flagged; an acknowledgement hides the account flag; paying the subscription clears its flag. The existing case now expects exactly the two unavailable rules.
+- **Mutations** (each failed the new test, then was restored):
+  - SUBSCRIPTION, the subscription line removed: the flag list lacks the late store.
+  - ACCOUNT, the rule key renamed: the flag list names the wrong key.
+  - OUTAGE, the account-status condition dropped: the outage store is flagged too (3 flags).
+  - STOREACCOUNT, the join on any active account of the store instead of the order's own: the parked store is not flagged (only the subscription flag).
+- **Runs** (`heavy-run --lock bukalaris-vitest`, worktree `g3risk`):
+  - First run: the outage fixture could not connect a seller-owned key while the store's order was open (the T-107 cutover guard). Second run: the replacement fixture hit the unique (store, kind) row every store already has. Reading why showed the rule itself was wrong (every store keeps an active `platform_master`), and it was rebuilt on the order's account.
+  - `t63-governance`, `rls-contract`, `t50-cycle`, `t50-access`: 4 files, 53/53 passed, 56 s.
+  - The platform role keeps SELECT on the four tables the query reads under the T-59 contract (`drizzle-pending/t59-contract.sql`).
