@@ -2,8 +2,8 @@
 // a module that merely needs the account services must not add schedules to the process.
 import { registerHandler, registerPlatformHandler } from "../ops/jobs/jobs.ts";
 import { registerSchedule } from "../ops/jobs/scheduler.ts";
-import { resealWebhookSecrets, SHIPPING_ACCOUNT_SCAN_SWEEP, SHIPPING_PARCEL_SWEEP, sweepAccountScans, sweepParcels } from "./sync.ts";
-import { partnerClientAvailable, provisionShippingAccount, resealShippingCredentials, SHIPPING_ACCOUNT_PROVISION, SHIPPING_ACCOUNT_SWEEP, SHIPPING_ACCOUNT_SYNC, SHIPPING_CREDENTIAL_RESEAL, sweepPendingAccounts, syncShippingAccounts } from "./accounts.ts";
+import { resealShippingKeys, SHIPPING_ACCOUNT_SCAN_SWEEP, SHIPPING_PARCEL_SWEEP, sweepAccountScans, sweepParcels } from "./sync.ts";
+import { partnerClientAvailable, provisionShippingAccount, SHIPPING_ACCOUNT_PROVISION, SHIPPING_ACCOUNT_SWEEP, SHIPPING_ACCOUNT_SYNC, SHIPPING_CREDENTIAL_RESEAL, sweepPendingAccounts, syncShippingAccounts } from "./accounts.ts";
 
 // A store-scoped recovery job (queued by the Owner console) and three platform schedules: the automatic provisioning sweep (every store gets its account),
 // the bounded `sellers/list` reconciliation (JOB-08) and the key re-seal under the leading ring key (JOB-23). All replay-safe: each is idempotent on its own rows.
@@ -19,8 +19,8 @@ registerPlatformHandler(SHIPPING_ACCOUNT_SWEEP, async ({ db }) => { if (!partner
 registerSchedule({ kind: SHIPPING_ACCOUNT_SYNC, period: "hour", catchUp: 0 });
 registerPlatformHandler(SHIPPING_ACCOUNT_SYNC, async ({ db }) => { if (!partnerOffline(SHIPPING_ACCOUNT_SYNC)) await syncShippingAccounts(db); }, { replaySafe: true });
 registerSchedule({ kind: SHIPPING_CREDENTIAL_RESEAL, period: "hour", catchUp: 0 });
-// JOB-23: the account keys first (their Webhook Secret and dedicated bindings move with them), then the Webhook Secret envelopes (T-133).
-registerPlatformHandler(SHIPPING_CREDENTIAL_RESEAL, async ({ db }) => { await resealShippingCredentials(db); await resealWebhookSecrets(db); }, { replaySafe: true });
+// JOB-23: the account keys first, then the Webhook Secret envelopes, the second even when the first fails (T-133, `resealShippingKeys`).
+registerPlatformHandler(SHIPPING_CREDENTIAL_RESEAL, async ({ db }) => { await resealShippingKeys(db); }, { replaySafe: true });
 // T-115 (ADR-0013 decisions 41, 43 and 45): the scheduled read of every non-final parcel on a store's own account (each minute, the stalest of each
 // store first) and the account scan (foreign parcels, balance and invoices; each hour, least recently scanned stores first). Importing `sync.ts`
 // also registers the per-store scan handler.

@@ -2,17 +2,21 @@ import { createCipheriv, randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import { enqueuePlatform, registeredKinds, runOnce } from "../src/ops/jobs/jobs.ts";
 import { registeredSchedules } from "../src/ops/jobs/scheduler.ts";
+import { buyerFingerprintKeyring } from "../src/buyer/fingerprint.ts";
 import { saveProviderKey, shippingReadiness } from "../src/payments/provider-accounts.ts";
-import { bindSession } from "../src/platform/scoped.ts";
+import { storePaymentAccount } from "../src/payments/schema-payments.ts";
+import { resealPaymentCredentials } from "../src/payments/seller.ts";
+import { bindSession, DomainError } from "../src/platform/scoped.ts";
 import { acceptSellerTerms } from "../src/platform/terms.ts";
 import { signalDestination } from "../src/schema.ts";
 import { resealShippingCredentials } from "../src/shipping/accounts.ts";
-import { integrationKeyring, shippingKeyring } from "../src/shipping/credentials.ts";
+import { RESUME_KEYRING_ENV, resumeKeyring } from "../src/seller/commerce/abandoned.ts";
+import { integrationKeyring, resealKeyMissing, resealRowFailure, shippingKeyring } from "../src/shipping/credentials.ts";
 import "../src/shipping/jobs.ts"; // the worker's registrations: JOB-23
 import { storeShippingAccount } from "../src/shipping/schema-accounts.ts";
 import { storeShippingSync } from "../src/shipping/schema-fulfillment.ts";
@@ -141,8 +145,8 @@ describe("T-133 integration-token ring (SEC-22, D-63)", () => {
     vi.stubEnv("KEYRING_INTEGRATION_TOKENS", k2);
     vi.stubEnv("INTEGRATION_TOKEN_KEY", "");
     for (const s of [before, oldKey]) expect(openToken(await tokenOf(s.storeId), s.storeId, "meta")).toBe(`EAAB-T133-${s.storeId}`);
-    // With the old ring key removed, the unreadable token still names it: a key the server lacks fails the job instead of a skip each hour,
-    // until the key is back or the seller enters the token again.
+    // With the old ring key removed, the unreadable token still names it: a key the server lacks is passed, and the sweep fails the job each
+    // hour until the key is back or the seller enters the token again.
     expect(await failure(resealIntegrationTokens(platform)), "nothing else left to move").toBe("integration_key_unavailable");
   });
 
@@ -173,23 +177,57 @@ describe("T-133 integration-token ring (SEC-22, D-63)", () => {
     expect((await tokenOf(refused.storeId)).startsWith("v2.testint."), "the refused write left the row as it was").toBe(true);
   });
 
-  it("a key the server lacks fails the sweep instead of skipping every token under it: an unknown ring key id, or a v1 token with INTEGRATION_TOKEN_KEY unset", async () => {
+  it("a key the server lacks fails the sweep after the tokens under other keys moved: an unknown ring key id, or a v1 token with INTEGRATION_TOKEN_KEY unset", async () => {
     const legacy = newKey();
     vi.stubEnv("INTEGRATION_TOKEN_KEY", legacy);
-    const [gone, old] = [await makeStore("t133-gone"), await makeStore("t133-old")];
-    for (const s of [gone, old]) await saveDestination(s.owner, "meta", { pixelId: "123456789012345", token: `EAAB-T133-${s.storeId}`, enabled: true });
+    const [gone, old, cur] = [await makeStore("t133-gone"), await makeStore("t133-old"), await makeStore("t133-cur")];
+    for (const s of [gone, old, cur]) await saveDestination(s.owner, "meta", { pixelId: "123456789012345", token: `EAAB-T133-${s.storeId}`, enabled: true });
     const valid = await tokenOf(gone.storeId);
     await setToken(gone.storeId, valid.replace("v2.testint.", "v2.gone."));
     await setToken(old.storeId, legacyToken(`EAAB-T133-${old.storeId}`, old.storeId, "meta", legacy));
     vi.stubEnv("KEYRING_INTEGRATION_TOKENS", `k2:${newKey()},${RING}`);
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     expect(await failure(resealIntegrationTokens(platform)), "a ring key id the server lacks").toBe("integration_key_unavailable");
+    expect([await tokenOf(old.storeId), await tokenOf(cur.storeId)].map((t) => t.slice(0, 6)), "the tokens after it moved").toEqual(["v2.k2.", "v2.k2."]);
+    expect((await tokenOf(gone.storeId)).startsWith("v2.gone."), "the token under the missing key is left as it is").toBe(true);
     await setToken(gone.storeId, valid);
+    await setToken(old.storeId, legacyToken(`EAAB-T133-${old.storeId}`, old.storeId, "meta", legacy));
     vi.stubEnv("INTEGRATION_TOKEN_KEY", "");
     expect(await failure(resealIntegrationTokens(platform)), "a v1 token with the legacy key unset").toBe("no_token_key");
-    expect(skipLines(log), "neither is logged as one row's skip").toEqual([]);
-    expect((await tokenOf(gone.storeId)).startsWith("v2.k2."), "the rows before the failure moved").toBe(true);
+    expect((await tokenOf(gone.storeId)).startsWith("v2.k2."), "the token before it moved").toBe(true);
     expect((await tokenOf(old.storeId)).startsWith("v1."), "the v1 token is left for the legacy key").toBe(true);
+    expect(skipLines(log).map((l) => [l.storeId, l.code]), "each passed row is logged with its store and the key it lacks").toEqual([[gone.storeId, "integration_key_unavailable"], [old.storeId, "no_token_key"]]);
+  });
+
+  it("a re-seal failure on a row is the row's own (skipped), a key the server lacks (passed, then the job fails) or the job's (fails at once)", () => {
+    const pgErr = (sqlstate: string) => Object.assign(new Error("Failed query"), { cause: Object.assign(new Error("driver"), { code: sqlstate }) });
+    const table: [unknown, string][] = [
+      [pgErr("22P02"), "skip 22P02"], [pgErr("23514"), "skip 23514"], [pgErr("40001"), "skip 40001"], [pgErr("40P01"), "skip 40P01"], [pgErr("P0001"), "skip P0001"],
+      [Object.assign(new Error("at commit"), { code: "23505" }), "skip 23505"],
+      [new Error("token_unreadable"), "skip token_unreadable"], [new Error("shipping_envelope_invalid"), "skip shipping_envelope_invalid"], [new DomainError("payment_envelope_invalid", "x"), "skip payment_envelope_invalid"],
+      [new Error("shipping_key_unavailable"), "key shipping_key_unavailable"], [new Error("payment_key_unavailable"), "key payment_key_unavailable"],
+      [new Error("integration_key_unavailable"), "key integration_key_unavailable"], [new DomainError("no_token_key", "x"), "key no_token_key"], [new DomainError("bad_token_key", "x"), "key bad_token_key"],
+      [pgErr("42501"), "fail"], [pgErr("25006"), "fail"], [pgErr("08006"), "fail"], [pgErr("57P01"), "fail"], [pgErr("53300"), "fail"],
+      [Object.assign(new Error("write EPIPE"), { code: "EPIPE" }), "fail"], [Object.assign(new Error("connect"), { code: "ECONNREFUSED" }), "fail"], [new TypeError("undefined is not a function"), "fail"],
+    ];
+    const kind = (err: unknown) => {
+      const own = resealRowFailure(err);
+      if (own) return `skip ${own}`;
+      const key = resealKeyMissing(err);
+      return key ? `key ${key}` : "fail";
+    };
+    expect(table.map(([err]) => kind(err))).toEqual(table.map(([, want]) => want));
+  });
+
+  it("the buyer fingerprint ring and the resume-link ring refuse a key of the integration ring", () => {
+    const shared = newKey();
+    vi.stubEnv("KEYRING_INTEGRATION_TOKENS", `t133int:${shared}`);
+    vi.stubEnv("KEYRING_BUYER_FINGERPRINT", `t133buy:${newKey()}`);
+    expect(code(() => buyerFingerprintKeyring()), "a key of its own").toBe("ok");
+    expect(code(() => resumeKeyring({ ...process.env, [RESUME_KEYRING_ENV]: `t133res:${newKey()}` })), "a key of its own").toBe("ok");
+    expect(code(() => resumeKeyring({ ...process.env, [RESUME_KEYRING_ENV]: `t133res:${shared}` }))).toBe("resume_key_unavailable");
+    vi.stubEnv("KEYRING_BUYER_FINGERPRINT", `t133buy:${shared}`);
+    expect(code(() => buyerFingerprintKeyring())).toBe("Error: buyer_key_purpose_reused");
   });
 
   it("JOB-40 runs hourly in the worker: the kind is allowed, registered and scheduled", async () => {
@@ -334,17 +372,34 @@ describe("T-133 shipping ring rotation keeps what names the key (SEC-22, D-63)",
     expect([acct.keyId, sync.webhookKeyId]).toEqual(["t133", "t133"]);
   });
 
-  it("an account or a Webhook Secret under a key the ring lacks fails the sweep instead of being skipped", async () => {
-    const s = await seller("t133-gone-ship");
-    await s.connect(KEY);
-    await s.setSecret(SECRET);
-    await platform.update(storeShippingAccount).set({ keyId: "gone" }).where(own(s.storeId));
-    await platform.update(storeShippingSync).set({ webhookKeyId: "gone" }).where(eq(storeShippingSync.storeId, s.storeId));
+  it("an account, a Webhook Secret or a payment key under a key the ring lacks fails its sweep after the others moved; JOB-23 still runs its second sweep", async () => {
+    const stores = [await seller("t133-gone-ship"), await seller("t133-next-ship")];
+    for (const [i, s] of stores.entries()) {
+      await s.connect(`${KEY}-${i}`);
+      await s.setSecret(`${SECRET}-${i}`);
+      await saveProviderKey(s.me, { provider: "autolaris", environment: "sandbox", apiKey: `CANARY-T133-pay-${i}-0123456789abcdef`, proofId: await issueSellerStepUp(s.me, { action: "integrations.provider_key", subjectId: "autolaris" }) });
+    }
+    await drain(); // what the saves queued runs under the configured rings
+    const [gone, next] = stores.map((s) => s.storeId) as [number, number];
+    await platform.update(storeShippingAccount).set({ keyId: "gone" }).where(own(gone));
+    await platform.update(storeShippingSync).set({ webhookKeyId: "gone" }).where(eq(storeShippingSync.storeId, gone));
+    await platform.update(storePaymentAccount).set({ keyId: "gone" }).where(eq(storePaymentAccount.storeId, gone));
     vi.stubEnv("KEYRING_SHIPPING_CREDENTIALS", `t133:${newKey()},${SHIP_RING}`);
+    vi.stubEnv("KEYRING_PAYMENT_CREDENTIALS", `t133p:${newKey()},${process.env.KEYRING_PAYMENT_CREDENTIALS}`);
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    expect(await failure(resealShippingCredentials(platform))).toBe("shipping_key_unavailable");
-    expect(await failure(resealWebhookSecrets(platform))).toBe("shipping_key_unavailable");
-    expect(skipLines(log)).toEqual([]);
+    // JOB-23 in the worker: the account sweep fails on the first store, the Webhook Secret sweep still runs, then the job fails and is retried.
+    await enqueuePlatform(platform, { kind: "shipping.credentials.reseal", key: `t133-${ts++}` });
+    const ran = (await runOnce(platform, { workerId: "T133" })).filter((j) => j.kind === "shipping.credentials.reseal");
+    expect(ran.map((j) => [j.status, j.error]), "JOB-23 failed with the missing key and waits for its retry").toEqual([["pending", "Error: shipping_key_unavailable"]]);
+    const { acct, sync } = await row(next);
+    expect([acct.keyId, sync.webhookKeyId], "the other store's key and Webhook Secret moved").toEqual(["t133", "t133"]);
+    expect(skipLines(log).map((l) => [l.event, l.storeId, l.code]), "the rows under the missing key, logged by store and code").toEqual([
+      ["shipping.credentials.reseal_skipped", gone, "shipping_key_unavailable"],
+      ["shipping.webhook_secret.reseal_skipped", gone, "shipping_key_unavailable"],
+    ]);
+    expect(await failure(resealPaymentCredentials(platform)), "JOB-25 the same way").toBe("payment_key_unavailable");
+    const pay = await platform.select({ storeId: storePaymentAccount.storeId, keyId: storePaymentAccount.keyId }).from(storePaymentAccount).where(inArray(storePaymentAccount.storeId, [gone, next]));
+    expect(Object.fromEntries(pay.map((r) => [r.storeId, r.keyId])), "the other store's payment key moved").toEqual({ [gone]: "gone", [next]: "t133p" });
   });
 
   describe("a seller write that names the key waits for a re-seal holding the account (LOW-3)", () => {

@@ -38,12 +38,14 @@ export const integrationKeyring = (env: NodeJS.ProcessEnv = process.env) => cred
 
 /** The codes of a value that does not open under the key it names: one row's failure. A key the server lacks is not (`*_key_unavailable`). */
 const UNREADABLE = new Set(["token_unreadable", "shipping_envelope_invalid", "payment_envelope_invalid"]);
+/** The codes of a key the server lacks for a row: removed too early, or `INTEGRATION_TOKEN_KEY` unset or malformed while a `v1` token remains. */
+const KEY_MISSING = new Set(["shipping_key_unavailable", "payment_key_unavailable", "integration_key_unavailable", "no_token_key", "bad_token_key"]);
 /**
  * Why a re-seal sweep may skip a row, or null when the failure is not the row's own. A row's own failure is a value that does not open under
  * the key it names (its code above) or a database refusal of this row's write: SQLSTATE class 22 (data), 23 (integrity), 40 (rollback:
- * deadlock, serialization) or P0 (a trigger's raise). Anything else would fail every row the same way, so it fails the job, which the job
- * system retries: a key the server lacks (removed too early, or `INTEGRATION_TOKEN_KEY` unset while a `v1` token remains), a lost
- * connection, a missing grant, a read-only database, exhausted resources, a programming error.
+ * deadlock, serialization) or P0 (a trigger's raise). A key the server lacks is `resealKeyMissing`. Anything else would fail every row the
+ * same way, so it fails the job at once, which the job system retries: a lost connection, a missing grant, a read-only database, exhausted
+ * resources, a programming error.
  */
 export function resealRowFailure(err: unknown): string | null {
   const e = err as { code?: unknown; message?: unknown; cause?: { code?: unknown } } | null;
@@ -51,13 +53,20 @@ export function resealRowFailure(err: unknown): string | null {
   if (sqlstate) return /^(22|23|40|P0)/.test(sqlstate) ? sqlstate : null;
   return [e?.code, e?.message].find((c): c is string => typeof c === "string" && UNREADABLE.has(c)) ?? null;
 }
+/** The key a row names that the server lacks, or null. The sweep passes the row, so the rows under other keys still move, then fails the job. */
+export function resealKeyMissing(err: unknown): string | null {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  return [e?.code, e?.message].find((c): c is string => typeof c === "string" && KEY_MISSING.has(c)) ?? null;
+}
 
 /**
  * The shape of every re-seal sweep (JOB-23, JOB-25, JOB-40; T-133). One row per committed transaction, taken after a cursor with `SKIP LOCKED`,
  * so each row is tried at most once per run and a row another transaction holds waits for the next run. A row's own failure
  * (`resealRowFailure`) is logged with its code (the event, the store and the code, never a message or a value) and skipped, and the sweep
- * goes on past it. The failure is caught outside the transaction: postgres.js rejects a transaction with any query error raised in it, even
- * one the code caught. `limit` counts moved rows only, so rows that never open cannot hold the others back.
+ * goes on past it. A key the server lacks (`resealKeyMissing`) is logged and passed the same way, and the sweep then fails with it: one row
+ * under a removed key holds back no other row, and the job still fails until the key is back. The failure is caught outside the
+ * transaction: postgres.js rejects a transaction with any query error raised in it, even one the code caught. `limit` counts moved rows
+ * only, so rows that never open cannot hold the others back.
  */
 export async function resealSweep<R extends { id: number; storeId: number }>(
   db: Db,
@@ -67,6 +76,7 @@ export async function resealSweep<R extends { id: number; storeId: number }>(
   limit = 100,
 ): Promise<{ changed: number; failed: number }> {
   let changed = 0, failed = 0, after = 0;
+  let keyMissing: unknown = null;
   while (changed < limit) {
     const cur: { row?: R } = {};
     try {
@@ -79,13 +89,16 @@ export async function resealSweep<R extends { id: number; storeId: number }>(
       if (!moved) break;
       changed++;
     } catch (err) {
-      const reason = cur.row ? resealRowFailure(err) : null;
-      if (!reason) throw err; // no row was taken, or the failure is not the row's own: the job fails and is retried
-      console.log(JSON.stringify({ ts: new Date().toISOString(), level: "warn", event, storeId: cur.row!.storeId, code: reason }));
-      failed++;
+      const own = cur.row ? resealRowFailure(err) : null;
+      const missing = cur.row && !own ? resealKeyMissing(err) : null;
+      if (!own && !missing) throw err; // no row was taken, or a failure that is not the row's: the job fails and is retried
+      console.log(JSON.stringify({ ts: new Date().toISOString(), level: "warn", event, storeId: cur.row!.storeId, code: own ?? missing }));
+      if (own) failed++;
+      else keyMissing ??= err; // the rows under other keys still move; the job fails after the sweep
     }
     after = cur.row!.id;
   }
+  if (keyMissing) throw keyMissing;
   return { changed, failed };
 }
 

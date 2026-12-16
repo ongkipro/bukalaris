@@ -2221,7 +2221,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - a shipping rotation keeps the pickup registration, so the store stays ready to ship;
   - a binding to an earlier key, or to another store's account, is not moved;
   - each sweep skips a value that does not open under its key, or whose write the database refuses, and continues past it; only moved rows count toward the limit;
-  - a key the server lacks, or any failure that is not the row's own, fails the job instead of being skipped;
+  - a key the server lacks is passed and fails the job after the other rows moved; any other failure that is not the row's own fails the job at once; JOB-23 runs its Webhook Secret sweep when the account sweep fails;
   - the sweeps run on the platform role narrowed by the T-59 contract;
   - the boot guard requires the ring;
   - each change, broken once, makes a named test fail.
@@ -2234,8 +2234,8 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - JOB-23:
     - `resealShippingCredentials` moves the store's own `store_shipping_sync` webhook and dedicated fingerprints with a re-sealed seller key, where they name that key, and puts back the pickup registration that the guard trigger drops.
     - `resealWebhookSecrets` re-seals the Webhook Secrets.
-    - The job runs both.
-  - `resealSweep` (`shipping/credentials.ts`): the one loop of JOB-23, JOB-25 and JOB-40. It catches a failure outside the row's transaction and counts moved rows toward the limit. `resealRowFailure` decides: a value that does not open under its key (`token_unreadable`, `*_envelope_invalid`) or a database refusal of the row's write (SQLSTATE class 22, 23, 40, P0) is logged with its code and skipped; anything else, a key the server lacks included, fails the job. The token sweep checks the key itself first, because `openToken` answers `token_unreadable` for a missing key too.
+    - The job runs both through `resealShippingKeys` (`shipping/sync.ts`), the second even when the first fails (third review).
+  - `resealSweep` (`shipping/credentials.ts`): the one loop of JOB-23, JOB-25 and JOB-40. It catches a failure outside the row's transaction and counts moved rows toward the limit. `resealRowFailure` decides: a value that does not open under its key (`token_unreadable`, `*_envelope_invalid`) or a database refusal of the row's write (SQLSTATE class 22, 23, 40, P0) is logged with its code and skipped; a key the server lacks (`resealKeyMissing`: `*_key_unavailable`, `no_token_key`, `bad_token_key`) is logged and passed, and the sweep fails the job at its end (third review); anything else fails the job at once. The token sweep checks the key itself first, because `openToken` answers `token_unreadable` for a missing key too.
   - `setWebhookSecret` and `confirmDedicatedAccount` read the account `FOR SHARE` before binding to its fingerprint.
   - `openToken` refuses an IV that is not 12 bytes.
   - Boot guard: requires `KEYRING_INTEGRATION_TOKENS` for web and worker. It checks `INTEGRATION_TOKEN_KEY` only when set, and knows the two `integration_key_*` codes.
@@ -2250,28 +2250,30 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - the SEC-22 status line;
     - STATUS.
 - Tests:
-  - `packages/db/test/t133-key-rotation.test.ts`, 16 tests:
+  - `packages/db/test/t133-key-rotation.test.ts`, 18 tests:
     - ring seal and open, an unlisted id, no ring;
     - a `v1` token with and without the legacy key;
     - no fallback between the `v1` and `v2` keys, and a short IV;
     - the integration ring refuses other purposes' keys and accepts its own legacy key in hex;
-    - the token re-seal moves `v1` and old-key tokens, skips one whose tag was altered and continues; the skip line holds the event, store and code only; with the old ring key then removed, the unreadable token that still names it fails the job;
+    - the token re-seal moves `v1` and old-key tokens, skips one whose tag was altered and continues; the skip line holds the event, store and code only; with the old ring key then removed, the unreadable token that still names it is passed and fails the job;
     - the limit counts moved tokens only, and a write the database refuses (a test trigger, SQLSTATE 23514) is skipped like an unreadable token; the same trigger raising 42501 fails the sweep;
-    - an unknown ring key id fails the sweep with `integration_key_unavailable`, and a `v1` token with `INTEGRATION_TOKEN_KEY` unset with `no_token_key`; neither is logged as a skip;
+    - a token under an unknown ring key id is passed, the tokens after it move, and the sweep then fails with `integration_key_unavailable`; a `v1` token with `INTEGRATION_TOKEN_KEY` unset the same way with `no_token_key`; each passed token is logged with its store and code (third review);
+    - the classification of a re-seal failure: SQLSTATE classes 22, 23, 40 and P0 and the unreadable codes are the row's own; the five key codes are a missing key; 42501, 25006, 08006, 57P01, 53300, a lost connection and a programming error fail the job at once (third review);
+    - the buyer-fingerprint and resume-link rings refuse a key of the integration ring and accept one of their own (third review);
     - JOB-40 through the worker: kind allowed, registered, scheduled hourly;
     - the worker imports every module that registers a schedule;
     - a shipping rotation through JOB-23 in the worker: with the old key removed, the webhook still verifies, the dedicated confirmation still shows, and the store stays ready to ship (pickup kept);
     - a Webhook Secret and a confirmation given for an earlier key stay unbound;
     - two stores on one key, both confirmed, one store's account skipped: each secret and each confirmation still names its own store's account;
     - the shipping sweeps skip an account and a Webhook Secret they cannot open;
-    - an account and a Webhook Secret under a key the ring lacks fail both shipping sweeps with `shipping_key_unavailable`;
+    - an account, a Webhook Secret and an AutoLaris key under a key the ring lacks, on the first of two stores: JOB-23 in the worker moves the second store's key and Webhook Secret, runs its Webhook Secret sweep after the account sweep failed, and fails with `shipping_key_unavailable` for a retry; JOB-25 moves the second store's key and fails with `payment_key_unavailable` (third review);
     - `setWebhookSecret` waits for a re-seal holding the account and binds to the moved fingerprint;
     - `confirmDedicatedAccount` in the same race is refused as a conflict;
     - both lock tests release the holding transaction in `finally`, so a failed write cannot leave a lock behind.
   - `packages/db/test/rls-contract.test.ts`: the four sweeps on the platform role narrowed by `t59-contract.sql`, with the pickup and the binding kept.
   - Changed:
     - `signals.test.ts`: `v2` envelopes, and the same key id with another key;
-    - `sec22-boot-secrets.test.ts`: the required lists, the integration validator code, and another ring that repeats the legacy key;
+    - `sec22-boot-secrets.test.ts`: the required lists, the integration validator code, and another ring that repeats the legacy key, written in hex or in base64 (third review);
     - `t48-accounts.test.ts`: the sweep result shape.
 - Mutations (31; each broke one invariant once, a named test failed, and every file compared equal to its copy afterwards):
   - Bindings in `resealShippingCredentials`:
@@ -2316,3 +2318,27 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - Low: the evidence was not recorded yet (above).
     - Low: claims without a test: the payment sweep's `payment_key_unavailable`, the JOB-23 sweep order, the classification of SQLSTATE classes 22, 40, P0 and of 25006 or a lost connection, the buyer and resume rings refusing an integration key, a base64 legacy key in the boot guard's reuse exception.
     - The fixes follow in the next section ("Third review fixes").
+- Third review fixes (2026-12-16):
+  - Medium: `resealSweep` passes a row whose key the server lacks (`resealKeyMissing`), logs it with its code, moves the rows after it and fails the job at its end. JOB-23 runs through `resealShippingKeys` (`shipping/sync.ts`), which runs the Webhook Secret sweep even when the account sweep fails.
+  - Low, wrong key bytes: recorded in D-63. DEPLOY-COOLIFY and the RUNBOOK say to compare the key with the offline backup when many values under one key id are skipped in one run, before any seller is asked to enter a value again.
+  - Low, the same key saved again during a rotation: recorded in D-63; follow-up T-134.
+  - Low, untested claims: the tests marked "third review" above. The JOB-23 sweep order is the worker test.
+  - Mutations (seven; each broke one invariant once, a named test failed, and every file compared equal to its copy afterwards):
+    - a missing key fails the sweep at once (KEYSTOP): "a key the server lacks fails the sweep after the tokens under other keys moved…" (the tokens after it stayed `v1` and `v2.testint`) and the shipping and payment test (the other store's key and Webhook Secret stayed on the old key);
+    - the sweep succeeds after passing a missing key (KEYQUIET): the token test, "the re-seal moves legacy and old-key tokens…" and the shipping test (JOB-23 `done` instead of a retry);
+    - JOB-23 stops after a failed account sweep (HANDLERSTOP): the shipping test (the other store's Webhook Secret stayed on the old key);
+    - SQLSTATE classes 40 and P0 not the row's own (CLASS): the classification test;
+    - `payment_key_unavailable` not a missing key (PAYKEY): the classification test and the shipping and payment test (the other store's AutoLaris key stayed on the old key);
+    - the buyer-fingerprint or the resume-link ring not checking the integration ring (BUYERREUSE, RESUMEREUSE): "the buyer fingerprint ring and the resume-link ring refuse a key of the integration ring".
+  - Runs: `pnpm typecheck` and `pnpm lint` exit 0; `heavy-run --lock bukalaris-vitest`, the 20 target files 386/386 (382 s); the full suite, the migration proof, the build, e2e and `pnpm verify:docker` on the batch branch.
+
+### T-134 — Saving the same Mengantar key during a ring rotation keeps what names it (SEC-22, follow-up of T-133)
+- Status: Open (2026-12-16; from the third review of T-133, low).
+- Primary requirement: SEC-22; D-63 "Ceiling".
+- Risk Level: R3 (sealed credentials, provider bindings).
+- Finding: `saveProviderKey` decides `sameAccount` by comparing the stored fingerprint with one taken under the first ring key. Between a key promotion and the JOB-23 run that moves a seller's key, the stored fingerprint is keyed by the old ring key. Saving the same key again then looks like a new account: the pickup registration is dropped, the dedicated-account confirmation is asked again, and the Webhook Secret stops verifying until the seller sets it again.
+- Done when:
+  - saving the same key for the same environment while its envelope is under an older ring key keeps the pickup registration, the dedicated-account confirmation and the Webhook Secret binding, and moves the fingerprint with the bindings that name it, as JOB-23 does;
+  - a different key still resets them;
+  - a test covers both inside a rotation window, and the change broken once makes it fail.
+- Approach (proposed): decide sameness on the key itself (open the stored envelope and compare in constant time), and move the bindings in the same transaction as `resealShippingCredentials` does.

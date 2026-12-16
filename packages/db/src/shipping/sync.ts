@@ -9,6 +9,7 @@ import { hit, type LimitRule } from "../platform/rate-limit.ts";
 import { DomainError, requireCap, requireRead, type SellerScope } from "../platform/scoped.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 import { auditLog, membership, order, shipment, user } from "../schema.ts";
+import { resealShippingCredentials } from "./accounts.ts";
 import { keyFingerprint, resealSweep, sealCredential, shippingKeyring, unsealCredential } from "./credentials.ts";
 import { SHIPMENT_TRACK, TERMINAL } from "./fulfillment.ts";
 import { storeShippingAccount, type ProviderEnvironment } from "./schema-accounts.ts";
@@ -262,6 +263,17 @@ export async function resealWebhookSecrets(db: Db, limit = 100): Promise<{ chang
     },
     limit,
   );
+}
+
+/**
+ * JOB-23 (T-133): the account keys first (their Webhook Secret and dedicated bindings move with them), then the Webhook Secret envelopes. The
+ * second sweep runs even when the first fails, so an account stuck on a removed key holds back no Webhook Secret. The job then fails with
+ * the first sweep's error, or with the second's when that one fails too.
+ */
+export async function resealShippingKeys(db: Db): Promise<void> {
+  const accounts = await resealShippingCredentials(db).then(() => null, (err: unknown) => ({ err }));
+  await resealWebhookSecrets(db);
+  if (accounts) throw accounts.err;
 }
 
 /**

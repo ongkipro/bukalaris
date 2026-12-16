@@ -248,10 +248,14 @@ with `INTEGRATION_TOKEN_KEY` while it is set. Rotation:
    - `integration.tokens.reseal` / JOB-40: the Meta/TikTok tokens, `v1` ones included.
    A value that does not open under its key, or whose write the database refuses, is
    skipped and logged as `*.reseal_skipped` with its code; the sweep goes on past it
-   and tries it again on the next run. A key the ring lacks fails the job instead
-   (`shipping_key_unavailable`, `payment_key_unavailable`,
-   `integration_key_unavailable`, or `no_token_key` for a `v1` token): put the key
-   back from the offline backup, or have the seller enter the value again.
+   and tries it again on the next run. A key the ring lacks is logged the same way
+   with its code (`shipping_key_unavailable`, `payment_key_unavailable`,
+   `integration_key_unavailable`, or `no_token_key` for a `v1` token), the sweep goes
+   on past it, and the job then fails: put the key back from the offline backup, or
+   have the seller enter the value again. Many values skipped as unreadable under one
+   key id in one run point to wrong key bytes under that id (a typo, the wrong
+   backup), not to the sellers' values: compare the key with the offline backup
+   before asking any seller to enter a value again.
 4. Verify that no envelope carries the old id: `key_id` in `store_shipping_account`
    and `store_payment_account`, `webhook_key_id` in `store_shipping_sync`, and for the
    tokens `split_part(token_ciphertext, '.', 1) = 'v1'` or

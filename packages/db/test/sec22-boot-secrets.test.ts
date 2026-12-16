@@ -94,11 +94,13 @@ describe("SEC-22 production boot guard (T-131)", () => {
     }
     // The documented migration is one purpose: the integration ring may repeat the single key it replaces (T-133, D-63).
     const token = keyBytes();
-    stub({ ...complete(), INTEGRATION_TOKEN_KEY: token.toString("hex"), KEYRING_INTEGRATION_TOKENS: ring(token) });
-    expect(problems("web")).toBe("");
-    // That exception is the integration ring's own: another ring that repeats the legacy key is refused.
-    stub({ ...complete(), INTEGRATION_TOKEN_KEY: token.toString("hex"), KEYRING_PAYMENT_CREDENTIALS: ring(token) });
-    expect(problems("web")).toContain("KEYRING_PAYMENT_CREDENTIALS and INTEGRATION_TOKEN_KEY hold the same secret");
+    for (const spelled of [token.toString("hex"), token.toString("base64")]) {
+      stub({ ...complete(), INTEGRATION_TOKEN_KEY: spelled, KEYRING_INTEGRATION_TOKENS: ring(token) });
+      expect(problems("web"), spelled).toBe("");
+      // That exception is the integration ring's own: another ring that repeats the legacy key is refused.
+      stub({ ...complete(), INTEGRATION_TOKEN_KEY: spelled, KEYRING_PAYMENT_CREDENTIALS: ring(token) });
+      expect(problems("web"), spelled).toContain("KEYRING_PAYMENT_CREDENTIALS and INTEGRATION_TOKEN_KEY hold the same secret");
+    }
   });
 
   it("checks every set secret with the validator its feature uses, and reports the validator's fixed code", () => {

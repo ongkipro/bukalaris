@@ -72,7 +72,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - a step-up code checked by a server action never completes a pending enrolment.
     - **T-131** (PR #77, D-61, SEC-22): a production worker exits, and a production web server answers every request with 500, when a required secret is missing, or a set secret is short, malformed, shared with another purpose or, outside the loopback harness, a placeholder; the account-search fingerprint no longer falls back to `BETTER_AUTH_SECRET`.
     - **T-132** (PR #78, D-62, PRIV-1): rate-limit keys hold no client address. The `:ip:` dimension, the sign-in limiter and affiliate sign-up store keyed fingerprints under `KEYRING_BUYER_FINGERPRINT`.
-    - **T-133** (PR #78, D-63, SEC-22): Meta and TikTok server tokens are sealed under the `KEYRING_INTEGRATION_TOKENS` ring, with the key id in the envelope. The hourly re-seal jobs move tokens, Mengantar keys and Webhook Secrets to the first ring key, so a rotation never strands a stored value. A shipping re-seal keeps each store's Webhook Secret, dedicated-account confirmation and pickup registration; a value that does not open is skipped and retried hourly.
+    - **T-133** (PR #78, D-63, SEC-22): Meta and TikTok server tokens are sealed under the `KEYRING_INTEGRATION_TOKENS` ring, with the key id in the envelope. The hourly re-seal jobs move tokens, Mengantar keys and Webhook Secrets to the first ring key, so a rotation never strands a stored value. A shipping re-seal keeps each store's Webhook Secret, dedicated-account confirmation and pickup registration; a value that does not open is skipped and retried hourly, and a key the server lacks fails the job without holding back the other rows.
     - **T-63 follow-up** (PR #78): the SA-18 risk queue raises a past-due or suspended subscription and shipments whose order's own shipping account is no longer active, on orders whose money the platform holds (D-27). The payout age and the affiliate fraud indicator stay listed as unavailable until the owner sets their thresholds (OPEN).
     - **T-52 follow-up** (PR #78, D-64, docs audit G5): the order transaction share-locks the cart's products before its stock updates. An archive between the attribution plan and its record no longer fails the order; the deadlock review is in D-64.
 
@@ -81,6 +81,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - SA-11/SA-24 affiliate account governance (T-72).
       - The CSP origin `analytics-ipv6.tiktokw.us`.
+      - T-134: saving the same Mengantar key while a key-ring rotation is under way unbinds the Webhook Secret (D-63).
       - Docs-only remainders:
         - the T-86 owner part: the ADR-0001..0003 disposition (the rest merged in #69);
         - the ARCH-5 Planned rows;
