@@ -45,11 +45,11 @@ describe("auth rate limits on the shared counter (T-83)", () => {
     expect((await seller.consume("198.51.100.1|/request-password-reset", RESET)).allowed, "reset bound 3").toBe(false);
   });
 
-  it("stores no raw client address: keys are surface-scoped digests", async () => {
+  it("stores no raw client address: keys are surface-scoped keyed fingerprints (T-132)", async () => {
     await authRateLimitStorage(() => db, "buyer").consume("192.0.2.55|/sign-in/email", SIGN_IN);
     const stored = await rows();
     expect(stored.length).toBe(1);
-    expect(/^auth:buyer:[0-9a-f]{64}$/.test(stored[0]!.key)).toBe(true);
+    expect(/^auth:buyer:[A-Za-z0-9_-]+\.[0-9a-f]{64}$/.test(stored[0]!.key)).toBe(true);
     expect(stored.some((r) => r.key.includes("192.0.2.55"))).toBe(false);
   });
 

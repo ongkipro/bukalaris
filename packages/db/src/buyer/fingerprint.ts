@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 // Keyed fingerprints of buyer contacts (T-57, SEC-22, 16-OBSERVABILITY "Shared limiter"): a rate-limit key, a log line or an audit
-// reference may name a phone number or an e-mail address only through an HMAC under a key that lives outside the database, never
-// as the value itself. One key ring for one purpose: `KEYRING_BUYER_FINGERPRINT` = `<key_id>:<base64 of 32 bytes>[,<key_id>:<base64>...]`,
+// reference may name a phone number, an e-mail address or a client address (T-132) only through an HMAC under a key that lives outside
+// the database, never as the value itself. One key ring for one purpose: `KEYRING_BUYER_FINGERPRINT` = `<key_id>:<base64 of 32 bytes>[,<key_id>:<base64>...]`,
 // the first entry is current (it fingerprints new values), every entry is listed for lookups across a rotation. A key that equals one of
 // the tax-identity keys or the integration token key is refused, so one leaked secret never opens a second purpose. An absent or
 // malformed ring fails closed (`buyer_key_unavailable`); there is no fallback to another secret and no unkeyed hash.
@@ -16,7 +16,8 @@ export interface BuyerFingerprintKey {
 }
 
 /** Purposes are part of the HMAC input, so a fingerprint made for one purpose can never be replayed as another (T-58 adds the OTP ones). */
-export type FingerprintPurpose = "rate.order_phone" | "rate.voucher_phone" | "promotion.buyer_usage";
+export type FingerprintPurpose = "rate.order_phone" | "rate.voucher_phone" | "promotion.buyer_usage" | "rate.client_ip" | "rate.auth_client" | "rate.aff_signup_email";
+export type FingerprintKind = "phone" | "email" | "ip";
 
 function parseKey(entry: string, code: string): BuyerFingerprintKey {
   const split = entry.indexOf(":");
@@ -50,12 +51,12 @@ export function buyerFingerprintKeyring(): BuyerFingerprintKey[] {
   return ring;
 }
 
-const hmac = (key: BuyerFingerprintKey, purpose: FingerprintPurpose, kind: "phone" | "email", canonical: string) =>
+const hmac = (key: BuyerFingerprintKey, purpose: FingerprintPurpose, kind: FingerprintKind, canonical: string) =>
   `${key.keyId}.${createHmac("sha256", key.key).update(`buyer.${purpose}\0${kind}\0${canonical}`).digest("hex")}`;
 
 /** `<key_id>.<hex>` of a canonical contact under the current key. */
-export const buyerFingerprint = (purpose: FingerprintPurpose, kind: "phone" | "email", canonical: string): string => hmac(buyerFingerprintKeyring()[0]!, purpose, kind, canonical);
+export const buyerFingerprint = (purpose: FingerprintPurpose, kind: FingerprintKind, canonical: string): string => hmac(buyerFingerprintKeyring()[0]!, purpose, kind, canonical);
 
 /** The fingerprint under every key of the ring, newest first: what a lookup must try while a rotation is in progress. */
-export const buyerFingerprintsAllKeys = (purpose: FingerprintPurpose, kind: "phone" | "email", canonical: string): string[] =>
+export const buyerFingerprintsAllKeys = (purpose: FingerprintPurpose, kind: FingerprintKind, canonical: string): string[] =>
   buyerFingerprintKeyring().map((key) => hmac(key, purpose, kind, canonical));

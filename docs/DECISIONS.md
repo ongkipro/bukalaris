@@ -423,6 +423,8 @@ Accepted ceilings: a fixed window allows up to twice the limit across a window b
 
 Revisit when: T-90 sets per-bucket failure behaviour; identity-candidate or account dimensions of RL-LOGIN are activated; the hosting topology changes the trusted client-IP header.
 
+Amended by D-62 (2026-12-16, T-132): the key is now `auth:<surface>:<key id>.<hmac>`, a keyed fingerprint under `KEYRING_BUYER_FINGERPRINT` (purpose `rate.auth_client`). An unkeyed SHA-256 of an IPv4 address and a known path can be reversed by enumerating the addresses.
+
 ## D-27 — Sellers connect their own Mengantar and AutoLaris accounts; Bukalaris holds no seller money (2026-11-14, ADR-0013)
 
 Supersedes: D-15 and D-14 for stores on seller-owned accounts; the "platform-managed providers" decision of ADR-0006 and the Partner-provisioning decisions of ADR-0007.
@@ -999,3 +1001,41 @@ Ceiling:
 - Rotation and the `integration_tokens` key ring remain open (SEC-22).
 
 Revisit when: the `integration_tokens` ring lands, a new secret is introduced (add it to the lists in `boot-secrets.ts`), an optional feature becomes a core path, or T-15 wires custom-domain routing (`customDomainStore`), which serves hosts outside the roots.
+
+## D-62 — Rate-limit keys hold no client address: keyed fingerprints for the `:ip:` dimension, the sign-in limiter and affiliate sign-up (2026-12-16, PRIV-1, T-132, engineering decision)
+
+Decision:
+- `hit`, `peekHits` and `refundHit` (`packages/db/src/platform/rate-limit.ts`) store each key through `storedKey`.
+  - Callers still pass `<scope>:ip:<address>`. The table holds `<scope>:ip:<key id>.<hmac>`. An `ip:` dimension at the start of a key counts too.
+  - The HMAC is `buyerFingerprint("rate.client_ip", "ip", <scope> NUL <address>)`: the current key of `KEYRING_BUYER_FINGERPRINT`, with the purpose and the kind in the HMAC input (T-57).
+  - The scope is part of the input, so one client gets unrelated fingerprints in different limiters and stores. A reader of the table cannot link them.
+  - Every limiter that counts per address already used the `:ip:` dimension, except the Storefront API bad-token key. That key is now `sfapi:badtoken:ip:<address>`.
+- The sign-in limiter (`authRateLimitStorage`, D-26) stores `auth:<surface>:<key id>.<hmac>` of Better Auth's `<ip>|<path>`, purpose `rate.auth_client`. It no longer stores an unkeyed SHA-256.
+- Affiliate sign-up keys its e-mail dimension with `buyerFingerprint("rate.aff_signup_email", "email", …)`, and its address through `storedKey`. The unkeyed SHA-256 prefix is gone.
+- The ring is the buyer-fingerprint ring for two reasons:
+  - T-57 already keys the phone dimensions of the same counters with it.
+  - The web server requires it at start (D-61).
+  A purpose label separates each use, and no new secret is added.
+
+Why:
+- PRIV-1 and 16-OBSERVABILITY "Shared limiter" say that a key never holds a raw phone number, e-mail address or IP.
+- An unkeyed SHA-256 of an IPv4 address, with or without a known path, can be reversed by enumerating the 2^32 addresses. A keyed HMAC cannot be reversed without the key, which lives outside the database.
+
+Ceiling:
+- A key rotation starts new counters. The stored key carries the key id, so fingerprints under the new key miss the old windows. A window lasts at most a day and older rows are swept, so a rotation can reset the budgets once. Accepted.
+- Rows written before T-132 keep the raw address until the daily sweep removes them. Nothing is deployed, so no deployed data holds them.
+- The rule depends on a convention: an address goes only in the `:ip:` dimension. A future limiter that puts an address elsewhere in its key would store it raw. The module comment states the rule; no code enforces it.
+- Without `KEYRING_BUYER_FINGERPRINT`, a `hit` on an `:ip:` key throws `buyer_key_unavailable`.
+  - In production the web server serves nothing without the ring (D-61).
+  - Outside production, Next fills `x-forwarded-for` from the socket. So every path that counts per address needs the ring: referral clicks, digital-grant pages, cart actions, signals, the Storefront API and affiliate apply. Before T-132 only checkout and vouchers needed it.
+  - Without the ring those paths answer 500. The doc-16 policy says browsing and checkout reads fail open. That matches how a counter-store failure behaves today: per-bucket failure behaviour is T-90.
+  - The vitest and e2e configurations set the ring. A development `.env` must set it too; `.env.example` was not read here.
+- `storedKey` is not idempotent. Callers pass the key as they build it, never a key read back from the table.
+- `refundStepUpAttempt` (`ledger/stepup.ts`, called only by a test) still refunds with its own SQL. Its `stepup:*` keys hold no address.
+- Addresses are not canonicalized. This predates T-132:
+  - an upper-case and a lower-case IPv6 address count separately;
+  - so do an IPv4-mapped IPv6 address and its IPv4 form, and an address with a port;
+  - an IPv6 client can rotate within its /64.
+  `storedKey` is now the one place where they could be normalized.
+
+Revisit when: a limiter needs an address outside the `:ip:` dimension, or the buyer-fingerprint ring is split by purpose.

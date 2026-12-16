@@ -71,6 +71,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - enrolment ends the user's other sessions on the server;
       - a step-up code checked by a server action never completes a pending enrolment.
     - **T-131** (PR #77, D-61, SEC-22): a production worker exits, and a production web server answers every request with 500, when a required secret is missing, or a set secret is short, malformed, shared with another purpose or, outside the loopback harness, a placeholder; the account-search fingerprint no longer falls back to `BETTER_AUTH_SECRET`.
+    - **T-132** (PR #78, D-62, PRIV-1): rate-limit keys hold no client address. The `:ip:` dimension, the sign-in limiter and affiliate sign-up store keyed fingerprints under `KEYRING_BUYER_FINGERPRINT`.
 
     This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
 11. **Next verified action:**
@@ -84,7 +85,6 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
         - the T-87 portfolio disposition.
     - **Partial.**
       - The `integration_tokens` key ring and re-seal job (SEC-22).
-      - `rate_limit.key` stores the raw IP.
       - Business-path log events.
       - Buyer e-mails omit the COD fee and the recorded refund.
     - **UI.** The owner asked for a visual pass on admin and public surfaces. Slices 1 (admin) and 2 (identity pages and the platform home) are merged and approved by the owner. Slice 3 is the storefront, checkout and `/o/` buyer pages: white-label, so the seller's identity leads (UI-1), with a pixel comparison against the current storefront.

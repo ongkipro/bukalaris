@@ -6,6 +6,7 @@ import { normalizePhone } from "../buyer/normalize.ts";
 import { pgCode, requireNonStaffTarget, requirePlatformCap } from "../ops/capabilities.ts";
 import type { Mailer } from "../platform/accounts.ts";
 import { hit } from "../platform/rate-limit.ts";
+import { buyerFingerprint } from "../buyer/fingerprint.ts";
 import { account, auditLog, user, verification } from "../schema.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { withAffiliate } from "../platform/tenant.ts";
@@ -188,7 +189,6 @@ export async function affiliateContext(exec: Executor, userId: string): Promise<
 
 const VERIFY_TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
-const fingerprint = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 32);
 const verifyIdentifier = (token: string) => `affiliate-verify:${hashToken(token)}`;
 
 const signupInput = z.strictObject({
@@ -224,11 +224,11 @@ export async function startAffiliateSignup(
   const phone = normalizePhone(input.phone);
   if (!phone) throw new DomainError("bad_phone", "Isi nomor HP/WhatsApp Indonesia yang valid.");
 
-  const ipBudget = await hit(appExec, `aff-signup:ip:${fingerprint(input.clientIp)}`, RL_AFF_SIGNUP.ip);
+  const ipBudget = await hit(appExec, `aff-signup:ip:${input.clientIp}`, RL_AFF_SIGNUP.ip); // stored as a keyed fingerprint (T-132)
   if (ipBudget.count > RL_AFF_SIGNUP.ip.limit) {
     throw new DomainError("rate_limited", "Terlalu banyak percobaan pendaftaran. Coba lagi nanti.");
   }
-  const emailBudget = await hit(appExec, `aff-signup:email:${fingerprint(input.email)}`, RL_AFF_SIGNUP.email);
+  const emailBudget = await hit(appExec, `aff-signup:email:${buyerFingerprint("rate.aff_signup_email", "email", input.email)}`, RL_AFF_SIGNUP.email);
   if (emailBudget.count > RL_AFF_SIGNUP.email.limit) {
     throw new DomainError("rate_limited", "Terlalu banyak percobaan pendaftaran. Coba lagi nanti.");
   }

@@ -8,7 +8,7 @@ import { affiliateClick } from "../src/affiliate/schema-affiliate.ts";
 import { blockAffiliate } from "../src/affiliate/seller.ts";
 import { RL_CLICK } from "../src/affiliate/settings.ts";
 import { verifyLedger } from "../src/ledger/verify.ts";
-import { hit } from "../src/platform/rate-limit.ts";
+import { hit, storedKey } from "../src/platform/rate-limit.ts";
 import { purgeBatch, purgeClass, setRetentionPeriod } from "../src/ops/jobs/retention.ts";
 import { registeredKinds, runOnce } from "../src/ops/jobs/jobs.ts";
 import { registeredSchedules } from "../src/ops/jobs/scheduler.ts";
@@ -141,7 +141,7 @@ describe("T-52 RL-CLICK: over the limit the buyer is redirected without a click;
     const { a, token } = await world();
     const ip = "203.0.113.7";
     await hit(db, `click:ip:${ip}`, RL_CLICK.ip);
-    await admin.execute(sql`update rate_limit set count = ${RL_CLICK.ip.limit} where key = ${`click:ip:${ip}`}`); // a window already holding exactly the limit
+    await admin.execute(sql`update rate_limit set count = ${RL_CLICK.ip.limit} where key = ${storedKey(`click:ip:${ip}`)}`); // a window already holding exactly the limit
     const first = (await capture(token, "capture", ip))!;
     expect(first).toMatchObject({ clickId: null, mode: "redirect_only" });
     expect(first.target.storeSlug).toBe("toko-a");

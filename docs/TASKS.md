@@ -2130,3 +2130,53 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - Playwright gives the servers specs spawn an explicit loopback `BETTER_AUTH_URL`;
     - D-61 names direct port access and T-15 custom domains;
     - DEPLOY says the worker reads the buyer ring only for the reuse check.
+
+### T-132 — Rate-limit keys hold no client address (PRIV-1)
+- Status: Done 2026-12-16 on `task/p3-keyed-ip-limits` (D-62), stacked on T-131 (#77).
+- Primary requirement: PRIV-1; 16-OBSERVABILITY "Shared limiter".
+- Risk Level: R2
+- Allowed Paths: `packages/db/src/platform/rate-limit.ts`, `packages/db/src/buyer/fingerprint.ts`, `packages/db/src/affiliate/accounts.ts`, `packages/db/src/storefront/idempotency.ts`, `packages/db/src/seller/commerce/schema-abuse.ts` (comment), `apps/web/e2e/helpers.ts` (comment), the tests that read stored keys, and the docs listed in the outcome.
+- Finding (docs audit 2026-12-16, P3):
+  - Every per-IP limiter key stored the client address in `rate_limit.key`. That covered checkout, cart, voucher, capture, resume, proof, pay-recheck, access-open, seller area and quote, click, signals, affiliate sign-up and the Storefront API bad-token key.
+  - The sign-in keys of T-83 and the affiliate sign-up keys held unkeyed SHA-256 digests.
+- Done when:
+  - no row of `rate_limit` holds a client address, for IPv4 and IPv6;
+  - counting, peeking and refunding still find the same row per address;
+  - the sign-in and affiliate sign-up keys are keyed, so a plain SHA-256 of the value is not in the table;
+  - each change, broken once, makes a named test fail.
+- Outcome (D-62):
+  - `storedKey` in `hit`, `peekHits` and `refundHit` replaces the `:ip:` value with `buyerFingerprint("rate.client_ip", "ip", <scope> NUL <address>)`.
+    - With the scope in the input, one client cannot be linked across limiters and stores.
+    - An `ip:` dimension at the start of a key counts too.
+  - `authRateLimitStorage` uses purpose `rate.auth_client`.
+  - Affiliate sign-up uses `rate.aff_signup_email` and `storedKey`.
+  - The bad-token key gained the `:ip:` dimension.
+  - `FingerprintPurpose` and `FingerprintKind` gained the three purposes and the `ip` kind.
+  - Docs: D-62, the D-26 amendment, 16-OBSERVABILITY (checkout row, shared-limiter paragraph), the 13-COMPLIANCE-PRIVACY inventory row, STATUS.
+- Tests:
+  - `packages/db/test/t132-rate-limit-keys.test.ts`, 6 tests. Each expected key is computed in the test from the configured ring with `createHmac`. So a test fails when the secret, the purpose or the scope is dropped:
+    - No IPv4 or IPv6 address reaches the table, and each stored key is the keyed fingerprint of scope and address. Also checked:
+      - one client cannot be linked across two limiters;
+      - an `ip:` dimension at the start of a key is keyed;
+      - keys without an address are unchanged.
+    - Peek and refund find the stored row.
+    - The same key id with another secret gives another stored key.
+    - The sign-in key is the keyed fingerprint of `<ip>|<path>` under `rate.auth_client`, not the T-83 SHA-256.
+    - With an unusable ring, the sign-in limiter refuses for one window, reports the error and writes no row.
+    - The affiliate sign-up keys are keyed under `rate.aff_signup_email` and `rate.client_ip`, not the old SHA-256.
+  - These tests compute the stored key instead of the raw one: `checkout2`, `t52-click`, `t45-abandoned` and `auth-rate-limit`.
+- Mutations: T132_MUTATIONS
+- Runs: T132_RUNS
+- Independent review (separate agent): APPROVE WITH NOTES.
+  - Medium: the tests checked the key format, not the secret or the purpose. Fixed: expected keys are computed in the test from the ring, and the keyed test keeps the key id but changes the secret.
+  - Low: the sign-in limiter's unusable-ring path had no test. Fixed: a test with an empty ring.
+  - Low: docs were stale or understated.
+    - Doc 16 still described the T-83 SHA-256. Fixed in both rows.
+    - D-62 understated the ring dependency outside production. It now lists the paths that need the ring there.
+  - Low: an `ip:` dimension at the start of a key was stored raw. Fixed: `storedKey` matches `(^|:)ip:`. The step-up refund keeps its own SQL; its keys hold no address (D-62).
+  - Nits applied:
+    - the scope is part of the HMAC input;
+    - `storedKey` documents that it is not idempotent;
+    - D-62 records that addresses are not canonicalized;
+    - the e2e helper comment says it clears every address under the prefixes.
+  - Not changed: the T-57 rotation test checks only the key id (`t57-buyer.test.ts`). The new keyed test covers the shared helper.
