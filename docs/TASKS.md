@@ -1688,7 +1688,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Mutations (11, each restored with its SHA-256 verified, the named test failing for each): M1 `sale` written for a seller-owned order (`bookSale` boundary removed) → "no ledger row for a seller_owned order …"; M2 payout request allowed (`requestPayout` refusal removed) → "payout request refused: …"; M1b/M2b database guard off for order-level and store-level rows → "the database refuses every platform money row …"; M3 buyer billed the COD fee whatever the bearer and M9 no COD fee → "fee-bearer matrix …"; M5 test orders counted → "dashboard totals …"; M6/M6b refund above the bill accepted (service, database) → "a refund is recorded on the order …"; M7 platform QRIS/VA fallback re-opened → "the platform account is never used …"; M8 `verify:ledger` invariant 9 removed → "verify:ledger passes with mixed data …". Table in the track report.
   - Checks: final `pnpm verify` (private env, `bukalaris_t107*`, port 4300, under `heavy-run --lock bukalaris-env`, log `verify-t107-final.log`): map ok (105 route files, 127 rows), lint and typecheck clean, DB **80 files / 1519 tests passed**, build ok, E2E **290 passed, 4 skipped**, exit 0; `t107.spec.ts` green at mobile-320 and desktop. `pnpm verify:ledger` on the E2E database with mixed data: OK, no violation (8 stores on their own accounts, 8 seller-owned orders outside the books). Migration proven on a populated copy of the dev database (6 stores, 64 orders; backfill moved exactly the 7 own-account attempt orders; counts unchanged; 0 unvalidated constraints; copy dropped).
   - Deviations: new migration and schema (`ledger/schema-ledger.ts`, `seller/commerce/schema-orders.ts`), registry and T-59 block, `index.ts`, `payments/contract.ts` and `payments/seller.ts` (the `COD` row is no channel), `shipping/shipping.ts` and `shipping/fulfillment.ts`, buyer pages `(checkout)/checkout/page.tsx`, `confirmation/page.tsx`, `(public-services)/o/[token]/page.tsx` (C-P9), `demo/seed-demo.ts`, docs 04 and DECISIONS, test edits in `t105`, `t106`, `t48-copy-guard` and `e2e/t105.spec.ts`.
-  - Open: seller shipping screen still labels `cod_fee_bearer` "Disimpan, belum diterapkan" (SC-22, outside the Allowed Paths); COD rate, minimum and VAT UNVERIFIED (Ceiling T-107-1); buyer e-mails do not show recorded refunds (T-138; they state the COD fee since T-137), and the buyer portal (T-58, not built) shows neither; the signed order page shows both (C-P9); buyer timeline text for own-account stores; legacy platform-held balance of a converted store stays frozen (Ceiling T-107-1).
+  - Open: seller shipping screen still labels `cod_fee_bearer` "Disimpan, belum diterapkan" (SC-22, outside the Allowed Paths); COD rate, minimum and VAT UNVERIFIED (Ceiling T-107-1); buyer e-mails state the COD fee (T-137) and each recorded refund (T-138, D-66); the buyer portal (T-58, not built) shows neither; the signed order page shows both (C-P9); buyer timeline text for own-account stores; legacy platform-held balance of a converted store stays frozen (Ceiling T-107-1).
 
 ### T-108 — Affiliate membership per store and commission as a seller obligation
 - Status: Done (2026-11-25; squash-merged to `main` as `f3ab89c` through pull request #31; CI run 45610573281 green on re-run: DB 87 files / 1606 tests, E2E 309 passed / 6 skipped, image ok; two independent reviews, every finding fixed; owner-delegated decisions D-38 A to D; track report [`docs/tracks/t108-affiliate-membership.md`](tracks/t108-affiliate-membership.md)). Local only
@@ -2418,7 +2418,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Runs: `pnpm typecheck` and `pnpm lint` exit 0; `heavy-run --lock bukalaris-vitest`, the 7 affected files (`t107-money-boundary`, `notify`, `t111-digital-kind`, `t113-bank-transfer`, `t73-mailer`, `jobs`, `rls-contract`): the first run failed the new test (the shared `buyer()` fixture gives no e-mail, so only the seller's mail was sent; every order of the test now gives one), then 83/83 (100 s), 83/83 after the mode check was removed, and 83/83 (90 s) after the review fixes.
 
 ### T-138 — A buyer mail when the seller records a refund (C-P9)
-- Status: Open (2026-12-16; split from T-137).
+- Status: Done 2026-12-16 on `task/t138-refund-mail` (D-66).
 - Primary requirement: C-P9 (T-107); ADR-0013 decision 26.
 - Finding: the order page lists the refunds the seller recorded (amount, day, method). No mail tells the buyer one was recorded.
 - Needs:
@@ -2426,3 +2426,175 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - `recordSellerRefund` enqueues the mail in its transaction;
   - the mail names the amount, the day and the method in the buyer's words, and never the seller's note or reference (as the page);
   - tests with a mutation check.
+- Outcome (D-66):
+  - **Enqueue.** `recordSellerRefund` (`seller/commerce/orders.ts`) calls `enqueueRefundNotification` (`ops/jobs/notify.ts`) in its own transaction. The job is keyed `notify:<order>:refunded:<refund>:buyer`. It is for the buyer only, and only when the order carries an e-mail.
+  - **Worker.** The worker reads the refund's amount, day and method under the same store and order, and nothing else of it. The mail's lead says, in order:
+    - "<toko> mencatat refund untuk pesanan Anda.";
+    - `Refund Rp … · <day> · <method in the buyer's words>`;
+    - the order page's sentence "Dibayar langsung oleh <toko> dan dicatat pada pesanan ini. Hubungi penjual bila belum Anda terima."
+
+    The usual order summary and the signed link follow.
+  - **Labels.** `BUYER_REFUND_METHOD_LABEL` moved from the order page into `notify.ts`, so the page and the mail share one set of words.
+  - **Seller form.** When the order carries an e-mail, the refund form says the buyer gets one with the amount, the day and the method, and that the reason and the reference are not sent (review finding 3).
+  - **Migration 0039.**
+    - `order_notification.refund_id` is added.
+    - The unique key becomes `(order_id, event, recipient, to_email, refund_id)` with `NULLS NOT DISTINCT`.
+    - `refunded` joins the event check.
+    - `order_notification_refund_chk` holds that a `refunded` row names its refund and goes to the buyer, and that no other row names a refund.
+    - `(store_id, order_id, refund_id)` references `order_seller_refund (store_id, order_id, id)`, on delete cascade (refunds are append-only, so only the demo reset deletes one). The new unique key `order_seller_refund_order_uq` replaces `order_seller_refund_order_idx`. The key is added `NOT VALID`, then validated.
+    - `bukalaris_app` keeps SELECT on `order_notification` and updates only `to_email` (the T-43 redaction); the registry names the column grant.
+- Tests: "C-P9 (T-138): each refund the seller records mails the buyer once, with the amount, the day and the method in the buyer's words, never the seller's note or reference" (`packages/db/test/t107-money-boundary.test.ts`). It checks, in order:
+  - two refunds on one order give two mails to the buyer;
+  - each mail carries its line in the text and the HTML, with the day written out by hand as the oracle;
+  - "Ke metode pembayaran Anda" for an AutoLaris refund, and no provider name;
+  - neither the seller's note, nor the reference, nor the provider's name appears in any refund mail's subject, text or HTML;
+  - each job's payload is the four ids and nothing else;
+  - each refund has its own notification row;
+  - re-running both jobs (a lost lease) sends nothing again;
+  - an order without a buyer e-mail enqueues no refund job;
+  - the database refuses, each by its constraint's name: a `refunded` row without a refund, another event's row with one, a `refunded` row to the seller (23514), and a row naming another order's refund (23503);
+  - the app role cannot change which refund a row names (42501);
+  - every order is placed before the refund day is read, so a WIB midnight during the test cannot put an order after its refund day (review finding 4).
+- Mutations: Ten (the last three after the review), each failing the T-138 test with a named assertion and then restored; the first seven ran again on the reviewed test:
+  - NOENQ (no enqueue in `recordSellerRefund`): "one mail, to the buyer" (`[]`).
+  - ONEKEY (the job key without the refund id): the second refund's mail is missing (1 of 2).
+  - OLDUQ (migration 0039 keeps the old unique key): the second refund's mail is missing (1 of 2).
+  - NOCHK (no `order_notification_refund_chk`): a `refunded` row without a refund is `allowed`.
+  - SELLERWORDS (the seller's method labels): the line "… · Ke metode pembayaran Anda" is missing.
+  - NOTE (the worker reads the seller's note and prints it): "never the seller's note or reference".
+  - NOEMAIL (no e-mail check at enqueue): the order without an e-mail gets a refund job.
+  - SELLERREFUND (the check without its recipient clause): a `refunded` row to the seller is accepted.
+  - NOFK (no foreign key): a row naming another order's refund is accepted.
+  - APPUPDATE (the app role keeps UPDATE on the whole table): rewriting the refund id gives `23505`, not `42501`.
+- Migration on a populated copy of the dev database (`create database … template bukalaris`), as `bukalaris_owner`, after the review fixes: 35 → 40 migrations applied. The 141 notification rows across 4 events are kept and `refund_id` is null on all of them. The five constraints are valid and read as intended. `order_seller_refund_order_idx` is gone. `bukalaris_app` holds SELECT on the table and UPDATE on `to_email` only. A duplicate of an existing row is still refused (23505). The dev database holds no refunds, so the new unique key was built on an empty table; it cannot fail on rows, because `id` is the primary key.
+- Runs: `pnpm typecheck`, `pnpm lint` and `pnpm map:check` exit 0. `heavy-run --lock bukalaris-vitest`, the 15 affected files (`t107-money-boundary`, `notify`, `privacy`, `rls-contract`, `rls`, `fulfillment`, `jobs`, `t73-mailer`, `t111-digital-kind`, `t112-digital-delivery`, `t113-bank-transfer`, `t33-erasure-replay`, `t37b-money`, `t48-copy-guard`, `t108-membership`): 225/225 (242 s). Clean build, then `e2e/t107.spec.ts` and `e2e/notify.spec.ts` on desktop (records a refund in Seller Admin and reads it on the buyer's order page with the worker running): 3 passed. After the review fixes: `pnpm typecheck` and `pnpm lint` exit 0; the same files plus `demo` (the demo reset now cascades a refund's notifications): 16 files, 226/226 (277 s).
+- Rendered evidence (batch 4): the T-107 e2e spec gives the refunded order's buyer an e-mail. It checks that the seller's refund form carries the mail note, and that the test order, with no buyer e-mail, shows none. The desktop run passed, and its screenshot of the form was looked at by the builder only (no independent visual verdict).
+- Independent review (a separate agent, 2026-12-16): approve with notes; no High or Medium finding. Fixed:
+  - 1: the foreign key's absence was argued wrongly (only a NO ACTION key breaks the demo reset), and "the worker is the only writer" was not enforced. Now a cascading key and the `to_email` column grant (D-66 amended).
+  - 3: the seller form says the buyer is mailed.
+  - 4: the test could fail around WIB midnight.
+  - 5: the payload, every mail's subject, and the constraint names are checked.
+  - 6: the payload and the check require the buyer as the recipient.
+  - 7: the mail's day formatter keeps `tanggalIso`'s rule (a value that is not `YYYY-MM-DD` is shown as is). It is not shared, because a client bundle imports `apps/web/src/lib/format.ts`.
+  - 8: the records, and the SC-13 row of ARCH-5 names `enqueueRefundNotification`.
+
+  Finding 2 (pre-existing): the worker read the buyer's address before its transaction, so a redaction that committed in between left the address in a new notification row. It became T-141.
+
+### T-139 — Seller saves and the worker do not wait without bound for orders that hold a product's affiliate offer (D-64 follow-up)
+- Status: Done 2026-12-16 on `task/t139-offer-touch-job` (D-67).
+- Primary requirement: the D-64 open note (docs audit G5, second review); no new requirement.
+- Finding: a price edit, a new variant and every image write touched the product's `affiliate_offer` row inside the seller's save. An order in flight holds that row shared, so during a flash sale on a product with an affiliate offer the save could wait for as long as orders kept coming.
+- Needs:
+  - a migration: the three triggers leave the D-50 job instead of the synchronous touch; the product trigger keeps its touch (its writers hold the product for update);
+  - the registry and the JOB-20 row follow the renamed function;
+  - a race test with a mutation check.
+- Outcome (D-67):
+  - **Migration 0040.** `affiliate_stock_enqueue` is renamed `affiliate_offer_touch_enqueue` and reads the old row on a delete. `affiliate_variant_touch` (price), `affiliate_variant_insert_touch` and `affiliate_media_touch` call it. The stock trigger follows the rename.
+  - **Registry.** The definer entry is renamed; owner-only, no EXECUTE grant.
+  - **Worker (review fix).**
+    - `affiliate_offer_stock_touch` now takes the offer `FOR UPDATE SKIP LOCKED` and returns whether it touched it.
+    - When an order holds the offer, the handler leaves the touch as a new job 30 s later (`stock:<product>:after:<job>`). The shared worker never waits for an order, and a long sale spends no attempt.
+  - **Offer writers (review fix).** `optInProduct` (re-activating an offer), `setOfferStatus` and `setOfferRate` wait at most 5 s for orders, then answer busy. They use `lockProduct`'s bound, which now takes the busy wording.
+  - **Images (review fix).** The media trigger fires on an insert, a delete and a change of `position` or `product_id`. An alt edit leaves no touch: the projection reads an image's id and position only.
+  - **Migration safety (review fix).** 0040 starts with `SET LOCAL lock_timeout = '5s'`, as 0034 and 0036 do.
+- Tests: "a price edit, a new variant, an image move and an image removal commit while an order holds the offer; the worker skips the held offer and touches it later; the offer's own writers answer busy after 5 s (T-139, D-67)" (`packages/db/test/t52-race.test.ts`). While another transaction holds the offer `FOR SHARE`, it checks, in order:
+  - a price edit, a new variant, an image move and an image removal each commit within 3 s, and leave one touch job each;
+  - an alt edit leaves no touch;
+  - the worker's drain returns within 3 s, the revision has not moved, and each touch is left for later once;
+  - pausing the offer, changing its rate and opting the product in again each answer `busy` (all three at once, within 9 s).
+
+  After the hold ends and the later touches are due, the drain leaves none pending and the revision has grown.
+- Mutations: Ten on the reviewed test (the first four as before T-139's review, run again), each failing it with a named assertion and then restored:
+  - SYNCPRICE (the price trigger back on the synchronous touch): "a price edit" reads "waiting for the order".
+  - SYNCINSERT (the new-variant trigger back): "a new variant" reads "waiting for the order".
+  - SYNCMEDIA (the media trigger back): "an image move" reads "waiting for the order".
+  - NODELETE (the function reads the new row only): "one touch job per save" gets 3 of 4.
+  - WAITTOUCH (the worker's touch without `SKIP LOCKED`): "the worker" reads "waiting for the order".
+  - NOSUCCESSOR (no later job when the offer is held): "each touch left for later, once" gets none.
+  - ALTJOB (the media trigger on every update): "an alt edit leaves no touch" gets 5.
+  - NOBOUNDSTATUS, NOBOUNDRATE and NOBOUNDOPTIN (each offer writer without the bound): "pause, rate and opt-in" reads "waiting for the order" for that writer.
+- Migration on a populated copy of the dev database (`create database … template bukalaris`), as `bukalaris_owner`, after the review fixes: 35 → 41 migrations applied.
+  - `affiliate_offer_stock_touch` returns a boolean, is a security definer with `search_path=pg_catalog, pg_temp`, and is executable by its owner and `bukalaris_platform` only.
+  - The media trigger fires on `INSERT OR DELETE OR UPDATE OF position, product_id`.
+  - A price edit on a product given an offer left the revision at 1 and one touch job. The worker's touch on that offer, held by no order, returned true and raised the revision to 2 (rolled back).
+- Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`, the 15 affected files (`t52-race`, `t52-catalog`, `t52-checkout`, `t52-click`, `t52-literal-scan`, `t52-policy`, `t52-schema`, `t108-membership`, `rls`, `rls-contract`, `catalog`, `content`, `t25-media-variants`, `demo`, `jobs`): 312/312 (222 s). After the review fixes:
+  - `pnpm typecheck` and `pnpm lint` exit 0.
+  - The first run failed `t52-literal-scan`: the 30 s delay was a literal in `jobs.ts`. It is now `OFFER_TOUCH_RETRY_MS` in `affiliate/settings.ts`.
+  - The second run failed once in `t52-race`'s D-64 overlap test, which checks a product without an offer and which this change does not touch. The test missed its 1 s polling window for the save's second wait while the machine's load average was about 5. The rerun passed.
+  - Third run: 15 files, 312/312 (236 s), then the ten mutations.
+- Independent review (a separate agent, 2026-12-16): request changes. Fixed:
+  - High: the first version moved the unbounded wait into the worker. The worker serves every store, so a touch waiting on a held offer would have stopped every store's jobs. Now it skips and retries later.
+  - Low: 0040 had no lock timeout.
+  - Low: the title and D-67 claimed more than the change gave. The offer's own writers still waited without bound; now they are bounded too.
+  - Nit: the test only checked the revision. Its comment no longer claims the projection; `t52-catalog` covers what the projection writes.
+  - Nit: an alt edit left a pointless touch.
+  - Nit: the job and function names kept from D-50 are now stated in D-67, and the offer's revision comment is corrected.
+
+  Kept, recorded as a ceiling in D-67: the unused branches of `affiliate_product_touch`, and no coalescing of later touches.
+
+### T-140 — Dependency upgrades of 2026-12-16 (late): ESLint 10 and the patch releases; the remaining majors deferred with reasons (D-68)
+- Status: Done 2026-12-16 on `task/t140-deps`.
+- Primary requirement: none in the PRD. The owner asked on 2026-12-16 to update the system where it needs it ("update juga sistem jika ada yang perlu di update").
+- Finding: `pnpm outdated -r` listed four majors (ESLint 10, TypeScript 7, postgres.js 4, @types/node 26) and three patch or minor releases (lucide-react 1.92.0, tw-animate-css 1.5.0, sharp 0.35.6). ESLint 9 reached end of life on 2026-08-06.
+- Outcome (D-68):
+  - **Bumped:** `eslint` 9.39.5 → 10.17.0 (apps/web); `lucide-react` 1.91.0 → 1.92.0, `tw-animate-css` 1.4.0 → 1.5.0 (apps/web); `sharp` 0.35.5 → 0.35.6 (apps/web, packages/db). Exact pins, as before.
+  - **ESLint 10 checked, not assumed:**
+    - The config needs no change: flat config, and lookup from the linted file's directory finds the same `apps/web/eslint.config.mjs`.
+    - `pnpm peers check` reports that `eslint-plugin-import` 2.32.0, `eslint-plugin-jsx-a11y` 6.10.2 and `eslint-plugin-react` 7.37.5 do not list ESLint 10 yet, as the Next.js ESLint page says. The workspace sets no strict peers, so this is a warning.
+    - A probe file with deliberate faults gave the same six findings, at the same lines and severities, under 9.39.5 and 10.17.0. The rules were typescript-eslint `no-unused-vars` twice, `react-hooks/rules-of-hooks`, `@next/next/no-img-element`, `jsx-a11y/alt-text` and `react/jsx-key`. So the bundled plugins run under 10 and are not silently skipped.
+    - The whole app lints clean.
+  - **Deferred, D-68:** TypeScript 7, postgres.js 4 and @types/node 26, with reasons and revisit triggers.
+- Runs: `pnpm lint` (now ESLint 10.17.0) and `pnpm typecheck` exit 0. `heavy-run --lock bukalaris-vitest`, the six suites that render images through sharp (`content`, `demo`, `landing`, `t25-media-variants`, `t3-sc03`, `t46-promotions`): 65/65 (67 s). `heavy-run --lock bukalaris-env`: a clean `pnpm build` exit 0, then `e2e/ui-shell.spec.ts`, `e2e/ui-public.spec.ts` and `e2e/t25-images.spec.ts` on desktop: 16 passed (the icons, the animation utilities and the image pipeline). The full suite runs with the batch.
+
+### T-141 — A buyer mail recorded while a redaction runs leaves no address behind (SEC-19, T-138 review finding 2)
+- Status: Done 2026-12-16 on `task/t141-redaction-race`.
+- Primary requirement: SEC-19 (redaction of buyer personal data, T-43).
+- Finding (T-138 review, pre-existing): the order mail worker read the order, and so the buyer's address, before it opened the transaction that records the notification. A redaction that committed in between had already overwritten the order's notification rows. The worker then inserted a new row with the real address, and a later redaction skips an order it already redacted, so the address stayed. The mail itself lost its body (`mail_enqueue` drops it once `order_redaction` exists), but not the row.
+- Needs: the worker reads the order inside that transaction under a lock a redaction waits for; a race test with the real redaction; a mutation check.
+- Outcome:
+  - **Worker (`ops/jobs/notify.ts`).** The `order.notify` handler opens its transaction first, takes `FOR SHARE` on the order row, and reads the order, the refund and the recipients through it.
+  - **Why it holds.** Every redaction path (the seller's, the retention job's and the restore replay's) locks its orders for update, in id order, before it overwrites anything (`scrubOrders`, since the review). If the redaction holds the order first, the worker waits, then reads no buyer address and records no buyer row. If the worker holds the order first, the redaction waits for its commit and then finds the new row and mail. The worker's lock is `FOR SHARE`, not `FOR KEY SHARE`: it also waits for a plain update of the order, the only lock retention and the replay took before the review.
+  - **Retention (review fix).** Retention reads its list of stale orders before any lock. An order a seller redaction recorded meanwhile no longer fails the store's run on the record's key (`23505`, which also skipped every later store of that run): `redactRows` records with `ON CONFLICT DO NOTHING`, leaves that order to the seller's record, and audits only the orders it recorded.
+  - **Cost.** A seller's write to the same order waits for the worker's short transaction (a notification row and a mail row).
+- Tests: "T-141: a buyer mail the worker sends while a redaction runs leaves no buyer address behind: the worker reads the order under a share lock" (`packages/db/test/privacy.test.ts`). It runs the real seller redaction and the real handler, and checks, in order:
+  - another transaction holds the order's "created" buyer notification row, so the redaction pauses after it has updated the order, just before it overwrites that row;
+  - the worker runs the buyer's "confirmed" job meanwhile and waits on the order;
+  - after the hold ends, the redaction redacts one order;
+  - no buyer notification row holds the address, there is no buyer row for "confirmed", and no mail of the order holds the address.
+
+  Since the review, the test waits for the two statements it means: the redaction's overwrite of the buyer rows, then the worker's share lock (or, before T-141, its insert). Its background transactions are settled even when it fails. Three more tests (same file, retention job):
+  - "T-141 review: a retention run that starts while the worker's buyer mail is still open waits for it, then strips that row and mail too". The worker's mailer stays open after the notification row and the mail exist. Retention starts, and the test sees it wait for the worker's backend. After the release, both buyer rows read `[dihapus]` and no mail of the order keeps the address.
+  - "T-141 review: retention takes each order before its shipment, as a tracking read does, so the two wait in turn instead of deadlocking". A transaction takes the order `FOR SHARE`, as `applyTracking` does. Retention waits for it, and then that transaction takes the shipment `FOR UPDATE`. Both finish, and retention strips the shipment's provider text.
+  - "T-141 review: an order a seller redacts while retention runs keeps the seller's record; retention goes on with the next store". A seller redaction is paused after it has locked and scrubbed the order. Retention lists the order, waits, and after the release leaves the order to the seller's record. It then redacts the next store's order; there is one audit row for the first store, the seller's.
+- Mutations: Two, each failing the T-141 test with "no buyer address left behind" (the real address stayed in a buyer notification row next to the overwritten one) and then restored:
+  - OUTSIDE: the handler reads the order before its transaction, as before T-141.
+  - NOLOCK: it reads the order inside the transaction without `FOR SHARE`.
+
+  After the review, OUTSIDE and NOLOCK ran again against all four T-141 tests and fail the T-141 test alone, at the same assertion. Four more, each failing and then restored:
+  - KEYSHARE_NOSCRUBLOCK (the reviewer's first regression: a key-share lock in the worker, and no order lock in the scrub). The retention test fails at "every buyer row stripped, the worker's too": the worker's row kept the address. The T-141 test fails too, since no worker waits at a share lock any more. So does the lock-order test, with a deadlock.
+  - REORDER_NOSCRUBLOCK (the second regression: the order update after the mail and notification overwrite, and no order lock in the scrub). The retention test fails at the same assertion. The lock-order test fails with a deadlock. The stale-list test fails because retention now waits at the notification rows instead of the order.
+  - NOSCRUBLOCK (no order lock in the scrub). Only the lock-order test fails, with `deadlock detected` (40P01): retention held the shipment and waited for the order the tracking read held, which then waited for the shipment.
+  - NOCONFLICT (the record without `ON CONFLICT DO NOTHING`). Only the stale-list test fails: 23505 on `order_redaction_store_id_order_id_pk`.
+- Runs: `pnpm typecheck` and `pnpm lint` exit 0. `heavy-run --lock bukalaris-vitest`:
+  - The T-138 set of 16 files with the new test: 226 passed. The new test failed only in its lock-wait detector: it read `pg_stat_activity` as the platform role, which cannot see the app role's wait. It now reads it as the superuser, as `t133-key-rotation` does.
+  - Then `privacy` and `notify`: 20/20.
+  - The T-141 test five times in a row: 5/5.
+- Independent review (a separate agent, 2026-12-16, static): approve with notes. The fix holds on all three redaction paths, and the worker's share lock creates no deadlock cycle. Fixed:
+  - Medium: the test covered only the seller path, which locks the order first. Two regressions would reopen the leak on retention and the replay and still pass it: a key-share lock in the worker, or the mail and notification overwrite moved above the order update. The retention test above now fails on each of them, as the mutations show.
+  - Low (pre-existing): retention and the replay did not lock their orders first. A retention run and a tracking read (order shared, then the shipment) could deadlock, and the abort skipped every later store of that cleanup run. A seller redaction committed between retention's list and its write failed the run on the record's key. The scrub now locks the orders first; the record tolerates the seller's.
+  - Nit: the lock-wait detector counted every waiter of the database, and the background transactions were not awaited on failure.
+
+  Recorded as T-142: the booking job writes the provider's status and error text without the lock-check-scrub step of `applyTracking`.
+- Runs after the review:
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - The first run failed the three new tests in their setup: a COD order awaiting confirmation is cancelled with `reject`, not `cancel`. The tests were fixed.
+  - `heavy-run --lock bukalaris-vitest`, the 15 files that run a redaction path: 330/330 (314 s). They are `privacy`, `notify`, `t33-erasure-replay`, `t45-abandoned`, `t47-shipment-privacy`, `t108-membership`, `t111-digital-kind`, `t112-digital-delivery`, `t50-access`, `t57-buyer`, `t57-normalize`, `t73-mailer`, `rls-contract`, `fulfillment` and `jobs`.
+  - The four T-141 tests three times in a row: 4/4 each.
+
+### T-142 — Booking writes after a redaction: the booking job's provider text gets the redaction check (SEC-19, T-141 review finding 3)
+- Status: Open (found 2026-12-16).
+- Primary requirement: SEC-19 (redaction of buyer personal data, T-43).
+- Finding (T-141 review, pre-existing): `shipment.book` reads the buyer's contact outside any transaction (`bookingInput`). It stores the provider's status as returned (`recordBooking`), and its error text (`lastError`) outside any transaction. Neither write takes the order lock or does the check-and-scrub that `applyTracking` does. A redaction with an override that lands while a booking is in flight therefore leaves provider text written after it, and later redactions skip the order. The booking never stores the contact it read, so this is not the T-141 race. Whether booking responses or errors ever carry personal text depends on the provider.
+- Needs:
+  - the booking's writes of provider status and error text take the order `FOR SHARE` first and, when the order has an `order_redaction` row, store only a status code and a stripped error (`applyTracking`'s rule);
+  - a race test with a mutation check.

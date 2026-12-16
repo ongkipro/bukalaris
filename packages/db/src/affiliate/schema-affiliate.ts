@@ -220,7 +220,7 @@ export const affiliateOffer = pgTable(
     status: text("status", { enum: OFFER_STATUSES }).notNull().default("active"),
     /** Per-product override in basis points; NULL means the store default. */
     rateBps: integer("rate_bps"),
-    /** Source revision of the projection: bumped by every write (including the product, price, stock and image triggers). */
+    /** Source revision of the projection: bumped by every write. The offer's own writers and the product trigger bump it in their transaction; a price, stock, variant or image change does through the touch job after its commit (D-50, D-67). */
     revision: integer("revision").notNull().default(1),
     updatedBy: text("updated_by").notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),

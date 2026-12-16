@@ -349,6 +349,9 @@ type RedactionMeta = { actorUserId: string; source: RedactionSource; override: b
 async function scrubOrders(tx: Executor, storeId: number, ids: number[], meta: Pick<RedactionMeta, "actorUserId" | "source">): Promise<RedactionCounts> {
   const counts = zero();
   if (ids.length === 0) return counts;
+  // T-141 review: the orders first, in id order, as the seller path locks them. A writer that holds an order (the worker's mail, a tracking read) finishes
+  // before anything of it is overwritten here, and one that takes the order before its shipment (`applyTracking`) waits instead of deadlocking.
+  await tx.select({ id: order.id }).from(order).where(and(eq(order.storeId, storeId), inArray(order.id, ids))).orderBy(asc(order.id)).for("update");
   counts.checkoutSessions = (await redactSessions(tx, storeId, await orderSessions(tx, storeId, ids, meta.source))).length;
   counts.shipments = await redactShipments(tx, storeId, ids);
   counts.orders = (
@@ -398,12 +401,23 @@ async function scrubOrders(tx: Executor, storeId: number, ids: number[], meta: P
 async function redactRows(tx: Executor, storeId: number, ids: number[], meta: RedactionMeta): Promise<RedactionCounts> {
   const counts = await scrubOrders(tx, storeId, ids, meta);
   if (ids.length === 0) return counts;
-  await tx.insert(orderRedaction).values(ids.map((orderId) => ({ storeId, orderId, actorUserId: meta.actorUserId, source: meta.source, override: meta.override, reason: meta.reason })));
+  // T-141 review: retention reads its list before any lock, so a seller redaction may have recorded one of these orders meanwhile (the scrub above then
+  // changed nothing of it). That order keeps the seller's record, and the run goes on with the rest and the next stores instead of failing on the key.
+  const recorded = new Set(
+    (
+      await tx
+        .insert(orderRedaction)
+        .values(ids.map((orderId) => ({ storeId, orderId, actorUserId: meta.actorUserId, source: meta.source, override: meta.override, reason: meta.reason })))
+        .onConflictDoNothing()
+        .returning({ id: orderRedaction.orderId })
+    ).map((r) => r.id),
+  );
+  if (recorded.size === 0) return counts;
   await tx.insert(auditLog).values({
     actorUserId: meta.actorUserId,
     storeId,
     action: "privacy.redact",
-    reason: JSON.stringify({ source: meta.source, orderIds: ids, counts, override: meta.override, reason: meta.reason }),
+    reason: JSON.stringify({ source: meta.source, orderIds: ids.filter((id) => recorded.has(id)), counts, override: meta.override, reason: meta.reason }),
   });
   return counts;
 }

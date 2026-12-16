@@ -8,6 +8,7 @@ import { pgCode } from "../ops/capabilities.ts";
 import { affiliateBlock, affiliateOffer, affiliatePolicy, affiliateProgrammeFreeze, affiliateSellerPolicy, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
 import { programmeTermsAccepted } from "./terms.ts";
 import { lockStoreEligibility } from "./referral.ts";
+import { lockProduct } from "../seller/commerce/catalog.ts";
 
 // The seller's own side of the programme (T-52 slice 1; IAM-3): the store policy (closed by default, no invented rate), per-product opt-in with an optional
 // override, and blocks of individual affiliates for this store only. Every function runs in the store's row-level-security context, so another store's rows are
@@ -17,6 +18,10 @@ import { lockStoreEligibility } from "./referral.ts";
 const rateBps = z.number().int().min(0).max(10_000);
 const ident = z.number().int().positive().safe();
 const reason = z.string().trim().min(1, "Isi alasan.").max(300);
+
+/** T-139 review (D-67): an order holds its products' offers shared until it commits (D-64 step 7). An offer write waits at most 5 s for them, as a product save does. */
+const OFFER_BUSY = "Produk ini sedang dipesan pembeli lewat afiliasi. Coba simpan lagi beberapa detik lagi.";
+const offerWrite = <T>(tx: Tx, write: () => PromiseLike<T>) => lockProduct(tx, write, OFFER_BUSY);
 
 const record = (tx: Tx, s: SellerScope, action: string, subjectId: number | string) =>
   tx.insert(auditLog).values({ storeId: s.storeId, actorUserId: s.userId, action, subjectKind: "affiliate", subjectId: String(subjectId) });
@@ -121,7 +126,7 @@ export async function optInProduct(scope: SellerScope, raw: { productId: number;
     try {
       const [existing] = await tx.select({ id: affiliateOffer.id }).from(affiliateOffer).where(and(eq(affiliateOffer.storeId, scope.storeId), eq(affiliateOffer.source, AFFILIATE_SOURCE), eq(affiliateOffer.productId, input.productId)));
       const offerId = existing
-        ? (await tx.update(affiliateOffer).set({ status: "active", rateBps: input.rateBps, updatedBy: scope.userId }).where(and(eq(affiliateOffer.storeId, scope.storeId), eq(affiliateOffer.id, existing.id))).returning({ id: affiliateOffer.id }))[0]!.id
+        ? (await offerWrite(tx, () => tx.update(affiliateOffer).set({ status: "active", rateBps: input.rateBps, updatedBy: scope.userId }).where(and(eq(affiliateOffer.storeId, scope.storeId), eq(affiliateOffer.id, existing.id))).returning({ id: affiliateOffer.id })))[0]!.id
         : (await tx.insert(affiliateOffer).values({ storeId: scope.storeId, productId: input.productId, rateBps: input.rateBps, updatedBy: scope.userId }).returning({ id: affiliateOffer.id }))[0]!.id;
       await record(tx, scope, "affiliate.offer.optin", offerId);
       return offerId;
@@ -137,7 +142,7 @@ export async function setOfferStatus(scope: SellerScope, raw: { offerId: number;
   const input = z.strictObject({ offerId: ident, status: z.enum(["active", "paused", "withdrawn"]) }).parse(raw);
   await withStore(scope.exec, scope.storeId, async (tx) => {
     try {
-      const rows = await tx.update(affiliateOffer).set({ status: input.status, updatedBy: scope.userId }).where(and(eq(affiliateOffer.storeId, scope.storeId), eq(affiliateOffer.id, input.offerId))).returning({ id: affiliateOffer.id });
+      const rows = await offerWrite(tx, () => tx.update(affiliateOffer).set({ status: input.status, updatedBy: scope.userId }).where(and(eq(affiliateOffer.storeId, scope.storeId), eq(affiliateOffer.id, input.offerId))).returning({ id: affiliateOffer.id }));
       if (rows.length === 0) throw new DomainError("not_found", "Penawaran tidak ditemukan.");
     } catch (err) {
       refused(err);
@@ -152,7 +157,7 @@ export async function setOfferRate(scope: SellerScope, raw: { offerId: number; r
   const input = z.strictObject({ offerId: ident, rateBps: rateBps.nullable() }).parse(raw);
   await withStore(scope.exec, scope.storeId, async (tx) => {
     try {
-      const rows = await tx.update(affiliateOffer).set({ rateBps: input.rateBps, updatedBy: scope.userId }).where(and(eq(affiliateOffer.storeId, scope.storeId), eq(affiliateOffer.id, input.offerId))).returning({ id: affiliateOffer.id });
+      const rows = await offerWrite(tx, () => tx.update(affiliateOffer).set({ rateBps: input.rateBps, updatedBy: scope.userId }).where(and(eq(affiliateOffer.storeId, scope.storeId), eq(affiliateOffer.id, input.offerId))).returning({ id: affiliateOffer.id }));
       if (rows.length === 0) throw new DomainError("not_found", "Penawaran tidak ditemukan.");
     } catch (err) {
       refused(err);

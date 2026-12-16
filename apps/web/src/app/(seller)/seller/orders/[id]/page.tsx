@@ -625,6 +625,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <CsrfField />
               <p className="text-muted-foreground sm:col-span-2">
                 Sudah mengembalikan uang pembeli sendiri (dari rekening atau akun AutoLaris Anda)? Catat di sini. Bukalaris tidak mengirim refund. Sisa yang bisa dicatat: {rupiah(refundLeft)}.
+                {o.buyerEmail && " Pembeli langsung menerima e-mail berisi jumlah, tanggal, dan cara refund; alasan dan referensi tidak ikut dikirim."}
               </p>
               <div className="grid gap-1.5">
                 <Label htmlFor="refundAmount">Jumlah refund (Rp)</Label>

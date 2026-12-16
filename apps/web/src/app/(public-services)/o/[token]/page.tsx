@@ -8,7 +8,7 @@ import { BANKS, refundReasonLabel, refundStatusLabel } from "@/lib/finance";
 import { rupiah, tanggalIso } from "@/lib/format";
 import { CopyButton } from "@/components/copy-button";
 import { QrisCode } from "@/components/qris-code";
-import { BUYER_STATUS_LABEL, buyerBankTransfer, buyerOrderMoneyForLink, buyerOrderPayment, db, getOrderForLink, getRefundForLink, getShipmentForLink, providerStatusLabel, resolveBuyerOrder, resolveOrderDigitalGrants, SHIPMENT_STATUS_LABEL, shipmentTimeline } from "@bukalaris/db";
+import { BUYER_REFUND_METHOD_LABEL, BUYER_STATUS_LABEL, buyerBankTransfer, buyerOrderMoneyForLink, buyerOrderPayment, db, getOrderForLink, getRefundForLink, getShipmentForLink, providerStatusLabel, resolveBuyerOrder, resolveOrderDigitalGrants, SHIPMENT_STATUS_LABEL, shipmentTimeline } from "@bukalaris/db";
 import { clientIp, servesStore } from "@/lib/storefront";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -18,9 +18,6 @@ import { recheckPaymentByLinkAction, retryPaymentByLinkAction, submitRefundDesti
 import { BankTransferInstruction, PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 
 export const dynamic = "force-dynamic";
-
-/** T-107: how the seller refunded, in the buyer's words (buyer screens never name the seller's provider accounts). */
-const REFUND_METHOD_BUYER = { bank_transfer: "Transfer bank", autolaris: "Ke metode pembayaran Anda", cash: "Tunai", other: "Cara lain" } as const;
 
 const dt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const formatTimelineAt = (at: Date | string) => {
@@ -113,7 +110,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
           <ul className="divide-y rounded-lg border">
             {own.refunds.map((r) => (
               <li key={r.id} className="flex flex-wrap justify-between gap-x-4 p-3">
-                <span>{tanggalIso(r.refundedOn)} · {REFUND_METHOD_BUYER[r.method]}</span>
+                <span>{tanggalIso(r.refundedOn)} · {BUYER_REFUND_METHOD_LABEL[r.method]}</span>
                 <span className="tabular-nums">{rupiah(r.amountIdr)}</span>
               </li>
             ))}

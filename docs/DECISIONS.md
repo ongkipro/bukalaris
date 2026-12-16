@@ -753,7 +753,7 @@ Revisit when: a new owner-only screen is added (its read uses `requireRead`), or
 1. **What went wrong.** The order transaction runs `affiliate_resolve_core` twice: at the plan (rates for the frozen line financials) and at the record, which re-runs the selection as its guard. Under READ COMMITTED each statement sees new commits. A suspension of the chosen affiliate or membership already waited (the resolver share-locked both rows). But a store block, a code or link revoke or a programme freeze committed in between left the record with no selector: it raised and the buyer's order failed. An activation that made another candidate eligible (an unblock, a membership or account reactivation, an automatic approval) did not fail the order but moved the attribution and its commission to that candidate's newer click (or failed it, when that candidate is the buyer: self-referral).
 2. **Store eligibility lock.** `affiliate_resolve_core` takes `pg_advisory_xact_lock_shared(hashtextextended('affiliate_eligibility', store))` before it reads and holds it to the commit. Every writer that changes who is eligible in a store takes the exclusive form first: `blockAffiliate`, `unblockAffiliate`, `reviewMembership`, `freezeAffiliateProgramme` (`lockStoreEligibility`), `reviewAffiliate` moving an account to `active` (every store where it has a membership, in ascending store id), and the automatic approval in `affiliate_apply` (an insert of an active membership, a row nobody could have locked). A lift of a freeze needs none: a frozen store's order plans no attribution, so there is no record to contradict. The seller-policy row lock alone does not cover a freeze: the resolver reads the freeze before the first line rate share-locks that row. Orders share the lock and never wait for each other. A writer waits for the store's in-flight orders, at most 5 s (`lock_timeout`), then it is refused with `busy` ("coba lagi"); the bound also caps how long new orders queue behind a waiting writer.
 3. **Row locks for revokes.** The chosen code or link row is share-locked with its affiliate and membership (`FOR SHARE OF c|l, a, m`), so an affiliate's revoke waits for the order the same way.
-4. **The stock touch leaves the order.** The catalog projection reads stock live but only runs when the offer's revision grows, so a stock count crossing zero must still touch `affiliate_offer`. Done inside the order (the old `affiliate_variant_touch` condition), it locked the offer row between two variant updates and deadlocked two orders on variants of one product (`40P01`). Now `affiliate_variant_touch` fires on a price change only (a seller edit). A stock change crossing zero inserts an ID-only `affiliate.offer.stock` job instead (`affiliate_stock_enqueue`, keyed per product and transaction, only when the product has an offer). The worker calls `affiliate_offer_stock_touch` (definer, platform only) after the commit. Replay only bumps the revision again.
+4. **The stock touch leaves the order.** The catalog projection reads stock live but only runs when the offer's revision grows, so a stock count crossing zero must still touch `affiliate_offer`. Done inside the order (the old `affiliate_variant_touch` condition), it locked the offer row between two variant updates and deadlocked two orders on variants of one product (`40P01`). Now `affiliate_variant_touch` fires on a price change only (a seller edit). A stock change crossing zero inserts an ID-only `affiliate.offer.stock` job instead (`affiliate_stock_enqueue`, keyed per product and transaction, only when the product has an offer). The worker calls `affiliate_offer_stock_touch` (definer, platform only) after the commit. Replay only bumps the revision again. Since T-139 (D-67), a price change, a new variant, and an image insert, move or removal leave the same job (`affiliate_offer_touch_enqueue`). The worker's touch skips an offer an order holds and tries again 30 s later.
 
 Revisit when: checkout moves to a stricter isolation level (the record's second selection could then go), an eligibility writer has to run while a store has long-running orders (the 5 s bound refuses it with `busy`), or affiliates come to belong to many stores (an account reactivation takes the stores' locks one by one, each wait bounded by 5 s, so in the worst case the orders of the stores already taken queue for up to N × 5 s; then take them in one statement under `statement_timeout`).
 
@@ -1114,10 +1114,10 @@ Deadlock review (the lock order):
   - Product edit (`updateProduct`): the product for update. On a kind change, then its variants. The update fires `affiliate_product_touch`, which updates its offer.
   - Feed attributes (`updateProductFeedAttributes`): the product for update only.
   - Digital access content (`addAccessLink`, `reorderAccessLink`, `removeAccessLink`, `saveAccessNote`): the product for update, first; `product_access_guard` locks it again inside its trigger, which then waits for nothing.
-  - Variant edit (`updateVariant`): the product shared, then the variant for update. A price change then updates the offer, which waits, with no bound, for orders that hold that offer shared (step 7).
-  - `addVariant` and `duplicateProduct`: the product shared, which never waits for an order. A new variant then fires `affiliate_variant_insert_touch`, which updates the product's offer and so waits like a price change.
-  - Offer writers: the offer. Creating an offer also locks the seller policy for update. Creating an offer, a media row or a flash-sale item key-share-locks the product through its foreign key, which does not conflict with the order's shared lock. Every media write fires `affiliate_media_touch`, which updates the offer and waits like a price change.
-  - The stock job (`affiliate.offer.stock`, JOB-20): the offer, after the order committed.
+  - Variant edit (`updateVariant`): the product shared, then the variant for update. Since T-139 (D-67) a price change leaves a touch job instead of updating the offer, so the edit no longer waits for orders that hold that offer shared (step 7).
+  - `addVariant` and `duplicateProduct`: the product shared, which never waits for an order. A new variant fires `affiliate_variant_insert_touch`, which since T-139 leaves the same job.
+  - Offer writers: the offer, waiting at most 5 s for orders since T-139 (D-67), then answering busy. Creating an offer also locks the seller policy for update. Creating an offer, a media row or a flash-sale item key-share-locks the product through its foreign key, which does not conflict with the order's shared lock. Every media write fires `affiliate_media_touch`, which since T-139 leaves the same job.
+  - The touch job (`affiliate.offer.stock`, JOB-20): the offer, after the order or the seller's save committed, and never waiting. It skips an offer an order holds and tries again 30 s later (D-67).
 - Why there is no cycle:
   - Each writer that locks a product exclusively locks it first. Either it waits for the order at the product, or it holds the product before the order reaches it. In that second case the order holds only the store row, shared, which no product writer needs exclusively.
   - The variant edit takes the product shared, which does not conflict with the order's shared lock. It takes the product before its variant, so a kind change, which holds the product and then locks its variants, either waits for the edit or makes it wait, never both.
@@ -1140,7 +1140,7 @@ Ceiling:
 - A product save made while an order for that product is in flight waits up to 5 s, then answers `busy`; during a flash sale the seller may need to save again after the burst. Accepted: the save is interactive, and the order must not wait for it.
 - Until the follow-up of 2026-12-16 (`task/variant-lock-order`), `updateVariant` locked its variant before the product, so a variant edit and a kind change of one product made at the same moment could deadlock (PostgreSQL aborted one). It now takes the product first, shared, as the order does; a test holds a kind change between its product and variant locks.
 - Since then a variant edit holds the product shared while it waits for its variant (behind `adjustStock`, or a cart add's key-share lock on the variant), so a `lockProduct` save in that moment waits for it too; the 5 s bound covers that wait like any other.
-- Writes that touch a product's affiliate offer wait, with no bound, for orders that hold that offer shared: a new variant, a price edit and every media write (`affiliate_product_touch`, migration 0016). This predates D-64 and forms no cycle with the order; the second review traced it. During a flash sale on a product with an affiliate offer such a save can wait for as long as the orders keep coming. Not changed here.
+- Writes that touch a product's affiliate offer waited, with no bound, for orders that hold that offer shared: a new variant, a price edit and every media write (`affiliate_product_touch`, migration 0016). This predates D-64 and forms no cycle with the order; the second review traced it. During a flash sale on a product with an affiliate offer such a save could wait for as long as the orders kept coming. Closed by T-139 (D-67): those writes leave the touch job, which never waits for an order either, and the offer's own writers answer busy after 5 s.
 - A future writer that locks a variant or an offer exclusively and then the product exclusively would close a cycle with the order. Any new product writer must lock the product first. This file and the `cartLines` comment state the rule. A test scans the TypeScript sources and the migrations for the forms a product lock or write takes: Drizzle selects of `product` locked `for update` (`select`, `selectDistinct`, `selectDistinctOn`), updates and deletes of the product tables, an upsert into `product`, raw SQL that updates, deletes or locks `product` (with or without its schema, or as `${product}`), and SQL functions that do (any header case, quoted or unqualified names, every dollar-quote tag). A new one fails it until its place in this lock order is decided. The scan is textual: a form it does not know, or a `lockProduct` call in a branch, passes it, so a new product writer still needs this review.
 - `lockProduct` covers the lock statement only and puts the transaction's own `statement_timeout` back after it (a role or session may set one). SQLSTATE 57014 is also the code of a query an operator cancels (`pg_cancel_backend`); the seller then reads it as busy and saves again. Accepted.
 - The programme bounds (`affiliate_policy.min_rate_bps`, `max_rate_bps`) are not locked by the order. A runtime writer of them must take the eligibility lock of every store first, or accept failed orders.
@@ -1194,3 +1194,64 @@ Ceiling:
 - The landing-page accent focus (`lp.css`) was not measured here.
 
 Revisit when: the storefront gets seller brand tokens (T-136), a buyer dark theme is designed, or the owner replaces the look.
+
+## D-66 — A buyer mail for each refund the seller records; the refund id in the notification key (2026-12-16, T-138, C-P9, ADR-0013 decision 26)
+
+Decision:
+1. **Event.** `refunded` joins the order mail events. `recordSellerRefund` enqueues it in the seller's own transaction, keyed `notify:<order>:refunded:<refund>:buyer`. It goes to the buyer only, and only when the order carries an e-mail. The seller recorded the refund, so no seller copy is sent.
+2. **Once per refund.** `order_notification` gains `refund_id` (migration 0039).
+   - The unique key becomes `(order_id, event, recipient, to_email, refund_id)` with `NULLS NOT DISTINCT`. Every other event keeps one row per address, and each refund gets its own row.
+   - A check holds that a `refunded` row names its refund, goes to the buyer, and that no other row names a refund.
+   - The refund is a key: `(store_id, order_id, refund_id)` references `order_seller_refund (store_id, order_id, id)`, a new unique key that also serves the per-order reads. A row cannot name another order's refund. It cascades on delete: refunds are append-only (`payment_evidence_guard`), so only the demo reset (`reset_demo_payments`) deletes one.
+   - The app role updates only `to_email` (the T-43 redaction). The worker alone writes the event, the recipient and the refund.
+3. **Words.** The mail states what the order page states:
+   - the amount;
+   - the day, a WIB calendar day;
+   - the method in the buyer's words. `BUYER_REFUND_METHOD_LABEL` is now shared by the page and the mail.
+   - "Dibayar langsung oleh <toko> dan dicatat pada pesanan ini. Hubungi penjual bila belum Anda terima."
+
+   The worker reads only those three columns of the refund, so the seller's note and reference cannot reach the mail.
+Revisit when: a refund can be edited or voided (the key acts on delete only), or a seller copy is asked for (the check allows the buyer only).
+
+## D-67 — Neither a seller save nor the worker waits without bound for orders that hold an affiliate offer (2026-12-16, T-139, D-64 follow-up, engineering decision)
+
+Context: the catalog projection runs only when an offer's revision grows, so every write that changes what an affiliate sees touches the product's `affiliate_offer` row. A price edit, a new variant and every media write touched it inside the seller's transaction (`affiliate_product_touch`, migration 0016). An order in flight holds that row shared (D-64 step 7), and PostgreSQL lets a new shared lock pass a waiting update, so during a flash sale such a save could wait for as long as orders kept coming (the D-64 open note). The first version of T-139 moved that wait into the worker; the review found it. The worker serves every store, so an update there waiting on a held offer would have stopped every store's jobs (payment instructions, mails, shipments).
+
+Decision:
+1. **The job D-50 made for stock.**
+   - Three triggers call `affiliate_offer_touch_enqueue` (renamed from `affiliate_stock_enqueue`, migration 0040): `affiliate_variant_touch` (price), `affiliate_variant_insert_touch` and `affiliate_media_touch`.
+   - The function leaves the ID-only `affiliate.offer.stock` job, keyed per product and transaction, and only when the product has an offer. On a delete it reads the old row.
+   - The media trigger fires on an insert, a delete and a change of `position` or `product_id`. The projection reads an image's id and position, never its alt text.
+2. **The worker never waits.**
+   - `affiliate_offer_stock_touch` takes the offer `FOR UPDATE SKIP LOCKED` and returns false when an order holds it.
+   - The handler then leaves the touch as a new job 30 s later (`stock:<product>:after:<job>`, `OFFER_TOUCH_RETRY_MS` in `affiliate/settings.ts`). So a long sale spends no attempt and never kills a touch.
+   - The job kind, the function and the `stock:` key keep their D-50 names, so pending rows stay valid.
+3. **The product keeps its touch.** `affiliate_product_touch` stays synchronous for a title, slug or status change. Its writers hold the product for update first (`lockProduct`, bounded at 5 s), and an order holds the offer only while it holds the product shared, so that touch never waits for an order.
+4. **The offer's own writers are bounded.** `optInProduct` (when it re-activates an offer), `setOfferStatus` and `setOfferRate` update the offer row itself. They wait at most 5 s for orders (`lockProduct`'s bound), then answer busy, as a product save does.
+5. **What changes for a reader.**
+   - The projection sees a price, a new variant or an image one worker cycle later than before. That is how a stock count crossing zero already reaches it.
+   - During a sale that keeps the offer held, the touch is retried every 30 s and lands in the first gap between orders.
+   - The seller's own pages read the product live and do not change.
+6. **Migration 0040 sets `lock_timeout` to 5 s,** as 0034 and 0036 do. Its trigger changes take `variant` and `media` exclusively, and a long transaction on either then fails the deploy instead of queueing every storefront read behind it.
+
+Ceilings:
+- **No coalescing.** Each held touch leaves one later job. A burst of saves during a sale leaves one pending touch per save, each a cheap skip every 30 s. Upgrade path: skip a touch when a later one for the product is pending.
+- **Dead code kept.** `affiliate_product_touch` keeps its variant and media branches, unused since 0040.
+
+Revisit when:
+- a write that touches the offer is added (it leaves the job unless it holds the product for update);
+- the projection needs a price the moment the seller saves it.
+
+## D-68 — ESLint 10 now; TypeScript 7, postgres.js 4 and @types/node 26 wait (2026-12-16, T-140, engineering decision)
+
+Context: `pnpm outdated -r` on 2026-12-16 listed four majors. ESLint 9 reached end of life on 2026-08-06.
+
+Decision:
+1. **ESLint 10 now (10.17.0).** The Next.js ESLint page lists ESLint 10 for `eslint-config-next` 16.4 and later. The flat config needs no change. Three plugins that `eslint-config-next` bundles do not list ESLint 10 in their peers yet (`eslint-plugin-import` 2.32.0, `eslint-plugin-jsx-a11y` 6.10.2, `eslint-plugin-react` 7.37.5, still the latest releases). A probe with deliberate faults gave the same findings under 9.39.5 and 10.17.0, so they run under 10.
+2. **TypeScript 7 waits.** 7.0 (7.0.2 is the latest release) ships without the compiler API that typescript-eslint's type-aware rules and other tools load. The TypeScript team says 7.1 brings it back; on 2026-12-16 the registry has 7.1.0-beta.
+3. **postgres.js 4 waits.** 4.x (4.3.0 is current) is a rewrite in which the server decides parameter types. That changes how a JavaScript `Date` is written to `timestamp` and `date` columns outside UTC, and the code writes WIB calendar days. It needs its own task: an audit of every `Date` written to a `date` or `timestamp` column, then the full suite.
+4. **@types/node 26 waits.** The runtime is Node 24. Types for 26 would accept APIs the runtime lacks.
+
+Sources: nextjs.org/docs/app/api-reference/config/eslint; eslint.org/docs/latest/use/migrate-to-10.0.0; devblogs.microsoft.com/typescript/announcing-typescript-7-0/; the postgres.js v4.0.0 and v4.2.0 release notes and the 4.1.1 README; the npm registry's dist-tags on 2026-12-16.
+
+Revisit when: TypeScript 7.1 is the latest release, the three plugins list ESLint 10, the runtime moves past Node 24, or a task takes on the postgres.js 4 audit.

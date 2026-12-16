@@ -81,7 +81,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   signal_destination: { ...tenant("SELECT,INSERT,UPDATE", "SELECT"), platformColumns: columnGrants({ UPDATE: ["token_ciphertext"] }) }, // T-133: column UPDATE for the token re-seal (JOB-40)
   signal_event: tenant("SELECT,INSERT,UPDATE", "SELECT,INSERT,UPDATE"), // app UPDATE: T-43 redaction strips the user block; platform INSERT: the payment verification enqueues the prepaid Purchase (T-49)
   order_signal_context: tenant("SELECT,INSERT,DELETE", "SELECT,DELETE"), // app DELETE: T-43 redaction
-  order_notification: tenant("SELECT,UPDATE", "SELECT,INSERT,UPDATE"), // app: T-43 redaction reads recipients and overwrites the buyer address
+  order_notification: { ...tenant("SELECT", "SELECT,INSERT,UPDATE"), appColumns: columnGrants({ UPDATE: ["to_email"] }) }, // app: T-43 redaction reads recipients and overwrites the buyer address, that column only (T-138)
   order_redaction: tenant("SELECT,INSERT", "SELECT,INSERT"),
   feed_token: tenant("SELECT,INSERT,UPDATE", ""),
   shipment: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"), // app: requests and counters; results come from the worker
@@ -497,7 +497,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "affiliate_offer_enqueue()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "affiliate_seller_policy_enqueue()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "affiliate_product_touch()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
-  "affiliate_stock_enqueue()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // D-50: the stock touch leaves the order as a job
+  "affiliate_offer_touch_enqueue()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // D-50, T-139: a stock count crossing zero, a price edit, a new variant and an image write leave the offer touch as a job
   "affiliate_offer_stock_touch(bigint,bigint)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_platform"] }, // D-50: the job's touch
   // T-108: membership and obligation. affiliate_apply() and the two own-reads take the affiliate from app.affiliate_id only; guards and the order hook are never callable.
   "affiliate_apply(bigint,integer,text,text[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] }, // T-109: + the accepted notice version

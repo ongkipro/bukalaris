@@ -1,6 +1,6 @@
 // M2 orders track tables (see AGENTS.md "Parallel tracks"). Re-exported by schema.ts.
 import { sql } from "drizzle-orm";
-import { bigint, check, date, foreignKey, index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, check, date, foreignKey, index, integer, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 import { order, variant } from "../../schema.ts";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -74,7 +74,8 @@ export const orderSellerRefund = pgTable(
   },
   (t) => [
     foreignKey({ name: "order_seller_refund_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }),
-    index("order_seller_refund_order_idx").on(t.storeId, t.orderId),
+    // T-138 review: the key a refund mail's notification names (store, order and refund together); it also serves the per-order reads.
+    unique("order_seller_refund_order_uq").on(t.storeId, t.orderId, t.id),
     check(
       "order_seller_refund_chk",
       sql`${t.amountIdr} > 0 and ${t.method} in ('bank_transfer', 'autolaris', 'cash', 'other') and length(${t.reason}) between 5 and 500 and (${t.reference} is null or length(${t.reference}) between 1 and 120)`,

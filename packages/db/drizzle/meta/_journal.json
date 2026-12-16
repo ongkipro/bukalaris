@@ -274,6 +274,20 @@
       "when": 1797412311474,
       "tag": "0038_t133_integration_token_ring",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797434037163,
+      "tag": "0039_t138_refund_mail",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797434817554,
+      "tag": "0040_t139_offer_touch_job",
+      "breakpoints": true
     }
   ]
 }

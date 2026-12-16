@@ -104,7 +104,7 @@ Runner: `mutate.py` in the session scratchpad. Each row breaks one invariant in 
 
 - The seller shipping screen (`(seller)/seller/shipping`) no longer says "Disimpan, belum diterapkan" (review minor 5), but still says "akun kurir" for the store's own Mengantar account although Seller Admin may name Mengantar since T-107: a copy change for the owner of SC-22.
 - The COD fee rate (3%), its minimum and VAT are UNVERIFIED with Mengantar (Ceiling T-107-1 item 2); the Owner console screen for fee versions is still services only (T-106 open point).
-- Buyer e-mails do not show the recorded seller refund yet (T-138); they state the COD fee since T-137 (2026-12-16). The buyer portal (ADR-0010) does not show recorded refunds yet (C-P9 names both; the signed order-status page does).
+- Buyer e-mails state the COD fee since T-137 and each refund the seller records since T-138 (2026-12-16, D-66). The buyer portal (ADR-0010) does not show recorded refunds yet (C-P9 names both; the signed order-status page does).
 - The buyer's shipment timeline for a store on its own account still says "Resi terbit dari Bukalaris Kirim" (buyer copy names neither brand; a neutral text is a buyer-copy change, not done here).
 - The platform-managed path for a store without any seller-owned account stays (D-31); store opening with an own payment method is T-93.
 - A store that held platform-held ledger money before connecting its own account keeps that balance frozen (Ceiling T-107-1 item 1).
