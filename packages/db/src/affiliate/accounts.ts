@@ -224,8 +224,10 @@ export async function startAffiliateSignup(
     to: input.email,
     subject: "Verifikasi akun afiliasi Bukalaris",
     oneTime: { purpose: "invitation", expiresAt },
+    // D-53 (T-156): the applicant chooses both the address and the name, so the mail carries no text the applicant wrote. Anyone could
+    // otherwise make the platform send a stranger their own words; the name shows in the portal once the account is verified.
     text: [
-      `Halo ${input.displayName},`,
+      "Halo,",
       "Buka tautan berikut untuk memverifikasi alamat email dan mengaktifkan akun afiliasi Anda di Bukalaris (berlaku 24 jam, sekali pakai):",
       verifyUrl(token),
       "Setelah aktif, Anda dapat masuk ke portal afiliasi dan mengajukan bergabung ke toko yang membuka program afiliasi.",
@@ -237,7 +239,7 @@ export async function startAffiliateSignup(
 }
 
 export type AffiliateVerificationPreview =
-  | { status: "valid"; displayName: string; email: string }
+  | { status: "valid"; email: string }
   | { status: "expired" | "invalid" };
 
 /** Read-only check for the verification page (GET never mutates or consumes the token; runs on the app pool). */
@@ -259,7 +261,7 @@ export async function previewAffiliateVerification(appExec: Executor, token: str
     .where(sql`lower(${user.email}) = ${payload.email}`)
     .limit(1);
   if (existing) return { status: "invalid" };
-  return { status: "valid", displayName: payload.displayName, email: payload.email };
+  return { status: "valid", email: payload.email }; // no applicant-written text on the page the link opens (D-53, T-156)
 }
 
 /**

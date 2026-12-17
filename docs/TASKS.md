@@ -18,7 +18,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74 |
-| Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; re-scope first), T-69 (Update Log, optional) |
+| Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; slice A done 2026-12-17, slices B and C wait for T-58), T-69 (Update Log, optional) |
 | Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
 | Gated on a product, finance, security or integration decision | T-88, T-89, T-90, T-91, T-92, T-93, T-94 |
 | Decided in direction, provider still open | T-15 (custom domains: target `cname.bukalaris.id` decided by D-28, subdomain only by D-31; provider and lifecycle open, Q-8) |
@@ -3085,3 +3085,162 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - The specs that drive the database through the web app, on desktop, plus `host-mode-two-root`: 49 passed (3.6 min). The specs are `ops` (database outage and recovery), `purchase`, `checkout2`, `orders`, `fulfillment`, `auth-csrf`, `accounts`, `t82-callers`, `privacy`, `t113` and `t106`.
 - No mutation check: a version pin and a comment.
 
+
+### T-151 — The TikTok pixel's IPv6 beacon in the storefront CSP (SEC-14, PR-20)
+- Status: Done 2026-12-17 on `task/t151-tiktok-csp`.
+- Primary requirement: SEC-14 (PR-20 pixel destinations).
+- Finding: the real TikTok pixel script calls `https://analytics-ipv6.tiktokw.us/ipv6/enrich_ipv6`.
+  - The T-106 integration run of 2026-11-16 saw this as a `connect-src` violation (T-125). The host is not in TikTok's published snippet, so `THIRD_PARTY.connect` never listed it.
+  - In production a store with the TikTok pixel on would have had the beacon blocked whenever the pixel calls it. The violation shows only in the buyer's browser console: the CSP has no report endpoint.
+  - Since T-125 the E2E browser cannot resolve the provider hosts, so no spec saw this again; the 2026-12-16 docs audit kept it as an open gap.
+- Change:
+  - `apps/web/src/lib/security-headers.ts` adds the origin to `THIRD_PARTY.connect`, with the source of the entry in a comment.
+  - `security-headers.spec.ts` builds its expected header from the same list, so it covers the new header without an edit.
+  - New test in `apps/web/e2e/t125-third-party.spec.ts`. On the platform home, a fetch to the beacon raises no CSP violation (every HTML surface gets the same policy from `contentSecurityPolicy()`), while a fetch to a host outside the list raises a `connect-src` violation. The second fetch is the control: it proves the page reports violations at all. The browser still cannot reach the host (T-125), so the first fetch fails on name resolution, never on the policy.
+- Runs (`heavy-run --lock bukalaris-env`, worktree databases):
+  - `pnpm --filter @bukalaris/web typecheck` and `pnpm lint`: exit 0.
+  - Mutation: the origin was removed from the list, the app rebuilt, and the new test run on desktop. It failed, with three entries where none were expected. The file was restored and its sha256 matched.
+  - `pnpm build`: exit 0. `t125-third-party`, `security-headers`, `signals` and `host-mode-two-root` at desktop and mobile-320: 29 passed and 1 skipped. The skip is the server-level HSTS check, which runs on desktop only by design.
+- Not verified: the host list against a live TikTok test event. Doing that needs a real pixel and is a production step (PR-20).
+
+### T-152 — One terminal log line per checkout submit (OBS-2, T-9)
+- Status: Done 2026-12-17 on `task/t151-tiktok-csp`, for the checkout submit. Payment and shipment lines are open; see the ceiling below.
+- Primary requirement: OBS-2, under T-9.
+- Finding: OBS-2 asks for one terminal checkout outcome with correlation. Before this task, nothing recorded a checkout submit.
+  - An expected rejection was shown to the buyer and left no trace, for example a stale form, an area without couriers or a rate limit. Only an unexpected failure reached `onRequestError`.
+  - The ops track had named the checkout submit as the first call site (`docs/tracks/ops.md`, open issues).
+  - `docs/16` said only `onRequestError` and the Log System pages emitted. In fact the AutoLaris callback and the Mengantar webhook already logged their refusals.
+- Change:
+  - `submitCheckout` (`apps/web/src/app/(checkout)/checkout/actions.ts`) writes one `info` line per submit, with operation `checkout.submit` and module `checkout`. The line carries the store id once the store is resolved.
+    - The `outcome` is `created`, `replayed` (a T-97 duplicate submit) or `rejected`. A rejection carries the `DomainError` code, `invalid_input` for a validation error, or `store_unavailable` when the store was suspended after the page was rendered or the host does not serve it. An order carries its internal `order_id`.
+    - The line is built from these bounded values only, never from the buyer's input. It is written after the try block, so logging can never fail a placed order.
+    - An unexpected failure is still rethrown by `userError`. Its only line is the `onRequestError` error line, with the same request id and no `outcome`.
+  - `order_id` joins `LOG_FIELD_ALLOWLIST`. It is an internal reference, never the buyer's order link or token.
+  - Info lines stay on stdout for a collector (OBS-6). The Log System sink keeps `warn` and above, so a buyer's normal rejections do not crowd out faults, and a rejected submit costs no sink write.
+- Runs:
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - `test/ops.test.ts`: 7/7. The structured-identifier test now asserts that `order_id` is kept and that an unlisted `buyer_phone` key is dropped.
+  - Mutation: with `order_id` removed from the allowlist, that test failed. The file was restored and its sha256 matched.
+  - `pnpm build`: exit 0. `purchase`, `checkout2` and `auth-csrf` on desktop with `DEBUG=pw:webserver`: 17 passed (1.7 min).
+  - The server's `checkout.submit` lines: 22 lines, of which 9 `created`, 1 `replayed` and 12 `rejected` (6 `courier_cod`, 5 `csrf`, 1 `rate_limited`).
+  - No automated test reads this line. It is safe by construction: every `DomainError` code is a fixed string. The evidence is the server output of that run. The upgrade path is the server-output capture that `startStandalone` in `e2e/ops.spec.ts` already does.
+  - The keys seen across those lines: `level`, `time`, `msg`, `request_id`, `module`, `operation`, `page_id`, `store_id`, `code`, `env`, `release`, `outcome` and `order_id`. No line holds a name, phone, address or e-mail.
+- Ceiling: payment and shipment reach their terminal status on several paths, and none of them writes a log line yet.
+  - The paths are the verification job, the scheduled poll, the reconciler, the seller's bank-transfer confirmation, the courier webhook and the tracking job.
+  - Each transition is a row in the order status history. The worker logs one line per job claim, without the business outcome.
+  - A line per outcome needs a result field in the job runner's outcome, or a line after each commit. That is the next slice of OBS-2.
+
+### T-153 — A flood of identical events cannot write the Log System sink once each (OBS-5, found while planning SA-36)
+- Status: Done 2026-12-17 on `task/t151-tiktok-csp`.
+- Primary requirement: OBS-5 ("diagnostic backpressure must not block commerce", `docs/16`).
+- Finding: both public webhook routes logged their refusals at `warn` (an AutoLaris configuration fault at `error`), and every such event was one `system_log` insert on the app pool.
+  - The routes are the AutoLaris callback (HTTP-17) and the Mengantar webhook (HTTP-26).
+  - That held even for a caller with no valid signed reference or webhook id. Nothing rate-limits such a caller before the refusal; the callback checks the signature first precisely so that unsigned traffic cannot fill a shared counter.
+  - A flood of unauthenticated POSTs therefore became one database write each. It competes with checkout for the app pool and grows a table whose purge is off until Q-11 is decided.
+- Change:
+  - `SinkThrottle` (`packages/db/src/ops/ops.ts`) bounds sink writes per event key (level, module, operation, code) in each process: at most 20 a minute.
+  - Later events of that key still reach stdout. The next event of the key the sink does keep carries `suppressed`, the number it skipped. `suppressed` joins `LOG_FIELD_ALLOWLIST`.
+  - Skipped events are carried into the next minute only. A key that does not come back by then is dropped with its count, so under a flood the sink is a lower bound and a key that never recurs holds no slot (review finding 1).
+  - Past 500 keys held at once (this minute's and those carried from the last), a new key goes to stdout only and is not counted (a `lazy:` ceiling in the code).
+  - `emit()` in `apps/web/src/lib/log.ts` asks `SinkThrottle.admit()` before each sink write, and `admit()` adds `suppressed` to the stored input. Stdout lines are unchanged.
+  - `LOGGED_EVENTS` (`ops.ts`) counts a set of rows as events: each row plus its `suppressed`. The SA-36 function-health error column uses it (review finding 2), and so does the T-154 webhook table.
+- Runs:
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - New unit tests in `test/ops.test.ts`:
+    - the budget per key and window, the key cap and the `suppressed` count carried into the next window;
+    - the carry into the next window only, which frees the slot (review);
+    - `admit()` storing `suppressed` on the next kept event.
+    - Result: 10/10 in the file.
+  - Mutations (the file was restored after each and its sha256 matched):
+    - M1: with the budget check off by one, the budget test failed.
+    - M3, before the review: with `suppressed` removed from the allowlist, the stored-row test of then failed.
+    - After the review, R1: with the carry kept past one window, the carry test failed.
+    - R2: with `admit()` not adding `suppressed`, the stored-event test failed.
+    - R3: with the function-health column counting rows, the `t68-issues` count test failed.
+  - New e2e test in `e2e/ops.spec.ts` (desktop). Fifty POSTs to the Mengantar webhook without a valid id are all answered 401. The new `system_log` rows from them stay at or below 40, two windows of 20, because a burst can straddle one minute boundary. After the review the poll waits for rows to land before it compares (review finding 6).
+  - Mutation M2: with the gate in `emit()` removed and the app rebuilt, that test failed (50 rows for 50 refusals, where at most 40 are allowed). The file was restored and its sha256 matched. M2 ran before the poll change and was not repeated.
+  - `pnpm build`: exit 0. The specs `ops`, `t125-third-party`, `purchase`, `checkout2`, `auth-csrf` and `t115`: 53 passed and 3 skipped (3.5 min). The skips are the three desktop-only server checks of `ops` on mobile-320. Stdout held 52 `unauthorized` refusal lines: the 50 of the flood and the forged-signature call of `t115` at both widths.
+  - Full `@bukalaris/db` suite: 105 files, 1920 of 1921 passed. The one failure was the new stored-row test itself: it read `system_log` as the app role, which may only insert. It now reads as the platform role. The full suite after the review fixes: 106 files, 1924 passed (22 min).
+- Ceiling: the bound is per process. N web processes may write N times 20 rows a minute per key.
+  - Edge rate limiting of the webhook paths belongs to the hosting work (D-23).
+  - SA-36 adds `suppressed` to the row count (`LOGGED_EVENTS`). A count read under a flood is a lower bound.
+- Review (independent agent, 2026-12-17), fixed in this batch:
+  - Blocker: an entry with skipped events stayed until its key came back.
+    - Keys that never recur could fill the 500 slots for good, for example an error digest per query and parameters during a database outage.
+    - A count could also land days late inside the T-154 24-hour window.
+    - Fixed by carrying skipped events into the next minute only.
+  - SA-36 function health counted rows, not events. It now uses `LOGGED_EVENTS`.
+  - The `suppressed` merge in `emit()` had no unit test. It moved into `SinkThrottle.admit()`, which has one.
+  - The e2e poll could pass before any row landed.
+  - Wording fixes: the BUILD-LOG M1 line, the docs/16 limits and the docs/16 proof column.
+
+### T-154 — SA-36 shows webhook receipts and refusals, and names the sources it does not receive (docs/17 Operations, UX-22)
+- Status: Done 2026-12-17 on `task/t151-tiktok-csp`.
+- Primary requirement: the SA-36 contract in `docs/17` ("Operations"). It asks for webhook receipt and signature-failure counts, provider balance freshness, and the last backup and restore-rehearsal times from DR-1 evidence, "unknown" when not reported. ARCH-5 listed all three as missing.
+- Change:
+  - `consoleWebhookHealth` (`packages/db/src/ops/console.ts`, `ops.read`) counts the last 24 hours for the two public provider endpoints.
+    - Accepted deliveries are the stored order and subscription callbacks for AutoLaris, which share one URL, and the stored webhook events for Mengantar. A repeated identical delivery is stored once.
+    - Refusals are the routes' `system_log` rows plus their `suppressed` counts (T-153). They are split into verification failures and other refusals.
+      - A verification failure is `binding` for AutoLaris: an invalid signed reference, or a body of another payment.
+      - For Mengantar it is `unauthorized`: a bad signature or an unknown webhook id.
+    - Both routes now log every refusal, the body-size (413) and rate-limit (429) refusals included (review).
+    - A `suppressed` value that is not a number counts as the row only.
+    - Counts only: no store, body or caller detail.
+  - SA-36 (`/admin/ops`) has a "Webhook penyedia, 24 jam terakhir" table with its own source state. A failure reads "Sumber webhook tidak tersedia", never zero. A note says the refusal counts are a lower bound under a flood.
+  - A "Belum dilaporkan ke konsol" list names the other two sources.
+    - Backup and restore rehearsal run on the server (`pnpm db:backup`, `pnpm db:restore-rehearsal`) and report nothing to the console.
+    - Provider balance does not apply: every store uses its own AutoLaris and Mengantar accounts (D-31), so the platform holds no provider balance.
+- Runs:
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - `test/t154-webhook-health.test.ts`: 2/2; with `rls-contract` and `t62-console`, 28 passed in 3 files.
+    - The first test checks receipts in the window, an older event and an older refusal, the split of verification failures, `suppressed` added, a non-number `suppressed`, and that another operation or module is not counted. The second checks the `ops.read` denial.
+    - `rls-contract.test.ts` runs the read on the narrowed platform role.
+  - Mutations, one at a time. Each failed the first test; the file was restored after each and its sha256 matched:
+    - the window filter removed from the refusal query;
+    - `suppressed` not added;
+    - the verification code of Mengantar swapped to `stale`;
+    - after the review, R4: the window filter removed from the order callback count.
+  - After the review, the first test also stores an order callback in the window and one older than it. With `ops`, `t68-issues`, `rls-contract` and `t62-console`: 100 passed in 5 files.
+  - `pnpm build`: exit 0. `t62` and `t68` at desktop and mobile-320: 20 passed (1.7 min). At each width the system health test found both webhook rows and the unreported list, and the evidence step found no horizontal overflow.
+  - After the review: `ops`, `t62`, `t68`, `t49`, `t106` and `t115` at both widths: 39 passed and 3 skipped (4.2 min); the skips are the desktop-only server checks of `ops`. The run's Mengantar refusals were 22 stored rows standing for 52 events (one row carried 30 skipped), and SA-36 showed 52.
+- Not in this task: a reporter that sends backup and rehearsal results to the console. It is deployment work (D-23).
+- Review (independent agent, 2026-12-17), fixed in this batch:
+  - Order callbacks were missing from the unit test. They were added, with mutation R4.
+  - The AutoLaris route answered 413 and 429 without a log line.
+    - So "Ditolak lainnya" missed them, while Mengantar's 429 was counted.
+    - Both routes now log every refusal.
+  - The column said "Tanda tangan ditolak", but `binding` also covers a validly signed call whose body belongs to another payment.
+    - The column is now "Gagal verifikasi", with its meaning under the table.
+  - `docs/17` asked for provider balance freshness. A note there now points to D-31.
+- Ceiling: `payment_callback` and `subscription_payment_callback` have no time index, and the `shipping_webhook_event` index starts with the store. The 24-hour counts therefore scan the tables. Add time indexes when SA-36 slows down, or before the tables are large while purges stay off (Q-11).
+
+### T-155 — A redacted order gets no digital access when it is paid (C-G3, D-52 item 8)
+- Status: Done 2026-12-17 on `task/t151-tiktok-csp`.
+- Primary requirement: C-G3 in ADR-0016 ("Redacting an order revokes its grants"). D-52 item 8 recorded the gap.
+  - `grantDigitalAccessInTx` did not read `order_redaction`.
+  - So an order redacted with an override before payment got an active grant when it was paid.
+- Change: `grantDigitalAccessInTx` (`packages/db/src/seller/commerce/digital.ts`) grants nothing to an order that has an `order_redaction` row.
+  - The pay transition locks the order row before it grants, and a redaction locks the same row before it writes its row and revokes.
+  - Either the payment sees the committed redaction, or the redaction waits for the payment and then revokes what it granted.
+  - Unchanged: such an order still queues its Purchase signal when paid, with an empty `user` block (D-52 item 8). C-G3 covers grants only.
+- Runs:
+  - `test/t112-digital-delivery.test.ts`: 5/5 in the file.
+    - A new step in "expired, revoked, suspended-store, refunded and redacted orders show nothing" redacts an unpaid order with an override and confirms its bank transfer.
+    - It then expects no grant in the seller's view or the buyer's.
+  - Mutation: with the redaction check removed, that test failed (the step found one active grant where it expects none). The file was restored and its sha256 matched.
+
+### T-156 — The affiliate verification mail and page carry no text the applicant wrote (D-53 open item)
+- Status: Done 2026-12-17 on `task/t151-tiktok-csp`.
+- Primary requirement: D-53 item 3, "never free text written by another party", and its "Open, not fixed here" note.
+  - The affiliate signup is anonymous, and the applicant chooses both the display name and the address.
+  - The verification mail greeted with that name, and the page the link opens showed it.
+- Change:
+  - The mail greets with "Halo,". The page asks "Aktifkan akun afiliasi untuk <address>?".
+  - `previewAffiliateVerification` no longer returns the name. The name stays in the pending payload and still becomes the account name on verification.
+- Runs:
+  - `test/t110-affiliate-helpers.test.ts` and `test/rls-contract.test.ts`: 5/5 and 10/10. The first also asserts that the queued mail does not contain the name.
+  - Mutation: with the name back in the greeting, that test failed (the queued mail contained the name). The file was restored and its sha256 matched.
+  - `e2e/t110.spec.ts` checks that the page names the address and not the name: with `t112`, `host-mode-t110` and `t62` at both widths, 21 passed (3.9 min).
+- Not changed: the order mails greet the buyer by the name typed at checkout and go to the address typed there (`packages/db/src/ops/jobs/notify.ts`).
+  - That is the same class at a store's checkout, bounded by the checkout rate limits (`LIMITS` in `checkout.ts`).
+  - Changing the buyer's order mails is a product choice and is not made here.

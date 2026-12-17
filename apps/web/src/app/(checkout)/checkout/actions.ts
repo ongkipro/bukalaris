@@ -4,6 +4,7 @@ import { requireCartCsrf } from "@/lib/auth-csrf";
 
 import { captureCheckoutSession, checkoutPromotionPreview, db, defaultProviders, DomainError, getBuyerOrder, placeOrder, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, storefrontScope } from "@bukalaris/db";
 import { userError, withError } from "@/lib/errors";
+import { log } from "@/lib/log";
 import { referralContext } from "@/lib/referral";
 import { requestSignalContext } from "@/lib/signals";
 import { cartCookie, checkoutCart, clientIp, cookieOpts, ORDER_COOKIE, servesStore } from "@/lib/storefront";
@@ -48,7 +49,11 @@ export async function submitCheckout(f: FormData) {
   if (!(f instanceof FormData)) redirect("/checkout");
   const jar = await cookies();
   const ctx = await checkoutCart(f.get("store"));
-  if (!ctx) redirect("/checkout");
+  if (!ctx) {
+    // The store was suspended after the page was rendered, or the host does not serve it: still one terminal line (OBS-2, T-152).
+    void log("info", "checkout rejected", { module: "checkout", operation: "checkout.submit", outcome: "rejected", code: "store_unavailable" });
+    redirect("/checkout");
+  }
   const { scope, cartId } = ctx;
   // On failure the buyer lands back on the same step: chosen area kept via the search params.
   const params = new URLSearchParams({ store: scope.storeSlug });
@@ -57,19 +62,25 @@ export async function submitCheckout(f: FormData) {
   const cart = cartCookie(scope.storeId);
   // Only the whitelisted fields cross the boundary; any price/total in the form is ignored.
   const input = Object.fromEntries(FIELDS.map((k) => [k, String(f.get(k) ?? "")]));
-  let orderId: number | undefined;
+  let placed: { orderId: number; replayed: boolean } | undefined;
   let error: string | undefined;
+  let code: string | undefined;
   try {
     // T-97: a duplicate submit of this same rendered form after the order was created is accepted only as an idempotent replay.
     await requireCartCsrf(scope, f, { idempotentCheckout: true });
-    ({ orderId } = await placeOrder(db(), cartId, input, undefined, { clientIp: await clientIp(), signal: await requestSignalContext(), referral: await referralContext() }));
+    placed = await placeOrder(db(), cartId, input, undefined, { clientIp: await clientIp(), signal: await requestSignalContext(), referral: await referralContext() });
   } catch (err) {
     error = userError(err);
+    code = err instanceof DomainError ? err.code : "invalid_input";
   }
-  if (error || !orderId) redirect(withError(back, error ?? "Checkout gagal."));
+  // OBS-2 (T-152): one terminal line per submit, from bounded values only, never from the buyer's input. It goes to stdout for a collector:
+  // the Log System keeps faults, and an unexpected failure is rethrown by `userError` above and recorded by `onRequestError`.
+  const outcome = !placed ? "rejected" : placed.replayed ? "replayed" : "created";
+  void log("info", `checkout ${outcome}`, { module: "checkout", operation: "checkout.submit", store_id: scope.storeId, outcome, order_id: placed?.orderId, code });
+  if (error || !placed) redirect(withError(back, error ?? "Checkout gagal."));
   jar.set(ORDER_COOKIE, cartId!, cookieOpts);
   jar.delete(cart);
-  redirect(`/checkout/confirmation?order=${orderId}`);
+  redirect(`/checkout/confirmation?order=${placed.orderId}`);
 }
 
 /**

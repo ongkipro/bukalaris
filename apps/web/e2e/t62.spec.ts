@@ -255,6 +255,10 @@ test("system health: a dead replay-safe job is requeued with a reason by an ops.
   await login(page, "admin@bukalaris.local", "/admin");
   await page.goto("/admin/ops");
   await expect(page.getByRole("heading", { name: "Kesehatan sistem", level: 1 })).toBeVisible();
+  // T-154: webhook receipts and refusals of the last 24 hours, and the sources the console does not receive.
+  await expect(page.getByTestId("webhook-autolaris.callback")).toContainText("Callback pembayaran AutoLaris");
+  await expect(page.getByTestId("webhook-mengantar.webhook")).toContainText("Webhook status paket Mengantar");
+  await expect(page.getByRole("heading", { name: "Belum dilaporkan ke konsol", level: 2 })).toBeVisible();
   const row = page.getByTestId(`job-${jobId}`);
   await expect(row).toContainText("order.notify");
   expect(await page.content()).not.toContain("abcdefghijklmnop1234567890");

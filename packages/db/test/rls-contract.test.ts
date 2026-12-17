@@ -25,7 +25,7 @@ import { RL_AFF_STEPUP } from "../src/affiliate/settings.ts";
 import { getSystemLog, listSystemLogs, recordLogEvent } from "../src/ops/ops.ts";
 import { withPersonalDataAccess } from "../src/ops/console-access.ts";
 import { approvalInbox } from "../src/ops/console-approvals.ts";
-import { consoleDashboard, consoleJobHealth } from "../src/ops/console.ts";
+import { consoleDashboard, consoleJobHealth, consoleWebhookHealth } from "../src/ops/console.ts";
 import { consoleIssues, reportConsoleIssue } from "../src/ops/console-issues.ts";
 import { openCase, addCaseNote, moveCase } from "../src/ops/accounts-governance-cases.ts";
 import { requestBreakGlass, activateBreakGlass, revealAccountField } from "../src/ops/accounts-governance-reveal.ts";
@@ -269,6 +269,7 @@ describe("contract step: the production access paths still work through the narr
     expect((await consoleIssues(op, { id: report.id })).items).toHaveLength(1);
     expect(await approvalInbox(op)).toEqual([]);
     expect((await consoleJobHealth(op)).scheduler).toBeDefined();
+    expect((await consoleWebhookHealth(op)).rows).toHaveLength(2); // T-154: callbacks, webhook events and the log, read as counts
     expect((await consoleDashboard(op)).asOf).toBeInstanceOf(Date);
   }, 60_000);
 
@@ -410,7 +411,7 @@ describe("contract step: T-110 affiliate screen paths on the narrowed roles", ()
       async () => "contract-hash",
       (t) => ((token = t), `https://affiliate.bukalaris.com/affiliate/apply/verify/${t}`),
     );
-    expect(await previewAffiliateVerification(app, token)).toEqual({ status: "valid", displayName: "Afiliasi Kontrak", email });
+    expect(await previewAffiliateVerification(app, token)).toEqual({ status: "valid", email });
     const verified = await completeAffiliateVerification(app, platform, token);
     expect(verified).toMatchObject({ ok: true, email });
     if (!verified.ok) throw new Error("expected verified");

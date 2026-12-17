@@ -88,22 +88,30 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - T-148: a failed tracking read's job keeps the error kind and HTTP status only, as a booking's does (T-142); the courier's text could name the receiver.
       - T-149: Next.js 16.5.2, the security release of 2026-12-15 (five High, three Moderate advisories). The code check found none exploitable here; the upgrade closes them.
     - **Batch of 2026-12-17, third (T-150), merged as `17d5910` (PR #83).** CI passed on the head commit (`verify`, `image`). postgres.js 3.4.11 (a connection fix and a stricter `sql()`) and `@types/node` 24.19.5. The identity guard stays broader than the driver's tagged-template test.
-    - **Batch of 2026-12-17, fourth (T-72 slice A, D-72).** The Owner console governs affiliate accounts.
+    - **Batch of 2026-12-17, fourth (T-72 slice A, D-72), merged as `a5f5dba` (PR #84).** CI passed on the head commit (`verify`, `image`). The Owner console governs affiliate accounts.
       - SA-11 is a masked list and view.
       - SA-23 search hits reach operators who hold `affiliate.accounts.read`.
       - A platform-wide suspension and a reinstatement need a case and a reason, and are idempotent. They replace `reviewAffiliate`, which wrote no case or status event.
       - Sign-in support actions run on the affiliate's user.
       - A four-eyes second-factor reset is enforced in the service and in the database (migration 0042).
+    - **Batch of 2026-12-17, fifth (T-151 to T-156).** Verified on the batch branch: the full `@bukalaris/db` suite, the build and the affected e2e specs at both widths, with independent reviews (`BUILD-LOG.md`). T-151: the storefront CSP lets the TikTok pixel's IPv6 beacon (`analytics-ipv6.tiktokw.us`) through. Before, a store with the TikTok pixel on would have had the beacon blocked whenever the pixel called it.
+    - **T-156 (same batch).** The affiliate verification mail and page no longer show the display name the applicant typed (D-53 open item). The order mails still greet the buyer by the name typed at checkout: a product choice, left open.
+    - **T-155 (same batch).** An order redacted before it is paid no longer gets digital access when it is paid (C-G3, D-52 item 8).
+    - **T-154 (same batch).** SA-36 shows webhook receipts, verification failures and other refusals of the last 24 hours per provider endpoint, and names the sources nothing reports to it: backup and restore rehearsal (not reported), provider balance (not applicable, D-31).
+    - **T-153 (same batch).** The Log System sink stores at most 20 events a minute per event key in each process, and the next stored event carries the number skipped (carried into the next minute only). Before, every refused call to the public payment callback and courier webhook was one database write, unauthenticated calls included.
+    - **T-152 (same batch).** One `checkout.submit` log line per checkout submit, with its outcome and correlation (OBS-2). Payment and shipment lines are the next slice.
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - T-72 slices B and C, the buyer kind. They need the restricted buyer resolver; restriction waits for buyer sessions (T-58) and an owner decision on the status after a lift.
-      - The CSP origin `analytics-ipv6.tiktokw.us`.
       - Docs-only remainders:
         - the T-86 owner part: the ADR-0001..0003 disposition (the rest merged in #69);
         - the T-87 portfolio disposition.
     - **Partial.**
-      - Business-path log events.
+      - Business-path log events: the checkout submit has its line (T-152); the terminal payment and shipment outcomes do not yet.
     - **UI.** The owner asked for a visual pass on admin and public surfaces. Slices 1 (admin) and 2 (identity pages and the platform home) are merged and approved by the owner. Slice 3a (T-135, D-65): the buyer surfaces' neutral tokens pass WCAG, and the store's name leads checkout, its confirmation and the order page and their tab titles. Slice 3b (T-136, D-69): a store accent from the landing palette and a store logo on the storefront, while checkout keeps the neutral tokens; an independent visual review passed it, and the owner has not seen it yet.
-    - **Dependencies.** Minor and patch upgrades and better-auth 1.7.30 are merged. ESLint 10 is merged (T-140); Next.js 16.5.2 is in the second 2026-12-17 batch (T-149). postgres.js 3.4.11 is in the third (T-150). Majors each need their own review: TypeScript 7 and postgres.js 4. `@types/node` stays on 24.x with the Node 24 runtime (`.nvmrc`, Dockerfile).
+    - **Dependencies.** Minor and patch upgrades and better-auth 1.7.30 are merged. ESLint 10 is merged (T-140); Next.js 16.5.2 is in the second 2026-12-17 batch (T-149). postgres.js 3.4.11 is in the third (T-150). The two remaining majors were reviewed on 2026-12-17 and both wait; nothing else is outdated.
+      - postgres.js 4.3.0: no stable Drizzle release supports it. drizzle-orm 0.45.4 is tested on v3, and v4 support arrived in the 1.0.0-rc.6 prerelease. v4 also leaves parameter types to the server by default, so `Date` and `bigint` parameters would need casts.
+      - TypeScript 7.0.2: the native compiler ships without the JS API. typescript-eslint supports `>=4.8.4 <6.1.0`, and the Next.js docs say that installing TS 7 as `typescript` breaks ESLint configuration loading.
+      - Revisit both when Drizzle 1.0 is stable and typescript-eslint supports TS 7. `@types/node` stays on 24.x with the Node 24 runtime (`.nvmrc`, Dockerfile).
     - **Owner decisions first.**
       - Q-11 retention periods and the T-45 legal basis; every purge stays off until then.
       - Q-16 mail provider and sender domain.

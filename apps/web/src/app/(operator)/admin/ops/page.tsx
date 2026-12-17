@@ -11,7 +11,7 @@ import { consoleGate } from "@/lib/console-gate";
 import { tanggal } from "@/lib/format";
 import { log } from "@/lib/log";
 import { jobStatusLabel, jobStatusTone, type JobStatus } from "@/lib/status";
-import { consoleJobHealth, consoleFunctionHealth, type FunctionHealthRow, type ConsoleJobHealth } from "@bukalaris/db";
+import { consoleJobHealth, consoleFunctionHealth, consoleWebhookHealth, type FunctionHealthRow, type ConsoleJobHealth, type WebhookSource } from "@bukalaris/db";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
 import { requeueJobAction, resolveJobAction } from "./actions";
@@ -23,6 +23,10 @@ const SCHEDULER: Record<string, [string, "success" | "warning" | "destructive"]>
   stale: ["Penjadwal terlambat", "destructive"],
   skewed: ["Jam penjadwal tidak cocok", "warning"],
   absent: ["Penjadwal belum pernah berjalan", "warning"],
+};
+const WEBHOOK_LABEL: Record<WebhookSource, string> = {
+  "autolaris.callback": "Callback pembayaran AutoLaris",
+  "mengantar.webhook": "Webhook status paket Mengantar",
 };
 const age = (ms: number | null) => (ms === null ? "—" : ms < 60_000 ? `${Math.round(ms / 1000)} dtk` : `${Math.round(ms / 60_000)} mnt`);
 
@@ -38,6 +42,12 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
     await log("error", "job health source unavailable", { module: "admin.ops", operation: "consoleJobHealth", error_name: err instanceof Error ? err.name : "unknown" });
   }
   const scheduler = h ? (SCHEDULER[h.scheduler.state] ?? [h.scheduler.state, "warning" as const]) : null;
+  let webhooks: Awaited<ReturnType<typeof consoleWebhookHealth>> | null = null;
+  try {
+    webhooks = await consoleWebhookHealth(g.op);
+  } catch (err) {
+    await log("error", "webhook health source unavailable", { module: "admin.ops", operation: "consoleWebhookHealth", error_name: err instanceof Error ? err.name : "unknown" });
+  }
   let functions: FunctionHealthRow[] | null = null;
   if (g.caps.includes("ops.issues.manage")) {
     try { functions = await consoleFunctionHealth(g.op); } catch { /* Source failure is shown separately, never as zero. */ }
@@ -152,6 +162,54 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
           )}
         </>
       )}
+      <section aria-labelledby="webhooks" className="grid min-w-0 gap-2">
+        <h2 id="webhooks" className="text-lg font-semibold">Webhook penyedia, 24 jam terakhir</h2>
+        {webhooks === null ? (
+          <p role="alert" className="rounded-lg border border-destructive/40 p-4 text-sm">
+            <strong className="block">Sumber webhook tidak tersedia.</strong>Ini bukan berarti tidak ada penolakan.
+          </p>
+        ) : (
+          <>
+            <Table data-testid="webhook-health">
+              <caption className="sr-only">Webhook penyedia yang diterima dan ditolak dalam 24 jam terakhir</caption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Sumber</TableHead>
+                  <TableHead numeric>Diterima</TableHead>
+                  <TableHead numeric>Gagal verifikasi</TableHead>
+                  <TableHead numeric>Ditolak lainnya</TableHead>
+                  <TableHead>Terakhir diterima</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {webhooks.rows.map((r) => (
+                  <TableRow key={r.source} data-testid={`webhook-${r.source}`}>
+                    <TableCell>{WEBHOOK_LABEL[r.source]}</TableCell>
+                    <TableCell numeric>{r.received}</TableCell>
+                    <TableCell numeric>{r.verificationFailures}</TableCell>
+                    <TableCell numeric>{r.otherRefusals}</TableCell>
+                    <TableCell>{r.lastReceivedAt ? <time dateTime={r.lastReceivedAt.toISOString()}>{tanggal(r.lastReceivedAt)}</time> : "Belum pernah"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <p className="text-sm text-muted-foreground">Gagal verifikasi: tanda tangan atau rujukan bertanda tangan tidak cocok. Penolakan dihitung dari Log System; saat banjir permintaan angkanya batas bawah, karena tiap proses menyimpan paling banyak 20 kejadian sejenis per menit.</p>
+          </>
+        )}
+      </section>
+      <section aria-labelledby="unreported" className="grid gap-2">
+        <h2 id="unreported" className="text-lg font-semibold">Belum dilaporkan ke konsol</h2>
+        <dl className="grid gap-3 text-sm">
+          <div>
+            <dt className="font-medium">Backup dan latihan restore</dt>
+            <dd className="text-muted-foreground">Dibuat di server dengan <code>pnpm db:backup</code> dan dilatih dengan <code>pnpm db:restore-rehearsal</code> (RUNBOOK). Hasilnya belum dikirim ke sini; periksa di server.</dd>
+          </div>
+          <div>
+            <dt className="font-medium">Saldo penyedia</dt>
+            <dd className="text-muted-foreground">Tidak berlaku: setiap toko memakai akun AutoLaris dan Mengantar miliknya sendiri, jadi platform tidak memegang saldo penyedia.</dd>
+          </div>
+        </dl>
+      </section>
       {g.caps.includes("ops.issues.manage") && <section className="grid min-w-0 gap-3" aria-labelledby="function-health">
         <h2 id="function-health" className="text-lg font-semibold">Kesehatan fungsi per halaman</h2>
         {functions === null ? <p role="alert">Sumber kesehatan fungsi tidak tersedia.</p> : <Table>

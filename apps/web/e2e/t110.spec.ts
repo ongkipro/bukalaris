@@ -175,6 +175,9 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   const match = /\/affiliate\/apply\/verify\/([A-Za-z0-9_-]+)/.exec(verifyMail?.text_body ?? "");
   expect(match, "verification link in mail_outbox").not.toBeNull();
   await page.goto(`/affiliate/apply/verify/${match![1]}`);
+  // D-53 (T-156): the page names the address the link was sent to, never the display name the applicant typed.
+  await expect(page.locator("form").getByText("Aktifkan akun afiliasi untuk")).toContainText(affEmail);
+  await expect(page.locator("main")).not.toContainText(affName);
   await page.getByRole("button", { name: "Verifikasi dan aktifkan akun" }).click();
   await expect(page).toHaveURL(/\/affiliate\/login\?verified=1/);
 

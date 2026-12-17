@@ -33,7 +33,11 @@ async function readBounded(req: NextRequest, max: number): Promise<string | null
 }
 
 export async function POST(req: NextRequest) {
-  const refuse = (error: string, status: number) => NextResponse.json({ error }, { status, headers: { "cache-control": "no-store" } });
+  const refuse = (error: string, status: number, message = "autolaris callback refused") => {
+    // Every refusal is one log event, bounded per key by the sink throttle (T-153), so SA-36 counts all of them (T-154).
+    void log(error === "configuration" ? "error" : "warn", message, { module: "api.payments", operation: "autolaris.callback", code: error });
+    return NextResponse.json({ error }, { status, headers: { "cache-control": "no-store" } });
+  };
   if (Number(req.headers.get("content-length") ?? 0) > CALLBACK_BODY_MAX_BYTES) return refuse("too_large", 413);
   try {
     // Signature first (CPU only, no database): unsigned traffic must not be able to fill a shared counter that real provider
@@ -49,10 +53,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, outcome }, { headers: { "cache-control": "no-store" } });
   } catch (err) {
     if (err instanceof DomainError && err.code === "rate_limited") return refuse("rate_limited", 429);
-    if (err instanceof PaymentContractError) {
-      void log(err.code === "configuration" ? "error" : "warn", err.message, { module: "api.payments", operation: "autolaris.callback", code: err.code });
-      return refuse(err.code, STATUS[err.code]);
-    }
+    if (err instanceof PaymentContractError) return refuse(err.code, STATUS[err.code], err.message);
     throw err;
   }
 }

@@ -3,7 +3,7 @@ import type { OperatorScope } from "../platform/scoped.ts";
 import { auditLog, systemLog } from "../schema.ts";
 import { requirePlatformCap } from "./capabilities.ts";
 import { CONSOLE_ROUTES } from "./console-routes.ts";
-import { MODULE_MAP } from "./ops.ts";
+import { LOGGED_EVENTS, MODULE_MAP } from "./ops.ts";
 import { issueReport } from "./schema-console.ts";
 import { issuePageIdentity } from "./console-issues.ts";
 
@@ -19,7 +19,8 @@ export async function consoleFunctionHealth(op: OperatorScope, now = new Date())
       oldest: sql<string | null>`min(created_at) filter (where status in ('new','triaged','in_progress'))`,
       week: sql<number>`count(*) filter (where created_at >= ${new Date(now.getTime() - 7 * 86400000).toISOString()}::timestamptz)::int`,
     }).from(issueReport).groupBy(issueReport.pageId);
-    const errors = await tx.select({ module: systemLog.module, count: sql<number>`count(*)::int` }).from(systemLog).where(sql`${systemLog.level} in ('error','fatal') and ${systemLog.time} >= ${new Date(now.getTime() - 86400000).toISOString()}::timestamptz`).groupBy(systemLog.module);
+    // Events, not rows: a stored event also stands for the ones the sink throttle skipped before it (T-153).
+    const errors = await tx.select({ module: systemLog.module, count: sql<number>`${LOGGED_EVENTS}::int` }).from(systemLog).where(sql`${systemLog.level} in ('error','fatal') and ${systemLog.time} >= ${new Date(now.getTime() - 86400000).toISOString()}::timestamptz`).groupBy(systemLog.module);
     const ids = new Set([...CONSOLE_ROUTES.filter((r) => r.phase === "P1" && r.pageId.startsWith("SA-")).map((r) => r.pageId), ...Object.values(MODULE_MAP).map((r) => r.pageId), ...reports.map((r) => r.pageId), "unmapped"]);
     await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "ops.issues.manage", action: "issue.health", subjectKind: "issue", accessLevel: "masked", outcome: "allowed", reason: "aggregate_by_page" });
     return [...ids].sort().map((pageId) => {

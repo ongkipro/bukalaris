@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { desc, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { getSystemLog, listSystemLogs, MODULE_MAP, moduleForRoute, recordLogEvent, sanitizeEvent, scrubText } from "../src/ops/ops.ts";
+import { getSystemLog, listSystemLogs, MODULE_MAP, moduleForRoute, recordLogEvent, sanitizeEvent, scrubText, SinkThrottle } from "../src/ops/ops.ts";
 import { hasPlatformCap, requirePlatformCap } from "../src/ops/capabilities.ts";
 import { auditLog, operatorGrant, systemLog } from "../src/schema.ts";
 import { operatorScope } from "../src/platform/scoped.ts";
@@ -54,9 +54,11 @@ describe("Log System sink (PR-11, OBS-5)", () => {
     const e = sanitizeEvent({
       level: "error",
       message: 'Failed query: select "id" from "store" where slug = $1 params: toko-a,081234567890',
-      fields: { request_id: "87f7cc00-6444-468c-b888-f09f29bbe017", digest: "451206162", code: "ECONNREFUSED", route: "/s/[store]" },
+      fields: { request_id: "87f7cc00-6444-468c-b888-f09f29bbe017", digest: "451206162", code: "ECONNREFUSED", route: "/s/[store]", order_id: 42, buyer_phone: "081234567890" },
     });
     expect(e.requestId).toBe("87f7cc00-6444-468c-b888-f09f29bbe017");
+    expect(e.fields.order_id).toBe(42); // OBS-2 correlation (T-152)
+    expect(e.fields).not.toHaveProperty("buyer_phone");
     expect(e.code).toBe("ECONNREFUSED");
     expect(e.fields.digest).toBe("451206162");
     expect(e.message).toBe('Failed query: select "id" from "store" where slug = $1');
@@ -157,6 +159,51 @@ describe("Log System sink (PR-11, OBS-5)", () => {
     expect(await getSystemLog(op, -1)).toBeNull();
     const reads = await platform.select().from(auditLog).where(eq(auditLog.action, "logs.read"));
     expect(reads.map((r) => r.reason)).toEqual([`event:${a}`, `event:${unmapped}`, "event:999999"]);
+  });
+});
+
+describe("sink throttle (T-153, OBS-5 backpressure)", () => {
+  it("keeps a bounded number of events per key and window and reports the skipped ones on the next write", () => {
+    const t = new SinkThrottle(3, 60_000, 2);
+    const at = 120_000; // start of a window
+    const takes = Array.from({ length: 10 }, (_, i) => t.take("warn|api.payments|autolaris.callback|binding", at + i));
+    expect(takes.map((r) => r.write)).toEqual([true, true, true, false, false, false, false, false, false, false]);
+    // Another key in the same window has its own budget.
+    expect(t.take("warn|api.shipping|mengantar.webhook|unauthorized", at)).toEqual({ write: true, suppressed: 0 });
+    // Past maxKeys distinct keys a new key is not written (stdout only).
+    expect(t.take("error|checkout||ECONNREFUSED", at)).toEqual({ write: false, suppressed: 0 });
+    // Next window: the first write of the flooded key carries the 7 it skipped; the count then starts again.
+    expect(t.take("warn|api.payments|autolaris.callback|binding", at + 60_000)).toEqual({ write: true, suppressed: 7 });
+    expect(t.take("warn|api.payments|autolaris.callback|binding", at + 60_001)).toEqual({ write: true, suppressed: 0 });
+    // A key with nothing skipped is forgotten at the window change, which frees its slot.
+    expect(t.take("error|checkout||ECONNREFUSED", at + 60_002)).toEqual({ write: true, suppressed: 0 });
+  });
+
+  it("carries skipped events into the next window only, so a key that does not come back holds neither a count nor a slot", () => {
+    const t = new SinkThrottle(1, 60_000, 2);
+    expect(t.take("a", 600_000).write).toBe(true); // window 10
+    expect(t.take("a", 600_001).write).toBe(false); // one skipped
+    expect(t.take("b", 660_000).write).toBe(true); // window 11: "a" is carried, so the two slots are taken
+    expect(t.take("c", 660_001).write).toBe(false);
+    // Window 12: "a" did not come back in window 11, so it is gone with its count and two new keys fit.
+    expect(t.take("c", 720_000)).toEqual({ write: true, suppressed: 0 });
+    expect(t.take("d", 720_001)).toEqual({ write: true, suppressed: 0 });
+    const u = new SinkThrottle(1, 60_000, 10);
+    u.take("a", 600_000);
+    u.take("a", 600_001);
+    u.take("b", 660_000);
+    expect(u.take("a", 720_000)).toEqual({ write: true, suppressed: 0 }); // not reported two windows late
+  });
+
+  it("stores the skipped count on the next admitted event of the key", async () => {
+    const t = new SinkThrottle(1, 60_000);
+    const at = (ms: number) => ({ level: "warn" as const, message: "refused", module: "api.payments", environment: "test", time: new Date(ms), fields: { operation: "autolaris.callback", code: "binding" } });
+    expect(t.admit(at(120_000))).not.toBeNull();
+    expect(t.admit(at(120_001))).toBeNull();
+    expect(t.admit(at(120_002))).toBeNull();
+    const id = await recordLogEvent(db, t.admit(at(180_000))!);
+    const [row] = await platform.select().from(systemLog).where(eq(systemLog.id, id));
+    expect(row!.fields).toMatchObject({ suppressed: 2, code: "binding" });
   });
 });
 

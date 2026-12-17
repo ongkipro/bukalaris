@@ -28,7 +28,7 @@ export default async function AffiliateVerifyPage({
           {preview.status === "valid" ? (
             <form action={verifyAffiliateEmailAction.bind(null, token)} className="grid gap-4">
               <p>
-                Aktifkan akun afiliasi atas nama <strong>{preview.displayName}</strong> ({preview.email})?
+                Aktifkan akun afiliasi untuk <strong>{preview.email}</strong>?
               </p>
               <SubmitButton pendingText="Mengaktifkan…">Verifikasi dan aktifkan akun</SubmitButton>
             </form>
