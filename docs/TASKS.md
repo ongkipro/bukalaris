@@ -2992,7 +2992,9 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Recorded, not changed:
     - **`invalid_shape`.** The job keeps the kind but not our own diagnostic, the schema path. There is one rule for every courier error.
     - **Older, not T-148: the booking re-quote.** Its rethrow sends the price-estimate call's courier text to the job. That request carries only area ids, the weight and the COD amount, so no buyer data.
-    - **Latent: five request-path wrappers keep a courier error as `cause`.** They are in `sync.ts`, `shipping.ts`, the booking request in `fulfillment.ts`, `checkout.ts` and `payments/seller.ts`. None runs inside a job today. One that did would print the courier's text through `sanitizeError`.
+    - **Latent: four courier wrappers and one payment wrapper keep the provider's error as `cause`.** The courier ones are in `sync.ts`, `shipping.ts`, the tracking read of `linkUnknownBooking` in `fulfillment.ts`, and `checkout.ts`. The payment one is an AutoLaris `listChannels` error in `payments/seller.ts`. None runs inside a job today. One that did would print the provider's text through `sanitizeError`.
+    - **Older, no privacy effect: `categoryKey` upper-cases by Unicode rules.** A look-alike such as `DELıVERED` would move the live shipment to `delivered`, while its history row stores `[dihapus]` without a state. No courier is known to send such a value.
+- Confirmation by the same reviewer (`5ed87e0`): every item is resolved. Its own wording of the latent wrappers was corrected above.
 - Runs after the second review:
   - `pnpm --filter @bukalaris/db typecheck`: exit 0.
   - The new and changed rows: 10/10.
