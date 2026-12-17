@@ -3,7 +3,8 @@ import type { ShipmentStatus } from "./schema-fulfillment.ts";
 // T-115 (ADR-0013 decision 42): the parcel states Bukalaris keeps equal to Mengantar's, and the ONE table that maps a Mengantar
 // `status_category` onto them. The webhook body and a tracking read carry the same category ("the same status category your orders
 // already carry"); the list is open-ended, so every lookup has a default branch: a category this table does not know maps to NOTHING
-// (`null`), the shipment keeps its state and the raw category is stored and shown as received. It never falls into a known state by guess.
+// (`null`), the shipment keeps its state and shows the raw category as received (its status history keeps a documented category only, T-147, D-71).
+// It never falls into a known state by guess.
 //
 // Sources (official documentation snapshot of 2026-11-14, docs/tracks/t115-mengantar-lock.md "Provider facts"): the webhook section names
 // PENDING PICKUP, PICKED UP, ON DELIVERY, DELIVERED, UNDELIVERED, PICKUP FAILED, RTS, the two Mengantar values ACTIVE/WAITING NEXT PROCESS
@@ -82,7 +83,7 @@ export const PARCEL_STATE_MAP: Readonly<Record<string, Row>> = {
   ERROR: { parcel: "error", label: "Bermasalah di Bukalaris Kirim" },
 };
 
-/** Normalise a raw category for the lookup only; the stored value stays as received. */
+/** Normalise a raw category for the lookup only: the live shipment keeps it as received, the stores of T-147 the trimmed documented category. */
 export const categoryKey = (raw: string) => raw.trim().toUpperCase();
 
 /** The parcel state of a raw category, or null for a category this table does not know (default branch: stays raw). */

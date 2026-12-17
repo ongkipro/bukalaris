@@ -392,9 +392,10 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
   // T-148 (T-147 review): a failed tracking read's job, like a booking's, keeps the error kind and HTTP status only: its `last_error`, the worker's
   // log line and the Owner console's job list are never redacted.
   it.each([
-    ["an HTTP refusal", new MengantarError("http", "Mengantar: paket untuk Budi Santoso 081234567890 tidak ditemukan", 404), "Tracking read failed: http, HTTP 404."],
-    ["a refusal inside a 200 answer", new MengantarError("provider", "Mengantar: penerima Budi Santoso 081234567890 belum valid", 200), "Tracking read failed: provider, HTTP 200."],
-  ] as const)("a tracking read that fails with %s naming the buyer keeps no courier text in its job (T-148)", async (_, error, kept) => {
+    ["an HTTP refusal naming the buyer", new MengantarError("http", "Mengantar: paket untuk Budi Santoso 081234567890 tidak ditemukan", 404), "Tracking read failed: http, HTTP 404."],
+    ["a refusal naming the buyer inside a 200 answer", new MengantarError("provider", "Mengantar: penerima Budi Santoso 081234567890 belum valid", 200), "Tracking read failed: provider, HTTP 200."],
+    ["a network failure, which has no HTTP status", new MengantarError("network", "Mengantar request failed: socket hang up"), "Tracking read failed: network."],
+  ] as const)("a tracking read that fails with %s keeps no courier text in its job (T-148)", async (_, error, kept) => {
     const s = await makeStore("toko-a");
     setBookingAdapter(scripted({ async track() { throw error; } }));
     const orderId = await placed(s);

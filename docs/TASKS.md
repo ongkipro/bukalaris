@@ -2953,6 +2953,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - the thirteen files: 293/293 in 287.5 s;
     - the race rows and the read rows three times: 9/9 each;
     - the nine mutations above.
+- Second independent review (with T-148): every finding above is resolved. The follow-up makes the redaction's SQL upper-case in ASCII only (`collate "C"`). Details and runs are under T-148.
 
 ### T-148 — A failed tracking read keeps no courier text in its job (SEC-19, T-147 review)
 - Status: Done 2026-12-17 on `task/t147-provider-codes`.
@@ -2962,7 +2963,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - None of these is redacted.
   - T-142's rule (the job keeps the HTTP status only) covered the booking job only.
 - Outcome (`shipping/fulfillment.ts`, the `shipment.track` handler):
-  - A `MengantarError` from the read is rethrown as `Tracking read failed: <kind>, HTTP <status>.`.
+  - A `MengantarError` from the read is rethrown as `Tracking read failed: <kind>, HTTP <status>.`. Since the second review the status is left out when there is none (`Tracking read failed: network.`).
   - The retry with backoff is unchanged, because the runner retries any error.
   - Other errors, such as our own account checks, keep their message.
 - Tests (`fulfillment`): "a tracking read that fails with %s naming the buyer keeps no courier text in its job (T-148)". Two rows: an HTTP 404 refusal, and a refusal inside a 200 answer.
@@ -2972,3 +2973,32 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Runs:
   - `pnpm --filter @bukalaris/db typecheck` exit 0.
   - `heavy-run --lock bukalaris-vitest`: the two rows 2/2; `fulfillment` and `t115-mengantar-lock` 57/57.
+- Second independent review (separate agent; T-148 and the T-147 follow-ups): no blocker, no major.
+  - Every T-147 follow-up is resolved.
+  - T-148 holds on the platform path and on the live seller-key path, up to the dead state: ten attempts, the shipment stays `booked`.
+  - Handled in the follow-up commit:
+    - **Minor: no test ran the live seller client.** It rebuilds every courier error without the key (`scrubKey`). A rebuild that wrapped the courier's error as a `cause` would bring its text back, because `sanitizeError` prints the cause.
+      - New test in `t105-mengantar-seller-key`: "a read answered with HTTP %i naming the buyer keeps no courier text in its job".
+      - Two rows, 404 and 200, over a stubbed fetch.
+    - **Nit: "HTTP 0".** A network failure, a timeout and the entry gate read "HTTP 0". The message now leaves the status out when there is none. A third `fulfillment` row covers it.
+    - **Nit (T-147): the redaction's SQL upper-cased by the database's rules.**
+      - Those rules read look-alike letters (`MIſSING`, `DELıVERED`) as documented categories, which TypeScript replaces.
+      - They also depend on the locale: a Turkish one would replace `active`.
+      - The SQL now upper-cases in ASCII only (`collate "C"`; D-71 decision 2). The T-47 redaction test has a `MIſSING` order.
+    - **Nit (T-147): D-71's note on old rows.** It left out `shipment.provider_status` of an order redacted before T-147; that is now added.
+    - **Nit (T-147): stale text.**
+      - Comments still said "as received" (`parcel-state.ts`, `recordStatusEvent`).
+      - `docs/tracks/t45.md` still stated the T-47 rule. It now has a pointer to D-71.
+  - Recorded, not changed:
+    - **`invalid_shape`.** The job keeps the kind but not our own diagnostic, the schema path. There is one rule for every courier error.
+    - **Older, not T-148: the booking re-quote.** Its rethrow sends the price-estimate call's courier text to the job. That request carries only area ids, the weight and the COD amount, so no buyer data.
+    - **Latent: five request-path wrappers keep a courier error as `cause`.** They are in `sync.ts`, `shipping.ts`, the booking request in `fulfillment.ts`, `checkout.ts` and `payments/seller.ts`. None runs inside a job today. One that did would print the courier's text through `sanitizeError`.
+- Runs after the second review:
+  - `pnpm --filter @bukalaris/db typecheck`: exit 0.
+  - The new and changed rows: 10/10.
+  - The fourteen files (the thirteen of T-147 plus `t105-mengantar-seller-key`): 314/314 in 309.8 s.
+  - Mutations, each failing its named tests; the files were then restored and compared byte for byte:
+    - NOCOLLATE (the database's upper-casing): the T-47 redaction test, where `MIſSING` was kept;
+    - NOWRAP: the three `fulfillment` rows and the two live rows;
+    - WRAPCAUSE (`scrubKey` wraps the courier's error as a `cause`): the two live rows only, while the scripted rows pass;
+    - HTTPZERO (the status always printed): the network row only.

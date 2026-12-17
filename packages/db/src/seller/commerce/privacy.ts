@@ -283,13 +283,14 @@ export function storableCategory(raw: string | null | undefined): string | null 
 /**
  * Strip the provider's free text from the shipments of these orders (T-47): every tracking line keeps its timestamp (`at`) and any other key but its
  * `desc` becomes REDACTED; `last_error` becomes REDACTED when present; `provider_status` stays while it is a documented category (T-147: the list of
- * `isKnownCategory`, spaces trimmed and upper-cased by the database; a value a write of a redacted order kept, trimmed and in ASCII, stays here too).
+ * `isKnownCategory`, spaces trimmed and upper-cased in ASCII only: under the C collation neither the database's locale nor a look-alike letter such as
+ * `ı` changes the answer; a value a write of a redacted order kept, trimmed and in ASCII, stays here too).
  * Status, resi, courier, amounts and every timestamp are untouched.
  * A row that is already stripped is not selected, so a second run changes nothing.
  */
 async function redactShipments(tx: Executor, storeId: number, ids: number[]): Promise<number> {
   const stripped = sql`coalesce((select jsonb_agg(case when jsonb_typeof(e) = 'object' then e || jsonb_build_object('desc', ${REDACTED}::text) else e end order by n) from jsonb_array_elements(${shipment.trackingHistory}) with ordinality as t(e, n)), '[]'::jsonb)`;
-  const known = inArray(sql`upper(btrim(${shipment.providerStatus}))`, [...KNOWN_CATEGORIES]);
+  const known = inArray(sql`upper(btrim(${shipment.providerStatus}) collate "C")`, [...KNOWN_CATEGORIES]);
   const rows = await tx
     .update(shipment)
     .set({

@@ -172,15 +172,16 @@ describe("redaction strips provider free text and keeps codes, timestamps, resi 
 
   // T-147 (D-71): upper-case free text passes any shape rule, so only a category the documentation names stays, as received (a lower-case one and a
   // problem category the map leaves raw included); free text in any case and an undocumented code are replaced.
-  it("provider_status stays while it is a documented category and is replaced otherwise, upper-case free text and undocumented codes included", async () => {
-    const s = await makeStore("t47-code");
-    const received = ["ON DELIVERY", "Diterima oleh Budi Santoso", "DITERIMA OLEH BUDI SANTOSO", "on hold", "WAREHOUSE HOLD"];
+  it("provider_status stays while it is a documented category and is replaced otherwise, upper-case free text, undocumented codes and look-alike letters included", async () => {
+    const s = await makeStore("t47-code", { stock: 20 }); // six orders of two
+    // "MIſSING" (a long s): the database's own upper-casing reads it as MISSING; the redaction upper-cases in ASCII only, like `isKnownCategory` (T-147 second review).
+    const received = ["ON DELIVERY", "Diterima oleh Budi Santoso", "DITERIMA OLEH BUDI SANTOSO", "on hold", "WAREHOUSE HOLD", "MIſSING"];
     const ids: number[] = [await shippedOrder(s)];
     for (const [i, status] of received.slice(1).entries()) ids.push(await shippedOrder(s, { buyerPhone: `08990000111${i}` }, scripted(history(), status)));
     expect(await Promise.all(ids.map(async (id) => (await shipmentOf(id)).providerStatus))).toEqual(received);
     for (const id of ids) await deliver(s.storeId, id);
     await redactOrders(s.owner, { orderIds: ids });
-    expect(await Promise.all(ids.map(async (id) => (await shipmentOf(id)).providerStatus))).toEqual(["ON DELIVERY", REDACTED, REDACTED, "on hold", REDACTED]);
+    expect(await Promise.all(ids.map(async (id) => (await shipmentOf(id)).providerStatus))).toEqual(["ON DELIVERY", REDACTED, REDACTED, "on hold", REDACTED, REDACTED]);
   });
 
   it("an order redacted with an override and polled again stores its new provider text already stripped", async () => {
@@ -200,7 +201,7 @@ describe("redaction strips provider free text and keeps codes, timestamps, resi 
   });
 
   // T-147 review finding 2: a read of a redacted order keeps only a documented category, as the redaction does. Upper case passes any shape rule. A
-  // documented category is kept trimmed and in ASCII, so the redaction's SQL (spaces trimmed, the database's upper-casing) keeps it as well and a
+  // documented category is kept trimmed and in ASCII, so the redaction's SQL (spaces trimmed, upper-cased in ASCII only) keeps it as well and a
   // restore's verification (D-52), which runs that SQL again, finds the order clean.
   it.each([
     ["DITERIMA OLEH BUDI SANTOSO", REDACTED],

@@ -2795,3 +2795,19 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Finding (T-147 review).** A failed read's courier message reached `job.last_error`, the worker's job log line and the Owner console's job list, which are never redacted. T-142's HTTP-status-only rule covered booking only.
 - **Change.** The `shipment.track` handler rethrows a `MengantarError` as `Tracking read failed: <kind>, HTTP <status>.`; the retry is unchanged.
 - **Runs.** `pnpm --filter @bukalaris/db typecheck` exit 0. The new rows 2/2; `fulfillment` and `t115-mengantar-lock` 57/57. Mutation NOWRAP: both rows fail with the courier's text in the job error; file restored byte for byte.
+
+## T-147 and T-148: second review follow-up (task/t147-provider-codes, 2026-12-17)
+
+- **Review.** A separate agent reviewed T-148 and the T-147 follow-ups. It found no blocker and no major. Every T-147 follow-up is resolved.
+- **Changes.**
+  - The redaction's SQL upper-cases in ASCII only (`collate "C"`), so the database's locale and look-alike letters no longer change the answer (D-71 decision 2).
+  - New live-path test: on the store's own key, the seller client's error rebuild runs before T-148.
+  - "HTTP 0" is no longer written for a failure without an HTTP status.
+  - D-71's note on old rows now covers shipments redacted before T-147.
+  - Stale comments and the T-47 track note are fixed.
+- **Runs.**
+  - `pnpm --filter @bukalaris/db typecheck`: exit 0.
+  - New and changed rows: 10/10.
+  - Fourteen files: 314/314 (309.8 s).
+  - Four mutations, each failing its named tests: NOCOLLATE, NOWRAP, WRAPCAUSE (the live rows only) and HTTPZERO. The files were restored byte for byte.
+
