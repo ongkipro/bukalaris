@@ -3004,3 +3004,31 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - NOWRAP: the three `fulfillment` rows and the two live rows;
     - WRAPCAUSE (`scrubKey` wraps the courier's error as a `cause`): the two live rows only, while the scripted rows pass;
     - HTTPZERO (the status always printed): the network row only.
+
+### T-149 — Next.js 16.5.2 security release (PR-14, SEC-15)
+- Status: Done 2026-12-17 on `task/t149-next-security`, folded into the second 2026-12-17 batch.
+- Primary requirement: PR-14 (SEC-15).
+- Finding: Next.js 16.5.2 (2026-12-15) fixes eight advisories that affect 16.0.0 to 16.5.1, five High and three Moderate. `pnpm audit --prod` did not list them on 2026-12-17; it showed two older Moderate advisories only (esbuild through `drizzle-kit`, semver through `styled-jsx`).
+- Applicability, checked against the code:
+  - GHSA-4f2j-f7g9-g3gf (High, Server Action redirect chains disclose platform credential headers): Vercel-hosted applications only. Bukalaris is self-hosted (D-23). Not affected.
+  - GHSA-rq6j-fh97-5944 (High, a `distDir` inside a public root): `next.config.ts` keeps the default `.next`. Not affected.
+  - GHSA-88fg-wmqf-r2vf (High, HEAD requests to a streaming Route Handler): no Route Handler streams. The one large answer, `/admin/issues/export`, is built in memory behind the console gate. Not affected.
+  - GHSA-8887-pcm3-cj28 and GHSA-7v27-pfr2-q832 (High, image optimizer denial of service): `images: { unoptimized: true }` (D-54), so `/_next/image` is not used. Not affected.
+  - GHSA-v7pf-f7p7-pj9g (Moderate, script through a `<Link>` whose target an attacker influences): every dynamic `<Link>` target found is a fixed path or is built from validated slugs.
+    - storefront navigation: collection and page slugs;
+    - the promo banner: `^/(products|collections)/[a-z0-9-]+$`;
+    - `account/security`: `next` is only `/admin` or `/seller`.
+    - No exploitable link was found; the upgrade closes the class.
+  - GHSA-v3w4-h9c5-whmh (Moderate, proxy query matchers): the proxy matcher has no query condition, and every surface checks access in the destination. Not affected.
+  - GHSA-ccxq-p9j9-rxm5 (Moderate, `next/font/google` with Turbopack): no `next/font`. Not affected.
+- Change: `apps/web/package.json` pins `next` and `eslint-config-next` 16.5.2.
+  - The lockfile moves `next`, `@next/env`, the `@next/swc-*` binaries, `@next/eslint-plugin-next` and `eslint-config-next`.
+  - It also drops a duplicate `@napi-rs/wasm-runtime` 1.2.5; 1.2.6 stays.
+- Runs (`heavy-run --lock bukalaris-env`, with 16.5.2 installed):
+  - `pnpm audit --prod --audit-level high`: exit 0. Two Moderate advisories, both older: esbuild through `drizzle-kit`, semver through `styled-jsx`.
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - `pnpm build`: exit 0 (Next.js 16.5.2, Turbopack).
+  - Every e2e project (mobile-320, mobile-480, desktop, host-mode): 413 passed, 7 skipped, none failed (37.4 min).
+    - The worker logs four `poll_failed` lines at start-up, because the e2e database is migrated after the worker starts. Earlier runs show the same lines.
+- No mutation check: this is a version pin. The fixes are upstream code, and the configurations the advisories need are absent here (above).
+

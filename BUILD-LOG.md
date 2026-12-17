@@ -2811,3 +2811,20 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Fourteen files: 314/314 (309.8 s).
   - Four mutations, each failing its named tests: NOCOLLATE, NOWRAP, WRAPCAUSE (the live rows only) and HTTPZERO. The files were restored byte for byte.
 
+## T-149: Next.js 16.5.2 security release (task/t149-next-security, 2026-12-17)
+
+- **Why.** Next.js 16.5.2 (2026-12-15) fixes five High and three Moderate advisories in 16.0.0 to 16.5.1. `pnpm audit` did not list them yet.
+- **Exposure.** Checked against the code: none of the advisories' preconditions holds here.
+  - Hosting is self-hosted, not Vercel.
+  - `distDir` is the default.
+  - No Route Handler streams.
+  - The image optimizer is off.
+  - No `next/font` is used.
+  - The proxy matcher has no query condition.
+  - Every dynamic `<Link>` target is fixed or built from validated slugs.
+- **Change.** `next` and `eslint-config-next` are pinned to 16.5.2. The lockfile moves the `next` and `@next/*` packages only, and drops a duplicate `@napi-rs/wasm-runtime`.
+- **Runs.**
+  - The audit passes the high level; two older Moderate advisories remain.
+  - Typecheck, lint and build: exit 0.
+  - All e2e projects: 413 passed and 7 skipped (37.4 min).
+
