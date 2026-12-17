@@ -1,10 +1,10 @@
-import { PROVIDER_CODE_RE_SOURCE, REDACTED } from "../seller/commerce/privacy.ts";
 import type { ShipmentStatus } from "./schema-fulfillment.ts";
 
 // T-115 (ADR-0013 decision 42): the parcel states Bukalaris keeps equal to Mengantar's, and the ONE table that maps a Mengantar
 // `status_category` onto them. The webhook body and a tracking read carry the same category ("the same status category your orders
 // already carry"); the list is open-ended, so every lookup has a default branch: a category this table does not know maps to NOTHING
-// (`null`), the shipment keeps its state and the raw category is stored and shown as received. It never falls into a known state by guess.
+// (`null`), the shipment keeps its state and shows the raw category as received (its status history keeps a documented category only, T-147, D-71).
+// It never falls into a known state by guess.
 //
 // Sources (official documentation snapshot of 2026-11-14, docs/tracks/t115-mengantar-lock.md "Provider facts"): the webhook section names
 // PENDING PICKUP, PICKED UP, ON DELIVERY, DELIVERED, UNDELIVERED, PICKUP FAILED, RTS, the two Mengantar values ACTIVE/WAITING NEXT PROCESS
@@ -83,7 +83,7 @@ export const PARCEL_STATE_MAP: Readonly<Record<string, Row>> = {
   ERROR: { parcel: "error", label: "Bermasalah di Bukalaris Kirim" },
 };
 
-/** Normalise a raw category for the lookup only; the stored value stays as received. */
+/** Normalise a raw category for the lookup only: the live shipment keeps it as received, the stores of T-147 the trimmed documented category. */
 export const categoryKey = (raw: string) => raw.trim().toUpperCase();
 
 /** The parcel state of a raw category, or null for a category this table does not know (default branch: stays raw). */
@@ -104,23 +104,31 @@ export function categoryLabel(raw: string | null | undefined): string | null {
 }
 
 /**
- * Review major 2 (T-47 privacy): a provider status may be free text ("Diterima oleh <nama>"). Only a STATUS CODE is ever stored in a T-115 table
- * or shown: a category the one table knows, or an upper-case code by the rule redaction itself uses (`PROVIDER_CODE_RE_SOURCE`, at most 40
- * characters). Anything else is stored as the redaction marker, never as received.
+ * T-147 (D-71): the categories the documentation names: the keys of the one table, plus the problem categories the Order Status Reference
+ * Sheet lists and this table leaves unmapped on purpose (docs/tracks/t115-mengantar-lock.md, column "Left raw").
  */
-const CODE_RE = new RegExp(PROVIDER_CODE_RE_SOURCE);
-export const isStatusCode = (raw: string): boolean => {
-  const v = raw.trim();
-  return v.length > 0 && v !== REDACTED && (PARCEL_STATE_MAP[categoryKey(v)] !== undefined || (v.length <= 40 && CODE_RE.test(v)));
-};
-/** The value a T-115 table stores for a provider status: the code as received, the redaction marker for anything else, null for nothing. */
-export function storableCategory(raw: string | null | undefined): string | null {
+export const UNMAPPED_CATEGORIES = ["ON HOLD", "SHIPPING PROBLEM", "DELIVERY PROBLEM", "SHIPMENT PROBLEM", "SHIPMENT ISSUE", "SHIPMENT DAMAGE", "SHIPMENT BREACH", "IRREGULARITY", "MISSING", "CLAIM PROCESS", "RETURN FAILED", "REDELIVERY", "TAKE SELF", "HANDOVER COURIER", "CLOSE BY SYSTEM"] as const;
+export const KNOWN_CATEGORIES: readonly string[] = [...Object.keys(PARCEL_STATE_MAP), ...UNMAPPED_CATEGORIES];
+const KNOWN = new Set(KNOWN_CATEGORIES);
+/**
+ * Review major 2 (T-47) and T-147 (D-71): a provider status may be free text naming the receiver, in any case ("Diterima oleh <nama>" or
+ * "DITERIMA OLEH <NAMA>"), so no shape rule tells a code from a name. Only a documented category is stored where nothing revisits it (the
+ * status history, the webhook inbox, a foreign parcel: `storableCategory`) or kept once the order is redacted (`redactShipments`).
+ * T-147 review: printable ASCII only once trimmed. The redaction's SQL upper-cases by the database's rules (`ß` stays a letter there, JavaScript
+ * makes it `SS`), so a value outside ASCII could be kept here and replaced there, and a restore's verification (D-52) would report the order.
+ */
+export const isKnownCategory = (raw: string): boolean => /^[ -~]+$/.test(raw.trim()) && KNOWN.has(categoryKey(raw));
+
+/**
+ * A category shown to the seller as received (decision 42): a documented one, or an upper-case code of at most 40 characters. An undocumented
+ * code reaches this only on the shipment of an order that is not redacted, whose seller already holds the buyer's details. Anything else is
+ * not echoed.
+ */
+const CODE_RE = /^[A-Z]+([ /_-][A-Z]+)*$/;
+export const displayableCategory = (raw: string | null | undefined): string | null => {
   const v = raw?.trim();
-  if (!v) return null;
-  return isStatusCode(v) ? v : REDACTED;
-}
-/** A category shown to the seller as received (decision 42): status codes only; anything else is not echoed. */
-export const displayableCategory = (raw: string | null | undefined): string | null => (raw && isStatusCode(raw) ? raw.trim() : null);
+  return v && (isKnownCategory(v) || (v.length <= 40 && CODE_RE.test(v))) ? v : null;
+};
 
 /**
  * Review minor 5: the forward order of the non-final states, the fallback when an answer carries no `lastStatusChange` (UNVERIFIED on a single

@@ -17,7 +17,7 @@ import { transitionOrder } from "../src/seller/commerce/orders.ts";
 import { bookShipment, linkUnknownBooking, mapProviderStatus, refreshTracking, releaseUnknownBooking, setBookingAdapter, SHIPMENT_TRACK, type BookingAdapter, type TrackingResult } from "../src/shipping/fulfillment.ts";
 import { MengantarError } from "../src/shipping/mengantar/client.ts";
 import { figuresOf } from "../src/shipping/mengantar/booking.ts";
-import { categoryLabel, displayableCategory, PARCEL_SHIPMENT_STATUS, PARCEL_STATE_MAP, PARCEL_STATES, parcelStateOf, type ParcelState } from "../src/shipping/parcel-state.ts";
+import { categoryLabel, displayableCategory, isKnownCategory, PARCEL_SHIPMENT_STATUS, PARCEL_STATE_MAP, PARCEL_STATES, parcelStateOf, UNMAPPED_CATEGORIES, type ParcelState } from "../src/shipping/parcel-state.ts";
 import { SHIPPING_ACCOUNT_KINDS, storeShippingAccount } from "../src/shipping/schema-accounts.ts";
 import { shipmentStatusEvent, shippingForeignParcel, shippingWebhookEvent, storeShippingSync } from "../src/shipping/schema-fulfillment.ts";
 import { fakeSellerMengantar, setSellerMengantarFetch } from "../src/shipping/seller.ts";
@@ -436,6 +436,20 @@ describe("T-115 decision 42: the whole parcel life through one mapping table", (
     expect(categoryLabel("RTS")).toBe("Dikembalikan ke pengirim (RTS)");
   });
 
+  // T-147 (D-71): what the status history, the webhook inbox and a foreign parcel may store is a category the documentation names: the map, plus the
+  // problem categories the Order Status Reference Sheet lists and the map leaves raw. The sheet's snapshot in the track report is the source of the list.
+  it("the documented categories are the map plus every problem category of the Order Status Reference Sheet snapshot, which stay unmapped", () => {
+    const report = readFileSync(fileURLToPath(new URL("../../../docs/tracks/t115-mengantar-lock.md", import.meta.url)), "utf8");
+    const sheet = report.slice(report.indexOf("## Order Status Reference Sheet"));
+    const rows = sheet.split("\n").filter((l) => /^\| (JNE|SiCepat|SAP|iDexpress|J&T|Lion|AnterAja|Pos|SPX) \|/.test(l));
+    expect(rows).toHaveLength(9);
+    const leftRaw = new Set(rows.flatMap((l) => l.split("|")[4]!.split(",").map((c) => c.trim()).filter((c) => c && c !== "—")));
+    expect([...UNMAPPED_CATEGORIES].sort()).toEqual([...leftRaw].sort());
+    for (const c of UNMAPPED_CATEGORIES) expect(parcelStateOf(c), c).toBeNull(); // documented, still unmapped: shown raw, never a guessed state
+    for (const c of [...Object.keys(PARCEL_STATE_MAP), ...UNMAPPED_CATEGORIES, "active", " On Hold ", "on hold\n"]) expect(isKnownCategory(c), c).toBe(true);
+    for (const c of ["WAREHOUSE HOLD", "DITERIMA OLEH BUDI SANTOSO", "[dihapus]", "", "ON  HOLD", "MIßING", "pıcked up"]) expect(isKnownCategory(c), c).toBe(false);
+  });
+
   it("each state through the single writer on the store's own account: pickup failed asks for attention, RTS returns the order, a courier cancellation (either spelling) releases the booking, delivery completes the order and marks COD paid", async () => {
     const s = await ownStore("t115-states", { secret: null });
     const read = (adapter: Scripted, orderId: number) => refreshTracking(s.me, orderId).then(() => run(`r${orderId}`));
@@ -481,7 +495,9 @@ describe("T-115 decision 42: the whole parcel life through one mapping table", (
     expect(history).toEqual([{ category: "PENDING PICKUP", parcelState: "waiting_pickup", source: "booking" }, { category: "DELIVERED", parcelState: "delivered", source: "read" }]);
   });
 
-  it("an unknown status category stays raw: stored as received, no state change, never a guessed state, and shown as received to the seller", async () => {
+  // T-147 (D-71): the shipment keeps the courier's word as received while the order is not redacted; the history, which nothing revisits, keeps the
+  // redaction marker, because an undocumented value may as well be free text naming the receiver.
+  it("an unknown status category stays raw on the shipment: no state change, never a guessed state, shown as received to the seller; the history stores the redaction marker", async () => {
     const s = await ownStore("t115-unknown", { secret: null });
     const a = scripted([{ providerStatus: "WAREHOUSE HOLD" }]);
     const orderId = await booked(s, a);
@@ -489,7 +505,7 @@ describe("T-115 decision 42: the whole parcel life through one mapping table", (
     await run("unknown");
     expect(await shipmentOf(orderId)).toMatchObject({ status: "booked", providerStatus: "WAREHOUSE HOLD" });
     expect(await orderOf(orderId)).toMatchObject({ status: "shipped" });
-    expect(await platform.select({ category: shipmentStatusEvent.category, parcelState: shipmentStatusEvent.parcelState }).from(shipmentStatusEvent).where(eq(shipmentStatusEvent.source, "read"))).toEqual([{ category: "WAREHOUSE HOLD", parcelState: null }]);
+    expect(await platform.select({ category: shipmentStatusEvent.category, parcelState: shipmentStatusEvent.parcelState }).from(shipmentStatusEvent).where(eq(shipmentStatusEvent.source, "read"))).toEqual([{ category: "[dihapus]", parcelState: null }]);
     expect(parcelStateOf("WAREHOUSE HOLD")).toBeNull();
     expect(mapProviderStatus("WAREHOUSE HOLD")).toBeNull();
     expect(displayableCategory("WAREHOUSE HOLD")).toBe("WAREHOUSE HOLD");
@@ -584,6 +600,28 @@ describe("T-115 review fixes (2026-11-16)", () => {
     for (const shown of [free, "diterima", "[dihapus]", "PICKED UP 7"]) expect(displayableCategory(shown), shown).toBeNull();
     expect(displayableCategory("active")).toBe("active"); // a documented category, as received
     expect((await admin.execute(sql`select count(*)::int n from shipment_status_event e where e.category like ${"%Budi%"}`))[0]).toEqual({ n: 0 });
+  });
+
+  it("T-147 (D-71): upper-case free text and an undocumented category are stored as the redaction marker in the status history, the webhook inbox and a foreign parcel; a documented problem category is stored as received", async () => {
+    const s = await ownStore("t115-priv-upper");
+    const cases: [received: string, stored: string][] = [["DITERIMA OLEH BUDI SANTOSO", "[dihapus]"], ["WAREHOUSE HOLD", "[dihapus]"], ["on hold", "on hold"]];
+    const orders: number[] = [];
+    for (const [received, stored] of cases) {
+      const orderId = await booked(s, scripted([{ providerStatus: received }]));
+      await refreshTracking(s.me, orderId);
+      await run(`upper-${orders.length}`);
+      const shipmentId = (await shipmentOf(orderId)).id;
+      const reads = await platform.select({ category: shipmentStatusEvent.category, parcelState: shipmentStatusEvent.parcelState }).from(shipmentStatusEvent).where(and(eq(shipmentStatusEvent.shipmentId, shipmentId), eq(shipmentStatusEvent.source, "read")));
+      expect(reads, received).toEqual([{ category: stored, parcelState: null }]);
+      expect((await shipmentOf(orderId)).providerStatus, received).toBe(received); // the live shipment keeps the courier's word (decision 42)
+      orders.push(orderId);
+    }
+    for (const [i, [received]] of cases.entries()) expect(await deliver(s, parcelBody(orders[i]!, received)), received).toMatchObject({ status: 200 });
+    expect((await platform.select({ c: shippingWebhookEvent.statusCategory }).from(shippingWebhookEvent).where(eq(shippingWebhookEvent.storeId, s.storeId)).orderBy(shippingWebhookEvent.id)).map((r) => r.c)).toEqual(cases.map(([, stored]) => stored));
+    fakeSellerMengantar.accounts.set(KEY, cases.map(([received], i) => ({ providerOrderId: `FOREIGNUP${i}`, trackingNumber: null, status: received, createdAt: "2026-01-01T00:00:00.000Z" })));
+    await scanAccount(platform, s.storeId);
+    expect((await shippingSync(s.me)).foreign.map((f) => f.providerStatus).sort()).toEqual(cases.map(([, stored]) => stored).sort());
+    expect((await admin.execute(sql`select count(*)::int n from shipment_status_event e where upper(e.category) like ${"%BUDI%"}`))[0]).toEqual({ n: 0 });
   });
 
   it("an unpaid booking cancelled in the store's own account is released without a resi: the shipment is cancelled, the order keeps its status, the sweep stops reading it and booking again creates a new provider order", async () => {

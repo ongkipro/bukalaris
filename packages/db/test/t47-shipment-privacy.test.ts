@@ -11,7 +11,7 @@ import { seedDemo } from "../src/demo/seed-demo.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
-import { BUYER_DATA_INVENTORY, exportBuyerData, REDACTED, redactOrders, redactStaleOrders } from "../src/seller/commerce/privacy.ts";
+import { BUYER_DATA_INVENTORY, exportBuyerData, planReplay, REDACTED, redactOrders, redactStaleOrders, verifyReplay } from "../src/seller/commerce/privacy.ts";
 import { bookShipment, refreshTracking, setBookingAdapter, type BookingAdapter, type TrackingEvent, type TrackingResult } from "../src/shipping/fulfillment.ts";
 import { order, orderRedaction, shipment } from "../src/schema.ts";
 import { shipmentStatusEvent, shippingForeignParcel, shippingWebhookEvent, storeShippingSync } from "../src/shipping/schema-fulfillment.ts";
@@ -88,8 +88,8 @@ describe("inventory (PRIV-1): shipment free text", () => {
     expect(missingFreeTextShipmentColumns([])).toEqual(["provider_status", "tracking_history", "last_error"]);
   });
   // T-115 review major 2: the same guard over every shipping table of T-115. A text or JSON column is either a structural value (ids, codes, states, our
-  // own messages, a seller's note) or listed in the inventory. The provider-status columns are structural ONLY because they store a status code or the
-  // redaction marker, never free text (`storableCategory`, test/t115-mengantar-lock.test.ts "a provider status that is not a status code …").
+  // own messages, a seller's note) or listed in the inventory. The provider-status columns are structural ONLY because they store a documented category or
+  // the redaction marker, never free text (`storableCategory`, T-147; test/t115-mengantar-lock.test.ts "a provider status that is not a status code …").
   it("every text column of the T-115 shipping tables is structural (status codes only) or in BUYER_DATA_INVENTORY, and the check fails for a new one", () => {
     const STRUCTURAL: Record<string, readonly string[]> = {
       shipment_status_event: ["provider_order_id", "category", "parcel_state", "source"],
@@ -170,14 +170,18 @@ describe("redaction strips provider free text and keeps codes, timestamps, resi 
     expect(await shipmentOf(id)).toEqual(after);
   });
 
-  it("provider_status stays while it is an upper-case status code and is replaced when it is free text", async () => {
-    const s = await makeStore("t47-code");
-    const a = await shippedOrder(s);
-    const b = await shippedOrder(s, { buyerPhone: "089900001111" }, scripted(history(), "Diterima oleh Budi Santoso"));
-    expect([(await shipmentOf(a)).providerStatus, (await shipmentOf(b)).providerStatus]).toEqual(["ON DELIVERY", "Diterima oleh Budi Santoso"]);
-    for (const id of [a, b]) await deliver(s.storeId, id);
-    await redactOrders(s.owner, { orderIds: [a, b] });
-    expect([(await shipmentOf(a)).providerStatus, (await shipmentOf(b)).providerStatus]).toEqual(["ON DELIVERY", REDACTED]);
+  // T-147 (D-71): upper-case free text passes any shape rule, so only a category the documentation names stays, as received (a lower-case one and a
+  // problem category the map leaves raw included); free text in any case and an undocumented code are replaced.
+  it("provider_status stays while it is a documented category and is replaced otherwise, upper-case free text, undocumented codes and look-alike letters included", async () => {
+    const s = await makeStore("t47-code", { stock: 20 }); // six orders of two
+    // "MIſSING" (a long s): the database's own upper-casing reads it as MISSING; the redaction upper-cases in ASCII only, like `isKnownCategory` (T-147 second review).
+    const received = ["ON DELIVERY", "Diterima oleh Budi Santoso", "DITERIMA OLEH BUDI SANTOSO", "on hold", "WAREHOUSE HOLD", "MIſSING"];
+    const ids: number[] = [await shippedOrder(s)];
+    for (const [i, status] of received.slice(1).entries()) ids.push(await shippedOrder(s, { buyerPhone: `08990000111${i}` }, scripted(history(), status)));
+    expect(await Promise.all(ids.map(async (id) => (await shipmentOf(id)).providerStatus))).toEqual(received);
+    for (const id of ids) await deliver(s.storeId, id);
+    await redactOrders(s.owner, { orderIds: ids });
+    expect(await Promise.all(ids.map(async (id) => (await shipmentOf(id)).providerStatus))).toEqual(["ON DELIVERY", REDACTED, REDACTED, "on hold", REDACTED, REDACTED]);
   });
 
   it("an order redacted with an override and polled again stores its new provider text already stripped", async () => {
@@ -194,6 +198,28 @@ describe("redaction strips provider free text and keeps codes, timestamps, resi 
     expect(polled.providerStatus).toBe(REDACTED);
     expect(polled.trackingHistory.map((h) => h.at)).toEqual([...trackAt, "08-10-2026 09:00"]); // the new line and its timestamp arrive
     expect(polled.trackingHistory.every((h) => h.desc === REDACTED)).toBe(true);
+  });
+
+  // T-147 review finding 2: a read of a redacted order keeps only a documented category, as the redaction does. Upper case passes any shape rule. A
+  // documented category is kept trimmed and in ASCII, so the redaction's SQL (spaces trimmed, upper-cased in ASCII only) keeps it as well and a
+  // restore's verification (D-52), which runs that SQL again, finds the order clean.
+  it.each([
+    ["DITERIMA OLEH BUDI SANTOSO", REDACTED],
+    ["WAREHOUSE HOLD", REDACTED],
+    ["on hold\n", "on hold"],
+    ["MIßING", REDACTED],
+  ])("a redacted order read again with the courier status %j keeps %j on the shipment and in its history", async (status, kept) => {
+    const s = await makeStore("t47-poll-code");
+    const id = await shippedOrder(s);
+    await redactOrders(s.owner, { orderIds: [id], override: true, reason: "Permintaan pembeli lewat WhatsApp" });
+    setBookingAdapter(scripted(history(), status));
+    await refreshTracking(s.owner, id);
+    await runOnce(platform, { workerId: "track-2" });
+    const polled = await shipmentOf(id);
+    expect(polled.providerStatus).toBe(kept);
+    const events = await platform.select({ category: shipmentStatusEvent.category }).from(shipmentStatusEvent).where(and(eq(shipmentStatusEvent.shipmentId, polled.id), eq(shipmentStatusEvent.source, "read")));
+    expect(events.at(-1)).toEqual({ category: kept });
+    expect((await verifyReplay(platform, await planReplay(platform, null))).failures).toEqual([]);
   });
 
   it("the retention job strips shipments with the same function", async () => {

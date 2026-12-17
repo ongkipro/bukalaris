@@ -336,7 +336,7 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
     });
     return { adapter, calling, release };
   }
-  /** Free text from the courier that names the buyer: not a status code (`PROVIDER_CODE_RE`). */
+  /** Free text from the courier that names the buyer: not a documented category (T-147). */
   const NAMED = "Diterima oleh Budi Santoso";
   /** A courier answer: with a resi (paid), or an unpaid order without one yet. */
   const answer =
@@ -367,7 +367,10 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
     ["with a resi", true, NAMED, { status: "booked", providerStatus: REDACTED }],
     ["unpaid, without a resi yet", false, NAMED, { status: "awaiting_balance", providerStatus: REDACTED }],
     ["whose status is a code", true, "PENDING PICKUP", { status: "booked", providerStatus: "PENDING PICKUP" }],
-  ] as const)("a booking %s, answered after a redaction committed, keeps no courier text: a status code stays, free text is [dihapus]", async (_, resi, status, expected) => {
+    // T-147 (D-71): upper case passes any shape rule; only a documented category stays.
+    ["whose status is upper-case free text", true, NAMED.toUpperCase(), { status: "booked", providerStatus: REDACTED }],
+    ["whose status is an undocumented code", true, "WAREHOUSE HOLD", { status: "booked", providerStatus: REDACTED }],
+  ] as const)("a booking %s, answered after a redaction committed, keeps no courier text: a documented category stays, anything else is [dihapus]", async (_, resi, status, expected) => {
     const { orderId, outcomes } = await redactWhileBooking(answer(resi, status));
     expect(outcomes).toMatchObject([{ kind: SHIPMENT_BOOK, status: "done" }]);
     expect(await row(orderId)).toMatchObject({ ...expected, trackingNumber: resi ? `RESI-${orderId}` : null });
@@ -383,6 +386,24 @@ describe("T-142: booking writes after a redaction (SEC-19)", () => {
     expect(outcomes).toMatchObject([{ kind: SHIPMENT_BOOK, status: jobStatus }]);
     expect(await row(orderId)).toMatchObject({ status, lastError: REDACTED });
     // Review finding 3: a retried job's error (the job list in the Owner console, the worker's log line) carries the HTTP status only.
+    expect([outcomes[0]!.error, ...(await shipmentJobs(orderId)).map((j) => j.lastError)].join(" ")).not.toMatch(/Budi|0812/);
+  });
+
+  // T-148 (T-147 review): a failed tracking read's job, like a booking's, keeps the error kind and HTTP status only: its `last_error`, the worker's
+  // log line and the Owner console's job list are never redacted.
+  it.each([
+    ["an HTTP refusal naming the buyer", new MengantarError("http", "Mengantar: paket untuk Budi Santoso 081234567890 tidak ditemukan", 404), "Tracking read failed: http, HTTP 404."],
+    ["a refusal naming the buyer inside a 200 answer", new MengantarError("provider", "Mengantar: penerima Budi Santoso 081234567890 belum valid", 200), "Tracking read failed: provider, HTTP 200."],
+    ["a network failure, which has no HTTP status", new MengantarError("network", "Mengantar request failed: socket hang up"), "Tracking read failed: network."],
+  ] as const)("a tracking read that fails with %s keeps no courier text in its job (T-148)", async (_, error, kept) => {
+    const s = await makeStore("toko-a");
+    setBookingAdapter(scripted({ async track() { throw error; } }));
+    const orderId = await placed(s);
+    await bookShipment(s.owner, orderId);
+    await run("book");
+    await refreshTracking(s.owner, orderId);
+    const outcomes = (await run("track")).filter((o) => o.kind === SHIPMENT_TRACK);
+    expect(outcomes).toMatchObject([{ status: "pending", error: `Error: ${kept}` }]);
     expect([outcomes[0]!.error, ...(await shipmentJobs(orderId)).map((j) => j.lastError)].join(" ")).not.toMatch(/Budi|0812/);
   });
 

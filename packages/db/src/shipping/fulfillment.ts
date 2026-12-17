@@ -11,12 +11,12 @@ import { codAllowedCouriers } from "./shipping.ts";
 import { auditLog, membership, order, orderFinancials, ORDER_STATUS_LABEL, orderLine, orderRedaction, shipment, SHIPMENT_STATUS_LABEL, user, type OrderStatus, type ShipmentStatus, type TrackingEvent } from "../schema.ts";
 import { shipmentStatusEvent, shippingForeignParcel, type ProviderFigures } from "./schema-fulfillment.ts";
 import { PICKUP_TYPES } from "./schema-fulfillment.ts";
-import { categoryKey, categoryLabel, forwardRank, PARCEL_STATE_MAP, parcelStateOf, shipmentStatusOf, storableCategory } from "./parcel-state.ts";
+import { categoryKey, categoryLabel, forwardRank, isKnownCategory, PARCEL_STATE_MAP, parcelStateOf, shipmentStatusOf } from "./parcel-state.ts";
 import { storeCourierRule } from "./schema-shipping.ts";
 import { openSellerKeyAsWorker, sellerMengantar } from "./seller.ts";
 import { sellerAccount } from "./rules.ts";
 import { dbMailer } from "../platform/accounts.ts";
-import { PROVIDER_CODE_RE_SOURCE, REDACTED } from "../seller/commerce/privacy.ts";
+import { REDACTED, storableCategory } from "../seller/commerce/privacy.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { resolveOrderStore } from "../platform/resolvers.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
@@ -481,13 +481,17 @@ async function shipOrder(tx: Executor, storeId: number, orderId: number, resi: s
   if (status === "processing") await applyTransition(tx, storeId, orderId, "ship", resi, actorUserId);
 }
 
-/** T-115 (ADR-0013 decision 42): one observed Mengantar status category of a parcel, as received (append-only), with its mapped state or none. */
+/** T-115 (ADR-0013 decision 42): one observed Mengantar status category of a parcel (append-only), with its mapped state or none; T-147 (D-71): a documented category only. */
 async function recordStatusEvent(tx: Executor, s: { id: number; storeId: number }, providerOrderId: string, category: string, source: "booking" | "read", providerChangedAt: Date | null): Promise<void> {
-  const raw = storableCategory(category); // review major 2: a status code as received, free text never (the redaction marker instead)
+  const raw = storableCategory(category); // review major 2, T-147: a documented category (trimmed), anything else never (the redaction marker instead)
   if (!raw) return;
   await tx.insert(shipmentStatusEvent).values({ storeId: s.storeId, shipmentId: s.id, providerOrderId, category: raw, parcelState: parcelStateOf(raw), source, providerChangedAt });
 }
-const scrubProviderStatus = (status: string | null): string | null => (status === null || (status.length <= 40 && new RegExp(PROVIDER_CODE_RE_SOURCE).test(status)) ? status : REDACTED);
+/**
+ * The provider status a redacted order keeps (T-147): a documented category, trimmed so that the redaction's SQL (which trims spaces only) keeps it
+ * as well, or the redaction marker for anything else.
+ */
+const scrubProviderStatus = (status: string | null): string | null => (status === null ? null : isKnownCategory(status) ? status.trim() : REDACTED);
 /**
  * T-142 (T-141 review finding 3): a booking write that may carry provider text (its status, an error) takes the order first, the row every redaction
  * locks, and learns whether the order is already redacted, as `applyTracking` does. A redaction then either committed first (the caller keeps no provider
@@ -547,7 +551,7 @@ const instant = (v: string | null | undefined) => {
 /** Store a booking result: resi → `booked` + order shipped + first poll scheduled; no resi → `awaiting_balance`. Skipped when the shipment moved on (T-144). */
 async function recordBooking(db: Db, s: ShipmentView, attempt: number, r: BookingResult): Promise<void> {
   await bookingWrite(db, s, attempt, true, async (tx, { own, redacted }) => {
-    // A status event keeps a code only (`storableCategory`); the shipment keeps the provider's text unless the order is redacted.
+    // A status event keeps a documented category only (`storableCategory`); the shipment keeps the provider's text unless the order is redacted.
     const providerStatus = redacted ? scrubProviderStatus(r.providerStatus) : r.providerStatus;
     if (r.providerStatus) await recordStatusEvent(tx, s, r.providerOrderId, r.providerStatus, "booking", null);
     const figures = figuresPatch(own, {}, r.figures, new Date());
@@ -762,7 +766,7 @@ async function applyTracking(db: Db, s0: ShipmentView, t: TrackingResult, nextPo
     const delivered = status === "delivered";
     const [redacted] = await tx.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, s.storeId), eq(orderRedaction.orderId, s.orderId)));
     const history = (t.history.length ? t.history : s.trackingHistory).slice(-TRACK_HISTORY_MAX);
-    // A redacted order keeps only a status CODE (provider free text such as "Diterima oleh <nama>" is replaced); `PROVIDER_CODE_RE` is the rule redaction itself uses.
+    // A redacted order keeps only a documented category (provider free text such as "Diterima oleh <nama>", in any case, is replaced): the rule redaction itself uses (T-147).
     const providerStatus = redacted ? scrubProviderStatus(t.providerStatus ?? s.providerStatus) : (t.providerStatus ?? s.providerStatus);
     if (t.providerStatus && providerStatus && providerStatus !== s.providerStatus) await recordStatusEvent(tx, s, s.providerOrderId!, providerStatus, "read", changedAt);
     await setShipment(tx, s.id, {
@@ -817,6 +821,15 @@ registerHandler(SHIPMENT_TRACK, async ({ db }, j) => {
     return;
   }
   adapter ??= (await accountBookingAdapter(db, account)).adapter;
-  const t = await adapter.track({ providerOrderId: s.providerOrderId, trackingNumber: s.trackingNumber, shippingAccountId: account.id, shippingAccountKind: account.kind });
+  let t: TrackingResult;
+  try {
+    t = await adapter.track({ providerOrderId: s.providerOrderId, trackingNumber: s.trackingNumber, shippingAccountId: account.id, shippingAccountKind: account.kind });
+  } catch (err) {
+    // T-148 (T-147 review): as for a booking (T-142 review finding 3), a failed read's job keeps the error kind and HTTP status only (no status for a
+    // network failure, a timeout or the entry gate). The courier's text could name the receiver, and the job's `last_error`, the worker's log line and
+    // the Owner console's job list are never redacted.
+    if (err instanceof MengantarError) throw new Error(`Tracking read failed: ${err.code}${err.status ? `, HTTP ${err.status}` : ""}.`);
+    throw err;
+  }
   await applyTracking(db, s, t, poll === undefined ? undefined : poll + 1);
 });

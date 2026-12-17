@@ -13,7 +13,7 @@ import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { auditLog, job, mailOutbox, order, shipment, shipmentCost, user } from "../src/schema.ts";
 import { placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
-import { bookShipment, COD_REFUSED_MESSAGE, linkUnknownBooking, releaseUnknownBooking, setBookingAdapter, SHIPMENT_BOOK, SHIPMENT_TRACK, OWN_UNCERTAIN_MESSAGE, PAY_UNCERTAIN_MESSAGE, UNCERTAIN_MESSAGE, type BookingAdapter, type BookingInput } from "../src/shipping/fulfillment.ts";
+import { bookShipment, COD_REFUSED_MESSAGE, refreshTracking, linkUnknownBooking, releaseUnknownBooking, setBookingAdapter, SHIPMENT_BOOK, SHIPMENT_TRACK, OWN_UNCERTAIN_MESSAGE, PAY_UNCERTAIN_MESSAGE, UNCERTAIN_MESSAGE, type BookingAdapter, type BookingInput } from "../src/shipping/fulfillment.ts";
 import { recordMengantarSandboxPass, requestMengantarProductionOn, setMengantarProductionCalls } from "../src/shipping/live-setting.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { MengantarClient, MengantarError } from "../src/shipping/mengantar/client.ts";
@@ -646,3 +646,37 @@ describe("T-105 review fixes: onboarding order, province per environment, provid
   });
 });
 
+// T-148 (second review, minor 1): on the store's own key the live client rebuilds every courier error without the key (`scrubKey`, seller.ts). The
+// T-148 rows of fulfillment.test.ts run a scripted adapter and never pass through that rebuild: a rebuild that wrapped the courier's error as a
+// `cause` would bring its text back into the job, since the job runner prints the cause.
+describe("T-148 a failed tracking read on the store's own key", () => {
+  it.each([
+    [404, { success: false, message: "paket untuk Budi Santoso 081234567890 tidak ditemukan" }, "Tracking read failed: http, HTTP 404."],
+    [200, { success: false, errorsFront: "penerima Budi Santoso 081234567890 belum valid" }, "Tracking read failed: provider, HTTP 200."],
+  ] as const)("a read answered with HTTP %i naming the buyer keeps no courier text in its job", async (status, body, kept) => {
+    vi.stubEnv("MENGANTAR_SANDBOX_ORIGIN", "https://sandbox.example.test");
+    stubProvider({ JNE: 12_000 });
+    const a = await ownStore(`t148-live-${status}`);
+    await searchDestinationAreas("menteng", undefined, a.sf);
+    const orderId = await paidOrder(a);
+    await bookShipment(a.me, orderId, { pickupType: "drop_off" });
+    await run("book");
+    expect(await shipmentOf(orderId)).toMatchObject({ status: "booked", providerOrderId: "ORD-STUB-1" });
+    let reads = 0;
+    setSellerMengantarFetch((async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (new URL(url).pathname.endsWith("/order") && (init?.method ?? "GET") === "GET" && !url.includes("size=")) {
+        reads++;
+        return new Response(JSON.stringify(body), { status });
+      }
+      return new Response(JSON.stringify({ success: false, message: "unexpected request" }), { status: 400 });
+    }) as typeof fetch);
+    await refreshTracking(a.me, orderId);
+    const outcomes = (await run("track")).filter((o) => o.kind === SHIPMENT_TRACK);
+    expect(reads).toBe(1);
+    expect(outcomes).toMatchObject([{ status: "pending", error: `Error: ${kept}` }]);
+    // The booking scheduled its own first read, not yet due: only the refreshed read has run and failed.
+    const errors = (await platform.select({ lastError: job.lastError }).from(job).where(eq(job.kind, SHIPMENT_TRACK))).map((j) => j.lastError);
+    expect(errors.filter((e) => e !== null)).toEqual([`Error: ${kept}`]);
+  });
+});

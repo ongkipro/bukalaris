@@ -2739,7 +2739,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - `heavy-run --lock bukalaris-vitest`, the nine files that drive a booking, a tracking read or a redaction (`fulfillment`, `rls-contract`, `t105-mengantar-seller-key`, `t107-money-boundary`, `t111-digital-kind`, `t115-mengantar-lock`, `t47-shipment-privacy`, `t48-orders`, `privacy`): 140/140 in 188.4 s.
     - The T-142 tests, the two deadlock tests and the 409 retry test, three times in a row: 9/9 each.
   - Still open (older, found by the review):
-    - Upper-case free text (for example `DITERIMA OLEH BUDI SANTOSO`) passes `PROVIDER_CODE_RE`, the rule the redaction and the tracking read share, and is kept as a code. Tightening it changes the shared rule in SQL and TypeScript; not done here.
+    - Upper-case free text (for example `DITERIMA OLEH BUDI SANTOSO`) passes `PROVIDER_CODE_RE`, the rule the redaction and the tracking read share, and is kept as a code. Tightening it changes the shared rule in SQL and TypeScript; not done here. Closed by T-147 (D-71).
     - With two workers, a booking error written after a concurrent tracking read booked the parcel overwrites the shipment's state: T-144.
 
 ### T-143 — Seller Admin reaches the storefront by its public address on split hosts (DOM-5, T-136 finding)
@@ -2892,4 +2892,143 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - `pnpm audit --prod --audit-level high` exit 0. Two moderate advisories remain (esbuild and semver), below the blocking level, as in the failed run.
   - `auth-csrf`, `client-ip` and `notice-token` on vite 8.3.8: 55/55.
   - The full suite and the e2e run in CI on this branch.
+
+
+### T-147 — A courier status is kept only as a documented category where nothing revisits it (SEC-19, T-142 review, older finding)
+- Status: Done 2026-12-17 on `task/t147-provider-codes`.
+- Primary requirement: SEC-19 (redaction of buyer personal data, T-43).
+- Finding (T-142 review, recorded under T-142 "Still open"): upper-case free text such as `DITERIMA OLEH BUDI SANTOSO` passed `PROVIDER_CODE_RE` (`^[A-Z]+([ /_-][A-Z]+)*$`, at most 40 characters). Three places used that rule:
+  - the status history, the webhook inbox and foreign parcels (`storableCategory`). No redaction revisits these tables, and the history and the inbox are append-only by grant, so a receiver's name stayed for good;
+  - the redaction's shipment scrub (`redactShipments`, SQL);
+  - booking and tracking writes of a redacted order (`scrubProviderStatus`).
+- Decision: D-71. It is an engineering decision that narrows ADR-0013 decision 42, for the owner to confirm.
+- Outcome:
+  - `shipping/parcel-state.ts`:
+    - `UNMAPPED_CATEGORIES`: the 15 problem categories of the Order Status Reference Sheet that the map leaves raw;
+    - `KNOWN_CATEGORIES`: the map's keys plus those;
+    - `isKnownCategory`: the value, trimmed, must be printable ASCII and upper-case to an entry;
+    - `displayableCategory` keeps the shape rule for the live shipment. The module no longer imports privacy.ts.
+  - `seller/commerce/privacy.ts`:
+    - `storableCategory` moves here. It stores a documented category trimmed and anything else as `[dihapus]`.
+    - `redactShipments` keeps `provider_status` while `upper(btrim(provider_status))` is in the list.
+    - `PROVIDER_CODE_RE_SOURCE` is removed.
+  - `shipping/fulfillment.ts`: `scrubProviderStatus` keeps a documented category trimmed, which the redaction's SQL also keeps. `sync.ts` imports `storableCategory` from privacy.ts.
+  - Unchanged: the shipment of an order that is not redacted keeps the courier's value as received, and the seller still sees an upper-case code there.
+- Tests:
+  - `t115-mengantar-lock`:
+    - "the documented categories are the map plus every problem category of the Order Status Reference Sheet snapshot, which stay unmapped". It reads the snapshot table and checks `isKnownCategory` on edge inputs (`on hold\n`, `ON  HOLD`, `MIßING`, `pıcked up`);
+    - "an unknown status category stays raw on the shipment … the history stores the redaction marker" (before: stored as received);
+    - "T-147 (D-71): upper-case free text and an undocumented category are stored as the redaction marker in the status history, the webhook inbox and a foreign parcel; a documented problem category is stored as received".
+  - `t47-shipment-privacy`:
+    - "provider_status stays while it is a documented category and is replaced otherwise, upper-case free text and undocumented codes included". It uses five orders: `ON DELIVERY`, mixed-case free text, upper-case free text, `on hold` and `WAREHOUSE HOLD`;
+    - "a redacted order read again with the courier status %j keeps %j on the shipment and in its history" (review finding 2). Four rows: upper-case free text, `WAREHOUSE HOLD`, `on hold\n` and `MIßING`. Each ends with the restore verification (`verifyReplay`, D-52), which runs the redaction's SQL again and must find the order clean.
+  - `fulfillment` (the T-142 table): two new rows, upper-case free text and an undocumented code, each answered after a redaction committed.
+- Mutations (second run). Each failed its named tests; then the three files were restored and compared byte for byte.
+  - REGEXSTORE (`storableCategory` accepts the shape again): the unknown-category test and the T-147 test fail.
+  - REGEXSQL (the redaction SQL keeps the shape again): the t47 test fails, and so does the `on hold\n` read, because the restore verification reports the order.
+  - NOUPPERSQL (the SQL compares without `upper()`): the same two fail.
+  - REGEXSCRUB (both writes of a redacted order keep the shape again): both new T-142 rows and two read rows fail.
+  - CALLSITE (only the tracking read's call site keeps the shape, the reviewer's mutation): three read rows fail.
+  - NOTRIM (a kept category is stored untrimmed): the `on hold\n` row fails.
+  - NOASCII (a category may hold characters outside ASCII): the `MIßING` row and the snapshot test fail.
+  - NOUNMAPPED (the problem categories leave the list): the snapshot test, the T-147 test and two t47 tests fail.
+  - DROPONE (`CLOSE BY SYSTEM` leaves the list): the snapshot test fails.
+- Independent review (separate agent): request changes before merge; no privacy hole. Every writer of the four status columns applies the rule, the SQL never keeps a value the TypeScript rule replaces, and no import cycle was added. Handled:
+  - **Major, decision record.** D-71 understated what sellers lose. A tracking read and the account list take `statusCategory`, else `status`. The documentation of `GET /order` lists only `status`, the courier's own status text, so a courier status that is not a category name (for example JNE `RETURN PROCESS`) would be stored as `[dihapus]`. D-71 now states this ceiling, the foreign-parcel loss and the revisit trigger (the first live read). It also says that the review asked for the owner's acceptance.
+  - **Minor, test gap.** The tracking read of a redacted order had no upper-case case: putting the old rule back at that call site alone passed all tests. Fix: the four-row read test above. CALLSITE now fails it.
+  - **Minor, rows written before the change.** Not rewritten; nothing is provisioned and the fake adapters answer documented categories only. Recorded in D-71.
+  - **Nit, SQL and TypeScript.** They disagreed on odd inputs (a tab, a non-breaking space or `ß` around or inside a category), with TypeScript keeping what SQL replaces. A redacted order could then keep a value that a restore's verification reports. Fix: writes store the category trimmed, and a category must be printable ASCII. NOTRIM and NOASCII prove both.
+  - **Nit, stale docs.** Fixed: the T-115 report (items 6 and 11), the SC-13 row of ARCH-5 (`docs/04`), the T-142 open item (closed here), `docs/13`.
+  - **Outside T-147.** A failed tracking read's provider message still reaches `job.last_error` and the worker's log; T-142's rule covers booking only. This becomes T-148.
+- Runs:
+  - `pnpm typecheck` exit 0; `pnpm map:check` exit 0.
+  - `heavy-run --lock bukalaris-vitest`, first run:
+    - the new and changed tests: 10/10;
+    - the thirteen files that redact, track, scan or take webhooks: `fulfillment`, `privacy`, `t108-membership`, `t111-digital-kind`, `t112-digital-delivery`, `t115-mengantar-lock`, `t133-key-rotation`, `t33-erasure-replay`, `t45-abandoned`, `t47-shipment-privacy`, `t57-buyer`, `t73-mailer`, `rls-contract`. Result: 289/289 in 306.3 s;
+    - the T-142 race rows three times: 5/5 each;
+    - six mutations, each failing its tests.
+  - After the doc edits: the privacy inventory tests and the snapshot test, 3/3.
+  - After the review fixes (second run):
+    - the new and changed tests: 14/14;
+    - the thirteen files: 293/293 in 287.5 s;
+    - the race rows and the read rows three times: 9/9 each;
+    - the nine mutations above.
+- Second independent review (with T-148): every finding above is resolved. The follow-up makes the redaction's SQL upper-case in ASCII only (`collate "C"`). Details and runs are under T-148.
+
+### T-148 — A failed tracking read keeps no courier text in its job (SEC-19, T-147 review)
+- Status: Done 2026-12-17 on `task/t147-provider-codes`.
+- Primary requirement: SEC-19 (redaction of buyer personal data, T-43).
+- Finding (T-147 review, outside that task, older): a failed tracking read throws the courier's message (`Mengantar: …`).
+  - The job runner stores it in `job.last_error`; the worker logs it with the job's outcome (`worker.ts`, `log("job", o)`); the Owner console's job list shows it.
+  - None of these is redacted.
+  - T-142's rule (the job keeps the HTTP status only) covered the booking job only.
+- Outcome (`shipping/fulfillment.ts`, the `shipment.track` handler):
+  - A `MengantarError` from the read is rethrown as `Tracking read failed: <kind>, HTTP <status>.`. Since the second review the status is left out when there is none (`Tracking read failed: network.`).
+  - The retry with backoff is unchanged, because the runner retries any error.
+  - Other errors, such as our own account checks, keep their message.
+- Tests (`fulfillment`): "a tracking read that fails with %s naming the buyer keeps no courier text in its job (T-148)". Two rows: an HTTP 404 refusal, and a refusal inside a 200 answer.
+- Mutation NOWRAP (the handler rethrows the courier's error):
+  - Both rows fail; the job's error reads "MengantarError: Mengantar: paket untuk Budi Santoso 081234567890 tidak ditemukan".
+  - The file was then restored and compared byte for byte.
+- Runs:
+  - `pnpm --filter @bukalaris/db typecheck` exit 0.
+  - `heavy-run --lock bukalaris-vitest`: the two rows 2/2; `fulfillment` and `t115-mengantar-lock` 57/57.
+- Second independent review (separate agent; T-148 and the T-147 follow-ups): no blocker, no major.
+  - Every T-147 follow-up is resolved.
+  - T-148 holds on the platform path and on the live seller-key path, up to the dead state: ten attempts, the shipment stays `booked`.
+  - Handled in the follow-up commit:
+    - **Minor: no test ran the live seller client.** It rebuilds every courier error without the key (`scrubKey`). A rebuild that wrapped the courier's error as a `cause` would bring its text back, because `sanitizeError` prints the cause.
+      - New test in `t105-mengantar-seller-key`: "a read answered with HTTP %i naming the buyer keeps no courier text in its job".
+      - Two rows, 404 and 200, over a stubbed fetch.
+    - **Nit: "HTTP 0".** A network failure, a timeout and the entry gate read "HTTP 0". The message now leaves the status out when there is none. A third `fulfillment` row covers it.
+    - **Nit (T-147): the redaction's SQL upper-cased by the database's rules.**
+      - Those rules read look-alike letters (`MIſSING`, `DELıVERED`) as documented categories, which TypeScript replaces.
+      - They also depend on the locale: a Turkish one would replace `active`.
+      - The SQL now upper-cases in ASCII only (`collate "C"`; D-71 decision 2). The T-47 redaction test has a `MIſSING` order.
+    - **Nit (T-147): D-71's note on old rows.** It left out `shipment.provider_status` of an order redacted before T-147; that is now added.
+    - **Nit (T-147): stale text.**
+      - Comments still said "as received" (`parcel-state.ts`, `recordStatusEvent`).
+      - `docs/tracks/t45.md` still stated the T-47 rule. It now has a pointer to D-71.
+  - Recorded, not changed:
+    - **`invalid_shape`.** The job keeps the kind but not our own diagnostic, the schema path. There is one rule for every courier error.
+    - **Older, not T-148: the booking re-quote.** Its rethrow sends the price-estimate call's courier text to the job. That request carries only area ids, the weight and the COD amount, so no buyer data.
+    - **Latent: four courier wrappers and one payment wrapper keep the provider's error as `cause`.** The courier ones are in `sync.ts`, `shipping.ts`, the tracking read of `linkUnknownBooking` in `fulfillment.ts`, and `checkout.ts`. The payment one is an AutoLaris `listChannels` error in `payments/seller.ts`. None runs inside a job today. One that did would print the provider's text through `sanitizeError`.
+    - **Older, no privacy effect: `categoryKey` upper-cases by Unicode rules.** A look-alike such as `DELıVERED` would move the live shipment to `delivered`, while its history row stores `[dihapus]` without a state. No courier is known to send such a value.
+- Confirmation by the same reviewer (`5ed87e0`): every item is resolved. Its own wording of the latent wrappers was corrected above.
+- Runs after the second review:
+  - `pnpm --filter @bukalaris/db typecheck`: exit 0.
+  - The new and changed rows: 10/10.
+  - The fourteen files (the thirteen of T-147 plus `t105-mengantar-seller-key`): 314/314 in 309.8 s.
+  - Mutations, each failing its named tests; the files were then restored and compared byte for byte:
+    - NOCOLLATE (the database's upper-casing): the T-47 redaction test, where `MIſSING` was kept;
+    - NOWRAP: the three `fulfillment` rows and the two live rows;
+    - WRAPCAUSE (`scrubKey` wraps the courier's error as a `cause`): the two live rows only, while the scripted rows pass;
+    - HTTPZERO (the status always printed): the network row only.
+
+### T-149 — Next.js 16.5.2 security release (PR-14, SEC-15)
+- Status: Done 2026-12-17 on `task/t149-next-security`, folded into the second 2026-12-17 batch.
+- Primary requirement: PR-14 (SEC-15).
+- Finding: Next.js 16.5.2 (2026-12-15) fixes eight advisories that affect 16.0.0 to 16.5.1, five High and three Moderate. `pnpm audit --prod` did not list them on 2026-12-17; it showed two older Moderate advisories only (esbuild through `drizzle-kit`, semver through `styled-jsx`).
+- Applicability, checked against the code:
+  - GHSA-4f2j-f7g9-g3gf (High, Server Action redirect chains disclose platform credential headers): Vercel-hosted applications only. Bukalaris is self-hosted (D-23). Not affected.
+  - GHSA-rq6j-fh97-5944 (High, a `distDir` inside a public root): `next.config.ts` keeps the default `.next`. Not affected.
+  - GHSA-88fg-wmqf-r2vf (High, HEAD requests to a streaming Route Handler): no Route Handler streams. The one large answer, `/admin/issues/export`, is built in memory behind the console gate. Not affected.
+  - GHSA-8887-pcm3-cj28 and GHSA-7v27-pfr2-q832 (High, image optimizer denial of service): `images: { unoptimized: true }` (D-54), so `/_next/image` is not used. Not affected.
+  - GHSA-v7pf-f7p7-pj9g (Moderate, script through a `<Link>` whose target an attacker influences): every dynamic `<Link>` target found is a fixed path or is built from validated slugs.
+    - storefront navigation: collection and page slugs;
+    - the promo banner: `^/(products|collections)/[a-z0-9-]+$`;
+    - `account/security`: `next` is only `/admin` or `/seller`.
+    - No exploitable link was found; the upgrade closes the class.
+  - GHSA-v3w4-h9c5-whmh (Moderate, proxy query matchers): the proxy matcher has no query condition, and every surface checks access in the destination. Not affected.
+  - GHSA-ccxq-p9j9-rxm5 (Moderate, `next/font/google` with Turbopack): no `next/font`. Not affected.
+- Change: `apps/web/package.json` pins `next` and `eslint-config-next` 16.5.2.
+  - The lockfile moves `next`, `@next/env`, the `@next/swc-*` binaries, `@next/eslint-plugin-next` and `eslint-config-next`.
+  - It also drops a duplicate `@napi-rs/wasm-runtime` 1.2.5; 1.2.6 stays.
+- Runs (`heavy-run --lock bukalaris-env`, with 16.5.2 installed):
+  - `pnpm audit --prod --audit-level high`: exit 0. Two Moderate advisories, both older: esbuild through `drizzle-kit`, semver through `styled-jsx`.
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - `pnpm build`: exit 0 (Next.js 16.5.2, Turbopack).
+  - Every e2e project (mobile-320, mobile-480, desktop, host-mode): 413 passed, 7 skipped, none failed (37.4 min).
+    - The worker logs four `poll_failed` lines at start-up, because the e2e database is migrated after the worker starts. Earlier runs show the same lines.
+- No mutation check: this is a version pin. The fixes are upstream code, and the configurations the advisories need are absent here (above).
 

@@ -1310,3 +1310,42 @@ Decision:
 Ceiling: a courier order answered for an attempt the seller already replaced is not recorded. On the store's own account the scan finds it as a foreign parcel (T-115); on a platform account Bukalaris finds it in its courier account.
 
 Revisit when: the courier offers a lookup by idempotency key, which would let any worker settle an unknown outcome by itself.
+
+## D-71 — Only a documented courier status category is stored where nothing revisits it (2026-12-17, ADR-0013 decision 42, SEC-19, T-147, engineering decision)
+
+Context: a courier status can be free text that names the receiver.
+- T-47 kept a status when it had the shape of an upper-case code: `^[A-Z]+([ /_-][A-Z]+)*$`, at most 40 characters. Upper-case free text such as `DITERIMA OLEH BUDI SANTOSO` has that shape too.
+- Three places store a status that no redaction ever reaches: the status history (`shipment_status_event`), the webhook inbox (`shipping_webhook_event`) and foreign parcels (`shipping_foreign_parcel`). The history and the inbox are append-only by grant.
+- A redacted order's shipment kept such a status as well.
+
+Decision:
+1. **Documented categories only.** The three places store a category the documentation names. Any other value is stored as `[dihapus]`.
+   - The list is the keys of `PARCEL_STATE_MAP` plus the 15 problem categories that the Order Status Reference Sheet lists and the map leaves raw (`UNMAPPED_CATEGORIES`).
+   - A test checks the list against the sheet snapshot in `docs/tracks/t115-mengantar-lock.md`.
+   - A value matches when, trimmed, it is printable ASCII and upper-cases to an entry. It is stored trimmed.
+2. **A redacted order keeps documented categories only.** The same rule applies to every booking or tracking write of a redacted order, which stores the category trimmed.
+   - The redaction's shipment scrub applies the rule in SQL. It trims spaces only and upper-cases in ASCII only (`collate "C"`). Every value the TypeScript rule keeps is therefore kept by the SQL too, so a restore's verification (D-52) finds the order clean.
+   - With the database's own upper-casing (second review), the SQL kept look-alike letters that TypeScript replaces, such as `MIſSING`. Under a Turkish locale it would replace `active`, which TypeScript keeps. The C collation makes the answer independent of the database's locale.
+   - Around an odd input, such as a category followed by a tab on a live order, the SQL replaces what TypeScript would keep. It never keeps a value that is not a documented category.
+3. **The live shipment is unchanged.** While its order is not redacted, `shipment.provider_status` keeps the courier's value as received. The seller still sees an undocumented upper-case code there. That seller already holds the buyer's details.
+4. **This narrows decision 42.** "A status category Bukalaris does not know is stored as received" now holds for the live shipment only. The history, the webhook inbox and foreign parcels store such a value as `[dihapus]`.
+
+Rejected:
+- *Scrubbing the history and the inbox at redaction.* The app role would need UPDATE on append-only evidence tables.
+- *A stricter shape rule.* A name can have the shape of any code.
+
+Ceiling:
+- **The read may carry the courier's own status, not the category.** A tracking read and the account list take `statusCategory`, else `status`. Which one the live answers carry is UNVERIFIED (T-115). The documentation of `GET /order` lists only `status`, "the status text of the courier", which the Order Status Reference Sheet groups into categories.
+  - If reads carry it, a courier status that is not itself a category name is stored as `[dihapus]` in the history and shows no status on a foreign parcel. An example is JNE `RETURN PROCESS`, a status inside category RTS.
+  - Before T-147 an upper-case one was stored as received. The live shipment still shows it raw.
+  - The same reads would already miss the parcel-state mapping, which keys on categories (T-115, UNVERIFIED).
+- **A category the courier adds after the snapshot** is stored without its name until someone adds it to the list. Until then the history shows it as "Belum dikenal Bukalaris" and a foreign parcel shows no status.
+- **Rows written before T-147 are not rewritten.** Nothing is provisioned, so no deployed database holds any, and the fake adapters only answer documented categories.
+  - This includes `shipment.provider_status` of an order redacted before T-147. Under the T-47 rule it kept an upper-case name. A redaction never revisits a redacted order, and a restore's verification (D-52) would now report such an order.
+  - A database that ran the T-115 code against the live courier would need a one-off scrub of the three tables and of those shipments.
+
+Revisit when:
+- the first live read shows which field carries what: if reads carry the courier's status, add the sheet's statuses to the list, with the snapshot;
+- or Mengantar publishes a machine-readable category list, or a field that keeps the category apart from free text.
+
+For the owner: this narrows the storage wording of an owner-accepted ADR decision; the independent review asked for the owner's acceptance. Reverting it brings back the T-47 shape rule and with it upper-case names in tables that are never redacted.
