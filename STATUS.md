@@ -87,6 +87,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - T-147 (D-71): the status history, the webhook inbox and foreign parcels store a courier status category only when the documentation names it, and a redacted order keeps only such a category. Upper-case free text naming the receiver passed the old shape rule. D-71 narrows ADR-0013 decision 42 and is for the owner to confirm.
       - T-148: a failed tracking read's job keeps the error kind and HTTP status only, as a booking's does (T-142); the courier's text could name the receiver.
       - T-149: Next.js 16.5.2, the security release of 2026-12-15 (five High, three Moderate advisories). The code check found none exploitable here; the upgrade closes them.
+    - **Batch of 2026-12-17, third (T-150).** postgres.js 3.4.11 (a connection fix and a stricter `sql()`) and `@types/node` 24.19.5. The identity guard stays broader than the driver's tagged-template test.
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
       - SA-11/SA-24 affiliate account governance (T-72).
       - The CSP origin `analytics-ipv6.tiktokw.us`.
@@ -96,7 +97,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
     - **Partial.**
       - Business-path log events.
     - **UI.** The owner asked for a visual pass on admin and public surfaces. Slices 1 (admin) and 2 (identity pages and the platform home) are merged and approved by the owner. Slice 3a (T-135, D-65): the buyer surfaces' neutral tokens pass WCAG, and the store's name leads checkout, its confirmation and the order page and their tab titles. Slice 3b (T-136, D-69): a store accent from the landing palette and a store logo on the storefront, while checkout keeps the neutral tokens; an independent visual review passed it, and the owner has not seen it yet.
-    - **Dependencies.** Minor and patch upgrades and better-auth 1.7.30 are merged. ESLint 10 is merged (T-140); Next.js 16.5.2 is in the second 2026-12-17 batch (T-149). Majors each need their own review: TypeScript 7 and postgres.js 4. `@types/node` stays on 24.x with the Node 24 runtime (`.nvmrc`, Dockerfile).
+    - **Dependencies.** Minor and patch upgrades and better-auth 1.7.30 are merged. ESLint 10 is merged (T-140); Next.js 16.5.2 is in the second 2026-12-17 batch (T-149). postgres.js 3.4.11 is in the third (T-150). Majors each need their own review: TypeScript 7 and postgres.js 4. `@types/node` stays on 24.x with the Node 24 runtime (`.nvmrc`, Dockerfile).
     - **Owner decisions first.**
       - Q-11 retention periods and the T-45 legal basis; every purge stays off until then.
       - Q-16 mail provider and sender domain.

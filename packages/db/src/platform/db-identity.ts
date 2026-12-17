@@ -219,7 +219,8 @@ export function guardPoolClient(client: postgres.Sql, expectedRole: ExpectedPool
 
   const guardedClient = new Proxy(client, {
     apply(target, thisArg, argArray) {
-      // Non-tagged helper calls (`sql("col")`, `sql({ a: 1 })`) synchronously build SQL fragments with no DB I/O.
+      // Non-tagged helper calls (`sql("col")`, `sql({ a: 1 })`) synchronously build SQL fragments with no DB I/O. Keep this test at least as
+      // broad as the driver's own: since postgres.js 3.4.11 a query needs an Array with a `raw` array, so anything with a `raw` array waits here.
       const isTaggedTemplate = Array.isArray((argArray[0] as { raw?: unknown } | undefined)?.raw);
       if (verified || !isTaggedTemplate) return Reflect.apply(target, thisArg, argArray);
       return deferredQuery(async (asValues) => {
