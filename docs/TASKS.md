@@ -3032,3 +3032,22 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
     - The worker logs four `poll_failed` lines at start-up, because the e2e database is migrated after the worker starts. Earlier runs show the same lines.
 - No mutation check: this is a version pin. The fixes are upstream code, and the configurations the advisories need are absent here (above).
 
+### T-150 — postgres.js 3.4.11 and `@types/node` 24.19.5 (PR-14, SEC-15)
+- Status: Done 2026-12-17 on `task/t150-pg-patch`.
+- Primary requirement: PR-14 (SEC-15).
+- Finding: the database driver has two patch releases after the pinned 3.4.9.
+  - 3.4.10 (2026-11-30): a query that fails to build no longer breaks its connection.
+  - 3.4.11 (2026-12-08): `sql()` runs a value as a tagged template only when it is an Array with a `raw` array. Before, any object with a `raw` array ran as a query. An object from request data passed to a `sql()` helper call could therefore become a query.
+  - Bukalaris builds its queries through Drizzle, which sends parameters through `unsafe`. It uses the postgres.js tag directly only in the local role setup and the identity proof, never with request data. The old behaviour was not reachable here.
+- The identity guard (`guardPoolClient`, SEC-25) holds any call with a `raw` array until the role proof.
+  - That test stays broader than the driver's new one. This is the safe direction: every call the driver runs as a query waits for the proof.
+  - A comment now says so. A guard narrower than the driver would let a query run before the proof.
+- `@types/node` 24.19.5 follows the Node 24 runtime (`.nvmrc`, Dockerfile). It changes types only.
+- Change: the pins in `packages/db` and `apps/web`. The lockfile moves `postgres` and `@types/node`, and the peer strings that name them.
+- Runs (`heavy-run`, with 3.4.11 installed):
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - Full `@bukalaris/db` suite: 104 files, 1906/1906 (1538 s).
+  - `pnpm build`: exit 0.
+  - The specs that drive the database through the web app, on desktop, plus `host-mode-two-root`: 49 passed (3.6 min). The specs are `ops` (database outage and recovery), `purchase`, `checkout2`, `orders`, `fulfillment`, `auth-csrf`, `accounts`, `t82-callers`, `privacy`, `t113` and `t106`.
+- No mutation check: a version pin and a comment.
+

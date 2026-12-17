@@ -2828,3 +2828,18 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Typecheck, lint and build: exit 0.
   - All e2e projects: 413 passed and 7 skipped (37.4 min).
 
+## T-150: postgres.js 3.4.11 and @types/node 24.19.5 (task/t150-pg-patch, 2026-12-17)
+
+- **Why.**
+  - postgres.js 3.4.10 keeps a connection after a query fails to build.
+  - 3.4.11 runs only a real tagged template as a query. Before, any object with a `raw` array did; Bukalaris never passes request data to `sql()`.
+  - `@types/node` follows the Node 24 runtime.
+- **Change.**
+  - The pins and the lockfile.
+  - A comment on the identity guard: its tagged-template test stays broader than the driver's, so every query waits for the role proof.
+- **Runs.**
+  - Typecheck and lint: exit 0.
+  - Full db suite: 104 files, 1906/1906.
+  - Build: exit 0.
+  - Eleven database-heavy specs plus `host-mode-two-root`: 49 passed.
+
