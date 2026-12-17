@@ -6,7 +6,7 @@ import { DomainError, operatorScope, type OperatorScope } from "../platform/scop
 import { hasPlatformCap, holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { consoleRoute } from "./console-routes.ts";
 import { auditView, type AuditEntry } from "./console-redaction.ts";
-import { scrubText } from "./ops.ts";
+import { LOGGED_EVENTS, scrubText } from "./ops.ts";
 import { approvalRequest, fourEyesRule, FOUR_EYES_MATRIX, PLATFORM_CAPABILITIES, type PlatformCapability } from "./schema-ops.ts";
 import { issueReport } from "./schema-console.ts";
 import { deadLetters, jobLagByKind, replayAudit, type DeadLetter, type KindLag } from "./jobs/observability.ts";
@@ -142,6 +142,50 @@ export async function consoleJobHealth(op: OperatorScope): Promise<ConsoleJobHea
   // Replay history is audit data: ops.read alone must not widen audit.read, and the free-text reason stays out of this view.
   const replay = (await hasPlatformCap(op, "audit.read")) ? (await replayAudit(op.exec)).map(({ reason: _reason, ...row }) => row) : null;
   return { asOf: now, lag, letters: { ...letters, jobs: letters.jobs.map((j) => ({ ...j, lastError: j.lastError ? scrubText(j.lastError) : null })) }, scheduler, replay };
+}
+
+// ── Webhook health SA-36 (docs/17 "webhook receipt and signature-failure counts", T-154) ─────────────────────────────
+
+/**
+ * The two public provider endpoints and the code each route logs when a call fails verification: for AutoLaris an invalid signed
+ * reference or a body of another payment (`binding`), for Mengantar a bad signature or an unknown webhook id (`unauthorized`).
+ */
+const WEBHOOK_SOURCES = [
+  { source: "autolaris.callback", module: "api.payments", verification: "binding" },
+  { source: "mengantar.webhook", module: "api.shipping", verification: "unauthorized" },
+] as const;
+export type WebhookSource = (typeof WEBHOOK_SOURCES)[number]["source"];
+export type WebhookHealthRow = { source: WebhookSource; received: number; lastReceivedAt: Date | null; verificationFailures: number; otherRefusals: number };
+
+/**
+ * Last 24 hours. Accepted deliveries are the stored callbacks (order and subscription attempts share the AutoLaris URL) and webhook
+ * events; a repeated identical delivery is stored once. Refusals are the routes' `system_log` rows plus the events the sink throttle
+ * skipped (`suppressed`, T-153), so under a flood they are a lower bound. Counts only: no store, body or caller detail.
+ * lazy: the receipt tables have no time index of their own, so the counts scan them; add one when SA-36 slows down (T-154 ceiling).
+ */
+export async function consoleWebhookHealth(op: OperatorScope): Promise<{ asOf: Date; rows: WebhookHealthRow[] }> {
+  await requirePlatformCap(op, "ops.read");
+  const [received] = await op.exec.execute<{ autolaris: number; autolaris_last: Date | string | null; mengantar: number; mengantar_last: Date | string | null }>(sql`
+    select
+      (select count(*)::int from payment_callback where created_at > now() - interval '24 hours')
+        + (select count(*)::int from subscription_payment_callback where created_at > now() - interval '24 hours') as autolaris,
+      greatest((select max(created_at) from payment_callback), (select max(created_at) from subscription_payment_callback)) as autolaris_last,
+      (select count(*)::int from shipping_webhook_event where received_at > now() - interval '24 hours') as mengantar,
+      (select max(received_at) from shipping_webhook_event) as mengantar_last`);
+  const refused = await op.exec.execute<{ operation: string; code: string | null; n: string | number }>(sql`
+    select operation, code, ${LOGGED_EVENTS}::bigint as n
+    from system_log
+    where time > now() - interval '24 hours'
+      and ((module = 'api.payments' and operation = 'autolaris.callback') or (module = 'api.shipping' and operation = 'mengantar.webhook'))
+    group by 1, 2`);
+  const refusals = (source: WebhookSource, verification: boolean) => {
+    const code = WEBHOOK_SOURCES.find((w) => w.source === source)!.verification;
+    return [...refused].filter((r) => r.operation === source && (r.code === code) === verification).reduce((n, r) => n + Number(r.n), 0);
+  };
+  const row = (source: WebhookSource, count: number, last: Date | string | null): WebhookHealthRow => ({
+    source, received: count, lastReceivedAt: toDate(last), verificationFailures: refusals(source, true), otherRefusals: refusals(source, false),
+  });
+  return { asOf: new Date(), rows: [row("autolaris.callback", received!.autolaris, received!.autolaris_last), row("mengantar.webhook", received!.mengantar, received!.mengantar_last)] };
 }
 
 // ── Provider health SA-35 and platform settings SA-34 ─────────────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ export const LOG_FIELD_ALLOWLIST = [
   "operation",
   "page_id",
   "store_id",
+  "order_id", // an internal reference for correlation (OBS-2, T-152); never the buyer's order link or token
   "request_id",
   "code",
   "route",
@@ -29,6 +30,7 @@ export const LOG_FIELD_ALLOWLIST = [
   "duration_ms",
   "error_name",
   "digest",
+  "suppressed", // T-153: events of the same key the sink skipped before this one (SinkThrottle)
 ] as const;
 const ALLOWED = new Set<string>(LOG_FIELD_ALLOWLIST);
 const TEXT_MAX = 500;
@@ -229,6 +231,64 @@ export function sanitizeEvent(input: LogEventInput) {
     fields: f,
   };
 }
+
+/**
+ * T-153 (OBS-5, "diagnostic backpressure must not block commerce"): a per-process bound on sink writes for one event key. Without it a
+ * flood of identical events, for example unauthenticated POSTs that the public webhook routes refuse, became one database write each
+ * on the app pool. Every event still reaches stdout; the sink keeps at most `perWindow` events of a key per window, and the next
+ * event it does keep carries the number it skipped in between. Skipped events are carried into the next window only: a key that does
+ * not come back by then is dropped with its count, so a count never lands more than one window late and a key that never recurs
+ * cannot hold a slot (review of T-153). Under a flood the sink is therefore a lower bound; stdout keeps every event.
+ */
+export class SinkThrottle {
+  private window = -1;
+  private keys = new Map<string, { written: number; skipped: number; skippedIn: number }>();
+  private readonly perWindow: number;
+  private readonly windowMs: number;
+  private readonly maxKeys: number;
+  constructor(perWindow = 20, windowMs = 60_000, maxKeys = 500) {
+    this.perWindow = perWindow;
+    this.windowMs = windowMs;
+    this.maxKeys = maxKeys;
+  }
+
+  /** `write: false` skips the sink. `suppressed` is the count to record on this write (0 when nothing was skipped). */
+  take(key: string, now: number): { write: boolean; suppressed: number } {
+    const w = Math.floor(now / this.windowMs);
+    if (w !== this.window) {
+      this.window = w;
+      // Only keys that skipped events in the window just ended survive the change, so their next write still reports them.
+      for (const [k, c] of this.keys) if (c.skipped && c.skippedIn === w - 1) c.written = 0; else this.keys.delete(k);
+    }
+    let c = this.keys.get(key);
+    if (!c) {
+      // lazy: past maxKeys keys held at once (this window's and those carried from the last) the event goes to stdout only and is
+      // not counted; raise maxKeys if that is seen.
+      if (this.keys.size >= this.maxKeys) return { write: false, suppressed: 0 };
+      c = { written: 0, skipped: 0, skippedIn: w };
+      this.keys.set(key, c);
+    }
+    if (c.written >= this.perWindow) {
+      c.skipped++;
+      c.skippedIn = w;
+      return { write: false, suppressed: 0 };
+    }
+    c.written++;
+    const suppressed = c.skipped;
+    c.skipped = 0;
+    return { write: true, suppressed };
+  }
+
+  /** The input to store for this event, with `suppressed` when events of its key were skipped before it; null when the sink skips it. */
+  admit(input: LogEventInput, e: { level: string; module: string; operation: string | null; code: string | null; time: Date } = sanitizeEvent(input)): LogEventInput | null {
+    const gate = this.take(`${e.level}|${e.module}|${e.operation ?? ""}|${e.code ?? ""}`, e.time.getTime());
+    if (!gate.write) return null;
+    return gate.suppressed ? { ...input, fields: { ...input.fields, suppressed: gate.suppressed } } : input;
+  }
+}
+
+/** The events a set of `system_log` rows stands for: each row plus the events the sink throttle skipped before it (T-153). */
+export const LOGGED_EVENTS = sql`sum(1 + case when jsonb_typeof(fields->'suppressed') = 'number' then (fields->>'suppressed')::numeric else 0 end)`;
 
 /** Persist one sanitized event. Callers must treat failures as non-fatal (a diagnostic outage never breaks commerce). */
 export async function recordLogEvent(exec: Executor, input: LogEventInput): Promise<number> {

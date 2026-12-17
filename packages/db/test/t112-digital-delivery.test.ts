@@ -249,6 +249,14 @@ describe("T-112 settlement-only grants, single reader, revocations, privacy and 
     await redactOrders(a.me, { orderIds: [o3] });
     expect((await resolveOrderDigitalGrants(db, { storeId: a.storeId, orderId: o3 })).grants[0]).toMatchObject({ active: false, state: "revoked", links: [], note: null });
 
+    // 3b. T-155 (C-G3, D-52 item 8): an order redacted with an override before it is paid gets no grant when it is paid.
+    const c3b = await setCartLine(a.sf, undefined, { variantId: a.digVarId, quantity: 1 }, "add");
+    const { orderId: o3b } = await placeOrder(db, c3b, { idempotencyKey: randomUUID(), buyerName: "Pembeli", buyerPhone: "081255556666", buyerEmail: "o3b@example.com", paymentMethod: "bank_transfer" }, fakeProviders);
+    await redactOrders(a.me, { orderIds: [o3b], override: true, reason: "Pembeli minta datanya dihapus" });
+    await confirmBankTransfer(a.me, { orderId: o3b, reason: "Dana masuk rekening" });
+    expect(await sellerOrderDigitalGrants(a.me, o3b)).toEqual([]);
+    expect((await resolveOrderDigitalGrants(db, { storeId: a.storeId, orderId: o3b })).grants).toEqual([]);
+
     // 4. Suspended store hides all access links (C-G1).
     const o4 = await placeAndPay(a, "o4@example.com");
     await admin.update(store).set({ status: "suspended", suspendedAt: new Date() }).where(eq(store.id, a.storeId));

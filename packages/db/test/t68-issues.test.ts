@@ -124,10 +124,12 @@ describe("queue, safe export and function health", () => {
     await fixture(op, "resolved", { createdAt: new Date("2026-10-26T10:00:00Z") });
     await fixture(op, "triaged", { pageId: "unmapped", severity: "low" });
     await admin.execute(sql`insert into public.system_log (level,module,message,time,fields,environment) values ('error','admin.stores','fixture',${now.toISOString()}::timestamptz,'{}','test')`);
+    // T-153: a stored event that carries 4 the sink throttle skipped stands for 5 errors.
+    await admin.execute(sql`insert into public.system_log (level,module,message,time,fields,environment) values ('error','admin.stores','fixture',${now.toISOString()}::timestamptz,'{"suppressed": 4}','test')`);
     const health = await consoleFunctionHealth(op, now);
     const independently = await admin.execute(sql`select page_id, count(*)::int as n from public.issue_report where status in ('new','triaged','in_progress') group by page_id`);
     for (const r of independently) { const h = health.find((h) => h.pageId === r.page_id)!; expect(h.low + h.medium + h.high + h.blocking).toBe(r.n); }
-    expect(health.find((h) => h.pageId === "SA-02")).toMatchObject({ blocking: 1, high: 0, week: 2, oldestAgeMs: 86400000, errors: 1 });
+    expect(health.find((h) => h.pageId === "SA-02")).toMatchObject({ blocking: 1, high: 0, week: 2, oldestAgeMs: 86400000, errors: 6 });
   });
 });
 
