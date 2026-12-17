@@ -1,4 +1,5 @@
-// SA-23 account search and SA-24 diagnostic view for seller team members (T-63 slice 3 and 4).
+// SA-23 account search (seller team members since T-63, affiliate accounts since T-72) and the SA-24 diagnostic view for seller team members
+// (T-63 slice 3 and 4); the affiliate view is SA-11 (accounts-governance-affiliate.ts).
 // Masking happens here, in the data layer, before any DTO is built: HTML, RSC, JSON and exports all carry the masked values.
 // A staff identity (platform_operator row) never appears and is never a target (IAM-15, PRIV-9 (j)). The raw query is never
 // stored or logged: the audit row carries a keyed fingerprint only, and the rate limit counts attempts without query text.
@@ -7,13 +8,19 @@ import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { accountStatusEvent, supportAction, supportCase } from "./schema-governance.ts";
 import { auditLog, membership, platformOperator, session, store, user } from "../schema.ts";
+import type { AffiliateStatus } from "../affiliate/accounts.ts";
+import { affiliate } from "../affiliate/schema-affiliate.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
-import { requirePlatformCap } from "./capabilities.ts";
+import { optionalPlatformCap, requirePlatformCap } from "./capabilities.ts";
 import { withPersonalDataAccess, PURPOSES_BY_CAPABILITY } from "./console-access.ts";
 import { activeRevealedFields } from "./accounts-governance-reveal.ts";
 import { canonicalPhone, maskEmail, maskName, queryFingerprint, requireAccountTarget, requireOpenCase } from "./accounts-governance.ts";
+import { affiliateProjection } from "./accounts-governance-affiliate.ts";
+import type { PlatformCapability } from "./schema-ops.ts";
 
 export type AccountKind = "seller" | "affiliate" | "buyer";
+/** An affiliate account has the states of its own table; a seller team account only two of them, active and suspended. */
+export type AccountStatus = AffiliateStatus;
 export type CanonicalQuery = { kind: "email"; value: string } | { kind: "phone"; value: string } | { kind: "id"; value: string };
 
 export interface MaskedHit {
@@ -22,7 +29,8 @@ export interface MaskedHit {
   id: string;
   maskedName: string;
   maskedEmail: string;
-  status: "active" | "suspended";
+  status: AccountStatus;
+  /** Stores the account belongs to: team memberships for a seller, affiliate memberships for an affiliate. */
   memberships: number;
 }
 export interface AccountDiagnostics {
@@ -39,6 +47,8 @@ export interface AccountDiagnostics {
   lastSessionAt: Date | null;
   /** True when any membership is `owner`: a store-owner account (its MFA reset is four-eyes). */
   storeOwner: boolean;
+  /** True when the user also holds an affiliate account (T-72): its MFA reset is four-eyes as well. */
+  affiliateAccount: boolean;
   memberships: { storeId: number; storeName: string; storeSlug: string; storeStatus: string; role: string }[];
   openCases: { id: number; caseNumber: string; title: string; status: string }[];
   history: { id: number; fromStatus: string | null; toStatus: string; reasonCode: string; createdAt: Date }[];
@@ -48,13 +58,15 @@ export interface AccountDiagnostics {
 }
 
 /**
- * The masked projection interface of an account kind (T-63 slice 3). The seller team member kind is implemented here; the
- * affiliate and buyer kinds plug into the same interface in T-72 (affiliate through its context, buyer through the ADR-0010 resolver).
+ * The masked projection interface of an account kind (T-63 slice 3). The seller team member kind is implemented here and the affiliate
+ * kind in accounts-governance-affiliate.ts (T-72 slice A); the buyer kind is to come through the ADR-0010 resolver. `capability` is what an
+ * operator holds, besides `accounts.read`, to see hits of the kind; `diagnose` serves SA-24 (the affiliate view is SA-11 instead).
  */
 export interface AccountProjection {
   kind: AccountKind;
+  capability: PlatformCapability;
   find(tx: Tx, query: CanonicalQuery): Promise<MaskedHit[]>;
-  diagnose(tx: Tx, id: string): Promise<Omit<AccountDiagnostics, "revealed"> | null>;
+  diagnose?(tx: Tx, id: string): Promise<Omit<AccountDiagnostics, "revealed"> | null>;
 }
 const status = (suspendedAt: Date | null) => (suspendedAt ? ("suspended" as const) : ("active" as const));
 const notStaff = sql`not exists (select 1 from ${platformOperator} o where o.user_id = ${user.id})`;
@@ -62,6 +74,7 @@ const isSeller = sql`exists (select 1 from ${membership} m where m.user_id = ${u
 
 export const sellerProjection: AccountProjection = {
   kind: "seller",
+  capability: "accounts.read",
   async find(tx, q) {
     // Seller team accounts carry an e-mail only; a phone query is accepted and canonicalized but has nothing to match until a verified phone exists.
     if (q.kind === "phone") return [];
@@ -73,14 +86,16 @@ export const sellerProjection: AccountProjection = {
     return rows.map((r) => ({ kind: "seller" as const, id: r.id, maskedName: maskName(r.name), maskedEmail: maskEmail(r.email), status: status(r.suspendedAt), memberships: r.memberships }));
   },
   async diagnose(tx, id) {
-    const [u] = await tx.select({ id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified, twoFactorEnabled: user.twoFactorEnabled, suspendedAt: user.suspendedAt }).from(user).where(and(eq(user.id, id), notStaff));
+    // A user with no store membership is no seller team account (the search finds none either); an affiliate-only user is SA-11's (D-72).
+    const [u] = await tx.select({ id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified, twoFactorEnabled: user.twoFactorEnabled, suspendedAt: user.suspendedAt }).from(user).where(and(eq(user.id, id), notStaff, isSeller));
     if (!u) return null;
-    const [members, sessions, openCases, history, actions] = await Promise.all([
+    const [members, sessions, openCases, history, actions, affiliateRows] = await Promise.all([
       tx.select({ storeId: store.id, storeName: store.name, storeSlug: store.slug, storeStatus: store.status, role: membership.role }).from(membership).innerJoin(store, eq(store.id, membership.storeId)).where(eq(membership.userId, id)).orderBy(store.id),
       tx.select({ active: sql<number>`count(*) filter (where ${session.expiresAt} > now())::int`, newest: sql<Date | string | null>`max(${session.createdAt}) filter (where ${session.expiresAt} > now())` }).from(session).where(eq(session.userId, id)),
       tx.select({ id: supportCase.id, caseNumber: supportCase.caseNumber, title: supportCase.title, status: supportCase.status }).from(supportCase).where(and(eq(supportCase.subjectKind, "user"), eq(supportCase.subjectId, id), sql`${supportCase.status} in ('open', 'in_progress', 'waiting')`)).orderBy(desc(supportCase.id)).limit(10),
       tx.select({ id: accountStatusEvent.id, fromStatus: accountStatusEvent.fromStatus, toStatus: accountStatusEvent.toStatus, reasonCode: accountStatusEvent.reasonCode, createdAt: accountStatusEvent.createdAt }).from(accountStatusEvent).where(and(eq(accountStatusEvent.subjectKind, "user"), eq(accountStatusEvent.subjectId, id))).orderBy(desc(accountStatusEvent.id)).limit(20),
       tx.select({ id: supportAction.id, actionKind: supportAction.actionKind, status: supportAction.status, resultCode: supportAction.resultCode, approvalRequestId: supportAction.approvalRequestId, createdAt: supportAction.createdAt }).from(supportAction).where(and(eq(supportAction.subjectKind, "user"), eq(supportAction.subjectId, id))).orderBy(desc(supportAction.id)).limit(20),
+      tx.select({ id: affiliate.id }).from(affiliate).where(eq(affiliate.userId, id)).limit(1),
     ]);
     const s = sessions[0]!;
     return {
@@ -95,6 +110,7 @@ export const sellerProjection: AccountProjection = {
       activeSessions: s.active,
       lastSessionAt: s.newest ? new Date(s.newest) : null,
       storeOwner: members.some((m) => m.role === "owner"),
+      affiliateAccount: affiliateRows.length > 0,
       memberships: members,
       openCases: openCases.map((c) => ({ ...c, caseNumber: c.caseNumber! })),
       history,
@@ -102,8 +118,8 @@ export const sellerProjection: AccountProjection = {
     };
   },
 };
-/** Kind registry: T-72 adds `affiliate` and `buyer`. A kind without an entry is not-found, never an empty result. */
-export const ACCOUNT_PROJECTIONS: Partial<Record<AccountKind, AccountProjection>> = { seller: sellerProjection };
+/** Kind registry: `buyer` is still to come (T-72 slice B). A kind without an entry, or without `diagnose` on SA-24, is not-found, never an empty result. */
+export const ACCOUNT_PROJECTIONS: Partial<Record<AccountKind, AccountProjection>> = { seller: sellerProjection, affiliate: affiliateProjection };
 
 /** Canonical form of a staff query: an e-mail (any case or spacing), a mobile number (`08…`, `62…`, `+62…`) or an internal id. */
 export function canonicalizeQuery(raw: string): CanonicalQuery | null {
@@ -151,8 +167,11 @@ export async function searchAccounts(op: OperatorScope, raw: unknown, env: NodeJ
     await op.exec.transaction((tx) => requireOpenCase(tx, i.buyer!.caseRef));
     buyerResults = "not_available";
   }
-  const hits = await withPersonalDataAccess(op, { capability: "accounts.read", targetKind: "account_search", targetId: fp ?? "unkeyed", fieldClass: "email", purposeCode: "support_case", reason: "pencarian akun", accessLevel: "masked" }, async (tx) => {
-    const found = await Promise.all(Object.values(ACCOUNT_PROJECTIONS).map((p) => p!.find(tx, canon)));
+  // A kind is searched only for an operator who could open its hits (T-72: affiliate hits need affiliate.accounts.read as well).
+  const kinds: AccountProjection[] = [];
+  for (const p of Object.values(ACCOUNT_PROJECTIONS)) if (p.capability === "accounts.read" || (await optionalPlatformCap(op, p.capability))) kinds.push(p);
+  const hits = await withPersonalDataAccess(op, { capability: "accounts.read", targetKind: "account_search", targetId: fp ?? "unkeyed", fieldClass: canon.kind === "phone" ? "phone" : "email", purposeCode: "support_case", reason: "pencarian akun", accessLevel: "masked" }, async (tx) => {
+    const found = await Promise.all(kinds.map((p) => p.find(tx, canon)));
     return found.flat();
   });
   return { hits, buyerResults };
@@ -161,10 +180,10 @@ export async function searchAccounts(op: OperatorScope, raw: unknown, env: NodeJ
 /** The masked diagnostic view of one account (accounts.read). The read is a recorded masked access; revealed fields appear only inside the staff member's own open window. */
 export async function accountDiagnostics(op: OperatorScope, kind: string, id: string): Promise<AccountDiagnostics> {
   await requirePlatformCap(op, "accounts.read");
-  const projection = ACCOUNT_PROJECTIONS[kind as AccountKind];
-  if (!projection || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) throw new DomainError("not_found", "Akun tidak ditemukan.");
+  const diagnose = ACCOUNT_PROJECTIONS[kind as AccountKind]?.diagnose;
+  if (!diagnose || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) throw new DomainError("not_found", "Akun tidak ditemukan.");
   await requireAccountTarget(op, id, "accounts.read");
-  const view = await withPersonalDataAccess(op, { capability: "accounts.read", targetKind: "user", targetId: id, fieldClass: "email", purposeCode: "support_case", reason: "tampilan diagnostik akun", accessLevel: "masked" }, (tx) => projection.diagnose(tx, id));
+  const view = await withPersonalDataAccess(op, { capability: "accounts.read", targetKind: "user", targetId: id, fieldClass: "email", purposeCode: "support_case", reason: "tampilan diagnostik akun", accessLevel: "masked" }, (tx) => diagnose(tx, id));
   if (!view) throw new DomainError("not_found", "Akun tidak ditemukan.");
   return { ...view, revealed: await activeRevealedFields(op, id) };
 }

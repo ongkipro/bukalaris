@@ -7,6 +7,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { auditLog, membership, platformOperator } from "../schema.ts";
+import { affiliate } from "../affiliate/schema-affiliate.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { holdsCapability, requirePlatformCap } from "./capabilities.ts";
 import { scrubText } from "./ops.ts";
@@ -54,10 +55,18 @@ export type GovernedCase = { id: number; caseNumber: string; kind: string; statu
 const OPEN_CASE_STATUSES = ["open", "in_progress", "waiting"];
 
 /**
- * The open case an action or a reveal cites (PRIV-9, UX-22 "a case and a reason for every action"). A resolved or closed case does
- * not authorise anything. A case that names a target action must name a subject, and the target must be that subject, or (store case) a member of that store.
+ * What a cited case must be about. `viaAffiliate` is set only by the sign-in support actions (sessions, recovery link, second-factor reset):
+ * they alone accept a case about an affiliate for that affiliate's own user (D-72). A reveal, a break-glass grant or an identity suspension
+ * of that user needs a case about the user.
  */
-export async function requireOpenCase(tx: Tx, raw: unknown, target?: { kind: SubjectKind; id: string }): Promise<GovernedCase> {
+export type CaseTarget = { kind: SubjectKind; id: string; viaAffiliate?: true };
+
+/**
+ * The open case an action or a reveal cites (PRIV-9, UX-22 "a case and a reason for every action"). A resolved or closed case does
+ * not authorise anything. A case that names a target action must name a subject, and the target must be that subject, or the user behind
+ * it: a member of the store of a store case, or, for the sign-in actions only, the user of the affiliate of an affiliate case (T-72).
+ */
+export async function requireOpenCase(tx: Tx, raw: unknown, target?: CaseTarget): Promise<GovernedCase> {
   const ref = caseRefSchema.safeParse(raw);
   if (!ref.success) throw new DomainError("case_required", "Kasus yang masih terbuka wajib dipilih.");
   const [c] = await tx
@@ -69,12 +78,18 @@ export async function requireOpenCase(tx: Tx, raw: unknown, target?: { kind: Sub
   if (target && (!c.subjectKind || !c.subjectId)) throw new DomainError("case_mismatch", "Kasus ini tidak mengenai target tindakan.");
   if (target && c.subjectKind && c.subjectId) {
     const same = c.subjectKind === target.kind && c.subjectId === target.id;
-    let storeMember = false;
-    if (!same && c.subjectKind === "store" && target.kind === "user") {
-      const [m] = await tx.select({ u: membership.userId }).from(membership).where(sql`${membership.storeId} = ${Number(c.subjectId)} and ${membership.userId} = ${target.id}`);
-      storeMember = m !== undefined;
+    let behind = false;
+    // Canonical ids only: "007" or "1e3" names no store and no affiliate, even where Number() would read one.
+    if (!same && target.kind === "user" && /^[1-9]\d{0,14}$/.test(c.subjectId)) {
+      if (c.subjectKind === "store") {
+        const [m] = await tx.select({ u: membership.userId }).from(membership).where(sql`${membership.storeId} = ${Number(c.subjectId)} and ${membership.userId} = ${target.id}`);
+        behind = m !== undefined;
+      } else if (c.subjectKind === "affiliate" && target.viaAffiliate) {
+        const [a] = await tx.select({ u: affiliate.userId }).from(affiliate).where(sql`${affiliate.id} = ${Number(c.subjectId)} and ${affiliate.userId} = ${target.id}`);
+        behind = a !== undefined;
+      }
     }
-    if (!same && !storeMember) throw new DomainError("case_mismatch", "Kasus ini tidak mengenai target tindakan.");
+    if (!same && !behind) throw new DomainError("case_mismatch", "Kasus ini tidak mengenai target tindakan.");
   }
   return { id: c.id, caseNumber: c.caseNumber!, kind: c.kind, status: c.status, subjectKind: c.subjectKind, subjectId: c.subjectId };
 }
@@ -100,7 +115,7 @@ export type GovernedInput = {
   /** Tenant the audit row belongs to (store-scoped history such as `storeAudit`), if any. */
   storeId?: number;
   /** The case this action cites. `required` makes a missing or closed case a refusal; `ref` may be absent for optional-case actions. */
-  case?: { ref: unknown; required: boolean; target?: { kind: SubjectKind; id: string } };
+  case?: { ref: unknown; required: boolean; target?: CaseTarget };
 };
 
 /**

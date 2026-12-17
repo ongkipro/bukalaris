@@ -2843,3 +2843,75 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - Build: exit 0.
   - Eleven database-heavy specs plus `host-mode-two-root`: 49 passed.
 
+
+## PR #82 merged (main `0282365`, 2026-12-17)
+
+- CI on the batch head `722c3a7`, run 49944943269: `verify` passed (46m4s) and `image` passed (1m42s).
+- Squash-merged with `--match-head-commit 722c3a7`; the tree of `0282365` equals that of `722c3a7`.
+
+## PR #83 merged (main `17d5910`, 2026-12-17)
+
+- CI on the head `5677edb` (T-150), run 49952328256: `verify` passed (1h1m22s) and `image` passed (2m2s).
+- Squash-merged with `--match-head-commit 5677edb`; the tree of `17d5910` equals that of `5677edb`.
+
+## T-72 slice A: affiliate accounts in the Owner console (task/t72-affiliate-governance, 2026-12-17)
+
+- **Why.**
+  - After D-29 the Owner console keeps the platform-wide suspension of an affiliate account. Its only write, `reviewAffiliate` (T-52), had no caller. It cited no case, wrote no status event and had no idempotency key.
+  - SA-11 was Planned, and SA-23 searched seller team accounts only.
+- **Change (D-72, migration 0042).**
+  - SA-11:
+    - `/admin/affiliates` is the masked list: newest first, 50 a page, a status filter.
+    - `/admin/affiliates/[id]` is the masked view: store memberships, cases, history and the actions.
+    - Both need `affiliate.accounts.read`. They are registered in `console-routes.ts` and have an ARCH-5 row.
+  - SA-23 shows affiliate hits only to holders of `affiliate.accounts.read`. A hit matches the sign-in e-mail, the canonical contact phone or the user id, and links to SA-11.
+  - `setAffiliateSuspension` replaces `reviewAffiliate`:
+    - it needs a case about the affiliate, a reason and an idempotency key;
+    - it changes the status with a compare-and-set;
+    - it writes one status event, one action row and one audit row;
+    - a reinstatement first waits for the D-50 locks.
+  - The sign-in actions (sessions, recovery link, second-factor reset) run on the affiliate's user under a case about the affiliate.
+  - An affiliate's second-factor reset is four-eyes, in the service and in `console_reset_user_mfa`.
+  - `CaseReasonFields` and `ActionCard` are shared by SA-24 and SA-11.
+  - The audit viewer allowlists `affiliate.account.*`.
+- **Independent review** (a separate agent, read-only): no blocker, one major, four minor, five nits and test gaps. All fixed except one kept item:
+  1. *Major.* An affiliate case authorised every action on the affiliate's user, and SA-24 opened affiliate-only users.
+     - Only the three sign-in actions now opt in (`viaAffiliate`).
+     - SA-24 and its reveal need a store membership, as the search already did.
+  2. The approvals inbox labelled every `mfa.reset` as a store owner's. SA-24 told staff that a team member who is also an affiliate is reset at once. Both are corrected; the SA-24 view now carries `affiliateAccount`.
+  3. D-72 gave a wrong reason for the missing IAM-9 hold: affiliate bank details exist, and sellers pay to them. The text is corrected. The reset-then-bank-change risk is an open owner question.
+  4. A case id "007" aliased affiliate 7. Only canonical ids are accepted now.
+  - Nits:
+    - the list cursor is bounded to 15 digits;
+    - access records use the phone class where the phone is read or matched;
+    - the search's widening capability stamps the grant's use (`optionalPlatformCap`) and writes no denial row;
+    - the reason the affiliate reads is scrubbed;
+    - the 0013 T-59b caveat is back in 0042;
+    - two four-eyes requests with one key are serialised by an advisory lock, so no orphan approval is left.
+  - Lean: `requireNonStaffTarget` (no caller left) and its test are removed; `AffiliateAccountStatus` is folded into `AffiliateStatus`.
+  - Kept: the five SA-11 actions each repeat the gate, the CSRF check and the redirect, because t62-routes requires every exported action to start with the gate.
+  - Found while fixing: in a single-table select, drizzle renders a column inside a correlated subquery without its table. In `exists (select 1 from affiliate a where a.user_id = "id")` the `"id"` resolves to `a.id`. The SA-24 flag now uses its own query.
+    - A test pins the membership count of an affiliate hit and of a list row, with an account id that differs from the membership id.
+    - The affiliate projection's count runs in a join, where the column keeps its table.
+  - The owner role's BYPASSRLS, which makes the 0042 `EXISTS` on the FORCE-RLS `affiliate` table see rows, is pinned by the role contract (`ROLES` in the isolation registry, `rls.test.ts`).
+- **UI.** History rows on SA-24 and SA-11 now read as words, for example "Akun afiliasi: Aktif → Ditangguhkan · Keputusan operator" and "Penangguhan · Dijalankan". They were enum codes, a T-63 pattern that SA-11 had copied.
+  - One label set lives in `lib/governance.ts`; the two pages' copies of the action-status map are gone.
+  - The case hint said "buka satu di bawah", but the case form sits above the actions on both pages. It now points to the Kasus terbuka section.
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint` exit 0. `pnpm map:check` exit 0: 125 route files, 148 rows, 141 Implemented. t62-routes 7/7.
+  - `heavy-run --lock bukalaris-vitest`:
+    - T-72 and T-63 account tests: 48/48;
+    - 19 mutation checks, each caught by a named test, every file restored byte for byte;
+    - full db suite: 105 files, 1919/1919 (1519 s).
+  - Migration 0042 on a populated copy of the dev database (`create database ... template bukalaris`):
+    - 35 to 43 migrations applied, with users 13, stores 6 and memberships 11 before and after;
+    - the function: owner `bukalaris_owner`, definer, `search_path=pg_catalog, pg_temp`, EXECUTE for `bukalaris_platform` only;
+    - an affiliate reset without an approval is refused, and the same user without the affiliate row is reset at once;
+    - the copy was dropped.
+  - `heavy-run --lock bukalaris-env`, build exit 0:
+    - `t72`, `t63`, `accounts`, `capabilities`, `t62`, `t110`, `super-admin` and `ui-shell` at desktop and mobile-320: 72 passed (9.7 min);
+    - after the history polish, `t72`, `t63` and `accounts`: 28 passed (4.2 min).
+- **Open.**
+  - T-72 slice B (the buyer read side) and slice C (buyer restriction, SA-25).
+  - The PRIV-9 reveal of affiliate fields, and an SA-11 lookup by code or link token.
+  - Owner questions: closing an account from the console, and a hold on bank-detail changes after a support reset.

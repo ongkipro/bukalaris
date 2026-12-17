@@ -1,4 +1,5 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { ActionCard, CaseReasonFields } from "@/components/case-reason-fields";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -9,56 +10,15 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { consoleGate } from "@/lib/console-gate";
 import { tanggal } from "@/lib/format";
-import { REASON_CODES, savedText } from "@/lib/governance";
+import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, reasonLabel, savedText, statusLabel } from "@/lib/governance";
 import { accountDiagnostics, DomainError, hasPlatformCap, type AccountDiagnostics } from "@bukalaris/db";
-import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
 import { AccessDenied } from "../../../access-denied";
 import { openCaseAction } from "../../../cases/actions";
 import { executeMfaResetAction, requestMfaResetAction, revealAction, revokeSessionsAction, startRecoveryAction, suspendAction } from "../../actions";
 
 export const metadata = { title: "Detail akun" };
-
-const ACTION_STATUS_LABEL: Record<string, string> = {
-  awaiting_approval: "Menunggu persetujuan",
-  approved: "Disetujui",
-  executed: "Dijalankan",
-  cancelled: "Dibatalkan",
-};
-
-/** The reason and case fields every action form shares (UX-22: each action needs a case and a reason). */
-function Common({ d, prefix }: { d: AccountDiagnostics; prefix: string }) {
-  return (
-    <>
-      <input type="hidden" name="idempotencyKey" value={randomUUID()} />
-      <div className="grid gap-1.5">
-        <Label htmlFor={`${prefix}-case`}>Kasus terbuka</Label>
-        {d.openCases.length > 0 ? (
-          <NativeSelect id={`${prefix}-case`} name="caseRef" required>{d.openCases.map((c) => <option key={c.id} value={c.caseNumber}>{c.caseNumber} · {c.title}</option>)}</NativeSelect>
-        ) : (
-          <Input id={`${prefix}-case`} name="caseRef" required placeholder="C-000123" pattern="C-\d{6,}" aria-describedby={`${prefix}-case-help`} />
-        )}
-        {d.openCases.length === 0 && <p id={`${prefix}-case-help`} className="text-xs text-muted-foreground">Belum ada kasus terbuka untuk akun ini: buka satu di bawah.</p>}
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor={`${prefix}-code`}>Kode alasan</Label>
-        <NativeSelect id={`${prefix}-code`} name="reasonCode">{REASON_CODES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</NativeSelect>
-      </div>
-      <div className="grid gap-1.5 sm:col-span-2">
-        <Label htmlFor={`${prefix}-reason`}>Alasan</Label>
-        <Input id={`${prefix}-reason`} name="reason" required minLength={5} maxLength={500} />
-      </div>
-    </>
-  );
-}
-const Card = ({ id, title, children }: { id: string; title: string; children: ReactNode }) => (
-  <section aria-labelledby={id} className="grid gap-3 rounded-lg border p-4">
-    <h2 id={id} className="text-base font-semibold">{title}</h2>
-    {children}
-  </section>
-);
 
 export default async function AccountDetailPage({ params, searchParams }: PageProps<"/admin/accounts/[kind]/[id]">) {
   const g = await consoleGate("/admin/accounts/[kind]/[id]");
@@ -121,7 +81,7 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
       </section>
 
       {waiting.length > 0 && (
-        <Card id="menunggu" title="Reset verifikasi dua langkah menunggu">
+        <ActionCard id="menunggu" title="Reset verifikasi dua langkah menunggu">
           {waiting.map((a) => (
             <div key={a.id} className="grid gap-2 text-sm" data-testid={`menunggu-${a.id}`}>
               <p>{a.status === "approved" ? "Disetujui oleh penyetuju kedua. Pemohon asli menjalankannya." : "Menunggu penyetuju kedua di halaman Persetujuan. Belum ada yang direset."}</p>
@@ -129,36 +89,36 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
         <CsrfField /><SubmitButton pendingText="Menjalankan…">Jalankan reset</SubmitButton></form>}
             </div>
           ))}
-        </Card>
+        </ActionCard>
       )}
 
       {canSupport && (
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card id="sesi-h" title="Akhiri semua sesi">
+          <ActionCard id="sesi-h" title="Akhiri semua sesi">
             <form action={revokeSessionsAction.bind(null, d.id)} className="grid gap-3 sm:grid-cols-2">
-        <CsrfField /><Common d={d} prefix="sesi" /><div><ConfirmSubmit variant="outline" message="Akhiri semua sesi akun ini?">Akhiri sesi</ConfirmSubmit></div></form>
-          </Card>
-          <Card id="pulih" title="Kirim tautan pemulihan">
+        <CsrfField /><CaseReasonFields openCases={d.openCases} prefix="sesi" /><div><ConfirmSubmit variant="outline" message="Akhiri semua sesi akun ini?">Akhiri sesi</ConfirmSubmit></div></form>
+          </ActionCard>
+          <ActionCard id="pulih" title="Kirim tautan pemulihan">
             <p className="text-xs text-muted-foreground">Dikirim ke kontak yang tercatat. Anda tidak akan melihat tautannya.</p>
             <form action={startRecoveryAction.bind(null, d.id)} className="grid gap-3 sm:grid-cols-2">
-        <CsrfField /><Common d={d} prefix="pulih" /><div><SubmitButton variant="outline" pendingText="Mengantre…" disabled={d.status === "suspended"}>Kirim tautan</SubmitButton></div></form>
-          </Card>
-          <Card id="mfa" title="Reset verifikasi dua langkah">
-            <p className="text-xs text-muted-foreground">{d.storeOwner ? "Pemilik toko: butuh persetujuan staf kedua sebelum dijalankan." : "Anggota tim: dijalankan segera dengan kasus, alasan dan pemberitahuan ke kontak."}</p>
+        <CsrfField /><CaseReasonFields openCases={d.openCases} prefix="pulih" /><div><SubmitButton variant="outline" pendingText="Mengantre…" disabled={d.status === "suspended"}>Kirim tautan</SubmitButton></div></form>
+          </ActionCard>
+          <ActionCard id="mfa" title="Reset verifikasi dua langkah">
+            <p className="text-xs text-muted-foreground">{d.storeOwner ? "Pemilik toko: butuh persetujuan staf kedua sebelum dijalankan." : d.affiliateAccount ? "Juga akun afiliasi: butuh persetujuan staf kedua sebelum dijalankan." : "Anggota tim: dijalankan segera dengan kasus, alasan dan pemberitahuan ke kontak."}</p>
             <form action={requestMfaResetAction.bind(null, d.id)} className="grid gap-3 sm:grid-cols-2">
-        <CsrfField /><Common d={d} prefix="mfa" /><div><ConfirmSubmit variant="outline" message="Reset verifikasi dua langkah akun ini?">{d.storeOwner ? "Minta reset" : "Reset"}</ConfirmSubmit></div></form>
-          </Card>
+        <CsrfField /><CaseReasonFields openCases={d.openCases} prefix="mfa" /><div><ConfirmSubmit variant="outline" message="Reset verifikasi dua langkah akun ini?">{d.storeOwner || d.affiliateAccount ? "Minta reset" : "Reset"}</ConfirmSubmit></div></form>
+          </ActionCard>
         </div>
       )}
       {canSuspend && (
-        <Card id="tangguh" title={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}>
+        <ActionCard id="tangguh" title={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}>
           <p className="text-xs text-muted-foreground">{d.status === "suspended" ? "Akun bisa masuk lagi; sesi lama tidak kembali." : "Semua sesi diakhiri dan akun tidak bisa masuk atau mengubah data. Keanggotaan toko tidak berubah."}</p>
           <form action={suspendAction.bind(null, d.id, d.status !== "suspended")} className="grid gap-3 sm:grid-cols-2">
-        <CsrfField /><Common d={d} prefix="tangguh" /><div>{d.status === "suspended" ? <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton> : <ConfirmSubmit variant="destructive" message="Tangguhkan akun ini dan akhiri semua sesinya?">Tangguhkan akun</ConfirmSubmit>}</div></form>
-        </Card>
+        <CsrfField /><CaseReasonFields openCases={d.openCases} prefix="tangguh" /><div>{d.status === "suspended" ? <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton> : <ConfirmSubmit variant="destructive" message="Tangguhkan akun ini dan akhiri semua sesinya?">Tangguhkan akun</ConfirmSubmit>}</div></form>
+        </ActionCard>
       )}
       {canReveal && (
-        <Card id="ungkap" title="Ungkap nilai asli">
+        <ActionCard id="ungkap" title="Ungkap nilai asli">
           <p className="text-xs text-muted-foreground">Butuh kasus terbuka, tujuan dan alasan. Nilai tampil selama jendela pengungkapan lalu tersamarkan lagi; pengungkapan dicatat sebelum nilai ditampilkan.</p>
           <form action={revealAction.bind(null, d.id)} className="grid gap-3 sm:grid-cols-2">
         <CsrfField />
@@ -168,15 +128,15 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
             <div className="grid gap-1.5"><Label htmlFor="ungkap-reason">Alasan</Label><Input id="ungkap-reason" name="reason" required minLength={5} maxLength={500} /></div>
             <div><SubmitButton variant="outline" pendingText="Mengungkap…">Ungkap</SubmitButton></div>
           </form>
-        </Card>
+        </ActionCard>
       )}
 
       <section aria-labelledby="riwayat" className="grid gap-2">
         <h2 id="riwayat" className="text-lg font-semibold">Riwayat status dan tindakan</h2>
         {d.history.length + d.actions.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Belum ada.</p> : (
           <ul className="divide-y rounded-lg border text-sm">
-            {d.history.map((h) => <li key={`h${h.id}`} className="p-3">{h.fromStatus ?? "—"} → {h.toStatus} ({h.reasonCode}) · <time dateTime={h.createdAt.toISOString()}>{tanggal(h.createdAt)}</time></li>)}
-            {d.actions.map((a) => <li key={`a${a.id}`} className="p-3"><span className="font-mono">{a.actionKind}</span> · {ACTION_STATUS_LABEL[a.status] ?? a.status} ({a.status}){a.resultCode ? ` · ${a.resultCode}` : ""} · <time dateTime={a.createdAt.toISOString()}>{tanggal(a.createdAt)}</time></li>)}
+            {d.history.map((h) => <li key={`h${h.id}`} className="p-3">{statusLabel(h.fromStatus)} → {statusLabel(h.toStatus)} · {reasonLabel(h.reasonCode)} · <time dateTime={h.createdAt.toISOString()}>{tanggal(h.createdAt)}</time></li>)}
+            {d.actions.map((a) => <li key={`a${a.id}`} className="p-3">{ACTION_KIND_LABEL[a.actionKind] ?? a.actionKind} · {ACTION_STATUS_LABEL[a.status] ?? a.status}{a.resultCode ? <> · <span className="font-mono text-xs text-muted-foreground">{a.resultCode}</span></> : null} · <time dateTime={a.createdAt.toISOString()}>{tanggal(a.createdAt)}</time></li>)}
           </ul>
         )}
       </section>

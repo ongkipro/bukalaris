@@ -8,7 +8,6 @@ import {
   SENSITIVE_CAPABILITIES,
   hasPlatformCap,
   holdsCapability,
-  requireNonStaffTarget,
   type PlatformCapability,
 } from "../src/ops/capabilities.ts";
 import { requestApproval, decideApproval } from "../src/ops/capabilities-approvals.ts";
@@ -20,8 +19,8 @@ import { createStoreForOwnerEmail, getStoreDetail } from "../src/storefront/cont
 import { marginRuleAudit } from "../src/shipping/shipping.ts";
 import { setMargin } from "./t48-fixtures.ts";
 import { operatorScope, type OperatorScope } from "../src/platform/scoped.ts";
-import { auditLog, breakGlassGrant, operatorGrant, operatorGrantEvent, platformOperator, shippingMarginRule, store, systemLog, user } from "../src/schema.ts";
-import { admin, db, makeOperator, makeStore, makeUser, platform } from "./helpers.ts";
+import { auditLog, breakGlassGrant, operatorGrant, operatorGrantEvent, shippingMarginRule, store, user } from "../src/schema.ts";
+import { admin, db, makeOperator, makeStore, platform } from "./helpers.ts";
 
 const iam = readFileSync(new URL("../../../docs/07-IAM-RBAC-ABAC.md", import.meta.url), "utf8");
 const tableRows = (from: string, to: string) =>
@@ -301,15 +300,5 @@ describe("operator history and staff targets (IAM-15)", () => {
     await expect(platform.execute(sql`delete from operator_grant_event`)).rejects.toMatchObject({ cause: { code: "42501" } });
     await expect(admin.execute(sql`update operator_grant_event set reason = 'x'`)).rejects.toMatchObject(dbError(/append-only/));
     await expect(admin.execute(sql`delete from operator_grant_event`)).rejects.toMatchObject(dbError(/append-only/));
-  });
-
-  it("an identity with a platform_operator row is a staff identity: the guard answers not-found for accounts.* targets", async () => {
-    const staff = await makeOperator([]);
-    const seller = await makeUser("seller");
-    await expect(requireNonStaffTarget(platform, staff.userId)).rejects.toMatchObject({ code: "not_found" });
-    await expect(requireNonStaffTarget(platform, seller)).resolves.toBeUndefined();
-    expect((await platform.select().from(platformOperator)).map((o) => o.userId)).toContain(staff.userId);
-    expect(await platform.select().from(systemLog)).toHaveLength(0);
-    expect((await platform.select().from(store)).length).toBe(0);
   });
 });

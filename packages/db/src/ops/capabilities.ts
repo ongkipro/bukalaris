@@ -68,13 +68,13 @@ export async function requirePlatformCap(op: OperatorScope, cap: PlatformCapabil
 }
 
 /**
- * Staff identities (any user with a `platform_operator` row) are never the target of an `accounts.*` or
- * `affiliate.accounts.*` action: the server answers not-found, so support cannot weaken or restore a staff member's
- * sign-in. Staff are handled only through `staff.manage` (IAM-15). The account services of T-63/T-72 call this first.
+ * A capability that widens an operation instead of gating it (T-72: affiliate hits in the account search). Absent: false, and no denial row,
+ * because nothing was refused. Held: true, and the grant's use is stamped like any check that passed (SA-39 must not see it as unused).
  */
-export async function requireNonStaffTarget(exec: Executor, targetUserId: string): Promise<void> {
-  const [row] = await exec.select({ id: platformOperator.userId }).from(platformOperator).where(eq(platformOperator.userId, targetUserId));
-  if (row) throw new DomainError("not_found", "Akun tidak ditemukan.");
+export async function optionalPlatformCap(op: OperatorScope, cap: PlatformCapability): Promise<boolean> {
+  if (!(await hasPlatformCap(op, cap))) return false;
+  await touchGrantUse(op.exec, op.userId, cap);
+  return true;
 }
 
 /** The operator's active capabilities, for the navigation (the pages and actions still check each operation themselves). */

@@ -1,4 +1,5 @@
-// SA-24 support actions on seller team accounts (T-63 slice 4) and the disabled staff ownership recovery (slice 5).
+// SA-24 support actions on seller team accounts (T-63 slice 4), the disabled staff ownership recovery (slice 5) and the SA-11 platform-wide
+// suspension of an affiliate account (T-72 slice A). The session, recovery and second-factor actions also serve an affiliate's user.
 // Every action needs an OPEN case and a reason, runs in one transaction with its audit row and its `support_action` row, is idempotent
 // by a unique key (a replay returns the first row and acts once), and reports the OUTCOME THAT WAS WRITTEN. The operator is never
 // shown a link, password, token or OTP, and there is no impersonation: support recovers an account only by mailing the contact on file.
@@ -8,17 +9,20 @@ import { z } from "zod";
 import type { Executor, Tx } from "../client.ts";
 import { dbMailer } from "../platform/accounts.ts";
 import { surfaceOriginsFromEnv } from "../platform/host.ts";
-import { accountStatusEvent, supportAction, type SupportActionKind } from "./schema-governance.ts";
+import { accountStatusEvent, supportAction, type SubjectKind, type SupportActionKind } from "./schema-governance.ts";
 import { auditLog, membership, session, user } from "../schema.ts";
+import { affiliate, affiliateMembership } from "../affiliate/schema-affiliate.ts";
+import { lockStoreEligibility } from "../affiliate/referral.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { consumeApproval, canonicalPayload, payloadHash, requestApproval } from "./capabilities-approvals.ts";
 import { holdsCapability, pgCode, requirePlatformCap } from "./capabilities.ts";
 import { caseRefSchema, governed, idempotencyKey, reasonCode, reasonText, requireAccountTarget, type GovernedCase } from "./accounts-governance.ts";
 import { withinTx } from "./accounts-governance-reveal.ts";
+import { scrubText } from "./ops.ts";
 import { approvalRequest } from "./schema-ops.ts";
 
 /** What was written, in words the screen can show verbatim (UX-22 "report the outcome that was written, not the request"). */
-export type SupportOutcomeKind = "sessions_revoked" | "recovery_link_queued" | "identity_suspended" | "identity_reinstated" | "mfa_reset_awaiting_approval" | "mfa_reset_done" | "mfa_reset_cancelled";
+export type SupportOutcomeKind = "sessions_revoked" | "recovery_link_queued" | "identity_suspended" | "identity_reinstated" | "mfa_reset_awaiting_approval" | "mfa_reset_done" | "mfa_reset_cancelled" | "affiliate_suspended" | "affiliate_reinstated";
 export interface SupportOutcome {
   supportActionId: number;
   outcome: SupportOutcomeKind;
@@ -32,20 +36,21 @@ export interface SupportOutcome {
 const base = z.strictObject({ caseRef: caseRefSchema, reasonCode, reason: reasonText, idempotencyKey });
 const userIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, "ID akun tidak valid.");
 
-type Claim = { id: number; requestedBy: string; actionKind: SupportActionKind; subjectId: string; status: string; approvalRequestId: number | null; resultCode: string | null };
+type Claim = { id: number; requestedBy: string; actionKind: SupportActionKind; subjectKind: SubjectKind; subjectId: string; status: string; approvalRequestId: number | null; resultCode: string | null };
+const claimColumns = { id: supportAction.id, requestedBy: supportAction.requestedBy, actionKind: supportAction.actionKind, subjectKind: supportAction.subjectKind, subjectId: supportAction.subjectId, status: supportAction.status, approvalRequestId: supportAction.approvalRequestId, resultCode: supportAction.resultCode };
 /**
  * Claim the idempotency key: the unique index decides. The first caller inserts; a concurrent or later caller with the same key gets the
  * first row back (and acts on nothing). A key reused for another actor, kind or subject is a conflict, never a silent replay.
  */
-async function claimAction(tx: Tx, v: { caseId: number; subjectId: string; actionKind: SupportActionKind; actionKey?: string; status: "requested" | "awaiting_approval"; requestedBy: string; approvalRequestId?: number; idempotencyKey: string; reasonCode: string }): Promise<{ row: Claim; replayed: boolean }> {
+async function claimAction(tx: Tx, v: { caseId: number; subjectKind?: SubjectKind; subjectId: string; actionKind: SupportActionKind; actionKey?: string; status: "requested" | "awaiting_approval"; requestedBy: string; approvalRequestId?: number; idempotencyKey: string; reasonCode: string }): Promise<{ row: Claim; replayed: boolean }> {
   const inserted = await tx
     .insert(supportAction)
-    .values({ caseId: v.caseId, subjectKind: "user", subjectId: v.subjectId, actionKind: v.actionKind, actionKey: v.actionKey ?? null, status: v.status, requestedBy: v.requestedBy, approvalRequestId: v.approvalRequestId ?? null, idempotencyKey: v.idempotencyKey, reasonCode: v.reasonCode })
+    .values({ caseId: v.caseId, subjectKind: v.subjectKind ?? "user", subjectId: v.subjectId, actionKind: v.actionKind, actionKey: v.actionKey ?? null, status: v.status, requestedBy: v.requestedBy, approvalRequestId: v.approvalRequestId ?? null, idempotencyKey: v.idempotencyKey, reasonCode: v.reasonCode })
     .onConflictDoNothing({ target: supportAction.idempotencyKey })
-    .returning({ id: supportAction.id, requestedBy: supportAction.requestedBy, actionKind: supportAction.actionKind, subjectId: supportAction.subjectId, status: supportAction.status, approvalRequestId: supportAction.approvalRequestId, resultCode: supportAction.resultCode });
+    .returning(claimColumns);
   if (inserted[0]) return { row: inserted[0], replayed: false };
-  const [existing] = await tx.select({ id: supportAction.id, requestedBy: supportAction.requestedBy, actionKind: supportAction.actionKind, subjectId: supportAction.subjectId, status: supportAction.status, approvalRequestId: supportAction.approvalRequestId, resultCode: supportAction.resultCode }).from(supportAction).where(eq(supportAction.idempotencyKey, v.idempotencyKey));
-  if (!existing || existing.requestedBy !== v.requestedBy || existing.actionKind !== v.actionKind || existing.subjectId !== v.subjectId) throw new DomainError("idempotency_conflict", "Kunci idempotensi ini sudah dipakai untuk tindakan lain.");
+  const [existing] = await tx.select(claimColumns).from(supportAction).where(eq(supportAction.idempotencyKey, v.idempotencyKey));
+  if (!existing || existing.requestedBy !== v.requestedBy || existing.actionKind !== v.actionKind || existing.subjectKind !== (v.subjectKind ?? "user") || existing.subjectId !== v.subjectId) throw new DomainError("idempotency_conflict", "Kunci idempotensi ini sudah dipakai untuk tindakan lain.");
   return { row: existing, replayed: true };
 }
 const finish = (tx: Tx, id: number, resultCode: string) => tx.update(supportAction).set({ status: "executed", executedAt: sql`now()` as unknown as Date, resultCode, updatedAt: sql`now()` as unknown as Date }).where(and(eq(supportAction.id, id), eq(supportAction.status, "requested")));
@@ -59,7 +64,7 @@ export async function revokeUserSessions(op: OperatorScope, userId: string, raw:
   const id = userIdSchema.parse(userId);
   await requirePlatformCap(op, "accounts.support");
   await requireAccountTarget(op, id, "accounts.support");
-  return governed(op, { capability: "accounts.support", action: "support.revoke_sessions", subjectKind: "user", subjectId: id, reasonCode: i.reasonCode, reason: i.reason, case: { ref: i.caseRef, required: true, target: { kind: "user", id } } }, async (tx, c) => {
+  return governed(op, { capability: "accounts.support", action: "support.revoke_sessions", subjectKind: "user", subjectId: id, reasonCode: i.reasonCode, reason: i.reason, case: { ref: i.caseRef, required: true, target: { kind: "user", id, viaAffiliate: true } } }, async (tx, c) => {
     const { row, replayed } = await claimAction(tx, { caseId: c!.id, subjectId: id, actionKind: "revoke_sessions", status: "requested", requestedBy: op.userId, idempotencyKey: i.idempotencyKey, reasonCode: i.reasonCode });
     if (replayed) return replayOutcome(row, "sessions_revoked");
     await mustExist(tx, id);
@@ -88,7 +93,7 @@ export async function startSupportRecovery(op: OperatorScope, userId: string, ra
   const id = userIdSchema.parse(userId);
   await requirePlatformCap(op, "accounts.support");
   await requireAccountTarget(op, id, "accounts.support");
-  return governed(op, { capability: "accounts.support", action: "support.start_recovery", subjectKind: "user", subjectId: id, reasonCode: i.reasonCode, reason: i.reason, case: { ref: i.caseRef, required: true, target: { kind: "user", id } } }, async (tx, c) => {
+  return governed(op, { capability: "accounts.support", action: "support.start_recovery", subjectKind: "user", subjectId: id, reasonCode: i.reasonCode, reason: i.reason, case: { ref: i.caseRef, required: true, target: { kind: "user", id, viaAffiliate: true } } }, async (tx, c) => {
     const { row, replayed } = await claimAction(tx, { caseId: c!.id, subjectId: id, actionKind: "start_recovery", status: "requested", requestedBy: op.userId, idempotencyKey: i.idempotencyKey, reasonCode: i.reasonCode });
     if (replayed) return replayOutcome(row, "recovery_link_queued");
     const [u] = await tx.select({ email: user.email, name: user.name, emailVerified: user.emailVerified, suspendedAt: user.suspendedAt }).from(user).where(eq(user.id, id));
@@ -140,6 +145,43 @@ export async function setIdentitySuspension(op: OperatorScope, userId: string, r
   });
 }
 
+/**
+ * SA-11 platform-wide suspension or reinstatement of an affiliate account (`affiliate.accounts.review`, ADR-0015 decision 7, D-72). Like
+ * every action here it needs an open case about the affiliate and a reason, is idempotent by its key and writes its status event, action
+ * row and audit row in one transaction. The account keeps its sign-in and its statement: a suspended account loses its links, codes and
+ * new attribution (derived from this row) and nothing it earned is touched. The suspension reason is shown to the affiliate in the portal,
+ * scrubbed like the audit copy (an address or a number in it becomes a placeholder).
+ * A reinstatement first waits for the orders between their attribution plan and record in each store the account belongs to (D-50).
+ */
+export async function setAffiliateSuspension(op: OperatorScope, affiliateId: number, raw: unknown): Promise<SupportOutcome> {
+  const i = base.extend({ suspend: z.boolean() }).parse(raw);
+  const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).parse(affiliateId);
+  await requirePlatformCap(op, "affiliate.accounts.review");
+  const [target] = await op.exec.select({ userId: affiliate.userId }).from(affiliate).where(eq(affiliate.id, id));
+  if (!target) throw new DomainError("not_found", "Akun afiliasi tidak ditemukan.");
+  await requireAccountTarget(op, target.userId, "affiliate.accounts.review");
+  const [from, to] = i.suspend ? (["active", "suspended"] as const) : (["suspended", "active"] as const);
+  const subject = { kind: "affiliate" as const, id: String(id) };
+  return governed(op, { capability: "affiliate.accounts.review", action: `affiliate.account.${to}`, subjectKind: "affiliate", subjectId: subject.id, reasonCode: i.reasonCode, reason: i.reason, case: { ref: i.caseRef, required: true, target: subject } }, async (tx, c) => {
+    const { row, replayed } = await claimAction(tx, { caseId: c!.id, subjectKind: "affiliate", subjectId: subject.id, actionKind: i.suspend ? "suspend" : "reinstate", status: "requested", requestedBy: op.userId, idempotencyKey: i.idempotencyKey, reasonCode: i.reasonCode });
+    if (replayed) return replayOutcome(row, i.suspend ? "affiliate_suspended" : "affiliate_reinstated");
+    if (!i.suspend) {
+      // lazy: each wait is bounded by 5 s, as in the seller's membership review (D-50); one statement if accounts come to belong to many stores.
+      const stores = await tx.selectDistinct({ storeId: affiliateMembership.storeId }).from(affiliateMembership).where(eq(affiliateMembership.affiliateId, id)).orderBy(affiliateMembership.storeId);
+      for (const st of stores) await lockStoreEligibility(tx, st.storeId);
+    }
+    const changed = await tx
+      .update(affiliate)
+      .set({ status: to, statusReason: i.suspend ? scrubText(i.reason) : null, reviewedBy: op.userId, reviewedAt: new Date() }) // the affiliate reads it: no contact or number of anyone
+      .where(and(eq(affiliate.id, id), eq(affiliate.status, from)))
+      .returning({ id: affiliate.id });
+    if (changed.length === 0) throw new DomainError("conflict", i.suspend ? "Akun afiliasi tidak sedang aktif (mungkin sudah ditangguhkan staf lain)." : "Akun afiliasi tidak sedang ditangguhkan.");
+    await tx.insert(accountStatusEvent).values({ subjectKind: "affiliate", subjectId: subject.id, fromStatus: from, toStatus: to, reasonCode: i.reasonCode, reasonNote: i.reason, actorUserId: op.userId, caseId: c!.id });
+    await finish(tx, row.id, i.suspend ? "suspended" : "reinstated");
+    return { supportActionId: row.id, outcome: i.suspend ? ("affiliate_suspended" as const) : ("affiliate_reinstated" as const), count: null, replayed: false, approvalRequestId: null };
+  });
+}
+
 // ── MFA reset ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** The exact payload a second person approves and the requester must reproduce at execution. */
 export interface MfaResetPayload {
@@ -153,21 +195,22 @@ const noticeMail = (tx: Tx, to: string, name: string) =>
   dbMailer(tx).send({ to, subject: "Verifikasi dua langkah akun Anda direset", text: [`Halo ${name},`, "Verifikasi dua langkah akun Bukalaris Anda direset oleh tim dukungan. Anda perlu mendaftarkannya lagi saat masuk berikutnya.", "Hubungi kami segera jika ini bukan permintaan Anda."].join("\n") });
 
 /**
- * Ask for a second-factor reset (accounts.support). For an account that owns a store the reset is four-eyes (`mfa.reset`): this call
- * only records the request and says "waiting for a second approver"; the reset happens in `executeMfaReset` after a different holder
- * approved the exact payload. A team member without any store-owner role is a single-approver action: it executes here, with the case,
- * the reason and a notice to the previous contact (IAM-15).
+ * Ask for a second-factor reset (accounts.support). For an account that owns a store or holds an affiliate account (T-72, IAM-15) the
+ * reset is four-eyes (`mfa.reset`): this call only records the request and says "waiting for a second approver"; the reset happens in
+ * `executeMfaReset` after a different holder approved the exact payload. A team member with neither is a single-approver action: it
+ * executes here, with the case, the reason and a notice to the previous contact. `console_reset_user_mfa` enforces the same split.
  */
 export async function requestMfaReset(op: OperatorScope, userId: string, raw: unknown): Promise<SupportOutcome> {
   const i = base.parse(raw);
   const id = userIdSchema.parse(userId);
   await requirePlatformCap(op, "accounts.support");
   await requireAccountTarget(op, id, "accounts.support");
-  return governed(op, { capability: "accounts.support", action: "support.reset_mfa", subjectKind: "user", subjectId: id, reasonCode: i.reasonCode, reason: i.reason, case: { ref: i.caseRef, required: true, target: { kind: "user", id } } }, async (tx, c) => {
+  return governed(op, { capability: "accounts.support", action: "support.reset_mfa", subjectKind: "user", subjectId: id, reasonCode: i.reasonCode, reason: i.reason, case: { ref: i.caseRef, required: true, target: { kind: "user", id, viaAffiliate: true } } }, async (tx, c) => {
     const [u] = await tx.select({ email: user.email, name: user.name }).from(user).where(eq(user.id, id));
     if (!u) throw new DomainError("not_found", "Akun tidak ditemukan.");
     const [owner] = await tx.select({ s: membership.storeId }).from(membership).where(and(eq(membership.userId, id), eq(membership.role, "owner"))).limit(1);
-    if (!owner) {
+    const [affiliateAccount] = owner ? [] : await tx.select({ id: affiliate.id }).from(affiliate).where(eq(affiliate.userId, id)).limit(1);
+    if (!owner && !affiliateAccount) {
       const { row, replayed } = await claimAction(tx, { caseId: c!.id, subjectId: id, actionKind: "reset_mfa", status: "requested", requestedBy: op.userId, idempotencyKey: i.idempotencyKey, reasonCode: i.reasonCode });
       if (replayed) return replayOutcome(row, "mfa_reset_done");
       await resetNow(tx, op, id, "accounts.support");
@@ -175,10 +218,12 @@ export async function requestMfaReset(op: OperatorScope, userId: string, raw: un
       await finish(tx, row.id, "mfa_reset");
       return { supportActionId: row.id, outcome: "mfa_reset_done" as const, count: null, replayed: false, approvalRequestId: null };
     }
-    // Four-eyes: replay first (a replay must not create a second approval request).
-    const [prior] = await tx.select({ id: supportAction.id, requestedBy: supportAction.requestedBy, actionKind: supportAction.actionKind, subjectId: supportAction.subjectId, status: supportAction.status, approvalRequestId: supportAction.approvalRequestId, resultCode: supportAction.resultCode }).from(supportAction).where(eq(supportAction.idempotencyKey, i.idempotencyKey));
+    // Four-eyes: replay first (a replay must not create a second approval request). The key is serialised first, so two requests with one
+    // key cannot both find no prior row and each leave an approval request behind.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`support.idempotency:${i.idempotencyKey}`}, 0))`);
+    const [prior] = await tx.select(claimColumns).from(supportAction).where(eq(supportAction.idempotencyKey, i.idempotencyKey));
     if (prior) {
-      if (prior.requestedBy !== op.userId || prior.actionKind !== "reset_mfa" || prior.subjectId !== id) throw new DomainError("idempotency_conflict", "Kunci idempotensi ini sudah dipakai untuk tindakan lain.");
+      if (prior.requestedBy !== op.userId || prior.actionKind !== "reset_mfa" || prior.subjectKind !== "user" || prior.subjectId !== id) throw new DomainError("idempotency_conflict", "Kunci idempotensi ini sudah dipakai untuk tindakan lain.");
       return replayOutcome(prior, prior.status === "executed" ? "mfa_reset_done" : "mfa_reset_awaiting_approval");
     }
     const approval = await requestApproval(withinTx(op, tx), { actionKey: "mfa.reset", targetKind: "user", targetId: id, payload: mfaPayload(id, c!.caseNumber), reason: i.reason });

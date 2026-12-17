@@ -1,7 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 import type { Tx } from "../src/client.ts";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createCode, createLink, listOwnLinks, registerAffiliate, reviewAffiliate, revokeCode, revokeLink } from "../src/affiliate/accounts.ts";
+import { createCode, createLink, listOwnLinks, registerAffiliate, revokeCode, revokeLink } from "../src/affiliate/accounts.ts";
+import { openCase } from "../src/ops/accounts-governance-cases.ts";
+import { setAffiliateSuspension } from "../src/ops/accounts-governance-support.ts";
 import { listAffiliateCatalog, projectOffers } from "../src/affiliate/catalog.ts";
 import { AFFILIATE_ATTRIBUTION_WINDOW_DAYS_DEFAULT, AFFILIATE_HOLD_DAYS_DEFAULT, AFFILIATE_MAX_RATE_BPS_DEFAULT, AFFILIATE_MIN_RATE_BPS_DEFAULT } from "../src/affiliate/settings.ts";
 import { affiliate, affiliateAttribution, affiliateBlock, affiliateCommission, affiliateCatalog, affiliateClick, affiliateCode, affiliateLink, affiliateOffer, affiliatePolicy, affiliateSellerPolicy } from "../src/affiliate/schema-affiliate.ts";
@@ -54,22 +56,28 @@ describe("T-52 the affiliate account state machine is the database's (ADR-0009 s
     expect(await throws(admin.execute(sql`insert into affiliate (user_id, display_name, contact_phone) values (${await makeUser("aff")}, 'Nomor Mentah', '081200000009')`))).toBe("23514"); // only the canonical form is stored
   });
 
-  it("the Owner console review needs the capability, refuses a staff identity as target, audits, and leaves earned attribution untouched", async () => {
-    const a = await makeAffiliate({ status: "pending" });
+  it("the Owner console suspension (T-72) needs the capability and a case about the account, refuses a staff identity as target and audits", async () => {
+    const a = await makeAffiliate();
+    const input = (suspend: boolean, caseRef: unknown, key: string) => ({ caseRef, reasonCode: "abuse_report", reason: "uji tangguh akun", idempotencyKey: `t52-${key}-${a.affiliateId}`, suspend });
     const noCap = await operatorWith("tenants.read");
-    expect(await errCode(reviewAffiliate(noCap, { affiliateId: a.affiliateId, to: "active" }))).toBe("forbidden");
-    const reviewer = await operatorWith("affiliate.accounts.review");
-    expect(await errCode(reviewAffiliate(reviewer, { affiliateId: a.affiliateId, to: "suspended", reason: "x" }))).toBe("illegal_transition"); // pending cannot be suspended
-    expect(await errCode(reviewAffiliate(reviewer, { affiliateId: a.affiliateId, to: "rejected" }))).toBe("reason_required");
-    await reviewAffiliate(reviewer, { affiliateId: a.affiliateId, to: "active" });
-    expect((await platform.select().from(affiliate).where(eq(affiliate.id, a.affiliateId)))[0]).toMatchObject({ status: "active", reviewedBy: reviewer.userId });
-    expect(await errCode(reviewAffiliate(reviewer, { affiliateId: 999_999, to: "active" }))).toBe("not_found");
+    expect(await errCode(setAffiliateSuspension(noCap, a.affiliateId, input(true, "C-000001", "nocap")))).toBe("forbidden");
+    const reviewer = await operatorWith("affiliate.accounts.review", "cases.write");
+    const c = await openCase(reviewer, { subjectKind: "affiliate", subjectId: String(a.affiliateId), title: "uji tangguh", reason: "laporan penyalahgunaan" });
+    await setAffiliateSuspension(reviewer, a.affiliateId, input(true, c.caseNumber, "s1"));
+    expect((await platform.select().from(affiliate).where(eq(affiliate.id, a.affiliateId)))[0]).toMatchObject({ status: "suspended", statusReason: "uji tangguh akun", reviewedBy: reviewer.userId });
+    expect(await errCode(setAffiliateSuspension(reviewer, a.affiliateId, input(true, c.caseNumber, "s2")))).toBe("conflict"); // already suspended
+    await setAffiliateSuspension(reviewer, a.affiliateId, input(false, c.caseNumber, "r1"));
+    expect((await platform.select().from(affiliate).where(eq(affiliate.id, a.affiliateId)))[0]).toMatchObject({ status: "active", statusReason: null });
+    expect(await errCode(setAffiliateSuspension(reviewer, 999_999, input(true, c.caseNumber, "none")))).toBe("not_found");
     // a staff member is never a target of an affiliate account action (answers not-found)
-    const staffAffiliate = await makeAffiliate({ status: "pending" });
+    const staffAffiliate = await makeAffiliate();
     await platform.execute(sql`insert into platform_operator (user_id) values (${staffAffiliate.userId})`);
-    expect(await errCode(reviewAffiliate(reviewer, { affiliateId: staffAffiliate.affiliateId, to: "active" }))).toBe("not_found");
-    const audit = await platform.execute(sql`select action, actor_capability from audit_log where subject_kind = 'affiliate' and subject_id = ${String(a.affiliateId)}`);
-    expect(audit).toEqual([expect.objectContaining({ action: "affiliate.account.active", actor_capability: "affiliate.accounts.review" })]);
+    expect(await errCode(setAffiliateSuspension(reviewer, staffAffiliate.affiliateId, input(true, c.caseNumber, "staff")))).toBe("not_found");
+    const audit = await platform.execute(sql`select action, actor_capability from audit_log where subject_kind = 'affiliate' and subject_id = ${String(a.affiliateId)} order by id`);
+    expect(audit).toEqual([
+      expect.objectContaining({ action: "affiliate.account.suspended", actor_capability: "affiliate.accounts.review" }),
+      expect.objectContaining({ action: "affiliate.account.active", actor_capability: "affiliate.accounts.review" }),
+    ]);
   });
 
   it("a seller membership grants no affiliate account and the account table is closed to the seller role", async () => {

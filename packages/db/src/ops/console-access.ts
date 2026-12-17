@@ -17,6 +17,7 @@ export const PURPOSES_BY_CAPABILITY: Partial<Record<PlatformCapability, readonly
   "accounts.reveal": ["support_case", "fraud_or_abuse_review", "verification_review"],
   "accounts.support": ["support_case"],
   "accounts.suspend": ["support_case", "fraud_or_abuse_review"],
+  "affiliate.accounts.read": ["support_case", "fraud_or_abuse_review"],
   "tenants.verify": ["verification_review"],
   "tenants.read": ["support_case", "fraud_or_abuse_review"],
 };
