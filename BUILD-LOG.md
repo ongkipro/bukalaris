@@ -3062,3 +3062,26 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
     - In the e2e database the run's Mengantar refusals were 22 rows standing for 52 events, and SA-36 showed 52.
   - Full `@bukalaris/db` suite: 106 files, 1924 passed (22 min).
 - **Visual.** I rendered SA-36 at 1440 and 320 px. There is no page overflow, and at 320 px the new table scrolls inside its frame like the other console tables. Verdict UNVERIFIED: no independent reviewer.
+
+## T-157: the SA-14 overview reads the sources that exist (2026-12-17, local, nothing deployed)
+
+- **Why.** The overview listed subscription revenue, open cases and store risk flags as "Belum tersedia", although T-50, T-63 and SA-18 hold their sources. The store card had no billing-state slices (PR-18), and the job card had no backlog.
+- **Change** (`consoleDashboard`, `(operator)/admin/page.tsx`, D-73).
+  - Subscription revenue (`billing.read`): this month in WIB, invoiced and paid, DPP. PPN is shown apart, only to a `tax.*` holder. Comp, void invoices and last month's rows are left out.
+  - Open cases (`cases.read`) with the oldest; risk flags (`tenants.read`) without acknowledged ones and without store names.
+  - The store card slices the same stores by billing state as well (trial, active, past due, billing-suspended, no subscription row); both slicings sum to the total.
+  - The job card shows the backlog: pending jobs, and since when the oldest due one waits.
+  - Only the seller float and the payout and refund queue stay listed as not built (D-27).
+- **Runs.**
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - `test/t157-dashboard.test.ts` (new, 3 tests) with `t62-console`: 18 passed; with `t50-console` as well, 35 passed in the first round.
+  - Twelve mutations, each failing its named test, restored with a matching sha256: the invoiced month window, void invoices, paid by issue date, comp counted, PPN without a tax capability, closed cases counted, acknowledged flags counted, the month cut at UTC, no "no subscription" slice, an inner join that drops a store, the newest due job instead of the oldest, and the first lag row instead of the oldest.
+  - `pnpm build`: exit 0. `e2e/t62.spec.ts` at both widths: 16 passed (1.4 min). The run before failed at both widths on the old store-line selector, which now matched both lines; each line has its own test id.
+- **Visual.** The dashboard at 1440 and 320 px: no overflow, one column at 320 px. Verdict UNVERIFIED: no independent reviewer saw the renders.
+
+## 2026-12-17 — T-158 checkpoint (SA-37 audit entry page), not done
+
+- Added `/admin/audit/[id]`, `consoleAuditEntry` (`ops/console.ts`), the list's link to each entry, the SA-37 route entry, and `test/t158-audit-entry.test.ts`. All uncommitted on `task/t157-audit-detail`, together with T-157.
+- Typecheck, lint and map:check exit 0. Unit: 16 passed. Mutations a1 to a6 each failed a named test. Build exit 0.
+- `e2e/t62.spec.ts`: 2 failed at line 153. The "who opened this entry" link shows no read row. Diagnosis and candidate fix are on T-158 in `docs/TASKS.md`.
+- Paused at the owner's request ("checkpoint"). PR #85 (batch 9) was left open with CI still running and not merged.

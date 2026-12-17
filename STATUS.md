@@ -78,6 +78,12 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
 
     This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
 11. **Next verified action:**
+    - **Checkpoint 2026-12-17 (paused by the owner).**
+      - PR #85 (batch 9, T-151 to T-156) is open. Merge it only after `verify` and `image` pass on head `464ecd6`, then fast-forward `main`.
+      - Worktree `bukalaris-wt/t157`, branch `task/t157-audit-detail`, uncommitted:
+        - T-157: done and verified.
+        - T-158: open, with one failing e2e assertion. See T-158 in `docs/TASKS.md`.
+      - Next: fix T-158, rerun `e2e/t62.spec.ts`, get an independent review of T-157 and T-158, then commit and open a PR after #85 merges.
     - **Batch of 2026-12-17 (PR #81), merged as `130c1f1`.**
       - T-142, T-144 (D-70), T-136 (D-69), T-143, T-145 and T-146 (vite 8.3.8 for a new critical advisory that also failed `main`'s audit).
       - Each task has its reviews and fixes.

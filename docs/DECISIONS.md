@@ -1396,3 +1396,34 @@ Ceiling:
 Revisit when the owner decides on closing affiliate accounts from the console or on a bank-detail hold after a reset, or when the reveal slice is scheduled.
 
 For the owner: this is an engineering decision within the accepted IAM table. Nothing changes for sellers. An affiliate keeps the sign-in and the statement while suspended. Links, codes and new attribution stop in every store, and recorded commissions stay as they are.
+
+## D-73 — The SA-14 overview: subscription revenue is this month in WIB, and every other card reads the source its own page reads (2026-12-17, T-157, BILL-7, PR-18, engineering decision)
+
+Context: the SA-14 contract (docs/17, Owner console) lists the overview's KPIs:
+- subscription revenue, "invoiced and paid, DPP and PPN shown separately per BILL-7, comp excluded from revenue";
+- open cases with the age of the oldest;
+- store counts by lifecycle status where slices sum to the total, with operator suspension shown separately from billing state (PR-18);
+- the outbox backlog and the failed-job count;
+- the top risk flags.
+
+It names no period for the revenue, and it says "No tax KPI appears without a `tax.*` capability".
+
+Decision:
+1. **Revenue is the current calendar month in WIB**, from midnight of the 1st in Asia/Jakarta. The card names the start date.
+   - Invoiced: subscription invoices created in the month and not void, whatever their state now.
+   - Paid: subscription invoices paid in the month, whenever they were issued.
+   - A manual bookkeeping mark-paid (T-50) counts as paid. It records money received by another route; it grants no entitlement, and it is still money.
+   - Comp is never revenue. A comp grant is its own Rp0 `comp` invoice, and a subscription invoice cannot be settled by comp (`subscription_invoice_subscription_chk`).
+   - DPP needs `billing.read`. PPN is shown apart, and only to a viewer who also holds a `tax.*` capability; a `tax.*` capability alone opens no billing data.
+2. **The other cards read the sources their pages read.**
+   - Open cases are cases that are not resolved or closed (`cases.read`), with the opening time of the oldest.
+   - Risk flags are the SA-18 queue's unacknowledged flags (`tenants.read`), counted per rule. No store name or slug reaches the overview.
+   - The store card keeps the operator-status slices and adds the billing-state slices of the same stores (trial, active, past due, billing-suspended, and no subscription row when one is missing). Both sum to the total. The risk queue already shows subscription state to `tenants.read`, so the card needs no second capability.
+   - The job card adds the outbox backlog from the SA-36 lag source: the pending jobs, and since when the oldest due one waits.
+3. **The seller float and the payout and refund queue stay listed as not built.** They are legacy platform-held money (D-27), and provider balance freshness does not apply (D-31).
+
+Ceiling: the revenue card scans `subscription_invoice`, which has one row per store and month and no index on `created_at` or `paid_at`. Add those indexes when the table outgrows a dashboard read.
+
+Revisit when the owner wants a rolling 30-day or a per-billing-period revenue figure, or a split of paid revenue by settlement source.
+
+For the owner: the overview now shows this month's subscription revenue, open cases, risk flags, the stores by billing state and the job backlog. Nothing changes for sellers.

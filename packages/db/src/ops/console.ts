@@ -1,7 +1,7 @@
-import { and, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor, Tx } from "../client.ts";
-import { auditLog, store } from "../schema.ts";
+import { auditLog, store, storeSubscription } from "../schema.ts";
 import { DomainError, operatorScope, type OperatorScope } from "../platform/scoped.ts";
 import { hasPlatformCap, holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { consoleRoute } from "./console-routes.ts";
@@ -9,6 +9,8 @@ import { auditView, type AuditEntry } from "./console-redaction.ts";
 import { LOGGED_EVENTS, scrubText } from "./ops.ts";
 import { approvalRequest, fourEyesRule, FOUR_EYES_MATRIX, PLATFORM_CAPABILITIES, type PlatformCapability } from "./schema-ops.ts";
 import { issueReport } from "./schema-console.ts";
+import { supportCase } from "./schema-governance.ts";
+import { RISK_RULES, riskQueue } from "./accounts-governance-stores.ts";
 import { deadLetters, jobLagByKind, replayAudit, type DeadLetter, type KindLag } from "./jobs/observability.ts";
 import { schedulerHealth, type SchedulerHealth } from "./jobs/scheduler.ts";
 
@@ -88,17 +90,55 @@ async function card<T>(visible: boolean, load: () => Promise<T>): Promise<Card<T
   }
 }
 
+/**
+ * SA-14 subscription revenue (BILL-7) for the current month in WIB (D-73). Invoiced: subscription invoices created this month that
+ * are not void. Paid: subscription invoices paid this month, whenever they were issued. Comp is not revenue: a comp grant is a `comp`
+ * invoice, and a subscription invoice cannot be settled by comp (`subscription_invoice_subscription_chk`). DPP and PPN apart; PPN
+ * only for a holder of a `tax.*` capability, since no tax KPI appears without one.
+ */
+async function subscriptionRevenue(op: OperatorScope, withPpn: boolean) {
+  // lazy: scans subscription_invoice (one row per store and month, no index on created_at or paid_at); index both when the table outgrows a dashboard read (D-73).
+  const [r] = await op.exec.execute<{ since: Date | string; invoiced: number; invoiced_dpp: string; invoiced_ppn: string; paid: number; paid_dpp: string; paid_ppn: string }>(sql`
+    with m as (select date_trunc('month', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta' as since)
+    select m.since,
+      count(i.id) filter (where i.created_at >= m.since and i.status <> 'void')::int as invoiced,
+      coalesce(sum(i.dpp_idr) filter (where i.created_at >= m.since and i.status <> 'void'), 0)::text as invoiced_dpp,
+      coalesce(sum(i.ppn_idr) filter (where i.created_at >= m.since and i.status <> 'void'), 0)::text as invoiced_ppn,
+      count(i.id) filter (where i.status = 'paid' and i.paid_at >= m.since)::int as paid,
+      coalesce(sum(i.dpp_idr) filter (where i.status = 'paid' and i.paid_at >= m.since), 0)::text as paid_dpp,
+      coalesce(sum(i.ppn_idr) filter (where i.status = 'paid' and i.paid_at >= m.since), 0)::text as paid_ppn
+    from m left join subscription_invoice i on i.kind = 'subscription' and (i.created_at >= m.since or i.paid_at >= m.since)
+    group by m.since`);
+  return {
+    since: toDate(r!.since)!,
+    invoiced: { count: r!.invoiced, dppIdr: Number(r!.invoiced_dpp) },
+    paid: { count: r!.paid, dppIdr: Number(r!.paid_dpp) },
+    ppn: withPpn ? { invoicedIdr: Number(r!.invoiced_ppn), paidIdr: Number(r!.paid_ppn) } : null,
+  };
+}
+
 /** Cards whose sources exist today. Each is gated by its own capability and fails on its own; the planned ones are listed by the page as "belum tersedia". */
 export async function consoleDashboard(op: OperatorScope) {
   await requirePlatformCap(op, "dashboard.read");
   const caps = await operatorCapabilities(op.exec, op.userId);
   const asOf = new Date();
   const approvalCaps = [...new Set(FOUR_EYES_MATRIX.filter((r) => r.active).map((r) => r.capability))].filter((c) => caps.includes(c));
-  const [stores, approvals, issues, jobs] = await Promise.all([
+  const [stores, approvals, issues, jobs, cases, risk, revenue] = await Promise.all([
+    // Operator status and billing state are two independent slicings of the same stores (PR-18); each one sums to the total.
     card(caps.includes("tenants.read"), async () => {
-      const rows = await op.exec.select({ status: store.status, count: sql<number>`count(*)::int` }).from(store).groupBy(store.status);
-      const by = (s: string) => rows.find((r) => r.status === s)?.count ?? 0;
-      return { total: rows.reduce((n, r) => n + r.count, 0), active: by("active"), suspended: by("suspended") };
+      const rows = await op.exec
+        .select({ status: store.status, billing: sql<string>`coalesce(${storeSubscription.status}, 'none')`, count: sql<number>`count(*)::int` })
+        .from(store)
+        .leftJoin(storeSubscription, eq(storeSubscription.storeId, store.id))
+        .groupBy(store.status, storeSubscription.status);
+      const sum = (keep: (r: (typeof rows)[number]) => boolean) => rows.filter(keep).reduce((n, r) => n + r.count, 0);
+      const billing = (s: string) => sum((r) => r.billing === s);
+      return {
+        total: sum(() => true),
+        active: sum((r) => r.status === "active"),
+        suspended: sum((r) => r.status === "suspended"),
+        billing: { trial: billing("trial"), active: billing("active"), pastDue: billing("past_due"), suspended: billing("suspended"), none: billing("none") },
+      };
     }),
     card(approvalCaps.length > 0, async () => {
       const [row] = await op.exec
@@ -117,12 +157,35 @@ export async function consoleDashboard(op: OperatorScope) {
         .orderBy(desc(sql`count(*)`), issueReport.pageId)
         .limit(5),
     ),
+    // Failed jobs and the outbox backlog (pending jobs, and since when the oldest due one waits), from the SA-36 lag source.
     card(caps.includes("ops.read"), async () => {
-      const { counts } = await deadLetters(op.exec, { limit: 1 });
-      return { dead: counts.filter((c) => c.status === "dead").reduce((n, c) => n + c.count, 0), unknown: counts.filter((c) => c.status === "unknown").reduce((n, c) => n + c.count, 0) };
+      const lag = await jobLagByKind(op.exec, asOf);
+      const sum = (k: "pending" | "dead" | "unknown") => lag.reduce((n, r) => n + r[k], 0);
+      const waited = lag.reduce<number | null>((max, r) => (r.oldestDueAgeMs === null ? max : Math.max(max ?? 0, r.oldestDueAgeMs)), null);
+      return { dead: sum("dead"), unknown: sum("unknown"), pending: sum("pending"), oldestDueAt: waited === null ? null : new Date(asOf.getTime() - waited) };
     }),
+    // T-157: open cases (not resolved or closed) and the age of the oldest (SA-14 "open cases with age of the oldest").
+    card(caps.includes("cases.read"), async () => {
+      const [row] = await op.exec
+        .select({ open: sql<number>`count(*)::int`, oldest: sql<Date | string | null>`min(${supportCase.createdAt})` })
+        .from(supportCase)
+        .where(notInArray(supportCase.status, ["resolved", "closed"]));
+      return { open: row!.open, oldest: toDate(row!.oldest) };
+    }),
+    // T-157: the SA-18 queue's open (unacknowledged) flags as counts and rule names; no store name, since the dashboard shows no seller data.
+    card(caps.includes("tenants.read"), async () => {
+      const { flags } = await riskQueue(op);
+      const perRule = new Map<string, number>();
+      for (const f of flags) perRule.set(f.key, (perRule.get(f.key) ?? 0) + 1);
+      const top = [...perRule]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 3)
+        .map(([key, stores]) => ({ key, rule: RISK_RULES.find((r) => r.key === key)?.rule ?? key, stores }));
+      return { flags: flags.length, stores: new Set(flags.map((f) => f.storeId)).size, top };
+    }),
+    card(caps.includes("billing.read"), () => subscriptionRevenue(op, caps.some((c) => c.startsWith("tax.")))),
   ]);
-  return { asOf, caps, stores, approvals, issues, jobs };
+  return { asOf, caps, stores, approvals, issues, jobs, cases, risk, revenue };
 }
 
 // ── System health SA-36 ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -274,6 +337,30 @@ export async function consoleAudit(op: OperatorScope, raw: unknown = {}, clock: 
     const page = rows.slice(0, limit);
     await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "audit.read", action: "audit.read", accessLevel: "masked", outcome: "allowed", reason: `count:${page.length}` });
     return { from, to, items: page.map(auditView), nextCursor: rows.length > limit ? String(page[page.length - 1]!.id) : null };
+  });
+}
+
+/**
+ * One audit entry through the same allowlist (SA-37 detail, T-158). The read is audited in the same transaction, a miss too, with the
+ * entry as its subject, so who opened which entry is itself on record. `pivots` says whether the shown target and case equal the stored
+ * ones: a value the scrubber changed would filter the list to nothing, and the stored value must not reach a link.
+ */
+export interface AuditEntryDetail {
+  entry: AuditEntry;
+  pivots: { subject: boolean; case: boolean };
+  readAt: Date;
+}
+export async function consoleAuditEntry(op: OperatorScope, rawId: string, clock: () => Date = () => new Date()): Promise<AuditEntryDetail | null> {
+  await requirePlatformCap(op, "audit.read");
+  if (!/^[1-9]\d{0,15}$/.test(rawId) || !Number.isSafeInteger(Number(rawId))) return null; // the canonical id only ("7", never "07" or "7.0")
+  const id = Number(rawId);
+  const readAt = clock();
+  return op.exec.transaction(async (tx) => {
+    const [row] = await tx.select().from(auditLog).where(eq(auditLog.id, id));
+    await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "audit.read", action: "audit.read", accessLevel: "masked", outcome: "allowed", subjectKind: "audit_log", subjectId: String(id), reason: `count:${row ? 1 : 0}` });
+    if (!row) return null;
+    const entry = auditView(row);
+    return { entry, pivots: { subject: row.subjectId !== null && entry.subjectId === row.subjectId, case: row.caseId !== null && entry.caseId === row.caseId }, readAt };
   });
 }
 

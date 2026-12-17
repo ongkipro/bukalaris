@@ -3244,3 +3244,55 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not changed: the order mails greet the buyer by the name typed at checkout and go to the address typed there (`packages/db/src/ops/jobs/notify.ts`).
   - That is the same class at a store's checkout, bounded by the checkout rate limits (`LIMITS` in `checkout.ts`).
   - Changing the buyer's order mails is a product choice and is not made here.
+
+### T-157 — The SA-14 overview reads subscription revenue, open cases, risk flags, stores by billing state and the job backlog (docs/17 SA-14, BILL-7, PR-18, D-73)
+- Status: Done 2026-12-17 on `task/t157-audit-detail`.
+- Primary requirement: the SA-14 contract in docs/17 (Owner console).
+  - Before, the overview listed subscription revenue, open cases and store risk flags as "Belum tersedia", although their sources exist (T-50, T-63, SA-18).
+  - The store card sliced stores by operator status only; PR-18 asks for the billing state as well, shown apart from an operator suspension.
+  - The job card showed failed jobs but not the outbox backlog.
+- Change (`consoleDashboard`, `(operator)/admin/page.tsx`, D-73):
+  - Subscription revenue (`billing.read`): this month in WIB, invoiced and paid, DPP. PPN is shown apart and only to a holder of a `tax.*` capability. Comp, void invoices and last month's rows are not counted.
+  - Open cases (`cases.read`): cases that are not resolved or closed, with the opening time of the oldest.
+  - Risk flags (`tenants.read`): the SA-18 queue's unacknowledged flags, counted per rule. No store name or slug.
+  - The store card adds the billing-state slices of the same stores: trial, active, past due, billing-suspended, and no subscription row. They sum to the total, like the operator-status slices.
+  - The job card adds the backlog from the SA-36 lag source: pending jobs, and since when the oldest due one waits.
+  - Only the seller float and the payout and refund queue stay listed as not built (legacy platform-held money, D-27).
+- Runs:
+  - `pnpm typecheck` and `pnpm lint`: exit 0.
+  - `test/t157-dashboard.test.ts` (new) with `t62-console` and `t50-console`: first 35 passed. The first run failed on my own fixture: a past-due subscription needs a grace end.
+  - Mutations, each failing its named test, restored with a matching sha256:
+    - M1: the invoiced count without the month window;
+    - M2: void invoices counted as invoiced;
+    - M3: paid counted by issue date, not payment date;
+    - M4: comp invoices counted;
+    - M5: PPN shown without a `tax.*` capability;
+    - M6: resolved and closed cases counted as open;
+    - M7: acknowledged risk flags counted;
+    - M8: the month cut at UTC midnight instead of WIB;
+    - M9: no "no subscription" slice;
+    - M10: an inner join that drops a store without a subscription row;
+    - M11: the newest due job instead of the oldest;
+    - M12: the first lag row instead of the oldest due one.
+  - `test/t157-dashboard.test.ts` (3 tests) with `t62-console`: 18 passed after the store and job changes.
+  - `pnpm build`: exit 0. `e2e/t62.spec.ts` at both widths: 16 passed (1.4 min).
+    - It checks the new cards, the PPN line for the seed operator, that only two planned cards remain, and that the billing-state slices sum to the same total as the operator-status slices.
+    - The first run after the store change failed at both widths: the old selector (`getByText(/ditangguhkan/)`) now matched both store lines. Each line has its own test id now.
+  - Visual: the dashboard at 1440 and 320 px. No overflow; the cards reflow to one column at 320 px. Verdict UNVERIFIED: no independent reviewer saw the renders.
+
+### T-158 — SA-37 opens one audit entry on its own page, and that read is audited (docs/17 SA-37, UX-22)
+- Status: Open (checkpoint 2026-12-17, uncommitted on `task/t157-audit-detail`). One e2e assertion fails; see Runs.
+- Primary requirement: the docs/17 console page table lists `/admin/audit/[id]` for SA-37 as P1: "the read itself is audited". ARCH-5 recorded "no `[id]` detail route in T-62".
+- Change:
+  - `consoleAuditEntry` (`ops/console.ts`) reads one row through the same per-action allowlist as the list (`auditView`). It needs `audit.read`.
+    - The read is written to the audit log in the same transaction, with the entry as its subject (`audit_log:<id>`). A miss is a read too (`count:0`).
+    - Only the canonical id is read ("7", never "07", "7.0" or "7e0"); anything else returns nothing and writes nothing.
+    - `pivots` says whether the shown target and case equal the stored ones. A value the scrubber changed would filter the list to nothing, and the stored value must not reach a link.
+  - `/admin/audit/[id]` shows the masked entry, links to the store and the case, and offers list pivots three days either side: the same actor, the same target, the same case. "Siapa yang membuka entri ini" lists the reads of the entry in the last 7 days.
+  - Each list row links to its entry from the time cell.
+  - The route is registered in `console-routes.ts` (SA-37, `audit.read`) and in the ARCH-5 row.
+- Runs (checkpoint 2026-12-17):
+  - `pnpm typecheck`, `pnpm lint`, `pnpm map:check`: exit 0. `test/t158-audit-entry.test.ts` with `t62-audit`: 16 passed.
+  - Mutations a1 to a6 (read not audited, miss not audited, raw reason, pivots always shown, loose id, no capability) each failed a named test; restored with a matching sha256. `pnpm build`: exit 0.
+  - `e2e/t62.spec.ts`: 14 passed, 2 failed (both widths, line 153). After following "Siapa yang membuka entri ini (7 hari terakhir)" the list shows no `audit.read` row (expected 1).
+  - Likely cause (UNVERIFIED): the link sets `to` to `readAt`, taken in JS before the read row is inserted, so the row's `created_at` falls after the window. Candidate fix: leave `to` out, or set it after the insert. Then rebuild and rerun `e2e/t62.spec.ts`.
