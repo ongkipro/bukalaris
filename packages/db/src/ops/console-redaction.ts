@@ -54,6 +54,9 @@ export const AUDIT_VIEW: Readonly<Record<string, { fields: readonly string[]; re
   "support.reinstate": { fields: [], reason: true },
   "support.reset_mfa": { fields: [], reason: true },
   "support.reset_mfa_execute": { fields: ["approval"], reason: false },
+  // T-72 (D-72): the platform-wide suspension and reinstatement of an affiliate account; the scrubbed staff reason, like `support.suspend`.
+  "affiliate.account.suspended": { fields: [], reason: true },
+  "affiliate.account.active": { fields: [], reason: true },
   "account.search": { fields: ["kind"], reason: false },
   "verification.submit": { fields: [], reason: true },
   "verification.review": { fields: [], reason: true },

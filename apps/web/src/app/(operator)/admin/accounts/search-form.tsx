@@ -7,6 +7,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { affiliateAccountStatusLabel, affiliateAccountStatusTone } from "@/lib/affiliate";
 import Link from "next/link";
 import { useActionState } from "react";
 import { searchAccountsAction, type SearchState } from "./actions";
@@ -31,7 +32,7 @@ export function SearchForm() {
       {result && (
         <>
           <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground" data-testid="buyer-note">
-            {result.buyerResults === "needs_case_and_purpose" ? "Hasil pembeli butuh kasus terbuka dan tujuan pada pencarian itu sendiri; tanpa itu hanya akun seller yang dicari." : "Akun pembeli belum tersedia."}
+            {result.buyerResults === "needs_case_and_purpose" ? "Hasil pembeli butuh kasus terbuka dan tujuan pada pencarian itu sendiri; tanpa itu hanya akun seller dan afiliasi yang dicari." : "Akun pembeli belum tersedia."}
           </p>
           {result.hits.length === 0 ? (
             <EmptyState title="Tidak ada akun yang cocok">Periksa ejaan atau coba ID akun. Akun staf Owner console tidak muncul di sini.</EmptyState>
@@ -39,12 +40,12 @@ export function SearchForm() {
             <ul className="divide-y rounded-lg border text-sm" aria-label="Hasil pencarian">
               {result.hits.map((h) => (
                 <li key={`${h.kind}-${h.id}`} className="grid gap-1 p-3 sm:grid-cols-[6rem_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
-                  <Badge variant="outline" className="w-fit">Seller</Badge>
+                  <Badge variant="outline" className="w-fit">{h.kind === "affiliate" ? "Afiliasi" : "Seller"}</Badge>
                   <span className="flex flex-wrap items-center gap-2 min-w-0 break-words" data-testid="hit">
-                    <span>{h.maskedName} <span className="text-muted-foreground">· {h.maskedEmail} · {h.memberships} toko{h.status === "suspended" ? " · ditangguhkan" : ""}</span></span>
-                    <StatusBadge label={h.status === "suspended" ? "Ditangguhkan" : "Aktif"} tone={h.status === "suspended" ? "destructive" : "success"} />
+                    <span>{h.maskedName} <span className="text-muted-foreground">· {h.maskedEmail} · {h.memberships} toko</span></span>
+                    <StatusBadge label={affiliateAccountStatusLabel[h.status] ?? h.status} tone={affiliateAccountStatusTone[h.status] ?? "outline"} />
                   </span>
-                  <Link href={`/admin/accounts/${h.kind}/${h.id}`} className="font-medium underline underline-offset-4">Buka rekam</Link>
+                  <Link href={h.kind === "affiliate" ? `/admin/affiliates/${h.id}` : `/admin/accounts/${h.kind}/${h.id}`} className="font-medium underline underline-offset-4">Buka rekam</Link>
                 </li>
               ))}
             </ul>

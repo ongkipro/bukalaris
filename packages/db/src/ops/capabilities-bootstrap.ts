@@ -51,6 +51,9 @@ export const LOCAL_SEED_OPERATOR_CAPABILITIES = [
   "billing.read",
   "billing.manage",
   "tax.manage",
+  // T-72 slice A (SA-11): masked affiliate accounts and their platform-wide suspension.
+  "affiliate.accounts.read",
+  "affiliate.accounts.review",
   // T-110 (ADR-0015 decision 7): affiliate arrears queue, programme freeze/unfreeze and arrears-days policy.
   "affiliate.arrears.read",
   "affiliate.programme.freeze",

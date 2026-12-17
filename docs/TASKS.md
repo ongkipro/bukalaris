@@ -1146,8 +1146,42 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
 - Follow-up 2026-12-16 (`task/g3-risk-rules`, PR #78): SA-18 wires two of the four unavailable rules. `subscription_past_due` counts a store's subscription in `past_due` or `suspended` (the stored state, oldest = `past_due_at`); `shipping_account_unusable` counts shipments in `awaiting_account` while the order's own shipping account (frozen at checkout, never moved, T-48) is not active, because a provider outage or the provider switch also parks shipments there; a store-level test (any active account) would miss an order whose account was switched off while another account of the store is active, since every store keeps an active `platform_master` row. The rule counts only orders whose money the platform holds (`order_financials.money_mode` is not `seller_owned`): the D-27 direction change in 17-UX (SA-18) drops the `awaiting_account` flag for `seller_owned` stores, whose own account readiness is the seller's. `payout_age` (legacy `platform_held` only under D-27) and `affiliate_fraud` (SEC-20) stay unavailable: their thresholds are OPEN owner decisions, and the queue invents no age or ratio. Test: `packages/db/test/t63-governance.test.ts` (both flags, a suspended subscription too, the order's account `needs_key`, `pending` and `disabled`; not flagged: a booked shipment on the same account, the outage case and a `seller_owned` order; acknowledgement; the flags gone once the subscriptions are paid). E2E `apps/web/e2e/t63.spec.ts` now expects the payout-age line among the unavailable rules (the subscription line it expected is wired). Second review (separate agent, batch PR #78): CHANGES NEEDED, fixed: the t63 e2e expectation (High), the test gaps, the D-27 limit and the SA-18 row sources; open for the owner: an unpaid lapsed trial is stored `suspended` and stays flagged (an acknowledgement lasts at most 90 days), which follows the 17-UX contract ("past-due or grace expiry") but may crowd the queue; accepted ceiling: the queue reads `shipment` three times per load (no partial index). Mutations: four, each failing the new test and restored: the subscription line removed, the account rule renamed, the account-status condition dropped (the outage store is flagged too), and the join on any active account of the store instead of the order's own (the parked store is not flagged). Runs: `heavy-run --lock bukalaris-vitest`, `t63-governance`, `rls-contract`, `t50-cycle`, `t50-access` 53/53 (56 s); the platform role keeps SELECT on `order`, `shipment`, `store_shipping_account` and `store_subscription` under the T-59 contract; e2e with the batch. Mutations after the second review, each failing the rewritten test and restored: `seller_owned` orders flagged too (MONEYMODE), the shipment state ignored (NOSTATUS), only a disabled account counted (DISABLEDONLY), a suspended subscription not flagged (SUSPENDED). Runs after the review: `heavy-run --lock bukalaris-vitest`, the 22 affected files (`t52-race`, `t63-governance`, `t110-affiliate-helpers`, the catalog, checkout, digital, taxonomy, promotions, money-boundary, erasure and contract suites) 397/397 (403 s); the full suite and e2e with the batch; the platform role holds SELECT on `order_financials` (T-59 contract).
 
 ### T-72 — Account governance: affiliate and buyer accounts (search, diagnostics, suspension, buyer identifier and merge requests)
-- Status: Planned (Proposed 2026-10-27; specification only; Phase 1 startup core; split from T-63 so that the store and seller-team slice does not wait for the affiliate and buyer portals)
+- Status: In progress. Slice A (the affiliate kind) is delivered locally on 2026-12-17 on branch `task/t72-affiliate-governance` (D-72, migration 0042). Slice B (the buyer read side) and slice C (buyer restriction and SA-25) are open. (Proposed 2026-10-27; split from T-63 so that the store and seller-team slice does not wait for the affiliate and buyer portals.)
 - Direction change 2026-11-15 (documents only): re-scope before starting: affiliate membership is per store and managed by the seller (T-108, T-110); the Owner console keeps platform-level suspension plus the arrears queue and programme freeze of T-109.
+- Re-scope (2026-12-17, D-72), following that direction change. The slices of the Done-when below are now cut by account kind:
+  - **Slice A, the affiliate kind (delivered).**
+    - The SA-11 masked list and view (`/admin/affiliates`, `/admin/affiliates/[id]`, `affiliate.accounts.read`). They replace the "SA-24 kind-specific view" of slice 1 for affiliates.
+    - SA-23 hits for operators who also hold that capability.
+    - The platform-wide suspension and reinstatement through a case (`affiliate.accounts.review`). It replaces `reviewAffiliate`.
+    - The seller sign-in actions on the affiliate's user under a case about the affiliate.
+    - A four-eyes second-factor reset, in the service and in `console_reset_user_mfa`.
+  - **Slice B, the buyer read side (open).** It needs the restricted ADR-0010 resolver through owner-side definer functions.
+  - **Slice C, buyer restriction and SA-25 (open).** Restriction has no effect before buyer sessions (T-58), and the status after a lift is an owner decision.
+  - **Not in slice A:**
+    - the PRIV-9 reveal of affiliate fields;
+    - an SA-11 search by code or link token;
+    - closure and the legacy `pending` decisions (D-72 ceiling).
+  - **Owner question (D-72):** whether affiliate bank-detail changes wait some hours after a support second-factor reset. Today a freshly enrolled TOTP passes the step-up at once, and the notice to the address on file is the only signal.
+  - **Evidence for slice A (2026-12-17, local, nothing deployed).**
+    - Independent review by a separate agent, read-only: no blocker; one major, four minor and five nits, plus test gaps. All are fixed. The one item kept is the repetition in the five SA-11 actions, which t62-routes requires. Details are in BUILD-LOG.
+    - Mutation checks: 19 of 19 caught by a named test, each file restored byte for byte. The broken invariants were:
+      - the capability filter of the search, and its grant-use stamp;
+      - the access class of the search and of the view;
+      - the staff exclusion of the search and of the list;
+      - the masking;
+      - the case rule: the affiliate's own user, the opt-in of the sign-in actions, and canonical ids;
+      - the store membership required by SA-24 and its reveal;
+      - the compare-and-set, the status event and the scrubbed reason;
+      - the serialised four-eyes key;
+      - the four-eyes reset in the service and in 0042;
+      - the D-50 locks.
+    - Migration 0042 on a populated copy of the dev database:
+      - 35 to 43 migrations applied, with the counts of users, stores and memberships unchanged;
+      - the function's owner, definer, search_path and grants are unchanged;
+      - a reset of an affiliate without an approval is refused, and the same user without the affiliate row is reset at once;
+      - the copy was dropped afterwards.
+    - `pnpm --filter @bukalaris/db test`: 105 files, 1919/1919. `pnpm typecheck`, `pnpm lint` and `pnpm map:check` pass, and t62-routes passes 7/7.
+    - `pnpm e2e`, the console specs `t72`, `t63`, `accounts`, `capabilities`, `t62`, `t110`, `super-admin` and `ui-shell` at desktop and mobile-320: 72 passed. After the history labels were polished, `t72`, `t63` and `accounts` were run again: 28 passed.
 - Primary requirement: PR-30
 - Constraints: IAM-15, IAM-10, IAM-3, IAM-13, IAM-14, PRIV-9, PRIV-2, PRIV-6, DATA-14, UX-22, ADR-0009, ADR-0010, ADR-0011, SA-23 to SA-25. No impersonation, no password or token display, no direct buyer identifier edit, no bulk personal-data export. Staff-executed buyer merge (`merge.execute`) is decided disabled (returns not-found) in Phase 1 (D-19; buyers merge only via self-service possession proof of both identifiers).
 - Dependencies: T-63, T-54, T-58

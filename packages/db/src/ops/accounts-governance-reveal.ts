@@ -8,7 +8,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { dbMailer } from "../platform/accounts.ts";
-import { auditLog, platformOperator, user } from "../schema.ts";
+import { auditLog, membership, platformOperator, user } from "../schema.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { consumeApproval, canonicalPayload, payloadHash, requestApproval } from "./capabilities-approvals.ts";
 import { BREAK_GLASS_ALLOWLIST, requirePlatformCap } from "./capabilities.ts";
@@ -43,6 +43,9 @@ export async function revealAccountField(op: OperatorScope, kind: string, userId
   const i = revealInput.parse(raw);
   if (i.breakGlassGrantId === undefined) await requirePlatformCap(op, "accounts.reveal");
   await requireAccountTarget(op, userId, "accounts.reveal");
+  // A seller team member only, as on SA-24: a user with no store membership (an affiliate-only user, D-72) is not-found here.
+  const [member] = await op.exec.select({ u: membership.userId }).from(membership).where(eq(membership.userId, userId)).limit(1);
+  if (!member) throw new DomainError("not_found", "Akun tidak ditemukan.");
   const cited = await op.exec.transaction((tx) => requireOpenCase(tx, i.caseRef, { kind: "user", id: userId }));
   const expiresAt = new Date(Date.now() + REVEAL_WINDOW_SECONDS(env) * 1000);
   const value = await withPersonalDataAccess(

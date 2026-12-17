@@ -67,7 +67,7 @@ describe("SA-23 search: canonical forms, masked hits, rate limit, no raw query i
     for (const phone of ["081234567890", "6281234567890", "+62 812-3456-7890"]) expect(canonicalizeQuery(phone)).toEqual({ kind: "phone", value: "6281234567890" });
     expect((await searchAccounts(op, { query: "+62 812-3456-7890" })).hits).toEqual([]);
     await expect(code(searchAccounts(op, { query: "ab" }))).resolves.toBe("query_invalid");
-    expect(Object.keys(ACCOUNT_PROJECTIONS)).toEqual(["seller"]); // affiliate and buyer plug in with T-72
+    expect(Object.keys(ACCOUNT_PROJECTIONS)).toEqual(["seller", "affiliate"]); // the buyer kind is to come (T-72 slice B)
   });
 
   it("buyer results need an open case and a purpose on the search itself, whether or not any buyer matches", async () => {

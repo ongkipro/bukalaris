@@ -44,7 +44,7 @@ const ACTION_LABEL: Record<string, string> = {
   "billing.plan_price": "Perubahan harga paket langganan",
   "grant.sensitive": "Pemberian izin sensitif staf",
   "breakglass.approve": "Pemberian akses darurat (break-glass)",
-  "mfa.reset": "Reset verifikasi dua langkah pemilik toko",
+  "mfa.reset": "Reset verifikasi dua langkah pemilik toko atau afiliasi",
   "staff.mfa_reset": "Reset verifikasi dua langkah staf",
 };
 const TRANSFER_ACTIONS: Record<string, true> = { "payout.approve_transfer": true, "refund.approve_transfer": true, "affiliate_payout.approve_transfer": true };

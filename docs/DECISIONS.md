@@ -1349,3 +1349,48 @@ Revisit when:
 - or Mengantar publishes a machine-readable category list, or a field that keeps the category apart from free text.
 
 For the owner: this narrows the storage wording of an owner-accepted ADR decision; the independent review asked for the owner's acceptance. Reverting it brings back the T-47 shape rule and with it upper-case names in tables that are never redacted.
+
+## D-72 — Affiliate accounts in the Owner console: SA-11 holds the view, a suspension cites a case, a second-factor reset is four-eyes (2026-12-17, T-72 slice A, ADR-0015, IAM-15, engineering decision)
+
+Context:
+- After the direction change of 2026-11-15 (D-29), each store's seller decides its affiliate memberships. The Owner console keeps the platform-wide suspension of an affiliate account, and the arrears queue and programme freeze (SA-55, T-110).
+- Before T-72 the console's only affiliate write was `reviewAffiliate` (T-52). No page called it. It cited no case, wrote no account status event and had no idempotency key. SA-11 was Planned, and SA-23 searched seller team accounts only.
+- The IAM table (docs/07) sets the rules for an affiliate account:
+  - the masked detail needs `affiliate.accounts.read`;
+  - a suspension needs `affiliate.accounts.review` and a reason;
+  - the recovery link and the session revocation need `accounts.support`;
+  - a second-factor reset is four-eyes (`mfa.reset`), "then the payout and bank hold of IAM-9".
+
+Decision:
+1. **The view is SA-11, not SA-24.**
+   - `/admin/affiliates` is a masked list, newest first, 50 a page, filtered by status. `/admin/affiliates/[id]` is the masked view. Both need `affiliate.accounts.read`.
+   - The SA-23 search shows affiliate hits only to an operator who also holds `affiliate.accounts.read`, and links them to SA-11.
+  - SA-24 stays the seller team view. It answers not-found for the affiliate kind and for a user without a store membership, as the search already did, so an affiliate-only user opens only on SA-11. The SA-24 reveal answers not-found for such a user too.
+   - A search finds an affiliate by the sign-in e-mail, the canonical contact phone or the user id, which is the reference both kinds share. The numeric affiliate id is the SA-11 address.
+2. **A suspension and a reinstatement go through the audited path of the other account actions.** `setAffiliateSuspension` needs:
+   - an open case about this affiliate;
+   - a reason code, a reason and an idempotency key.
+
+   It changes `affiliate.status` only from the expected state (active to suspended, or back). In one transaction it writes one `account_status_event` (subject `affiliate`), one `support_action` and one audit row (`affiliate.account.suspended` or `affiliate.account.active`).
+   - A reinstatement first waits for the D-50 eligibility locks of the account's stores.
+   - The suspension reason is the one the affiliate reads in the portal. It is stored scrubbed, like the audit copy: an address or a number in it becomes a placeholder. A reinstatement clears it.
+   - `reviewAffiliate` is removed. The console has no action to approve or reject a `pending` row written before 0028, and none to close an account: no deployed database holds such rows, and the IAM table gives the console no closure.
+3. **The sign-in support actions are the seller ones, applied to the affiliate's user.**
+   - A case about an affiliate authorises these three actions for that affiliate's own user, as a store case does for the store's members. No other action accepts it: a reveal, a break-glass grant or an identity suspension of that user needs a case about the user.
+   - The recovery link lands on the app host at `/account/support-recovery/<token>`, as a seller's does. The password belongs to the same account, so the affiliate then signs in on the affiliate portal.
+4. **An affiliate's second-factor reset is four-eyes.** Both the service and `console_reset_user_mfa` (migration 0042) enforce it.
+   - The IAM table adds "the payout and bank hold of IAM-9". D-29 superseded that hold: Bukalaris pays no affiliate commission. The affiliate's bank details still exist, because sellers pay to them; changing them needs TOTP enrolment and a fresh step-up, and mails a notice to the address on file (IAM-9 note). The reset adds no hold of its own.
+
+Rejected:
+- *The affiliate kind inside SA-24.* The SA-24 view and its actions serve the seller team: store roles and identity suspension. An affiliate has its own status machine, its store memberships and a reason that the affiliate reads, and the docs name SA-11 for it.
+- *Keeping `reviewAffiliate` beside the new path.* A second write path without a case or a status event breaks DATA-14.
+
+Ceiling:
+- **The view is masked only.** The PRIV-9 reveal (`accounts.reveal`) of an affiliate's e-mail, name or phone is a later slice.
+- **The list has no search of its own.** A store's abuse report would cite a code or a link token, and SA-11 cannot look either up yet; SA-23 finds the account by contact or id.
+- **Cases are exact.** A store case authorises no affiliate action. A case about the affiliate's user does not authorise the suspension; only a case about the affiliate does. A case id is read only in its canonical form ("7", never "07").
+- **No hold after a reset (open risk for the owner).** After an approved reset, a freshly enrolled TOTP passes the bank-detail step-up. Someone who got through the four-eyes reset could therefore change the bank details that sellers pay to at once. The notice to the address on file is the remaining signal. A hold on bank-detail changes for some hours after a support reset would close this; it is not built.
+
+Revisit when the owner decides on closing affiliate accounts from the console or on a bank-detail hold after a reset, or when the reveal slice is scheduled.
+
+For the owner: this is an engineering decision within the accepted IAM table. Nothing changes for sellers. An affiliate keeps the sign-in and the statement while suspended. Links, codes and new attribution stop in every store, and recorded commissions stay as they are.

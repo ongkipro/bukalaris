@@ -1,3 +1,4 @@
+import { affiliateAccountStatusLabel } from "@/lib/affiliate";
 import type { Tone } from "@/lib/status";
 import type { SupportOutcome, StaffMfaOutcome } from "@bukalaris/db";
 
@@ -13,16 +14,38 @@ export const REASON_CODES: readonly (readonly [string, string])[] = [
   ["locked_out", "Tidak bisa masuk"],
   ["case_resolved", "Kasus selesai"],
 ];
+const REASON_LABEL: Record<string, string> = Object.fromEntries(REASON_CODES);
+
+// History rows of SA-24 and SA-11 in words; an unknown code shows as itself, never as nothing.
+export const reasonLabel = (code: string) => REASON_LABEL[code] ?? code;
+/** An account status; the affiliate table's states include the sign-in identity's two (active, suspended). */
+export const statusLabel = (status: string | null) => (status === null ? "—" : (affiliateAccountStatusLabel[status] ?? status));
+export const ACTION_KIND_LABEL: Record<string, string> = {
+  resend_verification: "Kirim ulang verifikasi",
+  revoke_sessions: "Akhiri semua sesi",
+  reset_mfa: "Reset verifikasi dua langkah",
+  start_recovery: "Tautan pemulihan",
+  suspend: "Penangguhan",
+  reinstate: "Pemulihan",
+  request_merge: "Permintaan penggabungan",
+  execute_merge: "Penggabungan",
+  recover_ownership: "Pemulihan kepemilikan",
+  start_export: "Ekspor data",
+  close_account: "Penutupan akun",
+};
+export const ACTION_STATUS_LABEL: Record<string, string> = { requested: "Diminta", awaiting_approval: "Menunggu persetujuan", approved: "Disetujui", executed: "Dijalankan", cancelled: "Dibatalkan", failed: "Gagal" };
 
 /** What was WRITTEN, in words (UX-22: never "user recovered", always "link queued"). The `saved` query carries only the outcome key and a count. */
 export const OUTCOME_TEXT: Record<string, (n: number | null) => string> = {
-  sessions_revoked: (n) => `${n ?? 0} sesi diakhiri. Tab seller yang masih terbuka tidak bisa lagi mengubah data.`,
+  sessions_revoked: (n) => `${n ?? 0} sesi diakhiri. Tab yang masih terbuka tidak bisa lagi mengubah data.`,
   recovery_link_queued: () => "Tautan pemulihan diantrekan ke kontak yang tercatat; pengiriman belum dikonfirmasi. Tautan tidak ditampilkan kepada siapa pun.",
   identity_suspended: (n) => `Akun ditangguhkan dan ${n ?? 0} sesi diakhiri.`,
   identity_reinstated: () => "Penangguhan akun dicabut. Akun bisa masuk lagi.",
   mfa_reset_awaiting_approval: () => "Permintaan reset dicatat. Menunggu penyetuju kedua; belum ada yang direset.",
   mfa_reset_done: () => "Verifikasi dua langkah direset dan kontak yang tercatat diberi tahu. Pengguna mendaftarkannya lagi saat masuk.",
   mfa_reset_cancelled: () => "Persetujuan ditolak atau kedaluwarsa; permintaan reset dibatalkan dan tidak ada yang direset.",
+  affiliate_suspended: () => "Akun afiliasi ditangguhkan di semua toko: tautan, kode dan atribusi baru berhenti. Komisi yang sudah tercatat tidak berubah.",
+  affiliate_reinstated: () => "Penangguhan akun afiliasi dicabut. Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif.",
   case_opened: () => "Kasus dibuka.",
   case_moved: () => "Status kasus diperbarui.",
   note_added: () => "Catatan ditambahkan.",

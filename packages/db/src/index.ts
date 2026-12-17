@@ -68,6 +68,7 @@ export * from "./ops/accounts-governance.ts";
 export * from "./ops/accounts-governance-cases.ts";
 export * from "./ops/accounts-governance-stores.ts";
 export * from "./ops/accounts-governance-accounts.ts";
+export * from "./ops/accounts-governance-affiliate.ts";
 export * from "./ops/accounts-governance-support.ts";
 export * from "./ops/accounts-governance-reveal.ts";
 export * from "./ops/accounts-governance-staff.ts";

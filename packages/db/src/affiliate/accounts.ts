@@ -3,16 +3,15 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { normalizePhone } from "../buyer/normalize.ts";
-import { pgCode, requireNonStaffTarget, requirePlatformCap } from "../ops/capabilities.ts";
+import { pgCode } from "../ops/capabilities.ts";
 import type { Mailer } from "../platform/accounts.ts";
 import { hit } from "../platform/rate-limit.ts";
 import { buyerFingerprint } from "../buyer/fingerprint.ts";
 import { account, auditLog, user, verification } from "../schema.ts";
-import { DomainError, type OperatorScope } from "../platform/scoped.ts";
+import { DomainError } from "../platform/scoped.ts";
 import { withAffiliate } from "../platform/tenant.ts";
 import { normalizeAffiliateCode } from "./code.ts";
-import { lockStoreEligibility } from "./referral.ts";
-import { affiliate, affiliateCode, affiliateLink, affiliateMembership, AFFILIATE_STATUSES, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
+import { affiliate, affiliateCode, affiliateLink, AFFILIATE_STATUSES, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
 import { AFFILIATE_VERIFY_TTL_MS, RL_AFF_SIGNUP } from "./settings.ts";
 
 // Platform affiliate identity (T-52 slice 1; IAM-13, ADR-0009 section 1 and 3): a separate account type, never a seller membership and never owned by a store.
@@ -23,7 +22,7 @@ export type AffiliateStatus = (typeof AFFILIATE_STATUSES)[number];
 
 /**
  * Register an affiliate account for an authenticated affiliate-surface user. `exec` is the platform pool (the app role holds no INSERT on `affiliate`). The phone is the
- * canonical Indonesian mobile of the T-57 normalisation, kept protected: it is only ever compared server-side for the self-referral guard. C-A3 (D-38 C): only a
+ * canonical Indonesian mobile of the T-57 normalisation, kept protected: it is compared server-side for the self-referral guard and matched by the Owner console search, and staff see it masked (SA-11, D-72). C-A3 (D-38 C): only a
  * user whose e-mail is verified can register, and the account is `active` at once (no platform application step); the database refuses anything else.
  */
 export async function registerAffiliate(exec: Executor, input: { userId: string; displayName: string; phone: string }): Promise<number> {
@@ -39,40 +38,6 @@ export async function registerAffiliate(exec: Executor, input: { userId: string;
     if (pgCode(err) === "23505") throw new DomainError("conflict", "Akun ini sudah terdaftar sebagai afiliasi.");
     throw err;
   }
-}
-
-/**
- * Owner console review (`affiliate.accounts.review`, with a reason for every refusal, suspension and closure): approve, reject, suspend, reactivate or close. A suspended
- * account loses its links, codes and attribution at once (they are derived from this row), and nothing earned is touched. A staff identity is never a target.
- */
-export async function reviewAffiliate(op: OperatorScope, input: { affiliateId: number; to: AffiliateStatus; reason?: string }): Promise<void> {
-  await requirePlatformCap(op, "affiliate.accounts.review");
-  const reason = input.reason?.trim() ?? "";
-  if (["rejected", "suspended", "closed"].includes(input.to) && !reason) throw new DomainError("reason_required", "Isi alasan.");
-  await op.exec.transaction(async (tx) => {
-    const [row] = await tx.select({ userId: affiliate.userId, status: affiliate.status }).from(affiliate).where(eq(affiliate.id, input.affiliateId));
-    if (!row) throw new DomainError("not_found", "Afiliasi tidak ditemukan.");
-    await requireNonStaffTarget(tx, row.userId);
-    if (input.to === "active") {
-      // D-50: an account made active (approved or reactivated) can win an order that is between its attribution plan and record in any store
-      // where it is a member; wait for those orders first, store by store in ascending order (the single-store writers cannot deadlock with it).
-      const stores = await tx
-        .selectDistinct({ storeId: affiliateMembership.storeId })
-        .from(affiliateMembership)
-        .where(eq(affiliateMembership.affiliateId, input.affiliateId))
-        .orderBy(asc(affiliateMembership.storeId));
-      // lazy: each wait is bounded by 5 s, so N stores can hold the orders of the stores already taken for up to N × 5 s; one statement under
-      // statement_timeout if affiliates come to belong to many stores (D-50).
-      for (const s of stores) await lockStoreEligibility(tx, s.storeId);
-    }
-    try {
-      await tx.update(affiliate).set({ status: input.to, statusReason: reason || null, reviewedBy: op.userId, reviewedAt: new Date() }).where(eq(affiliate.id, input.affiliateId));
-    } catch (err) {
-      if (pgCode(err) === "23514") throw new DomainError("illegal_transition", `Status ${row.status} tidak dapat diubah ke ${input.to}.`);
-      throw err;
-    }
-    await tx.insert(auditLog).values({ actorUserId: op.userId, action: `affiliate.account.${input.to}`, subjectKind: "affiliate", subjectId: String(input.affiliateId), reason: reason || null, actorCapability: "affiliate.accounts.review" });
-  });
 }
 
 // ── The affiliate's own selectors. `affiliateId` comes from the verified affiliate session of the portal (T-54), never from a request field; every statement runs in that affiliate's

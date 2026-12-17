@@ -83,13 +83,19 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - Each task has its reviews and fixes.
       - Verified on the batch branch: the full `@bukalaris/db` suite, the build, and e2e at both widths plus `host-mode` (`BUILD-LOG.md`). CI passed on the head commit (`verify`, `image`) after two reruns refused by Docker Hub's pull of the Postgres service image.
       - The owner has not seen T-136's visuals; D-70 is an engineering decision to confirm.
-    - **Batch of 2026-12-17, second (T-147, T-148, T-149).**
+    - **Batch of 2026-12-17, second (T-147, T-148, T-149), merged as `0282365` (PR #82).** CI passed on the head commit (`verify`, `image`).
       - T-147 (D-71): the status history, the webhook inbox and foreign parcels store a courier status category only when the documentation names it, and a redacted order keeps only such a category. Upper-case free text naming the receiver passed the old shape rule. D-71 narrows ADR-0013 decision 42 and is for the owner to confirm.
       - T-148: a failed tracking read's job keeps the error kind and HTTP status only, as a booking's does (T-142); the courier's text could name the receiver.
       - T-149: Next.js 16.5.2, the security release of 2026-12-15 (five High, three Moderate advisories). The code check found none exploitable here; the upgrade closes them.
-    - **Batch of 2026-12-17, third (T-150).** postgres.js 3.4.11 (a connection fix and a stricter `sql()`) and `@types/node` 24.19.5. The identity guard stays broader than the driver's tagged-template test.
+    - **Batch of 2026-12-17, third (T-150), merged as `17d5910` (PR #83).** CI passed on the head commit (`verify`, `image`). postgres.js 3.4.11 (a connection fix and a stricter `sql()`) and `@types/node` 24.19.5. The identity guard stays broader than the driver's tagged-template test.
+    - **Batch of 2026-12-17, fourth (T-72 slice A, D-72).** The Owner console governs affiliate accounts.
+      - SA-11 is a masked list and view.
+      - SA-23 search hits reach operators who hold `affiliate.accounts.read`.
+      - A platform-wide suspension and a reinstatement need a case and a reason, and are idempotent. They replace `reviewAffiliate`, which wrote no case or status event.
+      - Sign-in support actions run on the affiliate's user.
+      - A four-eyes second-factor reset is enforced in the service and in the database (migration 0042).
     - **Decision-free gaps.** Found by the 2026-12-16 docs audit; the full table is held outside the repository and summarised here.
-      - SA-11/SA-24 affiliate account governance (T-72).
+      - T-72 slices B and C, the buyer kind. They need the restricted buyer resolver; restriction waits for buyer sessions (T-58) and an owner decision on the status after a lift.
       - The CSP origin `analytics-ipv6.tiktokw.us`.
       - Docs-only remainders:
         - the T-86 owner part: the ADR-0001..0003 disposition (the rest merged in #69);
