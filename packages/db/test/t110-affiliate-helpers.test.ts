@@ -58,11 +58,13 @@ describe("T-110 affiliate screen helpers", () => {
     expect(mails[0]!.oneTimePurpose).toBe("invitation");
     expect(mails[0]!.textBody).toContain(mailedToken);
     expect(mails[0]!.textBody).toContain("penjual");
+    // D-53 (T-156): the address and the name are both the applicant's choice, so the name is not mailed.
+    expect(mails[0]!.textBody).not.toContain("Afiliator Baru");
 
     // Preview is read-only: calling it twice returns valid and creates no user or affiliate yet.
     const preview1 = await previewAffiliateVerification(db, mailedToken);
     const preview2 = await previewAffiliateVerification(db, mailedToken);
-    expect(preview1).toEqual({ status: "valid", displayName: "Afiliator Baru", email: "baru-aff@example.com" });
+    expect(preview1).toEqual({ status: "valid", email: "baru-aff@example.com" });
     expect(preview2).toEqual(preview1);
     expect(await admin.select().from(user).where(eq(user.email, "baru-aff@example.com"))).toHaveLength(0);
 

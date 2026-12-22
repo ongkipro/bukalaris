@@ -15,6 +15,9 @@ export const THIRD_PARTY = {
   connect: [
     "https://www.facebook.com",
     "https://analytics.tiktok.com",
+    // T-151: the TikTok pixel's IPv6 enrichment beacon (`/ipv6/enrich_ipv6`). Not in TikTok's published snippet; observed from the real
+    // pixel script as a connect-src violation in an E2E run (T-106, 2026-11-16). A live test event is still pending (PR-20).
+    "https://analytics-ipv6.tiktokw.us",
     "https://www.googletagmanager.com",
     "https://www.google.com",
     "https://www.google.co.id",

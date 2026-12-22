@@ -1,5 +1,5 @@
 import "server-only";
-import { db, moduleForRoute, recordLogEvent, sanitizeEvent, sanitizeFields, type LogEventInput, type LogLevel } from "@bukalaris/db";
+import { db, moduleForRoute, recordLogEvent, sanitizeEvent, sanitizeFields, SinkThrottle, type LogEventInput, type LogLevel } from "@bukalaris/db";
 import type { Instrumentation } from "next";
 import { headers } from "next/headers";
 import { REQUEST_ID_HEADER } from "./request-id";
@@ -14,6 +14,8 @@ export const RELEASE = process.env.RELEASE_REVISION ?? process.env.SOURCE_COMMIT
 export const ENVIRONMENT = process.env.APP_ENV ?? (process.env.NODE_ENV === "production" ? "production" : "development");
 const SINK_LEVELS: ReadonlySet<LogLevel> = new Set(["warn", "error", "fatal"]);
 const SINK_TIMEOUT_MS = 2000;
+/** T-153: at most 20 sink rows a minute per event key in this process; stdout still gets every event. */
+const SINK_THROTTLE = new SinkThrottle();
 
 /** Correlation id of the current request (set by proxy.ts); null outside a request. */
 export async function requestId(): Promise<string | null> {
@@ -50,8 +52,10 @@ export function emit(input: LogEventInput): Promise<void> {
   };
   process.stdout.write(`${JSON.stringify(line)}\n`);
   if (!SINK_LEVELS.has(e.level)) return Promise.resolve();
+  const sinkInput = SINK_THROTTLE.admit(input, e);
+  if (!sinkInput) return Promise.resolve();
   const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("sink timeout")), SINK_TIMEOUT_MS).unref());
-  return Promise.race([Promise.resolve().then(() => recordLogEvent(db(), input)), timeout]).then(() => undefined, (err: unknown) => {
+  return Promise.race([Promise.resolve().then(() => recordLogEvent(db(), sinkInput)), timeout]).then(() => undefined, (err: unknown) => {
     // Diagnostic outage must not break commerce (OBS-5): stdout keeps the line, note the sink failure once.
     process.stdout.write(`${JSON.stringify({ level: "warn", time: new Date().toISOString(), msg: "log sink unavailable", module: "ops.sink", code: err instanceof Error ? err.name : "unknown", request_id: e.requestId })}\n`);
   });

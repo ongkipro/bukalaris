@@ -195,6 +195,33 @@ test.describe("correlation id and error pages", () => {
   });
 });
 
+test.describe("Log System sink bound (T-153, OBS-5 backpressure)", () => {
+  test("a flood of refused, unauthenticated webhook calls writes a bounded number of sink rows", async ({ request }, info) => {
+    test.skip(info.project.name !== "desktop", "server-level check; viewport-independent");
+    const rows = () => {
+      const script = `
+        import { createDb } from "./src/client.ts";
+        const db = createDb(process.env.E2E_DATABASE_URL);
+        const [r] = await db.$client.unsafe("select count(*)::int as n from system_log where module = 'api.shipping' and code = 'unauthorized'");
+        await db.$client.end();
+        console.log("@@" + JSON.stringify(r.n));
+      `;
+      const out = execFileSync("node", ["--input-type=module", "-e", script], { cwd: DB_CWD, env: process.env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+      return JSON.parse(out.slice(out.lastIndexOf("@@") + 2)) as number;
+    };
+    const before = rows();
+    // No valid webhook id: nothing is resolved or stored, and before T-153 every refusal was one row written on the app pool.
+    const answers = await Promise.all(Array.from({ length: 50 }, () => request.post("/api/shipping/mengantar/webhook?h=nope", { data: "{}" })));
+    expect(answers.map((a) => a.status())).toEqual(Array(50).fill(401));
+    // The sink writes run after the responses: wait until rows have landed and the count stops moving.
+    let previous = -1;
+    let current = before;
+    await expect.poll(() => ((previous = current), (current = rows()), current > before && current === previous), { intervals: [1_000], timeout: 20_000 }).toBe(true);
+    // At most 20 a minute per event key; a burst can straddle one minute boundary, so at most two windows.
+    expect(current - before).toBeLessThanOrEqual(40);
+  });
+});
+
 /** A second standalone server (same build) pointed at an unreachable database. */
 async function startStandalone(port: number, databaseUrl: string, request: APIRequestContext) {
   const out: string[] = [];

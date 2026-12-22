@@ -5,7 +5,7 @@ import { hit, type LimitRule } from "../../platform/rate-limit.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore, withStore } from "../../platform/tenant.ts";
 import { lockProduct } from "./catalog.ts";
-import { auditLog, digitalGrant, order, orderLine, product, productAccessItem, productAccessNote, store, variant } from "../../schema.ts";
+import { auditLog, digitalGrant, order, orderLine, orderRedaction, product, productAccessItem, productAccessNote, store, variant } from "../../schema.ts";
 import { ACCESS_ITEM_TYPES, DIGITAL_GRANT_STATES, RESERVED_ACCESS_ITEM_TYPES, type AccessItemType, type DigitalGrantState } from "./schema-digital.ts";
 
 export { ACCESS_ITEM_TYPES, DIGITAL_GRANT_STATES, RESERVED_ACCESS_ITEM_TYPES, type AccessItemType, type DigitalGrantState } from "./schema-digital.ts";
@@ -283,6 +283,11 @@ export async function grantDigitalAccessInTx(tx: Executor, storeId: number, orde
     .from(order)
     .where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
   if (!o || !o.paidAt || !o.hasDigital || o.status === "cancelled" || o.status === "returned") return 0;
+  // C-G3 (T-155, D-52 item 8): a redacted order holds no active grant, also when it is paid after a redaction with an override. The pay
+  // transition and the redaction both lock the order row first, so a redaction that committed before this payment is visible here, and
+  // one that waits for this payment then revokes what it granted.
+  const [redacted] = await tx.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, storeId), eq(orderRedaction.orderId, orderId))).limit(1);
+  if (redacted) return 0;
   const [st] = await tx.select({ expiryDays: store.digitalGrantExpiryDays }).from(store).where(eq(store.id, storeId));
   const expiresAt = st?.expiryDays ? new Date(o.paidAt.getTime() + st.expiryDays * 86_400_000) : null;
   const lines = await tx

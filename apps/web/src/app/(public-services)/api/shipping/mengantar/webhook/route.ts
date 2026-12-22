@@ -28,7 +28,11 @@ async function readBounded(req: NextRequest, max: number): Promise<string | null
 }
 
 export async function POST(req: NextRequest) {
-  const answer = (code: string, status: number) => NextResponse.json(status === 200 ? { ok: true, outcome: code } : { error: code }, { status, headers: { "cache-control": "no-store" } });
+  const answer = (code: string, status: number) => {
+    // Every refusal is one log event, bounded per key by the sink throttle (T-153), so SA-36 counts all of them (T-154).
+    if (status !== 200) void log("warn", "mengantar webhook refused", { module: "api.shipping", operation: "mengantar.webhook", code });
+    return NextResponse.json(status === 200 ? { ok: true, outcome: code } : { error: code }, { status, headers: { "cache-control": "no-store" } });
+  };
   if (Number(req.headers.get("content-length") ?? 0) > WEBHOOK_BODY_MAX_BYTES) return answer("too_large", 413);
   const rawBody = await readBounded(req, WEBHOOK_BODY_MAX_BYTES);
   if (rawBody === null) return answer("too_large", 413);
@@ -39,6 +43,5 @@ export async function POST(req: NextRequest) {
     signature: req.headers.get("x-signature"),
     environment: req.headers.get("x-environment"),
   });
-  if (r.status !== 200) void log("warn", "mengantar webhook refused", { module: "api.shipping", operation: "mengantar.webhook", code: r.outcome });
   return answer(r.outcome, r.status);
 }
