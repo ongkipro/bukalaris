@@ -57,12 +57,23 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
   await inMenu(page, () => expect(menu(page).getByRole("link", { name: "Ringkasan" })).toHaveAttribute("aria-current", "page"));
 
   // Store slices sum to the total; cards without a source say so instead of showing 0.
-  const text = (await page.getByTestId("card-stores").getByText(/ditangguhkan/).textContent()) ?? "";
+  const text = (await page.getByTestId("stores-status").textContent()) ?? "";
   const slices = /(\d+) aktif \+ (\d+) ditangguhkan = (\d+) toko/.exec(text);
   expect(slices, text).not.toBeNull();
   expect(Number(slices![1]) + Number(slices![2])).toBe(Number(slices![3])); // active + suspended = total
+  const billing = (await page.getByTestId("stores-billing").textContent()) ?? ""; // T-157: the billing state slices the same stores (PR-18)
+  const states = /Langganan: (\d+) masa coba \+ (\d+) aktif \+ (\d+) lewat jatuh tempo \+ (\d+) ditangguhkan tagihan(?: \+ (\d+) tanpa langganan)? = (\d+) toko/.exec(billing);
+  expect(states, billing).not.toBeNull();
+  expect([1, 2, 3, 4, 5].reduce((n, i) => n + Number(states![i] ?? 0), 0)).toBe(Number(states![6]));
+  expect(Number(states![6])).toBe(Number(slices![3]));
   await expect(page.getByTestId("card-approvals")).toBeVisible();
   await expect(page.getByTestId("card-jobs")).toBeVisible();
+  // T-157: cases, risk flags and subscription revenue read their sources; only the two legacy platform-held money cards stay listed as not built.
+  await expect(page.getByTestId("card-cases")).toBeVisible();
+  await expect(page.getByTestId("card-risk")).toBeVisible();
+  await expect(page.getByTestId("card-revenue")).toContainText("Comp tidak dihitung sebagai pendapatan.");
+  await expect(page.getByTestId("card-revenue")).toContainText("PPN terpisah"); // the seed operator holds tax.manage
+  await expect(page.locator('[data-testid^="card-planned-"]')).toHaveCount(2);
   await expect(page.locator("body")).not.toContainText(/\bBos\b|Super Admin/);
   await evidence(page, info, "t62-01-dashboard");
 
@@ -100,7 +111,7 @@ test("a staff member with one capability sees exactly that group and item; unlis
 
   await page.context().clearCookies();
   await login(page, "owner-a@bukalaris.local");
-  for (const path of ["/admin", "/admin/stores", "/admin/approvals", "/admin/ops", "/admin/audit", "/admin/issues", "/admin/issues/1", "/admin/settings", "/admin/settings/providers", "/admin/logs", "/admin/shipping"]) {
+  for (const path of ["/admin", "/admin/stores", "/admin/approvals", "/admin/ops", "/admin/audit", "/admin/audit/1", "/admin/issues", "/admin/issues/1", "/admin/settings", "/admin/settings/providers", "/admin/logs", "/admin/shipping"]) {
     await page.goto(path);
     await expect(page.getByRole("main").getByRole("alert"), path).toContainText("Akses ditolak.");
     await expect(page.getByRole("table"), path).toHaveCount(0);
@@ -108,7 +119,7 @@ test("a staff member with one capability sees exactly that group and item; unlis
 });
 
 test("unauthenticated requests to the new console routes redirect to sign-in", async ({ request }) => {
-  for (const path of ["/admin/approvals", "/admin/ops", "/admin/audit", "/admin/issues", "/admin/issues/1", "/admin/settings", "/admin/settings/providers", "/admin/stores"]) {
+  for (const path of ["/admin/approvals", "/admin/ops", "/admin/audit", "/admin/audit/1", "/admin/issues", "/admin/issues/1", "/admin/settings", "/admin/settings/providers", "/admin/stores"]) {
     const res = await request.get(path, { maxRedirects: 0 });
     expect(res.status(), path).toBe(307);
     expect(res.headers()["location"], path).toBe("/login?next=/admin");
@@ -129,6 +140,18 @@ test("audit and issue viewers are no-store, redact by allowlist (canary) and aud
   await evidence(page, info, "t62-03-audit");
   await page.goto("/admin/audit");
   await expect(page.getByRole("row", { name: /audit\.read/ }).first()).toBeVisible(); // the previous read is itself in the log
+
+  // T-158: an entry opens on its own page through the same allowlist, and opening it is itself audited with the entry as subject.
+  const entryId = q<{ id: string }[]>(`select id from audit_log where action = 'jobs.requeue' and reason like '%${canary}%'`)[0]!.id;
+  await page.getByRole("link", { name: new RegExp(`, entri #${entryId}$`) }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/audit/${entryId}$`));
+  await expect(page.getByRole("heading", { name: `Entri audit #${entryId}`, level: 1 })).toBeVisible();
+  await expect(page.getByTestId("audit-fields")).toContainText("job=424242");
+  expect(await page.content()).not.toContain(canary);
+  await evidence(page, info, "t62-03b-audit-entry");
+  await page.getByRole("link", { name: "Siapa yang membuka entri ini (7 hari terakhir)" }).click();
+  await expect(page.getByRole("row", { name: /audit\.read/ })).toHaveCount(1); // this viewer's one read of the entry
+  expect(Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'audit.read' and subject_kind = 'audit_log' and subject_id = '${entryId}'`)[0]!.n)).toBe(1);
   expect(((await page.goto("/admin/issues"))!).headers()["cache-control"]).toContain("no-store");
   await expect(page.getByRole("heading", { name: "Laporan masalah", level: 1 })).toBeVisible();
   expect(Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'issue.read'`)[0]!.n)).toBeGreaterThanOrEqual(1);

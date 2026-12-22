@@ -78,6 +78,8 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
 
     This checkpoint also corrects the stale documentation lines found by a docs-against-code audit (14 audit rows plus two more lines with the same key-ring claim), and closes the critical and high dependency advisories with range-limited pnpm overrides. Every one was in dev tooling; the production audit had none (`BUILD-LOG.md`). CI on `main` was green at each merge.
 11. **Next verified action:**
+    - **Owner direction 2026-12-23 (D-74).** Finish this repository for a first launch with a few invited stores. The admin and public interface follows Tokophi's patterns, adapted to Bukalaris content.
+    - **Batch of 2026-12-23 (T-157, T-158).** T-157: the SA-14 overview reads its real sources (D-73). T-158: one audit entry opens on its own page and that read is audited. The full `@bukalaris/db` suite, the build and `e2e/t62.spec.ts` at both widths pass (`BUILD-LOG.md`). No independent review was run (R2).
     - **Batch of 2026-12-17 (PR #81), merged as `130c1f1`.**
       - T-142, T-144 (D-70), T-136 (D-69), T-143, T-145 and T-146 (vite 8.3.8 for a new critical advisory that also failed `main`'s audit).
       - Each task has its reviews and fixes.
@@ -94,7 +96,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - A platform-wide suspension and a reinstatement need a case and a reason, and are idempotent. They replace `reviewAffiliate`, which wrote no case or status event.
       - Sign-in support actions run on the affiliate's user.
       - A four-eyes second-factor reset is enforced in the service and in the database (migration 0042).
-    - **Batch of 2026-12-17, fifth (T-151 to T-156).** Verified on the batch branch: the full `@bukalaris/db` suite, the build and the affected e2e specs at both widths, with independent reviews (`BUILD-LOG.md`). T-151: the storefront CSP lets the TikTok pixel's IPv6 beacon (`analytics-ipv6.tiktokw.us`) through. Before, a store with the TikTok pixel on would have had the beacon blocked whenever the pixel called it.
+    - **Batch of 2026-12-17, fifth (T-151 to T-156), merged as `6d6b6c9` (PR #85).** Verified on the batch branch: the full `@bukalaris/db` suite, the build and the affected e2e specs at both widths, with independent reviews (`BUILD-LOG.md`). T-151: the storefront CSP lets the TikTok pixel's IPv6 beacon (`analytics-ipv6.tiktokw.us`) through. Before, a store with the TikTok pixel on would have had the beacon blocked whenever the pixel called it.
     - **T-156 (same batch).** The affiliate verification mail and page no longer show the display name the applicant typed (D-53 open item). The order mails still greet the buyer by the name typed at checkout: a product choice, left open.
     - **T-155 (same batch).** An order redacted before it is paid no longer gets digital access when it is paid (C-G3, D-52 item 8).
     - **T-154 (same batch).** SA-36 shows webhook receipts, verification failures and other refusals of the last 24 hours per provider endpoint, and names the sources nothing reports to it: backup and restore rehearsal (not reported), provider balance (not applicable, D-31).
