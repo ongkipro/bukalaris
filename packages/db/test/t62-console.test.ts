@@ -126,7 +126,7 @@ describe("dashboard (SA-14): honest cards", () => {
     await setStoreStatus(boss, a.storeId, { status: "suspended", reason: "uji penangguhan" });
     const op = await makeOperator(["dashboard.read", "tenants.read"]);
     const d = await consoleDashboard(op);
-    expect(d.stores).toEqual({ state: "ok", data: { total: 2, active: 1, suspended: 1 } });
+    expect(d.stores).toEqual({ state: "ok", data: { total: 2, active: 1, suspended: 1, billing: { trial: 2, active: 0, pastDue: 0, suspended: 0, none: 0 } } });
     expect(d.approvals).toEqual({ state: "hidden" }); // no four-eyes capability
     expect(d.issues).toEqual({ state: "hidden" });
     expect(d.jobs).toEqual({ state: "hidden" });

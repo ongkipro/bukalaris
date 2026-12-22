@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/page-header";
 import { consoleGate } from "@/lib/console-gate";
 import { allowed } from "@/lib/context";
-import { tanggal } from "@/lib/format";
+import { rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { consoleDashboard, issuePageIdentity, type PlatformCapability } from "@bukalaris/db";
 import { cn } from "cn";
 import { CircleAlertIcon } from "lucide-react";
@@ -13,13 +13,10 @@ import { AccessDenied } from "./access-denied";
 export const metadata = { title: { absolute: "Ringkasan — Bukalaris Owner" } };
 
 // Cards of the planned sources. They are listed, with the capability that will gate them, so an operator sees what is not
-// built yet instead of a zero (UX-22 SA-14: "no data yet" is never rendered as 0).
+// built yet instead of a zero (UX-22 SA-14: "no data yet" is never rendered as 0). Both are legacy platform-held money (D-27).
 const PLANNED: { capability: PlatformCapability; title: string; href: string }[] = [
-  { capability: "billing.read", title: "Pendapatan langganan", href: "/admin/billing" },
   { capability: "finance.read", title: "Saldo penjual dan kewajiban", href: "/admin/money" },
   { capability: "payouts.process", title: "Antrean pencairan dan refund", href: "/admin/payouts" },
-  { capability: "cases.read", title: "Kasus terbuka", href: "/admin/cases" },
-  { capability: "tenants.read", title: "Bendera risiko toko", href: "/admin/risk" },
 ];
 
 /** One overview tile: the page it opens, the value (largest), one line saying what it is made of (D-55). `attention` tints it. */
@@ -51,7 +48,10 @@ export default async function AdminDashboardPage() {
   const approvalsWaiting = d.approvals.state === "ok" && d.approvals.data.pending > 0;
   const jobsFailing = d.jobs.state === "ok" && d.jobs.data.dead + d.jobs.data.unknown > 0;
   const issuesOpen = d.issues.state === "ok" && d.issues.data.length > 0;
-  const todo = d.approvals.state !== "hidden" || d.jobs.state !== "hidden" || d.issues.state !== "hidden";
+  const casesOpen = d.cases.state === "ok" && d.cases.data.open > 0;
+  const flagsOpen = d.risk.state === "ok" && d.risk.data.flags > 0;
+  const todo = [d.approvals, d.cases, d.risk, d.jobs, d.issues].some((c) => c.state !== "hidden");
+  const platform = d.stores.state !== "hidden" || d.revenue.state !== "hidden";
   return (
     <section className="grid gap-8">
       <PageHeader title="Ringkasan" description={<>Angka dibaca langsung dari sumbernya, per <time dateTime={d.asOf.toISOString()}>{tanggal(d.asOf)}</time>. Kartu tanpa sumber tertulis &ldquo;Belum tersedia&rdquo;, bukan 0.</>} />
@@ -71,6 +71,43 @@ export default async function AdminDashboardPage() {
                 )}
               </Card>
             )}
+            {d.cases.state !== "hidden" && (
+              <Card title="Kasus terbuka" href="/admin/cases" testId="card-cases" attention={casesOpen}>
+                {d.cases.state === "error" ? (
+                  <Failed text="Sumber kasus tidak dapat dibaca. Ini bukan berarti 0." />
+                ) : (
+                  <>
+                    <Value>{d.cases.data.open}</Value>
+                    <p className="text-sm text-muted-foreground">{d.cases.data.oldest ? <>Tertua dibuka <time dateTime={d.cases.data.oldest.toISOString()}>{tanggal(d.cases.data.oldest)}</time></> : "Tidak ada kasus terbuka."}</p>
+                  </>
+                )}
+              </Card>
+            )}
+            {d.risk.state !== "hidden" && (
+              <Card title="Bendera risiko toko" href="/admin/risk" testId="card-risk" attention={flagsOpen}>
+                {d.risk.state === "error" ? (
+                  <Failed text="Sumber bendera risiko tidak dapat dibaca. Ini bukan berarti 0." />
+                ) : (
+                  <>
+                    <Value>{d.risk.data.flags}</Value>
+                    <p className="text-sm text-muted-foreground tabular-nums">
+                      {d.risk.data.flags === 0 ? "Tidak ada bendera yang perlu ditinjau." : `${d.risk.data.flags} bendera di ${d.risk.data.stores} toko. Bendera yang diakui tidak dihitung.`}
+                    </p>
+                    {d.risk.data.top.length > 0 && (
+                      // Rule names and store counts only: the overview carries no store or seller identity (SA-14).
+                      <ul className="grid gap-1 pt-1 text-sm">
+                        {d.risk.data.top.map((r) => (
+                          <li key={r.key} className="flex items-baseline justify-between gap-3">
+                            <span>{r.rule}</span>
+                            <span className="shrink-0 tabular-nums text-muted-foreground">{r.stores} toko</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )}
+              </Card>
+            )}
             {d.jobs.state !== "hidden" && (
               <Card title="Pekerjaan gagal" href="/admin/ops" testId="card-jobs" attention={jobsFailing}>
                 {d.jobs.state === "error" ? (
@@ -79,6 +116,10 @@ export default async function AdminDashboardPage() {
                   <>
                     <Value>{d.jobs.data.dead + d.jobs.data.unknown}</Value>
                     <p className="text-sm text-muted-foreground tabular-nums">{d.jobs.data.dead} gagal permanen, {d.jobs.data.unknown} hasil belum diketahui</p>
+                    <p className="text-sm text-muted-foreground tabular-nums">
+                      Antrean: {d.jobs.data.pending} menunggu
+                      {d.jobs.data.oldestDueAt ? <>, yang jatuh tempo tertua sejak <time dateTime={d.jobs.data.oldestDueAt.toISOString()}>{tanggal(d.jobs.data.oldestDueAt)}</time></> : null}.
+                    </p>
                   </>
                 )}
               </Card>
@@ -113,22 +154,52 @@ export default async function AdminDashboardPage() {
           </div>
         </section>
       )}
-      {d.stores.state !== "hidden" && (
+      {platform && (
         <section aria-labelledby="platform-heading" className="grid gap-3">
           <h2 id="platform-heading" className="text-base font-semibold">Platform</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <Card title="Toko" href="/admin/stores" testId="card-stores">
-              {d.stores.state === "error" ? (
-                <Failed text="Sumber toko tidak dapat dibaca. Ini bukan berarti 0." />
-              ) : (
-                <>
-                  <Value>{d.stores.data.total}</Value>
-                  <p className="text-sm text-muted-foreground tabular-nums">
-                    {d.stores.data.active} aktif + {d.stores.data.suspended} ditangguhkan = {d.stores.data.total} toko
-                  </p>
-                </>
-              )}
-            </Card>
+            {d.stores.state !== "hidden" && (
+              <Card title="Toko" href="/admin/stores" testId="card-stores">
+                {d.stores.state === "error" ? (
+                  <Failed text="Sumber toko tidak dapat dibaca. Ini bukan berarti 0." />
+                ) : (
+                  <>
+                    <Value>{d.stores.data.total}</Value>
+                    <p className="text-sm text-muted-foreground tabular-nums" data-testid="stores-status">
+                      {d.stores.data.active} aktif + {d.stores.data.suspended} ditangguhkan = {d.stores.data.total} toko
+                    </p>
+                    {/* Billing state is its own slicing of the same stores: an operator suspension is not a billing state (PR-18). */}
+                    <p className="text-sm text-muted-foreground tabular-nums" data-testid="stores-billing">
+                      Langganan: {d.stores.data.billing.trial} masa coba + {d.stores.data.billing.active} aktif + {d.stores.data.billing.pastDue} lewat jatuh tempo + {d.stores.data.billing.suspended} ditangguhkan tagihan
+                      {d.stores.data.billing.none > 0 ? ` + ${d.stores.data.billing.none} tanpa langganan` : ""} = {d.stores.data.total} toko
+                    </p>
+                  </>
+                )}
+              </Card>
+            )}
+            {d.revenue.state !== "hidden" && (
+              <Card title="Pendapatan langganan bulan ini" href="/admin/billing" testId="card-revenue">
+                {d.revenue.state === "error" ? (
+                  <Failed text="Sumber tagihan langganan tidak dapat dibaca. Ini bukan berarti 0." />
+                ) : (
+                  <>
+                    <Value>{rupiah(d.revenue.data.paid.dppIdr)}</Value>
+                    <p className="text-sm text-muted-foreground tabular-nums">
+                      DPP dibayar dari {d.revenue.data.paid.count} tagihan sejak <time dateTime={d.revenue.data.since.toISOString()}>{tanggalSaja(d.revenue.data.since)}</time>.
+                    </p>
+                    <p className="text-sm text-muted-foreground tabular-nums">
+                      Ditagihkan bulan ini: {d.revenue.data.invoiced.count} tagihan, DPP {rupiah(d.revenue.data.invoiced.dppIdr)}.
+                    </p>
+                    {d.revenue.data.ppn && (
+                      <p className="text-sm text-muted-foreground tabular-nums">
+                        PPN terpisah: {rupiah(d.revenue.data.ppn.paidIdr)} dibayar, {rupiah(d.revenue.data.ppn.invoicedIdr)} ditagihkan.
+                      </p>
+                    )}
+                    <p className="text-xs text-muted-foreground">Comp tidak dihitung sebagai pendapatan.</p>
+                  </>
+                )}
+              </Card>
+            )}
           </div>
         </section>
       )}
@@ -146,7 +217,7 @@ export default async function AdminDashboardPage() {
           </ul>
         </section>
       )}
-      {d.stores.state === "hidden" && !todo && planned.length === 0 && (
+      {!platform && !todo && planned.length === 0 && (
         <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">Izin Anda saat ini tidak membuka kartu ringkasan apa pun. Menu di samping hanya menampilkan halaman yang boleh Anda buka.</p>
       )}
     </section>

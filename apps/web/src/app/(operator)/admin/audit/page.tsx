@@ -103,7 +103,12 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
               <TableBody>
                 {page.items.map((r) => (
                   <TableRow key={r.id} data-testid="audit-row">
-                    <TableCell className="whitespace-normal"><time dateTime={r.createdAt.toISOString()}>{tanggal(r.createdAt)}</time></TableCell>
+                    <TableCell className="whitespace-normal">
+                      <Link href={`/admin/audit/${r.id}`} className="underline underline-offset-4">
+                        <time dateTime={r.createdAt.toISOString()}>{tanggal(r.createdAt)}</time>
+                        <span className="sr-only">, entri #{r.id}</span>
+                      </Link>
+                    </TableCell>
                     <TableCell className="font-mono break-all whitespace-normal">{r.actorUserId}</TableCell>
                     <TableCell className="whitespace-normal"><span className="font-mono">{r.action}</span>{r.actorCapability && <span className="block text-xs text-muted-foreground">{r.actorCapability}</span>}</TableCell>
                     <TableCell className="font-mono break-all whitespace-normal">{r.subjectKind ? `${r.subjectKind}:${r.subjectId ?? ""}` : r.storeId ? `toko:${r.storeId}` : "—"}{r.caseId && <span className="block text-xs text-muted-foreground">kasus {r.caseId}</span>}</TableCell>
