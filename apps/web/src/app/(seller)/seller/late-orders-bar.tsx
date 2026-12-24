@@ -34,7 +34,7 @@ export function LateOrdersBar({ late: rendered, hrefs }: { late: LateOrders; hre
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <p className="text-base font-bold">{shownVery} pesanan menunggu lebih dari 3 hari</p>
             <p className="flex flex-wrap items-center gap-x-4">
-              {late > veryLate && <Link href={hrefs.late} className={link}>{shownLate} lebih dari 2 hari</Link>}
+              {late > veryLate && <Link href={hrefs.late} className={link}>{shownLate} pesanan lebih dari 2 hari</Link>}
               <Link href={hrefs.veryLate} className={`${link} font-bold`}>Proses sekarang</Link>
             </p>
           </div>
