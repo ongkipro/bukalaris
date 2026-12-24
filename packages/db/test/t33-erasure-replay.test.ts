@@ -141,7 +141,7 @@ describe("restore replay of erasures (T-33, SEC-23, D-52)", () => {
     expect(own).toEqual(recordAfter);
     const [log] = await audits(s.storeId, "privacy.redact_replay");
     expect(log!.actorUserId).toBe(RESTORE_ACTOR);
-    expect(JSON.parse(log!.reason!)).toMatchObject({ source: "seller", orderIds: [afterDump], copied: 1, recordedAt: recordAfter.createdAt, counts: { orders: 1, signalContexts: 1, signalEvents: 1, grants: 0, reviews: 1 } });
+    expect(JSON.parse(log!.reason!)).toMatchObject({ source: "seller", orderIds: [afterDump], copied: 1, recordedAt: recordAfter.createdAt, counts: { orders: 1, signalContexts: 1, signalEvents: 1, grants: 0, reviews: 1, notes: 0 } });
     expect((await audits(s.storeId, "privacy.redact")).length).toBe(1); // the original redaction's audit row only
     expect(verified).toEqual({ orders: 2, sessions: 0, failures: [] });
 

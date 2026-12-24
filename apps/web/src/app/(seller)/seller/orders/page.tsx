@@ -19,7 +19,7 @@ import { angka, hariLabel, jam, rupiah, tanggal } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderStatusLabel, paymentShortLabel } from "@/lib/status";
 import { allowedActions, BATCH_MAX, buyerChats, can, codRisks, coverImages, listOrders, ORDER_STATUSES, ORDER_LIST_MAX, ORDER_SEARCH_MAX, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, orderTotals, pastedNumbers, SHIPMENT_STATUS_LABEL, type BulkStep, type OrderFulfilment, type OrderStatus, type RiskReason } from "@bukalaris/db";
-import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, FileTextIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, ReceiptIcon, TicketPercentIcon, TruckIcon, UserIcon } from "lucide-react";
+import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, FileTextIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, ReceiptIcon, StickyNoteIcon, TicketPercentIcon, TruckIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { SOURCE_LABEL } from "../analytics/labels";
@@ -195,6 +195,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                               <div className="grid min-w-0 gap-0.5">
                                 <Link href={orderHref(o.id, here)} title={item?.title} className="truncate font-medium underline-offset-4 hover:underline"><span className="font-normal text-muted-foreground tabular-nums">#{o.id}</span> {item?.title}</Link>
                                 <span className="truncate text-xs text-muted-foreground">
+                                  {o.hasNote && <span title="Ada catatan toko" data-testid="order-has-note"><StickyNoteIcon aria-hidden className="mr-1 inline size-3.5 align-text-bottom" /><span className="sr-only">Ada catatan toko · </span></span>}
                                   <span className="xl:hidden">
                                     {o.buyerName}
                                     {o.destination && <span className={resi ? "sm:hidden" : undefined}> · {cityOf(o.destination)}</span>}

@@ -1,23 +1,22 @@
 import { ConsoleSection, KpiStrip } from "@/components/console-section";
 import { CopyButton } from "@/components/copy-button";
+import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { OrderStatusBadge, StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggalSaja } from "@/lib/format";
-import { listReturn } from "@/lib/paging";
 import { paymentShortLabel } from "@/lib/status";
-import { can, CUSTOMER_SEGMENT_INFO, customerNeighbours, getCustomer, waUrl } from "@bukalaris/db";
+import { can, CUSTOMER_SEGMENT_INFO, customerNeighbours, getCustomer, listCustomerNotes, waUrl } from "@bukalaris/db";
 import { MessageCircleIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { noteSaved, StoreNotes } from "../../orders/notes";
 import { parseId } from "../../orders/status";
-import { customerFilterOf, SEGMENT_TONE, telHref } from "../segments";
+import { customerBack, customerFilterOf, customerHref, SEGMENT_TONE, telHref } from "../segments";
 
 export const metadata = { title: "Detail pelanggan — Bukalaris" };
-
-const LIST = "/seller/customers";
 
 /**
  * Customer detail (T-166): addressed strictly by numeric customer id (first eligible order id), never by phone.
@@ -27,12 +26,13 @@ export default async function CustomerDetailPage({ params, searchParams }: PageP
   const { id } = await params;
   const customerId = parseId(id);
   const scope = await sellerScope();
-  const back = listReturn((await searchParams).back, LIST, ["segment", "q", "sort", "dir", "page"]);
-  const [detail, beside] = Number.isSafeInteger(customerId)
-    ? await Promise.all([getCustomer(scope, customerId), customerNeighbours(scope, customerId, customerFilterOf(Object.fromEntries(new URLSearchParams(back.split("?")[1]))))])
-    : [null, null];
+  const sp = await searchParams;
+  const back = customerBack(sp.back);
+  const [detail, beside, notes] = Number.isSafeInteger(customerId)
+    ? await Promise.all([getCustomer(scope, customerId), customerNeighbours(scope, customerId, customerFilterOf(Object.fromEntries(new URLSearchParams(back.split("?")[1])))), listCustomerNotes(scope, customerId)])
+    : [null, null, []];
   if (!detail) notFound();
-  const besideHref = (id: number | null | undefined) => (id ? `${LIST}/${id}${back === LIST ? "" : `?back=${encodeURIComponent(back)}`}` : undefined);
+  const besideHref = (id: number | null | undefined) => (id ? customerHref(id, back) : undefined);
 
   const { customer, orders, areas } = detail;
   const chat = waUrl(customer.phone);
@@ -66,6 +66,8 @@ export default async function CustomerDetailPage({ params, searchParams }: PageP
         }
       />
 
+      <Notice error={sp.error} saved={sp.saved} savedText={Object.entries(noteSaved).find(([k]) => k === sp.saved)?.[1]} />
+
       {customer.segments.includes("risky") && (
         <p className="text-sm text-muted-foreground" data-testid="risk-reason">
           {lost ? (
@@ -96,6 +98,7 @@ export default async function CustomerDetailPage({ params, searchParams }: PageP
             {customer.email && <p className="[overflow-wrap:anywhere]">{customer.email}</p>}
             {areas.length <= 1 && customer.area && <p className="text-muted-foreground" data-testid="customer-area">{customer.area}</p>}
           </ConsoleSection>
+          <StoreNotes about="customer" id={customer.id} notes={notes} canAdd={can(scope, "orders.fulfill")} />
           {areas.length > 1 && (
             <ConsoleSection id="area" title="Area pengiriman" data-testid="customer-areas">
               <ul className="grid gap-2 text-sm">{areas.map((area) => <li key={area} className="break-words">{area}</li>)}</ul>

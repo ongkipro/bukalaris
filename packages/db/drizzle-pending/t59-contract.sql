@@ -84,6 +84,7 @@ GRANT SELECT ON "order_bank_transfer" TO bukalaris_platform;--> statement-breakp
 GRANT SELECT, INSERT ON "order_financials" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "order_line" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "order_line_financials" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, DELETE ON "order_note" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "order_notification" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "order_redaction" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "order_seller_refund" TO bukalaris_platform;--> statement-breakpoint
@@ -105,6 +106,8 @@ GRANT SELECT, UPDATE ON "payout" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "payout_control" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "payout_destination" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "platform_job_kind" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, INSERT ON "platform_notice" TO bukalaris_platform;--> statement-breakpoint
+GRANT UPDATE ("ended_at", "ended_by") ON "platform_notice" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "platform_operator" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "product" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "product_access_item" TO bukalaris_platform;--> statement-breakpoint

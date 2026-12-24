@@ -21,7 +21,7 @@ import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
 import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PhoneIcon, PlusIcon, PrinterIcon, RepeatIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -30,6 +30,7 @@ import { orderAction } from "../actions";
 import { Age } from "../age";
 import { LABEL_SIZES } from "../jobs";
 import { openedFrom, orderHref } from "../narrowing";
+import { noteSaved, StoreNotes } from "../notes";
 import { PickupChoice } from "../pickup-choice";
 import { CANCEL_REASONS, REJECT_REASONS } from "../reasons";
 import { parseId, shipmentTone } from "../status";
@@ -56,6 +57,7 @@ const savedText: Record<string, string> = {
   proof_rejected: "Bukti ditolak. Pembeli melihat alasannya dan bisa mengirim bukti baru.",
   grant_extended: "Masa berlaku akses digital diperbarui.",
   grant_revoked: "Akses digital dicabut. Tautannya tidak lagi tampil ke pembeli.",
+  ...noteSaved,
 };
 /** C50: "accepted" is the mail server's word, never the buyer's inbox. */
 const MAIL_STATUS = { pending: "Menunggu dikirim", accepted: "Diterima server email", failed: "Gagal dikirim", expired: "Kedaluwarsa sebelum terkirim" } as const;
@@ -118,7 +120,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   // T-113: a bank-transfer order: the frozen destinations, the buyer's proofs (finance role only) and the confirmation of decision 38.
   const bank = o.paymentMethod === "bank_transfer" ? await sellerBankTransferOrder(scope, o.id) : null;
   const digitalGrants = o.hasDigital ? await sellerOrderDigitalGrants(scope, o.id) : [];
-  const [mails, chat, customerId] = await Promise.all([orderMails(scope, o.id), buyerChats(scope, [o.id]).then((m) => m.get(o.id)), customerIdOfOrder(scope, o.id)]);
+  const [mails, notes, chat, customerId] = await Promise.all([orderMails(scope, o.id), listOrderNotes(scope, o.id), buyerChats(scope, [o.id]).then((m) => m.get(o.id)), customerIdOfOrder(scope, o.id)]);
   const finance = can(scope, "finance.confirm_payment");
   const income = can(scope, "finance.read") ? await orderIncome(scope, o.id) : null;
   // What the buyer paid and the store passes on: shipping, and a fee the buyer bears. With it the rows lead from the bill to the net.
@@ -485,6 +487,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           ))}
         </ul>
       </ConsoleSection>
+      <StoreNotes about="order" id={o.id} notes={notes} canAdd={fulfil && !o.redacted} />
       </div>
 
       <div className="grid min-w-0 gap-4 sm:grid-cols-2 sm:gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:grid-cols-1">

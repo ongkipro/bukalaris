@@ -10,6 +10,7 @@ import {
   checkoutSession,
   order,
   orderLine,
+  orderNote,
   orderNotification,
   orderRedaction,
   orderSignalContext,
@@ -85,6 +86,7 @@ export const BUYER_DATA_INVENTORY: readonly { table: string; column: string; han
   { table: "product_review", column: "buyer_name", handling: "redact" },
   { table: "product_review", column: "body", handling: "redact" },
   { table: "product_review", column: "reply", handling: "redact" },
+  { table: "order_note", column: "body", handling: "delete" }, // T-191: what the store wrote about the order or its buyer
   { table: "order_notification", column: "to_email", handling: "redact" },
   { table: "mail_outbox", column: "to_email", handling: "redact" },
   { table: "mail_outbox", column: "text_body", handling: "redact" },
@@ -168,7 +170,7 @@ export async function findBuyerOrders(scope: SellerScope, rawKey: unknown) {
 /**
  * Everything this store holds about one buyer, as one JSON document: orders (contact,
  * shipping, payment, amounts), lines, status history, attribution context, signal events'
- * user blocks, notification records, the shipment (status, resi, provider status and tracking lines, T-47), product reviews with their answers (T-170), the mails the dev outbox
+ * user blocks, notification records, the shipment (status, resi, provider status and tracking lines, T-47), product reviews with their answers (T-170), the store's notes (T-191), the mails the dev outbox
  * sent to the buyer and the checkout sessions (what the buyer typed before ordering, T-45). Only the caller's store (RLS); the lookup is audited (`privacy.export`) with a hashed key.
  */
 export async function exportBuyerData(scope: SellerScope, rawKey: unknown) {
@@ -181,7 +183,7 @@ export async function exportBuyerData(scope: SellerScope, rawKey: unknown) {
       .where(and(eq(order.storeId, scope.storeId), matchesKey(key)))
       .orderBy(asc(order.id));
     const ids = rows.map((o) => o.id);
-    const [lines, history, contexts, events, notifications, redactions, shipments, reviews] = ids.length
+    const [lines, history, contexts, events, notifications, redactions, shipments, reviews, notes] = ids.length
       ? await Promise.all([
           tx.select().from(orderLine).where(and(eq(orderLine.storeId, scope.storeId), inArray(orderLine.orderId, ids))).orderBy(asc(orderLine.orderId), asc(orderLine.variantId)),
           tx
@@ -221,8 +223,10 @@ export async function exportBuyerData(scope: SellerScope, rawKey: unknown) {
             .from(shipment)
             .where(and(eq(shipment.storeId, scope.storeId), inArray(shipment.orderId, ids))),
           tx.select().from(productReview).where(and(eq(productReview.storeId, scope.storeId), inArray(productReview.orderId, ids))).orderBy(asc(productReview.id)),
+          // T-191: which colleague wrote a note is not the buyer's data.
+          tx.select({ orderId: orderNote.orderId, subject: orderNote.subject, body: orderNote.body, createdAt: orderNote.createdAt }).from(orderNote).where(and(eq(orderNote.storeId, scope.storeId), inArray(orderNote.orderId, ids))).orderBy(asc(orderNote.id)),
         ])
-      : [[], [], [], [], [], [], [], []];
+      : [[], [], [], [], [], [], [], [], []];
     // Only order-linked buyer copies can leave the definer; credential mail is never selectable by app.
     const mails = await tx.execute<{ orderId: number; toEmail: string; subject: string; textBody: string; createdAt: Date }>(
       sql`select order_id::int as "orderId", to_email as "toEmail", subject, text_body as "textBody", created_at as "createdAt" from public.mail_privacy_export(${`{${ids.join(",")}}`}::bigint[])`,
@@ -263,6 +267,7 @@ export async function exportBuyerData(scope: SellerScope, rawKey: unknown) {
         mails: mails.filter((m) => m.orderId === o.id).map(({ orderId: _o, ...m }) => m),
         shipment: shipments.filter((s) => s.orderId === o.id).map(({ orderId: _o, ...s }) => s)[0] ?? null,
         reviews: reviews.filter((r) => r.orderId === o.id).map(({ orderId: _o, storeId: _s, ...r }) => r),
+        notes: notes.filter((n) => n.orderId === o.id).map(({ orderId: _o, ...n }) => n),
       })),
       checkoutSessions: sessions,
     };
@@ -272,8 +277,8 @@ export type BuyerExport = Awaited<ReturnType<typeof exportBuyerData>>;
 
 // ── Redaction ──────────────────────────────────────────────────────────────────────────
 
-export type RedactionCounts = { orders: number; signalContexts: number; signalEvents: number; notifications: number; mails: number; shipments: number; checkoutSessions: number; grants: number; reviews: number };
-const zero = (): RedactionCounts => ({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0, reviews: 0 });
+export type RedactionCounts = { orders: number; signalContexts: number; signalEvents: number; notifications: number; mails: number; shipments: number; checkoutSessions: number; grants: number; reviews: number; notes: number };
+const zero = (): RedactionCounts => ({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0, reviews: 0, notes: 0 });
 const addCounts = (into: RedactionCounts, c: RedactionCounts) => {
   for (const k of Object.keys(into) as (keyof RedactionCounts)[]) into[k] += c[k];
 };
@@ -410,6 +415,9 @@ async function scrubOrders(tx: Executor, storeId: number, ids: number[], meta: P
       .where(and(eq(productReview.storeId, storeId), inArray(productReview.orderId, ids), or(isNotNull(productReview.buyerName), ne(productReview.body, ""), isNotNull(productReview.reply))))
       .returning({ id: productReview.id })
   ).length;
+
+  // T-191: the store's notes, about the order and about its buyer; a new one is refused once the order is recorded as erased (`notes.ts`).
+  counts.notes = (await tx.delete(orderNote).where(and(eq(orderNote.storeId, storeId), inArray(orderNote.orderId, ids))).returning({ id: orderNote.id })).length;
 
   // Owner-side function binds order ids to app_store_id() and strips every buyer and seller copy.
   const [mailCounts] = await tx.execute<{ n: number }>(sql`select public.mail_privacy_redact(${`{${ids.join(",")}}`}::bigint[])::int as n`);
@@ -880,7 +888,7 @@ export type ReplayFailure =
 
 /**
  * Check a replay (SEC-23): every planned order must be recorded here and the redaction's own overwrite run once more on it must change nothing
- * (contact, shipment, grants, click context, signal user block, mails, notifications, reviews, its cart's session); every planned session must hold no
+ * (contact, shipment, grants, click context, signal user block, mails, notifications, reviews, notes, its cart's session); every planned session must hold no
  * data. One store-context transaction per store, always rolled back, so the check covers exactly what the overwrite writes and cannot drift from it.
  */
 export async function verifyReplay(exec: Executor, plan: ReplayPlan): Promise<{ orders: number; sessions: number; failures: ReplayFailure[] }> {

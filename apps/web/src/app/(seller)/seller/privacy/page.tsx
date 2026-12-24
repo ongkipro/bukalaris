@@ -162,7 +162,7 @@ export default async function SellerPrivacyPage({ searchParams }: PageProps<"/se
                 title="Hapus data kontak pesanan terpilih"
                 danger
                 data-testid="privacy-redact"
-                description="Nama, nomor HP, alamat, email, konteks iklan, dan isi email pesanan dihapus permanen. Nominal, item, status, dan resi tetap ada."
+                description="Nama, nomor HP, alamat, email, konteks iklan, isi email pesanan, dan catatan toko dihapus permanen. Nominal, item, status, dan resi tetap ada."
               >
                 <p role="note" className="text-sm" data-testid="privacy-provider-notice">
                   Salinan di {providerCopyAccounts} tidak ikut terhapus. Salinan itu tanggung jawabmu.

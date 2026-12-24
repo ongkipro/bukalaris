@@ -72,6 +72,9 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   cart_line: tenant("SELECT,INSERT,UPDATE,DELETE", ""),
   order: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
   order_line: tenant("SELECT,INSERT", "SELECT"),
+  order_note: tenant("SELECT,INSERT,DELETE", "SELECT,DELETE"), // T-191: buyer data; the retention job deletes it with the order
+  variant_cost: tenant("SELECT,INSERT,UPDATE,DELETE", ""), // T-191: owner only, by capability in the service
+  order_line_cost: tenant("SELECT", ""), // T-191: written only by the trigger order_line_cost_copy
   order_status_history: tenant("SELECT,INSERT", "SELECT,INSERT"),
   stock_adjustment: tenant("SELECT,INSERT", ""),
   storefront_channel: tenant("SELECT,INSERT,UPDATE", ""),
@@ -313,6 +316,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   payment_fee_rate: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT" },
   payment_production_switch: { class: "shared-read", app: "SELECT", platform: "SELECT,UPDATE" },
   // T-116: versioned seller terms and their adviser reviews (append-only; every store reads, only the Owner console writes).
+  platform_notice: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT", platformColumns: columnGrants({ UPDATE: ["ended_at", "ended_by"] }) }, // T-191: a published notice is ended, never rewritten
   seller_terms_version: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT" },
   seller_terms_review: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT" },
 };
@@ -400,6 +404,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "store_terms_acceptance_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   // T-111: product kind immutability after sale and variant weight/stock-tracking rules per product kind.
   "product_kind_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "order_line_cost_copy()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-191: copies the unit cost at sale
   "variant_kind_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   // T-112: digital access item kind/cap guard and digital grant paid-only/no-delete guard (its affiliate hold/void trigger was dropped by T-108, D-38 A).
   "product_access_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },

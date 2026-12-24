@@ -1,3 +1,4 @@
+import { listReturn } from "@/lib/paging";
 import type { Tone } from "@/lib/status";
 import { CUSTOMER_SEGMENTS, CUSTOMER_SORTS, type CustomerSegment } from "@bukalaris/db";
 
@@ -18,3 +19,8 @@ export const customerFilterOf = (sp: Record<string, unknown>) => ({
   dir: sp.dir === "asc" ? ("asc" as const) : undefined,
   q: typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "",
 });
+
+const LIST = "/seller/customers";
+/** The list a customer was opened from (`?back=`), and the address of a customer that keeps it. */
+export const customerBack = (back: unknown) => listReturn(back, LIST, ["segment", "q", "sort", "dir", "page"]);
+export const customerHref = (id: number, back: string) => `${LIST}/${id}${back === LIST ? "" : `?back=${encodeURIComponent(back)}`}`;
