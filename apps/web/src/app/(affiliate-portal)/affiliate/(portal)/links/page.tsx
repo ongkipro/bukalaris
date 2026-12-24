@@ -260,6 +260,7 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {c.status === "active" && <CopyButton value={c.code} label="kode afiliasi" />}
+                  {c.status === "active" && <ShareSheet title="Kode afiliasi" text={`Isi kode afiliasi ${c.code} saat checkout.`} label={`kode ${c.code}`} />}
                   {c.status === "active" && (
                     <form action={revokeCodeAction}>
                       <CsrfField />

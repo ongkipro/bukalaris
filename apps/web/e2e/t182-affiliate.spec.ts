@@ -112,7 +112,7 @@ test("an affiliate names a product link, sees its clicks, and reads why the stor
   expect(mails[0]!.text_body).not.toContain("Kanal promosi belum cocok");
 
   await signIn(page, a.email);
-  await page.getByTestId(`own-membership-${a.storeId}`).getByRole("link").click();
+  await page.getByTestId(`own-membership-${a.storeId}`).getByRole("link", { name: "Toko Ayu", exact: true }).click();
   const panel = page.getByTestId("membership-panel");
   await expect(panel.getByTestId("membership-reason")).toHaveText("Kanal promosi belum cocok");
   await expect(panel).toContainText("10%");

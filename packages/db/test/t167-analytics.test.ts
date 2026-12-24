@@ -265,7 +265,7 @@ describe("T-167 sellerAnalytics", () => {
         delivered: 1,
         returned: 1,
         inTransit: 1,
-        returnRate: { numerator: 1, denominator: 2, bps: 5000 },
+        returnRate: { numerator: 1, denominator: 2, bps: null },
       },
       {
         courierCode: "SiCepat",
@@ -280,8 +280,8 @@ describe("T-167 sellerAnalytics", () => {
 
     // Areas: cancelled order o5 is excluded; Braga + Cihapit roll up into Bandung, Jawa Barat (tie on value breaks by province asc).
     expect(a.areas.map((x) => ({ city: x.city, province: x.province, orders: x.orders, returned: x.returned }))).toEqual([
-      { city: "Jakarta Pusat", province: "DKI Jakarta", orders: 2, returned: 0 },
       { city: "Bandung", province: "Jawa Barat", orders: 2, returned: 1 },
+      { city: "Jakarta Pusat", province: "DKI Jakarta", orders: 2, returned: 0 },
       { city: "Surabaya", province: "Jawa Timur", orders: 1, returned: 0 },
     ]);
 

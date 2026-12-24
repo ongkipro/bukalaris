@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor, Tx } from "../client.ts";
 import { pgCode } from "../ops/capabilities.ts";
@@ -207,6 +207,12 @@ export async function listOpenAffiliateStores(exec: Executor, slug?: string): Pr
     )
     .orderBy(asc(store.name), asc(store.id));
   return rows;
+}
+
+/** What these stores show every visitor of their storefront: the address and the WhatsApp number, when they published one. A store that is not active has no storefront and is left out. */
+export async function publicStoreContacts(exec: Executor, storeIds: readonly number[]): Promise<{ storeId: number; slug: string; whatsapp: string | null }[]> {
+  if (storeIds.length === 0) return [];
+  return exec.select({ storeId: store.id, slug: store.slug, whatsapp: store.whatsapp }).from(store).where(and(eq(store.status, "active"), inArray(store.id, z.array(ident).parse(storeIds))));
 }
 
 /** What the page behind a seller's recruiting link shows (AF-13). */

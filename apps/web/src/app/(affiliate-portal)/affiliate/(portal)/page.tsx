@@ -35,9 +35,10 @@ import { SELLER_PAYS_DISCLOSURE,
   portalOutcomeLabel,
   responseOutcomeTone } from "@/lib/affiliate";
 import { CsrfField } from "@/lib/auth-csrf-form";
-import { affiliateSession, listPublicAffiliateStores, listPublicStoreProducts, toAffiliateLogin } from "@/lib/context";
+import { affiliateSession, listPublicAffiliateStores, listPublicStoreContacts, listPublicStoreProducts, toAffiliateLogin } from "@/lib/context";
 import { angka, bulanTahun, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { affiliateProgrammeLimits, currentAffiliateTerms, db, listOwnMemberships, ownAffiliateOverview, ownBankDetails, ownCommissionDays, ownCommissionLedger, sumCommissions, type StatementPayment, type CommissionStatus } from "@bukalaris/db";
+import { storeLinks } from "@bukalaris/db/host";
 import { FlagIcon, LandmarkIcon, LinkIcon, PlusIcon, StoreIcon, TicketIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -58,6 +59,14 @@ const SAVED_LABEL: Record<string, string> = {
   payment_confirmed: "Penerimaan pembayaran dikonfirmasi.",
   payment_disputed: "Sengketa tercatat dan bisa dilihat penjual.",
 };
+
+/** The store's own public addresses: its storefront and, when it published a number, WhatsApp. */
+const StoreAddresses = ({ of: s, name }: { of: { slug: string; whatsapp: string | null }; name: string }) => (
+  <span className="flex flex-wrap gap-x-4 text-xs font-normal">
+    <a href={storeLinks(s.slug).storefront} target="_blank" rel="noopener noreferrer" aria-label={`Buka toko ${name}`} className={inlineLinkClass}>Buka toko</a>
+    {s.whatsapp && <a href={`https://wa.me/${s.whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${name}`} className={inlineLinkClass}>WhatsApp</a>}
+  </span>
+);
 
 /** One transfer a seller recorded, or its reversal; the two answers stand under it while it waits for one. */
 const Payment = ({ p, store }: { p: StatementPayment; store: string }) => (
@@ -176,6 +185,7 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
   const history = at("riwayat", answered, "aff-history");
   const corrections = at("koreksi", statement.corrections, "aff-corrections-heading");
   const stores = at("anggota", rows, "aff-stores-heading");
+  const contacts = new Map((await listPublicStoreContacts([...new Set([...stores.rows.map((x) => x.storeId), ...memberships.filter((m) => sp.panel === `toko-${m.membershipId}`).map((m) => m.storeId)])])).map((c) => [c.storeId, c]));
   const panelHref = (panel: string) => `/affiliate?${new URLSearchParams({ ...(stores.page > 1 && { anggota: String(stores.page) }), panel })}`;
   const storeOf = (id: number) => storeNames.get(id) ?? `Toko #${id}`;
 
@@ -339,10 +349,10 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
             </TableHeader>
             <TableBody>
               {stores.rows.map((x) => {
-                const m = x.membership, href = m && panelHref(`toko-${m.membershipId}`);
+                const contact = contacts.get(x.storeId), m = x.membership, href = m && panelHref(`toko-${m.membershipId}`);
                 return (
                   <TableRow key={x.storeId} data-testid={`own-membership-${x.storeId}`} current={!!m && m === shown} {...(href && { href })}>
-                    <TableCell place="name" className="font-medium">{href ? <Link href={href} scroll={false} className="underline-offset-4 hover:underline">{x.name}</Link> : x.name}</TableCell>
+                    <TableCell place="name" className="font-medium">{href ? <Link href={href} scroll={false} className="underline-offset-4 hover:underline">{x.name}</Link> : x.name}{contact && <StoreAddresses of={contact} name={x.name} />}</TableCell>
                     <TableCell place="state" className="whitespace-normal">
                       <span className="flex flex-wrap gap-1.5">
                         {m && <StatusBadge label={membershipStatusLabel[m.status] ?? m.status} tone={membershipStatusTone[m.status] ?? "outline"} />}
@@ -428,7 +438,7 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
             <Facts
               items={[
                 ["Status", <StatusBadge key="s" label={membershipStatusLabel[shown.status] ?? shown.status} tone={membershipStatusTone[shown.status] ?? "outline"} />],
-                ["Alamat toko", <span key="u" className="font-mono text-xs">{shown.storeSlug}</span>],
+                ["Alamat toko", <span key="u" className="grid gap-1"><span className="font-mono text-xs">{shown.storeSlug}</span>{contacts.has(shown.storeId) && <StoreAddresses of={contacts.get(shown.storeId)!} name={shown.storeName} />}</span>],
                 ["Diajukan", `${tanggal(shown.createdAt)}${shown.reviewedAt ? ` · ditinjau ${tanggal(shown.reviewedAt)}` : ""}`],
                 shown.reason ? ["Alasan dari toko", <span key="r" className="whitespace-pre-line" data-testid="membership-reason">{shown.reason}</span>] : null,
                 ["Komisi standar", shownRules.store ? (shownRules.store.defaultRateBps === null ? "Tidak ada" : rateLabel(shownRules.store.defaultRateBps)) : "Program toko sedang tutup"],

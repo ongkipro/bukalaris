@@ -168,8 +168,18 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await page.getByLabel("Email").fill(affEmail);
   await page.getByLabel("Nomor HP / WhatsApp").fill(affPhone);
   await page.getByLabel("Kata sandi", { exact: true }).fill(affPassword);
-  await page.getByLabel("Konfirmasi kata sandi").fill(affPassword);
+  await page.getByLabel("Konfirmasi kata sandi").fill(`${affPassword}x`);
   await page.getByRole("checkbox", { name: /komisi afiliasi dibayarkan langsung oleh penjual/ }).check();
+  await page.getByRole("button", { name: "Daftar akun afiliasi" }).click();
+  // Refused: the reason stands under its field and everything but the password is still there (T-190).
+  await expect(page.getByLabel("Konfirmasi kata sandi")).toHaveAccessibleDescription("Konfirmasi kata sandi tidak sama.");
+  await expect(page.getByLabel("Nama tampilan")).toHaveValue(affName);
+  await expect(page.getByLabel("Email")).toHaveValue(affEmail);
+  await expect(page.getByLabel("Nomor HP / WhatsApp")).toHaveValue(affPhone);
+  await expect(page.getByRole("checkbox", { name: /komisi afiliasi dibayarkan langsung oleh penjual/ })).toBeChecked();
+  await expect(page.getByLabel("Kata sandi", { exact: true })).toHaveValue("");
+  await page.getByLabel("Kata sandi", { exact: true }).fill(affPassword);
+  await page.getByLabel("Konfirmasi kata sandi").fill(affPassword);
   await page.getByRole("button", { name: "Daftar akun afiliasi" }).click();
   await expect(page.getByTestId("signup-queued")).toBeVisible();
 
