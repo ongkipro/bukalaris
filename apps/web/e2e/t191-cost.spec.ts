@@ -21,9 +21,8 @@ test("the owner fills in what a variant costs in the product's one form, sees th
   await cost.fill("110000");
   await expect(margin).toHaveText(/^Margin −Rp\s10\.000 · −10%$/);
 
-  // Taking it back empties the field and its margin.
+  // Taking it back (the question is answered by the helper) empties the field and its margin.
   await page.getByTestId("save-bar").getByRole("button", { name: "Batalkan" }).click();
-  await page.getByRole("button", { name: "Buang", exact: true }).click();
   await expect(cost).toHaveValue("");
   await expect(margin).toBeEmpty();
 

@@ -42,7 +42,8 @@ export function AffiliateLoginForm({ next }: { next: string }) {
     }
     if (res.ok) return window.location.assign(next);
     setPending(false);
-    if (step !== "password" && res.status === 401 && res.code === "INVALID_TWO_FACTOR_COOKIE") {
+    // The browser drops the cookie of the second step when it runs out, and without it the form protection answers 403 before the code is read.
+    if (step !== "password" && (res.status === 403 || (res.status === 401 && res.code === "INVALID_TWO_FACTOR_COOKIE"))) {
       setStep("password");
       return setError(EXPIRED);
     }

@@ -60,7 +60,6 @@ test("staff leaves a note on an order and on its customer, sees both on the orde
 
   await page.goto(`/seller/orders/${id}`);
   await notes.getByRole("listitem").filter({ hasText: "Bungkus kado" }).getByRole("button", { name: /^Hapus/ }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Hapus catatan" }).click();
   await expect(notes.getByRole("listitem")).toHaveCount(1);
   await expect(notes).not.toContainText("Bungkus kado");
 
