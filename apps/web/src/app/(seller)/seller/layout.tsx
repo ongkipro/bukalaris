@@ -41,7 +41,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
       navLabel="Seller"
       groups={scope ? await sellerNav(scope) : []}
       live={scope ? { from: "/seller/waiting", title: "/seller/orders", store: scope.storeId } : undefined}
-      search={scope ? { placeholder: "Cari halaman, pesanan, pelanggan, produk", href: "/seller/search", tip: "Coba nomor pesanan, nama atau nomor HP pembeli, atau nama produk.", actions: sellerActions(scope), settings: sellerSettings(scope), hint: "Di daftar pesanan: ↑ ↓ pindah, Enter buka, X centang, Esc lepas" } : undefined}
+      search={scope ? { placeholder: "Cari halaman, pesanan, pelanggan, produk", href: "/seller/search", tip: "Coba nomor pesanan, nama atau nomor HP pembeli, atau nama produk.", actions: sellerActions(scope), settings: sellerSettings(scope), hint: "Di daftar: ↑ ↓ pindah, Enter buka, X centang, Esc lepas" } : undefined}
       context={
         ctx.ok && (
           <>

@@ -35,7 +35,7 @@ export async function Shipping({ scope, shown, now }: PartProps) {
             { label: FACT.toShip, value: time(parcels.toShipMedianMin), note: was(past.toShipMedianMin) },
             { label: FACT.toArrive, value: time(parcels.toArriveMedianMin), note: was(past.toArriveMedianMin) },
             { label: "Paket dikirim", value: angka(parcels.shipped) },
-            { label: FACT.late, value: angka(parcels.late), note: "sekarang, lewat 2 hari", ...(parcels.late > 0 && { href: "/seller/orders/ship" }) },
+            { label: FACT.late, value: angka(parcels.late), note: "sekarang, lewat 2 hari", ...(parcels.late > 0 && { href: "/seller/orders/ship?state=all" }) },
           ]}
         />
       </ConsoleSection>

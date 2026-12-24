@@ -67,7 +67,7 @@ export function useListSelection() {
   useEffect(() => { latest.current = sync; });
   useEffect(() => {
     const seen = new MutationObserver(() => latest.current());
-    seen.observe(ref.current!, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-step", "data-no-parcel"] });
+    seen.observe(ref.current!, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-step"] });
     return () => seen.disconnect();
   }, []);
 

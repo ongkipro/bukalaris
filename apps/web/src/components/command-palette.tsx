@@ -6,7 +6,7 @@ import { MotionIcon } from "@/components/motion-icon";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
 import { cn } from "cn";
-import { CornerDownLeftIcon, HistoryIcon, PackageIcon, SearchIcon, Settings2Icon, ShoppingBagIcon, StoreIcon, UsersIcon, XIcon } from "lucide-react";
+import { CornerDownLeftIcon, FlagIcon, FolderOpenIcon, HistoryIcon, PackageIcon, ReceiptTextIcon, SearchIcon, Settings2Icon, ShoppingBagIcon, StoreIcon, UsersIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -17,17 +17,17 @@ export type PaletteAction = { href: string; label: string; icon?: ReactNode; cre
 /** One setting, found by its name, its page (`note`) or other words for it. */
 export type PaletteSetting = { href: string; label: string; note: string; words?: string | undefined };
 /** One found record, from the page's own search route: never more than a list page already shows. */
-export type PaletteHit = { kind: "order" | "customer" | "product" | "store"; href: string; label: string; note?: string; amount?: string };
+export type PaletteHit = { kind: "order" | "customer" | "product" | "case" | "invoice" | "issue" | "store"; href: string; label: string; note?: string; amount?: string };
 type Entry = { value: string; href: string; label: string; note?: string; amount?: string; icon?: ReactNode };
 type EntryGroup = { value: string; items: Entry[] };
 
-const HIT: Record<PaletteHit["kind"], { title: string; icon: ReactNode }> = { order: { title: "Pesanan", icon: <ShoppingBagIcon /> }, customer: { title: "Pelanggan", icon: <UsersIcon /> }, product: { title: "Produk", icon: <PackageIcon /> }, store: { title: "Toko", icon: <StoreIcon /> } };
+const HIT: Record<PaletteHit["kind"], { title: string; icon: ReactNode }> = { order: { title: "Pesanan", icon: <ShoppingBagIcon /> }, customer: { title: "Pelanggan", icon: <UsersIcon /> }, product: { title: "Produk", icon: <PackageIcon /> }, case: { title: "Kasus", icon: <FolderOpenIcon /> }, invoice: { title: "Tagihan", icon: <ReceiptTextIcon /> }, issue: { title: "Laporan masalah", icon: <FlagIcon /> }, store: { title: "Toko", icon: <StoreIcon /> } };
 const MIN_QUERY = 2;
 
 /** Records by address; the number is all that is kept of them. */
 const RECORD: readonly (readonly [address: RegExp, kind: string])[] = [
   [/^\/seller\/orders\/(\d+)$/, "Pesanan"], [/^\/seller\/products\/(\d+)$/, "Produk"], [/^\/seller\/customers\/(\d+)$/, "Pelanggan"], [/^\/seller\/collections\/(\d+)$/, "Koleksi"], [/^\/seller\/affiliates\/(\d+)$/, "Afiliator"],
-  [/^\/admin\/stores\/(\d+)$/, "Toko"], [/^\/admin\/cases\/(\d+)$/, "Kasus"], [/^\/admin\/affiliates\/(\d+)$/, "Akun afiliator"], [/^\/admin\/issues\/(\d+)$/, "Laporan masalah"], [/^\/(?:admin|seller)\/billing\/invoices\/(\d+)$/, "Tagihan"],
+  [/^\/admin\/stores\/(\d+)$/, "Toko"], [/^\/admin\/cases\/(\d+)$/, "Kasus"], [/^\/admin\/affiliates\/(\d+)$/, "Akun afiliator"], [/^\/admin\/issues\/(\d+)$/, "Laporan masalah"],
 ];
 type Recent = { kind: string; number: string; href: string };
 const RECENT = "bl-recent-";

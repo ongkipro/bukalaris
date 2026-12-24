@@ -194,41 +194,6 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
         ].filter((i) => !!i)}
       />
 
-      {byMethod.length > 0 && (
-        <ConsoleSection
-          id="metode"
-          title="Per metode bayar"
-          action={method && <Link href={href({ method: undefined, cursor: undefined })} scroll={false} className={buttonVariants({ variant: "ghost", size: "sm" })}>Semua metode</Link>}
-        >
-          <Table cards data-testid="income-methods">
-            <caption className="sr-only">Penghasilan per metode bayar. Pilih metode untuk menyaring pesanan.</caption>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Metode</TableHead>
-                <TableHead numeric>Pesanan</TableHead>
-                <TableHead numeric>Dibayar pembeli</TableHead>
-                <TableHead numeric>Bersih toko</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {byMethod.map((m) => {
-                const to = href({ method: m.method === method ? undefined : m.method, cursor: undefined });
-                return (
-                  <TableRow key={m.method} href={to} className={m.method === method ? "bg-accent/60" : undefined}>
-                    <TableCell place="name">
-                      <Link href={to} scroll={false} aria-current={m.method === method ? "true" : undefined} className="font-medium underline-offset-4 hover:underline aria-[current=true]:font-semibold">{METHOD_SHORT[m.method]}</Link>
-                    </TableCell>
-                    <TableCell place="state" numeric className="max-sm:text-left">{angka(m.orders)}<span className="sm:hidden"> pesanan</span></TableCell>
-                    <TableCell numeric>{rupiah(m.collectedIdr)}</TableCell>
-                    <TableCell place="amount" numeric>{rupiah(m.netIdr)}<span className="block text-xs text-muted-foreground sm:hidden">dari {rupiah(m.collectedIdr)} dibayar</span></TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </ConsoleSection>
-      )}
-
       {rows.length === 0 ? (
         narrowed ? (
           <EmptyState
@@ -257,17 +222,6 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
           />
         )
       ) : (
-        <div className="grid gap-6">
-          <ConsoleSection id="rincian" title="Dari nilai barang ke bersih toko" data-testid="income-lines">
-            <div className="max-w-xl">
-              <MoneyRows
-                rows={[
-                  ...incomeLines(totals).map((l) => ({ key: l.key, label: LINE_LABEL[l.key], value: signed(l.idr), testId: `income-line-${l.key}` })),
-                  { key: "net", label: <strong className="font-semibold">Bersih toko</strong>, value: <strong className="font-semibold">{signed(totals.netIdr)}</strong>, testId: "income-line-net" },
-                ]}
-              />
-            </div>
-          </ConsoleSection>
           <Table cards stickyHeader>
             <caption className="sr-only">Penghasilan per pesanan</caption>
             <TableHeader>
@@ -355,10 +309,59 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
               </TableRow>
             </TableFooter>
           </Table>
-        </div>
       )}
 
       <OlderPager newest={paged ? href({ cursor: undefined }) : undefined} older={nextCursor ? href({ cursor: nextCursor }) : undefined} noun="pesanan" {...(sort && { labels: ["Kembali ke terlama", "Pesanan lebih baru"] as const })} />
+
+      {/* The orders come first: these two explain the totals, they are not what the page is opened for. */}
+      {(byMethod.length > 0 || rows.length > 0) && (
+        <div className="grid items-start gap-6 xl:grid-cols-2">
+          {byMethod.length > 0 && (
+            <ConsoleSection
+              id="metode"
+              title="Per metode bayar"
+              action={method && <Link href={href({ method: undefined, cursor: undefined })} scroll={false} className={buttonVariants({ variant: "ghost", size: "sm" })}>Semua metode</Link>}
+            >
+              <Table cards data-testid="income-methods">
+                <caption className="sr-only">Penghasilan per metode bayar. Pilih metode untuk menyaring pesanan.</caption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Metode</TableHead>
+                    <TableHead numeric>Pesanan</TableHead>
+                    <TableHead numeric>Dibayar pembeli</TableHead>
+                    <TableHead numeric>Bersih toko</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {byMethod.map((m) => {
+                    const to = href({ method: m.method === method ? undefined : m.method, cursor: undefined });
+                    return (
+                      <TableRow key={m.method} href={to} className={m.method === method ? "bg-accent/60" : undefined}>
+                        <TableCell place="name">
+                          <Link href={to} scroll={false} aria-current={m.method === method ? "true" : undefined} className="font-medium underline-offset-4 hover:underline aria-[current=true]:font-semibold">{METHOD_SHORT[m.method]}</Link>
+                        </TableCell>
+                        <TableCell place="state" numeric className="max-sm:text-left">{angka(m.orders)}<span className="sm:hidden"> pesanan</span></TableCell>
+                        <TableCell numeric>{rupiah(m.collectedIdr)}</TableCell>
+                        <TableCell place="amount" numeric>{rupiah(m.netIdr)}<span className="block text-xs text-muted-foreground sm:hidden">dari {rupiah(m.collectedIdr)} dibayar</span></TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </ConsoleSection>
+          )}
+          {rows.length > 0 && (
+            <ConsoleSection id="rincian" title="Dari nilai barang ke bersih toko" data-testid="income-lines">
+              <MoneyRows
+                rows={[
+                    ...incomeLines(totals).map((l) => ({ key: l.key, label: LINE_LABEL[l.key], value: signed(l.idr), testId: `income-line-${l.key}` })),
+                    { key: "net", label: <strong className="font-semibold">Bersih toko</strong>, value: <strong className="font-semibold">{signed(totals.netIdr)}</strong>, testId: "income-line-net" },
+                ]}
+              />
+            </ConsoleSection>
+          )}
+        </div>
+      )}
     </section>
   );
 }

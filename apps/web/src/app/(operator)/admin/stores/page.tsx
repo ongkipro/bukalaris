@@ -1,4 +1,3 @@
-import { RowKeys } from "@/components/list-keys";
 import { Pager } from "@/components/pager";
 import { SortHead } from "@/components/sort-head";
 import { Badge } from "@/components/ui/badge";
@@ -110,7 +109,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
           <EmptyState title="Belum ada toko" action={canManage && <Link href="/admin/stores/new" className={buttonVariants({ variant: "outline" })}>Buat toko pertama</Link>} />
         )
       ) : (
-        <RowKeys><Table stickyHeader cards>
+        <Table stickyHeader cards>
           <caption className="sr-only">Daftar toko</caption>
           <TableHeader>
             <TableRow>
@@ -186,7 +185,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
               );
             })}
           </TableBody>
-        </Table></RowKeys>
+        </Table>
       )}
       <Pager page={list.page} pages={list.pages} total={list.total} noun="toko" href={(n) => href(status, n)} />
     </section>

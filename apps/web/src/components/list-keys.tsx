@@ -1,7 +1,7 @@
 "use client";
 
 import { OPEN_POPUP } from "@/components/command-palette";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 
 /** A checkbox that ticks one row; the box in the table head that ticks them all has the value "all". */
 export const ROW_PICK = 'input[data-row-pick]:not([data-row-pick="all"])';
@@ -52,13 +52,6 @@ export function useRowKeys(list: () => HTMLElement | null, { onEscape, onRange }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-}
-
-/** The keys for one table by name. Not needed inside `AdminShell`: `RowLinks` gives them to every table. */
-export function RowKeys({ children }: { children: ReactNode }) {
-  const list = useRef<HTMLDivElement>(null);
-  useRowKeys(() => list.current, {});
-  return <div ref={list}>{children}</div>;
 }
 
 /** Puts the focus on the row's own link and brings the row into view. */

@@ -113,9 +113,9 @@ const SETTINGS: (PaletteSetting & { cap?: Capability; gateway?: true })[] = [
   { href: "/seller/payments#rekening", label: "Rekening transfer bank", note: "Akun & rekening", words: "bca mandiri pembayaran", cap: "integrations.manage" },
   { href: "/seller/payments#autolaris", label: "Kunci AutoLaris", note: "Akun & rekening", words: "qris virtual account pembayaran", cap: "integrations.manage", gateway: true },
   { href: "/seller/payments/transactions", label: "Transaksi pembayaran", note: "Akun & rekening", words: "konfirmasi manual", cap: "integrations.manage", gateway: true },
-  { href: "/seller/marketing#destination-meta", label: "Meta Pixel", note: "Pemasaran", words: "facebook instagram conversions api", cap: "marketing.manage" },
-  { href: "/seller/marketing#destination-tiktok", label: "TikTok Pixel", note: "Pemasaran", words: "events api", cap: "marketing.manage" },
-  { href: "/seller/marketing#destination-google", label: "Google Ads", note: "Pemasaran", words: "tag konversi", cap: "marketing.manage" },
+  { href: "/seller/marketing?panel=meta", label: "Meta Pixel", note: "Pemasaran", words: "facebook instagram conversions api", cap: "marketing.manage" },
+  { href: "/seller/marketing?panel=tiktok", label: "TikTok Pixel", note: "Pemasaran", words: "events api", cap: "marketing.manage" },
+  { href: "/seller/marketing?panel=google", label: "Google Ads", note: "Pemasaran", words: "tag konversi", cap: "marketing.manage" },
   { href: "/seller/marketing#feed", label: "Feed katalog", note: "Pemasaran", words: "merchant center commerce manager", cap: "marketing.manage" },
   { href: "/account/security", label: "Kata sandi dan verifikasi dua langkah", note: "Keamanan akun", words: "2fa totp password" },
 ];

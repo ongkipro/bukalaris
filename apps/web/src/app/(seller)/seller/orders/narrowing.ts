@@ -57,6 +57,7 @@ export function openedFrom(back: unknown) {
     const { narrowing, sort } = narrowingOf(asked);
     return { href, label: "Retur", list: { ...narrowing, status: returnTab(asked.tab).statuses, sort } };
   }
+  if (path === "/seller/finance/income") return { href: listReturn(back, path), label: "Penghasilan" };
   const href = listReturn(back, LIST, KNOWN);
   const sp = queryAt(href);
   const { status, tab, narrowing, sort } = narrowingOf(sp);
