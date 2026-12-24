@@ -22,9 +22,9 @@ const ITEMS_MAX = 5;
 const money = (n: number) => rupiah(n).replace(/\s/g, " ");
 const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
-/** A bank transfer the store can remind of: still unpaid, before its deadline, and no proof that waits for the store itself. */
-const remindable = (o: { status: string; paymentMethod: string; proofWaiting: boolean; payBy: Date | null }, now = new Date()) =>
-  o.status === "awaiting_payment" && o.paymentMethod === "bank_transfer" && !o.proofWaiting && o.payBy !== null && o.payBy > now;
+/** A bank transfer the store can remind of: still unpaid with something to pay, before its deadline, and no proof that waits for the store itself. */
+const remindable = (o: { status: string; paymentMethod: string; proofWaiting: boolean; payBy: Date | null; bill: number }, now = new Date()) =>
+  o.status === "awaiting_payment" && o.paymentMethod === "bank_transfer" && o.bill > 0 && !o.proofWaiting && o.payBy !== null && o.payBy > now;
 
 /** The orders of this store whose buyer can be reached: not erased, with a usable number. */
 async function reachable(scope: SellerScope, ids: number[]) {

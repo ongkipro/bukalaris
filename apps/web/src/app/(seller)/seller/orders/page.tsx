@@ -238,7 +238,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                               items={[
                                 own.includes("labels") && { label: "Label kurir", icon: <FileTextIcon />, href: orderHref(o.id, here, "label") },
                                 f?.selectable && { label: "Cetak slip", icon: <PrinterIcon />, href: `${LIST}/print?ids=${o.id}` },
-                                chats.has(o.id) && { label: o.status === "awaiting_payment" && o.paymentMethod === "bank_transfer" && !o.proofWaiting ? "Ingatkan bayar" : "WhatsApp", icon: <MessageCircleIcon />, href: chats.get(o.id)!, external: true },
+                                chats.has(o.id) && { label: o.status === "awaiting_payment" && o.paymentMethod === "bank_transfer" && o.billIdr > 0 && !o.proofWaiting ? "Ingatkan bayar" : "WhatsApp", icon: <MessageCircleIcon />, href: chats.get(o.id)!, external: true },
                                 ...(fulfil ? refusals(o.id, o.status, here, o.hasPhysical) : []),
                               ]}
                             />

@@ -10,9 +10,10 @@ import type { SellerScope } from "../src/platform/scoped.ts";
 import { saveVoucher } from "../src/promotions/manage.ts";
 import { auditLog, discount, mailOutbox, membership, order, orderFinancials, orderStatusHistory, stockAdjustment, storeInvitation, variant } from "../src/schema.ts";
 import { buyerChats } from "../src/seller/commerce/buyer-contact.ts";
-import { addVariant, createProduct } from "../src/seller/commerce/catalog.ts";
-import { placeChatOrder } from "../src/seller/commerce/chat-order.ts";
+import { addVariant, createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
+import { chatOrderChoices, placeChatOrder } from "../src/seller/commerce/chat-order.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
+import { addAccessLink } from "../src/seller/commerce/digital.ts";
 import { saveVariantCosts } from "../src/seller/commerce/cost.ts";
 import { inventoryCsv } from "../src/seller/commerce/inventory-export.ts";
 import { inventoryPage, transitionOrder } from "../src/seller/commerce/orders.ts";
@@ -73,6 +74,9 @@ describe("B2: a voucher on a chat order", () => {
     await voucher(a, "LEWAT1", { startsAt: new Date(Date.now() - 7_200_000), endsAt: new Date(Date.now() - 3_600_000) });
     const once = await voucher(a, "SEKALI1", { usageLimit: 1 });
     await voucher(a, "BESAR1", { minPurchaseIdr: 1_000_000 });
+    const own = await createProduct(a.owner, { title: "Topi", status: "draft", variant: { title: "M", price: 10_000, stock: 1, weightGrams: 100 } });
+    await voucher(a, "TOPI1", { scope: "product", productId: own });
+    await expect(placeChatOrder(a.owner, chat(a, { voucherCode: "TOPI1" }), fakeProviders)).rejects.toMatchObject({ code: "voucher_scope", message: "Voucher tidak berlaku untuk isi pesanan ini." }); // a member has no cart
     await placeChatOrder(a.owner, chat(a, { voucherCode: "SEKALI1" }), fakeProviders);
     const before = await stockOf(a.variantId);
     for (const [voucherCode, refusal] of [["TETANGGA", "voucher_unavailable"], ["LEWAT1", "voucher_unavailable"], ["SEKALI1", "voucher_unavailable"], ["BESAR1", "voucher_minimum"]] as const)
@@ -163,6 +167,19 @@ describe("B4: reminding a buyer of a bank transfer", () => {
     }
     expect((await buyerChats(other.owner, [proof, late])).size).toBe(0);
   });
+
+  it("asks for no money when the voucher covers the whole bill", async () => {
+    const s = await bankStore("t200-gratis");
+    const id = await createProduct(s.me, { title: "Kursus", kind: "digital", status: "draft", variant: { title: "Akses", price: 50_000, stock: 0 } });
+    await addAccessLink(s.me, id, { url: "https://materi.example/kursus", label: "Materi" });
+    await updateProduct(s.me, id, { title: "Kursus", description: "", kind: "digital", status: "active", slug: null });
+    await voucher({ ...s, owner: s.me }, "PENUH1", { value: 10_000 });
+    const items = [{ variantId: (await chatOrderChoices(s.me, "Kursus"))[0]!.variantId, quantity: 1 }];
+    const { orderId } = await placeChatOrder(s.me, { idempotencyKey: randomUUID(), buyerName: "Budi", buyerPhone: phone(), buyerEmail: "budi@example.test", paymentMethod: "bank_transfer", voucherCode: "PENUH1", items }, fakeProviders);
+    const text = await one(s.me, orderId);
+    expect(text).toContain(`soal pesanan #${orderId}`);
+    expect(text).not.toContain("transfer Rp");
+  });
 });
 
 describe("B7: an invitation sent again", () => {
@@ -182,6 +199,16 @@ describe("B7: an invitation sent again", () => {
     expect(await previewInvitation(db, fresh)).toMatchObject({ status: "pending", email: "baru@example.com", role: "staff" });
     expect(await listInvitations(s.owner)).toMatchObject([{ email: "baru@example.com", role: "staff", status: "pending", mail: "waiting" }]);
     expect(await audits(s.storeId, `invite.create:${(await listInvitations(s.owner))[0]!.id}:staff`)).toHaveLength(1);
+  });
+
+  it("sent again while the same address is invited anew leaves one working link", async () => {
+    const s = await makeStore("toko-a");
+    for (let i = 0; i < 6; i++) {
+      const email = `bareng${i}@example.com`;
+      const id = await invite(s, email);
+      await Promise.allSettled([invite(s, email), resendInvitation(s.owner, id, acceptUrl)]);
+      expect((await listInvitations(s.owner)).filter((x) => x.email === email)).toHaveLength(1);
+    }
   });
 
   it("an expired one can be sent again; an accepted or revoked one, another store's, a present member and a staff account are refused without a mail", async () => {

@@ -38,7 +38,7 @@ export default async function ReceiptPage({ params }: PageProps<"/seller/orders/
         <article aria-label={`Nota pesanan #${o.id}`} data-testid="receipt" className="grid w-full max-w-xl gap-4 rounded-lg border bg-white p-4 text-sm text-black print:max-w-none print:rounded-none print:border-0 print:p-0">
           <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 border-b border-black/30 pb-3">
             <div className="min-w-0">
-              <p className="text-base font-semibold break-words">{shop.name}</p>
+              <p className="text-base font-semibold [overflow-wrap:anywhere]">{shop.name}</p>
               {contact.map((c) => <p key={c} className="text-xs [overflow-wrap:anywhere]">{c}</p>)}
             </div>
             <p className="sm:text-right print:text-right">
@@ -51,10 +51,10 @@ export default async function ReceiptPage({ params }: PageProps<"/seller/orders/
             <h2 className="text-xs font-medium">Pembeli</h2>
             {o.redacted ? <p>Data pembeli sudah dihapus.</p> : (
               <>
-                <p className="font-semibold break-words">{o.buyerName}</p>
+                <p className="font-semibold [overflow-wrap:anywhere]">{o.buyerName}</p>
                 <p>{o.buyerPhone}</p>
-                {o.shippingAddress && <p className="break-words whitespace-pre-line">{o.shippingAddress}</p>}
-                {o.shippingAddress && <p className="break-words">{o.destinationAreaLabel}</p>}
+                {o.shippingAddress && <p className="[overflow-wrap:anywhere] whitespace-pre-line">{o.shippingAddress}</p>}
+                {o.shippingAddress && <p className="[overflow-wrap:anywhere]">{o.destinationAreaLabel}</p>}
               </>
             )}
           </div>
@@ -81,7 +81,7 @@ export default async function ReceiptPage({ params }: PageProps<"/seller/orders/
             {refunded > 0 && row("Sudah dikembalikan", rupiah(refunded))}
           </dl>
           <p data-testid="receipt-paid">
-            {paymentLabel[o.paymentMethod]}. {o.paidAt ? `Dibayar ${tanggal(o.paidAt)}.` : cod ? (o.status === "completed" ? "Dibayar ke kurir saat barang tiba." : "Bayar ke kurir saat barang tiba.") : "Belum dibayar."}
+            {paymentLabel[o.paymentMethod]}. {o.billIdr === 0 ? "Tidak ada yang perlu dibayar." : o.paidAt ? `Dibayar ${tanggal(o.paidAt)}.` : cod ? (o.status === "completed" ? "Dibayar ke kurir saat barang tiba." : "Bayar ke kurir saat barang tiba.") : "Belum dibayar."}
           </p>
           <p className="border-t border-black/30 pt-3 text-xs">Nota ini catatan pesanan dari toko, bukan faktur pajak.</p>
         </article>

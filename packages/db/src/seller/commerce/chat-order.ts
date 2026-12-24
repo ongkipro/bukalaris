@@ -113,6 +113,7 @@ const FOR_MEMBER: Record<string, string> = {
   out_of_stock: "Stok salah satu barang tidak cukup. Periksa jumlahnya.",
   unavailable: "Salah satu barang tidak lagi dijual. Hapus dari pesanan.",
   idempotency_conflict: "Isi form ini berubah setelah pesanannya dibuat. Muat ulang halaman.",
+  voucher_scope: "Voucher tidak berlaku untuk isi pesanan ini.",
   shipping_not_ready: "Pengiriman toko belum siap. Lengkapi di menu Pengiriman.",
   store_changed: "Pengaturan pembayaran toko baru saja berubah. Muat ulang halaman.",
 };

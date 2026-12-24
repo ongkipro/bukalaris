@@ -68,6 +68,8 @@ async function issueInvitation(tx: Executor, a: { storeId: number; email: string
   await tx.insert(auditLog).values({ actorUserId: a.invitedBy, storeId: a.storeId, action: `invite.create:${row!.id}:${a.role}` });
   return { id: row!.id, token, expiresAt };
 }
+/** Two invitations made at once each miss the other's new row, so both links would work: they take turns per store, before any row is locked. */
+const invitationTurn = (tx: Executor, storeId: number) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('bukalaris.invitation'), hashtext(${String(storeId)}))`);
 const notMember = async (tx: Executor, storeId: number, email: string) => {
   const [existing] = await tx
     .select({ userId: membership.userId })
@@ -135,6 +137,7 @@ export async function createInvitation(
   if (!assignable[scope.role].includes(input.role)) throw new DomainError("forbidden", "Peran di luar wewenangmu.");
 
   const inv = await inStore(scope, async ({ exec: tx }) => {
+    await invitationTurn(tx, scope.storeId);
     await notMember(tx, scope.storeId, input.email);
     return issueInvitation(tx, { storeId: scope.storeId, email: input.email, role: input.role, invitedBy: scope.userId });
   });
@@ -149,6 +152,7 @@ export async function createInvitation(
 export async function resendInvitation(scope: SellerScope, invitationId: number, acceptUrl: (token: string) => string): Promise<number> {
   requireCap(scope, "members.manage");
   return inStore(scope, async ({ exec: tx, storeId }) => {
+    await invitationTurn(tx, storeId);
     const [open] = await tx
       .select({ email: storeInvitation.email, role: storeInvitation.role })
       .from(storeInvitation)

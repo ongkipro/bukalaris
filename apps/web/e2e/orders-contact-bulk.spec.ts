@@ -155,7 +155,7 @@ test("several orders are confirmed together, a refused one is named, and a mixed
 
 test("several new orders are rejected with one reason, and an open order has a receipt that is no tax invoice", async ({ page }, info) => {
   test.setTimeout(120_000);
-  const [first, second, kept] = [await buyCod(page, "Tolak Satu"), await buyCod(page, "Tolak Dua"), await buyCod(page, "Tolak Tiga")];
+  const [first, second, kept] = [await buyCod(page, "Tolak Satu"), await buyCod(page, "Tolak Dua"), await buyCod(page, `Tolak Tiga ${"x".repeat(80)}`)]; // one long word must not widen the receipt
   await page.context().clearCookies();
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/orders?q=Tolak");
