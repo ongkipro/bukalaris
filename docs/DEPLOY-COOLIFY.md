@@ -1,20 +1,26 @@
-# Deploy plan — Vultr VPS + Coolify + Cloudflare (DRAFT, not executed)
+# Deploy plan — Vultr VPS + Coolify + Cloudflare (in preparation, site not deployed)
 
 **Direction (owner, 2026-10-28, DECISIONS D-23):** Vultr (Singapore, the closest region to Indonesia) for the VPS, Coolify v4 on it for deploys and
 Postgres, Cloudflare in front for DNS, proxy, WAF and TLS. **No Supabase**: the database is the Coolify-managed PostgreSQL 17 below, sign-in is
-Better Auth in the app, media sits on a volume (object storage later). **Not started on purpose:** the owner wants the local build polished first;
-`bukalaris.com` and `bukalaris.id` are registered per owner statement (D-31, 2026-11-14; not checked by an agent), and no Vultr instance, Cloudflare zone, DNS record, certificate, or Coolify instance exists.
+Better Auth in the app, media sits on a volume (object storage later). `bukalaris.com` and `bukalaris.id` are registered and
+both zones are in Cloudflare (checked 2026-12-24).
 
 > **Current model (D-27 to D-39, ADR-0013 to ADR-0016; implemented locally on `main` through T-102..T-117, T-126, nothing deployed):**
 > - **Two registrable domains (`T-102`, `T-103`):** platform surfaces on `bukalaris.com`, native storefronts and their checkout/order-status pages on `<store-slug>.bukalaris.id`, and seller custom domains as a CNAME to `cname.bukalaris.id`.
 > - **Seller-owned provider accounts (`T-104`..`T-107`, `T-113`, `T-115`..`T-117`):** shipping and buyer payments run on each store's own sealed Mengantar and AutoLaris keys (`KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`), plus seller bank transfer (`PRIVATE_MEDIA_DIR`). The platform keeps one provider credential in use: its own AutoLaris account for subscription invoices. Legacy platform Mengantar keys, Partner credentials and platform payouts remain dormant in code for legacy `platform_held` stores only.
 
-Status: **Draft only, 2026-10-06. Nothing in this document has been executed.**
-No VPS, Coolify instance, database, DNS record, certificate, secret or
-deployment exists. Every step needs explicit owner approval (production/live
-gate). Coolify behaviour quoted below was read from the official Coolify docs
-(coollabsio/coolify-docs via Context7) on 2026-10-06; re-check the current UI
-labels when executing.
+Status 2026-12-24: the server with Coolify exists and shares nothing with the other project on it. Done: PostgreSQL 17.11 (internal only, roles and
+migrations applied), hourly backups on the server, the application with `docker-compose.production.yml` and its runtime settings, the sender domain.
+Open: certificates, DNS, the first deploy. Every further live step needs the owner's approval. Coolify behaviour quoted below was read on 2026-10-06
+unless a line says otherwise; what was seen on the real server (4.7.13) is in "What the real server showed".
+
+## What the real server showed (2026-12-24, Coolify 4.7.13)
+
+- **Compose file.** A new application takes `docker-compose.yml`, the development file. Set `docker_compose_location` to `/docker-compose.production.yml` before the first deploy.
+- **Settings.** Send every value with `is_buildtime: false`. The default passes it to the image build as well.
+- **Network.** Turn on "Connect to predefined network"; without it the stack cannot reach the Coolify database.
+- **Labels.** Coolify escapes `$` in labels, so a label cannot use a variable. The stack therefore names only its service, and the proxy file below holds the hosts.
+- **Backups.** Coolify's scheduled dump keeps owners and grants. A restore into a throwaway container took 8 seconds and gave the same migrations, owners, grants, policies and functions. The copies stay on the server until an encrypted off-server copy is set up.
 
 ## Artifacts (exist and are locally verified)
 
@@ -52,7 +58,7 @@ labels when executing.
 1. Create PostgreSQL 17 and the five roles ("Database roles").
 2. `scripts/production-env.sh <new file outside the repository>` generates every secret. Fill in the domains, sender, Cloudflare e-mail account and token, and database host. Keep an offline copy of the `KEYRING_` lines.
 3. Check the values: `docker compose -f docker-compose.production.yml --env-file <that file> --profile check run --rm check`. It lists everything web or worker would refuse to start on, without showing a value or opening a database; exit 0 means both would start.
-4. In Coolify: build pack Docker Compose, this file, the values as secrets, and the domains on service `web`, port 3000. Compose has no rolling update: expect a short interruption per deploy.
+4. In Coolify: build pack Docker Compose, this file, the values as secrets, and no domain on the service: the proxy file in "Domains, DNS and TLS" routes it. Compose has no rolling update: expect a short interruption per deploy.
 5. First operators, three people in one run (D-85): run `node src/bootstrap-console.ts --holder <a> --holder <b> --holder <c> --runbook "<entry>" --create` in the `migrate` service. Each sets a password through "Lupa kata sandi" on the Owner host, then enrols the authenticator.
 6. Create each store in `/admin/stores/new`; a seller without an account receives an owner invitation.
 
@@ -452,8 +458,25 @@ failure does not fail the deploy. Plan instead:
 - **Admin + checkout:** one auth host per surface (`OWNER_ORIGIN`, `APP_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN`, `CHECKOUT_ORIGIN`); apex path mode (`/admin`, `/seller`, `/s/<store>`, `/checkout`) answers 404 whenever the platform root is not a local domain.
 - **Storefronts (`*.bukalaris.id`):** wildcard `*.<STORE_ROOT_DOMAIN>` points to the server and is attached to the web application; `src/proxy.ts` maps the subdomain to a store. Needs its own zone and wildcard certificate (Cloudflare Universal SSL or DNS-01). HSTS `includeSubDomains` is scoped per registrable domain; custom domains get HSTS without it (T-94). Custom seller domains stay T-15.
 - **Affiliate storefronts (deferred, T-55):** no host reserved yet (`D-29`, `D-31`). If built later as `<handle>.affiliate.<root>`, note two-label depth requires Cloudflare Advanced Certificate Manager or DNS-01 wildcard `*.affiliate.<root>`.
-- **Exact platform hosts (`bukalaris.com`):** each exact host (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, apex) has its own Traefik router; `www.bukalaris.com` redirects to the apex (`HTTP-33`).
+- **Exact platform hosts (`bukalaris.com`):** each exact host (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, apex) is served by the shared rule below; `www.bukalaris.com` redirects to the apex (`HTTP-33`).
 - **Client IP topology (chosen by D-23: Cloudflare in front, see "Chosen edge topology"):** trust `CF-Connecting-IP` (`CLIENT_IP_HEADER=cf-connecting-ip`) only when the Vultr Firewall accepts 80/443 from Cloudflare ranges alone. Record allowed Cloudflare ranges here once provisioned: **no firewall rule exists yet (nothing provisioned).**
+
+- **One proxy rule (replaces a router per host; tried on a local Traefik 3.7 on 2026-12-24).** File `/data/coolify/proxy/dynamic/bukalaris.yaml`. It takes the apex and one label below each root; the app then answers 421 or 404 for a name it does not know. The two Origin CA certificates cover the same names. Install the file and the certificates before DNS points at the server.
+
+```yaml
+tls:
+  certificates:
+    - { certFile: /traefik/certs/bukalaris.com.pem, keyFile: /traefik/certs/bukalaris.com.key }
+    - { certFile: /traefik/certs/bukalaris.id.pem, keyFile: /traefik/certs/bukalaris.id.key }
+http:
+  routers:
+    bukalaris:
+      entryPoints: [https]
+      rule: 'HostRegexp(`^([a-z0-9-]+[.])?bukalaris[.](com|id)$`)'
+      priority: 100
+      service: bukalaris-web@docker
+      tls: {}
+```
 
 ## Media volumes (product images and private buyer proofs)
 

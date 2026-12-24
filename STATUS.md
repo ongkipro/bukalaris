@@ -1,12 +1,12 @@
 # Bukalaris — status
 
-Updated: 2026-12-24. `main` is at `git log -1 origin/main`; T-159 to T-184 are in one pull request (branch `task/launch-2026-12-24`) and wait for its checks and the owner's word to merge. Repository PUBLIC on GitHub, nothing deployed.
+Updated: 2026-12-24. `main` is at `git log -1 origin/main` and holds T-159 to T-185 (#87, #88). Repository PUBLIC on GitHub. **The site is not online yet.**
 
-**In the pull request, not on `main`:** interface of the consoles (D-88, D-92, D-94) and of the storefront themes (D-90, D-93, D-95), one-page checkout (D-89), Mengantar public API 2.4.0 on the store's own key (D-80), launch configuration (D-78), customers, analytics, income, shipping queue, reviews and demo stores, own visit counting with the seller home and analytics (T-180, D-96), voucher codes chosen by the seller (T-181, D-97), both rounds of gaps against the reference product (T-182, D-98 to D-102), and the three consoles on one contract (T-183, D-103, D-104), and the homes of the consoles (T-184, D-105). AutoLaris is paused and one gateway slot is reserved (D-79), so the first stores sell by COD and bank transfer. States per task: `docs/TASKS.md`; runs: the 2026-12-23 and 2026-12-24 entries of `BUILD-LOG.md`.
+**Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
-**Waits for the owner:** the merge.
+**Waits for the owner:** two Cloudflare tokens (mail; DNS and certificates).
 
-**Before the first store:** server, DNS and sender domain, the console staff accounts, the adviser review of the seller terms, and a live proof of a Mengantar booking.
+**Before the first store:** DNS, certificates and the first deploy, one proven mail, backups that leave the server encrypted, the console staff accounts, the adviser review of the seller terms, and a live proof of a Mengantar booking.
 
 `main` is protected by the repository ruleset `main` (id 29667816):
 - every change reaches it through a pull request with the required checks `verify` and `image` from GitHub Actions green;

@@ -65,6 +65,11 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
     expose: ["3000"]
+    # The proxy's own file decides which hosts reach this service (docs/DEPLOY-COOLIFY.md "Domains, DNS and TLS"): one rule for the platform
+    # and every store. No host and no variable here, because Coolify escapes dollar signs in labels.
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.bukalaris-web.loadbalancer.server.port: "3000"
     environment: &web-environment
       <<: *shared
       DATABASE_URL: ${DATABASE_URL:?}
