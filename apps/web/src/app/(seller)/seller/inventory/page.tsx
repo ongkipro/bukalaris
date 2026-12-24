@@ -1,6 +1,7 @@
 import { Pager } from "@/components/pager";
 import { parsePage } from "@/lib/paging";
 import { ConsoleSection, Nothing } from "@/components/console-section";
+import { Disclosure } from "@/components/disclosure";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
 import { SortMenu } from "@/components/sort-menu";
@@ -77,6 +78,8 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
   async function stock() {
     const [{ rows, counts, total, page, pages, value }, history] = await Promise.all([reading, listStockAdjustments(scope, older + 1)]);
     const log = history.slice(0, older);
+    const recentLog = log.slice(0, 3);
+    const restLog = log.slice(3);
     const nextLog = history.length > older ? LOG_STEPS.find((n) => n > older) : undefined;
     const any = counts.all > 0 || !!q || !!status; // a store without variants shows no toolbar
     const covers = await coverImages(scope, [...new Set(rows.map((v) => v.productId))]);
@@ -131,7 +134,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
           // The key is the address, not the rows: a save may empty this tab, and the form keeps its result and the rows it refused.
           <StockCountForm
             key={[current, q, statusFilter, sort, dir, sp.page].join("|")}
-            rows={counted.map((v) => ({ variantId: v.variantId, productId: v.productId, name: v.productTitle, detail: `${v.variantTitle}${v.sku ? ` · SKU ${v.sku}` : ""}${v.reserved ? ` · ${angka(v.reserved)} dipesan` : ""}${v.unchecked ? ` · ${angka(v.unchecked)} retur belum dicek` : ""}`, stock: v.stock, cover: coverThumb(v.productId, covers.get(v.productId)) }))}
+            rows={counted.map((v) => ({ variantId: v.variantId, productId: v.productId, name: v.productTitle, detail: `${v.variantTitle}${v.sku ? ` · SKU ${v.sku}` : ""}${v.reserved ? ` · ${angka(v.reserved)} dipesan` : ""}`, unchecked: v.unchecked, stock: v.stock, cover: coverThumb(v.productId, covers.get(v.productId)) }))}
           />
         ) : !any ? (
           <EmptyState
@@ -175,7 +178,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
                             <span className="min-w-0 truncate"><span className="sr-only">· </span>{v.variantTitle}{v.sku && ` · SKU ${v.sku}`}</span>
                             {v.productStatus !== "active" && <StatusBadge label={productStatusLabel[v.productStatus]} tone={productStatusTone[v.productStatus]} />}
                           </span>
-                          {v.unchecked > 0 && <span className="block text-xs text-warning" data-testid="unchecked">{angka(v.unchecked)} retur belum dicek</span>}
+                          {v.unchecked > 0 && <span className="block text-xs font-medium text-warning" data-testid="unchecked">{angka(v.unchecked)} retur belum dicek</span>}
                         </div>
                       </div>
                     </TableCell>
@@ -183,12 +186,22 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
                     <TableCell numeric className="text-muted-foreground">{v.sold30 ? angka(v.sold30) : "–"}</TableCell>
                     <TableCell numeric className={v.coverDays !== null && v.coverDays <= LOW_STOCK_DAYS ? "text-warning" : "text-muted-foreground"} data-testid="cover">{cover(v)}</TableCell>
                     <TableCell numeric className="text-muted-foreground" data-testid="reserved">{v.reserved ? angka(v.reserved) : "–"}</TableCell>
-                    <TableCell place="state" className="text-xs text-muted-foreground tabular-nums sm:hidden">{v.sold30 ? `${angka(v.sold30)} terjual 30 hari${v.coverDays === null ? "" : `, cukup ${cover(v)}`}` : "Tidak terjual 30 hari"}{v.reserved > 0 && ` · ${angka(v.reserved)} dipesan`}</TableCell>
+                    <TableCell place="state" className="text-xs text-muted-foreground tabular-nums sm:hidden">
+                      {v.sold30 ? (
+                        <>
+                          {angka(v.sold30)} terjual 30 hari
+                          {v.coverDays !== null && (
+                            <> · <span className={v.coverDays <= LOW_STOCK_DAYS ? "font-medium text-warning" : undefined}>sisa {cover(v)}</span></>
+                          )}
+                        </>
+                      ) : "Tidak terjual 30 hari"}
+                      {v.reserved > 0 && ` · ${angka(v.reserved)} dipesan`}
+                    </TableCell>
                     <TableCell place="amount" numeric>
                       {out ? <StatusBadge label="Habis" tone="destructive" className="mr-2" /> : <span className="text-xs text-muted-foreground sm:hidden">Stok </span>}
                       {!v.trackStock ? <span className="text-muted-foreground" data-testid="stock">Tak terbatas</span>
-                      : write ? <StockEdit variantId={v.variantId} name={named(v)} stock={v.stock} keep={current !== ""} href={`${here}${here.includes("?") ? "&" : "?"}atur=${v.variantId}`}><StockFields id={`stok-${v.variantId}`} name={named(v)} /></StockEdit>
-                      : <strong className={out ? "font-semibold text-destructive" : "font-semibold"} data-testid="stock">{v.stock}</strong>}
+                      : write ? <StockEdit variantId={v.variantId} name={named(v)} stock={v.stock} lowLimit={LOW_STOCK_LIMIT} keep={current !== ""} href={`${here}${here.includes("?") ? "&" : "?"}atur=${v.variantId}`}><StockFields id={`stok-${v.variantId}`} name={named(v)} /></StockEdit>
+                      : <strong className={out ? "font-semibold text-destructive" : v.trackStock && v.stock <= LOW_STOCK_LIMIT ? "font-semibold text-warning" : "font-semibold"} data-testid="stock">{v.stock}</strong>}
                     </TableCell>
                   </TableRow>
                 );
@@ -205,31 +218,27 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
           {log.length === 0 ? (
             <Nothing>Belum ada penyesuaian stok.</Nothing>
           ) : (
-            <ol className="divide-y text-sm">
-              {log.map((l) => (
-                <li key={l.id} className="grid gap-1 py-3 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4">
-                  <div className="grid min-w-0 gap-0.5">
-                    <span className="font-medium [overflow-wrap:anywhere]">{l.productTitle} · {l.variantTitle}</span>
-                    <p className="text-muted-foreground [overflow-wrap:anywhere]">
-                      <Reason text={l.reason} orderId={l.orderId} />
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      <time dateTime={l.createdAt.toISOString()}>{tanggal(l.createdAt)}</time> · {l.actorName ?? "–"}
-                    </p>
-                  </div>
-                  <strong className={`shrink-0 tabular-nums sm:text-right ${l.delta < 0 ? "text-destructive" : "text-success"}`}>
-                    {l.delta > 0 ? `+${angka(l.delta)}` : angka(l.delta)}
-                  </strong>
-                </li>
-              ))}
-            </ol>
+            <>
+              <ol className="divide-y text-sm">
+                {recentLog.map((l) => <LogLine key={l.id} l={l} />)}
+              </ol>
+              {(restLog.length > 0 || nextLog) && (
+                <Disclosure title={`Lihat ${angka(restLog.length)} riwayat sebelumnya`} open={older > LOG_STEPS[0]}>
+                  {restLog.length > 0 && (
+                    <ol className="divide-y text-sm">
+                      {restLog.map((l) => <LogLine key={l.id} l={l} />)}
+                    </ol>
+                  )}
+                  {nextLog && (
+                    <Link href={`${href({ ...paged, riwayat: String(nextLog) })}#log`} scroll={false} className={buttonVariants({ variant: "outline", className: "justify-self-start max-sm:h-11" })}>
+                      Muat riwayat lebih lama
+                    </Link>
+                  )}
+                  {!nextLog && history.length > older && <p className="text-xs text-muted-foreground">Menampilkan {older} penyesuaian terakhir.</p>}
+                </Disclosure>
+              )}
+            </>
           )}
-          {nextLog && (
-            <Link href={`${href({ ...paged, riwayat: String(nextLog) })}#log`} scroll={false} className={buttonVariants({ variant: "outline", className: "justify-self-start max-sm:h-11" })}>
-              Muat riwayat lebih lama
-            </Link>
-          )}
-          {!nextLog && history.length > older && <p className="text-xs text-muted-foreground">Menampilkan {older} penyesuaian terakhir.</p>}
         </ConsoleSection>
       </>
     );
@@ -246,5 +255,21 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
       <Notice error={sp.error} saved={sp.saved} savedText={changed ? `Stok ${changed[1]} jadi ${changed[2]}.` : undefined} />
       <Streamed shape="list">{stock()}</Streamed>
     </section>
+  );
+}
+
+function LogLine({ l }: { l: Awaited<ReturnType<typeof listStockAdjustments>>[number] }) {
+  return (
+    <li className="grid gap-0.5 py-2.5 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4">
+      <div className="grid min-w-0 gap-0.5">
+        <span className="font-medium [overflow-wrap:anywhere]">{l.productTitle} · {l.variantTitle}</span>
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          <Reason text={l.reason} orderId={l.orderId} /> · <time dateTime={l.createdAt.toISOString()}>{tanggal(l.createdAt)}</time> · {l.actorName ?? "–"}
+        </p>
+      </div>
+      <strong className={`shrink-0 tabular-nums sm:text-right ${l.delta < 0 ? "text-destructive" : "text-success"}`}>
+        {l.delta > 0 ? `+${angka(l.delta)}` : angka(l.delta)}
+      </strong>
+    </li>
   );
 }

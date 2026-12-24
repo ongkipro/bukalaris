@@ -115,7 +115,7 @@ export default async function CasesPage({ searchParams }: PageProps<"/admin/case
               <TableRow key={c.id} href={openedAt(`/admin/cases/${c.id}`, here)} data-testid="case-row">
                 <TableCell place="name" className="whitespace-normal">
                   <Link href={openedAt(`/admin/cases/${c.id}`, here)} className="inline-block min-h-6 font-medium underline-offset-4 [overflow-wrap:anywhere] hover:underline">{c.title}</Link>
-                  <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"><span className="font-mono">{c.caseNumber}</span>{CASE_KIND_LABEL[c.kind] ?? c.kind} · dibuka <time dateTime={c.createdAt.toISOString()}>{tanggalSaja(c.createdAt)}</time></span>
+                  <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"><span className="font-mono">{c.caseNumber}</span> · {CASE_KIND_LABEL[c.kind] ?? c.kind} · dibuka <time dateTime={c.createdAt.toISOString()}>{tanggalSaja(c.createdAt)}</time></span>
                 </TableCell>
                 <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{c.subjectKind ? <>{c.subject ?? <Code>{c.subjectId}</Code>}<span className="block text-xs text-muted-foreground">{targetLabel(c.subjectKind)}</span></> : <Nil>Tanpa subjek</Nil>}</TableCell>
                 <TableCell place="fact" className="whitespace-normal [overflow-wrap:anywhere]">

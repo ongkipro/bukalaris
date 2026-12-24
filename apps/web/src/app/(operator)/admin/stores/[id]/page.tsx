@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { consoleGate } from "@/lib/console-gate";
 import { auditLabel, CASE_STATUS_LABEL, CASE_STATUS_TONE, reasonText } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
-import { daysUntil, storeBillingLabel } from "@/lib/billing";
+import { billingStateTone, daysUntil, storeBillingLabel } from "@/lib/billing";
 import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { savedText } from "@/lib/governance";
 import { roleLabel, storeStatusLabel, storeStatusTone, themeName, type StoreStatus } from "@/lib/status";
@@ -91,7 +91,12 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
         back={{ href: from.href, label: "Semua toko" }}
         neighbours={from.beside(beside, (x) => `/admin/stores/${x}`)}
         title={s.name}
-        badge={<StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />}
+        badge={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />
+            {billing && <StatusBadge label={storeBillingLabel[billing.state]} tone={billingStateTone[billing.state]} />}
+          </span>
+        }
         description={
           <>
             ID <span className="font-mono">{s.id}</span> · <a href={home} className="break-words underline underline-offset-4">{home}</a> · tema {themeName(s.theme)} · dibuat{" "}
@@ -120,17 +125,26 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
       />
 
       <nav aria-label="Tautan tata kelola toko" className="flex flex-wrap items-center gap-2 text-sm">
-        {canVerify && <Link href={`/admin/stores/${s.id}/verification`} className={buttonVariants({ variant: "outline", size: "sm" })}>Catatan verifikasi (opsional)</Link>}
-        <Link href={`/admin/risk?q=${encodeURIComponent(s.name)}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Tanda risiko</Link>
+        {canVerify && <Link href={`/admin/stores/${s.id}/verification`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:min-h-11" })}>Catatan verifikasi (opsional)</Link>}
+        <Link href={`/admin/risk?q=${encodeURIComponent(s.name)}`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:min-h-11" })}>Tanda risiko</Link>
         {g.caps.includes("finance.read") ? (
-          <Link href={`/admin/stores/${s.id}/ledger`} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="ledger-link">Buku besar toko</Link>
+          <Link href={`/admin/stores/${s.id}/ledger`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:min-h-11" })} data-testid="ledger-link">Buku besar toko</Link>
         ) : (
           <span className="text-muted-foreground" data-testid="ledger-denied">Buku besar toko butuh izin <code>finance.read</code>.</span>
         )}
       </nav>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="grid min-w-0 gap-6">
+        <div className="grid min-w-0 gap-6 lg:col-start-2 lg:row-start-1">
+          <StoreReadiness storeId={s.id} storeName={s.name} panel={panel} />
+
+          <StoreIdentity store={s} orders={s.counts.orders} canManage={g.caps.includes("tenants.manage")} />
+
+          {/* Inventory counts, not KPIs: no period, no trend, nothing to misread (UI-7). */}
+          <ConsoleSection id="isi" title="Isi toko sekarang"><MoneyRows rows={counts.map((c) => ({ key: c.label, ...c }))} /></ConsoleSection>
+        </div>
+
+        <div className="grid min-w-0 gap-6 lg:col-start-1 lg:row-start-1">
           <ConsoleSection id="anggota" title="Anggota" description="Kontak disamarkan.">
             {s.members.length === 0 ? (
               <div className="grid gap-3 text-sm">
@@ -218,15 +232,6 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
               />
             )}
           </ConsoleSection>
-        </div>
-
-        <div className="grid min-w-0 gap-6">
-          <StoreReadiness storeId={s.id} storeName={s.name} panel={panel} />
-
-          <StoreIdentity store={s} orders={s.counts.orders} canManage={g.caps.includes("tenants.manage")} />
-
-          {/* Inventory counts, not KPIs: no period, no trend, nothing to misread (UI-7). */}
-          <ConsoleSection id="isi" title="Isi toko sekarang"><MoneyRows rows={counts.map((c) => ({ key: c.label, ...c }))} /></ConsoleSection>
         </div>
       </div>
 

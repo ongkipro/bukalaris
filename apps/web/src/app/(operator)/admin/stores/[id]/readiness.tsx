@@ -12,7 +12,7 @@ import { FreePeriod } from "../free-period";
 import { StoreVip } from "../store-vip";
 import { SETUP_STEP_LABEL } from "../setup-steps";
 
-const link = "inline-flex min-h-6 items-center underline underline-offset-4";
+const link = "inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11";
 const Unread = () => <p className="text-sm font-medium text-destructive">Gagal dibaca. <a href="" className="inline-flex min-h-6 items-center underline underline-offset-4">Coba lagi</a></p>;
 const Needs = ({ capability }: { capability: string }) => <p className="text-sm text-muted-foreground">Butuh izin {capabilityLabel(capability)} (<code>{capability}</code>).</p>;
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -40,8 +40,10 @@ export function StoreReadiness({ storeId, storeName, panel }: { storeId: number;
               <Link href={`/admin/billing?store=${storeId}#tagihan`} className={link}>Lihat tagihan</Link>
             </div>
           )}
-          {vip.state === "error" ? <Unread /> : vip.state === "ok" && <StoreVip storeId={storeId} storeName={storeName} vip={vip.data} />}
-          {isVip ? null : comp.state === "error" ? <Unread /> : comp.state === "ok" && <FreePeriod from="store" storeId={storeId} storeName={storeName} comp={comp.data} />}
+          <div className="grid gap-3 pt-1">
+            {vip.state === "error" ? <Unread /> : vip.state === "ok" && <StoreVip storeId={storeId} storeName={storeName} vip={vip.data} />}
+            {isVip ? null : comp.state === "error" ? <Unread /> : comp.state === "ok" && <FreePeriod from="store" storeId={storeId} storeName={storeName} comp={comp.data} />}
+          </div>
         </Part>
         <Part title={setup.state !== "ok" ? "Persiapan toko" : open ? `Persiapan toko, ${angka(open)} belum selesai` : "Persiapan toko selesai"}>
           {setup.state !== "ok" ? <Unread /> : (

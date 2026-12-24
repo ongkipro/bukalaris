@@ -17,7 +17,7 @@ import { cleanPhone } from "./items";
 type Total = { shipping: number; codFee: number; total: number };
 export type CourierChoice = { courier: string; label: string; etd: string | null; cod: Total | null; transfer: Total | null };
 
-const row = "flex cursor-pointer items-start gap-3 py-3 text-sm";
+const row = "flex min-h-11 cursor-pointer items-start gap-3 py-3 text-sm";
 const radio = "mt-0.5 size-4 shrink-0 accent-foreground";
 
 /**
@@ -78,16 +78,16 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
         <div className="grid gap-5 sm:grid-cols-2">
           <div className="grid content-start gap-2">
             <Label htmlFor="buyerName">Nama</Label>
-            <Input id="buyerName" name="buyerName" required minLength={2} maxLength={120} autoComplete="off" defaultValue={typed.buyerName} />
+            <Input id="buyerName" name="buyerName" required minLength={2} maxLength={120} placeholder="Nama penerima" autoComplete="off" defaultValue={typed.buyerName} />
           </div>
           <div className="grid content-start gap-2">
             <Label htmlFor="buyerPhone">Nomor HP</Label>
-            <Input id="buyerPhone" name="buyerPhone" type="tel" inputMode="tel" required pattern="\+?[0-9\s\(\)\.\-]{10,25}" title="10 sampai 15 digit, misalnya 081234567890" autoComplete="off" defaultValue={typed.buyerPhone} onBlur={(e) => { e.target.value = cleanPhone(e.target.value); }} />
+            <Input id="buyerPhone" name="buyerPhone" type="tel" inputMode="tel" required pattern="\+?[0-9\s\(\)\.\-]{10,25}" title="10 sampai 15 digit, misalnya 081234567890" placeholder="081234567890" autoComplete="off" defaultValue={typed.buyerPhone} onBlur={(e) => { e.target.value = cleanPhone(e.target.value); }} />
           </div>
           {area && (
             <div className="grid content-start gap-2 sm:col-span-2">
               <Label htmlFor="shippingAddress">Alamat lengkap</Label>
-              <Textarea id="shippingAddress" name="shippingAddress" required minLength={10} maxLength={500} rows={2} autoComplete="off" defaultValue={typed.shippingAddress} />
+              <Textarea id="shippingAddress" name="shippingAddress" required minLength={10} maxLength={500} rows={3} placeholder="Jalan, nomor rumah, RT/RW, patokan" autoComplete="off" defaultValue={typed.shippingAddress} />
             </div>
           )}
           <div className="grid content-start gap-2">
@@ -141,7 +141,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
       </ConsoleSection>
       {late ? <NoticeMessage tone="error">Jumlah barang berubah. Cek totalnya, lalu catat lagi.</NoticeMessage> : state.error && <NoticeMessage tone="error">{state.error}</NoticeMessage>}
       {total != null && <p role="status" className="flex items-baseline justify-between gap-3 text-sm noscript:hidden">{/* What the voucher takes off is worked out when the order is made, by the checkout. */}{method === "cod" ? "Total COD" : "Total transfer"}{voucher && " sebelum voucher"} <strong className="text-base font-semibold tabular-nums" data-testid="chat-order-total">{rupiah(total)}</strong></p>}
-      <Button type="submit" disabled={pending} aria-busy={pending || undefined} className="w-full sm:w-fit">{pending ? "Mencatat…" : "Catat pesanan"}</Button>
+      <Button type="submit" disabled={pending} aria-busy={pending || undefined} className="w-full max-sm:h-11 sm:w-fit">{pending ? "Mencatat…" : "Catat pesanan"}</Button>
     </form>
   );
 }

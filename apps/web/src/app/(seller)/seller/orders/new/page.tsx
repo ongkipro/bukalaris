@@ -84,7 +84,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
                   </label>
                   {/* The field follows the address: a new quantity there is a new field. */}
                   <Input key={l.quantity} id={`qty-${l.variantId}`} name={`i${l.variantId}`} type="number" inputMode="numeric" min={0} max={99} required defaultValue={l.quantity} className="w-18 text-right tabular-nums" />
-                  <Link href={href({ [`i${l.variantId}`]: undefined })} replace scroll={false} aria-label={`Hapus ${l.productTitle} ${l.variantTitle}`} className="inline-flex min-h-9 items-center text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Hapus</Link>
+                  <Link href={href({ [`i${l.variantId}`]: undefined })} replace scroll={false} aria-label={`Hapus ${l.productTitle} ${l.variantTitle}`} className="inline-flex min-h-11 items-center text-muted-foreground underline-offset-4 hover:text-foreground hover:underline sm:min-h-9">Hapus</Link>
                 </li>
               ))}
             </ul>
@@ -101,7 +101,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
                   <Thumb seed={p.productId} src={coverThumb(p.productId, covers.get(p.productId))} />
                   <div className="grid min-w-0 flex-1 gap-1">
                     <span className="font-medium [overflow-wrap:anywhere]">{p.productTitle}</span>
-                    <ul aria-label={`Varian ${p.productTitle}`}>
+                    <ul className="grid gap-2" aria-label={`Varian ${p.productTitle}`}>
                       {variants.map((c) => {
                         const chosen = lines.find((l) => l.variantId === c.variantId)?.quantity ?? 0;
                         const left = c.trackStock ? c.stock : Infinity;
@@ -128,9 +128,14 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
           </ul>
         )}
         {lines.length > 0 && (
-          <p role="status" className="sticky bottom-4 z-10 flex justify-between gap-3 rounded-xl bg-popover px-4 py-3 text-sm shadow-xl ring-1 ring-foreground/10">
-            <span className="text-muted-foreground">{angka(pieces)} barang</span>
-            <span>Subtotal <strong className="font-semibold tabular-nums" data-testid="chat-order-subtotal">{rupiah(draft.subtotal)}</strong></span>
+          <p role="status" className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-popover px-4 py-2 text-sm shadow-xl ring-1 ring-foreground/10 sm:py-3">
+            <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+              <span className="text-muted-foreground">{angka(pieces)} barang</span>
+              <span>Subtotal <strong className="font-semibold tabular-nums" data-testid="chat-order-subtotal">{rupiah(draft.subtotal)}</strong></span>
+            </span>
+            <a href={draft.hasPhysical ? "#tujuan" : "#pembeli"} className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4 sm:min-h-6">
+              {draft.hasPhysical ? "Lanjut ke tujuan" : "Lanjut ke pembeli"}
+            </a>
           </p>
         )}
       </ConsoleSection>
@@ -179,7 +184,7 @@ async function Rest({ recipient, scope, store, draft, q, areaId, keep, href }: {
           {area ? (
             <p className="flex items-start justify-between gap-4 text-sm" data-testid="chat-order-area">
               <span className="min-w-0 break-words">{area.label}</span>
-              <Link href={href({ area: undefined })} replace scroll={false} aria-label="Ubah tujuan" className="inline-flex min-h-6 shrink-0 items-center font-medium text-primary underline-offset-4 hover:underline">Ubah</Link>
+              <Link href={`${href({ area: undefined })}#tujuan`} replace scroll={false} aria-label="Ubah tujuan" className="inline-flex min-h-11 shrink-0 items-center font-medium text-primary underline-offset-4 hover:underline sm:min-h-6">Ubah</Link>
             </p>
           ) : (
             <>
@@ -187,7 +192,7 @@ async function Rest({ recipient, scope, store, draft, q, areaId, keep, href }: {
               {areaError ? <p role="alert" className="text-sm text-destructive">{areaError}</p> : q && areas.length === 0 ? <Nothing>Area tidak ditemukan. Coba nama kecamatan atau kota.</Nothing> : areas.length > 0 && (
                 <ul aria-label="Hasil pencarian area" className="-my-3 divide-y text-sm">
                   {areas.map((a) => (
-                    <li key={a.id}><Link href={href({ area: a.id })} replace scroll={false} aria-label={`Pilih ${a.label}`} className="flex min-h-11 items-center py-2 break-words underline-offset-4 hover:underline">{a.label}</Link></li>
+                    <li key={a.id}><Link href={`${href({ area: a.id })}#tujuan`} replace scroll={false} aria-label={`Pilih ${a.label}`} className="flex min-h-11 items-center py-2.5 break-words underline-offset-4 hover:underline">{a.label}</Link></li>
                   ))}
                 </ul>
               )}
