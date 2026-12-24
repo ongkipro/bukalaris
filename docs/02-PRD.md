@@ -519,7 +519,7 @@ Revenue decisions as of 2026-10-27 (historical; superseded on 2026-11-14 by D-27
 - Acceptance: Time-controlled cases exercise `trial → active` on payment,
   `trial/active → past_due` on unpaid expiry, `past_due → suspended` after
   grace, and `past_due/suspended → active` on an invoice covering the due period.
-  Seller Admin is read-only from `past_due` onward except billing/payment
+  Seller Admin still takes changes during the grace (`past_due`; owner, 2026-12-25) and is read-only from `suspended` onward except billing/payment
   actions; the storefront remains online and buyer checkout remains available.
   An independent operator `suspended_at` additionally refuses buyer checkout:
   paying cannot clear it, and lifting it cannot clear debt. Comp grants create

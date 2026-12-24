@@ -330,8 +330,8 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 | VIP running (T-198; four-eyes grant, one person ends it) | `vip`; no invoice, reminder or past due. Afterwards the covered time that was left, at least the grace, runs to the end of that billing period | All-feature; only an operator suspension closes the store |
 | New store in configured trial | `trial` until `trial_ends_at` | All-feature Seller Admin and storefront |
 | Accepted invoice settlement (provider, or a bank transfer approved by a second person) or explicit comp covering the required period | `active`, covered end recorded once | Restore seller writes only if no independent operator restriction |
-| Trial/paid period expires unpaid | `past_due`, grace deadline recorded | Seller Admin read-only immediately except billing/payment; storefront and checkout stay online |
-| Grace expires unpaid | `suspended` (billing state only) | Same read-only seller restriction; no buyer checkout refusal solely for debt |
+| Trial/paid period expires unpaid | `past_due`, grace deadline recorded | Seller Admin keeps working in full during the grace and says until when (owner, 2026-12-25; before: read-only at once); storefront and checkout stay online |
+| Grace expires unpaid | `suspended` (billing state only) | Seller Admin read-only except billing/payment; no buyer checkout refusal solely for debt |
 | Operator sets `store.suspended_at` | Billing state/debt unchanged | Additionally refuse new buyer checkout; safe browsing state remains |
 | Payment with operator timestamp set | Financial coverage updated; timestamp untouched | Buyer checkout still refused; payment never lifts the operator lock |
 | Operator lifts timestamp while debt remains | Billing state/debt unchanged | Buyer checkout restored, Seller Admin remains read-only while unpaid |
@@ -342,7 +342,7 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 - **Month length.** Calendar months, not 30-day blocks. Period `k` (0, 1, 2, ...) is `[anchor + k months, anchor + (k + 1) months)`, each boundary computed from the anchor and never from the previous end, with the day clamped to the last day of a shorter month (anchor 31 Oct gives 30 Nov, 31 Dec, 31 Jan, 28/29 Feb), so months never drift. The invoice stores `period_index = k`, `period_start` and `period_end`; amounts are not prorated.
 - **Trial.** No invoice exists for the trial itself. Period 0 may be invoiced and paid before `trial_ends_at`; paying early never shortens the trial and never moves the anchor, and coverage still starts on the anchor date.
 - **Order of payment.** Periods are paid oldest first; coverage extends to that invoice's `period_end` once; at most one non-void invoice exists per `(store_id, period_index)`.
-- **Late payment and back-dating.** Coverage dates are never back-dated or moved: a late payment of period `k` covers exactly the stored `[start_k, end_k)`. Paying while `past_due` or `suspended` restores seller writes only while the covered end is in the future (`period_end > now`).
+- **Late payment and back-dating.** Coverage dates are never back-dated or moved: a late payment of period `k` covers exactly the stored `[start_k, end_k)`. Paying while `suspended` restores seller writes only while the covered end is in the future (`period_end > now`).
 - **Elapsed unpaid periods (OPEN-B1).** Decided (owner, 2026-10-28, D-20, closes OPEN-B1): no back-billing. Each lapsed unpaid period is closed `void` with reason `lapsed`, billing resumes at the first period whose `period_end` is in the future, and the anchor is kept.
 - The plan version used is the one effective when the invoice is created; the invoice snapshots DPP, PPN and total.
 

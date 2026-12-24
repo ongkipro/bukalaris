@@ -430,10 +430,10 @@ test("after the trial the operator gives a free period, a second person approves
   const seller = await person(browser, "app");
   const buyer = await person(browser, shop.slug);
   const approver = await person(browser, "owner");
-  // The trial ended yesterday (time travel as in t50.spec: the write-once guard is lifted for this one update).
+  // The trial and its 3-day grace are over (time travel as in t50.spec: the write-once guard is lifted for this one update).
   await sql.begin(async (tx) => {
     await tx`alter table store_subscription disable trigger store_subscription_guard`;
-    await tx`update store_subscription set trial_ends_at = now() - interval '1 day', billing_anchor_date = ((now() - interval '1 day') at time zone 'Asia/Jakarta')::date, status = 'trial', past_due_at = null, grace_ends_at = null, current_period_start = null, current_period_end = null where store_id = ${shop.id}`;
+    await tx`update store_subscription set trial_ends_at = now() - interval '5 days', billing_anchor_date = ((now() - interval '5 days') at time zone 'Asia/Jakarta')::date, status = 'trial', past_due_at = null, grace_ends_at = null, current_period_start = null, current_period_end = null where store_id = ${shop.id}`;
     await tx`alter table store_subscription enable trigger store_subscription_guard`;
   });
 

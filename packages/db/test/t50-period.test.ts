@@ -98,7 +98,7 @@ describe("billing state arithmetic (trial, active, past_due, suspended) at every
     expect(justPast.graceEndsAt!.toISOString()).toBe("2026-11-01T03:00:00.000Z");
     expect(at("2026-11-01T02:59:59.999Z").state).toBe("past_due");
     expect(at("2026-11-01T03:00:00.000Z").state).toBe("suspended");
-    expect([at("2026-10-29T02:59:59Z"), at("2026-10-29T03:00:00Z"), at("2026-11-01T03:00:00Z")].map((s) => s.writable)).toEqual([true, false, false]);
+    expect([at("2026-10-29T02:59:59Z"), at("2026-10-29T03:00:00Z"), at("2026-11-01T03:00:00Z")].map((s) => s.writable)).toEqual([true, true, false]);
   });
 
   it("a paid period is active until its end instant (29 Nov 00:00 WIB), then past_due from that instant, grace counted from it", () => {

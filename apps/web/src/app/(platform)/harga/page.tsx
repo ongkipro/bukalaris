@@ -37,7 +37,7 @@ const FAQ = [
   },
   {
     q: "Bagaimana cara kerja masa coba 14 hari dan masa tenggang 3 hari?",
-    a: `Sejak tokomu dibuat, kamu punya ${PLAN_TRIAL_DAYS} hari untuk menyusun produk, mengatur rekening, dan mencoba alur toko. Jika tagihan belum dibayar saat masa aktif berakhir, Seller Admin langsung hanya bisa dibaca sampai kamu membayar. Setelah ${PLAN_GRACE_DAYS} hari masa tenggang, status langganan menjadi ditangguhkan. Toko dan checkout tetap berjalan.`,
+    a: `Sejak tokomu dibuat, kamu punya ${PLAN_TRIAL_DAYS} hari untuk menyusun produk, mengatur rekening, dan mencoba alur toko. Jika tagihan belum dibayar saat masa aktif berakhir, kamu masih bisa memakai Seller Admin seperti biasa selama ${PLAN_GRACE_DAYS} hari masa tenggang. Setelah itu Seller Admin hanya bisa dibaca sampai kamu membayar. Toko dan checkout tetap berjalan.`,
   },
   {
     q: "Bagaimana cara bayar langganan saat ini?",
@@ -149,8 +149,8 @@ export default function HargaPage() {
             <div className="grid gap-1 border-b border-border pb-4">
               <dt className="font-semibold text-foreground">Masa coba dan masa tenggang</dt>
               <dd className="text-muted-foreground">
-                Masa coba {PLAN_TRIAL_DAYS} hari sejak toko dibuat. Bila belum dibayar saat jatuh tempo, Seller Admin hanya
-                bisa dibaca dan masa tenggang {PLAN_GRACE_DAYS} hari mulai dihitung. Toko tetap berjalan.
+                Masa coba {PLAN_TRIAL_DAYS} hari sejak toko dibuat. Bila belum dibayar saat jatuh tempo, Seller Admin tetap
+                bisa dipakai selama masa tenggang {PLAN_GRACE_DAYS} hari, lalu hanya bisa dibaca sampai dibayar. Toko tetap berjalan.
               </dd>
             </div>
             <div className="grid gap-1">

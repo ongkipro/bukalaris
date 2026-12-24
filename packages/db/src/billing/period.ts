@@ -88,7 +88,7 @@ export function trialSchedule(createdAt: Date, trialDays: number): { trialEndsAt
 
 export type DerivedState = {
   state: BillingState;
-  /** Writes are allowed only while covered (trial, paid period or VIP running). */
+  /** Writes are allowed while covered (trial, paid period or VIP running) and during the grace; they stop when the grace ends (owner, 2026-12-25). */
   writable: boolean;
   /** The instant coverage ends: the later of the trial end and the covered period end, or the end of a dated VIP. For a VIP without an end it is what the store had before. */
   coveredUntil: Date;
@@ -109,5 +109,6 @@ export function deriveBillingState(input: { trialEndsAt: Date; coveredThrough: D
   if (now < trialEndsAt) return { state: "trial", writable: true, coveredUntil, pastDueAt: null, graceEndsAt: null };
   const pastDueAt = coveredUntil;
   const graceEndsAt = new Date(pastDueAt.getTime() + graceDays * DAY_MS);
-  return { state: now < graceEndsAt ? "past_due" : "suspended", writable: false, coveredUntil, pastDueAt, graceEndsAt };
+  const inGrace = now < graceEndsAt;
+  return { state: inGrace ? "past_due" : "suspended", writable: inGrace, coveredUntil, pastDueAt, graceEndsAt };
 }

@@ -642,7 +642,8 @@ provider retry or tenant mutation is available from this diagnostic surface.
   Pending VA/QRIS instructions are reused; payment return shows awaiting
   reconciliation, never "paid" solely because the browser returned.
 - Contract: billing periods follow the BILL-7 billing period formula: the anchor is the date the trial ends and each period is one calendar month from it. Example: a store created on 26 Oct 2026 with a trial of 3 days has its trial end on 29 Oct and its first period is 29 Oct to 29 Nov 2026; the screen shows period dates and the next renewal from the stored `period_start` and `period_end`, never recomputed in the browser.
-- Contract: From `past_due`, catalog/order/settings edits become read-only with
+- Contract: During the grace (`past_due`) everything still works and the banner says
+  until when (owner, 2026-12-25). From `suspended`, catalog/order/settings edits become read-only with
   an explanation and billing link; invoice viewing and authorized payment stay
   available. Existing data and storefront remain intact. Show operator
   suspension as an independent restriction: payment does not promise to clear

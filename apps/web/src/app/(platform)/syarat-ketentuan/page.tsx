@@ -144,7 +144,7 @@ export default function SyaratKetentuanPage() {
 
       <LegalSection id="tenggang" heading="6. Masa tenggang, berhenti berlangganan, dan data Anda">
         <p>
-          Apabila masa coba atau periode berbayar berakhir dan tagihan belum dibayar, Seller Admin langsung berubah menjadi mode <span className="font-medium">baca-saja</span> dan masa tenggang 3 hari mulai dihitung. Setelah masa tenggang lewat, status langganan menjadi ditangguhkan; Seller Admin tetap baca-saja sampai langganan dibayar.
+          Apabila masa coba atau periode berbayar berakhir dan tagihan belum dibayar, masa tenggang 3 hari mulai dihitung. Selama masa tenggang Anda tetap dapat menambah dan mengubah data di Seller Admin seperti biasa. Setelah masa tenggang lewat, status langganan menjadi ditangguhkan dan Seller Admin berubah menjadi mode <span className="font-medium">baca-saja</span> sampai langganan dibayar.
         </p>
         <LegalList
           items={[
@@ -152,7 +152,7 @@ export default function SyaratKetentuanPage() {
               <span className="font-medium">Toko tidak dimatikan karena tunggakan langganan.</span> Etalase toko dan checkout pembeli tetap berjalan. Data toko tidak dihapus otomatis karena keterlambatan bayar.
             </>,
             <>
-              <span className="font-medium">Fitur yang tetap bisa digunakan saat belum bayar:</span> membaca katalog, pesanan, pengiriman, laporan keuangan, promosi, keranjang tertinggal, dan afiliasi. Anda juga tetap dapat melihat tagihan, membayar langganan, mengunduh atau menghapus data pembeli di menu Data pembeli, mencatat pembayaran komisi afiliator, serta mencabut akses staf, rekening bank, atau token integrasi demi keamanan.
+              <span className="font-medium">Fitur yang tetap bisa digunakan dalam mode baca-saja:</span> membaca katalog, pesanan, pengiriman, laporan keuangan, promosi, keranjang tertinggal, dan afiliasi. Anda juga tetap dapat melihat tagihan, membayar langganan, mengunduh atau menghapus data pembeli di menu Data pembeli, mencatat pembayaran komisi afiliator, serta mencabut akses staf, rekening bank, atau token integrasi demi keamanan.
             </>,
             <>
               <span className="font-medium">Tanpa tagihan mundur.</span> Periode terlewat yang tidak dibayar dibatalkan (hangus); saat Anda melanjutkan langganan, yang dibayar adalah periode yang sedang berjalan menurut tanggal tagihan toko, bukan periode baru sejak tanggal pembayaran.

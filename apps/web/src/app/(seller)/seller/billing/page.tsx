@@ -45,7 +45,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
     }
   }
   const covered = b.currentPeriodEnd && b.currentPeriodEnd > now;
-  const until = b.vip ? b.vip.until : b.coveredUntil;
+  const until = b.vip ? b.vip.until : b.graceEndsAt ?? b.coveredUntil;
   const daysLeft = b.writable && until ? daysUntil(until, now.getTime()) : null;
   const counts: Record<string, number> = { "": all.length, pending: 0, paid: 0, void: 0 };
   for (const inv of all) counts[inv.status] = (counts[inv.status] ?? 0) + 1;
@@ -74,7 +74,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
             {b.vip
               ? b.vip.until ? "Setelah itu kamu masih punya waktu sebelum tagihan pertama. Masa VIP tidak ditagih." : "Tidak ada tagihan selama tokomu VIP."
               : b.writable
-                ? "Kalau belum dibayar setelah itu, Seller Admin hanya bisa dibaca. Toko tetap berjalan."
+                ? b.state === "past_due" ? "Kamu masih bisa mengubah data sampai masa tenggang habis. Setelah itu Seller Admin hanya bisa dibaca. Toko tetap berjalan." : `Setelah itu ada masa tenggang ${plan.graceDays} hari. Kalau belum dibayar juga, Seller Admin hanya bisa dibaca. Toko tetap berjalan.`
                 : "Seller Admin hanya bisa dibaca. Toko tetap berjalan; tagihan dan unduhan tetap bisa dipakai."}
           </p>
           {next.kind === "covered" && (

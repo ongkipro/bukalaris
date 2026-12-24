@@ -109,7 +109,7 @@ describe("T-71 slice 2: seller invoice CSV export (HTTP-29)", () => {
     await platform.insert(membership).values({ storeId: a.storeId, userId: staffId, role: "staff" });
     const staff = await sellerAs(staffId, a.storeId);
     expect((await exportSellerInvoices(staff, { from: "2026-04-01", to: "2026-04-30" })).rows).toBe(1);
-    const pastDue = await a.sellerAt(new Date((await subscriptionOf(a.storeId)).trialEndsAt.getTime() + DAY));
+    const pastDue = await a.sellerAt(new Date((await subscriptionOf(a.storeId)).trialEndsAt.getTime() + 10 * DAY));
     expect(pastDue.billing.writable).toBe(false);
     expect((await exportSellerInvoices(pastDue, { from: "2026-04-01", to: "2026-04-30" })).rows).toBe(1);
   });

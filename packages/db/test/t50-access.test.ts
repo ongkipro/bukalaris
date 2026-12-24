@@ -42,7 +42,7 @@ const DAY = 86_400_000;
 const code = (p: Promise<unknown>) => p.then(() => "allowed", (e: { code?: string; cause?: { code?: string } }) => e.code ?? e.cause?.code);
 
 describe("trial, active, past_due and suspended at the exact instants (Asia/Jakarta anchor), seen by the seller scope", () => {
-  it("writes are allowed up to, and refused from, the trial end instant; past_due lasts exactly the grace days; the stored state follows the evaluator", async () => {
+  it("writes are allowed through the trial and the grace, and refused from the instant the grace ends; past_due lasts exactly the grace days; the stored state follows the evaluator", async () => {
     const s = await billingStore("toko-a");
     const sub = await subscriptionOf(s.storeId);
     expect(sub.status).toBe("trial");
@@ -52,7 +52,7 @@ describe("trial, active, past_due and suspended at the exact instants (Asia/Jaka
     const lastGrace = await billingAccess({ exec: db, storeId: s.storeId }, new Date(end + 3 * DAY - 1));
     const graceOver = await billingAccess({ exec: db, storeId: s.storeId }, new Date(end + 3 * DAY));
     expect([before.state, at.state, lastGrace.state, graceOver.state]).toEqual(["trial", "past_due", "past_due", "suspended"]);
-    expect([before.writable, at.writable, lastGrace.writable, graceOver.writable]).toEqual([true, false, false, false]);
+    expect([before.writable, at.writable, lastGrace.writable, graceOver.writable]).toEqual([true, true, true, false]);
     expect(at.pastDueAt!.getTime()).toBe(end);
     expect(at.graceEndsAt!.getTime()).toBe(end + 3 * DAY);
     // the cron persists exactly that, once
@@ -90,8 +90,8 @@ describe("D-49: while read-only the owner-only screens stay readable and access 
     const bank = await addBankAccount(trial, { bankCode: "BCA", accountNumber: "1234567890", holderName: "Budi Pemilik", proofId: await issueSellerStepUp(trial, BANK_ACCOUNT_STEP_UP) });
     await saveDestination(trial, "meta", { pixelId: "123456789012345", token: "EAAB-tok", enabled: true });
     await createFeedToken(trial);
-    const late = bindSession(await s.sellerAt(new Date(Date.now() + 4 * DAY)), session);
-    expect(late.billing).toMatchObject({ state: "past_due", writable: false });
+    const late = bindSession(await s.sellerAt(new Date(Date.now() + 10 * DAY)), session);
+    expect(late.billing).toMatchObject({ state: "suspended", writable: false });
 
     // The reads behind `*.manage` (before D-49 these threw billing_read_only and the pages showed the error boundary).
     for (const read of [sellerProviderAccounts, sellerBankTransfer, sellerPaymentPreferences, listChannels, listInvitations, listDestinations, destinationHealth, feedSettings, sellerPaymentAttempts, shippingSync, sellerSetupChecklist] as ((scope: typeof late) => Promise<unknown>)[])
@@ -125,7 +125,7 @@ describe("D-49: while read-only the owner-only screens stay readable and access 
     expect(await code(removeProviderKey(late, { provider: "autolaris", proofId: await issueSellerStepUp(late, { action: "integrations.provider_key", subjectId: "autolaris" }) }))).toBe("billing_read_only");
 
     // The role still applies: staff read none of the owner-only screens and remove nothing.
-    const staffLate = await sellerAs(staying, s.storeId, new Date(Date.now() + 4 * DAY));
+    const staffLate = await sellerAs(staying, s.storeId, new Date(Date.now() + 10 * DAY));
     const proof = "00000000-0000-4000-8000-000000000000";
     for (const [name, call] of [
       ["listChannels", () => listChannels(staffLate)],
@@ -142,11 +142,23 @@ describe("D-49: while read-only the owner-only screens stay readable and access 
   });
 });
 
-describe("Seller Admin is read-only from past_due, on every write path, and nothing is deleted", () => {
+describe("Seller Admin works in full during the grace and is read-only after it, on every write path, and nothing is deleted", () => {
+  it("during the grace (past_due) every capability of the owner works and a real write lands; the instant the grace ends it is refused (owner, 2026-12-25)", async () => {
+    const s = await billingStore("toko-a");
+    const end = (await subscriptionOf(s.storeId)).trialEndsAt.getTime();
+    const grace = await s.sellerAt(new Date(end + 3 * DAY - 1));
+    expect(grace.billing).toMatchObject({ state: "past_due", writable: true });
+    for (const cap of SELLER_CAPABILITIES) expect(() => requireCap(grace, cap), cap).not.toThrow();
+    await updateProduct(grace, s.productId, { title: "Diubah saat tenggang", status: "active" });
+    expect((await listProducts(grace)).map((p) => p.title)).toContain("Diubah saat tenggang");
+    const over = await s.sellerAt(new Date(end + 3 * DAY));
+    expect(await code(updateProduct(over, s.productId, { title: "Terlambat", status: "active" }))).toBe("billing_read_only");
+  });
+
   it("every capability is either one of the read/billing/data-protection ones or refused with billing_read_only (a capability added later fails closed)", async () => {
     const s = await billingStore("toko-a");
-    const late = await s.sellerAt(new Date(Date.now() + 4 * DAY));
-    expect(late.billing.state).toBe("past_due");
+    const late = await s.sellerAt(new Date(Date.now() + 10 * DAY));
+    expect(late.billing.state).toBe("suspended");
     const outcomes = Object.fromEntries(SELLER_CAPABILITIES.map((cap) => [cap, (() => { try { requireCap(late, cap); return "allowed"; } catch (e) { return (e as DomainError).code; } })()]));
     for (const cap of SELLER_CAPABILITIES) {
       expect(outcomes[cap], cap).toBe(BILLING_READ_ONLY_ALLOWED.includes(cap) ? "allowed" : "billing_read_only");
@@ -162,7 +174,7 @@ describe("Seller Admin is read-only from past_due, on every write path, and noth
     const trial = await s.sellerAt();
     const cartId = await setCartLine(s.sf, undefined, { variantId: s.variantId, quantity: 1 }, "add");
     const placed = await placeOrder(db, cartId, buyer(), providersOf(new FakeAutoLaris()));
-    const late = await s.sellerAt(new Date(Date.now() + 4 * DAY));
+    const late = await s.sellerAt(new Date(Date.now() + 10 * DAY));
     const refused = async (p: Promise<unknown>) => expect(await code(p)).toBe("billing_read_only");
     await refused(createProduct(late, { title: "Baru", status: "draft", variant: { title: "M", price: 1000, stock: 1, weightGrams: 100 } }));
     await refused(updateProduct(late, s.productId, { title: "Ubah", status: "active" }));
@@ -189,7 +201,7 @@ describe("Seller Admin is read-only from past_due, on every write path, and noth
     const s = await billingStore("toko-a");
     const p = new FakeAutoLaris();
     setPaymentAdapter(p);
-    const later = new Date(Date.now() + 4 * DAY);
+    const later = new Date(Date.now() + 10 * DAY);
     const late = await s.sellerAt(later);
     expect(late.billing.writable).toBe(false);
     const r = await paySubscription(late, { channel: "VABCA", now: later }, providersOf(p));

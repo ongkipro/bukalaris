@@ -32,8 +32,8 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
   const scope = ctx.ok ? ctx.scope : null;
   const billing = scope?.billing;
   const [groups, notices] = scope ? await Promise.all([sellerNav(scope), sellerNotices(scope)]) : [[], []];
-  // While covered: how long it still lasts. The banner below says what a lapsed subscription means.
-  const until = billing?.vip ? billing.vip.until : billing?.coveredUntil;
+  // How long Seller Admin still takes changes: to the end of what is covered, or of the grace. The banner below says what an unpaid subscription means.
+  const until = billing?.vip ? billing.vip.until : billing?.graceEndsAt ?? billing?.coveredUntil;
   const daysLeft = billing?.writable && until ? daysUntil(until) : null;
   const label = ctx.ok && <StoreLabel name={ctx.scope.storeName} role={roleLabel[ctx.scope.role]} />;
   return (
@@ -80,12 +80,14 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
       {ctx.ok ? (
         <>
           <PlatformNotices notices={notices} />
-          {/* T-50 (UX-18): the same restriction the server enforces on every write. No role="status": each page keeps its one live region. */}
-          {!ctx.scope.billing.writable && (
+          {/* T-50 (UX-18): unpaid: until when everything still works, then the same restriction the server enforces on every write. No role="status": each page keeps its one live region. */}
+          {ctx.scope.billing.graceEndsAt && (
             <aside aria-label="Langganan toko" data-testid="billing-banner" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-warning-soft px-4 py-3 text-sm print:hidden">
               <span>
-                <strong>{billingStateLabel[ctx.scope.billing.state]}.</strong> Seller Admin hanya bisa dibaca sampai langganan {gatewayEnabled() ? "dibayar" : "diperpanjang"}; toko tetap berjalan.{" "}
-                {ctx.scope.billing.graceEndsAt && ctx.scope.billing.state === "past_due" && <>Masa tenggang sampai {tanggal(ctx.scope.billing.graceEndsAt)}.</>}
+                <strong>{billingStateLabel[ctx.scope.billing.state]}.</strong>{" "}
+                {ctx.scope.billing.writable
+                  ? <>Kamu masih bisa mengubah data sampai <strong>{tanggal(ctx.scope.billing.graceEndsAt)}</strong>. Setelah itu Seller Admin hanya bisa dibaca; toko tetap berjalan.</>
+                  : <>Seller Admin hanya bisa dibaca sampai langganan {gatewayEnabled() ? "dibayar" : "diperpanjang"}; toko tetap berjalan.</>}
               </span>
               <Link href="/seller/billing" className="shrink-0 font-medium underline underline-offset-4">{gatewayEnabled() ? "Lihat tagihan dan bayar" : "Lihat langganan"}</Link>
             </aside>

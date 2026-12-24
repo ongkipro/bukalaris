@@ -8,7 +8,7 @@ import { PLAN_CODE } from "./settings.ts";
 
 /**
  * The seller access policy (BILL-7, UX-18). It is a pure function of the stored subscription facts and the clock, evaluated on every
- * seller request, so a store goes read-only the instant coverage ends whether or not the billing cron has run. The cron only persists
+ * seller request, so a store goes read-only the instant the grace ends whether or not the billing cron has run. The cron only persists
  * the state (status, past-due and grace instants) for dashboards, dunning and the Owner console.
  *
  * Billing debt or billing suspension restricts Seller Admin writes only: the storefront and buyer checkout are untouched, no data is
