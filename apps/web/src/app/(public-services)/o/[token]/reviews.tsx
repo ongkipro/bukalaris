@@ -23,9 +23,9 @@ export function OrderReviews({ token, lines, notice, className }: { token: strin
     <section id="ulasan" aria-labelledby="ulasan-heading" className={className} data-testid="review-section">
       <div className="grid gap-1">
         <h2 id="ulasan-heading" className="text-base font-semibold">Ulasan produk</h2>
-        <p className="text-muted-foreground">Ceritakan barang yang Anda terima. Di halaman produk nama Anda disingkat, misalnya “Budi S.”.</p>
+        <p className="text-muted-foreground">Ceritakan barang yang kamu terima. Di halaman produk namamu disingkat, misalnya “Budi S.”.</p>
       </div>
-      <Notice {...notice} savedText="Ulasan Anda tersimpan." />
+      <Notice {...notice} savedText="Ulasanmu tersimpan." />
       <ul className="divide-y">
         {lines.map(({ variantId, productTitle, variantTitle, review }) => (
           <li key={variantId} className="grid grid-cols-1 gap-3 py-4 first:pt-0 last:pb-0" data-testid="review-line">
@@ -54,7 +54,7 @@ export function OrderReviews({ token, lines, notice, className }: { token: strin
                     </div>
                   </fieldset>
                   <div className="grid gap-1.5">
-                    <Label htmlFor={`ulasan-${variantId}`}>Cerita Anda (opsional)</Label>
+                    <Label htmlFor={`ulasan-${variantId}`}>Ceritamu (opsional)</Label>
                     <Textarea id={`ulasan-${variantId}`} name="body" rows={3} maxLength={REVIEW_TEXT_MAX} defaultValue={review?.body} aria-describedby={`ulasan-${variantId}-help`} />
                     <p id={`ulasan-${variantId}-help`} className="text-xs text-muted-foreground">Maksimal 1.000 karakter. Jangan tulis nomor HP atau alamat: ulasan dibaca semua orang.</p>
                   </div>

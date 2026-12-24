@@ -11,7 +11,7 @@ export default function OrderLinkNotFound() {
         </span>
         <h1 id="link-invalid" className="text-2xl font-semibold tracking-tight">Tautan tidak berlaku</h1>
         <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-          Tautan status pesanan ini tidak valid atau sudah kedaluwarsa. Gunakan tautan dari email terbaru Anda, atau hubungi penjual.
+          Tautan status pesanan ini tidak valid atau sudah kedaluwarsa. Gunakan tautan dari email terbarumu, atau hubungi penjual.
         </p>
       </section>
     </BuyerFrame>

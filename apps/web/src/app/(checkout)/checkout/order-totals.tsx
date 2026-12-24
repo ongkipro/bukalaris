@@ -51,7 +51,7 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
     setSeen(now);
     setChoice(initial);
     setApplied(null);
-    if (applied) setNote({ text: "Pilihan Anda berubah. Terapkan voucher lagi untuk melihat total yang baru.", error: false });
+    if (applied) setNote({ text: "Pilihanmu berubah. Terapkan voucher lagi untuk melihat total yang baru.", error: false });
   }
 
   useEffect(() => {
@@ -67,7 +67,7 @@ export function OrderTotals({ needsShipping, goods, totals, totalsError, initial
       sync();
       if (!["courier", "paymentMethod", "buyerPhone"].includes((e.target as HTMLInputElement).name)) return;
       request.current++;
-      if (hasVoucher) setNote({ text: "Pilihan Anda berubah. Terapkan voucher lagi untuk melihat total yang baru.", error: false });
+      if (hasVoucher) setNote({ text: "Pilihanmu berubah. Terapkan voucher lagi untuk melihat total yang baru.", error: false });
       setApplied(null);
     };
     sync();
