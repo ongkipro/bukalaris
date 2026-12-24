@@ -303,7 +303,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
             </TableBody>
             {/* The service's totals of the whole filter, not the sum of this page. */}
             <TableFooter className="max-sm:block" data-testid="income-foot">
-              <TableRow className="max-sm:grid max-sm:grid-cols-2 max-sm:gap-y-2 max-sm:py-3 max-sm:*:px-3 max-sm:*:py-0">
+              <TableRow className="max-sm:grid max-sm:grid-cols-2 max-sm:gap-y-2 max-sm:py-3 max-sm:*:px-3 max-sm:*:py-0 max-sm:*:whitespace-normal">
                 <TableCell colSpan={2} className="whitespace-normal max-sm:col-span-2">Total {angka(totals.orders)} pesanan<span className="block text-xs font-normal text-muted-foreground">{basisText}</span></TableCell>
                 <TableCell numeric className="max-sm:text-left"><FootLabel>Barang</FootLabel>{rupiah(totals.goodsIdr)}{totals.discountIdr > 0 && <Less>Diskon −{rupiah(totals.discountIdr)}</Less>}</TableCell>
                 <TableCell numeric className="max-sm:text-left"><FootLabel>Ongkir & biaya</FootLabel>{rupiah(totals.shippingIdr)}{totals.storeFeeIdr > 0 && <Less>Biaya toko −{rupiah(totals.storeFeeIdr)}</Less>}</TableCell>

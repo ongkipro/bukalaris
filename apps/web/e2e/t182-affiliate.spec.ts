@@ -60,7 +60,7 @@ test("an affiliate names a product link, sees its clicks, and reads why the stor
 
   // C58: any product with a rate is a destination, and a product of another store is refused even when the form is changed.
   await page.goto("/affiliate/links");
-  await page.getByRole("link", { name: "Buat tautan" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Buat tautan" }).click();
   const form = page.getByTestId("create-link-form");
   const product = form.getByLabel("Tujuan");
   const option = product.locator("option", { hasText: PRODUCT });

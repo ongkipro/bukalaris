@@ -18,7 +18,6 @@ const GONE = "Data pembeli pesanan ini sudah dihapus, jadi catatan tidak bisa di
 const isId = (id: number) => Number.isSafeInteger(id) && id > 0;
 
 async function read(scope: SellerScope, which: SQL): Promise<StoreNote[]> {
-  requireCap(scope, "orders.read");
   // lazy: every note at once; page them when a customer has hundreds.
   const rows = await inStore(scope, ({ exec, storeId }) =>
     exec
@@ -40,11 +39,13 @@ const aboutCustomerOf = (scope: SellerScope, orderId: number) => sql`(${orderNot
 
 /** The notes of one order and those about its customer, newest first. */
 export async function listOrderNotes(scope: SellerScope, orderId: number): Promise<StoreNote[]> {
+  requireCap(scope, "orders.read");
   return isId(orderId) ? read(scope, sql`((${orderNote.subject} = 'order' and ${orderNote.orderId} = ${orderId}) or ${aboutCustomerOf(scope, orderId)})`) : [];
 }
 
 /** The notes about one customer (the id of `getCustomer`), whichever of its orders holds them, newest first. */
 export async function listCustomerNotes(scope: SellerScope, customerId: number): Promise<StoreNote[]> {
+  requireCap(scope, "orders.read");
   return isId(customerId) ? read(scope, aboutCustomerOf(scope, customerId)) : [];
 }
 

@@ -109,7 +109,7 @@ describe("notes on an order and a customer", () => {
     const note = await addOrderNote(s.owner, id, { body: WORD });
     const nobody = { ...s.owner, role: "none" } as unknown as SellerScope;
     const writes = (scope: SellerScope) => [() => addOrderNote(scope, id, { body: "x" }), () => addCustomerNote(scope, id, { body: "x" }), () => deleteNote(scope, note)];
-    for (const op of [...writes(nobody), () => listOrderNotes(nobody, id), () => listCustomerNotes(nobody, id)]) await expect(op()).rejects.toMatchObject({ code: "forbidden" });
+    for (const op of [...writes(nobody), () => listOrderNotes(nobody, id), () => listCustomerNotes(nobody, id), () => listOrderNotes(nobody, 0), () => listCustomerNotes(nobody, 0)]) await expect(op()).rejects.toMatchObject({ code: "forbidden" });
     const unpaid = { ...s.owner, billing: { ...s.owner.billing, writable: false } } as SellerScope;
     for (const op of writes(unpaid)) await expect(op()).rejects.toMatchObject({ code: "billing_read_only" });
     expect(await bodies(listOrderNotes(unpaid, id))).toEqual([WORD]);

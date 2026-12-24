@@ -157,7 +157,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                 {picks && <TableHead className="w-8 pr-0"><Checkbox data-row-pick="all" aria-label="Pilih semua pesanan di halaman ini" className="align-middle" /></TableHead>}
                 <TableHead className="w-full min-w-40">Pesanan</TableHead>
                 <TableHead className="max-xl:hidden">Pembeli</TableHead>
-                <TableHead className="max-xl:hidden">Kurir</TableHead>
+                <TableHead className="max-[90rem]:hidden">Kurir</TableHead>
                 <TableHead numeric>Tagihan</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead><span className="sr-only">Langkah berikutnya</span></TableHead>
@@ -215,7 +215,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                             <span className="block max-w-36 truncate 2xl:max-w-44" title={o.buyerName}>{o.buyerName}</span>
                             {o.destination && <span className="block max-w-36 truncate text-xs text-muted-foreground 2xl:max-w-44" title={o.destination}>{shortArea(o.destination)}</span>}
                           </TableCell>
-                          <TableCell place={next || !(o.courier || resi) ? undefined : "fact"} className="max-sm:text-xs max-sm:text-muted-foreground sm:max-xl:hidden">
+                          <TableCell place={next || !(o.courier || resi) ? undefined : "fact"} className="max-sm:text-xs max-sm:text-muted-foreground sm:max-[90rem]:hidden">
                             {o.courier && <span className="max-w-36 truncate sm:block">{o.courier}</span>}{" "}
                             {resi && <span className="max-w-36 truncate font-mono text-xs text-muted-foreground sm:block" title={resi} data-testid="booking-waybill">{resi}</span>}
                           </TableCell>
@@ -256,7 +256,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                   {picks && <TableCell className="max-sm:hidden" />}
                   <TableCell className="whitespace-normal">Total filter ini <span className="font-normal text-muted-foreground">· {angka(sum.orders)} pesanan</span></TableCell>
                   <TableCell className="max-xl:hidden" />
-                  <TableCell className="max-xl:hidden" />
+                  <TableCell className="max-[90rem]:hidden" />
                   <TableCell numeric className="font-semibold">{rupiah(sum.billIdr)}</TableCell>
                   <TableCell colSpan={3} className="max-sm:hidden" />
                 </TableRow>
