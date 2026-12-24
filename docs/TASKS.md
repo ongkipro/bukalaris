@@ -3547,9 +3547,15 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Risk Level: R2 (reads, prefilled forms, a duplicate as draft; no migration)
 - Done when: every stage 4 row works at 390 and 1440 px and every new figure opens the rows it counts.
 
-### T-191 — Dashboards, stage 5: notes, cost price and margin, notice to sellers (D-107)
-- Status: Planned, after stages 1 to 4
+### T-191 — Dashboards, stage 6: notes, cost price and margin, notice to sellers (D-107)
+- Status: Planned, after T-192
 - Primary requirement: PR-15
 - Risk Level: R3 (migration 0050, free text about buyers, cost data)
 - Constraints: a note is erased with the buyer's data; cost and margin are for the owner of the store only; a line without a cost is counted, never treated as zero.
 - Done when: a note does not survive erasure, staff cannot read a cost through any page or export, and a notice ends by itself.
+
+### T-192 — Dashboards, stage 5: UI and UX needs (D-107)
+- Status: Planned, after T-187 to T-190 are merged
+- Primary requirement: PR-15
+- Risk Level: R2 (layout, forms, streaming; no migration, no new right)
+- Done when: every point of `docs/design/DASHBOARD-NEEDS.md` section 10 is built or noted as wrong with its proof, and the browser suite passes on one build.

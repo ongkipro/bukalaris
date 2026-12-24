@@ -61,19 +61,19 @@ Stage = section 5. S, M, L = size. Letters in brackets are sources in section 9.
 | Detail pesanan | Open the other orders of the same phone [C] | The risk line is a link | S | 1 |
 | Detail pesanan | Correct a mistyped own waybill | "Ubah resi" on a shipped order without a courier booking; audit row | S | 1 |
 | Detail pesanan | Give a reason without typing [F] | Ready reasons for Tolak and Batalkan, plus free text | S | 4 |
-| Detail pesanan | Leave a note for a colleague [G] | "Catatan toko", never shown to the buyer, erased with the buyer's data | M | 5 |
+| Detail pesanan | Leave a note for a colleague [G] | "Catatan toko", never shown to the buyer, erased with the buyer's data | M | 6 |
 | Buat pesanan chat | Serve a repeat buyer [H] | "Buat pesanan" on a customer and "Pesan lagi" on an order fill the form; prices are read again | S | 4 |
 | Pengiriman massal | Watch parcels on the way [A] | Tabs "Balik ke toko" and "Tidak bergerak"; age since the last courier update | M | 1 |
 | Pengiriman massal | Ask the buyer about a failed delivery [A] | WhatsApp text with courier and waybill, asking when to receive | S | 1 |
 | Cetak | Walk to the shelf once [I] | First sheet "Daftar ambil barang": quantity per variant; SKU on each slip | S | 1 |
 | Keranjang tertinggal | Contact many buyers in a row [J] | WhatsApp opens beside the console; an error keeps tab, filter and page | S | 1 |
-| Pelanggan | Remember an agreement or a problem [G] | Note on the customer, same rules as on an order | M | 5 |
+| Pelanggan | Remember an agreement or a problem [G] | Note on the customer, same rules as on an order | M | 6 |
 | Produk | Find products that lack a photo or category [K] | Filter "Perlu dilengkapi", opened from the count on Pemasaran | S | 4 |
 | Inventaris | Count the shelf correctly [L] | Column "Dipesan": sold but not sent | S | 4 |
-| Varian | Know the margin [M] | "Harga modal" with the margin beside the price; owner only; copied to the order line at sale | M | 5 |
+| Varian | Know the margin [M] | "Harga modal" with the margin beside the price; owner only; copied to the order line at sale | M | 6 |
 | Landing page | Test a second angle *(inferred)* | "Duplikat" as a draft with its own address | S | 4 |
 | Keuangan | See where COD money is [N] | "COD belum masuk" split: not sent, on the way, in trouble | S | 4 |
-| Keuangan | See what was really earned [M] | Paid sales − discount − cost of goods, with the count of lines without a cost | M | 5 |
+| Keuangan | See what was really earned [M] | Paid sales − discount − cost of goods, with the count of lines without a cost | M | 6 |
 | Penghasilan | Reconcile sales with money [O] | Gross, discount, shipping, refund as lines above the table | S | 4 |
 | Analitik: Pengiriman | See where parcels come back [P] | Return rate per courier and per city, shown from 10 finished parcels | S | 4 |
 | Tema | Recognise the store in a browser tab *(inferred)* | The logo is the tab icon | S | 4 |
@@ -92,7 +92,7 @@ Stage = section 5. S, M, L = size. Letters in brackets are sources in section 9.
 | Kasus | See my work [S] | Filters "Kasusku" and "Belum ada petugas" | S | 2 |
 | Kasus | Open a case that can be used | "Buka kasus baru" asks for the store | S | 2 |
 | Audit | Look at one store [T] | Store filter in the toolbar | S | 4 |
-| Semua konsol seller | Tell every store about a fault [U] | One notice: text, kind, start and end; a slim bar in Seller Admin | M | 5 |
+| Semua konsol seller | Tell every store about a fault [U] | One notice: text, kind, start and end; a slim bar in Seller Admin | M | 6 |
 
 ### Affiliate Portal
 
@@ -111,7 +111,8 @@ Each stage ends with its own tests, a look at 390 and 1440 px, and one review.
 | 2 | T-188 | Owner's day: stores that are stuck, invitations, courier health, cases; menu changes | None |
 | 3 | T-189 | The defects of section 6 | None |
 | 4 | T-190 | Shorter ways: reasons, repeat orders, stock, reports, duplicate landing page, portal links | None |
-| 5 | T-191 | Notes, cost price and margin, notice to sellers | Migration 0050 |
+| 5 | T-192 | The UI and UX needs of section 10 | None |
+| 6 | T-191 | Notes, cost price and margin, notice to sellers | Migration 0050 |
 
 ## 6. Defects found
 
@@ -151,7 +152,7 @@ Each stage ends with its own tests, a look at 390 and 1440 px, and one review.
 | Message texts edited by the seller | Fixed texts that prove too stiff |
 | COD refused per phone number, limit per order value | A store that reports repeated abuse |
 | Damaged or lost on return; return requests by buyers | The return terms (T-182) and decision 2 |
-| Ad spend, UTM, profit per campaign | Cost price in use (stage 5) |
+| Ad spend, UTM, profit per campaign | Cost price in use (stage 6) |
 | Purchases from suppliers, stock value | Cost price in use |
 | Recurring revenue and what moved it, invoice age, promised dates | Stores that pay (gateway, D-79) |
 | Case thread with the seller, staff invitations, own domain, sign-up of new stores, blog, AI access | More stores than a chat group can serve |
@@ -193,3 +194,41 @@ Read 2026-12-24. Links and our own words only.
 | S | [Zendesk: views](https://support.zendesk.com/hc/en-us/articles/4408888828570-Creating-views-to-build-customized-lists-of-tickets) |
 | T | [Zendesk: audit log](https://support.zendesk.com/hc/en-us/articles/4408828001434-Viewing-the-audit-log-for-changes-to-your-account) |
 | U | [Statuspage: incident](https://support.atlassian.com/statuspage/docs/create-an-incident/) |
+
+## 10. UI and UX needs
+
+From a second reading of every console page against ADMIN-UI, by another reviewer. Each point is checked in the code again before it is changed; one that proves wrong is dropped
+and noted in the task.
+
+| # | Console | Struggle today | Change |
+|---|---|---|---|
+| U1 | Seller | On a phone the order page puts "Konfirmasi" at the top and the buyer's number far below | Call, WhatsApp and the next step together, within reach of the thumb |
+| U2 | Seller | Mixed rows ticked: the bulk step disappears or takes rows that cannot follow | One button per step with its own count: "Konfirmasi (5)", "Booking (8)" |
+| U3 | Seller | Courier labels print from one tab only | "Label kurir (N)" wherever booked parcels can be ticked, and in the row menu |
+| U4 | Seller | A courier label replaces the console | Opens beside the console |
+| U5 | All | The Back button of a phone drops an edited form without asking | The question "Tinggalkan halaman ini?" also for Back |
+| U6 | Owner, affiliate | An error closes a panel and empties it | The panel stays open, keeps the text and names the error |
+| U7 | Seller | A transfer order has no next step in the list | "Cek transfer" |
+| U8 | Seller | Chat order: a pasted number with spaces is refused; COD can be chosen with a courier without COD; the total is not shown | Number cleaned, impossible choices off, total above the button |
+| U9 | All | A failed search says "Tidak ada hasil" | "Gagal mencari" with a retry |
+| U10 | Seller | A figure opens orders without a total to compare; courier is hidden below 1280 px | "Total filter ini" inside a period; courier and waybill on every width |
+| U11 | Seller | "Pengiriman massal" opens on everything; previous and next are missing there | Opens on what waits; previous and next follow the filter |
+| U12 | Affiliate | "Sudah dibayar toko" shows a payment without a way to confirm it | Confirm and dispute in the same panel |
+| U13 | Affiliate | Copy and share, the daily task, are the smallest buttons | 44 px on a phone; the form to create moves into a panel; search |
+| U14 | Owner | A decision loses filter and page; ten filled buttons in one list | Place kept, the next request offered, one filled button |
+| U16 | Owner, seller | Back from a detail drops the filter; no previous and next | Both, on every list with a queue |
+| U18 | All | Heavy pages show nothing on a slow phone; quick ones flash an empty panel | Header at once, body streamed, skeleton only after 200 ms |
+| U19 | Affiliate, owner | A failed read leaves the portal or gives no code | Error inside the shell, with code and retry |
+| U20 | All | The keys named in "Pintasan" work on few lists; a bar covers the focused row | Same keys on every list; room kept for the bars |
+| U21 | All | On a phone active filters are hidden and a cleared search comes back | One row of removable chips; the field follows the address |
+| U22 | All | Top bar buttons of 40 px; "Urungkan" covers the save bar | 44 px; one bar above the other |
+| U23 | Owner | Some four-eyes steps still ask to type an approval number | The same step component everywhere, except AutoLaris (gateway off) |
+| U24 | Seller | Figures stand above the queue in carts; rows are full of filled buttons; a known bank account is typed again | Queue first, one filled button, account filled in |
+| U25 | Seller | Two save buttons in the product and menu editors; one drops what the other holds | One form, one save bar |
+| U26 | Owner | One courier failure means one form per store in risk; a store stands twice in arrears | Acknowledge several; one row per store |
+| U27 | Seller | Returns lack courier and WhatsApp; income has no search | Added, with the same toolbar as the order list |
+| U28 | All | Some tables become tall blocks on a phone; the amounts in the stage ribbon break | The compact phone row everywhere; amounts never break |
+| U29 | All | Homes repeat what a report has; some figures open nothing | At most five regions and one trend; every figure opens its rows |
+| U30 | Owner | Search finds stores only | Cases, invoices and problem reports by number |
+
+U15 and U17 of that reading are in stage 2. Rejected from it: a confirm dialog on every approval, because the reason and the second factor already stand between.
