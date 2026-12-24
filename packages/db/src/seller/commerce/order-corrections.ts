@@ -33,11 +33,6 @@ async function locked(tx: Executor, storeId: number, orderId: number) {
   return { ...o, redacted: !!erased, booking: s };
 }
 
-async function record(tx: Executor, scope: SellerScope, orderId: number, status: OrderStatus, action: string, note: string, reason: string | null) {
-  await tx.insert(orderStatusHistory).values({ storeId: scope.storeId, orderId, fromStatus: status, toStatus: status, actorUserId: scope.userId, note });
-  await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "orders.fulfill", action, subjectKind: "order", subjectId: String(orderId), accessLevel: "write", outcome: "allowed", reason });
-}
-
 /** "Ubah data penerima": name, phone and street, by the rules of the checkout. The records name the changed fields, never a value. */
 export async function correctRecipient(scope: SellerScope, orderId: number, raw: unknown): Promise<void> {
   requireCap(scope, "orders.fulfill");
@@ -49,7 +44,8 @@ export async function correctRecipient(scope: SellerScope, orderId: number, raw:
     if (changed.length === 0) return;
     await tx.update(order).set({ ...input, updatedAt: new Date() }).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
     const fields = changed.map((k) => FIELD[k]).join(", ");
-    await record(tx, scope, orderId, o.status, "order.recipient.correct", `Data penerima diubah: ${fields}`, `fields:${changed.join(",")}`);
+    await tx.insert(orderStatusHistory).values({ storeId: scope.storeId, orderId, fromStatus: o.status, toStatus: o.status, actorUserId: scope.userId, note: `Data penerima diubah: ${fields}` });
+    await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "orders.fulfill", action: "order.recipient.correct", subjectKind: "order", subjectId: String(orderId), accessLevel: "write", outcome: "allowed", reason: `fields:${changed.join(",")}` });
   });
 }
 
@@ -62,6 +58,7 @@ export async function correctWaybill(scope: SellerScope, orderId: number, raw: u
     if (o.status !== "shipped" || o.booking || o.redacted) throw new DomainError("waybill_closed", "Resi pesanan ini tidak bisa diubah.");
     if (trackingNumber === o.trackingNumber) return;
     await tx.update(order).set({ trackingNumber, updatedAt: new Date() }).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
-    await record(tx, scope, orderId, o.status, "order.waybill.correct", `Resi diubah: ${o.trackingNumber} → ${trackingNumber}`, null);
+    await tx.insert(orderStatusHistory).values({ storeId: scope.storeId, orderId, fromStatus: o.status, toStatus: o.status, actorUserId: scope.userId, note: `Resi diubah: ${o.trackingNumber} → ${trackingNumber}` });
+    await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "orders.fulfill", action: "order.waybill.correct", subjectKind: "order", subjectId: String(orderId), accessLevel: "write", outcome: "allowed" });
   });
 }
