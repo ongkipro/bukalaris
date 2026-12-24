@@ -4,7 +4,7 @@ import { z } from "zod";
 import { approvedRequest, consumeApproval, liveApproval, payloadHash, requestApproval, type LiveApproval } from "../ops/capabilities-approvals.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { consoleMutation } from "../ops/console.ts";
-import type { FourEyesAction } from "../ops/schema-ops.ts";
+import { approvalRequest, type FourEyesAction } from "../ops/schema-ops.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { store } from "../schema.ts";
 import { withStore } from "../platform/tenant.ts";
@@ -202,6 +202,13 @@ async function refuseLiveAttempt(stx: Executor, invoiceIds: string[]) {
   if (live) throw new DomainError("attempt_live", "Instruksi pembayaran masih berlaku. Tunggu kedaluwarsa atau selesaikan percobaannya dulu.");
 }
 
+/** T-197: a comp gives one month, the unpaid invoice it replaces may be a year that is already transferred: refuses while that transfer waits for its second person or its run. */
+async function refuseOpenTransfer(stx: Executor, invoiceIds: string[]) {
+  if (invoiceIds.length === 0) return;
+  const [open] = await stx.select({ id: approvalRequest.id }).from(approvalRequest).where(and(eq(approvalRequest.actionKey, "billing.mark_paid"), inArray(approvalRequest.targetId, invoiceIds), inArray(approvalRequest.status, ["pending", "approved"]), sql`${approvalRequest.expiresAt} > now()`)).limit(1);
+  if (open) throw new DomainError("approval_open", "Transfer untuk tagihan ini sedang dicatat dan menunggu persetujuan. Tunggu sampai selesai.");
+}
+
 export async function grantComp(op: OperatorScope, raw: unknown): Promise<Invoice> {
   const { approvalId, ...rest } = z.looseObject({ approvalId: z.number().int().positive() }).parse(raw);
   const i = compInput.parse(rest);
@@ -218,6 +225,7 @@ export async function grantComp(op: OperatorScope, raw: unknown): Promise<Invoic
       const existing = await stx.select().from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, i.storeId), sql`${subscriptionInvoice.periodIndex} <= ${i.periodIndex} and ${subscriptionInvoice.periodIndex} + ${subscriptionInvoice.termMonths} > ${i.periodIndex}`, sql`${subscriptionInvoice.status} <> 'void'`));
       if (existing.some((e) => e.status === "paid")) throw new DomainError("already_paid", "Periode ini sudah dibayar atau sudah diberi comp; riwayat pembayaran tidak diubah. Untuk memperpanjang masa aktif, ajukan comp untuk periode berikutnya.");
       await refuseLiveAttempt(stx, existing.map((e) => e.id)); // T-50 review: a comp must not void an invoice the seller may be paying right now
+      await refuseOpenTransfer(stx, existing.map((e) => e.id));
       for (const e of existing) {
         await stx.update(subscriptionInvoice).set({ status: "void", voidedAt: now, voidReason: "comp_replaced" }).where(eq(subscriptionInvoice.id, e.id));
         await recordEvent(stx, { storeId: i.storeId, kind: "invoice_voided", actor: op.userId, invoiceId: e.id, fromStatus: "pending", toStatus: "void", detail: { reason: "comp_replaced" } });

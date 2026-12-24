@@ -68,7 +68,9 @@ export async function nextInvoice(exec: Executor, storeId: number, now: Date = n
     const [pending] = await openInvoices(tx, storeId, now);
     const term = (pending?.termMonths ?? (await lastPaidTerm(tx, storeId))) as SubscriptionTerm;
     if (!pending && !next.due && next.index > 0) return { kind: "covered" as const, opensAt: next.opensAt, start, term };
-    const offers = (await termOffers(tx, now)).map((o) => ({ ...o, end: periodBounds(anchor, next.index, o.termMonths).end }));
+    // The term of the unpaid invoice costs what that invoice says: choosing it again keeps it, also after a price or PPN change.
+    const standing = pending && { dppIdr: pending.dppIdr, perMonthIdr: Math.round(pending.dppIdr / pending.termMonths), ppnIdr: pending.ppnIdr, totalIdr: pending.totalIdr };
+    const offers = (await termOffers(tx, now)).map((o) => ({ ...o, ...(standing && o.termMonths === pending.termMonths ? { ...standing, savedIdr: o.savedIdr + o.dppIdr - standing.dppIdr } : {}), end: periodBounds(anchor, next.index, o.termMonths).end }));
     return { kind: "open" as const, start: pending?.periodStart ?? start, term, pending: pending ?? null, offers };
   });
 }
@@ -78,7 +80,7 @@ export async function nextInvoice(exec: Executor, storeId: number, now: Date = n
  * first period that is not covered yet, for `termMonths` periods from there, and concurrent calls (any mix of the three, any number) return the same invoice id and the same payment
  * reference: the insert is one `INSERT ... ON CONFLICT DO NOTHING` whose uniqueness is the partial unique indexes of
  * `subscription_invoice` (one non-void invoice per `(store, period_index)`, per `(store, period dates)`, one pending per period) and the exclusion constraint that keeps every period on one invoice whatever the terms, so
- * there is no check-then-insert and no application lock to get wrong. A call that loses the race reads the winner's committed row.
+ * there is no check-then-insert. A call that loses the race reads the winner's committed row.
  * A collision of the reference alone (12 bits of entropy per millisecond) leaves no row to read and retries with a new reference.
  *
  * The period, the plan snapshot (DPP) and the PPN snapshot are computed here and checked again by the `subscription_invoice_guard`
@@ -88,7 +90,10 @@ export async function nextInvoice(exec: Executor, storeId: number, now: Date = n
 export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInvoiceInput): Promise<EnsureInvoiceResult> {
   const now = input.now ?? new Date();
   return withStore(exec, input.storeId, async (tx) => {
-    if (input.termMonths) await voidPendingInvoices(tx, "term_changed", input.actor, input.termMonths); // first: it takes the lock everything below reads under
+    // First, for every caller: it takes the subscription lock everything below reads under (a later lock upgrade deadlocks two callers), and a lapsed invoice of several
+    // months the cron has not closed yet no longer stands on the running period.
+    await voidPendingInvoices(tx, "lapsed", input.actor);
+    if (input.termMonths) await voidPendingInvoices(tx, "term_changed", input.actor, input.termMonths);
     const [sub] = await tx.select().from(storeSubscription).where(eq(storeSubscription.storeId, input.storeId));
     if (!sub) throw new DomainError("not_found", "Langganan toko tidak ditemukan.");
     const { open: vip } = await latestVip(tx, input.storeId);
@@ -130,10 +135,6 @@ export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInv
         .orderBy(asc(subscriptionInvoice.periodIndex))
         .limit(1);
       if (existing && existing.periodIndex > index) throw new DomainError("conflict", `Tagihan ${existing.number} sudah memuat periode sesudahnya. Batalkan yang itu dulu.`);
-      if (existing?.status === "pending" && invoiceLapsed(anchor, existing.periodIndex, now)) {
-        await voidPendingInvoices(tx, "lapsed", input.actor); // a longer invoice nobody paid still stands on this period until the cron closes it
-        continue;
-      }
       // One live invoice per (store, period) across kinds (`subscription_invoice_period_uq`): a comp'd period is never billed again.
       if (existing?.kind === "comp") return { kind: "covered" as const };
       if (existing) return { kind: "invoice" as const, invoice: existing, created: false };

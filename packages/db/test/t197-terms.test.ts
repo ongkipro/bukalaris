@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { nextPeriod, periodBounds, jakartaMidnight, DAY_MS } from "../src/billing/period.ts";
+import { addMonthsClamped, nextPeriod, periodBounds, jakartaMidnight, DAY_MS } from "../src/billing/period.ts";
 import { termOffers, planPrice } from "../src/billing/plan.ts";
 import { chooseTerm, paySubscription } from "../src/billing/attempts.ts";
 import { trialSchedule } from "../src/billing/period.ts";
@@ -109,6 +109,12 @@ describe("an invoice of N months covers exactly N billing periods, and no period
     expect(second).toMatchObject({ periodIndex: 6, periodStart: first.periodEnd, termMonths: 6, dppIdr: 690_000 }); // renewed with the term of the last paid invoice
   });
 
+  it("the period formula is the database's for every anchor day of a leap year, five years on", async () => {
+    const rows = await admin.execute<{ anchor: string; k: number; at: string }>(sql`select a::date::text as anchor, k, (a::date + k * interval '1 month')::date::text as at from generate_series('2028-01-01'::date, '2028-12-31'::date, interval '1 day') a, generate_series(0, 60) k`);
+    expect(rows).toHaveLength(366 * 61);
+    expect(rows.filter((r) => addMonthsClamped(r.anchor, r.k) !== r.at)).toEqual([]);
+  });
+
   it("the cron makes a first invoice of one month", async () => {
     const s = await billingStore("toko-a");
     await runBillingCycle(platform);
@@ -162,6 +168,32 @@ describe("an invoice of N months covers exactly N billing periods, and no period
     expect(await invoicesOf(s.storeId)).toMatchObject([{ id: year.id, status: "void", voidReason: "lapsed" }, { status: "pending" }]);
   });
 
+  it("payers at the same moment over a lapsed invoice of twelve months all get the one new invoice, none a deadlock", async () => {
+    for (const slug of ["toko-a", "toko-b", "toko-c"]) {
+      const s = await billingStore(slug);
+      await chooseTerm(await s.sellerAt(), { termMonths: 12 });
+      await setSubscription(s.storeId, { trialEndsAt: new Date(Date.now() - 40 * DAY_MS) });
+      const scope = await s.sellerAt();
+      const paid = await Promise.all([1, 2, 3, 4].map(() => paySubscription(scope, { channel: "VABCA" }, providersOf(new FakeAutoLaris()))));
+      expect(new Set(paid.map((p) => p.attempt.id)).size).toBe(1);
+      expect(await invoicesOf(s.storeId)).toMatchObject([{ status: "void", voidReason: "lapsed" }, { status: "pending", periodIndex: 1 }]);
+    }
+  });
+
+  it("a comp never voids an invoice whose transfer is recorded and waits: the year is booked, not swapped for a free month", async () => {
+    const t = await team();
+    const s = await billingStore("toko-a");
+    const year = await chooseTerm(await s.sellerAt(), { termMonths: 12 });
+    const comp = await requestCompApproval(t.op, { storeId: s.storeId, periodIndex: 0, requestKey: "comp-test-0", reason: "bonus toko" });
+    await decideApproval(t.second, comp.id, "approve");
+    const transfer = await requestMarkPaidApproval(t.op, { invoiceId: year.id, storeId: s.storeId, evidence: "mutasi bank", transferDate: "2026-10-28", reason: "dibayar lewat transfer" });
+    expect(await code(grantApprovedComp(t.op, { storeId: s.storeId, approvalId: comp.id }))).toBe("approval_open");
+    await decideApproval(t.second, transfer.id, "approve");
+    expect(await code(grantApprovedComp(t.op, { storeId: s.storeId, approvalId: comp.id }))).toBe("approval_open");
+    await markApprovedInvoicePaid(t.op, { invoiceId: year.id, approvalId: transfer.id });
+    expect(await invoicesOf(s.storeId)).toMatchObject([{ id: year.id, status: "paid", termMonths: 12 }]);
+  });
+
   it("a comp is refused for a period a longer invoice already covers", async () => {
     const t = await team();
     const s = await billingStore("toko-a");
@@ -185,6 +217,18 @@ describe("another term replaces the unpaid invoice, once, and never under a paym
     expect(await code(chooseTerm(scope, { termMonths: 2 }))).toBe("term_invalid");
     expect(await code(chooseTerm({ ...scope, role: "staff" } as never, { termMonths: 1 }))).not.toBe("allowed");
     expect(await nextInvoice(db, s.storeId)).toMatchObject({ kind: "open", start: year.periodStart, pending: { id: year.id }, offers: [{ termMonths: 1 }, { termMonths: 3 }, { termMonths: 6 }, { termMonths: 12, end: year.periodEnd }] });
+  });
+
+  it("the term of the unpaid invoice is offered at what that invoice says, also after PPN or the price changed; the other terms at today's price", async () => {
+    const op = await operatorWith("tax.manage");
+    await confirmedVat({ rateBps: 1100 });
+    await setPpnSwitch(op, { enabled: true, confirmed: true, reason: "keputusan pemilik" });
+    const s = await billingStore("toko-a");
+    const invoice = await chooseTerm(await s.sellerAt(), { termMonths: 3 });
+    await setPpnSwitch(op, { enabled: false, confirmed: true, reason: "berhenti memungut" });
+    expect(await nextInvoice(db, s.storeId)).toMatchObject({ kind: "open", offers: [{ totalIdr: 125_000 }, { dppIdr: 360_000, ppnIdr: 39_600, totalIdr: 399_600, savedIdr: 15_000 }, { totalIdr: 690_000 }, { totalIdr: 1_250_000 }] });
+    expect(await chooseTerm(await s.sellerAt(), { termMonths: 3 })).toEqual(invoice); // what was offered is what stands
+    expect((await chooseTerm(await s.sellerAt(), { termMonths: 6 })).totalIdr).toBe(690_000);
   });
 
   it("refused while an online attempt can still be paid, and while a transfer waits for its second person or its run", async () => {
