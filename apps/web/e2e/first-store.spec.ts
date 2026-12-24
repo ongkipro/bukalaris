@@ -193,7 +193,7 @@ test("an invited seller sets the store up from the checklist, sells by COD and s
     await expect(seller.getByLabel(/Cari area/)).toHaveCount(0);
     await shoot(seller, info, "first-store-04-shipping-unconnected");
     await seller.getByRole("link", { name: "Hubungkan Akun Mengantar" }).click();
-    await expect(seller).toHaveURL(/\/seller\/payments$/);
+    await expect(seller).toHaveURL(/\/seller\/payments#mengantar$/);
   });
 
   await test.step("terms", async () => {

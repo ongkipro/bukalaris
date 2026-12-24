@@ -72,11 +72,11 @@ test("T68 two-page reports: correct ARCH ids and correlation, inert text, assign
   // The other report is taken from the list in one click.
   await page.goto(`/admin/issues?q=${tag}&assigneeId=unassigned`); await expect(page.getByTestId("issue-row")).toHaveCount(1);
   await page.getByRole("button", { name: "Ambil sendiri" }).click(); await expect(page).toHaveURL(/[?&]saved=assignment/); await expect(page.getByTestId("issue-row")).toHaveCount(0);
-  await page.goto("/admin/ops"); const before = Number.parseInt((await page.getByTestId("health-SA-02").getByRole("cell").nth(1).textContent())!, 10); // "11 terbuka · 2 error 24 jam"
+  await page.goto("/admin/ops"); const before = Number(await page.getByTestId("health-SA-02").getByRole("cell").nth(1).locator("span").first().textContent());
   await page.goto(`/admin/issues/${a}`); await expect(page.getByLabel("Nomor target duplikat")).toBeHidden(); await page.getByLabel("Status berikut").selectOption("duplicate");
   await page.getByLabel("Catatan penyelesaian", { exact: true }).fill("Masalah yang sama, lihat laporan tujuan"); await page.getByLabel("Nomor target duplikat").fill(String(b)); await keyboardSubmit(page, "Simpan status");
   await expect(page.getByText("duplicate", { exact: true }).first()).toBeVisible(); await expect(page.getByText("Masalah yang sama, lihat laporan tujuan", { exact: true }).first()).toBeVisible();
-  await page.goto("/admin/ops"); await expect(page.getByTestId("health-SA-02").getByRole("cell").nth(1)).toHaveText(new RegExp(`^${before - 1} terbuka`));
+  await page.goto("/admin/ops"); await expect(page.getByTestId("health-SA-02").getByRole("cell").nth(1).locator("span").first()).toHaveText(String(before - 1));
   await page.goto(`/admin/issues?q=${tag}`);
   const json = await page.request.get(`/admin/issues/export?format=json&q=${tag}`); expect(json.status()).toBe(200); expect(json.headers()["cache-control"]).toContain("no-store"); const exported = await json.json(); expect(exported).toHaveLength(2); expect(exported.map((r: { pageId: string }) => r.pageId).sort()).toEqual(["SA-02", "SA-05"]);
   const csv = await page.request.get(`/admin/issues/export?format=csv&q=${tag}`); expect(csv.headers()["content-type"]).toContain("text/csv"); expect(await csv.text()).toContain(`"'=cmd ${tag}"`);
