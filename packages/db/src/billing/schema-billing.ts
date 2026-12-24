@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { store } from "../schema.ts";
 import type { PaymentCustomer, PaymentInstruction } from "../payments/contract.ts";
-import { taxPolicyVersion } from "../tax/schema-tax.ts";
+import { taxIdentity, taxPolicyVersion } from "../tax/schema-tax.ts";
 
 // DATA-10 (T-50): platform-owned subscription, plan/config and invoice records, distinct from buyer `order`, buyer `payment_attempt`,
 // seller `ledger_entry` and seller proceeds. Migration 0013 (hand-written section T-50) adds row-level security, grants, guards,
@@ -92,6 +92,26 @@ export const subscriptionInvoice = pgTable("subscription_invoice", {
   check("subscription_invoice_ppn_chk", sql`(${t.ppnEnabled} = (${t.taxPolicyVersionId} is not null)) and (${t.ppnEnabled} = (${t.ppnRateBps} is not null)) and (${t.taxPolicyVersionId} is null) = (${t.taxTypeCode} is null) and (${t.taxTypeCode} is null) = (${t.taxCategoryCode} is null) and (${t.taxTypeCode} is null or (${t.taxTypeCode} = 'vat_output' and ${t.taxCategoryCode} = 'subscription')) and (${t.ppnEnabled} or ${t.ppnIdr} = 0) and (${t.ppnRateBps} is null or ${t.ppnRateBps} between 0 and 10000)`),
   check("subscription_invoice_state_chk", sql`${t.status} in ('pending','paid','void') and (${t.status} = 'paid') = (${t.paidAt} is not null) and (${t.status} = 'void') = (${t.voidedAt} is not null) and (${t.status} <> 'void' or nullif(btrim(${t.voidReason}), '') is not null) and (${t.status} <> 'paid' or ${t.settlementSource} is not null) and (${t.status} = 'paid' or ${t.settlementSource} is null)`),
   check("subscription_invoice_coverage_chk", sql`${t.coverageAppliedAt} is null or (${t.status} = 'paid' and ${t.settlementSource} in ('provider','comp','bookkeeping'))`),
+]);
+
+/**
+ * T-202: the faktur pajak the team made by hand in Coretax for one paid invoice, as a record of its number and date. Nothing here talks to a tax service. A record is never
+ * rewritten: cancelling or replacing one closes it with a reason, and the next faktur of that invoice is a new row (guard trigger, migration 0057).
+ */
+export const subscriptionFaktur = pgTable("subscription_faktur", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(), storeId: bigint("store_id", { mode: "number" }).notNull(), invoiceId: uuid("invoice_id").notNull(),
+  fakturNumber: text("faktur_number").notNull().unique(), fakturDate: date("faktur_date").notNull(),
+  /** The version of the store's tax data in force when it was recorded; null when the store had given none. */
+  taxIdentityId: bigint("tax_identity_id", { mode: "number" }).references(() => taxIdentity.id),
+  status: text("status", { enum: ["issued", "cancelled", "replaced"] }).notNull().default("issued"),
+  recordedBy: text("recorded_by").notNull(), recordedAt: instant("recorded_at").notNull().defaultNow(),
+  endedBy: text("ended_by"), endedAt: instant("ended_at"), endReason: text("end_reason"),
+}, (t) => [
+  foreignKey({ name: "subscription_faktur_invoice_fk", columns: [t.storeId, t.invoiceId], foreignColumns: [subscriptionInvoice.storeId, subscriptionInvoice.id] }),
+  uniqueIndex("subscription_faktur_issued_uq").on(t.invoiceId).where(sql`${t.status} = 'issued'`),
+  index("subscription_faktur_store_idx").on(t.storeId, t.invoiceId),
+  check("subscription_faktur_number_chk", sql`${t.fakturNumber} ~ '^[0-9]{17}$'`),
+  check("subscription_faktur_state_chk", sql`${t.status} in ('issued','cancelled','replaced') and (${t.status} = 'issued') = (${t.endedAt} is null) and (${t.status} = 'issued') = (${t.endedBy} is null) and (${t.status} = 'issued') = (nullif(btrim(${t.endReason}), '') is null)`),
 ]);
 
 /** Separate from buyer attempts. Settlement compares the provider amount with `total_idr` (invoice total plus any gateway fee added to this attempt). */

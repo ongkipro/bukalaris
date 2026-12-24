@@ -16,7 +16,7 @@ export async function ownTaxIdentities(scope: TaxAffiliateScope) {
 }
 export async function listTaxIdentities(op: OperatorScope) {
   await requirePlatformCap(op, "tax.read");
-  return op.exec.select({ ...TAX_IDENTITY_SAFE_COLUMNS, duplicate: sql<boolean>`exists(select 1 from public.tax_identity other where other.id_kind = tax_identity.id_kind and other.id_fingerprint = tax_identity.id_fingerprint and other.fingerprint_key_id = tax_identity.fingerprint_key_id and other.affiliate_id <> tax_identity.affiliate_id and other.status in ('submitted','in_review','approved'))` }).from(taxIdentity).orderBy(desc(taxIdentity.submittedAt));
+  return op.exec.select({ ...TAX_IDENTITY_SAFE_COLUMNS, duplicate: sql<boolean>`exists(select 1 from public.tax_identity other where other.id_kind = tax_identity.id_kind and other.id_fingerprint = tax_identity.id_fingerprint and other.fingerprint_key_id = tax_identity.fingerprint_key_id and other.affiliate_id <> tax_identity.affiliate_id and other.status in ('submitted','in_review','approved'))` }).from(taxIdentity).where(eq(taxIdentity.subjectKind, "affiliate")).orderBy(desc(taxIdentity.submittedAt));
 }
 export interface TaxIdentitySubmission { requestKey: string; payeeClass: "individual" | "entity"; idKind: "npwp" | "nik"; identifier: string; registeredName: string }
 /** Uses the named platform executor supplied by the affiliate application service, not the app login. */

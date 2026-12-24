@@ -35,7 +35,7 @@ import { StoresTab } from "./stores-tab";
 export const metadata = { title: "Langganan" };
 
 const TABS = [["tagihan", "Tagihan"], ["toko", "Toko"], ["paket", "Paket"]] as const;
-const PLAN_PANELS = ["harga", "hari", "ppn", "rekening", "cron"];
+const PLAN_PANELS = ["harga", "hari", "ppn", "perusahaan", "rekening", "cron"];
 const SAVED: Record<string, string> = { comp_asked: "Masa gratis diajukan. Orang kedua memutuskannya di Persetujuan.", comp_granted: "Masa gratis berjalan." };
 
 async function CompFor({ op, store }: { op: OperatorScope; store: StoreChoice }) {

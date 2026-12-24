@@ -27,7 +27,7 @@ All primary statutes and regulations below were opened directly on the official 
 - **UU PDP implementing Government Regulation (PP Pelaksana UU PDP)** and the operational procedures/address of the Indonesian PDP supervisory authority (Lembaga PDP).
 - **Child protection implementing regulation under UU 1/2024 Pasal 16A(5)** (e.g., PP TUNAS).
 - **Indonesian statutory financial/commercial/tax retention durations** (e.g., UU Dokumen Perusahaan, UU KUP/PPN) and whether they override buyer erasure requests for order snapshots.
-- **Tax / PKP / e-Faktur requirements** for CV Teknologi Memakmurkan Negeri regarding 11% PPN on subscriptions, and seller/affiliate income tax obligations.
+- **Tax:** the PPN rules for the subscription were read on 2026-12-25 (section 5), but no accountant has confirmed our reading. Seller and affiliate income tax obligations were not researched.
 - **Permendag 19/2026 full body** beyond Pasal 2–3 and the revocation of Permendag 31/2023.
 - **Komdigi ministerial regulations** on PSE Lingkup Privat registration and illegal-content takedown response SLAs.
 
@@ -99,6 +99,27 @@ Every promise below is stated in the public legal pages and **does not have a fu
 6. **Consumer Protection (UU 8/1999 Pasal 18) & dispute forum (PP 80/2019 Pasal 72):** Review our limitation-of-liability, subscription refund, 14-day amendment notice, and governing-law/dispute clauses to confirm full compliance with Pasal 18 UUPK and consumer domicile rights.
 7. **Child protection (UU 27/2022 Pasal 25 & UU 1/2024 Pasal 16A–16B):** Confirm whether the current minimum-age statement and manual deletion/reporting channel satisfy UU 1/2024 Pasal 16A and its implementing regulation, or whether an active age-gate is required on storefronts or signup forms.
 8. **Retention durations & financial-record conflicts:** Confirm legally required retention periods for Indonesian commercial/tax records (order financials, subscription invoices, affiliate payment records) versus UU PDP erasure requests, set a concrete value for `BUYER_DATA_RETENTION_DAYS` (currently disabled by default), and define finite raw affiliate-click retention.
-9. **Subscription pricing, PPN 11%, and PKP readiness:** Confirm whether CV Teknologi Memakmurkan Negeri is PKP-registered and legally permitted/obligated to charge 11% PPN on subscriptions, verify e-Faktur / tax invoice wording, and align the database plan/multi-month billing implementation with the published 1/3/6/12-month prices.
+9. **Subscription pricing, PPN 11%, and PKP readiness:** The owner states that CV Teknologi Memakmurkan Negeri is a PKP (2026-12-25). Check the PKP date against the first PPN charge, answer the questions of section 5, and align the database plan/multi-month billing implementation with the published 1/3/6/12-month prices.
 10. **Affiliate programme legal risk:** Confirm that the seller-paid affiliate model (with platform-level arrears visibility and programme freezing, no escrow, and no platform tax withholding) avoids payment-service/escrow licensing triggers and adequately discloses risk to affiliates.
 11. **Seller Terms v2 sign-off:** Review and approve [syarat-penjual-v2.id.md](syarat-penjual-v2.id.md) before the lead adds the database migration and records `seller_terms_review`.
+
+---
+
+## 5. Questions for the accountant: PPN and faktur pajak on the subscription (2026-12-25)
+
+Nobody qualified has confirmed the reading the software follows: one faktur per payment for the whole term, code 04, dated when the money arrived, uploaded by the 20th of the next month (T-202, D-108, ADR-0012 section 10).
+
+1. For a 3, 6 or 12 month term paid in full in advance: do you agree on one faktur for the full amount, dated the day the money arrived, code 04?
+2. Does an unpaid 'Tagihan' create a PPN obligation under PP 44/2022 Pasal 23(5)a under our accounting policy? What should the document be called and say?
+3. Do you agree that shop owners are not final consumers, so digunggung is not available? What do we do if a buyer refuses to give NPWP/NIK: refuse the payment, or another treatment?
+4. Is free VIP access a 'pemberian cuma-cuma Jasa Kena Pajak'? Does the answer change for a 14-day trial, a comp period as compensation for downtime, VIP for partners who give something in return, or own/internal stores (pemakaian sendiri)?
+5. If PPN is owed on free access: how do we determine cost (price minus gross profit) for software, is it reported monthly, and is a separate faktur needed per store?
+6. Full versus partial refund: when do we cancel the faktur, make a faktur pengganti, or need the buyer's nota pembatalan? How does a buyer without NPWP do it, given that DJP says the retur feature is unavailable for National ID buyers?
+7. May the buyer-facing invoice say 'PPN 11%' next to the price, or do you want '12% x DPP nilai lain' everywhere, including the public price text?
+8. Will company customers withhold PPh 23 on this subscription and transfer less than the total? If so, how should the payment be matched and which evidence do we need?
+9. If there was any PPN charge before the PKP date, how do we correct it?
+10. Will the PPN formula or Coretax fields change on 1 January 2027? Please check again just before the first January invoice.
+
+Sources read: PMK 131/2024 Pasal 3; PER-11/PJ/2025 Pasal 30 to 34, 44, 48, 49, 51, 52, 58, 59 and 129; PP 44/2022 Pasal 6 and 23; PMK 81/2024 Pasal 94, 171 and 286 to 290; PMK 11/2025 Pasal 4; UU 7/2021. Not read in an official copy: Lampiran D of PER-11/PJ/2025 (transaction codes). Not opened: Coretax itself, so the columns of the file follow the rules, not an import template.
+
+How long a faktur and the tax data behind it must be kept is also open (section 4 item 8).

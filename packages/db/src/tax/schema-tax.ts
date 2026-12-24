@@ -26,12 +26,15 @@ export const taxIdentity = pgTable("tax_identity", {
   id: id(), subjectKind: text("subject_kind").notNull(), affiliateId: bigint("affiliate_id", { mode: "number" }), storeId: bigint("store_id", { mode: "number" }),
   version: integer("version").notNull(), status: text("status").notNull().default("submitted"), payeeClass: text("payee_class").notNull(), idKind: text("id_kind").notNull(),
   idSealed: text("id_sealed"), idKeyVersion: text("id_key_version"), idLast4: text("id_last4").notNull(), idFingerprint: text("id_fingerprint"), fingerprintKeyId: text("fingerprint_key_id"), registeredNameSealed: text("registered_name_sealed"),
+  /** T-202: the address on the faktur pajak of a store's subscription. A store always gives one, an affiliate never does. */
+  registeredAddressSealed: text("registered_address_sealed"),
   pkpStatus: text("pkp_status"), pkpSince: date("pkp_since"), pkpEvidenceRef: text("pkp_evidence_ref"), clientRequestKey: text("client_request_key").notNull(),
   submittedAt: instant("submitted_at").notNull().defaultNow(), reviewedBy: text("reviewed_by"), reviewedAt: instant("reviewed_at"), rejectionReasonCode: text("rejection_reason_code"),
 }, (t) => [
   check("tax_identity_subject", sql`(${t.subjectKind} = 'affiliate' and coalesce(${t.affiliateId} > 0, false) and ${t.storeId} is null) or (${t.subjectKind} = 'store' and coalesce(${t.storeId} > 0, false) and ${t.affiliateId} is null)`),
   check("tax_identity_class", sql`${t.payeeClass} in ('individual','entity') and ${t.idKind} in ('npwp','nik') and (${t.payeeClass} <> 'entity' or ${t.idKind} = 'npwp')`),
   check("tax_identity_status", sql`${t.status} in ('submitted','in_review','approved','rejected','superseded','revoked','withdrawn') and ${t.version} > 0`),
+  check("tax_identity_address", sql`(${t.registeredAddressSealed} is not null) = (${t.subjectKind} = 'store' and ${t.status} <> 'withdrawn')`),
   check("tax_identity_sealed", sql`(${t.idSealed} is not null and ${t.idKeyVersion} is not null and ${t.registeredNameSealed} is not null and ${t.idFingerprint} is not null and ${t.fingerprintKeyId} is not null) or (${t.status} = 'withdrawn' and ${t.idSealed} is null and ${t.idKeyVersion} is null and ${t.registeredNameSealed} is null and ${t.idFingerprint} is null and ${t.fingerprintKeyId} is null)`),
   unique("tax_identity_subject_ref").on(t.id, t.affiliateId), unique("tax_identity_affiliate_version").on(t.affiliateId, t.version), unique("tax_identity_store_version").on(t.storeId, t.version),
   unique("tax_identity_affiliate_request").on(t.affiliateId, t.clientRequestKey), unique("tax_identity_store_request").on(t.storeId, t.clientRequestKey),

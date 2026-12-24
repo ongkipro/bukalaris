@@ -166,6 +166,8 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // own store's rows and INSERTs only an invoice, an attempt and callback digests, each pinned by a guard trigger; every later write is the worker's or the Owner console's.
   store_subscription: tenant("SELECT", "SELECT,UPDATE"), // one per store (bootstrapped by the store insert trigger); trial end and anchor written once
   subscription_invoice: tenant("SELECT,INSERT", "SELECT,INSERT,UPDATE"), // amounts immutable, a period is one non-void invoice (partial unique indexes), coverage applied once
+  // T-202: the number and date of the faktur pajak made by hand in Coretax. The seller reads those two; the team closes a record, never rewrites it (guard).
+  subscription_faktur: { ...tenant("", "SELECT,INSERT"), appColumns: columnGrants({ SELECT: ["faktur_date", "faktur_number", "invoice_id", "status", "store_id"] }), platformColumns: columnGrants({ UPDATE: ["end_reason", "ended_at", "ended_by", "status"] }) },
   subscription_payment_attempt: tenant("SELECT,INSERT", "SELECT,INSERT,UPDATE"), // one live/uncertain attempt per invoice (partial unique index); identity and amounts immutable
   subscription_payment_callback: tenant("SELECT,INSERT", "SELECT"), // digest and shape only, never the body
   subscription_event: tenant("", "SELECT,INSERT"), // append-only; creation events come from the database triggers, the rest from the platform services
@@ -458,7 +460,10 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "console_record_access(text,text,text,text,text,text,text,text,timestampwithtimezone,bigint)": { owner: "bukalaris_restricted", execute: ["bukalaris_platform"] },
   "console_access_events(integer,bigint)": { owner: "bukalaris_restricted", execute: ["bukalaris_platform"] },
   // T-65: the only UPDATE path for sealed identity columns (re-seal under a new key id); the table trigger refuses every other sealed change.
-  "tax_identity_reseal(bigint,text,text,text,text)": { owner: "bukalaris_owner", kind: "retention", execute: ["bukalaris_platform"] },
+  "tax_identity_reseal(bigint,text,text,text,text,text)": { owner: "bukalaris_owner", kind: "retention", execute: ["bukalaris_platform"] },
+  // T-202: a store's own tax data, bound to app_store_id(): the last four digits out, sealed values in (an owner of the store only).
+  "store_tax_identity()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "store_tax_identity_submit(integer,text,text,text,text,text,text,text,text,text,text,text)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
   // T-57: the platform resolver of JOB-10 (target-bound: reads the committed order snapshot itself, writes buyer, identifiers, link and events in one
   // statement) and the local demo reset of those rows (owner connection only).
   "buyer_resolve_order(bigint,bigint,text,boolean)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_platform"] },

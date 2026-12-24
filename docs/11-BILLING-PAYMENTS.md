@@ -363,7 +363,7 @@ money received, never a comp; it does not synthesize provider evidence and never
 clears `store.suspended_at`. There is no undo.
 Platform invoices and receipts never mix with buyer orders or seller payouts.
 
-**PPN (owner decision 2026-10-27, closes OPEN-T19).** PPN is OFF by default. It is switched ON from the Owner console by a holder of `tax.manage` (IAM-15; the switch is not four-eyes) through a confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility, with a reason and an audit entry. There is **no hard PKP gate**. Switching ON requires entering the VAT rate as an effective-dated `vat_output` policy version for the `subscription` line (owner-decision basis, shown as "not advisor-confirmed"; BILL-9 W7, DATA-15): the rate is a policy value, never a constant or a default in code, and **no 11% (or any other) VAT computation exists in the startup phase** while PPN is OFF. The switch is prospective and affects only NEW invoices; each invoice stores the rate and policy-version snapshot it used. The company (PT) legal documents are not issued yet, so tax-invoice and e-Faktur readiness is deferred to the future task T-75 "PPN activation readiness" (entry criteria in ADR-0012 section 9). Annual plan,
+**PPN (owner decision 2026-10-27, closes OPEN-T19).** PPN is OFF by default. It is switched ON from the Owner console by a holder of `tax.manage` (IAM-15; the switch is not four-eyes) through a confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility, with a reason and an audit entry. There is **no hard PKP gate**. Switching ON requires entering the VAT rate as an effective-dated `vat_output` policy version for the `subscription` line (owner-decision basis, shown as "not advisor-confirmed"; BILL-9 W7, DATA-15): the rate is a policy value, never a constant or a default in code, and **no 11% (or any other) VAT computation exists in the startup phase** while PPN is OFF. The switch is prospective and affects only NEW invoices; each invoice stores the rate and policy-version snapshot it used. The company (PT) legal documents are not issued yet, so tax-invoice and e-Faktur readiness is deferred to the future task T-75 "PPN activation readiness" (entry criteria in ADR-0012 section 9). **Superseded for the entity and the documents (owner, 2026-12-25, D-108, T-202):** the company is a CV and a PKP; the team makes each faktur pajak by hand in Coretax, see BILL-9 W7. Annual plan,
 first-month promo, subscription payment-fee bearer (settlement compares against
 the payment attempt's total, so either answer works) and reminder cadence are
 OPEN. Dunning delivery
@@ -608,7 +608,21 @@ gross 130.000.000 gives base 65.000.000, cumulative base 65.500.000,
 - Actors: owner/finance (`tax.manage`), invoice creator (BILL-7, one creator), seller, accountant.
 - Trigger: invoice creation; PPN toggle change.
 - Steps: PPN is ON at 11% since 2026-12-25 (T-197, migration 0054, owner-decision basis); it was OFF by default before. Switching it ON (`tax.manage`; confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility; reason and audit; no hard PKP gate) requires entering an effective-dated `vat_output` version for the `subscription` revenue line (owner-decision basis, rate entered at that moment, never a constant or code default); no VAT is computed while PPN is OFF. The single invoice creator computes `ppn_idr` from the consideration base (the DPP of the chosen term, BILL-7) with the contract above (flat bracket, `base_fraction_bps = 10000` unless the advisor says otherwise), snapshots rate and `tax_policy_version_id`, and never re-derives a stored PPN. The switch affects only NEW invoices. The COD handling fee's VAT (ADR-0006 decision 2) uses the same contract from a `vat_output` version for the `cod_fee` revenue line and is `0` while PPN is OFF or no effective version exists. D (deferred T-75 "PPN activation readiness"): each taxed invoice issues a `vat_invoice` document: e-Faktur data export fields for PKP counterparties (store tax identity via W1 seller extension) and a "document equivalent to a tax invoice" for non-PKP counterparties (UNVERIFIED format); recognition event follows the policy (`invoice_created` or `payment_confirmed`, OPEN-T13). Comp invoices (Rp0, `kind=comp`) issue no tax document. A refunded or voided paid taxed invoice issues a `credit_note` with negative amounts and a `correction` entry; the subscription refund policy itself is OPEN-T17.
-- Data written: invoice snapshot columns (DATA-10), `tax_document` (D), `tax_ledger_entry` accrual (D).
+- **What runs since T-202 (2026-12-25, D-108).**
+  - *Figures.* The stored amounts do not change (PPN is 11% of the price). `invoiceBreakdown` writes them the legal way: price, DPP nilai lain = price x 11/12 rounded half up, 12% of that, total. Only where the invoice stored 1100 bps; any other rate is shown as stored with the price as DPP. Both ways give the same rupiah for every price in whole hundreds, so a new plan price must be a multiple of Rp100. Sources: PMK 131/2024 Pasal 3, PER-11/PJ/2025 Pasal 129(2)-(3).
+
+    | Term | Price | DPP nilai lain | PPN 12% | Total |
+    |---|---:|---:|---:|---:|
+    | 1 month | 125.000 | 114.583 | 13.750 | 138.750 |
+    | 3 months | 360.000 | 330.000 | 39.600 | 399.600 |
+    | 6 months | 690.000 | 632.500 | 75.900 | 765.900 |
+    | 12 months | 1.250.000 | 1.145.833 | 137.500 | 1.387.500 |
+  - *Buyer.* The owner of the store gives perorangan or badan usaha, NPWP or NIK (16 digits; a company only NPWP), registered name and address on `/seller/billing`, also while billing is read-only. Paying does not need it. A 15-digit NPWP is refused: no source for accepting one was found.
+  - *Faktur.* After the money arrives an operator with `tax.manage` makes the faktur in Coretax and records its 17-digit number and date on the invoice. `/admin/billing/faktur` lists what is still to do, late ones first. The due date is the 20th of the month after the money arrived (PER-11/PJ/2025 Pasal 44). A wrong one is closed as cancelled or replaced with a reason, then the next one is recorded. The CSV holds what has to be typed, transaction code 04 included.
+  - *Company.* `/admin/billing` (Paket) holds the legal name, NPWP, PKP date and address of the company. An empty field reads "belum diisi"; the owner has not given the NPWP, PKP date and address yet.
+  - *Our reading, not confirmed by an accountant:* one faktur for the whole term, dated when the money arrived; a shop owner is not a final consumer, so a faktur without a buyer is not used; code 04 (read in a copy of Lampiran D that is not official). The questions are in `docs/legal/README.md` section 5.
+  - *Not built:* any connection to Coretax, credit notes and refunds (OPEN-T17), PPN on free periods and VIP.
+- Data written: invoice snapshot columns (DATA-10), `subscription_faktur` (T-202), `tax_ledger_entry` accrual (D).
 - Failure/replay: invoice uniqueness (DATA-10) and one document per invoice by partial unique index; toggling PPN never rewrites an issued invoice.
 - Audit: toggle, policy confirmation basis and each export audited.
 - Acceptance: with PPN OFF every new invoice has `ppn_idr = 0` and no policy reference is required; with it ON the invoice references one effective policy version and total = DPP + PPN; changing the policy affects only later invoices; a document can be issued once per invoice and credit-noted at most to the original amounts.
@@ -683,7 +697,8 @@ Account closure never cascades into tax or statement records.
 
 ### OPEN owner inputs
 
-Platform legal entity type, NPWP and PKP status (OPEN-T1 to T3); tax advisor and
+Platform legal entity type and PKP status are given (a CV, a PKP; D-108); its NPWP
+and PKP date are not (OPEN-T2, T3); tax advisor and
 accountant (T4); e-Bupot and e-Faktur access evidence (T5); tax deposit bank
 account and billing-code procedure (T6); any expectation of marketplace designation
 (T7); when to activate Phase 2 and the notice period (T8); notices and wording

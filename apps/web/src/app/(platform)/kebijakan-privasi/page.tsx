@@ -72,7 +72,7 @@ export default function KebijakanPrivasiPage() {
             {
               label: "Penjual dan staf toko",
               value:
-                "Nama dan email akun, status verifikasi, kata sandi yang disimpan dalam bentuk hash, pengaturan autentikasi dua langkah (TOTP), serta IP dan info peramban sesi masuk. Untuk toko, kami juga menyimpan profil publik toko (nama, WhatsApp, alamat/kota/email publik bila diisi), alamat penjemputan kurir, rekening bank tujuan transfer yang didaftarkan pemilik toko, email staf yang diundang, serta kunci API dan rahasia webhook Mengantar atau token iklan yang disimpan terenkripsi.",
+                "Nama dan email akun, status verifikasi, kata sandi yang disimpan dalam bentuk hash, pengaturan autentikasi dua langkah (TOTP), serta IP dan info peramban sesi masuk. Untuk toko, kami juga menyimpan profil publik toko (nama, WhatsApp, alamat/kota/email publik bila diisi), alamat penjemputan kurir, rekening bank tujuan transfer yang didaftarkan pemilik toko, email staf yang diundang, serta kunci API dan rahasia webhook Mengantar atau token iklan yang disimpan terenkripsi. Bila pemilik toko mengisi data pajak untuk faktur pajak langganannya, kami menyimpan jenis pembeli, NIK atau NPWP, serta nama dan alamat terdaftar secara terenkripsi.",
             },
             {
               label: "Pembeli di toko penjual",
@@ -206,6 +206,9 @@ export default function KebijakanPrivasiPage() {
               <span className="font-medium">Platform periklanan (hanya jika diaktifkan penjual):</span> Meta, TikTok, atau Google hanya menerima sinyal kunjungan, produk, checkout, atau pembelian apabila penjual mengaktifkan integrasi tersebut di tokonya. Skrip platform tersebut dimuat di peramban Anda. Saat pembelian, ketiganya dapat menerima nomor HP yang di-hash SHA-256 (Meta juga nama yang di-hash) beserta nomor dan nilai pesanan. Sinyal server ke Meta atau TikTok juga dapat mencakup pengenal klik iklan, alamat IP, dan info peramban.
             </>,
             <>
+              <span className="font-medium">Direktorat Jenderal Pajak:</span> data pajak yang diisi pemilik toko dan rincian tagihan langganannya, untuk faktur pajak yang dibuat tim kami di Coretax.
+            </>,
+            <>
               <span className="font-medium">Penegakan hukum:</span> instansi berwenang apabila diwajibkan oleh perintah hukum yang sah di Indonesia.
             </>,
           ]}
@@ -253,7 +256,7 @@ export default function KebijakanPrivasiPage() {
             {
               label: "Data tanpa penghapusan otomatis",
               value:
-                "Saat ini belum ada masa hapus otomatis untuk data akun, identitas pembeli tingkat platform, catatan klik afiliasi, catatan komisi dan pembayaran, faktur langganan, serta log sistem dan audit.",
+                "Saat ini belum ada masa hapus otomatis untuk data akun, identitas pembeli tingkat platform, catatan klik afiliasi, catatan komisi dan pembayaran, faktur langganan, data pajak pemilik toko, serta log sistem dan audit. Data pajak yang sudah dipakai di faktur pajak tetap disimpan selama diwajibkan aturan perpajakan.",
             },
             {
               label: "Batas penghapusan pihak ketiga",

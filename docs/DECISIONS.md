@@ -301,7 +301,7 @@ Decision (owner, 2026-10-27): PPN is OFF by default. The Owner console can switc
 
 Why acceptable now: Rp0 PPN on every invoice is the honest state until the entity, PKP status and an accountant exist.
 
-Revisit when: the PT documents, PKP status and an accountant are in place (T-75 entry criteria).
+Revisit when: the PT documents, PKP status and an accountant are in place (T-75 entry criteria). Changed by D-108 (2026-12-25).
 
 ## D-18 — Issue-report screenshots: none in Phase 1 (2026-10-27, UX-22)
 
@@ -1790,3 +1790,16 @@ The owner asked to finish the consoles locally before Cloudflare, from research.
 7. A note about a customer hangs on one order and goes when that order is erased. The buyer's data export holds the text without its author.
 8. A published notice cannot be reworded, only ended, so every seller read the same words.
 9. Ceiling: which stores cannot sell yet is read from the setup rows of every active store on each load, not stored; keep a flag when there are thousands of stores.
+
+## D-108 — The company is a PKP; fakturs are made by hand in Coretax (2026-12-25, owner; T-202, ADR-0012 section 10)
+
+1. The operator, CV Teknologi Memakmurkan Negeri, is a PKP. Its NPWP, PKP date and address were not given; the console shows them as "belum diisi" and nobody fills them in by guess.
+2. A person makes every faktur in Coretax and records number and date in the Owner console. No connection to Coretax and no file upload.
+3. A seller may give its tax data and may pay without it. Reason: asking must not stop a payment. The operator asks for it before making the faktur, because a wrong buyer cannot be repaired by a replacement (PER-11/PJ/2025 Pasal 48 and 49).
+4. Plan prices are whole hundreds of rupiah, so the legal form of the PPN never differs from the stored amount.
+5. The faktur records are a table of their own, not `tax_document` (ADR-0012 section 10).
+6. The list with full tax data needs `tax.manage` and a reason, not a second person.
+7. Our reading, not confirmed by an accountant: one faktur per payment for the whole term, dated when the money arrived; no faktur without a buyer.
+
+Ceilings: at most 1,000 invoices per file; the due date ignores holidays.
+Revisit when: an accountant answers `docs/legal/README.md` section 5, or there are too many fakturs to type.
