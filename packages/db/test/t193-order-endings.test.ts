@@ -8,7 +8,7 @@ import { auditLog, ledgerEntry, membership, order, orderOwnWaybillEnd, orderRetu
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { sellerWork } from "../src/seller/commerce/insights.ts";
 import { checkReturn, endOwnWaybill } from "../src/seller/commerce/order-endings.ts";
-import { applyProviderTransition, getOrder, listOrders, orderTotals, transitionOrder, wibDay, wibToday } from "../src/seller/commerce/orders.ts";
+import { applyProviderTransition, getOrder, inventoryPage, listOrders, orderTotals, transitionOrder, wibDay, wibToday } from "../src/seller/commerce/orders.ts";
 import { cancelBooking, CANCELLED_OWN_WAYBILL_MESSAGE, refreshTracking, setBookingAdapter } from "../src/shipping/fulfillment.ts";
 import type { BookingAdapter } from "../src/shipping/mengantar/booking.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
@@ -247,6 +247,15 @@ describe("T-194 the goods of a returned order", () => {
     expect(await returnOf(s.orderId)).toMatchObject([{ variantId: s.variantId, sellable: 2, decidedBy: staff.userId }, { variantId: s.second, sellable: 0, decidedBy: staff.userId }]);
     expect(await auditOf(s.orderId, "order.return.check")).toMatchObject([{ storeId: s.storeId, actorCapability: "inventory.write", reason: "sellable:2 damaged:3" }]);
     expect((await getOrder(s.owner, s.orderId))!.lines.map((l) => l.returned)).toEqual(expect.arrayContaining([{ quantity: 3, sellable: 2 }, { quantity: 2, sellable: 0 }]));
+  });
+
+  it("the stock list names the pieces that wait for the check, so a count does not add them twice", async () => {
+    const s = await returned("retur-hitung-stok");
+    await returned("retur-hitung-stok-b");
+    const row = async () => (await inventoryPage(s.owner, {})).rows.find((r) => r.variantId === s.variantId)!;
+    expect(await row()).toMatchObject({ stock: 7, reserved: 0, unchecked: 3 });
+    await checkReturn(s.owner, s.orderId, { lines: [{ variantId: s.variantId, sellable: 3 }, { variantId: s.second, sellable: 2 }] });
+    expect(await row()).toMatchObject({ stock: 10, unchecked: 0 });
   });
 
   it("two submits at once restock once; a decided line never changes, not even for the seller login writing past the service", async () => {

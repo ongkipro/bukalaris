@@ -716,6 +716,7 @@ export function stockList(scope: SellerScope, { q = "", status, level, sort = le
   const sold = sql`${soldSql(scope.storeId, now)} sold`, soldJoin = sql`sold.variant_id = ${variant.id}`;
   const held = sql`(select l.variant_id, sum(l.quantity)::int as units from ${order} o join ${orderLine} l on l.store_id = o.store_id and l.order_id = o.id
     where o.store_id = ${scope.storeId} and o.status in ${UNSENT} and l.track_stock group by l.variant_id) held`;
+  const back = sql`(select r.variant_id, sum(r.quantity)::int as units from ${orderReturnLine} r where r.store_id = ${scope.storeId} and r.sellable is null group by r.variant_id) back`;
   const by: Record<InventorySort, SQL> = { name: sql`${product.title}`, price: sql`${variant.price}`, stock: sql`(case when ${variant.trackStock} then ${variant.stock} end)`, sold: units, cover };
   const only = and(base, level === "out" ? empty : level === "low" ? low : undefined);
   const rows = (exec: Executor, limit: number, offset = 0) =>
@@ -733,11 +734,13 @@ export function stockList(scope: SellerScope, { q = "", status, level, sort = le
         sold30: sql<number>`${units}::int`,
         coverDays: sql<number | null>`${cover}::int`,
         reserved: sql<number>`coalesce(held.units, 0)::int`,
+        unchecked: sql<number>`coalesce(back.units, 0)::int`,
       })
       .from(variant)
       .innerJoin(product, joined)
       .leftJoin(sold, soldJoin)
       .leftJoin(held, sql`held.variant_id = ${variant.id}`)
+      .leftJoin(back, sql`back.variant_id = ${variant.id}`)
       .where(only)
       .orderBy(sql`${by[sort]} ${sql.raw(dir === "desc" ? "desc" : "asc")} nulls last`, ...(sort === "cover" ? [asc(variant.stock)] : []), asc(product.title), asc(product.id), asc(variant.id))
       .limit(limit)
@@ -749,6 +752,7 @@ export function stockList(scope: SellerScope, { q = "", status, level, sort = le
  * One page of the stock list (SC-04), with the counts of the tabs under the same search (D-91); all of them count variants.
  * `sold30` / `coverDays`: pieces sold in 30 days and how long the stock lasts at that pace (null = no sales or unlimited).
  * `reserved`: pieces of orders not sent yet, test orders too: already off `stock`, still on the shelf.
+ * `unchecked`: pieces of returned orders that wait for the check: on the shelf, not in `stock` until `checkReturn` puts the sellable ones there.
  * `value`: what the counted stock of the whole filter cost, for the owner only; `missing` = variants in stock without a cost.
  * Sorted by product name, "menipis" by the smallest cover; a variant without the figure stands last in either direction.
  */

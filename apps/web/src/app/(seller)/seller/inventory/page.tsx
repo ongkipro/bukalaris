@@ -131,7 +131,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
           // The key is the address, not the rows: a save may empty this tab, and the form keeps its result and the rows it refused.
           <StockCountForm
             key={[current, q, statusFilter, sort, dir, sp.page].join("|")}
-            rows={counted.map((v) => ({ variantId: v.variantId, productId: v.productId, name: v.productTitle, detail: `${v.variantTitle}${v.sku ? ` · SKU ${v.sku}` : ""}${v.reserved ? ` · ${angka(v.reserved)} dipesan` : ""}`, stock: v.stock, cover: coverThumb(v.productId, covers.get(v.productId)) }))}
+            rows={counted.map((v) => ({ variantId: v.variantId, productId: v.productId, name: v.productTitle, detail: `${v.variantTitle}${v.sku ? ` · SKU ${v.sku}` : ""}${v.reserved ? ` · ${angka(v.reserved)} dipesan` : ""}${v.unchecked ? ` · ${angka(v.unchecked)} retur belum dicek` : ""}`, stock: v.stock, cover: coverThumb(v.productId, covers.get(v.productId)) }))}
           />
         ) : !any ? (
           <EmptyState
@@ -175,6 +175,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
                             <span className="min-w-0 truncate"><span className="sr-only">· </span>{v.variantTitle}{v.sku && ` · SKU ${v.sku}`}</span>
                             {v.productStatus !== "active" && <StatusBadge label={productStatusLabel[v.productStatus]} tone={productStatusTone[v.productStatus]} />}
                           </span>
+                          {v.unchecked > 0 && <span className="block text-xs text-warning" data-testid="unchecked">{angka(v.unchecked)} retur belum dicek</span>}
                         </div>
                       </div>
                     </TableCell>
@@ -238,7 +239,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title={counting ? "Hitung stok" : "Inventaris"}
-        description={counting && "Isi jumlah di rak. Barang untuk pesanan yang belum dikirim jangan ikut dihitung."}
+        description={counting && "Isi jumlah di rak. Barang untuk pesanan yang belum dikirim dan barang retur yang belum dicek jangan ikut dihitung."}
         action={write && <Streamed>{mode()}</Streamed>}
         more={[!counting && { label: "Unduh CSV", icon: <DownloadIcon />, href: href().replace(LIST, `${LIST}/export`), external: true, note: `Maksimal ${angka(INVENTORY_CSV_MAX_ROWS)} varian` }]}
       />
