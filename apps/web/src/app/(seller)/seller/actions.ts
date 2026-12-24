@@ -89,12 +89,13 @@ export async function createProductAction(_prev: NewProductState, f: FormData): 
 /** The whole editor at once; a refusal is answered in place, so nothing typed is lost. */
 export async function updateProductAction(productId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   const back = `/seller/products/${productId}`;
+  await requirePortalCsrf(f, back);
+  const scope = await sellerScope();
   // Only the owner's page has these fields; the service refuses them from anyone else.
   const costs = [...f.keys()].flatMap((k) => { const id = /^cost_(\d{1,15})$/.exec(k)?.[1]; return id ? [{ variantId: Number(id), cost: text(f, k) }] : []; });
   try {
-    await requirePortalCsrf(f); // also refused after another store was chosen in a second tab; what was typed stays then
     await saveProduct(
-      await sellerScope(),
+      scope,
       productId,
       {
         product: productFields(f),

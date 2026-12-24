@@ -115,15 +115,6 @@ test("leaving a product with unsaved text asks first; not when nothing changed o
   expect(page.url()).toBe(earlier);
   await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
 
-  // The form protection refuses (another store was chosen in a second tab, say): the answer stands in the form and the text stays.
-  const token = page.locator("form", { has: text }).locator('input[name="_csrf"]');
-  const good = await token.inputValue();
-  await token.evaluate((el: HTMLInputElement) => { el.value = "bukan-token"; });
-  await page.getByRole("button", { name: "Simpan produk" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Sesi formulir berubah" })).toBeVisible();
-  await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
-  await token.evaluate((el: HTMLInputElement, value) => { el.value = value; }, good);
-
   await page.getByRole("button", { name: "Simpan produk" }).click();
   await expect(page.getByText("Tersimpan.")).toBeVisible();
   await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
