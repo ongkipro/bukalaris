@@ -12,6 +12,14 @@ export const ORDER_TABS = [
   { value: "batal", label: "Batal & retur", statuses: ["cancelled", "returned"] },
 ] as const satisfies readonly { value: string; label: string; statuses: readonly OrderStatus[] }[];
 
+/** The orders that ended without a sale. */
+export const RETURN_TABS = [
+  { value: "", label: "Semua", statuses: ["cancelled", "returned"] },
+  { value: "cancelled", label: "Dibatalkan", statuses: ["cancelled"] },
+  { value: "returned", label: "Diretur", statuses: ["returned"] },
+] as const satisfies readonly { value: string; label: string; statuses: readonly OrderStatus[] }[];
+export const returnTab = (value: unknown) => RETURN_TABS.find((t) => t.value === value) ?? RETURN_TABS[0];
+
 export const tabOf = (status: OrderStatus) => ORDER_TABS.find((t) => (t.statuses as readonly OrderStatus[]).includes(status)) ?? ORDER_TABS[0];
 
 type BoardColumn = { id: string; label: string; statuses: readonly OrderStatus[]; hue: Hue; /** The column a card's own next step leads to. */ next?: string; /** The same orders in the list. */ list: { tab?: string; status?: OrderStatus } };

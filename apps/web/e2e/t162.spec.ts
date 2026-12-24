@@ -1,6 +1,5 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import { evidence, login, seedFixtureStore, test } from "./helpers";
 
@@ -57,7 +56,7 @@ function storeWithOrders(prefix: string, asked: { courier: string; address: stri
     console.log("@@" + JSON.stringify(ids));
   `;
   const stdout = execFileSync("node", ["--input-type=module", "-e", script], { cwd: DB_CWD, env: process.env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
-  return { email, key: `T162-E2E-${slug}-key-0123456789abcdef`, ids: JSON.parse(stdout.slice(stdout.lastIndexOf("@@") + 2)) as number[] };
+  return { email, ids: JSON.parse(stdout.slice(stdout.lastIndexOf("@@") + 2)) as number[] };
 }
 
 /** The worker books; a page shows it after a reload. */
@@ -75,7 +74,7 @@ const ADDRESS = "Jl. Merdeka No. 1, Jakarta";
 
 test("a booking names a pickup time and a vehicle, a courier that only collects is not offered a drop-off, and the courier's own label opens", async ({ page }, info) => {
   test.setTimeout(180_000);
-  const { email, key, ids } = storeWithOrders("t162a", [{ courier: "JNE", address: ADDRESS }, { courier: "anteraja", address: ADDRESS }]);
+  const { email, ids } = storeWithOrders("t162a", [{ courier: "JNE", address: ADDRESS }, { courier: "anteraja", address: ADDRESS }]);
   const [jne, anteraja] = ids as [number, number];
   await login(page, email, "/seller");
   const book = page.getByRole("form", { name: "Booking pengiriman" });
@@ -106,28 +105,18 @@ test("a booking names a pickup time and a vehicle, a courier that only collects 
   await expect(page.getByTestId("shipment-hand-over")).toContainText(chosen.slice(-5));
   await expect(page.getByTestId("shipment-hand-over")).toContainText("mobil");
 
-  // The label: asked for in one press, and the browser goes to the file. Its address is on no page of ours.
-  await page.route("https://label.invalid/**", (route) => route.fulfill({ contentType: "text/html", body: "<title>Label uji</title>" }));
+  // The label: asked for here, opened beside the console. Its address stands only in the answer.
   const label = page.getByRole("form", { name: "Label resmi kurir" });
   await label.getByLabel("Label resmi kurir (PDF)").selectOption({ label: "Thermal 10x10" });
   await evidence(page, info, "t162-order-booked");
   expect(await page.content()).not.toContain("label.invalid");
   await label.getByRole("button", { name: "Cetak label" }).click();
-  await page.waitForURL(/^https:\/\/label\.invalid\/label-[a-f0-9]{24}\.pdf$/, { timeout: 45_000 });
-
-  // Not ready within one press: the page keeps the label that was asked for, and the next press only reads it.
-  const asked = /label-([a-f0-9]{24})/.exec(page.url())![1]!;
-  // The page carries the id signed for this order; an id nobody signed opens nothing.
-  await page.goto(`${order}?saved=label&label=${asked}.${"0".repeat(32)}`);
-  await label.getByRole("button", { name: "Buka label" }).click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("Label ini tidak dikenal.");
-  const bound = `${asked}.${createHmac("sha256", key).update(`bukalaris:label\0${jne}\0${asked}`).digest("hex").slice(0, 32)}`;
-  await page.goto(`${order}?saved=label&label=${bound}`);
-  await expect(page.getByRole("main").getByRole("status")).toHaveText("Label masih disiapkan akun Mengantar toko. Tunggu sebentar, lalu klik Buka label.");
-  await expect(label.getByLabel("Label resmi kurir (PDF)")).toHaveCount(0);
-  await evidence(page, info, "t162-label-waiting");
-  await label.getByRole("button", { name: "Buka label" }).click();
-  await page.waitForURL(`https://label.invalid/label-${asked}.pdf`);
+  const file = label.getByRole("link", { name: "Buka label" });
+  await expect(file).toHaveAttribute("href", /^https:\/\/label\.invalid\/label-[a-f0-9]{24}\.pdf$/, { timeout: 45_000 });
+  await expect(file).toHaveAttribute("target", "_blank");
+  await evidence(page, info, "t192-label-ready");
+  await page.reload();
+  expect(await page.content()).not.toContain("label.invalid");
 });
 
 test("one hand-over for a batch: the order whose courier cannot follow it is named, the list shows the waybill or where the booking stands, and the order tells why", async ({ page }, info) => {
@@ -244,7 +233,7 @@ test("a booking that is not picked up is cancelled once and booked again; ticket
   await evidence(page, info, "w3-booking-cancelled");
 });
 
-test("labels of several parcels come one by one, from the pickup tab only (C47)", async ({ page }, info) => {
+test("labels of several parcels come one by one, wherever booked parcels are ticked (C47)", async ({ page }, info) => {
   test.setTimeout(180_000);
   const { email, ids } = storeWithOrders("w3b", [{ courier: "JNE", address: ADDRESS }, { courier: "JNE", address: ADDRESS }]);
   await login(page, email, "/seller");
@@ -258,10 +247,14 @@ test("labels of several parcels come one by one, from the pickup tab only (C47)"
   for (const id of ids) await reloadUntil(page, `/seller/orders/${id}`, "order-status", "Dikirim");
   const bar = page.getByTestId("bulk-bar");
   const pickAll = async () => { for (const id of ids) await page.locator(`input[data-row-pick][value="${id}"]`).check(); }; // cards on a phone have no "select all"
-  await page.goto("/seller/orders/ship");
+  await page.goto("/seller/orders");
   await pickAll();
-  await expect(bar.getByRole("button", { name: "Label kurir" })).toHaveCount(0);
-  await page.goto("/seller/orders/ship?state=awaiting_pickup");
+  await expect(bar.getByRole("button", { name: "Label kurir (2)" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: /^Booking/ })).toHaveCount(0);
+  await page.getByRole("button", { name: `Aksi lain untuk pesanan #${ids[0]}` }).click();
+  await expect(page.getByRole("menuitem", { name: "Label kurir" })).toHaveAttribute("href", new RegExp(`/seller/orders/${ids[0]}(\\?.*)?#label$`));
+  await page.keyboard.press("Escape");
+  await page.goto("/seller/orders/ship"); // nothing waits for a booking, so it opens on everything
   await pickAll();
   await bar.getByRole("button", { name: "Label kurir" }).click();
   const panel = page.getByRole("dialog", { name: "Label kurir 2 pesanan" });

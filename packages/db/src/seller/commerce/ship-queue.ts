@@ -202,6 +202,38 @@ type RawQueueRow = {
 
 const toDate = (v: Date | string) => (v instanceof Date ? v : new Date(v));
 
+/** What a row of the queue is ordered by: the tab's own time first, an unknown one last, then the day of the order. */
+const queueKey = (state: ShipQueueState | undefined) =>
+  sql.raw(state === "problem" ? "coalesce(problem_at, 'infinity'), created_at, order_id" : state === "returning" || state === "stuck" ? "coalesce(moved_at, 'infinity'), created_at, order_id" : "created_at, order_id");
+
+/**
+ * The orders right before and after one order in the queue with this filter; null at an end. Also for an order that a step just moved out of the tab, so the
+ * next parcel is offered after a booking.
+ */
+export async function shipQueueNeighbours(scope: SellerScope, orderId: number, opts: Omit<ShipQueueQuery, "page"> = {}, now: Date = new Date()): Promise<{ previous: number | null; next: number | null }> {
+  requireCap(scope, "orders.read");
+  const state = opts.state !== undefined ? stateSchema.parse(opts.state) : undefined;
+  const key = queueKey(state);
+  return inStore(scope, async ({ exec, storeId }) => {
+    const [r] = (await exec.execute(sql`
+      ${queueCte(storeId, now, opts.q)},
+      shown as (
+        select * from queue where true ${opts.courier ? sql`and courier_code = ${opts.courier}` : sql``} ${state ? sql`and queue_state = ${state}` : sql``}
+      ),
+      me as (
+        select o.id as order_id, o.created_at, case when s.status = 'problem' then s.provider_status_at end as problem_at, coalesce(s.provider_status_at, s.booked_at) as moved_at
+        from ${order} o left join ${shipment} s on s.store_id = o.store_id and s.order_id = o.id
+        where o.store_id = ${storeId} and o.id = ${orderId}
+      )
+      select
+        (select order_id from shown where (${key}) < (select ${key} from me) order by row(${key}) desc limit 1) as previous,
+        (select order_id from shown where (${key}) > (select ${key} from me) order by row(${key}) asc limit 1) as next
+    `)) as unknown as { previous: string | number | null; next: string | number | null }[];
+    const id = (v: string | number | null | undefined) => (v == null ? null : Number(v));
+    return { previous: id(r?.previous), next: id(r?.next) };
+  });
+}
+
 export async function shipQueue(
   scope: SellerScope,
   opts: ShipQueueQuery = {},

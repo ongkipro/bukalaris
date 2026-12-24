@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { useActionState, useRef, useState, type ReactNode } from "react";
 import { LabelRun, type LabelFormats } from "./label-run";
 import { bulkBookAction, bulkStepAction, type BulkBookState, type BulkStepState } from "./actions";
+import type { BulkJob } from "./jobs";
 
 type BulkState = BulkBookState | BulkStepState;
 /** What can be done with the ticked orders: how it is offered and how the answer reads. The steps are the ones of `BULK_STEPS`. */
@@ -22,18 +23,25 @@ const JOBS = {
   process: { title: "Proses", about: "Pesanan pindah ke Diproses.", submit: "Proses sekarang", pending: "Menyimpan…", form: "Proses pesanan terpilih", result: "mulai diproses", next: "", refused: "Tidak diproses" },
 } as const;
 type Job = keyof typeof JOBS;
-type Step = Exclude<Job, "book">;
+/** The bar, in the order of the work. */
+const BAR = [
+  { job: "confirm", title: "Konfirmasi", icon: CheckIcon },
+  { job: "process", title: "Proses", icon: CheckIcon },
+  { job: "book", title: "Booking", icon: TruckIcon },
+  { job: "labels", title: "Label kurir", icon: FileTextIcon },
+  { job: "slips", title: "Cetak slip", icon: PrinterIcon },
+] as const satisfies readonly { job: BulkJob; title: string; icon: unknown }[];
 type BulkAct = (prev: BulkState, f: FormData) => Promise<BulkState>;
 /** The run took this order. */
 const taken = (outcome: BulkState["results"][number]["outcome"]) => outcome !== "refused" && outcome !== "error";
 const OUTCOME = { queued: "Masuk antrean", already_queued: "Sudah berjalan", done: "Berhasil", error: "Perlu dicek" } as const;
 /**
  * Work on several orders at once (D-88): tick rows and a bar appears at the bottom of the screen; booking them asks for the hand-over in a side panel
- * and answers there per order. A step (confirm, process) is offered only while every ticked order has it as its next one. The rows are the page's own
- * (`children`), so the list stays a server component. `toBook`: the rows of this page that need a booking; one press ticks them, and a row's own
+ * and answers there per order. Every job (`jobsOf`, on the checkbox as `data-step`) has its own button with the number of ticked orders that can follow, and takes
+ * only those. The rows are the page's own (`children`), so the list stays a server component. `toBook`: the rows of this page that need a booking; one press ticks them, and a row's own
  * `data-row-book` link opens the panel for that order alone. `handOver` holds the fields of `PickupChoice` when the store books on its own courier account.
  */
-export function OrderPicks({ max, handOver, labelFormats, toBook = [], children }: { max: number; toBook?: readonly number[]; handOver?: ReactNode; labelFormats?: LabelFormats; children: ReactNode }) {
+export function OrderPicks({ max, handOver, labelFormats, toBook = [], children }: { max: number; toBook?: readonly number[]; handOver?: ReactNode; labelFormats: LabelFormats; children: ReactNode }) {
   const { listProps, picks, every, setAll, keep } = useListSelection();
   /** The orders the panel was opened for: the list below may change while it stands open. */
   const [panel, setPanel] = useState<{ open: boolean; job: Job | "labels"; ids: string[] }>({ open: false, job: "book", ids: [] });
@@ -41,12 +49,9 @@ export function OrderPicks({ max, handOver, labelFormats, toBook = [], children 
   const failed = useRef<string[] | null>(null);
   const router = useRouter();
   const ids = picks.map((p) => p.id);
-  const tooMany = ids.length > max;
-  // A checkbox names the row's next step (`data-step`) and says when it is no parcel to book and print a slip for (`data-no-parcel`).
-  const step = picks.every((p) => p.data.step === picks[0]?.data.step) ? (picks[0]?.data.step as Step | undefined) : undefined;
-  const parcels = picks.some((p) => p.data.noParcel === undefined);
+  // Four buttons at most: only a choice of every kind of order at once loses its last one, the slips.
+  const offers = BAR.map((b) => ({ ...b, ids: picks.filter((p) => p.data.step?.split(" ").includes(b.job)).map((p) => p.id) })).filter((b) => b.ids.length > 0).slice(0, 4);
   const job = panel.job === "labels" ? { title: "Label kurir", about: "Satu PDF per paket, langsung dari akun Mengantar toko." } : JOBS[panel.job];
-  const open = (next: Job | "labels") => setPanel({ open: true, job: next, ids });
   const close = () => setPanel((p) => ({ ...p, open: false }));
   const answered = (results: BulkState["results"]) => { if (results.length) failed.current = results.filter((r) => !taken(r.outcome)).map((r) => String(r.orderId)); };
   return (
@@ -64,14 +69,11 @@ export function OrderPicks({ max, handOver, labelFormats, toBook = [], children 
       {toBook.length > 0 && <Button variant="outline" className="mb-3 noscript:hidden max-sm:w-full" onClick={() => keep(toBook.slice(0, max).map(String))}><CheckIcon data-icon="inline-start" aria-hidden />Pilih semua yang perlu booking</Button>}
       {children}
       <BulkBar noun="pesanan" count={ids.length} max={max} every={every} onAll={() => setAll(true)} onClear={() => setAll(false)}>
-        {step && <BulkAction disabled={tooMany} onClick={() => open(step)}><CheckIcon data-icon="inline-start" aria-hidden /> {JOBS[step].title}</BulkAction>}
-        {parcels && (
-          <>
-            <BulkAction disabled={tooMany} onClick={() => open("book")}><TruckIcon data-icon="inline-start" aria-hidden /> Booking</BulkAction>
-            <BulkAction disabled={tooMany} onClick={() => router.push(`/seller/orders/print?ids=${ids.join(",")}`)}><PrinterIcon data-icon="inline-start" aria-hidden /> Cetak slip</BulkAction>
-            {labelFormats && <BulkAction disabled={tooMany} onClick={() => open("labels")}><FileTextIcon data-icon="inline-start" aria-hidden /> Label kurir</BulkAction>}
-          </>
-        )}
+        {offers.map(({ job, title, icon: Icon, ids }) => (
+          <BulkAction key={job} disabled={ids.length > max} onClick={() => (job === "slips" ? router.push(`/seller/orders/print?ids=${ids.join(",")}`) : setPanel({ open: true, job, ids }))}>
+            <Icon data-icon="inline-start" aria-hidden /> {title} ({ids.length})
+          </BulkAction>
+        ))}
       </BulkBar>
       <Sheet
         open={panel.open}
@@ -92,7 +94,7 @@ export function OrderPicks({ max, handOver, labelFormats, toBook = [], children 
             <SheetClose render={<Button variant="ghost" size="icon" className="-mr-2 shrink-0 max-sm:size-11" />}><XIcon aria-hidden /><span className="sr-only">Tutup</span></SheetClose>
           </header>
           {panel.job === "labels"
-            ? labelFormats && <LabelRun ids={panel.ids} formats={labelFormats} onDone={close} />
+            ? <LabelRun ids={panel.ids} formats={labelFormats} onDone={close} />
             : panel.job === "book"
             ? <BulkForm key="book" job="book" ids={panel.ids} action={bulkBookAction as BulkAct} onAnswer={answered} onDone={close}>{handOver}</BulkForm>
             : <BulkForm key={panel.job} job={panel.job} ids={panel.ids} action={bulkStepAction as BulkAct} onAnswer={answered} onDone={close}><input type="hidden" name="step" value={panel.job} /></BulkForm>}

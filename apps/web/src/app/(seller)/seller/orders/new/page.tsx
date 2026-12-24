@@ -10,13 +10,13 @@ import { coverThumb } from "@/lib/media-thumb";
 import { clientIp } from "@/lib/storefront";
 import { bankTransferReady, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
 import { MinusIcon, PlusIcon } from "lucide-react";
-import Form from "next/form";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import type { ReactNode } from "react";
 import { parseId } from "../status";
 import { itemsOf } from "./items";
 import { ChatOrderForm } from "./order-form";
+import { QuantityForm } from "./quantity-form";
 
 export const metadata = { title: "Catat pesanan chat — Bukalaris" };
 
@@ -69,7 +69,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
         {!!again?.missing.length && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">Habis atau tidak dijual lagi, jadi tidak ikut: {again.missing.join(", ")}.</p>}
         {lines.length < asked.length && <p role="alert" className="text-sm text-destructive">Ada barang yang tidak lagi dijual, jadi dikeluarkan dari pesanan ini.</p>}
         {lines.length > 0 && (
-          <Form action={PATH} replace scroll={false} className="grid gap-3" aria-label="Barang di pesanan ini">
+          <QuantityForm action={PATH} replace scroll={false} className="grid gap-3" aria-label="Barang di pesanan ini">
             {Object.entries(view(Object.fromEntries(Object.keys(quantities).map((k) => [k, undefined])))).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
             <ul className="-mt-3 divide-y" data-testid="chat-order-lines">
               {lines.map((l) => (
@@ -88,8 +88,8 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
                 </li>
               ))}
             </ul>
-            <Button type="submit" variant="outline" className="justify-self-start">Perbarui jumlah</Button>
-          </Form>
+            <Button type="submit" variant="outline" className="hidden justify-self-start noscript:inline-flex">Perbarui jumlah</Button>
+          </QuantityForm>
         )}
         <ListToolbar action={PATH} keep={view({ cari: undefined })} search={{ name: "cari", value: cari, label: "Cari produk", placeholder: "Cari nama produk atau SKU" }} />
         {choices.length === 0 ? <Nothing>{cari ? "Tidak ada produk yang cocok." : "Belum ada produk yang dijual."}</Nothing> : (

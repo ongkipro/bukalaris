@@ -6,7 +6,7 @@ import { userError } from "@/lib/errors";
 import { clientIp } from "@/lib/storefront";
 import { placeChatOrder } from "@bukalaris/db";
 import { redirect } from "next/navigation";
-import { itemsOf } from "./items";
+import { cleanPhone, itemsOf } from "./items";
 
 const FIELDS = ["idempotencyKey", "buyerName", "buyerPhone", "buyerEmail", "shippingAddress", "destinationAreaId", "destinationAreaLabel", "courier", "shippingQuote", "paymentMethod"] as const;
 export type ChatOrderState = { error?: string; /** What was typed, for a browser without JavaScript: there the page comes back empty. */ typed?: Partial<Record<(typeof FIELDS)[number], string>> };
@@ -18,7 +18,7 @@ export async function createChatOrderAction(_prev: ChatOrderState, f: FormData):
   try {
     await requirePortalCsrf(f);
     const items = itemsOf(Object.fromEntries(f));
-    ({ orderId } = await placeChatOrder(await sellerScope(), { ...typed, items }, undefined, { clientIp: await clientIp() }));
+    ({ orderId } = await placeChatOrder(await sellerScope(), { ...typed, buyerPhone: cleanPhone(typed.buyerPhone!), items }, undefined, { clientIp: await clientIp() }));
   } catch (err) {
     return { error: userError(err), typed };
   }
