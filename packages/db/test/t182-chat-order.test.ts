@@ -197,10 +197,10 @@ describe("C49: an order taken by chat", () => {
     expect(await getOrder(s.me, orderId)).toMatchObject({ source: "chat", status: "awaiting_payment", total: shown, shippingFee: 0, shippingAddress: null, money: { billIdr: shown } });
   });
 
-  it("takes no typed price, voucher, affiliate code or online channel, no repeated item, and nothing that is not on sale", async () => {
+  it("takes no typed price or discount, affiliate code or online channel, no repeated item, and nothing that is not on sale", async () => {
     const s = await makeStore("toko-a");
     const items = [{ variantId: s.variantId, quantity: 1 }];
-    for (const over of [{ total: 1 }, { items: [{ ...items[0]!, price: 1 }] }, { shippingFee: 0 }, { voucherCode: "HEMAT" }, { affiliateCode: "BUDI" }, { paymentChannel: "VABCA" }, { source: "direct" }, { paymentMethod: "manual_transfer" }, { items: [] }, { items: [items[0]!, items[0]!] }, { items: [{ variantId: s.variantId, quantity: 0 }] }])
+    for (const over of [{ total: 1 }, { items: [{ ...items[0]!, price: 1 }] }, { shippingFee: 0 }, { goodsDiscount: 1000 }, { affiliateCode: "BUDI" }, { paymentChannel: "VABCA" }, { source: "direct" }, { paymentMethod: "manual_transfer" }, { items: [] }, { items: [items[0]!, items[0]!] }, { items: [{ variantId: s.variantId, quantity: 0 }] }])
       expect([over, await code(placeChatOrder(s.owner, chat(items, over)))]).toEqual([over, "ZodError"]);
     expect(await code(placeChatOrder(s.owner, chat(items, { courier: "gratis" })))).toBe("courier");
     await updateProduct(s.owner, s.productId, { title: "Kaos", status: "archived" });

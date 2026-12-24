@@ -4,6 +4,7 @@ import { storeLinks } from "../../platform/host.ts";
 import { requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { auditLog, order, orderFinancials, orderLine, orderRedaction, shipment } from "../../schema.ts";
+import { orderBankTransfer, paymentProof } from "../../payments/schema-payments.ts";
 import { categoryKey, parcelStateOf } from "../../shipping/parcel-state.ts";
 import { recoveryGreeting, recoveryPhoneKey } from "./abandoned.ts";
 
@@ -19,6 +20,11 @@ export function waUrl(phone: string | null, text?: string): string | null {
 /** Lines named in a message; the rest is counted, so the address stays short. */
 const ITEMS_MAX = 5;
 const money = (n: number) => rupiah(n).replace(/\s/g, " ");
+const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+
+/** A bank transfer the store can remind of: still unpaid with something to pay, before its deadline, and no proof that waits for the store itself. */
+const remindable = (o: { status: string; paymentMethod: string; proofWaiting: boolean; payBy: Date | null; bill: number }, now = new Date()) =>
+  o.status === "awaiting_payment" && o.paymentMethod === "bank_transfer" && o.bill > 0 && !o.proofWaiting && o.payBy !== null && o.payBy > now;
 
 /** The orders of this store whose buyer can be reached: not erased, with a usable number. */
 async function reachable(scope: SellerScope, ids: number[]) {
@@ -29,11 +35,15 @@ async function reachable(scope: SellerScope, ids: number[]) {
       .select({
         id: order.id, status: order.status, paymentMethod: order.paymentMethod, buyerName: order.buyerName, buyerPhone: order.buyerPhone, courier: order.courier, trackingNumber: order.trackingNumber,
         shipmentStatus: shipment.status, providerStatus: shipment.providerStatus,
+        /** As frozen when the order was placed: the store may have other accounts by now. */
+        accounts: orderBankTransfer.accounts, payBy: orderBankTransfer.expiresAt,
+        proofWaiting: sql<boolean>`exists (select 1 from ${paymentProof} where ${paymentProof.storeId} = ${order.storeId} and ${paymentProof.orderId} = ${order.id} and ${paymentProof.status} = 'sent')`,
         bill: sql<number>`coalesce(${orderFinancials.payableIdr} + ${orderFinancials.buyerFeeIdr}, ${order.total})`.mapWith(Number),
       })
       .from(order)
       .leftJoin(orderFinancials, and(eq(orderFinancials.storeId, order.storeId), eq(orderFinancials.orderId, order.id)))
       .leftJoin(shipment, and(eq(shipment.storeId, order.storeId), eq(shipment.orderId, order.id)))
+      .leftJoin(orderBankTransfer, and(eq(orderBankTransfer.storeId, order.storeId), eq(orderBankTransfer.orderId, order.id)))
       .leftJoin(orderRedaction, and(eq(orderRedaction.storeId, order.storeId), eq(orderRedaction.orderId, order.id)))
       .where(and(eq(order.storeId, storeId), inArray(order.id, ids), isNull(orderRedaction.orderId)));
     return rows.filter((o) => recoveryPhoneKey(o.buyerPhone) !== null);
@@ -47,7 +57,7 @@ function rescue(o: { status: string; shipmentStatus: string | null; providerStat
   return o.shipmentStatus === "in_transit" && parcelStateOf(o.providerStatus) === "returning" ? "returning" : null;
 }
 
-/** Per order the WhatsApp link that opens a chat about it: store, order number, items and, while the courier still has to collect it, the COD bill. A parcel to rescue names courier and waybill and asks when the buyer can receive it. */
+/** Per order the WhatsApp link that opens a chat about it: store, order number, items and, while the courier still has to collect it, the COD bill. A parcel to rescue names courier and waybill and asks when the buyer can receive it; an unpaid bank transfer names the amount, the deadline and the accounts the order was placed with. */
 export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map<number, string>> {
   const orders = await reachable(scope, ids);
   if (orders.length === 0) return new Map();
@@ -70,6 +80,10 @@ export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map
       return [o.id, waUrl(o.buyerPhone, trouble === "undelivered"
         ? `${hello} Pesanan #${o.id} belum berhasil diantar ${parcel}: ${items}.${cod} Kapan Anda bisa menerima paketnya?`
         : `${hello} Pesanan #${o.id} sedang dibawa ${parcel} kembali ke toko: ${items}. Apakah Anda masih mau menerimanya? Kalau ya, kapan Anda bisa menerima paketnya?`)!];
+    }
+    if (o.accounts && remindable(o)) {
+      const to = o.accounts.map((a) => `${a.bankCode} ${a.accountNumber} a.n. ${a.holderName}`).join(" atau ");
+      return [o.id, waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}. Pesanan #${o.id} belum dibayar: ${items}. Mohon transfer ${money(o.bill)} ke ${to} sebelum ${wib.format(o.payBy!)} WIB. Kalau sudah transfer, abaikan pesan ini atau kirim buktinya.`)!];
     }
     const text = `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}${waiting ? ", mau konfirmasi" : " soal"} pesanan #${o.id}: ${items}.${cod}${waiting ? " Apakah pesanan ini jadi dikirim?" : ""}`;
     return [o.id, waUrl(o.buyerPhone, text)!];

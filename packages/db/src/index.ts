@@ -31,6 +31,7 @@ export * from "./platform/platform.ts";
 export * from "./platform/terms.ts";
 export * from "./seller/commerce/orders.ts";
 export * from "./seller/commerce/orders-export.ts";
+export * from "./seller/commerce/inventory-export.ts";
 export { checkReturn, courierReports, endOwnWaybill } from "./seller/commerce/order-endings.ts";
 export { correctRecipient, correctWaybill, recipientOpen } from "./seller/commerce/order-corrections.ts";
 export * from "./seller/commerce/low-stock.ts";

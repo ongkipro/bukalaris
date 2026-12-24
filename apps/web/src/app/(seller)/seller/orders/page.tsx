@@ -27,7 +27,7 @@ import { listOrderAction, type ListOrderAction } from "./actions";
 import { Age, ageOf } from "./age";
 import { BoardDrag } from "./board-drag";
 import { courierFilter, OwnDays, periodFilter } from "./filters";
-import { jobsOf, LABEL_SIZES } from "./jobs";
+import { jobsOf, stopOf, LABEL_SIZES } from "./jobs";
 import { OrderPicks } from "./order-picks";
 import { PickupChoice } from "./pickup-choice";
 import { cityOf, parseId, shipmentTone, shortArea } from "./status";
@@ -82,7 +82,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
   /** A row is ticked for a parcel (booking, slip) or for a step several orders can take at once. */
   const parcel = (id: number) => fulfil && !!fulfilment.get(id)?.selectable;
   const stepOf = (o: (typeof orders)[number]) => (fulfil ? quickStep(o.status, allowedActions(o.status, o.hasPhysical)) : undefined);
-  const jobs = (o: (typeof orders)[number]) => (fulfil ? jobsOf(o.status, fulfilment.get(o.id), stepOf(o)) : []);
+  const jobs = (o: (typeof orders)[number]) => (fulfil ? jobsOf(o.status, fulfilment.get(o.id), stepOf(o), stopOf(o)) : []);
   const picks = orders.some((o) => jobs(o).length > 0);
   const handOver = [...new Set(orders.flatMap((o) => (parcel(o.id) && fulfilment.get(o.id)!.handOverCourier) || []))];
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -238,7 +238,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                               items={[
                                 own.includes("labels") && { label: "Label kurir", icon: <FileTextIcon />, href: orderHref(o.id, here, "label") },
                                 f?.selectable && { label: "Cetak slip", icon: <PrinterIcon />, href: `${LIST}/print?ids=${o.id}` },
-                                chats.has(o.id) && { label: "WhatsApp", icon: <MessageCircleIcon />, href: chats.get(o.id)!, external: true },
+                                chats.has(o.id) && { label: o.status === "awaiting_payment" && o.paymentMethod === "bank_transfer" && o.billIdr > 0 && !o.proofWaiting ? "Ingatkan bayar" : "WhatsApp", icon: <MessageCircleIcon />, href: chats.get(o.id)!, external: true },
                                 ...(fulfil ? refusals(o.id, o.status, here, o.hasPhysical) : []),
                               ]}
                             />

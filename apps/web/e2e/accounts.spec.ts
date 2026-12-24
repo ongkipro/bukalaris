@@ -153,6 +153,11 @@ test("owner invites by e-mail; a new user accepts once, gets the invited role, a
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   await expect(page.getByRole("cell", { name: revoked, exact: true })).toHaveCount(0);
 
+  // Sent again: a new link goes out and the first one stops working.
+  const firstLink = linkIn((await lastMailTo(invitee))!);
+  await expect(page.getByRole("row").filter({ hasText: invitee }).getByTestId("invitation-mail")).toHaveText(/^Undangan (menunggu dikirim|diterima server email)$/);
+  await page.getByRole("button", { name: `Kirim ulang undangan ${invitee}` }).click();
+  await expect(async () => expect(linkIn((await lastMailTo(invitee))!)).not.toBe(firstLink)).toPass({ timeout: 10_000 });
   const inviteLink = linkIn((await lastMailTo(invitee))!);
   const revokedLink = linkIn((await lastMailTo(revoked))!);
   await page.context().clearCookies();

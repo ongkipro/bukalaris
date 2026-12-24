@@ -11,7 +11,7 @@ import {
   duplicateProduct,
   db,
   dbMailer,
-  revokeInvitation,
+  resendInvitation, revokeInvitation,
   setProductStatus,
   setProductStatuses,
   saveProduct,
@@ -194,6 +194,13 @@ export async function inviteMemberAction(f: FormData) {
   await run("/seller/members", () => savedAt("/seller/members", "undangan"), () =>
     createInvitation(scope, dbMailer(db()), { email: text(f, "email"), role: text(f, "role") }, (token) => `${base}/invite/${token}`),
   );
+}
+
+export async function resendInvitationAction(invitationId: number, f: FormData) {
+  await requirePortalCsrf(f, "/seller/members");
+  const scope = await sellerScope();
+  const base = surfaceOriginsFromEnv(process.env).appOrigin;
+  await run("/seller/members", () => savedAt("/seller/members", "undangan"), () => resendInvitation(scope, invitationId, (token) => `${base}/invite/${token}`));
 }
 
 export async function revokeInvitationAction(invitationId: number, f: FormData) {

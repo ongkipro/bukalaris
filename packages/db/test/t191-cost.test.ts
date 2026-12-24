@@ -103,7 +103,7 @@ describe("T-191 the cost of a variant", () => {
       "packages/db/src/demo/seed-demo.ts",
       "packages/db/src/index.ts",
       "packages/db/src/platform/isolation-registry.ts",
-      ...["catalog", "cost", "income", "orders", "product-form", "schema-notes"].map((f) => `packages/db/src/seller/commerce/${f}.ts`),
+      ...["catalog", "cost", "income", "inventory-export", "orders", "product-form", "schema-notes"].map((f) => `packages/db/src/seller/commerce/${f}.ts`),
     ]);
   });
 
