@@ -218,6 +218,7 @@ docs/*
 - [packages/db/src/seller/commerce/catalog.ts](packages/db/src/seller/commerce/catalog.ts): store-scoped product and variant CRUD locking product before variants, locking kind after first order, and recording `catalog_audit` rows.
 - [packages/db/src/seller/commerce/checkout.ts](packages/db/src/seller/commerce/checkout.ts): server-authoritative `placeOrder` enforcing abuse limits, pre-lock shipping quotes, product-then-variant lock order, stock deduction, promotions, and payment attempts.
 - [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts): order lifecycle transitions (`confirm`, `hold`, `reject`, `cancel`), COD risk checks, one-time restocking, manual stock adjustments, and off-platform seller refund records.
+- [packages/db/src/seller/commerce/order-corrections.ts](packages/db/src/seller/commerce/order-corrections.ts): correct a recipient before a courier booking, or a mistyped own waybill; same row lock as booking, with audit.
 - [packages/db/src/seller/commerce/chat-order.ts](packages/db/src/seller/commerce/chat-order.ts): an order a member took by chat: builds a cart of the own store and hands it to `placeOrder`; source `chat`, no ad signal or commission (D-101).
 - [packages/db/src/seller/commerce/orders-export.ts](packages/db/src/seller/commerce/orders-export.ts): owner-only CSV of the filtered orders, newest 5,000, audited as `order.export`.
 - [packages/db/src/seller/commerce/digital.ts](packages/db/src/seller/commerce/digital.ts): seller-hosted HTTPS access links and notes for digital products, per-line grants issued inside settlement, and single grant reader.
@@ -757,6 +758,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [docker-compose.yml](docker-compose.yml): local-dev PostgreSQL 17 service on `127.0.0.1:5442` with fixed project name `bukalaris` and role/DB init mounts.
 - [docker-compose.production.yml](docker-compose.production.yml): unexecuted Coolify/VPS production Compose stack ordering `migrate` before `web`, `worker`, and 10-minute `cleanup` services.
 - [apps/web/Dockerfile](apps/web/Dockerfile): multi-stage Docker build producing both `bukalaris-web` (Next.js standalone) and `bukalaris-migrate` (DB/worker/cleanup) images.
+- [apps/web/public](apps/web/public): files served as they are; holds only `favicon.ico`, the icon of pages without a store logo.
 - [apps/web/package.json](apps/web/package.json): web package scripts (`dev`, `build`, `lint`, `typecheck`, `e2e`) and Next.js/React/Better Auth dependencies.
 - [apps/web/next.config.ts](apps/web/next.config.ts): Next.js standalone build config, monorepo tracing for `packages/db`, 5 MB upload limits, and static security headers.
 - [apps/web/tsconfig.json](apps/web/tsconfig.json): TypeScript compiler settings and `@/*` path alias for `apps/web`.

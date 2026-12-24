@@ -18,7 +18,7 @@ import { consoleGate } from "@/lib/console-gate";
 import { allowed } from "@/lib/context";
 import { BATCH_STATUS_LABEL, BATCH_STATUS_TONE } from "@/lib/finance";
 import { angka, rupiah, tanggal } from "@/lib/format";
-import { CONSOLE_QUEUE_LIMIT, codAwaitingReconciliation, jakartaDate, manualCompletionCandidates, manualCompletionRequests, previewEvidence, reconciliationBatches, shippingReconciliationByAccount } from "@bukalaris/db";
+import { auditNames, CONSOLE_QUEUE_LIMIT, codAwaitingReconciliation, jakartaDate, manualCompletionCandidates, manualCompletionRequests, previewEvidence, reconciliationBatches, shippingReconciliationByAccount } from "@bukalaris/db";
 import { FilePlus2Icon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../../access-denied";
@@ -52,6 +52,8 @@ export default async function CodReconciliationPage({ searchParams }: PageProps<
   const at = listPages(PATH, ["pesanan", "batch", "akun", "klaim"], sp, account ? { account: String(account) } : {});
   const waitingPage = at("pesanan", awaiting ?? [], "awaiting");
   const batchPage = at("batch", batches ?? [], "batches");
+  const { people } = await auditNames(g.op.exec, batchPage.rows.flatMap((b) => [b.preparedBy, b.approvedBy]), []);
+  const who = (id: string) => (id === g.userId ? "kamu" : (people[id] ?? "staf yang sudah pergi"));
   const accountPage = at("akun", accounts ?? [], "per-akun");
   // A request about an order without a claim stands above the claims, so it can be run too.
   const claimed = new Set(candidates?.map((c) => c.orderId));
@@ -137,7 +139,7 @@ export default async function CodReconciliationPage({ searchParams }: PageProps<
                         Batch #{b.id} · {b.evidenceRef}{b.shippingAccountId ? ` · akun #${b.shippingAccountId}` : ""}
                       </Link>
                       <span className="text-xs text-muted-foreground">
-                        {b.itemCount} baris · disiapkan {b.preparedBy === g.userId ? "kamu" : b.preparedBy}{b.approvedBy ? ` · disetujui ${b.approvedBy}` : ""} · {tanggal(new Date(b.createdAt))}
+                        {b.itemCount} baris · disiapkan {who(b.preparedBy)}{b.approvedBy ? ` · disetujui ${who(b.approvedBy)}` : ""} · {tanggal(new Date(b.createdAt))}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
