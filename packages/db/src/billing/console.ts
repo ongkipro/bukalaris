@@ -11,7 +11,7 @@ import { withStore } from "../platform/tenant.ts";
 import { resolveTaxPolicy, TaxRefusal } from "../tax/compute.ts";
 import { failUnknownAttempt, type SubscriptionAttempt } from "./attempts.ts";
 import { billingControls } from "./cycle.ts";
-import { ensureSubscriptionInvoice, getInvoice, newReference, type Invoice } from "./invoices.ts";
+import { ensureSubscriptionInvoice, getInvoice, newReference, openInvoices, type Invoice } from "./invoices.ts";
 import { jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, targetPeriodIndex, type DerivedState } from "./period.ts";
 import { effectivePlan, type Plan } from "./plan.ts";
 import { billingControl, storeSubscription, subscriptionEvent, subscriptionInvoice, subscriptionPaymentAttempt, subscriptionPlan } from "./schema-billing.ts";
@@ -77,15 +77,34 @@ export async function billingInvoiceDetail(op: OperatorScope, invoiceId: string)
 // ── Four-eyes requests (the requester holds `billing.manage`, the approver is another operator) ────────────────────────────────────────────
 
 export type CompInput = { storeId: number; periodIndex: number; requestKey: string };
-export type MarkPaidInput = { invoiceId: string; storeId: number; evidence: string };
+export type MarkPaidInput = { invoiceId: string; storeId: number; evidence: string; transferDate: string };
 export type PlanPriceInput = { monthlyDppIdr: number };
 const compPayload = (i: CompInput) => ({ storeId: i.storeId, periodIndex: i.periodIndex, requestKey: i.requestKey });
-const markPaidPayload = (i: MarkPaidInput) => ({ invoiceId: i.invoiceId, storeId: i.storeId, evidence: i.evidence });
+/** What the second person approves: the transfer, and the amount and the period taken from the invoice row, never from the caller. */
+const markPaidPayload = (i: MarkPaidInput, invoice: Pick<Invoice, "totalIdr" | "periodStart" | "periodEnd">) => ({
+  invoiceId: i.invoiceId, storeId: i.storeId, evidence: i.evidence, transferDate: i.transferDate, amountIdr: invoice.totalIdr, coverageStart: invoice.periodStart, coverageEnd: invoice.periodEnd,
+});
 const pricePayload = (i: PlanPriceInput) => ({ monthlyDppIdr: i.monthlyDppIdr });
 
 const compInput = z.strictObject({ storeId: z.number().int().positive(), periodIndex: z.number().int().min(0).max(1200), requestKey: z.string().trim().min(8).max(64).regex(/^[A-Za-z0-9_.:-]+$/), reason: note });
-const markPaidInput = z.strictObject({ invoiceId: z.uuid(), storeId: z.number().int().positive(), evidence: z.string().trim().min(5).max(200), reason: note });
+const markPaidInput = z.strictObject({
+  invoiceId: z.uuid(), storeId: z.number().int().positive(), evidence: z.string().trim().min(5, "Bukti transfer minimal 5 karakter.").max(200),
+  transferDate: z.iso.date("Tanggal transfer tidak valid.").refine((d) => d <= jakartaDate(new Date()), "Tanggal transfer tidak boleh di masa depan."), reason: note,
+});
 const priceInput = z.strictObject({ monthlyDppIdr: z.number().int().min(1).max(100_000_000), reason: note });
+
+/** Only a pending subscription invoice whose period still runs or is still to come: void, paid and comp invoices never, a lapsed period neither (no back-billing). */
+function payableByTransfer(invoice: Invoice | undefined, now: Date): Invoice {
+  if (!invoice || invoice.kind !== "subscription" || invoice.status !== "pending") throw new DomainError("not_found", "Tagihan yang menunggu pembayaran tidak ditemukan.");
+  if (jakartaMidnight(invoice.periodEnd) <= now) throw new DomainError("period_lapsed", "Periode ini sudah lewat dan tidak ditagih mundur.");
+  return invoice;
+}
+
+/** Periods are paid oldest first (BILL-7): coverage runs from now to the paid period's end, so a later invoice would give the older unpaid period away. */
+async function refuseOlderUnpaid(exec: Executor, invoice: Invoice, now: Date) {
+  const [oldest] = await openInvoices(exec, invoice.storeId, now);
+  if (oldest && oldest.periodIndex < invoice.periodIndex) throw new DomainError("older_unpaid", `Tagihan ${oldest.number} untuk periode sebelumnya belum dibayar. Catat atau batalkan yang itu dulu.`);
+}
 
 async function request(op: OperatorScope, actionKey: FourEyesAction, targetKind: string, targetId: string, payload: unknown, reason: string) {
   await requirePlatformCap(op, "billing.manage");
@@ -97,7 +116,12 @@ export async function requestCompApproval(op: OperatorScope, raw: unknown) {
 }
 export async function requestMarkPaidApproval(op: OperatorScope, raw: unknown) {
   const i = markPaidInput.parse(raw);
-  return request(op, "billing.mark_paid", "invoice", i.invoiceId, markPaidPayload(i), i.reason);
+  await requirePlatformCap(op, "billing.manage");
+  const [invoice] = await op.exec.select().from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, i.storeId), eq(subscriptionInvoice.id, i.invoiceId)));
+  const now = new Date();
+  const payable = payableByTransfer(invoice, now);
+  await refuseOlderUnpaid(op.exec, payable, now);
+  return request(op, "billing.mark_paid", "invoice", i.invoiceId, markPaidPayload(i, payable), i.reason);
 }
 export async function requestPlanPriceApproval(op: OperatorScope, raw: unknown) {
   const i = priceInput.parse(raw);
@@ -119,20 +143,22 @@ export async function changeApprovedPlanPrice(op: OperatorScope, raw: unknown): 
   return changePlanPrice(op, { ...payload, reason, approvalId });
 }
 
-/** The open mark-paid request of one invoice, with the evidence that was given. */
+/** The open mark-paid request of one invoice, with what was asked. A request from before a transfer extended the period (T-195) cannot run and counts as none. */
 export async function markPaidRequest(op: OperatorScope, invoiceId: string) {
   const found = await liveApproval(op, markPaidSubject(invoiceId));
-  return found && { ...found, payload: storedMarkPaid.parse(found.payload) };
+  const payload = storedMarkPaid.safeParse(found?.payload);
+  return found && payload.success ? { ...found, payload: payload.data } : null;
 }
-const storedMarkPaid = markPaidInput.omit({ reason: true });
+const storedMarkPaid = markPaidInput.omit({ reason: true }).extend({ amountIdr: z.number(), coverageStart: z.string(), coverageEnd: z.string() });
 const markPaidSubject = (invoiceId: string) => ({ actionKey: "billing.mark_paid", targetKind: "invoice", targetId: invoiceId }) as const;
-/** Run an approved mark-paid of THIS invoice with exactly the evidence and the reason that were approved; nothing is read from a form. */
+/** Run an approved mark-paid of THIS invoice with exactly the transfer and the reason that were approved; nothing is read from a form. */
 export async function markApprovedInvoicePaid(op: OperatorScope, raw: unknown): Promise<Invoice> {
   const i = z.strictObject({ invoiceId: z.uuid(), approvalId: z.number().int().positive() }).parse(raw);
   await requirePlatformCap(op, "billing.manage");
   const { payload, reason } = await approvedRequest(op.exec, op, i.approvalId, markPaidSubject(i.invoiceId), storedMarkPaid);
   if (payload.invoiceId !== i.invoiceId) throw new DomainError("approval_invalid", "Persetujuan ini bukan untuk tagihan ini.");
-  return markInvoicePaidBookkeeping(op, { ...payload, reason, approvalId: i.approvalId });
+  const { invoiceId, storeId, evidence, transferDate } = payload; // the amount and the period come from the invoice again, under the lock
+  return markInvoicePaidByTransfer(op, { invoiceId, storeId, evidence, transferDate, reason, approvalId: i.approvalId });
 }
 
 // ── Manual create (one invoice creator, the Owner console entry point) ──────────────────────────────────────────────────────────────────────
@@ -269,26 +295,27 @@ export async function grantApprovedComp(op: OperatorScope, raw: unknown): Promis
 }
 
 /**
- * Manual mark-paid (four-eyes `billing.mark_paid`): BOOKKEEPING ONLY. It records who, why and the evidence, sets the invoice `paid` with settlement
- * source `bookkeeping`, and grants no entitlement: no coverage, no subscription change, no provider evidence, no money movement. Only a verified provider
- * settlement or a comp extends coverage.
+ * A subscription invoice paid by bank transfer (four-eyes `billing.mark_paid`, T-195): records who, why, the transfer reference and its date, and extends
+ * coverage by exactly the invoice's stored period, once, through `applyCoverage` with settlement source `bookkeeping`. The approved text must match the
+ * amount and the period of the invoice as it stands now. Refused while an older period is unpaid or an online payment of the invoice could still take money. No provider evidence is made up
+ * and `store.suspended_at` is untouched.
  */
-export async function markInvoicePaidBookkeeping(op: OperatorScope, raw: unknown): Promise<Invoice> {
+export async function markInvoicePaidByTransfer(op: OperatorScope, raw: unknown): Promise<Invoice> {
   const { approvalId, ...rest } = z.looseObject({ approvalId: z.number().int().positive() }).parse(raw);
   const i = markPaidInput.parse(rest);
   const now = new Date();
   return consoleMutation(op, { capability: "billing.manage", action: "billing.invoice.mark_paid", targetKind: "invoice", targetId: i.invoiceId, reason: i.reason, reasonCode: "bookkeeping_paid" }, (tx) =>
     withStore(tx, i.storeId, async (stx) => {
       await lockSubscription(stx, i.storeId);
-      await consumeApproval(tx, op, { approvalId, actionKey: "billing.mark_paid", targetKind: "invoice", targetId: i.invoiceId, payloadSha256: payloadHash(markPaidPayload(i)) });
-      const [row] = await stx
-        .update(subscriptionInvoice)
-        .set({ status: "paid", paidAt: now, settlementSource: "bookkeeping", settlementRef: i.evidence, settledBy: op.userId })
-        .where(and(eq(subscriptionInvoice.storeId, i.storeId), eq(subscriptionInvoice.id, i.invoiceId), eq(subscriptionInvoice.kind, "subscription"), eq(subscriptionInvoice.status, "pending")))
-        .returning();
-      if (!row) throw new DomainError("not_found", "Tagihan yang menunggu pembayaran tidak ditemukan.");
-      await recordEvent(stx, { storeId: i.storeId, kind: "invoice_marked_paid", actor: op.userId, invoiceId: row.id, fromStatus: "pending", toStatus: "paid", detail: { source: "bookkeeping", entitlement: false } });
-      return row;
+      // The row lock also waits for a payment attempt that is being inserted, so the check below sees it, and a later one is refused (`ensureLiveAttempt`).
+      const [row] = await stx.select().from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, i.storeId), eq(subscriptionInvoice.id, i.invoiceId))).for("update");
+      const invoice = payableByTransfer(row, now);
+      await refuseOlderUnpaid(stx, invoice, now);
+      await consumeApproval(tx, op, { approvalId, actionKey: "billing.mark_paid", targetKind: "invoice", targetId: i.invoiceId, payloadSha256: payloadHash(markPaidPayload(i, invoice)) });
+      await refuseLiveAttempt(stx, [invoice.id]);
+      await recordEvent(stx, { storeId: i.storeId, kind: "invoice_marked_paid", actor: op.userId, invoiceId: invoice.id, fromStatus: "pending", toStatus: "paid", detail: { source: "bookkeeping", entitlement: true, transferDate: i.transferDate } });
+      await applyCoverage(stx, { storeId: i.storeId, invoice, source: "bookkeeping", ref: i.evidence, actor: op.userId, now });
+      return (await getInvoice(stx, i.storeId, invoice.id))!;
     }),
   );
 }

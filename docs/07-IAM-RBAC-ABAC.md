@@ -450,7 +450,7 @@ tax workflows are activated (ADR-0011 §3, ADR-0012).
 | Overview | `dashboard.read` | Aggregate KPIs only, no personal data | P1 | |
 | Stores | `tenants.read`; `tenants.manage` | Masked store list/detail; create, approve, suspend, reactivate with reason | P1 | |
 | | `tenants.verify` | Record or review an optional store verification record; never gates activation | P1 (queue P2) | |
-| Shipping, billing | `shipping.manage`; `billing.read`; `billing.manage` | Shipping setup, Bukalaris-generated Partner seller account sync, platform margin and shipping discount/cashback rules (SA-07); invoices; comp, bookkeeping mark-paid and plan price (the PPN switch is a `tax.manage` action, Tax row) | P1 | shipping margin, discount or cashback rule change, comp, mark-paid, plan price |
+| Shipping, billing | `shipping.manage`; `billing.read`; `billing.manage` | Shipping setup, Bukalaris-generated Partner seller account sync, platform margin and shipping discount/cashback rules (SA-07); invoices; comp, mark-paid by bank transfer (extends the period) and plan price (the PPN switch is a `tax.manage` action, Tax row) | P1 | shipping margin, discount or cashback rule change, comp, mark-paid, plan price |
 | Money | `finance.read` | Float, ledgers, reconciliation, masked banks | P1 | |
 | | `payouts.process`; `refunds.process` | Seller payout and buyer refund decisions: **approve for transfer** (requested → processing; the approver sees the immutable bank snapshot), then record the transfer evidence (mark-paid, no second person); manual completion of a COD order | P1 | approve for transfer; manual COD completion |
 | | `payouts.reconcile` | Prepare and approve a **COD reconciliation batch** (SA-53): release delivered COD sales to the seller's available balance after matching the carrier invoice lines and evidence references | P1 | batch approval (a second holder approves; the approver sees the carrier invoice lines) |
@@ -530,7 +530,7 @@ the action re-checks the capability at execution.
 | `cod.manual_complete` | `payouts.process` | Manual completion of a COD order without the provider's DELIVERED status; evidence required; the seller can never complete for credit | P1 (T-37) |
 | `cod.reconcile_release` | `payouts.reconcile` | Approve a COD reconciliation batch that releases delivered, reconciled COD sales; evidence references and carrier invoice lines are shown to the approver; nothing auto-releases | P1 (T-37) |
 | `ledger.adjust` | `ledger.adjust` | Any manual ledger adjustment, with a case | P1 |
-| `billing.comp`, `billing.mark_paid`, `billing.plan_price` | `billing.manage` | Comp a store, bookkeeping mark-paid of an invoice, change plan price | P1 |
+| `billing.comp`, `billing.mark_paid`, `billing.plan_price` | `billing.manage` | Comp a store, record the bank transfer of an invoice (extends coverage by its period; the payload carries the amount, the period, the transfer reference and date), change plan price | P1 |
 | `shipping.margin` | `shipping.manage` | Change the platform shipping margin, shipping discount or cashback split rules (SA-07) | P1 |
 | `affiliate.rate_bounds` | `affiliate.policy.manage` | Change programme rate bounds or the affiliate hold period (`affiliate_hold_days`, default 3 days) | P1 |
 | `providers.rotate` | `providers.manage` | Record a provider credential rotation | P1 |

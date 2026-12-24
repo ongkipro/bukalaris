@@ -42,9 +42,9 @@ export async function syncSubscriptionState(tx: Tx, storeId: number, now: Date, 
  * Apply an invoice's entitlement ONCE: mark the invoice covered, extend the covered end to the invoice's stored period end (never back-dated,
  * never shortened) and re-derive the state (`active` while the covered end is in the future). Exactly-once is enforced three ways: the
  * `coverage_applied_at IS NULL` condition of the update, the unique `coverage_applied` event per invoice, and the immutability trigger of the invoice.
- * The caller holds the subscription lock (`lockSubscription`). A manual bookkeeping mark-paid never calls this.
+ * The caller holds the subscription lock (`lockSubscription`). Three callers: a verified provider payment, a comp and an approved bank transfer (`bookkeeping`).
  */
-export async function applyCoverage(tx: Tx, a: { storeId: number; invoice: Invoice; source: "provider" | "comp"; ref: string; actor: string; now: Date }): Promise<{ applied: boolean }> {
+export async function applyCoverage(tx: Tx, a: { storeId: number; invoice: Invoice; source: NonNullable<Invoice["settlementSource"]>; ref: string; actor: string; now: Date }): Promise<{ applied: boolean }> {
   const { invoice } = a;
   const paying = invoice.status === "pending";
   const [row] = await tx

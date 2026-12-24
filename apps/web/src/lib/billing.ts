@@ -17,11 +17,11 @@ export type InvoiceKind = "subscription" | "comp";
 export const invoiceKindLabel: Record<InvoiceKind, string> = { subscription: "Langganan", comp: "Masa gratis (Rp 0)" };
 
 export type SettlementSource = "provider" | "comp" | "bookkeeping";
-/** Truthful payment-source labels: a comp is a grant and a manual entry is bookkeeping, neither is a payment that earned coverage. */
+/** Truthful payment-source labels: a comp is a grant, never a payment. */
 export const settlementLabel: Record<SettlementSource, string> = {
   provider: "Pembayaran terverifikasi lewat Bukalaris Bayar",
   comp: "Masa gratis dari tim Bukalaris (bukan pembayaran, tanpa pendapatan)",
-  bookkeeping: "Dicatat manual oleh tim Bukalaris (pencatatan; tidak menambah masa aktif)",
+  bookkeeping: "Transfer bank, dicatat tim Bukalaris",
 };
 
 export const voidReasonLabel = (reason: string | null): string => (reason === "lapsed" ? "Periode sudah lewat tanpa pembayaran (tidak ditagih mundur)" : reason === "comp_replaced" ? "Digantikan oleh masa gratis" : (reason ?? "Dibatalkan"));

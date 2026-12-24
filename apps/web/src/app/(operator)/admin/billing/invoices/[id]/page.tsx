@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { attemptStatusLabel, bpsPercent, channelName, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, voidReasonLabel } from "@/lib/billing";
 import { consoleGate } from "@/lib/console-gate";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
-import { billingInvoiceDetail, consoleInvoices, DomainError, markPaidRequest, type InvoiceDetail } from "@bukalaris/db";
+import { billingInvoiceDetail, consoleInvoices, DomainError, jakartaDate, markPaidRequest, type InvoiceDetail } from "@bukalaris/db";
 import { notFound } from "next/navigation";
 import { parsePage } from "@/lib/paging";
 import { AccessDenied } from "../../../access-denied";
@@ -30,7 +30,7 @@ const EVENT_LABEL: Record<string, string> = {
   coverage_applied: "Masa aktif diberikan",
   invoice_voided: "Tagihan dibatalkan",
   invoice_lapsed: "Periode lewat tanpa pembayaran",
-  invoice_marked_paid: "Dicatat lunas manual (pencatatan saja)",
+  invoice_marked_paid: "Dilunasi lewat transfer",
   comp_granted: "Masa gratis diberikan",
   payment_on_covered_invoice: "Pembayaran masuk untuk tagihan yang sudah lunas",
   payment_on_void_invoice: "Pembayaran masuk untuk tagihan yang sudah dibatalkan",
@@ -60,6 +60,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
   const open = g.caps.includes("billing.manage") && i.kind === "subscription" && i.status === "pending";
   const manage = g.caps.includes("billing.manage");
   const request = open ? await markPaidRequest(g.op, i.id) : null;
+  const transferDate = (d.events.find((e) => e.kind === "invoice_marked_paid")?.detail as { transferDate?: string } | undefined)?.transferDate;
 
   return (
     <section className="grid max-w-4xl gap-6">
@@ -82,12 +83,12 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
         <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 [overflow-wrap:anywhere]">
           <div className="grid gap-0.5"><dt className="text-xs text-muted-foreground">Dibuat</dt><dd>{tanggal(i.createdAt)} oleh {i.createdBy}</dd></div>
           {i.settlementSource && (
-            <div className="grid gap-0.5"><dt className="text-xs text-muted-foreground">Pelunasan</dt><dd data-testid="admin-invoice-source">{settlementLabel[i.settlementSource]}{i.settlementRef ? ` · ${i.settlementRef}` : ""}</dd></div>
+            <div className="grid gap-0.5"><dt className="text-xs text-muted-foreground">Pelunasan</dt><dd data-testid="admin-invoice-source">{settlementLabel[i.settlementSource]}{i.settlementRef ? ` · ${i.settlementRef}` : ""}{transferDate && ` · ${tanggalIso(transferDate)}`}</dd></div>
           )}
           <div className="grid gap-0.5">
             <dt className="text-xs text-muted-foreground">Masa aktif</dt>
             <dd data-testid="admin-invoice-coverage">
-              {i.coverageAppliedAt ? `Diberikan ${tanggal(i.coverageAppliedAt)}` : i.settlementSource === "bookkeeping" ? "Tidak ada: pencatatan manual tidak memberi masa aktif" : "Belum diberikan"}
+              {i.coverageAppliedAt ? `Diberikan ${tanggal(i.coverageAppliedAt)}` : "Belum diberikan"}
             </dd>
           </div>
           {i.status === "void" && <div className="grid gap-0.5"><dt className="text-xs text-muted-foreground">Dibatalkan</dt><dd>{voidReasonLabel(i.voidReason)}</dd></div>}
@@ -118,21 +119,22 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
       {open && (
         <ConsoleSection
           id="aksi"
-          title="Catat lunas manual"
+          title="Catat pembayaran transfer"
           className="gap-6"
-          description="Hanya pencatatan, tidak menambah masa aktif. Butuh persetujuan orang kedua."
+          description="Menambah masa aktif sesuai periode tagihan ini. Butuh persetujuan orang kedua."
         >
           <ApprovalStep
             request={request}
-            facts={request ? [["Bukti", request.payload.evidence], ["Alasan", request.reason]] : []}
+            facts={request ? [["Jumlah", rupiah(request.payload.amountIdr)], ["Masa aktif", `${tanggalIso(request.payload.coverageStart)} sampai sebelum ${tanggalIso(request.payload.coverageEnd)}`], ["Tanggal transfer", tanggalIso(request.payload.transferDate)], ["Bukti", request.payload.evidence], ["Alasan", request.reason]] : []}
             run={markPaidAction.bind(null, i.id, from.href)}
             runLabel="Tandai lunas"
-            confirm={{ title: "Tandai lunas?", message: `${i.number}, ${d.store.name}, ${rupiah(i.totalIdr)}. Masa aktif tidak bertambah, dan periode ini tidak bisa diberi masa gratis lagi.` }}
+            confirm={{ title: "Tandai lunas?", message: `${i.number}, ${d.store.name}, ${rupiah(i.totalIdr)}. Masa aktif bertambah sampai sebelum ${tanggalIso(i.periodEnd)}. Tidak bisa dibatalkan.` }}
             ask={
-              <KeepForm action={requestMarkPaidAction.bind(null, i.id, from.href, i.storeId)} className="grid gap-3 md:grid-cols-2 [&>[role=alert]]:col-span-full" aria-label="Ajukan pencatatan lunas">
+              <KeepForm action={requestMarkPaidAction.bind(null, i.id, from.href, i.storeId)} className="grid gap-3 md:grid-cols-2 [&>[role=alert]]:col-span-full" aria-label="Ajukan pelunasan transfer">
                 <div className="grid gap-1.5"><Label htmlFor="mp-evidence">Bukti (rujukan transfer)</Label><Input id="mp-evidence" name="evidence" required minLength={5} maxLength={200} /></div>
-                <div className="grid gap-1.5"><Label htmlFor="mp-reason">Alasan</Label><Input id="mp-reason" name="reason" required minLength={5} maxLength={500} /></div>
-                <div className="md:col-span-2"><SubmitButton>Ajukan pencatatan</SubmitButton></div>
+                <div className="grid gap-1.5"><Label htmlFor="mp-date">Tanggal transfer</Label><Input id="mp-date" name="transferDate" type="date" required max={jakartaDate(new Date())} /></div>
+                <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="mp-reason">Alasan</Label><Input id="mp-reason" name="reason" required minLength={5} maxLength={500} /></div>
+                <div className="md:col-span-2"><SubmitButton>Ajukan pelunasan</SubmitButton></div>
               </KeepForm>
             }
           />

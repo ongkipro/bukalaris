@@ -616,7 +616,8 @@ provider retry or tenant mutation is available from this diagnostic surface.
 - Acceptance: Staff and foreign-store direct requests cannot alter pickup settings or trigger provisioning; sellers cannot paste external keys or bypass the Bukalaris-managed account.
   Provisioning failure preserves non-secret input/consent evidence without generating duplicate remote accounts and falls back safely according to platform policy.
   A failed configuration Save in SA-07 or SA-09 leaves prior settings effective. Toggle PPN and create a new invoice: only that new
-  invoice changes; operator manual mark-paid visibly grants no entitlement.
+  invoice changes; a recorded bank transfer names the amount and the
+  period it adds before the second person approves it (T-195).
 - Constraints: TEN-1, TEN-3, IAM-5, BILL-6, BILL-7, ADR-0007. White-label `Bukalaris Kirim` applies across seller, checkout, tracking and order surfaces, except the one-time Partner terms consent / takeover notice if required by Mengantar.
 - Acceptance: Cover 320px and desktop, keyboard submit/return focus, loading,
   first-use provisioning, no filtered matches, denied, stale-save conflict and
@@ -644,8 +645,8 @@ provider retry or tenant mutation is available from this diagnostic surface.
   an explanation and billing link; invoice viewing and authorized payment stay
   available. Existing data and storefront remain intact. Show operator
   suspension as an independent restriction: payment does not promise to clear
-  it. Comp coverage is visibly a Rp0 grant, not paid revenue; manual bookkeeping
-  "paid" labels do not claim a new entitlement.
+  it. Comp coverage is visibly a Rp0 grant, not paid revenue; an invoice
+  paid by bank transfer reads "Lunas" with the source "Transfer bank".
 - Acceptance: At trial expiry, paid-period expiry and grace expiry fixtures,
   banner/deadlines match server status; direct write requests are denied while
   payment remains possible. Double Pay and concurrent cron/operator-create
@@ -943,7 +944,7 @@ provider retry or tenant mutation is available from this diagnostic surface.
 | Keuangan | Ringkasan keuangan (float) | `/admin/money` | SA-26 | `finance.read` | P1 (T-37) | Ledger not yet live; freshness of provider balance |
 | | Anomali pembayaran | `/admin/money/anomalies` | SA-56 | `finance.read` | P1 (T-91, read-only) | No anomalies, or none of the chosen kind; more than 100 rows says that only the newest are shown |
 | | Pencairan seller dan refund pembeli | `/admin/payouts` | SA-08 | `payouts.process` / `refunds.process` | P1 (T-37) | Empty queues; concurrent decision conflict |
-| | Invoice langganan | `/admin/billing`, `/admin/billing/invoices/[id]` | SA-09, SA-10 | `billing.read` / `billing.manage` | P1 (T-50) | No invoices; comp versus bookkeeping labelled |
+| | Invoice langganan | `/admin/billing`, `/admin/billing/invoices/[id]` | SA-09, SA-10 | `billing.read` / `billing.manage` | P1 (T-50) | No invoices; comp versus bank transfer labelled |
 | | Ongkir, diskon & cashback Mengantar | `/admin/shipping` | SA-07 | `shipping.manage` (margin/discount/cashback rules ◆) | P1 | Credential health absent vs invalid vs disabled are distinct; Partner-provisioned seller account sync status |
 | | Rekonsiliasi pembayaran | `/admin/money/reconciliation` | SA-27 | `finance.read` | Retired for `seller_owned` (D-27, D-32 item 6); not built | No breaks; breaks never auto-resolved |
 | | Rekonsiliasi COD (queue of delivered COD awaiting release; batch detail and approval) | `/admin/money/cod-reconciliation`, `/admin/money/cod-reconciliation/[batchId]` | SA-53 (queue and batch detail) | `payouts.reconcile` (batch approval ◆) | P1 (T-37) | No delivered COD awaiting reconciliation; carrier invoice not yet imported; batch changed since approval request |

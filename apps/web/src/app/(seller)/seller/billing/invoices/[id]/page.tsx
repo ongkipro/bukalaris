@@ -84,7 +84,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           items={[
             ["Dibuat", <time key="c" dateTime={invoice.createdAt.toISOString()}>{tanggal(invoice.createdAt)}</time>],
             ["Jatuh tempo", <time key="d" dateTime={invoice.dueAt.toISOString()}>{tanggal(invoice.dueAt)}</time>],
-            invoice.paidAt ? [invoice.settlementSource === "provider" ? "Lunas" : "Dicatat", <time key="p" dateTime={invoice.paidAt.toISOString()}>{tanggal(invoice.paidAt)}</time>] : null,
+            invoice.paidAt ? [invoice.settlementSource === "comp" ? "Dicatat" : "Lunas", <time key="p" dateTime={invoice.paidAt.toISOString()}>{tanggal(invoice.paidAt)}</time>] : null,
             invoice.settlementSource ? ["Sumber", <span key="s" data-testid="invoice-source">{settlementLabel[invoice.settlementSource]}</span>] : null,
             invoice.status === "void" ? ["Dibatalkan", voidReasonLabel(invoice.voidReason)] : null,
           ]}

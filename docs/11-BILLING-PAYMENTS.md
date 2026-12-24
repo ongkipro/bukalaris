@@ -326,7 +326,7 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 | Event / condition | Subscription result | Access result |
 |---|---|---|
 | New store in configured trial | `trial` until `trial_ends_at` | All-feature Seller Admin and storefront |
-| Accepted invoice settlement or explicit comp covering the required period | `active`, covered end recorded once | Restore seller writes only if no independent operator restriction |
+| Accepted invoice settlement (provider, or a bank transfer approved by a second person) or explicit comp covering the required period | `active`, covered end recorded once | Restore seller writes only if no independent operator restriction |
 | Trial/paid period expires unpaid | `past_due`, grace deadline recorded | Seller Admin read-only immediately except billing/payment; storefront and checkout stay online |
 | Grace expires unpaid | `suspended` (billing state only) | Same read-only seller restriction; no buyer checkout refusal solely for debt |
 | Operator sets `store.suspended_at` | Billing state/debt unchanged | Additionally refuse new buyer checkout; safe browsing state remains |
@@ -346,9 +346,18 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 Comp grants are audited Rp0 `kind=comp` invoices with explicit covered periods;
 they do not create subscription revenue, provider instructions or seller ledger
 entries. Only comp/accepted payment entitlement operations update coverage.
-Manual "mark paid" is bookkeeping only: record actor, reason and source, but do
-not extend coverage, synthesize provider evidence, move money or trigger buyer/
-seller payment side effects. The UI must distinguish it from an entitlement grant.
+Manual "mark paid" records a bank transfer (T-195, owner decision in
+`docs/design/DASHBOARD-NEEDS.md` section 8; it was bookkeeping only before).
+A second person approves the exact amount, period,
+transfer reference and transfer date (not in the future, WIB); the payment then
+extends coverage once by exactly that invoice's stored period, in the same
+transaction and under the subscription lock, with settlement source
+`bookkeeping`. It is refused for a void, paid, comp or lapsed invoice, while
+an older period is still unpaid (oldest first), and while
+an online payment attempt of the invoice is live or its outcome is unknown, and
+an approval that does not name the invoice's amount and period cannot run. It is
+money received, never a comp; it does not synthesize provider evidence and never
+clears `store.suspended_at`. There is no undo.
 Platform invoices and receipts never mix with buyer orders or seller payouts.
 
 **PPN (owner decision 2026-10-27, closes OPEN-T19).** PPN is OFF by default. It is switched ON from the Owner console by a holder of `tax.manage` (IAM-15; the switch is not four-eyes) through a confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility, with a reason and an audit entry. There is **no hard PKP gate**. Switching ON requires entering the VAT rate as an effective-dated `vat_output` policy version for the `subscription` line (owner-decision basis, shown as "not advisor-confirmed"; BILL-9 W7, DATA-15): the rate is a policy value, never a constant or a default in code, and **no 11% (or any other) VAT computation exists in the startup phase** while PPN is OFF. The switch is prospective and affects only NEW invoices; each invoice stores the rate and policy-version snapshot it used. The company (PT) legal documents are not issued yet, so tax-invoice and e-Faktur readiness is deferred to the future task T-75 "PPN activation readiness" (entry criteria in ADR-0012 section 9). Annual plan,

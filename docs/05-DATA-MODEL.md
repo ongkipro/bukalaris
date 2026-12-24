@@ -402,9 +402,11 @@ paths are redacted before logs/traces.
 Comp creation and coverage use the same invoice service with an audited grant
 request key. The transaction voids a conflicting unpaid invoice before creating
 the comp for that period; paid history is not rewritten. Existing debt outside
-the grant's explicit coverage remains. Manual mark-paid changes bookkeeping
-only, never coverage; settled financial evidence and entitlement application
-are tracked separately so callback replay cannot extend coverage twice.
+the grant's explicit coverage remains. A bank transfer recorded with a second
+person (settlement source `bookkeeping`, T-195) applies the invoice's stored
+period once, like a provider settlement; settled financial evidence and
+entitlement application are tracked separately so callback replay cannot extend
+coverage twice.
 Invoice reads exclude provider secrets; seller billing/payment controls remain
 usable in read-only billing state.
 

@@ -68,6 +68,8 @@ async function ensureLiveAttempt(tx: Tx, a: { storeId: number; invoice: Invoice;
       .onConflictDoNothing()
       .returning();
     if (row) {
+      // The insert's foreign key waits for an operator who is recording a transfer of this invoice (T-195, `for update`): read it again, so a paid invoice gets no instruction.
+      if ((await getInvoice(tx, a.storeId, a.invoice.id))?.status !== "pending") throw new DomainError("already_paid", "Tagihan ini sudah dibayar.");
       await enqueue(tx, { kind: SUBSCRIPTION_INSTRUCTION, storeId: a.storeId, key: `attempt:${row.id}`, payload: { attemptId: row.id } });
       return { attempt: row, created: true };
     }
