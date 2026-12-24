@@ -519,7 +519,7 @@ docs/*
 - [apps/web/src/components/qris-code.tsx](apps/web/src/components/qris-code.tsx): scannable QRIS payment display rendered via `QrSvg` paired with a copyable raw payload fallback.
 - [apps/web/src/components/report-issue.tsx](apps/web/src/components/report-issue.tsx): Owner console "Lapor masalah" dialog listing every submitted field transparently before posting to `reportConsoleIssue`.
 - [apps/web/src/components/route-error.tsx](apps/web/src/components/route-error.tsx): in-shell error boundary for admin segments displaying request ID, digest, and retry without exposing internals.
-- [apps/web/src/components/route-loading.tsx](apps/web/src/components/route-loading.tsx): header-plus-list loading skeleton used only on admin segments that do not call `notFound()` or redirect below it.
+- [apps/web/src/components/route-loading.tsx](apps/web/src/components/route-loading.tsx): `Streamed`, the slow part of a console page under a header that already stands, with the grey shape after 200 ms; no `loading.tsx` is used.
 - [apps/web/src/components/status-badge.tsx](apps/web/src/components/status-badge.tsx): semantic status badge wrapping safely on 320 px screens and accepting only mapped labels and tones.
 - [apps/web/src/components/submit-button.tsx](apps/web/src/components/submit-button.tsx): form submit button disabling itself and setting `aria-busy` while its Server Action is pending.
 - [apps/web/src/components/landing](apps/web/src/components/landing): the two pictures of the demo store on the platform front page.

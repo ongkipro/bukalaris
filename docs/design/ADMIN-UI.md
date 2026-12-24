@@ -148,7 +148,7 @@ The row's name is the link and the whole row opens it. There is no "Buka", "Deta
 | Component | Rule | Item |
 |---|---|---|
 | `PageHeader` | One filled action. Extra actions in "Lainnya", also on wide screens from the third on. `neighbours` prints Sebelumnya and Berikutnya as links, or nothing at an end | F-05 |
-| `FilterTabs` | A state or a kind, never both. Counts on all tabs or on none. A count equals the rows it opens. Scrolls sideways on phones, current tab in view | F-04 |
+| `FilterTabs` | A state or a kind, never both. Counts on all tabs or on none. A count equals the rows it opens. Scrolls sideways on phones, current tab in view. Left and right arrow keys move between tabs | F-04 |
 | `ListToolbar` | Filters while typing, state in the address, Escape clears the search. A closed filter prints "Kurir: JNE" and has its own remove button of 24 px or more. "Hapus filter" when two or more are active. Without JavaScript it is a GET form with "Terapkan" | F-04 |
 | `DateRange` | One control instead of today's two (`date-range.tsx`, `period-control.tsx`). Each page names its presets, then two native date fields. The button prints the dates in force at every width. WIB | F-04 |
 | `Table` | 40 head, 52 row, hairline, hover tint, no stripes, no vertical lines. Numbers right, unknown "–". Head sticks from 64rem. The name stays on one line and ends in "…"; the full name is the link's title and the first thing on the detail page | F-02 |
@@ -196,7 +196,7 @@ The row's name is the link and the whole row opens it. There is no "Buka", "Deta
 | Sending | The pressed button is disabled and says "Menyimpan…". The rest stays usable |
 | Not connected, not counted | A dash and the reason, never a zero |
 
-A route that can answer "not found" or redirect has no `loading.tsx` above it, because a streamed page has already answered 200. Five stand there today (seller `affiliates`, `settings`, `shipping`; Owner `logs`; the whole portal): F-08 moves the shape into the list page itself.
+A route that can answer "not found" or redirect has no `loading.tsx` above it, because a streamed page has already answered 200. None is left in the consoles (T-192): `Streamed` keeps the header and streams only the slow part under it.
 
 ## 7. Phone rules
 

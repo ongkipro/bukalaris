@@ -44,6 +44,8 @@ away a page that works. Changes:
 | Owner | "Ongkir" leaves Keuangan for its own group "Pengiriman", called "Kurir dan ongkir" | It holds courier accounts and their health, not money |
 | Owner | Payouts, COD reconciliation and payment anomalies leave the menu while no gateway is set; search still finds them | They handle money the platform holds, and it holds none (D-79) |
 
+Built differently from the first plan: search entries for the courier and COD parts stay and lead to the panel that connects the account.
+
 ## 4. Needs per page
 
 Stage = section 5. S, M, L = size. Letters in brackets are sources in section 9.
