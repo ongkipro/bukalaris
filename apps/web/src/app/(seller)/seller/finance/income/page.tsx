@@ -16,6 +16,7 @@ import type { Tone } from "@/lib/status";
 import {
   can,
   incomeLines,
+  marginLines,
   INCOME_CSV_MAX_ROWS,
   MONEY_STATES,
   OPEN_MONEY_STATES,
@@ -25,6 +26,7 @@ import {
   type CodStage,
   type CollectedMethod,
   type IncomeLine,
+  type MarginLine,
   type MoneyState,
 } from "@bukalaris/db";
 import { DownloadIcon, ListChecksIcon } from "lucide-react";
@@ -75,6 +77,7 @@ const LINE_LABEL: Record<IncomeLine["key"], string> = {
   open: "Belum diterima",
   lost: "Batal atau retur, tidak dibayar",
 };
+const MARGIN_LABEL: Record<MarginLine["key"], string> = { cost: "Harga modal", uncounted: "Tidak dihitung", margin: "Margin kotor" };
 const signed = (idr: number) => (idr < 0 ? `−${rupiah(-idr)}` : rupiah(idr));
 
 const isOpen = (s: MoneyState) => (OPEN_MONEY_STATES as readonly MoneyState[]).includes(s);
@@ -356,6 +359,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
                 rows={[
                     ...incomeLines(totals).map((l) => ({ key: l.key, label: LINE_LABEL[l.key], value: signed(l.idr), testId: `income-line-${l.key}` })),
                     { key: "net", label: <strong className="font-semibold">Bersih toko</strong>, value: <strong className="font-semibold">{signed(totals.netIdr)}</strong>, testId: "income-line-net" },
+                    ...marginLines(totals).map((l) => ({ key: l.key, label: MARGIN_LABEL[l.key], count: l.orders ? `${angka(l.orders)} pesanan` : undefined, value: signed(l.idr), testId: `income-line-${l.key}` })),
                 ]}
               />
             </ConsoleSection>

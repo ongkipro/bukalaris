@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { sellerScope } from "@/lib/context";
-import { rupiah, tanggal, tanggalIso } from "@/lib/format";
+import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
 import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
@@ -570,6 +570,11 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               {passedOn > 0 && <FeeRow label={passedOnLabel} value={passedOn} testId="order-net-shipping" />}
               {income.refundedIdr > 0 && <FeeRow label="Refund" value={income.refundedIdr} testId="order-net-refund" />}
               <dt className="font-semibold">Bersih untuk toko</dt><dd className="text-right font-semibold" data-testid="order-net">{rupiah(income.netIdr)}</dd>
+              {income.marginIdr !== null ? (
+                <><dt>Margin</dt><dd className="text-right" data-testid="order-margin">{income.marginIdr < 0 && "−"}{rupiah(Math.abs(income.marginIdr))}</dd></>
+              ) : income.uncostedLines > 0 && income.orderStatus !== "cancelled" && income.orderStatus !== "returned" && (
+                <><dt>Margin</dt><dd className="text-right text-muted-foreground" data-testid="order-margin">{angka(income.uncostedLines)} barang tanpa harga modal</dd></>
+              )}
             </>
           ) : (
             <><dt>Bersih untuk toko</dt><dd className="text-right text-muted-foreground" data-testid="order-net">{income.orderStatus === "cancelled" || income.orderStatus === "returned" ? "Tidak ada uang masuk" : "Belum diterima"}</dd></>

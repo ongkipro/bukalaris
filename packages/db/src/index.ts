@@ -37,6 +37,7 @@ export { sellerWaiting, TRANSFER_TO_CHECK, type SellerWaiting } from "./seller/c
 export { ORDER_LIST_MAX, ORDER_SEARCH_MAX, orderMatching, pastedNumbers, sellerSearch, type SellerSearch } from "./seller/commerce/search.ts";
 export * from "./seller/commerce/digital.ts";
 export { saveProduct } from "./seller/commerce/product-form.ts";
+export { saveVariantCosts, variantCosts } from "./seller/commerce/cost.ts";
 export * from "./member-area/index.ts";
 export * from "./platform/accounts.ts";
 export { resolveUserSuspended } from "./platform/resolvers.ts";

@@ -91,6 +91,8 @@ export async function updateProductAction(productId: number, _: KeepFormState, f
   const back = `/seller/products/${productId}`;
   await requirePortalCsrf(f, back);
   const scope = await sellerScope();
+  // Only the owner's page has these fields; the service refuses them from anyone else.
+  const costs = [...f.keys()].flatMap((k) => { const id = /^cost_(\d{1,15})$/.exec(k)?.[1]; return id ? [{ variantId: Number(id), cost: text(f, k) }] : []; });
   try {
     await saveProduct(
       scope,
@@ -99,6 +101,7 @@ export async function updateProductAction(productId: number, _: KeepFormState, f
         product: productFields(f),
         ...(f.has("brand") && { attributes: Object.fromEntries(["googleCategoryId", "brand", "gtin", "mpn", "gender", "ageGroup"].map((k) => [k, text(f, k)])) }),
         ...(f.has("note") && { note: text(f, "note") }),
+        ...(costs.length > 0 && { costs }),
       },
       { expectedUpdatedAt: text(f, "expectedUpdatedAt") || undefined },
     );
@@ -165,7 +168,7 @@ export async function addVariantAction(productId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/products/${productId}`);
   const scope = await sellerScope();
   const back = `/seller/products/${productId}`;
-  await run(back, () => savedAt(back, "varian"), () => addVariant(scope, productId, { ...variantFields(f, "new_"), stock: text(f, "new_stock") }));
+  await run(back, () => savedAt(back, "varian"), () => addVariant(scope, productId, { ...variantFields(f, "new_"), stock: text(f, "new_stock") }, text(f, "new_cost")));
 }
 
 export async function updateVariantAction(productId: number, variantId: number, f: FormData) {

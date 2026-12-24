@@ -80,7 +80,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
   }
 
   async function stock() {
-    const [{ rows, counts, total, page, pages }, history] = await Promise.all([reading, listStockAdjustments(scope, older + 1)]);
+    const [{ rows, counts, total, page, pages, value }, history] = await Promise.all([reading, listStockAdjustments(scope, older + 1)]);
     const log = history.slice(0, older);
     const nextLog = history.length > older ? LOG_STEPS.find((n) => n > older) : undefined;
     const any = counts.all > 0 || !!q || !!status; // a store without variants shows no toolbar
@@ -117,7 +117,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
                 { value: "habis", label: "Stok habis", href: href({ tab: "habis", sort: undefined, dir: undefined }), count: counts.soldOut },
               ]}
             />
-            <p className="text-sm text-muted-foreground tabular-nums" data-testid="list-total">{angka(total)} varian</p>
+            <p className="text-sm text-muted-foreground tabular-nums" data-testid="list-total">{angka(total)} varian{value && value.known > 0 && <span data-testid="stock-value"> · Nilai stok {rupiah(value.idr)}{value.missing > 0 && `, ${angka(value.missing)} tanpa harga modal`}</span>}</p>
             </div>
             {current === "menipis" && <p className="text-sm text-muted-foreground">Sisa {LOW_STOCK_LIMIT} atau kurang, atau habis dalam {LOW_STOCK_DAYS} hari.</p>}
             <ListToolbar

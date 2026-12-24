@@ -6,7 +6,7 @@ import { issueCsvCell as csvCell } from "../../ops/console-issues.ts";
 import { paymentAttempt } from "../../payments/schema-payments.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { order, orderFinancials, orderSellerRefund, refund, shipment, type MoneyMode, type OrderStatus } from "../../schema.ts";
+import { order, orderFinancials, orderLine, orderLineCost, orderSellerRefund, refund, shipment, type MoneyMode, type OrderStatus } from "../../schema.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { PARCEL_STATE_MAP, UNMAPPED_CATEGORIES } from "../../shipping/parcel-state.ts";
 import { CUSTOM_RANGE_MAX_DAYS, MONEY_STATES, periodRange, type CollectedMethod, type MoneyState, type Period } from "./dashboard.ts";
@@ -42,6 +42,8 @@ import { orderMatching } from "./search.ts";
 //                   cancelled: `shippingIdr` is what the buyer pays after that discount, the courier takes the full price.
 //                   `lostIdr` = what an unpaid cancelled or returned order would have left. `otherIdr` = tax and platform-held commission
 //                   inside `sale_amount_idr`; 0 on seller-owned orders.
+//   marginIdr     = `netIdr` less `costIdr`, the cost of the goods as it was at the sale (T-191). Both are null unless the order is counted: paid, not
+//                   cancelled or returned, and every line has a cost. `marginLines` leads from the net of a filter to its margin.
 //   codStage      = where the goods of a `cod_outstanding` order are, null for every other order: `unsent` (not shipped), `trouble` (shipped, and
 //                   the parcel is a problem or on its way back by its status or the courier's own category), `road` (every other shipped one).
 //   moneyState    = the exact 6-state partition of `dashboard.ts` (`MONEY_STATES`).
@@ -70,6 +72,8 @@ export const INCOME_CSV_COLUMNS = [
   "refunded_idr",
   "net_idr",
   "expected_net_idr",
+  "cost_idr",
+  "margin_idr",
 ] as const;
 
 export type IncomeRange = Period | { from: Date; to: Date };
@@ -128,6 +132,11 @@ export type SellerIncomeRow = {
   netIdr: number;
   /** What the store would keep once an open order is paid, integer IDR (0 for paid, cancelled and returned orders). */
   expectedNetIdr: number;
+  /** What the goods cost at the sale; null when this order has no margin. */
+  costIdr: number | null;
+  marginIdr: number | null;
+  /** Lines sold without a known cost. */
+  uncostedLines: number;
   createdAt: Date;
   paidAt: Date | null;
   updatedAt: Date;
@@ -157,6 +166,10 @@ export type SellerIncomeTotals = {
   /** What unpaid cancelled and returned orders would have left. */
   lostIdr: number;
   otherIdr: number;
+  /** The orders with a margin, and the sums over exactly those. */
+  costedOrders: number;
+  costIdr: number;
+  marginIdr: number;
 };
 
 export type SellerIncomeResult = {
@@ -221,6 +234,9 @@ type RawIncomeRow = {
   refunded_idr: string | number;
   net_idr: string | number;
   expected_net_idr: string | number;
+  cost_idr: string | number | null;
+  margin_idr: string | number | null;
+  uncosted_lines: number;
   created_at: Date | string;
   paid_at: Date | string | null;
   updated_at: Date | string;
@@ -247,6 +263,9 @@ type RawIncomeTotals = {
   courier_shipping_idr: string | number;
   lost_idr: string | number;
   other_idr: string | number;
+  costed_orders: number;
+  cost_idr: string | number;
+  margin_idr: string | number;
 };
 
 const mapTotals = (t: RawIncomeTotals): SellerIncomeTotals => ({
@@ -267,8 +286,11 @@ const mapTotals = (t: RawIncomeTotals): SellerIncomeTotals => ({
   courierShippingIdr: Number(t.courier_shipping_idr),
   lostIdr: Number(t.lost_idr),
   otherIdr: Number(t.other_idr),
+  costedOrders: Number(t.costed_orders),
+  costIdr: Number(t.cost_idr),
+  marginIdr: Number(t.margin_idr),
 });
-const NO_TOTALS: SellerIncomeTotals = { orders: 0, collectedOrders: 0, buyerPaysIdr: 0, collectedIdr: 0, goodsIdr: 0, goodsDiscountIdr: 0, shippingDiscountIdr: 0, discountIdr: 0, shippingIdr: 0, codFeeIdr: 0, storeFeeIdr: 0, refundedIdr: 0, netIdr: 0, expectedNetIdr: 0, courierShippingIdr: 0, lostIdr: 0, otherIdr: 0 };
+const NO_TOTALS: SellerIncomeTotals = { orders: 0, collectedOrders: 0, buyerPaysIdr: 0, collectedIdr: 0, goodsIdr: 0, goodsDiscountIdr: 0, shippingDiscountIdr: 0, discountIdr: 0, shippingIdr: 0, codFeeIdr: 0, storeFeeIdr: 0, refundedIdr: 0, netIdr: 0, expectedNetIdr: 0, courierShippingIdr: 0, lostIdr: 0, otherIdr: 0, costedOrders: 0, costIdr: 0, marginIdr: 0 };
 const addTotals = (a: SellerIncomeTotals, b: SellerIncomeTotals) =>
   Object.fromEntries((Object.keys(NO_TOTALS) as (keyof SellerIncomeTotals)[]).map((k) => [k, a[k] + b[k]])) as SellerIncomeTotals;
 
@@ -288,6 +310,14 @@ export function incomeLines(t: SellerIncomeTotals): IncomeLine[] {
     { key: "lost", idr: 0 - t.lostIdr },
   ];
   return lines.filter((l) => l.idr !== 0 || ["goods", "discount", "shipping", "refund"].includes(l.key));
+}
+
+export type MarginLine = { key: "cost" | "uncounted" | "margin"; idr: number; /** Paid orders that are not in the margin. */ orders?: number };
+/** From `netIdr` to the margin of the same filter; nothing when no order has a cost. The first ones add up with `netIdr` to the last. */
+export function marginLines(t: SellerIncomeTotals): MarginLine[] {
+  if (t.costedOrders === 0) return [];
+  const orders = t.collectedOrders - t.costedOrders;
+  return [{ key: "cost", idr: 0 - t.costIdr }, ...(orders > 0 ? [{ key: "uncounted" as const, idr: t.marginIdr + t.costIdr - t.netIdr, orders }] : []), { key: "margin", idr: t.marginIdr }];
 }
 
 /** The courier's own words for a parcel that is a problem or on its way back; its shipment status alone may still say "in transit". */
@@ -314,6 +344,9 @@ function mapIncomeRow(r: RawIncomeRow): SellerIncomeRow {
     refundedIdr: Number(r.refunded_idr),
     netIdr: Number(r.net_idr),
     expectedNetIdr: Number(r.expected_net_idr),
+    costIdr: r.cost_idr === null ? null : Number(r.cost_idr),
+    marginIdr: r.margin_idr === null ? null : Number(r.margin_idr),
+    uncostedLines: r.uncosted_lines,
     createdAt: toDate(r.created_at),
     paidAt: r.paid_at === null ? null : toDate(r.paid_at),
     updatedAt: toDate(r.updated_at),
@@ -374,6 +407,8 @@ function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at"
           + (case when f.payment_fee_bearer = 'seller' then coalesce(f.expected_gateway_fee_idr, 0) else 0 end) as store_fee_idr,
         coalesce(f.sale_amount_idr, o.subtotal - o.goods_discount) as sale_amount_idr,
         coalesce(sr.amount_idr, 0) + coalesce(pr.amount_idr, 0) as refunded_idr,
+        k.cost_idr as line_cost_idr,
+        k.uncosted_lines,
         o.created_at,
         o.paid_at,
         o.updated_at
@@ -394,6 +429,12 @@ function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at"
         where store_id = ${storeId} and status = 'completed'
         group by order_id
       ) pr on pr.order_id = o.id
+      left join lateral (
+        select sum(l.quantity * c.unit_cost_idr)::bigint as cost_idr, count(*) filter (where c.unit_cost_idr is null)::int as uncosted_lines
+        from ${orderLine} l
+        left join ${orderLineCost} c on c.store_id = l.store_id and c.order_id = l.order_id and c.variant_id = l.variant_id
+        where l.store_id = o.store_id and l.order_id = o.id
+      ) k on true
       where o.store_id = ${storeId}
         and not o.test_order
         and ${cohort}
@@ -401,7 +442,8 @@ function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at"
     kept as (
       select base.*,
         case when order_status = 'cancelled' then 0 else shipping_idr + shipping_discount_idr end as courier_shipping_idr,
-        case when order_status = 'cancelled' then payable_idr else sale_amount_idr - shipping_discount_idr end as kept_idr
+        case when order_status = 'cancelled' then payable_idr else sale_amount_idr - shipping_discount_idr end as kept_idr,
+        case when paid_at is not null and order_status not in ('cancelled', 'returned') and uncosted_lines = 0 then line_cost_idr end as cost_idr
       from base
     ),
     computed as (
@@ -429,6 +471,9 @@ function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at"
         b.courier_shipping_idr,
         (b.kept_idr - (b.goods_idr - b.goods_discount_idr + b.shipping_idr - b.courier_shipping_idr))::bigint as other_idr,
         case when b.money_state in ('cod_outstanding', 'prepaid_unpaid') then (b.kept_idr - b.store_fee_idr)::bigint else 0::bigint end as expected_net_idr,
+        b.cost_idr,
+        (b.kept_idr - b.store_fee_idr - b.refunded_idr - b.cost_idr)::bigint as margin_idr,
+        b.uncosted_lines,
         b.created_at,
         b.paid_at,
         b.updated_at
@@ -501,7 +546,10 @@ export async function sellerIncome(
           coalesce(sum(expected_net_idr), 0)::bigint as expected_net_idr,
           coalesce(sum(courier_shipping_idr), 0)::bigint as courier_shipping_idr,
           coalesce(sum(lost_idr), 0)::bigint as lost_idr,
-          coalesce(sum(other_idr), 0)::bigint as other_idr
+          coalesce(sum(other_idr), 0)::bigint as other_idr,
+          count(margin_idr)::int as costed_orders,
+          coalesce(sum(cost_idr), 0)::bigint as cost_idr,
+          coalesce(sum(margin_idr), 0)::bigint as margin_idr
         from computed
         where true ${base}
         group by method, money_state, cod_stage
@@ -626,6 +674,8 @@ export async function sellerIncomeCsv(
         r.refundedIdr,
         r.netIdr,
         r.expectedNetIdr,
+        r.costIdr,
+        r.marginIdr,
       ]
         .map(csvCell)
         .join(","),

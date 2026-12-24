@@ -36,7 +36,7 @@ export async function addVariantsAction(productId: number, _prev: { error?: stri
     } catch {
       throw new DomainError("invalid_input", "Daftar varian tidak terbaca. Muat ulang halaman, lalu coba lagi.");
     }
-    await addVariants(scope, productId, rows);
+    await addVariants(scope, productId, rows, text(f, "cost"));
   } catch (err) {
     return { error: userError(err) };
   }

@@ -8,6 +8,7 @@ import { catalogAudit, media, orderLine, product, PRODUCT_KINDS, productSlugAlia
 import { pgCode } from "../../ops/capabilities.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { pageAt } from "../../platform/page.ts";
+import { saveVariantCosts } from "./cost.ts";
 import { coverSql, soldOutSql, soldSql } from "./low-stock.ts";
 import { productMatching } from "./search.ts";
 import { inStore } from "../../platform/tenant.ts";
@@ -522,7 +523,8 @@ export async function duplicateProduct(scope: SellerScope, productId: number, co
   });
 }
 
-export async function addVariant(scope: SellerScope, productId: number, raw: unknown): Promise<number> {
+/** `cost`: as typed, only from the owner; it is saved with the variant or neither is. */
+export async function addVariant(scope: SellerScope, productId: number, raw: unknown, cost?: string): Promise<number> {
   requireCap(scope, "catalog.write");
   const input = variantInput.parse(raw);
   return inStore(scope, async ({ exec: tx }) => {
@@ -537,6 +539,7 @@ export async function addVariant(scope: SellerScope, productId: number, raw: unk
     // The compound (store_id, product_id) FK also rejects a foreign product at the database.
     const [v] = await tx.insert(variant).values({ title: input.title, sku: input.sku, price: input.price, color: input.color, size: input.size, ...vNorm, storeId: scope.storeId, productId }).returning();
     await audit(tx, scope, { productId, variantId: v!.id, action: "variant.create", after: variantSnapshot(v!) });
+    if (cost) await saveVariantCosts({ ...scope, exec: tx }, productId, [{ variantId: v!.id, cost }]);
     return v!.id;
   });
 }
@@ -545,8 +548,8 @@ export const VARIANT_BATCH_MAX = 100;
 /** One colour and size once per product, however it is written. */
 const pairKey = (v: { color?: string | null | undefined; size?: string | null | undefined }) => JSON.stringify([v.color, v.size].map((x) => (x ?? "").trim().toLowerCase()));
 
-/** Many colour and size variants of a physical product in one transaction: all rows or none. A colour and size the product already has is skipped. */
-export async function addVariants(scope: SellerScope, productId: number, raw: unknown): Promise<{ created: number; skipped: number }> {
+/** Many colour and size variants of a physical product in one transaction: all rows or none. A colour and size the product already has is skipped. `cost`: of each new one, as in `addVariant`. */
+export async function addVariants(scope: SellerScope, productId: number, raw: unknown, cost?: string): Promise<{ created: number; skipped: number }> {
   requireCap(scope, "catalog.write");
   const list = z.array(z.unknown()).min(1, "Isi minimal satu warna atau ukuran.").max(VARIANT_BATCH_MAX, `Maksimal ${VARIANT_BATCH_MAX} varian sekali simpan.`).parse(raw);
   const rowError = (i: number, message: string) => new DomainError("variant_row", `Baris ${i + 1}: ${message}`);
@@ -572,6 +575,7 @@ export async function addVariants(scope: SellerScope, productId: number, raw: un
     if (fresh.length > 0) {
       const created = await tx.insert(variant).values(fresh).returning();
       await tx.insert(catalogAudit).values(created.map((v) => ({ storeId: scope.storeId, actorUserId: scope.userId, productId, variantId: v.id, action: "variant.create" as const, after: variantSnapshot(v) })));
+      if (cost) await saveVariantCosts({ ...scope, exec: tx }, productId, created.map((v) => ({ variantId: v.id, cost })));
     }
     return { created: fresh.length, skipped: rows.length - fresh.length };
   });
