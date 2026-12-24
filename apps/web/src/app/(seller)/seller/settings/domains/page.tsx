@@ -181,13 +181,7 @@ export default async function DomainsPage({ searchParams }: PageProps<"/seller/s
           key={d.id}
           id={`dns-${d.id}`}
           title={`Record DNS untuk ${d.host}`}
-          description={
-            d.state === "lost"
-              ? `Sambungan domain terputus.${d.reason ? ` ${domainReason[d.reason]}.` : ""} Periksa lagi record DNS di bawah di tempat kamu membeli domain, lalu tekan Cek sekarang.`
-              : d.reason
-                ? `Belum terhubung: ${domainReason[d.reason]}.`
-                : "Ikuti dua langkah ini agar domain tersambung."
-          }
+          description={d.state === "lost" ? "Sambungan domain terputus. Periksa lagi record ini di tempat kamu membeli domain, lalu tekan Cek sekarang." : undefined}
           data-testid={`dns-${d.host}`}
         >
           {d.state === "waiting" && (
@@ -200,9 +194,6 @@ export default async function DomainsPage({ searchParams }: PageProps<"/seller/s
             <Record type="CNAME" name={d.record} value={target!} />
             {d.proof && <Record type="TXT" name={d.proof.record} value={d.proof.value} />}
           </div>
-          <p className="text-xs text-muted-foreground">
-            {d.checkedAt ? <>Terakhir dicek <time dateTime={d.checkedAt.toISOString()}>{tanggal(d.checkedAt)}</time>.</> : "Belum dicek."}
-          </p>
         </ConsoleSection>
       ))}
     </section>

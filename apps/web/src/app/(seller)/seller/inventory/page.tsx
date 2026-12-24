@@ -189,12 +189,12 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
                     <TableCell place="state" className="text-xs text-muted-foreground tabular-nums sm:hidden">
                       {v.sold30 ? (
                         <>
-                          {angka(v.sold30)} terjual 30h
+                          {angka(v.sold30)} terjual 30 hari
                           {v.coverDays !== null && (
                             <> · <span className={v.coverDays <= LOW_STOCK_DAYS ? "font-medium text-warning" : undefined}>sisa {cover(v)}</span></>
                           )}
                         </>
-                      ) : "Belum terjual 30h"}
+                      ) : "Tidak terjual 30 hari"}
                       {v.reserved > 0 && ` · ${angka(v.reserved)} dipesan`}
                     </TableCell>
                     <TableCell place="amount" numeric>
@@ -220,37 +220,13 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
           ) : (
             <>
               <ol className="divide-y text-sm">
-                {recentLog.map((l) => (
-                  <li key={l.id} className="grid gap-0.5 py-2.5 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4">
-                    <div className="grid min-w-0 gap-0.5">
-                      <span className="font-medium [overflow-wrap:anywhere]">{l.productTitle} · {l.variantTitle}</span>
-                      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                        <Reason text={l.reason} orderId={l.orderId} /> · <time dateTime={l.createdAt.toISOString()}>{tanggal(l.createdAt)}</time> · {l.actorName ?? "–"}
-                      </p>
-                    </div>
-                    <strong className={`shrink-0 tabular-nums sm:text-right ${l.delta < 0 ? "text-destructive" : "text-success"}`}>
-                      {l.delta > 0 ? `+${angka(l.delta)}` : angka(l.delta)}
-                    </strong>
-                  </li>
-                ))}
+                {recentLog.map((l) => <LogLine key={l.id} l={l} />)}
               </ol>
               {(restLog.length > 0 || nextLog) && (
                 <Disclosure title={`Lihat ${angka(restLog.length)} riwayat sebelumnya`} open={older > LOG_STEPS[0]}>
                   {restLog.length > 0 && (
                     <ol className="divide-y text-sm">
-                      {restLog.map((l) => (
-                        <li key={l.id} className="grid gap-0.5 py-2.5 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4">
-                          <div className="grid min-w-0 gap-0.5">
-                            <span className="font-medium [overflow-wrap:anywhere]">{l.productTitle} · {l.variantTitle}</span>
-                            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                              <Reason text={l.reason} orderId={l.orderId} /> · <time dateTime={l.createdAt.toISOString()}>{tanggal(l.createdAt)}</time> · {l.actorName ?? "–"}
-                            </p>
-                          </div>
-                          <strong className={`shrink-0 tabular-nums sm:text-right ${l.delta < 0 ? "text-destructive" : "text-success"}`}>
-                            {l.delta > 0 ? `+${angka(l.delta)}` : angka(l.delta)}
-                          </strong>
-                        </li>
-                      ))}
+                      {restLog.map((l) => <LogLine key={l.id} l={l} />)}
                     </ol>
                   )}
                   {nextLog && (
@@ -279,5 +255,21 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
       <Notice error={sp.error} saved={sp.saved} savedText={changed ? `Stok ${changed[1]} jadi ${changed[2]}.` : undefined} />
       <Streamed shape="list">{stock()}</Streamed>
     </section>
+  );
+}
+
+function LogLine({ l }: { l: Awaited<ReturnType<typeof listStockAdjustments>>[number] }) {
+  return (
+    <li className="grid gap-0.5 py-2.5 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4">
+      <div className="grid min-w-0 gap-0.5">
+        <span className="font-medium [overflow-wrap:anywhere]">{l.productTitle} · {l.variantTitle}</span>
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          <Reason text={l.reason} orderId={l.orderId} /> · <time dateTime={l.createdAt.toISOString()}>{tanggal(l.createdAt)}</time> · {l.actorName ?? "–"}
+        </p>
+      </div>
+      <strong className={`shrink-0 tabular-nums sm:text-right ${l.delta < 0 ? "text-destructive" : "text-success"}`}>
+        {l.delta > 0 ? `+${angka(l.delta)}` : angka(l.delta)}
+      </strong>
+    </li>
   );
 }
