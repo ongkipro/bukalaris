@@ -258,7 +258,6 @@ BEGIN
     RAISE EXCEPTION 'a seller only changes the term or closes a lapsed invoice' USING ERRCODE = 'insufficient_privilege';
   END IF;
   PERFORM 1 FROM public.store_subscription WHERE store_id = v_store FOR UPDATE;
-  PERFORM 1 FROM public.subscription_invoice WHERE store_id = v_store AND status = 'pending' ORDER BY period_index FOR UPDATE;
   IF p_reason = 'lapsed' THEN
     -- An unpaid invoice ends with its first period (D-20, no back-billing), as the hourly cycle closes it; the clock is the database's.
     FOR v_id, v_index IN
@@ -272,6 +271,8 @@ BEGIN
     END LOOP;
     RETURN 'ok';
   END IF;
+  -- Not before the branch above: a seller who pays goes on to insert an attempt, and one who holds the invoice deadlocks with one who already inserted.
+  PERFORM 1 FROM public.subscription_invoice WHERE store_id = v_store AND status = 'pending' ORDER BY period_index FOR UPDATE;
   SELECT pg_catalog.array_agg(i.id) INTO v_ids FROM public.subscription_invoice i
    WHERE i.store_id = v_store AND i.kind = 'subscription' AND i.status = 'pending' AND (p_keep_term IS NULL OR i.term_months <> p_keep_term);
   IF v_ids IS NULL THEN RETURN 'ok'; END IF;
