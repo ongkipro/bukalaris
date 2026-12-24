@@ -53,7 +53,7 @@ export default async function CodReconciliationPage({ searchParams }: PageProps<
   const waitingPage = at("pesanan", awaiting ?? [], "awaiting");
   const batchPage = at("batch", batches ?? [], "batches");
   const { people } = await auditNames(g.op.exec, batchPage.rows.flatMap((b) => [b.preparedBy, b.approvedBy]), []);
-  const who = (id: string) => (id === g.userId ? "kamu" : (people[id] ?? "staf yang sudah pergi"));
+  const who = (id: string | null) => (id === g.userId ? "kamu" : (people[id ?? ""] ?? "staf yang sudah pergi"));
   const accountPage = at("akun", accounts ?? [], "per-akun");
   // A request about an order without a claim stands above the claims, so it can be run too.
   const claimed = new Set(candidates?.map((c) => c.orderId));

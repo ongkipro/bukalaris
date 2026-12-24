@@ -239,7 +239,7 @@ describe("Pesan lagi", () => {
     await updateProduct(a.owner, a.productId, { title: "Kaos toko-a", status: "archived" });
     expect(await chatOrderFrom(a.owner, orderId)).toMatchObject({ items: [], missing: ["Kaos toko-a · M", "Kaos toko-a · XL"] });
     await redactOrders(a.owner, { orderIds: [orderId], override: true, reason: "Permintaan pembeli" });
-    expect((await chatOrderFrom(a.owner, orderId))!.recipient).toBeNull();
+    expect(await chatOrderFrom(a.owner, orderId)).toMatchObject({ recipient: null, area: null });
   });
 });
 

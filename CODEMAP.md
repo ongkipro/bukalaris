@@ -60,7 +60,7 @@ docs/*
 |---|---|
 | `*` | 12 |
 | `apps/*` | 1 |
-| `apps/web/*` | 11 |
+| `apps/web/*` | 12 |
 | `apps/web/src/*` | 6 |
 | `apps/web/src/lib/*` | 36 |
 | `apps/web/src/components/*` | 80 |
@@ -81,7 +81,7 @@ docs/*
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
 | `packages/db/src/*/*` | 184 |
-| `packages/db/src/*/*/*.ts` | 44 |
+| `packages/db/src/*/*/*.ts` | 45 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
 | `docs/*` | 31 |

@@ -100,7 +100,7 @@ export async function chatOrderFrom(scope: SellerScope, orderId: number) {
     const { erased, areaId, areaLabel, ...recipient } = o;
     return {
       recipient: erased ? null : recipient,
-      area: areaId && areaLabel ? { id: areaId, label: areaLabel } : null,
+      area: !erased && areaId && areaLabel ? { id: areaId, label: areaLabel } : null,
       items: left.map(({ variantId, quantity }) => ({ variantId, quantity })),
       missing: gone.map((l) => `${l.title} · ${l.variant}`),
     };
