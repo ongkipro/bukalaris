@@ -3,7 +3,7 @@
 > **NOT LEGAL ADVICE.** This document and the accompanying public legal pages (`/syarat-ketentuan`, `/kebijakan-privasi`, `/syarat-afiliasi`) and seller terms draft (`syarat-penjual-v2.id.md`) are engineering-accurate drafts prepared for **TEMAN (CV Teknologi Memakmurkan Negeri)** as operator of **Bukalaris (`bukalaris.com`)**. They are **not legal advice** and **await formal review and written sign-off by a qualified Indonesian legal and privacy adviser** before production launch and before recording `seller_terms_review` in the database.
 
 Last updated: `2026-12-25`
-Target effective date on pages: `25 Desember 2026` (Version `1.0`)
+Effective date on pages: the launch date (owner, 2026-12-25). Before launch, set `LEGAL_EFFECTIVE_DATE` in `apps/web/src/components/legal-shell.tsx` (Version `1.0`)
 
 ---
 

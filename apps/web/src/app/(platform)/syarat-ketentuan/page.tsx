@@ -12,6 +12,7 @@ export const generateMetadata = () => siteMetadata({
 const TOC: readonly LegalTocItem[] = [
   { id: "pengelola", label: "Pengelola dan ruang lingkup" },
   { id: "peran", label: "Peran Bukalaris dan transaksi" },
+  { id: "pesanan", label: "Tanggung jawab pesanan" },
   { id: "akun", label: "Akun, usia, dan keamanan" },
   { id: "langganan", label: "Paket langganan dan harga" },
   { id: "tenggang", label: "Masa tenggang, berhenti, dan data" },
@@ -77,14 +78,34 @@ export default function SyaratKetentuanPage() {
             <>
               <span className="font-medium">Peran catatan transaksi.</span> Bukalaris menyimpan catatan tertulis atas pesanan, konfirmasi pembayaran manual, catatan pengembalian dana, dan komisi afiliasi sebagai arsip bagi penjual. Bukalaris tidak mencocokkan (merekonsiliasi) rekening bank atau saldo akun eksternal milik penjual.
             </>,
-            <>
-              <span className="font-medium">Tanggung jawab dagang penjual.</span> Penjual bertanggung jawab penuh atas keakuratan deskripsi produk, harga, ketersediaan stok, pengiriman barang, keaslian dan legalitas produk digital, layanan purnajual, pengembalian dana pembeli, serta kewajiban pajak atas penjualannya.
-            </>,
           ]}
         />
       </LegalSection>
 
-      <LegalSection id="akun" heading="3. Akun, kelayakan usia, dan keamanan">
+      <LegalSection id="pesanan" heading="3. Pesanan adalah tanggung jawab penjual">
+        <p>
+          Setiap pesanan adalah transaksi antara penjual dan pembeli. Bukalaris menyediakan perangkat lunaknya dan bukan pihak dalam jual beli itu. Karena itu, seluruh proses pesanan menjadi tanggung jawab penjual, <span className="font-medium">bukan Bukalaris</span>, termasuk:
+        </p>
+        <LegalList
+          items={[
+            "Memeriksa dan mengonfirmasi pesanan serta pembayaran, lalu mengemas dan mengirimkannya tepat waktu.",
+            "Kebenaran deskripsi, foto, harga, promo, dan jumlah stok yang ditampilkan di toko.",
+            "Mutu, keamanan, keaslian, dan izin barang atau produk digital yang dijual.",
+            "Pemilihan kurir, data pengiriman, ongkos kirim, paket hilang atau rusak, COD yang ditolak, dan biaya retur, termasuk klaim ke kurir.",
+            "Pertanyaan dan keluhan pembeli, penukaran, retur, dan pengembalian dana.",
+            "Pesanan yang terlambat, terlewat, atau dibatalkan karena tidak diproses.",
+            "Komisi afiliator serta pajak dan kewajiban usaha lain atas penjualan toko.",
+          ]}
+        />
+        <p>
+          Kami membantu dengan pengingat di Seller Admin dan email saat ada pesanan yang menunggu lebih dari 48 jam, lalu lebih dari 72 jam. Pengingat ini hanya alat bantu. Jika pengingat tidak terkirim atau tidak terbaca, kewajiban memproses pesanan tetap ada pada penjual.
+        </p>
+        <p>
+          Ketentuan ini tidak menghapus hak pembeli menurut hukum dan tidak mengalihkan kerugian yang timbul langsung dari kesalahan kami sendiri (lihat <a href="#tanggung-jawab" className="text-primary underline underline-offset-4">Batas tanggung jawab</a>).
+        </p>
+      </LegalSection>
+
+      <LegalSection id="akun" heading="4. Akun, kelayakan usia, dan keamanan">
         <p>
           Akun penjual dan staf toko ditujukan bagi individu yang telah cakap hukum menurut hukum Indonesia (berusia minimal 18 tahun atau sudah menikah), atau badan usaha yang diwakili pihak berwenang.
         </p>
@@ -98,7 +119,7 @@ export default function SyaratKetentuanPage() {
         />
       </LegalSection>
 
-      <LegalSection id="langganan" heading="4. Paket langganan, harga, dan pembayaran penjual">
+      <LegalSection id="langganan" heading="5. Paket langganan, harga, dan pembayaran penjual">
         <p>
           Bukalaris menyediakan satu paket langganan dengan semua fitur untuk setiap toko, tanpa potongan dari penjualan toko Anda. Setiap toko baru memperoleh{" "}
           <span className="font-medium">masa coba 14 hari</span> dan <span className="font-medium">masa tenggang 3 hari</span>.
@@ -121,7 +142,7 @@ export default function SyaratKetentuanPage() {
         </p>
       </LegalSection>
 
-      <LegalSection id="tenggang" heading="5. Masa tenggang, berhenti berlangganan, dan data Anda">
+      <LegalSection id="tenggang" heading="6. Masa tenggang, berhenti berlangganan, dan data Anda">
         <p>
           Apabila masa coba atau periode berbayar berakhir dan tagihan belum dibayar, Seller Admin langsung berubah menjadi mode <span className="font-medium">baca-saja</span> dan masa tenggang 3 hari mulai dihitung. Setelah masa tenggang lewat, status langganan menjadi ditangguhkan; Seller Admin tetap baca-saja sampai langganan dibayar.
         </p>
@@ -154,7 +175,7 @@ export default function SyaratKetentuanPage() {
         />
       </LegalSection>
 
-      <LegalSection id="pembeli" heading="6. Ketentuan transaksi bagi pembeli">
+      <LegalSection id="pembeli" heading="7. Ketentuan transaksi bagi pembeli">
         <p>
           Saat Anda berbelanja di toko penjual pada Bukalaris, Anda membeli langsung dari penjual toko tersebut. Anda dapat berbelanja tanpa membuat akun terlebih dahulu, dan satu proses checkout hanya berlaku untuk satu toko.
         </p>
@@ -176,7 +197,7 @@ export default function SyaratKetentuanPage() {
         />
       </LegalSection>
 
-      <LegalSection id="pihak-ketiga" heading="7. Layanan pihak ketiga milik penjual">
+      <LegalSection id="pihak-ketiga" heading="8. Layanan pihak ketiga milik penjual">
         <p>
           Penjual menghubungkan sendiri layanan pihak ketiga yang dibutuhkan tokonya, meliputi akun <span className="font-medium">Mengantar</span> (wajib untuk toko yang menjual barang fisik) dan, bila penjual mengaktifkannya, piksel iklan dari Meta, TikTok, atau Google.
         </p>
@@ -185,7 +206,7 @@ export default function SyaratKetentuanPage() {
         </p>
       </LegalSection>
 
-      <LegalSection id="larangan" heading="8. Barang, konten, dan penggunaan yang dilarang">
+      <LegalSection id="larangan" heading="9. Barang, konten, dan penggunaan yang dilarang">
         <p>Penjual, staf, pembeli, dan pengunjung dilarang menggunakan Bukalaris untuk:</p>
         <LegalList
           items={[
@@ -197,7 +218,7 @@ export default function SyaratKetentuanPage() {
         />
       </LegalSection>
 
-      <LegalSection id="penangguhan" heading="9. Penangguhan layanan dan hak keberatan">
+      <LegalSection id="penangguhan" heading="10. Penangguhan layanan dan hak keberatan">
         <p>
           Kami dapat menangguhkan sebagian atau seluruh akses toko atau akun apabila terdapat pelanggaran terhadap ketentuan larangan, indikasi penipuan yang merugikan pembeli, risiko keamanan sistem, atau perintah sah dari aparat penegak hukum maupun instansi berwenang.
         </p>
@@ -224,16 +245,16 @@ export default function SyaratKetentuanPage() {
         />
       </LegalSection>
 
-      <LegalSection id="tanggung-jawab" heading="10. Batas tanggung jawab yang adil">
+      <LegalSection id="tanggung-jawab" heading="11. Batas tanggung jawab yang adil">
         <p>
           Kami berkomitmen mengoperasikan Bukalaris secara andal dan aman sesuai ketentuan hukum di Indonesia. Kami tidak mengalihkan tanggung jawab atas kerugian yang secara langsung timbul akibat kesalahan atau kelalaian kami sendiri dalam menyelenggarakan sistem elektronik.
         </p>
         <p>
-          Di sisi lain, Bukalaris tidak bertanggung jawab atas kualitas atau pengiriman barang yang dijual penjual, maupun isi tautan produk digital yang dikelola penjual di luar Bukalaris. Kami juga tidak bertanggung jawab atas gangguan layanan pihak ketiga milik penjual (seperti kurir Mengantar atau bank), kesalahan penggunaan oleh pengguna, atau keadaan memaksa (<span className="italic">force majeure</span>) di luar kendali wajar kami.
+          Di sisi lain, Bukalaris tidak bertanggung jawab atas proses pesanan, kualitas, atau pengiriman barang yang dijual penjual, maupun isi tautan produk digital yang dikelola penjual di luar Bukalaris. Kami juga tidak bertanggung jawab atas gangguan layanan pihak ketiga milik penjual (seperti kurir Mengantar atau bank), kesalahan penggunaan oleh pengguna, atau keadaan memaksa (<span className="italic">force majeure</span>) di luar kendali wajar kami.
         </p>
       </LegalSection>
 
-      <LegalSection id="perubahan" heading="11. Perubahan syarat dan pemberitahuan">
+      <LegalSection id="perubahan" heading="12. Perubahan syarat dan pemberitahuan">
         <p>
           Kami tidak mengubah ketentuan secara sepihak tanpa pemberitahuan. Setiap perubahan material pada syarat atau harga langganan akan diumumkan paling lambat{" "}
           <span className="font-medium">14 hari kalender sebelum berlaku</span>. Pemberitahuan disampaikan melalui Seller Admin, email akun terdaftar, serta pembaruan versi dan tanggal berlaku di halaman ini.
@@ -243,7 +264,7 @@ export default function SyaratKetentuanPage() {
         </p>
       </LegalSection>
 
-      <LegalSection id="hukum" heading="12. Hukum yang berlaku dan penyelesaian sengketa">
+      <LegalSection id="hukum" heading="13. Hukum yang berlaku dan penyelesaian sengketa">
         <p>
           Syarat dan Ketentuan ini tunduk pada hukum Negara Republik Indonesia.
         </p>

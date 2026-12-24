@@ -5,7 +5,8 @@ export type LegalTocItem = {
   label: string;
 };
 
-export const LEGAL_EFFECTIVE_DATE = "25 Desember 2026";
+/** Set to the launch date, after the legal review (docs/legal/README.md). */
+export const LEGAL_EFFECTIVE_DATE = "tanggal Bukalaris dibuka untuk umum";
 export const LEGAL_VERSION = "1.0";
 
 type LegalPageProps = {

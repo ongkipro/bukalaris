@@ -3,8 +3,8 @@
 > **Catatan internal (jangan dimasukkan ke kolom `body` migrasi):** Dokumen ini adalah draf versi 2 untuk menggantikan versi 1 pada `packages/db/drizzle/0024_t116_seller_terms.sql`. Teks di bawah garis pemisah disusun netral terhadap penyedia gerbang pembayaran (sesuai ADR-0017), mencantumkan entitas pengelola, dan menautkan halaman legal publik. Jangan dibuatkan migrasi sebelum penasihat hukum/privasi meninjau dan menyetujuinya.
 
 - **Judul kolom `title`:** `Syarat Penjual Bukalaris (Versi 2)`
-- **Target berlaku:** 25 Desember 2026
-- **Panjang teks `body`:** < 4.500 karakter (aman di bawah batas `CHECK` 20.000 karakter pada tabel `seller_terms_version`)
+- **Target berlaku:** tanggal peluncuran, setelah tinjauan penasihat hukum; diterbitkan lewat konsol pengelola
+- **Panjang teks `body`:** < 5.000 karakter (aman di bawah batas `CHECK` 20.000 karakter pada tabel `seller_terms_version`)
 
 ---
 
@@ -30,3 +30,6 @@ Anda menjamin bahwa seluruh barang fisik, konten etalase, dan produk digital yan
 
 7. Program afiliasi toko.
 Apabila Anda mengaktifkan program afiliasi pada toko Anda, Anda tunduk pada Syarat Program Afiliasi Bukalaris. Komisi afiliasi merupakan kewajiban toko Anda dan dibayarkan langsung oleh Anda kepada afiliator di luar Bukalaris. Bukalaris tidak memegang, menjamin, memotong pajak, atau menalangi komisi afiliasi, dan dapat membekukan program afiliasi toko Anda apabila komisi siap dibayar menunggak melampaui batas waktu yang ditetapkan.
+
+8. Pesanan adalah tanggung jawab Anda.
+Setiap pesanan adalah transaksi antara Anda dan pembeli; Bukalaris menyediakan perangkat lunaknya dan bukan pihak dalam jual beli itu. Anda, bukan Bukalaris maupun TEMAN, bertanggung jawab atas seluruh proses pesanan: konfirmasi pesanan dan pembayaran, ketersediaan stok, pengemasan, pengiriman tepat waktu, urusan dengan kurir termasuk paket hilang, rusak, atau COD yang ditolak, layanan dan keluhan pembeli, retur, serta pengembalian dana. Pengingat pesanan yang menunggu lebih dari 48 jam dan 72 jam hanya alat bantu; kewajiban Anda tetap ada walaupun pengingat tidak terkirim atau tidak terbaca. Ketentuan ini tidak menghapus hak pembeli menurut hukum dan tidak mengalihkan kerugian yang timbul langsung dari kesalahan TEMAN sendiri.
