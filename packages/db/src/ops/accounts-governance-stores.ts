@@ -180,7 +180,7 @@ export const COD_RETURN_DAYS = 30;
 /**
  * Flags are derived at read time from authoritative state, each with its source and rule (UX-22). A rule whose source does not exist yet,
  * or whose threshold is an open owner decision, is listed as unavailable and never counts as zero. Thresholds are named defaults, not owner
- * decisions (D-22 item 3): any count above zero raises a flag, except for the two order rules of T-199, whose limits are the constants below. The payout age (an accepted age,
+ * decisions (D-22 item 3): any count above zero raises a flag, except for the two order rules of T-199, whose limits are the constants above. The payout age (an accepted age,
  * OPEN; legacy `platform_held` stores only under D-27) and the affiliate fraud indicator (ratio thresholds OPEN, SEC-20) stay unavailable.
  */
 export const RISK_RULES = [

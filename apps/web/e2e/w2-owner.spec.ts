@@ -278,6 +278,7 @@ test("a store's page: name and address are corrected while it has no orders, the
   await notes.getByLabel("Tambah catatan").fill("Pemilik minta dihubungi di 081234567890");
   await notes.getByRole("button", { name: "Simpan catatan" }).click();
   await expect(notes).toContainText("Pemilik minta dihubungi di [digits]");
+  await expect(notes.getByLabel("Tambah catatan")).toHaveValue("");
   await expect(page.getByTestId("subscription-history")).toContainText("Masa coba dimulai");
   await evidence(page, info, "t199-store");
 

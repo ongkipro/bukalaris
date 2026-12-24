@@ -45,7 +45,7 @@ export const OUTCOME_TEXT: Record<string, (n: number | null) => string> = {
   identity_reinstated: () => "Penangguhan akun dicabut. Akun bisa masuk lagi.",
   mfa_reset_awaiting_approval: () => "Permintaan reset dicatat. Menunggu penyetuju kedua; belum ada yang direset.",
   mfa_reset_done: () => "Verifikasi dua langkah direset dan kontak yang tercatat diberi tahu. Pengguna mendaftarkannya lagi saat masuk.",
-  mfa_reset_cancelled: () => "Persetujuan ditolak atau kedaluwarsa; permintaan reset dibatalkan dan tidak ada yang direset.",
+  mfa_reset_cancelled: () => "Persetujuan ditolak, dibatalkan, atau kedaluwarsa; permintaan reset dibatalkan dan tidak ada yang direset.",
   affiliate_suspended: () => "Akun afiliator ditangguhkan di semua toko: tautan, kode dan atribusi baru berhenti. Komisi yang sudah tercatat tidak berubah.",
   affiliate_reinstated: () => "Penangguhan akun afiliator dicabut. Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif.",
   case_opened: () => "Kasus dibuka.",

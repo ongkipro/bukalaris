@@ -130,6 +130,16 @@ describe("a store's name and address", () => {
     expect(await change(op, s, was, { name: "Toko Laku" })).toBe("ok");
   });
 
+  it("a store whose address became reserved later can still be renamed, and may only move to a free one", async () => {
+    const s = await makeStore("toko-lama");
+    await admin.update(store).set({ slug: "bantuan" }).where(eq(store.id, s.storeId)); // taken before the label was reserved (C13); the database check does not know it
+    const op = await makeOperator(["tenants.manage"]);
+    const was = { slug: "bantuan", name: "Toko toko-lama" };
+    expect(await change(op, s, was, { name: "Toko Lama" })).toBe("ok");
+    expect(await change(op, s, { ...was, name: "Toko Lama" }, { slug: "panduan" })).not.toBe("ok");
+    expect(await slugOf(s.storeId)).toBe("bantuan");
+  });
+
   it("an order in flight is waited for and then counts", async () => {
     const s = await makeStore("toko-balap");
     const op = await makeOperator(["tenants.manage"]);

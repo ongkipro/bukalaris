@@ -14,7 +14,8 @@ export function StoreNotes({ storeId, notes, canWrite }: { storeId: number; note
   return (
     <ConsoleSection id="catatan" title="Catatan tim" description="Hanya untuk tim. Penjual tidak melihatnya." data-testid="store-notes">
       {canWrite && (
-        <KeepForm action={addStoreNoteAction.bind(null, storeId)} className="grid gap-2">
+        // A new key after each saved note, so the field is empty again and the same note is not saved twice.
+        <KeepForm key={notes.state === "ok" ? (notes.data.notes[0]?.id ?? 0) : 0} action={addStoreNoteAction.bind(null, storeId)} className="grid gap-2">
           <Label htmlFor="note-body">Tambah catatan</Label>
           <Textarea id="note-body" name="body" required maxLength={2000} rows={2} aria-describedby="note-help" />
           <p id="note-help" className="text-xs text-muted-foreground">Tidak bisa diubah. Kontak, tautan dan nomor panjang dibuang saat disimpan.</p>

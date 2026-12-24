@@ -1062,7 +1062,8 @@ export async function reinviteStoreOwner(op: OperatorScope, storeId: number, own
 }
 
 const oneLine = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
-const storeIdentityInput = storeCreateInput.pick({ slug: true, name: true }).extend({
+const storeIdentityInput = storeCreateInput.pick({ name: true }).extend({
+  slug: z.string().trim().toLowerCase(),
   /** What the form showed. A change made meanwhile (the seller renames the store too) is never overwritten unseen. */
   was: z.strictObject({ slug: z.string().max(80), name: z.string().max(200) }),
   reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(200),
@@ -1076,6 +1077,7 @@ export async function updateStoreIdentity(op: OperatorScope, storeId: number, ra
   await requirePlatformCap(op, "tenants.manage");
   const i = storeIdentityInput.parse(raw);
   const moves = i.slug !== i.was.slug;
+  if (moves) storeCreateInput.shape.slug.parse(i.slug); // only a new address: a store that got its address before the label was reserved can still be renamed
   if (!moves && i.name === i.was.name) throw new DomainError("invalid", "Tidak ada yang berubah.");
   const demo = DEMO_STORE_SLUGS.slice(0, -1);
   // The demo reset deletes every store of this prefix, and the figures over all stores leave them out.
