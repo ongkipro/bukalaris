@@ -6,7 +6,7 @@ import type { KeepFormState } from "@/components/keep-form";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { listReturn } from "@/lib/paging";
-import { createStoreForOwnerEmail, grantApprovedComp, reinviteStoreOwner, requestNextComp, setStoreStatus } from "@bukalaris/db";
+import { addStoreNote, createStoreForOwnerEmail, grantApprovedComp, reinviteStoreOwner, requestNextComp, setStoreStatus, updateStoreIdentity } from "@bukalaris/db";
 import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { redirect } from "next/navigation";
 
@@ -103,4 +103,27 @@ export async function runStoreCompAction(from: CompFrom, storeId: number, approv
     error = userError(err);
   }
   redirect(error ? compFailed(from, storeId, error) : compBack(from, storeId, "comp_granted"));
+}
+
+/** T-199: correct the name, and the address of a store without orders. `was` is what the form showed; a store with orders sends no address. */
+export async function updateStoreIdentityAction(storeId: number, was: { name: string; slug: string }, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  try {
+    const { op } = await consoleActionOp("/admin/stores/[id]", "tenants.manage");
+    await requirePortalCsrf(f);
+    await updateStoreIdentity(op, storeId, { name: text(f, "name"), slug: f.has("slug") ? text(f, "slug") : was.slug, was, reason: text(f, "reason") });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(savedAt(`/admin/stores/${storeId}`, "identitas"));
+}
+
+export async function addStoreNoteAction(storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  try {
+    const { op } = await consoleActionOp("/admin/stores/[id]", "tenants.manage");
+    await requirePortalCsrf(f);
+    await addStoreNote(op, storeId, text(f, "body"));
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(savedAt(`/admin/stores/${storeId}`, "catatan", "note_added"));
 }

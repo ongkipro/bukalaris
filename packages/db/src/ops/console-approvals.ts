@@ -13,6 +13,7 @@ import { operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { consumeStepUpProof, decideApproval, expireApprovals, issueStepUpProof, STEP_UP_WINDOW_SECONDS, TRANSFER_ACTIONS } from "./capabilities-approvals.ts";
 import { approvalRequest, fourEyesRule, FOUR_EYES_MATRIX } from "./schema-ops.ts";
 import { auditNames, consoleMutation, type AuditNames } from "./console.ts";
+import { supportAction } from "./schema-governance.ts";
 import { registerPlatformHandler } from "./jobs/jobs.ts";
 import { registerSchedule } from "./jobs/scheduler.ts";
 import type { PlatformCapability } from "./schema-ops.ts";
@@ -109,6 +110,23 @@ export async function decideConsoleApproval(op: OperatorScope, sessionId: string
   await consoleMutation(op, { capability: row.capability, action: "approval.decide", targetKind: "approval", targetId: String(input.approvalId), reason: input.reason, reasonCode: input.decision }, async (tx) => {
     await consumeStepUpProof(tx, proofId, binding);
     await decideApproval({ ...op, exec: tx }, input.approvalId, input.decision);
+  });
+}
+/**
+ * The requester takes back an own request that is still open (T-199): pending, or approved and not run yet. Both the approver's decision and the execution are a
+ * compare-and-swap on the same row, so exactly one of them and this wins. No step-up: taking back only removes power.
+ */
+export async function cancelOwnApproval(op: OperatorScope, raw: unknown): Promise<void> {
+  await requirePlatformCap(op, await inboxCap(op));
+  const input = z.object({ approvalId: z.number().int().positive(), reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500) }).parse(raw);
+  const mine = and(eq(approvalRequest.id, input.approvalId), eq(approvalRequest.requestedBy, op.userId));
+  const [row] = await op.exec.select({ capability: fourEyesRule.capability }).from(approvalRequest).innerJoin(fourEyesRule, eq(fourEyesRule.actionKey, approvalRequest.actionKey)).where(mine);
+  if (!row) throw new DomainError("not_found", "Permintaan tidak ditemukan.");
+  await consoleMutation(op, { capability: row.capability, action: "approval.cancel", targetKind: "approval", targetId: String(input.approvalId), reason: input.reason, reasonCode: "cancelled_by_requester" }, async (tx) => {
+    // The 2FA reset waiting on it goes first: its execution locks the action before the approval too, so the two never deadlock.
+    await tx.update(supportAction).set({ status: "cancelled", resultCode: "approval_not_granted", updatedAt: sql`now()` as unknown as Date }).where(and(eq(supportAction.approvalRequestId, input.approvalId), eq(supportAction.status, "awaiting_approval")));
+    const gone = await tx.update(approvalRequest).set({ status: "cancelled" }).where(and(mine, inArray(approvalRequest.status, ["pending", "approved"]), sql`${approvalRequest.expiresAt} > now()`)).returning({ id: approvalRequest.id });
+    if (gone.length === 0) throw new DomainError("conflict", "Permintaan ini sudah dijalankan, ditolak, kedaluwarsa, atau dibatalkan. Tidak ada yang berubah.");
   });
 }
 registerSchedule({ kind: "approval.expire", period: "minute", catchUp: 0 });

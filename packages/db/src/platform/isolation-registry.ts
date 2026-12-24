@@ -73,6 +73,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   order: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
   order_line: tenant("SELECT,INSERT", "SELECT"),
   order_note: tenant("SELECT,INSERT,DELETE", "SELECT,DELETE"), // T-191: buyer data; the retention job deletes it with the order
+  store_note: tenant("", "SELECT,INSERT"), // T-199: the team's own notes about a store; append-only, never readable for the seller
   variant_cost: tenant("SELECT,INSERT,UPDATE,DELETE", ""), // T-191: owner only, by capability in the service
   order_line_cost: tenant("SELECT", ""), // T-191: written only by the trigger order_line_cost_copy
   order_own_waybill_end: tenant("SELECT,INSERT", ""), // T-193: append-only; who may write it is checked by order_own_waybill_end_guard

@@ -6,7 +6,10 @@ import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, validClaimableLabel } from "
 import { inStore } from "../platform/tenant.ts";
 import { canonicalSlug, lockProduct } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
-import { maskEmail, maskName } from "../ops/accounts-governance.ts";
+import { governed, maskEmail, maskName } from "../ops/accounts-governance.ts";
+import { DEMO_STORE_SLUGS } from "../ops/console-figures.ts";
+import { projectOffers } from "../affiliate/catalog.ts";
+import { affiliateCatalog } from "../affiliate/schema-affiliate.ts";
 import { firstBlank } from "./page-starters.ts";
 import { inviteFirstOwner, openOwnerInvitation } from "../platform/accounts.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
@@ -1056,6 +1059,46 @@ export async function reinviteStoreOwner(op: OperatorScope, storeId: number, own
     if (email === undefined) throw new DomainError("not_found", "Tidak ada undangan yang bisa dikirim ulang. Isi email pemiliknya.");
     await inviteFirstOwner(tx, { storeId, storeName: s.name, email, operatorId: op.userId }, acceptUrl);
   });
+}
+
+const oneLine = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const storeIdentityInput = storeCreateInput.pick({ name: true }).extend({
+  slug: z.string().trim().toLowerCase(),
+  /** What the form showed. A change made meanwhile (the seller renames the store too) is never overwritten unseen. */
+  was: z.strictObject({ slug: z.string().max(80), name: z.string().max(200) }),
+  reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(200),
+});
+/**
+ * T-199: correct a store's name, and its address while it has no order at all. The address is read from the row everywhere (hosts, feeds, links, mails); the
+ * affiliate catalog is the one copy and is written again here. The old address stops working at once and is free for another store: there is no redirect, which is
+ * why a store with orders, whose buyers hold links, keeps its address.
+ */
+export async function updateStoreIdentity(op: OperatorScope, storeId: number, raw: unknown): Promise<void> {
+  await requirePlatformCap(op, "tenants.manage");
+  const i = storeIdentityInput.parse(raw);
+  const moves = i.slug !== i.was.slug;
+  if (moves) storeCreateInput.shape.slug.parse(i.slug); // only a new address: a store that got its address before the label was reserved can still be renamed
+  if (!moves && i.name === i.was.name) throw new DomainError("invalid", "Tidak ada yang berubah.");
+  const demo = DEMO_STORE_SLUGS.slice(0, -1);
+  // The demo reset deletes every store of this prefix, and the figures over all stores leave them out.
+  if (moves && (i.slug.startsWith(demo) || i.was.slug.startsWith(demo))) throw new DomainError("slug_reserved", `Alamat berawalan ${demo} khusus toko contoh.`);
+  const changed = [i.name !== i.was.name && `nama: ${oneLine(i.was.name, 60)} → ${oneLine(i.name, 60)}`, moves && `alamat: ${i.was.slug} → ${i.slug}`].filter(Boolean).join("; ");
+  try {
+    await governed(op, { capability: "tenants.manage", action: "store.identity", subjectKind: "store", subjectId: String(storeId), storeId, reasonCode: moves ? "store_address_changed" : "store_renamed", reason: `${changed}. ${i.reason}` }, async (tx) => {
+      // An order in flight holds the store row shared until it commits, so after this lock the count below sees it.
+      const [s] = await lockProduct(tx, () => tx.select({ slug: store.slug, name: store.name }).from(store).where(eq(store.id, storeId)).for(moves ? "update" : "no key update"), STORE_BUSY);
+      if (!s) throw new DomainError("not_found", "Toko tidak ditemukan.");
+      if (s.slug !== i.was.slug || s.name !== i.was.name) throw new DomainError("conflict", "Nama atau alamat toko ini baru saja diubah. Muat ulang halaman, lalu coba lagi.");
+      if (moves && (await tx.select({ id: order.id }).from(order).where(eq(order.storeId, storeId)).limit(1)).length) throw new DomainError("store_has_orders", "Toko ini sudah punya pesanan, jadi alamatnya tidak bisa diganti.");
+      await tx.update(store).set({ name: i.name, slug: i.slug }).where(eq(store.id, storeId));
+      // The projection writes newer revisions only, and this change has none: start its rows again.
+      await tx.delete(affiliateCatalog).where(eq(affiliateCatalog.storeId, storeId));
+      await projectOffers(tx, storeId);
+    });
+  } catch (err) {
+    if (constraint(err) === "store_slug_unique") throw new DomainError("slug_taken", "Slug toko sudah dipakai.");
+    throw err;
+  }
 }
 
 /** Needs `tenants.read`; the audit rows are included only for an operator who also holds `audit.read` (otherwise `audit` is null). */
