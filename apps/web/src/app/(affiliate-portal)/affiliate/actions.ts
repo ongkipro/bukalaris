@@ -45,7 +45,7 @@ async function run(targetPage: string, section: string, op: () => Promise<string
   redirect(target);
 }
 
-/** For a `KeepForm`: a refusal goes back to the form, which stays open with what was typed; a save leads on. */
+/** For a `KeepForm`: a refusal, that of the form protection included, goes back to the form, which stays open with what was typed; a save leads on. */
 async function keep(targetPage: string, section: string, op: () => Promise<string>): Promise<KeepFormState> {
   let target: string;
   try {
@@ -70,9 +70,9 @@ export async function affiliateSignOut(csrfInput: unknown) {
 }
 
 export async function applyToStoreAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
-  await requirePortalCsrf(f, HOME);
   const { affiliate } = await requireAffiliate();
   return keep(HOME, "aff-stores-heading", async () => {
+    await requirePortalCsrf(f);
     if (f.get("noticeAgreed") !== "on") {
       throw new DomainError("notice_required", "Centang dulu bahwa pemberitahuan afiliator sudah dibaca.");
     }
@@ -127,9 +127,9 @@ export async function disputePaymentAction(paymentId: number, back: string, f: F
 }
 
 export async function createLinkAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
-  await requirePortalCsrf(f, LINKS);
   const { affiliate } = await requireAffiliate();
   return keep(LINKS, "links-heading", async () => {
+    await requirePortalCsrf(f);
     // One field names both: the store, or the store and one of its products.
     const [rawStore = "", rawProduct = ""] = text(f, "target").split("-");
     const storeId = posInt(rawStore, "Pilih tujuan tautan dulu.");
@@ -144,9 +144,9 @@ export async function createLinkAction(_: KeepFormState, f: FormData): Promise<K
 }
 
 export async function renameLinkAction(linkId: number, back: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
-  await requirePortalCsrf(f, LINKS);
   const { affiliate } = await requireAffiliate();
   return keep(linksFrom(back), "links-heading", async () => {
+    await requirePortalCsrf(f);
     if (!Number.isSafeInteger(linkId) || linkId <= 0) throw new DomainError("invalid", "Tautan tidak valid.");
     await renameLink(db(), affiliate.id, linkId, text(f, "label"));
     return "link_renamed";
@@ -164,9 +164,9 @@ export async function revokeLinkAction(f: FormData) {
 }
 
 export async function createCodeAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
-  await requirePortalCsrf(f, LINKS);
   const { affiliate } = await requireAffiliate();
   return keep(LINKS, "codes-heading", async () => {
+    await requirePortalCsrf(f);
     await createCode(db(), affiliate.id, { code: text(f, "code") });
     return "code_created";
   });
@@ -183,9 +183,9 @@ export async function revokeCodeAction(f: FormData) {
 }
 
 export async function saveBankDetailsAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
-  await requirePortalCsrf(f, PROFILE);
   const { affiliate, sessionId } = await requireAffiliate();
   return keep(PROFILE, "profile-bank-heading", async () => {
+    await requirePortalCsrf(f);
     await verifyAffiliateStepUp(affiliate.userId, sessionId, text(f, "code"));
     await setOwnBankDetails(db(), affiliate.id, {
       sessionId,

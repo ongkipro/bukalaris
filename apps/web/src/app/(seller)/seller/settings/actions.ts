@@ -10,11 +10,10 @@ import type { KeepFormState } from "@/components/keep-form";
 import { text } from "../_run";
 
 export async function updateSettingsAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
-  await requirePortalCsrf(f, "/seller/settings");
-  const scope = await sellerScope();
   const fields = ["name", "description", "whatsapp", "publicAddress", "publicCity", "publicEmail", "instagram", "tiktok"];
   try {
-    await updateStoreProfile(scope, Object.fromEntries(fields.map((k) => [k, text(f, k)])));
+    await requirePortalCsrf(f);
+    await updateStoreProfile(await sellerScope(), Object.fromEntries(fields.map((k) => [k, text(f, k)])));
   } catch (err) {
     return { error: userError(err) };
   }

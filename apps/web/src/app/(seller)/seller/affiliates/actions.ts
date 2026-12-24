@@ -122,9 +122,9 @@ export async function decideMembershipAction(membershipId: number, to: "active" 
 
 export async function recordPaymentAction(affiliateId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   const page = detailPath(affiliateId);
-  await requirePortalCsrf(f, page);
-  const scope = await sellerScope();
   try {
+    await requirePortalCsrf(f);
+    const scope = await sellerScope();
     const rawIds = f.getAll("commissionId").map((v) => Number(String(v)));
     const commissionIds = rawIds.filter((n) => Number.isSafeInteger(n) && n > 0);
     if (commissionIds.length === 0) throw new DomainError("invalid", "Pilih minimal satu komisi yang siap dibayar.");

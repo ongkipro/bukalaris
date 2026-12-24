@@ -43,7 +43,7 @@ export function AffiliateLoginForm({ next }: { next: string }) {
     if (res.ok) return window.location.assign(next);
     setPending(false);
     // The browser drops the cookie of the second step when it runs out, and without it the form protection answers 403 before the code is read.
-    if (step !== "password" && (res.status === 403 || (res.status === 401 && res.code === "INVALID_TWO_FACTOR_COOKIE"))) {
+    if (step !== "password" && (res.code === "INVALID_CSRF" || res.code === "INVALID_TWO_FACTOR_COOKIE")) {
       setStep("password");
       return setError(EXPIRED);
     }
@@ -54,7 +54,7 @@ export function AffiliateLoginForm({ next }: { next: string }) {
           ? "Tidak bisa terhubung. Coba lagi."
           : res.status >= 500 // a failure on our side says nothing about the password or the code
             ? "Sistem gagal memeriksanya. Coba lagi, atau hubungi tim Bukalaris kalau masih gagal."
-            : res.status === 403 // refused before the password or the code was read
+            : res.code === "INVALID_CSRF" // refused before the password was read
               ? "Sesi formulir berubah. Muat ulang halaman, lalu coba lagi."
             : step === "password"
               ? "Email atau kata sandi salah."

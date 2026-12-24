@@ -43,9 +43,9 @@ export function LoginForm({ next }: { next: string }) {
           : res.status >= 500 // a failure on our side says nothing about the password or the code
             ? "Sistem gagal memeriksanya. Coba lagi; bila tetap gagal, hubungi tim Bukalaris."
             : step === "password"
-              ? res.status === 403 ? "Sesi formulir berubah. Muat ulang halaman, lalu coba lagi." : "Email atau kata sandi salah."
+              ? res.code === "INVALID_CSRF" ? "Sesi formulir berubah. Muat ulang halaman, lalu coba lagi." : "Email atau kata sandi salah."
               // The browser drops the cookie of the second step when it runs out, and without it the form protection answers 403 before the code is read.
-              : res.status === 403 || (res.status === 401 && res.code === "INVALID_TWO_FACTOR_COOKIE")
+              : res.code === "INVALID_CSRF" || res.code === "INVALID_TWO_FACTOR_COOKIE"
                 ? "Sesi verifikasi habis. Masuk ulang dari awal."
                 : "Kode tidak valid.",
     );
