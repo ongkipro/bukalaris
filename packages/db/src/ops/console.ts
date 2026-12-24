@@ -232,11 +232,20 @@ export interface ConsoleJobHealth {
   letters: DeadLetterPage;
   scheduler: SchedulerHealth;
 }
+const scrubbedLetters = async (exec: Executor, jobs: DeadLetterFilter): Promise<DeadLetterPage> => {
+  const letters = await deadLetters(exec, jobs);
+  return { ...letters, groups: letters.groups.map((l) => ({ ...l, lastError: l.lastError ? scrubText(l.lastError) : null })) };
+};
 export async function consoleJobHealth(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<ConsoleJobHealth> {
   await requirePlatformCap(op, "ops.read");
   const now = new Date();
-  const [lag, letters, scheduler] = await Promise.all([jobLagByKind(op.exec, now), deadLetters(op.exec, jobs), schedulerHealth(op.exec, { now })]);
-  return { asOf: now, lag, letters: { ...letters, groups: letters.groups.map((l) => ({ ...l, lastError: l.lastError ? scrubText(l.lastError) : null })) }, scheduler };
+  const [lag, letters, scheduler] = await Promise.all([jobLagByKind(op.exec, now), scrubbedLetters(op.exec, jobs), schedulerHealth(op.exec, { now })]);
+  return { asOf: now, lag, letters, scheduler };
+}
+/** Only the failed jobs, for staff who run them again (`ops.jobs.manage`) without the figures of `ops.read`. */
+export async function consoleFailedJobs(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<DeadLetterPage> {
+  await requirePlatformCap(op, "ops.jobs.manage");
+  return scrubbedLetters(op.exec, jobs);
 }
 
 // ── Webhook health SA-36 (docs/17 "webhook receipt and signature-failure counts", T-154) ─────────────────────────────

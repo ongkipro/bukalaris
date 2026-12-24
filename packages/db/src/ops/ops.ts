@@ -339,6 +339,12 @@ function normalizeRange(f: LogFilters) {
   return { from, to };
 }
 
+/**
+ * The list window for one request known only by a moment, such as an event or a report sent after it: as wide as a window may be, most of it before
+ * that moment. The list then opens on a range that holds the event, however old it is.
+ */
+export const logWindowAround = (at: Date) => ({ from: new Date(at.getTime() - MAX_RANGE_MS + DEFAULT_RANGE_MS).toISOString(), to: new Date(at.getTime() + DEFAULT_RANGE_MS).toISOString() });
+
 export type LogEvent = typeof systemLog.$inferSelect;
 export const LOG_BARS = 24;
 /** One bar of the strip above the list: the events of `from` up to, not including, `to`; `bad` are errors. */

@@ -15,7 +15,7 @@ import { consoleGate } from "@/lib/console-gate";
 import { reasonText } from "@/lib/console-labels";
 import { tanggal } from "@/lib/format";
 import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, savedText, statusLabel } from "@/lib/governance";
-import { accountDiagnostics, DomainError, hasPlatformCap, type AccountDiagnostics } from "@bukalaris/db";
+import { accountDiagnostics, DomainError, hasPlatformCap, ownRevealGrants, type AccountDiagnostics } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../../access-denied";
@@ -44,6 +44,7 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
     hasPlatformCap(g.op, "accounts.reveal"),
     hasPlatformCap(g.op, "cases.write"),
   ]);
+  const grants = canReveal ? [] : await ownRevealGrants(g.op, d.id);
   const waiting = d.actions.filter((a) => a.actionKind === "reset_mfa" && ["awaiting_approval", "approved"].includes(a.status));
   const here = `/admin/accounts/seller/${d.id}`;
   const shown = (f: "email" | "name") => d.revealed.find((r) => r.field === f);
@@ -99,7 +100,7 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
             </ConsoleSection>
           )}
 
-          {(canSupport || canReveal) && (
+          {(canSupport || canReveal || grants.length > 0) && (
             <ConsoleSection id="tindakan" title="Tindakan akun">
               <ul className="divide-y">
                 {canSupport && (
@@ -122,11 +123,11 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
                     </AccountAction>
                   </>
                 )}
-                {canReveal && (
-                  <AccountAction name="ungkap" title="Ungkap nilai asli" note="Nilai tampil 5 menit dan pengungkapannya tercatat." trigger="Ungkap" action={revealAction.bind(null, d.id)} submit={<SubmitButton pendingText="Mengungkap…">Ungkap</SubmitButton>}>
+                {(canReveal || grants.length > 0) && (
+                  <AccountAction name="ungkap" title="Ungkap nilai asli" note={canReveal ? "Nilai tampil 5 menit dan pengungkapannya tercatat." : "Lewat akses darurat. Nilai tampil paling lama 5 menit dan tercatat."} trigger="Ungkap" action={revealAction.bind(null, d.id)} submit={<SubmitButton pendingText="Mengungkap…">Ungkap</SubmitButton>}>
                     <div className="grid gap-1.5"><Label htmlFor="ungkap-field">Kolom</Label><NativeSelect id="ungkap-field" name="field"><option value="email">Email</option><option value="name">Nama</option></NativeSelect></div>
                     <div className="grid gap-1.5"><Label htmlFor="ungkap-tujuan">Tujuan</Label><NativeSelect id="ungkap-tujuan" name="purposeCode"><option value="support_case">Kasus dukungan</option><option value="fraud_or_abuse_review">Tinjauan penipuan atau penyalahgunaan</option><option value="verification_review">Tinjauan verifikasi</option></NativeSelect></div>
-                    <div className="grid gap-1.5 sm:col-span-2"><CaseSelect id="ungkap-case" openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} /></div>
+                    <div className="grid gap-1.5 sm:col-span-2"><CaseSelect id="ungkap-case" openCases={canReveal ? d.openCases : grants} openCaseHref={canCase && "?panel=kasus"} /></div>
                     <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="ungkap-reason">Alasan</Label><Input id="ungkap-reason" name="reason" required minLength={5} maxLength={500} /></div>
                   </AccountAction>
                 )}

@@ -58,6 +58,24 @@ export async function revealAccountField(op: OperatorScope, kind: string, userId
   return { field: i.field, value, expiresAt };
 }
 
+/**
+ * The caller's own started emergency accesses to `accounts.reveal` for this account whose case is still open, one per case, so that the console can
+ * offer the reveal and find the grant itself. It decides nothing: `revealAccountField` checks person, account, case and time again.
+ */
+export async function ownRevealGrants(op: OperatorScope, userId: string): Promise<{ grantId: number; id: number; caseNumber: string; title: string }[]> {
+  await requirePlatformCap(op, "accounts.read");
+  const rows = await op.exec
+    .selectDistinctOn([supportCase.id], { grantId: breakGlassGrant.id, id: supportCase.id, caseNumber: breakGlassGrant.caseId, title: supportCase.title })
+    .from(breakGlassGrant)
+    .innerJoin(supportCase, eq(supportCase.caseNumber, breakGlassGrant.caseId))
+    .where(and(
+      eq(breakGlassGrant.requestedBy, op.userId), eq(breakGlassGrant.targetKind, "user"), eq(breakGlassGrant.targetId, userId), sql`'accounts.reveal' = any(${breakGlassGrant.capabilities})`,
+      isNull(breakGlassGrant.revokedAt), sql`${breakGlassGrant.startsAt} <= now()`, sql`${breakGlassGrant.expiresAt} > now()`, inArray(supportCase.status, [...OPEN_CASE_STATUSES]),
+    ))
+    .orderBy(desc(supportCase.id), desc(breakGlassGrant.expiresAt));
+  return rows;
+}
+
 async function readField(tx: Tx, userId: string, field: Field): Promise<string> {
   const [row] = await tx.select({ v: COLUMN[field] }).from(user).where(eq(user.id, userId));
   if (!row?.v) throw new DomainError("not_found", "Nilai tidak tersedia.");
