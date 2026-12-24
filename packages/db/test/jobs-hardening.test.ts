@@ -419,7 +419,7 @@ describe("observability (OBS-6, OBS-7)", () => {
       { kind: "test.replayable", status: "dead", count: 1 },
       { kind: "test.replayable", status: "unknown", count: 1 },
     ]);
-    expect(dl.jobs.map((j) => [j.id, j.status, j.requeueable]).sort()).toEqual([[a.id, "dead", true], [b.id, "dead", false], [c.id, "unknown", false]].sort());
+    expect(dl.groups.map((g) => [g.jobs[0]!.id, g.status, g.requeueable]).sort()).toEqual([[a.id, "dead", true], [b.id, "dead", false], [c.id, "unknown", false]].sort());
 
     await requeueDeadJob(op, { jobId: a.id, reason: "replay" });
     await resolveUnknownJob(op, { jobId: c.id, outcome: "effect_confirmed", evidence: "seen at provider" });

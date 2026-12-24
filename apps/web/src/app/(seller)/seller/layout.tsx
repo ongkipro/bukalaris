@@ -1,114 +1,105 @@
-import { CsrfField, CsrfProvider } from "@/lib/auth-csrf-form";
-import { storefrontUrl } from "@/lib/storefront";
-import { portalCsrfToken } from "@/lib/auth-csrf";
-import { AdminShell, ShellNotice } from "@/components/admin-shell";
-import type { ConsoleNavGroup } from "@/components/console-nav";
-import { buttonVariants } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
-import { seller } from "@/lib/context";
-import { roleLabel } from "@/lib/status";
-import { can } from "@bukalaris/db";
-import { billingStateLabel } from "@/lib/billing";
-import { tanggal } from "@/lib/format";
-import Link from "next/link";
 import { signOut } from "@/app/(identity)/login/actions";
+import { AdminShell, ShellNotice } from "@/components/admin-shell";
+import { SupportContact } from "@/components/support-contact";
+import { StoreLabel, StoreSwitcher } from "@/components/store-switcher";
+import { portalCsrfToken } from "@/lib/auth-csrf";
+import { CsrfProvider } from "@/lib/auth-csrf-form";
+import { billingStateLabel, daysUntil } from "@/lib/billing";
+import { seller } from "@/lib/context";
+import { tanggal } from "@/lib/format";
+import { roleLabel } from "@/lib/status";
+import { storefrontUrl } from "@/lib/storefront";
+import { gatewayEnabled } from "@bukalaris/db";
+import { CreditCardIcon, ExternalLinkIcon, ShieldCheckIcon } from "lucide-react";
+import Link from "next/link";
+import { Fragment } from "react";
 import { switchStore } from "./actions";
+import { sellerActions, sellerNav, sellerSettings } from "./nav";
 
 export const metadata = { title: "Seller Admin — Bukalaris" };
 
-// Grouped like the Owner console (UX-22): the group row, then the active group's pages. Group labels never repeat a page label.
-const sellerGroups: ConsoleNavGroup[] = [
-  { label: "Penjualan", items: [
-    { href: "/seller", label: "Ringkasan" }, // T-41 dashboard (exact-match active state)
-    { href: "/seller/orders", label: "Pesanan" },
-    { href: "/seller/customers/carts", label: "Keranjang tertinggal" }, // T-45 (SC-26)
-  ] },
-  // Inventaris immediately follows Produk for keyboard flow
-  { label: "Katalog", items: [
-    { href: "/seller/products", label: "Produk" },
-    { href: "/seller/inventory", label: "Inventaris" },
-    { href: "/seller/collections", label: "Koleksi" },
-  ] },
-  { label: "Konten", items: [
-    { href: "/seller/pages", label: "Halaman" },
-    { href: "/seller/landing-pages", label: "Landing page" }, // T-42
-  ] },
-  { label: "Pertumbuhan", items: [
-    { href: "/seller/promotions", label: "Promosi" }, // T-46 (SC-27)
-    { href: "/seller/affiliates", label: "Afiliasi" }, // T-110 (SC-30)
-    { href: "/seller/marketing", label: "Pemasaran" },
-    { href: "/seller/channels", label: "Channel" },
-  ] },
-  { label: "Bayar & kirim", items: [
-    { href: "/seller/finance", label: "Keuangan" }, // T-37 (SC-25); owner only (finance.read)
-    { href: "/seller/shipping", label: "Pengiriman" },
-    { href: "/seller/payments", label: "Akun penyedia" }, // T-104 (SC-32); owner only (integrations.manage)
-    { href: "/seller/billing", label: "Langganan" }, // T-50 (UX-18)
-  ] },
-  { label: "Administrasi", items: [
-    { href: "/seller/members", label: "Anggota" },
-    { href: "/seller/privacy", label: "Data pembeli" }, // T-43
-    { href: "/seller/settings", label: "Pengaturan" },
-  ] },
-];
+/** Only a state that needs the owner has a colour. */
+const billingTone = { trial: "", active: "", past_due: "text-warning", suspended: "text-destructive" } as const;
+
+/** From this many days on, the end of the trial is said on every page; before that it stands at the foot of the menu. */
+const TRIAL_NOTICE_DAYS = 7;
 
 export default async function SellerLayout({ children }: LayoutProps<"/seller">) {
   const { user, ctx } = await seller();
   const csrfToken = await portalCsrfToken();
+  const scope = ctx.ok ? ctx.scope : null;
+  const billing = scope?.billing;
+  // While covered: how long it still lasts. The banner below says what a lapsed subscription means.
+  const daysLeft = billing?.writable ? daysUntil(billing.coveredUntil) : null;
+  const label = ctx.ok && <StoreLabel name={ctx.scope.storeName} role={roleLabel[ctx.scope.role]} />;
   return (
     <CsrfProvider token={csrfToken}>
     <AdminShell
       tone="seller"
       brand="Seller"
       home="/seller"
-      email={user.email}
-      signOut={signOut.bind(null, csrfToken)}
       navLabel="Seller"
-      groups={ctx.ok ? sellerGroups.map((g) => ({ ...g, items: g.items.filter((n) => (n.href !== "/seller/finance" || can(ctx.scope, "finance.read")) && (n.href !== "/seller/payments" || can(ctx.scope, "integrations.manage"))) })) : []}
+      groups={scope ? await sellerNav(scope) : []}
+      live={scope ? { from: "/seller/waiting", title: "/seller/orders", store: scope.storeId } : undefined}
+      search={scope ? { placeholder: "Cari halaman, pesanan, pelanggan, produk", href: "/seller/search", tip: "Coba nomor pesanan, nama atau nomor HP pembeli, atau nama produk.", actions: sellerActions(scope), settings: sellerSettings(scope), hint: "Di daftar pesanan: ↑ ↓ pindah, Enter buka, X centang, Esc lepas" } : undefined}
       context={
         ctx.ok && (
           <>
-            {/* Persistent store scope (UI-7): name + role; the switcher only when the account has several stores. */}
-            <span className="min-w-0 truncate font-medium">
-              {ctx.scope.storeName} · {roleLabel[ctx.scope.role]}
-            </span>
-            <a href={storefrontUrl(ctx.scope.storeSlug)} className="inline-flex min-h-6 shrink-0 items-center text-sm underline underline-offset-4">Lihat toko</a>
-            {ctx.stores.length > 1 && (
-              <form action={switchStore} className="flex items-center gap-1.5">
-        <CsrfField />
-                <label htmlFor="store" className="sr-only">Toko aktif</label>
-                <NativeSelect id="store" name="storeId" defaultValue={ctx.scope.storeId} className="w-40">
-                  {ctx.stores.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </NativeSelect>
-                <button type="submit" className={buttonVariants({ variant: "outline", size: "sm" })}>Ganti</button>
-              </form>
+            {/* Persistent store scope (UI-7): name + role; a menu only when the account has several stores. */}
+            {ctx.stores.length > 1 ? (
+              <StoreSwitcher stores={ctx.stores.map(({ id, name }) => ({ id, name }))} current={ctx.scope.storeId} action={switchStore}>{label}</StoreSwitcher>
+            ) : (
+              <span className="flex min-w-0 items-center gap-2 max-lg:pl-1">{label}</span>
             )}
           </>
         )
       }
+      visit={scope ? storefrontUrl(scope.storeSlug) : undefined}
+      status={
+        billing && (
+          <Link href="/seller/billing" className="flex min-h-8 items-center justify-between gap-2 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground max-lg:min-h-11">
+            <span className={billingTone[billing.state]}>{billingStateLabel[billing.state]}</span>{" "}
+            {daysLeft !== null && <span className="shrink-0 tabular-nums">{daysLeft} hari lagi</span>}
+          </Link>
+        )
+      }
+      account={{
+        email: user.email,
+        role: scope ? `${roleLabel[scope.role]} · ${scope.storeName}` : undefined,
+        signOut: signOut.bind(null, csrfToken),
+        links: [
+          { href: "/account/security", label: "Keamanan akun", icon: <ShieldCheckIcon /> },
+          ...(scope && billing ? [{ href: "/seller/billing", label: "Langganan", icon: <CreditCardIcon />, note: billingStateLabel[billing.state] }, { href: storefrontUrl(scope.storeSlug), label: "Lihat toko", icon: <ExternalLinkIcon /> }] : []),
+        ],
+      }}
     >
       {ctx.ok ? (
         <>
           {/* T-50 (UX-18): the same restriction the server enforces on every write. No role="status": each page keeps its one live region. */}
           {!ctx.scope.billing.writable && (
-            <aside aria-label="Status langganan" data-testid="billing-banner" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg border border-amber-600/40 bg-amber-500/5 px-4 py-3 text-sm">
+            <aside aria-label="Langganan toko" data-testid="billing-banner" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-warning-soft px-4 py-3 text-sm print:hidden">
               <span>
-                <strong>{billingStateLabel[ctx.scope.billing.state]}.</strong> Seller Admin hanya bisa dibaca sampai langganan dibayar; toko dan checkout pembeli tetap berjalan dan data Anda aman.{" "}
+                <strong>{billingStateLabel[ctx.scope.billing.state]}.</strong> Seller Admin hanya bisa dibaca sampai langganan {gatewayEnabled() ? "dibayar" : "diperpanjang"}; toko tetap berjalan.{" "}
                 {ctx.scope.billing.graceEndsAt && ctx.scope.billing.state === "past_due" && <>Masa tenggang sampai {tanggal(ctx.scope.billing.graceEndsAt)}.</>}
               </span>
-              <Link href="/seller/billing" className="shrink-0 font-medium underline underline-offset-4">Lihat tagihan dan bayar</Link>
+              <Link href="/seller/billing" className="shrink-0 font-medium underline underline-offset-4">{gatewayEnabled() ? "Lihat tagihan dan bayar" : "Lihat langganan"}</Link>
             </aside>
           )}
-          {children}
+          {ctx.scope.billing.state === "trial" && daysLeft !== null && daysLeft <= TRIAL_NOTICE_DAYS && (
+            <aside aria-label="Langganan toko" data-testid="trial-line" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-accent px-4 py-2.5 text-sm print:hidden">
+              <span>{daysLeft === 0 ? "Masa coba habis hari ini." : `Masa coba habis ${daysLeft} hari lagi.`}</span>
+              <Link href="/seller/billing" className="inline-flex min-h-6 shrink-0 items-center font-medium underline underline-offset-4">{gatewayEnabled() ? "Lihat tagihan dan bayar" : "Lihat langganan"}</Link>
+            </aside>
+          )}
+          {/* Another store is another page: what was typed, ticked or picked for the one before must not be saved into it. */}
+          <Fragment key={ctx.scope.storeId}>{children}</Fragment>
         </>
       ) : ctx.reason === "suspended" ? (
-        <ShellNotice title={`Toko ${ctx.storeName} sedang ditangguhkan`}>Pengelolaan toko dan checkout pembeli dinonaktifkan. Hubungi tim Bukalaris.</ShellNotice>
+        <ShellNotice title={`Toko ${ctx.storeName} sedang ditangguhkan`}>Pengelolaan toko dan checkout pembeli dinonaktifkan. Hubungi tim Bukalaris.<SupportContact storeName={ctx.storeName} className="mt-2 justify-center" /></ShellNotice>
       ) : ctx.reason === "identity_suspended" ? (
-        <ShellNotice title="Akun ini sedang ditangguhkan">Akses ke Seller Admin dinonaktifkan. Hubungi tim Bukalaris.</ShellNotice>
+        <ShellNotice title="Akun ini sedang ditangguhkan">Akses ke Seller Admin dinonaktifkan. Hubungi tim Bukalaris.<SupportContact className="mt-2 justify-center" /></ShellNotice>
       ) : (
-        <ShellNotice title="Akun ini belum terhubung ke toko">Minta pemilik toko atau tim Bukalaris menambahkan akun Anda.</ShellNotice>
+        <ShellNotice title="Akun ini belum terhubung ke toko">Minta pemilik toko atau tim Bukalaris menambahkan akunmu.<SupportContact className="mt-2 justify-center" /></ShellNotice>
       )}
     </AdminShell>
     </CsrfProvider>

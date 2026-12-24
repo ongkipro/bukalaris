@@ -325,7 +325,7 @@ test("T82 cross-store, closed and invalid cart cookies never let a rendered toke
       await activateNoJs(p.locator(`main a[href*="/s/${slug}/products/"]`).first());
       await expect(p).toHaveURL(new RegExp(`/s/${slug}/products/`));
     }
-    await p.getByLabel("Jumlah").fill("7");
+    await p.getByRole("spinbutton", { name: "Jumlah" }).fill("7");
     await activateNoJs(p.getByRole("button", { name: "Tambah ke keranjang" }));
     await expect(p.getByRole("heading", { name: "Keranjang", exact: true })).toBeVisible();
     const cookies = (await ctx.cookies()).filter((c) => /bl_cart_/.test(c.name));

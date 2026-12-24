@@ -3,11 +3,15 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
-import { createStoreForOwnerEmail, setStoreStatus } from "@bukalaris/db";
+import { savedAt, userError, withError } from "@/lib/errors";
+import { listReturn } from "@/lib/paging";
+import { createStoreForOwnerEmail, grantApprovedComp, reinviteStoreOwner, requestNextComp, setStoreStatus } from "@bukalaris/db";
+import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { redirect } from "next/navigation";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
+/** A store member signs in on the Seller host, so the invitation opens there. */
+const acceptUrl = (token: string) => `${surfaceOriginsFromEnv(process.env).appOrigin}/invite/${token}`;
 
 export async function createStoreAction(f: FormData) {
   let id: number | undefined;
@@ -15,36 +19,85 @@ export async function createStoreAction(f: FormData) {
   try {
     const { op } = await consoleActionOp("/admin/stores/new", "tenants.manage");
     await requirePortalCsrf(f);
-    id = await createStoreForOwnerEmail(op, { slug: text(f, "slug"), name: text(f, "name"), ownerEmail: text(f, "ownerEmail") });
+    id = await createStoreForOwnerEmail(op, { slug: text(f, "slug"), name: text(f, "name"), ownerEmail: text(f, "ownerEmail") }, acceptUrl);
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError("/admin/stores/new", error) : `/admin/stores/${id}?saved=1`);
+  redirect(error ? withError("/admin/stores/new", error) : `/admin/stores/${id}?saved=created`);
 }
 
-/** Same transition as the list page, but returns to the store detail. */
+/** T-160: the owner invitation of a store without members, sent again. */
+export async function reinviteOwnerAction(storeId: number, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp("/admin/stores/[id]", "tenants.manage");
+    await requirePortalCsrf(f);
+    await reinviteStoreOwner(op, storeId, text(f, "ownerEmail"), acceptUrl);
+  } catch (err) {
+    error = userError(err);
+  }
+  const back = `/admin/stores/${storeId}`;
+  redirect(error ? withError(back, error) : savedAt(back, "anggota"));
+}
+
+/** Suspend or reactivate from the store's own page (SA-03). `storeName` is what the operator typed: suspending needs the store's exact name. */
 export async function setStoreStatusDetailAction(storeId: number, status: "active" | "suspended", f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/stores/[id]", "tenants.manage");
     await requirePortalCsrf(f);
-    await setStoreStatus(op, storeId, { status, reason: text(f, "reason"), reasonCode: text(f, "reasonCode") || "operator_decision", caseId: text(f, "caseId").trim() || undefined });
+    await setStoreStatus(op, storeId, { status, storeName: text(f, "storeName"), reason: text(f, "reason"), reasonCode: text(f, "reasonCode") || "operator_decision", caseId: text(f, "caseId").trim() || undefined });
   } catch (err) {
     error = userError(err);
   }
   const back = `/admin/stores/${storeId}`;
-  redirect(error ? withError(back, error) : `${back}?saved=1`);
+  redirect(error ? withError(back, error) : savedAt(back, "riwayat"));
 }
 
-/** Suspend or reactivate from the store list (SA-02, `/admin/stores`). */
-export async function setStoreStatusAction(storeId: number, status: "active" | "suspended", f: FormData) {
+/** Reactivate from the store list (SA-02). Suspending is asked on the store's own page. */
+export async function reactivateStoreAction(storeId: number, back: string, f: FormData) {
+  const list = listReturn(back, "/admin/stores");
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/stores", "tenants.manage");
     await requirePortalCsrf(f);
-    await setStoreStatus(op, storeId, { status, reason: text(f, "reason"), reasonCode: text(f, "reasonCode") || "operator_decision", caseId: text(f, "caseId").trim() || undefined });
+    await setStoreStatus(op, storeId, { status: "active", reason: text(f, "reason") });
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError("/admin/stores", error) : "/admin/stores?saved=1");
+  redirect(error ? withError(list, error) : `${list}${list.includes("?") ? "&" : "?"}saved=1`);
+}
+
+/** Where a free period is asked for: the store's own page or the panel on `/admin/billing`, each behind its own gate. */
+type CompFrom = "store" | "billing";
+const COMP_PAGE = { store: "/admin/stores/[id]", billing: "/admin/billing" } as const;
+const compBack = (from: CompFrom, storeId: number, saved: string) =>
+  from === "store" ? savedAt(`/admin/stores/${storeId}`, "kesiapan", saved) : `/admin/billing?saved=${saved}&toko=${storeId}&t=${Date.now().toString(36)}`;
+const compFailed = (from: CompFrom, storeId: number, error: string) => withError(from === "store" ? `/admin/stores/${storeId}` : `/admin/billing?toko=${storeId}`, error);
+
+/**
+ * C18: a free period (four-eyes `billing.comp`) for a store that is chosen, never typed. The store and the shown period are bound by the page and
+ * checked again by the service.
+ */
+export async function requestStoreCompAction(from: CompFrom, storeId: number, shownPeriod: number, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(COMP_PAGE[from], "billing.manage");
+    await requirePortalCsrf(f);
+    await requestNextComp(op, { storeId, shownPeriod, reason: text(f, "reason") });
+  } catch (err) {
+    error = userError(err);
+  }
+  redirect(error ? compFailed(from, storeId, error) : compBack(from, storeId, "comp_asked"));
+}
+export async function runStoreCompAction(from: CompFrom, storeId: number, approvalId: number, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(COMP_PAGE[from], "billing.manage");
+    await requirePortalCsrf(f);
+    await grantApprovedComp(op, { storeId, approvalId });
+  } catch (err) {
+    error = userError(err);
+  }
+  redirect(error ? compFailed(from, storeId, error) : compBack(from, storeId, "comp_granted"));
 }

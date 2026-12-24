@@ -1,0 +1,207 @@
+import { expect } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import { chooseFilter, DEV_PASSWORD, evidence, inFilters, login, test, testPhone } from "./helpers";
+
+// Owner console, second wave (C15 to C21, C23). Fixtures are seeded and facts read through the platform and superuser URLs of the disposable
+// e2e database, never through the application under test.
+const DB_CWD = resolve(process.cwd(), "../../packages/db");
+function runDb<T = unknown>(body: string): T {
+  const script = `
+    import { createDb } from "./src/client.ts";
+    import { randomUUID } from "node:crypto";
+    import { hashPassword } from "better-auth/crypto";
+    import { account, platformOperator, user } from "./src/schema.ts";
+    import { registerAffiliate } from "./src/affiliate/accounts.ts";
+    import { ensureSubscriptionInvoice } from "./src/billing/invoices.ts";
+    import { grantAsSystem } from "./src/ops/capabilities-grants.ts";
+    import { createStore } from "./src/platform/platform.ts";
+    import { operatorScope } from "./src/platform/scoped.ts";
+    const db = createDb(process.env.E2E_PLATFORM_DATABASE_URL);
+    const admin = createDb(process.env.E2E_DATABASE_URL);
+    const out = await (async () => { ${body} })();
+    await db.$client.end();
+    await admin.$client.end();
+    console.log("@@" + JSON.stringify(out ?? null));
+  `;
+  const stdout = execFileSync("node", ["--input-type=module", "-e", script], { cwd: DB_CWD, env: process.env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  return JSON.parse(stdout.slice(stdout.lastIndexOf("@@") + 2)) as T;
+}
+const q = <T,>(statement: string) => runDb<T>(`return await admin.$client.unsafe(${JSON.stringify(statement)});`);
+const person = (email: string) => `
+  const id = randomUUID();
+  await db.insert(user).values({ id, email: ${JSON.stringify(email)}, name: ${JSON.stringify(email.split("@")[0])}, emailVerified: true });
+  await db.insert(account).values({ id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: await hashPassword(${JSON.stringify(DEV_PASSWORD)}) });`;
+function seedStaff(email: string, caps: string[]) {
+  runDb(`${person(email)}
+    await db.insert(platformOperator).values({ userId: id });
+    await grantAsSystem(db, { userId: id, capabilities: ${JSON.stringify(caps)}, source: "system_bootstrap", reason: "e2e fixture w2" });`);
+}
+/** A new store that is not set up yet. */
+const seedStore = (slug: string, name: string) =>
+  runDb<number>(`${person(`${slug}@bukalaris.local`)}
+    const op = await operatorScope(db, (await admin.$client.unsafe("select id from \\"user\\" where email = 'admin@bukalaris.local'"))[0].id);
+    return await createStore(op, { slug: ${JSON.stringify(slug)}, name: ${JSON.stringify(name)}, ownerUserId: id });`);
+const unique = (info: { project: { name: string } }) => `${info.project.name === "mobile-320" ? "m" : "d"}${Date.now().toString(36)}`;
+
+// The hourly cron would create the period-0 invoice of a fresh store at any moment; the tests below create their own.
+test.beforeAll(() => { q(`update billing_control set jobs_frozen = true`); });
+test.afterAll(() => { q(`update billing_control set jobs_frozen = false`); });
+
+test("a store's invoice is found by clicks, and its page says what is open", async ({ page }, info) => {
+  const u = unique(info);
+  const [slug, name] = [`w2-${u}`, `Toko W2 ${u}`];
+  const id = seedStore(slug, name);
+  const number = runDb<string>(`return (await ensureSubscriptionInvoice(db, { storeId: ${id}, source: "operator", actor: "e2e", periodIndex: 0 })).invoice.number;`);
+  await login(page, "admin@bukalaris.local", "/admin");
+
+  await page.goto("/admin/stores");
+  await page.getByLabel("Cari toko").fill(slug);
+  const row = page.getByRole("row").filter({ hasText: `/${slug}` });
+  await expect(row.getByTestId("store-subscription")).toContainText("Masa coba");
+  await expect(row.getByTestId("store-orders")).toContainText("0");
+  await expect(row).toContainText("Belum pernah");
+  await evidence(page, info, "w2-owner-stores");
+  await row.getByRole("link", { name }).click();
+
+  const panel = page.getByTestId("store-readiness");
+  await expect(panel).toContainText("Masa coba");
+  await expect(panel.getByTestId("step-terms")).toContainText("Setujui Ketentuan Penjual: belum");
+  await expect(panel).toContainText("Belum pernah");
+  await evidence(page, info, "w2-owner-store-readiness");
+
+  await panel.getByRole("link", { name: "Lihat tagihan" }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/billing\\?store=${id}#tagihan$`));
+  const bill = page.getByTestId("invoice-row");
+  await expect(bill).toHaveCount(1);
+  await expect(bill).toContainText(number);
+  await chooseFilter(page, "Status", "Dibayar");
+  await expect(page.getByText("Tidak ada tagihan yang cocok")).toBeVisible();
+  await chooseFilter(page, "Status", "Menunggu");
+  await expect(bill).toHaveCount(1);
+  await evidence(page, info, "w2-owner-invoices");
+  await bill.getByRole("link", { name: number }).click();
+  await expect(page).toHaveURL(/\/admin\/billing\/invoices\/[0-9a-f-]{36}$/);
+});
+
+test("a free period is asked for, approved by another person and run without typing a number", async ({ page, browser }, info) => {
+  test.setTimeout(120_000);
+  const u = unique(info);
+  const id = seedStore(`w2g-${u}`, `Toko Gratis ${u}`);
+  const approverEmail = `w2-approver-${u}@bukalaris.local`;
+  seedStaff(approverEmail, ["dashboard.read", "billing.manage", "billing.read"]);
+  await login(page, "admin@bukalaris.local", "/admin");
+  await page.goto(`/admin/stores/${id}`);
+  const comp = page.getByTestId("store-comp");
+  await comp.getByRole("link", { name: "Beri masa gratis" }).click();
+  const ask = page.getByRole("form", { name: "Ajukan masa gratis" });
+  await expect(ask).toContainText(/\d{4} sampai \d/);
+  await evidence(page, info, "w2-owner-comp-ask");
+  await ask.getByLabel("Alasan masa gratis").fill("Kompensasi gangguan layanan");
+  await ask.getByRole("button", { name: "Ajukan masa gratis" }).click();
+  await expect(comp).toContainText("Menunggu orang kedua");
+  await expect(comp.getByRole("button", { name: "Jalankan masa gratis" })).toHaveCount(0);
+  const approval = /#(\d+)/.exec(await comp.innerText())![1]!;
+
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL });
+  const second = await ctx.newPage();
+  await login(second, approverEmail, "/admin");
+  await second.goto("/admin/approvals");
+  const request = second.getByTestId(`approval-${approval}`);
+  await request.getByLabel("Alasan keputusan").fill("Disepakati bersama");
+  await request.getByRole("button", { name: "Setujui" }).click();
+  await expect(second.getByRole("status")).toContainText("Keputusan tersimpan");
+  await ctx.close();
+
+  await page.goto(`/admin/stores/${id}`);
+  await expect(comp).toContainText("Siap dijalankan");
+  await expect(comp).toContainText("Kompensasi gangguan layanan");
+  await comp.getByRole("button", { name: "Jalankan masa gratis" }).click();
+  await expect(page.getByRole("status")).toContainText("Masa gratis berjalan.");
+  await expect(page.getByTestId("store-readiness")).toContainText("Berlangganan");
+  expect(q<{ kind: string; status: string }[]>(`select kind, status from subscription_invoice where store_id = ${id}`)).toEqual([{ kind: "comp", status: "paid" }]);
+});
+
+test("an ad signal that failed is on top, and a simulated one is never shown as sent", async ({ page }, info) => {
+  const u = unique(info);
+  const [bad, ok] = [seedStore(`w2s-${u}`, `Toko Gagal ${u}`), seedStore(`w2t-${u}`, `Toko Simulasi ${u}`)];
+  q(`insert into signal_event (store_id, provider, event_id, event_name, status, payload) select ${bad}, 'meta', 'w2-' || g, 'ViewContent', 'failed', '{}'::jsonb from generate_series(1, 999) g`);
+  q(`insert into signal_event (store_id, provider, event_id, event_name, status, payload) values (${ok}, 'meta', 'w2-sim', 'ViewContent', 'simulated', '{}'::jsonb)`);
+  await login(page, "admin@bukalaris.local", "/admin");
+  await page.goto("/admin/ops#signals");
+  const rows = page.getByTestId("signal-row");
+  await expect(rows.first()).toContainText(/999/);
+  await expect(rows.filter({ hasText: `Toko Simulasi ${u}` })).toContainText("Belum pernah");
+  await evidence(page, info, "w2-owner-signals");
+  q(`delete from signal_event where store_id in (${bad}, ${ok})`);
+});
+
+test("an affiliate is found by id over all accounts, and a contact never enters an address", async ({ page }, info) => {
+  const u = unique(info);
+  const id = runDb<number>(`
+    const id = randomUUID();
+    await db.insert(user).values({ id, email: ${JSON.stringify(`w2-aff-${u}@bukalaris.local`)}, name: "Sari Melati", emailVerified: true });
+    return await registerAffiliate(db, { userId: id, displayName: "Sari Melati", phone: ${JSON.stringify(testPhone())} });`);
+  await login(page, "admin@bukalaris.local", "/admin");
+  await page.goto("/admin/affiliates");
+  await page.getByLabel("Cari akun afiliator").fill(String(id));
+  await expect(page).toHaveURL(new RegExp(`q=${id}`));
+  await expect(page.getByTestId(`afiliasi-${id}`)).toContainText("S*** M***");
+  // Typed with pauses longer than the search delay, then submitted: no request carries any part of it.
+  const sent: string[] = [];
+  page.on("request", (r) => { sent.push(r.url()); });
+  const box = page.getByLabel("Cari akun afiliator");
+  for (const steps of [["0812", "0812 3456", "0812 3456 7890"], ["+62 812", "+62 812 3456"], ["6281234", "628123456789"], ["w2@contoh", "w2@contoh.id"]]) {
+    for (const text of steps) {
+      await box.fill(text);
+      await expect(page.getByRole("status")).toContainText("Cari akun");
+      await page.waitForTimeout(500);
+    }
+    await box.press("Enter");
+  }
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(new RegExp(`/admin/affiliates\\?q=${id}$`));
+  expect(sent.filter((url) => /[?&]q=(?!\d{1,6}(&|$))/.test(url))).toEqual([]);
+  await evidence(page, info, "w2-owner-affiliate-contact");
+  // Without the toolbar's help (an address typed by hand) the server drops it.
+  await page.goto(`/admin/affiliates?q=${encodeURIComponent(`w2-aff-${u}@bukalaris.local`)}`);
+  await expect(page).toHaveURL(/\/admin\/affiliates\?contact=1$/);
+  await expect(page.getByRole("status")).toContainText("Cari akun");
+});
+
+test("without JavaScript a contact is not submitted from the affiliate search", async ({ page, browser }, info) => {
+  await login(page, "admin@bukalaris.local", "/admin");
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL, javaScriptEnabled: false, storageState: await page.context().storageState() });
+  const plain = await ctx.newPage();
+  const sent: string[] = [];
+  plain.on("request", (r) => { sent.push(r.url()); });
+  await plain.goto("/admin/affiliates?contact=1");
+  const box = plain.getByLabel("Cari akun afiliator");
+  for (const text of ["sari@contoh.id", "0812 3456"]) {
+    await box.fill(text);
+    await box.press("Enter");
+    await plain.waitForTimeout(500);
+  }
+  expect(sent.filter((url) => url.includes("q="))).toEqual([]);
+  await box.fill("TOKO1");
+  await box.press("Enter");
+  await expect(plain).toHaveURL(/q=TOKO1/);
+  await ctx.close();
+});
+
+test("the overview shows the orders of all stores as the sellers' money and leads to the stores", async ({ page }, info) => {
+  await login(page, "admin@bukalaris.local", "/admin");
+  await page.goto("/admin");
+  const card = page.getByTestId("card-orders");
+  await expect(card.getByTestId("orders-value")).toContainText("uang penjual, bukan pendapatan Bukalaris");
+  await expect(page.getByTestId("card-subscriptions")).toBeVisible();
+  await expect(page.getByTestId("invoices-received")).toContainText(/tagihan.*Rp/);
+  await expect(page.getByTestId("invoices-pending").getByRole("link")).toHaveAttribute("href", "/admin/billing?status=pending");
+  await expect(page.getByTestId("card-new-stores")).toBeVisible();
+  await expect(page.getByTestId("card-invoices")).toBeVisible();
+  await evidence(page, info, "w2-owner-home");
+  await card.getByRole("link", { name: "30 hari" }).click();
+  await expect(page).toHaveURL(/\/admin\?days=30$/);
+  await page.goto("/admin/stores?sort=orders");
+  await inFilters(page, () => expect(page.getByRole("button", { name: "Urutkan: Pesanan terbanyak" })).toBeVisible());
+});

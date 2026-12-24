@@ -74,8 +74,9 @@ export async function purgeIdempotency(exec: Executor): Promise<number> {
  */
 export const RL_STOREFRONT_API = { channel: { limit: 300, windowSec: 60 }, badToken: { limit: 20, windowSec: 600 } } as const;
 
-export async function storefrontChannelHit(exec: Executor, channelId: number): Promise<{ allowed: boolean; retryAfterSec: number }> {
-  const { count, retryAfterSec } = await hit(exec, `sfapi:channel:${channelId}`, RL_STOREFRONT_API.channel);
+/** T-90: when the counter store fails a read passes uncounted; a cart write is refused with the temporary error. */
+export async function storefrontChannelHit(exec: Executor, channelId: number, access: "read" | "write"): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  const { count, retryAfterSec } = await hit(exec, `sfapi:channel:${channelId}`, RL_STOREFRONT_API.channel, access === "read" ? "open" : "closed");
   return { allowed: count <= RL_STOREFRONT_API.channel.limit, retryAfterSec };
 }
 

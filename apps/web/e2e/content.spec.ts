@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { deflateSync } from "node:zlib";
-import { evidence, login, test } from "./helpers";
+import { evidence, login, storeMenu, test, uploadPhoto } from "./helpers";
 
 /** A real solid-colour PNG (valid IHDR/IDAT/IEND) so the upload passes content sniffing and renders. */
 function png(w: number, h: number, rgb: [number, number, number]): Buffer {
@@ -35,9 +35,9 @@ function png(w: number, h: number, rgb: [number, number, number]): Buffer {
 const shellWidth = (page: Page) => page.locator(".sf-shell").evaluate((el) => el.getBoundingClientRect().width);
 
 async function setTheme(page: Page, theme: "responsive" | "mobile") {
-  await page.goto("/seller/settings");
+  await page.goto("/seller/theme");
   await page.getByRole("radio", { name: theme === "mobile" ? /Mobile/ : /Responsif/ }).check();
-  await page.getByRole("button", { name: "Simpan pengaturan" }).click();
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
 }
 
@@ -47,14 +47,10 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   await login(page, "owner-a@bukalaris.local");
 
   // --- Product image upload: rejected non-image, then a real PNG with alt text.
-  await page.getByRole("link", { name: "Kaos Katun Basic" }).click();
-  await page.getByLabel("Berkas gambar").setInputFiles({ name: "bukan.png", mimeType: "image/png", buffer: Buffer.from("<svg/>") });
-  await page.getByRole("button", { name: "Unggah gambar" }).click();
-  await expect(page.locator("p[role=alert]")).toContainText("JPG, PNG atau WebP");
-  await page.getByLabel("Berkas gambar").setInputFiles({ name: "kaos.png", mimeType: "image/png", buffer: png(600, 600, [70, 110, 200]) });
-  await page.getByLabel("Teks alternatif", { exact: true }).fill(alt);
-  await page.getByRole("button", { name: "Unggah gambar" }).click();
-  await expect(page.getByRole("status")).toHaveText("Tersimpan.");
+  await page.getByRole("link", { name: "Kaos Katun Basic", exact: true }).click();
+  await page.getByLabel("Tambah foto").setInputFiles({ name: "bukan.png", mimeType: "image/png", buffer: Buffer.from("<svg/>") });
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(/bukan\.png: .*JPG, PNG atau WebP/);
+  await uploadPhoto(page, { name: "kaos.png", mimeType: "image/png", buffer: png(600, 600, [70, 110, 200]) }, alt);
   const sellerImg = page.getByTestId("product-images").getByRole("img", { name: alt });
   await expect(sellerImg).toBeVisible();
   // Make it the cover (earlier specs or projects such as feeds.spec may already own earlier slots):
@@ -64,7 +60,8 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   for (let step = 0; step < 10; step++) {
     const idx = await indexOfAlt();
     if (idx <= 0) break;
-    await items.nth(idx).getByRole("button", { name: /Naikkan/ }).click();
+    await items.nth(idx).getByRole("button", { name: /Aksi gambar/ }).click();
+    await page.getByRole("menuitem", { name: "Naikkan urutan" }).click();
     await expect.poll(indexOfAlt).toBeLessThan(idx);
   }
   await expect(items.first().getByRole("img", { name: alt })).toBeVisible();
@@ -73,10 +70,10 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   // --- Collection with the product, published.
   await page.goto("/seller/collections/new");
   await page.getByLabel("Judul koleksi").fill(`Pilihan Ayu ${tag}`);
-  await page.getByLabel("Slug URL").fill(`pilihan-${tag}`);
+  await page.getByLabel("Alamat link").fill(`pilihan-${tag}`);
   await page.getByLabel("Status").selectOption("published");
-  await page.getByRole("checkbox", { name: /Kaos Katun Basic/ }).check();
-  await page.getByLabel("Urutan Kaos Katun Basic").fill("1");
+  await page.getByRole("searchbox", { name: "Cari produk" }).fill("Kaos Katun Basic");
+  await page.getByRole("button", { name: "Tambahkan Kaos Katun Basic", exact: true }).click();
   await evidence(page, info, "31-seller-collection-new");
   await page.getByRole("button", { name: "Simpan koleksi" }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
@@ -85,13 +82,13 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   // --- CMS page: reserved slug rejected, then published with markdown-lite and hostile text.
   await page.goto("/seller/pages/new");
   await page.getByLabel("Judul halaman").fill(`Tentang Kami ${tag}`);
-  await page.getByLabel("Slug URL").fill("cart");
-  await page.getByLabel("Isi").fill("x");
+  await page.getByLabel("Alamat link").fill("cart");
+  await page.getByRole("textbox", { name: "Isi", exact: true }).fill("x");
   await page.getByRole("button", { name: "Simpan halaman" }).click();
   await expect(page.locator("p[role=alert]")).toContainText("dicadangkan");
   await page.getByLabel("Judul halaman").fill(`Tentang Kami ${tag}`);
-  await page.getByLabel("Slug URL").fill(`tentang-${tag}`);
-  await page.getByLabel("Isi").fill(`# Toko kami\n\nKami menjual **kaos lokal** sejak 2020.\n\n- Bahan katun\n- Dikirim dari Bandung\n\n<script>window.__pwned=1</script> [Hubungi](https://example.com)`);
+  await page.getByLabel("Alamat link").fill(`tentang-${tag}`);
+  await page.getByRole("textbox", { name: "Isi", exact: true }).fill(`# Toko kami\n\nKami menjual **kaos lokal** sejak 2020.\n\n- Bahan katun\n- Dikirim dari Bandung\n\n<script>window.__pwned=1</script> [Hubungi](https://example.com)`);
   await page.getByLabel("Status").selectOption("published");
   await evidence(page, info, "32-seller-page-new");
   await page.getByRole("button", { name: "Simpan halaman" }).click();
@@ -101,10 +98,10 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   await page.goto("/seller/settings");
   await page.getByLabel("Deskripsi singkat").fill("Kaos katun dan aksesori lokal, dikirim dari Bandung.");
   await page.getByLabel(/WhatsApp/).fill("0812-3456-7890");
-  await page.getByRole("radio", { name: /Mobile/ }).check();
-  await page.getByRole("button", { name: "Simpan pengaturan" }).click();
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   await evidence(page, info, "33-seller-settings");
+  await setTheme(page, "mobile");
 
   // --- Storefront in the mobile theme: 480px column, image, nav, collection, page, search.
   await page.goto("/s/toko-a");
@@ -117,7 +114,7 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   expect(await cover.evaluate((el) => (el as HTMLImageElement).currentSrc)).toMatch(/\/media\/[0-9]+\?w=(320|600)$/);
   await evidence(page, info, "34-storefront-home-mobile-theme");
 
-  await page.getByRole("navigation", { name: "Navigasi toko" }).getByRole("link", { name: `Pilihan Ayu ${tag}` }).click();
+  await (await storeMenu(page)).getByRole("link", { name: `Pilihan Ayu ${tag}` }).click();
   await expect(page.getByRole("heading", { name: `Pilihan Ayu ${tag}` })).toBeVisible();
   await expect(page.getByRole("link", { name: /Kaos Katun Basic/ })).toBeVisible();
   await evidence(page, info, "35-storefront-collection");
@@ -131,7 +128,8 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   await evidence(page, info, "36-storefront-page");
 
   await page.goto("/s/toko-a/search?q=kaos");
-  await expect(page.getByRole("status")).toContainText("hasil untuk");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hasil untuk kaos"); // the quotes come from <q>
+  await expect(page.getByRole("status")).toHaveText(/^\d+\+? produk$/);
   await expect(page.getByRole("link", { name: /Kaos Katun Basic/ })).toBeVisible();
   await evidence(page, info, "37-storefront-search");
   await page.goto("/s/toko-a/search?q=zzzz-tidak-ada");
@@ -151,12 +149,14 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   const width = await shellWidth(page);
   if (info.project.name === "desktop") expect(width).toBeGreaterThan(480);
   await expect(page.getByTestId("product-grid").getByRole("img", { name: alt })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Navigasi toko" }).getByRole("link", { name: `Tentang Kami ${tag}` })).toBeVisible();
+  await expect((await storeMenu(page)).getByRole("link", { name: `Tentang Kami ${tag}` })).toBeVisible();
   await evidence(page, info, "39-storefront-home-responsive-theme");
 
   // Keyboard path to purchase still works from the product page.
   await page.goto("/s/toko-a/products/kaos-katun-basic");
-  await page.getByLabel("Jumlah").focus();
+  await page.getByRole("spinbutton", { name: "Jumlah" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Tambah jumlah" })).toBeFocused(); // the plus button of the quantity field
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Tambah ke keranjang" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -165,11 +165,52 @@ test("seller publishes image, collection, page and theme; storefront shows them 
   await evidence(page, info, "40-storefront-cart");
 });
 
+test("a photo chosen while the page becomes interactive is sent once", async ({ page }) => {
+  await login(page, "owner-a@bukalaris.local");
+  await page.getByRole("link", { name: "Kaos Katun Basic", exact: true }).click();
+  await expect(page.getByLabel("Tambah foto")).toBeAttached();
+  // The first script that reads the chosen file is the uploader's own pick-up; the browser's change event arrives in the middle of it.
+  await page.addInitScript(() => {
+    const files = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "files")!;
+    let done = false;
+    Object.defineProperty(HTMLInputElement.prototype, "files", {
+      ...files,
+      get(this: HTMLInputElement) {
+        const chosen = files.get!.call(this) as FileList | null;
+        if (!done && chosen?.length) {
+          done = true;
+          this.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        return chosen;
+      },
+    });
+  });
+  let ready = () => {};
+  const chosen = new Promise<void>((resolve) => (ready = resolve));
+  let sent = 0;
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (request.headers()["next-action"]) {
+      sent++;
+      return route.abort(); // nothing is stored
+    }
+    if (request.resourceType() === "script") await chosen;
+    return route.fallback();
+  });
+  await page.goto(page.url(), { waitUntil: "commit" });
+  await page.getByLabel("Tambah foto").setInputFiles({ name: "sekali.png", mimeType: "image/png", buffer: png(40, 40, [70, 110, 200]) });
+  ready();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("sekali.png: Belum terunggah. Coba lagi.");
+  await page.waitForTimeout(500);
+  expect(sent).toBe(1);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("staff cannot change settings; another store never sees the content", async ({ page }) => {
   await login(page, "staff-a@bukalaris.local");
   await page.goto("/seller/settings");
   await expect(page.getByText("Hanya pemilik toko")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Simpan pengaturan" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Simpan", exact: true })).toHaveCount(0);
 
   await page.context().clearCookies();
   await login(page, "owner-b@bukalaris.local");
@@ -189,18 +230,13 @@ test("operator creates a store for an existing owner and opens its detail", asyn
   await page.getByRole("link", { name: "Buat toko" }).click();
   await page.getByLabel("Nama toko").fill("Toko Baru");
   await page.getByLabel("Slug").fill(slug);
-  await page.getByLabel("Email pemilik").fill("nobody@bukalaris.local");
-  await page.getByRole("button", { name: "Buat toko" }).click();
-  await expect(page.locator("p[role=alert]")).toContainText("Tidak ada pengguna");
-  await page.getByLabel("Nama toko").fill("Toko Baru");
-  await page.getByLabel("Slug").fill(slug);
   await page.getByLabel("Email pemilik").fill("owner-b@bukalaris.local");
   await page.getByRole("button", { name: "Buat toko" }).click();
   await expect(page.getByRole("heading", { name: "Toko Baru" })).toBeVisible();
-  await expect(page.getByRole("status")).toHaveText("Tersimpan.");
+  await expect(page.getByRole("status")).toHaveText("Toko dibuat. Pemiliknya sudah punya akun dan langsung terhubung.");
   await expect(page.getByText("o***@b***.local").first()).toBeVisible(); // T-63: the team summary is masked in the data layer
   expect(await page.content()).not.toContain("owner-b@bukalaris.local");
-  await expect(page.getByText("Toko dibuat")).toBeVisible(); // T-28: audit codes render as labels (store.create → "Toko dibuat")
+  await expect(page.getByText("Toko dibuat", { exact: true })).toBeVisible(); // T-28: audit codes render as labels (store.create → "Toko dibuat")
   await evidence(page, info, "41-admin-store-detail");
   expect((await page.request.get(`/s/${slug}`)).status()).toBe(200);
 });

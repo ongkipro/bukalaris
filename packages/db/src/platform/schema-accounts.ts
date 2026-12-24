@@ -17,6 +17,8 @@ export const mailOutbox = pgTable("mail_outbox", {
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   orderId: bigint("order_id", { mode: "number" }),
   recipient: text("recipient", { enum: ["buyer", "seller"] }),
+  /** T-182 (C61): the event an affiliate mail tells about, so one event sends one mail; written only by `affiliate_notify()`. */
+  eventKey: text("event_key").unique(),
   deliveryStatus: text("delivery_status", { enum: ["pending", "accepted", "bounced", "failed", "expired"] }).notNull().default("pending"),
   provider: text("provider"),
   providerMessageId: text("provider_message_id"),
@@ -30,6 +32,7 @@ export const mailOutbox = pgTable("mail_outbox", {
   check("mail_outbox_recipient_chk", sql`(${t.orderId} is null and ${t.recipient} is null) or (${t.orderId} is not null and ${t.recipient} in ('buyer', 'seller') and ${t.oneTimePurpose} is null)`),
   check("mail_outbox_purged_chk", sql`${t.bodiesPurgedAt} is null or (${t.textBody} = '' or ${t.textBody} = '[dihapus]') and ${t.htmlBody} is null`),
   index("mail_outbox_expiry_idx").on(t.expiresAt),
+  index("mail_outbox_order_idx").on(t.orderId),
 ]);
 
 /**

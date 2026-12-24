@@ -4,6 +4,15 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* D-88: the consoles' typeface, served by us (SIL OFL 1.1, fonts/Geist-LICENSE.txt). Only the admin and brand scopes name it, so a buyer's page never loads it. */
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -52,6 +61,8 @@
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-danger-soft: var(--danger-soft);
+  --color-transit: var(--transit);
+  --color-transit-soft: var(--transit-soft);
   --color-canvas: var(--canvas);
   --color-shell: var(--shell);
   --color-shell-foreground: var(--shell-foreground);
@@ -59,6 +70,17 @@
   --color-nav-current: var(--nav-current);
   --color-nav-current-foreground: var(--nav-current-foreground);
   --color-nav-marker: var(--nav-marker);
+  --color-status-success: var(--status-success);
+  --color-status-warning: var(--status-warning);
+  --color-status-danger: var(--status-danger);
+}
+
+/* Motion (F-01): how long a part takes and its two curves. These are the values of before; the consoles set their own below. */
+:root {
+  --motion-fast: 100ms;
+  --motion-panel: 200ms;
+  --ease-in-view: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out-view: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* Buyer surfaces: the storefront, landing pages, checkout and the order-status link. `.storefront-tokens` re-applies these
@@ -84,6 +106,7 @@
   --destructive: #c10007; /* error: 6.4:1 on surface, 5.35:1 on its 10 % tint (was #e7000b, 4.01:1 there) */
   --border: #e5e5e5; /* dividers only */
   --input: #858585; /* control boundary: 3.7:1 on surface, 3.4:1 on --muted (was #e5e5e5, 1.3:1) */
+  --button-border: #858585; /* outline button: its label already names it, so a console may draw it lighter (D-88) */
   --ring: #171717; /* focus outline: 17.9:1 on surface (was #a1a1a1 at 50 %, 1.5:1) */
   --chart-1: #d4d4d4;
   --chart-2: #737373;
@@ -136,10 +159,12 @@
   --ring: #4b53c2;
 }
 /* The default button's hover (`hover:bg-primary/80`) lightens the action colour: fine for ink, but below 4.5:1 for the white label
-   of every accent but amber, so an accent store's buttons take its measured hover colour. Link text stays ink; only the underline
-   takes the accent. */
-[data-store-accent] .hover\:bg-primary\/80:hover {
-  background-color: var(--primary-hover);
+   of every accent but amber, so an accent store's buttons take its measured hover colour. Guarded by hover capability like Tailwind v4
+   so touch devices never get stuck in hover across navigations. Link text stays ink; only the underline takes the accent. */
+@media (hover: hover) {
+  [data-store-accent] .hover\:bg-primary\/80:hover {
+    background-color: var(--primary-hover);
+  }
 }
 [data-store-accent] a {
   text-decoration-color: var(--primary);
@@ -182,53 +207,358 @@
 /* ---------------------------------------------------------------------------
    D-55 admin tokens: Seller Admin, Owner console and Affiliate portal. They apply only while the document renders the
    admin shell (`.admin-ui`), so the storefront, landing pages and checkout keep the :root values above exactly, and
-   dialogs portalled to <body> still get them. Contrast ratios are recorded in docs/DECISIONS.md D-55.
-   D-57: the public Bukalaris pages (the platform home and the identity pages, `BrandShell`) reuse the same values under
+   dialogs portalled to <body> still get them. D-75 replaces the petrol values with a palette benchmarked on monday.com's open
+   design system; `node scripts/token-contrast.mjs` measures every pair.
+   D-57: the public Bukalaris pages (the platform home and the identity pages) reuse the same values under
    `.brand-ui`; no seller surface renders that class either.
    --------------------------------------------------------------------------- */
 :root:has(.brand-ui),
 :root:has(.admin-ui) {
-  --canvas: #f4f6f6; /* canvas: the sidebar frame and grouped panels */
-  --background: #ffffff; /* surface: the work area, tables and forms */
-  --foreground: #142321; /* text: 16.2:1 on surface, 15.0:1 on canvas */
+  font-family: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --canvas: #ecf1fa; /* the page itself: a blue-grey ground, so the white panels on it need no outline (D-92) */
+  --background: #ffffff; /* surface: panels, tables, fields */
+  --foreground: #323338;
   --card: #ffffff;
-  --card-foreground: #142321;
+  --card-foreground: #323338;
   --popover: #ffffff;
-  --popover-foreground: #142321;
-  --primary: #0a6170; /* primary action (petrol); white text 7.1:1 */
+  --popover-foreground: #323338;
+  --primary: #0068d6; /* primary action (blue): 4.7:1 on the canvas */
   --primary-foreground: #ffffff;
-  --secondary: #e8eeee;
-  --secondary-foreground: #142321;
-  --muted: #eef2f2;
-  --muted-foreground: #566462; /* muted text: 6.2:1 on surface, 5.7:1 on canvas */
-  --accent: #e3eff0;
-  --accent-foreground: #0a4e5a;
-  --destructive: #b3261e; /* error: 6.5:1 on surface */
-  --border: #dde3e2; /* dividers only */
-  --input: #7e8c8a; /* control boundary: 3.5:1 on surface, 3.2:1 on canvas */
-  --ring: #0a6170; /* focus: 7.1:1 on surface */
+  --primary-hover: #0060b9;
+  --secondary: #e7e9ef;
+  --secondary-foreground: #323338;
+  --muted: #f0f1f7;
+  --muted-foreground: #62647a;
+  --accent: #e5f1ff;
+  --accent-foreground: #00509b;
+  --destructive: #b63546;
+  --border: #e4e7f0; /* dividers only: hairlines between rows and sections (D-88) */
+  --input: #7f8299; /* control boundary: 3.8:1 on surface, 3.3:1 on canvas */
+  --button-border: #cbcfdf; /* outline buttons and the search field: the label names them */
+  --ring: #0068d6;
   --radius: 0.5rem;
-  --success: #136c3e;
-  --success-soft: #e7f4ec;
-  --warning: #8a4a00;
-  --warning-soft: #fdf1da;
-  --danger-soft: #fcebea;
-  --shell: #ffffff; /* top bar */
-  --shell-foreground: #142321;
-  --shell-muted: #566462;
-  --nav-current: #e3eff0; /* current location in the navigation; text 7.9:1 */
-  --nav-current-foreground: #0a4e5a;
-  --nav-marker: #0a6170; /* 6.0:1 next to --nav-current */
+  --success: #006b3a;
+  --success-soft: #e0f6ec;
+  --warning: #7a4b00;
+  --warning-soft: #fff4d1;
+  --danger-soft: #fdecef;
+  --transit: #5f35ae; /* on its way: shipped, running elsewhere */
+  --transit-soft: #f0eafc;
+  /* Small vivid dots and glyphs, never a text background (D-92). */
+  --status-success: #00c875;
+  --status-warning: #fdab3d;
+  --status-danger: #ce3048;
+  /* Order statuses (`data-hue`): the dot, the tint under the label and the label. */
+  --hue-unpaid: #ffcb00;
+  --hue-unpaid-soft: #fff6cc;
+  --hue-unpaid-ink: #6b5000;
+  --hue-confirm: #fdab3d;
+  --hue-confirm-soft: #ffeed6;
+  --hue-confirm-ink: #7d4500;
+  --hue-hold: #676879;
+  --hue-hold-soft: #ecedf2;
+  --hue-hold-ink: #4b4d5e;
+  --hue-new: #0068d6;
+  --hue-new-soft: #e5f1ff;
+  --hue-new-ink: #00509b;
+  --hue-process: #00a0a8;
+  --hue-process-soft: #dcf4f4;
+  --hue-process-ink: #005a60;
+  --hue-ship: #7b4bc9;
+  --hue-ship-soft: #f0eafc;
+  --hue-ship-ink: #5f35ae;
+  --hue-done: #00c875;
+  --hue-done-soft: #e0f6ec;
+  --hue-done-ink: #006b3a;
+  --hue-stop: #ce3048;
+  --hue-stop-soft: #fdecef;
+  --hue-stop-ink: #a62c3d;
+  --hue-return: #8f2d56;
+  --hue-return-soft: #f9e8ef;
+  --hue-return-ink: #8f2d56;
+  --shell: #005bbf; /* top bar and awning: the brand blue (D-92) */
+  --shell-foreground: #ffffff;
+  --shell-muted: #d3e6ff;
+  --nav-current: #cce5ff; /* current location in the navigation */
+  --nav-current-foreground: #00418a;
+  --nav-marker: #0068d6;
 }
-/* The Owner console acts on every store: a dark top bar, a cooler canvas and an ink (not petrol) location marker. */
+/* `--motion-fast`: hover, tick, menu, dialog. `--motion-panel`: side panel, sheet, save bar, bulk bar. Reduced motion sets both to nothing, so no part
+   needs its own exception. */
+:root:has(.admin-ui) {
+  --ease-in-view: cubic-bezier(0, 0, 0.35, 1);
+  --ease-out-view: cubic-bezier(0.4, 0, 1, 1);
+  --default-transition-duration: var(--motion-fast);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:has(.admin-ui) {
+    --motion-fast: 0ms;
+    --motion-panel: 0ms;
+  }
+}
+/* A grey shape of the coming page: nothing for 200 ms, so a quick answer never flashes it. */
+.loading-late {
+  animation: loading-late var(--motion-fast) 200ms backwards;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading-late {
+    animation: loading-late var(--motion-fast) 200ms backwards, loading-breathe 2s ease-in-out 300ms infinite;
+  }
+}
+@keyframes loading-late {
+  from { opacity: 0; }
+}
+@keyframes loading-breathe {
+  50% { opacity: 0.5; }
+}
+/* The Owner console acts on every store: a dark top bar and an ink (not blue) location marker. */
 :root:has(.admin-ui[data-tone="platform"]) {
-  --canvas: #eef1f5;
-  --shell: #1b2330;
-  --shell-foreground: #ffffff; /* 15.8:1 */
-  --shell-muted: #b9c3d0; /* 8.9:1 */
-  --nav-current: #e2e7ef;
-  --nav-current-foreground: #1b2330; /* 12.7:1 */
-  --nav-marker: #1b2330;
+  --shell: #292f4c;
+  --shell-foreground: #ffffff;
+  --shell-muted: #c3c6d4;
+  --nav-current: #dcdfec;
+  --nav-current-foreground: #292f4c;
+  --nav-marker: #292f4c;
+}
+/* The default button's hover (`hover:bg-primary/80`) would lighten the blue below 4.5:1 for its white label. */
+:root:has(.brand-ui) .hover\:bg-primary\/80:hover,
+:root:has(.admin-ui) .hover\:bg-primary\/80:hover {
+  background-color: var(--primary-hover);
+}
+/* D-92: a status is a soft tint with a dark label, so a column of them stays quiet beside the names and amounts. */
+:root:has(.admin-ui) [data-slot="badge"] {
+  border-radius: 0.375rem;
+}
+:root:has(.admin-ui) [data-slot="badge"][data-variant="default"] {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+}
+:root:has(.admin-ui) [data-slot="badge"][data-variant="secondary"] {
+  background-color: var(--muted);
+  color: var(--muted-foreground);
+}
+:root:has(.admin-ui) [data-slot="badge"][data-variant="success"] {
+  background-color: var(--success-soft);
+  color: var(--success);
+}
+:root:has(.admin-ui) [data-slot="badge"][data-variant="warning"] {
+  background-color: var(--warning-soft);
+  color: var(--warning);
+}
+:root:has(.admin-ui) [data-slot="badge"][data-variant="destructive"] {
+  background-color: var(--danger-soft);
+  color: var(--destructive);
+}
+:root:has(.admin-ui) [data-slot="badge"][data-variant="transit"] {
+  background-color: var(--transit-soft);
+  color: var(--transit);
+}
+/* The dot of a badge, and of a board column: the tone's own colour, or the hue of an order status, whose tint and label follow it. */
+:root:has(.admin-ui) [data-dot] {
+  background-color: var(--hue, currentColor);
+}
+:root:has(.admin-ui) [data-slot="badge"][data-variant="success"] { --hue: var(--status-success); }
+:root:has(.admin-ui) [data-slot="badge"][data-variant="warning"] { --hue: var(--status-warning); }
+:root:has(.admin-ui) [data-slot="badge"][data-hue][data-hue] {
+  background-color: var(--hue-soft);
+  color: var(--hue-ink);
+}
+/* Beside a page title the badge lies on the tinted page, where a soft tint would be lost. */
+:root:has(.admin-ui) [data-page-title] [data-slot="badge"][data-slot] {
+  background-color: var(--card);
+}
+:root:has(.admin-ui) [data-hue="unpaid"][data-hue] { --hue: var(--hue-unpaid); --hue-soft: var(--hue-unpaid-soft); --hue-ink: var(--hue-unpaid-ink); }
+:root:has(.admin-ui) [data-hue="confirm"][data-hue] { --hue: var(--hue-confirm); --hue-soft: var(--hue-confirm-soft); --hue-ink: var(--hue-confirm-ink); }
+:root:has(.admin-ui) [data-hue="hold"][data-hue] { --hue: var(--hue-hold); --hue-soft: var(--hue-hold-soft); --hue-ink: var(--hue-hold-ink); }
+:root:has(.admin-ui) [data-hue="new"][data-hue] { --hue: var(--hue-new); --hue-soft: var(--hue-new-soft); --hue-ink: var(--hue-new-ink); }
+:root:has(.admin-ui) [data-hue="process"][data-hue] { --hue: var(--hue-process); --hue-soft: var(--hue-process-soft); --hue-ink: var(--hue-process-ink); }
+:root:has(.admin-ui) [data-hue="ship"][data-hue] { --hue: var(--hue-ship); --hue-soft: var(--hue-ship-soft); --hue-ink: var(--hue-ship-ink); }
+:root:has(.admin-ui) [data-hue="done"][data-hue] { --hue: var(--hue-done); --hue-soft: var(--hue-done-soft); --hue-ink: var(--hue-done-ink); }
+:root:has(.admin-ui) [data-hue="stop"][data-hue] { --hue: var(--hue-stop); --hue-soft: var(--hue-stop-soft); --hue-ink: var(--hue-stop-ink); }
+:root:has(.admin-ui) [data-hue="return"][data-hue] { --hue: var(--hue-return); --hue-soft: var(--hue-return-soft); --hue-ink: var(--hue-return-ink); }
+/* D-92: one level of panels. `data-panel` (ConsoleSection, Panel) is the white surface; a list, figure strip, note or empty state that stands on
+   the page by itself becomes its own panel; inside a panel nothing gets a second surface. */
+.admin-ui main :is([data-slot="table-container"], [data-kpis], [data-empty], .bg-canvas):not([data-panel] *, .storefront-tokens *) {
+  background-color: var(--card);
+  border-radius: calc(var(--radius) * 1.4);
+}
+.admin-ui main [data-slot="table-container"]:not([data-panel] *) {
+  margin-inline: 0;
+  width: 100%;
+  padding: 0.25rem;
+}
+.admin-ui main [data-kpis]:not([data-panel] *) {
+  padding: 1rem;
+}
+/* The text of a list, a figure and a panel starts at the same edge. */
+@media (width >= 40rem) {
+  .admin-ui main [data-slot="table-container"]:not([data-panel] *) {
+    padding: 0.25rem 0.75rem;
+  }
+  .admin-ui main [data-kpis]:not([data-panel] *) {
+    padding: 1rem 1.5rem;
+  }
+}
+.admin-ui [data-panel] [data-panel] {
+  padding: 0;
+  background-color: transparent;
+}
+/* The shop awning under the top bar of a home page: "buka toko". Scalloped blue and white cloth, decoration only. */
+main:has(.awning) {
+  position: relative;
+  padding-top: 2.875rem;
+}
+.awning {
+  height: 1.625rem;
+  background: repeating-linear-gradient(90deg, var(--shell) 0 2rem, #fff 2rem 4rem);
+  mask:
+    linear-gradient(#000 0 0) top / 100% 0.625rem no-repeat,
+    radial-gradient(circle 1rem at 1rem 0.625rem, #000 97%, transparent) 0 0 / 2rem 100% repeat-x;
+}
+/* Phones: fields and buttons in the admin work area are 44 px tall. `group/button` also covers links styled as buttons; the inline xs
+   size and the storefront previews keep their own size. */
+@media (width < 40rem) {
+  .admin-ui main :is([data-slot="input"], [data-slot="native-select"], .group\/button:not(.h-6, .size-6)):not(.storefront-tokens *),
+  :root:has(.admin-ui) :is([data-slot="sheet-content"], [data-slot="alert-dialog-content"]) :is([data-slot="input"], [data-slot="native-select"], .group\/button:not(.h-6, .size-6)) {
+    min-height: 2.75rem;
+  }
+}
+/* A field that gets the focus stops above the save bar, not under it. */
+.admin-ui form:has(> [data-save-bar]) :is(input, select, textarea, button, a) {
+  scroll-margin-bottom: 6rem;
+}
+/* The day (or month) over its rows, `<th data-day-head>`: it stays under the pinned table head while its rows pass. */
+@media (width >= 64rem) {
+  .admin-ui [data-day-head] {
+    position: sticky;
+    top: 6.5rem;
+    z-index: 5;
+    background-color: var(--card);
+  }
+}
+/* Tables with `cards` (components/ui/table.tsx): on phones one row is one block, a line per cell, instead of a sideways scroll. The label column
+   is reserved with padding, so a cell keeps any mix of text, badges, links and forms. */
+@media (width < 40rem) {
+  [data-slot="table-container"]:has(> .table-cards) {
+    overflow: visible;
+  }
+  .table-cards,
+  .table-cards tbody {
+    display: block;
+  }
+  .table-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .table-cards tbody tr {
+    display: block;
+    padding-block: 0.75rem;
+  }
+  .table-cards tbody td {
+    position: relative;
+    display: block;
+    max-width: none;
+    min-height: 2rem;
+    padding: 0.375rem 0.75rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .table-cards tbody td:empty {
+    display: none;
+  }
+  .table-cards tbody td[data-label] {
+    display: flow-root; /* a label of two lines makes its own row taller instead of running into the next one */
+    padding-left: 7.75rem;
+  }
+  .table-cards tbody td[data-label]::before {
+    content: attr(data-label);
+    content: attr(data-label) / ""; /* the header row already names the cell for assistive technology */
+    float: left;
+    width: 6.75rem;
+    margin-left: -7rem;
+    text-align: left;
+    color: var(--muted-foreground);
+  }
+}
+/* The phone row with named places (`TableCell place`). The name gives up only the width of the menu, and the 44 px menu button reaches into the row's own padding,
+   so two lines and a fact stay under 112 px and a 44 px step under 160 px. */
+@media (width < 40rem) {
+  .table-cards tbody tr:has(> [data-place]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    row-gap: 0.125rem;
+    padding: 0.5rem 0.75rem 0.625rem;
+  }
+  .table-cards tbody tr:has(> [data-place]) > td {
+    display: none;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+  }
+  .table-cards tbody tr:has(> [data-place]) > td[data-place]:not(:empty) {
+    display: block;
+    align-self: center;
+  }
+  .table-cards tbody td[data-place][data-place]::before {
+    content: none;
+  }
+  .table-cards tbody td:is([data-place="tick"], [data-place="photo"]) {
+    grid-area: 1 / 1;
+    margin-right: 0.75rem;
+  }
+  .table-cards tbody td[data-place="photo"] {
+    grid-row: 1 / span 2;
+  }
+  .table-cards tbody td[data-place="name"] {
+    grid-area: 1 / 2 / auto / span 2;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .table-cards tbody td[data-place="name"].whitespace-normal > :not(a) {
+    white-space: normal; /* the line under a name that asks to wrap */
+  }
+  .table-cards tbody td[data-place="name"]:has(details) {
+    white-space: normal; /* what unfolds is text to read, not a name to cut */
+  }
+  .table-cards tbody td[data-place="name"] a {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .table-cards tbody td[data-place="menu"] {
+    grid-area: 1 / 4;
+    margin: -0.25rem -0.5rem 0 0.25rem;
+  }
+  .table-cards tbody td[data-place="state"] {
+    grid-area: 2 / 2;
+    min-width: 0;
+  }
+  .table-cards tbody td[data-place="amount"] {
+    grid-area: 2 / 3 / auto / span 2;
+    padding-left: 0.75rem;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .table-cards tbody td:is([data-place="fact"], [data-place="step"]) {
+    grid-area: 3 / 2 / auto / -1;
+    min-width: 0;
+  }
+  .table-cards tbody td[data-place="fact"] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .table-cards tbody td[data-place="step"] {
+    grid-column: 1 / -1;
+    margin-top: 0.25rem;
+  }
+  .table-cards tbody td[data-place="step"] .group\/button {
+    width: 100%;
+  }
 }
 /* Disabled fields stay legible on the light admin surface (the shared primitive uses a tint of the control boundary). */
 .admin-ui :is(input, textarea, select):disabled {
@@ -242,7 +572,7 @@
   --tw-ring-color: transparent;
 }
 .admin-ui [data-shell-bar] :focus-visible {
-  outline-color: currentColor;
+  outline-color: var(--shell-foreground);
 }
 /* D-65: the same 2 px focus outline on the buyer surfaces (the storefront shell and the platform buyer frame); radios and
    checkboxes take the ink action colour instead of the browser's blue. Landing pages keep their own accent focus (lp.css). */
@@ -251,9 +581,141 @@
   outline-offset: 2px;
   --tw-ring-color: transparent;
 }
+/* D-89: the checkout has its own blue, the same for every store: here colour has one job, showing the live choice. */
+.checkout-ui {
+  --primary: #2563eb; /* label 5.2:1 */
+  --primary-hover: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --accent: #eff6ff; /* the chosen row; --primary on it 4.7:1 */
+  --accent-foreground: #0a0a0a;
+  --muted-foreground: #5f6368; /* 6.0:1 on surface, 5.5:1 on --muted */
+  --ring: #1d4ed8;
+}
+.checkout-ui .hover\:bg-primary\/80:hover {
+  background-color: var(--primary-hover);
+}
 .buyer-ui :is(input[type="radio"], input[type="checkbox"]) {
   accent-color: var(--primary);
 }
+/* Buyer checkout, confirmation and order-status pages on phones: every button, copy button and field is 44 px tall. */
+@media (width < 40rem) {
+  :is([data-buyer-order], [data-buyer-checkout]) :is([data-slot="input"], [data-slot="native-select"], .group\/button) {
+    min-height: 2.75rem;
+  }
+  [data-buyer-order] .group\/button.h-6 {
+    padding-inline: 0.75rem;
+  }
+}
+
+/* D-88: the result of a save (`?saved=1`) as a toast over the page. Rendered by the server, so it needs no script; it fades by opacity alone, stays in
+   the document as the page's `role="status"`, and never takes a click. */
+.admin-ui [data-notice="toast"] {
+  position: fixed;
+  inset-inline: 1rem;
+  bottom: 1.5rem;
+  z-index: 40;
+  width: fit-content;
+  max-width: min(32rem, calc(100vw - 2rem));
+  margin-inline: auto;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--foreground);
+  color: var(--background);
+  font-weight: 500;
+  box-shadow: 0 10px 30px rgb(35 36 40 / 25%);
+  pointer-events: none;
+  animation: toast-saved 7s ease-out both;
+}
+.admin-ui [data-notice="toast"] svg {
+  color: var(--status-success);
+}
+@media print {
+  .admin-ui [data-notice="toast"] {
+    display: none;
+  }
+}
+@keyframes toast-saved {
+  0% { opacity: 0; translate: 0 0.75rem; }
+  3%, 90% { opacity: 1; translate: 0 0; }
+  100% { opacity: 0; translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes toast-saved {
+    0%, 90% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+}
+
+/* Moving icons (components/motion-icon.tsx): the row, tile or button with `micon-host` plays one short movement of its icon while it is pointed at or
+   focused. Every movement ends at rest. A Lucide icon in a `micon-spot` gets a plain nudge. */
+[data-micon] {
+  overflow: visible;
+}
+[data-micon] :not([transform]) {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+[data-micon] .micon-draw {
+  stroke-dasharray: 100;
+}
+[data-micon] .micon-door {
+  transform-origin: 0 50%;
+}
+[data-micon] :is(.micon-handle, .micon-bar, .micon-nod) {
+  transform-origin: 50% 100%;
+}
+[data-micon] .micon-stub {
+  transform-origin: 0 100%;
+}
+[data-micon] .micon-awning {
+  transform-origin: 50% 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .micon-host:is(:hover, :focus-visible, :has(:focus-visible)) {
+    .micon-door { animation: micon-door 360ms ease-out; }
+    .micon-handle { animation: micon-hop 340ms ease-out; }
+    .micon-lid { animation: micon-lid 360ms ease-out; }
+    .micon-second { animation: micon-enter 340ms ease-out; }
+    .micon-stub { animation: micon-tear 340ms ease-out; }
+    .micon-coin { animation: micon-drop 380ms ease-out; }
+    .micon-bar { animation: micon-grow 280ms ease-out backwards; }
+    .micon-horn { animation: micon-shake 380ms ease-out; }
+    .micon-wave { animation: micon-enter 300ms ease-out backwards; }
+    .micon-dot { animation: micon-pop 260ms ease-out; }
+    .micon-draw { animation: micon-draw 300ms ease-out backwards; }
+    .micon-pins { animation: micon-push 340ms ease-out; }
+    .micon-nod { animation: micon-tilt 360ms ease-out; }
+    .micon-gear { animation: micon-gear 400ms ease-out; }
+    .micon-near { animation: micon-near 340ms ease-out; }
+    .micon-far { animation: micon-far 340ms ease-out; }
+    .micon-slide { animation: micon-slide 380ms ease-out; }
+    .micon-awning { animation: micon-sway 400ms ease-out; }
+    .micon-turn { animation: micon-turn 320ms ease-out; }
+    .micon-half { animation: micon-half 420ms ease-out; }
+    .micon-spot > .lucide { animation: micon-hop 340ms ease-out; }
+    .micon-2 { animation-delay: 80ms; }
+    .micon-3 { animation-delay: 160ms; }
+  }
+}
+@keyframes micon-door { 45% { transform: scaleX(0.58) skewY(-9deg); } }
+@keyframes micon-hop { 38% { transform: translateY(-2px); } 70% { transform: translateY(0.5px); } }
+@keyframes micon-lid { 45% { transform: translateY(-2.6px); } }
+@keyframes micon-tilt { 45% { transform: rotate(10deg); } }
+@keyframes micon-enter { 0% { transform: translateX(-2px); opacity: 0; } }
+@keyframes micon-tear { 45% { transform: translate(1.4px, 0.5px) rotate(10deg); } }
+@keyframes micon-drop { 0% { transform: translateY(-2.2px); opacity: 0.25; } 52% { transform: translateY(2.4px); opacity: 1; } }
+@keyframes micon-grow { 0% { transform: scaleY(0.25); } 65% { transform: scaleY(1.05); } }
+@keyframes micon-pop { 45% { transform: scale(1.55); } }
+@keyframes micon-draw { 0% { stroke-dashoffset: 100; } 100% { stroke-dashoffset: 0; } }
+@keyframes micon-push { 45% { transform: translateY(2.4px); } }
+@keyframes micon-gear { 100% { transform: rotate(60deg); } }
+@keyframes micon-near { 45% { transform: translateX(1.3px); } }
+@keyframes micon-far { 45% { transform: translateX(-1.3px); } }
+@keyframes micon-slide { 50% { transform: translateX(2px); } }
+@keyframes micon-sway { 32% { transform: rotate(4.5deg); } 68% { transform: rotate(-3deg); } }
+@keyframes micon-turn { 100% { transform: rotate(90deg); } }
+@keyframes micon-shake { 25% { transform: rotate(-7deg); } 55% { transform: rotate(6deg); } 80% { transform: rotate(-2.5deg); } }
+@keyframes micon-half { 100% { transform: rotate(180deg); } }
 
 /* Shell navigation (UI-7, D-55): one element, a sidebar from 64rem, a popover drawer below it. Unlayered on purpose: it
    must beat the browser's [popover] defaults. Without Popover API support it stays a plain block in the page flow. */
@@ -266,31 +728,52 @@
 @media (width >= 64rem) {
   .admin-drawer {
     position: static;
-    display: block;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     inset: auto;
     margin: 0;
     width: auto;
     height: auto;
+    min-height: 0;
     overflow: visible;
   }
 }
 @media (width < 64rem) {
   .admin-drawer:popover-open {
     position: fixed;
+    display: flex;
+    flex-direction: column;
     inset: 0 auto 0 0;
     margin: 0;
     width: min(18rem, 88vw);
     height: 100dvh;
     max-height: none;
-    overflow-y: auto;
-    border-right: 1px solid var(--border);
-    background: var(--canvas);
+    overflow: hidden;
+    background: var(--card);
     color: var(--foreground);
-    padding: 0.75rem;
     box-shadow: 0 12px 32px rgb(20 35 33 / 0.25);
   }
   .admin-drawer::backdrop {
     background: rgb(20 35 33 / 0.45);
+  }
+}
+/* The menu scrolls and its foot stays; on a very low screen (zoom, a phone on its side) everything scrolls together. */
+[data-nav-scroll] {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+@media (height < 30rem) {
+  .admin-drawer,
+  .admin-drawer:popover-open {
+    overflow-y: auto;
+  }
+  [data-nav-scroll] {
+    flex: none;
+    overflow: visible;
   }
 }
 
@@ -328,7 +811,9 @@
   [data-theme="responsive"] .sf-search-top {
     display: block;
   }
-  [data-theme="responsive"] .sf-search-inline {
+  [data-theme="responsive"] .sf-search-inline,
+  /* The header's search icon stands in for the header search wherever that is hidden. */
+  [data-theme="responsive"] .sf-search-link {
     display: none;
   }
 }
@@ -342,6 +827,508 @@
 @media (min-width: 30rem) {
   [data-theme="mobile"] .sf-shell {
     box-shadow: 0 0 0 1px var(--border);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Storefront template `butik`: centred brand + menu underneath, promo banner or
+   large store name, portrait 4:5 cards (2 cols phone, 3 cols wide, more space,
+   regular title and smaller price), text collection links, and stacked large
+   product photos beside a sticky buy column from the two-column width on.
+   Etalase, the default, has its own block after this one.
+   --------------------------------------------------------------------------- */
+[data-template="butik"] .sf-header-bar {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: center;
+  column-gap: 0.5rem;
+  padding-block: 0.625rem;
+}
+[data-template="butik"] .sf-brand {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  max-width: 100%;
+  font-size: 1.25rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+[data-template="butik"] .sf-brand img {
+  object-position: center;
+}
+[data-template="butik"] .sf-header-search {
+  display: none;
+  grid-column: 1;
+  grid-row: 1;
+  justify-content: flex-start;
+  min-width: 0;
+}
+@media (min-width: 48rem) {
+  [data-theme="responsive"][data-template="butik"] .sf-header-bar {
+    padding-block: 0.875rem;
+    column-gap: 1rem;
+  }
+  [data-theme="responsive"][data-template="butik"] .sf-header-search {
+    display: flex;
+  }
+  [data-theme="responsive"][data-template="butik"] .sf-search-top {
+    max-width: 14rem;
+  }
+}
+[data-template="butik"] .sf-search-link {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+}
+[data-template="butik"] .sf-cart-link {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+[data-template="butik"] .sf-nav {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+[data-template="butik"] .sf-nav-strip {
+  margin-top: 0;
+  padding-block: 0.25rem;
+}
+[data-template="butik"] .sf-nav-list {
+  width: max-content;
+  margin-inline: auto;
+  gap: 0.25rem;
+}
+[data-template="butik"] .sf-home {
+  gap: 2.5rem;
+}
+[data-template="butik"] .sf-hero {
+  justify-items: center;
+  text-align: center;
+  gap: 0.75rem;
+  padding-block: 1.5rem 0.5rem;
+}
+[data-template="butik"] .sf-hero-title {
+  font-size: 2rem;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+[data-template="butik"] .sf-hero-desc {
+  max-width: 36rem;
+}
+[data-template="butik"] .sf-collections {
+  justify-items: center;
+  gap: 0.75rem;
+}
+[data-template="butik"] .sf-collections-heading {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+[data-template="butik"] .sf-collections-list {
+  margin-inline: 0;
+  padding: 0;
+  overflow: visible;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 1.5rem;
+  row-gap: 0.25rem;
+}
+[data-template="butik"] .sf-collections-item {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+[data-template="butik"] .sf-collection-link {
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  padding: 0.25rem 0;
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+[data-template="butik"] .sf-collection-link:hover {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+  text-decoration-color: var(--primary);
+}
+[data-template="butik"] .sf-section-heading {
+  font-weight: 500;
+}
+[data-template="butik"] .sf-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1rem;
+  row-gap: 2rem;
+}
+[data-template="butik"] .sf-card-media {
+  border-color: transparent;
+  border-radius: 0.25rem;
+}
+[data-template="butik"] .sf-card-img {
+  aspect-ratio: 4 / 5;
+}
+[data-template="butik"] .sf-card-title {
+  margin-top: 0.75rem;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+[data-template="butik"] .sf-card-price {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+[data-template="butik"] .sf-pdp-img {
+  aspect-ratio: 4 / 5;
+}
+[data-template="butik"] .sf-pdp-title {
+  font-weight: 400;
+}
+@container (min-width: 42rem) {
+  [data-template="butik"] .sf-home {
+    gap: 3.5rem;
+  }
+  [data-template="butik"] .sf-hero {
+    padding-block: 3rem 1rem;
+    gap: 1rem;
+  }
+  [data-template="butik"] .sf-hero-title {
+    font-size: 3rem;
+  }
+  [data-template="butik"] .sf-collections-list {
+    column-gap: 2.25rem;
+    row-gap: 0.5rem;
+  }
+  [data-template="butik"] .sf-collection-link {
+    font-size: 1.5rem;
+  }
+  [data-template="butik"] .sf-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 2rem;
+    row-gap: 3rem;
+  }
+  [data-template="butik"] .sf-card-title {
+    font-size: 1rem;
+  }
+  [data-template="butik"] .sf-card-price {
+    font-size: 0.875rem;
+  }
+  [data-template="butik"] .sf-pdp-gallery {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    overflow: visible;
+  }
+  [data-template="butik"] .sf-pdp-img {
+    border-radius: 0.25rem;
+  }
+}
+@container (min-width: 48rem) {
+  [data-template="butik"] .sf-brand {
+    font-size: 1.5rem;
+  }
+  [data-template="butik"] .sf-pdp {
+    align-items: start;
+    column-gap: 3.5rem;
+  }
+  [data-template="butik"] .sf-pdp-gallery {
+    gap: 1.25rem;
+  }
+  [data-template="butik"] .sf-pdp-buy {
+    position: sticky;
+    top: 8rem;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Storefront template `etalase` (the default): product photos on a plain white page, sections separated by air. Only the flash sale has a ground of
+   its own (`.sf-band`). Wide rules follow the container, because the `mobile` layout is a 480 px column on any screen.
+   --------------------------------------------------------------------------- */
+/* The header and `--sf-head` answer to the shell's own width, not the screen's: a scroll bar, the seller's preview and the phone-column layout then
+   never put them at odds. */
+[data-template="etalase"] .sf-shell {
+  container: sf-head / inline-size;
+  --sf-head: 3.75rem; /* the sticky header's height on one line: what sticks under it starts here */
+  --sale: var(--destructive); /* prices of a sale and the ground under it */
+}
+/* The accent is itself a red, so it is the sale colour too: two reds never stand beside each other. */
+[data-template="etalase"][data-store-accent="rose"] .sf-shell {
+  --sale: var(--primary);
+}
+[data-theme="mobile"][data-template="etalase"] .sf-shell {
+  overflow-x: clip; /* the band ends with the phone column */
+}
+/* A soft ground from edge to edge of the page, behind content that stays in the column. */
+.sf-band {
+  --band: color-mix(in srgb, var(--sale) 3%, var(--background));
+  background: var(--band);
+  box-shadow: 0 0 0 100vmax var(--band);
+  clip-path: inset(0 -100vmax);
+}
+[data-template="etalase"] .sf-shell > footer {
+  margin-top: 1rem;
+}
+[data-template="etalase"] [aria-label="Jalur halaman"] {
+  margin-top: -0.75rem;
+}
+[data-template="etalase"] [aria-label="Jalur halaman"] svg {
+  margin-left: -0.375rem; /* the arrow, not its box, stands on the margin */
+}
+[data-template="etalase"] .sf-note {
+  border: 0;
+  background: none;
+}
+[data-template="etalase"] .sf-empty {
+  justify-items: start;
+  padding: 0;
+  text-align: left;
+}
+[data-template="etalase"] [role="search"] :is(input, button) {
+  border-radius: var(--radius-lg);
+}
+/* A 40 px logo then stays inside the 44 px row, which `--sf-head` counts on. */
+[data-template="etalase"] .sf-brand {
+  flex: 1 1 0;
+  overflow: visible; /* the name cuts itself; the link must not cut the logo's corners */
+  padding-block: 0;
+  font-size: 1rem;
+}
+/* A square mark, the one with the name beside it. */
+[data-template="etalase"] .sf-brand img:not(:only-child) {
+  border-radius: var(--radius-md);
+}
+[data-template="etalase"] .sf-header-search,
+.sf-menu-button,
+.sf-nav-title {
+  display: none;
+}
+[data-template="etalase"] .sf-search-link {
+  display: inline-flex;
+}
+[data-template="etalase"] .sf-search-top {
+  display: flex;
+  max-width: none;
+}
+[data-template="etalase"] .sf-search-top input {
+  height: 2.5rem;
+  border-color: transparent;
+  background: var(--muted);
+}
+[data-template="etalase"] .sf-cart-link {
+  margin-inline: -0.5rem -0.75rem; /* the glyph, not its 44 px target, stands on the margin */
+  border: 0;
+  padding: 0;
+}
+[data-template="etalase"] .sf-cart-link > svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+[data-template="etalase"] .sf-cart-count {
+  top: 0.3125rem;
+  right: 0.375rem;
+  height: 1rem;
+  min-width: 1rem;
+  font-size: 0.6875rem;
+  line-height: 1;
+  box-shadow: 0 0 0 1px var(--background);
+}
+[data-template="etalase"] .sf-cart-link:has(.sf-cart-count) {
+  margin-right: -0.375rem; /* now the count stands on the margin */
+}
+[data-template="etalase"] .sf-cart-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* The menu is a `popover` only for the narrow drawer: everywhere else it stands in the header like any <nav>. */
+.sf-nav {
+  position: relative;
+  display: block;
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+[data-template="etalase"] .sf-nav [aria-current],
+[data-template="etalase"] .sf-nav-list > li:has([aria-current]) summary {
+  color: var(--foreground);
+  font-weight: 600;
+}
+@container sf-head (width < 48rem) {
+  [data-template="etalase"] .sf-menu-button {
+    display: inline-flex;
+    margin-inline: -0.75rem -0.25rem;
+  }
+  /* A browser without popovers drops this rule and shows the menu as a line under the name. */
+  [data-template="etalase"] .sf-nav:not(:popover-open) {
+    display: none;
+  }
+  [data-template="etalase"] .sf-nav:popover-open {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(20rem, 86vw);
+    height: 100dvh;
+    max-height: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.5rem 0.5rem 1.5rem;
+    background: var(--background);
+    color: var(--foreground);
+    box-shadow: 0 0 2rem rgb(0 0 0 / 0.2);
+  }
+  [data-template="etalase"][data-theme="mobile"] .sf-nav:popover-open {
+    left: max(0px, calc(50vw - 240px));
+  }
+  .sf-nav:popover-open .sf-nav-title {
+    display: flex;
+    margin-bottom: 0.25rem;
+  }
+  .sf-nav:popover-open .sf-nav-strip {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .sf-nav:popover-open .sf-nav-list {
+    flex-direction: column;
+    font-size: 1rem;
+  }
+  .sf-nav:popover-open .sf-nav-item {
+    display: flex;
+    min-height: 2.75rem;
+    justify-content: flex-start;
+    border-radius: var(--radius-md);
+    color: var(--foreground);
+  }
+  .sf-nav:popover-open summary > svg {
+    margin-left: auto;
+  }
+  .sf-nav:popover-open .sf-sub {
+    position: static;
+    max-height: none;
+    border: 0;
+    box-shadow: none;
+  }
+  .sf-nav:popover-open .sf-sub > ul {
+    padding: 0 0 0.25rem 0.75rem;
+  }
+  .sf-nav:popover-open [aria-current] {
+    background: color-mix(in srgb, var(--primary) 10%, var(--background));
+  }
+}
+.sf-nav::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sf-nav:popover-open {
+    animation: sf-drawer 180ms ease-out;
+  }
+}
+@keyframes sf-drawer {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@container sf-head (width >= 48rem) {
+  [data-template="etalase"] .sf-shell:has(.sf-nav) > * {
+    --sf-head: 6.25rem;
+  }
+  [data-template="etalase"] .sf-header-bar {
+    gap: 1rem;
+  }
+  [data-template="etalase"] .sf-header-search {
+    display: flex;
+    flex: 0 1 20rem;
+    margin-left: auto;
+  }
+  [data-template="etalase"] :is(.sf-search-link, .sf-search-page) {
+    display: none;
+  }
+  [data-template="etalase"] .sf-brand {
+    flex: 0 0 auto;
+    max-width: 24rem;
+    font-size: 1.25rem;
+  }
+  [data-template="etalase"] .sf-nav-list {
+    margin-left: -0.625rem; /* the first word stands on the margin */
+  }
+  /* The current page is underlined in the store's accent, across the word. */
+  [data-template="etalase"] .sf-nav-item {
+    border-radius: var(--radius-md);
+    padding-inline: 0.625rem;
+  }
+  [data-template="etalase"] .sf-nav-item[aria-current],
+  [data-template="etalase"] .sf-nav-list > li:has([aria-current]) summary {
+    background: linear-gradient(var(--primary), var(--primary)) 50% 100% / calc(100% - 1.25rem) 2px no-repeat;
+  }
+}
+/* One line: the bar gives up its box, so the menu can stand between the name and the search. */
+@container sf-head (width >= 67rem) {
+  [data-template="etalase"] .sf-shell:has([data-menu="inline"]) > * {
+    --sf-head: 3.75rem;
+  }
+  [data-template="etalase"] [data-menu="inline"] > .sf-header-in {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    max-width: 72rem;
+    margin-inline: auto;
+    padding: 0.5rem 1.5rem;
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-header-bar {
+    display: contents;
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-brand {
+    max-width: 14rem;
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-nav {
+    position: static;
+    order: 1;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: 1rem;
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-header-search {
+    order: 2;
+    flex: 0 1 14rem;
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-cart-link {
+    order: 3;
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-nav-strip {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-nav-list {
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-nav-list > li {
+    position: relative;
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-sub {
+    inset: calc(100% + 0.5rem) auto auto 0;
+    width: 15rem;
+    border: 0;
+    border-radius: var(--radius-lg);
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.16);
+  }
+  [data-template="etalase"] [data-menu="inline"] .sf-sub > ul {
+    padding: 0.375rem;
   }
 }
 
@@ -369,6 +1356,8 @@
 .prose-lite h2 { font-size: 1.375rem; }
 .prose-lite h3 { font-size: 1.125rem; }
 .prose-lite h4 { font-size: 1rem; }
+[data-template="etalase"] .prose-lite h2 { font-size: 1.25rem; }
+[data-template="etalase"] .prose-lite h3 { font-size: 1rem; }
 .prose-lite ul,
 .prose-lite ol {
   padding-inline-start: 1.5em;
@@ -376,3 +1365,89 @@
 .prose-lite ul { list-style: disc; }
 .prose-lite ol { list-style: decimal; }
 .prose-lite li + li { margin-top: 0.35em; }
+
+/* Shared parts of the admin surfaces (F-08 to F-15). */
+/* The mascot stands on a whole empty page or in an empty main list, never inside a titled part (EmptyState). */
+.admin-ui :is([data-panel], [data-slot="sheet-content"]) [data-empty] img {
+  display: none;
+}
+/* "Lihat angka" (ShowNumbers) shows the table under the chart of its section; a screen reader always has it. */
+[data-chart-table] th a {
+  display: none;
+}
+[data-panel]:has([data-chart-numbers][open]) [data-chart-table] {
+  position: static;
+  width: auto;
+  height: auto;
+  max-height: 24rem;
+  margin: 0;
+  overflow: auto;
+  clip-path: none;
+  white-space: normal;
+}
+[data-panel]:has([data-chart-numbers][open]) [data-chart-table] th a {
+  display: revert;
+}
+[data-panel]:has([data-chart-numbers][open]) [data-chart-table] th span:has(+ a) {
+  display: none;
+}
+/* The menu fades where it goes on below the edge; its last row clears the fade. */
+[data-nav-scroll] {
+  scroll-padding-block: 1.5rem;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
+}
+/* A page that answers at once shows no ring. */
+[data-link-pending] {
+  animation: link-pending 1ms linear 120ms both;
+}
+@keyframes link-pending {
+  from { opacity: 0; }
+}
+/* A result with "Urungkan" (Notice): the place and look of the toast, but it stays and its button takes the click. */
+.admin-ui [data-notice="undo"] {
+  position: fixed;
+  inset-inline: 1rem;
+  bottom: 1.5rem;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  width: fit-content;
+  max-width: min(32rem, calc(100vw - 2rem));
+  margin-inline: auto;
+  padding: 0.5rem 0.75rem 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--foreground);
+  color: var(--background);
+  font-weight: 500;
+  box-shadow: 0 10px 30px rgb(35 36 40 / 25%);
+}
+.admin-ui [data-notice="undo"] p {
+  padding: 0.25rem 0;
+  background: transparent;
+  color: inherit;
+}
+.admin-ui [data-notice="undo"] svg {
+  color: var(--status-success);
+}
+.admin-ui [data-notice="undo"] button {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.admin-ui [data-notice="undo"] button:hover {
+  background: rgb(255 255 255 / 14%);
+}
+.admin-ui [data-notice="undo"] :focus-visible {
+  outline-color: var(--background);
+}
+@media print {
+  .admin-ui [data-notice="undo"] {
+    display: none;
+  }
+}
+/* Hidden text at the end of a cut-off line stands where the line would have ended and widens the page; it starts at the line's beginning instead. */
+.truncate .sr-only {
+  left: 0;
+}

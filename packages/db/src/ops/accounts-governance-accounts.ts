@@ -3,7 +3,7 @@
 // Masking happens here, in the data layer, before any DTO is built: HTML, RSC, JSON and exports all carry the masked values.
 // A staff identity (platform_operator row) never appears and is never a target (IAM-15, PRIV-9 (j)). The raw query is never
 // stored or logged: the audit row carries a keyed fingerprint only, and the rate limit counts attempts without query text.
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { accountStatusEvent, supportAction, supportCase } from "./schema-governance.ts";
@@ -92,7 +92,11 @@ export const sellerProjection: AccountProjection = {
     const [members, sessions, openCases, history, actions, affiliateRows] = await Promise.all([
       tx.select({ storeId: store.id, storeName: store.name, storeSlug: store.slug, storeStatus: store.status, role: membership.role }).from(membership).innerJoin(store, eq(store.id, membership.storeId)).where(eq(membership.userId, id)).orderBy(store.id),
       tx.select({ active: sql<number>`count(*) filter (where ${session.expiresAt} > now())::int`, newest: sql<Date | string | null>`max(${session.createdAt}) filter (where ${session.expiresAt} > now())` }).from(session).where(eq(session.userId, id)),
-      tx.select({ id: supportCase.id, caseNumber: supportCase.caseNumber, title: supportCase.title, status: supportCase.status }).from(supportCase).where(and(eq(supportCase.subjectKind, "user"), eq(supportCase.subjectId, id), sql`${supportCase.status} in ('open', 'in_progress', 'waiting')`)).orderBy(desc(supportCase.id)).limit(10),
+      tx.select({ id: supportCase.id, caseNumber: supportCase.caseNumber, title: supportCase.title, status: supportCase.status }).from(supportCase).where(and(
+        // The cases that cover this account (`requireOpenCase`): about the account itself, or about a store it is a member of.
+        or(and(eq(supportCase.subjectKind, "user"), eq(supportCase.subjectId, id)), and(eq(supportCase.subjectKind, "store"), sql`${supportCase.subjectId} in (select ${membership.storeId}::text from ${membership} where ${membership.userId} = ${id})`)),
+        sql`${supportCase.status} in ('open', 'in_progress', 'waiting')`,
+      )).orderBy(desc(supportCase.id)).limit(10),
       tx.select({ id: accountStatusEvent.id, fromStatus: accountStatusEvent.fromStatus, toStatus: accountStatusEvent.toStatus, reasonCode: accountStatusEvent.reasonCode, createdAt: accountStatusEvent.createdAt }).from(accountStatusEvent).where(and(eq(accountStatusEvent.subjectKind, "user"), eq(accountStatusEvent.subjectId, id))).orderBy(desc(accountStatusEvent.id)).limit(20),
       tx.select({ id: supportAction.id, actionKind: supportAction.actionKind, status: supportAction.status, resultCode: supportAction.resultCode, approvalRequestId: supportAction.approvalRequestId, createdAt: supportAction.createdAt }).from(supportAction).where(and(eq(supportAction.subjectKind, "user"), eq(supportAction.subjectId, id))).orderBy(desc(supportAction.id)).limit(20),
       tx.select({ id: affiliate.id }).from(affiliate).where(eq(affiliate.userId, id)).limit(1),

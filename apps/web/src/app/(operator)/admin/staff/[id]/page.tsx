@@ -1,21 +1,31 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
+import { ApprovalStep } from "@/components/approval-step";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { Code, ConsoleSection, SettingRow } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { SubmitButton } from "@/components/submit-button";
+import { Capped } from "@/components/pager";
+import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
+import { SubmitButton } from "@/components/submit-button";
+import { TickedCount } from "@/components/ticked";
+import { Timeline } from "@/components/timeline";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
+import { APPROVAL_ACTION_LABEL, APPROVAL_STATUS, byArea, capabilityLabel, GRANT_SOURCE_LABEL } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
 import { tanggal } from "@/lib/format";
 import { REASON_CODES, savedText } from "@/lib/governance";
-import { CAPABILITY_CATALOGUE, hasPlatformCap, SENSITIVE_CAPABILITIES, staffDetail } from "@bukalaris/db";
+import { CAPABILITY_CATALOGUE, hasPlatformCap, staffDetail, staffGrantRequests } from "@bukalaris/db";
+import { PlusIcon } from "lucide-react";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
-import { deactivateAction, executeMfaResetAction, grantAction, reactivateAction, requestMfaResetAction, requestSensitiveGrantAction, revokeAction, revokeSessionsAction } from "../actions";
+import { deactivateAction, executeMfaResetAction, giveAction, reactivateAction, requestMfaResetAction, revokeAction, revokeSessionsAction, runGrantAction } from "../actions";
+import { GrantRow, isSensitive } from "../grant-row";
 
 export const metadata = { title: "Detail staf" };
 
@@ -29,91 +39,140 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
   if (!d) notFound();
   const manage = await hasPlatformCap(g.op, "staff.manage");
   const own = d.userId === g.userId;
-  const grantable = CAPABILITY_CATALOGUE.filter((c) => c.phase !== "P2");
+  const change = manage && !own;
+  const active = d.status === "active";
+  const requests = manage ? await staffGrantRequests(g.op, d.userId) : [];
+  const held = new Set(d.grants.map((gr) => gr.capability));
+  const grantable = CAPABILITY_CATALOGUE.filter((c) => c.phase !== "P2" && !held.has(c.name)).map((c) => ({ capability: c.name }));
+  // A refused or expired request is over: a new one can be asked for.
+  const resets = d.pendingMfaResets.filter((r) => r.approvalStatus === "pending" || r.approvalStatus === "approved");
+
   return (
     <section className="grid gap-6">
-      <PageHeader back={{ href: "/admin/staff", label: "Semua staf" }} title={<span className="break-all">{d.email}</span>} badge={<StatusBadge label={d.status === "active" ? "Aktif" : "Dinonaktifkan"} tone={d.status === "active" ? "success" : "destructive"} />}
-        description={<>Verifikasi dua langkah {d.mfaEnrolled ? "ya" : "tidak"} · sesi terbaru {d.lastSessionAt ? tanggal(d.lastSessionAt) : "—"}{own ? " · ini akun Anda: izin dan status Anda tidak bisa Anda ubah sendiri" : ""}</>} />
-      <Notice error={error} saved={saved} savedText={savedText(saved)} />
-      <section aria-labelledby="izin" className="grid gap-2">
-        <h2 id="izin" className="text-lg font-semibold">Izin</h2>
-        {d.grants.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Tidak ada izin: akun ini tidak bisa membuka halaman apa pun.</p> : (
-          <ul className="divide-y rounded-lg border text-sm">
-            {d.grants.map((gr) => (
-              <li key={gr.capability} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                <span><code>{gr.capability}</code>{SENSITIVE_CAPABILITIES.includes(gr.capability as never) ? " ◆" : ""} <span className="text-muted-foreground">· terakhir dipakai {gr.lastUsedAt ? tanggal(gr.lastUsedAt) : "belum pernah"}{gr.expiresAt ? ` · berakhir ${tanggal(gr.expiresAt)}` : ""}</span></span>
-                {manage && !own && (
-                  <form action={revokeAction.bind(null, d.userId, gr.capability)} className="flex flex-wrap items-end gap-2">
-        <CsrfField />
-                    <div className="grid gap-1"><Label htmlFor={`cabut-${gr.capability}`} className="sr-only">Alasan mencabut {gr.capability}</Label><Input id={`cabut-${gr.capability}`} name="reason" placeholder="Alasan mencabut" required minLength={5} maxLength={500} /></div>
-                    <ConfirmSubmit variant="outline" message={`Cabut ${gr.capability}? Semua sesi staf ini berakhir.`}>Cabut</ConfirmSubmit>
-                  </form>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      {manage && !own && d.status === "active" && (
-        <form action={grantAction.bind(null, d.userId)} className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2" aria-labelledby="beri">
-        <CsrfField />
-          <h2 id="beri" className="text-base font-semibold sm:col-span-2">Beri izin</h2>
-          <div className="grid gap-1.5"><Label htmlFor="capability">Izin</Label><NativeSelect id="capability" name="capability">{grantable.map((c) => <option key={c.name} value={c.name}>{c.name}{SENSITIVE_CAPABILITIES.includes(c.name as never) ? " ◆ (sensitif)" : ""}</option>)}</NativeSelect></div>
-          <div className="grid gap-1.5"><Label htmlFor="hours">Berlaku jam (kosong = tetap)</Label><Input id="hours" name="hours" type="number" min={1} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="grant-reason">Alasan</Label><Input id="grant-reason" name="reason" required minLength={5} maxLength={500} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="approvalRequestId">ID persetujuan (izin sensitif ◆)</Label><Input id="approvalRequestId" name="approvalRequestId" type="number" min={1} /></div>
-          <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <SubmitButton pendingText="Memberi…">Beri izin</SubmitButton>
-            <SubmitButton formAction={requestSensitiveGrantAction.bind(null, d.userId)} variant="outline" pendingText="Meminta…">Minta persetujuan (izin sensitif)</SubmitButton>
-          </div>
-          <p className="text-xs text-muted-foreground sm:col-span-2">Izin sensitif ◆ butuh persetujuan staf pengelola kedua atas isi yang persis sama (halaman Persetujuan); setelah disetujui, beri izin dengan ID persetujuannya.</p>
-        </form>
-      )}
-      {manage && !own && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section aria-labelledby="status" className="grid gap-3 rounded-lg border p-4">
-            <h2 id="status" className="text-base font-semibold">{d.status === "active" ? "Nonaktifkan staf" : "Aktifkan kembali"}</h2>
-            <form action={(d.status === "active" ? deactivateAction : reactivateAction).bind(null, d.userId)} className="grid gap-3">
-        <CsrfField />
-              <div className="grid gap-1.5"><Label htmlFor="st-code">Kode alasan</Label><NativeSelect id="st-code" name="reasonCode">{REASON_CODES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</NativeSelect></div>
-              <div className="grid gap-1.5"><Label htmlFor="st-reason">Alasan</Label><Input id="st-reason" name="reason" required minLength={5} maxLength={500} /></div>
-              <p className="text-xs text-muted-foreground">{d.status === "active" ? "Semua izin, permintaan persetujuan yang masih terbuka dan semua sesi berakhir bersamaan. Pemegang terakhir staff.manage atau break_glass.approve tidak bisa dinonaktifkan." : "Izin tidak dikembalikan otomatis; berikan lagi satu per satu."}</p>
-              <div>{d.status === "active" ? <ConfirmSubmit variant="destructive" message="Nonaktifkan staf ini? Izin, permintaan dan sesinya berakhir.">Nonaktifkan</ConfirmSubmit> : <SubmitButton pendingText="Mengaktifkan…">Aktifkan kembali</SubmitButton>}</div>
+      <PageHeader
+        back={{ href: "/admin/staff", label: "Semua staf" }}
+        title={d.name}
+        badge={
+          <span className="inline-flex flex-wrap gap-1.5">
+            <StatusBadge label={active ? "Aktif" : "Dinonaktifkan"} tone={active ? "success" : "destructive"} />
+            {!d.mfaEnrolled && <StatusBadge label="Tanpa verifikasi dua langkah" tone="warning" />}
+          </span>
+        }
+        description={<><span className="break-all">{d.email}</span>{own && ". Izinmu sendiri tidak bisa kamu ubah sendiri."}</>}
+        action={change && active && (
+          <SidePanel name="beri" title="Beri izin" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Beri izin</>}>
+            <form action={giveAction.bind(null, d.userId)} className={panelFormClass} aria-label="Beri izin">
+              <PanelBody>
+                <CsrfField />
+                <div className="grid gap-1.5">
+                  <Label htmlFor="capability">Izin</Label>
+                  <NativeSelect id="capability" name="capability" aria-describedby="capability-help">
+                    {byArea(grantable).map(({ area, items }) => <optgroup key={area} label={area}>{items.map((c) => <option key={c.capability} value={c.capability}>{capabilityLabel(c.capability)}{isSensitive(c.capability) ? " (sensitif)" : ""}</option>)}</optgroup>)}
+                  </NativeSelect>
+                  <p id="capability-help" className="text-xs text-muted-foreground">Izin sensitif menunggu persetujuan orang kedua.</p>
+                </div>
+                <div className="grid gap-1.5"><Label htmlFor="hours">Berlaku berapa jam</Label><Input id="hours" name="hours" type="number" min={1} placeholder="Kosongkan untuk tetap" /></div>
+                <div className="grid gap-1.5"><Label htmlFor="grant-reason">Alasan</Label><Input id="grant-reason" name="reason" required minLength={5} maxLength={500} /></div>
+              </PanelBody>
+              <PanelFooter><SubmitButton pendingText="Menyimpan…">Beri izin</SubmitButton></PanelFooter>
             </form>
-          </section>
-          {d.status === "active" && (
-            <section aria-labelledby="sesi" className="grid gap-3 rounded-lg border p-4">
-              <h2 id="sesi" className="text-base font-semibold">Sesi dan verifikasi dua langkah</h2>
-              <form className="grid gap-3">
-        <CsrfField />
-                <input type="hidden" name="idempotencyKey" value={randomUUID()} />
-                <input type="hidden" name="reasonCode" value="staff_change" />
-                <div className="grid gap-1.5"><Label htmlFor="se-reason">Alasan</Label><Input id="se-reason" name="reason" required minLength={5} maxLength={500} /></div>
-                <div className="flex flex-wrap gap-2">
-                  <ConfirmSubmit formAction={revokeSessionsAction.bind(null, d.userId)} variant="outline" message="Akhiri semua sesi staf ini?">Akhiri sesi</ConfirmSubmit>
-                  <ConfirmSubmit formAction={requestMfaResetAction.bind(null, d.userId)} variant="outline" message="Minta reset verifikasi dua langkah staf ini? Perlu persetujuan staf pengelola kedua.">Minta reset 2FA</ConfirmSubmit>
-                </div>
-              </form>
-              {d.pendingMfaResets.map((r) => (
-                <div key={r.supportActionId} className="grid gap-1 text-sm" data-testid={`reset-${r.supportActionId}`}>
-                  <p>{r.approvalStatus === "approved" ? "Reset 2FA disetujui. Pemohon asli menjalankannya." : "Reset 2FA menunggu penyetuju kedua; belum ada yang direset."}</p>
-                  {r.approvalStatus === "approved" && r.requestedBy === g.userId && <form action={executeMfaResetAction.bind(null, d.userId, r.supportActionId)}>
-        <CsrfField /><SubmitButton pendingText="Menjalankan…">Jalankan reset</SubmitButton></form>}
-                </div>
+          </SidePanel>
+        )}
+      />
+      <Notice error={error} saved={saved} savedText={savedText(saved)} />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid min-w-0 gap-6">
+          {requests.length > 0 && (
+            <ConsoleSection id="permintaan" title="Izin sensitif yang diminta">
+              {requests.map((r) => (
+                <ApprovalStep
+                  key={r.id}
+                  request={r}
+                  ask={null}
+                  facts={[["Izin", <>{capabilityLabel(r.capability)} <Code>{r.capability}</Code></>], ["Berlaku", r.until ? `sampai ${tanggal(r.until)}` : "Tetap"], ["Alasan", r.reason]]}
+                  run={runGrantAction.bind(null, d.userId)}
+                  runLabel="Berikan izin"
+                  confirm={{ title: `Berikan izin ${capabilityLabel(r.capability)}?`, message: "Semua sesi staf ini berakhir, jadi ia perlu masuk lagi." }}
+                />
               ))}
-              {d.openRequests.length > 0 && <p className="text-xs text-muted-foreground">Permintaan terbuka: {d.openRequests.map((r) => `${r.actionKey} (${r.status})`).join(", ")}</p>}
-            </section>
+            </ConsoleSection>
+          )}
+          <ConsoleSection id="izin" title={`Izin (${d.grants.length})`} empty={d.grants.length === 0 && "Belum punya izin."}>
+            <form action={revokeAction.bind(null, d.userId)} className="grid gap-5 text-sm" aria-label="Izin staf">
+              <CsrfField />
+              {byArea(d.grants).map(({ area, items }) => (
+                <fieldset key={area} className="grid gap-1">
+                  <legend className="text-xs font-medium text-muted-foreground">{area}</legend>
+                  <ul className="divide-y">{items.map((gr) => <GrantRow key={gr.capability} {...gr} tick={change} />)}</ul>
+                </fieldset>
+              ))}
+              {change && (
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="grid min-w-0 flex-1 basis-56 gap-1.5"><Label htmlFor="cabut-alasan">Alasan mencabut</Label><Input id="cabut-alasan" name="reason" required minLength={5} maxLength={500} /></div>
+                  <ConfirmSubmit variant="outline" title="Cabut izin yang dicentang?" message="Semua sesi staf ini berakhir." confirmLabel="Cabut">Cabut<TickedCount name="capabilities" /></ConfirmSubmit>
+                </div>
+              )}
+            </form>
+          </ConsoleSection>
+
+          {change && (
+            <ConsoleSection id="status" title="Akun staf">
+              <div className="divide-y">
+                {active && (
+                  <SettingRow title="Sesi" note={d.lastSessionAt ? <>Terbaru <time dateTime={d.lastSessionAt.toISOString()}>{tanggal(d.lastSessionAt)}</time></> : "Tidak sedang masuk."}>
+                    <ReasonPanel name="sesi" title="Akhiri semua sesi" action={revokeSessionsAction.bind(null, d.userId)} label="Akhiri sesi" note="Staf ini langsung keluar dari semua perangkat." />
+                  </SettingRow>
+                )}
+                {active && (
+                  <SettingRow
+                    title="Verifikasi dua langkah"
+                    note={resets.length === 0 ? (d.mfaEnrolled ? "Aktif." : "Belum aktif.") : resets.map((r) => <span key={r.supportActionId} className="block" data-testid={`reset-${r.supportActionId}`}>{r.approvalStatus === "approved" ? "Reset disetujui. Dijalankan oleh yang meminta." : "Reset menunggu orang kedua."}</span>)}
+                  >
+                    {resets.length === 0 ? (
+                      <ReasonPanel name="reset" title="Minta reset verifikasi dua langkah" trigger="Minta reset" action={requestMfaResetAction.bind(null, d.userId)} label="Minta reset" note="Staf pengelola kedua harus menyetujuinya dulu." idempotent />
+                    ) : resets.filter((r) => r.approvalStatus === "approved" && r.requestedBy === g.userId).map((r) => (
+                      <form key={r.supportActionId} action={executeMfaResetAction.bind(null, d.userId, r.supportActionId)}><CsrfField /><SubmitButton pendingText="Menjalankan…">Jalankan reset</SubmitButton></form>
+                    ))}
+                  </SettingRow>
+                )}
+                {d.openRequests.length > 0 && (
+                  <SettingRow title="Permintaan yang masih terbuka" note={d.openRequests.map((r) => <span key={r.id} className="block [overflow-wrap:anywhere]">#{r.id} {APPROVAL_ACTION_LABEL[r.actionKey] ?? r.actionKey}, {(APPROVAL_STATUS[r.status]?.[0] ?? r.status).toLowerCase()}</span>)}>{null}</SettingRow>
+                )}
+                <SettingRow title={active ? "Nonaktifkan staf" : "Aktifkan kembali"} note={active ? "Semua izin, permintaan dan sesinya langsung berakhir." : "Izin tidak ikut kembali. Berikan lagi yang perlu."}>
+                  <ReasonPanel name="status" title={active ? "Nonaktifkan staf" : "Aktifkan kembali"} trigger={active ? "Nonaktifkan" : "Aktifkan kembali"} action={(active ? deactivateAction : reactivateAction).bind(null, d.userId)} label={active ? "Nonaktifkan" : "Aktifkan kembali"} note={active ? "Semua izin, permintaan persetujuan dan sesinya langsung berakhir." : undefined} danger={active} codes />
+                </SettingRow>
+              </div>
+            </ConsoleSection>
           )}
         </div>
-      )}
-      <section aria-labelledby="riwayat" className="grid gap-2">
-        <h2 id="riwayat" className="text-lg font-semibold">Riwayat izin</h2>
-        {d.events.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Belum ada.</p> : (
-          <ol className="divide-y rounded-lg border text-sm">
-            {d.events.map((e) => <li key={e.id} className="p-3"><time dateTime={e.createdAt.toISOString()} className="text-muted-foreground">{tanggal(e.createdAt)}</time> · {e.action === "grant" ? "diberikan" : "dicabut"} <code>{e.capability}</code> · {e.source === "product" ? "lewat produk" : e.source}{e.actorUserId ? "" : " (di luar produk)"}</li>)}
-          </ol>
-        )}
-      </section>
+
+        <ConsoleSection id="riwayat" title="Riwayat izin" empty={d.events.length === 0 && "Belum ada."}>
+          <Timeline
+            label="Riwayat izin"
+            items={d.events.map((e) => ({ key: String(e.id), at: e.createdAt, text: <>{e.action === "grant" ? "Diberikan" : "Dicabut"}: {capabilityLabel(e.capability)}</>, note: <span className="text-xs text-muted-foreground">{GRANT_SOURCE_LABEL[e.source] ?? e.source}{!e.actorUserId && ", di luar produk"}</span> }))}
+          />
+          <Capped shown={d.events.length} cap={30}>semuanya tercatat di audit</Capped>
+        </ConsoleSection>
+      </div>
     </section>
+  );
+}
+
+/** One thing done to the account with a reason, beside the page. */
+function ReasonPanel({ name, title, trigger, action, label, note, danger = false, codes = false, idempotent = false }: { name: string; title: string; trigger?: string; action: (f: FormData) => Promise<void>; label: string; note?: string | undefined; danger?: boolean; codes?: boolean; idempotent?: boolean }) {
+  return (
+    <SidePanel name={name} title={title} description={note} triggerVariant="outline" triggerSize="sm" trigger={trigger ?? label}>
+      <form action={action} className={panelFormClass} aria-label={title}>
+        <PanelBody>
+          <CsrfField />
+          {idempotent && <input type="hidden" name="idempotencyKey" value={randomUUID()} />}
+          {codes ? (
+            <div className="grid gap-1.5"><Label htmlFor={`${name}-kode`}>Kode alasan</Label><NativeSelect id={`${name}-kode`} name="reasonCode">{REASON_CODES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</NativeSelect></div>
+          ) : <input type="hidden" name="reasonCode" value="staff_change" />}
+          <div className="grid gap-1.5"><Label htmlFor={`${name}-alasan`}>Alasan</Label><Input id={`${name}-alasan`} name="reason" required minLength={5} maxLength={500} /></div>
+        </PanelBody>
+        <PanelFooter><SubmitButton variant={danger ? "destructive" : "default"} pendingText="Menyimpan…">{label}</SubmitButton></PanelFooter>
+      </form>
+    </SidePanel>
   );
 }

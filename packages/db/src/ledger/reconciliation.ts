@@ -3,9 +3,10 @@ import { z } from "zod";
 import type { Db } from "../client.ts";
 import { registerPlatformHandler } from "../ops/jobs/jobs.ts";
 import { registerSchedule } from "../ops/jobs/scheduler.ts";
-import { consumeApproval, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
+import { approvedRequest, consumeApproval, liveApprovals, payloadHash, requestApproval, type LiveApproval } from "../ops/capabilities-approvals.ts";
 import { pgCode, requirePlatformCap } from "../ops/capabilities.ts";
-import { auditLog, order, orderFinancials, reconciliationBatch, reconciliationBatchItem } from "../schema.ts";
+import { auditLog, order, orderFinancials, reconciliationBatch, reconciliationBatchItem, store } from "../schema.ts";
+import { cellsOf, wholeNumber } from "../seller/commerce/product-import.ts";
 import { applyProviderTransition } from "../seller/commerce/orders.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
@@ -39,25 +40,102 @@ const prepareInput = z.strictObject({
 
 export type BatchItemRow = typeof reconciliationBatchItem.$inferSelect;
 
+type EvidenceOrder = { id: number; storeId: number; storeName: string; shippingAccountId: number | null; method: string; status: string; payable: number; mode: string };
+async function evidenceOrders(tx: Exec, ids: number[]): Promise<Map<number, EvidenceOrder>> {
+  if (ids.length === 0) return new Map();
+  const orders = await tx
+    .select({ id: order.id, storeId: order.storeId, storeName: store.name, shippingAccountId: order.shippingAccountId, method: order.paymentMethod, status: order.status, payable: orderFinancials.payableIdr, mode: orderFinancials.moneyMode })
+    .from(order)
+    .innerJoin(store, eq(store.id, order.storeId))
+    .innerJoin(orderFinancials, and(eq(orderFinancials.storeId, order.storeId), eq(orderFinancials.orderId, order.id)))
+    .where(inArray(order.id, ids));
+  return new Map(orders.map((o) => [o.id, o]));
+}
+/** Why an order cannot stand in a batch at all; the preview marks the line with it and the batch refuses it. */
+function lineRefusal(id: number, o: EvidenceOrder | undefined): DomainError | null {
+  if (!o) return new DomainError("not_found", `Pesanan ${id} tidak ditemukan.`);
+  // T-107: a COD order on the seller's own courier account is collected by the seller; Bukalaris reconciles nothing for it (C-P1), by rule.
+  if (o.mode === "seller_owned") return new DomainError("seller_owned_order", `Pesanan ${id}: ${SELLER_OWNED_MESSAGE}`);
+  if (o.method !== "cod" || o.status !== "completed") return new DomainError("not_reconcilable", `Pesanan ${id} bukan pesanan COD yang sudah terkirim.`);
+  return null;
+}
+
+export type EvidenceLine = z.infer<typeof lineInput>;
+export type ReadLine = { /** Its number in what was pasted or uploaded. */ line: number; read: EvidenceLine | null; text: string; error: string | null };
+/** `order; courier line; amount; YYYY-MM-DD` per row, pasted or from a CSV with `;`, `,` or a tab. A head row is passed over. Nothing is guessed: an amount is whole rupiah or it is refused. */
+export function readEvidenceLines(raw: string): ReadLine[] {
+  const text = raw.replace(/^\uFEFF/, "");
+  const blank = /^(?:[ \t]*\r?\n)*/.exec(text)![0]; // the first real line names the separator
+  const before = blank.split("\n").length - 1;
+  const rows = cellsOf(text.slice(blank.length));
+  if (!rows) throw new DomainError("bad_line", "Tanda kutip di file tidak ditutup.");
+  const lines = rows.map((cells, n) => ({ line: before + n + 1, cells: cells.map((c) => c.trim()) })).filter((r) => r.cells.some(Boolean));
+  if (lines[0] && lines[0].cells.length > 1 && !lines[0].cells.some((c) => /\d/.test(c))) lines.shift();
+  if (lines.length === 0) throw new DomainError("bad_line", "Belum ada baris yang bisa dibaca.");
+  if (lines.length > RECONCILIATION_BATCH_MAX_ITEMS) throw new DomainError("bad_line", `Satu batch paling banyak ${RECONCILIATION_BATCH_MAX_ITEMS} baris.`);
+  return lines.map(({ line, cells }) => {
+    const [id = "", ref = "", amount = "", date = "", ...more] = cells;
+    const idr = wholeNumber(amount);
+    const day = new Date(`${date}T00:00:00Z`);
+    const error = more.some(Boolean) ? "Kolomnya lebih dari empat."
+      : !/^#?[1-9]\d{0,14}$/.test(id) ? "ID pesanan tidak terbaca."
+      : !ref || ref.length > 120 ? "Referensi baris kurir wajib diisi, paling panjang 120 karakter."
+      : idr === null ? "Jumlah harus rupiah utuh, misalnya 125000 atau 125.000."
+      : !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date ? "Tanggal harus YYYY-MM-DD."
+      : null;
+    return { line, text: cells.join("; "), error, read: error ? null : { orderId: Number(id.replace("#", "")), evidenceLineRef: ref, evidenceAmountIdr: idr!, evidenceDate: date } };
+  });
+}
+
+export type EvidencePreviewRow = { line: number; text: string; orderId: number | null; storeName: string | null; expectedIdr: number | null; receivedIdr: number | null; error: string | null };
+export type EvidencePreview = { rows: EvidencePreviewRow[]; expectedIdr: number; receivedIdr: number; wrong: number };
+/** What a batch made of these lines would hold, with the reason on every line it would refuse. It reads only: nothing is stored until `prepareReconciliationBatch`. */
+export async function previewEvidence(op: OperatorScope, raw: string): Promise<EvidencePreview> {
+  await requirePlatformCap(op, RECONCILE_CAPABILITY);
+  const lines = readEvidenceLines(raw);
+  const ids = [...new Set(lines.flatMap((l) => (l.read ? [l.read.orderId] : [])))];
+  const orders = await evidenceOrders(op.exec, ids);
+  const taken = new Map(ids.length ? (await op.exec.select({ orderId: reconciliationBatchItem.orderId, batchId: reconciliationBatchItem.batchId }).from(reconciliationBatchItem).where(and(inArray(reconciliationBatchItem.orderId, ids), isNull(reconciliationBatchItem.voidedAt)))).map((i) => [i.orderId, i.batchId]) : []);
+  const seen = new Map<number, number>();
+  let account: number | null | undefined;
+  const rows = lines.map(({ line, text, read, error }): EvidencePreviewRow => {
+    if (!read) return { line, text, orderId: null, storeName: null, expectedIdr: null, receivedIdr: null, error };
+    const o = orders.get(read.orderId);
+    let why = lineRefusal(read.orderId, o)?.message ?? null;
+    if (!why && seen.has(read.orderId)) why = `Pesanan ini sudah ada di baris ${seen.get(read.orderId)}.`;
+    if (!why && taken.has(read.orderId)) why = `Sudah masuk batch #${taken.get(read.orderId)}.`;
+    if (!why && account !== undefined && o!.shippingAccountId !== account) why = "Akun pengirimannya beda dari baris di atas; buat batch terpisah.";
+    if (!why) {
+      seen.set(read.orderId, line);
+      account = o!.shippingAccountId;
+    }
+    return { line, text, orderId: read.orderId, storeName: o?.storeName ?? null, expectedIdr: o?.payable ?? null, receivedIdr: read.evidenceAmountIdr, error: why };
+  });
+  const good = rows.filter((r) => !r.error);
+  return { rows, expectedIdr: good.reduce((n, r) => n + r.expectedIdr!, 0), receivedIdr: good.reduce((n, r) => n + r.receivedIdr!, 0), wrong: rows.length - good.length };
+}
+
+/** The lines as they were shown, made into a draft batch. One wrong line refuses all of them, by its number. */
+export async function prepareEvidenceBatch(op: OperatorScope, raw: { evidenceRef: string; text: string }): Promise<{ batchId: number }> {
+  await requirePlatformCap(op, RECONCILE_CAPABILITY);
+  const lines = readEvidenceLines(raw.text);
+  const bad = lines.find((l) => l.error);
+  if (bad) throw new DomainError("bad_line", `Baris ${bad.line}: ${bad.error}`);
+  return prepareReconciliationBatch(op, { evidenceRef: raw.evidenceRef, lines: lines.map((l) => l.read) });
+}
+
 /** Step 1: a draft batch and its items. Every order must be a delivered COD order; the item's COD amount is read from the frozen financials, never typed. */
 export async function prepareReconciliationBatch(op: OperatorScope, raw: unknown): Promise<{ batchId: number; breaks: { orderId: number; codAmountIdr: number; evidenceAmountIdr: number }[] }> {
   await requirePlatformCap(op, RECONCILE_CAPABILITY);
   const input = prepareInput.parse(raw);
   if (new Set(input.lines.map((l) => l.orderId)).size !== input.lines.length) throw new DomainError("duplicate_order", "Satu pesanan hanya boleh muncul sekali dalam batch.");
   return op.exec.transaction(async (tx) => {
-    const orders = await tx
-      .select({ id: order.id, storeId: order.storeId, shippingAccountId: order.shippingAccountId, method: order.paymentMethod, status: order.status, payable: orderFinancials.payableIdr, mode: orderFinancials.moneyMode })
-      .from(order)
-      .innerJoin(orderFinancials, and(eq(orderFinancials.storeId, order.storeId), eq(orderFinancials.orderId, order.id)))
-      .where(inArray(order.id, input.lines.map((l) => l.orderId)));
-    const byId = new Map(orders.map((o) => [o.id, o]));
+    const byId = await evidenceOrders(tx, input.lines.map((l) => l.orderId));
     for (const l of input.lines) {
-      const o = byId.get(l.orderId);
-      if (!o) throw new DomainError("not_found", `Pesanan ${l.orderId} tidak ditemukan.`);
-      // T-107: a COD order on the seller's own courier account is collected by the seller; Bukalaris reconciles nothing for it (C-P1), by rule.
-      if (o.mode === "seller_owned") throw new DomainError("seller_owned_order", `Pesanan ${l.orderId}: ${SELLER_OWNED_MESSAGE}`);
-      if (o.method !== "cod" || o.status !== "completed") throw new DomainError("not_reconcilable", `Pesanan ${l.orderId} bukan pesanan COD yang sudah terkirim.`);
+      const refusal = lineRefusal(l.orderId, byId.get(l.orderId));
+      if (refusal) throw refusal;
     }
+    const orders = [...byId.values()];
     const shippingAccountId = input.shippingAccountId ?? orders[0]!.shippingAccountId;
     if (orders.some((o) => o.shippingAccountId !== shippingAccountId)) throw new DomainError("account_mismatch", "Satu batch hanya boleh memuat bukti dari satu akun pengiriman.");
     const [batch] = await tx.insert(reconciliationBatch).values({ shippingAccountId, source: "owner_batch", evidenceRef: input.evidenceRef, preparedByUserId: op.userId }).returning({ id: reconciliationBatch.id });
@@ -93,7 +171,7 @@ export async function voidReconciliationItem(op: OperatorScope, itemId: number):
     const [it] = await tx.select({ batchId: reconciliationBatchItem.batchId }).from(reconciliationBatchItem).where(eq(reconciliationBatchItem.id, itemId));
     if (!it) throw new DomainError("not_found", "Baris tidak ditemukan.");
     const [b] = await tx.select({ status: reconciliationBatch.status, by: reconciliationBatch.preparedByUserId }).from(reconciliationBatch).where(eq(reconciliationBatch.id, it.batchId));
-    if (b?.status !== "draft" || b.by !== op.userId) throw new DomainError("not_draft", "Baris hanya bisa dihapus dari batch draf milik Anda.");
+    if (b?.status !== "draft" || b.by !== op.userId) throw new DomainError("not_draft", "Baris hanya bisa dihapus dari batch draf milikmu.");
     await tx.update(reconciliationBatchItem).set({ voidedAt: sql`now()` as unknown as Date }).where(and(eq(reconciliationBatchItem.id, itemId), isNull(reconciliationBatchItem.voidedAt)));
   });
 }
@@ -239,6 +317,23 @@ export async function requestManualCompletion(op: OperatorScope, raw: unknown): 
   if (o.status !== "shipped") throw new DomainError("not_shipped", "Hanya pesanan berstatus Dikirim yang bisa diselesaikan manual.");
   const req = await requestApproval(op, { actionKey: MANUAL_COMPLETE_ACTION, targetKind: "order", targetId: String(input.orderId), payload: { orderId: input.orderId, storeId: o.storeId, evidenceRef: input.evidenceRef }, reason: input.reason });
   return { approvalId: req.id };
+}
+
+/** Run exactly the completion that was approved for this order; the page only names the order and the request. */
+export async function applyApprovedManualCompletion(op: OperatorScope, raw: unknown): Promise<{ status: string }> {
+  await requirePlatformCap(op, "payouts.process");
+  const i = z.strictObject({ orderId: z.number().int().positive(), approvalId: z.number().int().positive() }).parse(raw);
+  const { payload } = await approvedRequest(op.exec, op, i.approvalId, { actionKey: MANUAL_COMPLETE_ACTION, targetKind: "order", targetId: String(i.orderId) }, manualCompletePayload);
+  if (payload.orderId !== i.orderId) throw new DomainError("approval_invalid", "Persetujuan ini bukan untuk pesanan ini.");
+  return applyManualCompletion(op, { orderId: payload.orderId, evidenceRef: payload.evidenceRef, approvalId: i.approvalId });
+}
+const manualCompletePayload = z.strictObject({ orderId: z.number().int().positive(), storeId: z.number().int().positive(), evidenceRef: z.string() });
+export type ManualCompletionRequest = LiveApproval & { orderId: number; evidenceRef: string };
+export async function manualCompletionRequests(op: OperatorScope): Promise<ManualCompletionRequest[]> {
+  return (await liveApprovals(op, { actionKey: MANUAL_COMPLETE_ACTION })).map((r) => {
+    const { orderId, evidenceRef } = manualCompletePayload.parse(r.payload);
+    return { ...r, orderId, evidenceRef };
+  });
 }
 
 /** Execute the approved completion: approval consumed and the order completed in one transaction, with `source = manual_approved`. */

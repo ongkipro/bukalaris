@@ -1,6 +1,6 @@
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
+import { chooseDestination, evidence, login, openSummary, testPhone, test } from "./helpers";
 
 // T-52 (platform affiliate data model and checkout attribution): the referral link `GET /r/<token>`, the typed code, malformed / expired / self-referral selectors that must
 // still place the order, cookie stuffing, a forged cross-store click, a duplicate submit and the existing landing-page handoff. Database facts come from the superuser URL of the
@@ -58,7 +58,10 @@ async function finishCheckout(page: Page, o: { phone: string; code?: string; dou
   await page.getByLabel("Nama").fill("Pembeli T52");
   await page.getByLabel("Nomor HP").fill(o.phone);
   await page.getByLabel("Alamat lengkap").fill("Jl. Afiliasi No. 52, Bandung 40111");
-  if (o.code !== undefined) await page.getByLabel("Kode afiliasi (opsional)").fill(o.code);
+  if (o.code !== undefined) {
+    await openSummary(page);
+    await page.getByLabel("Kode afiliasi (opsional)").fill(o.code);
+  }
   const submit = page.getByRole("button", { name: "Buat pesanan" });
   if (o.double) await submit.dblclick();
   else await submit.click();
@@ -214,19 +217,20 @@ test("the existing landing-page handoff keeps the seller and the attribution", a
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/landing-pages");
   await page.getByRole("link", { name: "Buat landing page" }).first().click();
-  await page.getByLabel("Judul").fill(`Promo Afiliasi ${slug}`);
-  await page.getByLabel("Slug URL").fill(slug);
+  await page.getByRole("textbox", { name: "Judul", exact: true }).fill(`Promo Afiliasi ${slug}`);
+  await page.getByLabel("Alamat link").fill(slug);
   await page.getByRole("button", { name: "Buat dan lanjut mengedit" }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   await page.getByLabel("Tambah blok").selectOption("order");
   await page.getByRole("button", { name: "Tambah blok" }).click();
   await expect(page.getByTestId("draft-revision")).toHaveText("2");
-  const order = page.getByTestId("block-order");
+  await page.getByTestId("block-order").getByRole("link", { name: /^Ubah blok/ }).click();
+  const order = page.getByRole("dialog");
   await order.getByLabel("Produk").selectOption({ label: "Kaos Katun Basic" });
   await order.getByRole("button", { name: /Simpan blok/ }).click();
   await expect(page.getByTestId("draft-revision")).toHaveText("3");
-  await page.getByRole("button", { name: "Publikasikan", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Landing page dipublikasikan.");
+  await page.getByRole("button", { name: "Terbitkan", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Landing page terbit.");
   // the buyer: a fresh browser state, the affiliate's link, then the published landing page of the SAME store
   await page.context().clearCookies();
   await page.goto(`/r/${a.tokenA}`);

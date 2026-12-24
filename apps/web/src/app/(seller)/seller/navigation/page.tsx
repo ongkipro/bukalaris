@@ -1,0 +1,72 @@
+import { ConsoleSection } from "@/components/console-section";
+import { ConfirmSubmit } from "@/components/confirm-submit";
+import { Notice } from "@/components/notice";
+import { PageHeader } from "@/components/page-header";
+import { buttonVariants } from "@/components/ui/button";
+import { CsrfField } from "@/lib/auth-csrf-form";
+import { sellerScope } from "@/lib/context";
+import { storefrontUrl } from "@/lib/storefront";
+import { can, getMenus, listCollections, listLandingPages, listPages, MENU_LABEL_MAX, MENU_MAX_CHILDREN, MENU_MAX_ITEMS, promoHubTitle, type MenuId } from "@bukalaris/db";
+import { ExternalLinkIcon, RotateCcwIcon } from "lucide-react";
+import { resetMenuAction, saveMenuAction } from "./actions";
+import { MenuEditor, type Targets } from "./menu-editor";
+
+export const metadata = { title: "Navigasi — Bukalaris" };
+
+const SAVED: Record<string, string> = { header: "Menu header tersimpan.", footer: "Menu footer tersimpan.", reset: "Menu kembali mengikuti koleksi dan halaman toko." };
+const SECTION: Record<MenuId, { title: string }> = {
+  header: { title: "Menu header" },
+  footer: { title: "Menu footer" },
+};
+
+/** SC-09 (T-170): the two menus of the storefront. */
+export default async function NavigationPage({ searchParams }: PageProps<"/seller/navigation">) {
+  const sp = await searchParams;
+  const scope = await sellerScope();
+  const [menus, collections, pages, landings, promo] = await Promise.all([getMenus(scope), listCollections(scope), listPages(scope), listLandingPages(scope), promoHubTitle(scope)]);
+  const option = ({ id, title, status }: { id: number; title: string; status: string }) => ({ id, title, live: status === "published" });
+  const targets: Targets = { collection: collections.map(option), page: pages.map(option), landing: landings.map(option), promo: promo !== null };
+  const write = can(scope, "catalog.write");
+  const saved = typeof sp.saved === "string" ? SAVED[sp.saved] : undefined;
+  return (
+    <section className="grid gap-6">
+      <PageHeader
+        width="form"
+        title="Navigasi"
+        action={<a href={storefrontUrl(scope.storeSlug)} target="_blank" rel="noopener" className={buttonVariants({ variant: "outline" })}><ExternalLinkIcon data-icon="inline-start" aria-hidden />Lihat toko</a>}
+      />
+      <Notice error={sp.error} saved={saved && "1"} savedText={saved} />
+      {(["header", "footer"] as const).map((id) => {
+        const { custom, updatedAt, items } = menus[id];
+        return (
+          <ConsoleSection
+            key={id}
+            id={`menu-${id}`}
+            title={SECTION[id].title}
+            description={custom ? "Diatur sendiri." : "Otomatis berisi koleksi dan halaman yang terbit."}
+            data-testid={`menu-${id}`}
+            action={custom && write && (
+              <form action={resetMenuAction.bind(null, id, updatedAt)}>
+                <CsrfField />
+                <ConfirmSubmit variant="outline" title={`Kembalikan ${SECTION[id].title.toLowerCase()} ke otomatis?`} message="Susunan sekarang dihapus, menu kembali mengikuti koleksi dan halaman yang terbit." confirmLabel="Kembalikan">
+                  <RotateCcwIcon data-icon="inline-start" aria-hidden />Kembalikan ke otomatis
+                </ConfirmSubmit>
+              </form>
+            )}
+          >
+            <MenuEditor
+              key={updatedAt}
+              menu={id}
+              title={SECTION[id].title}
+              initial={items}
+              targets={targets}
+              write={write}
+              limits={{ items: MENU_MAX_ITEMS, children: MENU_MAX_CHILDREN, label: MENU_LABEL_MAX }}
+              save={saveMenuAction.bind(null, id, updatedAt)}
+            />
+          </ConsoleSection>
+        );
+      })}
+    </section>
+  );
+}

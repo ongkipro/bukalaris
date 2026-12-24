@@ -5,7 +5,7 @@ import type { Db, Executor, Tx } from "../client.ts";
 import { enqueue, registerHandler } from "../ops/jobs/jobs.ts";
 import { dbMailer } from "../platform/accounts.ts";
 import { surfaceOriginsFromEnv } from "../platform/host.ts";
-import { hit, type LimitRule } from "../platform/rate-limit.ts";
+import { CounterUnavailableError, hit, type LimitRule } from "../platform/rate-limit.ts";
 import { DomainError, requireCap, requireRead, type SellerScope } from "../platform/scoped.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 import { auditLog, membership, order, shipment, user } from "../schema.ts";
@@ -101,7 +101,7 @@ async function ownAccount(exec: Executor, storeId: number, lock = false) {
   const [a] = await (lock ? q.for("share") : q);
   return a?.status === "active" && a.environment && a.keyFingerprint ? { id: a.id, environment: a.environment, keyFingerprint: a.keyFingerprint } : null;
 }
-const NOT_CONNECTED = "Hubungkan dulu kunci akun kurir milik toko di Akun penyedia.";
+const NOT_CONNECTED = "Hubungkan dulu kunci akun kurir milik toko di Akun & rekening.";
 
 /** The link row of a store, created with a fresh random webhook id the first time it is needed. */
 async function ensureSyncRow(tx: Executor, storeId: number): Promise<void> {
@@ -193,7 +193,7 @@ export async function setWebhookSecret(scope: SellerScope, raw: unknown): Promis
       .set({ sealedWebhookSecret: sealed.sealedKey, webhookKeyId: sealed.keyId, webhookSealedAt: sealed.sealedAt, webhookFingerprint: acct.keyFingerprint, webhookEnvironment: acct.environment, stepUpRef: input.proofId, revision: sql`${storeShippingSync.revision} + 1` as unknown as number, updatedAt: new Date() })
       .where(eq(storeShippingSync.storeId, scope.storeId));
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "integrations.manage", action: "provider.webhook_secret.set", subjectKind: "provider_account", subjectId: WEBHOOK_SECRET_SUBJECT, accessLevel: "write", outcome: "allowed", reason: `environment=${acct.environment}; fingerprint=${keyFingerprint("shipping_credentials", secret)}` });
-    await notifyOwners(tx, scope, `Webhook Secret kurir toko ${scope.storeName} diubah`, `Webhook Secret akun kurir toko ${scope.storeName} disimpan oleh pemilik toko. Secret tidak pernah ditampilkan atau dikirim lewat e-mail. Jika bukan Anda, segera amankan akun Anda dan periksa Pengiriman di Seller Admin.`);
+    await notifyOwners(tx, scope, `Webhook Secret kurir toko ${scope.storeName} diubah`, `Webhook Secret akun kurir toko ${scope.storeName} disimpan oleh pemilik toko. Secret tidak pernah ditampilkan atau dikirim lewat e-mail. Jika bukan kamu, segera amankan akunmu dan periksa Pengiriman di Seller Admin.`);
   });
 }
 
@@ -223,7 +223,8 @@ export type WebhookOutcome =
   | { status: 400; outcome: "malformed" }
   | { status: 401; outcome: "unauthorized" | "stale" }
   | { status: 403; outcome: "sandbox_refused" }
-  | { status: 429; outcome: "rate_limited" };
+  | { status: 429; outcome: "rate_limited" }
+  | { status: 503; outcome: "temporarily_unavailable" };
 
 const webhookBody = z.looseObject({
   cnote_no: z.string().max(64).nullish(),
@@ -331,6 +332,10 @@ export async function receiveMengantarWebhook(exec: Executor, input: WebhookInpu
     }
     await tx.update(storeShippingSync).set({ lastWebhookAt: new Date(now) }).where(eq(storeShippingSync.storeId, storeId));
     return { status: 200, outcome };
+  }).catch((err: unknown): WebhookOutcome => {
+    // T-90: verified but not countable. The transaction is gone, so nothing was stored; the scheduled read (JOB-37) covers the parcel.
+    if (err instanceof CounterUnavailableError) return { status: 503, outcome: "temporarily_unavailable" };
+    throw err;
   });
 }
 
@@ -488,6 +493,18 @@ async function openForeignParcels(exec: Executor, storeId: number): Promise<Fore
   return rows.filter((r) => !known.has(r.providerOrderId));
 }
 
+/** Whether the store's Webhook Secret is set for the account it uses now (the setup checklist of the seller and of the Owner console). */
+export async function webhookSecretSet(scope: Pick<SellerScope, "exec" | "storeId">): Promise<boolean> {
+  return inStore(scope, async ({ exec }) => {
+    const acct = await ownAccount(exec, scope.storeId);
+    const [s] = await exec
+      .select({ sealedAt: storeShippingSync.webhookSealedAt, fingerprint: storeShippingSync.webhookFingerprint, environment: storeShippingSync.webhookEnvironment })
+      .from(storeShippingSync)
+      .where(eq(storeShippingSync.storeId, scope.storeId));
+    return !!acct && !!s?.sealedAt && s.fingerprint === acct.keyFingerprint && s.environment === acct.environment;
+  });
+}
+
 /** SC-34 "Akun Mengantar": the link with the store's own account. No secret, no envelope, no fingerprint leaves this function. */
 export async function shippingSync(scope: SellerScope): Promise<ShippingSyncView> {
   requireRead(scope, "shipping.manage");
@@ -528,7 +545,7 @@ export async function shippingSync(scope: SellerScope): Promise<ShippingSyncView
   });
 }
 
-const resolveInput = z.strictObject({ note: z.string().trim().min(5, "Tulis catatan minimal 5 karakter (apa paket ini dan apa yang sudah Anda lakukan).").max(300) });
+const resolveInput = z.strictObject({ note: z.string().trim().min(5, "Tulis catatan minimal 5 karakter (apa paket ini dan apa yang sudah kamu lakukan).").max(300) });
 /** The seller resolved a foreign parcel (it stays in the record, never imported). Audited. */
 export async function resolveForeignParcel(scope: SellerScope, id: number, raw: unknown): Promise<void> {
   requireCap(scope, "shipping.manage");
@@ -539,7 +556,7 @@ export async function resolveForeignParcel(scope: SellerScope, id: number, raw: 
     const [candidate] = await exec
       .select({ orderId: shipment.orderId })
       .from(shippingForeignParcel)
-      .innerJoin(shipment, and(eq(shipment.storeId, shippingForeignParcel.storeId), eq(shipment.status, "unknown")))
+      .innerJoin(shipment, and(eq(shipment.storeId, shippingForeignParcel.storeId), eq(shipment.status, "unknown"), isNull(shipment.providerOrderId)))
       .where(and(eq(shippingForeignParcel.storeId, scope.storeId), eq(shippingForeignParcel.id, id), or(isNull(shippingForeignParcel.providerCreatedAt), gte(shippingForeignParcel.providerCreatedAt, shipment.createdAt))))
       .limit(1);
     if (candidate) throw new DomainError("booking_unknown_open", `Pesanan #${candidate.orderId} punya booking dengan hasil tidak pasti, dan paket ini muncul setelah booking itu dimulai. Bila ini order dari booking tersebut, tautkan ID order-nya di pesanan #${candidate.orderId}; paket ini tidak bisa ditandai selesai selama booking itu belum dilepas atau ditautkan.`);

@@ -15,6 +15,7 @@ import { keyFingerprint, keyHint, sealCredential, unsealCredential, type Credent
 import { PROVIDER_ENVIRONMENTS, storeShippingAccount, type ProviderEnvironment } from "../shipping/schema-accounts.ts";
 import { storeShippingSync } from "../shipping/schema-fulfillment.ts";
 import { fakeAutoLaris } from "./fake.ts";
+import { gatewayEnabled } from "./gateway.ts";
 import { FAKE_AREAS, fakeMengantar } from "./providers.ts";
 import { paymentProductionSwitch, storePaymentAccount } from "./schema-payments.ts";
 
@@ -223,6 +224,7 @@ export async function shippingReadiness(scope: ReadScope): Promise<Readiness> {
 }
 /** QRIS/VA is ready (decision 13): a sealed AutoLaris key whose last check passed, the order fields, a sender address and the recorded payment-only profile. */
 export async function paymentReadiness(scope: ReadScope): Promise<Readiness> {
+  if (!gatewayEnabled()) return { ready: false, missing: [] };
   return inStore(scope, async ({ exec }) => paymentGaps(await readAccount(exec, scope.storeId, "autolaris"), await autolarisProductionOn(exec)));
 }
 /**
@@ -242,7 +244,7 @@ export async function sellerProviderAccounts(scope: SellerScope) {
   return inStore(scope, async ({ exec }) => {
     const [ship, pay, [pickup], dedicated] = await Promise.all([readAccount(exec, scope.storeId, "mengantar"), readAccount(exec, scope.storeId, "autolaris"), exec.select({ storeId: storePickupArea.storeId }).from(storePickupArea).where(eq(storePickupArea.storeId, scope.storeId)), readDedicated(exec, scope.storeId)]);
     const details: PaymentAccountDetails | null = pay ? { originAreaId: pay.originAreaId ?? null, destinationAreaId: pay.destinationAreaId ?? null, shipperEmail: pay.shipperEmail ?? null, senderAddress: pay.senderAddress ?? null, paymentOnlyConfirmedAt: pay.paymentOnlyConfirmedAt ?? null } : null;
-    const shipping = shippingGaps(ship, !!pickup, dedicated), qrisVa = paymentGaps(pay, await autolarisProductionOn(exec));
+    const shipping = shippingGaps(ship, !!pickup, dedicated), qrisVa = gatewayEnabled() ? paymentGaps(pay, await autolarisProductionOn(exec)) : { ready: false, missing: [] as ReadinessGap[] };
     const bankTransfer = (await (await import("./bank-transfer.ts")).bankTransferState(exec, scope.storeId)).ready; // T-113 (decision 36)
     return { mengantar: view("mengantar", ship), autolaris: view("autolaris", pay), details, readiness: { shipping, qrisVa, bankTransfer, canOpen: qrisVa.ready || bankTransfer || shipping.ready, physicalProducts: shipping.ready } };
   });
@@ -307,7 +309,7 @@ async function auditAndNotify(tx: Tx, scope: SellerScope, provider: Provider, ch
     await dbMailer(tx).send({
       to,
       subject: `Kunci ${PROVIDER_NAME[provider]} toko ${scope.storeName} ${change === "remove" ? "dihapus" : "diubah"}`,
-      text: `Kunci API ${PROVIDER_NAME[provider]} toko ${scope.storeName} ${what} oleh ${me?.email ?? "pemilik toko"} (lingkungan: ${ENV_LABEL[environment]}). Kunci tidak pernah ditampilkan atau dikirim lewat e-mail. Jika bukan Anda, segera amankan akun Anda dan periksa Akun penyedia di Seller Admin.`,
+      text: `Kunci API ${PROVIDER_NAME[provider]} toko ${scope.storeName} ${what} oleh ${me?.email ?? "pemilik toko"} (lingkungan: ${ENV_LABEL[environment]}). Kunci tidak pernah ditampilkan atau dikirim lewat e-mail. Jika bukan kamu, segera amankan akunmu dan periksa Akun & rekening di Seller Admin.`,
     });
   }
 }
@@ -321,6 +323,7 @@ export async function saveProviderKey(scope: SellerScope, raw: unknown): Promise
   requireCap(scope, "integrations.manage");
   const input = saveInput.parse(raw);
   const { provider, environment } = input;
+  if (provider === "autolaris" && !gatewayEnabled()) throw new DomainError("gateway_disabled", "Gateway pembayaran sedang tidak aktif.");
   const apiKey = input.apiKey.trim();
   if (apiKey && !KEY_RE.test(apiKey)) throw new DomainError("invalid_key", "Kunci API harus 8 sampai 512 karakter tanpa spasi.");
   // T-116 (PR-27): the store owner must accept the current seller terms before any provider key is checked or saved.
@@ -329,6 +332,8 @@ export async function saveProviderKey(scope: SellerScope, raw: unknown): Promise
   const connected = current?.status === "active";
   if (!apiKey && !connected) throw new DomainError("invalid_key", `Isi kunci API ${PROVIDER_NAME[provider]}.`);
   if (!apiKey && current!.environment === environment) throw new DomainError("no_change", "Tidak ada perubahan. Kolom kunci yang kosong mempertahankan kunci tersimpan; isi kunci baru atau pilih lingkungan lain.");
+  // T-164: where no call can be made (production not opened by Bukalaris yet) the seller reads that reason; the check below reports every failure to call as an unreachable provider.
+  if (provider === "mengantar") await (await import("../shipping/seller.ts")).sellerTransport(scope.exec, environment);
   await limitCheck(scope);
   const value = apiKey || (await openProviderKey(scope, provider));
   const result = await runCheck(scope, provider, environment, value);
@@ -373,6 +378,7 @@ export async function removeProviderKey(scope: SellerScope, raw: unknown): Promi
   // added back; a leaked key is revoked at the provider, and Bukalaris never shows it.
   requireCap(scope, "integrations.manage");
   const { provider, proofId } = removeInput.parse(raw);
+  if (provider === "autolaris" && !gatewayEnabled()) throw new DomainError("gateway_disabled", "Gateway pembayaran sedang tidak aktif.");
   return withStore(scope.exec, scope.storeId, async (tx) => {
     await consumeSellerStepUp(tx, scope, proofId, { action: PROVIDER_KEY_ACTION, subjectId: provider });
     const row = await readAccount(tx, scope.storeId, provider, true);
@@ -390,6 +396,7 @@ export async function removeProviderKey(scope: SellerScope, raw: unknown): Promi
 export async function checkProviderNow(scope: SellerScope, rawProvider: unknown): Promise<ProviderCheckResult> {
   requireCap(scope, "integrations.manage");
   const provider = providerSchema.parse(rawProvider);
+  if (provider === "autolaris" && !gatewayEnabled()) throw new DomainError("gateway_disabled", "Gateway pembayaran sedang tidak aktif.");
   const current = await inStore(scope, ({ exec }) => readAccount(exec, scope.storeId, provider));
   if (current?.status !== "active") throw new DomainError("not_connected", `Belum ada kunci ${PROVIDER_NAME[provider]} tersimpan.`);
   await limitCheck(scope);
@@ -415,6 +422,7 @@ const detailsInput = z.strictObject({
 /** The AutoLaris readiness inputs of decision 13. Owner only, audited; not a key change, so no step-up. Needs a connected account row. */
 export async function setPaymentAccountDetails(scope: SellerScope, raw: unknown): Promise<PaymentAccountDetails> {
   requireCap(scope, "integrations.manage");
+  if (!gatewayEnabled()) throw new DomainError("gateway_disabled", "Gateway pembayaran sedang tidak aktif.");
   const input = detailsInput.parse(raw);
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const row = await readAccount(tx, scope.storeId, "autolaris", true);

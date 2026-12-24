@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
+import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test, openMore, showInStore } from "./helpers";
 
 const DB_CWD = resolve(process.cwd(), "../../packages/db");
 function node<T>(body: string): T {
@@ -62,6 +62,7 @@ test("digital-only and mixed checkout flows at 320 px and desktop", async ({ pag
   await login(page, store.email, "/seller");
   await page.goto("/seller/products/new");
   await page.getByLabel("Judul produk").fill("E-Book Panduan Jualan");
+  await openMore(page);
   await page.getByLabel("Jenis produk").selectOption("digital");
   await page.getByLabel("Status").selectOption("draft");
   await page.getByLabel("Nama varian").fill("PDF Lengkap");
@@ -75,9 +76,8 @@ test("digital-only and mixed checkout flows at 320 px and desktop", async ({ pag
   await linkForm.getByLabel("Tautan https://").fill("https://drive.google.com/file/d/t111-ebook/view");
   await linkForm.getByRole("button", { name: "Tambah tautan" }).click();
   await expect(page.getByTestId("access-links-list")).toContainText("Unduh E-Book PDF");
-  await page.getByLabel("Status").selectOption("active");
-  await page.getByRole("button", { name: "Simpan produk" }).click();
-  await expect(page).toHaveURL(/\/seller\/products\/\d+\?saved=1/);
+  await showInStore(page);
+  await expect(page.getByRole("button", { name: "Aktif, ubah tampilan di toko" })).toBeVisible();
   await evidence(page, info, "t111-seller-digital-product");
 
   const digitalSlug = node<string>(`
@@ -93,7 +93,7 @@ test("digital-only and mixed checkout flows at 320 px and desktop", async ({ pag
   await expect(bp.getByTestId("pdp-digital-delivery")).toBeVisible();
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await bp.getByRole("link", { name: "Checkout" }).click();
-  await expect(bp.getByRole("heading", { name: /1\. Area tujuan/ })).toHaveCount(0);
+  await expect(bp.getByLabel(/Cari kelurahan/)).toHaveCount(0);
   await expect(bp.getByLabel("Alamat lengkap")).toHaveCount(0);
   await expect(bp.getByTestId("cod-disabled-digital")).toBeVisible();
   await expect(bp.getByLabel("Email")).toHaveAttribute("required", "");
@@ -113,7 +113,6 @@ test("digital-only and mixed checkout flows at 320 px and desktop", async ({ pag
   await page.goto(`/seller/orders/${orderId}`);
   await expect(page.getByTestId("seller-order-digital")).toBeVisible();
   await expect(page.getByTestId("shipment")).toHaveCount(0);
-  page.on("dialog", (d) => d.accept());
   const confirmForm = page.getByRole("form", { name: "Konfirmasi transfer bank" });
   await confirmForm.getByLabel("Alasan").fill("Dana masuk mutasi BCA");
   await confirmForm.getByRole("button", { name: "Konfirmasi transfer diterima" }).click();
@@ -136,7 +135,7 @@ test("digital-only and mixed checkout flows at 320 px and desktop", async ({ pag
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await expect(bp).toHaveURL(/\/cart/);
   await bp.getByRole("link", { name: "Checkout" }).click();
-  await expect(bp.getByRole("heading", { name: /1\. Area tujuan/ })).toBeVisible();
+  await expect(bp.getByLabel(/Cari kelurahan/)).toBeVisible();
   await chooseDestination(bp);
   await expect(bp.getByTestId("cod-disabled-digital")).toBeVisible();
   await expect(bp.locator('input[name="paymentMethod"][value="cod"]')).toHaveCount(0);

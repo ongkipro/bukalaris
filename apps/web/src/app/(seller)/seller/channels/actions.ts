@@ -3,7 +3,7 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { createChannel, revokeChannel } from "@bukalaris/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -42,5 +42,5 @@ export async function revokeChannelAction(channelId: number, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError("/seller/channels", error) : "/seller/channels?saved=1");
+  redirect(error ? withError("/seller/channels", error) : savedAt("/seller/channels", "daftar-channel"));
 }

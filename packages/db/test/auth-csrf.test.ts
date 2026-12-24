@@ -33,6 +33,13 @@ describe("session/capability-bound CSRF MAC (T-82)", () => {
     expect(validCsrfToken(createCsrfToken(session, secret), binding, secret)).toBe(false);
   });
 
+  it("a form rendered for one store is refused once another store is chosen, or when the first choice came later", () => {
+    const token = createCsrfToken({ ...session, store: "7" }, secret);
+    expect(validCsrfToken(token, { ...session, store: "7" }, secret)).toBe(true);
+    for (const now of [{ ...session, store: "8" }, session]) expect(validCsrfToken(token, now, secret)).toBe(false);
+    expect(validCsrfToken(createCsrfToken(session, secret), { ...session, store: "7" }, secret)).toBe(false);
+  });
+
   it("separates cart replacement, store context and initial-cart authority", () => {
     const cart: CsrfBinding = { kind: "cart", surface: "store", origin: "https://toko.example.test", storeId: 1, id: "cart-one" };
     const token = createCsrfToken(cart, secret);

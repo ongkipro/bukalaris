@@ -1,6 +1,8 @@
-import { desc, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import type { Executor } from "../../client.ts";
-import { auditLog, job } from "../../schema.ts";
+import { pageAt } from "../../platform/page.ts";
+import { auditLog, job, store } from "../../schema.ts";
+import { containing, searchText } from "../../seller/commerce/search.ts";
 import { kindPolicy } from "./jobs.ts";
 
 // Queryable job-system metrics (OBS-6, OBS-7, T-74): lag per kind, dead letters, replay audit. Plain functions over
@@ -43,35 +45,66 @@ export async function jobLagByKind(db: Executor, now: Date): Promise<KindLag[]> 
   }));
 }
 
-export type DeadLetter = {
-  id: number;
+export type DeadLetter = { id: number; storeId: number | null; storeName: string | null; attempts: number; updatedAt: Date };
+/** Jobs of one kind that stopped in the same state with the same error text. */
+export type DeadLetterGroup = {
+  key: string;
   kind: string;
-  storeId: number | null;
   status: "dead" | "unknown";
-  attempts: number;
   lastError: string | null;
-  updatedAt: Date;
+  count: number;
+  newestAt: Date;
+  oldestAt: Date;
   /** `dead` and replay-safe: an audited requeue is allowed. */
   requeueable: boolean;
+  /** The newest of them, at most `DEAD_LETTER_JOBS`. */
+  jobs: DeadLetter[];
 };
 
-/** Dead and unknown jobs, newest first, with counts per kind and state (alert: any `dead` money kind). */
-export async function deadLetters(db: Executor, opts: { limit?: number } = {}): Promise<{ counts: { kind: string; status: "dead" | "unknown"; count: number }[]; jobs: DeadLetter[] }> {
+export const DEAD_LETTERS_PAGE_SIZE = 10;
+export const DEAD_LETTER_JOBS = 50;
+/** What one page of dead letters shows. `kinds`: the job kinds whose shown name matched `q` (names live in the web app). */
+export type DeadLetterFilter = { status?: "dead" | "unknown" | undefined; q?: string; kinds?: string[]; page?: number };
+export type DeadLetterPage = { counts: { kind: string; status: "dead" | "unknown"; count: number }[]; groups: DeadLetterGroup[]; total: number; page: number; pages: number };
+/** Names one group: what `requeueDeadGroup` finds the same jobs by. */
+export const deadLetterKey = sql<string>`md5(${job.kind} || '|' || ${job.status} || '|' || coalesce(${job.lastError}, ''))`;
+/** Dead and unknown jobs grouped by kind, state and equal error, the newest failure first, one page of groups (D-91), with the counts per kind and state of ALL jobs (alert: any `dead` money kind). */
+export async function deadLetters(db: Executor, { status, q = "", kinds = [], page = 1 }: DeadLetterFilter = {}): Promise<DeadLetterPage> {
   const counts = await db
     .select({ kind: job.kind, status: job.status, count: sql<number>`count(*)::int` })
     .from(job)
     .where(inArray(job.status, ["dead", "unknown"]))
     .groupBy(job.kind, job.status)
     .orderBy(job.kind, job.status);
-  const rows = await db
-    .select({ id: job.id, kind: job.kind, storeId: job.storeId, status: job.status, attempts: job.attempts, lastError: job.lastError, updatedAt: job.updatedAt })
+  const text = searchText(q);
+  const where = and(
+    inArray(job.status, status ? [status] : ["dead", "unknown"]),
+    text ? or(sql`${job.id}::text = ${text}`, ilike(job.kind, containing(text)), ilike(job.lastError, containing(text)), kinds.length ? inArray(job.kind, kinds) : undefined) : undefined,
+  );
+  const grouped = db
+    .select({
+      key: deadLetterKey.as("key"), kind: sql<string>`min(${job.kind})`.as("kind"), status: sql<"dead" | "unknown">`min(${job.status})`.as("status"), lastError: sql<string | null>`min(${job.lastError})`.as("last_error"),
+      count: sql<number>`count(*)::int`.as("count"), newestAt: sql`max(${job.updatedAt})`.mapWith(job.updatedAt).as("newest_at"), oldestAt: sql`min(${job.updatedAt})`.mapWith(job.updatedAt).as("oldest_at"),
+    })
     .from(job)
-    .where(inArray(job.status, ["dead", "unknown"]))
-    .orderBy(desc(job.updatedAt), desc(job.id))
-    .limit(opts.limit ?? 50);
+    .where(where)
+    .groupBy(sql`1`)
+    .as("grouped");
+  const [n] = await db.select({ total: sql<number>`count(*)::int` }).from(grouped);
+  const at = pageAt(n!.total, page, DEAD_LETTERS_PAGE_SIZE);
+  const groups = await db.select().from(grouped).orderBy(desc(grouped.newestAt), grouped.key).limit(DEAD_LETTERS_PAGE_SIZE).offset(at.offset);
+  const ranked = db
+    .select({ key: deadLetterKey.as("key"), id: job.id, storeId: job.storeId, attempts: job.attempts, updatedAt: job.updatedAt, place: sql<number>`row_number() over (partition by ${deadLetterKey} order by ${job.updatedAt} desc, ${job.id} desc)`.as("place") })
+    .from(job)
+    .where(and(where, groups.length ? inArray(deadLetterKey, groups.map((g) => g.key)) : sql`false`))
+    .as("ranked");
+  const jobs = groups.length ? await db.select({ key: ranked.key, id: ranked.id, storeId: ranked.storeId, storeName: store.name, attempts: ranked.attempts, updatedAt: ranked.updatedAt }).from(ranked).leftJoin(store, eq(store.id, ranked.storeId)).where(sql`${ranked.place} <= ${DEAD_LETTER_JOBS}`).orderBy(ranked.place) : [];
   return {
     counts: counts.map((c) => ({ ...c, status: c.status as "dead" | "unknown" })),
-    jobs: rows.map((r) => ({ ...r, status: r.status as "dead" | "unknown", requeueable: r.status === "dead" && kindPolicy(r.kind).replaySafe })),
+    groups: groups.map((g) => ({ ...g, requeueable: g.status === "dead" && kindPolicy(g.kind).replaySafe, jobs: jobs.filter((j) => j.key === g.key).map(({ key: _, ...j }) => j) })),
+    total: n!.total,
+    page: at.page,
+    pages: at.pages,
   };
 }
 

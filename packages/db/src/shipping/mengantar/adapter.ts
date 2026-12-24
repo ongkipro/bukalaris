@@ -1,4 +1,5 @@
 import type { ProviderQuote, ShippingAdapter } from "../../payments/providers.ts";
+import { z } from "zod";
 import { MengantarClient } from "./client.ts";
 import { DomainError } from "../../platform/scoped.ts";
 import { PARTNER_DISPATCH_LOCKED_MESSAGE } from "../copy.ts";
@@ -30,6 +31,26 @@ export const COURIER_LABELS: Record<string, string> = {
 };
 
 /**
+ * The courier does not take this route. The documentation explains `unsupported` (the destination) and only shows the two origin flags; by their
+ * names they say the same about the pickup area, so a courier that sets one is not offered (T-162). `null` means "not flagged".
+ */
+export const routeUnsupported = (rate: CourierRate) => rate.unsupported === true || rate.unsupportedOriginSpx === true || rate.unsupportedOriginSicepat === true;
+
+/** Hours (WIB) a courier collects on one day: from `from` until before `to`. */
+export type PickupWindow = { day: string; from: string; to: string };
+const hour = z.string().regex(/^\d{2}:\d{2}$/);
+const pickupSchedule = z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.array(z.looseObject({ start: hour, end: hour })));
+/**
+ * The pickup slots an estimate says are open. Undefined when it says nothing readable, which is never the same as nothing being open (an empty list).
+ * The documentation names no time zone for `start` and `end`; every other pickup time of the provider is a Jakarta wall clock, so these are read as one.
+ */
+export function pickupWindowsOf(rate: CourierRate | undefined): PickupWindow[] | undefined {
+  const parsed = pickupSchedule.safeParse(rate?.pickupSchedule);
+  if (!parsed.success) return undefined;
+  return Object.entries(parsed.data).flatMap(([day, slots]) => slots.map((s) => ({ day, from: s.start, to: s.end > s.start ? s.end : "24:00" }))); // a slot may end at midnight
+}
+
+/**
  * One estimate entry → provider quote. Cost basis (observed 2026-10-06):
  * `estimatedSpecialPrice` = discounted tariff + `codFee`; prepaid cost = that minus `codFee`.
  * Returns null for entries without a price or cargo services below their minimum weight.
@@ -44,8 +65,7 @@ export function toProviderQuote(key: string, rate: CourierRate, weightKg: number
     courier: key,
     label: COURIER_LABELS[key] ?? key,
     etd: rate.estimate_delivery ?? rate.estimatedDate,
-    // `null` means "not flagged" in the observed responses; only `true` hides.
-    unsupported: rate.unsupported === true || rate.unsupportedOriginSpx === true,
+    unsupported: routeUnsupported(rate),
     unsupportedCod: rate.unsupported_cod === true,
     providerCost: toIdr(codCost - (rate.codFee ?? 0)),
     providerCostCod: toIdr(codCost),

@@ -29,7 +29,9 @@ FROM node:24-alpine AS migrate
 # NODE_ENV=production they would silently pick local mail and the fake shipping partner; migrate.ts does not read it.
 ENV NODE_ENV=production
 WORKDIR /app
-RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
+# T-160: cleanup deletes expired transfer proofs from the volume the web app writes them to; same uid and path in both images.
+ENV MEDIA_DIR=/data/media PRIVATE_MEDIA_DIR=/data/private-media
+RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app && mkdir -p /data/media /data/private-media && chown app:app /data/media /data/private-media
 COPY --from=migrate-build --chown=app:app /out ./
 USER app
 CMD ["node", "src/migrate.ts"]
@@ -37,10 +39,10 @@ CMD ["node", "src/migrate.ts"]
 FROM node:24-alpine AS runner
 # MEDIA_DIR: product images (local-disk store). Mount a persistent volume at /data/media;
 # the directory is pre-created and owned by the fixed uid/gid 10001 so a fresh named volume
-# inherits it and a bind mount only needs `chown 10001:10001` on the host (docs/RUNBOOK.md).
-ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1 MEDIA_DIR=/data/media
+# inherits it (PRIVATE_MEDIA_DIR, the transfer proofs, likewise) and a bind mount only needs `chown 10001:10001` on the host (docs/RUNBOOK.md).
+ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1 MEDIA_DIR=/data/media PRIVATE_MEDIA_DIR=/data/private-media
 WORKDIR /app
-RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app && mkdir -p /data/media && chown app:app /data/media
+RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app && mkdir -p /data/media /data/private-media && chown app:app /data/media /data/private-media
 COPY --from=build --chown=app:app /repo/apps/web/.next/standalone ./
 COPY --from=build --chown=app:app /repo/apps/web/.next/static ./apps/web/.next/static
 USER app

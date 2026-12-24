@@ -8,8 +8,12 @@ import { resolve } from "node:path";
 if (existsSync("../../.env")) process.loadEnvFile("../../.env");
 // E2E_PORT lets parallel worktrees run their suites side by side.
 const PORT = Number(process.env.E2E_PORT ?? 3100);
-// ops.spec and security-headers.spec start their own servers on PORT + 1 and PORT + 2; the host-mode server takes PORT + 3.
+// ops.spec and security-headers.spec start their own servers on PORT + 1 and PORT + 2; the host-mode server takes PORT + 3,
+// host-mode-{two-root,t124,t126} take + 4..+ 6, and the paused-gateway server (T-161, D-79) takes PORT + 7.
 const HOST_PORT = PORT + 3;
+const GATEWAY_PORT = PORT + 7;
+/** Specs whose subject is the paused AutoLaris gateway (or legacy platform-held prepaid checkout) run in the `gateway` project. */
+const GATEWAY_SPECS = /(?:^|\/)(t49|t50|t104|t106|t106-console|t107|t37|fulfillment)\.spec\.ts$/;
 // Match Next\'s normalized loopback origin without opening a non-loopback listener.
 // Keep other caller Node options; the final DNS option pins localhost to IPv4 first.
 const LOCAL_SERVER_ENV = { HOSTNAME: "localhost", NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --dns-result-order=ipv4first`.trim() };
@@ -82,21 +86,38 @@ export default defineConfig({
     },
   },
   projects: [
-    { name: "mobile-320", testIgnore: /host-mode/, use: { ...devices["Desktop Chrome"], viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true } },
+    { name: "mobile-320", testIgnore: [/host-mode/, GATEWAY_SPECS], use: { ...devices["Desktop Chrome"], viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true } },
     // T-10: the 480 px breakpoint of the `mobile` theme, only for the buyer purchase specs (both themes) to keep the suite short.
     { name: "mobile-480", testMatch: /(purchase|theme-mobile)\.spec\.ts$/, use: { ...devices["Desktop Chrome"], viewport: { width: 480, height: 800 }, isMobile: true, hasTouch: true } },
-    { name: "desktop", testIgnore: /host-mode/, use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    { name: "desktop", testIgnore: [/host-mode/, GATEWAY_SPECS], use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     // T-70: exact-host dispatch and per-surface sessions, against a second server whose per-surface origins are
     // `<surface>.localhost:<HOST_PORT>` (Chrome resolves *.localhost to loopback). One viewport is enough: no layout is asserted.
-    { name: "host-mode", testMatch: /host-mode/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${HOST_PORT}` } },
+    // T-164: the first store's journey too: production splits the hosts, and an action's redirect is then a full navigation (D-25).
+    { name: "host-mode", testMatch: /host-mode|first-store/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${HOST_PORT}` } },
+    // T-161 (D-79): paused AutoLaris specs against their own server with PAYMENT_GATEWAY=autolaris; default servers run without a gateway.
+    { name: "gateway", testMatch: GATEWAY_SPECS, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${GATEWAY_PORT}`, viewport: { width: 1440, height: 900 } } },
+    // The booking and packing-slip screens belong to the launch: only their prepaid test orders need the gateway server, so they keep the phone width.
+    { name: "gateway-320", testMatch: /(?:^|\/)fulfillment\.spec\.ts$/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${GATEWAY_PORT}`, viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true } },
   ],
   webServer: [
     {
-      // The same standalone server the Docker image runs (env comes from .env + below).
+      // The same standalone server the Docker image runs (env comes from .env + below). Runs without a payment gateway (launch default, D-79).
       command: `PORT=${PORT} NEXT_TELEMETRY_DISABLED=1 pnpm start:standalone`,
       // Better Auth's origin check compares against BETTER_AUTH_URL, so it must match this port.
       // Disposable upload directory next to the disposable database (wiped by global-setup).
-      env: { ...LOCAL_SERVER_ENV, DATABASE_URL: APP_DB, PLATFORM_DATABASE_URL: PLATFORM_DB, BETTER_AUTH_URL: `http://localhost:${PORT}`, MEDIA_DIR: resolve("var/e2e-media") },
+      env: {
+        ...LOCAL_SERVER_ENV,
+        DATABASE_URL: APP_DB,
+        PLATFORM_DATABASE_URL: PLATFORM_DB,
+        BETTER_AUTH_URL: `http://localhost:${PORT}`,
+        // C03: set here only; the host-mode server runs without a contact, so both states are seen.
+        SUPPORT_WHATSAPP: "6281100000000",
+        SUPPORT_EMAIL: "bantuan@bukalaris.test",
+        MEDIA_DIR: resolve("var/e2e-media"),
+        PAYMENT_GATEWAY: "",
+        AUTOLARIS_CALLBACK_SECRET: "",
+        KEYRING_PAYMENT_CREDENTIALS: "",
+      },
       url: `http://localhost:${PORT}/api/health`,
       // Never reuse a server that may point at the dev database.
       reuseExistingServer: false,
@@ -118,16 +139,34 @@ export default defineConfig({
         AFFILIATE_ORIGIN: `http://affiliate.localhost:${HOST_PORT}`,
         BUYER_ORIGIN: `http://buyer.localhost:${HOST_PORT}`,
         MEDIA_DIR: resolve("var/e2e-media"),
+        PAYMENT_GATEWAY: "",
+        AUTOLARIS_CALLBACK_SECRET: "",
+        KEYRING_PAYMENT_CREDENTIALS: "",
       },
       url: `http://localhost:${HOST_PORT}/api/health`,
       reuseExistingServer: false,
       timeout: 60_000,
     },
     {
-      // Outbox worker (T-32): transfer orders get their payment reference from it, as in production.
+      // T-161 (D-79): paused-gateway server for the `gateway` project (`PAYMENT_GATEWAY=autolaris`, inherits e2e gateway secrets).
+      command: `PORT=${GATEWAY_PORT} NEXT_TELEMETRY_DISABLED=1 node .next/standalone/apps/web/server.js`,
+      env: {
+        ...LOCAL_SERVER_ENV,
+        DATABASE_URL: APP_DB,
+        PLATFORM_DATABASE_URL: PLATFORM_DB,
+        BETTER_AUTH_URL: `http://localhost:${GATEWAY_PORT}`,
+        MEDIA_DIR: resolve("var/e2e-media"),
+        PAYMENT_GATEWAY: "autolaris",
+      },
+      url: `http://localhost:${GATEWAY_PORT}/api/health`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
+      // Outbox worker (T-32): names the gateway so `gateway` project specs can finish while default specs exercise non-gateway jobs.
       command: "node ../../packages/db/src/worker.ts",
       // BETTER_AUTH_URL: the worker renders e-mail links against the public origin (T-36), i.e. this port.
-      env: { PLATFORM_DATABASE_URL: PLATFORM_DB, WORKER_POLL_MS: "1000", BETTER_AUTH_URL: `http://localhost:${PORT}` },
+      env: { PLATFORM_DATABASE_URL: PLATFORM_DB, WORKER_POLL_MS: "1000", BETTER_AUTH_URL: `http://localhost:${PORT}`, PAYMENT_GATEWAY: "autolaris" },
       wait: { stdout: /"event":"started"/ },
       reuseExistingServer: false,
       timeout: 30_000,

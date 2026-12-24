@@ -1,0 +1,3 @@
+ALTER TABLE "shipment" ADD COLUMN "pickup_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "shipment" ADD COLUMN "pickup_volume" text;--> statement-breakpoint
+ALTER TABLE "shipment" ADD CONSTRAINT "shipment_pickup_slot_chk" CHECK (("shipment"."pickup_at" is null) = ("shipment"."pickup_volume" is null) and ("shipment"."pickup_at" is null or ("shipment"."pickup_type" = 'scheduled_pickup' and "shipment"."pickup_volume" in ('motor', 'mobil', 'truck') and extract(minute from "shipment"."pickup_at" at time zone 'Asia/Jakarta') = 0 and extract(hour from "shipment"."pickup_at" at time zone 'Asia/Jakarta') between 9 and 20)));

@@ -41,13 +41,16 @@ export async function unlinkMedia(key: string): Promise<void> {
   });
 }
 
-/** Immutable, inline-only image response; the id never changes once stored. */
+/**
+ * Inline-only image response. A stored image never changes under its id, so the default is immutable; 0 keeps nothing; any other `maxAge` (seconds) stays
+ * in the visitor's own browser only, for an image that stops being public while its address stays the same (C56).
+ */
 export function imageResponse(bytes: Uint8Array, mime: string, maxAge = 31536000): Response {
   return new Response(bytes as BodyInit, {
     headers: {
       "Content-Type": mime,
       "Content-Length": String(bytes.byteLength),
-      "Cache-Control": maxAge ? `public, max-age=${maxAge}, immutable` : "private, no-store",
+      "Cache-Control": maxAge === 31536000 ? `public, max-age=${maxAge}, immutable` : maxAge ? `private, max-age=${maxAge}` : "private, no-store",
       "Content-Disposition": "inline",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; sandbox",

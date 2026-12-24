@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { authRateLimitStorage } from "../src/platform/rate-limit.ts";
 import { admin, db } from "./helpers.ts";
 
@@ -54,11 +54,24 @@ describe("auth rate limits on the shared counter (T-83)", () => {
   });
 
   it("a failing counter store refuses with a bounded retry, never allows", async () => {
-    const errors: unknown[] = [];
-    const broken = authRateLimitStorage(() => { throw new Error("counter store down"); }, "seller", (e) => errors.push(e));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = authRateLimitStorage(() => { throw new Error("counter store down"); }, "seller");
     const result = await broken.consume("203.0.113.8|/sign-in/email", SIGN_IN);
     expect(result).toEqual({ allowed: false, retryAfter: SIGN_IN.window });
-    expect(errors.length).toBe(1);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(log.mock.calls[0]![0] as string)).toMatchObject({ event: "rate_limit_store_failed", bucket: "auth:seller", outcome: "refused", code: "Error" });
+    log.mockRestore();
+  });
+
+  it("made-up paths and reset tokens share one budget per client, so they cannot fill the table (T-90)", async () => {
+    const storage = authRateLimitStorage(() => db, "seller", (path) => path === "/sign-in/email");
+    const rule = { window: 10, max: 100 };
+    await freshWindow(rule.window);
+    for (const path of ["/nope-1", "/nope-2", "/reset-password/abc"]) expect((await storage.consume(`203.0.113.20|${path}`, rule)).allowed).toBe(true);
+    await storage.consume("203.0.113.21|/nope-1", rule);
+    expect((await rows()).map((r) => Number(r.count)).sort(), "one row per client").toEqual([1, 3]);
+    await storage.consume("203.0.113.20|/sign-in/email", SIGN_IN);
+    expect(await rows(), "a real endpoint keeps its own budget").toHaveLength(3);
   });
 
   it("concurrent requests from many instances cannot exceed the bound", async () => {

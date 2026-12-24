@@ -1,5 +1,6 @@
 import { expect, request, type APIRequestContext } from "@playwright/test";
 import { test } from "./helpers";
+import { createHmac } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import postgres from "postgres";
 
@@ -10,6 +11,7 @@ import postgres from "postgres";
 test.use({ trace: "off" });
 const MAIN = Number(process.env.E2E_PORT ?? 3100);
 const HOST = MAIN + 3;
+const GATEWAY = MAIN + 7; // the one server with PAYMENT_GATEWAY=autolaris (T-161, D-79)
 const SIGN_IN = { window: 10, max: 3 }; // Better Auth's own sign-in rule (unchanged by T-83)
 
 async function server(port: number): Promise<APIRequestContext> {
@@ -59,9 +61,41 @@ test("T83 a failing counter store refuses sign-in with a bounded 429, never a by
       const res = await attempt(main, MAIN);
       expect(res.status(), "counter failure refuses instead of allowing").toBe(429);
       expect(Number(res.headers()["x-retry-after"]), "retry hint is one window").toBe(SIGN_IN.window);
+      expect(res.headers()["retry-after"], "the standard header too (T-90)").toBe(String(SIGN_IN.window));
     } finally {
       await sql`grant insert, update on rate_limit to bukalaris_app`;
     }
     expect((await attempt(main, MAIN)).status(), "the restored store allows again").toBe(401);
   } finally { await main.dispose(); await sql.end(); }
+});
+
+test("T90 while counters fail: a failed API token and a signed callback get a temporary 503, a forged callback stays refused, an ad signal passes", async () => {
+  const url = process.env.E2E_DATABASE_URL;
+  if (!url || !/_e2e\b/.test(url)) throw new Error("E2E_DATABASE_URL must point at a *_e2e database");
+  const sql = postgres(url, { max: 1, onnotice: () => {} });
+  const main = await server(MAIN);
+  const gateway = await server(GATEWAY);
+  const callback = "/api/payments/autolaris/callback";
+  const reff = "909090909090";
+  const signed = `${reff}.${createHmac("sha256", process.env.AUTOLARIS_CALLBACK_SECRET!).update(`pay-callback:v1:${reff}`).digest("hex").slice(0, 32)}`;
+  // Privilege errors, as in T83: a real driver failure on the counter statement only.
+  await sql`revoke select, insert, update on rate_limit from bukalaris_app`;
+  try {
+    const api = await main.get("/api/storefront/v1/products", { headers: { authorization: "Bearer blsk_wrongwro_x", "x-forwarded-for": "10.90.90.1" } });
+    expect(api.status()).toBe(503);
+    expect(api.headers()["retry-after"]).toBe("30");
+    expect(await api.json()).toMatchObject({ code: "temporarily_unavailable" });
+    expect((await main.post(`${callback}?cb=${signed}`, { data: {} })).status(), "without a gateway the callback does not exist").toBe(404);
+    const ok = await gateway.post(`${callback}?cb=${signed}`, { data: {} });
+    expect(ok.status()).toBe(503);
+    expect(ok.headers()["retry-after"]).toBe("30");
+    expect((await gateway.post(`${callback}?cb=${reff}.${"0".repeat(32)}`, { data: {} })).status(), "the signature is checked first").toBe(403);
+    const signal = await main.post("/api/signals", { data: { store: "toko-a" }, headers: { "x-forwarded-for": "10.90.90.1" } });
+    expect(signal.status(), "past the limiter: the empty event itself is invalid").toBe(400);
+  } finally {
+    await sql`grant select, insert, update on rate_limit to bukalaris_app`;
+    await main.dispose();
+    await gateway.dispose();
+    await sql.end();
+  }
 });

@@ -2,9 +2,9 @@
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
-import { applyApprovedMargin, applyShippingSettings, queueShippingAccountRecovery, recordMengantarSandboxPass, requestMarginRule, requestMengantarProductionOn, requestShippingSettings, saveCashbackRule, setCourierPolicy, setMengantarProductionCalls, DomainError, marginRuleInput } from "@bukalaris/db";
+import { queueShippingAccountRecovery, recordMengantarSandboxPass, requestMarginRule, requestMengantarProductionOn, requestShippingSettings, runApprovedMargin, runApprovedMengantarProduction, runApprovedShippingSettings, saveCashbackRule, setCourierPolicy, setMengantarProductionCalls, marginRuleInput } from "@bukalaris/db";
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { redirect } from "next/navigation";
 
 // Every SA-07 write starts with the console gate (T-62) and the service re-checks the capability; a refusal or a validation error keeps the prior setting effective.
@@ -15,12 +15,8 @@ const percentBps = (f: FormData, k: string) => {
   const percent = Number(text(f, k).replace(",", "."));
   return Number.isFinite(percent) ? Math.round(percent * 100) : Number.NaN;
 };
-const approvalId = (f: FormData) => {
-  const id = Number(text(f, "approvalId"));
-  if (!Number.isSafeInteger(id) || id <= 0) throw new DomainError("approval_invalid", "Isi ID persetujuan yang sudah disetujui orang kedua.");
-  return id;
-};
-const done = (error: string | undefined, saved: string) => (error ? withError(PAGE, error) : `${PAGE}?saved=${saved}`);
+const TAB: Record<string, string> = { margin: "", kebijakan: "", cashback: "", layanan: "?tab=kurir", akun: "?tab=kurir", produksi: "?tab=akses" };
+const done = (error: string | undefined, section: string, saved: string) => (error ? withError(`${PAGE}${TAB[section]}`, error) : savedAt(`${PAGE}${TAB[section]}`, section, saved));
 const margin = (f: FormData) => marginRuleInput.parse({ fixedIdr: text(f, "fixedIdr"), percentBps: percentBps(f, "percent"), roundTo: text(f, "roundTo") });
 const settings = (f: FormData) => ({
   revision: text(f, "revision"),
@@ -39,19 +35,19 @@ export async function requestMarginAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "margin_requested"));
+  redirect(done(error, "margin", "requested"));
 }
 
-export async function applyMarginAction(f: FormData) {
+export async function runMarginAction(approvalId: number, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
     await requirePortalCsrf(f);
-    await applyApprovedMargin(op, margin(f), approvalId(f));
+    await runApprovedMargin(op, approvalId);
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "margin_applied"));
+  redirect(done(error, "margin", "applied"));
 }
 
 export async function requestSettingsAction(f: FormData) {
@@ -63,19 +59,19 @@ export async function requestSettingsAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "settings_requested"));
+  redirect(done(error, "kebijakan", "requested"));
 }
 
-export async function applySettingsAction(f: FormData) {
+export async function runSettingsAction(approvalId: number, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
     await requirePortalCsrf(f);
-    await applyShippingSettings(op, approvalId(f), settings(f));
+    await runApprovedShippingSettings(op, approvalId);
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "settings_applied"));
+  redirect(done(error, "kebijakan", "applied"));
 }
 
 export async function saveCashbackRuleAction(f: FormData) {
@@ -87,7 +83,7 @@ export async function saveCashbackRuleAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "cashback_saved"));
+  redirect(done(error, "cashback", "cashback_saved"));
 }
 
 export async function setCourierPolicyAction(f: FormData) {
@@ -99,7 +95,7 @@ export async function setCourierPolicyAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "courier_saved"));
+  redirect(done(error, "layanan", "courier_saved"));
 }
 
 export async function recoverAccountAction(f: FormData) {
@@ -111,7 +107,7 @@ export async function recoverAccountAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "recovery_queued"));
+  redirect(done(error, "akun", "recovery_queued"));
 }
 
 /** T-105 (ADR-0013 decision 34): record the sandbox pass that allows the production switch. */
@@ -124,20 +120,33 @@ export async function recordSandboxPassAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "sandbox_pass"));
+  redirect(done(error, "produksi", "sandbox_pass"));
 }
 
-/** T-105 (ADR-0013 decision 34): switch calls on sellers' production Mengantar keys on or off (audited, reason required). */
-export async function setProductionCallsAction(f: FormData) {
+/** Closing needs no second person: it is the safe direction and works at once. */
+export async function closeProductionAction(revision: number, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
     await requirePortalCsrf(f);
-    await setMengantarProductionCalls(op, { revision: text(f, "revision"), enabled: text(f, "enabled") === "on", reason: text(f, "reason"), ...(text(f, "approvalId") ? { approvalId: text(f, "approvalId") } : {}) });
+    await setMengantarProductionCalls(op, { revision, enabled: false, reason: text(f, "reason") });
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "production_switch"));
+  redirect(done(error, "produksi", "production_switch"));
+}
+
+/** Opening: the requester's own approved request, with the revision and reason that were approved. */
+export async function runProductionAction(approvalId: number, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
+    await requirePortalCsrf(f);
+    await runApprovedMengantarProduction(op, approvalId);
+  } catch (err) {
+    error = userError(err);
+  }
+  redirect(done(error, "produksi", "production_switch"));
 }
 
 /** T-105 review: switching production calls ON is four-eyes; this files the request a second operator approves (SA-28). */
@@ -150,5 +159,5 @@ export async function requestProductionAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(done(error, "production_requested"));
+  redirect(done(error, "produksi", "requested"));
 }

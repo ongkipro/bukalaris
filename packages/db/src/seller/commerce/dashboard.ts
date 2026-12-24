@@ -1,5 +1,5 @@
-import { and, eq, gte, lt, sql } from "drizzle-orm";
-import { order, orderFinancials, orderLine, orderSellerRefund, signalDestination, signalEvent, variant } from "../../schema.ts";
+import { and, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
+import { order, orderFinancials, orderLine, orderSellerRefund, refund, signalDestination, signalEvent, variant } from "../../schema.ts";
 import { paymentAttempt } from "../../payments/schema-payments.ts";
 import { storeMoneyMode } from "../../ledger/boundary.ts";
 import { requireCap, type SellerScope } from "../../platform/scoped.ts";
@@ -27,7 +27,22 @@ import { inStore } from "../../platform/tenant.ts";
 //                        (COD, QRIS, virtual account, other), each at the buyer's bill (order total plus
 //                        the fee the buyer bore). Paid straight into the seller's AutoLaris and Mengantar
 //                        accounts: a record, not a balance. Refunds the seller recorded in the period are
-//                        shown beside it, never netted silently.
+//                        shown beside it, never netted silently. Bank transfer to the store's own
+//                        bank account is its own method (T-113), never shown as AutoLaris money.
+//
+// Money state of the orders created in the period (T-89, `orderMoney`). Every real (not test) order is in exactly ONE state, first match
+// wins, so the six states always add up to the gross order value. The amount is the buyer's bill: order total plus the fee the buyer bore
+// (for platform-held money the channel's admin fee is not part of it).
+//   order value        = every order created in the period, whatever happened to it
+//   cancelled          = status cancelled (rejected COD and expired or cancelled prepaid), also when the buyer had already paid
+//   returned           = status returned (parcel sent back), also when the buyer had already paid
+//   COD collected      = COD with paid_at (the courier delivered the parcel and took the cash)
+//   COD outstanding    = COD without paid_at: awaiting confirmation, being packed or on its way
+//   paid prepaid       = not COD, with paid_at (verified or hand-confirmed payment)
+//   unpaid prepaid     = not COD, without paid_at
+// Time basis: the day the ORDER was created. `collected` above counts by the day the MONEY came in, so the two differ by design.
+//   refunded           = refunds paid back in the period, by the day of the refund whatever the day of the order: those the seller recorded
+//                        (`refunded_on`) and those Bukalaris completed for money it held. Never netted against another figure.
 
 export const PERIODS = ["today", "7d", "30d"] as const;
 export type Period = (typeof PERIODS)[number];
@@ -88,8 +103,19 @@ export type DashboardKpi = {
 };
 export type FunnelStep = { event: SignalEventName; count: number };
 export type TopProduct = { productId: number; title: string; units: number; revenue: number };
-export type CollectedMethod = "cod" | "qris" | "va" | "other";
-export const COLLECTED_METHOD_LABEL: Record<CollectedMethod, string> = { cod: "COD (lewat Mengantar)", qris: "QRIS (lewat AutoLaris)", va: "Virtual account (lewat AutoLaris)", other: "Lainnya (lewat AutoLaris)" };
+export const MONEY_STATES = ["prepaid_paid", "prepaid_unpaid", "cod_collected", "cod_outstanding", "cancelled", "returned"] as const;
+export type MoneyState = (typeof MONEY_STATES)[number];
+export type MoneyTotal = { orders: number; amountIdr: number };
+export type OrderMoneyStates = {
+  /** The gross value: the sum of the six states. */
+  orderValue: MoneyTotal;
+  states: Record<MoneyState, MoneyTotal>;
+  refunded: { refunds: number; amountIdr: number };
+  /** Orders among them whose money Bukalaris holds; 0 = everything is paid straight to the seller's own accounts. */
+  platformHeldOrders: number;
+};
+export type CollectedMethod = "cod" | "qris" | "va" | "bank" | "other";
+export const COLLECTED_METHOD_LABEL: Record<CollectedMethod, string> = { cod: "COD (lewat Mengantar)", qris: "QRIS (lewat AutoLaris)", va: "Virtual account (lewat AutoLaris)", bank: "Transfer bank (rekening toko)", other: "Lainnya (lewat AutoLaris)" };
 export type Collected = { byMethod: { method: CollectedMethod; orders: number; amountIdr: number }[]; orders: number; totalIdr: number; refundedIdr: number; refunds: number };
 export type Dashboard = {
   period: Period | "custom";
@@ -102,6 +128,8 @@ export type Dashboard = {
   topProducts: TopProduct[];
   /** T-107: money paid straight to the store's own accounts in the period; null for a store whose money the platform holds. */
   collected: Collected | null;
+  /** T-89: value and payment state of the orders created in the period, and the refunds paid in it. */
+  money: OrderMoneyStates;
 };
 
 const n = (expr: ReturnType<typeof sql>) => sql<number>`coalesce(${expr}, 0)`.mapWith(Number);
@@ -115,7 +143,7 @@ export async function sellerDashboard(scope: SellerScope, period: Period | { fro
   const inPeriod = (col: typeof order.createdAt | typeof signalEvent.createdAt) => and(gte(col, range.from), lt(col, range.to));
   return inStore(scope, async (scope) => {
     const mine = eq(order.storeId, scope.storeId);
-    // Four aggregates, one round trip each, no per-row work (NFR-1): the planner uses
+    // Each aggregate is one round trip, no per-row work (NFR-1): the planner uses
     // order_store_status_idx for the store + period scan on seeded volumes (docs/tracks/dashboard.md).
     const [[kpi], [queue], funnelRows, dests, top] = await Promise.all([
       scope.exec
@@ -178,21 +206,61 @@ export async function sellerDashboard(scope: SellerScope, period: Period | { fro
       awaiting: queue!.awaiting,
       funnel: { enabled: dests.length > 0, steps: SIGNAL_EVENTS.map((event) => ({ event, count: byEvent.get(event) ?? 0 })) },
       topProducts: top,
+      money: await orderMoney(scope.exec, scope.storeId, range),
       collected: (await storeMoneyMode(scope.exec, scope.storeId)) === "seller_owned" ? await collectedIn(scope.exec, scope.storeId, range) : null,
     };
   });
 }
 
+/** The one money state of an order (definitions at the top of this file); `o` is the order. */
+const MONEY_STATE = sql`case when o.status = 'cancelled' then 'cancelled' when o.status = 'returned' then 'returned'
+  when o.payment_method = 'cod' then case when o.paid_at is not null then 'cod_collected' else 'cod_outstanding' end
+  when o.paid_at is not null then 'prepaid_paid' else 'prepaid_unpaid' end`;
+
+/** T-89: order value by money state for orders created in `[from, to)` and the refunds paid in it; caller carries the store context (`inStore`). */
+async function orderMoney(exec: SellerScope["exec"], storeId: number, range: { from: Date; to: Date }): Promise<OrderMoneyStates> {
+  const [from, to] = [range.from.toISOString(), range.to.toISOString()];
+  const [rows, [refunds]] = await Promise.all([
+    exec.execute<{ state: MoneyState; orders: number; amount: string; held: number }>(sql`
+      select x.state, count(*)::int as orders, sum(x.bill)::bigint as amount, count(*) filter (where x.mode = 'platform_held')::int as held from (
+        select ${MONEY_STATE} as state, coalesce(f.payable_idr + f.buyer_fee_idr, o.total) as bill, coalesce(f.money_mode, 'platform_held') as mode
+          from ${order} o left join ${orderFinancials} f on f.store_id = o.store_id and f.order_id = o.id
+         where o.store_id = ${storeId} and not o.test_order and o.created_at >= ${from}::timestamptz and o.created_at < ${to}::timestamptz
+      ) x group by x.state`),
+    // A completed platform refund never changes again (`refund_guard`), so its `updated_at` is the moment it was completed.
+    exec.execute<{ refunds: number; amount: string }>(sql`
+      select count(*)::int as refunds, coalesce(sum(x.amount_idr), 0)::bigint as amount from (
+        select r.order_id, r.amount_idr from ${orderSellerRefund} r where r.store_id = ${storeId} and r.refunded_on >= ${wibDate(range.from)}::date and r.refunded_on < ${wibDate(range.to)}::date
+        union all
+        select r.order_id, r.amount_idr from ${refund} r where r.store_id = ${storeId} and r.status = 'completed' and r.updated_at >= ${from}::timestamptz and r.updated_at < ${to}::timestamptz
+      ) x join ${order} o on o.store_id = ${storeId} and o.id = x.order_id and not o.test_order`),
+  ]);
+  const states = Object.fromEntries(MONEY_STATES.map((s) => {
+    const r = rows.find((x) => x.state === s);
+    return [s, { orders: r?.orders ?? 0, amountIdr: Number(r?.amount ?? 0) }];
+  })) as Record<MoneyState, MoneyTotal>;
+  const all = Object.values(states);
+  return {
+    orderValue: { orders: all.reduce((a, s) => a + s.orders, 0), amountIdr: all.reduce((a, s) => a + s.amountIdr, 0) },
+    states,
+    refunded: { refunds: refunds!.refunds, amountIdr: Number(refunds!.amount) },
+    platformHeldOrders: rows.reduce((a, r) => a + r.held, 0),
+  };
+}
+
+/** The `CollectedMethod` of an order `o`. */
+export const COLLECTED_METHOD = sql`case when o.payment_method = 'cod' then 'cod' when o.payment_method = 'bank_transfer' then 'bank'
+  else coalesce((select case when a.channel_code = 'QRIS' then 'qris' when a.channel_code like 'VA%' then 'va' else 'other' end
+                   from ${paymentAttempt} a where a.store_id = o.store_id and a.order_id = o.id order by (a.status = 'paid') desc, a.attempt_no desc limit 1), 'other') end`;
+
 /**
  * T-107: collected amounts by method for `[from, to)`; caller carries the store context (`inStore`). Seller-owned orders only, test orders never. The
- * method of a prepaid order is the channel of its paid (else latest) attempt; a hand-confirmed order without an attempt is "other".
+ * method of a prepaid order is the channel of its paid (else latest) attempt; a bank transfer to the store's own bank account is "bank".
  */
 export async function collectedIn(exec: SellerScope["exec"], storeId: number, range: { from: Date; to: Date }): Promise<Collected> {
   const rows = (await exec.execute(sql`
     select x.method, count(*)::int as orders, coalesce(sum(x.bill), 0)::bigint as amount from (
-      select case when o.payment_method = 'cod' then 'cod'
-                  else coalesce((select case when a.channel_code = 'QRIS' then 'qris' when a.channel_code like 'VA%' then 'va' else 'other' end
-                                   from ${paymentAttempt} a where a.store_id = o.store_id and a.order_id = o.id order by (a.status = 'paid') desc, a.attempt_no desc limit 1), 'other') end as method,
+      select ${COLLECTED_METHOD} as method,
              f.payable_idr + f.buyer_fee_idr as bill
         from ${order} o join ${orderFinancials} f on f.store_id = o.store_id and f.order_id = o.id
        where o.store_id = ${storeId} and f.money_mode = 'seller_owned' and not o.test_order
@@ -202,9 +270,10 @@ export async function collectedIn(exec: SellerScope["exec"], storeId: number, ra
     .select({ n: n(sql`count(*)`), amountIdr: n(sql`sum(${orderSellerRefund.amountIdr})`) })
     .from(orderSellerRefund)
     .innerJoin(order, and(eq(order.storeId, orderSellerRefund.storeId), eq(order.id, orderSellerRefund.orderId)))
-    // Review nit: a refund belongs to the WIB day the seller paid it (`refunded_on`), not the day it was typed in.
-    .where(and(eq(orderSellerRefund.storeId, storeId), REAL, gte(orderSellerRefund.refundedOn, wibDate(range.from)), lt(orderSellerRefund.refundedOn, wibDate(range.to))));
-  const order_: CollectedMethod[] = ["cod", "qris", "va", "other"];
+    // Review nit: a refund belongs to the WIB day the seller paid it (`refunded_on`), not the day it was typed in. A payment that came after the order was
+    // closed (T-88) is not in the total above, so its refund is not set against it either.
+    .where(and(eq(orderSellerRefund.storeId, storeId), REAL, isNotNull(order.paidAt), gte(orderSellerRefund.refundedOn, wibDate(range.from)), lt(orderSellerRefund.refundedOn, wibDate(range.to))));
+  const order_: CollectedMethod[] = ["cod", "qris", "va", "bank", "other"];
   const byMethod = order_.map((method) => {
     const r = rows.find((x) => x.method === method);
     return { method, orders: Number(r?.orders ?? 0), amountIdr: Number(r?.amount ?? 0) };

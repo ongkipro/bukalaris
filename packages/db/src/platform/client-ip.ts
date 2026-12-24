@@ -22,3 +22,17 @@ export function resolveClientIp(get: (name: string) => string | null | undefined
       : (get("x-forwarded-for")?.split(",").map((s) => s.trim()).filter(Boolean).at(-1) ?? get("x-real-ip")?.trim());
   return raw && IP_RE.test(raw) ? raw : undefined;
 }
+
+/**
+ * The unit a guess limit counts: an IPv4 address, or the /64 of an IPv6 address, because one client may use every address of its /64. Letter case,
+ * zero compression and the IPv4-mapped form do not change it. Text that is no IPv6 address comes back unchanged.
+ */
+export function clientNetwork(ip: string): string {
+  if (!ip.includes(":") || !URL.canParse(`http://[${ip}]`)) return ip;
+  const [head = "", tail] = new URL(`http://[${ip}]`).hostname.slice(1, -1).split("::"); // lower case, no leading zeros, a dotted tail as two groups
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = [...left, ...Array<string>(8 - left.length - right.length).fill("0"), ...right];
+  if (groups.slice(0, 6).join(":") === "0:0:0:0:0:ffff") return groups.slice(6).flatMap((g) => [parseInt(g, 16) >> 8, parseInt(g, 16) & 255]).join(".");
+  return `${groups.slice(0, 4).join(":")}::/64`;
+}

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import postgres from "postgres";
-import { authHeaders, DEV_PASSWORD, evidence, login, postTwoFactor, saveTotpSecret, seedFixtureStore, submitTotp, totp, test } from "./helpers";
+import { authHeaders, DEV_PASSWORD, evidence, login, postTwoFactor, saveTotpSecret, seedFixtureStore, submitTotp, totp, test, withoutCounter, openStep } from "./helpers";
 
 // T-17 AU-05 self-service: QR enrolment, backup-code regeneration and switching MFA off, each behind password + a current second factor.
 const url = process.env.E2E_DATABASE_URL;
@@ -17,7 +17,7 @@ test("a seller enrols with a QR code, regenerates backup codes and switches MFA 
   await expect(page.getByText("Belum aktif")).toBeVisible();
 
   // Enrolment shows the otpauth URI as a QR code next to the manual key.
-  await page.getByLabel("Kata sandi").fill(DEV_PASSWORD);
+  await page.getByLabel("Kata sandi", { exact: true }).fill(DEV_PASSWORD);
   await page.getByRole("button", { name: "Mulai aktivasi" }).click();
   await expect(page.getByRole("img", { name: /Kode QR verifikasi dua langkah/ })).toBeVisible();
   const secret = (await page.getByTestId("totp-secret").textContent())!.trim();
@@ -72,6 +72,16 @@ test("a seller enrols with a QR code, regenerates backup codes and switches MFA 
   await regen.getByLabel(/Kode dari aplikasi/).fill(first[0]!);
   await regen.getByRole("button", { name: "Buat kode cadangan baru" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Kata sandi salah" })).toBeVisible();
+  // T-90: an attempt that cannot be counted is not looked at, even with the right password and code; over HTTP it is refused as well.
+  await withoutCounter(sql, async () => {
+    await regen.getByLabel("Kata sandi").fill(DEV_PASSWORD);
+    await regen.getByLabel(/Kode dari aplikasi/).fill(totp(secret));
+    await regen.getByRole("button", { name: "Buat kode cadangan baru" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Layanan sedang sibuk" })).toBeVisible();
+    const http = await page.request.post("/api/auth/two-factor/verify-totp", { headers: await authHeaders(page), data: { code: totp(secret) } });
+    expect([429, 503], "an uncounted code gets no answer").toContain(http.status());
+  });
+  await expect(page.getByRole("list", { name: "Kode cadangan" })).toHaveCount(0);
   await regen.getByLabel("Kata sandi").fill(DEV_PASSWORD);
   await regen.getByLabel(/Kode dari aplikasi/).fill(totp(secret));
   await regen.getByRole("button", { name: "Buat kode cadangan baru" }).click();
@@ -125,7 +135,8 @@ test("T-128: a seller step-up never completes a pending enrolment", async ({ pag
   const secret = new URL(((await enable.json()) as { totpURI: string }).totpURI).searchParams.get("secret")!;
   // A valid code for the pending secret, sent through a server action (the provider key step-up) instead of the security page.
   await page.goto("/seller/payments");
-  const form = page.getByRole("form", { name: "Simpan kunci AutoLaris" });
+  await openStep(page, "mengantar");
+  const form = page.getByRole("form", { name: "Simpan kunci Mengantar" });
   await form.getByLabel("Kunci API").fill("T128-never-stored-0123456789abcdef");
   await form.getByLabel(/Kode verifikasi/).fill(totp(secret));
   await form.getByRole("button", { name: "Simpan dan cek" }).click();
@@ -152,6 +163,14 @@ test("T-128: codes checked on a signed-in session share one budget per user, wha
   };
   const verify = async (ip: string, code: string) =>
     page.request.post(`${origin}/api/auth/two-factor/verify-totp`, { headers: { ...(await authHeaders(page)), "x-forwarded-for": ip }, data: { code } });
+  // T-90: a code that cannot be counted is not looked at, even a correct one. Only the per-user counter fails here, so the per-address
+  // limiter in front of it answers as usual.
+  await withoutCounter(sql, async () => {
+    const uncounted = await verify("198.51.100.9", totp(secret));
+    expect(uncounted.status(), "a correct code while the per-user counter fails").toBe(503);
+    expect(((await uncounted.json()) as { code?: string }).code).toBe("TEMPORARILY_UNAVAILABLE");
+    expect(uncounted.headers()["retry-after"]).toBe("30");
+  }, "mfa-verify");
   // The budget is a fixed 5-minute window (clock-aligned, like every `hit` counter): start well inside one, so the codes below
   // cannot straddle a window edge.
   const left = 300 - (Math.floor(Date.now() / 1000) % 300);

@@ -1,12 +1,13 @@
 "use server";
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
-
 import { sellerScope } from "@/lib/context";
+import { savedAt } from "@/lib/errors";
 import {
   appendBlock,
   BLOCK_TYPES,
   createLandingPage,
+  createLandingPageFromProduct,
   DomainError,
   getLandingPage,
   listOrderableProducts,
@@ -30,7 +31,8 @@ import { run, text } from "../_run";
 // one change, save it as a new revision"; `saveDraft` rejects the save when the form's
 // expectedRevisionId is no longer the draft pointer, so a stale tab cannot overwrite newer work.
 
-const editor = (id: number) => `/seller/landing-pages/${id}`;
+const LIST = "/seller/landing-pages";
+const editor = (id: number) => `${LIST}/${id}`;
 
 async function draftOf(scope: SellerScope, pageId: number): Promise<LandingDocument> {
   const p = await getLandingPage(scope, pageId);
@@ -38,22 +40,25 @@ async function draftOf(scope: SellerScope, pageId: number): Promise<LandingDocum
   return p.draft.document;
 }
 
-async function edit(pageId: number, f: FormData, change: (doc: LandingDocument, scope: SellerScope) => LandingDocument | Promise<LandingDocument>, done = "1") {
+async function edit(pageId: number, f: FormData, change: (doc: LandingDocument, scope: SellerScope) => LandingDocument | Promise<LandingDocument>, section = "blok") {
   const scope = await sellerScope();
-  await run(editor(pageId), () => `${editor(pageId)}?saved=${done}`, async () => saveDraft(scope, pageId, text(f, "expectedRevisionId"), await change(await draftOf(scope, pageId), scope)));
+  await run(editor(pageId), () => savedAt(editor(pageId), section), async () => saveDraft(scope, pageId, text(f, "expectedRevisionId"), await change(await draftOf(scope, pageId), scope)));
 }
 
+/** Empty, or filled from one product (C25). Such a page brings its own title and address. */
 export async function createLandingPageAction(f: FormData) {
   await requirePortalCsrf(f, "/seller/landing-pages/new");
   const scope = await sellerScope();
-  await run("/seller/landing-pages/new", (id) => `${editor(id as number)}?saved=1`, () => createLandingPage(scope, { title: text(f, "title"), slug: text(f, "slug") }));
+  await run("/seller/landing-pages/new", (id) => `${editor(id as number)}?saved=1`, () =>
+    text(f, "productId") ? createLandingPageFromProduct(scope, text(f, "productId")) : createLandingPage(scope, { title: text(f, "title"), slug: text(f, "slug") }),
+  );
 }
 
 /** Title/slug live on the page row; accent and font scale are part of the versioned document. */
 export async function updateSettingsAction(pageId: number, f: FormData) {
   await requirePortalCsrf(f, editor(pageId));
   const scope = await sellerScope();
-  await run(editor(pageId), () => `${editor(pageId)}?saved=1`, async () => {
+  await run(editor(pageId), () => savedAt(editor(pageId), "pengaturan"), async () => {
     await updateLandingPageMeta(scope, pageId, { title: text(f, "title"), slug: text(f, "slug") });
     const doc = await draftOf(scope, pageId);
     const design = { accent: text(f, "accent"), fontScale: text(f, "fontScale") } as LandingDocument["design"];
@@ -129,4 +134,14 @@ export async function unpublishAction(pageId: number, f: FormData) {
   await requirePortalCsrf(f, editor(pageId));
   const scope = await sellerScope();
   await run(editor(pageId), () => `${editor(pageId)}?saved=unpublished`, () => unpublishLandingPage(scope, pageId));
+}
+
+/** From the landing page list (D-88): take a published landing page offline while keeping its draft and the list filters. */
+export async function listUnpublishLandingPageAction(pageId: number, back: string, f: FormData) {
+  const query = new URLSearchParams(typeof back === "string" && back.startsWith(`${LIST}?`) ? back.slice(LIST.length + 1) : "");
+  for (const key of ["saved", "error"]) query.delete(key);
+  const here = query.size ? `${LIST}?${query}` : LIST;
+  await requirePortalCsrf(f, here);
+  const scope = await sellerScope();
+  await run(here, () => `${here}${query.size ? "&" : "?"}saved=unpublished`, () => unpublishLandingPage(scope, pageId));
 }

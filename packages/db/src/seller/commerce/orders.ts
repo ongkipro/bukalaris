@@ -1,17 +1,22 @@
-import { and, asc, desc, eq, isNotNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
 import { enqueueOrderNotifications, enqueueRefundNotification, verifyOrderLink } from "../../ops/jobs/notify.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { withStore } from "../../platform/tenant.ts";
-import { auditLog, order, orderFinancials, orderLine, orderSellerRefund, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, type OrderStatus } from "../../schema.ts";
+import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, type OrderStatus } from "../../schema.ts";
 import { bookCodSale, settleTerminalOrder } from "../../ledger/ledger.ts";
 import { phoneMatches } from "../../buyer/normalize-sql.ts";
-import { orderPaymentView } from "../../payments/view.ts";
+import { orderPaymentOutcome, orderPaymentView } from "../../payments/view.ts";
 import { paymentAttempt } from "../../payments/schema-payments.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
+import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { enqueuePurchase } from "../../storefront/signals.ts";
+import { pageAt } from "../../platform/page.ts";
 import { inStore } from "../../platform/tenant.ts";
+import { customRange, PERIODS, periodRange } from "./dashboard.ts";
+import { coverSql, runningLowSql, soldOutSql, soldSql } from "./low-stock.ts";
+import { BILL_IDR, containing, hasBill, orderMatching, searchText } from "./search.ts";
 import { grantDigitalAccessInTx, revokeOrderDigitalGrantsInTx } from "./digital.ts";
 export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderStatus } from "../../schema.ts";
 
@@ -22,7 +27,7 @@ export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderSt
 //                      awaiting_confirmation | on_hold --(reject)--> cancelled           (T-35, PR-19)
 //            transfer  awaiting_payment --(mark paid)--> placed
 //            placed --> processing --> shipped --> completed | returned (RTS, in transit only)
-//            awaiting_payment | placed | processing --> cancelled
+//            awaiting_payment | placed | processing --> cancelled   (awaiting_payment also by the expiry sweeps: T-113 bank transfer, T-88 AutoLaris)
 // `completed` and `returned` are reached only through `applyProviderTransition` (the courier's DELIVERED / RTS, or the four-eyes
 // manual completion): a seller can never complete an order for credit (ADR-0006 decision 4), so there is no seller `complete` action;
 // `claimDelivery` records the seller's claim and changes nothing else. `completed`, `cancelled` and `returned` are terminal, and the database
@@ -50,34 +55,182 @@ const RESTOCKING: readonly OrderAction[] = ["reject", "cancel"];
 export const orderStatusInput = z.enum(ORDER_STATUSES);
 const PAGE = 20;
 
-/** Newest first, optional status filter, keyset pagination on the identity id (monotonic, unique). */
-export async function listOrders(scope: SellerScope, opts: { status?: string; cursor?: number; limit?: number } = {}) {
+/**
+ * How a list can be narrowed: one status or several, the buyer's payment method, the courier, the day it was placed (`period`: today, 7 or 30
+ * days in WIB, today included, or two days `2026-12-01..2026-12-07`, both included), and typed text (`orderMatching`). `source`: where the buyer came from
+ * (`unknown` = not stored); `voucher`: the id of the discount it used; `counted`: only what the sales figures count (no test order, none cancelled);
+ * `real`: no test order, cancelled ones stay.
+ */
+export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean };
+/** By the day the order was made; both read the same cursor (D-91). */
+export type OrderSort = "newest" | "oldest";
+const sourceInput = z.enum([...ORDER_SOURCES, "unknown"]);
+const voucherInput = z.number().int().positive().safe();
+const paymentInput = z.enum(["cod", "manual_transfer", "bank_transfer"]);
+/** The time a `period` of `OrderFilter` covers; null when it is not one. */
+export function orderDays(period: string): { from: Date; to?: Date } | null {
+  const [from, to, more] = period.split("..");
+  if (to !== undefined) return more === undefined ? customRange(from, to) : null;
+  const named = z.enum(PERIODS).safeParse(period);
+  return named.success ? { from: periodRange(named.data).from } : null;
+}
+/** Everything of the filter but the status: the list and the counts on its tabs use the same conditions, so a count is the number of rows behind it. */
+export const narrowedBy = (f: Omit<OrderFilter, "status">) => {
+  const days = f.period ? orderDays(f.period) : undefined;
+  if (days === null) throw new DomainError("validation", "Rentang tanggal tidak dikenal.");
+  return and(
+    f.payment ? eq(order.paymentMethod, paymentInput.parse(f.payment)) : undefined,
+    f.courier ? eq(order.courierCode, f.courier) : undefined,
+    days && gte(order.createdAt, days.from),
+    days?.to && lt(order.createdAt, days.to),
+    orderMatching(f.q),
+    f.source ? (sourceInput.parse(f.source) === "unknown" ? isNull(order.source) : eq(order.source, f.source)) : undefined,
+    f.voucher === undefined ? undefined : sql`exists (select 1 from ${discountRedemption} where ${discountRedemption.storeId} = ${order.storeId} and ${discountRedemption.orderId} = ${order.id} and ${discountRedemption.discountId} = ${voucherInput.parse(f.voucher)})`,
+    f.counted ? and(eq(order.testOrder, false), ne(order.status, "cancelled")) : undefined,
+    f.real ? eq(order.testOrder, false) : undefined,
+  );
+};
+const inStatus = (status: OrderFilter["status"]) => {
+  const statuses = status ? z.array(orderStatusInput).parse([status].flat()) : [];
+  return statuses.length ? inArray(order.status, statuses) : undefined;
+};
+
+/** Orders per status, every status present. Counts what `listOrders` lists with the same filter, so test orders are included (the dashboard figures leave them out). */
+export async function orderStatusCounts(scope: SellerScope, filter: Omit<OrderFilter, "status"> = {}): Promise<Record<OrderStatus, number>> {
   requireCap(scope, "orders.read");
-  const status = opts.status ? orderStatusInput.parse(opts.status) : undefined;
+  const rows = await inStore(scope, (scope) => scope.exec.select({ status: order.status, n: count() }).from(order).where(and(eq(order.storeId, scope.storeId), narrowedBy(filter))).groupBy(order.status));
+  const by = new Map(rows.map((r) => [r.status, r.n]));
+  return Object.fromEntries(ORDER_STATUSES.map((s) => [s, by.get(s) ?? 0])) as Record<OrderStatus, number>;
+}
+
+/** The couriers this store's orders go with, the most used first: the choices of the list's courier filter. */
+export async function orderCouriers(scope: SellerScope): Promise<{ code: string; label: string }[]> {
+  requireCap(scope, "orders.read");
+  // lazy: reads every order of the store; keep the couriers of the last months only when a store has many tens of thousands.
+  const rows = await inStore(scope, (scope) => scope.exec.select({ code: order.courierCode, name: sql<string | null>`max(${order.courier})` }).from(order).where(and(eq(order.storeId, scope.storeId), isNotNull(order.courierCode))).groupBy(order.courierCode).orderBy(desc(count()), asc(order.courierCode)));
+  return rows.map((r) => ({ code: r.code!, label: COURIER_LABELS[r.code!] ?? r.name ?? r.code! }));
+}
+
+/** The payment methods this store's orders use, so a filter offers no choice without an order behind it. */
+export async function orderPaymentMethods(scope: SellerScope): Promise<("cod" | "manual_transfer" | "bank_transfer")[]> {
+  requireCap(scope, "orders.read");
+  const rows = await inStore(scope, ({ exec, storeId }) => exec.selectDistinct({ method: order.paymentMethod }).from(order).where(eq(order.storeId, storeId)));
+  return rows.map((r) => r.method);
+}
+
+/** When the order entered its present status: its last change of status, else the order itself. A note on the same status is no change. */
+const STATUS_SINCE = sql`coalesce((select max(${orderStatusHistory.createdAt}) from ${orderStatusHistory} where ${orderStatusHistory.storeId} = ${order.storeId} and ${orderStatusHistory.orderId} = ${order.id} and ${orderStatusHistory.fromStatus} <> ${orderStatusHistory.toStatus}), ${order.createdAt})`.mapWith(order.createdAt);
+
+/**
+ * Newest first (or `sort: "oldest"`), keyset pagination on the identity id (monotonic, unique). `firstItem` / `lineCount` say what was bought; `destination`,
+ * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `billIdr`: what the buyer pays in total.
+ */
+export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?: OrderSort; cursor?: number; limit?: number } = {}) {
+  requireCap(scope, "orders.read");
+  const oldest = opts.sort === "oldest";
   const limit = Math.min(Math.max(opts.limit ?? PAGE, 1), 100);
-  const rows = await inStore(scope, (scope) =>
-    scope.exec
+  return inStore(scope, async (scope) => {
+    const rows = await scope.exec
       .select({
         id: order.id,
         status: order.status,
         paymentMethod: order.paymentMethod,
         buyerName: order.buyerName,
         total: order.total,
+        billIdr: BILL_IDR,
         createdAt: order.createdAt,
+        statusSince: STATUS_SINCE,
+        testOrder: order.testOrder,
+        hasPhysical: order.hasPhysical,
+        destination: order.destinationAreaLabel,
+        courier: order.courier,
+        trackingNumber: order.trackingNumber,
       })
       .from(order)
+      .leftJoin(orderFinancials, hasBill)
+      .where(and(eq(order.storeId, scope.storeId), inStatus(opts.status), narrowedBy(opts), opts.cursor ? (oldest ? gt : lt)(order.id, opts.cursor) : undefined))
+      .orderBy((oldest ? asc : desc)(order.id))
+      .limit(limit + 1);
+    const page = rows.slice(0, limit);
+    const lines = page.length
+      ? await scope.exec
+          .select({ orderId: orderLine.orderId, title: orderLine.productTitle, variant: orderLine.variantTitle, quantity: orderLine.quantity, productId: variant.productId })
+          .from(orderLine)
+          .innerJoin(variant, and(eq(variant.storeId, orderLine.storeId), eq(variant.id, orderLine.variantId)))
+          .where(and(eq(orderLine.storeId, scope.storeId), inArray(orderLine.orderId, page.map((o) => o.id))))
+          .orderBy(asc(orderLine.orderId), asc(orderLine.variantId))
+      : [];
+    return {
+      orders: page.map((o) => {
+        const own = lines.filter((l) => l.orderId === o.id);
+        return { ...o, firstItem: own[0] ? { title: own[0].title, variant: own[0].variant, quantity: own[0].quantity, productId: own[0].productId } : null, lineCount: own.length };
+      }),
+      nextCursor: rows.length > limit ? page[page.length - 1]!.id : null,
+    };
+  });
+}
+
+/** The orders right above and below one order in a list with this filter and sort; null at an end. Also for an order that a step just moved out of the filter. */
+export async function orderNeighbours(scope: SellerScope, orderId: number, opts: OrderFilter & { sort?: OrderSort } = {}): Promise<{ previous: number | null; next: number | null }> {
+  requireCap(scope, "orders.read");
+  return inStore(scope, async ({ exec, storeId }) => {
+    const nearest = async (newer: boolean) => {
+      const [r] = await exec.select({ id: order.id }).from(order).where(and(eq(order.storeId, storeId), inStatus(opts.status), narrowedBy(opts), (newer ? gt : lt)(order.id, orderId))).orderBy((newer ? asc : desc)(order.id)).limit(1);
+      return r?.id ?? null;
+    };
+    const [newer, older] = [await nearest(true), await nearest(false)];
+    return opts.sort === "oldest" ? { previous: older, next: newer } : { previous: newer, next: older };
+  });
+}
+
+/** Number and bill of all orders of a filter, over every page. A list with a cursor has a sum only inside a period (D-91), so `period` is required. */
+export async function orderTotals(scope: SellerScope, filter: OrderFilter & { period: string }): Promise<{ orders: number; billIdr: number }> {
+  requireCap(scope, "orders.read");
+  if (!filter.period) throw new DomainError("validation", "Pilih rentang tanggal dulu.");
+  return inStore(scope, async ({ exec, storeId }) => {
+    const [r] = await exec.select({ orders: count(), billIdr: sql<number>`coalesce(sum(${BILL_IDR}), 0)`.mapWith(Number) }).from(order).leftJoin(orderFinancials, hasBill).where(and(eq(order.storeId, storeId), inStatus(filter.status), narrowedBy(filter)));
+    return r!;
+  });
+}
+
+export type OrderOutcomeReason = {
+  note: string | null;
+  at: Date;
+};
+
+/**
+ * Latest status-history entry that transitioned each order into `cancelled` or `returned`.
+ * Ignores non-transition notes written on an already-closed order (such as seller refund notes, where `fromStatus === toStatus`).
+ */
+export async function orderOutcomeReasons(scope: SellerScope, orderIds: number[]): Promise<Map<number, OrderOutcomeReason>> {
+  requireCap(scope, "orders.read");
+  const ids = [...new Set(orderIds.filter((id) => Number.isSafeInteger(id) && id > 0))];
+  if (ids.length === 0) return new Map();
+  const rows = await inStore(scope, ({ exec, storeId }) =>
+    exec
+      .select({
+        orderId: orderStatusHistory.orderId,
+        fromStatus: orderStatusHistory.fromStatus,
+        toStatus: orderStatusHistory.toStatus,
+        note: orderStatusHistory.note,
+        createdAt: orderStatusHistory.createdAt,
+      })
+      .from(orderStatusHistory)
       .where(
         and(
-          eq(order.storeId, scope.storeId),
-          status ? eq(order.status, status) : undefined,
-          opts.cursor ? lt(order.id, opts.cursor) : undefined,
+          eq(orderStatusHistory.storeId, storeId),
+          inArray(orderStatusHistory.orderId, ids),
+          inArray(orderStatusHistory.toStatus, ["cancelled", "returned"]),
         ),
       )
-      .orderBy(desc(order.id))
-      .limit(limit + 1),
+      .orderBy(desc(orderStatusHistory.id)),
   );
-  const page = rows.slice(0, limit);
-  return { orders: page, nextCursor: rows.length > limit ? page[page.length - 1]!.id : null };
+  const out = new Map<number, OrderOutcomeReason>();
+  for (const r of rows) {
+    if (r.fromStatus === r.toStatus) continue;
+    if (!out.has(r.orderId)) out.set(r.orderId, { note: r.note, at: r.createdAt });
+  }
+  return out;
 }
 
 export async function getOrder(scope: SellerScope, orderId: number) {
@@ -89,8 +242,9 @@ export async function getOrder(scope: SellerScope, orderId: number) {
       .where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
     if (!o) return null;
     const lines = await scope.exec
-      .select()
+      .select({ ...getTableColumns(orderLine), productId: variant.productId })
       .from(orderLine)
+      .innerJoin(variant, and(eq(variant.storeId, orderLine.storeId), eq(variant.id, orderLine.variantId)))
       .where(and(eq(orderLine.storeId, scope.storeId), eq(orderLine.orderId, orderId)))
       .orderBy(asc(orderLine.variantId));
     const history = await scope.exec
@@ -114,7 +268,20 @@ export async function getOrder(scope: SellerScope, orderId: number) {
     // T-106: an order on the store's own AutoLaris account is confirmed on the payments screen (reason and evidence), never by the bare "pay" action.
     // T-113: a bank-transfer order is paid only through the transfer confirmation form (reason, the proof looked at).
     const actions = allowedActions(o.status, o.hasPhysical).filter((a) => a !== "pay" || (!payment?.sellerAccount && o.paymentMethod !== "bank_transfer"));
-    return { ...safe, lines, history, payment, actions, risk, money: await orderMoney(scope.exec, scope.storeId, orderId) };
+    const money = await orderMoney(scope.exec, scope.storeId, orderId);
+    const statusSince = history.filter((h) => h.fromStatus !== h.toStatus).at(-1)?.createdAt ?? o.createdAt;
+    return { ...safe, lines, history, statusSince, payment, actions, risk, money, billIdr: money?.billIdr ?? o.total, ...(await orderPaymentOutcome(scope.exec, scope.storeId, orderId)) };
+  });
+}
+
+export type OrderMail = { id: number; subject: string; /** `accepted`: the mail server took it; nothing tells whether it arrived. */ status: "pending" | "accepted" | "failed" | "expired"; createdAt: Date };
+
+/** C50: the buyer's mails of one order, oldest first; empty for another store's order and for an erased buyer. Never the address, the body or a provider error. */
+export async function orderMails(scope: SellerScope, orderId: number): Promise<OrderMail[]> {
+  requireCap(scope, "orders.read");
+  return inStore(scope, async ({ exec }) => {
+    const rows = (await exec.execute(sql`select r_mail_id, r_subject, r_status, r_created_at from public.order_mail_status(${orderId}::bigint)`)) as unknown as { r_mail_id: string; r_subject: string; r_status: OrderMail["status"]; r_created_at: string }[];
+    return rows.map((r) => ({ id: Number(r.r_mail_id), subject: r.r_subject, status: r.r_status, createdAt: new Date(r.r_created_at) }));
   });
 }
 
@@ -140,21 +307,30 @@ export type OrderMoney = {
   expectedCodFeeIdr: number;
   refunds: { id: number; amountIdr: number; refundedOn: string; method: (typeof SELLER_REFUND_METHODS)[number]; reference: string | null; reason: string; recordedBy: string | null; createdAt: Date }[];
   refundedIdr: number;
+  /** What can still be recorded as refunded: the bill, or everything that came in when the buyer paid more than one bill, less the refunds recorded. */
+  refundableIdr: number;
 };
+
+/** The bills of an order that were settled on the store's own account, by the provider or by hand. The guard `order_seller_refund_guard` and `verifyLedger` use the same rule. */
+const settledIdr = (storeId: number, orderId: number) => sql<string>`(select coalesce(sum(a.total_idr), 0) from public.payment_attempt a where a.store_id = ${storeId} and a.order_id = ${orderId} and a.payment_account_id is not null
+  and (a.status = 'paid' or exists (select 1 from public.payment_manual_confirmation m where m.store_id = a.store_id and m.attempt_id = a.id)))`;
 
 /** The order's frozen money record and its recorded seller refunds. Caller carries the store context. */
 export async function orderMoney(tx: Executor, storeId: number, orderId: number): Promise<OrderMoney | null> {
-  const [f] = await tx.select().from(orderFinancials).where(and(eq(orderFinancials.storeId, storeId), eq(orderFinancials.orderId, orderId)));
-  if (!f) return null;
+  const [row] = await tx.select({ f: orderFinancials, settled: settledIdr(storeId, orderId) }).from(orderFinancials).where(and(eq(orderFinancials.storeId, storeId), eq(orderFinancials.orderId, orderId)));
+  if (!row) return null;
+  const { f } = row;
   const refunds = await tx
     .select({ id: orderSellerRefund.id, amountIdr: orderSellerRefund.amountIdr, refundedOn: orderSellerRefund.refundedOn, method: orderSellerRefund.method, reference: orderSellerRefund.reference, reason: orderSellerRefund.reason, recordedBy: user.name, createdAt: orderSellerRefund.createdAt })
     .from(orderSellerRefund)
     .leftJoin(user, eq(user.id, orderSellerRefund.recordedByUserId))
     .where(and(eq(orderSellerRefund.storeId, storeId), eq(orderSellerRefund.orderId, orderId)))
     .orderBy(asc(orderSellerRefund.id));
+  const billIdr = f.payableIdr + f.buyerFeeIdr, refundedIdr = refunds.reduce((sum, r) => sum + r.amountIdr, 0);
   return {
-    mode: f.moneyMode, billIdr: f.payableIdr + f.buyerFeeIdr, buyerFeeIdr: f.buyerFeeIdr, paymentFeeBearer: f.paymentFeeBearer, codFeeBearer: f.codFeeBearer,
-    expectedGatewayFeeIdr: f.expectedGatewayFeeIdr, expectedCodFeeIdr: f.expectedCodFeeIdr, refunds, refundedIdr: refunds.reduce((sum, r) => sum + r.amountIdr, 0),
+    mode: f.moneyMode, billIdr, buyerFeeIdr: f.buyerFeeIdr, paymentFeeBearer: f.paymentFeeBearer, codFeeBearer: f.codFeeBearer,
+    expectedGatewayFeeIdr: f.expectedGatewayFeeIdr, expectedCodFeeIdr: f.expectedCodFeeIdr, refunds, refundedIdr,
+    refundableIdr: Math.max(billIdr, Number(row.settled)) - refundedIdr,
   };
 }
 
@@ -188,8 +364,8 @@ const refundInput = z.strictObject({
 
 /**
  * Decision 26: the seller refunded the buyer outside Bukalaris and records it on the order. A record only (Bukalaris calls no refund endpoint and
- * moves no money). Owner only (the store's finance capability, C-P5). Refused for a platform-held order (its refunds follow BILL-5), an order that was
- * never paid, a date in the future or before the order, and a total above the buyer's bill; the database enforces the same (`order_seller_refund_guard`).
+ * moves no money). Owner only (the store's finance capability, C-P5). Refused for a platform-held order (its refunds follow BILL-5), an order no
+ * payment ever arrived for, a date in the future or before the order, and a total above what the buyer paid; the database enforces the same (`order_seller_refund_guard`).
  */
 export async function recordSellerRefund(scope: SellerScope, orderId: number, raw: unknown, now = new Date()): Promise<number> {
   requireCap(scope, "finance.confirm_payment");
@@ -199,10 +375,11 @@ export async function recordSellerRefund(scope: SellerScope, orderId: number, ra
     if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
     const money = await orderMoney(tx, scope.storeId, orderId);
     if (money?.mode !== "seller_owned") throw new DomainError("platform_held_order", "Pesanan ini dibayar lewat Bukalaris; refundnya diproses Bukalaris, bukan dicatat di sini.");
-    if (!o.paidAt) throw new DomainError("not_paid", "Refund hanya bisa dicatat untuk pesanan yang sudah dibayar pembeli.");
+    // T-88: a payment that arrived after the order closed never sets `paid_at`, and is exactly what the seller has to refund.
+    if (!o.paidAt && !(await orderPaymentOutcome(tx, scope.storeId, orderId)).paidAfterClose) throw new DomainError("not_paid", "Refund hanya bisa dicatat untuk pesanan yang sudah dibayar pembeli.");
     if (input.refundedOn > wibDay(now) || input.refundedOn < wibDay(o.createdAt)) throw new DomainError("refund_date", "Tanggal refund tidak boleh sebelum pesanan dibuat atau setelah hari ini.");
-    const left = money.billIdr - money.refundedIdr;
-    if (input.amountIdr > left) throw new DomainError("refund_exceeds_bill", `Total refund melebihi tagihan pembeli. Sisa yang bisa dicatat: Rp ${idr.format(Math.max(left, 0))}.`);
+    const left = money.refundableIdr;
+    if (input.amountIdr > left) throw new DomainError("refund_exceeds_bill", `Total refund melebihi uang yang dibayar pembeli. Sisa yang bisa dicatat: Rp ${idr.format(Math.max(left, 0))}.`);
     const [row] = await tx
       .insert(orderSellerRefund)
       .values({ storeId: scope.storeId, orderId, amountIdr: input.amountIdr, refundedOn: input.refundedOn, method: input.method, reference: input.reference ?? null, reason: input.reason, recordedByUserId: scope.userId })
@@ -260,7 +437,7 @@ export async function codRiskReasons(
   if (phone!.unconfirmed > 0)
     reasons.push({ code: "repeat_unconfirmed", message: `${phone!.unconfirmed} pesanan lain dengan nomor HP ini masih menunggu konfirmasi.` });
   if (o.shippingAddress && addressIncomplete(o.shippingAddress))
-    reasons.push({ code: "address_incomplete", message: "Alamat terlalu pendek atau tanpa nomor rumah/jalan; pastikan lewat telepon sebelum dikirim." });
+    reasons.push({ code: "address_incomplete", message: "Alamat terlalu pendek atau tanpa nomor rumah/jalan." });
   if (amount!.n >= HIGH_AMOUNT_MIN_ORDERS && o.total > HIGH_AMOUNT_FACTOR * amount!.median)
     reasons.push({
       code: "high_amount",
@@ -280,9 +457,9 @@ const reasonInput = z.strictObject({ reason: z.string().trim().min(5, "Alasan mi
 /**
  * Apply one seller action. `raw` carries the action's input (tracking number for
  * `ship`, reason for `hold`/`reject`/`cancel`; ignored otherwise). Invalid transitions
- * throw `invalid_transition`; a foreign or unknown order throws `not_found`.
+ * throw `invalid_transition`; a foreign or unknown order throws `not_found`. `skipHeld`: refuse an order on hold, for a caller that did not look at it.
  */
-export async function transitionOrder(scope: SellerScope, orderId: number, action: OrderAction, raw: unknown = {}): Promise<OrderStatus> {
+export async function transitionOrder(scope: SellerScope, orderId: number, action: OrderAction, raw: unknown = {}, opts: { skipHeld?: boolean } = {}): Promise<OrderStatus> {
   requireCap(scope, "orders.fulfill");
   if (!Object.hasOwn(TRANSITIONS, action)) throw new DomainError("invalid_action", "Aksi tidak dikenal.");
   const note = action === "ship" ? shipInput.parse(raw).trackingNumber : REASONED.includes(action) ? reasonInput.parse(raw).reason : null;
@@ -294,7 +471,7 @@ export async function transitionOrder(scope: SellerScope, orderId: number, actio
     // T-113 (decision 38): a bank-transfer order is paid only through `confirmBankTransfer` (reason, the proof looked at, one record); the database refuses it too.
     if (action === "pay" && (await exec.select({ m: order.paymentMethod }).from(order).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId))))[0]?.m === "bank_transfer")
       throw new DomainError("bank_transfer_confirmation_required", "Pembayaran transfer bank dikonfirmasi lewat formulir konfirmasi transfer pada pesanan ini, dengan alasan.");
-    return applyTransition(exec, scope.storeId, orderId, action, note, scope.userId);
+    return applyTransition(exec, scope.storeId, orderId, action, note, scope.userId, opts);
   });
 }
 
@@ -303,7 +480,7 @@ export async function transitionOrder(scope: SellerScope, orderId: number, actio
  * worker, T-39). `tx` must already carry the store context (`inStore`/`withStore`): it locks the
  * order row, re-checks the status, writes the history row and enqueues the notification.
  */
-export async function applyTransition(tx: Executor, storeId: number, orderId: number, action: OrderAction, note: string | null, actorUserId: string): Promise<OrderStatus> {
+export async function applyTransition(tx: Executor, storeId: number, orderId: number, action: OrderAction, note: string | null, actorUserId: string, opts: { skipHeld?: boolean } = {}): Promise<OrderStatus> {
   const t = TRANSITIONS[action];
   const [o] = await tx
     .select({ id: order.id, status: order.status, paymentMethod: order.paymentMethod, hasPhysical: order.hasPhysical })
@@ -311,6 +488,7 @@ export async function applyTransition(tx: Executor, storeId: number, orderId: nu
     .where(and(eq(order.storeId, storeId), eq(order.id, orderId)))
     .for("update");
   if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
+  if (opts.skipHeld && o.status === "on_hold") throw new DomainError("invalid_transition", "Pesanan sedang ditahan. Buka pesanannya dulu.");
   if (!o.hasPhysical && (action === "process" || action === "ship")) {
     throw new DomainError("invalid_transition", "Pesanan digital tidak memiliki proses pengiriman fisik.");
   }
@@ -470,10 +648,36 @@ export const CLAIM_NOTE = "Penjual melaporkan paket sudah diterima (menunggu sta
 // Inventory (SC-04)
 // ---------------------------------------------------------------------------
 
-export async function listInventory(scope: SellerScope) {
+export const INVENTORY_PAGE_SIZE = 25;
+export const INVENTORY_SORTS = ["name", "price", "stock", "sold", "cover"] as const;
+export type InventorySort = (typeof INVENTORY_SORTS)[number];
+export type SortDir = "asc" | "desc";
+/**
+ * One page of the stock list (SC-04), with the counts of the tabs under the same search (D-91); all of them count variants. `level`: habis or menipis, by the
+ * rules of low-stock.ts. `sold30` / `coverDays`: pieces sold in 30 days and how long the stock lasts at that pace (null = no sales or unlimited).
+ * Sorted by product name, "menipis" by the smallest cover; a variant without the figure stands last in either direction.
+ */
+export async function inventoryPage(scope: SellerScope, { q = "", status, level, sort = level === "low" ? "cover" : "name", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { q?: string; status?: "draft" | "active" | "archived" | undefined; level?: "out" | "low" | undefined; sort?: InventorySort | undefined; dir?: SortDir | undefined; page?: number } = {}, now: Date = new Date()) {
   requireCap(scope, "catalog.read");
-  return inStore(scope, (scope) =>
-    scope.exec
+  const text = searchText(q);
+  const pattern = containing(text);
+  const base = and(
+    eq(variant.storeId, scope.storeId),
+    status && eq(product.status, status),
+    text ? or(ilike(product.title, pattern), ilike(variant.title, pattern), ilike(variant.sku, pattern)) : undefined,
+  );
+  const shelf = { tracked: variant.trackStock, stock: variant.stock, status: product.status };
+  const units = sql`coalesce(sold.units, 0)`;
+  const cover = coverSql(shelf, units);
+  const empty = soldOutSql(shelf), low = runningLowSql({ ...shelf, cover });
+  const joined = and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId));
+  const sold = sql`${soldSql(scope.storeId, now)} sold`, soldJoin = sql`sold.variant_id = ${variant.id}`;
+  const by: Record<InventorySort, SQL> = { name: sql`${product.title}`, price: sql`${variant.price}`, stock: sql`(case when ${variant.trackStock} then ${variant.stock} end)`, sold: units, cover };
+  return inStore(scope, async ({ exec }) => {
+    const [n] = await exec.select({ all: sql<number>`count(*)::int`, soldOut: sql<number>`count(*) filter (where ${empty})::int`, low: sql<number>`count(*) filter (where ${low})::int` }).from(variant).innerJoin(product, joined).leftJoin(sold, soldJoin).where(base);
+    const total = level === "out" ? n!.soldOut : level === "low" ? n!.low : n!.all;
+    const at = pageAt(total, page, INVENTORY_PAGE_SIZE);
+    const rows = await exec
       .select({
         variantId: variant.id,
         productId: product.id,
@@ -481,13 +685,21 @@ export async function listInventory(scope: SellerScope) {
         productStatus: product.status,
         variantTitle: variant.title,
         sku: variant.sku,
+        price: variant.price,
         stock: variant.stock,
+        trackStock: variant.trackStock,
+        sold30: sql<number>`${units}::int`,
+        coverDays: sql<number | null>`${cover}::int`,
       })
       .from(variant)
-      .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
-      .where(eq(variant.storeId, scope.storeId))
-      .orderBy(asc(product.title), asc(product.id), asc(variant.id)),
-  );
+      .innerJoin(product, joined)
+      .leftJoin(sold, soldJoin)
+      .where(and(base, level === "out" ? empty : level === "low" ? low : undefined))
+      .orderBy(sql`${by[sort]} ${sql.raw(dir === "desc" ? "desc" : "asc")} nulls last`, ...(sort === "cover" ? [asc(variant.stock)] : []), asc(product.title), asc(product.id), asc(variant.id))
+      .limit(INVENTORY_PAGE_SIZE)
+      .offset(at.offset);
+    return { rows, counts: n!, total, page: at.page, pages: at.pages };
+  });
 }
 
 export async function listStockAdjustments(scope: SellerScope, limit = 20) {
@@ -515,9 +727,10 @@ export async function listStockAdjustments(scope: SellerScope, limit = 20) {
   );
 }
 
+const stockReason = z.string().trim().min(3, "Alasan wajib diisi (minimal 3 karakter).").max(300);
 const adjustInput = z.strictObject({
   delta: z.coerce.number().int("Perubahan harus bilangan bulat.").min(-100_000).max(100_000).refine((d) => d !== 0, "Perubahan tidak boleh 0."),
-  reason: z.string().trim().min(3, "Alasan wajib diisi (minimal 3 karakter).").max(300),
+  reason: stockReason,
 });
 
 /** Signed stock adjustment; atomic and never negative (`stock + delta >= 0` in the UPDATE itself). Returns the new stock. */
@@ -540,5 +753,32 @@ export async function adjustStock(scope: SellerScope, variantId: number, raw: un
     }
     await tx.insert(stockAdjustment).values({ storeId: scope.storeId, variantId, delta, reason, actorUserId: scope.userId });
     return row.stock;
+  });
+}
+
+const stockNumber = z.number().int().min(0).max(1_000_000); // the bound of `variantInput.stock`
+const countInput = z.strictObject({
+  reason: stockReason,
+  rows: z.array(z.strictObject({ variantId: z.number().int().positive().safe(), /** The stock the seller was looking at while counting. */ seen: stockNumber, counted: stockNumber }))
+    .min(1, "Isi hasil hitung minimal satu varian.").max(INVENTORY_PAGE_SIZE)
+    .refine((rows) => new Set(rows.map((r) => r.variantId)).size === rows.length, "Varian tidak boleh berulang."),
+});
+
+/**
+ * Save the counted stock of many variants in one transaction (C31). Every difference is a normal adjustment with its own history row. A row whose stock
+ * is no longer the one the seller saw (an order came in) is left alone and returned in `refused` with its present stock; the others are saved.
+ */
+export async function saveStockCount(scope: SellerScope, raw: unknown): Promise<{ saved: number; refused: { variantId: number; stock: number }[] }> {
+  requireCap(scope, "inventory.write");
+  const { reason, rows } = countInput.parse(raw);
+  return inStore(scope, async ({ exec: tx }) => {
+    const mine = and(eq(variant.storeId, scope.storeId), inArray(variant.id, rows.map((r) => r.variantId)));
+    const now = new Map((await tx.select({ id: variant.id, stock: variant.stock }).from(variant).where(mine).orderBy(asc(variant.id)).for("update")).map((v) => [v.id, v.stock])); // the lock order of checkout
+    if (now.size !== rows.length) throw new DomainError("not_found", "Varian tidak ditemukan.");
+    const refused = rows.filter((r) => now.get(r.variantId) !== r.seen).map((r) => ({ variantId: r.variantId, stock: now.get(r.variantId)! }));
+    const changes = rows.filter((r) => now.get(r.variantId) === r.seen && r.counted !== r.seen);
+    for (const r of changes) await tx.update(variant).set({ stock: r.counted }).where(and(eq(variant.storeId, scope.storeId), eq(variant.id, r.variantId)));
+    if (changes.length) await tx.insert(stockAdjustment).values(changes.map((r) => ({ storeId: scope.storeId, variantId: r.variantId, delta: r.counted - r.seen, reason, actorUserId: scope.userId })));
+    return { saved: changes.length, refused };
   });
 }

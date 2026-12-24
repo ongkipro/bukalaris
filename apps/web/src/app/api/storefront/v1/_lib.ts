@@ -1,5 +1,5 @@
 import "server-only";
-import { authenticateChannel, db, DomainError, getCart, idempotent, resolveClientIp, storefrontBadTokenBlocked, storefrontBadTokenHit, storefrontChannelHit, type ChannelAuth, type Replayable, type StorefrontScope } from "@bukalaris/db";
+import { authenticateChannel, CounterUnavailableError, db, DomainError, getCart, idempotent, resolveClientIp, storefrontBadTokenBlocked, storefrontBadTokenHit, storefrontChannelHit, type ChannelAuth, type Replayable, type StorefrontScope } from "@bukalaris/db";
 import { randomUUID } from "node:crypto";
 import { z, ZodError } from "zod";
 
@@ -26,7 +26,23 @@ const rateLimited = (req: Request, retryAfterSec: number) => {
   return res;
 };
 
+/** T-90: a request that must be counted and could not be: nothing ran, not even the answer to a failed token. */
+const uncounted = (req: Request, err: CounterUnavailableError) => {
+  const res = apiError(req, 503, err.code, err.message);
+  res.headers.set("Retry-After", String(err.retryAfterSec));
+  return res;
+};
+
 export async function withChannel(req: Request, handler: (auth: Live) => Promise<Response>): Promise<Response> {
+  try {
+    return await channelRequest(req, handler);
+  } catch (err) {
+    if (err instanceof CounterUnavailableError) return uncounted(req, err);
+    throw err;
+  }
+}
+
+async function channelRequest(req: Request, handler: (auth: Live) => Promise<Response>): Promise<Response> {
   // RL-STOREFRONT-API (T-16/T-19, D-41): an IP over its failed-token budget gets 429 for every further failed token, so guessing gets no
   // answer; a valid token still passes from that IP (channel backends often share a NAT or serverless egress IP with strangers).
   const ip = resolveClientIp((name) => req.headers.get(name));
@@ -38,11 +54,12 @@ export async function withChannel(req: Request, handler: (auth: Live) => Promise
     await storefrontBadTokenHit(db(), ip);
     return apiError(req, 401, "unauthorized", "Token channel tidak valid, kedaluwarsa atau dicabut.");
   }
-  const budget = await storefrontChannelHit(db(), auth.channel.id);
+  const budget = await storefrontChannelHit(db(), auth.channel.id, req.method === "GET" || req.method === "HEAD" ? "read" : "write");
   if (!budget.allowed) return rateLimited(req, budget.retryAfterSec);
   try {
     return await handler(auth);
   } catch (err) {
+    if (err instanceof CounterUnavailableError) throw err;
     if (err instanceof DomainError) return apiError(req, DOMAIN_STATUS[err.code] ?? 409, err.code, err.message);
     if (err instanceof ZodError)
       return apiError(req, 422, "validation", "Data tidak valid.", {

@@ -52,7 +52,7 @@ export const caseRefSchema = z.union([z.number().int().positive(), z.string().re
 export const idempotencyKey = z.string().min(8, "Kunci idempotensi minimal 8 karakter.").max(128);
 
 export type GovernedCase = { id: number; caseNumber: string; kind: string; status: string; subjectKind: string | null; subjectId: string | null };
-const OPEN_CASE_STATUSES = ["open", "in_progress", "waiting"];
+export const OPEN_CASE_STATUSES = ["open", "in_progress", "waiting"] as const;
 
 /**
  * What a cited case must be about. `viaAffiliate` is set only by the sign-in support actions (sessions, recovery link, second-factor reset):
@@ -73,7 +73,7 @@ export async function requireOpenCase(tx: Tx, raw: unknown, target?: CaseTarget)
     .select({ id: supportCase.id, caseNumber: supportCase.caseNumber, kind: supportCase.kind, status: supportCase.status, subjectKind: supportCase.subjectKind, subjectId: supportCase.subjectId })
     .from(supportCase)
     .where(typeof ref.data === "number" ? eq(supportCase.id, ref.data) : eq(supportCase.caseNumber, ref.data));
-  if (!c || !OPEN_CASE_STATUSES.includes(c.status)) throw new DomainError("case_required", "Kasus yang masih terbuka wajib dipilih.");
+  if (!c || !(OPEN_CASE_STATUSES as readonly string[]).includes(c.status)) throw new DomainError("case_required", "Kasus yang masih terbuka wajib dipilih.");
   // Wave 3 review: a case without a subject authorises NO target; otherwise one generic case could be cited for every account.
   if (target && (!c.subjectKind || !c.subjectId)) throw new DomainError("case_mismatch", "Kasus ini tidak mengenai target tindakan.");
   if (target && c.subjectKind && c.subjectId) {

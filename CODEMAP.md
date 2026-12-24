@@ -1,0 +1,794 @@
+# Code Map — Bukalaris
+
+The table of contents of this repository: where each surface, screen, bounded
+context, data table group, background job, and operations script lives, and the
+rule that holds there. Development records ([STATUS.md](STATUS.md),
+[docs/TASKS.md](docs/TASKS.md), [docs/DECISIONS.md](docs/DECISIONS.md),
+[BUILD-LOG.md](BUILD-LOG.md)) keep their own files, indexed by
+[AGENTS.md](AGENTS.md); this map links them and never copies them.
+
+- **Find before scanning:** `codemap --find <terms>` (from anywhere in the repository) ranks the entries below; open the named path instead of searching the tree.
+- **Keep it current:** after a task, `codemap --changed <base>` lists changed entries to re-read and uncovered paths to add. `codemap --check --expect-profile project` fails on an unlinked member, a broken link, or an entry without a note; `codemap` refreshes the inventory block below.
+- **Entry shape:** link text and target name the path (with parentheses and brackets percent-encoded in targets), followed by a plain note stating purpose and governing rule. Describe only what the code does today; dormant or deferred modules say so explicitly.
+- **Companion map:** [docs/04-SYSTEM-ARCHITECTURE.md](docs/04-SYSTEM-ARCHITECTURE.md#arch-5--canonical-system-and-page-map) (ARCH-5) is the drift-checked route-by-route map enforced by `pnpm map:check`; this file links owning folders and services without restating ARCH-5 rows.
+
+<!-- codemap:coverage
+*
+apps/*
+apps/web/*
+apps/web/src/*
+apps/web/src/lib/*
+apps/web/src/components/*
+apps/web/src/app/(seller)/seller/*
+apps/web/src/app/(operator)/admin/*
+apps/web/src/app/(affiliate-portal)/affiliate/*
+apps/web/src/app/(affiliate-portal)/affiliate/(portal)/*
+apps/web/src/app/(identity)/*
+apps/web/src/app/(identity)/account/*
+apps/web/src/app/(checkout)/checkout/*
+apps/web/src/app/(public-services)/*
+apps/web/src/app/(public-services)/api/*
+apps/web/src/app/(storefront)/s/*/*
+apps/web/src/app/(storefront)/s/*/(shop)/*
+apps/web/src/app/api/*
+apps/web/src/app/(platform)/*
+apps/web/src/app/(buyer)/buyer/*
+packages/*
+packages/db/*
+packages/db/src/*
+packages/db/src/*/*
+packages/db/src/*/*/*.ts
+packages/db/docker/*
+scripts/*
+docs/*
+!**/.*
+!**/CODEMAP.md
+!**/*.lock
+!**/pnpm-lock.yaml
+!**/package-lock.json
+!apps/web/next-env.d.ts
+!apps/web/CLAUDE.md
+!docs/evidence
+!docs/archive
+!packages/db/drizzle/meta
+!packages/db/drizzle/*.sql
+-->
+
+<!-- codemap:inventory:start (rendered by codemap; do not edit) -->
+
+| Coverage pattern | Members |
+|---|---|
+| `*` | 12 |
+| `apps/*` | 1 |
+| `apps/web/*` | 11 |
+| `apps/web/src/*` | 6 |
+| `apps/web/src/lib/*` | 36 |
+| `apps/web/src/components/*` | 80 |
+| `apps/web/src/app/(seller)/seller/*` | 39 |
+| `apps/web/src/app/(operator)/admin/*` | 26 |
+| `apps/web/src/app/(affiliate-portal)/affiliate/*` | 7 |
+| `apps/web/src/app/(affiliate-portal)/affiliate/(portal)/*` | 8 |
+| `apps/web/src/app/(identity)/*` | 4 |
+| `apps/web/src/app/(identity)/account/*` | 3 |
+| `apps/web/src/app/(checkout)/checkout/*` | 13 |
+| `apps/web/src/app/(public-services)/*` | 5 |
+| `apps/web/src/app/(public-services)/api/*` | 2 |
+| `apps/web/src/app/(storefront)/s/*/*` | 6 |
+| `apps/web/src/app/(storefront)/s/*/(shop)/*` | 12 |
+| `apps/web/src/app/api/*` | 6 |
+| `apps/web/src/app/(platform)/*` | 2 |
+| `packages/*` | 1 |
+| `packages/db/*` | 9 |
+| `packages/db/src/*` | 26 |
+| `packages/db/src/*/*` | 184 |
+| `packages/db/src/*/*/*.ts` | 44 |
+| `packages/db/docker/*` | 2 |
+| `scripts/*` | 17 |
+| `docs/*` | 31 |
+
+<!-- codemap:inventory:end -->
+
+## Quick find
+
+- Place an order and compute checkout totals: [packages/db/src/seller/commerce/checkout.ts](packages/db/src/seller/commerce/checkout.ts) — derives prices, shipping quotes, promotions, and stock deduction server-side inside one idempotent store transaction.
+- Change product stock or inspect stock ledger: [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — manual stock adjustments (`apps/web/src/app/(seller)/seller/inventory`) lock product then variant and append `stock_adjustment` history.
+- Cancel or expire an unpaid order and restock: [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — locks the order row, enforces `order_status_guard`, restocks lines once; bank-transfer expiry lives in `payments/bank-transfer.ts`.
+- Confirm, hold, or reject a COD order: [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — checks buyer COD risk signals and transitions `awaiting_confirmation` (`apps/web/src/app/(seller)/seller/orders`) with mandatory hold or reject reasons.
+- Book a courier shipment or refresh parcel tracking: [packages/db/src/shipping/fulfillment.ts](packages/db/src/shipping/fulfillment.ts) — enqueues `shipment.book` or `shipment.track` in the order transaction; worker calls the store's Mengantar key outside locks.
+- Receive a courier Mengantar webhook: [apps/web/src/app/(public-services)/api/shipping/mengantar/webhook/route.ts](apps/web/src/app/%28public-services%29/api/shipping/mengantar/webhook/route.ts) — verifies per-store HMAC signature and timestamp (`packages/db/src/shipping/sync.ts`), then enqueues tracking reads without mutating orders directly.
+- Receive an AutoLaris payment callback: [apps/web/src/app/(public-services)/api/payments/autolaris/callback/route.ts](apps/web/src/app/%28public-services%29/api/payments/autolaris/callback/route.ts) — verifies domain-tagged HMAC reference first (`packages/db/src/payments/callback.ts`), then triggers verify-by-pull inquiry; never settles from callback body.
+- Upload, view, or confirm bank transfer payment proof: [packages/db/src/payments/bank-transfer.ts](packages/db/src/payments/bank-transfer.ts) — stores proof files privately (`payments/proof-store.ts`) outside public media; only `confirmBankTransfer` marks an order paid.
+- Record a seller refund or process legacy buyer refunds: [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — `seller_owned` stores record off-platform refunds capped at buyer total; legacy platform-held refunds live in `ledger/refunds.ts` and `ledger/transfer.ts`.
+- Create or apply a voucher, flash sale, or promo hub: [packages/db/src/promotions/checkout.ts](packages/db/src/promotions/checkout.ts) — reserves discount quotas inside the order transaction using Jakarta wall-clock windows; seller configuration lives in `promotions/manage.ts`.
+- Calculate affiliate commission and store membership obligations: [packages/db/src/affiliate/commission.ts](packages/db/src/affiliate/commission.ts) — pure BigInt arithmetic with one floor over line totals; store membership state machines live in `affiliate/membership.ts`.
+- Record an affiliate payout or seller payout request: [packages/db/src/affiliate/payments.ts](packages/db/src/affiliate/payments.ts) — seller-run affiliate payments record off-platform transfers with shared statements; legacy seller payouts live in `ledger/payouts.ts`.
+- Issue, pay, or export a store subscription invoice: [packages/db/src/billing/invoices.ts](packages/db/src/billing/invoices.ts) — platform-owned billing isolated from buyer orders and seller ledger; payment attempts and CSV export live in `billing/attempts.ts` and `billing/export.ts`.
+- Invite a store owner or team member: [packages/db/src/platform/accounts.ts](packages/db/src/platform/accounts.ts) — commits expiring invitation and mail intent atomically; acceptance route `apps/web/src/app/(identity)/invite` checks the invited email.
+- Handle login, password recovery, TOTP MFA, and step-up: [apps/web/src/lib/auth.ts](apps/web/src/lib/auth.ts) — browser auth screens (`(identity)/login`, `(identity)/account/security`) post through `/api/auth/*` with origin, CSRF, and rate checks.
+- Separate Better Auth sessions and cookies per surface: [apps/web/src/lib/auth.ts](apps/web/src/lib/auth.ts) — host selects the exact surface instance (`owner`, `seller`, `affiliate`, `buyer`, or local path mode via `platform/host.ts`).
+- Enforce rate limits and trusted client IP extraction: [packages/db/src/platform/rate-limit.ts](packages/db/src/platform/rate-limit.ts) — Postgres fixed-window counters keyed by HMAC fingerprints using one configured `CLIENT_IP_HEADER` (`platform/client-ip.ts`).
+- Dispatch hostnames, custom domains, and surface paths: [packages/db/src/platform/host.ts](packages/db/src/platform/host.ts) — enforces two root domains, fails closed on unknown hosts, and rewrites store subdomains in `apps/web/src/proxy.ts`.
+- Set CSP nonces, HSTS, and response security headers: [apps/web/src/lib/security-headers.ts](apps/web/src/lib/security-headers.ts) — mints per-request CSP nonces on HTML routes in `apps/web/src/proxy.ts` and sends HSTS over HTTPS only when `HSTS_MAX_AGE` is set.
+- Enforce tenant isolation with row level security (RLS) and definer resolvers: [packages/db/src/platform/scoped.ts](packages/db/src/platform/scoped.ts) — every store query binds transaction-local `app_store_id()` (`platform/tenant.ts`) under policies tracked in `platform/isolation-registry.ts`.
+- Inspect the Log System or operator audit trail: [packages/db/src/ops/ops.ts](packages/db/src/ops/ops.ts) — allowlist-only field redaction (`ops/console-redaction.ts`) with `logs.read` and `audit.read` gates on `/admin/logs` and `/admin/audit`.
+- Request, approve, and consume a four-eyes approval: [packages/db/src/ops/capabilities-approvals.ts](packages/db/src/ops/capabilities-approvals.ts) — binds second-person approval (`/admin/approvals`) to canonical payload SHA-256 and fresh MFA verification.
+- Mask customer phone and other personal data, and log who may see it: [packages/db/src/ops/accounts-governance.ts](packages/db/src/ops/accounts-governance.ts) — masks PII in the data layer; time-bounded reveals (`ops/accounts-governance-reveal.ts`, `ops/console-access.ts`) require an open case, purpose, and audit row.
+- Enqueue, claim, schedule, or recover outbox background jobs: [packages/db/src/ops/jobs/jobs.ts](packages/db/src/ops/jobs/jobs.ts) — priority-ordered `FOR UPDATE SKIP LOCKED` claims with leases and dispatch fencing run by `packages/db/src/worker.ts` and `ops/jobs/scheduler.ts`.
+- Send transactional email or inspect the local mail outbox: [packages/db/src/ops/jobs/mail.ts](packages/db/src/ops/jobs/mail.ts) — writes durable mail intent in-transaction; worker delivers via Resend (`platform/mail-resend.ts`) or local `/dev/outbox`.
+- Upload, resize, strip metadata, and serve product media or logos: [packages/db/src/storefront/media-variants.ts](packages/db/src/storefront/media-variants.ts) — libvips re-encodes fixed sRGB widths without EXIF; stored and served with sandboxing CSP by `apps/web/src/lib/media.ts`.
+- Configure storefront theme, brand accent, and mobile layout: [packages/db/src/storefront/content.ts](packages/db/src/storefront/content.ts) — switches default or 480 px mobile presentation (`(seller)/seller/settings`) without altering commerce rules.
+- Build, version, preview, and publish a store landing page: [packages/db/src/storefront/landing.ts](packages/db/src/storefront/landing.ts) — stores immutable block-document revisions (`(seller)/seller/landing-pages`) and routes order forms through hosted checkout.
+- Generate token-protected Meta CSV and Google XML product feeds: [packages/db/src/storefront/feeds.ts](packages/db/src/storefront/feeds.ts) — emits one row per active variant (`/feeds/[token]`) using stable catalog IDs matching ad signals.
+- Configure and deliver browser and server ad conversion signals: [packages/db/src/storefront/signals.ts](packages/db/src/storefront/signals.ts) — shares one `event_id` across Meta, TikTok, and Google (`components/pixels`, `/api/signals`) with AES-256-GCM sealed server tokens.
+- Grant and read digital product access links after payment: [packages/db/src/seller/commerce/digital.ts](packages/db/src/seller/commerce/digital.ts) — issues per-line grants only inside settlement and validates HTTPS-only untrusted seller links.
+- Capture abandoned checkouts and generate WhatsApp recovery resume links: [packages/db/src/seller/commerce/abandoned.ts](packages/db/src/seller/commerce/abandoned.ts) — debounced contact capture under FORCE RLS, 60-minute idle sweep in `cleanup.ts`, and resume route `/checkout/r/[token]`.
+- Author, validate, or run append-only PostgreSQL migrations: [packages/db/drizzle](packages/db/drizzle) — applied strictly as `bukalaris_owner` (`packages/db/src/migrate.ts`) and guarded by `scripts/check-migrations.mjs`.
+- Check production secrets, environment configuration, and compose stack: [packages/db/src/platform/production-config.ts](packages/db/src/platform/production-config.ts) — paired with `platform/boot-secrets.ts` and `docker-compose.production.yml` to refuse startup on invalid secrets, hosts, mail, or upload paths.
+- Run database backups, health checks, and restore rehearsals with erasure replay: [scripts/db-restore-rehearsal.sh](scripts/db-restore-rehearsal.sh) — restores atomic `scripts/db-backup.sh` dumps, replays privacy erasures, and verifies the isolation registry.
+- Run unit, RLS integration, migration, map, and browser E2E tests: [packages/db/test](packages/db/test) — `pnpm verify` in `package.json` chains ops, migration, map, lint, typecheck, Vitest, build, and Playwright (`apps/web/e2e`).
+
+## System and development
+
+- [AGENTS.md](AGENTS.md): repository layout, local commands, tenant isolation rules, money invariants, and Owner console conventions every contributor must follow.
+- [STATUS.md](STATUS.md): current implementation status on `main` and active owner decisions; authoritative over design docs when code has moved ahead.
+- [BUILD-LOG.md](BUILD-LOG.md): append-only chronological build log recording phase changes, executed verification commands, review findings, and open issues.
+- [REVIEW.md](REVIEW.md): senior reviewer notes and unresolved findings read at the start of every phase before taking new work.
+- [docs](docs): full Bukalaris design pack, ADRs, OpenAPI contract, runbooks, track reports, and dated code-versus-spec reviews.
+- [docs/README.md](docs/README.md): documentation entry point, ownership matrix, task status legend, and historical validation records.
+- [docs/02-PRD.md](docs/02-PRD.md): product requirements, phase boundaries, open decisions (`Q-*`), and owner-accepted scope across all surfaces.
+- [docs/03-TECHNICAL-DESIGN.md](docs/03-TECHNICAL-DESIGN.md): component flow designs, builder trade-offs, and phase-one technical boundaries (draft; code wins on divergence).
+- [docs/04-SYSTEM-ARCHITECTURE.md](docs/04-SYSTEM-ARCHITECTURE.md): trust boundaries, module ownership, and the ARCH-5 canonical system and page map checked by `pnpm map:check`.
+- [docs/05-DATA-MODEL.md](docs/05-DATA-MODEL.md): logical data model, entity identity rules, foreign-key boundaries, and transaction invariants across contexts.
+- [docs/06-TENANT-ISOLATION.md](docs/06-TENANT-ISOLATION.md): tenant isolation contract (`TEN-*`) covering server-derived store scopes, host resolution, and PostgreSQL RLS classes.
+- [docs/07-IAM-RBAC-ABAC.md](docs/07-IAM-RBAC-ABAC.md): identity separation across surfaces, store roles, Owner console capabilities (`IAM-*`), and headless channel permissions.
+- [docs/08-DOMAIN-ROUTING.md](docs/08-DOMAIN-ROUTING.md): two-root hostname topology (`bukalaris.com` and `bukalaris.id`), custom-domain CNAME rules, cookie isolation, and DOM-5 dispatch matrix.
+- [docs/09-API-SPECIFICATION.md](docs/09-API-SPECIFICATION.md): HTTP contract rationale, implemented Storefront API v1 subset versus proposed endpoints, and provider integration gaps.
+- [docs/10-DESIGN-SYSTEM-WHITELABEL.md](docs/10-DESIGN-SYSTEM-WHITELABEL.md): Bukalaris brand baseline, storefront white-label boundaries, landing page presentation, and hosted checkout visual separation.
+- [docs/11-BILLING-PAYMENTS.md](docs/11-BILLING-PAYMENTS.md): seller-owned money boundary, AutoLaris/bank-transfer payment rules, subscription billing, and legacy platform-held ledger context.
+- [docs/12-SECURITY-ARCHITECTURE.md](docs/12-SECURITY-ARCHITECTURE.md): threat model, fail-closed authorization controls (`SEC-*`), secret management, CSRF, headers, and verification gates.
+- [docs/13-COMPLIANCE-PRIVACY.md](docs/13-COMPLIANCE-PRIVACY.md): engineering privacy controls, data lifecycle, retention classes, and unresolved legal/compliance applicability boundaries.
+- [docs/14-SLA-DISASTER-RECOVERY.md](docs/14-SLA-DISASTER-RECOVERY.md): startup reliability objectives, backup retention, post-restore payout freeze, and restore-rehearsal acceptance rules.
+- [docs/15-DELIVERY-MIGRATIONS.md](docs/15-DELIVERY-MIGRATIONS.md): append-only migration policy, verification pipeline, release gates, and local-versus-production deployment boundaries.
+- [docs/16-OBSERVABILITY-RATE-LIMITING.md](docs/16-OBSERVABILITY-RATE-LIMITING.md): structured telemetry contract, internal Log System (`OBS-5`), job health queries, and abuse rate-limiting rules.
+- [docs/17-UX-FLOWS-SCREEN-CONTRACTS.md](docs/17-UX-FLOWS-SCREEN-CONTRACTS.md): screen workflows, state contracts (`SC-*`, `SA-*`, `SF-*`, `AU-*`), and acceptance criteria across surfaces.
+- [docs/CONTEXT-RECORD.md](docs/CONTEXT-RECORD.md): engineering context record and candidate regulatory applicability notes; explicitly not legal, tax, or compliance advice.
+- [docs/context.json](docs/context.json): machine-readable context facts (`CTX-*`) used by documentation traceability checks.
+- [docs/DECISIONS.md](docs/DECISIONS.md): repository-level implementation decisions (`D-1` onward), deliberate ceilings, and gated review dispositions.
+- [docs/DEMO.md](docs/DEMO.md): local demo-store seed guide documenting the four fictional Indonesian merchants and test credentials.
+- [docs/DEPLOY-COOLIFY.md](docs/DEPLOY-COOLIFY.md): unexecuted draft deployment runbook for Vultr VPS, Coolify v4, Cloudflare, and pre-go-live gates.
+- [docs/RUNBOOK.md](docs/RUNBOOK.md): local operations runbook covering database roles, console bootstrap, backups, restore drills, and container smoke tests.
+- [docs/TASKS.md](docs/TASKS.md): sole execution queue tracking numbered tasks with scoped status lines and verification evidence.
+- [docs/openapi.yaml](docs/openapi.yaml): draft OpenAPI 3.1 contract; only operations marked `x-implemented` exist under `/api/storefront/v1`.
+- [docs/check-spec.py](docs/check-spec.py): Python validator checking OpenAPI local references, operation IDs, auth boundaries, and doc links without runtime calls.
+- [docs/adr](docs/adr): architecture decision records (`ADR-0001` through `ADR-0016`) documenting accepted, proposed, and superseded platform decisions.
+- [docs/tracks](docs/tracks): read-only per-track implementation reports recording delivered scope, verification commands, mutation checks, and open issues.
+- [docs/reviews](docs/reviews): dated code-versus-specification gap reports and independent technical reviews kept as evidence, not specifications.
+- [docs/research](docs/research): dated portfolio and market research notes with source citations; reference only unless adopted into specs.
+- [docs/design](docs/design): `ADMIN-UI.md`, the contract of every console page, and `benchmark/`, the pages of the products it was compared with.
+
+## Entry points
+
+- [apps](apps): deployable application workspaces; contains the single unified Next.js application `apps/web`.
+- [apps/web](apps/web): unified Next.js App Router web app serving Owner console, Seller Admin, Affiliate Portal, storefronts, checkout, and APIs.
+- [apps/web/src](apps/web/src): web application source tree holding App Router surfaces, shared UI components, request proxy, instrumentation, and libraries.
+- [apps/web/src/proxy.ts](apps/web/src/proxy.ts): Next.js request proxy resolving host surfaces, rewriting store subdomains, refusing misdirected internal renders, and stamping CSP/HSTS/request IDs.
+- [apps/web/src/instrumentation-client.ts](apps/web/src/instrumentation-client.ts): registers the back-button guard before the router's own listener.
+- [apps/web/src/instrumentation.ts](apps/web/src/instrumentation.ts): Node-only boot guard asserting production secrets, config, notice key, and DB role identities, plus sanitized `onRequestError` reporting.
+- [apps/web/src/app](apps/web/src/app): Next.js App Router route groups separating platform, operator, seller, affiliate, buyer, checkout, storefront, identity, public services, and APIs.
+- [packages](packages): workspace libraries; currently holds the single commerce core and database package `packages/db`.
+- [packages/db](packages/db): PostgreSQL/Drizzle commerce core, bounded-context services, RLS migrations, outbox worker, maintenance cleanup, and integration tests.
+- [packages/db/src](packages/db/src): source root for bounded-context services, database client pools, Drizzle schemas, and CLI entry points.
+- [packages/db/src/index.ts](packages/db/src/index.ts): public barrel exporting vetted `@bukalaris/db` services and types while keeping opened provider keys and transports server-internal.
+- [packages/db/src/worker.ts](packages/db/src/worker.ts): long-running outbox worker (`node src/worker.ts [--once]`) waking on `pg_notify`, running periodic scheduler ticks, and draining cleanly on SIGTERM.
+- [packages/db/src/cleanup.ts](packages/db/src/cleanup.ts): one-shot cron maintenance command sweeping abandoned checkout sessions, idle carts, expired idempotency/signals/proofs, and optional buyer retention.
+- [packages/db/src/migrate.ts](packages/db/src/migrate.ts): schema migration runner connecting strictly as `bukalaris_owner` via `MIGRATION_DATABASE_URL` with no app-role fallback.
+- [packages/db/src/bootstrap-console.ts](packages/db/src/bootstrap-console.ts): out-of-band DBA CLI granting initial `staff.manage` and `break_glass.approve` capabilities via `MIGRATION_DATABASE_URL`, never exposed on web.
+- [packages/db/src/check-config.ts](packages/db/src/check-config.ts): preflight CLI (`node src/check-config.ts web worker`, the `check` service of `docker-compose.production.yml`) reporting missing or invalid production secrets and config without printing values.
+- [packages/db/src/erasure-replay.ts](packages/db/src/erasure-replay.ts): restore-rehearsal CLI replaying recorded buyer privacy erasures onto a restored database before it can serve traffic.
+- [packages/db/src/isolation-print.ts](packages/db/src/isolation-print.ts): CLI printing the isolation registry as SQL `VALUES` rows for shell verification in `verify:docker` and restore drills.
+
+## Features and modules
+
+### Platform core
+
+- [packages/db/src/platform](packages/db/src/platform): foundational tenant scoping, host dispatch, RLS context helpers, invitations, rate limits, boot guards, mail transport, and seller terms.
+- [packages/db/src/platform/scoped.ts](packages/db/src/platform/scoped.ts): sole factory for `SellerScope`, `StorefrontScope`, and `OperatorScope` plus seller role capabilities and billing read-only guards.
+- [packages/db/src/platform/page.ts](packages/db/src/platform/page.ts): `pageAt`, the one place that turns a total and a page number into an offset (D-91).
+- [packages/db/src/platform/tenant.ts](packages/db/src/platform/tenant.ts): transaction-local RLS wrappers (`withStore`, `inStore`, `withBuyer`, `withAffiliate`) binding `app_*_id()` settings safely on pooled connections.
+- [packages/db/src/platform/zod-messages.ts](packages/db/src/platform/zod-messages.ts): Bahasa Indonesia for every validation check without a message of its own, set once for all schemas; `scoped.ts` loads it.
+- [packages/db/src/platform/resolvers.ts](packages/db/src/platform/resolvers.ts): app-pool wrappers calling `bukalaris_resolver` `SECURITY DEFINER` functions to resolve slugs, tokens, orders, and attempts without `BYPASSRLS`.
+- [packages/db/src/platform/host.ts](packages/db/src/platform/host.ts): two-root hostname resolution, reserved DNS labels, per-surface origins and cookies, and DOM-5 host-by-path-by-method dispatch rules.
+- [packages/db/src/platform/support.ts](packages/db/src/platform/support.ts): the platform's support contact from configuration; absent while unset.
+- [packages/db/src/platform/accounts.ts](packages/db/src/platform/accounts.ts): store owner and staff invitations plus header-safe durable `dbMailer` writing mail intent in the caller's transaction.
+- [packages/db/src/platform/membership.ts](packages/db/src/platform/membership.ts): seller team members of a store: invite staff, change role, remove; locks membership rows first so concurrent edits never remove the last owner.
+- [packages/db/src/platform/platform.ts](packages/db/src/platform/platform.ts): Owner console store list, store creation, and suspending or reactivating a shop with a reason; the change, its status event and the audit row are one transaction.
+- [packages/db/src/platform/rate-limit.ts](packages/db/src/platform/rate-limit.ts): Postgres fixed-window abuse counter and Better Auth rate-limit storage keyed only by opaque IDs or keyed HMAC fingerprints.
+- [packages/db/src/platform/client-ip.ts](packages/db/src/platform/client-ip.ts): extracts client IP for abuse counters from exactly one configured `CLIENT_IP_HEADER`, never mixing proxy headers or authorizing requests.
+- [packages/db/src/platform/boot-secrets.ts](packages/db/src/platform/boot-secrets.ts): production startup secret validator refusing missing, short, malformed, reused, or placeholder secrets for `web` and `worker` roles.
+- [packages/db/src/platform/production-config.ts](packages/db/src/platform/production-config.ts): production startup validator checking public origins, mail config, client-IP header, and writable upload folders for `web` and `worker`.
+- [packages/db/src/platform/db-identity.ts](packages/db/src/platform/db-identity.ts): runtime PostgreSQL role identity guard proving `bukalaris_app` has `NOBYPASSRLS` and neither pool masquerades as superuser or owner.
+- [packages/db/src/platform/mail-transport.ts](packages/db/src/platform/mail-transport.ts): provider-agnostic mail transport interface, timeout defaults, idempotency contract, and loopback harness rules for worker email delivery.
+- [packages/db/src/platform/mail-resend.ts](packages/db/src/platform/mail-resend.ts): Resend HTTP API mail transport used only by the worker process (`RESEND_API_KEY`) with bounded retry-after handling.
+- [packages/db/src/platform/terms.ts](packages/db/src/platform/terms.ts): versioned seller-terms lifecycle, adviser-review gate for live provider switches, and append-only store owner acceptance checks.
+
+### Seller commerce
+
+- [packages/db/src/seller](packages/db/src/seller): seller bounded-context container housing the `commerce` domain services and schemas.
+- [packages/db/src/seller/commerce](packages/db/src/seller/commerce): store-scoped catalog, checkout, orders, digital delivery, abandoned carts, dashboard aggregates, taxonomy, and buyer privacy services.
+- [packages/db/src/seller/commerce/catalog.ts](packages/db/src/seller/commerce/catalog.ts): store-scoped product and variant CRUD locking product before variants, locking kind after first order, and recording `catalog_audit` rows.
+- [packages/db/src/seller/commerce/checkout.ts](packages/db/src/seller/commerce/checkout.ts): server-authoritative `placeOrder` enforcing abuse limits, pre-lock shipping quotes, product-then-variant lock order, stock deduction, promotions, and payment attempts.
+- [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts): order lifecycle transitions (`confirm`, `hold`, `reject`, `cancel`), COD risk checks, one-time restocking, manual stock adjustments, and off-platform seller refund records.
+- [packages/db/src/seller/commerce/chat-order.ts](packages/db/src/seller/commerce/chat-order.ts): an order a member took by chat: builds a cart of the own store and hands it to `placeOrder`; source `chat`, no ad signal or commission (D-101).
+- [packages/db/src/seller/commerce/orders-export.ts](packages/db/src/seller/commerce/orders-export.ts): owner-only CSV of the filtered orders, newest 5,000, audited as `order.export`.
+- [packages/db/src/seller/commerce/digital.ts](packages/db/src/seller/commerce/digital.ts): seller-hosted HTTPS access links and notes for digital products, per-line grants issued inside settlement, and single grant reader.
+- [packages/db/src/seller/commerce/abandoned.ts](packages/db/src/seller/commerce/abandoned.ts): abandoned checkout contact capture under FORCE RLS, 60-minute idle sweep, signed resume links, and WhatsApp recovery queue.
+- [packages/db/src/seller/commerce/dashboard.ts](packages/db/src/seller/commerce/dashboard.ts): read-only Seller Admin KPI, funnel, and top-product aggregates over Jakarta calendar periods reconciled against raw order rows.
+- [packages/db/src/seller/commerce/analytics.ts](packages/db/src/seller/commerce/analytics.ts): analytics per period (T-167), on the dashboard's own definitions.
+- [packages/db/src/seller/commerce/customers.ts](packages/db/src/seller/commerce/customers.ts): customers derived from the store's own orders by phone (T-166): segments, sorting, one customer's orders.
+- [packages/db/src/seller/commerce/income.ts](packages/db/src/seller/commerce/income.ts): income per order and its CSV export (T-168), owner only; definitions reconcile with the order's money.
+- [packages/db/src/seller/commerce/search.ts](packages/db/src/seller/commerce/search.ts): store-scoped search and list-filter conditions of the console (plain `ilike`).
+- [packages/db/src/seller/commerce/ship-queue.ts](packages/db/src/seller/commerce/ship-queue.ts): orders waiting to be booked or handed over (T-169), with the state each is in.
+- [packages/db/src/seller/commerce/insights.ts](packages/db/src/seller/commerce/insights.ts): every figure of the seller home and the analytics page (T-180): trend by day or hour, funnel, sources, products, customers, fulfilment, promotions, work queues; definitions at the top.
+- [packages/db/src/seller/commerce/waiting.ts](packages/db/src/seller/commerce/waiting.ts): counts of work waiting behind menu rows, asked again every minute by an open Seller Admin.
+- [packages/db/src/seller/commerce/buyer-contact.ts](packages/db/src/seller/commerce/buyer-contact.ts): prepared WhatsApp chats from the seller to a buyer; opens a link, records nothing.
+- [packages/db/src/seller/commerce/low-stock.ts](packages/db/src/seller/commerce/low-stock.ts): the one low-stock limit.
+- [packages/db/src/seller/commerce/product-import.ts](packages/db/src/seller/commerce/product-import.ts): CSV import of new draft products: parsing, limits and errors per row.
+- [packages/db/src/seller/commerce/privacy.ts](packages/db/src/seller/commerce/privacy.ts): store-owner buyer data lookup, JSON export, and irreversible per-order or retention-based contact redaction for closed orders.
+- [packages/db/src/seller/commerce/taxonomy.ts](packages/db/src/seller/commerce/taxonomy.ts): Google Product Taxonomy search, deterministic Indonesian category suggestions, GTIN validation, and optional feed attributes separate from store collections.
+- [packages/db/src/seller/commerce/taxonomy-seed.ts](packages/db/src/seller/commerce/taxonomy-seed.ts): parser and idempotent SQL upserter for the bundled Google Product Taxonomy text file verified against migration `0033`.
+
+### Storefront and promotions
+
+- [packages/db/src/storefront](packages/db/src/storefront): public storefront queries, store settings/CMS/media, landing page revisions, headless channels, catalog feeds, and ad conversion signals.
+- [packages/db/src/storefront/storefront.ts](packages/db/src/storefront/storefront.ts): public host-resolved storefront reads for active products and server-side cart mutations running inside `inStore` RLS transactions.
+- [packages/db/src/storefront/content.ts](packages/db/src/storefront/content.ts): store settings, theme, logo, collections, CMS pages, product media metadata, and storefront product search filtered by `scope.storeId`.
+- [packages/db/src/storefront/menus.ts](packages/db/src/storefront/menus.ts): header and footer menus; without a saved menu the navigation is derived from published collections and pages.
+- [packages/db/src/storefront/reviews.ts](packages/db/src/storefront/reviews.ts): buyer reviews through the signed order link, seller show/hide and answer; nobody edits a rating or its words.
+- [packages/db/src/storefront/schema-menus.ts](packages/db/src/storefront/schema-menus.ts): `store_menu` and items; targets are compound store foreign keys, so an item never points into another store.
+- [packages/db/src/storefront/schema-reviews.ts](packages/db/src/storefront/schema-reviews.ts): `product_review` table: one row per order line; name, words and answer are buyer data.
+- [packages/db/src/storefront/media-variants.ts](packages/db/src/storefront/media-variants.ts): upload-time libvips image resizing into fixed sRGB widths that strips EXIF/XMP/IPTC/ICC metadata and enforces pixel caps.
+- [packages/db/src/storefront/landing.ts](packages/db/src/storefront/landing.ts): versioned typed-block landing page builder storing immutable draft and published revisions separate from storefront theme templates.
+- [packages/db/src/storefront/channels.ts](packages/db/src/storefront/channels.ts): headless storefront channel token lifecycle (SHA-256 hash stored, plaintext shown once) and one-use checkout handoff codes.
+- [packages/db/src/storefront/idempotency.ts](packages/db/src/storefront/idempotency.ts): 24-hour Storefront API idempotency replay store committed with the mutation plus channel and bad-token rate limiters.
+- [packages/db/src/storefront/feeds.ts](packages/db/src/storefront/feeds.ts): per-store feed token lifecycle and Meta CSV / Google XML catalog feed builders using stable variant catalog IDs.
+- [packages/db/src/storefront/signals.ts](packages/db/src/storefront/signals.ts): Meta, TikTok, and Google conversion signal settings (AES-256-GCM tokens), shared `event_id` deduplication, and server delivery handlers.
+- [packages/db/src/storefront/traffic.ts](packages/db/src/storefront/traffic.ts): the store's own visit counters (D-96): one step adds one to a daily total; device class, robots and the fixed list of sources.
+- [packages/db/src/storefront/schema-traffic.ts](packages/db/src/storefront/schema-traffic.ts): `store_traffic_daily` and `product_traffic_daily`: daily totals without a visitor.
+- [packages/db/src/storefront/page-starters.ts](packages/db/src/storefront/page-starters.ts): starter texts for the returns, about and contact pages, with blanks the seller fills before publishing.
+- [packages/db/src/promotions](packages/db/src/promotions): store-owned vouchers, flash sales, promo hub configuration, and checkout discount/quota enforcement.
+- [packages/db/src/promotions/manage.ts](packages/db/src/promotions/manage.ts): seller CRUD for vouchers, flash sales, and promo hub using Jakarta wall-clock parsing and shared promotion locks.
+- [packages/db/src/promotions/checkout.ts](packages/db/src/promotions/checkout.ts): server-clock voucher and flash-sale evaluation and counter reservation inside the order transaction with integer basis-point rounding.
+- [packages/db/src/promotions/storefront.ts](packages/db/src/promotions/storefront.ts): public promo-hub projection exposing only live usable vouchers, active flash sales, and featured collections without buyer counters.
+
+### Payments and shipping
+
+- [packages/db/src/payments](packages/db/src/payments): seller-owned AutoLaris connections, bank transfer accounts and proofs, payment attempts, signed callbacks, setup checklist, and fake adapters.
+- [packages/db/src/payments/provider-accounts.ts](packages/db/src/payments/provider-accounts.ts): store-owned Mengantar and AutoLaris API key onboarding requiring step-up, AES-256-GCM sealing, and server-internal credential checks.
+- [packages/db/src/payments/seller.ts](packages/db/src/payments/seller.ts): AutoLaris client operating strictly on a store's own sealed key so buyer payments never fall back to platform credentials.
+- [packages/db/src/payments/attempts.ts](packages/db/src/payments/attempts.ts): checkout payment attempt creation persisting immutable `reff_id` and amounts before remote calls and quarantining late payments on cancelled orders.
+- [packages/db/src/payments/callback.ts](packages/db/src/payments/callback.ts): app-pool AutoLaris callback trigger resolving store via signed reference and enqueuing verify-by-pull inquiry without changing order state.
+- [packages/db/src/payments/signature.ts](packages/db/src/payments/signature.ts): constant-time domain-tagged HMAC-SHA256 signing and verification of AutoLaris callback tokens, failing closed when secret is missing.
+- [packages/db/src/payments/bank-transfer.ts](packages/db/src/payments/bank-transfer.ts): manual bank-transfer accounts, proof uploads, expiry sweeps, and `confirmBankTransfer` — the sole transition that marks bank-transfer orders paid.
+- [packages/db/src/payments/proof-store.ts](packages/db/src/payments/proof-store.ts): private on-disk proof-of-transfer image storage isolated from `MEDIA_DIR`, served only behind signed order link or finance role with sandboxing CSP.
+- [packages/db/src/payments/setup-checklist.ts](packages/db/src/payments/setup-checklist.ts): stateless seller readiness checklist aggregating terms, shipping, payment, and bank-transfer gates without exposing provider keys.
+- [packages/db/src/payments/view.ts](packages/db/src/payments/view.ts): safe buyer and seller payment-attempt DTO stripping provider transaction IDs, provider fees, and raw callback payloads.
+- [packages/db/src/payments/contract.ts](packages/db/src/payments/contract.ts): AutoLaris payment adapter types, submit profile shapes, advice response classifiers, and integer IDR validation helpers.
+- [packages/db/src/payments/gateway.ts](packages/db/src/payments/gateway.ts): the one payment gateway switch (`PAYMENT_GATEWAY`: `none` or `autolaris`, any other name refused), read by web, worker and the start-up check.
+- [packages/db/src/payments/anomalies.ts](packages/db/src/payments/anomalies.ts): read-only operator queue of buyer payments that need a person (SA-56): paid twice, paid after close, amount mismatch.
+- [packages/db/src/payments/settings.ts](packages/db/src/payments/settings.ts): conservative local AutoLaris polling intervals, callback size/count caps, and intentionally empty production channel allowlist defaults.
+- [packages/db/src/payments/providers.ts](packages/db/src/payments/providers.ts): local offline `fakeMengantar` and `fakeProviders` shipping/payment adapters making zero network calls for dev and tests.
+- [packages/db/src/payments/fake.ts](packages/db/src/payments/fake.ts): `FakeAutoLaris` test double with deterministic channel lists and fault injection (rejections, timeouts, lost post-create replies).
+- [packages/db/src/shipping](packages/db/src/shipping): seller-owned Mengantar shipping accounts, courier/COD rules, parcel sync webhooks, shipment booking, credentials keyring, and legacy Partner code.
+- [packages/db/src/shipping/seller.ts](packages/db/src/shipping/seller.ts): server-only Mengantar client for a store's own key covering quotes, area search, pickup registration, booking, and URL-key scrubbing.
+- [packages/db/src/shipping/rules.ts](packages/db/src/shipping/rules.ts): single seller courier/COD/cargo eligibility filter shared by checkout shipping options and `placeOrder` validation.
+- [packages/db/src/shipping/courier-rules.ts](packages/db/src/shipping/courier-rules.ts): what each Mengantar courier takes (pickup, drop-off, COD, weight, goods value), one table for checkout, booking and seller forms.
+- [packages/db/src/shipping/fulfillment.ts](packages/db/src/shipping/fulfillment.ts): order-transaction `shipment.book` and `shipment.track` enqueuing, COD booking gates, manual tracking refresh limits, and outbox handlers.
+- [packages/db/src/shipping/batch.ts](packages/db/src/shipping/batch.ts): up to 20 orders at once: bulk booking through `bookShipment` one order at a time, courier state for the order list, and packing slips.
+- [packages/db/src/shipping/label.ts](packages/db/src/shipping/label.ts): the courier's own PDF label of a booked parcel; its short-lived address goes only to the browser that asked, never to a row or log.
+- [packages/db/src/shipping/pickup-slots.ts](packages/db/src/shipping/pickup-slots.ts): the pickup times a booking form offers, narrowed to the slots the courier has open now.
+- [packages/db/src/shipping/parcel-help.ts](packages/db/src/shipping/parcel-help.ts): courier tickets and proof of delivery of one parcel, read live and stored nowhere.
+- [packages/db/src/shipping/sync.ts](packages/db/src/shipping/sync.ts): Mengantar-only lock, dedicated-account scan, per-store HMAC webhook receiver, and stale-parcel sync sweep.
+- [packages/db/src/shipping/parcel-state.ts](packages/db/src/shipping/parcel-state.ts): canonical parcel-state table mapping Mengantar `status_category` values onto Bukalaris parcel and shipment statuses.
+- [packages/db/src/shipping/credentials.ts](packages/db/src/shipping/credentials.ts): AES-256-GCM keyring sealing and key-rotation reseal sweep for `shipping_credentials`, `payment_credentials`, and `integration_tokens`.
+- [packages/db/src/shipping/dispatch.ts](packages/db/src/shipping/dispatch.ts): durable per-provider-account dispatch lease serializing remote shipping writes without holding an open database transaction.
+- [packages/db/src/shipping/live-setting.ts](packages/db/src/shipping/live-setting.ts): Owner console production-call switch for seller Mengantar accounts; off by default and gated by recorded sandbox pass and audit reason.
+- [packages/db/src/shipping/provinces.ts](packages/db/src/shipping/provinces.ts): internal Indonesian province slugs and area-label resolution used for seller COD province blocks.
+- [packages/db/src/shipping/copy.ts](packages/db/src/shipping/copy.ts): white-label scrubbing replacing provider vendor names and unknown raw statuses with safe Indonesian "Bukalaris Kirim" copy.
+- [packages/db/src/shipping/shipping.ts](packages/db/src/shipping/shipping.ts): platform shipping margin calculation (`applyMargin`, `quoteWithMargin`) and audited margin-rule reads for legacy platform-quoted shipping.
+- [packages/db/src/shipping/accounts.ts](packages/db/src/shipping/accounts.ts): allowlisted shipping-account DTOs and legacy Partner Mengantar provisioning/sync services (unused by `seller_owned` stores).
+- [packages/db/src/shipping/policy.ts](packages/db/src/shipping/policy.ts): Owner console shipping discount, disabled cashback drafts, and courier service policy management gated by `shipping.manage` and four-eyes.
+- [packages/db/src/shipping/reconciliation.ts](packages/db/src/shipping/reconciliation.ts): Owner console COD reconciliation counts grouped by frozen provider account (legacy platform-held flow, gated by `payouts.reconcile`).
+- [packages/db/src/shipping/mengantar](packages/db/src/shipping/mengantar): server-only Mengantar HTTP client, schemas, entry gate, and legacy platform/Partner adapters; never import in browser code.
+- [packages/db/src/shipping/mengantar/fake.ts](packages/db/src/shipping/mengantar/fake.ts): documented provider error answers given through the real client and adapter, for local runs and tests.
+- [packages/db/src/shipping/mengantar/index.ts](packages/db/src/shipping/mengantar/index.ts): server-only barrel re-exporting Mengantar client, adapter, booking, gate, and partner modules.
+- [packages/db/src/shipping/mengantar/client.ts](packages/db/src/shipping/mengantar/client.ts): server-only Mengantar HTTP client redacting URL-path API keys from errors/logs and gating write calls behind `MENGANTAR_WRITE_ENABLED=1`.
+- [packages/db/src/shipping/mengantar/adapter.ts](packages/db/src/shipping/mengantar/adapter.ts): `ShippingAdapter` over the platform Mengantar account using account-level `/order/estimate` rates (legacy platform-held flow).
+- [packages/db/src/shipping/mengantar/booking.ts](packages/db/src/shipping/mengantar/booking.ts): shipment `createOrder`, `payUnpaid`, and tracking parsers for platform Mengantar booking, refusing writes unless explicitly enabled.
+- [packages/db/src/shipping/mengantar/gate.ts](packages/db/src/shipping/mengantar/gate.ts): T-48 entry gate requiring recorded key-rotation evidence before any real platform Mengantar read or sandbox call.
+- [packages/db/src/shipping/mengantar/partner.ts](packages/db/src/shipping/mengantar/partner.ts): legacy Partner Mengantar sub-account registration client enforcing daily registration budgets and per-minute rate ceilings.
+- [packages/db/src/shipping/mengantar/schemas.ts](packages/db/src/shipping/mengantar/schemas.ts): loose Zod response schemas observed against Mengantar area, pickup, courier rate, and receiver score endpoints.
+
+### Billing and ledger
+
+- [packages/db/src/billing](packages/db/src/billing): platform-owned store subscription plans, access policy, invoices, AutoLaris payment attempts, hourly cycle, dunning intents, and CSV export.
+- [packages/db/src/billing/access.ts](packages/db/src/billing/access.ts): pure clock-driven seller access policy turning a store read-only immediately when subscription coverage ends regardless of cron timing.
+- [packages/db/src/billing/period.ts](packages/db/src/billing/period.ts): pure Asia/Jakarta calendar-date billing period arithmetic and trial/grace state derivations shared with database invariants.
+- [packages/db/src/billing/plan.ts](packages/db/src/billing/plan.ts): resolves the effective `subscription_plan` version at a given timestamp from the versioned plan table.
+- [packages/db/src/billing/state.ts](packages/db/src/billing/state.ts): per-store `lockSubscription` serialization, derived state persistence, coverage extension, and append-only subscription event logging.
+- [packages/db/src/billing/invoices.ts](packages/db/src/billing/invoices.ts): idempotent subscription invoice creation (`SUB-*`), open invoice reads, and elapsed unpaid invoice lapsing without back-billing.
+- [packages/db/src/billing/attempts.ts](packages/db/src/billing/attempts.ts): seller subscription payment initiation generating random 29-digit `reff_id` attempts against live provider-offered subscription channels.
+- [packages/db/src/billing/callback.ts](packages/db/src/billing/callback.ts): app-pool AutoLaris callback dispatcher routing signed references to order or subscription verify-by-pull jobs without mutating money.
+- [packages/db/src/billing/cycle.ts](packages/db/src/billing/cycle.ts): hourly platform-pool `billing.cycle` evaluator lapsing unpaid invoices, syncing store billing states, and scheduling upcoming invoices/dunning.
+- [packages/db/src/billing/dunning.ts](packages/db/src/billing/dunning.ts): trial-ending and grace-ending dunning schedule and Indonesian mail intents written to the durable mail outbox.
+- [packages/db/src/billing/vat.ts](packages/db/src/billing/vat.ts): reads confirmed subscription PPN rate strictly through `billing_effective_vat(date)` resolver with zero hardcoded tax rates.
+- [packages/db/src/billing/export.ts](packages/db/src/billing/export.ts): bounded one-year seller subscription invoice CSV export preserving stored integer IDR amounts and WIB timestamps.
+- [packages/db/src/billing/console.ts](packages/db/src/billing/console.ts): Owner console subscription overview, comp grants, manual mark-paid, and plan-price changes gated by `billing.*`, `tax.manage`, and four-eyes.
+- [packages/db/src/billing/console-invoices.ts](packages/db/src/billing/console-invoices.ts): the invoice list of all stores for the Owner console.
+- [packages/db/src/billing/settings.ts](packages/db/src/billing/settings.ts): named local billing constants (invoice lead time, instruction lifetime, callback limits, dunning lead windows) separate from seeded plan prices.
+- [packages/db/src/ledger](packages/db/src/ledger): money-mode boundary enforcement plus legacy platform-held seller ledger, payouts, refunds, COD reconciliation, and invariant verification.
+- [packages/db/src/ledger/boundary.ts](packages/db/src/ledger/boundary.ts): enforces the `seller_owned` versus `platform_held` money boundary and store activation checks mirrored by SQL `store_money_mode`.
+- [packages/db/src/ledger/finance.ts](packages/db/src/ledger/finance.ts): pure integer largest-remainder order financial allocation engine frozen onto `order_financials` at checkout time.
+- [packages/db/src/ledger/ledger.ts](packages/db/src/ledger/ledger.ts): append-only single-entry seller ledger computing balances strictly by `SUM(amount_idr)` (legacy platform-held flow, blocked for `seller_owned` orders).
+- [packages/db/src/ledger/booking.ts](packages/db/src/ledger/booking.ts): pre-lock live shipping re-quote and shipping cost reservation/reversal for legacy platform-held shipment booking.
+- [packages/db/src/ledger/release.ts](packages/db/src/ledger/release.ts): `ledger.release` job releasing pending prepaid and reconciled COD ledger entries to available balance (legacy platform-held flow).
+- [packages/db/src/ledger/payouts.ts](packages/db/src/ledger/payouts.ts): store-owner payout destination management (72-hour hold, step-up) and withdrawal requests under per-store lock (legacy platform-held flow).
+- [packages/db/src/ledger/refunds.ts](packages/db/src/ledger/refunds.ts): buyer refund destination submission behind signed order links and late-payment obligation conversion (legacy platform-held flow).
+- [packages/db/src/ledger/reconciliation.ts](packages/db/src/ledger/reconciliation.ts): Owner console COD reconciliation batch workflow gated by `payouts.reconcile` and four-eyes (legacy platform-held flow).
+- [packages/db/src/ledger/transfer.ts](packages/db/src/ledger/transfer.ts): Owner console manual bank transfer lifecycle for legacy payouts and refunds with four-eyes approval, claim leases, and receipt sniffing.
+- [packages/db/src/ledger/stepup.ts](packages/db/src/ledger/stepup.ts): session-bound single-use seller MFA step-up proof issuer and consumer via `issue_store_step_up` with rate limits.
+- [packages/db/src/ledger/control.ts](packages/db/src/ledger/control.ts): post-restore `payout_control.frozen` kill switch blocking payout requests, transfers, and COD releases until reconciled.
+- [packages/db/src/ledger/console.ts](packages/db/src/ledger/console.ts): Owner console money position, reconciliation queues, and four-eyes ledger adjustment services selecting only masked last-4 bank digits.
+- [packages/db/src/ledger/verify.ts](packages/db/src/ledger/verify.ts): read-only repeatable-read ledger invariant verifier checking all nine balance, booking, payout, reconciliation, and `seller_owned` boundary rules.
+- [packages/db/src/ledger/settings.ts](packages/db/src/ledger/settings.ts): named local constants for legacy ledger minimums, 72-hour payout destination hold, claim leases, and receipt byte limits.
+- [packages/db/src/ledger/fixtures.ts](packages/db/src/ledger/fixtures.ts): local-only test/seed helper seeding fake COD-capable courier policies; never called in production.
+
+### Affiliate, buyer, tax, and reserved member area
+
+- [packages/db/src/affiliate](packages/db/src/affiliate): seller-run store affiliate programme: platform affiliate identities, store memberships, links/codes, referral attribution, commissions, payment records, and fraud counters.
+- [packages/db/src/affiliate/accounts.ts](packages/db/src/affiliate/accounts.ts): platform affiliate signup (verified email only), own-affiliate context, and referral link/code creation and revocation.
+- [packages/db/src/affiliate/membership.ts](packages/db/src/affiliate/membership.ts): store affiliate membership applications, seller approval/suspension, and commission obligation queries backed by SQL state-machine triggers.
+- [packages/db/src/affiliate/notify.ts](packages/db/src/affiliate/notify.ts): one mail per membership decision or recorded payment through `affiliate_notify()`; the store never gets the address.
+- [packages/db/src/affiliate/seller.ts](packages/db/src/affiliate/seller.ts): store-scoped affiliate programme settings (closed by default), per-product opt-in rate overrides, and per-store affiliate blocks.
+- [packages/db/src/affiliate/ledger.ts](packages/db/src/affiliate/ledger.ts): an affiliate's own commission ledger: filter, sums and CSV.
+- [packages/db/src/affiliate/terms.ts](packages/db/src/affiliate/terms.ts): versioned append-only affiliate programme terms accepted by sellers on activation and by affiliates on store application.
+- [packages/db/src/affiliate/code.ts](packages/db/src/affiliate/code.ts): pure non-I/O parsers for typed affiliate codes, click IDs, continuity cookies, and click request classification.
+- [packages/db/src/affiliate/click.ts](packages/db/src/affiliate/click.ts): `GET /r/[token]` referral click capture resolving target store and product strictly from the link record, never caller input.
+- [packages/db/src/affiliate/referral.ts](packages/db/src/affiliate/referral.ts): shared checkout referral resolver, commission planner, store eligibility lock, and attribution recorder used by `placeOrder`.
+- [packages/db/src/affiliate/commission.ts](packages/db/src/affiliate/commission.ts): pure BigInt affiliate commission calculator applying one floor across the full weighted line sum with zero floats.
+- [packages/db/src/affiliate/payments.ts](packages/db/src/affiliate/payments.ts): off-platform affiliate payment records, corrections, reversals, affiliate confirmation answers, bank details, and shared seller/affiliate statements.
+- [packages/db/src/affiliate/catalog.ts](packages/db/src/affiliate/catalog.ts): platform-pool affiliate catalog projection read model and `effectiveOfferRate` helper; checkout always re-checks live rows.
+- [packages/db/src/affiliate/risk.ts](packages/db/src/affiliate/risk.ts): read-only phase-1 affiliate fraud counters and risk-queue flags computed from database observation counters without browser fingerprinting.
+- [packages/db/src/affiliate/settings.ts](packages/db/src/affiliate/settings.ts): named default affiliate attribution window, hold days, basis-point bounds, and click/code/apply rate-limit constants pinned to migrations.
+- [packages/db/src/buyer](packages/db/src/buyer): global buyer identity core: phone/email normalization, keyed contact fingerprints, and post-checkout buyer resolution (portal UI unbuilt).
+- [packages/db/src/buyer/normalize.ts](packages/db/src/buyer/normalize.ts): canonical pure Indonesian phone and email normalizer shared by risk checks, privacy lookups, ad signals, and rate limits.
+- [packages/db/src/buyer/normalize-sql.ts](packages/db/src/buyer/normalize-sql.ts): Drizzle SQL fragments calling `buyer_phone_key` to compare stored unrewritten phone snapshots against typed queries.
+- [packages/db/src/buyer/fingerprint.ts](packages/db/src/buyer/fingerprint.ts): keyed HMAC contact and client-IP fingerprinter keeping raw phone numbers, emails, and IPs out of rate-limit keys and logs.
+- [packages/db/src/buyer/resolve.ts](packages/db/src/buyer/resolve.ts): sole worker caller of `SECURITY DEFINER` `buyer_resolve_order` linking completed checkouts to global buyer identities.
+- [packages/db/src/tax](packages/db/src/tax): dormant tax policy engine and voluntary tax identity vault; withholding activation is refused outside test runtimes until owner activation.
+- [packages/db/src/tax/compute.ts](packages/db/src/tax/compute.ts): pure BigInt tax bracket computation, canonical input hashing, and policy validation engine (dormant in startup mode).
+- [packages/db/src/tax/settings.ts](packages/db/src/tax/settings.ts): versioned prospective `tax_setting` reader and writer refusing phase-2 withholding/PKP activation outside test runtimes.
+- [packages/db/src/tax/identity.ts](packages/db/src/tax/identity.ts): voluntary NPWP/NIK tax identity submission, masked listing, and withdrawal for authenticated affiliate scopes (dormant until enabled).
+- [packages/db/src/tax/seal.ts](packages/db/src/tax/seal.ts): internal AES-256-GCM encryption and keyed fingerprinting for sealed tax identities; plaintext never crosses API or DTO boundaries.
+- [packages/db/src/tax/reseal.ts](packages/db/src/tax/reseal.ts): key-rotation helper re-sealing one tax identity under the current keyring version without exposing plaintext.
+- [packages/db/src/tax/payout.ts](packages/db/src/tax/payout.ts): dormant payout tax computation hook running inside payout transactions with advisory locking once tax activation occurs.
+- [packages/db/src/member-area](packages/db/src/member-area): reserved non-public member-area module placeholder (deferred); contains no tables, pages, or live handlers.
+- [packages/db/src/member-area/index.ts](packages/db/src/member-area/index.ts): exports `RESERVED_MEMBER_AREA_PATHS` blocked with 404 in `platform/host.ts` until deferred task T-119 is scheduled.
+
+### Owner console operations and governance
+
+- [packages/db/src/ops](packages/db/src/ops): Owner console services: capability checks, four-eyes approvals, Log System, issue reports, account governance, PII reveals, staff management, and affiliate arrears.
+- [packages/db/src/ops/capabilities.ts](packages/db/src/ops/capabilities.ts): live database `operator_grant` capability checker (`requirePlatformCap`, `hasPlatformCap`) refusing cookies, caches, or seller memberships.
+- [packages/db/src/ops/capabilities-approvals.ts](packages/db/src/ops/capabilities-approvals.ts): four-eyes approval request/decision/consume workflow, canonical payload SHA-256 hashing, session MFA markers, and single-use step-up proofs.
+- [packages/db/src/ops/capabilities-grants.ts](packages/db/src/ops/capabilities-grants.ts): operator capability grant and revocation writing `operator_grant_event` and revoking the target operator's sessions in one transaction.
+- [packages/db/src/ops/capabilities-bootstrap.ts](packages/db/src/ops/capabilities-bootstrap.ts): DBA-only console bootstrap logic creating or granting initial `staff.manage` and `break_glass.approve` holders with runbook citation.
+- [packages/db/src/ops/console.ts](packages/db/src/ops/console.ts): Owner console request authorization, audited `consoleMutation` wrapper, dashboard counts, job/webhook/provider health, and platform settings reads.
+- [packages/db/src/ops/console-card.ts](packages/db/src/ops/console-card.ts): one part of a console page with its own source: hidden, failed or read.
+- [packages/db/src/ops/console-figures.ts](packages/db/src/ops/console-figures.ts): order volume and subscription figures over all stores.
+- [packages/db/src/ops/console-store.ts](packages/db/src/ops/console-store.ts): readiness, subscription and last order of one store.
+- [packages/db/src/ops/console-routes.ts](packages/db/src/ops/console-routes.ts): closed-by-default Owner console route registry mapping exact path templates to required capabilities and sidebar navigation.
+- [packages/db/src/ops/console-access.ts](packages/db/src/ops/console-access.ts): `withPersonalDataAccess` wrapper enforcing capability-to-purpose mapping and writing immutable `personal_data_access_event` audit records before returning data.
+- [packages/db/src/ops/console-approvals.ts](packages/db/src/ops/console-approvals.ts): Owner console approvals inbox (`waiting`, `mine`, `decided`) and second-person approval decision handler requiring fresh MFA.
+- [packages/db/src/ops/console-redaction.ts](packages/db/src/ops/console-redaction.ts): strict per-action allowlist redaction for audit-log and issue-context viewers preventing unallowlisted or credential-like keys from rendering.
+- [packages/db/src/ops/console-issues.ts](packages/db/src/ops/console-issues.ts): in-product "Lapor masalah" issue report sanitization, bounded context storage, filtering, assignment, and status transitions.
+- [packages/db/src/ops/console-issue-health.ts](packages/db/src/ops/console-issue-health.ts): per-module error health aggregation accounting for throttled log events plus the durable issue alert sink boundary.
+- [packages/db/src/ops/ops.ts](packages/db/src/ops/ops.ts): internal Log System sink, allowlist field sanitizer, route-to-module mapper, sink throttle, and `logs.read`-gated log queries.
+- [packages/db/src/ops/accounts-governance.ts](packages/db/src/ops/accounts-governance.ts): shared Owner console governance masking (`maskEmail`, `maskPhone`, `maskName`), query fingerprints, reason/idempotency schemas, and governed transactions.
+- [packages/db/src/ops/accounts-governance-cases.ts](packages/db/src/ops/accounts-governance-cases.ts): support case lifecycle (`openCase`, `addCaseNote`, `moveCase`) with append-only notes scrubbed of contacts, URLs, and tokens.
+- [packages/db/src/ops/accounts-governance-accounts.ts](packages/db/src/ops/accounts-governance-accounts.ts): masked account search (`SA-23`) and seller team diagnostic projection (`SA-24`) masking personal data in the data layer.
+- [packages/db/src/ops/accounts-governance-affiliate.ts](packages/db/src/ops/accounts-governance-affiliate.ts): Owner console masked list and diagnostic view (`SA-11`) for platform-wide affiliate accounts.
+- [packages/db/src/ops/accounts-governance-stores.ts](packages/db/src/ops/accounts-governance-stores.ts): store status history, informational startup-relaxed verification records (`SA-16`), and derived risk queue (`SA-18`).
+- [packages/db/src/ops/accounts-governance-support.ts](packages/db/src/ops/accounts-governance-support.ts): governed support actions for session revocation, support recovery links, identity/affiliate suspension, and four-eyes MFA resets.
+- [packages/db/src/ops/accounts-governance-reveal.ts](packages/db/src/ops/accounts-governance-reveal.ts): time-bounded personal data field reveal (`PRIV-9`) and approval-gated break-glass elevation requiring an open case and purpose.
+- [packages/db/src/ops/accounts-governance-staff.ts](packages/db/src/ops/accounts-governance-staff.ts): Owner console staff administration (`staff.manage` only) and access reviews protecting the last active `staff.manage` holder.
+- [packages/db/src/ops/affiliate-arrears.ts](packages/db/src/ops/affiliate-arrears.ts): Owner console overdue affiliate commission arrears queue, arrears-day threshold policy, and store affiliate programme freeze/unfreeze controls.
+
+### Web libraries and shared UI components
+
+- [apps/web/src/lib](apps/web/src/lib): server and client helpers for Better Auth, CSRF, request context, security headers, media storage, formatting, labels, and logging.
+- [apps/web/src/lib/auth.ts](apps/web/src/lib/auth.ts): per-surface Better Auth instances (`owner`, `seller`, `affiliate`, `buyer`, `local`) with host-bound cookies, TOTP/MFA hooks, and closed secret-leak endpoints.
+- [apps/web/src/lib/auth-client.ts](apps/web/src/lib/auth-client.ts): browser POST helper routing security-relevant auth actions through `/api/auth/*` so origin, CSRF, and rate checks apply.
+- [apps/web/src/lib/auth-csrf.ts](apps/web/src/lib/auth-csrf.ts): server-side portal and cart CSRF token generation and verification refusing ambiguous duplicate session or cart cookies.
+- [apps/web/src/lib/auth-csrf-token.mts](apps/web/src/lib/auth-csrf-token.mts): pure Node HMAC CSRF token primitive and strict exact-origin validator with no Referer or sibling-host fallback.
+- [apps/web/src/lib/auth-csrf-form.ts](apps/web/src/lib/auth-csrf-form.ts): React context provider and hidden `<CsrfField>` carrying request-rendered CSRF tokens to Server Action forms.
+- [apps/web/src/lib/context.ts](apps/web/src/lib/context.ts): request-scoped session, store-switch cookie (`__Host-bl_store`), `sellerScope`, `isOperator`, and MFA audit helpers.
+- [apps/web/src/lib/support.ts](apps/web/src/lib/support.ts): links to the support contact with the store name filled in.
+- [apps/web/src/lib/device.mts](apps/web/src/lib/device.mts): browser and system names for the list of signed-in devices.
+- [apps/web/src/lib/console-gate.ts](apps/web/src/lib/console-gate.ts): single Owner console entry gate (`consoleGate`, `consoleActionOp`) enforced as the first call on every `/admin` page and action.
+- [apps/web/src/lib/step-up.ts](apps/web/src/lib/step-up.ts): fresh 6-digit TOTP verification against the active surface session for seller and affiliate step-up actions.
+- [apps/web/src/lib/storefront.ts](apps/web/src/lib/storefront.ts): per-store cart cookies (`__Host-bl_cart_<storeId>`), host-resolved `storeOr404` / `hostStoreScope`, store-origin link builder, and buyer logo lookup.
+- [apps/web/src/lib/host-header.ts](apps/web/src/lib/host-header.ts): internal proxy header names (`HOST_STORE_HEADER`, `WWW_REDIRECT_HEADER`, `DUPLICATE_COOKIES_HEADER`) and raw duplicate-cookie detector.
+- [apps/web/src/lib/security-headers.ts](apps/web/src/lib/security-headers.ts): edge-safe CSP nonce builder, HSTS header constants, and static security headers shared by `proxy.ts` and `next.config.ts`.
+- [apps/web/src/lib/request-id.ts](apps/web/src/lib/request-id.ts): edge-safe request correlation ID header/cookie names and validator shared across proxy, logger, and error pages.
+- [apps/web/src/lib/use-request-id.ts](apps/web/src/lib/use-request-id.ts): client hook reading the short-lived correlation ID cookie so error boundaries show a support reference after failed renders.
+- [apps/web/src/lib/log.ts](apps/web/src/lib/log.ts): structured JSON stdout logger and `reportRequestError` sink writer filtering fields strictly through `LOG_FIELD_ALLOWLIST`.
+- [apps/web/src/lib/boot-proof.ts](apps/web/src/lib/boot-proof.ts): Node-only boot wrapper proving web database pool role identities once at server start and exiting on mismatch.
+- [apps/web/src/lib/media.ts](apps/web/src/lib/media.ts): local-disk `MEDIA_DIR` file storage, responsive `srcSet` URL builders, logo component, and sandboxing-CSP `imageResponse`.
+- [apps/web/src/lib/media-thumb.ts](apps/web/src/lib/media-thumb.ts): address of the smallest copy of a product cover through the seller's own media route.
+- [apps/web/src/lib/signals.ts](apps/web/src/lib/signals.ts): server helpers extracting enabled public pixel IDs (never tokens), request signal context, and SHA-256 hashed advanced-matching payloads.
+- [apps/web/src/lib/referral.ts](apps/web/src/lib/referral.ts): reads well-formed affiliate click IDs from `__Host-bl_click` continuity cookie to hand to `placeOrder` as non-authoritative selectors.
+- [apps/web/src/lib/errors.ts](apps/web/src/lib/errors.ts): maps expected `DomainError` failures to user-safe Indonesian messages, seals redirect notices via `withError`, and rethrows unexpected faults.
+- [apps/web/src/lib/back-guard.mts](apps/web/src/lib/back-guard.mts): who is asked first when the back button is pressed while a panel holds typed text.
+- [apps/web/src/lib/list-path.mts](apps/web/src/lib/list-path.mts): the list page a record page belongs to, from its address.
+- [apps/web/src/lib/list-return.mts](apps/web/src/lib/list-return.mts): the way back to a list with its filters; tested in `t183-list-return.test.ts`.
+- [apps/web/src/lib/notice-token.mts](apps/web/src/lib/notice-token.mts): HMAC-SHA256 sealing and verification of `?error=` redirect notices so arbitrary query strings cannot spoof error banners.
+- [apps/web/src/lib/format.ts](apps/web/src/lib/format.ts): IDR money (`Rp 1.234.567`), integer counts, and explicit Asia/Jakarta WIB date/time formatters used across admin surfaces.
+- [apps/web/src/lib/paging.ts](apps/web/src/lib/paging.ts): `?page=` parsing, several paged lists on one page (`listPages`), and the address a row action returns to (`listReturn`).
+- [apps/web/src/lib/status.ts](apps/web/src/lib/status.ts): canonical Indonesian display labels and badge tones for order, payment, product, and job status enums.
+- [apps/web/src/lib/affiliate.ts](apps/web/src/lib/affiliate.ts): Indonesian display labels and semantic badge tones for seller-run affiliate membership, commission, account, and offer statuses.
+- [apps/web/src/lib/billing.ts](apps/web/src/lib/billing.ts): Indonesian display labels and tones for subscription billing states, invoice statuses, and truthful payment-source kinds.
+- [apps/web/src/lib/finance.ts](apps/web/src/lib/finance.ts): Indonesian labels, tones, and bank code lists for legacy seller ledger, payout, refund, and release-basis enums.
+- [apps/web/src/lib/governance.ts](apps/web/src/lib/governance.ts): bounded governance reason-code select options and Indonesian labels for Owner console account and affiliate history entries.
+- [apps/web/src/lib/console-labels.ts](apps/web/src/lib/console-labels.ts): Indonesian labels paired with stored machine codes for Owner console cases, approvals, targets, and audit rows.
+- [apps/web/src/lib/ui.ts](apps/web/src/lib/ui.ts): shared Tailwind class constants enforcing consistent admin cards, 44 px mobile touch rows, and 24 px minimum inline links.
+- [apps/web/src/lib/utils.ts](apps/web/src/lib/utils.ts): thin re-export of the `cn` class-name merging utility used by shadcn/ui primitives.
+- [apps/web/src/components](apps/web/src/components): shared React UI components for admin shells, buyer frames, identity forms, money rows, QR codes, pixels, and primitives.
+- [apps/web/src/components/ui](apps/web/src/components/ui): shadcn/ui primitives (badge, button, card, dialog, input, label, native select, table, textarea) with no business rules.
+- [apps/web/src/components/pixels](apps/web/src/components/pixels): storefront and hosted-checkout ad pixel mount (`pixels.tsx`) and single-init browser event runtime (`runtime.tsx`); never loaded on admin surfaces.
+- [apps/web/src/components/visit-counter.tsx](apps/web/src/components/visit-counter.tsx): the browser's half of the visit counters: once per tab session, no ad event involved.
+- [apps/web/src/components/traffic-source.mts](apps/web/src/components/traffic-source.mts): one word for where a visit came from, out of click ids, utm and the referrer.
+- [apps/web/src/components/admin-shell.tsx](apps/web/src/components/admin-shell.tsx): shared layout shell for Seller Admin, Affiliate Portal, and dark-bar Owner console with responsive navigation and shell notices.
+- [apps/web/src/components/console-nav.tsx](apps/web/src/components/console-nav.tsx): grouped sidebar and mobile drawer navigation for admin surfaces with 36 px desktop and 44 px touch targets.
+- [apps/web/src/components/console-section.tsx](apps/web/src/components/console-section.tsx): Owner console titled section wrapper (`ConsoleSection`, `danger` zone styling, `Code`, `Nothing`, `SectionNav`).
+- [apps/web/src/components/brand-shell.tsx](apps/web/src/components/brand-shell.tsx): Bukalaris branded public marketing frame applied to platform home `/` only, never to tenant storefronts.
+- [apps/web/src/components/buyer-frame.tsx](apps/web/src/components/buyer-frame.tsx): platform-owned neutral buyer frame for checkout, confirmation, and `/o/[token]` status pages leading with the store's name.
+- [apps/web/src/components/identity-frame.tsx](apps/web/src/components/identity-frame.tsx): shared authentication frame for login, password recovery, invitations, MFA security, support recovery, and affiliate auth pages.
+- [apps/web/src/components/page-header.tsx](apps/web/src/components/page-header.tsx): admin page header enforcing one `h1`, optional back link, status badge, description, and single primary action button.
+- [apps/web/src/components/amount-row.tsx](apps/web/src/components/amount-row.tsx): tabular right-aligned IDR money row keeping balance, payout, invoice, and commission lists aligned without horizontal scroll.
+- [apps/web/src/components/bank-transfer.tsx](apps/web/src/components/bank-transfer.tsx): buyer bank-transfer instruction card displaying exact order total, frozen destination accounts, and proof upload status labels.
+- [apps/web/src/components/commission-summary.tsx](apps/web/src/components/commission-summary.tsx): shared store-affiliate commission summary card rendered identically for sellers and affiliates from one shared statement.
+- [apps/web/src/components/case-reason-fields.tsx](apps/web/src/components/case-reason-fields.tsx): server-rendered Owner console case reference, reason code, reason text, and per-render UUID idempotency fields.
+- [apps/web/src/components/confirm-submit.tsx](apps/web/src/components/confirm-submit.tsx): destructive form submit button prompting a native confirmation naming the affected object, optionally gated by a branch value.
+- [apps/web/src/components/copy-button.tsx](apps/web/src/components/copy-button.tsx): clipboard copy button announcing copy status politely without colliding with the page's primary status region.
+- [apps/web/src/components/empty-state.tsx](apps/web/src/components/empty-state.tsx): accessible empty-list panel rendered with paragraphs rather than headings so each page keeps one `h1`.
+- [apps/web/src/components/filter-tabs.tsx](apps/web/src/components/filter-tabs.tsx): bookmarkable URL-driven link tab strip working without JavaScript and distinguishing the active tab by weight and underline.
+- [apps/web/src/components/current-in-view.tsx](apps/web/src/components/current-in-view.tsx): scrolls the current tab of a sideways strip into view.
+- [apps/web/src/components/dummy-image.tsx](apps/web/src/components/dummy-image.tsx): the illustration that stands in for a product without a photo, the same one for the same product everywhere.
+- [apps/web/src/components/dummy](apps/web/src/components/dummy): the six generated illustrations `dummy-image.tsx` picks from.
+- [apps/web/src/components/thumb.tsx](apps/web/src/components/thumb.tsx): a product's cover beside its name in console lists; decoration only, the name carries the text.
+- [apps/web/src/components/charts](apps/web/src/components/charts): the chart kit (T-180): trend with compare and drill down, ranked bars, share bar, heatmap, funnel; plain SVG without a library.
+- [apps/web/src/components/support-contact.tsx](apps/web/src/components/support-contact.tsx): WhatsApp and e-mail of the platform where a seller may need them.
+- [apps/web/src/components/account-menu.tsx](apps/web/src/components/account-menu.tsx): who is signed in, account pages and sign-out.
+- [apps/web/src/components/ask-button.tsx](apps/web/src/components/ask-button.tsx): an action that needs a sentence with it, asked in a dialog.
+- [apps/web/src/components/command-palette.tsx](apps/web/src/components/command-palette.tsx): Ctrl/Cmd+K search over pages, actions and records.
+- [apps/web/src/components/confirm-dialog.tsx](apps/web/src/components/confirm-dialog.tsx): one question before an action that is hard to undo.
+- [apps/web/src/components/list-toolbar.tsx](apps/web/src/components/list-toolbar.tsx): search and filter menus above a list, all state in the address.
+- [apps/web/src/components/pager.tsx](apps/web/src/components/pager.tsx): `Pager` (numbered work lists), `OlderPager` (histories by cursor) and `Capped` (says how many rows a short list shows); D-91 says which list uses which.
+- [apps/web/src/components/order-contact.tsx](apps/web/src/components/order-contact.tsx): the seller's WhatsApp with the order number filled in, on the buyer's order pages.
+- [apps/web/src/components/panel-form.tsx](apps/web/src/components/panel-form.tsx): inside of a `SidePanel`: fields scroll, buttons stay.
+- [apps/web/src/components/quantity-input.tsx](apps/web/src/components/quantity-input.tsx): number field with minus/plus buttons; works without JavaScript, optional auto-submit for cart lines.
+- [apps/web/src/components/review.tsx](apps/web/src/components/review.tsx): stars, rating bars and the text of a product review.
+- [apps/web/src/components/row-links.tsx](apps/web/src/components/row-links.tsx): mouse shortcut: a click anywhere on a table row opens it; the row keeps its real link.
+- [apps/web/src/components/row-menu.tsx](apps/web/src/components/row-menu.tsx): the other actions of one list row (D-88); with `status` the row's badge is the button that changes it (D-92).
+- [apps/web/src/components/home-band.tsx](apps/web/src/components/home-band.tsx): the opening of a home page: shop awning, title and round shortcuts (D-92).
+- [apps/web/src/components/action-tiles.tsx](apps/web/src/components/action-tiles.tsx): the queues that wait on a home page, one number each; an unreadable source says so instead of 0.
+- [apps/web/src/components/stage-ribbon.tsx](apps/web/src/components/stage-ribbon.tsx): the road something travels on a home page, one number per stage on a coloured arrow; the arrow part is shared with the order flow of the seller home (D-105).
+- [apps/web/src/components/date-range.tsx](apps/web/src/components/date-range.tsx): the "Rentang tanggal" control of the home page: a button-like disclosure with two date fields.
+- [apps/web/src/components/mascot](apps/web/src/components/mascot): the pictures of the mascot.
+- [apps/web/src/components/mascot.tsx](apps/web/src/components/mascot.tsx): the shopping-bag mascot of empty lists (D-94); decoration only, pictures in `mascot/`.
+- [apps/web/src/components/money-rows.tsx](apps/web/src/components/money-rows.tsx): plain rows of label and amount used by the home, finance and Owner panels.
+- [apps/web/src/components/motion-icon.tsx](apps/web/src/components/motion-icon.tsx): the project's own menu icons with one short movement on hover (D-94); CSS in `globals.css`.
+- [apps/web/src/components/view-switch.tsx](apps/web/src/components/view-switch.tsx): the same records as list, board or gallery; the choice is in the address.
+- [apps/web/src/components/side-panel.tsx](apps/web/src/components/side-panel.tsx): add/edit panel beside a list, open state in the address (`?panel=`).
+- [apps/web/src/components/approval-step.tsx](apps/web/src/components/approval-step.tsx): one four-eyes step on the page of its subject: ask, wait for a second person, run the stored approved payload.
+- [apps/web/src/components/disclosure.tsx](apps/web/src/components/disclosure.tsx): a folded block whose closed line shows its present value; native `details`.
+- [apps/web/src/components/file-field.tsx](apps/web/src/components/file-field.tsx): native file field with Indonesian words and a preview of the chosen files.
+- [apps/web/src/components/form-guard.tsx](apps/web/src/components/form-guard.tsx): asks before unsaved input is left behind; `differs` compares a form with what the server rendered.
+- [apps/web/src/components/hash-target.tsx](apps/web/src/components/hash-target.tsx): scrolls to `#part` once streamed content stands, and opens a folded part.
+- [apps/web/src/components/keep-form.tsx](apps/web/src/components/keep-form.tsx): a form that keeps what was typed when its action answers `{ error }`.
+- [apps/web/src/components/link-pending.tsx](apps/web/src/components/link-pending.tsx): a small ring on a link while its page is on the way.
+- [apps/web/src/components/list-keys.tsx](apps/web/src/components/list-keys.tsx): keyboard use of a list: move between rows, open, tick.
+- [apps/web/src/components/list-selection.tsx](apps/web/src/components/list-selection.tsx): the ticked rows of a list and the bar with what can be done to them.
+- [apps/web/src/components/plain-actions.tsx](apps/web/src/components/plain-actions.tsx): the actions of a row menu as buttons for a browser without JavaScript.
+- [apps/web/src/components/request-code.tsx](apps/web/src/components/request-code.tsx): the code support asks for on an error page.
+- [apps/web/src/components/route-not-found.tsx](apps/web/src/components/route-not-found.tsx): not found inside a console: the menu stays and the way out is the list of that address.
+- [apps/web/src/components/save-bar.tsx](apps/web/src/components/save-bar.tsx): the one save button of a form, a bar at the bottom of the screen once something changed.
+- [apps/web/src/components/share-sheet.tsx](apps/web/src/components/share-sheet.tsx): the phone's own share sheet beside a copy button.
+- [apps/web/src/components/sort-head.tsx](apps/web/src/components/sort-head.tsx): a column head that sorts through a link.
+- [apps/web/src/components/sort-menu.tsx](apps/web/src/components/sort-menu.tsx): the sort choice in a list toolbar, kept in the address.
+- [apps/web/src/components/staff-picker.tsx](apps/web/src/components/staff-picker.tsx): a console staff member chosen by name.
+- [apps/web/src/components/store-picker.tsx](apps/web/src/components/store-picker.tsx): a store chosen by name before a form about it, through plain GET steps.
+- [apps/web/src/components/ticked.tsx](apps/web/src/components/ticked.tsx): the number of ticked boxes on a submit button.
+- [apps/web/src/components/timeline.tsx](apps/web/src/components/timeline.tsx): events in time order, with who and why under each.
+- [apps/web/src/components/store-switcher.tsx](apps/web/src/components/store-switcher.tsx): menu of the stores an account manages; the server honours the choice only for a member.
+- [apps/web/src/components/store-logo.tsx](apps/web/src/components/store-logo.tsx): a store's logo in the storefront, checkout and buyer frames; a square mark shows the store name beside it, a wide logo carries the name itself.
+- [apps/web/src/components/notice.tsx](apps/web/src/components/notice.tsx): server-verified `?error=` / `?saved=` redirect result banner guaranteeing at most one alert or status region per page.
+- [apps/web/src/components/notice-message.tsx](apps/web/src/components/notice-message.tsx): browser-safe alert/status banner component shared by `Notice` and client-side Better Auth forms.
+- [apps/web/src/components/password-input.tsx](apps/web/src/components/password-input.tsx): password input adding a hydrated show/hide toggle (`aria-pressed`) without leaving a dead button when JavaScript is off.
+- [apps/web/src/components/qr-svg.tsx](apps/web/src/components/qr-svg.tsx): pure inline SVG QR code renderer with a 4-module quiet zone on a white plate for dark-mode scanning.
+- [apps/web/src/components/qris-code.tsx](apps/web/src/components/qris-code.tsx): scannable QRIS payment display rendered via `QrSvg` paired with a copyable raw payload fallback.
+- [apps/web/src/components/report-issue.tsx](apps/web/src/components/report-issue.tsx): Owner console "Lapor masalah" dialog listing every submitted field transparently before posting to `reportConsoleIssue`.
+- [apps/web/src/components/route-error.tsx](apps/web/src/components/route-error.tsx): in-shell error boundary for admin segments displaying request ID, digest, and retry without exposing internals.
+- [apps/web/src/components/route-loading.tsx](apps/web/src/components/route-loading.tsx): header-plus-list loading skeleton used only on admin segments that do not call `notFound()` or redirect below it.
+- [apps/web/src/components/status-badge.tsx](apps/web/src/components/status-badge.tsx): semantic status badge wrapping safely on 320 px screens and accepting only mapped labels and tones.
+- [apps/web/src/components/submit-button.tsx](apps/web/src/components/submit-button.tsx): form submit button disabling itself and setting `aria-busy` while its Server Action is pending.
+- [apps/web/src/components/landing](apps/web/src/components/landing): the two pictures of the demo store on the platform front page.
+
+## Data
+
+- [packages/db/src/client.ts](packages/db/src/client.ts): Drizzle/postgres-js connection pool factories (`db`, `platformDb`, `createDb`) with once-per-pool role identity proof (`SEC-25`).
+- [packages/db/src/schema.ts](packages/db/src/schema.ts): core Drizzle tables (users, Better Auth auth tables, stores, products, variants, carts, orders, audit log) re-exporting all context schemas.
+- [packages/db/src/platform/isolation-registry.ts](packages/db/src/platform/isolation-registry.ts): authoritative per-table RLS class, login-role privilege, and `SECURITY DEFINER` function registry enforced by tests and container drills.
+- [packages/db/src/platform/schema-accounts.ts](packages/db/src/platform/schema-accounts.ts): durable `mail_outbox` (body-free outcome boundary) and `store_invitation` tables re-exported by `schema.ts`.
+- [packages/db/src/platform/schema-terms.ts](packages/db/src/platform/schema-terms.ts): versioned `seller_terms_version`, adviser `seller_terms_review`, and append-only per-store `store_terms_acceptance` schema tables.
+- [packages/db/src/seller/commerce/schema-catalog.ts](packages/db/src/seller/commerce/schema-catalog.ts): historical `product_slug_alias` 308-redirect claims and append-only `catalog_audit` snapshot tables.
+- [packages/db/src/seller/commerce/schema-orders.ts](packages/db/src/seller/commerce/schema-orders.ts): store-scoped `order_status_history`, `stock_adjustment`, and append-only off-platform `order_seller_refund` schema tables.
+- [packages/db/src/seller/commerce/schema-digital.ts](packages/db/src/seller/commerce/schema-digital.ts): FORCE-RLS `product_access_item`, `product_access_note`, and per-line `digital_grant` tables kept separate from `product`.
+- [packages/db/src/seller/commerce/schema-abandoned.ts](packages/db/src/seller/commerce/schema-abandoned.ts): store-scoped `checkout_session` table recording debounced buyer contact capture and abandoned-cart states.
+- [packages/db/src/seller/commerce/schema-abuse.ts](packages/db/src/seller/commerce/schema-abuse.ts): Postgres-backed fixed-window `rate_limit` counter table keyed by scope, dimension, and opaque/fingerprinted value.
+- [packages/db/src/seller/commerce/schema-privacy.ts](packages/db/src/seller/commerce/schema-privacy.ts): irreversible per-order `order_redaction` record written atomically alongside buyer contact erasure.
+- [packages/db/src/storefront/schema-content.ts](packages/db/src/storefront/schema-content.ts): store-scoped `collection`, `collection_product`, CMS `page`, and `media` tables with compound `(store_id, parent_id)` foreign keys.
+- [packages/db/src/storefront/schema-landing.ts](packages/db/src/storefront/schema-landing.ts): `landing_page` and immutable `landing_page_revision` tables carrying draft and published pointers.
+- [packages/db/src/storefront/schema-channels.ts](packages/db/src/storefront/schema-channels.ts): `storefront_channel`, one-use `checkout_handoff`, and 24-hour `storefront_idempotency` tables for headless storefronts.
+- [packages/db/src/storefront/schema-feeds.ts](packages/db/src/storefront/schema-feeds.ts): `feed_token` table storing SHA-256 hashes of per-store catalog feed secrets.
+- [packages/db/src/storefront/schema-signals.ts](packages/db/src/storefront/schema-signals.ts): `signal_destination`, `signal_event`, and delayed-purchase `order_signal_context` tables for ad conversion tracking.
+- [packages/db/src/promotions/schema-promotions.ts](packages/db/src/promotions/schema-promotions.ts): `discount`, buyer usage counters, `flash_sale`, `flash_sale_item`, `promo_hub`, and immutable redemption tables.
+- [packages/db/src/payments/schema-payments.ts](packages/db/src/payments/schema-payments.ts): `store_payment_account`, `payment_attempt`, callbacks, observations, bank-transfer accounts/confirmations/proofs, and anomaly tables.
+- [packages/db/src/shipping/schema-shipping.ts](packages/db/src/shipping/schema-shipping.ts): `shipping_margin_rule`, `store_pickup_area`, `store_courier_rule`, `store_shipping_setting`, `shipping_area`, and `provider_live_setting` tables.
+- [packages/db/src/shipping/schema-accounts.ts](packages/db/src/shipping/schema-accounts.ts): `store_shipping_account` (seller-owned and legacy Partner bindings), `shipping_control`, `cashback_rule`, partner budget, and dispatch lease tables.
+- [packages/db/src/shipping/schema-fulfillment.ts](packages/db/src/shipping/schema-fulfillment.ts): `shipment` and `shipment_status_event` tables tracking booking states, courier waybills, provider figures, and parcel timelines.
+- [packages/db/src/billing/schema-billing.ts](packages/db/src/billing/schema-billing.ts): platform-owned `subscription_plan`, `store_subscription`, `subscription_invoice`, payment attempt, callback, event, notice, and control tables.
+- [packages/db/src/ledger/schema-ledger.ts](packages/db/src/ledger/schema-ledger.ts): `order_financials`, append-only `ledger_entry`, `payout`, `refund`, reconciliation batch, and `payout_control` tables (legacy platform-held flow).
+- [packages/db/src/affiliate/schema-affiliate.ts](packages/db/src/affiliate/schema-affiliate.ts): `affiliate`, links, codes, offers, store memberships, attributions, commissions, off-platform payment records, and `affiliate_catalog` tables across three isolation classes.
+- [packages/db/src/buyer/schema-buyer.ts](packages/db/src/buyer/schema-buyer.ts): platform-owned global `buyer`, `buyer_identifier`, `buyer_order_link`, `buyer_identity_event`, and `buyer_address` tables.
+- [packages/db/src/tax/schema-tax.ts](packages/db/src/tax/schema-tax.ts): dormant tax entity profile, prospective settings, sealed `tax_identity`, versioned policy, computation, document, and event tables.
+- [packages/db/src/ops/schema-ops.ts](packages/db/src/ops/schema-ops.ts): `system_log`, capability catalogue, `operator_grant`, `approval_request`, and four-eyes matrix definitions.
+- [packages/db/src/ops/schema-console.ts](packages/db/src/ops/schema-console.ts): Owner console `personal_data_access_event`, `issue_report`, `issue_report_event`, and durable metadata-only `issue_notification` tables.
+- [packages/db/src/ops/schema-governance.ts](packages/db/src/ops/schema-governance.ts): platform-class `support_case`, append-only `support_case_note`, verification, risk acknowledgment, and governance decision history tables.
+- [packages/db/src/ops/jobs/schema-jobs.ts](packages/db/src/ops/jobs/schema-jobs.ts): durable outbox `job`, `platform_job_kind`, `scheduler_heartbeat`, `scheduler_cursor`, and `retention_policy` tables.
+- [packages/db/src/ops/jobs/schema-notify.ts](packages/db/src/ops/jobs/schema-notify.ts): `order_notification` deduplication table guaranteeing at most one email per order, event, refund, and address.
+- [packages/db/drizzle](packages/db/drizzle): append-only SQL migrations (`0000` onward) combining Drizzle DDL with hand-written RLS, grant, trigger, and definer-function sections.
+- [packages/db/drizzle-pending](packages/db/drizzle-pending): holds unapplied contract SQL awaiting explicit owner approval before execution.
+- [packages/db/drizzle-pending/t59-contract.sql](packages/db/drizzle-pending/t59-contract.sql): unapplied T-59 contract-step SQL whose GRANT block is regenerated from `isolation-registry.ts`; never auto-run.
+- [packages/db/docker](packages/db/docker): local Postgres Compose init scripts creating the five isolation roles and local databases on fresh volumes.
+- [packages/db/docker/05-roles.sql](packages/db/docker/05-roles.sql): idempotent cluster-level creation of `bukalaris_owner`, `bukalaris_app`, `bukalaris_platform`, `bukalaris_restricted`, and `bukalaris_resolver` (local dev passwords only).
+- [packages/db/docker/10-dbs.sql](packages/db/docker/10-dbs.sql): fresh-volume database creation granting ownership of local databases to `bukalaris_owner`.
+- [packages/db/data](packages/db/data): static reference datasets committed to the repository, currently the Google Product Taxonomy text list.
+- [packages/db/src/local-roles.ts](packages/db/src/local-roles.ts): local-dev and test-only helper deriving role URLs and preparing/wiping disposable local databases; never used in production.
+- [packages/db/src/seed.ts](packages/db/src/seed.ts): idempotent local dev/E2E seed creating two demo stores, operator, owners, and staff with documented dev password.
+- [packages/db/src/demo](packages/db/src/demo): optional fictional four-merchant local presentation seed (`pnpm db:seed:demo`) separate from the E2E fixture.
+- [packages/db/src/demo/seed-demo.ts](packages/db/src/demo/seed-demo.ts): populates four fictional stores with generated images, collections, pages, ad pixels, and one month of orders.
+- [packages/db/src/demo/history.ts](packages/db/src/demo/history.ts): plans the past orders and visits of a demo store; pure, seeded random.
+- [packages/db/src/demo/affiliate.ts](packages/db/src/demo/affiliate.ts): the one affiliate of the demo: programme, membership, commissions and payments through the real services.
+- [packages/db/src/demo/images](packages/db/src/demo/images): generated WebP pictures of the four fictional demo stores; no real brand or person.
+- [packages/db/src/demo/data.ts](packages/db/src/demo/data.ts): fictional Indonesian merchant catalog, customer, and order seed definitions using synthetic test phone and email ranges.
+- [packages/db/src/demo/png.ts](packages/db/src/demo/png.ts): dependency-free placeholder PNG generator whose output passes through `validateImage` like real seller uploads.
+
+## API and routes
+
+Route-by-route inventory, service links, capabilities, and status live in the companion map [docs/04-SYSTEM-ARCHITECTURE.md](docs/04-SYSTEM-ARCHITECTURE.md#arch-5--canonical-system-and-page-map) (`pnpm map:check`).
+
+### Platform and core API
+
+- [apps/web/src/app/(platform)/page.tsx](apps/web/src/app/%28platform%29/page.tsx): Bukalaris platform apex home page (`/`) linking seller sign-in dynamically to `APP_ORIGIN`.
+- [apps/web/src/app/(platform)/api](apps/web/src/app/%28platform%29/api): internal platform-only route handlers, currently `/api/internal/www-redirect` emitting apex redirects for `proxy.ts`.
+- [apps/web/src/app/api/auth](apps/web/src/app/api/auth): Better Auth HTTP catch-all (`/api/auth/[...all]`) selecting auth instance by Host and enforcing exact-origin, `Sec-Fetch-Site`, and portal CSRF checks.
+- [apps/web/src/app/api/health](apps/web/src/app/api/health): process liveness probe (`/api/health`) answering without touching Postgres so DB outages do not restart-loop containers.
+- [apps/web/src/app/api/ready](apps/web/src/app/api/ready): readiness probe (`/api/ready`) returning 503 until both web DB pools pass role identity proof and a bounded query succeeds.
+- [apps/web/src/app/api/signals](apps/web/src/app/api/signals): server-leg funnel event intake (`/api/signals`) deduplicating browser pixel events by `event_id` with rate limits.
+- [apps/web/src/app/api/visits](apps/web/src/app/api/visits): `POST /api/visits`: one step of a buyer's visit; quiet 204 for everything that is not counted.
+- [apps/web/src/app/api/storefront](apps/web/src/app/api/storefront): versioned headless Storefront API (`/api/storefront/v1`) authenticating private channel tokens with 24-hour idempotency and rate limits.
+
+### Public storefront
+
+- [apps/web/src/app/(storefront)/s/<store>/(shop)](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29): host-rewritten or `/s/<store>` storefront route group enforcing active-store scope and default or 480 px mobile theme shell.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/layout.tsx](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/layout.tsx): storefront layout applying seller theme presentation (`default` or `mobile`) and loading public navigation and pixels.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/page.tsx](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/page.tsx): storefront home product grid (`SF-01`) cursor-paginated newest first with cover images and sort controls.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/actions.ts](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/actions.ts): storefront cart mutations (`setCartLine`) enforcing per-store cart cookies, CSRF, and cart rate limits.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/_lib.ts](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/_lib.ts): server-only storefront loader helpers resolving store scope, published navigation, collections, pages, and cart state.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/_components](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/_components): storefront-only presentation components (home view, product grid, markdown renderer, search/sort forms, shell, responsive images).
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/not-found.tsx](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/not-found.tsx): storefront 404 view for missing products, collections, pages, or inactive stores.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/cart](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/cart): server-backed shopping cart page (`SF-06`) showing line quantities, totals, and checkout handoff for the resolved store.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/products](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/products): product detail page (`SF-04`) resolving active products, 308 slug aliases, variants, and add-to-cart actions.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/collections](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/collections): published collection listing page (`SF-02`) displaying ordered products for one store collection slug.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/pages](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/pages): published store CMS content pages (`SF-05`) rendered with safe markdown and no raw HTML injection.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/promo](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/promo): public promo hub showing active store vouchers, flash-sale countdowns, and featured collections when enabled.
+- [apps/web/src/app/(storefront)/s/<store>/(shop)/search](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/%28shop%29/search): bounded store-scoped product search page (`SF-03`) with sort options and cursor pagination.
+- [apps/web/src/app/(storefront)/s/<store>/sitemap.xml](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/sitemap.xml): the published addresses of one store, on its own origin.
+- [apps/web/src/app/(storefront)/s/<store>/robots.txt](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/robots.txt): what crawlers leave alone on a store host.
+- [apps/web/src/app/(storefront)/s/<store>/lp](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/lp): published independent landing pages (`/s/<store>/lp/<slug>`) routing order sections into the store cart and hosted checkout.
+- [apps/web/src/app/(storefront)/s/<store>/media](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/media): public store product image endpoint serving resized sRGB variants with sandboxing CSP headers.
+- [apps/web/src/app/(storefront)/s/<store>/logo](apps/web/src/app/%28storefront%29/s/%5Bstore%5D/logo): versioned public store logo image endpoint serving immutable cached logo variants with sandboxing CSP headers.
+
+### Hosted checkout
+
+- [apps/web/src/app/(checkout)/checkout/layout.tsx](apps/web/src/app/%28checkout%29/checkout/layout.tsx): platform-owned checkout layout isolating checkout from storefront themes, headers, and custom scripts.
+- [apps/web/src/app/(checkout)/checkout/page.tsx](apps/web/src/app/%28checkout%29/checkout/page.tsx): hosted checkout page (`SF-07`) loading cart summary, shipping options, payment methods, and COD fee disclosures server-side.
+- [apps/web/src/app/(checkout)/checkout/actions.ts](apps/web/src/app/%28checkout%29/checkout/actions.ts): checkout Server Actions for voucher previews, abandoned-session capture, shipping quotes, `placeOrder`, and payment status checks.
+- [apps/web/src/app/(checkout)/checkout/capture-progress.tsx](apps/web/src/app/%28checkout%29/checkout/capture-progress.tsx): debounced client listener sending non-empty buyer contact fields to `captureProgress` for abandoned-cart recovery.
+- [apps/web/src/app/(checkout)/checkout/payment-actions.tsx](apps/web/src/app/%28checkout%29/checkout/payment-actions.tsx): QRIS/VA payment instruction display, manual status re-check, and retry controls shared by confirmation and `/o/[token]`.
+- [apps/web/src/app/(checkout)/checkout/order-totals.tsx](apps/web/src/app/%28checkout%29/checkout/order-totals.tsx): the one server-calculated total shared by the checkout summary and the end of the form (`Summary`, `OrderEnd`); the browser never adds an order up.
+- [apps/web/src/app/(checkout)/checkout/forms.ts](apps/web/src/app/%28checkout%29/checkout/forms.ts): ids of the two forms of the page (area search, order), so every step works without JavaScript.
+- [apps/web/src/app/(checkout)/checkout/field.tsx](apps/web/src/app/%28checkout%29/checkout/field.tsx): checkout field with a real label that moves up once the field is used.
+- [apps/web/src/app/(checkout)/checkout/checkout-frame.tsx](apps/web/src/app/%28checkout%29/checkout/checkout-frame.tsx): the checkout page's own frame (D-89): form column beside a recessed summary, a bar on top on phones.
+- [apps/web/src/app/(checkout)/checkout/area-picker.tsx](apps/web/src/app/%28checkout%29/checkout/area-picker.tsx): destination search that loads the page again in place, so what is typed in the other fields stays.
+- [apps/web/src/app/(checkout)/checkout/confirmation](apps/web/src/app/%28checkout%29/checkout/confirmation): order confirmation page (`SF-08`) displaying payment/bank-transfer instructions, headless return link, and deduplicated Purchase signal.
+- [apps/web/src/app/(checkout)/checkout/h](apps/web/src/app/%28checkout%29/checkout/h): one-use headless handoff exchange (`/checkout/h/[code]`) binding the API cart cookie before redirecting to `/checkout`.
+- [apps/web/src/app/(checkout)/checkout/r](apps/web/src/app/%28checkout%29/checkout/r): signed abandoned-checkout resume handler (`/checkout/r/[token]`) restoring the cart cookie on the serving store host.
+
+### Seller Admin
+
+- [apps/web/src/app/(seller)/seller/layout.tsx](apps/web/src/app/%28seller%29/seller/layout.tsx): Seller Admin shell deriving store context from verified membership, gating nav items by capability, and showing billing read-only notices.
+- [apps/web/src/app/(seller)/seller/nav.tsx](apps/web/src/app/%28seller%29/seller/nav.tsx): the seller's side menu (D-88), grouped by the work a seller comes to do.
+- [apps/web/src/app/(seller)/seller/_lib](apps/web/src/app/%28seller%29/seller/_lib): seller-only helpers; `period.tsx` is the shared period picker.
+- [apps/web/src/app/(seller)/seller/analytics](apps/web/src/app/%28seller%29/seller/analytics): store analytics (SC-40): revenue, orders, top products and areas per period.
+- [apps/web/src/app/(seller)/seller/help](apps/web/src/app/%28seller%29/seller/help): seller help: first steps and answers, linking to pages that exist.
+- [apps/web/src/app/(seller)/seller/navigation](apps/web/src/app/%28seller%29/seller/navigation): header and footer menu editor (SC-09).
+- [apps/web/src/app/(seller)/seller/plugins](apps/web/src/app/%28seller%29/seller/plugins): Plugin page (SC-47): what a store can switch on today, and planned items marked as not available.
+- [apps/web/src/app/(seller)/seller/search](apps/web/src/app/%28seller%29/seller/search): `/seller/search` route handler behind the console's search field: orders, products and customers of the store.
+- [apps/web/src/app/(seller)/seller/pulse](apps/web/src/app/%28seller%29/seller/pulse): `/seller/pulse`: how many orders came in since the newest one on the seller home.
+- [apps/web/src/app/(seller)/seller/waiting](apps/web/src/app/%28seller%29/seller/waiting): `/seller/waiting`: the counts beside the menu rows.
+- [apps/web/src/app/(seller)/seller/theme](apps/web/src/app/%28seller%29/seller/theme): storefront theme choice (Etalase, Butik), accent, logo and the preview before saving (D-90).
+- [apps/web/src/app/(seller)/seller/page.tsx](apps/web/src/app/%28seller%29/seller/page.tsx): seller overview dashboard (`SC-01`) showing Jakarta-period KPIs, work queue, setup checklist, and funnel metrics.
+- [apps/web/src/app/(seller)/seller/_dashboard](apps/web/src/app/%28seller%29/seller/_dashboard): Seller Admin overview widgets (clickable figures with their chart in `sales-chart.tsx`, period switcher, collected summary, work queue, setup checklist).
+- [apps/web/src/app/(seller)/seller/<...rest>](apps/web/src/app/%28seller%29/seller/%5B...rest%5D): an unknown Seller Admin address, answered 404 inside the shell.
+- [apps/web/src/app/(seller)/seller/not-found.tsx](apps/web/src/app/%28seller%29/seller/not-found.tsx): the not-found page of Seller Admin.
+- [apps/web/src/app/(seller)/seller/accent-choice.tsx](apps/web/src/app/%28seller%29/seller/accent-choice.tsx): the accent colours of a store or landing page as radio buttons.
+- [apps/web/src/app/(seller)/seller/undo.ts](apps/web/src/app/%28seller%29/seller/undo.ts): what "Urungkan" can take back; each calls the seller's own service, so its rules apply again.
+- [apps/web/src/app/(seller)/seller/actions.ts](apps/web/src/app/%28seller%29/seller/actions.ts): shared Seller Admin Server Actions for store switching, product/variant mutations, and team member/invitation actions with CSRF checks.
+- [apps/web/src/app/(seller)/seller/_run.ts](apps/web/src/app/%28seller%29/seller/_run.ts): server-only helper normalizing Seller Admin FormData and redirecting expected failures through sealed error notices.
+- [apps/web/src/app/(seller)/seller/error.tsx](apps/web/src/app/%28seller%29/seller/error.tsx): in-shell Seller Admin error boundary preserving navigation and showing correlation ID for support.
+- [apps/web/src/app/(seller)/seller/products](apps/web/src/app/%28seller%29/seller/products): seller product catalog list, editor, media uploads, Google category picker, history, and digital access-link actions.
+- [apps/web/src/app/(seller)/seller/inventory](apps/web/src/app/%28seller%29/seller/inventory): variant stock table and manual stock adjustment form writing immutable `stock_adjustment` entries.
+- [apps/web/src/app/(seller)/seller/orders](apps/web/src/app/%28seller%29/seller/orders): seller order list, board (`?view=board`, dragging in `board-drag.tsx`) and detail (`[id]`) for COD confirmation, cancellation, shipment booking, bank-transfer confirmation, refunds, and digital grants.
+- [apps/web/src/app/(seller)/seller/collections](apps/web/src/app/%28seller%29/seller/collections): store collection list, create, and edit screens managing ordered product assignments.
+- [apps/web/src/app/(seller)/seller/pages](apps/web/src/app/%28seller%29/seller/pages): store-scoped CMS page list and draft, publish, unpublish, and discard editor.
+- [apps/web/src/app/(seller)/seller/landing-pages](apps/web/src/app/%28seller%29/seller/landing-pages): typed-block landing page list, draft revision editor, preview, and publish workflow (`SC-14`/`SC-15`).
+- [apps/web/src/app/(seller)/seller/media](apps/web/src/app/%28seller%29/seller/media): the store's own images (`SC-49`) and the image picker used by the banner and landing editors.
+- [apps/web/src/app/(seller)/seller/promotions](apps/web/src/app/%28seller%29/seller/promotions): seller vouchers, flash sales, and promo-hub configuration showing live effective buyer availability.
+- [apps/web/src/app/(seller)/seller/marketing](apps/web/src/app/%28seller%29/seller/marketing): Meta/TikTok/Google ad pixel destination setup and one-time catalog feed token generation/revocation.
+- [apps/web/src/app/(seller)/seller/customers](apps/web/src/app/%28seller%29/seller/customers): customer recovery workspace currently housing abandoned checkout carts (`carts/`) with WhatsApp resume links.
+- [apps/web/src/app/(seller)/seller/affiliates](apps/web/src/app/%28seller%29/seller/affiliates): seller-run affiliate programme management: terms acceptance, policy/offers, applicant approvals, statements, and off-platform payment recording.
+- [apps/web/src/app/(seller)/seller/shipping](apps/web/src/app/%28seller%29/seller/shipping): seller pickup area, courier/COD rules, readiness blockers, and store-owned Mengantar account configuration (`account/`).
+- [apps/web/src/app/(seller)/seller/payments](apps/web/src/app/%28seller%29/seller/payments): store-owned Mengantar/AutoLaris API key setup (`SC-32`), bank transfer accounts, seller terms acceptance, and transaction confirmations.
+- [apps/web/src/app/(seller)/seller/finance](apps/web/src/app/%28seller%29/seller/finance): seller collected summary plus legacy platform-held ledger statement, payout destination, and step-up payout request screen.
+- [apps/web/src/app/(seller)/seller/billing](apps/web/src/app/%28seller%29/seller/billing): store subscription status, AutoLaris invoice payment initiation (`billing.pay`), invoice detail, and CSV export (`SC-28`..`SC-31`).
+- [apps/web/src/app/(seller)/seller/channels](apps/web/src/app/%28seller%29/seller/channels): owner-only headless storefront channel registration returning private API tokens once in action results (`SC-21`).
+- [apps/web/src/app/(seller)/seller/members](apps/web/src/app/%28seller%29/seller/members): store team membership list, role changes, removals, and pending invitation management.
+- [apps/web/src/app/(seller)/seller/privacy](apps/web/src/app/%28seller%29/seller/privacy): owner-only buyer personal data lookup, JSON export route, and irreversible order/abandoned-session redaction screen.
+- [apps/web/src/app/(seller)/seller/settings](apps/web/src/app/%28seller%29/seller/settings): store profile, public contact and social accounts, theme/accent, versioned logo upload, theme preview, and seller terms status screen.
+- [apps/web/src/app/(seller)/seller/memberships](apps/web/src/app/%28seller%29/seller/memberships): reserved non-public member-area seller path placeholder (deferred; returns 404 via host dispatch).
+
+### Owner console
+
+- [apps/web/src/app/(operator)/admin/layout.tsx](apps/web/src/app/%28operator%29/admin/layout.tsx): Owner console dark-bar layout deriving navigation exclusively from the closed route registry `consoleNavigation`.
+- [apps/web/src/app/(operator)/admin/search](apps/web/src/app/%28operator%29/admin/search): stores by name, slug or ID for the console search dialog (`HTTP-48`); no people.
+- [apps/web/src/app/(operator)/admin/nav.tsx](apps/web/src/app/%28operator%29/admin/nav.tsx): Owner console menu derived from the route registry and the operator's capabilities, with the group icons.
+- [apps/web/src/app/(operator)/admin/page.tsx](apps/web/src/app/%28operator%29/admin/page.tsx): Owner console overview dashboard gated by `consoleGate` showing operational health cards and issue reporting.
+- [apps/web/src/app/(operator)/admin/<...rest>](apps/web/src/app/%28operator%29/admin/%5B...rest%5D): an unknown Owner console address, answered 404 inside the shell.
+- [apps/web/src/app/(operator)/admin/not-found.tsx](apps/web/src/app/%28operator%29/admin/not-found.tsx): the not-found page of the Owner console.
+- [apps/web/src/app/(operator)/admin/waiting](apps/web/src/app/%28operator%29/admin/waiting): the counts of the Owner menu badges, polled by the shell.
+- [apps/web/src/app/(operator)/admin/access-denied.tsx](apps/web/src/app/%28operator%29/admin/access-denied.tsx): standardized Owner console access-denied screen naming the missing platform capability for signed-in staff.
+- [apps/web/src/app/(operator)/admin/error.tsx](apps/web/src/app/%28operator%29/admin/error.tsx): in-shell Owner console error boundary keeping navigation usable and showing support correlation ID.
+- [apps/web/src/app/(operator)/admin/issue-actions.ts](apps/web/src/app/%28operator%29/admin/issue-actions.ts): Owner console Server Action receiving "Lapor masalah" issue submissions with CSRF and `consoleActionOp` checks.
+- [apps/web/src/app/(operator)/admin/stores](apps/web/src/app/%28operator%29/admin/stores): tenant store directory, creation (`new`), status transitions, owner re-invite, optional verification, and legacy ledger inspection.
+- [apps/web/src/app/(operator)/admin/accounts](apps/web/src/app/%28operator%29/admin/accounts): masked account search (`SA-23`), seller diagnostics (`[kind]/[id]`), PII reveal, session revocation, support recovery, and MFA resets.
+- [apps/web/src/app/(operator)/admin/affiliates](apps/web/src/app/%28operator%29/admin/affiliates): masked platform affiliate list (`SA-11`), platform suspension, MFA/recovery support, and overdue commission arrears freeze queue (`arrears/`).
+- [apps/web/src/app/(operator)/admin/approvals](apps/web/src/app/%28operator%29/admin/approvals): four-eyes approvals inbox (`SA-28`) where a second capability holder approves or rejects hashed payloads with fresh MFA.
+- [apps/web/src/app/(operator)/admin/audit](apps/web/src/app/%28operator%29/admin/audit): allowlist-redacted platform audit trail and personal data access event viewer (`audit.read`).
+- [apps/web/src/app/(operator)/admin/billing](apps/web/src/app/%28operator%29/admin/billing): Owner console subscription billing overview (`SA-09`), invoice details, comp grants, plan pricing, and PPN switch.
+- [apps/web/src/app/(operator)/admin/cases](apps/web/src/app/%28operator%29/admin/cases): support case tracker (`SA-20`) required as the container for every governed account action and PII reveal.
+- [apps/web/src/app/(operator)/admin/issues](apps/web/src/app/%28operator%29/admin/issues): internal reported issues queue, triage transitions, assignment, and redacted export route.
+- [apps/web/src/app/(operator)/admin/logs](apps/web/src/app/%28operator%29/admin/logs): internal Log System list and event detail (`OBS-5`, `logs.read`) with frozen time-window pagination.
+- [apps/web/src/app/(operator)/admin/money](apps/web/src/app/%28operator%29/admin/money): legacy platform money position (`SA-26`), late obligations, four-eyes ledger adjustments, and COD reconciliation batches (`cod-reconciliation/`).
+- [apps/web/src/app/(operator)/admin/ops](apps/web/src/app/%28operator%29/admin/ops): job lag, dead-letter requeue, unknown-job resolution, function error health, and webhook refusal monitor (`ops.jobs.manage`).
+- [apps/web/src/app/(operator)/admin/payouts](apps/web/src/app/%28operator%29/admin/payouts): legacy manual payout/refund transfer queue (`SA-08`), detail actions, and post-restore payout freeze toggle.
+- [apps/web/src/app/(operator)/admin/risk](apps/web/src/app/%28operator%29/admin/risk): derived risk queue (`SA-18`) displaying store and affiliate fraud flags with expiring audited acknowledgments.
+- [apps/web/src/app/(operator)/admin/settings](apps/web/src/app/%28operator%29/admin/settings): platform configuration view, reserved host labels, versioned seller terms management, and live provider switches (`providers/`).
+- [apps/web/src/app/(operator)/admin/shipping](apps/web/src/app/%28operator%29/admin/shipping): platform shipping margin preview, courier policy, Mengantar sandbox/production live switch, and legacy Partner recovery actions.
+- [apps/web/src/app/(operator)/admin/staff](apps/web/src/app/%28operator%29/admin/staff): Owner console staff directory, capability grant/revoke, deactivation, access reviews (`access-reviews/`), and break-glass management (`break-glass/`).
+
+### Affiliate Portal
+
+- [apps/web/src/app/(affiliate-portal)/affiliate/actions.ts](apps/web/src/app/%28affiliate-portal%29/affiliate/actions.ts): Affiliate Portal Server Actions for store applications, links/codes, payment confirmations, and step-up-gated bank details.
+- [apps/web/src/app/(affiliate-portal)/affiliate/_identity-layout.tsx](apps/web/src/app/%28affiliate-portal%29/affiliate/_identity-layout.tsx): branded auth layout framing affiliate sign-in and signup screens with commission steps.
+- [apps/web/src/app/(affiliate-portal)/affiliate/apply](apps/web/src/app/%28affiliate-portal%29/affiliate/apply): affiliate registration and email verification flow (`verify/[token]`) creating active platform affiliate accounts.
+- [apps/web/src/app/(affiliate-portal)/affiliate/login](apps/web/src/app/%28affiliate-portal%29/affiliate/login): affiliate-surface sign-in screen restricting post-login redirects strictly to internal `/affiliate` paths.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29): authenticated affiliate portal route group scoped strictly to the signed-in affiliate account.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/layout.tsx](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/layout.tsx): authenticated affiliate portal shell enforcing affiliate session context and navigation links.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/page.tsx](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/page.tsx): affiliate dashboard displaying store memberships, shared commission statements, and payment confirmation actions.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/<...rest>](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/%5B...rest%5D): an unknown portal address, answered 404 inside the shell.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/not-found.tsx](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/not-found.tsx): the not-found page of the Affiliate Portal.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/_commission.tsx](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/_commission.tsx): the amount and state of one commission, the same on every portal page.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/links](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/links): affiliate links to a store or a product and typed codes, with clicks, orders and commission per link.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/profile](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/profile): affiliate bank-account details and profile settings protected by MFA step-up.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/commissions](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/commissions): the commission ledger with filters and its CSV download.
+- [apps/web/src/app/(affiliate-portal)/affiliate/join](apps/web/src/app/%28affiliate-portal%29/affiliate/join): the page behind a store's recruiting link.
+- [apps/web/src/app/(affiliate-portal)/affiliate/recovery](apps/web/src/app/%28affiliate-portal%29/affiliate/recovery): password recovery on the affiliate host.
+
+### Identity, public services, and reserved buyer surface
+
+- [apps/web/src/app/(identity)/layout.tsx](apps/web/src/app/%28identity%29/layout.tsx): split Bukalaris authentication shell shared by login, invitations, recovery, and account security pages.
+- [apps/web/src/app/(identity)/login](apps/web/src/app/%28identity%29/login): surface-aware email/password and TOTP login screen enforcing internal-only post-login redirects.
+- [apps/web/src/app/(identity)/invite](apps/web/src/app/%28identity%29/invite): store invitation acceptance flow (`/invite/[token]`) supporting existing users and new account onboarding.
+- [apps/web/src/app/(identity)/account](apps/web/src/app/%28identity%29/account): account self-service and recovery container holding password reset, MFA security, and support-recovery routes.
+- [apps/web/src/app/(identity)/account/recovery](apps/web/src/app/%28identity%29/account/recovery): self-service password reset request and token reset forms (`reset/`) posting via `/api/auth/*`.
+- [apps/web/src/app/(identity)/account/security](apps/web/src/app/%28identity%29/account/security): TOTP MFA enrollment, backup-code regeneration, and MFA disablement requiring password plus active second factor.
+- [apps/web/src/app/(identity)/account/support-recovery](apps/web/src/app/%28identity%29/account/support-recovery): operator-issued support recovery link landing (`[token]`, `invalid/`) for locked-out accounts.
+- [apps/web/src/app/(public-services)/api](apps/web/src/app/%28public-services%29/api): unauthenticated external provider callback and webhook routes restricted by DOM-5 to POST on platform apex.
+- [apps/web/src/app/(public-services)/api/payments](apps/web/src/app/%28public-services%29/api/payments): AutoLaris payment callback route (`autolaris/callback/route.ts`) verifying signed `?cb=` tokens before rate limits and queuing inquiry.
+- [apps/web/src/app/(public-services)/api/shipping](apps/web/src/app/%28public-services%29/api/shipping): Mengantar parcel webhook route (`mengantar/webhook/route.ts`) verifying per-store HMAC signatures and enqueuing tracking reads.
+- [apps/web/src/app/(public-services)/feeds](apps/web/src/app/%28public-services%29/feeds): token-protected catalog feed endpoints (`/feeds/[token]/google.xml` and `meta.csv`) using hash-verified store feed tokens.
+- [apps/web/src/app/(public-services)/o](apps/web/src/app/%28public-services%29/o): buyer order status link: signed, expiring page (`/o/[token]`) showing order progress, payment/proof actions, digital grants, and refund destination without PII.
+- [apps/web/src/app/(public-services)/r](apps/web/src/app/%28public-services%29/r): affiliate click redirector (`/r/[token]`) recording clicks, setting `__Host-bl_click`, and redirecting strictly to the link's stored store/product.
+- [apps/web/src/app/(public-services)/dev](apps/web/src/app/%28public-services%29/dev): local-only `/dev/outbox` viewer inspecting queued transactional emails when `DEV_OUTBOX=1` outside production.
+- [apps/web/src/app/(buyer)/buyer/members](apps/web/src/app/%28buyer%29/buyer/members): reserved non-public buyer member-area route placeholder (deferred; returns 404 via host dispatch).
+
+## Jobs and integrations
+
+- [packages/db/src/ops/jobs](packages/db/src/ops/jobs): durable PostgreSQL outbox engine, periodic scheduler, mail delivery, order notifications, retention framework, and operator job management.
+- [packages/db/src/ops/jobs/jobs.ts](packages/db/src/ops/jobs/jobs.ts): transactional `enqueue(tx)` outbox, priority-ordered `FOR UPDATE SKIP LOCKED` claiming, lease heartbeats, dispatch fencing (`unknown`), and handler registry.
+- [packages/db/src/ops/jobs/scheduler.ts](packages/db/src/ops/jobs/scheduler.ts): periodic platform-job enqueuer locking `scheduler_heartbeat` and deduplicating one job per kind and period via `UNIQUE(kind, key)`.
+- [packages/db/src/ops/jobs/manage.ts](packages/db/src/ops/jobs/manage.ts): `ops.jobs.manage`-gated dead-letter requeue, unknown-job reconciliation, and projection rebuild services writing audit rows atomically.
+- [packages/db/src/ops/jobs/observability.ts](packages/db/src/ops/jobs/observability.ts): platform-role query helpers returning per-kind job lag, dead-letter rows, and replay audit history for Owner console health views.
+- [packages/db/src/ops/jobs/mail.ts](packages/db/src/ops/jobs/mail.ts): `mail.deliver` worker handler, body-free delivery/bounce outcome recorder, and expired mail-body purge job preserving redaction placeholders.
+- [packages/db/src/ops/jobs/notify.ts](packages/db/src/ops/jobs/notify.ts): order and refund email notification enqueuing, Indonesian email rendering, and HMAC-signed `/o/<token>` buyer order link signing/verification.
+- [packages/db/src/ops/jobs/retention.ts](packages/db/src/ops/jobs/retention.ts): batched SQL retention purge framework; every retention class stays off until an owner records an explicit `retention_policy` period.
+- [packages/db/src/payments/jobs.ts](packages/db/src/payments/jobs.ts): worker-only registration of AutoLaris instruction creation, verify-by-pull, advice polling, callback redaction, and payment-credential reseal schedules.
+- [packages/db/src/shipping/jobs.ts](packages/db/src/shipping/jobs.ts): worker-only registration of shipping credential reseal, Mengantar parcel/account sync, and legacy Partner recovery jobs.
+- [packages/db/src/billing/jobs.ts](packages/db/src/billing/jobs.ts): worker-only registration of subscription payment instruction/verify handlers and the hourly `billing.cycle` periodic schedule.
+- [packages/db/src/affiliate/jobs.ts](packages/db/src/affiliate/jobs.ts): worker-only registration of `affiliate.catalog.project`, offer stock sync, and payable commission release jobs.
+- [packages/db/src/buyer/jobs.ts](packages/db/src/buyer/jobs.ts): `buyer.resolve` outbox kind enqueued at checkout and consumed on the platform pool to link global buyer identities.
+- [packages/db/src/storefront/jobs.ts](packages/db/src/storefront/jobs.ts): worker-only hourly job re-sealing Meta and TikTok integration tokens onto the active key of the integration keyring.
+
+## Configuration and build
+
+- [package.json](package.json): root workspace scripts orchestrating lint, typecheck, DB migrations/seeds, backups, map/migration guards, tests, and `pnpm verify`.
+- [pnpm-workspace.yaml](pnpm-workspace.yaml): pnpm monorepo workspace discovery (`apps/*`, `packages/*`) and patched `vite` security override.
+- [docker-compose.yml](docker-compose.yml): local-dev PostgreSQL 17 service on `127.0.0.1:5442` with fixed project name `bukalaris` and role/DB init mounts.
+- [docker-compose.production.yml](docker-compose.production.yml): unexecuted Coolify/VPS production Compose stack ordering `migrate` before `web`, `worker`, and 10-minute `cleanup` services.
+- [apps/web/Dockerfile](apps/web/Dockerfile): multi-stage Docker build producing both `bukalaris-web` (Next.js standalone) and `bukalaris-migrate` (DB/worker/cleanup) images.
+- [apps/web/package.json](apps/web/package.json): web package scripts (`dev`, `build`, `lint`, `typecheck`, `e2e`) and Next.js/React/Better Auth dependencies.
+- [apps/web/next.config.ts](apps/web/next.config.ts): Next.js standalone build config, monorepo tracing for `packages/db`, 5 MB upload limits, and static security headers.
+- [apps/web/tsconfig.json](apps/web/tsconfig.json): TypeScript compiler settings and `@/*` path alias for `apps/web`.
+- [apps/web/eslint.config.mjs](apps/web/eslint.config.mjs): ESLint flat config wrapping `eslint-config-next` with build-output ignore overrides.
+- [apps/web/postcss.config.mjs](apps/web/postcss.config.mjs): PostCSS build plugin configuration enabling Tailwind CSS v4 processing for `apps/web`.
+- [apps/web/components.json](apps/web/components.json): shadcn/ui CLI registry and alias configuration for `apps/web/src/components/ui`.
+- [apps/web/AGENTS.md](apps/web/AGENTS.md): Next.js version-specific agent reminder pointing contributors at installed Next.js docs before using App Router APIs.
+- [packages/db/package.json](packages/db/package.json): `@bukalaris/db` package exports, Drizzle CLI scripts, worker/cleanup/seed/bootstrap entrypoints, and Vitest test script.
+- [packages/db/drizzle.config.ts](packages/db/drizzle.config.ts): Drizzle Kit configuration targeting `src/schema.ts` and `drizzle/` output via `MIGRATION_DATABASE_URL`.
+- [packages/db/tsconfig.json](packages/db/tsconfig.json): TypeScript compiler settings and strict checks for the `@bukalaris/db` workspace package.
+- [scripts](scripts): operational, release-gate, backup/restore, migration, map-drift, contrast, and ledger-verification scripts.
+- [scripts/_lib.sh](scripts/_lib.sh): shared Bash helpers sourced by `scripts/*.sh` routing `psql`/`pg_dump`/`pg_restore` through the local compose container by default.
+- [scripts/_registry.sh](scripts/_registry.sh): shared Bash assertion helper checking live database tables, RLS policies, grants, and definer functions against `isolation-registry.ts`.
+- [scripts/db-roles.sh](scripts/db-roles.sh): local-only helper upgrading an existing compose database to the five ADR-0005 roles.
+- [scripts/production-env.sh](scripts/production-env.sh): generates fresh production secrets into a new `0600` file outside Git without printing any secret values.
+- [scripts/db-backup.sh](scripts/db-backup.sh): atomic `pg_dump -Fc` backup into `var/backups/`, readability proof via `pg_restore --list`, and age-based retention pruning.
+- [scripts/db-backup-health.sh](scripts/db-backup-health.sh): self-contained Bash monitor checking latest backup age, offsite marker, and retention pruning status.
+- [scripts/db-restore-rehearsal.sh](scripts/db-restore-rehearsal.sh): DR restore drill restoring a dump into a scratch DB, replaying erasures, comparing row counts, and verifying isolation registry.
+- [scripts/bukalaris-probe.sh](scripts/bukalaris-probe.sh): read-only off-box HTTP readiness, retired-host redirect, and TLS certificate expiry probe using `bash`, `curl`, and `openssl`.
+- [scripts/check-migrations.mjs](scripts/check-migrations.mjs): read-only Drizzle migration journal guard asserting strictly increasing timestamps and 1:1 journal-to-SQL integrity.
+- [scripts/check-system-map.mjs](scripts/check-system-map.mjs): read-only ARCH-5 drift guard verifying every route file has a row in `docs/04-SYSTEM-ARCHITECTURE.md` with no ghost entries.
+- [scripts/token-contrast.mjs](scripts/token-contrast.mjs): WCAG 2.x color-contrast verifier checking Seller Admin, Owner console, and `.brand-ui` token pairs in `globals.css`.
+- [scripts/verify-docker.sh](scripts/verify-docker.sh): container release gate building web and migrate images, migrating a throwaway DB, and smoke-testing health, RLS, and non-root execution.
+- [scripts/verify-ledger.ts](scripts/verify-ledger.ts): CLI runner for `pnpm verify:ledger` executing read-only ledger invariant verification as `bukalaris_platform`.
+
+## Tests
+
+- [packages/db/vitest.config.ts](packages/db/vitest.config.ts): sequential Vitest configuration against a shared `bukalaris_test` database truncated per test with dev/test placeholder env values.
+- [packages/db/test](packages/db/test): Vitest unit and Postgres integration suites covering RLS contracts, checkout, orders, payments, shipping, billing, affiliate, governance, and jobs.
+- [apps/web/playwright.config.ts](apps/web/playwright.config.ts): Playwright E2E configuration running against a built production server and disposable `bukalaris_e2e` database with `E2E_PORT` isolation.
+- [apps/web/e2e](apps/web/e2e): Playwright browser E2E suites verifying host routing, CSRF, security headers, storefront, checkout, Seller Admin, Owner console, and Affiliate Portal.
+- [scripts/bukalaris-probe.test.mjs](scripts/bukalaris-probe.test.mjs): Node test suite exercising `bukalaris-probe.sh` readiness, redirect, and failure paths against local mock servers.
+- [scripts/check-migrations.test.mjs](scripts/check-migrations.test.mjs): Node test suite validating `check-migrations.mjs` against valid and corrupted disposable migration journals.
+- [scripts/check-system-map.test.mjs](scripts/check-system-map.test.mjs): Node test suite verifying `check-system-map.mjs` route coverage and ghost-file detection on disposable fixtures.
+- [scripts/db-backup-health.test.mjs](scripts/db-backup-health.test.mjs): Node test suite verifying `db-backup-health.sh` age thresholds, offsite checks, and retention pruning logic.

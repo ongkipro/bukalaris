@@ -1,10 +1,15 @@
+import { HOST_STORE_HEADER } from "@/lib/host-header";
+import { headers } from "next/headers";
+import { StoreHomeLink } from "./_components/store-home-link";
+
 /** Inside the store shell: a missing product/collection/page keeps the store navigation. */
-export default function StoreNotFound() {
+export default async function StoreNotFound() {
+  const viaHost = (await headers()).has(HOST_STORE_HEADER);
   return (
-    <section className="mx-auto grid max-w-md gap-4 py-10 text-center">
-      <p className="text-sm font-medium text-muted-foreground">404</p>
+    <section className="mx-auto grid max-w-md justify-items-center gap-2 py-12 text-center @2xl:py-20">
       <h1 className="text-2xl font-semibold tracking-tight">Halaman tidak ditemukan</h1>
-      <p className="text-muted-foreground">Produk, koleksi atau halaman ini tidak ada atau belum dipublikasikan. Gunakan nama toko di atas untuk kembali ke beranda.</p>
+      <p className="text-pretty text-muted-foreground">Mungkin sudah dihapus, atau alamatnya salah ketik.</p>
+      <StoreHomeLink viaHost={viaHost} />
     </section>
   );
 }

@@ -40,11 +40,13 @@ function scripted(): Scripted {
   const a: Scripted = {
     inputs: [],
     tracks: 0,
+    pickupTime: async () => "TIME-1",
     async createOrder(input) {
       a.inputs.push(input);
       return { providerOrderId: `MGT-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: `RESI-${input.orderId}`, paid: true, providerStatus: "PENDING PICKUP" };
     },
     async payUnpaid() {},
+    async cancelOrder() {},
     async track() {
       a.tracks++;
       return { trackingNumber: null, providerStatus: "PENDING PICKUP", paid: null, history: [] };

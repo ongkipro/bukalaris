@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, like, or } from "drizzle-orm";
 import { z } from "zod";
 import { RESERVED_PAGE_SLUGS, type Cover } from "./content.ts";
+import { freeSlug } from "./page-starters.ts";
 import { ACCENTS, auditLog, landingPage, landingPageRevision, media, product, variant } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
@@ -151,7 +152,7 @@ export const landingPageInput = z.strictObject({
 export type LandingPageInput = z.input<typeof landingPageInput>;
 
 const notFound = () => new DomainError("not_found", "Landing page tidak ditemukan.");
-const stale = () => new DomainError("stale_revision", "Landing page sudah diubah di tempat lain. Muat ulang halaman ini, lalu ulangi perubahan Anda.");
+const stale = () => new DomainError("stale_revision", "Landing page sudah diubah di tempat lain. Muat ulang halaman ini, lalu ulangi perubahanmu.");
 const constraint = (err: unknown) => (err as { cause?: { constraint_name?: string } })?.cause?.constraint_name;
 function pageError(err: unknown): never {
   if (constraint(err) === "landing_page_store_slug_uq") throw new DomainError("slug_taken", "Slug sudah dipakai landing page lain di toko ini.");
@@ -204,16 +205,52 @@ async function insertRevision(tx: Tx, scope: SellerScope, pageId: number, number
   return r!.id;
 }
 
+async function insertPage(tx: Tx, scope: SellerScope, input: z.output<typeof landingPageInput>, document: LandingDocument): Promise<number> {
+  const [p] = await tx.insert(landingPage).values({ ...input, storeId: scope.storeId }).returning({ id: landingPage.id });
+  const rev = await insertRevision(tx, scope, p!.id, 1, document);
+  await tx.update(landingPage).set({ draftRevisionId: rev }).where(and(eq(landingPage.storeId, scope.storeId), eq(landingPage.id, p!.id)));
+  return p!.id;
+}
+
 /** Create a page with revision 1 (a hero carrying the title) as its draft. Returns the page id. */
 export async function createLandingPage(scope: SellerScope, raw: unknown): Promise<number> {
   requireCap(scope, "catalog.write");
   const input = landingPageInput.parse(raw);
   try {
-    return await inStore(scope, async ({ exec: tx }) => {
-      const [p] = await tx.insert(landingPage).values({ ...input, storeId: scope.storeId }).returning({ id: landingPage.id });
-      const rev = await insertRevision(tx, scope, p!.id, 1, defaultDocument(input.title));
-      await tx.update(landingPage).set({ draftRevisionId: rev }).where(and(eq(landingPage.storeId, scope.storeId), eq(landingPage.id, p!.id)));
-      return p!.id;
+    return await inStore(scope, ({ exec: tx }) => insertPage(tx, scope, input, defaultDocument(input.title)));
+  } catch (err) {
+    pageError(err);
+  }
+}
+
+/** A product description keeps its lines (`whitespace-pre-line` on the product page); the text block reads markdown-lite, where only an empty line ends a paragraph. */
+const asParagraphs = (text: string) => text.trim().replace(/\r\n?/g, "\n").replace(/\n(?!\s*([-*]|\d+[.)])\s)/g, "\n\n");
+
+/** C25: a draft page from one product: its title, photos, description and order block, and nothing the catalog does not say. Returns the page id. */
+export async function createLandingPageFromProduct(scope: SellerScope, productIdRaw: unknown): Promise<number> {
+  requireCap(scope, "catalog.write");
+  const productId = z.coerce.number().int().positive("Pilih produk dulu.").parse(productIdRaw);
+  try {
+    return await inStore(scope, async ({ exec: tx, storeId }) => {
+      const [p] = await tx
+        .select({ title: product.title, slug: product.slug, catalogId: product.catalogId, description: product.description })
+        .from(product)
+        .where(and(eq(product.storeId, storeId), eq(product.id, productId), inArray(product.status, ["draft", "active"])));
+      if (!p) throw new DomainError("not_found", "Produk tidak ditemukan.");
+      const photos = await tx.select({ id: media.id }).from(media).where(and(eq(media.storeId, storeId), eq(media.productId, productId))).orderBy(asc(media.position), asc(media.id));
+      const own = p.slug && !RESERVED_LANDING_SLUGS.has(p.slug) ? p.slug : `produk-${p.catalogId}`;
+      const taken = await tx.select({ slug: landingPage.slug }).from(landingPage).where(and(eq(landingPage.storeId, storeId), like(landingPage.slug, `${own.slice(0, 70)}%`)));
+      const input = landingPageInput.parse({ title: p.title, slug: freeSlug(own, taken.map((t) => t.slug)) });
+      const [cover, ...more] = photos;
+      return insertPage(tx, scope, input, landingDocument.parse({
+        ...defaultDocument(p.title),
+        blocks: [
+          { ...newBlock("hero"), headline: p.title.slice(0, 160), mediaId: cover?.id ?? null },
+          ...(p.description.trim() ? [{ ...newBlock("text"), body: asParagraphs(p.description) }] : []),
+          ...more.map((m) => ({ ...newBlock("image"), mediaId: m.id })),
+          { ...newBlock("order"), productId },
+        ],
+      }));
     });
   } catch (err) {
     pageError(err);
@@ -242,10 +279,11 @@ export async function updateLandingPageMeta(scope: SellerScope, pageId: number, 
  * context, so RLS and the predicate agree). `requireActive` is the publish rule: a live page
  * must not point at a product the storefront cannot sell.
  */
+// `for key share`: an image named here cannot be deleted before this save commits (`removeStoreImage` waits, then sees the use).
 async function assertReferences(tx: Tx, storeId: number, doc: LandingDocument, requireActive: boolean) {
   const mediaIds = [...new Set(doc.blocks.flatMap((b) => ("mediaId" in b && b.mediaId ? [b.mediaId] : [])))];
   if (mediaIds.length > 0) {
-    const owned = await tx.select({ id: media.id }).from(media).where(and(eq(media.storeId, storeId), inArray(media.id, mediaIds)));
+    const owned = await tx.select({ id: media.id }).from(media).where(and(eq(media.storeId, storeId), inArray(media.id, mediaIds))).orderBy(asc(media.id)).for("key share");
     if (owned.length !== mediaIds.length) throw new DomainError("foreign_media", "Gambar tidak ditemukan di toko ini.");
   }
   const order = doc.blocks.find((b) => b.type === "order");
@@ -321,23 +359,25 @@ export async function unpublishLandingPage(scope: SellerScope, pageId: number): 
 }
 
 // ── Builder pickers ────────────────────────────────────────────────────────────────────────
-export type StoreMedia = Cover & { productId: number; productTitle: string };
-const mediaRow = { id: media.id, storeId: media.storeId, productId: media.productId, productTitle: product.title, alt: media.alt, mime: media.mime, width: media.width, height: media.height };
+/** `productId` and `productTitle` are null for an image of the store itself (C56). */
+export type StoreMedia = Cover & { productId: number | null; productTitle: string | null };
+const mediaRow = { id: media.id, storeId: media.storeId, productId: product.id, productTitle: product.title, alt: media.alt, mime: media.mime, width: media.width, height: media.height };
 const toStoreMedia = (m: StoreMedia): StoreMedia => ({
   id: m.id, alt: m.alt, width: m.width, height: m.height, productId: m.productId, productTitle: m.productTitle,
 });
 
-/** Every image of this store (store media = product images), for the hero/image pickers. */
+/** Every image of this store for the pickers: its own images first, newest first, then the product photos. */
 export async function listStoreMedia(scope: SellerScope): Promise<StoreMedia[]> {
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
     const rows = await scope.exec
       .select(mediaRow)
       .from(media)
-      .innerJoin(product, and(eq(product.storeId, media.storeId), eq(product.id, media.productId)))
+      .leftJoin(product, and(eq(product.storeId, media.storeId), eq(product.id, media.productId)))
       .where(eq(media.storeId, scope.storeId))
       .orderBy(asc(media.productId), asc(media.position), asc(media.id));
-    return rows.map(toStoreMedia);
+    const all = rows.map(toStoreMedia);
+    return [...all.filter((m) => m.productId === null).reverse(), ...all.filter((m) => m.productId !== null)];
   });
 }
 
@@ -369,7 +409,7 @@ export type ResolvedLanding = {
   slug: string;
   revisionId: number;
   document: LandingDocument;
-  /** Images referenced by the document that exist (and, for the public route, belong to an active product). */
+  /** Images referenced by the document that exist (for the public route, a product photo only while its product is active). */
   media: Map<number, StoreMedia>;
   /** The order block's product, or null when the block is absent or the product is gone. */
   product: LandingProduct | null;
@@ -382,8 +422,8 @@ async function resolveDocument(tx: Tx, storeId: number, page: { id: number; titl
     const rows = await tx
       .select(mediaRow)
       .from(media)
-      .innerJoin(product, and(eq(product.storeId, media.storeId), eq(product.id, media.productId)))
-      .where(and(eq(media.storeId, storeId), inArray(media.id, mediaIds), ...(publicOnly ? [eq(product.status, "active")] : [])));
+      .leftJoin(product, and(eq(product.storeId, media.storeId), eq(product.id, media.productId)))
+      .where(and(eq(media.storeId, storeId), inArray(media.id, mediaIds), publicOnly ? or(isNull(media.productId), eq(product.status, "active")) : undefined));
     for (const r of rows) images.set(r.id, toStoreMedia(r));
   }
   const order = doc.blocks.find((b) => b.type === "order");

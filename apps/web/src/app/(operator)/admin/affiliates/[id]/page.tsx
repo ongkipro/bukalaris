@@ -1,25 +1,27 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
-import { ActionCard, CaseReasonFields } from "@/components/case-reason-fields";
+import { Capped } from "@/components/pager";
+import { CaseReasonFields } from "@/components/case-reason-fields";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { Code, ConsoleSection, Facts, KpiStrip, Panel } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { affiliateAccountStatusLabel, affiliateAccountStatusTone, membershipStatusLabel, membershipStatusTone } from "@/lib/affiliate";
+import { Timeline } from "@/components/timeline";
+import { affiliateAccountStatusLabel, affiliateAccountStatusTone, commissionStatusLabel, membershipStatusLabel, membershipStatusTone } from "@/lib/affiliate";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
-import { tanggal } from "@/lib/format";
-import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, reasonLabel, savedText, statusLabel } from "@/lib/governance";
+import { reasonText } from "@/lib/console-labels";
+import { angka, rupiah, tanggal } from "@/lib/format";
+import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, savedText, statusLabel } from "@/lib/governance";
 import { affiliateAccountDiagnostics, DomainError, hasPlatformCap, type AffiliateDiagnostics } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
-import { openCaseAction } from "../../cases/actions";
+import { AccountAction, AccountStep } from "../../accounts/account-action";
+import { OpenCasePanel } from "../../cases/open-case-panel";
 import { executeAffiliateMfaResetAction, requestAffiliateMfaResetAction, revokeAffiliateSessionsAction, startAffiliateRecoveryAction, suspendAffiliateAction } from "../actions";
 
-export const metadata = { title: "Akun afiliasi" };
-
+export const metadata = { title: "Akun afiliator" };
 
 /** SA-11 detail (T-72 slice A): masked account, its store memberships, platform-wide suspension and the sign-in support actions on its user. */
 export default async function AffiliateAccountPage({ params, searchParams }: PageProps<"/admin/affiliates/[id]">) {
@@ -35,139 +37,156 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
     if (err instanceof DomainError && err.code === "not_found") notFound(); // unknown account or staff identity: no existence hint
     throw err;
   }
-  const [canReview, canSupport, canCase] = await Promise.all([hasPlatformCap(g.op, "affiliate.accounts.review"), hasPlatformCap(g.op, "accounts.support"), hasPlatformCap(g.op, "cases.write")]);
+  const [canReview, canSupport, canCase] = await Promise.all([
+    hasPlatformCap(g.op, "affiliate.accounts.review"),
+    hasPlatformCap(g.op, "accounts.support"),
+    hasPlatformCap(g.op, "cases.write"),
+  ]);
   const waiting = d.actions.filter((a) => a.actionKind === "reset_mfa" && ["awaiting_approval", "approved"].includes(a.status));
   const here = `/admin/affiliates/${d.id}`;
   const switchable = d.status === "active" || d.status === "suspended";
+  const count = (n: number) => `${angka(n)} komisi`;
+  const c = d.commissions;
+  const figures = [
+    { label: "Harus dibayar toko", value: rupiah(c.payable.idr + d.openCorrectionsIdr), note: d.openCorrectionsIdr ? `Setelah koreksi ${rupiah(d.openCorrectionsIdr)}` : count(c.payable.count), testId: "komisi-payable" },
+    ...(["pending", "paid", "confirmed"] as const).map((k) => ({ label: commissionStatusLabel[k], value: rupiah(c[k].idr), note: count(c[k].count), testId: `komisi-${k}` })),
+    ...(c.disputed.count ? [{ label: commissionStatusLabel.disputed, value: rupiah(c.disputed.idr), note: count(c.disputed.count), testId: "komisi-disputed" }] : []),
+  ];
   return (
-    <section className="grid max-w-5xl gap-6">
+    <section className="grid gap-6">
       <PageHeader
-        back={{ href: "/admin/affiliates", label: "Akun afiliasi" }}
-        title="Akun afiliasi"
+        back={{ href: "/admin/affiliates", label: "Akun afiliator" }}
+        title={<span data-testid="nama">{d.maskedName}</span>}
         badge={<StatusBadge label={affiliateAccountStatusLabel[d.status] ?? d.status} tone={affiliateAccountStatusTone[d.status] ?? "outline"} />}
-        description={<>Afiliasi #{d.id}, akun masuk <span className="font-mono break-all">{d.userId}</span>. Kontak disamarkan; tidak ada kata sandi, tautan, token, kode atau kunci yang pernah ditampilkan di sini.</>}
+        description={<>Afiliator #{d.id}</>}
       />
       <Notice error={error} saved={saved} savedText={savedText(saved)} />
-      <dl className="grid gap-x-6 gap-y-2 rounded-lg border p-4 text-sm sm:grid-cols-[max-content_1fr]" data-testid="diagnostik">
-        <dt className="text-muted-foreground">Nama tampilan</dt><dd data-testid="nama">{d.maskedName}</dd>
-        <dt className="text-muted-foreground">Email</dt><dd data-testid="email">{d.maskedEmail}{d.emailVerified ? "" : " (belum terverifikasi)"}</dd>
-        <dt className="text-muted-foreground">Nomor kontak</dt><dd data-testid="ponsel" className="tabular-nums">{d.maskedPhone}</dd>
-        <dt className="text-muted-foreground">Terdaftar</dt><dd><time dateTime={d.createdAt.toISOString()}>{tanggal(d.createdAt)}</time></dd>
-        {d.statusReason && <><dt className="text-muted-foreground">Alasan status</dt><dd data-testid="alasan-status" className="break-words">{d.statusReason}</dd></>}
-        <dt className="text-muted-foreground">Akun masuk</dt><dd>{d.identitySuspended ? "Ditangguhkan (tidak bisa masuk ke portal)" : "Aktif"}</dd>
-        <dt className="text-muted-foreground">Verifikasi dua langkah</dt><dd>{d.mfaEnrolled ? "Ya" : "Tidak"}</dd>
-        <dt className="text-muted-foreground">Sesi aktif</dt><dd className="tabular-nums" data-testid="sesi">{d.activeSessions}</dd>
-        <dt className="text-muted-foreground">Sesi terbaru</dt><dd>{d.lastSessionAt ? <time dateTime={d.lastSessionAt.toISOString()}>{tanggal(d.lastSessionAt)}</time> : "—"}</dd>
-      </dl>
-      <p className="text-xs text-muted-foreground">Nilai identitas di atas selalu disamarkan di layar ini.</p>
+      <KpiStrip label="Komisi" items={figures} />
+      <Panel data-testid="diagnostik">
+        <Facts
+          columns={3}
+          items={[
+            ["Email", <span key="v" data-testid="email">{d.maskedEmail}{d.emailVerified ? "" : " (belum terverifikasi)"}</span>],
+            ["Nomor kontak", <span key="v" data-testid="ponsel" className="tabular-nums">{d.maskedPhone}</span>],
+            ["Terdaftar", tanggal(d.createdAt)],
+            ["Akun masuk", d.identitySuspended ? "Ditangguhkan (tidak bisa masuk ke portal)" : "Aktif"],
+            ["Verifikasi dua langkah", d.mfaEnrolled ? "Ya" : "Tidak"],
+            ["Sesi aktif", <span key="v" data-testid="sesi" className="tabular-nums">{d.activeSessions}{d.lastSessionAt && `, terakhir ${tanggal(d.lastSessionAt)}`}</span>],
+            ["ID akun masuk", <Code key="v">{d.userId}</Code>],
+            !!d.statusReason && ["Alasan status", <span key="v" data-testid="alasan-status">{d.statusReason}</span>],
+          ]}
+        />
+      </Panel>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid min-w-0 gap-6">
+          <ConsoleSection id="kasus" title="Kasus terbuka" action={canCase && <OpenCasePanel label="Buka kasus untuk akun ini" subjectKind="affiliate" subjectId={String(d.id)} back={here} />} empty={d.openCases.length === 0 && "Belum ada. Buka kasus dulu untuk menjalankan tindakan."}>
+            <ul className="divide-y text-sm">
+              {d.openCases.map((c) => (
+                <li key={c.id} className="py-2.5 [overflow-wrap:anywhere]">
+                  <Link href={`/admin/cases/${c.id}`} className="inline-flex min-h-6 items-center font-mono underline underline-offset-4">{c.caseNumber}</Link> · {c.title}
+                </li>
+              ))}
+            </ul>
+          </ConsoleSection>
 
-      <section aria-labelledby="toko" className="grid gap-2">
-        <h2 id="toko" className="text-lg font-semibold">Keanggotaan toko</h2>
-        <p className="text-xs text-muted-foreground">Diputuskan oleh seller tiap toko. Penangguhan di bawah berlaku di semua toko tanpa mengubah keanggotaan atau komisi yang sudah tercatat.</p>
-        {d.memberships.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Belum bergabung dengan toko mana pun.</p> : (
-          <ul className="divide-y rounded-lg border text-sm">
-            {d.memberships.map((m) => (
-              <li key={m.storeId} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                <Link href={`/admin/stores/${m.storeId}`} className="underline underline-offset-4">{m.storeName}</Link>
-                <StatusBadge label={membershipStatusLabel[m.status] ?? m.status} tone={membershipStatusTone[m.status] ?? "outline"} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="kasus" className="grid gap-2">
-        <h2 id="kasus" className="text-lg font-semibold">Kasus terbuka</h2>
-        {d.openCases.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Tidak ada kasus terbuka untuk akun ini. Tindakan di bawah butuh satu.</p> : (
-          <ul className="divide-y rounded-lg border text-sm">{d.openCases.map((c) => <li key={c.id} className="p-3"><Link href={`/admin/cases/${c.id}`} className="font-mono underline underline-offset-4">{c.caseNumber}</Link> · {c.title}</li>)}</ul>
-        )}
-        {canCase && (
-          <form action={openCaseAction} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end" aria-label="Buka kasus untuk akun ini">
-            <CsrfField />
-            <input type="hidden" name="subjectKind" value="affiliate" /><input type="hidden" name="subjectId" value={String(d.id)} /><input type="hidden" name="back" value={here} />
-            <div className="grid gap-1.5"><Label htmlFor="case-title">Judul kasus</Label><Input id="case-title" name="title" required minLength={3} maxLength={200} /></div>
-            <div className="grid gap-1.5"><Label htmlFor="case-reason">Alasan</Label><Input id="case-reason" name="reason" required minLength={5} maxLength={500} /></div>
-            <SubmitButton variant="outline" pendingText="Membuka…">Buka kasus</SubmitButton>
-          </form>
-        )}
-      </section>
-
-      {canReview && (
-        <ActionCard id="tangguh" title={d.status === "suspended" ? "Pulihkan akun afiliasi" : "Tangguhkan akun afiliasi"}>
-          {switchable ? (
-            <>
-              <p className="text-xs text-muted-foreground">
-                {d.status === "suspended"
-                  ? "Tautan, kode dan atribusi baru berlaku lagi di toko yang keanggotaannya aktif. Pesanan yang sedang dicatat atribusinya ditunggu dulu."
-                  : "Semua tautan dan kode berhenti dan tidak ada atribusi baru di toko mana pun. Afiliator tetap bisa masuk dan melihat laporannya; komisi yang sudah tercatat tidak diubah."}
-              </p>
-              <form action={suspendAffiliateAction.bind(null, d.id, d.status !== "suspended")} className="grid gap-3 sm:grid-cols-2">
-                <CsrfField />
-                <CaseReasonFields openCases={d.openCases} prefix="tangguh" reasonLabel={d.status === "suspended" ? "Alasan" : "Alasan (ditampilkan ke afiliator)"} reasonHelp={d.status === "suspended" ? undefined : "Afiliator membaca alasan ini di portalnya. Jangan cantumkan data pribadi orang lain."} />
-                <div>
-                  {d.status === "suspended" ? <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton> : <ConfirmSubmit variant="destructive" message="Tangguhkan akun afiliasi ini di semua toko?">Tangguhkan akun</ConfirmSubmit>}
+          {waiting.length > 0 && (
+            <ConsoleSection id="menunggu" title="Reset verifikasi dua langkah menunggu">
+              {waiting.map((a) => (
+                <div key={a.id} className="grid gap-2 text-sm" data-testid={`menunggu-${a.id}`}>
+                  <p>{a.status === "approved" ? "Sudah disetujui orang kedua. Dijalankan oleh pemohonnya." : "Menunggu penyetuju kedua di halaman Persetujuan. Belum ada yang direset."}</p>
+                  {a.status === "approved" && canSupport && (
+                    <form action={executeAffiliateMfaResetAction.bind(null, d.id, a.id)}>
+                      <CsrfField />
+                      <SubmitButton pendingText="Menjalankan…">Jalankan reset</SubmitButton>
+                    </form>
+                  )}
                 </div>
-              </form>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">Akun berstatus {affiliateAccountStatusLabel[d.status] ?? d.status}: tidak bisa ditangguhkan atau dipulihkan dari sini.</p>
+              ))}
+            </ConsoleSection>
           )}
-        </ActionCard>
-      )}
 
-      {waiting.length > 0 && (
-        <ActionCard id="menunggu" title="Reset verifikasi dua langkah menunggu">
-          {waiting.map((a) => (
-            <div key={a.id} className="grid gap-2 text-sm" data-testid={`menunggu-${a.id}`}>
-              <p>{a.status === "approved" ? "Disetujui oleh penyetuju kedua. Pemohon asli menjalankannya." : "Menunggu penyetuju kedua di halaman Persetujuan. Belum ada yang direset."}</p>
-              {a.status === "approved" && canSupport && (
-                <form action={executeAffiliateMfaResetAction.bind(null, d.id, a.id)}>
-                  <CsrfField />
-                  <SubmitButton pendingText="Menjalankan…">Jalankan reset</SubmitButton>
-                </form>
+          {canSupport && (
+            <ConsoleSection id="tindakan" title="Tindakan akun">
+              <ul className="divide-y">
+                <AccountAction name="sesi" title="Akhiri semua sesi" trigger="Akhiri sesi" action={revokeAffiliateSessionsAction.bind(null, d.id, d.userId)} submit={<ConfirmSubmit variant="outline" message="Akhiri semua sesi akun ini?">Akhiri sesi</ConfirmSubmit>}>
+                  <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="sesi" />
+                </AccountAction>
+                <AccountAction name="pulih" title="Kirim tautan pemulihan" note="Dikirim ke email yang tercatat. Kamu tidak akan melihat tautannya." trigger="Kirim tautan" action={startAffiliateRecoveryAction.bind(null, d.id, d.userId)} submit={<SubmitButton pendingText="Mengantre…" disabled={d.identitySuspended}>Kirim tautan</SubmitButton>}>
+                  <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="pulih" />
+                </AccountAction>
+                <AccountAction
+                  name="mfa"
+                  title="Reset verifikasi dua langkah"
+                  note="Butuh persetujuan staf kedua dulu."
+                  trigger="Minta reset"
+                  action={requestAffiliateMfaResetAction.bind(null, d.id, d.userId)}
+                  submit={<ConfirmSubmit variant="outline" message="Minta reset verifikasi dua langkah akun ini?">Minta reset</ConfirmSubmit>}
+                >
+                  <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="mfa" />
+                </AccountAction>
+              </ul>
+            </ConsoleSection>
+          )}
+
+          {canReview && (
+            <ConsoleSection
+              id="tangguh"
+              danger={d.status === "active"}
+              title={d.status === "suspended" ? "Pulihkan akun afiliator" : "Tangguhkan akun afiliator"}
+              description={!switchable
+                ? `Akun berstatus ${affiliateAccountStatusLabel[d.status] ?? d.status}: tidak bisa ditangguhkan atau dipulihkan dari sini.`
+                : d.status === "suspended" ? "Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif." : "Tautan, kode dan atribusi baru berhenti di semua toko."}
+              action={switchable && (
+                <AccountStep
+                  name="tangguh"
+                  title={d.status === "suspended" ? "Pulihkan akun afiliator" : "Tangguhkan akun afiliator"}
+                  trigger={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
+                  action={suspendAffiliateAction.bind(null, d.id, d.status !== "suspended")}
+                  submit={d.status === "suspended" ? (
+                    <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton>
+                  ) : (
+                    <ConfirmSubmit variant="destructive" title="Tangguhkan akun afiliator ini?" message="Tautan, kode dan atribusi baru berhenti di semua toko. Komisi yang sudah tercatat tetap ada.">Tangguhkan akun</ConfirmSubmit>
+                  )}
+                >
+                  <CaseReasonFields
+                    openCases={d.openCases}
+                    openCaseHref={canCase && "?panel=kasus"}
+                    prefix="tangguh"
+                    reasonLabel={d.status === "suspended" ? "Alasan" : "Alasan (ditampilkan ke afiliator)"}
+                    reasonHelp={d.status === "suspended" ? undefined : "Jangan cantumkan data pribadi orang lain."}
+                  />
+                </AccountStep>
               )}
-            </div>
-          ))}
-        </ActionCard>
-      )}
-
-      {canSupport && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <ActionCard id="sesi-h" title="Akhiri semua sesi">
-            <form action={revokeAffiliateSessionsAction.bind(null, d.id, d.userId)} className="grid gap-3 sm:grid-cols-2">
-              <CsrfField />
-              <CaseReasonFields openCases={d.openCases} prefix="sesi" />
-              <div><ConfirmSubmit variant="outline" message="Akhiri semua sesi akun ini?">Akhiri sesi</ConfirmSubmit></div>
-            </form>
-          </ActionCard>
-          <ActionCard id="pulih" title="Kirim tautan pemulihan">
-            <p className="text-xs text-muted-foreground">Dikirim ke email yang tercatat. Anda tidak akan melihat tautannya.</p>
-            <form action={startAffiliateRecoveryAction.bind(null, d.id, d.userId)} className="grid gap-3 sm:grid-cols-2">
-              <CsrfField />
-              <CaseReasonFields openCases={d.openCases} prefix="pulih" />
-              <div><SubmitButton variant="outline" pendingText="Mengantre…" disabled={d.identitySuspended}>Kirim tautan</SubmitButton></div>
-            </form>
-          </ActionCard>
-          <ActionCard id="mfa" title="Reset verifikasi dua langkah">
-            <p className="text-xs text-muted-foreground">Akun afiliasi: butuh persetujuan staf kedua sebelum dijalankan.</p>
-            <form action={requestAffiliateMfaResetAction.bind(null, d.id, d.userId)} className="grid gap-3 sm:grid-cols-2">
-              <CsrfField />
-              <CaseReasonFields openCases={d.openCases} prefix="mfa" />
-              <div><ConfirmSubmit variant="outline" message="Minta reset verifikasi dua langkah akun ini?">Minta reset</ConfirmSubmit></div>
-            </form>
-          </ActionCard>
+            />
+          )}
         </div>
-      )}
 
-      <section aria-labelledby="riwayat" className="grid gap-2">
-        <h2 id="riwayat" className="text-lg font-semibold">Riwayat status dan tindakan</h2>
-        {d.history.length + d.actions.length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Belum ada.</p> : (
-          <ul className="divide-y rounded-lg border text-sm" data-testid="riwayat">
-            {d.history.map((h) => <li key={`h${h.id}`} className="p-3">{h.subjectKind === "affiliate" ? "Akun afiliasi" : "Akun masuk"}: {statusLabel(h.fromStatus)} → {statusLabel(h.toStatus)} · {reasonLabel(h.reasonCode)} · <time dateTime={h.createdAt.toISOString()}>{tanggal(h.createdAt)}</time></li>)}
-            {d.actions.map((a) => <li key={`a${a.id}`} className="p-3">{ACTION_KIND_LABEL[a.actionKind] ?? a.actionKind} · {ACTION_STATUS_LABEL[a.status] ?? a.status}{a.resultCode ? <> · <span className="font-mono text-xs text-muted-foreground">{a.resultCode}</span></> : null} · <time dateTime={a.createdAt.toISOString()}>{tanggal(a.createdAt)}</time></li>)}
-          </ul>
-        )}
-      </section>
+        <div className="grid min-w-0 gap-6">
+          <ConsoleSection id="toko" title="Keanggotaan toko" empty={d.memberships.length === 0 && "Belum bergabung dengan toko mana pun."}>
+            <ul className="divide-y text-sm">
+              {d.memberships.map((m) => (
+                <li key={m.storeId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
+                  <Link href={`/admin/stores/${m.storeId}`} className="inline-flex min-h-6 items-center font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">{m.storeName}</Link>
+                  <StatusBadge label={membershipStatusLabel[m.status] ?? m.status} tone={membershipStatusTone[m.status] ?? "outline"} />
+                  {m.netOwedIdr !== 0 && <span className="w-full text-muted-foreground tabular-nums">Harus dibayar {rupiah(m.netOwedIdr)}</span>}
+                </li>
+              ))}
+            </ul>
+          </ConsoleSection>
+
+          <ConsoleSection id="riwayat" title="Riwayat status dan tindakan" empty={d.history.length + d.actions.length === 0 && "Belum ada."}>
+            <Timeline
+              label="Riwayat"
+              data-testid="riwayat"
+              items={[
+                ...d.history.map((h) => ({ key: `h${h.id}`, at: h.createdAt, text: `${h.subjectKind === "affiliate" ? "Akun afiliator" : "Akun masuk"}: ${statusLabel(h.fromStatus)} → ${statusLabel(h.toStatus)} · ${reasonText(h.reasonCode)}` })),
+                ...d.actions.map((a) => ({ key: `a${a.id}`, at: a.createdAt, text: `${ACTION_KIND_LABEL[a.actionKind] ?? a.actionKind} · ${ACTION_STATUS_LABEL[a.status] ?? a.status}`, note: a.resultCode && <Code>{a.resultCode}</Code> })),
+              ]}
+            />
+            <Capped shown={Math.max(d.history.length, d.actions.length)} cap={20}>semuanya tercatat di audit</Capped>
+          </ConsoleSection>
+        </div>
+      </div>
     </section>
   );
 }

@@ -74,7 +74,7 @@ test("an operator with only logs.read sees only the Operasional group with Log S
   }
   await inMenu(page, () => menu.getByRole("link", { name: "Operasional" }).click());
   await expect(page.getByRole("heading", { name: "Log System" })).toBeVisible();
-  await inMenu(page, () => expect(menu.getByRole("list", { name: "Menu Operasional" }).getByRole("link")).toHaveText(["Log System"]));
+  await inMenu(page, () => expect(menu.getByRole("link")).toHaveText(["Operasional"])); // one permitted page: a plain link
 });
 
 test("a staff member with no capability sees no navigation and no data", async ({ page }) => {

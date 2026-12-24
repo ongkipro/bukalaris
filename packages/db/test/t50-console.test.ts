@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { paySubscription, recordSubscriptionInquiry } from "../src/billing/attempts.ts";
-import { billingInvoiceDetail, billingOverview, changePlanDays, changePlanPrice, createInvoiceAsOperator, grantComp, markInvoicePaidBookkeeping, requestCompApproval, requestMarkPaidApproval, requestPlanPriceApproval, setBillingControls, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
+import { billablePeriods, billingInvoiceDetail, billingOverview, billingStores, changeApprovedPlanPrice, markApprovedInvoicePaid, markPaidRequest, planPriceRequest, changePlanDays, changePlanPrice, createInvoiceAsOperator, grantComp, markInvoicePaidBookkeeping, requestCompApproval, requestMarkPaidApproval, requestPlanPriceApproval, setBillingControls, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
 import { ensureSubscriptionInvoice, newReference } from "../src/billing/invoices.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
 import { subscriptionInvoice } from "../src/billing/schema-billing.ts";
@@ -15,7 +15,7 @@ import { taxPolicyVersion } from "../src/tax/schema-tax.ts";
 import { paymentAttempt } from "../src/payments/schema-payments.ts";
 import { job } from "../src/schema.ts";
 import { admin, platform } from "./helpers.ts";
-import { attemptsOf, billingStore, billingTestSetup, confirmedVat, resetBilling, drain, eventsOf, invoicesOf, operatorWith, providersOf, subscriptionOf } from "./t50-fixtures.ts";
+import { attemptsOf, billingStore, billingTestSetup, confirmedVat, resetBilling, drain, eventsOf, invoicesOf, operatorWith, providersOf, setSubscription, subscriptionOf } from "./t50-fixtures.ts";
 
 // T-50 Owner console services (SA-09, SA-10): capability checks, four-eyes for comp / mark-paid / price, the PPN switch and its refusals, controls.
 
@@ -176,6 +176,41 @@ describe("manual mark-paid is bookkeeping only: no coverage, no entitlement, no 
     expect(await eventsOf(s.storeId, "coverage_applied")).toHaveLength(1);
   });
 
+  it("C-11: an invoice is marked paid only from its own approved request, with the approved evidence and reason", async () => {
+    const { requester, approver } = await manager();
+    const [a, b] = [await billingStore("toko-a"), await billingStore("toko-b")];
+    const [mine, other] = [await pendingInvoice(a.storeId), await pendingInvoice(b.storeId)];
+    const r = await requestMarkPaidApproval(requester, { invoiceId: mine.id, storeId: a.storeId, evidence: "mutasi bank 28 Okt", reason: "dibayar lewat transfer" });
+    expect(await code(markApprovedInvoicePaid(requester, { invoiceId: mine.id, approvalId: r.id }))).toBe("approval_invalid"); // not approved yet
+    await decideApproval(approver, r.id, "approve");
+    expect(await markPaidRequest(requester, mine.id)).toMatchObject({ id: r.id, step: "ready", payload: { evidence: "mutasi bank 28 Okt" } });
+    expect(await code(markApprovedInvoicePaid(requester, { invoiceId: other.id, approvalId: r.id }))).toBe("approval_invalid");
+    expect(await code(markApprovedInvoicePaid(approver, { invoiceId: mine.id, approvalId: r.id }))).toBe("approval_invalid");
+    // A payload that differs from the approved one is refused.
+    expect(await code(markInvoicePaidBookkeeping(requester, { invoiceId: mine.id, storeId: a.storeId, evidence: "mutasi bank lain", reason: "dibayar lewat transfer", approvalId: r.id }))).toBe("approval_invalid");
+    expect((await invoicesOf(b.storeId))[0]!.status).toBe("pending");
+    expect(await markApprovedInvoicePaid(requester, { invoiceId: mine.id, approvalId: r.id })).toMatchObject({ status: "paid", settlementSource: "bookkeeping" });
+  });
+
+  it("T-164: a period recorded that way can no longer get a comp; a comp for the next period makes the store active at once", async () => {
+    const s = await billingStore("toko-a");
+    await setSubscription(s.storeId, { trialEndsAt: new Date(Date.now() - 86_400_000), status: "trial" });
+    const { requester, approver } = await manager();
+    const paid = { invoiceId: (await pendingInvoice(s.storeId)).id, storeId: s.storeId, evidence: "transfer bank ref 123", reason: "dibayar di luar sistem" };
+    const req = await requestMarkPaidApproval(requester, paid);
+    await decideApproval(approver, req.id, "approve");
+    await markInvoicePaidBookkeeping(requester, { ...paid, approvalId: req.id });
+    const comp = async (periodIndex: number) => {
+      const input = { storeId: s.storeId, periodIndex, requestKey: `comp-after-paid-${periodIndex}`, reason: "toko tetap berjualan" };
+      const asked = await requestCompApproval(requester, input);
+      await decideApproval(approver, asked.id, "approve");
+      return code(grantComp(requester, { ...input, approvalId: asked.id }));
+    };
+    const state = async () => (await s.sellerAt()).billing.state;
+    expect([await comp(0), await state()]).toEqual(["already_paid", "past_due"]);
+    expect([await comp(1), await state()]).toEqual(["allowed", "active"]);
+  });
+
   it("a voided invoice can be re-issued for the same period, but only while no live instruction could still take money for it", async () => {
     const s = await billingStore("toko-a");
     const op = await operatorWith("billing.manage");
@@ -210,6 +245,18 @@ describe("plan configuration versions: prospective, append-only, snapshots survi
     // the table is append-only for everyone, including the platform role and a superuser's UPDATE
     expect(await code(platform.execute(sql`update subscription_plan set monthly_dpp_idr = 1 where id = ${v2.id}`))).toBe("42501");
     expect(await code(platform.execute(sql`delete from subscription_plan`))).toBe("42501");
+  });
+
+  it("C-10: the page names only the request: the approved price runs, and nobody but the requester, before approval, or twice", async () => {
+    const { requester, approver } = await manager();
+    const r = await requestPlanPriceApproval(requester, { monthlyDppIdr: 87_000, reason: "penyesuaian harga uji" });
+    expect(await planPriceRequest(requester)).toMatchObject({ id: r.id, step: "waiting", payload: { monthlyDppIdr: 87_000 } });
+    expect(await code(changeApprovedPlanPrice(requester, { approvalId: r.id }))).toBe("approval_invalid");
+    await decideApproval(approver, r.id, "approve");
+    expect(await code(changeApprovedPlanPrice(approver, { approvalId: r.id }))).toBe("approval_invalid");
+    expect(await code(changeApprovedPlanPrice(requester, { approvalId: r.id, monthlyDppIdr: 1 }))).not.toBe("allowed"); // no price can be handed in
+    expect(await changeApprovedPlanPrice(requester, { approvalId: r.id })).toMatchObject({ monthlyDppIdr: 87_000 });
+    expect(await code(changeApprovedPlanPrice(requester, { approvalId: r.id }))).toBe("approval_invalid");
   });
 
   it("an invoice at the old price cannot be created once a newer plan version is in force (the guard pins the version)", async () => {
@@ -331,12 +378,29 @@ describe("controls and the overview", () => {
     expect((await platform.execute(sql`select count(*)::int as n from audit_log where action = 'billing.controls'`))[0]!.n).toBe(2);
   });
 
+  it("C-09, C-10: one search finds a store, the counts follow it; the periods on offer are those the creator accepts, with their price", async () => {
+    const [a, b] = [await billingStore("toko-a"), await billingStore("toko-b")];
+    await setSubscription(b.storeId, { trialEndsAt: new Date(Date.now() - 86_400_000) });
+    const op = await operatorWith("billing.read", "billing.manage");
+    const found = await billingStores(op, { q: "toko-b" });
+    expect([found.stores.map((s) => s.storeId), found.total, found.counts.all, found.counts.past_due]).toEqual([[b.storeId], 1, 1, 1]);
+    expect((await billingStores(op, { state: "trial" })).stores.map((s) => s.storeId)).toEqual([a.storeId]);
+    const pages = await Promise.all([1, 2].map((page) => billingStores(op, { sort: "id", page, size: 1 })));
+    expect(pages.flatMap((p) => p.stores.map((s) => s.storeId))).toEqual([a.storeId, b.storeId]);
+    const free = (await billablePeriods(op, b.storeId)).filter((p) => p.state === "free");
+    expect(free.length).toBeGreaterThan(0);
+    const made = await createInvoiceAsOperator(op, { storeId: b.storeId, periodIndex: free[0]!.periodIndex, reason: "tagihan uji manual" });
+    expect(made).toMatchObject({ kind: "invoice", invoice: { totalIdr: free[0]!.state === "free" && free[0]!.totalIdr } });
+    expect((await billablePeriods(op, b.storeId)).find((p) => p.periodIndex === free[0]!.periodIndex)).toMatchObject({ state: "billed" });
+  });
+
   it("the overview lists each store's derived state, plan versions and controls for a billing.read operator", async () => {
     await billingStore("toko-a");
     await billingStore("toko-b");
     const reader = await operatorWith("billing.read");
     const o = await billingOverview(reader);
-    expect(o.rows.map((r) => [r.slug, r.derivedState, r.writable])).toEqual([["toko-a", "trial", true], ["toko-b", "trial", true]]);
+    const list = await billingStores(reader, { sort: "id" });
+    expect(list.stores.map((r) => [r.slug, r.state])).toEqual([["toko-a", "trial"], ["toko-b", "trial"]]);
     expect(o.plan).toMatchObject({ monthlyDppIdr: 175_000, trialDays: 3, graceDays: 3, ppnEnabled: false });
     expect(o.controls).toMatchObject({ jobsFrozen: false, dunningEnabled: false });
   });

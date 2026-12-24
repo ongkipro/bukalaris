@@ -1,3 +1,4 @@
+import { consoleInvoices } from "../src/billing/console-invoices.ts";
 import { sql, type SQL } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { ensureSubscriptionInvoice } from "../src/billing/invoices.ts";
@@ -70,6 +71,12 @@ describe("dashboard (SA-14): subscription revenue of the month, open cases, open
       state: "ok",
       data: { invoiced: { count: 2, dppIdr: pending.dppIdr + paidNow.dppIdr }, paid: { count: 2, dppIdr: issuedEarlier.dppIdr + paidNow.dppIdr }, ppn: null },
     });
+    // Open invoices with their total, PPN included, as the invoice list counts them; received is every month's DPP. Void and comp are in neither.
+    expect(plain.subscriptions).toMatchObject({
+      state: "ok",
+      data: { pending: { count: 1, totalIdr: pending.totalIdr }, received: { count: 3, dppIdr: issuedEarlier.dppIdr + paidNow.dppIdr + old.dppIdr } },
+    });
+    expect((await consoleInvoices(viewer, { status: "pending" })).total).toBe(1);
     const since = plain.revenue.state === "ok" ? plain.revenue.data.since : null;
     expect(since).toBeInstanceOf(Date);
     expect(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(since!)).toBe("01, 00:00"); // midnight of the 1st, WIB
@@ -99,15 +106,15 @@ describe("dashboard (SA-14): subscription revenue of the month, open cases, open
     await acknowledgeRisk(await operatorWith("tenants.manage"), shops[2]!.storeId, { flagKey: "subscription_past_due", reason: "penjual sudah dihubungi", expiresAt: new Date(Date.now() + 86_400_000) });
 
     const d = await consoleDashboard(await operatorWith("dashboard.read", "cases.read", "tenants.read"));
-    expect(d.cases).toEqual({ state: "ok", data: { open: 2, oldest: new Date(oldest) } });
-    expect(d.risk).toEqual({ state: "ok", data: { flags: 2, stores: 2, top: [{ key: "subscription_past_due", rule: "Langganan lewat jatuh tempo atau masa tenggang habis", stores: 2 }] } });
+    expect(d.cases).toMatchObject({ state: "ok", data: { open: 2, oldest: new Date(oldest), statuses: [{ status: "open", count: 1, oldest: new Date(oldest) }, { status: "in_progress", count: 1 }] } });
+    expect(d.risk).toMatchObject({ state: "ok", data: { flags: 2, stores: 2, top: [{ key: "subscription_past_due", rule: "Langganan lewat jatuh tempo atau masa tenggang habis", stores: 2 }] } });
     expect(JSON.stringify(d.risk)).not.toMatch(/toko-/); // neither store names nor slugs reach the overview
     expect(d.revenue).toEqual({ state: "hidden" });
   });
 
   it("the store card slices the same stores by operator status and by billing state, each summing to the total; the job card counts the backlog and the oldest due wait", async () => {
     const [a, b, c] = await stores("toko-a", "toko-b", "toko-c");
-    await setSubscription(a!.storeId, { status: "past_due", pastDueAt: new Date(Date.now() - 2 * 86_400_000), graceEndsAt: new Date(Date.now() + 5 * 86_400_000) });
+    await setSubscription(a!.storeId, { status: "past_due", trialEndsAt: new Date(Date.now() - 2 * 86_400_000), pastDueAt: new Date(Date.now() - 2 * 86_400_000), graceEndsAt: new Date(Date.now() + 5 * 86_400_000) });
     await rewrite(sql`delete from store_subscription where store_id = ${b!.storeId}`); // a store without a subscription row still counts once
     await setStoreStatus(await operatorWith("tenants.manage"), c!.storeId, { status: "suspended", reason: "uji penangguhan" }); // operator-suspended, billing state still trial
     const now = Date.now();

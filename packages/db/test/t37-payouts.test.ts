@@ -223,7 +223,7 @@ describe("approve-for-transfer is four-eyes; claim is an exclusive lease; eviden
     const s = await readyStore();
     const { payoutId } = await requestPayoutOf(s, 200_000);
     const op = await makeOperator(["payouts.process"]);
-    const q = await transferQueue(op, "payout", ["requested"]);
+    const { items: q } = await transferQueue(op, "payout", ["requested"]);
     expect(q).toHaveLength(1);
     expect(JSON.stringify(q)).not.toContain("1234567890");
     expect(q[0]).toMatchObject({ accountLast4: "7890", amountIdr: 200_000 });

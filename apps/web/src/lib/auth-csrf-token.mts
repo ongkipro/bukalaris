@@ -2,14 +2,15 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 /** Pure Node primitive. Callers must resolve live authority; a MAC is not authentication. */
 export type CsrfBinding = { surface: string; origin: string } & (
-  | { kind: "session" | "pending-mfa"; id: string }
+  /** `store`: the store choice of the browser the form was rendered for, so a form left open in another tab cannot be saved into the store chosen since. */
+  | { kind: "session" | "pending-mfa"; id: string; store?: string }
   | { kind: "cart"; storeId: number; id: string | null }
 );
 
 export function createCsrfToken(binding: CsrfBinding, secret: string): string {
   if (secret.length < 32) throw new Error("CSRF signing key is not configured");
   if (binding.id !== null && (!binding.id || binding.id.length > 4096)) throw new Error("Invalid CSRF binding");
-  const payload = JSON.stringify(["bukalaris:csrf", 1, binding.kind, binding.surface, binding.origin, binding.kind === "cart" ? binding.storeId : null, binding.id]);
+  const payload = JSON.stringify(["bukalaris:csrf", 1, binding.kind, binding.surface, binding.origin, binding.kind === "cart" ? binding.storeId : binding.store ?? null, binding.id]);
   return `v1.${createHmac("sha256", secret).update(payload).digest("base64url")}`;
 }
 

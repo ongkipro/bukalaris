@@ -14,6 +14,7 @@ import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { auditLog, job, order, orderStatusHistory, shipment } from "../src/schema.ts";
 import { placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
+import { shipQueue } from "../src/seller/commerce/ship-queue.ts";
 import { bookShipment, linkUnknownBooking, mapProviderStatus, refreshTracking, releaseUnknownBooking, setBookingAdapter, SHIPMENT_TRACK, type BookingAdapter, type TrackingResult } from "../src/shipping/fulfillment.ts";
 import { MengantarError } from "../src/shipping/mengantar/client.ts";
 import { figuresOf } from "../src/shipping/mengantar/booking.ts";
@@ -41,7 +42,7 @@ import {
 } from "../src/shipping/sync.ts";
 import { shippingOptions } from "../src/shipping/shipping.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
-import { admin, buyer, db, DESTINATION, makeStore, platform } from "./helpers.ts";
+import { admin, buyer, db, DESTINATION, makeStore, platform, withoutCounter } from "./helpers.ts";
 import { sessionOf } from "./t37-fixtures.ts";
 
 // T-115 (ADR-0013 section 11, decisions 40 to 45; decisions 30, 31): Mengantar locked, a dedicated account kept in sync, webhooks as triggers
@@ -103,12 +104,14 @@ function scripted(reads: Partial<TrackingResult>[] = [], opts: { unpaid?: boolea
   const a: Scripted = {
     reads: reads.map((r) => ({ trackingNumber: null, providerStatus: null, paid: true, history: [], ...r })),
     tracked: 0,
+    pickupTime: async () => "TIME-1",
     async createOrder(input) {
       const providerOrderId = `ORD${input.orderId}x${input.idempotencyKey?.split("-").at(-1) ?? 0}`;
       if (opts.unpaid) return { providerOrderId, providerBatchId: `B${input.orderId}`, trackingNumber: null, paid: false, providerStatus: "active" }; // balance short (decision 31)
       return { providerOrderId, providerBatchId: `B${input.orderId}`, trackingNumber: `RESI${input.orderId}`, paid: true, providerStatus: "PENDING PICKUP", figures: { estimatedPrice: 12_000, estimatedSpecialPrice: 10_800, discount: 1_200 } };
     },
     async payUnpaid() {},
+    async cancelOrder() {},
     async track() {
       a.tracked++;
       return a.reads.length > 1 ? a.reads.shift()! : (a.reads[0] ?? { trackingNumber: null, providerStatus: "ON DELIVERY", paid: true, history: [] });
@@ -288,6 +291,22 @@ describe("T-115 decision 43: two paths, one writer", () => {
     expect(await orderOf(orderId)).toMatchObject({ status: "completed" });
   });
 
+  it("T-90: while deliveries cannot be counted a verified one is refused for now and stores nothing, and a forged one is still unauthorized", async () => {
+    const s = await ownStore("t115-uncounted");
+    const orderId = await booked(s, scripted([]));
+    const before = await snapshot(orderId);
+    const body = parcelBody(orderId, "DELIVERED");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await withoutCounter(async () => {
+      expect(await deliver(s, body, { secret: "not-the-store-secret-000" })).toEqual({ status: 401, outcome: "unauthorized" });
+      expect(await deliver(s, body)).toEqual({ status: 503, outcome: "temporarily_unavailable" });
+    });
+    log.mockRestore();
+    expect(await platform.select().from(shippingWebhookEvent)).toEqual([]);
+    expect(await snapshot(orderId)).toEqual(before);
+    expect((await deliver(s, body)).status, "the provider's retry is accepted").toBe(200);
+  });
+
   it("forged, unsigned, stale, replayed, out-of-order and sandbox-marked webhooks change nothing by themselves", async () => {
     const s = await ownStore("t115-forged", { environment: "production" });
     vi.stubEnv("MENGANTAR_PRODUCTION_ORIGIN", ""); // production account on the local fake (no origin configured)
@@ -340,6 +359,29 @@ describe("T-115 decision 43: two paths, one writer", () => {
     await sweepParcels(platform);
     await run("r2");
     expect(await shipmentOf(orderId)).toMatchObject({ status: "in_transit", providerStatus: "PICKED UP", providerStatusAt: at });
+  });
+
+  it("a status reported without a time never carries the time of the one before it, and an old answer still cannot replace it", async () => {
+    const s = await ownStore("t115-notime", { secret: null });
+    const read = async (orderId: number, providerStatus: string, statusChangedAt: string | null) => {
+      setBookingAdapter(scripted([{ providerStatus, statusChangedAt }]));
+      await admin.execute(sql`truncate rate_limit`); // one manual read per parcel per 5 minutes
+      await refreshTracking(s.me, orderId);
+      await run("read");
+      return shipmentOf(orderId);
+    };
+    const untimed = await booked(s, scripted());
+    const timed = await booked(s, scripted());
+    expect(await read(untimed, "ON DELIVERY", "2026-11-16T05:00:00.000Z")).toMatchObject({ status: "in_transit", providerStatusAt: new Date("2026-11-16T05:00:00.000Z") });
+    expect(await read(untimed, "UNDELIVERED", null)).toMatchObject({ status: "problem", providerStatus: "UNDELIVERED", providerStatusAt: null });
+    await read(timed, "UNDELIVERED", "2026-11-16T09:00:00.000Z");
+    // The same status read again without its time keeps the time already known.
+    expect(await read(timed, "UNDELIVERED", null)).toMatchObject({ providerStatusAt: new Date("2026-11-16T09:00:00.000Z") });
+    // The older order without a time stands after the one whose wait is known.
+    expect((await shipQueue(s.me, { state: "problem" })).rows.map((r) => [r.orderId, r.courierProblemAt])).toEqual([[timed, new Date("2026-11-16T09:00:00.000Z")], [untimed, null]]);
+    // ERROR has no rank: only the time of the earlier status tells that this answer is older.
+    expect(await read(untimed, "ERROR", null)).toMatchObject({ providerStatus: "ERROR", providerStatusAt: null });
+    expect(await read(untimed, "PICKED UP", "2026-11-16T04:00:00.000Z")).toMatchObject({ status: "problem", providerStatus: "ERROR", providerStatusAt: null });
   });
 
   it("a webhook for store A cannot move store B's parcel", async () => {
@@ -479,6 +521,8 @@ describe("T-115 decision 42: the whole parcel life through one mapping table", (
       const again = await shipmentOf(id);
       expect(again).toMatchObject({ status: "booked", bookingAttempts: 1 });
       expect(again.providerOrderId).not.toBe(first);
+      // The new parcel has its own first poll: the keys of the first round are used up.
+      expect((await admin.execute(sql`select key, status from job where key like ${`track:${id}:%`} and status = 'pending'`)).map((j) => j.key)).toContain(`track:${id}:b1:0`);
       expect(await orderOf(id)).toMatchObject({ status: "shipped" });
       // The cancelled provider order is still known as the store's own: never flagged foreign later.
       fakeSellerMengantar.accounts.set(KEY, [{ providerOrderId: first, trackingNumber: null, status: spelling, createdAt: "2026-01-01T00:00:00.000Z" }]);

@@ -1,9 +1,10 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Executor } from "../client.ts";
 import { withStore } from "../platform/tenant.ts";
 import { deriveBillingState, type DerivedState } from "./period.ts";
 import { effectivePlan } from "./plan.ts";
-import { storeSubscription } from "./schema-billing.ts";
+import { storeSubscription, subscriptionPlan } from "./schema-billing.ts";
+import { PLAN_CODE } from "./settings.ts";
 
 /**
  * The seller access policy (BILL-7, UX-18). It is a pure function of the stored subscription facts and the clock, evaluated on every
@@ -34,3 +35,15 @@ export async function billingAccess(scope: { exec: Executor; storeId: number }, 
     return { ...derived, trialEndsAt: sub.trialEndsAt, anchor: sub.billingAnchorDate, storedStatus: sub.status, currentPeriodStart: sub.currentPeriodStart, currentPeriodEnd: sub.currentPeriodEnd, planId: sub.planId };
   });
 }
+
+const covered = sql`greatest(${storeSubscription.trialEndsAt}, ${storeSubscription.currentPeriodEnd})`;
+/**
+ * `deriveBillingState` as SQL over `store_subscription`, so the store list of the Owner console can filter and count by the state the seller
+ * lives under now instead of the stored status, which lags the cron. `test/w2-owner-console.test.ts` compares it with `billingAccess`.
+ */
+export const billingStateSql = sql<DerivedState["state"]>`case
+  when ${storeSubscription.currentPeriodEnd} > now() then 'active'
+  when ${storeSubscription.trialEndsAt} > now() then 'trial'
+  when ${covered} + interval '1 day' * (select p.grace_days from ${subscriptionPlan} p where p.plan_code = ${PLAN_CODE} and p.effective_from <= ${covered} order by p.effective_from desc limit 1) > now() then 'past_due'
+  else 'suspended' end`;
+export const coveredUntilSql = covered;

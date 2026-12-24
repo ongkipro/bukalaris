@@ -3,6 +3,7 @@
 import { CopyButton } from "@/components/copy-button";
 import { NoticeMessage } from "@/components/notice-message";
 import { QrSvg } from "@/components/qr-svg";
+import { PasswordInput } from "@/components/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,7 +29,7 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
     setError(null);
     const res = await authPost("/two-factor/enable", { password: new FormData(e.currentTarget).get("password"), method: "totp" });
     setPending(false);
-    if (!res.ok) return setError(res.status === 429 ? "Terlalu banyak percobaan. Coba lagi sebentar lagi." : "Kata sandi salah.");
+    if (!res.ok) return setError(res.status === 429 ? "Terlalu banyak percobaan atau layanan sedang sibuk. Coba lagi sebentar lagi." : "Kata sandi salah.");
     setEnrolment(res.data as Enrolment);
     setStep("verify");
   }
@@ -42,7 +43,8 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
     if (!res.ok) {
       setPending(false);
       if (res.code === "MFA_ATTEMPTS_EXCEEDED") return setError("Terlalu banyak kode yang salah. Tunggu beberapa menit lalu coba lagi.");
-      return setError(res.status === 429 ? "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi." : "Kode tidak cocok. Periksa jam perangkat dan coba kode berikutnya.");
+      if (res.status === 503) return setError("Layanan sedang sibuk. Coba lagi sebentar lagi.");
+      return setError(res.status === 429 ? "Terlalu banyak percobaan atau layanan sedang sibuk. Tunggu sebentar lalu coba lagi." : "Kode tidak cocok. Periksa jam perangkat dan coba kode berikutnya.");
     }
     // Sessions opened before enrolment never passed a second factor: drop them.
     await authPost("/revoke-other-sessions", {});
@@ -75,7 +77,7 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
 
   if (step === "verify" && enrolment)
     return (
-      <form onSubmit={verify} className="grid gap-4">
+      <form method="post" onSubmit={verify} className="grid gap-4">
         <ol className="list-decimal space-y-1 pl-5 text-sm">
           <li>Buka aplikasi autentikator (mis. Aegis, Google Authenticator, 1Password).</li>
           <li>Pindai kode QR berikut dari aplikasi tersebut.</li>
@@ -99,23 +101,23 @@ export function SecurityEnrol({ email, next }: { email: string; next: string }) 
         )}
         <div className="grid gap-2">
           <Label htmlFor="code">Kode 6 digit dari aplikasi</Label>
-          <Input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required aria-invalid={!!error} aria-describedby={error ? "code-error" : undefined} />
+          <Input className="h-11" id="code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required aria-invalid={!!error} aria-describedby={error ? "code-error" : undefined} />
         </div>
-        <Button type="submit" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi dan aktifkan"}</Button>
+        <Button type="submit" className="h-11 w-full sm:w-fit" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi dan aktifkan"}</Button>
       </form>
     );
 
   return (
-    <form onSubmit={start} className="grid gap-4">
-      <p className="text-sm">Aktifkan verifikasi dua langkah (TOTP). Konfirmasi kata sandi Anda untuk mulai.</p>
+    <form method="post" onSubmit={start} className="grid gap-4">
+      <p className="text-sm">Aktifkan verifikasi dua langkah (TOTP). Konfirmasi kata sandimu untuk mulai.</p>
       {error && (
         <NoticeMessage tone="error" id="pw-error">{error}</NoticeMessage>
       )}
       <div className="grid gap-2">
         <Label htmlFor="password">Kata sandi</Label>
-        <Input id="password" name="password" type="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={error ? "pw-error" : undefined} />
+        <PasswordInput id="password" name="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={error ? "pw-error" : undefined} />
       </div>
-      <Button type="submit" disabled={pending}>{pending ? "Menyiapkan…" : "Mulai aktivasi"}</Button>
+      <Button type="submit" className="h-11 w-full sm:w-fit" disabled={pending}>{pending ? "Menyiapkan…" : "Mulai aktivasi"}</Button>
     </form>
   );
 }

@@ -9,7 +9,8 @@
  */
 // T-38 (PR-20) pixel destinations. Loaders are injected by the nonce-trusted bundle (strict-dynamic),
 // so `script` is the CSP2 fallback; `connect`/`img` carry the pixels' beacons; `frame` the Google
-// conversion-linker iframe. Only hosts seen in the official snippets; verify against a live test event.
+// conversion-linker iframe. Google hosts follow the "Google Ads" list of developers.google.com/tag-platform/security/guides/csp
+// (read 2026-12-23); verify against a live test event.
 export const THIRD_PARTY = {
   script: ["https://connect.facebook.net", "https://analytics.tiktok.com", "https://www.googletagmanager.com"],
   connect: [
@@ -23,9 +24,11 @@ export const THIRD_PARTY = {
     "https://www.google.co.id",
     "https://www.googleadservices.com",
     "https://googleads.g.doubleclick.net",
+    "https://pagead2.googlesyndication.com",
+    "https://ad.doubleclick.net",
   ],
-  img: ["https://www.facebook.com", "https://analytics.tiktok.com", "https://www.google.com", "https://www.google.co.id", "https://googleads.g.doubleclick.net", "https://www.googletagmanager.com"],
-  frame: ["https://td.doubleclick.net"],
+  img: ["https://www.facebook.com", "https://analytics.tiktok.com", "https://www.google.com", "https://www.google.co.id", "https://googleads.g.doubleclick.net", "https://www.googletagmanager.com", "https://www.googleadservices.com", "https://pagead2.googlesyndication.com"],
+  frame: ["https://td.doubleclick.net", "https://www.googletagmanager.com"],
 };
 
 export const CSP_HEADER = "Content-Security-Policy";
@@ -33,11 +36,16 @@ export const CSP_HEADER = "Content-Security-Policy";
 export const NONCE_HEADER = "x-nonce";
 export const HSTS_HEADER = "Strict-Transport-Security";
 /**
- * One year, subdomains included: platform surfaces live under the platform root and storefronts under the store root
- * (ADR-0014 §6). A verified custom domain (T-15, not built) must get it without `includeSubDomains`. No `preload` without
- * an owner decision.
+ * T-94: the HSTS value for one request, or null for none. Never over plain HTTP and never for a loopback host, whatever the settings say.
+ * `includeSubDomains` only on the platform and store roots and the hosts under them; any other host, such as a verified custom domain
+ * (T-15, not built), gets the bare max-age (ADR-0014 §6). Never `preload`: it needs an owner decision and outlives any rollback.
  */
-export const HSTS_VALUE = "max-age=31536000; includeSubDomains";
+export function hstsValue(policy: { maxAge: number; includeSubDomains: boolean } | null, req: { https: boolean; host: string | null; roots: readonly string[] }): string | null {
+  const host = (req.host ?? "").trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+  if (!policy || !req.https || !host || host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host)) return null;
+  const ours = req.roots.some((root) => host === root || host.endsWith(`.${root}`));
+  return `max-age=${policy.maxAge}${policy.includeSubDomains && ours ? "; includeSubDomains" : ""}`;
+}
 
 /** Build-time constants for every path, static assets included (next.config.ts `headers()`). */
 export const STATIC_SECURITY_HEADERS = [

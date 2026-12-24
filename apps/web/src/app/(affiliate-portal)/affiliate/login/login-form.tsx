@@ -1,8 +1,11 @@
 "use client";
 
+import { NoticeMessage } from "@/components/notice-message";
+import { PasswordInput } from "@/components/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { withNext } from "@/lib/affiliate";
 import { authPost } from "@/lib/auth-client";
 import Link from "next/link";
 import { useState } from "react";
@@ -36,38 +39,41 @@ export function AffiliateLoginForm({ next }: { next: string }) {
     setPending(false);
     setError(
       res.status === 429
-        ? "Terlalu banyak percobaan. Coba lagi sebentar lagi."
+        ? "Terlalu banyak percobaan atau layanan sedang sibuk. Tunggu sebentar, lalu coba lagi."
         : res.status === 0
-          ? "Tidak dapat terhubung. Coba lagi."
-          : step === "password"
-            ? "Email atau kata sandi salah."
-            : res.status === 401 && res.code === "INVALID_TWO_FACTOR_COOKIE"
-              ? "Sesi verifikasi habis. Masuk ulang dari awal."
-              : "Kode tidak valid.",
+          ? "Tidak bisa terhubung. Coba lagi."
+          : res.status >= 500 // a failure on our side says nothing about the password or the code
+            ? "Sistem gagal memeriksanya. Coba lagi, atau hubungi tim Bukalaris kalau masih gagal."
+            : step === "password"
+              ? "Email atau kata sandi salah."
+              : res.status === 401 && res.code === "INVALID_TWO_FACTOR_COOKIE"
+                ? "Sesi verifikasi habis. Masuk ulang dari awal."
+                : "Kode tidak valid.",
     );
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4">
+    <form method="post" onSubmit={onSubmit} className="grid gap-4">
       {error && (
-        <p id="aff-login-error" role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </p>
+        <NoticeMessage tone="error" id="aff-login-error">{error}</NoticeMessage>
       )}
       {step === "password" ? (
         <>
           <div className="grid gap-2">
             <Label htmlFor="aff-email">Email</Label>
-            <Input id="aff-email" name="email" type="email" autoComplete="email" required aria-invalid={!!error} aria-describedby={error ? "aff-login-error" : undefined} />
+            <Input className="h-11" id="aff-email" name="email" type="email" autoComplete="email" required aria-invalid={!!error} aria-describedby={error ? "aff-login-error" : undefined} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="aff-password">Kata sandi</Label>
-            <Input id="aff-password" name="password" type="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={error ? "aff-login-error" : undefined} />
+            <PasswordInput id="aff-password" name="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={error ? "aff-login-error" : undefined} />
           </div>
-          <Button type="submit" disabled={pending}>{pending ? "Memproses…" : "Masuk"}</Button>
+          <Button type="submit" className="h-11 w-full" disabled={pending}>{pending ? "Memproses…" : "Masuk"}</Button>
+          <Link href="/affiliate/recovery" className="inline-flex min-h-6 w-fit items-center text-sm font-medium underline underline-offset-4">
+            Lupa kata sandi?
+          </Link>
           <p className="text-sm text-muted-foreground">
             Belum punya akun afiliasi?{" "}
-            <Link href="/affiliate/apply" className="inline-flex min-h-6 items-center font-medium text-foreground underline underline-offset-4">
+            <Link href={withNext("/affiliate/apply", next)} className="inline-flex min-h-6 items-center font-medium text-foreground underline underline-offset-4">
               Daftar sekali di sini
             </Link>
           </p>
@@ -76,12 +82,13 @@ export function AffiliateLoginForm({ next }: { next: string }) {
         <>
           <p role="status" className="text-sm text-muted-foreground">
             {step === "totp"
-              ? "Akun ini memakai verifikasi dua langkah. Masukkan kode 6 digit dari aplikasi autentikator."
-              : "Masukkan salah satu kode cadangan yang Anda simpan saat mengaktifkan verifikasi dua langkah."}
+              ? "Masukkan kode 6 angka dari aplikasi autentikator."
+              : "Masukkan salah satu kode cadangan yang kamu simpan."}
           </p>
           <div className="grid gap-2">
             <Label htmlFor="aff-code">{step === "totp" ? "Kode autentikator" : "Kode cadangan"}</Label>
             <Input
+              className="h-11"
               id="aff-code"
               name="code"
               inputMode={step === "totp" ? "numeric" : "text"}
@@ -93,10 +100,10 @@ export function AffiliateLoginForm({ next }: { next: string }) {
               aria-describedby={error ? "aff-login-error" : undefined}
             />
           </div>
-          <Button type="submit" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi"}</Button>
+          <Button type="submit" className="h-11 w-full" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi"}</Button>
           <button
             type="button"
-            className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-left text-sm text-muted-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-left text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50"
             onClick={() => {
               setError(null);
               setStep(step === "totp" ? "backup" : "totp");

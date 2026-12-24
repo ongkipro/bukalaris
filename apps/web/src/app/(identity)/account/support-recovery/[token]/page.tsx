@@ -12,11 +12,11 @@ export default async function SupportRecoveryPage({ params }: PageProps<"/accoun
   return (
     <>
       <div>
-        <h1 className="text-xl font-semibold">Pemulihan akun</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Tim dukungan Bukalaris mengirim tautan ini atas permintaan Anda. Tekan tombol di bawah untuk melanjutkan mengatur kata sandi baru. Tautan hanya berlaku sekali.</p>
+        <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">Pemulihan akun</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Tim dukungan Bukalaris mengirim tautan ini atas permintaanmu. Tekan tombol di bawah untuk melanjutkan mengatur kata sandi baru. Tautan hanya berlaku sekali.</p>
       </div>
       <form action={redeemSupportRecoveryAction.bind(null, token)}>
-        <SubmitButton pendingText="Memeriksa…" className="w-full">Lanjutkan pemulihan</SubmitButton>
+        <SubmitButton pendingText="Memeriksa…" className="h-11 w-full">Lanjutkan pemulihan</SubmitButton>
       </form>
     </>
   );

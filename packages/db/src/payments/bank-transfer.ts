@@ -5,7 +5,7 @@ import type { Db, Executor, Tx } from "../client.ts";
 import { cutoverError } from "../ledger/boundary.ts";
 import { registerPlatformHandler } from "../ops/jobs/jobs.ts";
 import { registerSchedule } from "../ops/jobs/scheduler.ts";
-import { dbMailer } from "../platform/accounts.ts";
+import { notifyOwners } from "../ops/jobs/notify.ts";
 import { hit, type LimitRule } from "../platform/rate-limit.ts";
 import { can, DomainError, requireCap, requireRead, type SellerScope } from "../platform/scoped.ts";
 import { assertSellerTermsAccepted } from "../platform/terms.ts";
@@ -14,6 +14,7 @@ import { auditLog, membership, order, user } from "../schema.ts";
 import { applyTransition } from "../seller/commerce/orders.ts";
 import { mediaExt, validateImage } from "../storefront/content.ts";
 import type { BuyerOrderRef } from "./seller.ts";
+import { BANK_TRANSFER_SYSTEM_ACTOR } from "./settings.ts";
 import { bankTransferConfirmation, orderBankTransfer, paymentProof, storeBankAccount, storeBankTransfer, type BankAccountSnapshot, type ProofFile } from "./schema-payments.ts";
 
 // T-113 — bank transfer to the seller's own bank account (ADR-0013 section 10, decisions 35 to 39; D-31, D-32, D-33, D-36).
@@ -36,7 +37,6 @@ export const BANK_TRANSFER_DEFAULT_WINDOW_HOURS = 24;
 /** RL-PROOF-UPLOAD (doc 16): 6 uploads per hour per order, 20 per hour per IP; a refused upload stores nothing. */
 export const PROOF_UPLOAD_LIMITS = { order: { limit: 6, windowSec: 3600 }, ip: { limit: 20, windowSec: 3600 } } as const;
 export const BANK_TRANSFER_EXPIRE = "bank_transfer.expire";
-export const BANK_TRANSFER_SYSTEM_ACTOR = "system:bank-transfer";
 export const BANK_ACCOUNT_STEP_UP = { action: "integrations.bank_account", subjectId: "bank_transfer" } as const;
 const NOT_OFFERED = "Transfer bank tidak tersedia di toko ini. Pilih metode lain.";
 
@@ -184,11 +184,6 @@ async function limitProofUpload(exec: Executor, orderId: number, clientIp: strin
   if (over.length) throw new DomainError("rate_limited", `Terlalu banyak unggahan. Coba lagi dalam ${Math.max(...over.map((r) => r.retryAfterSec))} detik.`);
 }
 
-async function notifyOwners(tx: Tx, storeId: number, subject: string, text: string) {
-  const owners = await tx.select({ email: user.email }).from(membership).innerJoin(user, eq(user.id, membership.userId)).where(and(eq(membership.storeId, storeId), eq(membership.role, "owner")));
-  for (const to of new Set(owners.map((o) => o.email))) await dbMailer(tx).send({ to, subject, text });
-}
-
 /**
  * Decision 37: the buyer sends up to three proof images for an unpaid bank-transfer order (RL-PROOF-UPLOAD first; each file checked by its
  * content and size). The files are written inside the transaction that records them, under keys the server chooses. The order does not change;
@@ -218,7 +213,7 @@ export async function uploadPaymentProof(exec: Executor, ref: BuyerOrderRef, fil
       written.push(stored[i]!.key); // before the write: a file cut short by a failing write is removed too
       await write(stored[i]!.key, checked[i]!.bytes);
     }
-    await notifyOwners(tx, ref.storeId, `Bukti transfer untuk pesanan #${ref.orderId}`, `Pembeli mengirim bukti transfer untuk pesanan #${ref.orderId}. Cocokkan dengan mutasi rekening Anda, lalu konfirmasi atau tolak di Seller Admin. Bukti saja tidak mengubah status pesanan.`);
+    await notifyOwners(tx, ref.storeId, `Bukti transfer untuk pesanan #${ref.orderId}`, `Pembeli mengirim bukti transfer untuk pesanan #${ref.orderId}. Cocokkan dengan mutasi rekeningmu, lalu konfirmasi atau tolak di Seller Admin. Bukti saja tidak mengubah status pesanan.`);
     return { id: row!.id };
   });
   } catch (err) {

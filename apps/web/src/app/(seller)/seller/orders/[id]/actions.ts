@@ -3,50 +3,89 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
-import { bookShipment, confirmBankTransfer, extendDigitalGrant, linkUnknownBooking, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
-import { run } from "../run";
+import { savedAt, userError } from "@/lib/errors";
+import { bookShipment, buyerStatusLink, cancelBooking, confirmBankTransfer, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
+import { handOver, orderPage, run, saved } from "../run";
 
 /** "Kirim lewat Mengantar" / "Coba lagi": enqueue the booking (T-39); the worker does the provider call. */
 export async function bookShipmentAction(orderId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
-  const back = `/seller/orders/${orderId}`;
-  // T-105: a store on its own courier account chooses drop-off or scheduled pickup; the platform accounts ignore the field.
-  const pickupType = f.get("pickupType");
-  await run(back, () => `${back}?saved=booking`, () => bookShipment(scope, orderId, typeof pickupType === "string" ? { pickupType } : {}));
+  const back = await orderPage(orderId);
+  await run(back, () => saved(back, "booking"), () => bookShipment(scope, orderId, handOver(f)));
 }
 
 /** T-105: an unknown booking outcome, checked in the courier account: no order there → release (booking may be repeated). */
 export async function releaseUnknownBookingAction(orderId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
-  const back = `/seller/orders/${orderId}`;
-  await run(back, () => `${back}?saved=released`, () => releaseUnknownBooking(scope, orderId, { reason: String(f.get("reason") ?? "") }));
+  const back = await orderPage(orderId);
+  await run(back, () => saved(back, "released"), () => releaseUnknownBooking(scope, orderId, { reason: String(f.get("reason") ?? "") }));
 }
 
 /** T-105: an unknown booking outcome, checked in the courier account: the order exists → link it (no second booking). */
 export async function linkUnknownBookingAction(orderId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
-  const back = `/seller/orders/${orderId}`;
-  await run(back, () => `${back}?saved=linked`, () => linkUnknownBooking(scope, orderId, { providerOrderId: String(f.get("providerOrderId") ?? "") }));
+  const back = await orderPage(orderId);
+  await run(back, () => saved(back, "linked"), () => linkUnknownBooking(scope, orderId, { providerOrderId: String(f.get("providerOrderId") ?? "") }));
+}
+
+/** T-162: "Cetak label" and "Buka label": the browser goes straight to the courier's file; a label that needs more time keeps its id for the next click. */
+export async function courierLabelAction(orderId: number, f: FormData) {
+  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
+  const scope = await sellerScope();
+  const back = await orderPage(orderId);
+  const wanted = f.has("generationId") ? { generationId: f.get("generationId") } : { format: f.get("format") };
+  await run(back, (label) => ("url" in label ? label.url : saved(back, `label&label=${label.generationId}`)), () => printCourierLabel(scope, orderId, wanted));
+}
+
+/** "Batalkan booking": the worker asks the courier account; the page says what came of it. A second press changes nothing. */
+export async function cancelBookingAction(orderId: number, f: FormData) {
+  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
+  const scope = await sellerScope();
+  const back = await orderPage(orderId);
+  await run(back, () => saved(back, "cancel"), () => cancelBooking(scope, orderId));
+}
+
+export type ParcelHelpState = { help?: ParcelHelp; error?: string } | null;
+/** Tickets and proof of delivery travel only in the action result: they can show the receiver, and a page that is merely opened asks the courier nothing. */
+export async function parcelHelpAction(orderId: number, _previous: ParcelHelpState, f: FormData): Promise<ParcelHelpState> {
+  try {
+    await requirePortalCsrf(f);
+    return { help: await parcelHelp(await sellerScope(), orderId) };
+  } catch (err) {
+    return { error: userError(err) };
+  }
 }
 
 /** "Perbarui status": one bounded, read-only tracking poll through the outbox. */
 export async function refreshTrackingAction(orderId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
-  const back = `/seller/orders/${orderId}`;
-  await run(back, () => `${back}?saved=tracking`, () => refreshTracking(scope, orderId));
+  const back = await orderPage(orderId);
+  await run(back, () => saved(back, "tracking"), () => refreshTracking(scope, orderId));
+}
+
+export type StatusLinkState = { link?: { url: string; chat: string }; error?: string } | null;
+/** BUY-01: the link opens the buyer's page, so it travels only in the action result and never in a page that was merely opened. */
+export async function statusLinkAction(orderId: number, _previous: StatusLinkState, f: FormData): Promise<StatusLinkState> {
+  try {
+    await requirePortalCsrf(f);
+    const link = await buyerStatusLink(await sellerScope(), orderId);
+    return link ? { link } : { error: "Tautan tidak bisa dibuat untuk pesanan ini." };
+  } catch (err) {
+    return { error: userError(err) };
+  }
 }
 
 /** T-107 (ADR-0013 decision 26): the owner records a refund made outside Bukalaris; nothing is paid or moved by this action. */
 export async function recordRefundAction(orderId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
-  const back = `/seller/orders/${orderId}`;
+  const back = await orderPage(orderId);
   const text = (k: string) => String(f.get(k) ?? "");
-  await run(back, () => `${back}?saved=refund`, () =>
+  await run(back, () => saved(back, "refund"), () =>
     recordSellerRefund(scope, orderId, { amountIdr: text("amountIdr").replace(/[^0-9]/g, ""), refundedOn: text("refundedOn"), method: text("method"), reference: text("reference"), reason: text("reason") }),
   );
 }
@@ -55,24 +94,24 @@ export async function recordRefundAction(orderId: number, f: FormData) {
 export async function confirmBankTransferAction(orderId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
-  const back = `/seller/orders/${orderId}`;
-  await run(back, () => `${back}?saved=bank_confirmed#bank-transfer`, () => confirmBankTransfer(scope, { orderId, reason: String(f.get("reason") ?? ""), proofId: String(f.get("proofId") ?? "") }));
+  const back = await orderPage(orderId);
+  await run(back, () => savedAt(back, "bank-transfer", "bank_confirmed"), () => confirmBankTransfer(scope, { orderId, reason: String(f.get("reason") ?? ""), proofId: String(f.get("proofId") ?? "") }));
 }
 
 /** T-113: reject a proof with a reason the buyer reads; the buyer may send a new one. */
 export async function rejectProofAction(orderId: number, proofId: string, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
-  const back = `/seller/orders/${orderId}`;
-  await run(back, () => `${back}?saved=proof_rejected#bank-transfer`, () => rejectPaymentProof(scope, { orderId, proofId, reason: String(f.get("reason") ?? "") }));
+  const back = await orderPage(orderId);
+  await run(back, () => savedAt(back, "bank-transfer", "proof_rejected"), () => rejectPaymentProof(scope, { orderId, proofId, reason: String(f.get("reason") ?? "") }));
 }
 
 /** T-112: extend or clear expiry of an active digital grant, audited. */
 export async function extendDigitalGrantAction(orderId: number, grantId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
-  const back = `/seller/orders/${orderId}`;
-  await run(back, () => `${back}?saved=grant_extended#akses-digital`, () =>
+  const back = await orderPage(orderId);
+  await run(back, () => savedAt(back, "akses-digital", "grant_extended"), () =>
     extendDigitalGrant(scope, grantId, { days: String(f.get("days") ?? ""), reason: String(f.get("reason") ?? "") }),
   );
 }
@@ -81,8 +120,8 @@ export async function extendDigitalGrantAction(orderId: number, grantId: number,
 export async function revokeDigitalGrantAction(orderId: number, grantId: number, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
   const scope = await sellerScope();
-  const back = `/seller/orders/${orderId}`;
-  await run(back, () => `${back}?saved=grant_revoked#akses-digital`, () =>
+  const back = await orderPage(orderId);
+  await run(back, () => savedAt(back, "akses-digital", "grant_revoked"), () =>
     revokeDigitalGrant(scope, grantId, { reason: String(f.get("reason") ?? "") }),
   );
 }

@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { evidence, expectCheckout, login, test } from "./helpers";
+import { evidence, expectCheckout, login, openSummary, test } from "./helpers";
 
 // landing track (T-42, PR-9): builder → publish → /lp/<slug> independent of the storefront
 // theme → order section adds to the store cart and hands off to hosted checkout.
@@ -13,9 +13,9 @@ const atRevision = async (page: Page, n: number) => {
 };
 
 async function setTheme(page: Page, theme: "responsive" | "mobile") {
-  await page.goto("/seller/settings");
+  await page.goto("/seller/theme");
   await page.getByRole("radio", { name: theme === "mobile" ? /Mobile/ : /Responsif/ }).check();
-  await page.getByRole("button", { name: "Simpan pengaturan" }).click();
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await saved(page);
 }
 
@@ -43,12 +43,12 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   // --- Create: reserved slug refused, then a draft with revision 1.
   await page.goto("/seller/landing-pages");
   await page.getByRole("link", { name: "Buat landing page" }).first().click();
-  await page.getByLabel("Judul").fill(`Promo Kaos ${tag}`);
-  await page.getByLabel("Slug URL").fill("cart");
+  await page.getByRole("textbox", { name: "Judul", exact: true }).fill(`Promo Kaos ${tag}`);
+  await page.getByLabel("Alamat link").fill("cart");
   await page.getByRole("button", { name: "Buat dan lanjut mengedit" }).click();
   await expect(page.locator("p[role=alert]")).toContainText("dicadangkan");
-  await page.getByLabel("Judul").fill(`Promo Kaos ${tag}`);
-  await page.getByLabel("Slug URL").fill(slug);
+  await page.getByRole("textbox", { name: "Judul", exact: true }).fill(`Promo Kaos ${tag}`);
+  await page.getByLabel("Alamat link").fill(slug);
   await page.getByRole("button", { name: "Buat dan lanjut mengedit" }).click();
   await saved(page);
   await expect(page.getByTestId("draft-revision")).toHaveText("1");
@@ -61,16 +61,21 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await page.getByLabel("Tambah blok").selectOption("faq");
   await page.getByRole("button", { name: "Tambah blok" }).click();
   await atRevision(page, 3);
-  const hero = page.getByTestId("block-hero");
+  // Each block is one line; its fields open in the side panel.
+  const openBlock = async (type: string) => {
+    await page.getByTestId(`block-${type}`).getByRole("link", { name: /^Ubah blok/ }).click();
+    return page.getByRole("dialog");
+  };
+  const hero = await openBlock("hero");
   await hero.getByLabel("Judul utama").fill(`Kaos katun adem ${tag}`);
   await hero.getByLabel("Kalimat pendukung").fill("Bahan lembut, jahitan rapi, dikirim dari Bandung.");
   await hero.getByRole("button", { name: /Simpan blok/ }).click();
   await atRevision(page, 4);
-  const order = page.getByTestId("block-order");
+  const order = await openBlock("order");
   await order.getByLabel("Produk").selectOption({ label: "Kaos Katun Basic" });
   await order.getByRole("button", { name: /Simpan blok/ }).click();
   await atRevision(page, 5);
-  const faq = page.getByTestId("block-faq");
+  const faq = await openBlock("faq");
   await faq.getByLabel("Jawaban").first().fill("Dua sampai empat hari kerja untuk Pulau Jawa.");
   await faq.getByRole("button", { name: /Simpan blok/ }).click();
   await atRevision(page, 6);
@@ -78,6 +83,19 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await page.getByTestId("block-faq").getByRole("button", { name: /Naikkan blok/ }).click();
   await atRevision(page, 7);
   await expect(page.getByTestId("block-faq").getByRole("heading", { level: 3 })).toContainText("2.");
+  // The saved draft stands beside the blocks from 64rem; below that it is one tap away.
+  const phone = page.getByTestId("lp-phone");
+  if (info.project.name === "desktop") {
+    await expect(phone).toBeVisible();
+    await expect(phone).toHaveJSProperty("inert", true);
+    // A long page is scrolled in its frame, although nothing in it can be used.
+    const frame = page.getByRole("region", { name: "Pratinjau di HP" });
+    await frame.hover();
+    await page.mouse.wheel(0, 200);
+    await expect.poll(() => frame.evaluate((el) => el.scrollTop > 0 || el.scrollHeight <= el.clientHeight)).toBe(true);
+    await expect(phone).toContainText(`Kaos katun adem ${tag}`);
+  } else await expect(phone).toBeHidden();
+  await page.locator("summary", { hasText: "Pengaturan halaman" }).click();
   await page.getByRole("radio", { name: "Toska" }).check({ force: true });
   await page.getByRole("button", { name: "Simpan pengaturan" }).click();
   await atRevision(page, 8);
@@ -92,8 +110,8 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   await page.getByRole("link", { name: "Kembali ke editor" }).click();
 
   // --- Publish.
-  await page.getByRole("button", { name: "Publikasikan", exact: true }).click();
-  await saved(page, "Landing page dipublikasikan.");
+  await page.getByRole("button", { name: "Terbitkan", exact: true }).click();
+  await saved(page, "Landing page terbit.");
 
   // --- Public page: own presentation, no storefront shell; identical in both themes.
   await page.goto(lpUrl);
@@ -115,11 +133,12 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   const section = page.locator("#order");
   await expect(section.locator("input[name=name], input[name=phone], input[name=address]")).toHaveCount(0);
   await section.getByRole("radio", { name: /^L/ }).check();
-  await section.getByLabel("Jumlah").fill("2");
+  await section.getByRole("spinbutton", { name: "Jumlah" }).fill("2");
   await evidence(page, info, "63-landing-order-section");
   await section.getByRole("button", { name: "Lanjut ke checkout" }).click();
   await expect(page).toHaveURL(/\/checkout\?store=toko-a$/);
   await expectCheckout(page);
+  await openSummary(page); // on phones the lines stand under the total bar
   await expect(page.getByText("Kaos Katun Basic").first()).toBeVisible();
   await evidence(page, info, "64-landing-checkout-handoff");
   // Same cart as the storefront (D-6): the line is in the store cart.
@@ -129,10 +148,10 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   // --- Another store never resolves it; unpublish takes it offline.
   expect((await page.request.get(`/s/toko-b/lp/${slug}`)).status()).toBe(404);
   await page.goto("/seller/landing-pages");
-  await page.getByRole("link", { name: `Promo Kaos ${tag}` }).click();
-  page.once("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "Tarik dari publik" }).click();
-  await saved(page, "Landing page ditarik dari publik; draf tetap tersimpan.");
+  await page.getByRole("link", { name: `Promo Kaos ${tag}`, exact: true }).click();
+  await page.getByRole("button", { name: `Aksi lain untuk Promo Kaos ${tag}` }).click();
+  await page.getByRole("menuitem", { name: "Tarik dari toko" }).click();
+  await saved(page, "Landing page ditarik dari toko. Draf tetap tersimpan.");
   expect((await page.request.get(lpUrl)).status()).toBe(404);
 });
 

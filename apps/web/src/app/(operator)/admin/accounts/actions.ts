@@ -3,7 +3,7 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { savedKey } from "@/lib/governance";
 import { DomainError, executeMfaReset, requestMfaReset, revealAccountField, revokeUserSessions, searchAccounts, setIdentitySuspension, startSupportRecovery, type AccountSearchResult } from "@bukalaris/db";
 import { redirect } from "next/navigation";
@@ -22,7 +22,7 @@ export async function revokeSessionsAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : `${back(userId)}?saved=${saved}`);
+  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "sesi-h", saved));
 }
 
 /** The link goes to the contact on file through the outbox. This action never receives, returns or redirects with it. */
@@ -36,7 +36,7 @@ export async function startRecoveryAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : `${back(userId)}?saved=${saved}`);
+  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "pulih", saved));
 }
 
 export async function suspendAction(userId: string, suspend: boolean, f: FormData) {
@@ -49,7 +49,7 @@ export async function suspendAction(userId: string, suspend: boolean, f: FormDat
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : `${back(userId)}?saved=${saved}`);
+  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "tangguh", saved));
 }
 
 export async function requestMfaResetAction(userId: string, f: FormData) {
@@ -62,7 +62,7 @@ export async function requestMfaResetAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : `${back(userId)}?saved=${saved}`);
+  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "mfa", saved));
 }
 
 /** Only the requester can execute, after a different holder approved (the approvals inbox). */
@@ -76,7 +76,7 @@ export async function executeMfaResetAction(userId: string, supportActionId: num
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : `${back(userId)}?saved=${saved}`);
+  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "menunggu", saved));
 }
 
 /** The value is never carried in the redirect: the page shows it from the open reveal window. */
@@ -91,7 +91,7 @@ export async function revealAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : `${back(userId)}?saved=reveal`);
+  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "ungkap", "reveal"));
 }
 
 export type SearchState = { result: AccountSearchResult | null; problem: string | null; searched: boolean };

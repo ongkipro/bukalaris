@@ -2,7 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { Executor } from "../client.ts";
 import { enqueue } from "../ops/jobs/jobs.ts";
-import { order } from "../schema.ts";
+import { notifyOwners } from "../ops/jobs/notify.ts";
+import { order, orderStatusHistory, type OrderStatus } from "../schema.ts";
 import { bookPrepaidSale, openRefundForPaidOrder } from "../ledger/ledger.ts";
 import { applyTransition } from "../seller/commerce/orders.ts";
 import { withStore } from "../platform/tenant.ts";
@@ -128,9 +129,9 @@ export const settlementEnabled = (mode: "fake" | "live"): boolean => mode === "f
 export const sellerSettlementEnabled = (mode: "fake" | "live"): boolean => mode === "fake" || AUTOLARIS_PAID.verified;
 
 // ── T-106 settlement helpers shared by the status check and the manual confirmation (decision 27) ─────────────────────
-/** Raise the anomaly once per attempt and kind (unique); the caller carries the store context. */
-export async function raiseAnomaly(tx: Executor, a: Pick<Attempt, "storeId" | "orderId" | "id">, kind: "second_settled" | "paid_after_close") {
-  await tx.insert(paymentAnomaly).values({ storeId: a.storeId, orderId: a.orderId, attemptId: a.id, kind }).onConflictDoNothing();
+/** Raise the anomaly once per attempt and kind (unique); true the first time. The caller carries the store context. */
+export async function raiseAnomaly(tx: Executor, a: Pick<Attempt, "storeId" | "orderId" | "id">, kind: "second_settled" | "paid_after_close"): Promise<boolean> {
+  return (await tx.insert(paymentAnomaly).values({ storeId: a.storeId, orderId: a.orderId, attemptId: a.id, kind }).onConflictDoNothing().returning({ id: paymentAnomaly.id })).length > 0;
 }
 /** Is another attempt of the order already settled (paid by the provider or confirmed by hand)? */
 export async function otherAttemptSettled(tx: Executor, a: Pick<Attempt, "storeId" | "orderId" | "id">): Promise<boolean> {
@@ -143,11 +144,18 @@ export async function otherAttemptSettled(tx: Executor, a: Pick<Attempt, "storeI
  * Apply one settled attempt of the store's own account to its order (the caller has locked the order and recorded the settlement): a second
  * settled attempt raises `second_settled`, a payment of a closed order raises `paid_after_close`, an order awaiting payment is paid. No ledger
  * row and no platform refund: the money went to the seller's own account (ADR-0013 section 8; refunds are the seller's, decision 26).
+ * T-88: a payment of a closed order also goes into the order's history and to the owners by mail, so the refund the seller owes is not overlooked.
  */
-export async function applySellerSettlement(tx: Executor, a: Pick<Attempt, "storeId" | "orderId" | "id">, orderStatus: string, note: string, actor: string): Promise<"paid" | "anomaly" | "none"> {
+export async function applySellerSettlement(tx: Executor, a: Pick<Attempt, "storeId" | "orderId" | "id">, orderStatus: OrderStatus, note: string, actor: string): Promise<"paid" | "anomaly" | "none"> {
   let anomaly = false;
   if (await otherAttemptSettled(tx, a)) { await raiseAnomaly(tx, a, "second_settled"); anomaly = true; }
-  if (QUARANTINE_ORDER_STATUSES.includes(orderStatus)) { await raiseAnomaly(tx, a, "paid_after_close"); return "anomaly"; }
+  if (QUARANTINE_ORDER_STATUSES.includes(orderStatus)) {
+    if (await raiseAnomaly(tx, a, "paid_after_close")) {
+      await tx.insert(orderStatusHistory).values({ storeId: a.storeId, orderId: a.orderId, fromStatus: orderStatus, toStatus: orderStatus, actorUserId: actor, note: `Pembayaran tercatat setelah pesanan ditutup; pesanan tidak diproses, dana perlu dikembalikan ke pembeli. ${note}`.slice(0, 500) });
+      await notifyOwners(tx, a.storeId, `Pembayaran masuk untuk pesanan #${a.orderId} yang sudah ditutup`, `Pembayaran pesanan #${a.orderId} tercatat setelah pesanan itu ditutup. Pesanan tidak diproses dan stok tidak dipotong lagi. Kembalikan dana ke pembeli dari akunmu, lalu catat refund pada pesanan di Seller Admin.`);
+    }
+    return "anomaly";
+  }
   if (orderStatus === "awaiting_payment") { await applyTransition(tx, a.storeId, a.orderId, "pay", note, actor); return "paid"; }
   return anomaly ? "anomaly" : "none";
 }
@@ -163,7 +171,7 @@ export type InquiryResult = { classification: AdviceClassification; applied: boo
  * replays settle once. A payment verified for a cancelled/returned order is marked paid for audit only and opens a
  * refund obligation: no order payment, no fulfillment, no credit.
  */
-export async function recordPaymentInquiry(scope: PaymentScope, attemptId: string, raw: unknown, options: { source: "callback" | "reconcile" | "poll" | "status_check" | "recheck"; mode: "fake" | "live" }): Promise<InquiryResult> {
+export async function recordPaymentInquiry(scope: PaymentScope, attemptId: string, raw: unknown, options: { source: "callback" | "reconcile" | "poll" | "status_check" | "recheck" | "expiry_check"; mode: "fake" | "live" }): Promise<InquiryResult> {
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const [a0] = await tx.select({ orderId: paymentAttempt.orderId }).from(paymentAttempt).where(and(eq(paymentAttempt.storeId, scope.storeId), eq(paymentAttempt.id, attemptId)));
     if (!a0) throw new PaymentContractError("not_found", "payment attempt not found");

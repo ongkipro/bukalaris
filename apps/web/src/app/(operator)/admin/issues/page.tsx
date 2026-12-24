@@ -1,115 +1,137 @@
+import { DateRange } from "@/components/date-range";
 import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { ListToolbar } from "@/components/list-toolbar";
+import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { OlderPager } from "@/components/pager";
+import { SortMenu } from "@/components/sort-menu";
 import { StatusBadge } from "@/components/status-badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SubmitButton } from "@/components/submit-button";
+import { buttonVariants } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
-import { tanggal } from "@/lib/format";
-import { ISSUE_CATEGORY_LABEL, ISSUE_SEVERITY_LABEL, ISSUE_SEVERITY_TONE, ISSUE_STATUS_LABEL, ISSUE_STATUS_TONE } from "@/lib/governance";
-import { consoleIssues, ISSUE_STATUSES, ISSUE_CATEGORIES, ISSUE_SEVERITIES, type IssuePage } from "@bukalaris/db";
+import { dayEnd, dayStart, tanggal } from "@/lib/format";
+import { ISSUE_CATEGORY_LABEL, ISSUE_LIST_PARAMS, ISSUE_SEVERITY_LABEL, ISSUE_SEVERITY_TONE, ISSUE_STATUS_LABEL, ISSUE_STATUS_TONE } from "@/lib/governance";
+import { consoleIssues, DAY_MS, ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES, jakartaDate, staffChoices, type IssuePage } from "@bukalaris/db";
+import { DownloadIcon, FileTextIcon, FlagIcon, ScrollTextIcon, TagIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
+import { takeIssueAction } from "./actions";
 
 export const metadata = { title: "Laporan masalah" };
-const OPTION_LABEL: Record<string, Record<string, string>> = {
-  status: ISSUE_STATUS_LABEL,
-  category: ISSUE_CATEGORY_LABEL,
-  severity: ISSUE_SEVERITY_LABEL,
-  hasLog: { yes: "Ya", no: "Tidak" },
-  sort: { newest: "Terbaru", severity: "Tingkat keparahan" },
-};
 
 export default async function IssuesPage({ searchParams }: PageProps<"/admin/issues">) {
   const g = await consoleGate("/admin/issues");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const sp = await searchParams;
-  const values = Object.fromEntries(Object.entries(sp).filter((pair): pair is [string, string] => typeof pair[1] === "string" && pair[1] !== ""));
+  const { error: failed, saved } = sp;
+  const values: Record<string, string> = Object.fromEntries(Object.entries(sp).filter((pair): pair is [string, string] => ISSUE_LIST_PARAMS.includes(pair[0]) && typeof pair[1] === "string" && pair[1] !== ""));
+  const filter: Record<string, string> = { ...values, ...(values.from && { from: dayStart(values.from) }), ...(values.to && { to: dayEnd(values.to) }) };
+  const staff = await staffChoices(g.op, "ops.issues.manage", "ops.issues.manage");
   let data: IssuePage | undefined;
   let error: string | undefined;
   try {
-    data = await consoleIssues(g.op, values);
+    data = await consoleIssues(g.op, filter);
   } catch {
-    error = "Filter tidak valid atau sumber laporan tidak tersedia. Periksa filter lalu coba lagi; ini bukan berarti antrean kosong.";
+    error = "Laporan gagal dibaca. Ini bukan berarti antrean kosong; periksa filternya.";
   }
   const params = new URLSearchParams(values);
   params.delete("cursor");
-  const hasFilter = Object.keys(values).some((k) => k !== "cursor");
-  const select = (name: string, label: string, options: readonly string[]) => (
-    <div className="grid gap-1.5" key={name}>
-      <Label htmlFor={`f-${name}`}>{label}</Label>
-      <NativeSelect id={`f-${name}`} name={name} defaultValue={values[name] ?? ""}>
-        <option value="">Semua</option>
-        {options.map((v) => (
-          <option key={v} value={v}>
-            {OPTION_LABEL[name]?.[v] ? `${OPTION_LABEL[name][v]} (${v})` : v}
-          </option>
-        ))}
-      </NativeSelect>
-    </div>
-  );
+  const hasFilter = Object.keys(values).some((k) => k !== "cursor" && k !== "sort");
+  const exported = new URLSearchParams(filter);
+  exported.delete("cursor");
+  const totalCount = data ? data.counts.reduce((sum, r) => sum + r.count, 0) : undefined;
+  const tabHref = (statusValue: string) => {
+    const p = new URLSearchParams(params);
+    if (statusValue) p.set("status", statusValue);
+    else p.delete("status");
+    return p.size ? `/admin/issues?${p}` : "/admin/issues";
+  };
+
+  const sortHref = (sort: string) => {
+    const p = new URLSearchParams(params);
+    if (sort === "newest") p.delete("sort");
+    else p.set("sort", sort);
+    return p.size ? `/admin/issues?${p}` : "/admin/issues";
+  };
+  const now = new Date();
+  const today = jakartaDate(now);
+  const periods = [["", "Semua waktu"], [today, "Hari ini"], ...[7, 30, 90].map((n) => [jakartaDate(new Date(now.getTime() - (n - 1) * DAY_MS)), `${n} hari terakhir`])].map(([from, label]) => {
+    const p = new URLSearchParams(params);
+    p.delete("from");
+    p.delete("to");
+    if (from) { p.set("from", from); p.set("to", today); }
+    return { value: from!, label: label!, href: p.size ? `/admin/issues?${p}` : "/admin/issues" };
+  });
+  // The dates in force, as days: an older link may carry an exact time, or only one end.
+  const dayOf = (v: string | undefined) => { const at = v ? new Date(v) : undefined; return at && !Number.isNaN(at.getTime()) ? jakartaDate(at) : ""; };
+  const [fromDay, toDay] = [dayOf(filter.from), dayOf(filter.to)];
+  const here = `/admin/issues${Object.keys(values).length ? `?${new URLSearchParams(values)}` : ""}`;
+  const options = (labels: Record<string, string>, of: readonly string[]) => of.map((value) => ({ value, label: labels[value] ?? value }));
+
   return (
     <section className="grid min-w-0 gap-6">
-      <PageHeader title="Laporan masalah" description="Antrean staf. Teks sudah dibersihkan; tanpa tangkapan layar. Setiap pembacaan dan ekspor tercatat di audit." />
-      <form className="grid min-w-0 gap-3 rounded-lg border p-4 sm:grid-cols-2 sm:items-end lg:grid-cols-3" action="/admin/issues" aria-label="Filter laporan masalah">
-        {select("status", "Status", ISSUE_STATUSES)}
-        {select("category", "Jenis", ISSUE_CATEGORIES)}
-        {select("severity", "Tingkat", ISSUE_SEVERITIES)}
-        {(
-          [
-            ["pageId", "ARCH-5 halaman"],
-            ["assigneeId", "ID penanggung jawab (unassigned = belum ditugaskan)"],
-            ["q", "Cari deskripsi"],
-          ] as const
-        ).map(([name, label]) => (
-          <div className="grid min-w-0 gap-1.5" key={name}>
-            <Label htmlFor={`f-${name}`}>{label}</Label>
-            <Input id={`f-${name}`} name={name} defaultValue={values[name]} maxLength={name === "q" ? 120 : 128} />
-          </div>
-        ))}
-        {(
-          [
-            ["from", "Sejak"],
-            ["to", "Sampai"],
-          ] as const
-        ).map(([name, label]) => (
-          <div className="grid gap-1.5" key={name}>
-            <Label htmlFor={`f-${name}`}>{label}</Label>
-            <Input id={`f-${name}`} type="date" name={name} defaultValue={values[name]} />
-          </div>
-        ))}
-        {select("hasLog", "Punya tautan log", ["yes", "no"])}
-        {select("sort", "Urutkan", ["newest", "severity"])}
-        <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-2">
-          <Button type="submit">Terapkan filter</Button>
-          <Link href="/admin/issues" className={buttonVariants({ variant: "outline" })}>
-            Hapus filter
-          </Link>
-        </div>
-      </form>
+      <PageHeader
+        title="Laporan masalah"
+        description="Setiap pembacaan dan ekspor tercatat di audit."
+        more={data ? (["csv", "json"] as const).map((format) => ({ label: `Unduh ${format.toUpperCase()}`, icon: <DownloadIcon />, href: `/admin/issues/export?${exported}&format=${format}`, external: true })) : []}
+      />
+      <Notice error={failed} saved={saved} savedText="Laporan sekarang kamu pegang." />
+
+      <div className="grid gap-4">
+      {data && (
+        <FilterTabs
+          label="Filter status laporan"
+          current={values.status ?? ""}
+          items={[
+            { value: "", label: "Semua", href: tabHref(""), count: totalCount! },
+            ...ISSUE_STATUSES.map((s) => ({
+              value: s as string,
+              label: ISSUE_STATUS_LABEL[s] ?? s,
+              href: tabHref(s),
+              count: data.counts.find((r) => r.status === s)?.count ?? 0,
+            })),
+          ]}
+        />
+      )}
+      <ListToolbar
+        action="/admin/issues"
+        keep={{ status: values.status, sort: values.sort, from: values.from, to: values.to }}
+        search={{ value: values.q ?? "", label: "Cari deskripsi", placeholder: "Cari deskripsi" }}
+        filters={[
+          { name: "severity", label: "Tingkat", icon: <FlagIcon />, value: values.severity ?? "", options: options(ISSUE_SEVERITY_LABEL, ISSUE_SEVERITIES) },
+          { name: "assigneeId", label: "Penanggung jawab", icon: <UserIcon />, value: values.assigneeId ?? "", options: [{ value: "unassigned", label: "Belum ada" }, ...staff.map((s) => ({ value: s.userId, label: s.userId === g.op.userId ? `${s.name} (kamu)` : s.name }))] },
+          { name: "pageId", label: "Halaman", icon: <FileTextIcon />, value: values.pageId ?? "", options: (data?.pages ?? []).map((p) => ({ value: p.pageId, label: `${p.title} (${p.pageId})` })) },
+          { name: "category", label: "Jenis", icon: <TagIcon />, value: values.category ?? "", options: options(ISSUE_CATEGORY_LABEL, ISSUE_CATEGORIES) },
+          { name: "hasLog", label: "Tautan log", icon: <ScrollTextIcon />, value: values.hasLog ?? "", options: [{ value: "yes", label: "Ada" }, { value: "no", label: "Tidak ada" }] },
+        ]}
+      >
+        <DateRange
+          action="/admin/issues"
+          presets={periods}
+          current={!fromDay && !toDay ? "" : toDay === today ? fromDay : "custom"}
+          from={fromDay || toDay}
+          to={toDay || (fromDay && today)}
+          today={today}
+          keep={[...params].filter(([k]) => k !== "from" && k !== "to")}
+        />
+        <SortMenu value={values.sort === "severity" ? "severity" : "newest"} options={[{ value: "newest", label: "Terbaru", href: sortHref("newest") }, { value: "severity", label: "Paling parah", href: sortHref("severity") }]} />
+      </ListToolbar>
+      </div>
+
       {error && (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+        <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-2.5 text-sm text-destructive">
           {error}
         </p>
       )}
       {data && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-3 text-sm">
-            <p aria-label="Jumlah per status" className="tabular-nums text-muted-foreground">
-              {ISSUE_STATUSES.map((s) => `${ISSUE_STATUS_LABEL[s] ?? s} (${s}): ${data.counts.find((r) => r.status === s)?.count ?? 0}`).join(" · ")}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {["json", "csv"].map((format) => (
-                <a className={buttonVariants({ variant: "outline", size: "sm" })} key={format} href={`/admin/issues/export?${params}&format=${format}`}>
-                  Ekspor {format.toUpperCase()}
-                </a>
-              ))}
-            </div>
-          </div>
           {data.items.length === 0 ? (
             <EmptyState
-              title={hasFilter ? "Belum ada laporan yang cocok dengan filter" : "Belum ada laporan masalah"}
+              filtered={hasFilter}
+              title={hasFilter ? "Tidak ada laporan yang cocok dengan filter" : "Belum ada laporan masalah"}
               action={
                 hasFilter ? (
                   <Link href="/admin/issues" className={buttonVariants({ variant: "outline", size: "sm" })}>
@@ -117,36 +139,42 @@ export default async function IssuesPage({ searchParams }: PageProps<"/admin/iss
                   </Link>
                 ) : undefined
               }
-            >
-              {hasFilter ? "Coba ubah atau hapus filter di atas untuk menampilkan laporan lain." : "Laporan yang dikirim staf melalui tombol Lapor masalah di header akan muncul di sini."}
-            </EmptyState>
+            />
           ) : (
-            <ul className="grid gap-3">
-              {data.items.map((r) => (
-                <li key={r.id} data-testid="issue-row" className="grid min-w-0 gap-2 rounded-lg border p-4 text-sm [overflow-wrap:anywhere]">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Link className="font-semibold underline underline-offset-4" href={`/admin/issues/${r.id}`}>
-                      #{r.id} · <span className="font-mono">{r.pageId}</span> · {r.pageTitle}
-                    </Link>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <StatusBadge label={ISSUE_SEVERITY_LABEL[r.severity] ?? r.severity} tone={ISSUE_SEVERITY_TONE[r.severity] ?? "secondary"} />
-                      <StatusBadge label={ISSUE_STATUS_LABEL[r.status] ?? r.status} tone={ISSUE_STATUS_TONE[r.status] ?? "secondary"} />
-                    </div>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {ISSUE_CATEGORY_LABEL[r.category] ?? r.category} (<span className="font-mono">{r.category}</span> · <span className="font-mono">{r.severity}</span> · <span className="font-mono">{r.status}</span>) · <time dateTime={r.createdAt.toISOString()}>{tanggal(r.createdAt)}</time>
-                  </p>
-                  <p>{r.description}</p>
-                  <p className="text-xs text-muted-foreground">Penanggung jawab: <span className="font-mono">{r.assigneeId ?? "Belum ditugaskan"}</span></p>
-                </li>
-              ))}
-            </ul>
+            <Table stickyHeader cards aria-label="Laporan masalah">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[52%]">Laporan</TableHead>
+                  <TableHead>Tingkat</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Penanggung jawab</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.items.map((r) => (
+                  <TableRow key={r.id} href={`/admin/issues/${r.id}`} data-testid="issue-row">
+                    <TableCell place="name" className="whitespace-normal [overflow-wrap:anywhere]">
+                      <Link className="line-clamp-2 font-medium underline-offset-4 hover:underline" href={`/admin/issues/${r.id}`}>{r.description}</Link>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">
+                        #{r.id} · {r.pageTitle} ({r.pageId}) · <time dateTime={r.createdAt.toISOString()}>{tanggal(r.createdAt)}</time>
+                      </span>
+                    </TableCell>
+                    <TableCell place="fact"><StatusBadge label={ISSUE_SEVERITY_LABEL[r.severity] ?? r.severity} tone={ISSUE_SEVERITY_TONE[r.severity] ?? "secondary"} /></TableCell>
+                    <TableCell place="state"><StatusBadge label={ISSUE_STATUS_LABEL[r.status] ?? r.status} tone={ISSUE_STATUS_TONE[r.status] ?? "secondary"} /></TableCell>
+                    <TableCell place="step" className="whitespace-normal">
+                      {r.assigneeId ? (r.assigneeId === g.op.userId ? "Kamu" : (data.people[r.assigneeId] ?? "Staf yang sudah pergi")) : (
+                        <form action={takeIssueAction.bind(null, r.id, here)}>
+                          <CsrfField />
+                          <SubmitButton variant="outline" size="sm" pendingText="Mengambil…">Ambil sendiri<span className="sr-only"> laporan #{r.id}</span></SubmitButton>
+                        </form>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
-          {data.nextCursor !== null && (
-            <Link className={buttonVariants({ variant: "outline" }) + " w-fit"} href={`/admin/issues?${params}&cursor=${data.nextCursor}`}>
-              Muat lebih lama
-            </Link>
-          )}
+          <OlderPager newest={values.cursor ? `/admin/issues${params.size ? `?${params}` : ""}` : undefined} older={data.nextCursor !== null ? `/admin/issues?${new URLSearchParams([...params, ["cursor", String(data.nextCursor)]])}` : undefined} noun="laporan" labels={["Kembali ke awal", "Laporan berikutnya"]} />
         </>
       )}
     </section>

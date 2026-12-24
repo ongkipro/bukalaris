@@ -3,7 +3,9 @@
 // `staff.manage`), so two named people run `pnpm --filter @bukalaris/db bootstrap:console` under the owner/DBA role.
 // It refuses while two or more active `staff.manage` holders exist; each grant writes one `operator_grant_event` with
 // source `system_bootstrap` (or `system_recovery`), no actor and no approval request.
+import { randomUUID } from "node:crypto";
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import type { Db } from "../client.ts";
 import { platformOperator, user } from "../schema.ts";
 import { DomainError } from "../platform/scoped.ts";
@@ -67,6 +69,8 @@ export type BootstrapInput = {
   /** The RUNBOOK entry that records the two named people and why (stored in every event's reason). */
   runbook: string;
   recovery?: boolean;
+  /** T-160: create the account of a holder who has none. It gets no password: the holder sets one through "Lupa kata sandi" on the Owner host. */
+  create?: boolean;
 };
 
 export async function bootstrapConsole(exec: Db, input: BootstrapInput): Promise<{ userId: string; email: string; granted: PlatformCapability[] }[]> {
@@ -85,8 +89,12 @@ export async function bootstrapConsole(exec: Db, input: BootstrapInput): Promise
     const source = input.recovery ? "system_recovery" : "system_bootstrap";
     const out: { userId: string; email: string; granted: PlatformCapability[] }[] = [];
     for (const email of emails) {
-      const [u] = await tx.select({ id: user.id }).from(user).where(eq(user.email, email));
-      if (!u) throw new DomainError("not_found", `Akun ${email} tidak ditemukan; buat akunnya lebih dulu.`);
+      let [u] = await tx.select({ id: user.id }).from(user).where(eq(user.email, email));
+      if (!u && input.create) {
+        if (!z.email().safeParse(email).success) throw new DomainError("invalid", `${email} bukan alamat e-mail.`);
+        [u] = await tx.insert(user).values({ id: randomUUID(), email, name: email.split("@")[0]!, emailVerified: false }).returning({ id: user.id });
+      }
+      if (!u) throw new DomainError("not_found", `Akun ${email} tidak ditemukan; jalankan lagi dengan --create untuk membuatnya.`);
       await tx.insert(platformOperator).values({ userId: u.id }).onConflictDoNothing();
       const granted = await grantAsSystem(tx, { userId: u.id, capabilities: BOOTSTRAP_CAPABILITIES, source, reason: `${source} (RUNBOOK ${runbook})` });
       out.push({ userId: u.id, email, granted });

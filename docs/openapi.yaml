@@ -4152,7 +4152,8 @@ components:
             $ref: '#/components/schemas/Error'
     Unavailable:
       description: Dependency unavailable; existing operation may be pending, never
-        assume failure.
+        assume failure. With `Retry-After` and code `temporarily_unavailable` the
+        request was refused before it did anything and is safe to repeat.
       content:
         application/json:
           schema:
@@ -5011,6 +5012,12 @@ components:
           default: []
           items:
             $ref: '#/components/schemas/CartItemInput'
+        source:
+          type: string
+          maxLength: 40
+          description: Where the visit came from (T-180), copied to the order for the
+            seller's sales by source. One of direct, search, social, whatsapp, meta_ads,
+            google_ads, tiktok_ads, affiliate, other; any other word is kept as not known.
     CartCreated:
       type: object
       additionalProperties: false

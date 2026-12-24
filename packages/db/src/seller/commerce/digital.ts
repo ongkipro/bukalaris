@@ -1,7 +1,7 @@
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
-import { hit, type LimitRule } from "../../platform/rate-limit.ts";
+import { CounterUnavailableError, hit, type LimitRule } from "../../platform/rate-limit.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore, withStore } from "../../platform/tenant.ts";
 import { lockProduct } from "./catalog.ts";
@@ -346,11 +346,17 @@ export async function resolveOrderDigitalGrants(
   ref: { storeId: number; orderId: number },
   opts: { clientIp?: string | undefined; countRateLimit?: boolean | undefined; now?: Date | undefined } = {},
 ): Promise<{ storeSuspended: boolean; rateLimited: boolean; retryAfterSec?: number | undefined; grants: ResolvedDigitalGrant[] }> {
-  // RL-ACCESS-OPEN is fail-closed by default (countRateLimit defaults to true); both order and IP counters are evaluated together.
+  // RL-ACCESS-OPEN is fail-closed by default (countRateLimit defaults to true); both order and IP counters are evaluated together. While they
+  // cannot be counted (T-90) the links stay hidden for the short retry time, and the rest of the order page still renders.
   if (opts.countRateLimit !== false) {
     const hits = [hit(exec, `access-open:order:${ref.orderId}`, ACCESS_OPEN_LIMITS.order)];
     if (opts.clientIp) hits.push(hit(exec, `access-open:ip:${opts.clientIp}`, ACCESS_OPEN_LIMITS.ip));
-    const [rOrder, rIp] = await Promise.all(hits);
+    const counted = await Promise.all(hits).catch((err: unknown) => {
+      if (err instanceof CounterUnavailableError) return err;
+      throw err;
+    });
+    if (counted instanceof CounterUnavailableError) return { storeSuspended: false, rateLimited: true, retryAfterSec: counted.retryAfterSec, grants: [] };
+    const [rOrder, rIp] = counted;
     const overOrder = rOrder!.count > ACCESS_OPEN_LIMITS.order.limit;
     const overIp = rIp !== undefined && rIp.count > ACCESS_OPEN_LIMITS.ip.limit;
     if (overOrder || overIp) {

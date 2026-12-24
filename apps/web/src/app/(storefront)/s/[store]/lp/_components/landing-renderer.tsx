@@ -1,7 +1,8 @@
 import { MarkdownLite } from "@/app/(storefront)/s/[store]/(shop)/_components/markdown-lite";
 import { mediaSrcSet } from "@/lib/media";
 import type { BrowserSignals, LandingBlock, ResolvedLanding, StoreMedia } from "@bukalaris/db";
-import { ImageIcon } from "lucide-react";
+import { NoPhoto } from "@/components/dummy-image";
+import { CheckIcon } from "lucide-react";
 import Link from "next/link";
 import "../lp.css";
 import { OrderForm } from "./order-form";
@@ -37,16 +38,18 @@ export function LandingRenderer({
       <img src={imageSrc(media)} srcSet={mediaSrcSet(imageSrc(media), media.width)} sizes="(min-width: 48rem) 656px, 100vw" alt={media.alt} width={media.width} height={media.height} loading={priority ? "eager" : "lazy"} decoding="async" fetchPriority={priority ? "high" : "auto"} className="lp-img" />
     ) : (
       <div role="img" aria-label={label} className="lp-img flex aspect-[4/3] items-center justify-center">
-        <ImageIcon className="size-8 opacity-40" aria-hidden />
+        <NoPhoto className="size-24 opacity-40" />
       </div>
     );
 
   return (
     <div className="lp flex flex-1 flex-col" data-accent={design.accent} data-scale={design.fontScale} data-testid="lp-root">
       <a href="#lp-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2">Langsung ke konten</a>
-      <header className="lp-wrap flex items-center justify-between gap-3 py-4">
-        <Link href={storeHome} className="lp-link lp-sm inline-flex min-h-7 items-center py-1 font-semibold no-underline">{storeName}</Link>
-        {hasOrder && <a href="#order" className="lp-btn lp-sm min-h-[2.5em] px-4">Pesan</a>}
+      <header className="border-b border-black/10">
+        <div className="lp-wrap flex items-center justify-between gap-3 py-3.5">
+          <Link href={storeHome} className="lp-brand lp-sm inline-flex min-h-9 min-w-0 items-center truncate py-1 font-semibold">{storeName}</Link>
+          {hasOrder && <a href="#order" className="lp-btn lp-sm shrink-0 px-4">Pesan</a>}
+        </div>
       </header>
       <main id="lp-main" tabIndex={-1} className="flex-1">
         {error && (
@@ -55,7 +58,7 @@ export function LandingRenderer({
           </div>
         )}
         {blocks.map((b, i) => (
-          <Block key={b.id} block={b} first={i === 0} hasOrder={hasOrder} img={img} Img={Img} lp={lp} order={order} />
+          <Block key={b.id} block={b} first={i === 0} hasOrder={hasOrder} img={img} Img={Img} lp={lp} order={order} storeHome={storeHome} />
         ))}
       </main>
       <footer className="lp-wrap lp-xs lp-muted flex flex-wrap items-center justify-between gap-2 border-t py-6">
@@ -76,6 +79,7 @@ function Block({
   Img,
   lp,
   order,
+  storeHome,
 }: {
   block: LandingBlock;
   first: boolean;
@@ -84,6 +88,7 @@ function Block({
   Img: ImgFn;
   lp: ResolvedLanding;
   order: Parameters<typeof LandingRenderer>[0]["order"];
+  storeHome: string;
 }) {
   switch (b.type) {
     case "hero":
@@ -118,12 +123,14 @@ function Block({
       return (
         <section className="lp-wrap grid gap-5 py-8" aria-labelledby={b.title ? `h-${b.id}` : undefined}>
           {b.title && <h2 id={`h-${b.id}`} className="lp-h2">{b.title}</h2>}
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="grid gap-x-8 gap-y-5 @[40rem]:grid-cols-2">
             {b.items.map((it, i) => (
-              <li key={i} className="lp-card grid gap-1 p-4">
-                <span className="lp-eyebrow">{String(i + 1).padStart(2, "0")}</span>
-                <strong>{it.title}</strong>
-                {it.body && <p className="lp-sm lp-muted">{it.body}</p>}
+              <li key={i} className="flex items-start gap-3">
+                <CheckIcon aria-hidden className="lp-accent-text mt-0.5 size-5 shrink-0" />
+                <div className="grid min-w-0 gap-1">
+                  <strong>{it.title}</strong>
+                  {it.body && <p className="lp-sm lp-muted">{it.body}</p>}
+                </div>
               </li>
             ))}
           </ul>
@@ -134,9 +141,9 @@ function Block({
         <section className="lp-soft py-8" aria-labelledby={b.title ? `h-${b.id}` : undefined}>
           <div className="lp-wrap grid gap-5">
             {b.title && <h2 id={`h-${b.id}`} className="lp-h2">{b.title}</h2>}
-            <ul className="grid gap-3">
+            <ul className="grid gap-6">
               {b.items.map((it, i) => (
-                <li key={i} className="lp-card grid gap-2 p-4">
+                <li key={i} className="grid gap-1">
                   <blockquote className="text-pretty">“{it.quote}”</blockquote>
                   {(it.name || it.note) && (
                     <p className="lp-sm lp-muted">
@@ -176,22 +183,26 @@ function Block({
       const p = lp.product;
       return (
         <section id="order" className="lp-wrap scroll-mt-4 py-8" aria-labelledby={`h-${b.id}`}>
-          <div className="lp-card lp-accent-border grid gap-5 border-2 p-5 sm:p-6">
+          <div className="lp-card lp-accent-border grid gap-5 border-2 p-5 @[40rem]:p-6">
             <div className="grid gap-1">
-              <p className="lp-eyebrow">Pemesanan</p>
               <h2 id={`h-${b.id}`} className="lp-h2">{b.title}</h2>
               {p && <p className="lp-muted">{p.title}</p>}
               {b.note && <p className="lp-sm lp-muted">{b.note}</p>}
             </div>
             {!p || p.status !== "active" ? (
-              <p role="status" className="lp-soft rounded-xl p-4 font-medium">Produk ini sedang tidak tersedia.</p>
+              <div role="status" className="lp-soft grid gap-2 rounded-xl p-4">
+                <p className="font-medium">Produk ini sedang tidak tersedia.</p>
+                {!order.preview && (
+                  <Link href={storeHome} className="lp-link lp-sm inline-flex min-h-8 w-fit items-center">Lihat produk lain di toko</Link>
+                )}
+              </div>
             ) : order.preview ? (
               <>
                 <OrderForm store={order.store} productKind={p.kind} variants={p.variants} signals={null} preview />
                 <p id="lp-preview-note" className="lp-xs lp-muted">Pratinjau: tombol pemesanan nonaktif.</p>
               </>
             ) : (
-              <OrderForm action={order.action} store={order.store} productKind={p.kind} variants={p.variants} signals={order.signals} />
+              <OrderForm action={order.action} store={order.store} storeHome={storeHome} product={p.catalogId} productKind={p.kind} variants={p.variants} signals={order.signals} />
             )}
           </div>
         </section>

@@ -1,0 +1,194 @@
+import { ConsoleSection, Nothing } from "@/components/console-section";
+import { ListToolbar } from "@/components/list-toolbar";
+import { PageHeader } from "@/components/page-header";
+import { Thumb } from "@/components/thumb";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { sellerScope } from "@/lib/context";
+import { angka, rupiah } from "@/lib/format";
+import { coverThumb } from "@/lib/media-thumb";
+import { clientIp } from "@/lib/storefront";
+import { bankTransferReady, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
+import { MinusIcon, PlusIcon } from "lucide-react";
+import Form from "next/form";
+import Link from "next/link";
+import { randomUUID } from "node:crypto";
+import type { ReactNode } from "react";
+import { itemsOf } from "./items";
+import { ChatOrderForm } from "./order-form";
+
+export const metadata = { title: "Catat pesanan chat — Bukalaris" };
+
+const PATH = "/seller/orders/new";
+const back = { href: "/seller/orders", label: "Semua pesanan" };
+const str = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 100) : "");
+/** A refusal the page states itself; anything unexpected goes on. */
+const said = (raw: unknown): string => {
+  const err = chatOrderRefusal(raw);
+  if (err instanceof DomainError) return err.message;
+  throw err;
+};
+
+/**
+ * An order the buyer placed by chat (C49). The items and the destination are steps of the address, as on the checkout, so they work without JavaScript;
+ * the buyer's details are only ever in the form. Prices, shipping and totals are the checkout's own calculation.
+ */
+export default async function ChatOrderPage({ searchParams }: PageProps<"/seller/orders/new">) {
+  const scope = await sellerScope();
+  if (!can(scope, "orders.fulfill"))
+    return (
+      <section className="grid max-w-3xl gap-6">
+        <PageHeader back={back} title="Catat pesanan chat" />
+        <p role="note" className="text-sm text-muted-foreground">Akun ini tidak punya izin untuk mencatat pesanan.</p>
+      </section>
+    );
+  const sp = await searchParams;
+  const [cari, q, areaId] = [str(sp.cari), str(sp.q), str(sp.area)];
+  const asked = itemsOf(sp).slice(0, CART_MAX_LINES);
+  const [draft, choices, store] = await Promise.all([chatOrderDraft(scope, asked), chatOrderChoices(scope, cari), storefrontScope(db(), scope.storeSlug)]);
+  const { lines } = draft;
+  const covers = await coverImages(scope, [...lines, ...choices].map((l) => l.productId));
+
+  const products = [...Map.groupBy(choices, (c) => c.productId).values()];
+  const pieces = lines.reduce((n, l) => n + l.quantity, 0);
+
+  const quantities = Object.fromEntries(lines.map((l) => [`i${l.variantId}`, String(l.quantity)]));
+  const view = (over: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({ ...quantities, cari, q, area: areaId, ...over }).filter((e): e is [string, string] => !!e[1]));
+  const href = (over: Record<string, string | undefined>) => `${PATH}?${new URLSearchParams(view(over))}`;
+
+  return (
+    <section className="grid min-w-0 max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
+      <PageHeader back={back} title="Catat pesanan chat" />
+      <ConsoleSection id="barang" title="Barang" className="flex flex-col">
+        {lines.length < asked.length && <p role="alert" className="text-sm text-destructive">Ada barang yang tidak lagi dijual, jadi dikeluarkan dari pesanan ini.</p>}
+        {lines.length > 0 && (
+          <Form action={PATH} replace scroll={false} className="grid gap-3" aria-label="Barang di pesanan ini">
+            {Object.entries(view(Object.fromEntries(Object.keys(quantities).map((k) => [k, undefined])))).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+            <ul className="-mt-3 divide-y" data-testid="chat-order-lines">
+              {lines.map((l) => (
+                <li key={l.variantId} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 text-sm">
+                  <Thumb seed={l.productId} src={coverThumb(l.productId, covers.get(l.productId))} />
+                  <label htmlFor={`qty-${l.variantId}`} className="grid min-w-0 flex-1 basis-40 gap-0.5 [overflow-wrap:anywhere]">
+                    <span className="font-medium"><span className="sr-only">Jumlah </span>{l.productTitle}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {l.variantTitle} · {rupiah(l.price)}
+                      {l.trackStock && l.stock < l.quantity && <span className="text-destructive"> · stok tinggal {angka(l.stock)}</span>}
+                    </span>
+                  </label>
+                  {/* The field follows the address: a new quantity there is a new field. */}
+                  <Input key={l.quantity} id={`qty-${l.variantId}`} name={`i${l.variantId}`} type="number" inputMode="numeric" min={0} max={99} required defaultValue={l.quantity} className="w-18 text-right tabular-nums" />
+                  <Link href={href({ [`i${l.variantId}`]: undefined })} replace scroll={false} aria-label={`Hapus ${l.productTitle} ${l.variantTitle}`} className="inline-flex min-h-9 items-center text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Hapus</Link>
+                </li>
+              ))}
+            </ul>
+            <Button type="submit" variant="outline" className="justify-self-start">Perbarui jumlah</Button>
+          </Form>
+        )}
+        <ListToolbar action={PATH} keep={view({ cari: undefined })} search={{ name: "cari", value: cari, label: "Cari produk", placeholder: "Cari nama produk atau SKU" }} />
+        {choices.length === 0 ? <Nothing>{cari ? "Tidak ada produk yang cocok." : "Belum ada produk yang dijual."}</Nothing> : (
+          <ul className="grid gap-5 [&_a]:scroll-mb-20" aria-label="Pilihan barang">
+            {products.map((variants) => {
+              const p = variants[0]!;
+              return (
+                <li key={p.productId} className="flex gap-3 text-sm" data-testid="chat-order-product">
+                  <Thumb seed={p.productId} src={coverThumb(p.productId, covers.get(p.productId))} />
+                  <div className="grid min-w-0 flex-1 gap-1">
+                    <span className="font-medium [overflow-wrap:anywhere]">{p.productTitle}</span>
+                    <ul aria-label={`Varian ${p.productTitle}`}>
+                      {variants.map((c) => {
+                        const chosen = lines.find((l) => l.variantId === c.variantId)?.quantity ?? 0;
+                        const left = c.trackStock ? c.stock : Infinity;
+                        const step = (to: number, name: string, icon: ReactNode) => <Link href={href({ [`i${c.variantId}`]: to ? String(to) : undefined })} replace scroll={false} aria-label={`${name} ${c.productTitle} ${c.variantTitle}`} className={buttonVariants({ variant: "outline", size: "icon-sm", className: "max-sm:size-11" })}>{icon}</Link>;
+                        return (
+                          <li key={c.variantId} className="flex min-h-11 items-center gap-3 sm:min-h-10">
+                            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                              {c.variantTitle} <span className="text-xs text-muted-foreground tabular-nums">{rupiah(c.price)}{c.trackStock && left > 0 && ` · stok ${angka(c.stock)}`}</span>
+                            </span>
+                            {/* The plus keeps its place in the tree, so the focus stays on it after the first piece. */}
+                            <span className="flex items-center gap-1">
+                              {chosen > 0 && step(chosen - 1, "Kurangi", <MinusIcon aria-hidden />)}
+                              {chosen > 0 && <span className="min-w-6 text-center font-medium tabular-nums">{chosen}</span>}
+                              {chosen < Math.min(left, 99) ? (chosen > 0 || lines.length < CART_MAX_LINES) && step(chosen + 1, chosen > 0 ? "Tambah lagi" : "Tambah", <PlusIcon aria-hidden />) : chosen > 0 ? <span aria-hidden className="w-7 max-sm:w-11" /> : <span className="text-muted-foreground">Habis</span>}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {lines.length > 0 && (
+          <p role="status" className="sticky bottom-4 z-10 flex justify-between gap-3 rounded-xl bg-popover px-4 py-3 text-sm shadow-xl ring-1 ring-foreground/10">
+            <span className="text-muted-foreground">{angka(pieces)} barang</span>
+            <span>Subtotal <strong className="font-semibold tabular-nums" data-testid="chat-order-subtotal">{rupiah(draft.subtotal)}</strong></span>
+          </p>
+        )}
+      </ConsoleSection>
+      {lines.length > 0 && store && <Rest scope={scope} store={store} draft={draft} q={q} areaId={areaId} keep={view({ q: undefined, area: undefined })} href={href} />}
+    </section>
+  );
+}
+
+/** Where it goes, then who ordered it and how it is sent and paid. */
+async function Rest({ scope, store, draft, q, areaId, keep, href }: { scope: SellerScope; store: StorefrontScope; draft: Awaited<ReturnType<typeof chatOrderDraft>>; q: string; areaId: string; keep: Record<string, string>; href: (over: Record<string, string | undefined>) => string }) {
+  const { lines, hasPhysical, hasDigital } = draft;
+  const ctx = { clientIp: await clientIp() };
+  let areas: Awaited<ReturnType<typeof searchDestinationAreas>> = [];
+  let areaError: string | undefined;
+  if (hasPhysical && q)
+    try {
+      areas = await searchDestinationAreas(q, undefined, store, ctx);
+    } catch (err) {
+      areaError = said(err);
+    }
+  // As on the checkout: the area must be one of the present results, so its label is the courier's and not the address's.
+  const area = areas.find((a) => a.id === areaId) ?? null;
+  let order: Omit<Parameters<typeof ChatOrderForm>[0], "idempotencyKey" | "items" | "area" | "emailRequired"> | undefined;
+  let refusal: string | undefined;
+  if (!hasPhysical || area)
+    try {
+      const options = area ? (await checkoutShippingOptions(store, area.id, { lines: lines.filter((l) => l.productKind === "physical"), subtotal: draft.subtotal }, undefined, ctx)).options : [];
+      // Not `checkoutPaymentChannels`: it asks the payment gateway, whose outage must not stop an order that never uses it.
+      const [totals, bankTransfer] = await Promise.all([checkoutTotals(store, lines, options), bankTransferReady(db(), scope.storeId)]);
+      const couriers = options
+        .map((o) => ({ courier: o.courier, label: o.label, etd: o.etd ?? null, cod: hasDigital ? null : totals.couriers[o.courier]!.cod, transfer: bankTransfer ? totals.couriers[o.courier]!.prepaid : null }))
+        .filter((c) => c.cod || c.transfer);
+      const cod = couriers.some((c) => c.cod);
+      if (area && options.length === 0) refusal = "Belum ada kurir yang melayani area ini. Coba area lain.";
+      else if (!cod && !bankTransfer) refusal = "Belum ada cara bayar untuk pesanan ini. Tambahkan rekening bank toko di Akun & rekening.";
+      else order = { couriers, shippingQuote: formatShippingQuote(options), digitalTotal: totals.digital?.total ?? null, cod, bankTransfer };
+    } catch (err) {
+      refusal = said(err);
+    }
+
+  return (
+    <>
+      {hasPhysical && (
+        <ConsoleSection id="tujuan" title="Tujuan">
+          {area ? (
+            <p className="flex items-start justify-between gap-4 text-sm" data-testid="chat-order-area">
+              <span className="min-w-0 break-words">{area.label}</span>
+              <Link href={href({ area: undefined })} replace scroll={false} aria-label="Ubah tujuan" className="inline-flex min-h-6 shrink-0 items-center font-medium text-primary underline-offset-4 hover:underline">Ubah</Link>
+            </p>
+          ) : (
+            <>
+              <ListToolbar action={PATH} keep={keep} search={{ name: "q", value: q, label: "Cari kelurahan atau kecamatan", placeholder: "Cari kelurahan atau kecamatan" }} />
+              {areaError ? <p role="alert" className="text-sm text-destructive">{areaError}</p> : q && areas.length === 0 ? <Nothing>Area tidak ditemukan. Coba nama kecamatan atau kota.</Nothing> : areas.length > 0 && (
+                <ul aria-label="Hasil pencarian area" className="-my-3 divide-y text-sm">
+                  {areas.map((a) => (
+                    <li key={a.id}><Link href={href({ area: a.id })} replace scroll={false} aria-label={`Pilih ${a.label}`} className="flex min-h-11 items-center py-2 break-words underline-offset-4 hover:underline">{a.label}</Link></li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </ConsoleSection>
+      )}
+      {refusal && <p role="alert" className="text-sm text-destructive">{refusal}</p>}
+      {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map(({ variantId, quantity }) => ({ variantId, quantity }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} />}
+    </>
+  );
+}

@@ -1,2 +1,5 @@
-// Route-level skeleton. Only segments without a `notFound()`/redirect below them get one (see components/route-loading.tsx).
-export { RouteLoading as default } from "@/components/route-loading";
+import { RouteLoading } from "@/components/route-loading";
+
+export default function Loading() {
+  return <RouteLoading shape="form" />;
+}

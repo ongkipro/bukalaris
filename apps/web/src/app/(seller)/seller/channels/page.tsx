@@ -1,14 +1,17 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { ConsoleSection } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { tanggal } from "@/lib/format";
 import { channelStateLabel, channelStateTone } from "@/lib/status";
 import { can, listChannels } from "@bukalaris/db";
+import { PlusIcon } from "lucide-react";
 import { revokeChannelAction } from "./actions";
 import { CreateChannelForm } from "./create-channel-form";
 
@@ -20,61 +23,76 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/seller/
   const scope = await sellerScope();
   if (!can(scope, "integrations.manage")) {
     return (
-      <section className="grid gap-6">
+      <section className="grid max-w-4xl gap-6">
         <PageHeader title="Channel" />
-        <p role="alert" className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Hanya pemilik toko yang dapat mengelola channel dan token API.</p>
+        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm">
+          Hanya pemilik toko yang bisa mengelola channel.
+        </p>
       </section>
     );
   }
   const channels = await listChannels(scope);
   return (
-    <section className="grid max-w-3xl gap-6">
+    <section className="grid max-w-4xl gap-6">
       <PageHeader
         title="Channel"
-        description="Storefront eksternal memanggil Storefront API dengan token channel dari backend-nya (jangan di browser). Token hanya memberi akses katalog terbit, keranjang dan handoff ke checkout Bukalaris untuk toko ini."
+        description="Jual produk toko ini di website lain milikmu."
+        action={
+          <SidePanel name="baru" title="Channel baru" description="Token hanya tampil sekali." trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Tambah channel</>}>
+            <CreateChannelForm />
+          </SidePanel>
+        }
       />
       <Notice error={error} saved={saved} />
-      <CreateChannelForm />
-      {channels.length === 0 ? (
-        <EmptyState title="Belum ada channel">Buat satu di atas untuk storefront eksternal pertama Anda; token muncul sekali setelah dibuat.</EmptyState>
-      ) : (
-        <Table>
-          <caption className="sr-only">Daftar channel</caption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Nama</TableHead>
-              <TableHead>Origin + path kembali</TableHead>
-              <TableHead>Token</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead numeric><span className="sr-only">Aksi</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {channels.map((c) => (
-              <TableRow key={c.id} data-testid={`channel-${c.id}`}>
-                <TableCell className="font-medium">{c.name}</TableCell>
-                <TableCell className="max-w-[12rem] break-all whitespace-normal sm:max-w-xs"><span className="font-mono text-xs">{c.origin}{c.returnPath}</span></TableCell>
-                <TableCell><span className="font-mono text-xs">blsk_{c.tokenPrefix}_…</span></TableCell>
-                <TableCell>
-                  <StatusBadge label={channelStateLabel[c.state]} tone={channelStateTone[c.state]} />
-                  {c.state !== "revoked" && c.expiresAt && <span className="mt-1 block text-xs text-muted-foreground">s/d {tanggal(c.expiresAt)}</span>}
-                  {c.revokedAt && <span className="mt-1 block text-xs text-muted-foreground">{tanggal(c.revokedAt)}</span>}
-                </TableCell>
-                <TableCell numeric>
-                  {c.state !== "revoked" && (
-                    <form action={revokeChannelAction.bind(null, c.id)}>
-        <CsrfField />
-                      <ConfirmSubmit size="sm" variant="outline" aria-label={`Cabut ${c.name}`} message={`Cabut channel "${c.name}"? Storefront yang memakai token ini langsung berhenti bekerja dan token tidak bisa dipulihkan.`}>
-                        Cabut
-                      </ConfirmSubmit>
-                    </form>
-                  )}
-                </TableCell>
+
+      <ConsoleSection id="daftar-channel" title="Daftar channel">
+        {channels.length === 0 ? (
+          <EmptyState title="Belum ada channel">Satu channel untuk satu website.</EmptyState>
+        ) : (
+          <Table className="max-md:block">
+            <caption className="sr-only">Daftar channel</caption>
+            <TableHeader className="max-md:sr-only">
+              <TableRow>
+                <TableHead>Channel</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead><span className="sr-only">Tindakan</span></TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+            </TableHeader>
+            <TableBody className="max-md:block">
+              {channels.map((c) => (
+                <TableRow key={c.id} className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-start max-md:gap-y-1.5 max-md:py-3 max-md:*:px-3 max-md:*:py-0" data-testid={`channel-${c.id}`}>
+                  <TableCell className="align-top whitespace-normal max-md:col-start-1 max-md:row-start-1">
+                    <span className="block font-medium [overflow-wrap:anywhere]">{c.name}</span>
+                    <span className="mt-0.5 block font-mono text-xs break-all">{c.origin}{c.returnPath}</span>
+                    <span className="mt-0.5 block font-mono text-xs break-all text-muted-foreground">blsk_{c.tokenPrefix}_…</span>
+                  </TableCell>
+                  <TableCell className="align-top whitespace-normal max-md:col-start-1 max-md:row-start-2">
+                    <StatusBadge label={channelStateLabel[c.state]} tone={channelStateTone[c.state]} />
+                    {c.state !== "revoked" && c.expiresAt && <span className="mt-1 block text-xs text-muted-foreground">sampai {tanggal(c.expiresAt)}</span>}
+                    {c.revokedAt && <span className="mt-1 block text-xs text-muted-foreground">{tanggal(c.revokedAt)}</span>}
+                  </TableCell>
+                  <TableCell className="text-right align-top max-md:col-start-2 max-md:row-span-2 max-md:row-start-1">
+                    {c.state !== "revoked" && (
+                      <form action={revokeChannelAction.bind(null, c.id)}>
+                        <CsrfField />
+                        <ConfirmSubmit
+                          size="sm"
+                          variant="outline"
+                          className="max-md:h-11"
+                          aria-label={`Cabut ${c.name}`}
+                          message={`Cabut channel "${c.name}"? Website yang memakainya langsung berhenti, dan token tidak bisa dipulihkan.`}
+                        >
+                          Cabut
+                        </ConfirmSubmit>
+                      </form>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </ConsoleSection>
     </section>
   );
 }

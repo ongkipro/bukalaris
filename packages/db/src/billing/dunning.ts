@@ -19,7 +19,7 @@ export type DunningContext = { storeName: string; trialEndsAt: Date; pastDueAt?:
 
 export function dunningMessage(kind: DunningKind, c: DunningContext): { subject: string; text: string } {
   const link = `${surfaceOriginsFromEnv().appOrigin}/seller/billing`;
-  const tail = `\n\nBuka halaman Langganan untuk melihat tagihan dan membayar: ${link}\nData dan toko Anda tetap aman; yang berhenti hanya pengelolaan lewat Seller Admin.`;
+  const tail = `\n\nBuka halaman Langganan untuk melihat tagihan dan membayar: ${link}\nData dan tokomu tetap aman; yang berhenti hanya pengelolaan lewat Seller Admin.`;
   switch (kind) {
     case "trial_ending":
       return { subject: `Masa percobaan ${c.storeName} berakhir ${wib(c.trialEndsAt)}`, text: `Masa percobaan toko ${c.storeName} berakhir pada ${wib(c.trialEndsAt)}. Setelah itu langganan perlu dibayar agar Seller Admin tetap bisa diubah.${tail}` };

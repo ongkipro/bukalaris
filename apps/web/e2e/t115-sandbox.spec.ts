@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { enrolTotpViaApi, login, seedFixtureStore, totp, test } from "./helpers";
+import { enrolTotpViaApi, login, seedFixtureStore, totp, test, openStep } from "./helpers";
 
 // T-115 OPT-IN SANDBOX RUN (ADR-0013 decisions 41 to 43). SPECIFIED, NOT RUN: it calls the real Mengantar SANDBOX with a seller test key on a
 // NEW, empty sandbox account. It is skipped unless ALL of these hold, and it is started only after the owner approved that run:
@@ -39,6 +39,7 @@ test("sandbox: dedicated-account check, webhook secret, simulated ON DELIVERY an
   await termsForm.getByRole("checkbox").check();
   await termsForm.getByRole("button", { name: "Setujui syarat penjual" }).click();
   await expect(page.getByRole("main").getByRole("status")).toContainText("Persetujuan syarat penjual tercatat");
+  await openStep(page, "mengantar");
   const key = page.getByRole("form", { name: "Simpan kunci Mengantar" });
   await key.getByLabel("Lingkungan").selectOption("sandbox");
   await key.getByLabel("Kunci API").fill(process.env.MENGANTAR_SANDBOX_TEST_KEY!);

@@ -1,0 +1,135 @@
+# T-160 (D-78): the whole deployment as one stack (Coolify "Docker Compose" build pack, or `docker compose -f` on a server).
+# NOT deployed anywhere yet. PostgreSQL is separate, so a redeploy never touches it: create the five roles and the database first
+# (docs/DEPLOY-COOLIFY.md "Database roles"). Values live in the deployment's secret store; `scripts/production-env.sh` makes a fresh set.
+# Order: migrate must succeed before web and worker start. Check a set of values first with the `check` service below.
+name: bukalaris-production
+
+x-hosts: &hosts
+  PLATFORM_ROOT_DOMAIN: ${PLATFORM_ROOT_DOMAIN:?}
+  STORE_ROOT_DOMAIN: ${STORE_ROOT_DOMAIN:?}
+  PLATFORM_ORIGIN: https://${PLATFORM_ROOT_DOMAIN:?}
+  OWNER_ORIGIN: https://owner.${PLATFORM_ROOT_DOMAIN:?}
+  APP_ORIGIN: https://app.${PLATFORM_ROOT_DOMAIN:?}
+  CHECKOUT_ORIGIN: https://checkout.${PLATFORM_ROOT_DOMAIN:?}
+  AFFILIATE_ORIGIN: https://affiliate.${PLATFORM_ROOT_DOMAIN:?}
+  BUYER_ORIGIN: https://buyer.${PLATFORM_ROOT_DOMAIN:?}
+
+x-shared: &shared
+  <<: *hosts
+  PLATFORM_DATABASE_URL: ${PLATFORM_DATABASE_URL:?}
+  MAIL_PROVIDER: ${MAIL_PROVIDER:-resend}
+  MAIL_FROM: ${MAIL_FROM:?}
+  ORDER_LINK_SECRET: ${ORDER_LINK_SECRET:?}
+  KEYRING_BUYER_FINGERPRINT: ${KEYRING_BUYER_FINGERPRINT:?}
+  KEYRING_SHIPPING_CREDENTIALS: ${KEYRING_SHIPPING_CREDENTIALS:?}
+  KEYRING_INTEGRATION_TOKENS: ${KEYRING_INTEGRATION_TOKENS:?}
+  # Payment gateway is off until PAYMENT_GATEWAY is named (D-79); gateway secrets are then enforced at boot.
+  PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:-}
+  AUTOLARIS_CALLBACK_SECRET: ${AUTOLARIS_CALLBACK_SECRET:-}
+  KEYRING_PAYMENT_CREDENTIALS: ${KEYRING_PAYMENT_CREDENTIALS:-}
+  # Seller provider keys stay unusable until these are set (docs/DEPLOY-COOLIFY.md "Pre-go-live gates").
+  MENGANTAR_SANDBOX_ORIGIN: ${MENGANTAR_SANDBOX_ORIGIN:-}
+  MENGANTAR_PRODUCTION_ORIGIN: ${MENGANTAR_PRODUCTION_ORIGIN:-}
+  AUTOLARIS_SANDBOX_ORIGIN: ${AUTOLARIS_SANDBOX_ORIGIN:-}
+  AUTOLARIS_PRODUCTION_ORIGIN: ${AUTOLARIS_PRODUCTION_ORIGIN:-}
+  # 1 = the worker calls the Meta/TikTok APIs for real; the web app shows the same state to sellers and in the Owner console.
+  SIGNALS_LIVE: ${SIGNALS_LIVE:-}
+  RELEASE_REVISION: ${SOURCE_COMMIT:-}
+
+x-jobs-image: &jobs-image
+  image: bukalaris-migrate:${SOURCE_COMMIT:-production}
+  build:
+    context: .
+    dockerfile: apps/web/Dockerfile
+    target: migrate
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+services:
+  migrate:
+    <<: *jobs-image
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?}
+    logging: *logging
+
+  web:
+    image: bukalaris-web:${SOURCE_COMMIT:-production}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: runner
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    expose: ["3000"]
+    environment: &web-environment
+      <<: *shared
+      DATABASE_URL: ${DATABASE_URL:?}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+      # Empty unless BETTER_AUTH_SECRET was rotated: they keep stored authenticators readable (docs/RUNBOOK.md "Rotating").
+      AUTH_SECRET_OWNER: ${AUTH_SECRET_OWNER:-}
+      AUTH_SECRET_SELLER: ${AUTH_SECRET_SELLER:-}
+      AUTH_SECRET_AFFILIATE: ${AUTH_SECRET_AFFILIATE:-}
+      AUTH_SECRET_BUYER: ${AUTH_SECRET_BUYER:-}
+      ACCOUNT_SEARCH_FINGERPRINT_KEY: ${ACCOUNT_SEARCH_FINGERPRINT_KEY:?}
+      KEYRING_CHECKOUT_RESUME: ${KEYRING_CHECKOUT_RESUME:?}
+      KEYRING_TAX_IDENTITY: ${KEYRING_TAX_IDENTITY:?}
+      IDENTITY_FINGERPRINT_KEY: ${IDENTITY_FINGERPRINT_KEY:?}
+      # Behind Cloudflare, and only with the origin firewall that accepts Cloudflare's ranges alone (D-23).
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-cf-connecting-ip}
+      # T-94: seconds; empty = no HSTS. Start short (300) once every host serves TLS; a browser keeps the last value it saw.
+      HSTS_MAX_AGE: ${HSTS_MAX_AGE:-}
+      HSTS_INCLUDE_SUBDOMAINS: ${HSTS_INCLUDE_SUBDOMAINS:-}
+      # How a seller reaches the platform (62… and one address). Empty = no contact is shown, and the start-up check says so.
+      SUPPORT_WHATSAPP: ${SUPPORT_WHATSAPP:-}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+    volumes:
+      - media:/data/media
+      - private-media:/data/private-media
+    logging: *logging
+
+  # Not part of a deployment: `docker compose -f docker-compose.production.yml --profile check run --rm check` lists every setting web or
+  # worker would refuse to start on, without showing a value or opening a database. Exit 0 = both would start.
+  check:
+    <<: *jobs-image
+    profiles: [check]
+    command: ["node", "src/check-config.ts", "web", "worker"]
+    environment:
+      <<: *web-environment
+      RESEND_API_KEY: ${RESEND_API_KEY:?}
+
+  worker:
+    <<: *jobs-image
+    command: ["node", "src/worker.ts"]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *shared
+      RESEND_API_KEY: ${RESEND_API_KEY:?}
+      KEYRING_TAX_IDENTITY: ${KEYRING_TAX_IDENTITY:?}
+      IDENTITY_FINGERPRINT_KEY: ${IDENTITY_FINGERPRINT_KEY:?}
+    logging: *logging
+
+  # One run every 10 minutes (at least every 15 is required, T-45). A failed run is logged and the next one tries again.
+  cleanup:
+    <<: *jobs-image
+    command: ["sh", "-c", "while :; do node src/cleanup.ts || true; sleep 600; done"]
+    init: true
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      PLATFORM_DATABASE_URL: ${PLATFORM_DATABASE_URL:?}
+      BUYER_DATA_RETENTION_DAYS: ${BUYER_DATA_RETENTION_DAYS:-}
+    volumes:
+      - private-media:/data/private-media
+    logging: *logging
+
+volumes:
+  media:
+  private-media:

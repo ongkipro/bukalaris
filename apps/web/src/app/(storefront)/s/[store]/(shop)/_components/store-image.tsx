@@ -1,6 +1,6 @@
 import { mediaSrcSet, mediaUrl } from "@/lib/media";
 import type { Cover } from "@bukalaris/db";
-import { ImageIcon } from "lucide-react";
+import { NoPhoto } from "@/components/dummy-image";
 
 /** `sizes`: the image's rendered width per layout, so the browser picks the smallest stored width that covers it. */
 type Props = { base: string; image: Cover | null | undefined; sizes: string; priority?: boolean; className?: string; fallbackLabel?: string };
@@ -14,7 +14,7 @@ export function StoreImage({ base, image, sizes, priority = false, className = "
   if (!image) {
     return (
       <div role="img" aria-label={fallbackLabel} className={`flex items-center justify-center bg-muted text-muted-foreground ${className}`}>
-        <ImageIcon className="size-8 opacity-50" aria-hidden />
+        <NoPhoto className="size-1/2 max-w-40 opacity-50" />
       </div>
     );
   }

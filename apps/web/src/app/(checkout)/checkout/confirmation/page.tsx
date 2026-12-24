@@ -1,17 +1,19 @@
 import { BuyerFrame } from "@/components/buyer-frame";
 import { CopyButton } from "@/components/copy-button";
-import { QrisCode } from "@/components/qris-code";
+import { OrderContact } from "@/components/order-contact";
 import { Pixels } from "@/components/pixels/pixels";
 import { SignalEvent } from "@/components/pixels/runtime";
+import { buttonVariants } from "@/components/ui/button";
 import { rupiah } from "@/lib/format";
 import { browserMatch, signalsFor } from "@/lib/signals";
-import { buyerLogo, hostStoreScope, ORDER_COOKIE, servesStore } from "@/lib/storefront";
+import { buyerStore, hostStoreScope, ORDER_COOKIE, servesStore } from "@/lib/storefront";
 import { Notice } from "@/components/notice";
 import { cartCsrfToken } from "@/lib/auth-csrf";
-import { buyerBankTransfer, channelReturnTarget, db, getBuyerOrder, purchaseEventId, signOrderLink, storefrontScope } from "@bukalaris/db";
+import { buyerBankTransfer, channelReturnTarget, db, gatewayEnabled, getBuyerOrder, purchaseEventId, signOrderLink, storefrontScope, type OrderStatus } from "@bukalaris/db";
 import { BankTransferInstruction } from "@/components/bank-transfer";
 import { recheckPaymentAction, retryPaymentAction } from "../actions";
-import { PaymentActions, paymentSavedText } from "../payment-actions";
+import { PaymentActions, PaymentCodes, paymentSavedText } from "../payment-actions";
+import { CheckIcon, ClockIcon, XIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -22,6 +24,27 @@ const wibStamp = (s: string) => {
   const m = s.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})\d{2}$/);
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]} WIB` : s;
 };
+
+/** Sections stand on the page itself, a hairline between them (D-88). */
+const CARD = "grid grid-cols-1 gap-4 py-8 first:pt-0 last:pb-0";
+/** The page can be opened again later, when the order may have ended. */
+const headline = (status: OrderStatus) => (status === "cancelled" ? "Pesanan dibatalkan" : status === "returned" ? "Pesanan dikembalikan" : "Pesanan diterima");
+
+/** What happens from here, by payment method and by how far the order is; an order already on its way or closed has none. */
+function nextSteps(o: { status: OrderStatus; paymentMethod: string; hasPhysical: boolean; hasDigital: boolean }, due: boolean): string[] {
+  const cod = o.paymentMethod === "cod";
+  const access = "Buka akses produk digital dari tautan status pesanan di email Anda.";
+  if (cod && (o.status === "awaiting_confirmation" || o.status === "on_hold"))
+    return ["Penjual mengonfirmasi pesanan lewat nomor HP Anda.", "Penjual menyiapkan pesanan dan menyerahkannya ke kurir.", "Anda membayar ke kurir saat barang tiba."];
+  const after = !o.hasPhysical ? access : o.hasDigital ? `Penjual mengirim barang fisik. ${access}` : "Penjual menyiapkan dan mengirim pesanan Anda.";
+  if (due)
+    return o.paymentMethod === "bank_transfer"
+      ? ["Transfer sesuai jumlah tepat sebelum batas waktu.", "Kirim foto bukti transfer di halaman status pesanan.", `Penjual mencocokkan transfer Anda. ${after}`]
+      : ["Selesaikan pembayaran sebelum batas waktu.", "Tunggu pembayaran diverifikasi; tidak perlu mengirim bukti.", after];
+  if (!o.hasPhysical) return o.status === "completed" ? [access] : [];
+  if (o.status !== "placed" && o.status !== "processing") return [];
+  return ["Penjual menyiapkan pesanan Anda.", "Pesanan diserahkan ke kurir.", cod ? "Anda membayar ke kurir saat barang tiba." : "Barang dikirim ke alamat Anda."];
+}
 
 /** The order this browser placed (its order cookie is the authority), on a host that serves its store; cached per request. */
 const placedOrder = cache(async (order: unknown) => {
@@ -34,7 +57,7 @@ const placedOrder = cache(async (order: unknown) => {
 
 export async function generateMetadata({ searchParams }: PageProps<"/checkout/confirmation">): Promise<Metadata> {
   const found = await placedOrder((await searchParams).order);
-  return { title: found ? `Pesanan diterima — ${found.o.storeName}` : "Checkout" };
+  return { title: found ? `${headline(found.o.status)} — ${found.o.storeName}` : "Checkout" };
 }
 
 export default async function ConfirmationPage({ searchParams }: PageProps<"/checkout/confirmation">) {
@@ -52,9 +75,29 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
   const match = signals ? browserMatch(o) : undefined;
   // T-113: a bank-transfer order shows the seller's accounts and the exact total; the proof upload lives on the signed order-status page.
   const bank = o.paymentMethod === "bank_transfer" ? await buyerBankTransfer(db(), { storeId: o.storeId, orderId: o.id }) : null;
+  const cod = o.paymentMethod === "cod";
+  const ended = o.status === "cancelled" || o.status === "returned";
+  // A prepaid order leaves `awaiting_payment` only through a verified payment or its end.
+  const paid = !cod && !ended && (o.status !== "awaiting_payment" || o.payment?.status === "paid" || !!bank?.confirmed);
+  const due = !cod && !ended && !paid;
+  const payable = !!o.payment?.instruction && !o.payment.retryable;
+  const steps = nextSteps(o, due);
+  // T-160: every order, not only a bank transfer. The order cookie already proved this browser placed it, and a buyer without e-mail has no other way back.
+  const statusLink = (
+    <a
+      href={`/o/${signOrderLink(o.id)}`}
+      className={buttonVariants({ variant: ended ? "outline" : "default", className: "h-auto min-h-11 w-full py-2.5 text-center font-medium whitespace-normal sm:w-fit sm:px-6" })}
+      data-testid="order-status-link"
+    >
+      {bank?.canUpload ? "Kirim bukti transfer di halaman status pesanan" : "Lihat status pesanan"}
+    </a>
+  );
+  const Icon = ended ? XIcon : due ? ClockIcon : CheckIcon;
+  const shop = await buyerStore(o.storeSlug);
   return (
-    <BuyerFrame storeName={o.storeName} home={back} logo={await buyerLogo(o.storeSlug)} narrow>
-    <section className="grid gap-4 rounded-xl border bg-background p-6" aria-labelledby="done" data-purchase-event={o.paymentMethod === "cod" && signals ? purchaseEventId(o.id) : undefined}>
+    <BuyerFrame storeName={o.storeName} home={back} logo={shop.logo} narrow>
+    <div className="grid grid-cols-1 divide-y" data-buyer-order data-purchase-event={cod && signals ? purchaseEventId(o.id) : undefined}>
+    <section className={`${CARD} justify-items-center text-center`} aria-labelledby="done">
       <Pixels storeId={o.storeId} match={match} />
       {signals && o.paymentMethod === "cod" && (
         <SignalEvent
@@ -69,71 +112,91 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
           serverLeg={false}
         />
       )}
-      <p className="text-sm font-medium text-muted-foreground">Terima kasih</p>
-      <h1 id="done" className="-mt-2 text-2xl font-semibold tracking-tight">Pesanan diterima</h1>
-      <p>
-        Nomor pesanan <strong data-testid="order-id" className="select-all font-mono">#{o.id}</strong> di {o.storeName}. Simpan nomor ini untuk menanyakan status pesanan.
-      </p>
-      <p role="status" className="rounded-lg bg-muted/60 p-3" data-testid="payment-status">
-        {o.paymentMethod === "cod"
-          ? "Bayar di tempat (COD) saat barang tiba. Penjual akan menghubungi nomor HP Anda untuk konfirmasi sebelum pesanan dikirim."
+      <span aria-hidden className={`grid size-14 place-items-center rounded-full ${ended ? "bg-muted text-foreground" : due ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}`}>
+        <Icon className="size-7" />
+      </span>
+      <h1 id="done" className="text-2xl font-semibold tracking-tight">{headline(o.status)}</h1>
+      <div className="grid gap-1">
+        <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+          <span>Nomor pesanan <strong data-testid="order-id" className="select-all font-mono">#{o.id}</strong></span>
+          <CopyButton value={String(o.id)} label="nomor pesanan" />
+        </p>
+        <p className="text-sm text-muted-foreground">Simpan nomor ini untuk menanyakan status pesanan ke {o.storeName}.</p>
+      </div>
+      <p role="status" className="w-full rounded-lg bg-muted/60 p-3.5 text-sm leading-relaxed" data-testid="payment-status">
+        {ended
+          ? `${o.paymentExpired ? "Pesanan ini dibatalkan otomatis karena pembayaran belum diterima sampai batas waktu." : o.status === "cancelled" ? "Pesanan ini dibatalkan." : "Paket pesanan ini dikembalikan ke penjual."} ${cod ? "Hubungi penjual bila ada pertanyaan." : o.refundRecorded ? "Penjual sudah mencatat refund; rinciannya ada di halaman status pesanan." : o.paidAfterClose ? "Pembayaran Anda tercatat setelah pesanan ditutup; hubungi penjual untuk refund." : "Hubungi penjual bila Anda sudah membayar."}`
+          : cod
+            ? o.status === "completed" ? "Pesanan COD ini sudah selesai. Terima kasih." : `Bayar di tempat (COD) saat barang tiba.${o.status === "awaiting_confirmation" || o.status === "on_hold" ? " Penjual akan menghubungi nomor HP Anda untuk konfirmasi sebelum pesanan dikirim." : ""}`
+          : paid
+            ? bank ? "Pembayaran dikonfirmasi penjual. Terima kasih." : "Pembayaran terverifikasi. Terima kasih."
           : bank
-            ? bank.confirmed ? "Pembayaran dikonfirmasi penjual. Terima kasih." : o.status === "cancelled" ? "Pesanan dibatalkan." : "Menunggu transfer bank. Ikuti instruksi di bawah, lalu kirim foto bukti transfer di halaman status pesanan."
+            ? "Menunggu transfer bank. Ikuti instruksi di bawah, lalu kirim foto bukti transfer di halaman status pesanan."
           : !o.payment
             ? "Menunggu pembayaran. Instruksi pembayaran sedang disiapkan — muat ulang halaman ini nanti."
-            : o.payment.status === "paid" || ["placed", "processing", "shipped", "completed"].includes(o.status)
-              ? "Pembayaran terverifikasi. Terima kasih."
               : o.payment.requestState === "failed"
-                ? o.payment.sellerAccount
+                ? o.payment.sellerAccount && gatewayEnabled()
                   ? "Instruksi pembayaran tidak dapat dibuat. Pesanan Anda tetap tersimpan: buat tagihan baru di bawah."
                   : "Instruksi pembayaran tidak dapat dibuat. Hubungi penjual atau buat pesanan baru."
                 : o.payment.retryable
-                  ? "Batas waktu pembayaran sudah lewat. Bila Anda sudah membayar, cek status; bila belum, buat tagihan baru."
+                  ? gatewayEnabled()
+                    ? "Batas waktu pembayaran sudah lewat. Bila Anda sudah membayar, cek status; bila belum, buat tagihan baru."
+                    : "Batas waktu pembayaran sudah lewat. Hubungi penjual bila Anda sudah membayar."
                 : o.payment.requestState === "unknown"
                   ? "Instruksi pembayaran sedang kami periksa ke penyedia pembayaran. Jangan membayar sebelum instruksi tampil; muat ulang halaman ini nanti."
                   : o.payment.requestState === "in_progress"
                     ? "Menunggu pembayaran. Instruksi pembayaran sedang disiapkan — muat ulang halaman ini nanti."
                     : "Menunggu pembayaran. Selesaikan pembayaran sebelum batas waktu di bawah."}
       </p>
+      {cod && !ended && o.status !== "completed" && (
+        <div className="grid w-full gap-1 rounded-lg bg-muted/60 p-4 text-center">
+          <p className="text-xs font-medium text-muted-foreground">Siapkan uang tunai pas</p>
+          <p className="text-2xl font-bold tracking-tight tabular-nums">{rupiah(o.bill?.billIdr ?? o.total)}</p>
+          <p className="text-xs text-muted-foreground">
+            Dibayar ke kurir {o.courier} saat paket tiba.{o.bill && o.bill.codFeeIdr > 0 ? " Sudah termasuk ongkir dan biaya COD." : ""}
+          </p>
+        </div>
+      )}
       <Notice error={typeof error === "string" ? error : undefined} saved={savedKey} savedText={savedKey ? paymentSavedText[savedKey] : undefined} />
       {o.payment?.environment === "sandbox" && <p className="text-xs text-muted-foreground" data-testid="test-order">Pesanan uji: toko ini memakai akun pembayaran uji coba (sandbox), tidak ada uang sungguhan yang ditagih.</p>}
-      {bank && (
-        <>
-          <BankTransferInstruction bank={bank} storeName={o.storeName} />
-          <a href={`/o/${signOrderLink(o.id)}`} className="inline-flex min-h-6 w-fit items-center py-1 text-sm underline underline-offset-4" data-testid="order-status-link">
-            {bank.canUpload ? "Kirim bukti transfer di halaman status pesanan" : "Lihat status pesanan"}
-          </a>
-        </>
-      )}
-      <PaymentActions payment={o.payment} orderStatus={o.status} recheck={recheckPaymentAction.bind(null, o.id)} retry={retryPaymentAction.bind(null, o.id)} csrf={csrf} />
-      {o.payment?.instruction && o.payment.status !== "paid" && !o.payment.retryable && (o.status === "awaiting_payment" || !o.payment.sellerAccount) && (
-        <section aria-labelledby="instruksi" className="grid gap-2 rounded-lg border p-3 text-sm" data-testid="payment-instruction">
-          <h2 id="instruksi" className="font-medium">Instruksi pembayaran · {o.payment.channelCode}</h2>
-          {o.payment.instruction.virtualAccount && (
-            <p className="flex flex-wrap items-center gap-2">
-              <span>Nomor virtual account: <strong className="select-all font-mono" data-testid="payment-va">{o.payment.instruction.virtualAccount}</strong></span>
-              <CopyButton value={o.payment.instruction.virtualAccount} label="nomor virtual account" />
-            </p>
-          )}
-          {o.payment.instruction.paymentCode && (
-            <p className="flex flex-wrap items-center gap-2">
-              <span>Kode pembayaran: <strong className="select-all font-mono" data-testid="payment-code">{o.payment.instruction.paymentCode}</strong></span>
-              <CopyButton value={o.payment.instruction.paymentCode} label="kode pembayaran" />
-            </p>
-          )}
-          {o.payment.instruction.url && (
-            <p><a href={o.payment.instruction.url} rel="noopener noreferrer" className="inline-flex min-h-6 items-center py-1 underline underline-offset-4" data-testid="payment-url">Buka halaman pembayaran</a></p>
-          )}
-          {o.payment.instruction.qr && (
-            <QrisCode payload={o.payment.instruction.qr} totalIdr={o.payment.totalIdr} testId="payment-qr" />
-          )}
-          <p className="text-muted-foreground">Bayar sebelum <span data-testid="payment-expiry">{wibStamp(o.payment.instruction.expiresAt)}</span>. Tagihan tertera di atas termasuk biaya layanan.</p>
-        </section>
-      )}
+      {!(due && bank) && statusLink}
+    </section>
+    {due && bank && (
+      <div className={CARD}>
+        <BankTransferInstruction bank={bank} storeName={o.storeName} />
+        {statusLink}
+      </div>
+    )}
+    {due && o.payment && (payable || o.payment.retryable || o.payment.requestState === "accepted") && (
+      <section aria-labelledby="instruksi" className={CARD}>
+        <h2 id="instruksi" className="font-semibold">Pembayaran · {o.payment.channelCode}</h2>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>Total tagihan <strong className="text-lg tabular-nums">{rupiah(o.payment.totalIdr)}</strong>{o.payment.adminFeeIdr > 0 && <span className="text-sm text-muted-foreground"> termasuk biaya layanan</span>}</span>
+          <CopyButton value={String(o.payment.totalIdr)} label="total tagihan" />
+        </p>
+        {payable && <PaymentCodes payment={o.payment} qrTestId="payment-qr" expiry={wibStamp(o.payment.instruction!.expiresAt)} />}
+        <PaymentActions payment={o.payment} orderStatus={o.status} recheck={recheckPaymentAction.bind(null, o.id)} retry={retryPaymentAction.bind(null, o.id)} csrf={csrf} />
+      </section>
+    )}
+    {steps.length > 0 && (
+      <section aria-labelledby="langkah" className={CARD}>
+        <h2 id="langkah" className="text-base font-semibold">Langkah berikutnya</h2>
+        <ol className="grid gap-3 text-sm">
+          {steps.map((text, i) => (
+            <li key={text} className="flex gap-3">
+              <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold tabular-nums">{i + 1}</span>
+              <span className="min-w-0 pt-0.5 leading-snug">{text}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+    )}
+    <section aria-labelledby="rincian" className={CARD}>
+      <h2 id="rincian" className="text-base font-semibold">Rincian pesanan</h2>
       <ul className="divide-y text-sm">
         {o.lines.map((l) => (
-          <li key={l.variantId} className="flex justify-between gap-4 py-2">
-            <span className="min-w-0">{l.productTitle} · {l.variantTitle} × {l.quantity}</span>
+          <li key={l.variantId} className="flex justify-between gap-4 py-2.5 first:pt-0">
+            <span className="min-w-0 break-words">{l.productTitle} · {l.variantTitle} × {l.quantity}</span>
             <span className="shrink-0 text-right tabular-nums">{rupiah(l.lineTotal)}</span>
           </li>
         ))}
@@ -147,32 +210,36 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
           Produk digital — tanpa pengiriman fisik.
         </p>
       )}
-      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t pt-2 text-sm tabular-nums">
-        <dt>Subtotal</dt><dd className="text-right">{rupiah(o.subtotal)}</dd>
-        {o.goodsDiscount > 0 && <><dt>Diskon barang</dt><dd className="text-right" data-testid="order-goods-discount">−{rupiah(o.goodsDiscount)}</dd></>}
-        {o.hasPhysical && o.shippingDiscount > 0 && <><dt>Diskon ongkir</dt><dd className="text-right" data-testid="order-shipping-discount">−{rupiah(o.shippingDiscount)}</dd></>}
+      <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 border-t pt-3 text-sm tabular-nums">
+        <dt className="pr-4 text-muted-foreground">Subtotal</dt><dd className="text-right">{rupiah(o.subtotal)}</dd>
+        {o.goodsDiscount > 0 && <><dt className="pr-4 text-muted-foreground">Diskon barang</dt><dd className="text-right" data-testid="order-goods-discount">−{rupiah(o.goodsDiscount)}</dd></>}
+        {o.hasPhysical && o.shippingDiscount > 0 && <><dt className="pr-4 text-muted-foreground">Diskon ongkir</dt><dd className="text-right" data-testid="order-shipping-discount">−{rupiah(o.shippingDiscount)}</dd></>}
         {o.hasPhysical && (
-          <><dt>Ongkir{o.shippingDiscount > 0 && <span className="font-normal text-muted-foreground"> (setelah diskon)</span>}</dt><dd className="text-right" data-testid="order-shipping">{rupiah(o.shippingFee)}</dd></>
+          <><dt className="pr-4 text-muted-foreground">Ongkir{o.shippingDiscount > 0 && <span className="font-normal"> (setelah diskon)</span>}</dt><dd className="text-right" data-testid="order-shipping">{rupiah(o.shippingFee)}</dd></>
         )}
-        <dt className="font-semibold">Total</dt><dd className="text-right font-semibold" data-testid="order-total">{rupiah(o.total)}</dd>
+        <dt className="border-t pt-2 pr-4 font-semibold">Total</dt><dd className="border-t pt-2 text-right font-semibold" data-testid="order-total">{rupiah(o.total)}</dd>
         {o.paymentMethod === "cod" && o.bill && o.bill.codFeeIdr > 0 && (
           <>
-            <dt>Biaya COD</dt><dd className="text-right" data-testid="cod-fee">{rupiah(o.bill.codFeeIdr)}</dd>
-            <dt className="font-semibold">Dibayar ke kurir</dt><dd className="text-right font-semibold" data-testid="cod-bill">{rupiah(o.bill.billIdr)}</dd>
+            <dt className="pr-4 text-muted-foreground">Biaya COD</dt><dd className="text-right" data-testid="cod-fee">{rupiah(o.bill.codFeeIdr)}</dd>
+            <dt className="border-t pt-2 pr-4 text-base font-bold">Dibayar ke kurir</dt><dd className="border-t pt-2 text-right text-base font-bold" data-testid="cod-bill">{rupiah(o.bill.billIdr)}</dd>
           </>
         )}
         {o.payment && (
           <>
-            <dt>Biaya layanan pembayaran</dt><dd className="text-right" data-testid="payment-fee">{rupiah(o.payment.adminFeeIdr)}</dd>
-            <dt className="font-semibold">Total tagihan</dt><dd className="text-right font-semibold" data-testid="payment-total">{rupiah(o.payment.totalIdr)}</dd>
+            <dt className="pr-4 text-muted-foreground">Biaya layanan pembayaran</dt><dd className="text-right" data-testid="payment-fee">{rupiah(o.payment.adminFeeIdr)}</dd>
+            <dt className="border-t pt-2 pr-4 text-base font-bold">Total tagihan</dt><dd className="border-t pt-2 text-right text-base font-bold" data-testid="payment-total">{rupiah(o.payment.totalIdr)}</dd>
           </>
         )}
       </dl>
       <p className="text-xs text-muted-foreground" data-testid="payee-notice">
         Pembayaran pesanan ini diterima langsung oleh {o.storeName}; Bukalaris hanya menyimpan catatan transaksi.
       </p>
-      <a href={back} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline underline-offset-4" data-testid="return-link">Kembali ke toko</a>
     </section>
+    <div className="flex flex-wrap gap-3 pt-8">
+      <a href={back} className={buttonVariants({ variant: "outline", className: "h-11 w-full sm:w-fit" })} data-testid="return-link">Kembali ke toko</a>
+      {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={cod && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? (o.bill?.billIdr ?? o.total) : undefined} className="w-full sm:w-fit" />}
+    </div>
+    </div>
     </BuyerFrame>
   );
 }

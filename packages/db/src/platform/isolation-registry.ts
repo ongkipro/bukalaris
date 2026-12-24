@@ -56,9 +56,9 @@ const columnGrants = (byPrivileges: Record<Privileges, string[]>): Record<string
 export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // ── tenant: store policy ──────────────────────────────────────────────────────────────────
   // T-81: settings only; identity and lifecycle belong to the platform writer, not a tenant UPDATE.
-  store: { ...tenant("SELECT", "SELECT,INSERT,UPDATE", "id"), appColumns: Object.fromEntries(["accent", "description", "logo_height", "logo_version", "logo_width", "name", "theme", "whatsapp"].map((column) => [column, "UPDATE"])) },
+  store: { ...tenant("SELECT", "SELECT,INSERT,UPDATE", "id"), appColumns: Object.fromEntries(["accent", "description", "instagram", "logo_height", "logo_version", "logo_width", "name", "public_address", "public_city", "public_email", "reviews_auto_show", "template", "theme", "tiktok", "whatsapp"].map((column) => [column, "UPDATE"])) },
   membership: tenant("SELECT,INSERT,UPDATE,DELETE", "SELECT,INSERT"),
-  store_invitation: tenant("SELECT,INSERT,UPDATE", ""),
+  store_invitation: tenant("SELECT,INSERT,UPDATE", "SELECT,INSERT,UPDATE"), // platform: the Owner console invites a store's first owner (T-160)
   product: tenant("SELECT,INSERT,UPDATE", "SELECT"),
   variant: tenant("SELECT,INSERT,UPDATE", "SELECT"),
   collection: tenant("SELECT,INSERT,UPDATE", "SELECT"), // platform: the Owner console store detail counts them
@@ -105,6 +105,18 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   store_shipping_sync: { class: "tenant", key: "store_id", app: "", appColumns: columnGrants({ "SELECT,INSERT": ["hook_id", "store_id"], SELECT: ["account_read_at", "balance_idr", "invoices", "last_scan_at", "scan_error"], "SELECT,UPDATE": ["dedicated_confirmed_at", "dedicated_confirmed_by", "dedicated_environment", "dedicated_fingerprint", "last_webhook_at", "revision", "updated_at", "webhook_environment", "webhook_fingerprint", "webhook_sealed_at"], UPDATE: ["sealed_webhook_secret", "step_up_ref", "webhook_key_id"] }), platform: "SELECT,INSERT,UPDATE" },
   landing_page: tenant("SELECT,INSERT,UPDATE", ""),
   landing_page_revision: tenant("SELECT,INSERT", ""), // immutable snapshots
+  // T-170 (SC-09): the store's own header and footer menu. A save replaces the items, a reset deletes the menu; only the storefront and Seller Admin read it.
+  store_menu: tenant("SELECT,INSERT,UPDATE,DELETE", ""),
+  store_menu_item: tenant("SELECT,INSERT,DELETE", ""),
+  store_traffic_daily: tenant("SELECT,INSERT,UPDATE", ""), // T-180: daily counters without a visitor
+  product_traffic_daily: tenant("SELECT,INSERT,UPDATE", ""),
+  // T-170: one review per order line, never deleted or moved to another line. app UPDATE: the buyer's edit, the seller's decision and answer, the
+  // redaction; platform UPDATE: retention and the restore replay clear the personal columns and can reach neither the rating nor the state.
+  product_review: {
+    ...tenant("SELECT,INSERT", "SELECT"),
+    appColumns: columnGrants({ UPDATE: ["body", "buyer_name", "rating", "replied_at", "reply", "status", "updated_at"] }),
+    platformColumns: columnGrants({ UPDATE: ["body", "buyer_name", "replied_at", "reply", "updated_at"] }),
+  },
   // T-49 AutoLaris payment contract (migration 0012). The app role creates the attempt at checkout and the callback evidence; the worker owns every later write.
   payment_attempt: tenant("SELECT,INSERT", "SELECT,INSERT,UPDATE"), // identity and amounts immutable, `paid` monotonic (payment_attempt_guard)
   payment_attempt_event: tenant("SELECT,INSERT", "SELECT,INSERT"), // append-only
@@ -164,9 +176,9 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   affiliate_offer: tenant("SELECT,INSERT,UPDATE", "SELECT"),
   affiliate_block: tenant("SELECT,INSERT,DELETE", "SELECT"),
   // T-108 (ADR-0015 decisions 1 and 4): store membership and the seller's commission obligation are store records. The app role inserts neither (affiliate_apply()
-  // and affiliate_record_attribution() write them); the seller reviews through four column grants; the affiliate reads its own rows through two definer functions.
+  // and affiliate_record_attribution() write them); the seller reviews through five column grants; the affiliate reads its own rows through two definer functions.
   // Platform: the Owner console reads both; the release job (JOB-38) moves obligations to `payable`.
-  affiliate_membership: { class: "tenant", key: "store_id", app: "SELECT", appColumns: columnGrants({ UPDATE: ["reviewed_at", "reviewed_by", "status", "status_reason"] }), platform: "SELECT" },
+  affiliate_membership: { class: "tenant", key: "store_id", app: "SELECT", appColumns: columnGrants({ UPDATE: ["reason_shared", "reviewed_at", "reviewed_by", "status", "status_reason"] }), platform: "SELECT" },
   affiliate_commission: tenant("SELECT", "SELECT,UPDATE"),
   // T-109 (ADR-0015 decisions 4 to 8, D-39): payments, their items and corrections are written by the seller in its store context (guards hold immutability,
   // single coverage and the sum for every role); the affiliate's answer only through affiliate_respond_payment(); a freeze only by the Owner console; the
@@ -198,7 +210,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // click or attribution tables: checkout and the click entry point write them through the definer functions below. The affiliate's raw click log is not
   // readable by the app role at all, and its attribution rows only without the order, click and code references (column grant).
   affiliate: { class: "affiliate", key: "id", app: "SELECT", platform: "SELECT,INSERT,UPDATE" }, // registered pending, reviewed by the Owner console (T-54); guard trigger holds the state machine
-  affiliate_link: { class: "affiliate", key: "affiliate_id", app: "SELECT,INSERT,UPDATE", platform: "SELECT" }, // own links; the only change after insert is active to revoked
+  affiliate_link: { class: "affiliate", key: "affiliate_id", app: "SELECT,INSERT,UPDATE", platform: "SELECT" }, // own links; after insert only the label and active to revoked change
   affiliate_code: { class: "affiliate", key: "affiliate_id", app: "SELECT,INSERT,UPDATE", platform: "SELECT" },
   affiliate_click: { class: "affiliate", key: "affiliate_id", app: "", platform: "SELECT" }, // written once by affiliate_capture_click(); retired only by retention_purge_affiliate_click()
   // T-109 (C-A7): the affiliate's own bank details, inserted with a fresh step-up of its own session (guard); the paying store reads them only through
@@ -434,6 +446,8 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "reset_demo_buyers(bigint[])": { owner: "bukalaris_owner", kind: "retention", execute: [] },
   // T-73: owner-side intent, scoped privacy and expiry purge; never return credential-bearing bodies to app.
   "mail_enqueue(text,text,text,text,text,timestampwithtimezone,bigint,text)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] },
+  // T-182 (C50): the buyer mails of one order of app_store_id(): subject, state and times; never the address, the body or a provider reference.
+  "order_mail_status(bigint)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
   "mail_privacy_export(bigint[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] },
   "mail_privacy_redact(bigint[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] },
   "mail_purge_expired(integer)": { owner: "bukalaris_owner", kind: "retention", execute: ["bukalaris_platform"] },
@@ -502,6 +516,9 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   // T-108: membership and obligation. affiliate_apply() and the two own-reads take the affiliate from app.affiliate_id only; guards and the order hook are never callable.
   "affiliate_apply(bigint,integer,text,text[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] }, // T-109: + the accepted notice version
   "affiliate_own_memberships()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  // T-182 (C59): clicks, orders and commission per own link in a period; (C61): one mail per membership decision or recorded payment of app_store_id(), addressed inside.
+  "affiliate_link_results(date,date)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "affiliate_notify(text,bigint,text,text,text)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
   "affiliate_own_commissions()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
   "affiliate_membership_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "affiliate_commission_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },

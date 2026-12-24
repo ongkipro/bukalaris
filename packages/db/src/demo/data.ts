@@ -1,8 +1,9 @@
 // Demo content (Indonesian, fictional). No real brands, no real people or addresses: names are
 // common Indonesian given/family names, streets are `Jl. Contoh …` (area labels are the fake
 // shipping provider's fixtures), phones are in the 0812-0000-xxxx test range, e-mails end in
-// `@demo.bukalaris.local`. Prices are integer IDR.
+// `@demo.bukalaris.local`, and bank numbers use synthetic 0000xxxxxx patterns. Prices are integer IDR.
 import { FAKE_AREAS } from "../payments/providers.ts";
+import type { Accent, Template } from "../schema.ts";
 import type { Theme } from "../storefront/content.ts";
 
 export const DEMO_EMAIL_DOMAIN = "demo.bukalaris.local";
@@ -22,19 +23,68 @@ export type DemoProduct = {
   draft?: boolean;
 };
 export type DemoCollection = { key: string; title: string; slug: string; description: string; status?: "draft" | "published" };
+export type DemoFlashItem = { productSlug: string; variantIndex: number; salePriceIdr: number; stockCap: number };
+export type DemoPromo = {
+  hubTitle: string;
+  hubSubtitle: string;
+  bannerCtaLabel: string;
+  freeShipThresholdIdr: number;
+  voucher: {
+    code: string;
+    kind: "percent" | "fixed";
+    value: number;
+    minPurchaseIdr: number;
+    maxDiscountIdr: number | null;
+    usageLimit: number;
+    buyerUsageLimit: number;
+  };
+  flash: {
+    title: string;
+    items: DemoFlashItem[];
+  };
+};
+export type DemoLanding = {
+  title: string;
+  slug: string;
+  headline: string;
+  subheadline: string;
+  ctaLabel: string;
+  benefitsTitle: string;
+  benefits: { title: string; body: string }[];
+  testimonialsTitle: string;
+  testimonials: { quote: string; name: string; note: string }[];
+  faqTitle: string;
+  faq: { q: string; a: string }[];
+  orderTitle: string;
+  orderNote: string;
+};
+export type DemoReview = {
+  rating: number;
+  body: string;
+  /** Shown on the product page unless `waiting` is set (keeps one pending review in Seller Admin). */
+  waiting?: boolean;
+  /** Optional seller answer written through `answerReview` (at least one per store). */
+  reply?: string;
+};
 export type DemoStore = {
   slug: string;
   name: string;
   description: string;
   whatsapp: string;
   theme: Theme;
-  /** Base hue for the generated product images. */
+  template: Template;
+  accent: Accent;
+  /** Base hue for fallback placeholder images (`png.ts`). */
   hue: number;
   pickup: { areaId: string; areaLabel: string; addressText: string };
+  bank: { bankCode: string; accountNumber: string; holderName: string };
   owner: { email: string; name: string };
   staff: { email: string; name: string };
   products: DemoProduct[];
   collections: DemoCollection[];
+  promo: DemoPromo;
+  landing: DemoLanding;
+  reviews: DemoReview[];
   /** Ad destinations with obviously fake ids; tokens are placeholders, delivery stays simulated. */
   signals?: { meta?: string; tiktok?: string; google?: { tagId: string; label: string } };
 };
@@ -45,149 +95,372 @@ export const DEMO_ADMIN = { email: `admin@${DEMO_EMAIL_DOMAIN}`, name: "Operator
 
 export const DEMO_STORES: DemoStore[] = [
   {
-    slug: "demo-batik-nusantara",
-    name: "Batik Nusantara",
-    description: "Batik tulis dan cap dari pengrajin lokal, plus kaos katun nyaman untuk harian. Produksi kecil, jahitan rapi, dikirim dari Bandung.",
+    slug: "demo-mode-harian",
+    name: "Mode Harian",
+    description: "Fashion kasual untuk dipakai setiap hari: kaos oversize, hoodie, dress, denim, sampai sneakers. Stok siap kirim dari Bandung dan bisa bayar di tempat.",
     whatsapp: "0812-0000-0101",
     theme: "responsive",
-    hue: 22,
+    template: "etalase",
+    accent: "rose",
+    hue: 8,
     pickup: { ...area(0), addressText: "Jl. Contoh Kenanga No. 21, Sumur Bandung, Bandung 40111" },
-    owner: { email: `owner-batik@${DEMO_EMAIL_DOMAIN}`, name: "Dewi Larasati" },
-    staff: { email: `staff-batik@${DEMO_EMAIL_DOMAIN}`, name: "Rudi Hartono" },
+    bank: { bankCode: "BCA", accountNumber: "0000100101", holderName: "Dewi Larasati" },
+    owner: { email: `owner-mode@${DEMO_EMAIL_DOMAIN}`, name: "Dewi Larasati" },
+    staff: { email: `staff-mode@${DEMO_EMAIL_DOMAIN}`, name: "Rudi Hartono" },
     signals: { meta: "100000000000001", tiktok: "DEMOPIXEL000000001", google: { tagId: "AW-000000001", label: "demo_purchase" } },
     collections: [
-      { key: "batik", title: "Koleksi Batik", slug: "koleksi-batik", description: "Kemeja, blus, rok dan kain batik dari pengrajin mitra kami." },
-      { key: "kaos", title: "Kaos & Casual", slug: "kaos-casual", description: "Kaos katun combed dan aksesori santai untuk harian." },
-      { key: "baru", title: "Produk Terbaru", slug: "terbaru", description: "Rilisan terbaru bulan ini." },
+      { key: "atasan", title: "Atasan & Outer", slug: "atasan-outer", description: "Kaos, hoodie, kemeja, cardigan, dan jaket untuk gaya santai." },
+      { key: "bawahan", title: "Bawahan & Dress", slug: "bawahan-dress", description: "Celana cargo, jeans, dan dress yang gampang dipadukan." },
+      { key: "aksesori", title: "Sepatu & Aksesori", slug: "sepatu-aksesori", description: "Sneakers, tas selempang, dan topi pelengkap outfit." },
+    ],
+    promo: {
+      hubTitle: "Promo Mode Harian",
+      hubSubtitle: "Flash sale outfit favorit, voucher belanja, dan gratis ongkir otomatis untuk pesanan mulai Rp 250.000.",
+      bannerCtaLabel: "Lihat semua outfit",
+      freeShipThresholdIdr: 250_000,
+      voucher: { code: "HARIAN10", kind: "percent", value: 1000, minPurchaseIdr: 150_000, maxDiscountIdr: 30_000, usageLimit: 100, buyerUsageLimit: 2 },
+      flash: {
+        title: "Flash Sale Outfit Favorit",
+        items: [
+          { productSlug: "kaos-oversize-heavy-cotton", variantIndex: 0, salePriceIdr: 69_000, stockCap: 10 },
+          { productSlug: "hoodie-fleece-basic", variantIndex: 1, salePriceIdr: 139_000, stockCap: 10 },
+          { productSlug: "sneakers-kasual-putih", variantIndex: 0, salePriceIdr: 159_000, stockCap: 15 },
+          { productSlug: "tas-selempang-mini", variantIndex: 0, salePriceIdr: 79_000, stockCap: 12 },
+          { productSlug: "jaket-denim-oversize", variantIndex: 0, salePriceIdr: 179_000, stockCap: 8 },
+          { productSlug: "celana-cargo-loose", variantIndex: 0, salePriceIdr: 125_000, stockCap: 10 },
+        ],
+      },
+    },
+    landing: {
+      title: "Promo Kaos Oversize",
+      slug: "promo-pekan-ini",
+      headline: "Kaos Oversize Heavy Cotton",
+      subheadline: "Tebal, adem, dan jatuhnya rapi. Satu kaos untuk kuliah, nongkrong, sampai kerja. Bisa bayar di tempat (COD).",
+      ctaLabel: "Pesan sekarang",
+      benefitsTitle: "Kenapa banyak yang balik lagi",
+      benefits: [
+        { title: "Katun tebal yang tetap adem", body: "Bahan 100% katun 240 gsm, tidak menerawang dan nyaman dipakai seharian." },
+        { title: "Potongan boxy", body: "Bahu jatuh dan badan longgar, enak dipakai sendiri atau jadi lapisan outer." },
+        { title: "Bisa COD atau transfer bank", body: "Bayar saat paket tiba untuk area terjangkau kurir, atau transfer langsung ke rekening toko." },
+        { title: "Tukar ukuran 7 hari", body: "Kekecilan atau kebesaran? Tukar ukuran selama label masih terpasang." },
+      ],
+      testimonialsTitle: "Kata pembeli sebelumnya",
+      testimonials: [
+        { quote: "Bahannya tebal tapi tidak gerah. Potongannya pas, bukan sekadar kebesaran.", name: "Budi S.", note: "Bandung" },
+        { quote: "Pesan ukuran L lewat COD, konfirmasinya cepat dan paket datang dalam dua hari.", name: "Hendra G.", note: "Jakarta Pusat" },
+      ],
+      faqTitle: "Pertanyaan yang sering ditanyakan",
+      faq: [
+        { q: "Kalau dicuci melar tidak?", a: "Kerahnya memakai rib tebal. Cuci dengan air dingin dan jemur terbalik supaya bentuknya awet." },
+        { q: "Pilih ukuran yang mana?", a: "Lebar dada M 56 cm, L 58 cm, XL 61 cm. Potongannya sudah longgar, jadi ambil ukuran biasamu." },
+        { q: "Bisa bayar COD?", a: "Bisa untuk area yang dilayani kurir COD. Pilihannya muncul setelah kamu mengisi kelurahan tujuan di checkout." },
+      ],
+      orderTitle: "Pilih ukuran dan pesan",
+      orderNote: "Stok dan ongkir dihitung otomatis di checkout.",
+    },
+    reviews: [
+      {
+        rating: 5,
+        body: "Bahannya tebal, jahitan rapi, dan potongannya enak dilihat. Sudah dicuci beberapa kali kerahnya tetap bagus.",
+        reply: "Makasih banyak, Kak! Biar awet, cuci pakai air dingin dan jemur terbalik ya.",
+      },
+      { rating: 5, body: "Pengiriman cepat dari Bandung, kemasan rapi. Warnanya sama seperti di foto." },
+      { rating: 4, body: "Ukuran L pas, bahan nyaman. Konfirmasi COD-nya juga ramah." },
+      { rating: 5, body: "Beli kedua kalinya, kualitasnya sama bagusnya. Cocok buat harian.", waiting: true },
     ],
     products: [
-      { title: "Kemeja Batik Parang Lengan Panjang", slug: "kemeja-batik-parang-lengan-panjang", tags: ["batik", "baru"], description: "Kemeja batik cap motif parang klasik, bahan katun primisima yang adem dan tidak mudah luntur. Potongan regular fit, cocok untuk kantor maupun acara formal.\n\n- Bahan: katun primisima\n- Kancing kayu kelapa\n- Cuci tangan, jemur terbalik", variants: [{ title: "M", price: 189_000, stock: 12, sku: "BTK-PRG-M" }, { title: "L", price: 189_000, stock: 15, sku: "BTK-PRG-L" }, { title: "XL", price: 199_000, stock: 8, sku: "BTK-PRG-XL" }] },
-      { title: "Kemeja Batik Mega Mendung Lengan Pendek", slug: "kemeja-batik-mega-mendung", tags: ["batik"], description: "Motif mega mendung khas Cirebon dengan gradasi biru. Lengan pendek, nyaman dipakai seharian di cuaca panas.", variants: [{ title: "M", price: 165_000, stock: 10 }, { title: "L", price: 165_000, stock: 9 }, { title: "XL", price: 175_000, stock: 4 }] },
-      { title: "Blus Batik Kawung Wanita", slug: "blus-batik-kawung", tags: ["batik", "baru"], description: "Blus batik motif kawung dengan kerah V dan lengan 3/4. Bahan katun halus, jatuh dan tidak menerawang.", variants: [{ title: "S", price: 149_000, stock: 6 }, { title: "M", price: 149_000, stock: 11 }, { title: "L", price: 149_000, stock: 7 }] },
-      { title: "Kaos Katun Combed 30s Polos", slug: "kaos-katun-combed-30s-polos", tags: ["kaos"], description: "Kaos polos katun combed 30s, jahitan rantai, tidak melar setelah dicuci. Tersedia empat warna dasar.", variants: [{ title: "Hitam", price: 69_000, stock: 40, sku: "KS-30S-BLK" }, { title: "Putih", price: 69_000, stock: 35, sku: "KS-30S-WHT" }, { title: "Navy", price: 69_000, stock: 22, sku: "KS-30S-NVY" }, { title: "Maroon", price: 69_000, stock: 18, sku: "KS-30S-MRN" }] },
-      { title: "Kaos Sablon Nusantara", slug: "kaos-sablon-nusantara", tags: ["kaos", "baru"], description: "Kaos katun combed dengan sablon plastisol motif peta Nusantara. Sablon tebal, tahan puluhan kali cuci.", variants: [{ title: "M", price: 89_000, stock: 14 }, { title: "L", price: 89_000, stock: 16 }, { title: "XL", price: 95_000, stock: 9 }] },
-      { title: "Outer Batik Lurik", slug: "outer-batik-lurik", tags: ["batik"], description: "Outer tanpa kancing dengan kombinasi lurik tenun dan batik cap. Satu ukuran, pas untuk S sampai L.", variants: [{ title: "All size", price: 175_000, stock: 7 }] },
-      { title: "Rok Lilit Batik Sogan", slug: "rok-lilit-batik-sogan", tags: ["batik"], description: "Rok lilit praktis dengan tali pinggang, warna sogan cokelat klasik. Panjang 95 cm.", variants: [{ title: "All size", price: 135_000, stock: 9 }] },
-      { title: "Kain Batik Cap 2 Meter", slug: "kain-batik-cap-2-meter", tags: ["batik"], description: "Kain batik cap ukuran 2 x 1,15 meter, siap dijahit menjadi kemeja atau rok. Pilihan warna sogan dan indigo.", variants: [{ title: "Sogan", price: 120_000, stock: 20 }, { title: "Indigo", price: 125_000, stock: 13 }] },
-      { title: "Celana Kulot Batik", slug: "celana-kulot-batik", tags: ["batik"], description: "Kulot batik dengan pinggang karet belakang dan saku samping. Bahan rayon adem.", variants: [{ title: "M", price: 139_000, stock: 8 }, { title: "L", price: 139_000, stock: 6 }] },
-      { title: "Scarf Batik Motif Truntum", slug: "scarf-batik-truntum", tags: ["batik", "kaos"], description: "Scarf 90 x 90 cm motif truntum, bahan satin halus. Bisa jadi bandana, ikat tas, atau syal.", variants: [{ title: "Satu ukuran", price: 59_000, stock: 25 }] },
-      { title: "Totebag Kanvas Motif Batik", slug: "totebag-kanvas-batik", tags: ["kaos"], description: "Totebag kanvas 12 oz dengan tempelan kain batik perca. Muat laptop 14 inci.", variants: [{ title: "Natural", price: 45_000, stock: 30 }] },
-      { title: "Daster Batik Rumahan", slug: "daster-batik-rumahan", tags: ["batik"], draft: true, description: "Daster batik lengan pendek untuk di rumah. Masih menunggu foto produk.", variants: [{ title: "All size", price: 65_000, stock: 0 }] },
+      { title: "Kaos Oversize Heavy Cotton", slug: "kaos-oversize-heavy-cotton", tags: ["atasan"], description: "Kaos boxy dengan bahu jatuh dari katun tebal 240 gsm. Tidak menerawang, tetap adem, dan gampang dipadukan.\n\n- Bahan: 100% katun\n- Potongan: oversize unisex\n- Perawatan: cuci air dingin, jemur terbalik", variants: [{ title: "M", price: 89_000, stock: 28, sku: "KOS-HVY-M" }, { title: "L", price: 89_000, stock: 30, sku: "KOS-HVY-L" }, { title: "XL", price: 95_000, stock: 18, sku: "KOS-HVY-XL" }] },
+      { title: "Hoodie Fleece Basic", slug: "hoodie-fleece-basic", tags: ["atasan"], description: "Hoodie fleece lembut di bagian dalam dengan kantong kanguru dan tali serut. Hangat untuk pagi atau ruangan ber-AC.", variants: [{ title: "M", price: 169_000, stock: 14 }, { title: "L", price: 169_000, stock: 16 }, { title: "XL", price: 179_000, stock: 9 }] },
+      { title: "Dress Midi Linen Tali Pinggang", slug: "dress-midi-linen", tags: ["bawahan"], description: "Dress midi tanpa lengan dari campuran linen yang ringan. Tali pinggangnya bisa dilepas untuk tampilan lebih santai.", variants: [{ title: "S", price: 159_000, stock: 10 }, { title: "M", price: 159_000, stock: 16 }, { title: "L", price: 159_000, stock: 12 }] },
+      { title: "Celana Cargo Loose", slug: "celana-cargo-loose", tags: ["bawahan"], description: "Celana cargo longgar dari kanvas ringan dengan enam kantong. Pinggang belakang karet, nyaman dipakai bergerak.", variants: [{ title: "Khaki", price: 149_000, stock: 24, sku: "CRG-KHK" }, { title: "Hitam", price: 149_000, stock: 20, sku: "CRG-BLK" }, { title: "Olive", price: 149_000, stock: 12, sku: "CRG-OLV" }] },
+      { title: "Sneakers Kasual Putih", slug: "sneakers-kasual-putih", tags: ["aksesori"], description: "Sneakers putih polos dengan sol karet yang ringan dan tidak licin. Pas untuk kuliah, kerja, maupun jalan-jalan.", variants: [{ title: "39", price: 189_000, stock: 18 }, { title: "41", price: 189_000, stock: 20 }, { title: "43", price: 189_000, stock: 10 }] },
+      { title: "Jaket Denim Oversize", slug: "jaket-denim-oversize", tags: ["atasan"], description: "Jaket denim biru muda berpotongan longgar dengan dua kantong dada. Tebalnya pas, tidak kaku.", variants: [{ title: "M", price: 219_000, stock: 10 }, { title: "L", price: 219_000, stock: 9 }] },
+      { title: "Kemeja Flanel Kotak", slug: "kemeja-flanel-kotak", tags: ["atasan"], description: "Kemeja flanel motif kotak merah dan navy. Lembut di kulit dan enak dipakai terbuka sebagai outer.", variants: [{ title: "M", price: 129_000, stock: 14 }, { title: "L", price: 129_000, stock: 13 }] },
+      { title: "Jeans Wide Leg High Waist", slug: "jeans-wide-leg-high-waist", tags: ["bawahan"], description: "Jeans pinggang tinggi dengan potongan lebar yang membuat kaki terlihat jenjang. Bahan denim lembut dan sedikit elastis.", variants: [{ title: "27", price: 179_000, stock: 10 }, { title: "29", price: 179_000, stock: 12 }, { title: "31", price: 179_000, stock: 8 }] },
+      { title: "Cardigan Rajut Kancing", slug: "cardigan-rajut", tags: ["atasan"], description: "Cardigan rajut lembut dengan kancing besar. Satu ukuran longgar, nyaman untuk S sampai L.", variants: [{ title: "Krem", price: 119_000, stock: 15 }, { title: "Hitam", price: 119_000, stock: 13 }] },
+      { title: "Tas Selempang Mini", slug: "tas-selempang-mini", tags: ["aksesori"], description: "Tas selempang kulit sintetis dengan tali yang bisa diatur. Muat ponsel, dompet, dan kosmetik kecil.", variants: [{ title: "Karamel", price: 99_000, stock: 25 }] },
+      { title: "Topi Baseball Polos", slug: "topi-baseball-polos", tags: ["aksesori"], description: "Topi katun polos dengan pengait belakang yang bisa diatur. Ringan dan cepat kering.", variants: [{ title: "Navy", price: 49_000, stock: 30 }] },
+      { title: "Sandal Slide Empuk", slug: "sandal-slide-empuk", tags: ["aksesori"], draft: true, description: "Sandal slide bersol tebal yang empuk. Masih menunggu foto produk.", variants: [{ title: "40", price: 79_000, stock: 0 }] },
     ],
   },
   {
     slug: "demo-dapur-bunda",
     name: "Dapur Bunda Frozen",
-    description: "Frozen food rumahan tanpa pengawet: dimsum, risol, bakso, pempek dan bumbu siap masak. Dibuat harian, dikirim dengan ice gel.",
+    description: "Makanan beku rumahan tanpa pengawet: dimsum, risol, bakso, pempek, hingga bumbu siap masak. Dibuat segar setiap hari dan dikemas rapi dengan ice gel.",
     whatsapp: "0812-0000-0202",
     theme: "mobile",
+    template: "etalase",
+    accent: "emerald",
     hue: 8,
     pickup: { ...area(1), addressText: "Jl. Contoh Cempaka No. 8, Bandung Wetan, Bandung 40114" },
+    bank: { bankCode: "BRI", accountNumber: "0000200202", holderName: "Siti Rahayu" },
     owner: { email: `owner-dapur@${DEMO_EMAIL_DOMAIN}`, name: "Siti Rahayu" },
     staff: { email: `staff-dapur@${DEMO_EMAIL_DOMAIN}`, name: "Andi Pratama" },
     collections: [
-      { key: "frozen", title: "Frozen Favorit", slug: "frozen-favorit", description: "Camilan beku paling laris, tinggal goreng atau kukus." },
-      { key: "bumbu", title: "Bumbu & Sambal", slug: "bumbu-sambal", description: "Sambal botol dan bumbu siap masak buatan dapur sendiri." },
-      { key: "hemat", title: "Paket Hemat Keluarga", slug: "paket-hemat", description: "Kemasan besar untuk stok seminggu." },
+      { key: "frozen", title: "Frozen Favorit", slug: "frozen-favorit", description: "Camilan beku paling laris, praktis tinggal goreng atau kukus." },
+      { key: "bumbu", title: "Bumbu & Sambal", slug: "bumbu-sambal", description: "Sambal botol dan bumbu siap masak racikan dapur sendiri." },
+      { key: "hemat", title: "Paket Hemat Keluarga", slug: "paket-hemat", description: "Kemasan isi lebih banyak untuk stok lauk dan camilan seminggu." },
+    ],
+    promo: {
+      hubTitle: "Promo Dapur Bunda",
+      hubSubtitle: "Stok lauk dan camilan freezer lebih hemat dengan flash sale mingguan, voucher potongan, dan gratis ongkir mulai Rp 120.000.",
+      bannerCtaLabel: "Lihat frozen favorit",
+      freeShipThresholdIdr: 120_000,
+      voucher: { code: "HEMAT10RB", kind: "fixed", value: 10_000, minPurchaseIdr: 75_000, maxDiscountIdr: null, usageLimit: 100, buyerUsageLimit: 2 },
+      flash: {
+        title: "Flash Sale Stok Freezer Hemat",
+        items: [
+          { productSlug: "dimsum-ayam-udang", variantIndex: 0, salePriceIdr: 28_000, stockCap: 15 },
+          { productSlug: "risol-mayo", variantIndex: 0, salePriceIdr: 24_000, stockCap: 15 },
+          { productSlug: "sambal-bawang-botol", variantIndex: 0, salePriceIdr: 22_000, stockCap: 12 },
+        ],
+      },
+    },
+    landing: {
+      title: "Promo Dimsum Ayam Udang",
+      slug: "promo-pekan-ini",
+      headline: "Dimsum Ayam Udang Rumahan Tanpa Pengawet",
+      subheadline: "Daging ayam dan udang segar terasa penuh di setiap gigitan. Cukup kukus 10 menit dari freezer, cocok untuk sarapan dan bekal keluarga.",
+      ctaLabel: "Pesan dimsum sekarang",
+      benefitsTitle: "Kenapa keluarga suka Dapur Bunda",
+      benefits: [
+        { title: "Tanpa pengawet & MSG tambahan", body: "Dibuat segar setiap hari dengan bumbu dapur alami, aman untuk anak-anak." },
+        { title: "Praktis 10 menit siap saji", body: "Langsung dikukus dari kondisi beku tanpa perlu dicairkan lebih dulu." },
+        { title: "Kemasan vakum dengan ice gel", body: "Tetap dingin dan higienis selama pengiriman sampai ke rumah Anda." },
+        { title: "Bisa bayar COD", body: "Tersedia bayar di tempat maupun transfer bank ke rekening toko." },
+      ],
+      testimonialsTitle: "Cerita pelanggan Dapur Bunda",
+      testimonials: [
+        { quote: "Dimsumnya padat daging, udangnya kerasa, bukan cuma tepung. Anak-anak di rumah selalu minta tambah.", name: "Rina W.", note: "Bandung" },
+        { quote: "Dikirim pakai ice gel jadi sampai masih dingin. Risol mayonya juga lumer pas digoreng.", name: "Fitri H.", note: "Bandung" },
+      ],
+      faqTitle: "Pertanyaan seputar pengiriman & penyimpanan",
+      faq: [
+        { q: "Berapa lama tahan di freezer?", a: "Tahan hingga 1 bulan di dalam freezer dengan kemasan tertutup rapat." },
+        { q: "Apakah sudah termasuk saus?", a: "Ya, setiap kemasan dimsum sudah dilengkapi saus sambal cocolan terpisah." },
+        { q: "Kapan pesanan dikirim?", a: "Pesanan yang dikonfirmasi sebelum pukul 14.00 WIB dikirim di hari yang sama (Senin–Sabtu)." },
+      ],
+      orderTitle: "Pilih paket dimsum",
+      orderNote: "Tersedia kemasan isi 10 dan isi 20 yang lebih hemat untuk stok rumah.",
+    },
+    reviews: [
+      {
+        rating: 5,
+        body: "Dimsumnya gurih dan daging ayam udangnya terasa banget, kulitnya tipis tidak keras. Dikukus 10 menit langsung empuk.",
+        reply: "Terima kasih, Bunda! Senang sekali dimsumnya cocok di lidah keluarga. Jangan lupa simpan sisanya di freezer supaya tetap segar ya.",
+      },
+      { rating: 5, body: "Risol mayonya penuh isian smoked beef dan telur, mayonesnya pas tidak bikin eneg. Paket datang masih dingin." },
+      { rating: 4, body: "Sambal bawangnya harum dan pedasnya mantap. Botol dibungkus bubble wrap tebal jadi aman tanpa bocor." },
+      { rating: 5, body: "Pempek campurnya enak, cukonya kental dan pas manis asam pedasnya. Bakal langganan untuk stok rumah.", waiting: true },
     ],
     products: [
-      { title: "Dimsum Ayam Udang Frozen", slug: "dimsum-ayam-udang", tags: ["frozen", "hemat"], description: "Dimsum isi ayam dan udang segar, kulit tipis. Kukus 10 menit dari beku.\n\n- Tanpa pengawet dan MSG tambahan\n- Tahan 1 bulan di freezer", variants: [{ title: "Isi 10", price: 35_000, stock: 30 }, { title: "Isi 20", price: 65_000, stock: 20 }] },
-      { title: "Risol Mayo Frozen", slug: "risol-mayo", tags: ["frozen", "hemat"], description: "Risol isi smoked beef, telur dan mayones. Goreng dengan api sedang sampai keemasan.", variants: [{ title: "Isi 10", price: 30_000, stock: 28 }, { title: "Isi 20", price: 55_000, stock: 15 }] },
-      { title: "Nugget Ayam Homemade 500 g", slug: "nugget-ayam-homemade", tags: ["frozen"], description: "Nugget ayam dada tanpa tepung berlebih, cocok untuk bekal anak.", variants: [{ title: "500 g", price: 42_000, stock: 25 }] },
-      { title: "Bakso Sapi Urat 500 g", slug: "bakso-sapi-urat", tags: ["frozen"], description: "Bakso sapi dengan urat, isi sekitar 25 butir. Rebus 5 menit dari beku.", variants: [{ title: "500 g", price: 58_000, stock: 18 }] },
-      { title: "Siomay Bandung Frozen", slug: "siomay-bandung", tags: ["frozen", "hemat"], description: "Siomay ikan tenggiri lengkap dengan bumbu kacang terpisah.", variants: [{ title: "Isi 10", price: 32_000, stock: 22 }, { title: "Isi 25", price: 75_000, stock: 10 }] },
-      { title: "Pempek Palembang Campur", slug: "pempek-palembang-campur", tags: ["frozen", "hemat"], description: "Campuran lenjer, kapal selam kecil dan adaan dengan cuko kental.", variants: [{ title: "Paket kecil", price: 45_000, stock: 16 }, { title: "Paket keluarga", price: 95_000, stock: 8 }] },
-      { title: "Kebab Mini Frozen", slug: "kebab-mini", tags: ["frozen"], description: "Kebab mini isi daging sapi cincang dan sayur, tortilla lembut. Panggang 3 menit per sisi.", variants: [{ title: "Isi 10", price: 38_000, stock: 20 }] },
-      { title: "Cireng Isi Ayam Suwir", slug: "cireng-isi-ayam-suwir", tags: ["frozen"], description: "Cireng renyah isi ayam suwir pedas manis.", variants: [{ title: "Isi 15", price: 25_000, stock: 35 }] },
-      { title: "Sambal Bawang Botol 200 g", slug: "sambal-bawang-botol", tags: ["bumbu"], description: "Sambal bawang goreng dalam botol kaca, dimasak dengan minyak kelapa. Tahan 3 bulan di kulkas.", variants: [{ title: "Level 1 (sedang)", price: 28_000, stock: 24 }, { title: "Level 3 (pedas)", price: 28_000, stock: 19 }] },
-      { title: "Bumbu Rendang Siap Masak 250 g", slug: "bumbu-rendang-siap-masak", tags: ["bumbu"], description: "Bumbu rendang halus untuk 1 kg daging. Tinggal tumis dan masak dengan santan.", variants: [{ title: "250 g", price: 24_000, stock: 30 }] },
-      { title: "Bumbu Soto Ayam 150 g", slug: "bumbu-soto-ayam", tags: ["bumbu"], description: "Bumbu soto kuning lengkap dengan serai dan daun jeruk kering.", variants: [{ title: "150 g", price: 18_000, stock: 26 }] },
-      { title: "Donat Kentang Frozen", slug: "donat-kentang", tags: ["frozen"], draft: true, description: "Adonan donat kentang beku, tinggal goreng. Segera hadir.", variants: [{ title: "Isi 12", price: 35_000, stock: 0 }] },
+      { title: "Dimsum Ayam Udang Frozen", slug: "dimsum-ayam-udang", tags: ["frozen", "hemat"], description: "Dimsum isi daging ayam dan udang segar dengan kulit tipis yang lembut. Cukup kukus 10 menit langsung dari freezer.\n\n- Tanpa pengawet dan tanpa MSG tambahan\n- Dilengkapi saus cocolan terpisah\n- Tahan hingga 1 bulan di freezer", variants: [{ title: "Isi 10", price: 35_000, stock: 40 }, { title: "Isi 20", price: 65_000, stock: 25 }] },
+      { title: "Risol Mayo Frozen", slug: "risol-mayo", tags: ["frozen", "hemat"], description: "Risol isi smoked beef, telur rebus, dan saus mayones creamy yang gurih. Goreng dengan api sedang hingga kuning keemasan.", variants: [{ title: "Isi 10", price: 30_000, stock: 35 }, { title: "Isi 20", price: 55_000, stock: 20 }] },
+      { title: "Nugget Ayam Homemade 500 g", slug: "nugget-ayam-homemade", tags: ["frozen"], description: "Nugget dari daging dada ayam pilihan tanpa tepung berlebih, renyah di luar dan lembut di dalam. Praktis untuk bekal sekolah anak.", variants: [{ title: "500 g", price: 42_000, stock: 25 }] },
+      { title: "Bakso Sapi Urat 500 g", slug: "bakso-sapi-urat", tags: ["frozen"], description: "Bakso daging sapi dengan potongan urat kenyal, isi sekitar 25 butir per kemasan. Rebus 5 menit dari beku.", variants: [{ title: "500 g", price: 58_000, stock: 20 }] },
+      { title: "Siomay Bandung Frozen", slug: "siomay-bandung", tags: ["frozen", "hemat"], description: "Siomay ikan tenggiri asli yang gurih, lengkap dengan bumbu kacang terpisah dalam kemasan vakum.", variants: [{ title: "Isi 10", price: 32_000, stock: 25 }, { title: "Isi 25", price: 75_000, stock: 12 }] },
+      { title: "Pempek Palembang Campur", slug: "pempek-palembang-campur", tags: ["frozen", "hemat"], description: "Paket pempek ikan tenggiri berisi lenjer, kapal selam kecil, dan adaan, lengkap dengan cuko kental khas Palembang.", variants: [{ title: "Paket kecil", price: 45_000, stock: 18 }, { title: "Paket keluarga", price: 95_000, stock: 10 }] },
+      { title: "Kebab Mini Frozen", slug: "kebab-mini", tags: ["frozen"], description: "Kebab mini berisi daging sapi cincang berbumbu dan sayuran segar dalam kulit tortilla lembut. Panggang 3 menit tiap sisi di teflon.", variants: [{ title: "Isi 10", price: 38_000, stock: 20 }] },
+      { title: "Cireng Isi Ayam Suwir", slug: "cireng-isi-ayam-suwir", tags: ["frozen"], description: "Cireng renyah di luar dan kenyal di dalam, berisi ayam suwir bumbu pedas manis.", variants: [{ title: "Isi 15", price: 25_000, stock: 35 }] },
+      { title: "Sambal Bawang Botol 200 g", slug: "sambal-bawang-botol", tags: ["bumbu"], description: "Sambal bawang goreng dalam botol kaca yang dimasak dengan minyak kelapa. Tahan hingga 3 bulan di kulkas setelah dibuka.", variants: [{ title: "Level 1 (sedang)", price: 28_000, stock: 28 }, { title: "Level 3 (pedas)", price: 28_000, stock: 22 }] },
+      { title: "Bumbu Rendang Siap Masak 250 g", slug: "bumbu-rendang-siap-masak", tags: ["bumbu"], description: "Bumbu rendang halus racikan rempah utuh untuk 1 kg daging sapi. Tinggal tumis sebentar lalu masak bersama santan.", variants: [{ title: "250 g", price: 24_000, stock: 30 }] },
+      { title: "Bumbu Soto Ayam 150 g", slug: "bumbu-soto-ayam", tags: ["bumbu"], description: "Bumbu soto kuning harum lengkap dengan serai dan daun jeruk kering. Cukup untuk 1 panci keluarga.", variants: [{ title: "150 g", price: 18_000, stock: 26 }] },
+      { title: "Donat Kentang Frozen", slug: "donat-kentang", tags: ["frozen"], draft: true, description: "Adonan donat kentang beku yang empuk, tinggal goreng dan taburi gula halus. Segera hadir.", variants: [{ title: "Isi 12", price: 35_000, stock: 0 }] },
     ],
   },
   {
     slug: "demo-glow-skin",
     name: "Glow Skin Lokal",
-    description: "Perawatan kulit buatan lokal dengan formula ringan untuk iklim tropis. Semua produk kosmetik, bukan obat; cocokkan dengan kebutuhan kulit Anda.",
+    description: "Perawatan kulit buatan lokal berformula ringan yang nyaman untuk iklim tropis. Semua produk adalah kosmetik perawatan harian, bukan obat; sesuaikan dengan kebutuhan kulit Anda.",
     whatsapp: "0812-0000-0303",
     theme: "responsive",
+    template: "butik",
+    accent: "rose",
     hue: 325,
     pickup: { ...area(2), addressText: "Jl. Contoh Anggrek No. 45, Menteng, Jakarta Pusat 10330" },
+    bank: { bankCode: "MANDIRI", accountNumber: "0000300303", holderName: "Maya Putri" },
     owner: { email: `owner-glow@${DEMO_EMAIL_DOMAIN}`, name: "Maya Putri" },
     staff: { email: `staff-glow@${DEMO_EMAIL_DOMAIN}`, name: "Fajar Nugroho" },
     collections: [
-      { key: "wajah", title: "Perawatan Wajah", slug: "perawatan-wajah", description: "Rangkaian pembersih, toner, serum dan pelembap." },
-      { key: "tubuh", title: "Perawatan Tubuh", slug: "perawatan-tubuh", description: "Lotion, scrub dan perawatan harian untuk tubuh." },
-      { key: "paket", title: "Paket Hemat", slug: "paket-hemat", description: "Bundel lebih hemat dibanding beli satuan." },
+      { key: "wajah", title: "Perawatan Wajah", slug: "perawatan-wajah", description: "Rangkaian pembersih, toner, serum, pelembap, dan tabir surya harian." },
+      { key: "tubuh", title: "Perawatan Tubuh", slug: "perawatan-tubuh", description: "Lotion dan lulur badan untuk kulit terasa lembut setiap hari." },
+      { key: "paket", title: "Paket Hemat", slug: "paket-hemat", description: "Paket bundling lebih hemat dibanding membeli satuan." },
+    ],
+    promo: {
+      hubTitle: "Promo Glow Skin Lokal",
+      hubSubtitle: "Hemat untuk rangkaian perawatan kulit harian, lengkap dengan voucher diskon 15% dan gratis ongkir mulai Rp 200.000.",
+      bannerCtaLabel: "Lihat perawatan wajah",
+      freeShipThresholdIdr: 200_000,
+      voucher: { code: "GLOW15", kind: "percent", value: 1500, minPurchaseIdr: 120_000, maxDiscountIdr: 25_000, usageLimit: 80, buyerUsageLimit: 2 },
+      flash: {
+        title: "Flash Sale Perawatan Harian",
+        items: [
+          { productSlug: "facial-wash-gentle-foam", variantIndex: 0, salePriceIdr: 47_000, stockCap: 15 },
+          { productSlug: "serum-niacinamide-5", variantIndex: 0, salePriceIdr: 72_000, stockCap: 12 },
+          { productSlug: "sunscreen-daily-spf30", variantIndex: 0, salePriceIdr: 69_000, stockCap: 15 },
+        ],
+      },
+    },
+    landing: {
+      title: "Promo Facial Wash Gentle Foam",
+      slug: "promo-pekan-ini",
+      headline: "Pembersih Wajah Busa Lembut pH Seimbang",
+      subheadline: "Membersihkan minyak dan debu harian tanpa membuat kulit terasa ketarik. Ringan, bebas pewangi menyengat, dan nyaman dipakai pagi maupun malam.",
+      ctaLabel: "Coba sekarang",
+      benefitsTitle: "Dirancang untuk kulit di iklim tropis",
+      benefits: [
+        { title: "Busa halus tanpa rasa ketarik", body: "Formula pH seimbang menjaga kulit tetap terasa lembap setelah dibilas." },
+        { title: "Botol pump praktis 100 ml", body: "Sekali tekan menghasilkan busa lembut siap pakai, hemat hingga 2 bulan pemakaian." },
+        { title: "Dikemas aman dari Jakarta", body: "Setiap botol disegel rapi dan dibungkus pelindung agar aman sampai tujuan." },
+        { title: "Tersedia COD & transfer bank", body: "Pilih metode pembayaran yang paling nyaman saat checkout." },
+      ],
+      testimonialsTitle: "Pengalaman pengguna Glow Skin Lokal",
+      testimonials: [
+        { quote: "Setelah cuci muka kulit tidak kering sama sekali. Busanya lembut dan gampang dibilas.", name: "Lina M.", note: "Jakarta Pusat" },
+        { quote: "Dipakai bareng toner mawarnya bikin kulit terasa segar sebelum pakai sunscreen.", name: "Sari D.", note: "Surabaya" },
+      ],
+      faqTitle: "Pertanyaan umum",
+      faq: [
+        { q: "Cocok untuk jenis kulit apa?", a: "Formulanya lembut dengan pH seimbang sehingga cocok untuk kulit normal, kombinasi, berminyak, maupun cenderung kering." },
+        { q: "Apakah ada aroma menyengat?", a: "Tidak, produk ini dibuat tanpa pewangi kuat sehingga nyaman untuk pemakaian harian." },
+        { q: "Apakah bisa dipakai pagi dan malam?", a: "Bisa. Gunakan 1–2 pump pada wajah basah, pijat perlahan, lalu bilas hingga bersih." },
+      ],
+      orderTitle: "Pesan Facial Wash Gentle Foam",
+      orderNote: "Stok tersedia dan dikirim setiap hari kerja dari Jakarta Pusat.",
+    },
+    reviews: [
+      {
+        rating: 5,
+        body: "Sabun wajahnya lembut banget, habis dibilas kulit tetap kenyal dan tidak terasa kering. Botol pump-nya juga kokoh tidak bocor.",
+        reply: "Terima kasih ulasannya, Kak! Senang formulanya cocok di kulit Kakak. Jangan lupa lanjutkan dengan pelembap dan sunscreen di pagi hari ya.",
+      },
+      { rating: 5, body: "Toner mawarnya ringan dan cepat meresap, wanginya lembut alami. Pengemasan rapi pakai bubble wrap tebal." },
+      { rating: 4, body: "Serumnya tidak lengket saat ditimpa sunscreen. Baru pakai seminggu dan kulit terasa lebih halus." },
+      { rating: 5, body: "Sunscreen-nya beneran ringan tanpa white cast, enak dipakai di bawah bedak.", waiting: true },
     ],
     products: [
-      { title: "Facial Wash Gentle Foam 100 ml", slug: "facial-wash-gentle-foam", tags: ["wajah"], description: "Sabun wajah berbusa lembut dengan pH seimbang, membersihkan tanpa rasa ketarik. Untuk semua jenis kulit.", variants: [{ title: "100 ml", price: 59_000, stock: 40 }] },
-      { title: "Toner Hydrating Rose", slug: "toner-hydrating-rose", tags: ["wajah"], description: "Toner dengan air mawar dan gliserin untuk kulit terasa segar dan lembap setelah cuci muka.", variants: [{ title: "100 ml", price: 69_000, stock: 30 }, { title: "250 ml", price: 139_000, stock: 12 }] },
-      { title: "Serum Niacinamide 5%", slug: "serum-niacinamide-5", tags: ["wajah"], description: "Serum ringan dengan niacinamide 5% dan zinc untuk tampilan kulit lebih merata. Gunakan pagi dan malam sebelum pelembap.", variants: [{ title: "20 ml", price: 89_000, stock: 25 }, { title: "30 ml", price: 119_000, stock: 14 }] },
-      { title: "Moisturizer Gel Aloe 50 g", slug: "moisturizer-gel-aloe", tags: ["wajah"], description: "Pelembap bertekstur gel dengan ekstrak lidah buaya, cepat meresap dan tidak lengket.", variants: [{ title: "50 g", price: 79_000, stock: 28 }] },
-      { title: "Sunscreen Daily SPF 30 PA++ 40 ml", slug: "sunscreen-daily-spf30", tags: ["wajah"], description: "Tabir surya harian bertekstur ringan tanpa white cast. Pakai ulang setiap 2-3 jam saat beraktivitas di luar.", variants: [{ title: "40 ml", price: 85_000, stock: 33 }] },
-      { title: "Lip Balm Tinted", slug: "lip-balm-tinted", tags: ["wajah"], description: "Lip balm dengan shea butter dan sedikit warna natural.", variants: [{ title: "Cherry", price: 35_000, stock: 20 }, { title: "Peach", price: 35_000, stock: 17 }, { title: "Nude", price: 35_000, stock: 22 }] },
-      { title: "Sheet Mask Set", slug: "sheet-mask-set", tags: ["wajah", "paket"], description: "Masker lembar dengan esens hyaluronic untuk kulit terasa lebih kenyal. Pakai 15 menit, 2-3 kali seminggu.", variants: [{ title: "Isi 5", price: 55_000, stock: 24 }, { title: "Isi 10", price: 99_000, stock: 11 }] },
-      { title: "Body Lotion Vanilla 250 ml", slug: "body-lotion-vanilla", tags: ["tubuh"], description: "Lotion tubuh beraroma vanila lembut, melembapkan hingga 24 jam.", variants: [{ title: "250 ml", price: 65_000, stock: 26 }] },
-      { title: "Face Mist Green Tea 60 ml", slug: "face-mist-green-tea", tags: ["wajah"], description: "Semprotan penyegar wajah dengan ekstrak teh hijau; aman di atas makeup.", variants: [{ title: "60 ml", price: 49_000, stock: 30 }] },
-      { title: "Scrub Kopi Body 200 g", slug: "scrub-kopi-body", tags: ["tubuh"], description: "Lulur kopi dengan minyak kelapa untuk mengangkat sel kulit mati. Gunakan 1-2 kali seminggu.", variants: [{ title: "200 g", price: 52_000, stock: 21 }] },
-      { title: "Paket Rangkaian Dasar", slug: "paket-rangkaian-dasar", tags: ["paket", "wajah"], description: "Facial wash, toner 100 ml dan moisturizer gel dalam satu paket. Hemat Rp 18.000 dibanding satuan.", variants: [{ title: "3 produk", price: 189_000, stock: 10 }] },
-      { title: "Paket Perawatan Tubuh", slug: "paket-perawatan-tubuh", tags: ["paket", "tubuh"], description: "Body lotion vanilla dan scrub kopi. Hemat Rp 12.000.", variants: [{ title: "2 produk", price: 105_000, stock: 9 }] },
-      { title: "Hair Oil Kemiri 50 ml", slug: "hair-oil-kemiri", tags: ["tubuh"], draft: true, description: "Minyak rambut kemiri. Menunggu label final.", variants: [{ title: "50 ml", price: 45_000, stock: 0 }] },
+      { title: "Facial Wash Gentle Foam 100 ml", slug: "facial-wash-gentle-foam", tags: ["wajah"], description: "Sabun wajah berbusa lembut dengan pH seimbang yang membersihkan kotoran tanpa rasa ketarik. Nyaman digunakan setiap hari untuk semua jenis kulit.", variants: [{ title: "100 ml", price: 59_000, stock: 45 }] },
+      { title: "Toner Hydrating Rose", slug: "toner-hydrating-rose", tags: ["wajah"], description: "Toner ringan dengan air mawar dan gliserin agar kulit terasa segar dan lembap setelah mencuci wajah.", variants: [{ title: "100 ml", price: 69_000, stock: 34 }, { title: "250 ml", price: 139_000, stock: 16 }] },
+      { title: "Serum Niacinamide 5%", slug: "serum-niacinamide-5", tags: ["wajah"], description: "Serum bertekstur cair ringan dengan niacinamide 5% dan zinc untuk membantu tampilan kulit tampak lebih cerah dan merata. Gunakan pagi dan malam sebelum pelembap.", variants: [{ title: "20 ml", price: 89_000, stock: 30 }, { title: "30 ml", price: 119_000, stock: 18 }] },
+      { title: "Moisturizer Gel Aloe 50 g", slug: "moisturizer-gel-aloe", tags: ["wajah"], description: "Pelembap bertekstur gel bening dengan ekstrak lidah buaya, cepat meresap dan tidak meninggalkan rasa lengket.", variants: [{ title: "50 g", price: 79_000, stock: 28 }] },
+      { title: "Sunscreen Daily SPF 30 PA++ 40 ml", slug: "sunscreen-daily-spf30", tags: ["wajah"], description: "Tabir surya harian bertekstur ringan tanpa white cast. Oleskan ulang setiap 2–3 jam saat beraktivitas di luar ruangan.", variants: [{ title: "40 ml", price: 85_000, stock: 35 }] },
+      { title: "Lip Balm Tinted", slug: "lip-balm-tinted", tags: ["wajah"], description: "Lip balm lembut dengan shea butter dan sentuhan warna tipis yang tampak natural di bibir.", variants: [{ title: "Cherry", price: 35_000, stock: 20 }, { title: "Peach", price: 35_000, stock: 17 }, { title: "Nude", price: 35_000, stock: 22 }] },
+      { title: "Sheet Mask Set", slug: "sheet-mask-set", tags: ["wajah", "paket"], description: "Masker lembar dengan esens hyaluronic agar kulit terasa lembap dan segar. Gunakan 15 menit, 2–3 kali seminggu.", variants: [{ title: "Isi 5", price: 55_000, stock: 24 }, { title: "Isi 10", price: 99_000, stock: 11 }] },
+      { title: "Body Lotion Vanilla 250 ml", slug: "body-lotion-vanilla", tags: ["tubuh"], description: "Lotion tubuh beraroma vanila lembut yang cepat meresap dan membantu menjaga kelembapan kulit seharian.", variants: [{ title: "250 ml", price: 65_000, stock: 26 }] },
+      { title: "Face Mist Green Tea 60 ml", slug: "face-mist-green-tea", tags: ["wajah"], description: "Semprotan penyegar wajah dengan ekstrak teh hijau dan butiran mist halus; nyaman dipakai di atas riasan.", variants: [{ title: "60 ml", price: 49_000, stock: 30 }] },
+      { title: "Scrub Kopi Body 200 g", slug: "scrub-kopi-body", tags: ["tubuh"], description: "Lulur kopi dengan minyak kelapa untuk membantu mengangkat sel kulit mati dan menghaluskan kulit tubuh. Gunakan 1–2 kali seminggu.", variants: [{ title: "200 g", price: 52_000, stock: 21 }] },
+      { title: "Paket Rangkaian Dasar", slug: "paket-rangkaian-dasar", tags: ["paket", "wajah"], description: "Berisi Facial Wash Gentle Foam, Toner Hydrating Rose 100 ml, dan Moisturizer Gel Aloe. Lebih hemat Rp 18.000 dibanding beli satuan.", variants: [{ title: "3 produk", price: 189_000, stock: 12 }] },
+      { title: "Paket Perawatan Tubuh", slug: "paket-perawatan-tubuh", tags: ["paket", "tubuh"], description: "Kombinasi Body Lotion Vanilla 250 ml dan Scrub Kopi Body 200 g. Lebih hemat Rp 12.000.", variants: [{ title: "2 produk", price: 105_000, stock: 10 }] },
+      { title: "Hair Oil Kemiri 50 ml", slug: "hair-oil-kemiri", tags: ["tubuh"], draft: true, description: "Minyak rambut kemiri untuk perawatan harian. Masih menunggu label final.", variants: [{ title: "50 ml", price: 45_000, stock: 0 }] },
     ],
   },
   {
     slug: "demo-gadget-hub",
     name: "Gadget Hub Aksesoris",
-    description: "Aksesori gadget pilihan: kabel, charger, power bank, audio dan perlengkapan meja kerja. Garansi tukar 7 hari untuk barang cacat.",
+    description: "Aksesori gawai pilihan untuk harian dan meja kerja: kabel, charger, power bank, audio, hingga dudukan laptop. Garansi tukar 7 hari untuk barang cacat fungsi.",
     whatsapp: "0812-0000-0404",
-    theme: "mobile",
+    theme: "responsive",
+    template: "etalase",
+    accent: "indigo",
     hue: 215,
     pickup: { ...area(3), addressText: "Jl. Contoh Flamboyan No. 112, Gubeng, Surabaya 60281" },
+    bank: { bankCode: "BNI", accountNumber: "0000400404", holderName: "Bayu Saputra" },
     owner: { email: `owner-gadget@${DEMO_EMAIL_DOMAIN}`, name: "Bayu Saputra" },
     staff: { email: `staff-gadget@${DEMO_EMAIL_DOMAIN}`, name: "Nina Kurnia" },
     signals: { meta: "100000000000004" },
     collections: [
-      { key: "daya", title: "Pengisian Daya", slug: "pengisian-daya", description: "Kabel, adaptor dan power bank." },
-      { key: "audio", title: "Audio", slug: "audio", description: "Earphone dan speaker nirkabel." },
-      { key: "meja", title: "Aksesori Meja Kerja", slug: "aksesori-meja-kerja", description: "Perlengkapan WFH dan konten kreator." },
+      { key: "daya", title: "Pengisian Daya", slug: "pengisian-daya", description: "Kabel data, adaptor cepat, dan power bank ringkas." },
+      { key: "audio", title: "Audio", slug: "audio", description: "Earphone dan perangkat suara nirkabel." },
+      { key: "meja", title: "Aksesori Meja Kerja", slug: "aksesori-meja-kerja", description: "Perlengkapan kerja dari rumah dan pembuatan konten." },
+    ],
+    promo: {
+      hubTitle: "Promo Gadget Hub",
+      hubSubtitle: "Harga khusus kabel USB-C, adaptor 20 W, dan audio nirkabel, plus voucher potongan Rp 15.000 dan gratis ongkir mulai Rp 200.000.",
+      bannerCtaLabel: "Lihat pengisian daya",
+      freeShipThresholdIdr: 200_000,
+      voucher: { code: "GADGET15RB", kind: "fixed", value: 15_000, minPurchaseIdr: 100_000, maxDiscountIdr: null, usageLimit: 100, buyerUsageLimit: 2 },
+      flash: {
+        title: "Flash Sale Aksesori Harian",
+        items: [
+          { productSlug: "kabel-usb-c-fast-charging", variantIndex: 0, salePriceIdr: 27_000, stockCap: 20 },
+          { productSlug: "charger-adaptor-20w", variantIndex: 0, salePriceIdr: 74_000, stockCap: 12 },
+          { productSlug: "earphone-tws-bluetooth-53", variantIndex: 0, salePriceIdr: 169_000, stockCap: 10 },
+        ],
+      },
+    },
+    landing: {
+      title: "Promo Kabel USB-C 60 W",
+      slug: "promo-pekan-ini",
+      headline: "Kabel USB-C Anyam Nilon 60 W Tahan Tekuk",
+      subheadline: "Pengisian cepat untuk ponsel, tablet, dan laptop ringan. Jaket anyaman nilon tidak mudah kusut, konektor aluminium kokoh, dan bergaransi tukar 7 hari.",
+      ctaLabel: "Pesan kabel sekarang",
+      benefitsTitle: "Keunggulan Kabel USB-C Gadget Hub",
+      benefits: [
+        { title: "Dukung fast charging hingga 60 W", body: "Stabil untuk adaptor Power Delivery 20 W hingga 60 W sekaligus transfer data 480 Mbps." },
+        { title: "Jaket nilon anyam awet", body: "Lentur, tidak mudah terbelit di dalam tas, dan tahan tarikan harian." },
+        { title: "Pilihan panjang 1 m & 2 m", body: "Cocok untuk meja kerja ringkas maupun stopkontak yang agak jauh." },
+        { title: "Garansi tukar 7 hari", body: "Setiap unit dicek sebelum kirim; jika bermasalah saat diterima langsung kami ganti." },
+      ],
+      testimonialsTitle: "Ulasan pembeli Gadget Hub",
+      testimonials: [
+        { quote: "Kabelnya tebal tapi tetap lentur, fast charging jalan normal di ponsel maupun tablet.", name: "Yusuf H.", note: "Surabaya" },
+        { quote: "Sudah dipakai sebulan bolak-balik masuk tas kerja masih rapi, konektornya pas tidak goyang.", name: "Dimas S.", note: "Surabaya" },
+      ],
+      faqTitle: "Pertanyaan yang sering ditanyakan",
+      faq: [
+        { q: "Apakah mendukung pengisian cepat?", a: "Ya, kabel ini mendukung arus hingga 60 W (Power Delivery) bila dipasangkan dengan adaptor yang sesuai." },
+        { q: "Apakah bisa dipakai untuk transfer data ke laptop?", a: "Bisa, mendukung kecepatan transfer data USB 2.0 hingga 480 Mbps." },
+        { q: "Bagaimana klaim garansi tukar 7 hari?", a: "Cukup kirim video singkat saat paket dibuka dan kendala produk lewat WhatsApp toko." },
+      ],
+      orderTitle: "Pilih panjang kabel",
+      orderNote: "Tersedia ukuran 1 m dan 2 m. Bisa bayar COD atau transfer bank.",
+    },
+    reviews: [
+      {
+        rating: 5,
+        body: "Kabel nilonnya tebal tapi tidak kaku, ujung konektornya pas saat dicolok dan pengisian cepat langsung aktif.",
+        reply: "Terima kasih, Kak! Senang kabelnya bekerja optimal. Kalau ada kendala dalam 7 hari pertama, langsung kabari kami lewat WhatsApp ya.",
+      },
+      { rating: 5, body: "Adaptor 20 W ringkas dan tidak cepat panas saat dipakai mengisi daya. Pengiriman dari Surabaya cepat." },
+      { rating: 4, body: "Power bank tipis dan ringan masuk saku tas, indikator baterainya jelas terlihat." },
+      { rating: 5, body: "Stand laptop aluminiumnya kokoh, tidak goyang saat dipakai mengetik. Lipatannya juga rapi.", waiting: true },
     ],
     products: [
-      { title: "Kabel Data USB-C Fast Charging", slug: "kabel-usb-c-fast-charging", tags: ["daya"], description: "Kabel USB-C ke USB-C 60 W dengan jaket nilon anyam. Mendukung transfer data 480 Mbps.", variants: [{ title: "1 m", price: 35_000, stock: 60, sku: "CB-C-1M" }, { title: "2 m", price: 49_000, stock: 40, sku: "CB-C-2M" }] },
-      { title: "Charger Adaptor 20 W USB-C", slug: "charger-adaptor-20w", tags: ["daya"], description: "Adaptor dinding 20 W Power Delivery, ukuran ringkas, proteksi arus berlebih.", variants: [{ title: "Putih", price: 89_000, stock: 25 }, { title: "Hitam", price: 89_000, stock: 22 }] },
-      { title: "Power Bank 10.000 mAh Slim", slug: "power-bank-10000-slim", tags: ["daya"], description: "Power bank tipis 10.000 mAh dengan dua port keluaran dan indikator LED. Berat 190 g.", variants: [{ title: "Hitam", price: 169_000, stock: 15 }, { title: "Biru", price: 169_000, stock: 9 }, { title: "Putih", price: 169_000, stock: 12 }] },
-      { title: "Earphone TWS Bluetooth 5.3", slug: "earphone-tws-bluetooth-53", tags: ["audio"], description: "Earphone nirkabel dengan casing pengisi daya, total pemakaian hingga 24 jam, kontrol sentuh.", variants: [{ title: "Hitam", price: 199_000, stock: 18 }, { title: "Putih", price: 199_000, stock: 14 }] },
-      { title: "Casing Silikon Bening", slug: "casing-silikon-bening", tags: ["meja"], description: "Casing TPU bening anti kuning dengan bumper sudut. Pilih sesuai ukuran layar ponsel.", variants: [{ title: "6,1 inci", price: 29_000, stock: 50 }, { title: "6,7 inci", price: 29_000, stock: 45 }] },
-      { title: "Tempered Glass Full Cover", slug: "tempered-glass-full-cover", tags: ["meja"], description: "Pelindung layar kaca 9H dengan tepi hitam, lapisan anti sidik jari. Termasuk alat pemasangan.", variants: [{ title: "6,1 inci", price: 25_000, stock: 70 }, { title: "6,7 inci", price: 25_000, stock: 55 }] },
-      { title: "Holder HP Mobil Magnetik", slug: "holder-hp-mobil-magnetik", tags: ["meja"], description: "Dudukan ponsel magnet kuat untuk kisi AC mobil, bisa diputar 360 derajat.", variants: [{ title: "Hitam", price: 55_000, stock: 30 }] },
-      { title: "Tripod Mini Fleksibel", slug: "tripod-mini-fleksibel", tags: ["meja"], description: "Tripod kaki fleksibel dengan penjepit ponsel dan remote Bluetooth.", variants: [{ title: "Hitam", price: 45_000, stock: 24 }] },
-      { title: "Mouse Wireless Silent Click", slug: "mouse-wireless-silent-click", tags: ["meja"], description: "Mouse nirkabel 2,4 GHz dengan klik senyap dan DPI 800/1200/1600.", variants: [{ title: "Hitam", price: 79_000, stock: 20 }, { title: "Abu-abu", price: 79_000, stock: 16 }] },
-      { title: "Keyboard Bluetooth Mini", slug: "keyboard-bluetooth-mini", tags: ["meja"], description: "Keyboard Bluetooth 65% dengan baterai isi ulang, bisa terhubung ke 3 perangkat.", variants: [{ title: "Putih", price: 189_000, stock: 11 }] },
-      { title: "Stand Laptop Aluminium Lipat", slug: "stand-laptop-aluminium-lipat", tags: ["meja"], description: "Penyangga laptop aluminium dengan 6 tingkat ketinggian, muat laptop 11-17 inci.", variants: [{ title: "Silver", price: 149_000, stock: 13 }] },
-      { title: "Ring Light 10 Inci", slug: "ring-light-10-inci", tags: ["meja"], description: "Lampu ring 10 inci dengan 3 mode warna, 10 tingkat kecerahan dan tripod meja.", variants: [{ title: "Hitam", price: 125_000, stock: 10 }] },
-      { title: "Strap Smartwatch Silikon 22 mm", slug: "strap-smartwatch-silikon-22", tags: ["meja"], description: "Tali jam pintar silikon 22 mm dengan quick release pin.", variants: [{ title: "Hitam", price: 39_000, stock: 30 }, { title: "Navy", price: 39_000, stock: 25 }, { title: "Merah", price: 39_000, stock: 18 }] },
-      { title: "Speaker Bluetooth Mini", slug: "speaker-bluetooth-mini", tags: ["audio"], draft: true, description: "Speaker portabel 5 W, tahan cipratan air. Menunggu stok masuk.", variants: [{ title: "Hitam", price: 149_000, stock: 0 }] },
+      { title: "Kabel Data USB-C Fast Charging", slug: "kabel-usb-c-fast-charging", tags: ["daya"], description: "Kabel USB-C ke USB-C berdaya hingga 60 W dengan balutan nilon anyam yang tidak mudah kusut. Mendukung transfer data hingga 480 Mbps.", variants: [{ title: "1 m", price: 35_000, stock: 65, sku: "CB-C-1M" }, { title: "2 m", price: 49_000, stock: 45, sku: "CB-C-2M" }] },
+      { title: "Charger Adaptor 20 W USB-C", slug: "charger-adaptor-20w", tags: ["daya"], description: "Adaptor dinding 20 W Power Delivery berdimensi ringkas dengan proteksi arus berlebih dan colokan standar Indonesia.", variants: [{ title: "Putih", price: 89_000, stock: 30 }, { title: "Hitam", price: 89_000, stock: 25 }] },
+      { title: "Power Bank 10.000 mAh Slim", slug: "power-bank-10000-slim", tags: ["daya"], description: "Power bank tipis berkapasitas 10.000 mAh dengan port USB-C dan USB-A serta lampu indikator LED. Berat hanya 190 g, praktis dibawa bepergian.", variants: [{ title: "Hitam", price: 169_000, stock: 20 }, { title: "Biru", price: 169_000, stock: 12 }, { title: "Putih", price: 169_000, stock: 14 }] },
+      { title: "Earphone TWS Bluetooth 5.3", slug: "earphone-tws-bluetooth-53", tags: ["audio"], description: "Earphone nirkabel dengan kotak pengisi daya ringkas, total pemakaian hingga 24 jam, dan kontrol sentuh responsif.", variants: [{ title: "Hitam", price: 199_000, stock: 22 }, { title: "Putih", price: 199_000, stock: 16 }] },
+      { title: "Casing Silikon Bening", slug: "casing-silikon-bening", tags: ["meja"], description: "Casing TPU bening dengan bumper pelindung di keempat sudut. Pilih sesuai ukuran layar ponsel Anda.", variants: [{ title: "6,1 inci", price: 29_000, stock: 50 }, { title: "6,7 inci", price: 29_000, stock: 45 }] },
+      { title: "Tempered Glass Full Cover", slug: "tempered-glass-full-cover", tags: ["meja"], description: "Pelindung layar kaca 9H bertepi hitam tipis dengan lapisan anti sidik jari. Sudah termasuk kain pembersih.", variants: [{ title: "6,1 inci", price: 25_000, stock: 70 }, { title: "6,7 inci", price: 25_000, stock: 55 }] },
+      { title: "Holder HP Mobil Magnetik", slug: "holder-hp-mobil-magnetik", tags: ["meja"], description: "Dudukan ponsel magnet kuat untuk kisi AC mobil dengan sambungan putar 360 derajat agar sudut layar mudah diatur.", variants: [{ title: "Hitam", price: 55_000, stock: 30 }] },
+      { title: "Tripod Mini Fleksibel", slug: "tripod-mini-fleksibel", tags: ["meja"], description: "Tripod berkaki lentur yang mudah ditekuk di berbagai permukaan, lengkap dengan penjepit ponsel dan tombol rana Bluetooth.", variants: [{ title: "Hitam", price: 45_000, stock: 24 }] },
+      { title: "Mouse Wireless Silent Click", slug: "mouse-wireless-silent-click", tags: ["meja"], description: "Mouse nirkabel 2,4 GHz dengan tombol klik senyap dan pilihan kecepatan kursor DPI 800/1200/1600.", variants: [{ title: "Hitam", price: 79_000, stock: 22 }, { title: "Abu-abu", price: 79_000, stock: 16 }] },
+      { title: "Keyboard Bluetooth Mini", slug: "keyboard-bluetooth-mini", tags: ["meja"], description: "Keyboard Bluetooth ringkas ukuran 65% dengan baterai isi ulang yang dapat terhubung bergantian hingga ke 3 perangkat.", variants: [{ title: "Putih", price: 189_000, stock: 12 }] },
+      { title: "Stand Laptop Aluminium Lipat", slug: "stand-laptop-aluminium-lipat", tags: ["meja"], description: "Penyangga laptop berbahan aluminium kokoh dengan 6 tingkat kemiringan, pas untuk laptop 11–17 inci.", variants: [{ title: "Silver", price: 149_000, stock: 15 }] },
+      { title: "Ring Light 10 Inci", slug: "ring-light-10-inci", tags: ["meja"], description: "Lampu ring LED 10 inci dengan 3 mode warna cahaya, 10 tingkat kecerahan, tripod meja, dan penjepit ponsel.", variants: [{ title: "Hitam", price: 125_000, stock: 12 }] },
+      { title: "Strap Smartwatch Silikon 22 mm", slug: "strap-smartwatch-silikon-22", tags: ["meja"], description: "Tali jam pintar silikon lembut lebar 22 mm dengan pin lepas-pasang cepat (quick release).", variants: [{ title: "Hitam", price: 39_000, stock: 30 }, { title: "Navy", price: 39_000, stock: 25 }, { title: "Merah", price: 39_000, stock: 18 }] },
+      { title: "Speaker Bluetooth Mini", slug: "speaker-bluetooth-mini", tags: ["audio"], draft: true, description: "Speaker portabel 5 W yang tahan cipratan air. Menunggu stok masuk.", variants: [{ title: "Hitam", price: 149_000, stock: 0 }] },
     ],
   },
 ];
 
-/** CMS pages every demo store publishes (markdown-lite). */
+/** CMS pages every demo store publishes (markdown-lite). The page draws its title and the footer the store's description, so no body repeats them. */
 export function demoPages(store: DemoStore): { title: string; slug: string; body: string }[] {
   return [
     {
       title: "Tentang Kami",
       slug: "tentang-kami",
-      body: `# Tentang ${store.name}\n\n${store.description}\n\nKami usaha kecil yang mengerjakan semuanya sendiri: memilih bahan, mengemas, dan membalas pesan Anda. Setiap pesanan dikemas dari ${store.pickup.areaLabel.split(",").slice(-2).join(",").trim()}.\n\n## Hubungi kami\n\n- WhatsApp: ${store.whatsapp} (jam 09.00-20.00 WIB)\n- Email: halo@${store.slug}.demo.bukalaris.local`,
+      body: `Kami usaha lokal yang mengurus sendiri seluruh prosesnya: memilih bahan, mengecek kualitas, mengemas pesanan, hingga membalas pertanyaan Anda. Setiap paket dikirim dari ${store.pickup.areaLabel.split(",").slice(-2).join(",").trim()}.\n\n## Hubungi kami\n\n- WhatsApp: ${store.whatsapp} (jam 09.00–20.00 WIB)\n- Email: halo@${store.slug}.demo.bukalaris.local`,
     },
     {
       title: "Cara Belanja",
       slug: "cara-belanja",
-      body: `# Cara belanja di ${store.name}\n\n1. Pilih produk dan varian, lalu klik **Tambah ke keranjang**.\n2. Buka keranjang dan klik **Checkout**.\n3. Isi nama, nomor HP, dan alamat lengkap, lalu cari kelurahan tujuan.\n4. Pilih kurir dan metode bayar: **COD** (bayar saat barang tiba) atau **transfer**.\n5. Untuk COD, kami menghubungi Anda lewat telepon/WhatsApp sebelum pesanan dikirim.\n6. Nomor resi dikirim lewat email (jika diisi) dan bisa dilihat di tautan status pesanan.\n\n## Estimasi kirim\n\nPesanan yang dikonfirmasi sebelum pukul 14.00 WIB dikirim di hari yang sama (Senin-Sabtu).`,
+      body: `1. Pilih produk dan varian yang diinginkan, lalu klik **Tambah ke keranjang**.\n2. Buka keranjang dan lanjutkan ke **Checkout**.\n3. Isi nama, nomor HP aktif, dan alamat lengkap, lalu pilih kelurahan tujuan.\n4. Pilih kurir dan metode bayar: **COD** (bayar saat barang tiba) atau **transfer bank**.\n5. Untuk pesanan COD, tim kami akan mengonfirmasi lewat telepon atau WhatsApp sebelum paket dikirim.\n6. Nomor resi dikirim ke email (jika diisi) dan selalu dapat dipantau melalui tautan status pesanan.\n\n## Jadwal pengiriman\n\nPesanan yang terkonfirmasi sebelum pukul 14.00 WIB dikirim di hari yang sama (Senin–Sabtu).`,
     },
     {
       title: "Kebijakan Pengembalian",
       slug: "kebijakan-pengembalian",
-      body: `# Kebijakan pengembalian\n\nKami menerima pengembalian dalam **7 hari** sejak paket diterima untuk kondisi berikut:\n\n- Barang rusak atau cacat saat diterima\n- Barang yang dikirim tidak sesuai pesanan\n\n## Cara mengajukan\n\n1. Rekam video saat membuka paket (unboxing) sebagai bukti.\n2. Hubungi kami lewat WhatsApp ${store.whatsapp} dengan nomor pesanan Anda.\n3. Kami kirim instruksi pengembalian; ongkir pengembalian kami tanggung bila kesalahan dari kami.\n\nBarang yang sudah dipakai atau segelnya dibuka tidak dapat dikembalikan, kecuali cacat produksi.`,
+      body: `Kami menerima pengajuan pengembalian dalam **7 hari** sejak paket diterima untuk kondisi berikut:\n\n- Barang rusak atau cacat produksi saat diterima\n- Barang atau varian yang dikirim tidak sesuai pesanan\n\n## Cara mengajukan\n\n1. Rekam video saat membuka paket (unboxing) tanpa jeda sebagai bukti.\n2. Hubungi kami lewat WhatsApp ${store.whatsapp} dengan menyertakan nomor pesanan Anda.\n3. Kami kirimkan panduan pengembalian; ongkir kirim balik kami tanggung apabila kesalahan berasal dari kami.\n\nBarang yang sudah dipakai atau segelnya dibuka tidak dapat dikembalikan, kecuali terdapat cacat produksi.`,
     },
   ];
 }

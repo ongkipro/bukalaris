@@ -410,7 +410,7 @@ deferred. Scoped storefront API/token integration is initial headless scope.
 | Q-7 | Catalog granularity and seller Pixel/catalog account ownership (2026-10-06: variant-level item ids with product group ids adopted with Q-15; Pixel/catalog accounts are seller-owned per store) | Integration owner | Before feed export or advertising events |
 | Q-8 | Domain provider, apex support, quotas and operating cost | Platform owner | Before domain provisioning |
 | Q-9 | LP form types and protected/customizable fields | Product owner | Before LP/form implementation |
-| Q-10 | Stock reservation expiry and backorder policy. Late payment on a cancelled or returned order, cancellation restock and the buyer refund obligation are decided and implemented locally (BILL-5, ADR-0006 decision 8, T-49, T-37; re-checked 2026-11-01); COD confirmation is PR-19 | Finance owner | Before checkout release |
+| Q-10 | **Closed 2026-12-23 by D-84:** an unpaid gateway order expires on proof and gives its stock back once, there is no backorder, and a late payment never revives an order. Late payment on platform-held money, cancellation restock and the refund obligation were decided before (BILL-5, ADR-0006 decision 8, T-49, T-37); COD confirmation is PR-19. Open: whether an expired order returns its voucher use | Finance owner | Closed |
 | Q-11 | Restore objectives decided by D-19 (99.5 % availability target, RPO 1 hour, RTO 4 hours; internal targets, no SLA promised to sellers). Retention durations and numeric latency targets remain open | Operations owner | Retention before pilot release |
 
 These records keep unresolved choices visible; documentation completeness does
@@ -623,7 +623,7 @@ docs and a test-event code before claiming it works.
 | Q-13 | Decided: COD sellers across Indonesia; store-scoped COD controls are P0 | Product owner | PR-19; provider coverage and live COD gates remain |
 | Q-14 | Whether COD risk signals may be shared across stores, and on which legal basis | Privacy + product owner | Before cross-store PR-19 features |
 | Q-15 | TokoΦ/AdsBookCMS direction and PR-20 event definitions accepted; provider receipts and consent/legal review remain open | Integration + privacy owner | T-38 simulation does not establish live event acceptance |
-| Q-16 | Email-first accepted; real mail provider and sender domain remain open; WhatsApp integration deferred | Product owner | T-73 before real delivery |
+| Q-16 | Email-first accepted; provider Resend (D-78, T-160), its account and sender domain remain open; WhatsApp integration deferred | Product owner | T-73 before real delivery |
 
 ### Owner decisions — 2026-10-06 (Paduka Ongki)
 

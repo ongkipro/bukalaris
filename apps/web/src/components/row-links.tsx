@@ -1,0 +1,46 @@
+"use client";
+
+import { focusRow } from "@/components/list-keys";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
+
+const CONTROL = "a,button,input,label,select,textarea,summary,[role=menuitem],[role=dialog],[role=alertdialog]";
+const pathOf = (href: string) => href.split(/[?#]/, 1)[0];
+
+/**
+ * A click anywhere on a `<TableRow href>` opens it (D-88). Only a shortcut for the mouse: every row still holds a real link for keyboard and screen readers.
+ * Coming back from a record to a list that shows it puts the focus on its row again.
+ */
+export function RowLinks() {
+  const router = useRouter();
+  const at = usePathname();
+  const before = useRef(at);
+  useEffect(() => {
+    const open = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || !(e.target instanceof Element) || e.target.closest(CONTROL)) return;
+      const href = e.target.closest<HTMLElement>("tr[data-href]")?.dataset.href;
+      if (!href || window.getSelection()?.toString()) return;
+      if (e.metaKey || e.ctrlKey) window.open(href, "_blank", "noopener");
+      else router.push(href);
+    };
+    document.addEventListener("click", open);
+    return () => document.removeEventListener("click", open);
+  }, [router]);
+  useEffect(() => {
+    const came = before.current;
+    before.current = at;
+    if (came === at) return;
+    const find = () => {
+      const free = !document.activeElement || document.activeElement === document.body || document.activeElement.id === "main";
+      const row = free ? [...document.querySelectorAll<HTMLElement>("tr[data-href]")].find((r) => pathOf(r.dataset.href!) === came) : undefined;
+      if (row) focusRow(row);
+      return !free || !!row;
+    };
+    if (find()) return;
+    const seen = new MutationObserver(() => { if (find()) seen.disconnect(); });
+    seen.observe(document.body, { childList: true, subtree: true });
+    const timer = setTimeout(() => seen.disconnect(), 3000); // a slow list is still being drawn
+    return () => { seen.disconnect(); clearTimeout(timer); };
+  }, [at]);
+  return null;
+}

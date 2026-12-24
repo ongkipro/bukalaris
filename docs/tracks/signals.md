@@ -83,9 +83,9 @@ token). Google has **no server leg** (browser `conversion` event only).
 | Directive | Hosts |
 |---|---|
 | `script-src` | `connect.facebook.net`, `analytics.tiktok.com`, `www.googletagmanager.com` |
-| `connect-src` | `www.facebook.com`, `analytics.tiktok.com`, `analytics-ipv6.tiktokw.us` (added 2026-12-17 by T-151: the pixel's IPv6 beacon), `www.googletagmanager.com`, `www.google.com`, `www.google.co.id`, `www.googleadservices.com`, `googleads.g.doubleclick.net` |
-| `img-src` | `www.facebook.com`, `analytics.tiktok.com`, `www.google.com`, `www.google.co.id`, `googleads.g.doubleclick.net`, `www.googletagmanager.com` |
-| `frame-src` | `td.doubleclick.net` |
+| `connect-src` | `www.facebook.com`, `analytics.tiktok.com`, `analytics-ipv6.tiktokw.us` (added 2026-12-17 by T-151: the pixel's IPv6 beacon), `www.googletagmanager.com`, `www.google.com`, `www.google.co.id`, `www.googleadservices.com`, `googleads.g.doubleclick.net`, `pagead2.googlesyndication.com`, `ad.doubleclick.net` (the last two added 2026-12-23 from Google's published CSP list for Google Ads) |
+| `img-src` | `www.facebook.com`, `analytics.tiktok.com`, `www.google.com`, `www.google.co.id`, `googleads.g.doubleclick.net`, `www.googletagmanager.com`, `www.googleadservices.com`, `pagead2.googlesyndication.com` |
+| `frame-src` | `td.doubleclick.net`, `www.googletagmanager.com` |
 
 The loaders are injected by the hydrated bundle (a nonce-trusted script), which
 `'strict-dynamic'` allows, so there is no inline pixel `<script>` and no nonce to thread;

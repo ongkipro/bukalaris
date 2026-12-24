@@ -37,6 +37,8 @@ export const ACTION_STATUS_LABEL: Record<string, string> = { requested: "Diminta
 
 /** What was WRITTEN, in words (UX-22: never "user recovered", always "link queued"). The `saved` query carries only the outcome key and a count. */
 export const OUTCOME_TEXT: Record<string, (n: number | null) => string> = {
+  comp_asked: () => "Permintaan masa gratis dikirim. Orang kedua memutuskannya di Persetujuan.",
+  comp_granted: () => "Masa gratis berjalan.",
   sessions_revoked: (n) => `${n ?? 0} sesi diakhiri. Tab yang masih terbuka tidak bisa lagi mengubah data.`,
   recovery_link_queued: () => "Tautan pemulihan diantrekan ke kontak yang tercatat; pengiriman belum dikonfirmasi. Tautan tidak ditampilkan kepada siapa pun.",
   identity_suspended: (n) => `Akun ditangguhkan dan ${n ?? 0} sesi diakhiri.`,
@@ -44,19 +46,21 @@ export const OUTCOME_TEXT: Record<string, (n: number | null) => string> = {
   mfa_reset_awaiting_approval: () => "Permintaan reset dicatat. Menunggu penyetuju kedua; belum ada yang direset.",
   mfa_reset_done: () => "Verifikasi dua langkah direset dan kontak yang tercatat diberi tahu. Pengguna mendaftarkannya lagi saat masuk.",
   mfa_reset_cancelled: () => "Persetujuan ditolak atau kedaluwarsa; permintaan reset dibatalkan dan tidak ada yang direset.",
-  affiliate_suspended: () => "Akun afiliasi ditangguhkan di semua toko: tautan, kode dan atribusi baru berhenti. Komisi yang sudah tercatat tidak berubah.",
-  affiliate_reinstated: () => "Penangguhan akun afiliasi dicabut. Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif.",
+  affiliate_suspended: () => "Akun afiliator ditangguhkan di semua toko: tautan, kode dan atribusi baru berhenti. Komisi yang sudah tercatat tidak berubah.",
+  affiliate_reinstated: () => "Penangguhan akun afiliator dicabut. Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif.",
   case_opened: () => "Kasus dibuka.",
   case_moved: () => "Status kasus diperbarui.",
   note_added: () => "Catatan ditambahkan.",
   reveal: () => "Nilai ditampilkan selama jendela pengungkapan; pengungkapan ini tercatat.",
-  verification_saved: () => "Versi verifikasi disimpan. Catatan ini informasional dan tidak menghalangi apa pun.",
+  verification_saved: () => "Versi verifikasi disimpan. Catatan ini hanya informasi dan tidak memblokir apa pun.",
   verification_reviewed: () => "Keputusan verifikasi disimpan.",
   risk_ack: () => "Pengakuan disimpan; tanda risiko tersembunyi sampai batas waktunya.",
   staff_changed: () => "Perubahan staf disimpan.",
-  review_saved: () => "Keputusan review akses disimpan.",
-  break_glass_requested: () => "Permintaan akses darurat dicatat. Menunggu penyetuju kedua; belum ada akses yang diberikan.",
-  break_glass_granted: () => "Akses darurat diberikan untuk jendela yang disetujui; semua pemegang audit.read diberi tahu.",
+  grant_requested: () => "Permintaan izin dikirim. Orang kedua memutuskannya di Persetujuan.",
+  grants_revoked: (n) => `${n ?? 0} izin dicabut. Semua sesi staf ini berakhir.`,
+  review_saved: (n) => `Keputusan untuk ${n ?? 1} izin disimpan.`,
+  break_glass_requested: () => "Permintaan akses darurat dikirim. Orang kedua memutuskannya di Persetujuan.",
+  break_glass_granted: () => "Akses darurat dimulai. Semua pembaca audit diberi tahu.",
   break_glass_ended: () => "Akses darurat dicabut atau ditinjau.",
 };
 
@@ -71,6 +75,8 @@ export function savedText(saved: string | string[] | undefined): string | undefi
   return replay === "replay" || count === "replay" ? `${text} (permintaan yang sama sudah pernah diproses; tidak ada perubahan baru)` : text;
 }
 
+/** What the address of the report queue may hold. */
+export const ISSUE_LIST_PARAMS = ["status", "q", "severity", "category", "assigneeId", "pageId", "hasLog", "from", "to", "sort", "cursor"];
 export const ISSUE_STATUS_LABEL: Record<string, string> = {
   new: "Baru",
   triaged: "Ditriage",

@@ -113,6 +113,11 @@ export async function reserveShippingCost(db: Db, input: { storeId: number; orde
   });
 }
 
+/** Whether a booking of this order reserved a debit of the seller. Returning it ends booking for the order (`reservation_reversed`). */
+export async function hasShippingDebit(db: Db, storeId: number, orderId: number): Promise<boolean> {
+  return withStore(db, storeId, async (tx) => (await tx.select({ id: ledgerEntry.id }).from(ledgerEntry).where(and(eq(ledgerEntry.storeId, storeId), eq(ledgerEntry.orderId, orderId), eq(ledgerEntry.kind, "shipping_debit")))).length > 0);
+}
+
 /**
  * After a DEFINITE provider rejection (nothing was created) or a provider-confirmed void: the exact opposing credit, once (unique index). A
  * transport failure or an unknown outcome never calls this: the reservation stays until the outcome is proven.

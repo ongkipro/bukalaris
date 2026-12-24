@@ -64,12 +64,15 @@ describe("T-132 rate-limit keys hold no client address", () => {
     expect(auth[0]!.key, "the unkeyed SHA-256 of T-83").not.toContain(createHash("sha256").update(betterAuthKey).digest("hex"));
   });
 
-  it("the sign-in limiter refuses for one window and reports the error when the ring is unusable", async () => {
+  it("the sign-in limiter refuses for one window and logs no address when the ring is unusable", async () => {
     vi.stubEnv("KEYRING_BUYER_FINGERPRINT", "");
-    const errors: unknown[] = [];
-    const storage = authRateLimitStorage(() => db, "seller", (err) => errors.push(err));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const storage = authRateLimitStorage(() => db, "seller");
     expect(await storage.consume("203.0.113.7|/sign-in/email", { window: 10, max: 3 })).toEqual({ allowed: false, retryAfter: 10 });
-    expect(errors).toHaveLength(1);
+    const lines = log.mock.calls.flat().join("\n");
+    log.mockRestore();
+    expect(lines).toContain("rate_limit_store_failed");
+    expect(lines).not.toContain("203.0.113.7");
     expect((await keys()).filter((r) => r.key.startsWith("auth:"))).toEqual([]);
   });
 

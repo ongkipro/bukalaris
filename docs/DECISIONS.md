@@ -74,9 +74,9 @@ runtime role, `SET LOCAL app.store_id` per transaction inside the scope
 helpers, RLS policies on store-owned tables, and run the existing isolation
 tests under that role.
 
-## D-5 — Checkout stock and payment policy defaults (Q-10 open)
+## D-5 — Checkout stock and payment policy defaults (Q-10 closed by D-84)
 
-Safe reversible defaults until the finance owner decides Q-10:
+Safe reversible defaults of M1. D-84 (2026-12-23) decides Q-10: expiry with restock on proof, no backorder, no revival by a late payment. No cart reservation still holds.
 - No cart reservation; stock is decremented atomically at order submit
   (`UPDATE … WHERE stock >= qty` in the order transaction). No expiry,
   cancellation or restock flow exists in M1.
@@ -424,6 +424,8 @@ Accepted ceilings: a fixed window allows up to twice the limit across a window b
 Revisit when: T-90 sets per-bucket failure behaviour; identity-candidate or account dimensions of RL-LOGIN are activated; the hosting topology changes the trusted client-IP header.
 
 Amended by D-62 (2026-12-16, T-132): the key is now `auth:<surface>:<key id>.<hmac>`, a keyed fingerprint under `KEYRING_BUYER_FINGERPRINT` (purpose `rate.auth_client`). An unkeyed SHA-256 of an IPv4 address and a known path can be reversed by enumerating the addresses.
+
+Amended by D-81 (2026-12-23, T-90): a counter failure is now logged as `rate_limit_store_failed` with the surface in its bucket (`auth_rate_limit_store_failed` no longer exists), the 429 also sends `Retry-After`, and paths that are not auth endpoints share one budget per client.
 
 ## D-27 — Sellers connect their own Mengantar and AutoLaris accounts; Bukalaris holds no seller money (2026-11-14, ADR-0013)
 
@@ -1006,6 +1008,8 @@ Revisit when: the `integration_tokens` ring lands, a new secret is introduced (a
 
 Amended by D-63 (2026-12-16, T-133): the `integration_tokens` ring landed. Web and worker require `KEYRING_INTEGRATION_TOKENS` instead of `INTEGRATION_TOKEN_KEY`, which is now the ring's legacy key and is checked only when set. `integration_key_unavailable` and `integration_key_purpose_reused` join the known validator codes.
 
+Amended by D-79 and D-81 (2026-12-23): `AUTOLARIS_CALLBACK_SECRET` and `KEYRING_PAYMENT_CREDENTIALS` are required only while `PAYMENT_GATEWAY=autolaris`, and `KEYRING_CHECKOUT_RESUME` is required by the start-up configuration check (T-160), not by this guard.
+
 ## D-62 — Rate-limit keys hold no client address: keyed fingerprints for the `:ip:` dimension, the sign-in limiter and affiliate sign-up (2026-12-16, PRIV-1, T-132, engineering decision)
 
 Decision:
@@ -1033,6 +1037,7 @@ Ceiling:
   - In production the web server serves nothing without the ring (D-61).
   - Outside production, Next fills `x-forwarded-for` from the socket. So every path that counts per address needs the ring: referral clicks, digital-grant pages, cart actions, signals, the Storefront API and affiliate apply. Before T-132 only checkout and vouchers needed it.
   - Without the ring those paths answer 500. The doc-16 policy says browsing and checkout reads fail open. That matches how a counter-store failure behaves today: per-bucket failure behaviour is T-90.
+  - Amended by D-81 (2026-12-23, T-90): a failing counter store now has a class per bucket. A missing ring is still its own error and is never treated as a store failure.
   - The vitest and e2e configurations set the ring. A development `.env` must set it too; `.env.example` was not read here.
 - `storedKey` is not idempotent. Callers pass the key as they build it, never a key read back from the table.
 - `refundStepUpAttempt` (`ledger/stepup.ts`, called only by a test) still refunds with its own SQL. Its `stepup:*` keys hold no address.
@@ -1439,3 +1444,328 @@ Decision:
 4. Existing boundaries stand: tenant isolation, capabilities, WCAG contrast, 320 px reflow and the money model.
 
 Revisit when the first launch needs open seller sign-up.
+
+## D-75 — The admin and public Bukalaris palette is benchmarked on monday.com (2026-12-23, owner direction; replaces the petrol values of D-55)
+
+1. **Source.** The published light theme of monday.com's open design system (`@vibe/style` 4.4.0, MIT): a white work area, a cool light canvas, one blue for actions and location, and solid status colours. No package, logo, font or asset is added.
+2. **Adjusted for WCAG AA.** The primary is `#006edf` instead of `#0073ea`, so it also passes as text on the canvas. Status fills keep monday's green `#00c875` with a dark label, because white on it fails. Control boundaries are darker than Vibe's. `node scripts/token-contrast.mjs` measures every pair, the new status and hover pairs included.
+3. **Scope as in D-55 and D-57.** Seller Admin, Owner console, Affiliate portal, the identity pages and the platform home. The storefront, landing pages and checkout keep the seller's own accent. The Owner console keeps a dark top bar and an ink marker, so an operator still sees which surface they are on.
+4. The rest of D-55 stands: roles, type scale, focus outline and one shell. A status is still read from its words; colour only reinforces it.
+
+Revisit when Bukalaris gets its own brand colours.
+
+## D-76 — Admin navigation nests pages under their section, and one frame holds the white work area (2026-12-23, D-74, replaces the section list of D-55 item 5)
+
+1. **Nested navigation.** The active section lists its pages directly below itself instead of in a second list at the bottom, and every section has an icon. Sections stay plain links, so the menu still works without JavaScript. Exactly one row carries the location marker.
+2. **Seller sections use the seller's words**: Ringkasan, Pesanan, Produk, Promosi, Toko online, Pengiriman, Keuangan, Pengaturan. No route changed. A first page named like its section is the section link itself. A section with no page the viewer may open is dropped, so staff without `finance.read` do not see Keuangan. Page and action gates are unchanged; the menu only decides what is shown.
+3. **One frame.** In Seller Admin the top bar and the sidebar share the canvas; the work area is a white sheet with a rounded corner. The Owner console keeps its dark top bar.
+4. The Owner console sections still come from the route registry; the icons live in the web app.
+
+## D-77 — Screen layouts after the interface pass (2026-12-23, D-74, T-159; changes D-57 item 3 and D-65)
+
+1. **Lists.** Every URL filter uses one `FilterTabs` strip. Order tabs count what the list shows, test orders included. A row's next step links to the order's "Tindakan" section; nothing changes status from a list.
+2. **Order detail and product editor** use a work column and a side column from 64rem. Progress steps come from status and payment method only and carry no dates.
+3. **Overview.** The work queue shows four numbers (confirm, held, to process, to ship); each is the length of the list its link opens.
+4. **Identity pages** use a split frame (form on white, the seller's four steps on the brand colour) instead of one card. The platform home keeps `BrandShell`.
+5. **Setup screens.** Accepted terms and the replace/remove key forms are folded in a native `details` that opens again on an error. Actions, step-up, masking and field names did not change.
+6. **Storefront.** The store name is the h1 of the home page. A product whose every variant tracks stock and has none is marked "Stok habis" in listings. The storefront still wears the seller's accent only.
+7. **Cart.** A line can always be removed, also after its product was archived or set to draft; checkout is offered only when every line is still sold.
+8. **Control sizes.** Default 36 px, small 32 px, large 40 px; 44 px on phones in the admin work area and on buyer and identity forms.
+
+## D-78 — Launch configuration (2026-12-23, T-160; resolves the provider half of Q-16)
+
+The owner asked to have the recommended configuration checked, completed and built. Nothing is deployed.
+
+1. **Mail provider: Resend**, over its HTTP API, without an SDK. It honours an idempotency key for 24 hours, so a retry cannot send twice. `MAIL_PROVIDER` selects it and only the worker holds `RESEND_API_KEY`. The account, the sender domain and its SPF/DKIM/DMARC records are owner actions. Bounce webhooks are not built: a bounced address still shows as accepted.
+2. **A simulation never serves a real deployment.** Outside development, tests and the loopback harness the platform's own payment and courier providers offer nothing and refuse every write. Before, a production store without its own keys, and every subscription payment, would have shown simulated channels, bills and quotes.
+   - Consequence: no subscription can be paid online until the platform AutoLaris transport exists. Until then an operator grants the period (comp invoice).
+3. **A wrong setting stops the start.** Web and worker check the public hosts, databases and mail settings; the web server also checks the client-IP header and both upload folders. The two root domains may not be under one another. `node src/check-config.ts web|worker` prints the same list beforehand.
+4. **First accounts.** `bootstrap:console --create` makes a holder's account without a password; the holder sets one through recovery. Creating a store for an address without an account sends an owner invitation. While a store has no member the operator can send it again, which ends every earlier one.
+5. **Deployment shape for the first stores: one Compose stack** (`docker-compose.production.yml`), because migrations must finish before web and worker start and because web and cleanup share the private proof volume. Coolify does no rolling update for Compose, so a deploy interrupts the site briefly. Separate Coolify applications remain the path to zero downtime.
+6. **Order-status link** on the confirmation page of every order, not only a bank transfer. The page already requires the order cookie, and a COD buyer without e-mail had no way back.
+
+## D-79 — The payment gateway is on hold: launch with COD and bank transfer (2026-12-23, owner; pauses the AutoLaris parts of D-31 and ADR-0013)
+
+The owner decided that AutoLaris cannot be used yet and that the gateway waits. The next one is not chosen.
+
+1. **One setting names the gateway:** `PAYMENT_GATEWAY`. Absent or `none` means no gateway. `autolaris` keeps the paused integration working for its tests. Any other name stops the start, because no adapter exists.
+2. **Without a gateway nothing mentions one.** Checkout, order status, Seller Admin, the setup checklist and the Owner console neither offer nor ask for QRIS, virtual accounts or AutoLaris. The callback route answers 404, the gateway jobs do nothing, and production needs none of its settings.
+3. **Nothing is deleted.** The paused code, tables and tests stay, and an order that already carries a gateway payment stays readable.
+4. **The next gateway is prepared as a slot, not as an integration.** No provider is chosen and none has issued a merchant API contract, so no request, signature, status or fee is written down as fact. Prepared are the port every gateway fills and the list of facts needed before work starts.
+5. **Consequences.** A digital product needs bank transfer to be sold. A subscription is granted by an operator until a gateway exists.
+
+## D-80 — Shipping runs on each store's own Mengantar account through the public API (2026-12-23, owner; confirms D-31 and ADR-0013)
+
+1. The contract is the official public API reference, version 2.4.0 of 2026-12-19. Where the code still marks a provider fact as unverified and the reference answers it, the reference decides.
+2. The platform's partner account (T-48) stays dormant.
+3. Before launch only reads are made against the real API: area search and shipping estimates, by hand, with the owner's key. Creating, paying or cancelling a shipment on production needs the owner's approval each time.
+
+## D-81 — What a rate limit does when its counter fails, and a staged HSTS (2026-12-23, T-90, T-94; closes a ceiling of D-26, narrows D-61 and D-62)
+
+1. **Closed is the default.** A bucket is refused when it cannot be counted unless its caller asks for `open`. Open are only Storefront API reads, catalog feeds, referral clicks and ad signals, where a refusal costs the buyer more than an uncounted request. The list per bucket is in `docs/16` "When the counter store fails".
+2. **Affiliate code guesses are closed too.** The order gets a temporary error instead of silently losing the affiliate's commission.
+3. **One temporary answer**, 30 seconds, without a cause. A recovery link that was not looked at is never called dead.
+4. **Giving back a slot never fails the action.** The code was already right; the slot ends with its window.
+5. **Sign-in keeps 429** (D-26) and now also sends `Retry-After`. A path that is not an auth endpoint shares one budget per client, so made-up paths and reset tokens cannot fill the table.
+6. **`HSTS_MAX_AGE` and `HSTS_INCLUDE_SUBDOMAINS` replace `ENABLE_HSTS`**, whose one value meant a year with every subdomain. A leftover `ENABLE_HSTS` is refused. `0` is allowed, because it is the only way to withdraw a policy. No `preload`. The production ramp needs the owner's approval of the host list and its TLS evidence.
+7. **`KEYRING_CHECKOUT_RESUME` is required** by the start-up configuration check, not by the secrets guard, which also runs in the loopback harness.
+
+Ceiling: a database that hangs still waits for the driver timeout.
+
+## D-82 — Seller money figures by payment state, and one read-only payment anomaly list (2026-12-23, T-89, T-91)
+
+1. **Each order has one money state**, so the six states add up to the order value. Cancelled and returned win over paid, because that money is owed back or never arrived. Definitions: `docs/11` "Seller overview money figures".
+2. **Three clocks, each named on the screen:** the states count by the day the order was created, "Dibayar pembeli" by the day the money came in, refunds by the day they were paid. Refunds are never subtracted.
+3. Existing tiles keep their numbers. Three labels that read as money received were renamed.
+4. **The anomaly list (SA-56) has no action.** It derives everything from recorded payments, sits under `finance.read` and links to the screens that own the next step.
+5. Limits: an anomaly has no resolved state, the provider's amount is not stored, and a bank transfer that arrives late is invisible to the system.
+
+## D-83 — Fulfilling many parcels (2026-12-23, T-163)
+
+1. **Bulk booking adds no second booking path.** `bookShipments` calls `bookShipment` once per order in its own transaction. At most 20 orders per run, one page of the list; a longer selection is refused as a whole.
+2. **Only orders never booked before.** That makes a repeated submit safe even after the worker has finished. Failed bookings are retried one by one from their own page, after the reason was read.
+3. **What cannot be proven is unknown**: a timeout, an answer cut off, HTTP 408 or 5xx, an unreadable answer, or an error that names a shipment. An unknown booking blocks the next one. On a legacy platform account it also keeps the reserved debit, as a timeout already did.
+4. **The packing slip is ours and says so.** It carries no barcode, e-mail or price, so it cannot pass for a courier label.
+
+## D-84 — An unpaid order expires only on proof (2026-12-23, T-88; closes Q-10)
+
+1. **Which orders:** orders paid through the gateway on the store's own account that still wait for payment 24 hours after their newest bill ran out, or 24 hours after the order when no bill was made. A COD order never expires. A bank transfer keeps its own window (ADR-0013 decision 37).
+2. **Proof means a fresh "not paid" for every bill the order ever had**, from the account that made it. After the store saved another key, "not paid" from the present key proves nothing; a paid answer still counts. A lost, unknown or impossible check keeps the order. After 12 checks (5 minutes, doubling to 6 hours) the sweep stops, logs the order once, and the seller decides.
+3. **Cancellation and restock happen once, in one transaction**, under the row lock that a settlement takes.
+4. **A late payment never revives the order.** It becomes an anomaly, the owner gets a mail, and the seller may record refunds up to what came in, also when the buyer paid two bills.
+5. **No backorder.** A submit without enough stock is refused, as in D-5.
+6. **Off** without a gateway (D-79), and in live mode until the provider's paid words are verified (`AUTOLARIS_PAID.verified`).
+7. **The voucher or promotion use is not given back**, as with every other cancellation (T-46 report, decision 3). The task text asked for the opposite. The rule against abuse was kept because it is the safer default; the owner may decide otherwise.
+
+## D-85 — A store can open on cash on delivery alone (2026-12-23, T-164)
+
+1. **A store is set up when** the terms are accepted, shipping is ready and one way to be paid works. COD is one. Another way to be paid is then only recommended, and so is the courier webhook.
+2. **A payment step that no gateway can serve is not shown** (D-79).
+3. **Checkout shows the full amount before the order is placed**, COD fee included, and a courier without COD cannot be chosen for a COD order.
+4. **An invited owner starts in Seller Admin.** When the automatic sign-in after creating the account is throttled, the sign-in page says that the account exists.
+5. **A free period needs three console people.** `billing.manage` is given with four eyes, and the two starting holders cannot give it to each other, so a third person receives it.
+
+## D-86 — Input errors are Indonesian, and a voucher percent is typed as a percent (2026-12-23, T-46)
+
+1. The seller types `10` or `2,5`. The stored value stays in basis points, so no saved voucher changes.
+2. A validation rule without its own text answers in plain Indonesian from one place (`platform/zod-messages.ts`). A rule with its own text keeps it.
+3. Voucher codes stay random (T-46 report, decision 6). Codes chosen by the seller need a migration and a decision.
+
+## D-87 — Writing to a store's Mengantar account follows the documented answers (2026-12-23, T-162)
+
+1. **One key per booking.** An unanswered request goes once more with the same body and the same idempotency key. After that only a booking ends the doubt; a refusal, a busy account or an unresolved key stays unknown and blocks the next booking (D-83).
+2. **A pickup names a day, an hour and a vehicle**, at least 90 minutes ahead and inside the courier's own hours. Drop-off is offered only where the courier takes it.
+3. **The courier's documented limits hold twice**, at checkout and before a booking: COD amount, weight, goods value, phone length.
+4. **An order the courier refused is not a booking.** It is never paid and is booked again under a new key.
+5. **JT and SiCepat pause after an unknown outcome**, because they number waybills per account.
+6. **The courier's label is fetched on request and stored nowhere.** Its address goes to the seller who asked.
+7. Every write in a check runs against the local fake, whose answers come from the reference. Nothing was created, paid or cancelled on production (D-80, item 3).
+
+## D-88 — The consoles use one white surface, and work happens in the list (2026-12-23, owner; replaces the framed cards of D-76 and D-77; its item 1 is replaced by D-92)
+
+The owner found the consoles over-bordered, static and without icons, and asked for the patterns of Tokophi, a product of the same owner, on shadcn/ui.
+
+1. **One surface.** Space and a heading separate sections, with at most one hairline. A box never holds a box. Tables have no frame.
+2. **Lists do the work.** Tabs with counts, one toolbar that filters while typing and keeps its state in the address, one next step per row, the rest in a row menu. A click on a row opens it; the row still holds a real link.
+3. **Adding and editing open beside the list** in a side panel with its own address. A click outside does not discard typed text.
+4. **Icons have a job.** The page title repeats its menu icon, a status is a glyph and a word. No icon tiles and no decorative glyphs.
+5. **The menu is complete.** Every area a seller looks for has a row, and Ctrl/⌘ K finds pages, orders and products.
+6. The components are our own source on Base UI. Inline styles in server markup are not possible under the production CSP, so checkbox and switch are native controls.
+
+## D-89 — The checkout is one page in the layout of Tokophi's checkout (2026-12-23, owner; replaces the two numbered steps and, for checkout only, the neutral accent of D-65 and D-69)
+
+The owner asked for the checkout of Tokophi, a product of the same owner, instead of a design of our own. Layout and interaction follow it; every amount, courier and COD rule stays Bukalaris's own server calculation.
+
+1. **Order of the page:** contact, address with the destination area, courier, payment, total, button. The summary is a recessed column beside it, and on phones a bar with the total that opens it.
+2. **The destination is searched while typing** and chosen in place, so nothing typed is lost. The same step works without JavaScript through a separate GET form; no personal data enters the address. The search limit per client address rose from 60 to 120 in 10 minutes.
+3. **Checkout has its own blue**, the same for every store. The store shows its logo or name only (UI-10). Order confirmation and order status keep the neutral tokens.
+4. **A refused order keeps what the buyer typed**, in the memory of the open page only.
+5. From the fourth courier on, the chosen and the cheapest one lead and the rest open on demand.
+
+## D-90 — Two storefront themes, and a Plugin page without plugins (2026-12-23, owner)
+
+The owner asked for two themes a seller can pick and a Plugin page marked as coming soon, in the manner of Tokophi.
+
+1. **A theme changes presentation only.** *Etalase* (the default) is a dense catalogue with square photos, under the promo banner when the promo page is on. *Butik* has a centred header, tall photos, at most three columns and the promo banner on top. Products, collections, prices, addresses and the checkout are the same in both.
+2. **Theme and layout are two settings.** `store.template` holds the theme; `store.theme` keeps meaning the layout (wide or phone column, D-56), and the accent stays its own choice (D-69). Migration 0046 gives every existing store *Etalase*.
+3. **The preview takes the theme from the address, the public storefront never does** (D-56). Only the owner can preview or change it; the change is audited.
+4. **The Plugin page is honest.** It lists what already works and links to it, and names planned work as "Segera hadir" without a switch, a button, a date or a third-party name. There is no plugin runtime, table or API until a first plugin is decided.
+
+## D-91 — Every list is bounded: page numbers for work, a cursor for history, load more for shopping (2026-12-23, owner)
+
+The owner asked for a review of every list, with a choice between page navigation and load more for each. Before this, most console lists read all rows or stopped silently at a fixed number.
+
+| Kind of list | How it continues | Why |
+|---|---|---|
+| Work: products, stock, stores, vouchers, collections, pages, affiliates, carts, approvals, failed jobs, transfers | Numbered pages, 25 rows (approvals 10, because each shows its payload), with the total | One looks for a row, comes back to it and needs to know how much is left |
+| History that only grows: orders, returns, income, reviews, cases, logs, audit, ledger | A cursor: "… lebih lama" and "Kembali ke terbaru" | New rows would shift numbered pages, and a total over a growing table is expensive |
+| Shopping: store home, collection, search | "Muat lagi" in place, 24 at a time up to 96, then the next page (search asks for a narrower word) | A buyer compares; the page stays light on a phone |
+| Dashboards | The first few rows and a link to the full list | A dashboard points to work |
+
+1. **The database does the bounding.** Search, tabs, counts and pages describe the same rows, so a search finds a row on any page.
+2. **The address holds the place.** A page, tab and search can be shared, survive a reload and work without JavaScript. An action in a row returns to the same place. A page past the end shows the last page.
+3. **Nothing is cut silently.** Where a short list stays capped, the page says how many it shows.
+4. **"Muat lagi" is a real link** to the next page by cursor (D-51), for browsers without JavaScript and for crawlers. The longer list is `noindex, follow`.
+5. **No infinite scroll:** it hides the footer, and the back button loses the place.
+
+## D-92 — The consoles stand on a tinted page, say less and answer to the hand (2026-12-23, owner; replaces item 1 of D-88 and the pale top bar of D-76)
+
+The owner still found the consoles plain white, wordy and stiff, and asked for the owner's Volum admin template as the base, refined with patterns of well-known products.
+
+1. **A tinted page with white panels, one level deep.** Tone separates them: no outline, no line between sections, and nothing inside a panel gets a second surface. The top bar is the brand blue, ink in the Owner console.
+2. **A home page opens under a shop awning**: greeting, shortcuts, then the work that waits as tiles that open their queue. The awning belongs to home pages only.
+3. **Figures are controls.** Each figure of the seller's home draws its own line, and a day under the pointer or the arrow keys turns the figures into that day's. What a total is made of is one bar with a legend.
+4. **Orders have two shapes**, a list grouped by day and a board. A card can be dragged only to the column its next step leads to, and dropping presses the card's own button, so mouse and keyboard run the same server action. The status badge is a menu of the allowed steps.
+5. **Text earns its place.** No description under a title that says it already. Short everyday Indonesian, "kamu" only where a pronoun is needed. Warnings before an irreversible step, statements about whose money it is, privacy, approval rules and versioned terms keep their meaning. A sentence on a console page is about 90 characters at most; a list row shows a status, and the reason is on the detail page.
+6. **Colour never stands alone:** a status has a glyph and a word, a chart has labels and a table for screen readers. `node scripts/token-contrast.mjs` measures the pairs; the primary became `#0068d6` so it passes on the tinted page.
+7. **A product without a photo shows an illustration**, the same one for the same product everywhere. It must read as an illustration, never as the product's photo. The demo's main store sells everyday fashion in the marketplace manner.
+
+## D-93 — Etalase follows the shopping patterns of TikTok Shop, with a desktop view of its own (2026-12-23, owner; extends item 1 of D-90)
+
+The owner asked for TikTok Shop as the reference for the storefront, broken down to a desktop view as well. The patterns are taken, never the name, logo, colours or texts.
+
+1. **Offers come first.** The home page opens with the banner, the running flash sale and the public vouchers, then the collections and the product grid. A part without real content is left out.
+2. **Only true numbers.** A sold bar appears only on a flash sale with a stock cap, a rating only from shown reviews. There is no sales count, viewer count or purchase notice.
+3. **Desktop is composed, not stretched.** The header is one line with logo, menu, search and cart where the menu fits, and two lines below that. Wide containers get more columns, a gallery with a buy column that stays in view, and a cart summary at the side; offers stand beside the banner only when they fill that place. On a phone the menu is a drawer, and search and cart stay in view while scrolling. The layout follows the container, so the phone-column layout (D-56) keeps the phone composition on any screen.
+4. **White surfaces on a tinted page, no box inside a box** (as D-92 for the consoles).
+5. **Butik and the checkout stay as they are** (D-90, D-89).
+
+## D-94 — The consoles follow Linear, Vercel and Shopify in order, monday.com in the hues of a status, and stay calm (2026-12-23, owner; extends D-92)
+
+The owner asked for this combination and kept the blue top bar, the shop awning, the greeting and the round shortcuts of D-92. A first version with coloured menu icons, solid status slabs, icon discs and a mascot in the header was rejected the same day as untidy. The rules below are what stayed.
+
+1. **One accent.** Blue marks the current place and the action. Other colour only shows a state.
+2. **No icon beside a title and none in a tinted disc.** Menu icons are grey, the current row is blue; they make one short movement on hover, none with reduced motion.
+3. **A status is a chip as wide as its words:** soft tint, dark text, one dot in the monday.com hue. The word always stays.
+4. **A bar only where at least two values are compared.** Money and funnel are plain rows.
+5. **"Buat" in the top bar** starts something new, with only what the viewer may do.
+6. **Lists answer to the keyboard:** arrows move the row, Enter opens it; J, K and X work only while the focus is inside the list, and no single letter acts on the whole page (WCAG 2.1.4). Search is Ctrl/⌘ K.
+7. **The mascot appears only on an empty list.** Its pictures are generated for this project; the menu icons are the project's own drawings.
+
+## D-95 — Theme Etalase: photos on a plain ground instead of boxes (2026-12-23, owner; changes items of D-93)
+
+Offers first, true numbers only and a composed desktop of D-93 stay. Changed after the owner's verdict on the first version:
+
+1. The ground is white and sections are separated by air. Only the flash sale has a tinted band. Product cards have no box.
+2. The header is one quiet line. On a phone: menu, name, search, cart.
+3. The home page has no store panel and no shortcut icons, because they repeated the menu. The store's description is in the footer.
+4. Prices on sale are red text with the percent beside them, and the countdown is plain text.
+5. WhatsApp appears once on the product page and once in the footer, never in the header or a sticky bar.
+6. "Semua" shows products outside the flash sale first and ends on a full row.
+
+## D-96 — A store counts its own visits, as daily totals without a visitor (2026-12-23, owner asked for complete seller analytics)
+
+1. Until now the funnel came from the ad events, so a store without an ad destination saw no visits at all. Every storefront now counts visits, product
+   views, additions to the cart and opened checkouts itself, whether or not ads are connected. The ad events are unchanged.
+2. Stored are daily totals per store by source and device, and per product (`store_traffic_daily`, `product_traffic_daily`). No visitor id, address,
+   browser string, referrer or page address is stored. A visit is one browser tab session; it is called "kunjungan", never "pengunjung unik".
+3. The source is one word from a fixed list, chosen in the browser at the start of the visit. It goes to the cart and is copied to the order
+   (`order.source`). It is for reading only: money and affiliate commission never use it. An older order has no source and is shown as unknown.
+4. The counting endpoint is public and can be abused within its limits, so these figures are never a basis for billing or payment.
+5. Seller home and analytics show only counted figures: no source means a dash, a period before with zero has no percent.
+
+## D-97 — A seller may choose a voucher code; replaces D-86 item 3 (2026-12-23, T-181, engineering decision on the owner's "complete everything")
+
+1. A seller may choose a code of 4 to 20 characters A-Z 0-9 (`HEMAT10`). Left empty it is still 24 random hexadecimal characters. Letter case and outer
+   spaces never matter; a code is unique per store for ever and never changes after creation (migration 0048).
+2. A chosen code is not protected by its randomness. The attempt limits slow guessing and the voucher's quota bounds the loss when a code is found. Per
+   store in 10 minutes, preview and submit together, right or wrong: 20 per IPv4 address or IPv6 /64 (`clientNetwork`), 10 per cart, 10 per phone. There
+   is no ceiling per store, because one guesser could then block the vouchers of every buyer. A short private code without a quota is the seller's risk.
+3. This amends the ceiling of D-62 (a client can rotate inside its /64) for vouchers only.
+4. "Total diskon" of a voucher counts orders that stand: cancelled, returned and test orders are left out, although their use stays counted.
+
+## D-98 — Nothing on sale costs Rp0, and stock and catalogue change in batches (2026-12-23, T-182)
+
+1. An active product (digital included) never has a variant at Rp0; a draft or archived one may. Seller services refuse it, and `checkoutPromotions` refuses
+   a line whose list or flash price is 0. Goods made free by a voucher stay allowed. A price edit reads the status under the shared product lock and an
+   activation takes it exclusively; keep both. Open for the owner: whether free products are ever wanted.
+2. Variant batch: at most 100, all or none, one colour and size pair once per product. CSV import: only new drafts, physical, 200 rows and 512 KB, all or
+   none; it never changes a product that exists. A bulk status change is one product after another by the editor's rules.
+3. Low stock is one limit for all stores (`LOW_STOCK_LIMIT` = 5). A stock count refuses a row whose stock moved since the page was opened and saves the rest.
+
+## D-99 — What the seller, the buyer and the operator may do with an order (2026-12-23, T-182)
+
+1. WhatsApp opens a prepared chat; nothing is stored and nothing says that a message was sent.
+2. A seller may make a fresh order-status link for the buyer. It is audited (`order.status_link.issue`), marked in its signature, valid for 30 days, and can
+   never set or change where a refund goes. Known limit: whoever holds it can still write a review or upload a transfer proof as the buyer.
+3. Bulk steps are only confirm and start processing, at most 20 orders, each through `transitionOrder` with its own result; an order on hold is never
+   released in bulk.
+4. The storefront says "Bisa COD" only from `storeTakesCod`; a new COD rule in checkout belongs there too. A shop filter compares the price shown now.
+5. The Owner home may name stores in its order volume (replaces D-73 item 2 there): no buyers, addresses or cities; the value is labelled as the sellers'
+   money; stores with a `demo-` address are left out. A free period from the store page keeps the four-eyes rule and is refused when the period moved.
+
+## D-100 — Sign-ins, support contact and starter pages (2026-12-23, T-182)
+
+1. A changed password ends every other session of the account on every surface and sends a notice without a link. The rules live in the auth hooks. After the
+   change is committed, a failed notice is logged and never shown as a failed change; sessions that could not be ended are reported to the user.
+2. A session id starts with its surface, so a portal lists and ends only its own sign-ins. The native Better Auth routes for this answer 404.
+3. `RESERVED_LOOKALIKE_LABEL_LIST` (admin, seller, login, panduan, bantuan, changelog) is refused by the application; the database check covers the older
+   list only.
+4. The platform's contact is configuration (`SUPPORT_WHATSAPP`, `SUPPORT_EMAIL`). Unset shows nothing anywhere.
+5. Starter pages hold questions, never answers. A page that still contains `[ISI: …]` cannot be published.
+6. An affiliate's ledger is its own page with a cursor. The recruiting link and the verification mail lead only to a programme that is open at that moment.
+
+## D-101 — Cancelling a booking, chat orders and exports (2026-12-23, T-182)
+
+1. A cancel request blocks the shipment before anything is sent. Only the courier account's own answer or a later tracking read ends that; until then no new
+   booking, label, manual release or link. "Nothing matched" on a delete is unknown, never success. An empty read releases the order only if no courier key was
+   saved since the booking.
+2. Courier tickets and proof of delivery are read live and stored nowhere. A part that could not be read says so; it is never shown as empty.
+3. A chat order goes through `placeOrder`, so it takes no typed amount, voucher, online channel or affiliate code. `chat` is an order source only, never a
+   cart source. It counts as a sale, sends no ad signal and stays out of every conversion rate. Owner and staff may enter one; the history names the member.
+4. The order CSV is for the owner only: newest 5,000 of the current filter, audited, without erased buyers. Typed search goes into the audit log as a digest.
+5. A buyer mail reads "Diterima server email" when the provider took it, never "delivered".
+
+## D-102 — Public store contact, store images and what an affiliate sees (2026-12-23, T-182)
+
+1. The public address, e-mail and social accounts of a store are empty until the owner fills them. Only the account name is stored; the link is built in code on
+   the network's own host.
+2. A store image is `media` without a product: at most 50, public only while a switched-on promo page or a published landing revision shows it, cached for five
+   minutes in the browser only, and not deletable while a banner, draft or published revision uses it.
+3. An affiliate link may lead to any active product that earns; its destination never changes, its name may. Clicks that may already be deleted show a dash.
+4. An affiliate reads the reason of a refusal or suspension only when it was written in a form that says so; older reasons stay hidden.
+5. A membership decision and a recorded payment each write one mail in the same transaction. It holds no reason and no bank data, and the store never gets the
+   address. Known limit: a store that switches one member on and off writes a mail each time.
+
+## D-103 — How the consoles behave: one contract for every page (2026-12-24, T-183)
+
+The contract is `docs/design/ADMIN-UI.md`; the comparison behind it is `docs/design/benchmark/`. What it changes in earlier decisions, and what it adds:
+
+1. A side panel with typed text asks before it closes, also for the browser's back button (refines D-88 item 3). The listener is registered in
+   `instrumentation-client.ts`, because the router would otherwise change the page first.
+2. A change that is easy to take back runs at once and offers "Urungkan" (archive a product, stop a voucher, change a collection, show or hide a review). Undo
+   calls the seller's own service again and refuses when the record has changed since.
+3. The badge of "Pesanan" is the sum of the order tiles: COD to confirm, on hold, to process, to ship, transfers to check.
+4. A product's conversion rate is shown only from 20 views in the period; a link's only when clicks are known and not fewer than its orders.
+5. The amount of an order in Seller Admin is always "Tagihan", what the buyer pays with the fee the buyer bears. The order step is the only coloured chip.
+6. COD of a courier can be on only while that courier is on; both are saved together or not at all.
+7. The product editor sends no state; the state changes only from the header menu. Theme, layout, accent and logo are saved by one action with one audit row.
+   Store profile and public contact are saved together.
+8. "Akun penyedia" is called "Akun & rekening" for sellers.
+
+## D-105 — The three homes show the road something travels (2026-12-24, T-184)
+
+The owner chose the direction from mockups: the way of an order plus the goods on a shelf.
+
+1. Seller home: **Alur pesanan** has five stages: Konfirmasi, Proses, Kirim, Di jalan, Selesai. Confirming and processing are separate steps. Up to four orders
+   per stage (`FLOW_MAX`), oldest first, open in place below the ribbon with the next step of that order; Selesai shows the newest first. Each stage links to its list,
+   so the page works without JavaScript.
+2. Every order in the flow comes from `listOrders`, so a stage shows only orders its list also shows: first name and area, never phone or address as text. "Chat pembeli" is the same WhatsApp link as in the
+   order list, for the same right (`orders.read`), and so carries the number. When both COD and transfers wait, the stage names both lists.
+3. **Etalase** shows product photos: what sold in the period (30 days when the period sold nothing) and what needs a look.
+4. Left the home because Analitik or the order list has it: latest orders, order states, latest sales, sales sources, visit funnel, shipping panel.
+5. A money panel shows only when money counts. Test orders stand in the flow but are never money.
+6. Owner home: **Perjalanan toko** (Masa coba, Berlangganan, Telat bayar, Langganan mati). Affiliate home: **Perjalanan komisi** (Belum siap dibayar, Siap dibayar,
+   Sudah dibayar toko, Sudah kamu terima; Disengketakan only when there is one). Both replace a share bar and use `components/stage-ribbon.tsx`.
+7. A chart with nothing in either period gives its room back; the figures stay.
+
+## D-104 — Owner console: steps that need a second person run from the stored request (2026-12-24, T-183)
+
+1. The page sends only the subject and the request id. The server checks action, subject, requester and hash, and uses the approval in the transaction of the
+   write. This now also covers plan price, marking an invoice paid, ledger adjustment, manual COD completion, shipping margin and settings, Mengantar
+   production and sensitive grants. Only the requester can run it, once. The AutoLaris production form still takes a typed approval number (gateway off).
+2. Suspending a store asks for its name; the server compares it.
+3. A ticked COD order means "paid in full in the courier report". One wrong line stops the batch.
+4. A route opened without anybody using a right (the badge counts, an unknown address) is `passive`: it leaves no last use for the access review.
+5. Withdrawing a permission writes its own audit row with the reason; one reason may cover several permissions of one person.
+6. The form token is bound to the session and to the chosen store. A form opened for one store cannot save into another after switching.

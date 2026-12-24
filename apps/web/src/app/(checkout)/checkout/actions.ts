@@ -2,7 +2,7 @@
 
 import { requireCartCsrf } from "@/lib/auth-csrf";
 
-import { captureCheckoutSession, checkoutPromotionPreview, db, defaultProviders, DomainError, getBuyerOrder, placeOrder, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, storefrontScope } from "@bukalaris/db";
+import { captureCheckoutSession, checkoutPromotionPreview, db, defaultProviders, DomainError, getBuyerOrder, placeOrder, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, searchDestinationAreas, storefrontScope, type CheckoutTotal } from "@bukalaris/db";
 import { userError, withError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import { referralContext } from "@/lib/referral";
@@ -13,7 +13,19 @@ import { redirect } from "next/navigation";
 
 const FIELDS = ["idempotencyKey", "buyerName", "buyerPhone", "buyerEmail", "shippingAddress", "destinationAreaId", "destinationAreaLabel", "courier", "paymentMethod", "paymentChannel", "voucherCode", "affiliateCode", "shippingQuote"] as const;
 
-export type VoucherPreview = { error: string } | { goodsDiscount: number; shippingDiscount: number; shipping: number; codFee: number; total: number; subtotal: number };
+export type VoucherPreview = { error: string } | CheckoutTotal;
+/** Areas for the destination field while the buyer types: the page's own search, with the same limits per store and per address. */
+export async function searchAreas(store: string, q: string): Promise<{ areas: { id: string; label: string }[] } | { error: string }> {
+  const ctx = typeof q === "string" ? await checkoutCart(store) : null;
+  if (!ctx?.cartId) return { error: "Keranjang tidak ditemukan. Muat ulang halaman ini." };
+  try {
+    const areas = await searchDestinationAreas(q.slice(0, 100), undefined, ctx.scope, { clientIp: await clientIp() });
+    return { areas: areas.map(({ id, label }) => ({ id, label })) };
+  } catch (err) {
+    return { error: userError(err) };
+  }
+}
+
 /** Read-only: same rules and quote as submit, no stock or quota reservation, and the cart is never changed. */
 export async function previewVoucher(f: FormData): Promise<VoucherPreview> {
   const ctx = await checkoutCart(f.get("store"));

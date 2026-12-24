@@ -1,0 +1,126 @@
+import type { PaletteAction, PaletteSetting } from "@/components/command-palette";
+import type { ConsoleNavGroup } from "@/components/console-nav";
+import { MotionIcon } from "@/components/motion-icon";
+import { can, sellerWaiting, type Capability, type SellerScope } from "@bukalaris/db";
+import { FilePlusIcon, FolderPlusIcon, MegaphoneIcon, MessageSquarePlusIcon, PanelsTopLeftIcon, PlusIcon, TicketPercentIcon, UserPlusIcon, ZapIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { helpTopics } from "./help/topics";
+
+type Row = { href: string; label: string; /** Shown only to a member who may open the page; the page itself refuses too. */ cap?: Capability };
+type Section = { label: string; icon: ReactNode; block?: string; foot?: boolean; rows: Row[] };
+
+/**
+ * The seller's menu (D-88): sections named after the work a seller comes to do. A first page named like its section is the section link itself.
+ * "Toko online" is what the buyer sees; the last part is the settings done once, and help stays at the foot. Every row opens a page that exists.
+ */
+const SECTIONS: Section[] = [
+  { label: "Ringkasan", icon: <MotionIcon name="home" />, rows: [{ href: "/seller", label: "Ringkasan" }] }, // T-41 (exact-match active state)
+  { label: "Pesanan", icon: <MotionIcon name="orders" />, rows: [
+    { href: "/seller/orders", label: "Pesanan" },
+    { href: "/seller/orders/ship", label: "Pengiriman massal", cap: "orders.fulfill" }, // T-169
+    { href: "/seller/orders/returns", label: "Pembatalan & retur" },
+  ] },
+  { label: "Produk", icon: <MotionIcon name="products" />, rows: [
+    { href: "/seller/products", label: "Produk" },
+    { href: "/seller/inventory", label: "Inventaris" },
+    { href: "/seller/collections", label: "Koleksi" },
+  ] },
+  { label: "Pelanggan", icon: <MotionIcon name="customers" />, rows: [
+    { href: "/seller/customers", label: "Pelanggan" }, // T-166
+    { href: "/seller/customers/carts", label: "Keranjang tertinggal" }, // T-45 (SC-26)
+    { href: "/seller/customers/reviews", label: "Ulasan" }, // T-170
+    { href: "/seller/affiliates", label: "Afiliasi" }, // T-110 (SC-30)
+  ] },
+  { label: "Promosi", icon: <MotionIcon name="promo" />, rows: [
+    { href: "/seller/promotions", label: "Voucher" }, // T-46 (SC-27)
+    { href: "/seller/promotions/flash-sales", label: "Flash sale" },
+    { href: "/seller/promotions/hub", label: "Halaman promo" },
+    { href: "/seller/landing-pages", label: "Landing page" }, // T-42
+    { href: "/seller/media", label: "Gambar" }, // T-182
+  ] },
+  { label: "Keuangan", icon: <MotionIcon name="finance" />, rows: [
+    { href: "/seller/finance", label: "Keuangan", cap: "finance.read" }, // T-37 (SC-25); owner only
+    { href: "/seller/finance/income", label: "Penghasilan", cap: "finance.read" }, // T-168
+  ] },
+  { label: "Analitik", icon: <MotionIcon name="analytics" />, rows: [{ href: "/seller/analytics", label: "Analitik" }] }, // T-167
+  { label: "Pemasaran", icon: <MotionIcon name="marketing" />, rows: [
+    { href: "/seller/marketing", label: "Pemasaran", cap: "marketing.manage" },
+    { href: "/seller/channels", label: "Channel", cap: "integrations.manage" },
+  ] },
+  { label: "Tema", icon: <MotionIcon name="theme" />, block: "Toko online", rows: [{ href: "/seller/theme", label: "Tema" }] },
+  { label: "Halaman", icon: <MotionIcon name="pages" />, block: "Toko online", rows: [{ href: "/seller/pages", label: "Halaman" }] },
+  { label: "Navigasi", icon: <MotionIcon name="navigation" />, block: "Toko online", rows: [{ href: "/seller/navigation", label: "Navigasi" }] }, // T-170
+  { label: "Plugin", icon: <MotionIcon name="plugin" />, block: "Toko online", rows: [{ href: "/seller/plugins", label: "Plugin" }] }, // SC-47
+  { label: "Pengaturan", icon: <MotionIcon name="settings" />, block: "", rows: [
+    { href: "/seller/settings", label: "Pengaturan" },
+    { href: "/seller/shipping", label: "Pengiriman" },
+    { href: "/seller/payments", label: "Akun & rekening", cap: "integrations.manage" }, // T-104 (SC-32); owner only
+    { href: "/seller/members", label: "Anggota" },
+    { href: "/seller/billing", label: "Langganan" }, // T-50 (UX-18)
+    { href: "/seller/privacy", label: "Data pembeli" }, // T-43
+  ] },
+  { label: "Bantuan", icon: <MotionIcon name="help" />, foot: true, rows: [{ href: "/seller/help", label: "Bantuan" }] },
+];
+
+/** The work waiting behind a row, by its address: rendered with the menu, then asked again by an open console (`GET /seller/waiting`). */
+export async function waitingRows(scope: SellerScope): Promise<Record<string, number>> {
+  const { orders, affiliates } = await sellerWaiting(scope);
+  return { ...(orders !== undefined && { "/seller/orders": orders }), ...(affiliates !== undefined && { "/seller/affiliates": affiliates }) };
+}
+const WAITS: Record<string, string> = { "/seller/orders": "pesanan perlu tindakan", "/seller/affiliates": "pendaftaran afiliasi menunggu" };
+
+/** The menu one member sees, with the work waiting behind each row. A section without an allowed page disappears. */
+export async function sellerNav(scope: SellerScope): Promise<ConsoleNavGroup[]> {
+  const counts = await waitingRows(scope);
+  return SECTIONS.map(({ rows, ...section }) => ({ ...section, items: rows.filter((r) => !r.cap || can(scope, r.cap)).map(({ href, label }) => ({ href, label, badge: counts[href] === undefined ? undefined : { count: counts[href], what: WAITS[href]! } })) })).filter((g) => g.items.length > 0);
+}
+
+/** What a seller starts most often: the "Buat" menu, and first in the search. */
+export const sellerActions = (scope: SellerScope): PaletteAction[] => {
+  const catalog = can(scope, "catalog.write");
+  const promotions = can(scope, "promotions.manage");
+  return [
+    ...(catalog ? [{ href: "/seller/products/new", label: "Tambah produk", create: "Produk", icon: <PlusIcon /> }] : []),
+    ...(can(scope, "orders.fulfill") ? [{ href: "/seller/orders/new", label: "Buat pesanan chat", create: "Pesanan chat", icon: <MessageSquarePlusIcon /> }] : []),
+    ...(promotions ? [
+      { href: "/seller/promotions?panel=baru", label: "Buat voucher", create: "Voucher", icon: <TicketPercentIcon /> },
+      { href: "/seller/promotions/flash-sales?panel=baru", label: "Buat flash sale", create: "Flash sale", icon: <ZapIcon /> },
+      { href: "/seller/promotions/hub", label: "Atur halaman promo", create: "Halaman promo", icon: <MegaphoneIcon /> },
+    ] : []),
+    ...(catalog ? [
+      { href: "/seller/landing-pages/new", label: "Buat landing page", create: "Landing page", icon: <PanelsTopLeftIcon /> },
+      { href: "/seller/collections/new", label: "Buat koleksi", create: "Koleksi", icon: <FolderPlusIcon /> },
+      { href: "/seller/pages/new", label: "Buat halaman", create: "Halaman", icon: <FilePlusIcon /> },
+    ] : []),
+    ...(can(scope, "members.manage") ? [{ href: "/seller/members?panel=undang", label: "Undang anggota", create: "Anggota", icon: <UserPlusIcon /> }] : []),
+  ];
+};
+
+/** Single settings by name, found by Ctrl/⌘ K; each opens at its own part of the page. `cap` as in the menu. */
+const SETTINGS: (PaletteSetting & { cap?: Capability })[] = [
+  { href: "/seller/settings#profile", label: "Nama dan WhatsApp toko", note: "Pengaturan", words: "profil alamat deskripsi" },
+  { href: "/seller/settings#contact", label: "Kontak publik", note: "Pengaturan", words: "email alamat instagram tiktok" },
+  { href: "/seller/settings#terms", label: "Syarat penjual", note: "Pengaturan" },
+  { href: "/seller/theme#template", label: "Pilih tema", note: "Tema", words: "template tampilan" },
+  { href: "/seller/theme#logo", label: "Logo toko", note: "Tema", words: "gambar" },
+  { href: "/seller/theme#accent", label: "Warna aksen", note: "Tema" },
+  { href: "/seller/theme#layout", label: "Tata letak", note: "Tema" },
+  { href: "/seller/shipping#account", label: "Akun Mengantar", note: "Pengiriman", words: "kurir ekspedisi" },
+  { href: "/seller/shipping#pickup", label: "Alamat pickup", note: "Pengiriman", words: "penjemputan gudang asal" },
+  { href: "/seller/shipping#couriers", label: "Kurir yang dipakai", note: "Pengiriman", words: "jne jnt ekspedisi" },
+  { href: "/seller/shipping#cod", label: "Bayar di tempat (COD)", note: "Pengiriman", words: "biaya provinsi batas" },
+  { href: "/seller/shipping/account", label: "Kunci dan webhook kurir", note: "Pengiriman", words: "mengantar secret", cap: "shipping.manage" },
+  { href: "/seller/payments#rekening", label: "Rekening transfer bank", note: "Akun & rekening", words: "bca mandiri pembayaran", cap: "integrations.manage" },
+  { href: "/seller/payments#autolaris", label: "Kunci AutoLaris", note: "Akun & rekening", words: "qris virtual account pembayaran", cap: "integrations.manage" },
+  { href: "/seller/payments/transactions", label: "Transaksi pembayaran", note: "Akun & rekening", words: "konfirmasi manual", cap: "integrations.manage" },
+  { href: "/seller/marketing#destination-meta", label: "Meta Pixel", note: "Pemasaran", words: "facebook instagram conversions api", cap: "marketing.manage" },
+  { href: "/seller/marketing#destination-tiktok", label: "TikTok Pixel", note: "Pemasaran", words: "events api", cap: "marketing.manage" },
+  { href: "/seller/marketing#destination-google", label: "Google Ads", note: "Pemasaran", words: "tag konversi", cap: "marketing.manage" },
+  { href: "/seller/marketing#feed", label: "Feed katalog", note: "Pemasaran", words: "merchant center commerce manager", cap: "marketing.manage" },
+  { href: "/account/security", label: "Kata sandi dan verifikasi dua langkah", note: "Keamanan akun", words: "2fa totp password" },
+];
+/** The settings and the questions of Bantuan. */
+export const sellerSettings = (scope: SellerScope): PaletteSetting[] => [
+  ...SETTINGS.filter((s) => !s.cap || can(scope, s.cap)).map(({ href, label, note, words }) => ({ href, label, note, words })),
+  ...helpTopics(scope).flatMap((t) => t.answers.map((a) => ({ href: `/seller/help#${a.id}`, label: a.q, note: "Bantuan", words: t.title }))),
+];

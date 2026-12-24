@@ -358,7 +358,7 @@ test("T82 seller-host landing redirect diagnostic requires the authenticated edi
     await p.goto("/seller/landing-pages/new");
     const slug = `t82-redirect-${Date.now().toString(36)}`;
     await p.getByLabel("Judul", { exact: true }).fill("T82 seller redirect diagnostic");
-    await p.getByLabel("Slug URL").fill(slug);
+    await p.getByLabel("Alamat link").fill(slug);
     const before = Boolean((await (await context.request.get("/api/auth/get-session")).json())?.user);
     const [response] = await Promise.all([
       p.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/seller/landing-pages/new"),
@@ -397,18 +397,19 @@ test("T82 configured store-host landing original action refuses a forged token a
     const slug = `t82-host-${Date.now().toString(36)}`;
     await editor.goto("/seller/landing-pages/new");
     await editor.getByLabel("Judul", { exact: true }).fill("T82 configured host landing");
-    await editor.getByLabel("Slug URL").fill(slug);
+    await editor.getByLabel("Alamat link").fill(slug);
     await editor.getByRole("button", { name: "Buat dan lanjut mengedit", exact: true }).click();
     await expect(editor.getByTestId("draft-revision")).toHaveText("1");
     await editor.getByLabel("Tambah blok").selectOption("order");
     await editor.getByRole("button", { name: "Tambah blok", exact: true }).click();
     await expect(editor.getByTestId("draft-revision")).toHaveText("2");
-    const order = editor.getByTestId("block-order");
+    await editor.getByTestId("block-order").getByRole("link", { name: /^Ubah blok/ }).click();
+    const order = editor.getByRole("dialog");
     await order.getByLabel("Produk", { exact: true }).selectOption({ label: "Kaos Katun Basic" });
     await order.getByRole("button", { name: /Simpan blok/ }).click();
     await expect(editor.getByTestId("draft-revision")).toHaveText("3");
-    await editor.getByRole("button", { name: "Publikasikan", exact: true }).click();
-    await expect(editor.getByRole("status")).toHaveText("Landing page dipublikasikan.");
+    await editor.getByRole("button", { name: "Terbitkan", exact: true }).click();
+    await expect(editor.getByRole("status")).toHaveText("Landing page terbit.");
     const p = await buyer.newPage();
     const path = `/lp/${slug}`;
     await p.goto(path);
@@ -523,8 +524,16 @@ test.describe("Seller Admin on its own host", () => {
     // Same browser, Owner host: the seller session is not sent there and would not verify anyway.
     await page.goto(`${originOf("owner")}/admin`);
     await expect(page).toHaveURL(/\/login\?next=\/admin$/);
-    // The seller prefix is a plain 404 on the Owner host.
+    // The seller prefix is a plain 404 on the Owner host, so its sign-in page (opened without `next`, as after signing out) leads to the console.
     expect((await page.goto(`${originOf("owner")}/seller`))?.status()).toBe(404);
+    await expect(async () => {
+      await page.goto(`${originOf("owner")}/login`);
+      await page.getByLabel("Email").fill(SEED_USER);
+      await page.getByLabel("Kata sandi").fill(DEV_PASSWORD);
+      await page.getByRole("button", { name: "Masuk" }).click();
+      await page.waitForURL(`${originOf("owner")}/admin`, { timeout: 5_000 });
+    }).toPass({ timeout: 40_000, intervals: [11_000] }); // 3 sign-ins per 10 s per address
+    await expect(page.getByRole("main")).toContainText("Akses ditolak"); // this account is no operator
 
     // Admin surfaces load no third-party script (pixels mount only on the storefront and checkout hosts).
     await page.goto(`${originOf("app")}/seller/products`);

@@ -12,7 +12,7 @@ export async function stepUpWithCode(scope: SellerScope, code: string, binding: 
   const h = await headers();
   const surface = authForHost(h.get("host"));
   const clean = code.replace(/\s/g, "");
-  if (!surface || !scope.sessionId || !/^[0-9]{6}$/.test(clean)) throw new DomainError("reauth_required", "Masukkan kode verifikasi 6 angka dari aplikasi autentikator Anda.");
+  if (!surface || !scope.sessionId || !/^[0-9]{6}$/.test(clean)) throw new DomainError("reauth_required", "Masukkan kode verifikasi 6 angka dari aplikasi autentikator.");
   await limitStepUpAttempts(scope); // every attempt counts, before the code is looked at (wave 3 review: no throttle existed for a logged-in session)
   try {
     await surface.auth.api.verifyTOTP({ body: { code: clean }, headers: h });
@@ -34,12 +34,12 @@ export async function verifyAffiliateStepUp(userId: string, sessionId: string, c
   const surface = authForHost(h.get("host"));
   const clean = code.replace(/\s/g, "");
   if (!surface || !sessionId || !/^[0-9]{6}$/.test(clean)) {
-    throw new DomainError("reauth_required", "Masukkan kode verifikasi 6 angka dari aplikasi autentikator Anda.");
+    throw new DomainError("reauth_required", "Masukkan kode verifikasi 6 angka dari aplikasi autentikator.");
   }
   const stepUpKey = `aff-stepup:${userId}`;
   const budget = await hit(db(), stepUpKey, RL_AFF_STEPUP);
   if (budget.count > RL_AFF_STEPUP.limit) {
-    throw new DomainError("rate_limited", "Terlalu banyak percobaan kode verifikasi. Tunggu beberapa menit lalu coba lagi.");
+    throw new DomainError("rate_limited", "Terlalu banyak percobaan kode verifikasi. Tunggu beberapa menit, lalu coba lagi.");
   }
   try {
     await surface.auth.api.verifyTOTP({ body: { code: clean }, headers: h });

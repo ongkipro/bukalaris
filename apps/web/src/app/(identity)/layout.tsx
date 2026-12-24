@@ -1,16 +1,14 @@
-import { BrandShell } from "@/components/brand-shell";
+import { IdentityFrame } from "@/components/identity-frame";
 import type { ReactNode } from "react";
 
-/**
- * One Bukalaris auth layout for login, account recovery, invitations, account security and support recovery (AU-01..AU-06, D-57):
- * the brand frame, then one card whose first element is the page's `<h1>`.
- */
+/** What a seller does with an order, in the words of Seller Admin (`seller/orders`). */
+const STEPS = [
+  { title: "Pesanan masuk", text: "Pesanan baru dari tokomu tampil di Seller Admin." },
+  { title: "Konfirmasi", text: "Pesanan COD dicek dulu ke pembeli sebelum diproses." },
+  { title: "Proses", text: "Siapkan dan kemas barang yang dipesan." },
+  { title: "Kirim dengan resi", text: "Nomor resi tersimpan di pesanan dan terlihat oleh pembeli." },
+];
+
 export default function IdentityLayout({ children }: { children: ReactNode }) {
-  return (
-    <BrandShell column="max-w-md">
-      <main className="flex flex-1 items-start justify-center px-4">
-        <div className="grid w-full max-w-md gap-4 rounded-xl border bg-card p-5 text-sm text-card-foreground shadow-xs sm:p-8">{children}</div>
-      </main>
-    </BrandShell>
-  );
+  return <IdentityFrame stepsTitle="Alur pesanan di tokomu" steps={STEPS}>{children}</IdentityFrame>;
 }

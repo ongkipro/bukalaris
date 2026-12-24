@@ -1,9 +1,9 @@
 "use server";
 
-import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { authForHost } from "@/lib/auth";
-import { requireAffiliate } from "@/lib/context";
-import { userError, withError } from "@/lib/errors";
+import { requirePortalCsrf } from "@/lib/auth-csrf";
+import { listPublicStoreProducts, requireAffiliate } from "@/lib/context";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { verifyAffiliateStepUp } from "@/lib/step-up";
 import {
   applyToStore,
@@ -12,11 +12,11 @@ import {
   db,
   DomainError,
   listOwnMemberships,
+  renameLink,
   respondToAffiliatePayment,
   revokeCode,
   revokeLink,
   setOwnBankDetails,
-  storefrontScope,
 } from "@bukalaris/db";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -32,10 +32,10 @@ const posInt = (raw: string, message: string) => {
   return n;
 };
 
-async function run(targetPage: string, op: () => Promise<string>) {
+async function run(targetPage: string, section: string, op: () => Promise<string>) {
   let target: string;
   try {
-    target = `${targetPage}?saved=${await op()}`;
+    target = savedAt(targetPage, section, await op());
   } catch (err) {
     target = withError(targetPage, userError(err));
   }
@@ -52,23 +52,12 @@ export async function affiliateSignOut(csrfInput: unknown) {
 export async function applyToStoreAction(f: FormData) {
   await requirePortalCsrf(f, HOME);
   const { affiliate } = await requireAffiliate();
-  await run(HOME, async () => {
+  await run(HOME, "aff-stores-heading", async () => {
     if (f.get("noticeAgreed") !== "on") {
-      throw new DomainError("notice_required", "Centang pernyataan bahwa Anda telah membaca pemberitahuan afiliator terlebih dahulu.");
+      throw new DomainError("notice_required", "Centang dulu bahwa pemberitahuan afiliator sudah dibaca.");
     }
     const noticeVersion = posInt(text(f, "noticeVersion"), "Versi pemberitahuan tidak valid.");
-    const rawSlug = text(f, "storeSlug").trim().toLowerCase();
-    const rawStoreId = text(f, "storeId").trim();
-    let storeId: number;
-    if (rawSlug) {
-      const found = await storefrontScope(db(), rawSlug);
-      if (!found) throw new DomainError("unavailable", "Program afiliasi toko ini tidak tersedia untuk Anda.");
-      storeId = found.storeId;
-    } else if (rawStoreId) {
-      storeId = posInt(rawStoreId, "Pilih toko terlebih dahulu.");
-    } else {
-      throw new DomainError("invalid", "Pilih toko dari daftar atau masukkan slug toko.");
-    }
+    const storeId = posInt(text(f, "storeId"), "Pilih toko dulu.");
     const channels = text(f, "channels")
       .split(/[\n,]/)
       .map((s) => s.trim())
@@ -88,7 +77,7 @@ export async function applyToStoreAction(f: FormData) {
 export async function respondPaymentAction(f: FormData) {
   await requirePortalCsrf(f, HOME);
   const { affiliate } = await requireAffiliate();
-  await run(HOME, async () => {
+  await run(HOME, "aff-history", async () => {
     const paymentId = posInt(text(f, "paymentId"), "Pembayaran tidak valid.");
     const outcome = text(f, "outcome");
     if (outcome !== "confirmed" && outcome !== "disputed") throw new DomainError("invalid", "Tanggapan pembayaran tidak valid.");
@@ -102,25 +91,52 @@ export async function respondPaymentAction(f: FormData) {
   });
 }
 
+export async function disputePaymentAction(paymentId: number, f: FormData) {
+  await requirePortalCsrf(f, HOME);
+  const { affiliate } = await requireAffiliate();
+  await run(HOME, "aff-history", async () => {
+    if (!Number.isSafeInteger(paymentId) || paymentId <= 0) throw new DomainError("invalid", "Pembayaran tidak valid.");
+    const reason = text(f, "reason").trim();
+    await respondToAffiliatePayment(db(), affiliate.id, {
+      paymentId,
+      outcome: "disputed",
+      ...(reason ? { reason } : {}),
+    });
+    return "payment_disputed";
+  });
+}
+
 export async function createLinkAction(f: FormData) {
   await requirePortalCsrf(f, LINKS);
   const { affiliate } = await requireAffiliate();
-  await run(LINKS, async () => {
-    const storeId = posInt(text(f, "storeId"), "Pilih toko yang keanggotaannya aktif.");
+  await run(LINKS, "links-heading", async () => {
+    // One field names both: the store, or the store and one of its products.
+    const [rawStore = "", rawProduct = ""] = text(f, "target").split("-");
+    const storeId = posInt(rawStore, "Pilih tujuan tautan dulu.");
     const memberships = await listOwnMemberships(db(), affiliate.id);
     const active = memberships.some((m) => m.storeId === storeId && m.status === "active");
-    if (!active) throw new DomainError("not_member", "Anda hanya dapat membuat tautan untuk toko tempat keanggotaan Anda aktif.");
-    const rawOffer = text(f, "offerId").trim();
-    const offerId = rawOffer ? posInt(rawOffer, "Produk tidak valid.") : null;
-    await createLink(db(), affiliate.id, { storeId, offerId });
+    if (!active) throw new DomainError("not_member", "Tautan hanya bisa dibuat untuk toko yang sudah menyetujui.");
+    const productId = rawProduct ? posInt(rawProduct, "Produk tidak valid.") : null;
+    if (productId && !(await listPublicStoreProducts(storeId)).some((p) => p.productId === productId)) throw new DomainError("not_found", "Produk ini tidak ikut program afiliasi.");
+    await createLink(db(), affiliate.id, { storeId, productId, label: text(f, "label") });
     return "link_created";
+  });
+}
+
+export async function renameLinkAction(linkId: number, f: FormData) {
+  await requirePortalCsrf(f, LINKS);
+  const { affiliate } = await requireAffiliate();
+  await run(LINKS, "links-heading", async () => {
+    if (!Number.isSafeInteger(linkId) || linkId <= 0) throw new DomainError("invalid", "Tautan tidak valid.");
+    await renameLink(db(), affiliate.id, linkId, text(f, "label"));
+    return "link_renamed";
   });
 }
 
 export async function revokeLinkAction(f: FormData) {
   await requirePortalCsrf(f, LINKS);
   const { affiliate } = await requireAffiliate();
-  await run(LINKS, async () => {
+  await run(LINKS, "links-heading", async () => {
     const linkId = posInt(text(f, "linkId"), "Tautan tidak valid.");
     await revokeLink(db(), affiliate.id, linkId);
     return "link_revoked";
@@ -130,7 +146,7 @@ export async function revokeLinkAction(f: FormData) {
 export async function createCodeAction(f: FormData) {
   await requirePortalCsrf(f, LINKS);
   const { affiliate } = await requireAffiliate();
-  await run(LINKS, async () => {
+  await run(LINKS, "codes-heading", async () => {
     await createCode(db(), affiliate.id, { code: text(f, "code") });
     return "code_created";
   });
@@ -139,7 +155,7 @@ export async function createCodeAction(f: FormData) {
 export async function revokeCodeAction(f: FormData) {
   await requirePortalCsrf(f, LINKS);
   const { affiliate } = await requireAffiliate();
-  await run(LINKS, async () => {
+  await run(LINKS, "codes-heading", async () => {
     const codeId = posInt(text(f, "codeId"), "Kode tidak valid.");
     await revokeCode(db(), affiliate.id, codeId);
     return "code_revoked";
@@ -149,7 +165,7 @@ export async function revokeCodeAction(f: FormData) {
 export async function saveBankDetailsAction(f: FormData) {
   await requirePortalCsrf(f, PROFILE);
   const { affiliate, sessionId } = await requireAffiliate();
-  await run(PROFILE, async () => {
+  await run(PROFILE, "profile-bank-heading", async () => {
     await verifyAffiliateStepUp(affiliate.userId, sessionId, text(f, "code"));
     await setOwnBankDetails(db(), affiliate.id, {
       sessionId,

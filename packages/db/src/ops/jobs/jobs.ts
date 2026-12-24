@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import type { Db, Executor } from "../../client.ts";
-import { fakeProviders, type Providers } from "../../payments/providers.ts";
+import { scrubDbText, type Db, type Executor } from "../../client.ts";
+import { platformProviders, type Providers } from "../../payments/providers.ts";
 import { job, JOB_PRIORITIES, type JobPriority } from "../../schema.ts";
+import { scrubTokenPaths } from "../ops.ts";
 
 // Durable outbox (T-32, SEC-18, ARCH-6). Business write + job intent commit in one
 // transaction (`enqueue(tx, …)`); a separate worker process claims due rows in priority
@@ -41,6 +42,7 @@ const BUILTIN_POLICY: Record<string, Partial<KindPolicy>> = {
   "payment.advice_poll": { replaySafe: true }, // JOB-25 observe-only poll
   "payment.callback_redact": { replaySafe: true },
   "shipment.book": { priority: JOB_PRIORITIES.money }, // books a courier resi: reconciled by the owning service, never blindly requeued
+  "shipment.cancel": { priority: JOB_PRIORITIES.money, replaySafe: true }, // names one courier order: deleting it twice finds nothing the second time
   "shipment.track": { priority: JOB_PRIORITIES.money, replaySafe: true }, // read-only poll
   "order.notify": { priority: JOB_PRIORITIES.identity, replaySafe: true }, // order_notification unique per recipient
   "signal.deliver": { replaySafe: true }, // provider-side event_id dedup
@@ -71,14 +73,22 @@ export const kindPolicy = (kind: string): KindPolicy => ({ ...DEFAULT_POLICY, ..
 /** Delay before attempt `attempts + 1`: 5s, 10s, 20s, … capped at 15 min. */
 export const backoffMs = (attempts: number) => Math.min(BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1), BACKOFF_CAP_MS);
 
+/** A handler's error may carry the waiting time a provider asked for (`Retry-After`): the next attempt is never earlier, up to the backoff ceiling. */
+const retryDelayMs = (attempts: number, err: unknown) => {
+  const asked = (err as { retryAfterMs?: unknown } | null | undefined)?.retryAfterMs;
+  return Math.min(Math.max(backoffMs(attempts), typeof asked === "number" ? asked : 0), BACKOFF_CAP_MS);
+};
+
 /** Root cause's message only (no stack, no SQL), whitespace folded, obvious credentials redacted, truncated. */
 export function sanitizeError(err: unknown): string {
-  // Drizzle wraps driver errors as "Failed query: <sql>" with the Postgres error as `cause`.
-  const e = err instanceof Error && err.cause instanceof Error ? err.cause : err;
+  // The innermost cause says what happened: Drizzle wraps driver errors as "Failed query: <sql>", and a handler may wrap that again.
+  let e = err;
+  for (let depth = 0; depth < 5 && e instanceof Error && e.cause instanceof Error; depth++) e = e.cause;
   const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-  return msg
+  return scrubTokenPaths(scrubDbText(msg))
     .replace(/\s+/g, " ")
-    .replace(/((?:bearer|token|key|secret|password|authorization)[=: ]+)\S+/gi, "$1[redacted]")
+    .replace(/\b(bearer|basic) \S+/gi, "$1 [redacted]")
+    .replace(/((?:token|key|secret|password|authorization)[=: ]+)(?!(?:bearer|basic) )\S+/gi, "$1[redacted]")
     .slice(0, ERROR_MAX_CHARS);
 }
 
@@ -224,7 +234,7 @@ export async function failJob(db: Executor, j: Job, err: unknown): Promise<"pend
       lockedBy: null,
       lockedUntil: null,
       lastError: sanitizeError(err),
-      nextAttemptAt: terminal ? sql`now()` : sql`now() + ${backoffMs(j.attempts)} * interval '1 millisecond'`,
+      nextAttemptAt: terminal ? sql`now()` : sql`now() + ${retryDelayMs(j.attempts, err)} * interval '1 millisecond'`,
       updatedAt: sql`now()`,
     })
     .where(and(eq(job.id, j.id), eq(job.status, "running"), eq(job.lockedBy, j.lockedBy!)))
@@ -243,7 +253,7 @@ export async function runOnce(
   db: Db,
   opts: { workerId: string; batch?: number; providers?: Providers },
 ): Promise<JobOutcome[]> {
-  const ctx: JobContext = { db, providers: opts.providers ?? fakeProviders };
+  const ctx: JobContext = { db, providers: opts.providers ?? platformProviders() };
   const claimed = await claimBatch(db, opts.workerId, opts.batch ?? 10);
   const unfinished = new Set(claimed.map((j) => j.id));
   const beat = claimed.length

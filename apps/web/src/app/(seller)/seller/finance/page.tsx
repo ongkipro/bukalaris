@@ -1,4 +1,10 @@
+import { OlderPager } from "@/components/pager";
+import { AmountRow } from "@/components/amount-row";
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { RankBars } from "@/components/charts/rank-bars";
+import { ShowNumbers, TrendChart } from "@/components/charts/trend-chart";
+import { ConsoleSection, KpiStrip, Nothing, Panel } from "@/components/console-section";
+import { Disclosure } from "@/components/disclosure";
 import { EmptyState } from "@/components/empty-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -8,21 +14,24 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BANKS, ledgerStatusLabel, ledgerStatusTone, payoutStatusLabel, payoutStatusTone, refundReasonLabel, refundStatusLabel, refundStatusTone, releaseBasisLabel } from "@/lib/finance";
 import { sellerScope } from "@/lib/context";
-import { rupiah, tanggal } from "@/lib/format";
-import { can, ledgerStatement, SELLER_KIND_LABEL, sellerCollected, sellerFinance } from "@bukalaris/db";
-import { CollectedByMethod, COLLECTED_NOTE } from "../_dashboard/collected";
+import { angka, rupiah, tanggal } from "@/lib/format";
+import { inlineLinkClass } from "@/lib/ui";
+import { can, COLLECTED_METHOD_LABEL, gatewayEnabled, jakartaDate, ledgerStatement, SELLER_KIND_LABEL, sellerCollected, sellerFinance, sellerIncome, sellerMoneyIn, type Collected, type SellerScope } from "@bukalaris/db";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
+import { PeriodPicker, periodWords, resolveReportRange } from "../_lib/period";
+import { METHOD_LABEL } from "../analytics/labels";
 import { requestPayoutAction, setDestinationAction } from "./actions";
 
 export const metadata = { title: "Keuangan — Bukalaris" };
 
 const SAVED: Record<string, string> = {
-  destination: "Rekening tujuan baru tersimpan dan ditahan sebelum bisa dipakai. Pemilik rekening sebelumnya sudah diberi tahu.",
-  payout: "Permintaan penarikan tersimpan. Dana langsung dipisahkan dari Saldo Tersedia dan menunggu persetujuan tim Bukalaris.",
-  replayed: "Permintaan penarikan yang sama sudah tercatat; tidak ada pemotongan kedua.",
+  destination: "Rekening baru tersimpan dan ditahan dulu. Pemilik sebelumnya sudah diberi tahu.",
+  payout: "Permintaan penarikan tersimpan, menunggu persetujuan tim Bukalaris.",
+  replayed: "Penarikan ini sudah tercatat; saldo tidak dipotong dua kali.",
 };
 
 export default async function FinancePage({ searchParams }: PageProps<"/seller/finance">) {
@@ -32,29 +41,12 @@ export default async function FinancePage({ searchParams }: PageProps<"/seller/f
     return (
       <section className="grid max-w-3xl gap-6">
         <PageHeader title="Keuangan" />
-        <p role="note" data-testid="finance-denied" className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">Hanya pemilik toko yang dapat melihat saldo, mutasi dan penarikan dana. Staf toko tidak melihat data keuangan.</p>
+        <p role="note" data-testid="finance-denied" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa melihat data keuangan.</p>
       </section>
     );
   // T-107 (ADR-0013 section 8): a store on its own accounts has no balance, payout or ledger screen; it sees what its own accounts received.
   const own = await sellerCollected(scope);
-  if (own)
-    return (
-      <section className="grid max-w-3xl gap-6" data-testid="finance-own-accounts">
-        <PageHeader title="Keuangan" description="Toko ini dibayar langsung ke akun AutoLaris dan akun Mengantar milik Anda. Bukalaris mencatat transaksi sebagai arsip Anda, tanpa memegang atau meneruskan uang." />
-        <p role="note" className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="finance-no-balance">
-          Tidak ada Saldo Bukalaris, penarikan dana atau rekonsiliasi untuk toko ini: uangnya sudah di akun Anda. Refund ke pembeli Anda bayar sendiri, lalu dicatat di halaman pesanan.
-        </p>
-        <p className="text-sm text-muted-foreground">{COLLECTED_NOTE}</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <CollectedByMethod c={own.last30} title="30 hari terakhir" testId="collected-30d" />
-          <CollectedByMethod c={own.allTime} title="Sejak awal" testId="collected-all" />
-        </div>
-        <p className="text-sm">
-          Rincian per pesanan ada di <Link href="/seller/orders" className="font-medium underline underline-offset-4">Pesanan</Link>; transaksi AutoLaris di{" "}
-          <Link href="/seller/payments/transactions" className="font-medium underline underline-offset-4">Transaksi pembayaran</Link>.
-        </p>
-      </section>
-    );
+  if (own) return <OwnAccounts scope={scope} own={own} sp={await searchParams} />;
   const cursor = typeof rawCursor === "string" && /^[0-9]{1,15}$/.test(rawCursor) ? Number(rawCursor) : undefined;
   const [fin, stmt] = await Promise.all([sellerFinance(scope), ledgerStatement(scope, { ...(cursor ? { cursor } : {}) })]);
   const owner = can(scope, "finance.payout");
@@ -65,188 +57,290 @@ export default async function FinancePage({ searchParams }: PageProps<"/seller/f
   const savedKey = typeof saved === "string" ? saved : undefined;
   return (
     <section className="grid max-w-4xl gap-6">
-      <PageHeader title="Keuangan" description="Satu saldo Bukalaris untuk toko ini. Dana penjualan baru tersedia setelah paket diterima pembeli dan, untuk COD, uangnya direkonsiliasi." />
+      <PageHeader title="Keuangan" />
       <Notice error={error} saved={savedKey} savedText={savedKey ? SAVED[savedKey] : undefined} />
       {fin.payoutsFrozen && (
-        <p role="note" data-testid="payouts-frozen" className="rounded-lg border border-amber-600/40 bg-amber-500/5 px-3 py-2.5 text-sm">
-          <strong>Penarikan dana dibekukan sementara</strong> karena pemulihan data. Saldo Anda aman; permintaan baru dan transfer berjalan lagi setelah tim Bukalaris mencabut pembekuan.
+        <p role="note" data-testid="payouts-frozen" className="rounded-lg bg-warning-soft px-4 py-3 text-sm">
+          <strong>Penarikan dana dibekukan sementara</strong> untuk pemulihan data, sampai dibuka tim Bukalaris. Saldomu aman.
         </p>
       )}
 
-      <dl className="grid gap-3 sm:grid-cols-3" data-testid="finance-balances">
-        <div className="grid content-start gap-1 rounded-lg border p-4">
+      <dl data-kpis className="grid gap-6 sm:flex sm:gap-0 sm:divide-x" data-testid="finance-balances">
+        <div className="grid min-w-0 content-start gap-1 sm:flex-1 sm:px-6 sm:first:pl-0 sm:last:pr-0">
           <dt className="text-sm text-muted-foreground">Saldo Tersedia</dt>
-          <dd className="text-2xl font-semibold tracking-tight tabular-nums" data-testid="balance-available">{rupiah(fin.balance.availableIdr)}</dd>
-          <dd className="text-xs text-muted-foreground">Boleh ditarik ke rekening aktif.</dd>
+          <dd className="text-2xl font-semibold tabular-nums" data-testid="balance-available">{rupiah(fin.balance.availableIdr)}</dd>
+          <dd className="text-xs text-muted-foreground">Bisa ditarik ke rekening aktif.</dd>
         </div>
-        <div className="grid content-start gap-1 rounded-lg border p-4">
+        <div className="grid min-w-0 content-start gap-1 sm:flex-1 sm:px-6 sm:first:pl-0 sm:last:pr-0">
           <dt className="text-sm text-muted-foreground">Dana dalam Proses</dt>
-          <dd className="text-2xl font-semibold tracking-tight tabular-nums" data-testid="balance-pending">{rupiah(fin.balance.pendingIdr)}</dd>
-          <dd className="text-xs text-muted-foreground">Terjual, belum diterima pembeli atau belum direkonsiliasi.</dd>
+          <dd className="text-2xl font-semibold tabular-nums" data-testid="balance-pending">{rupiah(fin.balance.pendingIdr)}</dd>
+          <dd className="text-xs text-muted-foreground">Belum diterima pembeli atau belum direkonsiliasi.</dd>
         </div>
-        <div className="grid content-start gap-1 rounded-lg border p-4">
+        <div className="grid min-w-0 content-start gap-1 sm:flex-1 sm:px-6 sm:first:pl-0 sm:last:pr-0">
           <dt className="text-sm text-muted-foreground">Penarikan diproses</dt>
-          <dd className="text-2xl font-semibold tracking-tight tabular-nums" data-testid="balance-processing">{rupiah(fin.processingIdr)}</dd>
-          <dd className="text-xs text-muted-foreground">Sudah diminta, menunggu persetujuan dan transfer.</dd>
+          <dd className="text-2xl font-semibold tabular-nums" data-testid="balance-processing">{rupiah(fin.processingIdr)}</dd>
+          <dd className="text-xs text-muted-foreground">Menunggu persetujuan dan transfer.</dd>
         </div>
       </dl>
 
-      <section aria-labelledby="rekening" className="grid gap-3" data-testid="finance-destination">
-        <h2 id="rekening" className="text-base font-semibold">Rekening tujuan</h2>
+      <ConsoleSection id="rekening" title="Rekening tujuan" split data-testid="finance-destination">
         {fin.destinations.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Belum ada rekening tujuan. Rekening baru ditahan {fin.holdHours} jam sebelum bisa dipakai menarik dana.</p>
+          <p className="text-sm text-muted-foreground">Belum ada rekening tujuan.</p>
         ) : (
-          <ul className="divide-y rounded-lg border">
+          <ul className="divide-y">
             {fin.destinations.map((d) => (
-              <li key={d.id} className="grid gap-1 p-3 text-sm" data-testid={`destination-${d.status}`}>
+              <li key={d.id} className="grid gap-1 py-3 text-sm first:pt-0 [overflow-wrap:anywhere]" data-testid={`destination-${d.status}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{d.bankCode} ••••{d.last4}</span>
                   <span className="text-muted-foreground">a.n. {d.holder}</span>
                   {d.status === "held" && d.held ? <StatusBadge label="Tujuan baru ditahan" tone="warning" data-testid="destination-held-badge" /> : <StatusBadge label="Aktif" tone="success" />}
                   {d.check === "mismatch" && <StatusBadge label="Nama berbeda dari nama pemilik akun" tone="destructive" />}
                 </div>
-                {d.status === "held" && d.held && d.holdUntil && <p className="text-muted-foreground" data-testid="hold-until">Ditahan sampai <time dateTime={d.holdUntil.toISOString()}>{tanggal(d.holdUntil)}</time>. Penarikan memakai rekening aktif sebelumnya (jika ada) sampai saat itu.</p>}
+                {d.status === "held" && d.held && d.holdUntil && <p className="text-muted-foreground" data-testid="hold-until">Ditahan sampai <time dateTime={d.holdUntil.toISOString()}>{tanggal(d.holdUntil)}</time>; sementara itu dipakai rekening aktif sebelumnya, kalau ada.</p>}
               </li>
             ))}
           </ul>
         )}
         {owner && (
-          <form action={setDestinationAction} className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2" aria-label="Ganti rekening tujuan">
-        <CsrfField />
-            <div className="grid gap-1.5">
+          <form action={setDestinationAction} className="grid gap-4 sm:grid-cols-2" aria-label="Ganti rekening tujuan">
+            <CsrfField />
+            <div className="grid content-start gap-2">
               <Label htmlFor="bankCode">Bank</Label>
               <NativeSelect id="bankCode" name="bankCode" defaultValue="BCA">{BANKS.map((b) => <option key={b} value={b}>{b}</option>)}</NativeSelect>
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid content-start gap-2">
               <Label htmlFor="accountNumber">Nomor rekening</Label>
               <Input id="accountNumber" name="accountNumber" inputMode="numeric" pattern="[0-9]{5,24}" required autoComplete="off" />
             </div>
-            <div className="grid gap-1.5 sm:col-span-2">
+            <div className="grid content-start gap-2 sm:col-span-2">
               <Label htmlFor="accountHolderName">Nama pemilik rekening</Label>
               <Input id="accountHolderName" name="accountHolderName" required minLength={2} maxLength={120} autoComplete="off" aria-describedby="holder-help" />
-              <p id="holder-help" className="text-xs text-muted-foreground">Dicocokkan dengan nama pemilik akun toko; perbedaan ditandai untuk pemeriksa.</p>
+              <p id="holder-help" className="text-xs text-muted-foreground">Nama yang beda dari pemilik akun toko ditandai untuk diperiksa.</p>
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid content-start gap-2">
               <Label htmlFor="dest-code">Kode verifikasi dua langkah (6 angka)</Label>
               <Input id="dest-code" name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required aria-describedby="dest-help" />
             </div>
-            <div className="flex items-end">
+            <div className="flex sm:items-end">
               <SubmitButton variant="outline" pendingText="Menyimpan…">{active || held ? "Ganti rekening" : "Simpan rekening"}</SubmitButton>
             </div>
-            <p id="dest-help" className="text-xs text-muted-foreground sm:col-span-2">Rekening baru ditahan {fin.holdHours} jam sebelum bisa dipakai, pemilik sebelumnya diberi tahu lewat email, dan perubahan butuh kode verifikasi dua langkah.</p>
+            <p id="dest-help" className="text-xs text-muted-foreground sm:col-span-2">Rekening baru ditahan {fin.holdHours} jam; pemilik sebelumnya diberi tahu lewat email.</p>
           </form>
         )}
-      </section>
+      </ConsoleSection>
 
-      <section aria-labelledby="tarik" className="grid gap-3" data-testid="finance-payout">
-        <h2 id="tarik" className="text-base font-semibold">Tarik dana</h2>
+      <ConsoleSection id="tarik" title="Tarik dana" split data-testid="finance-payout">
         {!owner ? (
-          <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang dapat meminta penarikan.</p>
+          <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa menarik dana.</p>
         ) : !scope.billing.writable ? (
-          <p role="note" className="text-sm text-muted-foreground">Penarikan dana dijeda selama langganan belum dibayar. <Link href="/seller/billing" className="underline underline-offset-4">Lihat tagihan</Link></p>
+          <p role="note" className="text-sm text-muted-foreground">Penarikan dana dijeda selama langganan belum dibayar. <Link href="/seller/billing" className={inlineLinkClass}>Lihat tagihan</Link></p>
         ) : !active ? (
-          <p role="note" className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="no-active-destination">Belum ada rekening tujuan yang aktif{held ? " (rekening baru masih ditahan)" : ""}. Simpan rekening di atas; penarikan baru bisa diminta setelah masa tahan selesai.</p>
+          <p role="note" className="text-sm text-muted-foreground" data-testid="no-active-destination">{held ? "Rekening baru masih ditahan" : "Simpan rekening tujuan dulu"}; penarikan bisa diminta setelah masa tahan selesai.</p>
         ) : (
-          <form action={requestPayoutAction} className="grid gap-3 rounded-lg border p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end" aria-label="Minta penarikan dana">
-        <CsrfField />
+          <form action={requestPayoutAction} className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end" aria-label="Minta penarikan dana">
+            <CsrfField />
             <input type="hidden" name="requestKey" value={requestKey} />
-            <div className="grid gap-1.5">
+            <div className="grid content-start gap-2">
               <Label htmlFor="amountIdr">Jumlah (Rp)</Label>
               <Input id="amountIdr" name="amountIdr" inputMode="numeric" pattern="[0-9.]+" required autoComplete="off" aria-describedby="amount-help" />
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid content-start gap-2">
               <Label htmlFor="payout-code">Kode verifikasi dua langkah (6 angka)</Label>
               <Input id="payout-code" name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required aria-describedby="amount-help" />
             </div>
             <SubmitButton pendingText="Meminta…" disabled={fin.payoutsFrozen}>Minta penarikan</SubmitButton>
-            <p id="amount-help" className="text-xs text-muted-foreground sm:col-span-3">Minimal {rupiah(fin.minPayoutIdr)}; paling banyak Saldo Tersedia. Ditransfer ke {active.bankCode} ••••{active.last4}.</p>
+            <p id="amount-help" className="text-xs text-muted-foreground sm:col-span-3">Minimal {rupiah(fin.minPayoutIdr)}, maksimal Saldo Tersedia. Ditransfer ke {active.bankCode} ••••{active.last4}.</p>
           </form>
         )}
-      </section>
+      </ConsoleSection>
 
-      <section aria-labelledby="riwayat" className="grid gap-3" data-testid="finance-payouts">
-        <h2 id="riwayat" className="text-base font-semibold">Riwayat penarikan</h2>
+      <ConsoleSection id="riwayat" title="Riwayat penarikan" data-testid="finance-payouts">
         {fin.payouts.length === 0 ? (
-          <EmptyState title="Belum ada penarikan">Permintaan penarikan Anda dan statusnya muncul di sini.</EmptyState>
+          <EmptyState pose="money" title="Belum ada penarikan" />
         ) : (
-          <ul className="divide-y rounded-lg border" aria-label="Daftar penarikan">
+          <ul className="divide-y" aria-label="Daftar penarikan">
             {fin.payouts.map((p) => (
-              <li key={p.id} className="grid gap-1 p-3 text-sm sm:grid-cols-[1fr_auto] sm:items-center" data-testid={`payout-${p.id}`}>
-                <div className="min-w-0 grid gap-0.5">
-                  <span className="font-medium">Penarikan #{p.id} · {p.bankCode} ••••{p.last4} · <time dateTime={p.createdAt.toISOString()} className="font-normal text-muted-foreground">{tanggal(p.createdAt)}</time></span>
-                  {p.rejectionReason && <span className="text-muted-foreground">Alasan penolakan: {p.rejectionReason}</span>}
-                  {p.processedAt && <span className="text-muted-foreground">Diselesaikan <time dateTime={p.processedAt.toISOString()}>{tanggal(p.processedAt)}</time></span>}
-                </div>
-                <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                  <span className="font-medium tabular-nums">{rupiah(p.amountIdr)}</span>
-                  <StatusBadge label={payoutStatusLabel[p.status] ?? p.status} tone={payoutStatusTone[p.status] ?? "secondary"} />
-                </div>
-              </li>
+              <AmountRow
+                key={p.id}
+                data-testid={`payout-${p.id}`}
+                title={`Penarikan #${p.id}`}
+                amount={rupiah(p.amountIdr)}
+                badge={<StatusBadge label={payoutStatusLabel[p.status] ?? p.status} tone={payoutStatusTone[p.status] ?? "secondary"} />}
+              >
+                <p>{p.bankCode} ••••{p.last4} · <time dateTime={p.createdAt.toISOString()}>{tanggal(p.createdAt)}</time></p>
+                {p.rejectionReason && <p>Alasan penolakan: {p.rejectionReason}</p>}
+                {p.processedAt && <p>Diselesaikan <time dateTime={p.processedAt.toISOString()}>{tanggal(p.processedAt)}</time></p>}
+              </AmountRow>
             ))}
           </ul>
         )}
-      </section>
+      </ConsoleSection>
 
       {fin.refunds.length > 0 && (
-        <section aria-labelledby="refund" className="grid gap-3" data-testid="finance-refunds">
-          <div className="grid gap-1">
-            <h2 id="refund" className="text-base font-semibold">Refund pembeli</h2>
-            <p className="text-xs text-muted-foreground">Refund dibayar dari dana Bukalaris kepada pembeli (penuh: barang, ongkir dan biaya admin); tidak memotong Saldo Anda.</p>
-          </div>
-          <ul className="divide-y rounded-lg border">
+        <ConsoleSection id="refund" title="Refund pembeli" description="Dibayar penuh dari dana Bukalaris, tidak memotong saldomu." data-testid="finance-refunds">
+          <ul className="divide-y">
             {fin.refunds.map((r) => (
-              <li key={r.id} className="grid gap-1 p-3 text-sm sm:grid-cols-[1fr_auto] sm:items-center">
-                <div className="min-w-0 grid gap-0.5">
-                  <span className="font-medium">Pesanan <Link href={`/seller/orders/${r.orderId}`} className="underline underline-offset-4">#{r.orderId}</Link> · {refundReasonLabel[r.reason] ?? r.reason}</span>
-                  <span className="text-muted-foreground tabular-nums">Barang {rupiah(r.goodsRefundIdr)} + ongkir {rupiah(r.shippingRefundIdr)} + biaya admin {rupiah(r.feeRefundIdr)}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                  <span className="font-medium tabular-nums">{rupiah(r.amountIdr)}</span>
-                  <StatusBadge label={refundStatusLabel[r.status] ?? r.status} tone={refundStatusTone[r.status] ?? "secondary"} />
-                </div>
-              </li>
+              <AmountRow
+                key={r.id}
+                title={<Link href={`/seller/orders/${r.orderId}`} className={inlineLinkClass}>Pesanan #{r.orderId}</Link>}
+                amount={rupiah(r.amountIdr)}
+                badge={<StatusBadge label={refundStatusLabel[r.status] ?? r.status} tone={refundStatusTone[r.status] ?? "secondary"} />}
+              >
+                <p>{refundReasonLabel[r.reason] ?? r.reason}</p>
+                <p className="tabular-nums">Barang {rupiah(r.goodsRefundIdr)} + ongkir {rupiah(r.shippingRefundIdr)} + biaya admin {rupiah(r.feeRefundIdr)}</p>
+              </AmountRow>
             ))}
           </ul>
-        </section>
+        </ConsoleSection>
       )}
 
-      <section aria-labelledby="mutasi" className="grid gap-3" data-testid="finance-statement">
-        <h2 id="mutasi" className="text-base font-semibold">Mutasi saldo</h2>
+      <ConsoleSection id="mutasi" title="Mutasi saldo" data-testid="finance-statement">
         {stmt.rows.length === 0 ? (
-          <EmptyState title="Belum ada mutasi">Penjualan, potongan ongkir dan penarikan tercatat di sini, tidak pernah diubah atau dihapus.</EmptyState>
+          <EmptyState pose="money" title="Belum ada mutasi" />
         ) : (
-          <ul className="divide-y rounded-lg border" aria-label="Mutasi saldo">
+          <ul className="divide-y" aria-label="Mutasi saldo">
             {stmt.rows.map((e) => (
-              <li key={e.id} className="grid gap-1 p-3 text-sm sm:grid-cols-[1fr_auto] sm:items-center" data-testid={`entry-${e.kind}`}>
-                <div className="min-w-0 grid gap-0.5">
-                  <span className="font-medium">
-                    {SELLER_KIND_LABEL[e.kind]}
-                    {e.orderId && <> · pesanan <Link href={`/seller/orders/${e.orderId}`} className="underline underline-offset-4">#{e.orderId}</Link></>}
-                    {e.payoutId && <> · penarikan #{e.payoutId}</>}
-                  </span>
-                  <span className="text-muted-foreground">
-                    <time dateTime={e.createdAt.toISOString()}>{tanggal(e.createdAt)}</time>
-                    {e.releaseBasis && e.releaseBasis !== "direct" && <> · {releaseBasisLabel[e.releaseBasis]}</>}
-                    {e.note && <> · {e.note}</>}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                  <span className={`font-medium tabular-nums ${e.amountIdr < 0 ? "text-destructive" : ""}`}>{rupiah(e.amountIdr)}</span>
-                  <StatusBadge label={ledgerStatusLabel[e.status] ?? e.status} tone={ledgerStatusTone[e.status] ?? "secondary"} />
-                </div>
-              </li>
+              <AmountRow
+                key={e.id}
+                data-testid={`entry-${e.kind}`}
+                title={SELLER_KIND_LABEL[e.kind]}
+                amount={<span className={e.amountIdr < 0 ? "text-destructive" : undefined}>{rupiah(e.amountIdr)}</span>}
+                badge={<StatusBadge label={ledgerStatusLabel[e.status] ?? e.status} tone={ledgerStatusTone[e.status] ?? "secondary"} />}
+              >
+                <p>
+                  <time dateTime={e.createdAt.toISOString()}>{tanggal(e.createdAt)}</time>
+                  {e.orderId && <> · <Link href={`/seller/orders/${e.orderId}`} className={inlineLinkClass}>pesanan #{e.orderId}</Link></>}
+                  {e.payoutId && <> · penarikan #{e.payoutId}</>}
+                </p>
+                {e.releaseBasis && e.releaseBasis !== "direct" && <p>{releaseBasisLabel[e.releaseBasis]}</p>}
+                {e.note && <p>{e.note}</p>}
+              </AmountRow>
             ))}
           </ul>
         )}
-        {stmt.next && (
-          <div>
-            <Link href={`/seller/finance?cursor=${stmt.next}`} className={buttonVariants({ variant: "outline", size: "sm" })} rel="next">
-              Mutasi lebih lama
-            </Link>
+        <OlderPager newest={cursor ? "/seller/finance" : undefined} older={stmt.next ? `/seller/finance?cursor=${stmt.next}` : undefined} noun="mutasi" />
+      </ConsoleSection>
+    </section>
+  );
+}
+
+const inlineMore = "inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline";
+
+/** What came in and what is still to come (M-01). Every figure, day and row opens the orders it is the total of, on the income page. */
+async function OwnAccounts({ scope, own, sp }: { scope: SellerScope; own: { last30: Collected; allTime: Collected }; sp: Record<string, string | string[] | undefined> }) {
+  const now = new Date();
+  const period = resolveReportRange(sp, now, "30d");
+  const [money, open] = await Promise.all([sellerMoneyIn(scope, period.input, now), sellerIncome(scope, { range: period.input, state: "open" }, now)]);
+  const days: Record<string, string> = period.period === "custom" ? { from: period.fromDay, to: period.toDay } : { period: period.period };
+  const income = (filter: Record<string, string> = {}) => `/seller/finance/income?${new URLSearchParams({ ...days, ...filter })}`;
+  const waiting = (cod: boolean) => open.byMethod.filter((m) => (m.method === "cod") === cod).reduce((a, m) => ({ orders: a.orders + m.orders, idr: a.idr + m.buyerPaysIdr }), { orders: 0, idr: 0 });
+  const [cod, unpaid] = [waiting(true), waiting(false)];
+  const when = periodWords(period);
+  const { total, previous } = money;
+  const nothing = total.orders + previous.orders === 0;
+  return (
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6" data-testid="finance-own-accounts">
+      <PageHeader title="Keuangan" action={<Link href={income()} className={buttonVariants({ variant: "outline" })}>Penghasilan per pesanan</Link>} />
+      <Notice error={sp.error} alert={period.rangeError} />
+      <PeriodPicker action="/seller/finance" period={period.period} today={period.todayWib} range={period.range} />
+      <ConsoleSection
+        id="uang-masuk"
+        title="Uang masuk"
+        description={<span data-testid="finance-no-balance">Langsung ke akunmu. Tidak ada Saldo Bukalaris, dan refund kamu bayar sendiri.</span>}
+        action={
+          <>
+            {gatewayEnabled() && <Link href="/seller/payments/transactions" className={inlineMore}>Transaksi pembayaran</Link>}
+            {!nothing && <ShowNumbers />}
+          </>
+        }
+      >
+        <KpiStrip
+          label="Uang toko"
+          items={[
+            { label: "Sudah masuk", value: rupiah(total.amountIdr), note: `${angka(total.orders)} pesanan, dibayar ${when}`, testId: "finance-in", ...(total.orders > 0 && { href: income({ basis: "paid" }) }) },
+            { label: "COD belum masuk", value: rupiah(cod.idr), note: `${angka(cod.orders)} dari pesanan ${when}`, testId: "finance-cod-open", ...(cod.orders > 0 && { href: income({ state: "cod_outstanding" }) }) },
+            { label: "Belum dibayar", value: rupiah(unpaid.idr), note: `${angka(unpaid.orders)} dari pesanan ${when}`, testId: "finance-unpaid", ...(unpaid.orders > 0 && { href: income({ state: "prepaid_unpaid" }) }) },
+          ]}
+        />
+        {nothing ? <Nothing>Belum ada uang masuk di periode ini.</Nothing> : (
+          <div className="mt-2">
+            <TrendChart
+              now={now}
+              hrefFor="/seller/finance/income?basis=paid&from={day}&to={day}"
+              opens="Lihat pesanannya"
+              series={{
+                granularity: "day",
+                keys: money.days.map((d) => d.day),
+                previousDay: jakartaDate(new Date(2 * period.range.from.getTime() - period.range.to.getTime())),
+                series: [
+                  { key: "in", label: "Sudah masuk", unit: "rupiah", total: total.amountIdr, values: money.days.map((d) => d.amountIdr), previous: previous.amountIdr, before: money.days.map((d) => d.previousAmountIdr) },
+                  { key: "orders", label: "Pesanan dibayar", unit: "angka", total: total.orders, values: money.days.map((d) => d.orders), previous: previous.orders, before: money.days.map((d) => d.previousOrders) },
+                ],
+              }}
+            />
           </div>
         )}
-        <p className="text-xs text-muted-foreground">Setiap saldo dihitung dari mutasi ini saja. Koreksi manual tampil sebagai baris tersendiri dengan alasannya.</p>
-      </section>
+      </ConsoleSection>
+      {total.orders > 0 && (
+        <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+          <ConsoleSection id="cara-bayar" title="Cara bayar" data-testid="finance-methods">
+            <RankBars label="Uang masuk per cara bayar" unit="rupiah" total={total.amountIdr} rows={money.methods.map((m) => ({ key: m.method, label: METHOD_LABEL[m.method], value: m.amountIdr, note: `${angka(m.orders)} pesanan`, href: income({ basis: "paid", method: m.method }) }))} />
+          </ConsoleSection>
+          <ConsoleSection id="per-kurir" title="Kurir" data-testid="finance-couriers">
+            <RankBars label="Uang masuk per kurir" unit="rupiah" total={total.amountIdr} rows={money.couriers.map((c) => ({ key: c.code ?? "none", label: c.courier ?? "Tanpa kurir", value: c.amountIdr, note: `${angka(c.orders)} pesanan`, href: income({ basis: "paid", courier: c.code ?? "none" }) }))} />
+          </ConsoleSection>
+        </div>
+      )}
+      {(own.allTime.orders > 0 || own.allTime.refunds > 0) && (
+        <Panel>
+          <Disclosure title="Sejak awal" meta={<span className="tabular-nums">{rupiah(own.allTime.totalIdr)}</span>}><CollectedTable all={own.allTime} recent={own.last30} /></Disclosure>
+        </Panel>
+      )}
     </section>
+  );
+}
+
+/** What the store's own accounts received, by method: all time, and beside it the last 30 days unless that is the same money. */
+function CollectedTable({ all, recent }: { all: Collected; recent: Collected }) {
+  const both = recent.totalIdr !== all.totalIdr || recent.orders !== all.orders || recent.refunds !== all.refunds;
+  const lately = (method: string) => recent.byMethod.find((m) => m.method === method)?.amountIdr ?? 0;
+  return (
+    <Table>
+      <caption className="sr-only">Uang masuk per metode bayar</caption>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Metode</TableHead>
+          <TableHead numeric className="max-sm:hidden">Pesanan</TableHead>
+          {both && <TableHead numeric>30 hari terakhir</TableHead>}
+          <TableHead numeric>Sejak awal</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody className="[&_tr:last-child]:after:block">
+        {all.byMethod.map((m) => (
+          <TableRow key={m.method} data-testid={`collected-all-${m.method}`}>
+            <TableCell className="whitespace-normal">{COLLECTED_METHOD_LABEL[m.method]}<span className="block text-xs text-muted-foreground sm:hidden">{angka(m.orders)} pesanan</span></TableCell>
+            <TableCell numeric className="max-sm:hidden">{angka(m.orders)}</TableCell>
+            {both && <TableCell numeric>{rupiah(lately(m.method))}</TableCell>}
+            <TableCell numeric>{rupiah(m.amountIdr)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+      <TableFooter className="border-0 bg-transparent">
+        <TableRow className="font-semibold">
+          <TableCell>Total</TableCell>
+          <TableCell numeric className="max-sm:hidden">{angka(all.orders)}</TableCell>
+          {both && <TableCell numeric data-testid="collected-30d-total">{rupiah(recent.totalIdr)}</TableCell>}
+          <TableCell numeric data-testid="collected-all-total">{rupiah(all.totalIdr)}</TableCell>
+        </TableRow>
+        {all.refunds > 0 && (
+          <TableRow className="font-normal text-muted-foreground">
+            <TableCell>Refund dicatat</TableCell>
+            <TableCell numeric className="max-sm:hidden">{angka(all.refunds)}</TableCell>
+            {both && <TableCell numeric data-testid="collected-30d-refunded">−{rupiah(recent.refundedIdr)}</TableCell>}
+            <TableCell numeric data-testid="collected-all-refunded">−{rupiah(all.refundedIdr)}</TableCell>
+          </TableRow>
+        )}
+      </TableFooter>
+    </Table>
   );
 }

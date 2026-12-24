@@ -47,6 +47,15 @@ describe("audit entry detail (SA-37): one masked entry, its read audited, pivots
     }
   });
 
+  it("`view` names the list that holds the entry: changes, reads or denied", async () => {
+    const actor = await makeOperator(["audit.read"]);
+    for (const [action, outcome, view] of [["jobs.requeue", "allowed", "changes"], ["logs.list", "allowed", "reads"], ["jobs.requeue", "denied", "denied"], ["operator.denied", null, "denied"]] as const) {
+      const [row] = await admin.insert(auditLog).values({ actorUserId: "someone", action, outcome }).returning();
+      expect((await consoleAuditEntry(actor, String(row!.id)))!.view).toBe(view);
+      expect((await consoleAudit(actor, { actor: "someone", view })).items.map((r) => r.id)).toContain(row!.id);
+    }
+  });
+
   it("a target or case the scrubber changed is shown scrubbed and gets no pivot link, so the stored value never reaches a URL", async () => {
     const actor = await makeOperator(["audit.read"]);
     const [row] = await admin.insert(auditLog).values({ actorUserId: "someone", action: "account.lookup", outcome: "allowed", subjectKind: "phone", subjectId: "081234567890", caseId: "budi@example.com" }).returning();

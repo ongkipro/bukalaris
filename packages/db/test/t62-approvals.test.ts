@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { canonicalPayload, payloadHash, recordSessionMfa, requestApproval } from "../src/ops/capabilities-approvals.ts";
+import { canonicalPayload, decideApproval, payloadHash, recordSessionMfa, requestApproval } from "../src/ops/capabilities-approvals.ts";
 import { approvalInbox, decideConsoleApproval } from "../src/ops/console-approvals.ts";
-import { consoleAccessEvents } from "../src/ops/console.ts";
+import { consoleAccessEvents, consoleWaiting } from "../src/ops/console.ts";
 import { getHandler, runOnce } from "../src/ops/jobs/jobs.ts";
 import { registeredSchedules, schedulerTick } from "../src/ops/jobs/scheduler.ts";
 import { approvalRequest } from "../src/ops/schema-ops.ts";
 import { auditLog, session } from "../src/schema.ts";
+import { requestMarginRule, runApprovedMargin } from "../src/shipping/policy.ts";
 import type { OperatorScope } from "../src/platform/scoped.ts";
 import { admin, makeOperator, platform } from "./helpers.ts";
 
@@ -45,8 +46,8 @@ describe("approvals inbox (SA-28)", () => {
     const requester = await makeOperator(["payouts.process"]);
     const approver = await makeOperator(["payouts.process", "audit.read"]);
     const { id, payloadSha256 } = await transferRequest(requester);
-    const [item] = await approvalInbox(approver, "waiting");
-    expect(item).toMatchObject({ id, status: "pending", own: false, capability: "payouts.process", payloadSha256 });
+    const { items: [item] } = await approvalInbox(approver, "waiting");
+    expect(item).toMatchObject({ id, status: "pending", own: false, capability: "payouts.process", payloadSha256, requesterName: expect.any(String) });
     expect(item!.payloadCanonical).toBe(canonicalPayload(BANK));
     expect(payloadHash(BANK)).toBe(payloadSha256);
     const events = await consoleAccessEvents(approver);
@@ -60,7 +61,7 @@ describe("approvals inbox (SA-28)", () => {
     const { id } = await transferRequest(requester);
     await decideConsoleApproval(approver, await sessionOf(approver, true), { approvalId: id, decision: "approve", reason: "snapshot bank sudah dicek" });
     const before = (await consoleAccessEvents(approver)).length;
-    const [decided] = await approvalInbox(approver, "decided");
+    const { items: [decided] } = await approvalInbox(approver, "decided");
     expect(decided).toMatchObject({ id, status: "approved" });
     expect(decided!.payloadCanonical).toContain("destination"); // the snapshot IS shown...
     const events = await consoleAccessEvents(approver);
@@ -68,12 +69,32 @@ describe("approvals inbox (SA-28)", () => {
     expect(events[0]).toMatchObject({ targetId: String(id), fieldClass: "bank", accessLevel: "full" });
   });
 
-  it("the requester sees their own request marked as own (the page disables the approve control) and under 'mine'; a plain request records no bank access", async () => {
+  it("the requester finds their own request under 'mine', marked as own, and never among those waiting for them; a plain request records no bank access", async () => {
     const requester = await makeOperator(["staff.manage", "audit.read"]);
     const { id } = await requestApproval(requester, { actionKey: "grant.sensitive", targetKind: "operator", targetId: "someone", payload: { capability: "ledger.adjust" }, reason: "beri izin ledger" });
-    expect((await approvalInbox(requester, "waiting"))[0]).toMatchObject({ id, own: true });
-    expect((await approvalInbox(requester, "mine")).map((i) => i.id)).toEqual([id]);
+    expect((await approvalInbox(requester, "waiting")).items).toEqual([]);
+    expect((await consoleWaiting(requester)).approvals).toBe(0);
+    expect((await approvalInbox(requester, "mine")).items).toMatchObject([{ id, own: true }]);
     expect(await consoleAccessEvents(requester)).toEqual([]);
+  });
+
+  it("`ready` holds only the reader's own approved, live requests, with who decided and the value each one replaces", async () => {
+    const asker = await makeOperator(["shipping.manage"]);
+    const second = await makeOperator(["shipping.manage"]);
+    const ask = async (fixedIdr: number) => (await requestMarginRule(asker, { fixedIdr, percentBps: 0, roundTo: 500 })).approvalId;
+    const [live, used, expired, waiting] = [await ask(1_000), await ask(2_000), await ask(3_000), await ask(4_000)];
+    for (const id of [live, used, expired]) await decideApproval(second, id, "approve");
+    await runApprovedMargin(asker, used); // moves the rule on: what `live` would replace is now 2.000
+    await admin.execute(sql`alter table approval_request disable trigger user`);
+    await admin.execute(sql`update approval_request set created_at = now() - interval '9 days', decided_at = now() - interval '9 days', expires_at = now() - interval '1 day' where id = ${expired}`);
+    await admin.execute(sql`alter table approval_request enable trigger user`);
+    const ready = await approvalInbox(asker, "ready");
+    expect(ready.items.map((i) => i.id)).toEqual([live]);
+    expect(ready.items[0]).toMatchObject({ own: true, deciderName: expect.any(String), before: { fixedIdr: 2_000, percentBps: 0, roundTo: 500 } });
+    expect(ready.counts).toMatchObject({ waiting: 0, ready: 1, mine: 4 });
+    expect((await approvalInbox(second, "ready")).items).toEqual([]);
+    expect((await approvalInbox(second, "waiting")).items.map((i) => i.id)).toEqual([waiting]);
+    expect((await approvalInbox(second, "decided")).items.find((i) => i.id === used)!.before).toBeNull(); // history does not compare with today
   });
 
   it("an operator who holds no four-eyes capability is refused, and a holder of a different capability does not see the request", async () => {
@@ -81,7 +102,7 @@ describe("approvals inbox (SA-28)", () => {
     await transferRequest(requester);
     expect(await code(approvalInbox(await makeOperator(["logs.read"])))).toBe("forbidden");
     const other = await makeOperator(["billing.manage"]);
-    expect(await approvalInbox(other, "waiting")).toEqual([]);
+    expect((await approvalInbox(other, "waiting")).items).toEqual([]);
   });
 
   it("an expired request is listed as expired under 'decided', never as waiting, without the read writing anything", async () => {
@@ -89,8 +110,8 @@ describe("approvals inbox (SA-28)", () => {
     const approver = await makeOperator(["payouts.process"]);
     const { id } = await requestApproval(requester, { actionKey: "payout.approve_transfer", targetKind: "payout", targetId: "p9", payload: BANK, reason: "kedaluwarsa uji" });
     await expireNow(id);
-    expect(await approvalInbox(approver, "waiting")).toEqual([]);
-    const decided = await approvalInbox(approver, "decided");
+    expect((await approvalInbox(approver, "waiting")).items).toEqual([]);
+    const { items: decided } = await approvalInbox(approver, "decided");
     expect(decided.map((i) => [i.id, i.status])).toEqual([[id, "expired"]]);
     expect((await statusOf(id)).s).toBe("pending"); // persisted state is the sweeper's job
     expect(await code(decideConsoleApproval(approver, await sessionOf(approver, true), { approvalId: id, decision: "approve", reason: "terlambat" }))).toBe("conflict");

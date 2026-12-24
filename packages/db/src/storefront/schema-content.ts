@@ -65,6 +65,7 @@ export const page = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    unique("page_store_id_uq").on(t.storeId, t.id), // T-170: a menu item points at its page together with the store
     unique("page_store_slug_uq").on(t.storeId, t.slug),
     check("page_status_chk", sql`${t.status} in ('draft', 'published')`),
     check("page_slug_chk", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
@@ -75,13 +76,16 @@ export const page = pgTable(
   ],
 );
 
-/** Product images stored on local disk under MEDIA_DIR as `<store_id>/<id>.<ext>` (DATA-6 Media). */
+/**
+ * Images stored on local disk under MEDIA_DIR as `<store_id>/<id>-<width>.<ext>` (DATA-6 Media). `product_id` NULL = an image of the store itself (T-182, C56):
+ * one id space, so the banner's foreign key, the media ids inside landing documents, the file keys and the media route serve both kinds.
+ */
 export const media = pgTable(
   "media",
   {
     id: id(),
-    storeId: storeId(),
-    productId: bigint("product_id", { mode: "number" }).notNull(),
+    storeId: storeId().references(() => store.id), // the product key below is not checked when product_id is NULL
+    productId: bigint("product_id", { mode: "number" }),
     position: integer("position").notNull(),
     alt: text("alt").notNull().default(""),
     mime: text("mime", { enum: ["image/jpeg", "image/png", "image/webp"] }).notNull(),

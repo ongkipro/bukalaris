@@ -1,15 +1,17 @@
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, lt, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { dbMailer } from "../platform/accounts.ts";
-import { pgCode, requirePlatformCap } from "../ops/capabilities.ts";
+import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { auditLog, ledgerEntry, payout, payoutDestination, refund, user } from "../schema.ts";
+import { pageAt } from "../platform/page.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
+import { containing, searchText } from "../seller/commerce/search.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 import { assertPayoutsNotFrozen, frozenOr, payoutFreeze, payoutHoldHours } from "./control.ts";
 import { ledgerBalance, lockStore } from "./ledger.ts";
-import { CONSOLE_QUEUE_LIMIT, MIN_PAYOUT_IDR, STATEMENT_PAGE } from "./settings.ts";
+import { MIN_PAYOUT_IDR, STATEMENT_PAGE } from "./settings.ts";
 import { consumeSellerStepUp } from "./stepup.ts";
 import { assertPlatformHeldStore } from "./boundary.ts";
 import type { TransferKind } from "./transfer.ts";
@@ -71,8 +73,8 @@ export async function setPayoutDestination(scope: SellerScope, input: { proofId:
     for (const to of recipients) {
       await dbMailer(tx).send({
         to,
-        subject: "Rekening penarikan dana toko Anda diubah",
-        text: `Tujuan penarikan dana toko ${scope.storeName} diganti ke rekening ${bank.bankCode.toUpperCase()} ${maskAccount(bank.accountNumber)}. Rekening baru ditahan ${holdHours} jam sebelum bisa dipakai. Jika bukan Anda, segera amankan akun Anda.`,
+        subject: "Rekening penarikan dana tokomu diubah",
+        text: `Tujuan penarikan dana toko ${scope.storeName} diganti ke rekening ${bank.bankCode.toUpperCase()} ${maskAccount(bank.accountNumber)}. Rekening baru ditahan ${holdHours} jam sebelum bisa dipakai. Jika bukan kamu, segera amankan akunmu.`,
       });
     }
     return { destinationId: row!.id, holdUntil: String(row!.holdUntil) };
@@ -186,19 +188,36 @@ export type TransferListItem = { id: number; storeId: number; storeName: string;
  * The payout or refund queue (SA-08). Only the LAST FOUR digits of an account ever leave the database in a list; the list read is itself an access event of
  * level `masked`. Money classes of the whole platform float come from `platform_money_position` (`consoleMoneyPosition`).
  */
-export async function transferQueue(op: OperatorScope, kind: TransferKind, statuses: readonly string[]): Promise<TransferListItem[]> {
+export const TRANSFER_PAGE_SIZE = 25;
+export type TransferQueueOptions = { q?: string; page?: number; /** What waits longest first, for work that is still open. */ oldestFirst?: boolean; /** Finished in `[from, to)`. */ finished?: { from: Date; to: Date } | undefined };
+/** `sumIdr` is the total of every row of the filter, not of the page. */
+export async function transferQueue(op: OperatorScope, kind: TransferKind, statuses: readonly string[], { q = "", page = 1, oldestFirst = false, finished }: TransferQueueOptions = {}): Promise<{ items: TransferListItem[]; total: number; sumIdr: number; page: number; pages: number }> {
   const cap = kind === "payout" ? "payouts.process" : "refunds.process";
   await requirePlatformCap(op, cap);
   return withPersonalDataAccess(op, { capability: cap, targetKind: kind, targetId: "queue", fieldClass: "bank", purposeCode: "payout_review", reason: "queue listing (last four digits only)", accessLevel: "masked" }, async (tx) => {
     const list = z.array(z.string()).parse([...statuses]);
     const statusList = sql.join(list.map((s) => sql`${s}`), sql`, `);
+    const text = searchText(q);
+    const pattern = containing(text);
+    // A refund row keeps no finish time of its own: it is the receipt of the transfer, or the moment the approved failure was carried out.
+    const doneAt = kind === "payout" ? sql`p.processed_at` : sql`coalesce((select a.created_at from transfer_evidence_artifact a where a.id = r.evidence_artifact_id), (select a.executed_at from approval_request a where a.id = r.fail_approval_request_id))`;
+    const within = finished ? sql`and ${doneAt} >= ${finished.from.toISOString()}::timestamptz and ${doneAt} < ${finished.to.toISOString()}::timestamptz` : sql``;
+    const found =
+      kind === "payout"
+        ? sql`from payout p join store s on s.id = p.store_id where p.status in (${statusList}) ${within} ${text ? sql`and (p.id::text = ${text} or s.name ilike ${pattern} or p.bank_code ilike ${pattern} or right(p.bank_account_number, 4) = ${text})` : sql``}`
+        : sql`from refund r join store s on s.id = r.store_id where r.status in (${statusList}) ${within} ${text ? sql`and (r.id::text = ${text} or r.order_id::text = ${text} or s.name ilike ${pattern} or r.destination_bank ilike ${pattern} or right(r.destination_account, 4) = ${text})` : sql``}`;
+    const amount = kind === "payout" ? sql`p.amount_idr` : sql`r.amount_idr`;
+    const [sums] = (await tx.execute(sql`select count(*) as n, coalesce(sum(${amount}), 0)::text as idr ${found}`)) as unknown as { n: string; idr: string }[];
+    const total = Number(sums!.n);
+    const way = oldestFirst ? sql`asc` : sql`desc`;
+    const at = pageAt(total, page, TRANSFER_PAGE_SIZE);
     const rows =
       kind === "payout"
         ? await tx.execute(sql`select p.id, p.store_id, s.name as store_name, null::bigint as order_id, p.amount_idr, p.status, right(p.bank_account_number, 4) as last4, p.bank_code as bank, p.holder_name_check as holder_check, p.created_at, p.claimed_by_user_id, p.transfer_unknown_at, p.approval_request_id, true as has_destination
-            from payout p join store s on s.id = p.store_id where p.status in (${statusList}) order by p.id desc limit ${CONSOLE_QUEUE_LIMIT}`)
+            ${found} order by p.id ${way} limit ${TRANSFER_PAGE_SIZE} offset ${at.offset}`)
         : await tx.execute(sql`select r.id, r.store_id, s.name as store_name, r.order_id, r.amount_idr, r.status, right(r.destination_account, 4) as last4, r.destination_bank as bank, null::text as holder_check, r.created_at, r.claimed_by_user_id, r.transfer_unknown_at, r.approval_request_id, (r.destination_account is not null) as has_destination
-            from refund r join store s on s.id = r.store_id where r.status in (${statusList}) order by r.id desc limit ${CONSOLE_QUEUE_LIMIT}`);
-    return (rows as unknown as Record<string, string | boolean | null>[]).map((r) => ({
+            ${found} order by r.id ${way} limit ${TRANSFER_PAGE_SIZE} offset ${at.offset}`);
+    const items = (rows as unknown as Record<string, string | boolean | null>[]).map((r) => ({
       id: Number(r.id),
       storeId: Number(r.store_id),
       storeName: String(r.store_name),
@@ -214,7 +233,15 @@ export async function transferQueue(op: OperatorScope, kind: TransferKind, statu
       approvalRequestId: r.approval_request_id == null ? null : Number(r.approval_request_id),
       hasDestination: Boolean(r.has_destination),
     }));
+    return { items, total, sumIdr: Number(sums!.idr), page: at.page, pages: at.pages };
   });
+}
+
+/** How many payouts and refunds are open, each only for its own capability: the numbers on the two tabs. No bank value is read. */
+export async function openTransferCounts(op: OperatorScope): Promise<Record<TransferKind, number | undefined>> {
+  const n = async (cap: "payouts.process" | "refunds.process", from: SQL) => ((await hasPlatformCap(op, cap)) ? Number(((await op.exec.execute(sql`select count(*) as n ${from}`)) as unknown as { n: string }[])[0]!.n) : undefined);
+  const [payout, refund] = await Promise.all([n("payouts.process", sql`from payout where status in ('requested', 'processing')`), n("refunds.process", sql`from refund where status in ('pending', 'processing')`)]);
+  return { payout, refund };
 }
 
 /** The full bank snapshot of ONE payout or refund (SA-08 detail): `full` access with a case and an expiry, recorded before the value leaves. */

@@ -118,8 +118,8 @@ describe("T-16/T-19 Idempotency-Key on Storefront API mutations", () => {
 describe("T-16/T-19 RL-STOREFRONT-API", () => {
   it("a channel over its per-minute budget is refused with a retry time", async () => {
     const { auth } = await channelOf("toko-a");
-    for (let i = 0; i < RL_STOREFRONT_API.channel.limit; i++) expect((await storefrontChannelHit(db, auth.channel.id)).allowed).toBe(true);
-    const over = await storefrontChannelHit(db, auth.channel.id);
+    for (let i = 0; i < RL_STOREFRONT_API.channel.limit; i++) expect((await storefrontChannelHit(db, auth.channel.id, "read")).allowed).toBe(true);
+    const over = await storefrontChannelHit(db, auth.channel.id, "read");
     expect(over.allowed).toBe(false);
     expect(over.retryAfterSec).toBeGreaterThanOrEqual(1);
     expect(over.retryAfterSec).toBeLessThanOrEqual(RL_STOREFRONT_API.channel.windowSec);

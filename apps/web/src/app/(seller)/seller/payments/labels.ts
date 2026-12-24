@@ -14,26 +14,26 @@ export const checkLabel: Record<string, string> = {
 export const gapLabel: Record<ReadinessGap, string> = {
   key: "Kunci API belum dihubungkan.",
   check: "Pengecekan terakhir gagal. Tekan Cek sekarang setelah masalahnya beres.",
-  dedicated: "Akun Mengantar belum dikonfirmasi sebagai akun baru khusus toko ini (Pengiriman → Akun kurir toko).",
+  dedicated: "Akun Mengantar belum dikonfirmasi khusus toko ini (Pengiriman → Akun Mengantar).",
   pickup_area: "Area pickup belum diatur di menu Pengiriman.",
   pickup_registered: "Alamat pickup belum terdaftar di akun Mengantar ini.",
-  order_fields: "Data akun AutoLaris (ID area asal, ID area tujuan, e-mail pengirim) belum lengkap.",
+  order_fields: "Data akun AutoLaris belum lengkap.",
   sender_address: "Alamat pengirim belum diisi.",
   payment_only: "Profil khusus pembayaran dari AutoLaris belum dikonfirmasi.",
-  production_off: "Pembayaran produksi AutoLaris belum diaktifkan oleh Bukalaris. Pakai lingkungan sandbox untuk uji coba dulu.",
+  production_off: "Pembayaran produksi belum diaktifkan Bukalaris; pakai sandbox dulu.",
 };
 export const savedLabel: Record<string, string> = {
-  key: "Kunci lolos pengecekan dan tersimpan terkunci. Semua pemilik toko sudah diberi tahu lewat e-mail.",
-  removed: "Kunci dihapus. Semua pemilik toko sudah diberi tahu lewat e-mail.",
+  key: "Kunci lolos pengecekan dan tersimpan. Semua pemilik toko diberi tahu lewat e-mail.",
+  removed: "Kunci dihapus. Semua pemilik toko diberi tahu lewat e-mail.",
   check: "Pengecekan berhasil: kunci tersimpan bisa dipakai.",
   details: "Data akun AutoLaris tersimpan.",
   preferences: "Pengaturan pembayaran tersimpan.",
   confirmed: "Pembayaran dikonfirmasi manual dan tercatat. Catatan ini tidak bisa diubah.",
   recheck: "Pengecekan status dijadwalkan. Muat ulang halaman sebentar lagi.",
-  bank_added: "Rekening ditambahkan dan tercatat di log audit.",
-  bank_removed: "Rekening dihapus dari daftar. Pesanan yang sudah dibuat tetap menampilkan rekening yang dulu dipilih.",
+  bank_added: "Rekening ditambahkan.",
+  bank_removed: "Rekening dihapus. Pesanan lama tetap menampilkan rekening itu.",
   bank_settings: "Pengaturan transfer bank tersimpan.",
-  terms_accepted: "Persetujuan syarat penjual tercatat. Anda sekarang dapat menyimpan kunci penyedia atau rekening bank.",
+  terms_accepted: "Persetujuan syarat penjual tercatat.",
 };
 export const feeBearerLabel = { buyer: "Pembeli (tagihan = total pesanan + biaya)", seller: "Penjual (tagihan = total pesanan)" } as const;
 export const attemptStateLabel = (a: { status: string; requestState: string; expiresAt: Date; manual: unknown }, now = new Date()): { label: string; tone: "success" | "warning" | "secondary" | "destructive" } => {
@@ -44,4 +44,4 @@ export const attemptStateLabel = (a: { status: string; requestState: string; exp
   if (a.requestState === "in_progress") return { label: "Sedang disiapkan", tone: "secondary" };
   return a.expiresAt <= now ? { label: "Kedaluwarsa", tone: "secondary" } : { label: "Menunggu pembayaran", tone: "warning" };
 };
-export const anomalyLabel = { second_settled: "Pesanan ini sudah dibayar lewat tagihan lain: pembeli membayar dua kali. Kembalikan kelebihannya ke pembeli dari akun Anda.", paid_after_close: "Dibayar setelah pesanan ditutup. Kembalikan dana ke pembeli dari akun Anda." } as const;
+export const anomalyLabel = { second_settled: "Pembeli membayar dua kali. Kembalikan kelebihannya ke pembeli dari akunmu.", paid_after_close: "Dibayar setelah pesanan ditutup. Kembalikan dana ke pembeli dari akunmu." } as const;

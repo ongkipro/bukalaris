@@ -3,6 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CONSOLE_ROUTES, consoleNavigation, resolveConsolePath } from "../src/ops/console-routes.ts";
+import { PLATFORM_CAPABILITIES } from "../src/ops/schema-ops.ts";
 
 // T-62 slice 1: "A Vitest route test derives the page list from the `admin` directory and fails when a page lacks a registry
 // entry (unlisted routes fail closed)". This is the one repo-scan test the task demands: it reads the directory, not behaviour.
@@ -80,7 +81,14 @@ describe("route resolution and navigation", () => {
     expect(resolveConsolePath("/admin/stores/42?x=1")?.path).toBe("/admin/stores/[id]");
     expect(resolveConsolePath("/admin/unlisted")).toBeUndefined();
     expect(resolveConsolePath("/admin/stores/42/extra")).toBeUndefined();
+    expect(resolveConsolePath("/admin/[...rest]"), "the catch-all is a registered page, never the answer for another address").toMatchObject({ pageId: "HTTP-50" });
     expect(resolveConsolePath("/admin/domains")?.phase).toBe("P2");
+  });
+
+  it("F-11: Persetujuan and Kasus stand on the first level, and Keuangan runs from the daily work to the rare", () => {
+    const all = consoleNavigation(PLATFORM_CAPABILITIES);
+    expect(all.slice(0, 4).map((g) => g.label)).toEqual(["Ringkasan", "Persetujuan", "Kasus", "Toko"]);
+    expect(all.find((g) => g.label === "Keuangan")!.items.map((i) => i.href)).toEqual(["/admin/billing", "/admin/payouts", "/admin/money", "/admin/money/cod-reconciliation", "/admin/money/anomalies", "/admin/shipping"]);
   });
 
   it("a group appears only with a permitted child, and dormant (P2, P1.5) items never appear", () => {

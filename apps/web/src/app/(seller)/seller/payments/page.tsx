@@ -1,180 +1,259 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { Facts } from "@/components/console-section";
+import { EmptyState } from "@/components/empty-state";
+import { HashTarget } from "@/components/hash-target";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { sellerScope } from "@/lib/context";
-import { tanggal } from "@/lib/format";
-import { BANK_ACCOUNT_MAX, can, sellerBankTransfer, sellerPaymentPreferences, sellerProviderAccounts, sellerTermsStatus, type BankTransferState, type PaymentAccountDetails, type PaymentPreferences, type ProviderAccountView, type Readiness, type SellerTermsStatus } from "@bukalaris/db";
+import { CsrfField } from "@/lib/auth-csrf-form";
+import { channelName } from "@/lib/billing";
+import { currentUser, sellerScope } from "@/lib/context";
 import { BANKS } from "@/lib/finance";
+import { tanggal, tanggalSaja } from "@/lib/format";
+import { BANK_ACCOUNT_MAX, can, gatewayEnabled, sellerBankTransfer, sellerPaymentPreferences, sellerProviderAccounts, sellerTermsStatus, type BankTransferState, type PaymentAccountDetails, type PaymentPreferences, type ProviderAccountView, type Readiness, type SellerTermsStatus } from "@bukalaris/db";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { acceptSellerTermsAction, addBankAccountAction, checkProviderNowAction, removeBankAccountAction, removeProviderKeyAction, saveBankTransferSettingsAction, savePaymentDetailsAction, savePaymentPreferencesAction, saveProviderKeyAction } from "./actions";
+import { Disclosure } from "@/components/disclosure";
 import { checkLabel, environmentLabel, feeBearerLabel, gapLabel, providerName, savedLabel } from "./labels";
 
-export const metadata = { title: "Akun penyedia — Bukalaris" };
+export const metadata = { title: "Akun & rekening — Bukalaris" };
 
-// SC-32 (T-104): the store's own Mengantar and AutoLaris accounts. The page shows only the connected state, the environment, a masked hint and
-// the last check; a stored key is never sent to the browser. Owner only (`integrations.manage`).
+// SC-32 (T-104): the store's own Mengantar and (when enabled) AutoLaris accounts, plus seller bank accounts and terms.
+// The page shows only the connected state, the environment, a masked hint and the last check; a stored key is never sent to the browser.
+// Owner only (`integrations.manage`).
 
 export default async function ProviderAccountsPage({ searchParams }: PageProps<"/seller/payments">) {
   const scope = await sellerScope();
-  const { error, saved } = await searchParams;
+  const { error, saved, buka } = await searchParams;
   if (!can(scope, "integrations.manage"))
     return (
-      <section className="grid max-w-3xl gap-6">
-        <PageHeader title="Akun penyedia" />
-        <p role="note" data-testid="providers-denied" className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">Hanya pemilik toko yang dapat menghubungkan, mengganti atau menghapus kunci akun pengiriman dan pembayaran toko.</p>
+      <section className="grid max-w-4xl gap-6">
+        <PageHeader title="Akun & rekening" />
+        <EmptyState kind="none" title="Hanya untuk pemilik toko" data-testid="providers-denied" />
       </section>
     );
-  const [data, prefs, bank, terms] = await Promise.all([sellerProviderAccounts(scope), sellerPaymentPreferences(scope), sellerBankTransfer(scope), sellerTermsStatus(scope)]);
+  const hasGateway = gatewayEnabled();
+  const [data, prefs, bank, terms, user] = await Promise.all([
+    sellerProviderAccounts(scope),
+    hasGateway ? sellerPaymentPreferences(scope) : Promise.resolve(null),
+    sellerBankTransfer(scope),
+    sellerTermsStatus(scope),
+    currentUser(),
+  ]);
   const savedKey = typeof saved === "string" ? saved : undefined;
+  // One step is open: the one whose form was refused (`?buka=`), else the first that is not finished.
+  const failed = error && typeof buka === "string" ? buka : undefined;
+  const open = typeof buka === "string" ? buka
+    : !terms.acceptedCurrent ? "syarat-penjual"
+    : !bank.ready ? "rekening"
+    : !data.readiness.shipping.ready ? "mengantar"
+    : hasGateway && !data.readiness.qrisVa.ready ? "autolaris" : undefined;
   return (
-    <section className="grid max-w-3xl gap-6">
-      <PageHeader title="Akun penyedia" description="Hubungkan akun Mengantar dan AutoLaris milik toko Anda. Uang pembeli dan uang COD masuk langsung ke akun Anda; Bukalaris tidak memegangnya." />
+    <section className="grid max-w-4xl gap-6">
+      <PageHeader
+        title="Akun & rekening"
+        description="Uang pembeli masuk langsung ke akunmu, bukan ke Bukalaris."
+      />
       <Notice error={error} saved={savedKey} savedText={savedKey ? savedLabel[savedKey] : undefined} />
 
-      <SellerTermsSection terms={terms} />
-
-      <dl className="grid gap-3 sm:grid-cols-2" data-testid="readiness">
-        <ReadinessCard testId="readiness-payment" title="Pembayaran QRIS/VA" readiness={data.readiness.qrisVa} />
-        <ReadinessCard testId="readiness-shipping" title="Pengiriman dan COD" readiness={data.readiness.shipping} />
-        <ReadinessCard testId="readiness-bank" title="Transfer bank" readiness={{ ready: bank.ready, missing: [] }} note={bank.ready ? undefined : bank.accounts.length === 0 ? "Tambahkan minimal satu rekening." : "Transfer bank dimatikan."} />
-      </dl>
-      <p className="-mt-3 text-xs text-muted-foreground" data-testid="readiness-open">
-        {data.readiness.canOpen ? "Toko punya setidaknya satu cara bayar yang siap." : "Toko butuh setidaknya satu cara bayar yang siap sebelum bisa dibuka."} Produk fisik hanya bisa diaktifkan saat pengiriman siap.
-      </p>
-
-      <ProviderSection account={data.autolaris} title="Pembayaran · AutoLaris" intro="Kunci API H2H dari AutoLaris untuk QRIS dan virtual account. Minta profil khusus pembayaran ke AutoLaris, lalu masukkan kuncinya di sini." />
-      <DetailsForm details={data.details} connected={data.autolaris.connected || data.details !== null} />
-      {prefs.preferences && <PreferencesForm preferences={prefs.preferences} channels={prefs.channels} />}
-      {can(scope, "finance.confirm_payment") && (
-        <p className="text-sm">
-          <Link href="/seller/payments/transactions" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4" data-testid="transactions-link">Transaksi pembayaran AutoLaris</Link>
-          <span className="text-muted-foreground"> — status tagihan, cek status sekarang dan konfirmasi manual.</span>
+      {!user?.twoFactorEnabled && (
+        <p role="note" className="text-sm" data-testid="mfa-needed">
+          Kunci dan rekening baru bisa disimpan setelah verifikasi dua langkah aktif.{" "}
+          <Link href="/account/security?next=/seller/payments" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Aktifkan di Keamanan akun</Link>
         </p>
       )}
-      <BankTransferSection bank={bank} />
-      <ProviderSection account={data.mengantar} title="Pengiriman · Mengantar" intro="Kunci API dari akun Mengantar baru yang khusus dipakai toko ini. Ongkir, pemesanan kurir dan pelacakan berjalan di akun Anda." />
-      <p className="text-xs text-muted-foreground">
-        Tidak ada kolom alamat server: Bukalaris memakai alamat resmi penyedia sesuai lingkungan yang Anda pilih. Area dan alamat pickup diatur di <Link href="/seller/shipping" className="underline underline-offset-4">Pengiriman</Link>.
+
+      <p className="text-sm text-muted-foreground" data-testid="readiness-open">
+        {data.readiness.canOpen ? "Sudah ada cara bayar yang siap." : "Toko bisa dibuka setelah satu cara bayar siap."}
       </p>
+
+      <div data-panel className="divide-y rounded-xl bg-card px-4 sm:px-6" data-testid="readiness">
+        {/* Keys and accounts are refused until the terms are accepted, so they come first until then. */}
+        {!terms.acceptedCurrent && <TermsStep terms={terms} open={open === "syarat-penjual"} />}
+        <BankStep bank={bank} open={open === "rekening"} failed={failed === "rekening"} />
+        <ProviderStep
+          account={data.mengantar}
+          readiness={data.readiness.shipping}
+          open={open === "mengantar"}
+          failed={failed === "mengantar"}
+          title="Kurir dan COD"
+          intro="Pakai akun Mengantar baru, khusus untuk toko ini."
+        />
+        {hasGateway && (
+          <ProviderStep
+            account={data.autolaris}
+            readiness={data.readiness.qrisVa}
+            open={open === "autolaris"}
+            failed={failed === "autolaris"}
+            title="Bayar online (QRIS/VA)"
+            intro="Minta profil khusus pembayaran ke AutoLaris, lalu masukkan kunci API H2H-nya."
+          >
+            {(data.autolaris.connected || data.details !== null) && <DetailsForm details={data.details} failed={failed === "autolaris"} />}
+            {prefs?.preferences && <PreferencesForm preferences={prefs.preferences} channels={prefs.channels} />}
+            {can(scope, "finance.confirm_payment") && (
+              <p className="text-sm">
+                <Link href="/seller/payments/transactions" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4" data-testid="transactions-link">Transaksi pembayaran AutoLaris</Link>
+              </p>
+            )}
+          </ProviderStep>
+        )}
+        {terms.acceptedCurrent && <TermsStep terms={terms} open={open === "syarat-penjual"} />}
+      </div>
+      <HashTarget />
     </section>
   );
 }
 
-function ReadinessCard({ title, readiness, testId, note }: { title: string; readiness: Readiness; testId: string; note?: string | undefined }) {
+/** One part of the setup: closed it is one line with what is set now, and "Ubah" opens it. Native `details`, so it works without JavaScript. */
+function Step({ id, title, value, status, open, testId, children }: { id: string; title: ReactNode; value: ReactNode; status: ReactNode; open: boolean; testId?: string; children: ReactNode }) {
   return (
-    <div className="grid content-start gap-1.5 rounded-lg border p-4" data-testid={testId}>
-      <dt className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
-        {title}
-        <StatusBadge label={readiness.ready ? "Siap" : "Belum siap"} tone={readiness.ready ? "success" : "warning"} />
-      </dt>
-      {readiness.missing.map((gap) => (
-        <dd key={gap} className="text-sm">{gapLabel[gap]}</dd>
-      ))}
-      {note && <dd className="text-sm">{note}</dd>}
-      {readiness.ready && <dd className="text-sm">Semua syarat terpenuhi.</dd>}
-    </div>
+    <details id={id} open={open} className="group/step scroll-mt-24" data-testid={testId}>
+      <summary className="flex min-h-16 cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 py-3 outline-offset-2 [&::-webkit-details-marker]:hidden">
+        <div className="grid min-w-0 flex-1 basis-40 gap-0.5">
+          <h2 className="text-base font-semibold">{title}</h2>
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{value}</p>
+        </div>
+        {status}
+        <span aria-hidden className="w-10 text-right text-sm font-medium text-primary underline-offset-4 group-open/step:hidden group-hover/step:underline">Ubah</span>
+        <span aria-hidden className="hidden w-10 text-right text-sm font-medium text-muted-foreground group-open/step:block">Tutup</span>
+      </summary>
+      <div className="grid min-w-0 gap-4 pt-1 pb-6">{children}</div>
+    </details>
   );
 }
+const Ready = ({ ready, ...props }: { ready: boolean; "data-testid"?: string }) => <StatusBadge label={ready ? "Siap" : "Belum siap"} tone={ready ? "success" : "warning"} {...props} />;
 
-function ProviderSection({ account, title, intro }: { account: ProviderAccountView; title: string; intro: string }) {
+function ProviderStep({ account, readiness, title, intro, open, failed, children }: { account: ProviderAccountView; readiness: Readiness; title: string; intro: string; open: boolean; failed: boolean; children?: ReactNode }) {
   const p = account.provider;
   const name = providerName[p];
+  const test = account.environment === "sandbox";
   return (
-    <section aria-labelledby={`${p}-heading`} className="grid gap-3" data-testid={`provider-${p}`}>
-      <h2 id={`${p}-heading`} className="text-base font-semibold">{title}</h2>
-      <p className="text-sm text-muted-foreground">{intro}</p>
-      <dl className="grid gap-x-4 gap-y-2 rounded-lg border p-4 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-        <dt className="text-muted-foreground">Status</dt>
-        <dd><StatusBadge data-testid={`${p}-status`} label={account.connected ? "Terhubung" : "Belum terhubung"} tone={account.connected ? "success" : "secondary"} /></dd>
-        <dt className="text-muted-foreground">Lingkungan</dt>
-        <dd data-testid={`${p}-environment`}>{account.environment ? environmentLabel[account.environment] : "—"}</dd>
-        <dt className="text-muted-foreground">Kunci</dt>
-        <dd className="font-mono break-all" data-testid={`${p}-hint`}>{account.keyHint ?? "—"}</dd>
-        <dt className="text-muted-foreground">Cek terakhir</dt>
-        <dd data-testid={`${p}-last-check`}>{account.lastCheckedAt ? `${tanggal(account.lastCheckedAt)} · ${checkLabel[account.lastResult ?? ""] ?? "—"}` : "Belum pernah"}</dd>
-      </dl>
-
-      <form action={saveProviderKeyAction} className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2" aria-label={`Simpan kunci ${name}`}>
-        <CsrfField />
-        <input type="hidden" name="provider" value={p} />
-        <div className="grid gap-2">
-          <Label htmlFor={`${p}-env`}>Lingkungan</Label>
-          <NativeSelect id={`${p}-env`} name="environment" defaultValue={account.environment ?? "sandbox"}>
-            <option value="sandbox">{environmentLabel.sandbox}</option>
-            <option value="production">{environmentLabel.production}</option>
-          </NativeSelect>
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor={`${p}-key`}>{account.connected ? "Kunci API baru (opsional)" : "Kunci API"}</Label>
-          <Input id={`${p}-key`} name="apiKey" type="password" autoComplete="new-password" spellCheck={false} required={!account.connected} maxLength={512} aria-describedby={`${p}-key-help`} />
-        </div>
-        <p id={`${p}-key-help`} className="text-xs text-muted-foreground sm:col-span-2">
-          {account.connected ? "Kosongkan untuk tetap memakai kunci tersimpan (misalnya saat hanya mengganti lingkungan). " : ""}Kunci dicek ke {name} sebelum disimpan; kunci yang gagal dicek tidak disimpan dan kunci lama tetap dipakai. Kunci tidak pernah ditampilkan lagi.
-        </p>
-        <div className="grid gap-2 sm:col-span-2">
-          <Label htmlFor={`${p}-code`}>Kode verifikasi dua langkah (6 angka)</Label>
-          <Input id={`${p}-code`} name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="sm:max-w-48" />
-        </div>
-        <SubmitButton className="justify-self-start" pendingText="Mengecek…">Simpan dan cek</SubmitButton>
-      </form>
-
-      {account.connected && (
-        <div className="flex flex-wrap items-end gap-3">
+    <Step
+      id={p}
+      testId={p === "mengantar" ? "readiness-shipping" : "readiness-payment"}
+      title={title}
+      open={open}
+      value={readiness.ready ? `${name}, kunci ${account.keyHint}${test ? ", uji coba" : ""}` : readiness.missing[0] ? gapLabel[readiness.missing[0]] : intro}
+      status={<Ready ready={readiness.ready} />}
+    >
+      <div className="grid min-w-0 gap-4" data-testid={`provider-${p}`}>
+        {readiness.missing.length > 1 && <ul className="grid gap-1 text-sm text-muted-foreground">{readiness.missing.slice(1).map((gap) => <li key={gap}>{gapLabel[gap]}</li>)}</ul>}
+        {!account.connected && <p className="text-sm text-muted-foreground">{intro}</p>}
+        <Facts
+          columns={3}
+          items={[
+            [`Akun ${name}`, <StatusBadge key="s" data-testid={`${p}-status`} label={account.connected ? "Terhubung" : "Belum terhubung"} tone={account.connected ? "success" : "secondary"} />],
+            ["Kunci", <span key="k" className="font-mono" data-testid={`${p}-hint`}>{account.keyHint ?? "—"}</span>],
+            account.connected ? ["Cek terakhir", <span key="c" data-testid={`${p}-last-check`}>{account.lastCheckedAt ? `${tanggal(account.lastCheckedAt)} · ${checkLabel[account.lastResult ?? ""] ?? "—"}` : "Belum pernah"}</span>] : null,
+            test ? ["Lingkungan", <span key="e" data-testid={`${p}-environment`}>{environmentLabel.sandbox}</span>] : null,
+          ]}
+        />
+      {account.connected ? (
+        <div className="grid min-w-0 gap-3">
           <form action={checkProviderNowAction} aria-label={`Cek kunci ${name}`}>
             <CsrfField />
             <input type="hidden" name="provider" value={p} />
             <SubmitButton variant="outline" pendingText="Mengecek…">Cek sekarang</SubmitButton>
           </form>
-          <form action={removeProviderKeyAction} className="flex flex-wrap items-end gap-2" aria-label={`Hapus kunci ${name}`}>
-            <CsrfField />
-            <input type="hidden" name="provider" value={p} />
-            <div className="grid gap-2">
-              <Label htmlFor={`${p}-remove-code`}>Kode verifikasi</Label>
-              <Input id={`${p}-remove-code`} name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="w-32" />
+          {/* An error opens the folded forms of its step; a key whose last check failed stays open too. */}
+          <Disclosure title="Ganti atau hapus kunci" open={failed || account.lastResult !== "ready"}>
+            <div className="grid gap-4">
+              <KeyForm account={account} />
+              <form action={removeProviderKeyAction} className="mt-2 flex flex-wrap items-end gap-2" aria-label={`Hapus kunci ${name}`}>
+                <CsrfField />
+                <input type="hidden" name="provider" value={p} />
+                <div className="grid gap-2">
+                  <Label htmlFor={`${p}-remove-code`}>Kode verifikasi</Label>
+                  <Input id={`${p}-remove-code`} name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="w-32" />
+                </div>
+                <ConfirmSubmit variant="destructive" message={`Hapus kunci ${name}? Toko tidak bisa memakai akun ini sampai kunci baru dihubungkan.`}>Hapus kunci</ConfirmSubmit>
+              </form>
             </div>
-            <ConfirmSubmit variant="destructive" message={`Hapus kunci ${name}? Toko tidak bisa memakai akun ini sampai kunci baru dihubungkan.`}>Hapus kunci</ConfirmSubmit>
-          </form>
+          </Disclosure>
         </div>
+      ) : (
+        <KeyForm account={account} />
       )}
-    </section>
+      {children}
+      </div>
+    </Step>
   );
 }
 
-function DetailsForm({ details, connected }: { details: PaymentAccountDetails | null; connected: boolean }) {
-  if (!connected) return null;
+function KeyForm({ account }: { account: ProviderAccountView }) {
+  const p = account.provider;
+  const name = providerName[p];
   return (
-    <form action={savePaymentDetailsAction} className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2" aria-label="Data akun AutoLaris">
+    <form action={saveProviderKeyAction} className="grid gap-3 sm:grid-cols-2" aria-label={`Simpan kunci ${name}`}>
       <CsrfField />
-      <h3 className="text-sm font-semibold sm:col-span-2">Data akun AutoLaris</h3>
+      <input type="hidden" name="provider" value={p} />
       <div className="grid gap-2">
-        <Label htmlFor="originAreaId">ID area asal</Label>
-        <Input id="originAreaId" name="originAreaId" defaultValue={details?.originAreaId ?? ""} required maxLength={64} pattern="[A-Za-z0-9_\-]{1,64}" autoComplete="off" />
+        <Label htmlFor={`${p}-env`}>Lingkungan</Label>
+        {/* A new courier account is a real one: its key is refused under Sandbox, and orders of a Sandbox account are test orders no figure counts. */}
+        <NativeSelect id={`${p}-env`} name="environment" defaultValue={account.environment ?? (p === "mengantar" ? "production" : "sandbox")}>
+          <option value="sandbox">{environmentLabel.sandbox}</option>
+          <option value="production">{environmentLabel.production}</option>
+        </NativeSelect>
       </div>
       <div className="grid gap-2">
-        <Label htmlFor="destinationAreaId">ID area tujuan</Label>
-        <Input id="destinationAreaId" name="destinationAreaId" defaultValue={details?.destinationAreaId ?? ""} required maxLength={64} pattern="[A-Za-z0-9_\-]{1,64}" autoComplete="off" />
+        <Label htmlFor={`${p}-key`}>{account.connected ? "Kunci API baru (opsional)" : "Kunci API"}</Label>
+        <Input id={`${p}-key`} name="apiKey" type="password" autoComplete="new-password" spellCheck={false} required={!account.connected} maxLength={512} aria-describedby={`${p}-key-help`} />
       </div>
+      <p id={`${p}-key-help`} className="text-xs text-muted-foreground sm:col-span-2">
+        {account.connected ? "Kosongkan untuk tetap memakai kunci tersimpan. Kunci baru tidak ditampilkan lagi setelah disimpan." : "Kunci tidak ditampilkan lagi setelah disimpan."}
+      </p>
+      {p === "mengantar" && (
+        <details className="text-xs text-muted-foreground sm:col-span-2">
+          <summary className="w-fit cursor-pointer py-1">Selengkapnya</summary>
+          Biarkan semua izin bawaan kunci aktif. Kalau dibatasi per IP, minta CS Mengantar mengizinkan IP server Bukalaris.
+        </details>
+      )}
       <div className="grid gap-2 sm:col-span-2">
-        <Label htmlFor="shipperEmail">E-mail pengirim</Label>
-        <Input id="shipperEmail" name="shipperEmail" type="email" defaultValue={details?.shipperEmail ?? ""} required maxLength={254} />
+        <Label htmlFor={`${p}-code`}>Kode verifikasi dua langkah (6 angka)</Label>
+        <Input id={`${p}-code`} name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="sm:max-w-48" />
       </div>
-      <div className="grid gap-2 sm:col-span-2">
-        <Label htmlFor="senderAddress">Alamat pengirim</Label>
-        <Textarea id="senderAddress" name="senderAddress" rows={2} defaultValue={details?.senderAddress ?? ""} required minLength={10} maxLength={500} />
-      </div>
-      <label className="flex min-h-9 items-start gap-2 text-sm sm:col-span-2">
-        <input type="checkbox" name="paymentOnly" defaultChecked={!!details?.paymentOnlyConfirmedAt} className="mt-0.5 size-4 accent-foreground" />
-        <span>AutoLaris sudah memasang profil khusus pembayaran di akun ini (Bukalaris hanya memakai AutoLaris untuk pembayaran, bukan pengiriman).</span>
-      </label>
-      <SubmitButton className="justify-self-start">Simpan data</SubmitButton>
+      <SubmitButton className="justify-self-start" pendingText="Mengecek…">Simpan dan cek</SubmitButton>
     </form>
+  );
+}
+
+function DetailsForm({ details, failed }: { details: PaymentAccountDetails | null; failed: boolean }) {
+  const complete = !!(details?.originAreaId && details.destinationAreaId && details.shipperEmail && details.senderAddress && details.paymentOnlyConfirmedAt);
+  return (
+    <Disclosure title={<span>Data akun AutoLaris</span>} meta={<StatusBadge label={complete ? "Lengkap" : "Belum lengkap"} tone={complete ? "success" : "warning"} />} open={failed || !complete}>
+      <form action={savePaymentDetailsAction} className="grid gap-3 sm:grid-cols-2" aria-label="Data akun AutoLaris">
+        <CsrfField />
+        <div className="grid gap-2">
+          <Label htmlFor="originAreaId">ID area asal</Label>
+          <Input id="originAreaId" name="originAreaId" defaultValue={details?.originAreaId ?? ""} required maxLength={64} pattern="[A-Za-z0-9_\-]{1,64}" autoComplete="off" />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="destinationAreaId">ID area tujuan</Label>
+          <Input id="destinationAreaId" name="destinationAreaId" defaultValue={details?.destinationAreaId ?? ""} required maxLength={64} pattern="[A-Za-z0-9_\-]{1,64}" autoComplete="off" />
+        </div>
+        <div className="grid gap-2 sm:col-span-2">
+          <Label htmlFor="shipperEmail">E-mail pengirim</Label>
+          <Input id="shipperEmail" name="shipperEmail" type="email" defaultValue={details?.shipperEmail ?? ""} required maxLength={254} />
+        </div>
+        <div className="grid gap-2 sm:col-span-2">
+          <Label htmlFor="senderAddress">Alamat pengirim</Label>
+          <Textarea id="senderAddress" name="senderAddress" rows={2} defaultValue={details?.senderAddress ?? ""} required minLength={10} maxLength={500} />
+        </div>
+        <label className="flex min-h-11 items-start gap-2.5 py-2 text-sm sm:col-span-2 sm:min-h-6 sm:py-0">
+          <Checkbox name="paymentOnly" defaultChecked={!!details?.paymentOnlyConfirmedAt} className="mt-0.5" />
+          <span>AutoLaris sudah memasang profil khusus pembayaran di akun ini (dipakai untuk pembayaran saja, bukan pengiriman).</span>
+        </label>
+        <SubmitButton className="justify-self-start">Simpan data</SubmitButton>
+      </form>
+    </Disclosure>
   );
 }
 
@@ -182,35 +261,35 @@ function DetailsForm({ details, connected }: { details: PaymentAccountDetails | 
 // shown but cannot be chosen (the platform never offers them).
 function PreferencesForm({ preferences, channels }: { preferences: PaymentPreferences; channels: { code: string; locked: boolean }[] }) {
   return (
-    <form action={savePaymentPreferencesAction} className="grid gap-3 rounded-lg border p-4" aria-label="Pengaturan pembayaran AutoLaris" data-testid="payment-preferences">
+    <form action={savePaymentPreferencesAction} className="mt-2 grid gap-4" aria-label="Pengaturan pembayaran AutoLaris" data-testid="payment-preferences">
       <CsrfField />
       <h3 className="text-sm font-semibold">Pengaturan pembayaran</h3>
-      <label className="flex min-h-9 items-start gap-2 text-sm">
-        <input type="checkbox" name="enabled" defaultChecked={preferences.enabled} className="mt-0.5 size-4 accent-foreground" />
+      <label className="flex min-h-11 items-start gap-2.5 py-2 text-sm sm:min-h-6 sm:py-0">
+        <Checkbox name="enabled" defaultChecked={preferences.enabled} className="mt-0.5" />
         <span>Terima pembayaran QRIS/VA lewat AutoLaris di checkout</span>
       </label>
-      <fieldset className="grid gap-2">
-        <legend className="text-sm font-medium">Channel yang tidak ditawarkan</legend>
-        <div className="grid gap-1 sm:grid-cols-2">
+      <fieldset className="grid min-w-0">
+        <legend className="mb-1 text-sm font-medium">Metode yang tidak ditawarkan ke pembeli</legend>
+        <div className="grid gap-x-4 sm:grid-cols-2">
           {channels.map((c) => (
-            <label key={c.code} className="flex min-h-9 items-center gap-2 text-sm">
-              <input type="checkbox" name="excluded" value={c.code} disabled={c.locked} defaultChecked={c.locked || preferences.excludedChannels.includes(c.code)} className="size-4 accent-foreground" />
-              <span className="font-mono">{c.code}</span>
+            <label key={c.code} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+              <Checkbox name="excluded" value={c.code} disabled={c.locked} defaultChecked={c.locked || preferences.excludedChannels.includes(c.code)} />
+              <span>{channelName(c.code)}</span>
               {c.locked && <span className="text-xs text-muted-foreground">dikunci Bukalaris</span>}
             </label>
           ))}
         </div>
       </fieldset>
-      <fieldset className="grid gap-2">
-        <legend className="text-sm font-medium">Biaya layanan pembayaran ditanggung</legend>
+      <fieldset className="grid min-w-0">
+        <legend className="mb-1 text-sm font-medium">Biaya layanan pembayaran ditanggung</legend>
         {(["buyer", "seller"] as const).map((v) => (
-          <label key={v} className="flex min-h-9 items-center gap-2 text-sm">
-            <input type="radio" name="feeBearer" value={v} defaultChecked={preferences.feeBearer === v} className="size-4 accent-foreground" />
+          <label key={v} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+            <input type="radio" name="feeBearer" value={v} defaultChecked={preferences.feeBearer === v} className="size-4 accent-primary" />
             <span>{feeBearerLabel[v]}</span>
           </label>
         ))}
       </fieldset>
-      <p className="text-xs text-muted-foreground">Berlaku untuk pesanan baru. Pesanan yang sudah dibuat memakai pengaturan saat pesanan dibuat.</p>
+      <p className="text-xs text-muted-foreground">Berlaku untuk pesanan baru saja.</p>
       <SubmitButton className="justify-self-start">Simpan pengaturan</SubmitButton>
     </form>
   );
@@ -221,71 +300,95 @@ function PreferencesForm({ preferences, channels }: { preferences: PaymentPrefer
  * needs the owner's fresh second factor (a code, turned into a single-use proof), and every change is audited. The switch and the payment window
  * apply to new orders; an order keeps the accounts it showed the buyer.
  */
-function BankTransferSection({ bank }: { bank: BankTransferState }) {
+function BankStep({ bank, open, failed }: { bank: BankTransferState; open: boolean; failed: boolean }) {
   return (
-    <section aria-labelledby="bank-heading" className="grid gap-3" data-testid="bank-transfer-settings">
-      <h2 id="bank-heading" className="text-base font-semibold">Transfer bank ke rekening toko</h2>
-      <p className="text-sm text-muted-foreground">Pembeli mentransfer tepat sebesar total pesanan ke rekening Anda dan bisa mengirim foto bukti. Pesanan menjadi dibayar hanya setelah Anda mengonfirmasi dana masuk pada halaman pesanan; Bukalaris tidak memeriksa rekening bank.</p>
+    <Step
+      id="rekening"
+      testId="readiness-bank"
+      title="Rekening bank"
+      open={open}
+      value={bank.accounts.length === 0 ? "Tambahkan minimal satu rekening." : `${bank.accounts[0]!.bankCode} ${bank.accounts[0]!.accountNumber}${bank.accounts.length > 1 ? ` +${bank.accounts.length - 1} lagi` : ""}${bank.enabled ? "" : ", transfer bank dimatikan"}`}
+      status={<Ready ready={bank.ready} />}
+    >
+      <div className="grid min-w-0 gap-4" data-testid="bank-transfer-settings">
+      <p className="text-sm text-muted-foreground">Pesanan baru lunas setelah kamu cek mutasi dan konfirmasi dana masuk.</p>
       {bank.accounts.length > 0 ? (
-        <ul className="divide-y rounded-lg border text-sm" aria-label="Rekening tujuan" data-testid="bank-accounts">
+        <ul className="divide-y text-sm" aria-label="Rekening tujuan" data-testid="bank-accounts">
           {bank.accounts.map((a) => (
-            <li key={a.id} className="grid gap-2 p-3 sm:grid-cols-[1fr_auto] sm:items-end">
-              <span><span className="font-medium">{a.bankCode}</span> <span className="font-mono">{a.accountNumber}</span><span className="block text-muted-foreground">a.n. {a.holderName}</span></span>
-              <form action={removeBankAccountAction} className="flex flex-wrap items-end gap-2" aria-label={`Hapus rekening ${a.bankCode} ${a.accountNumber}`}>
-                <CsrfField />
-                <input type="hidden" name="id" value={a.id} />
-                <div className="grid gap-1">
-                  <Label htmlFor={`bank-remove-code-${a.id}`} className="text-xs">Kode verifikasi</Label>
-                  <Input id={`bank-remove-code-${a.id}`} name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="w-32" />
-                </div>
-                <ConfirmSubmit variant="outline" message={`Hapus rekening ${a.bankCode} ${a.accountNumber}? Pesanan yang sudah dibuat tetap menampilkan rekening ini.`}>Hapus</ConfirmSubmit>
-              </form>
+            <li key={a.id} className="grid gap-2 py-3 first:pt-0">
+              <span className="min-w-0 break-words">
+                <span className="font-medium">{a.bankCode}</span> <span className="font-mono">{a.accountNumber}</span>
+                <span className="block text-muted-foreground">a.n. {a.holderName}</span>
+              </span>
+              <Disclosure title="Hapus rekening ini" open={failed}>
+                <form action={removeBankAccountAction} className="flex flex-wrap items-end gap-2" aria-label={`Hapus rekening ${a.bankCode} ${a.accountNumber}`}>
+                  <CsrfField />
+                  <input type="hidden" name="id" value={a.id} />
+                  <div className="grid gap-1">
+                    <Label htmlFor={`bank-remove-code-${a.id}`} className="text-xs">Kode verifikasi</Label>
+                    <Input id={`bank-remove-code-${a.id}`} name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="w-32" />
+                  </div>
+                  <ConfirmSubmit variant="destructive" message={`Hapus rekening ${a.bankCode} ${a.accountNumber}? Pesanan yang sudah dibuat tetap menampilkan rekening ini.`}>Hapus</ConfirmSubmit>
+                </form>
+              </Disclosure>
             </li>
           ))}
         </ul>
       ) : (
-        <p role="note" className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="bank-accounts-empty">Belum ada rekening. Transfer bank tampil di checkout setelah satu rekening ditambahkan.</p>
+        <p role="note" className="text-sm text-muted-foreground" data-testid="bank-accounts-empty">Belum ada rekening.</p>
       )}
-      {bank.accounts.length < BANK_ACCOUNT_MAX && (
-        <form action={addBankAccountAction} className="grid gap-3 rounded-lg border p-4 text-sm" aria-label="Tambah rekening">
-          <CsrfField />
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="bank-code">Bank</Label>
-              <NativeSelect id="bank-code" name="bankCode" defaultValue="BCA">{BANKS.map((b) => <option key={b} value={b}>{b}</option>)}</NativeSelect>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="bank-number">Nomor rekening</Label>
-              <Input id="bank-number" name="accountNumber" inputMode="numeric" pattern="[0-9]{5,24}" required autoComplete="off" />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="bank-holder">Nama pemilik rekening</Label>
-              <Input id="bank-holder" name="holderName" required minLength={2} maxLength={120} autoComplete="off" />
-            </div>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="bank-add-code">Kode verifikasi dua langkah</Label>
-            <Input id="bank-add-code" name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="sm:max-w-48" aria-describedby="bank-add-code-help" />
-            <p id="bank-add-code-help" className="text-xs text-muted-foreground">Kode 6 angka dari aplikasi autentikator. Maksimal {BANK_ACCOUNT_MAX} rekening.</p>
-          </div>
-          <SubmitButton className="sm:justify-self-start" pendingText="Menyimpan…">Tambah rekening</SubmitButton>
-        </form>
+      {bank.accounts.length === 0 ? (
+        <AddBankAccountForm />
+      ) : (
+        bank.accounts.length < BANK_ACCOUNT_MAX && (
+          <Disclosure title="Tambah rekening lain" open={failed}>
+            <AddBankAccountForm />
+          </Disclosure>
+        )
       )}
-      <form action={saveBankTransferSettingsAction} className="grid gap-3 rounded-lg border p-4 text-sm" aria-label="Pengaturan transfer bank">
+      <form action={saveBankTransferSettingsAction} className="mt-2 grid gap-3 text-sm" aria-label="Pengaturan transfer bank">
         <CsrfField />
         <input type="hidden" name="revision" value={bank.revision} />
-        <label className="flex min-h-6 items-center gap-2">
-          <input type="checkbox" name="enabled" defaultChecked={bank.enabled} className="size-4" />
+        <label className="flex min-h-11 items-center gap-2.5 sm:min-h-6">
+          <Switch name="enabled" defaultChecked={bank.enabled} />
           Tawarkan transfer bank di checkout
         </label>
         <div className="grid gap-1.5 sm:max-w-64">
           <Label htmlFor="bank-window">Batas waktu bayar (jam)</Label>
           <Input id="bank-window" name="paymentWindowHours" type="number" min={1} max={168} required defaultValue={bank.paymentWindowHours} aria-describedby="bank-window-help" />
-          <p id="bank-window-help" className="text-xs text-muted-foreground">Stok ditahan selama ini; pesanan yang belum dibayar lalu dibatalkan otomatis, kecuali bukti transfer masih menunggu pemeriksaan Anda.</p>
+          <p id="bank-window-help" className="text-xs text-muted-foreground">Lewat batas, pesanan batal otomatis kecuali buktinya masih menunggu diperiksa.</p>
         </div>
         <SubmitButton variant="outline" className="sm:justify-self-start" pendingText="Menyimpan…">Simpan pengaturan</SubmitButton>
       </form>
-    </section>
+      </div>
+    </Step>
+  );
+}
+
+function AddBankAccountForm() {
+  return (
+    <form action={addBankAccountAction} className="grid gap-3 text-sm" aria-label="Tambah rekening">
+      <CsrfField />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor="bank-code">Bank</Label>
+          <NativeSelect id="bank-code" name="bankCode" defaultValue="BCA">{BANKS.map((b) => <option key={b} value={b}>{b}</option>)}</NativeSelect>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="bank-number">Nomor rekening</Label>
+          <Input id="bank-number" name="accountNumber" inputMode="numeric" pattern="[0-9]{5,24}" required autoComplete="off" />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="bank-holder">Nama pemilik rekening</Label>
+          <Input id="bank-holder" name="holderName" required minLength={2} maxLength={120} autoComplete="off" />
+        </div>
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="bank-add-code">Kode verifikasi dua langkah (6 angka)</Label>
+        <Input id="bank-add-code" name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="sm:max-w-48" />
+      </div>
+      <SubmitButton className="sm:justify-self-start" pendingText="Menyimpan…">Tambah rekening</SubmitButton>
+    </form>
   );
 }
 
@@ -293,62 +396,58 @@ function BankTransferSection({ bank }: { bank: BankTransferState }) {
  * T-116 (PR-27): versioned seller terms for the seller-owned model. Always rendered as plain text (never HTML), marked as draft until an
  * adviser review is recorded for this version. The store owner must accept the current version before saving a provider key or bank account.
  */
-function SellerTermsSection({ terms }: { terms: SellerTermsStatus }) {
+function TermsStep({ terms, open }: { terms: SellerTermsStatus; open: boolean }) {
   const { current } = terms;
   const paragraphs = current.body.split("\n\n").filter(Boolean);
-  return (
-    <section id="syarat-penjual" aria-labelledby="terms-heading" className="grid gap-3 rounded-lg border p-4 text-sm" data-testid="seller-terms">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="terms-heading" className="text-base font-semibold">
-          {current.title} · Versi {current.version}
-        </h2>
-        <span className="flex flex-wrap gap-1.5">
-          {current.isDraft ? (
-            <StatusBadge label="Draf — belum ditinjau penasihat" tone="warning" data-testid="terms-draft-badge" />
-          ) : (
-            <StatusBadge label="Sudah ditinjau penasihat" tone="success" data-testid="terms-reviewed-badge" />
-          )}
-          <StatusBadge
-            label={terms.acceptedCurrent ? `Disetujui (v${current.version})` : "Belum disetujui"}
-            tone={terms.acceptedCurrent ? "success" : "warning"}
-            data-testid="terms-status-badge"
-          />
-        </span>
-      </div>
+  const fullText = (
+    <div className="grid gap-3">
       {current.isDraft ? (
-        <p role="note" className="rounded-md bg-amber-500/10 p-2.5 text-xs text-muted-foreground" data-testid="terms-draft-note">
-          Teks ini masih berstatus draf dan menunggu peninjauan penasihat privasi/hukum. Mode produksi penyedia tidak dapat diaktifkan sebelum tinjauan tercatat.
+        <p role="note" className="text-xs text-muted-foreground" data-testid="terms-draft-note">
+          Masih draf: mode produksi baru bisa aktif setelah ditinjau penasihat privasi/hukum.
         </p>
       ) : (
         <p className="text-xs text-muted-foreground" data-testid="terms-review-info">
           Ditinjau oleh {current.review!.adviserName} pada {current.review!.reviewedOn}.
         </p>
       )}
-      <div className="grid max-h-64 gap-2 overflow-y-auto rounded-md border bg-muted/30 p-3 text-xs leading-relaxed text-foreground" data-testid="terms-body">
+      <div className="grid max-w-prose gap-2 text-sm leading-relaxed" data-testid="terms-body">
         {paragraphs.map((p, i) => (
           <p key={i} className="whitespace-pre-line">{p}</p>
         ))}
       </div>
-      {terms.acceptedCurrent ? (
-        <p className="text-xs text-muted-foreground" data-testid="terms-accepted-info">
-          Pemilik toko menyetujui versi {current.version} pada {tanggal(terms.acceptedAt!)}. Catatan persetujuan tidak dapat diubah atau dihapus.
-        </p>
-      ) : (
+    </div>
+  );
+  return (
+    <Step
+      id="syarat-penjual"
+      testId="seller-terms"
+      title={current.title}
+      open={open}
+      value={terms.acceptedCurrent ? <span data-testid="terms-accepted-info">Versi {current.version}, disetujui {tanggalSaja(terms.acceptedAt!)}</span> : `Versi ${current.version}, setujui dulu sebelum menyimpan kunci atau rekening`}
+      status={
+        <span className="flex flex-wrap gap-1.5">
+          {current.isDraft ? <StatusBadge label="Draf" tone="warning" data-testid="terms-draft-badge" /> : <StatusBadge label="Sudah ditinjau penasihat" tone="success" data-testid="terms-reviewed-badge" />}
+          <StatusBadge label={terms.acceptedCurrent ? "Disetujui" : "Belum disetujui"} tone={terms.acceptedCurrent ? "success" : "warning"} data-testid="terms-status-badge" />
+        </span>
+      }
+    >
+      {fullText}
+      {!terms.acceptedCurrent && (
         <form action={acceptSellerTermsAction} className="grid gap-3" aria-label="Setujui syarat penjual">
           <CsrfField />
           <input type="hidden" name="version" value={current.version} />
           {terms.needsReacceptance && (
             <p role="note" className="text-xs text-muted-foreground" data-testid="terms-reaccept-note">
-              Anda sebelumnya menyetujui versi {terms.acceptedVersion}. Layanan yang sudah berjalan tidak dihentikan; setujui versi {current.version} sebelum menyimpan perubahan kunci penyedia atau rekening bank baru.
+              Layanan tetap jalan; setujui versi {current.version} sebelum menyimpan kunci atau rekening baru.
             </p>
           )}
-          <label className="flex min-h-6 items-start gap-2">
-            <input type="checkbox" name="agreed" required className="mt-0.5 size-4 shrink-0 accent-foreground" />
+          <label className="flex min-h-11 items-start gap-2.5 sm:min-h-6">
+            <Checkbox name="agreed" required className="mt-0.5" />
             <span>Saya membaca dan menyetujui syarat penjual versi {current.version} di atas (termasuk peran catatan Bukalaris, tanggung jawab akun penyedia dan data pembeli, serta hak atas konten produk digital).</span>
           </label>
           <SubmitButton className="sm:justify-self-start" pendingText="Menyimpan…">Setujui syarat penjual</SubmitButton>
         </form>
       )}
-    </section>
+    </Step>
   );
 }

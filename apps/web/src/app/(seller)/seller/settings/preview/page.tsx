@@ -1,24 +1,21 @@
 import { PageHeader } from "@/components/page-header";
+import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
-import { logoImage } from "@/lib/media";
-import { themeLabel } from "@/lib/status";
-import { can, coverImages, getStoreSettings } from "@bukalaris/db";
+import { templateLabel, themeLabel } from "@/lib/status";
+import { can, getStoreSettings, TEMPLATES } from "@bukalaris/db";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { HomeView } from "@/app/(storefront)/s/[store]/(shop)/_components/home-view";
-import { ShellFooter, ShellHeader } from "@/app/(storefront)/s/[store]/(shop)/_components/shell";
-import { homeGrid, storeAccentAttr, storeShell } from "@/app/(storefront)/s/[store]/(shop)/_lib";
+import { saveThemeAction } from "../../theme/actions";
+import { StorePreview } from "../../theme/store-preview";
 
 // SC-10 theme preview before publish (T-10, D-56). Owner only (`settings.manage`, the same capability that saves the theme).
-// The store comes from the seller scope, never from the URL; `?theme=` picks only which of the two built-in themes to draw.
-// The public storefront has no such input: it always renders the saved theme.
+// The store comes from the seller scope, never from the URL; `?theme=` and `?template=` pick only built-in presentation options.
+// The public storefront has no such input: it always renders the saved theme and template.
 export const metadata: Metadata = { title: "Pratinjau tema — Bukalaris", robots: { index: false, follow: false } };
 
 const themes = ["responsive", "mobile"] as const;
-/** T-136, T-143: the seller host serves no storefront path, so the logo and the product images come through Seller Admin's own routes. */
-const SELLER_LOGO_BASE = "/seller/settings";
-const sellerImageBase = (productId: number) => `/seller/products/${productId}`;
 
 export default async function ThemePreviewPage({ searchParams }: PageProps<"/seller/settings/preview">) {
   const scope = await sellerScope();
@@ -26,49 +23,63 @@ export default async function ThemePreviewPage({ searchParams }: PageProps<"/sel
     return (
       <section className="grid max-w-2xl gap-6">
         <PageHeader title="Pratinjau tema" />
-        <p role="note" data-testid="preview-denied" className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">Hanya pemilik toko yang dapat melihat pratinjau tema.</p>
+        <p role="note" data-testid="preview-denied" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa melihat pratinjau tema.</p>
       </section>
     );
-  const { slug, theme: saved } = await getStoreSettings(scope);
-  const asked = (await searchParams).theme;
-  const theme = themes.find((t) => t === asked) ?? themes.find((t) => t === saved) ?? "responsive";
-  const { scope: sf, base, profile, collections, pages, promo } = await storeShell(slug);
-  const page = await homeGrid(slug, undefined);
-  const covers = await coverImages(sf, page.products.map((p) => p.id));
-  const shell = { storeName: sf.storeName, base, whatsapp: profile.whatsapp, collections, pages, promo, logo: profile.logo && logoImage(SELLER_LOGO_BASE, profile.logo) };
+  const { slug, accent, theme: savedTheme, template: savedTemplate } = await getStoreSettings(scope);
+  const sp = await searchParams;
+  const theme = themes.find((t) => t === sp.theme) ?? themes.find((t) => t === savedTheme) ?? "responsive";
+  const template = TEMPLATES.find((t) => t === sp.template) ?? TEMPLATES.find((t) => t === savedTemplate) ?? "etalase";
+  const isCurrent = theme === savedTheme && template === savedTemplate;
+  const themeHref = (t: (typeof themes)[number]) => (sp.template ? `/seller/settings/preview?template=${template}&theme=${t}` : `/seller/settings/preview?theme=${t}`);
+  const templateHref = (tpl: (typeof TEMPLATES)[number]) => (sp.theme ? `/seller/settings/preview?template=${tpl}&theme=${theme}` : `/seller/settings/preview?template=${tpl}`);
   return (
     <section className="grid gap-6">
       <PageHeader
         title="Pratinjau tema"
-        description={`Beranda toko dengan tema ${themeLabel[theme]}${theme === saved ? " (tema yang sedang aktif)" : ""}. Belum disimpan: pembeli tetap melihat tema aktif sampai Anda menyimpan di Pengaturan.`}
-        back={{ href: "/seller/settings", label: "Kembali ke pengaturan" }}
+        description={isCurrent ? "Tampilan ini sedang dipakai." : "Belum disimpan: pembeli masih melihat tampilan yang aktif."}
+        back={{ href: "/seller/theme", label: "Kembali ke tema" }}
+        action={!isCurrent && (
+          <form action={saveThemeAction}>
+            <CsrfField />
+            <input type="hidden" name="template" value={template} />
+            <input type="hidden" name="theme" value={theme} />
+            <input type="hidden" name="accent" value={accent} />
+            <SubmitButton>Pakai</SubmitButton>
+          </form>
+        )}
       />
-      <nav aria-label="Pilih tema pratinjau" className="flex flex-wrap gap-2">
-        {themes.map((t) => (
-          <Link
-            key={t}
-            href={`/seller/settings/preview?theme=${t}`}
-            aria-current={t === theme ? "page" : undefined}
-            data-testid={`preview-theme-${t}`}
-            className={buttonVariants({ variant: t === theme ? "default" : "outline" })}
-          >
-            {themeLabel[t]}
-          </Link>
-        ))}
-      </nav>
-      {/* `inert`: the frame is a picture of the shop, so no link, search, cart or checkout inside it can be used (D-56). overflow-hidden keeps the sticky header inside the frame. */}
-      {/* `storefront-tokens`: the preview shows the store as buyers see it, not in the admin palette (UI-1, D-55). */}
-      <div inert data-testid="theme-preview" data-preview-theme={theme} className="storefront-tokens overflow-hidden rounded-xl border bg-background text-foreground">
-        <div data-theme={theme} data-store-accent={storeAccentAttr(profile.accent)} className="sf">
-          <div className="sf-shell flex w-full flex-col bg-background">
-            <ShellHeader {...shell} />
-            <div className="sf-wrap @container py-6">
-              <HomeView base={base} description={profile.description} collections={collections} page={page} covers={covers} imageBase={sellerImageBase} />
-            </div>
-            <ShellFooter {...shell} />
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <nav aria-label="Pilih tema pratinjau" className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-muted-foreground">Tema</span>
+          {TEMPLATES.map((tpl) => (
+            <Link
+              key={tpl}
+              href={templateHref(tpl)}
+              aria-current={tpl === template ? "page" : undefined}
+              data-testid={`preview-template-${tpl}`}
+              className={buttonVariants({ variant: tpl === template ? "default" : "outline" })}
+            >
+              {templateLabel[tpl]}
+            </Link>
+          ))}
+        </nav>
+        <nav aria-label="Pilih tata letak pratinjau" className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-muted-foreground">Tata letak</span>
+          {themes.map((t) => (
+            <Link
+              key={t}
+              href={themeHref(t)}
+              aria-current={t === theme ? "page" : undefined}
+              data-testid={`preview-theme-${t}`}
+              className={buttonVariants({ variant: t === theme ? "default" : "outline" })}
+            >
+              {themeLabel[t]}
+            </Link>
+          ))}
+        </nav>
       </div>
+      <StorePreview slug={slug} theme={theme} template={template} />
     </section>
   );
 }

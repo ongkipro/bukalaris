@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { auditLog, systemLog } from "../schema.ts";
+import { auditLog, systemLog, user } from "../schema.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { redactIssueContext, type IssueContextView } from "./console-redaction.ts";
@@ -112,6 +112,10 @@ export interface IssuePage {
   counts: { status: string; count: number }[];
   events: (typeof issueReportEvent.$inferSelect)[];
   duplicates: IssueView[];
+  /** Names of the assignees and of whoever acted, by id. */
+  people: Record<string, string>;
+  /** The pages that have reports, for the filter. */
+  pages: { pageId: string; title: string }[];
 }
 export async function consoleIssues(op: OperatorScope, raw: unknown = {}): Promise<IssuePage> {
   await requirePlatformCap(op, "ops.issues.manage");
@@ -123,7 +127,10 @@ export async function consoleIssues(op: OperatorScope, raw: unknown = {}): Promi
     if (f.id && rows[0]) await tx.insert(issueReportEvent).values({ reportId: f.id, actorUserId: op.userId, kind: "view" });
     const events = f.id ? await tx.select().from(issueReportEvent).where(eq(issueReportEvent.reportId, f.id)).orderBy(desc(issueReportEvent.id)).limit(200) : [];
     const duplicates = f.id && rows[0] ? await tx.select().from(issueReport).where(and(eq(issueReport.dedupeKey, rows[0].dedupeKey), ne(issueReport.id, f.id))).orderBy(desc(issueReport.id)).limit(20) : [];
-    return { items: rows.slice(0, 50).map(issueDto), nextCursor: rows.length > 50 ? (f.cursor ?? 0) + 50 : null, counts, events: events.map((e) => ({ ...e, reason: e.reason ? scrubText(e.reason, 2000) : null })), duplicates: duplicates.map(issueDto) };
+    const ids = [...new Set([...rows.map((r) => r.assigneeId), ...events.flatMap((e) => [e.actorUserId, ...(e.kind === "assign" ? [e.fromValue, e.toValue] : [])])].filter((v): v is string => !!v))];
+    const people = ids.length ? await tx.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids)) : [];
+    const pages = f.id ? [] : await tx.selectDistinct({ pageId: issueReport.pageId }).from(issueReport).orderBy(asc(issueReport.pageId));
+    return { people: Object.fromEntries(people.map((p) => [p.id, p.name])), pages: pages.map(({ pageId }) => ({ pageId, title: issuePageIdentity(pageId).title })), items: rows.slice(0, 50).map(issueDto), nextCursor: rows.length > 50 ? (f.cursor ?? 0) + 50 : null, counts, events: events.map((e) => ({ ...e, reason: e.reason ? scrubText(e.reason, 2000) : null })), duplicates: duplicates.map(issueDto) };
   });
 }
 
@@ -162,7 +169,10 @@ export async function assignIssue(op: OperatorScope, raw: unknown) {
   return consoleMutation(op, { capability: "ops.issues.manage", action: "issue.assign", targetKind: "issue", targetId: String(i.id), reasonCode: "issue_assignment", reason: "Penugasan laporan" }, async (tx) => {
     if (i.assigneeId && !(await holdsCapability(tx, i.assigneeId, "ops.issues.manage"))) throw new DomainError("invalid_assignee", "Staf tujuan tidak memegang ops.issues.manage.");
     const [row] = await tx.update(issueReport).set({ assigneeId: i.assigneeId, updatedAt: new Date() }).where(and(eq(issueReport.id, i.id), i.expected === null ? sql`${issueReport.assigneeId} is null` : eq(issueReport.assigneeId, i.expected))).returning({ id: issueReport.id });
-    if (!row) throw new DomainError("conflict", "Penugasan sudah berubah. Muat ulang.");
+    if (!row) {
+      const [now] = await tx.select({ name: user.name }).from(issueReport).innerJoin(user, eq(user.id, issueReport.assigneeId)).where(eq(issueReport.id, i.id));
+      throw new DomainError("conflict", now ? `Sudah dipegang ${now.name}.` : "Penugasan sudah berubah. Muat ulang.");
+    }
     await tx.insert(issueReportEvent).values({ reportId: i.id, actorUserId: op.userId, kind: "assign", fromValue: i.expected, toValue: i.assigneeId });
     return row;
   });
@@ -191,6 +201,6 @@ export async function exportIssues(op: OperatorScope, raw: unknown, format: "csv
 /** Titles are taken from the same registry as ARCH-5 routes; detail-only pages have explicit names, never a guessed path label. */
 export function issuePageIdentity(pageId: string) {
   const detail: Record<string, string> = { "SA-03": "Detail toko", "SA-06": "Detail log", "SA-10": "Detail invoice", "SA-16": "Verifikasi toko", "SA-17": "Buku besar toko", "SA-24": "Detail akun" };
-  const task: Record<string, string> = { "SA-02": "T-62", "SA-03": "T-63", "SA-05": "T-23", "SA-06": "T-23", "SA-07": "T-48", "SA-08": "T-37", "SA-09": "T-50", "SA-10": "T-50", "SA-16": "T-63", "SA-17": "T-37", "SA-18": "T-63", "SA-20": "T-63", "SA-23": "T-63", "SA-24": "T-63", "SA-26": "T-37", "SA-36": "T-68", "SA-38": "T-63", "SA-39": "T-63", "SA-50": "T-68", "SA-53": "T-37" };
+  const task: Record<string, string> = { "SA-02": "T-62", "SA-03": "T-63", "SA-05": "T-23", "SA-06": "T-23", "SA-07": "T-48", "SA-08": "T-37", "SA-09": "T-50", "SA-10": "T-50", "SA-16": "T-63", "SA-17": "T-37", "SA-18": "T-63", "SA-20": "T-63", "SA-23": "T-63", "SA-24": "T-63", "SA-26": "T-37", "SA-36": "T-68", "SA-38": "T-63", "SA-39": "T-63", "SA-50": "T-68", "SA-53": "T-37", "SA-56": "T-91" };
   return { title: detail[pageId] ?? CONSOLE_ROUTES.find((r) => r.pageId === pageId && r.label)?.label ?? Object.values(MODULE_MAP).find((r) => r.pageId === pageId)?.label ?? "Tidak terpetakan", task: task[pageId] ?? (pageId.startsWith("SA-") ? "T-62" : "—") };
 }

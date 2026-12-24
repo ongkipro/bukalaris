@@ -8,9 +8,10 @@ const API = "/api/storefront/v1";
 async function newChannel(page: Page, name: string): Promise<string> {
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/channels");
+  await page.getByRole("link", { name: "Tambah channel" }).click();
   await page.getByLabel("Nama").fill(name);
-  await page.getByLabel("Origin storefront").fill("https://toko-ayu.example");
-  await page.getByLabel("Path kembali").fill("/thanks");
+  await page.getByLabel("Alamat website").fill("https://toko-ayu.example");
+  await page.getByLabel("Halaman setelah checkout").fill("/thanks");
   await page.getByRole("button", { name: "Buat channel" }).click();
   return (await page.getByTestId("channel-token").textContent())!.trim();
 }

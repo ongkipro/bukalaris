@@ -3093,3 +3093,75 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Runs.** `t158-audit-entry`, `t62-audit`, `t62-console`, `t157-dashboard`: 36 passed. Typecheck, lint, map:check and build: exit 0. `e2e/t62.spec.ts` at both widths: 16 passed (1.8 min; the two failures of the checkpoint pass). Full `@bukalaris/db` suite in 3 shards: 108 files, 1,930 tests passed (439 s).
 - **How the suite ran.** Three `vitest --shard` runs at once, each on its own throwaway Postgres 17 server in RAM. One server per shard is required: `t65`, `t108` and `t109` count waiting locks across the whole server, so shards sharing one could confirm a race that did not happen.
 - **Risk.** T-157 and T-158 together are R2 (`diff-risk` against `464ecd6`): console reads and one audit insert, no migration, no auth or money write. No independent review was run.
+
+## 2026-12-23 — T-162 independent review (Mengantar writes), fixes, local, nothing sent to a courier
+
+- **Review.** Approved by the owner, run by Gemini Neon High through the AGY CLI on code written by Claude. 26 findings; every packet ended with CHANGES REQUIRED. The reviewer has not seen the fixes.
+- **Fixed.**
+  - `BATCH_NOT_FOUND` while paying stays `unknown` until it is released, and so does every code in a 200 answer that proves nothing. A paid order is never paid again under a new key.
+  - An order shipped by hand still shows a booking that is queued, running or unknown.
+  - A failed lease release keeps the provider's answer (`shipping_dispatch_release_failed`).
+  - Tracking jobs have a key per booking attempt; waiting label ids are bound to their order by HMAC; a null label is accepted.
+  - A pickup just before midnight and impossible dates are refused.
+- **Refuted or kept on purpose.** A resend uses the same idempotency key by design; `write_disabled` counts as refused; a refused order may be booked again, as the reference says. The remaining notes on hour, seconds and integer ranges, the COD amount on the packing slip and provider text on the store's own shipment row change nothing.
+- **Known limit.** A crash between the request and its record on the legacy platform booking path follows T-39; the launch does not use that path.
+- **Runs.** `t162`, `fulfillment` and `t115` after the fixes: 126 of 126. `t163`, `t105` and `t169-ship-queue` passed before them. No mutation check was run for these fixes.
+
+## 2026-12-23 — D-92 round two: long texts out, generated pictures, a fashion demo store, local, nothing deployed
+
+- **Texts.** Explanations over about 90 characters were cut on the seller, Owner and affiliate consoles (95 files, four parallel editors, two checkers). The checkers put back eleven sentences that carried a rule: step-up before a payout claim, audited reads, one-time tokens, and "do not book twice" on an uncertain booking among them. List rows show a status; the reason is on the detail page. `SELLER_PAYS_DISCLOSURE` is shorter and again the one source for both affiliate pages; it still says who owes, who pays, and that Bukalaris neither holds, guarantees nor advances the money.
+- **Pictures.** `DummyImage` shows one of six generated illustrations for a product without a photo, the same one everywhere; the storefront keeps a neutral drawing in the store's colour. All pictures were generated with the AGY CLI and looked at one by one.
+- **Demo.** Batik Nusantara became Mode Harian (`demo-mode-harian`), everyday fashion with 14 product photos, a banner and a logo.
+- **Storefront.** The Etalase home shows the promo banner when the promo page is on. A wide picture used as the promo banner no longer appears in its product's gallery; the assertion in `demo.test.ts` failed once with the rule switched off.
+- **Found by the page sweep** (every console page without a parameter at 320, 768, 1024 and 1440 px on the production build): the customer list and `/admin/logs` were wider than the page at 1024 px. Both fixed.
+- **Fixture.** `t106.spec.ts` seeds the step-up proof a saved key leaves behind. Without it the expiry sweep cannot tell the key's age and cancels nothing, as intended.
+
+## 2026-12-23 — T-178 and T-179: Etalase and the consoles, first version rejected, calm version kept (D-93 to D-95), local, nothing deployed
+
+- **First version.** Boxes on a grey page, icon discs, solid status slabs, coloured menu icons and a mascot in the header. The owner called it untidy. `ui-audit` agreed: 134 to 163 words in the first view on phone and tablet, the same pictures twice, a WhatsApp button in the header.
+- **Second version.** Decoration removed after a written contract; two builders worked on the running pages, a separate critic returned 20 findings per surface, and the findings confirmed by looking were repaired. The rules are D-94 and D-95.
+- **Card ratings.** `productRatings` counts the store's own shown reviews only. Without the store filter, and without the shown filter, its test fails.
+- **Browser suite.** Whole suite on the calm version, three copies at once: 459 passed, 12 failed, from 6 specs. Two failures were one real defect of this work (the review list answered 500 when it held a hidden review: an icon function reached a client component); one was the catalogue id dropped from the product list, put back. Two specs followed the design (store description in the footer, menu button before the name on a phone). In `t169-ship-queue` the order was right and the spec misread "#4" followed by "23 Des" as "#42". All cases of those files, with `t177`, again after the fixes: 46 passed. The whole suite was not run a second time.
+- **Database suite.** Full `@bukalaris/db` suite in 3 shards, each on its own server: 129 files, 2,214 tests passed (611 s).
+- **Production checks** on `f41a9af`: the production compose stack 0 failures; `verify:docker` exit 0, 107 of 107 policies.
+- **Seen.** Seller home and orders, storefront home and product page at 390 and 1440 px; Owner home and store list; affiliate statement and links. Not seen after the change: the affiliate profile page and most Owner detail pages.
+- **Known.** Theme Butik gets one more pixel at the sides of its buttons from the shared button. Voucher codes are long random codes; a code chosen by the seller needs a migration and the owner's decision.
+
+## 2026-12-23 — T-180 to T-182: seller home and analytics, voucher codes, first round of gaps (D-96 to D-100), local, nothing deployed
+
+- **Built.** Eight lanes in separate worktrees, each reviewed by an agent that did not write it and repaired, then merged. What each contains is on the tasks in `docs/TASKS.md`; the decisions are D-96 to D-100.
+- **Migrations.** `0047` and `0048` applied to a filled copy of the preview database: 64 orders and 4 vouchers unchanged, both traffic tables with forced row-level security, every new constraint validated.
+- **Defects found while merging.** A cancelled first order made a buyer a returning one (now tested); phones of the brand Cubot counted as robots; the product CSV ran one query per page; `/s/-/sitemap.xml` was prerendered and broke the build without a database.
+- **Database suite.** Full `@bukalaris/db` suite in 3 shards, each on its own server: 2,372 tests passed (888 s). Files changed afterwards were rerun by themselves and passed.
+- **Browser suite.** Whole suite, three copies at once: 514 passed, 25 failed, from 13 tests. No application defect among them: outdated expectations (demo store name, grouped numbers, new buttons and links) and, behind one of those, a stock level that was not put back and stopped three later specs. After the corrections all 13 pass at both widths.
+- **Seen while looking.** Google Ads asks for `ad.doubleclick.net` and three more addresses the page policy did not allow; added from Google's published list, still to be proven with a real account. The income list went from 50 to 20 orders a page, the Owner lists of subscriptions and shipping accounts to 25. In tables that become cards on a phone, a two-line label ran into the next row.
+- **Demo.** One fictional affiliate with 29 commissions in five states and two payments (`docs/DEMO.md`).
+- **Not done.** Trend lines per product; links from a source, courier or city to its orders. The second round of T-182 is on the task.
+
+## 2026-12-24 — T-183 and the second round of T-182: the three consoles on one contract (D-101 to D-104), local, nothing deployed
+
+- **Built.** Every page of the seller, Owner and affiliate consoles against `docs/design/ADMIN-UI.md`, in five lanes in separate worktrees, then merged. The behaviour rules are D-103; steps in the Owner console that need a second person run from the stored request (D-104). The layout of the seller home (A-01) waits for the owner.
+- **Independent review** (asked for by the owner; Gemini Neon High through the AGY CLI, on code written by Claude). Two findings held and were repaired: a case accepted a due date that does not exist, and a billing period could be empty. Neither has its own test. Four findings about money were refuted against the code; the last packet ended with APPROVE. The reviewer has not seen the repairs or any later change.
+- **Defects found by looking and by the browser suite, all repaired.**
+  - A form refused by the server lost its message and what was typed: the page had another tree for the first document than for the action's answer, so React mounted it again (`Streamed` in `route-loading.tsx`).
+  - One photo could be stored twice when it was chosen in the moment the page became interactive: the uploader's own pick-up and the change event both took it. It showed as one failure in a full suite and in 1 of 225 tries by script. With the event placed inside the pick-up the old build sent two requests each time, the new one sends one; `content.spec.ts` holds that case.
+  - Hidden text for screen readers at the end of a cut-off product name widened the seller home by 4 px at 320 px, and a log code that could not wrap widened Log System by 47 px. Both depend on the data; the rules are now in `globals.css`.
+  - "Belum disimpan" was a second status region; the price cell lost the focus after saving; panels, the file field and the audit row were wider than a phone.
+- **Landing pages.** Benefits and quotes stand without a box each, and the benefits without numbers: they are no sequence.
+- **Browser suite, whole, one build, three parts at once.** Three rounds, every failure read. `c52b0d9c`: 532 passed, 45 failed. `230676e1`: 572 passed, 7 failed (two page widths, the double photo, two specs). `5ca33922`: 580 passed, 1 failed: `security-headers.spec` ended before its photo was deleted and left it to `t25-images.spec`. After that repair and the landing change (`ae949828`) the files they touch ran again: 93 passed. The whole suite was not run a fourth time.
+- **Database suite.** Whole suite on the merged tree: 2,573 passed. The ten files around cases and billing again after the review repairs: 152 passed.
+- **Production checks** on `ae949828`: `verify:docker` exit 0, 109 of 109 policies; the production compose stack with throwaway values, 0 failures; `verify:ledger` on the demo data, no violation.
+- **Seen** at 390 and 1440 px: order, product, landing editor, affiliate and chat-order pages of the seller, the affiliate portal, Owner home, store and Log System, the public landing page and shop.
+- **Known.** `/seller/affiliates/[id]` is long on a phone (about 6,100 px with 29 commissions).
+
+## 2026-12-24 — T-184: the three homes show the road something travels (D-105), local, nothing deployed
+
+- **Built.** Seller home: the way of an order in five stages with the open order below, and the goods on a shelf; confirming and processing are separate steps. Owner home: stores by subscription as a road, no empty charts. Affiliate home: commission by state as a road. Owner store detail: no empty half beside the readiness column. Seller affiliate detail: newest first, 5 payments and 10 commissions a page, a confirmed payment is one line (6,100 px to 3,900 px on a phone).
+- **Seen.** All 79 console pages at 390 and 1440 px on one build: status 200, no sideways scroll.
+- **Defects found by looking, repaired.** On a phone three cells of a case lay on top of each other, and two on the staff and emergency-access lists. A lint rule now refuses two cells with the same `place` in one row; it was seen to fail on the defect and to pass the repaired pages. The queue table of Kesehatan sistem is one compact row per kind on a phone.
+- **Independent review** (asked for by the owner; Gemini Neon High through the AGY CLI, on code written by Claude; four packets, one refused for its size and split). Repaired: amounts could be cut off on the road at 320 and 1024 px, a long case subject did not wrap on a phone, "habis dalam 7 hari" stood under Masa coba but counts every subscription, the confirm stage opened a list without the transfers, one button needed JavaScript, and the focus was lost after the last order. Not taken over: removing the WhatsApp link from the home; it is the link of the order list for the same right (now said in D-105). The repairs were not reviewed again.
+- **A store without orders** no longer reads "semua pesanan sudah beres" and shows one empty line instead of two panels.
+- **Database suite**, whole: 2,574 passed (155 files). No database code changed after it.
+- **Browser suite**, whole, on the build of `1a111459`: 581 passed, 0 failed, 10 skipped (three parallel parts, 25 minutes).
+- **CI in parallel parts.** The last run on `main` needed 61 of 80 minutes with 422 browser tests; there are 591 now. `part` runs the same gates in six independent jobs (static, two database shards, three browser groups split by project) and `verify`, still the required check, passes only when all of them do. No test was removed.
+- **The gateway slot names no next provider** (D-79, ADR-0017): any name but `none` and `autolaris` is refused with one message.

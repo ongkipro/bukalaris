@@ -6,9 +6,10 @@ import {
   adjustStock,
   allowedActions,
   getOrder,
-  listInventory,
+  inventoryPage,
   listOrders,
   listStockAdjustments,
+  orderStatusCounts,
   TRANSITIONS,
   transitionOrder,
   type OrderAction,
@@ -61,6 +62,22 @@ describe("seller orders (SC-12/SC-13)", () => {
     const awaiting = await listOrders(s.owner, { status: "awaiting_payment" });
     expect(awaiting.orders.map((o) => o.id)).toEqual([ids[3], ids[1]]);
     await expect(listOrders(s.owner, { status: "hacked" })).rejects.toMatchObject({ name: "ZodError" });
+  });
+
+  it("counts per status agree with the list, name what was bought, and never include another store's orders", async () => {
+    const a = await makeStore("toko-a", { stock: 50 });
+    const b = await makeStore("toko-b", { stock: 50 });
+    await placed(a, 3);
+    await placed(a, 1, { paymentMethod: "manual_transfer" });
+    await force(await placed(a), "on_hold");
+    await placed(b);
+    const counts = await orderStatusCounts(a.owner);
+    expect(Object.keys(counts)).toEqual([...ORDER_STATUSES]);
+    for (const status of ORDER_STATUSES) expect(counts[status], status).toBe((await listOrders(a.owner, { status })).orders.length);
+    expect(counts).toMatchObject({ placed: 1, awaiting_payment: 1, on_hold: 1, completed: 0 });
+    const { orders } = await listOrders(a.owner, { status: "placed" });
+    expect(orders[0]).toMatchObject({ firstItem: { title: "Kaos toko-a", quantity: 3 }, lineCount: 1, testOrder: false });
+    expect(await orderStatusCounts(b.owner)).toMatchObject({ placed: 1, awaiting_payment: 0, on_hold: 0 });
   });
 
   it("detail shows the line snapshot, buyer contact, totals, payment and history; secrets are not exposed", async () => {
@@ -207,8 +224,8 @@ describe("inventory (SC-04)", () => {
   it("lists only the store's variants and records signed adjustments with reason and actor", async () => {
     const a = await makeStore("toko-a", { stock: 5 });
     const b = await makeStore("toko-b", { stock: 99 });
-    expect((await listInventory(a.owner)).map((v) => v.variantId)).toEqual([a.variantId]);
-    expect((await listInventory(b.owner)).map((v) => v.stock)).toEqual([99]);
+    expect((await inventoryPage(a.owner)).rows.map((v) => v.variantId)).toEqual([a.variantId]);
+    expect((await inventoryPage(b.owner)).rows.map((v) => v.stock)).toEqual([99]);
 
     await expect(adjustStock(a.owner, a.variantId, { delta: 0, reason: "nol" })).rejects.toMatchObject({ name: "ZodError" });
     await expect(adjustStock(a.owner, a.variantId, { delta: 1, reason: "" })).rejects.toMatchObject({ name: "ZodError" });

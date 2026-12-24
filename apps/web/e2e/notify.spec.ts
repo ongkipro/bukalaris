@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import postgres from "postgres";
-import { chooseDestination, evidence, testPhone, login, test } from "./helpers";
+import { chooseDestination, login, shipByHand, test, testPhone, evidence } from "./helpers";
 
 // Order e-mail notifications (T-36). The dev Mailer stores mail in `mail_outbox`; like
 // accounts.spec.ts this spec reads it from the e2e database because `/dev/outbox` is
@@ -20,7 +20,7 @@ const OWNER = "owner-a@bukalaris.local";
 test("buyer with e-mail checks out → buyer and seller mails → signed status link → shipped mail with tracking; tampered link is 404", async ({ page }, info) => {
   const phone = testPhone();
   await page.goto("/s/toko-a/products/kaos-katun-basic");
-  await page.getByLabel("Jumlah").fill("1");
+  await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);
@@ -68,8 +68,7 @@ test("buyer with e-mail checks out → buyer and seller mails → signed status 
   await page.getByRole("button", { name: "Proses pesanan" }).click();
   await expect(page.getByTestId("order-status")).toHaveText("Diproses");
   const resi = `JNE-${id}-${info.project.name}`;
-  await page.getByLabel("Nomor resi kurir").fill(resi);
-  await page.getByRole("button", { name: "Kirim pesanan" }).click();
+  await shipByHand(page, resi);
   await expect(page.getByTestId("order-status")).toHaveText("Dikirim");
 
   // Buyer gets "confirmed" and "shipped" (with the tracking number); the seller gets nothing more.

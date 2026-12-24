@@ -5,6 +5,7 @@ import { z } from "zod";
 import { dbMailer, type Mail, type Mailer } from "../../platform/accounts.ts";
 import { storeLinks, surfaceOriginsFromEnv } from "../../platform/host.ts";
 import type { Executor } from "../../client.ts";
+import { orderPaymentOutcome } from "../../payments/view.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { enqueue, registerHandler } from "./jobs.ts";
 import type { OrderAction } from "../../seller/commerce/orders.ts";
@@ -59,11 +60,11 @@ export async function enqueueRefundNotification(tx: Executor, storeId: number, o
   await enqueue(tx, { kind: ORDER_NOTIFY, storeId, key: `notify:${orderId}:refunded:${refundId}:buyer`, payload: { orderId, event: "refunded", recipient: "buyer", refundId } });
 }
 
-// ── Signed buyer link: /o/<orderId>.<expiry>.<hmac> ─────────────────────────
+// ── Signed buyer link: /o/<orderId>.<expiry>.<hmac>, with an `s` after the expiry when the store issued it ──
 
 /** Links stay valid long enough to cover a slow COD cycle; every later mail carries a fresh one. */
 export const ORDER_LINK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const TOKEN_RE = /^([0-9]{1,15})\.([0-9]{1,12})\.([A-Za-z0-9_-]{43})$/;
+const TOKEN_RE = /^([0-9]{1,15})\.([0-9]{1,12})(s?)\.([A-Za-z0-9_-]{43})$/;
 
 /** No fallback to another purpose's secret (SEC-22); the worker calls this before claiming anything. */
 export function requireOrderLinkSecret(): string {
@@ -71,12 +72,16 @@ export function requireOrderLinkSecret(): string {
   if (!s) throw new Error("ORDER_LINK_SECRET is not set");
   return s;
 }
-const signature = (orderId: number, expiresAtSec: number) => createHmac("sha256", requireOrderLinkSecret()).update(`order-link:${orderId}.${expiresAtSec}`).digest("base64url");
+const signature = (orderId: number, expiresAtSec: number, by: string) => createHmac("sha256", requireOrderLinkSecret()).update(`order-link:${orderId}.${expiresAtSec}${by}`).digest("base64url");
 
-/** Token for the buyer status page of `orderId`, valid for `ORDER_LINK_TTL_MS` from `now`. */
-export function signOrderLink(orderId: number, now = Date.now()): string {
+/**
+ * Token for the buyer status page of `orderId`, valid for `ORDER_LINK_TTL_MS` from `now`. `byStore`: handed to a store member to pass on, so its
+ * holder is not proven to be the buyer (`isStoreIssuedLink`); the mark is signed and cannot be taken off.
+ */
+export function signOrderLink(orderId: number, now = Date.now(), byStore = false): string {
   const exp = Math.floor((now + ORDER_LINK_TTL_MS) / 1000);
-  return `${orderId}.${exp}.${signature(orderId, exp)}`;
+  const by = byStore ? "s" : "";
+  return `${orderId}.${exp}${by}.${signature(orderId, exp, by)}`;
 }
 
 /** The order id a well-formed, unexpired, untampered token grants; null otherwise (constant-time compare). */
@@ -86,10 +91,13 @@ export function verifyOrderLink(token: string, now = Date.now()): number | null 
   const orderId = Number(m[1]);
   const exp = Number(m[2]);
   if (exp * 1000 <= now) return null;
-  const given = Buffer.from(m[3]!);
-  const expected = Buffer.from(signature(orderId, exp));
+  const given = Buffer.from(m[4]!);
+  const expected = Buffer.from(signature(orderId, exp, m[3]!));
   return given.length === expected.length && timingSafeEqual(given, expected) ? orderId : null;
 }
+
+/** Whether a token (verified by `verifyOrderLink`) went through a store member's hands. Such a link never decides where money goes. */
+export const isStoreIssuedLink = (token: string): boolean => TOKEN_RE.exec(token)?.[3] === "s";
 
 /** Status page data for a valid token: that order only, no address beyond the area label, no phone. */
 export async function getOrderForLink(exec: Executor, token: string, now = Date.now()) {
@@ -131,7 +139,7 @@ export async function getOrderForLink(exec: Executor, token: string, now = Date.
       .where(and(eq(orderLine.storeId, o.storeId), eq(orderLine.orderId, o.id)))
       .orderBy(asc(orderLine.variantId));
     const { storeId: _storeId, ...safe } = o;
-    return { ...safe, lines };
+    return { ...safe, lines, ...(await orderPaymentOutcome(tx, storeId, o.id)) };
   });
 }
 
@@ -197,7 +205,7 @@ async function loadOrder(exec: Executor, storeId: number, orderId: number) {
   const bill = o.paymentMethod === "cod" ? await orderBill(exec, storeId, orderId) : null;
   // T-113 (decision 37): a bank-transfer order carries the destination accounts it froze at submit; the mail shows them with the exact total.
   const [bank] = o.paymentMethod === "bank_transfer" ? await exec.select({ accounts: orderBankTransfer.accounts, expiresAt: orderBankTransfer.expiresAt }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, storeId), eq(orderBankTransfer.orderId, orderId))) : [];
-  return { ...o, lines, bank: bank ?? null, cod: bill && bill.codFeeIdr > 0 ? { codFeeIdr: bill.codFeeIdr, billIdr: bill.billIdr } : null };
+  return { ...o, lines, paymentExpired: (await orderPaymentOutcome(exec, storeId, orderId)).paymentExpired, bank: bank ?? null, cod: bill && bill.codFeeIdr > 0 ? { codFeeIdr: bill.codFeeIdr, billIdr: bill.billIdr } : null };
 }
 const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const wibDate = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
@@ -261,7 +269,7 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
           lead: [`Halo ${o.buyerName}, pesanan Anda sudah dikirim dengan ${o.courier}.`, `Nomor resi: ${o.trackingNumber ?? "-"}`],
         };
       case "cancelled":
-        return { subject: `Pesanan ${n} dibatalkan`, lead: [`Halo ${o.buyerName}, pesanan Anda di ${o.storeName} dibatalkan. Hubungi penjual bila ada pertanyaan.`] };
+        return { subject: `Pesanan ${n} dibatalkan`, lead: [`Halo ${o.buyerName}, pesanan Anda di ${o.storeName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu. Bila Anda sudah membayar, hubungi penjual" : ". Hubungi penjual bila ada pertanyaan"}.`] };
     }
   }
   switch (event) {
@@ -275,7 +283,7 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
           ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Pesanan transfer bank baru dari ${o.buyerName}, total ${rupiah(o.total)}.`, "Cek mutasi rekening Anda; setelah dana masuk, konfirmasi transfer pada pesanan di Seller Admin (dengan alasan). Bukti dari pembeli saja tidak mengubah status pesanan."] }
           : { subject: `[${o.storeName}] Pesanan baru ${n} menunggu pembayaran`, lead: [`Pesanan transfer baru dari ${o.buyerName}.`, "Tandai sudah dibayar di Seller Admin setelah pembayaran masuk."] };
     case "cancelled":
-      return { subject: `[${o.storeName}] Pesanan ${n} dibatalkan`, lead: [`Pesanan ${n} dari ${o.buyerName} dibatalkan; stok sudah dikembalikan.`] };
+      return { subject: `[${o.storeName}] Pesanan ${n} dibatalkan`, lead: [`Pesanan ${n} dari ${o.buyerName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu" : ""}; stok sudah dikembalikan.`] };
     default:
       return { subject: `[${o.storeName}] Pesanan ${n}: ${BUYER_STATUS_LABEL[o.status]}`, lead: [`Status pesanan ${n} dari ${o.buyerName} sekarang: ${BUYER_STATUS_LABEL[o.status]}.`] };
   }
@@ -357,6 +365,10 @@ async function ownerEmails(exec: Executor, storeId: number): Promise<string[]> {
     .where(and(eq(membership.storeId, storeId), eq(membership.role, "owner")))
     .orderBy(asc(user.email));
   return rows.map((r) => r.email.toLowerCase());
+}
+/** A plain mail to every owner of the store, committed with the caller's transaction (a proof to check, a payment to refund). */
+export async function notifyOwners(tx: Executor, storeId: number, subject: string, text: string): Promise<void> {
+  for (const to of new Set(await ownerEmails(tx, storeId))) await dbMailer(tx).send({ to, subject, text });
 }
 
 registerHandler(ORDER_NOTIFY, async ({ db }, j) => {

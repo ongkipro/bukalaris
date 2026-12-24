@@ -1,12 +1,11 @@
 "use server";
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
-
-import { acceptSellerTerms, addBankAccount, BANK_ACCOUNT_STEP_UP, checkProviderNow, confirmPaymentByHand, DomainError, PROVIDERS, removeBankAccount, removeProviderKey, saveProviderKey, sellerRequestPaymentCheck, setBankTransferSettings, setPaymentAccountDetails, setPaymentPreferences, type Provider } from "@bukalaris/db";
-import { clientIp } from "@/lib/storefront";
 import { sellerScope } from "@/lib/context";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { stepUpWithCode } from "@/lib/step-up";
+import { clientIp } from "@/lib/storefront";
+import { acceptSellerTerms, addBankAccount, BANK_ACCOUNT_STEP_UP, checkProviderNow, confirmPaymentByHand, DomainError, gatewayEnabled, PROVIDERS, removeBankAccount, removeProviderKey, saveProviderKey, sellerRequestPaymentCheck, setBankTransferSettings, setPaymentAccountDetails, setPaymentPreferences, type Provider } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 import { checkLabel } from "./labels";
 
@@ -19,14 +18,17 @@ const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 function providerOf(f: FormData): Provider {
   const p = text(f, "provider");
   if (!(PROVIDERS as readonly string[]).includes(p)) throw new DomainError("invalid_provider", "Penyedia tidak dikenal.");
+  if (p === "autolaris" && !gatewayEnabled()) throw new DomainError("gateway_disabled", "Gateway pembayaran sedang tidak aktif.");
   return p as Provider;
 }
-async function run(op: () => Promise<string>) {
+async function run(section: string | (() => string), op: () => Promise<string>) {
+  const at = () => (typeof section === "function" ? section() : section);
   let target: string;
   try {
-    target = `${PAGE}?saved=${await op()}`;
+    const saved = await op();
+    target = savedAt(PAGE, at(), saved);
   } catch (err) {
-    target = withError(PAGE, userError(err));
+    target = withError(`${PAGE}?buka=${at()}`, userError(err));
   }
   redirect(target);
 }
@@ -34,8 +36,9 @@ async function run(op: () => Promise<string>) {
 export async function saveProviderKeyAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(async () => {
-    const provider = providerOf(f);
+  let provider: Provider = "mengantar";
+  await run(() => provider, async () => {
+    provider = providerOf(f);
     const proofId = await stepUpWithCode(scope, text(f, "code"), { action: "integrations.provider_key", subjectId: provider });
     await saveProviderKey(scope, { provider, environment: text(f, "environment"), apiKey: text(f, "apiKey"), proofId });
     return "key";
@@ -45,8 +48,9 @@ export async function saveProviderKeyAction(f: FormData) {
 export async function removeProviderKeyAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(async () => {
-    const provider = providerOf(f);
+  let provider: Provider = "mengantar";
+  await run(() => provider, async () => {
+    provider = providerOf(f);
     const proofId = await stepUpWithCode(scope, text(f, "code"), { action: "integrations.provider_key", subjectId: provider });
     await removeProviderKey(scope, { provider, proofId });
     return "removed";
@@ -56,8 +60,10 @@ export async function removeProviderKeyAction(f: FormData) {
 export async function checkProviderNowAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(async () => {
-    const result = await checkProviderNow(scope, providerOf(f));
+  let provider: Provider = "mengantar";
+  await run(() => provider, async () => {
+    provider = providerOf(f);
+    const result = await checkProviderNow(scope, provider);
     if (!result.ok) throw new DomainError("check_failed", `Pengecekan gagal: ${checkLabel[result.code]}. Kunci tetap tersimpan; toko belum siap memakai akun ini sampai pengecekan berhasil.`);
     return "check";
   });
@@ -66,7 +72,7 @@ export async function checkProviderNowAction(f: FormData) {
 export async function savePaymentDetailsAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(async () => {
+  await run("autolaris", async () => {
     await setPaymentAccountDetails(scope, {
       originAreaId: text(f, "originAreaId"),
       destinationAreaId: text(f, "destinationAreaId"),
@@ -83,7 +89,7 @@ export async function savePaymentDetailsAction(f: FormData) {
 export async function savePaymentPreferencesAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(async () => {
+  await run("autolaris", async () => {
     await setPaymentPreferences(scope, {
       enabled: f.get("enabled") === "on",
       excludedChannels: f.getAll("excluded").map(String),
@@ -127,7 +133,7 @@ export async function sellerRecheckAction(f: FormData) {
 export async function addBankAccountAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(async () => {
+  await run("rekening", async () => {
     const proofId = await stepUpWithCode(scope, text(f, "code"), BANK_ACCOUNT_STEP_UP);
     await addBankAccount(scope, { bankCode: text(f, "bankCode"), accountNumber: text(f, "accountNumber"), holderName: text(f, "holderName"), proofId });
     return "bank_added";
@@ -136,7 +142,7 @@ export async function addBankAccountAction(f: FormData) {
 export async function removeBankAccountAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(async () => {
+  await run("rekening", async () => {
     const proofId = await stepUpWithCode(scope, text(f, "code"), BANK_ACCOUNT_STEP_UP);
     await removeBankAccount(scope, { id: text(f, "id"), proofId });
     return "bank_removed";
@@ -145,7 +151,7 @@ export async function removeBankAccountAction(f: FormData) {
 export async function saveBankTransferSettingsAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(async () => {
+  await run("rekening", async () => {
     await setBankTransferSettings(scope, { enabled: f.get("enabled") === "on", paymentWindowHours: text(f, "paymentWindowHours"), revision: text(f, "revision") });
     return "bank_settings";
   });
@@ -155,7 +161,7 @@ export async function saveBankTransferSettingsAction(f: FormData) {
 export async function acceptSellerTermsAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(async () => {
+  await run("syarat-penjual", async () => {
     await acceptSellerTerms(scope, { version: text(f, "version"), agreed: f.get("agreed") === "on" });
     return "terms_accepted";
   });

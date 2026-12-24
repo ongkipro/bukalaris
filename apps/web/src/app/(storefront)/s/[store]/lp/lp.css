@@ -6,6 +6,7 @@
   --lp-accent-soft: oklch(0.96 0 0);
   --lp-accent-fg: oklch(0.99 0 0);
   --lp-scale: 1;
+  container: lp / inline-size; /* its own width decides the layout, so the editor beside it shows the phone's */
   font-size: calc(1rem * var(--lp-scale));
   line-height: 1.6;
   background: oklch(1 0 0);
@@ -26,7 +27,7 @@
   margin-inline: auto;
   padding-inline: 1rem;
 }
-@media (min-width: 48rem) {
+@container lp (min-width: 48rem) {
   .lp-wrap { max-width: 44rem; padding-inline: 1.5rem; }
 }
 
@@ -37,8 +38,7 @@
 .lp-sm { font-size: 0.875em; }
 .lp-xs { font-size: 0.75em; }
 .lp-muted { color: oklch(0.5 0 0); }
-.lp-eyebrow { font-size: 0.75em; font-weight: 600; color: var(--lp-accent); font-variant-numeric: tabular-nums; }
-@media (min-width: 48rem) {
+@container lp (min-width: 48rem) {
   .lp-h1 { font-size: 2.75em; }
   .lp-h2 { font-size: 1.625em; }
 }
@@ -48,12 +48,13 @@
   align-items: center;
   justify-content: center;
   gap: 0.5em;
-  min-height: 3em;
-  padding-inline: 1.5em;
+  min-height: 2.75rem;
+  padding: 0.625em 1.5em;
   border-radius: 999px;
   background: var(--lp-accent);
   color: var(--lp-accent-fg);
   font-weight: 600;
+  text-align: center;
   text-decoration: none;
   transition: filter 150ms, transform 150ms;
 }
@@ -63,16 +64,19 @@
 .lp-option:has(:focus-visible),
 .lp-field:focus-visible,
 .lp-link:focus-visible,
-.lp-faq summary:focus-visible { outline: 3px solid color-mix(in oklch, var(--lp-accent) 45%, transparent); outline-offset: 2px; }
+.lp-brand:focus-visible,
+.lp-faq summary:focus-visible { outline: 2px solid var(--lp-accent); outline-offset: 2px; }
 #lp-main:focus { outline: none; }
 .lp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.lp-card { border: 1px solid oklch(0.9 0 0); border-radius: 1rem; background: oklch(1 0 0); }
+.lp-card { border: 1px solid oklch(0.88 0 0); border-radius: 1rem; background: oklch(1 0 0); }
 .lp-soft { background: var(--lp-accent-soft); }
 .lp-accent-text { color: var(--lp-accent); }
 .lp-accent-border { border-color: var(--lp-accent); }
 .lp-img { width: 100%; height: auto; border-radius: 1rem; background: oklch(0.96 0 0); object-fit: cover; }
 .lp-link { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; border-radius: 0.25rem; }
+.lp-brand { color: inherit; text-decoration: none; border-radius: 0.25rem; }
+.lp-brand:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 
 /* Platform order component. */
 .lp-option {
@@ -80,7 +84,7 @@
   align-items: center;
   gap: 0.75em;
   padding: 0.875em 1em;
-  border: 1px solid oklch(0.88 0 0);
+  border: 1px solid oklch(0.6 0 0);
   border-radius: 0.75rem;
   cursor: pointer;
 }
@@ -88,9 +92,9 @@
 .lp-option:has(:disabled) { opacity: 0.5; cursor: not-allowed; }
 .lp-option input { accent-color: var(--lp-accent); }
 .lp-field {
-  height: 3em;
+  height: 2.75rem;
   width: 100%;
-  border: 1px solid oklch(0.88 0 0);
+  border: 1px solid oklch(0.6 0 0);
   border-radius: 0.75rem;
   background: oklch(1 0 0);
   padding-inline: 0.875em;

@@ -3,13 +3,20 @@ import type { z } from "zod";
 import {
   areaListSchema,
   createOrderResponseSchema,
+  deleteOrdersResponseSchema,
   envelopeSchema,
   invoiceListSchema,
+  labelSchema,
   orderListSchema,
   orderLookupSchema,
+  payUnpaidResponseSchema,
   pickupAddressListSchema,
+  pickupTimeListSchema,
+  pickupTimeSchema,
   rateMapSchema,
   receiverScoreSchema,
+  ticketDetailSchema,
+  ticketListSchema,
   type MengantarArea,
 } from "./schemas.ts";
 
@@ -39,20 +46,32 @@ export type MengantarErrorCode =
   | "write_disabled"
   | "entry_gate"; // Partner Secret rotation is not recorded (T-48 entry gate): no request of any kind leaves this process
 
+/** What an answer adds to its error besides the code and the status. */
+export type MengantarErrorMeta = {
+  /** The answer's `Retry-After`, in milliseconds. */
+  retryAfterMs?: number | undefined;
+  /** The provider returned its stored answer of an earlier request with the same `idempotencyKey`. */
+  replayed?: boolean | undefined;
+  /** The order the courier refused (`status` "error"): it stands in the account without a waybill and was never charged. */
+  refusedOrderId?: string | undefined;
+};
+
 export class MengantarError extends Error {
   readonly code: MengantarErrorCode;
   readonly status: number;
   /** Provider body with the key redacted; never contains the URL. */
   readonly body: unknown;
-  /** Machine code from the provider body when present (e.g. COURIER_DISABLED, X001). */
+  /** Machine code from the provider body when present (e.g. COURIER_DISABLED, IDEMPOTENCY_REQUEST_IN_PROGRESS). */
   readonly providerCode?: string;
-  constructor(code: MengantarErrorCode, message: string, status = 0, body?: unknown, providerCode?: string) {
+  readonly meta: MengantarErrorMeta;
+  constructor(code: MengantarErrorCode, message: string, status = 0, body?: unknown, providerCode?: string, meta: MengantarErrorMeta = {}) {
     super(message);
     this.name = "MengantarError";
     this.code = code;
     this.status = status;
     this.body = body;
     this.providerCode = providerCode;
+    this.meta = meta;
   }
 }
 
@@ -159,10 +178,7 @@ export class MengantarClient {
     return this.#get(this.#keyed("/getReceiverScoreByNumberUser", { search: phone }), receiverScoreSchema);
   }
 
-  /**
-   * Order lookup / tracking (T-39): `GET /order?order_id=…` or `?tracking_id=…`. The shape of
-   * `data` is UNVERIFIED (list or single object); `mengantar/booking.ts` normalises it.
-   */
+  /** Order lookup / tracking (T-39): `GET /order?order_id=…` or `?tracking_id=…`, a list with the one order and its `history`; an empty list when the account has no such order. */
   getOrder(ref: { providerOrderId?: string | null; trackingNumber?: string | null }) {
     const query = ref.providerOrderId ? { order_id: ref.providerOrderId } : { tracking_id: ref.trackingNumber ?? undefined };
     return this.#get(this.#keyed("/order", query), orderLookupSchema);
@@ -181,10 +197,30 @@ export class MengantarClient {
     return this.#getRaw(this.#keyed("/invoices", { size: Math.min(100, Math.max(1, Math.trunc(size))) }), invoiceListSchema);
   }
 
+  /** The upcoming pickup times of one saved address, in the order they were added. */
+  listPickupTimes(addressId: string) {
+    return this.#get(this.#keyed("/time", { address: addressId }), pickupTimeListSchema);
+  }
+
+  /** The state of a label asked for with `requestLabel`. A read: it uses no Print action. */
+  getLabel(labelGenerationId: string) {
+    return this.#get(this.#keyed(`/label-generation/${encodeURIComponent(labelGenerationId)}`), labelSchema);
+  }
+
+  /** The newest tickets of one waybill (`GET /ticket`), last updated first. The provider lists those of the last six months and never an archived one. */
+  listTickets(p: { trackingNumber: string; courier: string; size: number }) {
+    return this.#get(this.#keyed("/ticket", { trackingId: p.trackingNumber, courier: p.courier, size: p.size, sort: "updatedAt", asc: -1 }), ticketListSchema);
+  }
+  getTicket(ticketId: string) {
+    return this.#get(this.#keyed("/ticket/detail", { ticketId }), ticketDetailSchema);
+  }
+
   // ── Writes (disabled unless MENGANTAR_WRITE_ENABLED=1) ───────────────────
 
-  /** Returns the whole response body (`batch_id` and `errors` live beside `data`), parsed loosely. */
-  /** `idempotencyKey` (1-50 characters, header only, remembered 24 h per account) makes a resent identical request return the first answer. */
+  /**
+   * Returns the whole response body (`batch_id`, `errors` and `ordersClosedDestination` live beside `data`), parsed loosely. `idempotencyKey`
+   * (1-50 characters, header only, remembered 24 h per account) makes a resent identical request return the first answer.
+   */
   async createOrder(payload: { courier: string; pickup: Record<string, unknown>; orders: Record<string, unknown>[] }, idempotencyKey?: string) {
     const body = await this.#write("createOrder", "POST", this.#keyed("/order"), payload, true, idempotencyKey ? { idempotencyKey } : undefined);
     const parsed = createOrderResponseSchema.safeParse(body);
@@ -192,23 +228,45 @@ export class MengantarClient {
     if (!parsed.success) throw new MengantarError("invalid_shape", "Mengantar create-order response shape mismatch", 200, this.#sanitize(body));
     return parsed.data;
   }
-  upsertOrigin(input: Record<string, unknown>) {
-    return this.#write("upsertOrigin", "POST", this.#keyed("/address"), input);
+  /** Adds a pickup address, or changes the saved one with this id: fields that are not sent keep their value there, such as the map pin. */
+  upsertOrigin(input: Record<string, unknown>, id?: string) {
+    return id ? this.#write("upsertOrigin", "PUT", this.#keyed(`/address/${encodeURIComponent(id)}`), input) : this.#write("upsertOrigin", "POST", this.#keyed("/address"), input);
   }
   deleteAddress(id: string) {
     return this.#write("deleteAddress", "DELETE", this.#keyed("/address"), { id });
   }
-  addPickupTime(input: { address_id: string; date: string; time: string }) {
-    return this.#write("addPickupTime", "POST", this.#keyed("/time"), input);
+  /** Adds a pickup time and returns its id. Every call adds one, also for an address, day and hour that exist: look with `listPickupTimes` first. `date` is `MM-DD-YYYY`. */
+  async addPickupTime(input: { address_id: string; date: string; time: string }): Promise<string> {
+    const data = await this.#write("addPickupTime", "POST", this.#keyed("/time"), input);
+    const parsed = pickupTimeSchema.safeParse(data);
+    if (!parsed.success) throw new MengantarError("invalid_shape", "Mengantar add-time response shape mismatch", 200, this.#sanitize(data));
+    return parsed.data._id;
   }
-  payUnpaid(batchId: string, courier?: string) {
-    return this.#write("payUnpaid", "POST", this.#keyed("/order/pay-unpaid"), { batch_id: batchId, ...(courier && { courier }) });
+  /** Pays the unpaid orders of one batch (a paid one is never charged twice) and returns how many were paid. Its `idempotencyKey` is separate from the create-order one. */
+  async payUnpaid(batchId: string, courier?: string, idempotencyKey?: string): Promise<number> {
+    const body = await this.#write("payUnpaid", "POST", this.#keyed("/order/pay-unpaid"), { batch_id: batchId, ...(courier && { courier }) }, true, idempotencyKey ? { idempotencyKey } : undefined);
+    const parsed = payUnpaidResponseSchema.safeParse(body);
+    if (!parsed.success) throw new MengantarError("invalid_shape", "Mengantar pay-unpaid response shape mismatch", 200, this.#sanitize(body));
+    return parsed.data.data;
+  }
+  /**
+   * Asks for the PDF label of one paid order with a waybill and returns the id to read it with. Uses one of the account's 8 Print actions per
+   * minute, also when the label of the same order and format is already being made (then its id comes back, so asking twice makes one label).
+   */
+  async requestLabel(input: { orderId: string; courier: string; format: string }): Promise<string> {
+    const parsed = labelSchema.safeParse(await this.#write("requestLabel", "POST", this.#keyed("/label-generation"), input));
+    if (!parsed.success) throw new MengantarError("invalid_shape", "Mengantar label response shape mismatch", 200);
+    return parsed.data.labelGenerationId;
   }
   addDropshipper(input: { name: string; phone: string }) {
     return this.#write("addDropshipper", "POST", this.#keyed("/dropshippers"), input);
   }
-  deleteOrders(ids: string[], courier?: string) {
-    return this.#write("deleteOrders", "DELETE", this.#keyed("/order"), { ids, ...(courier && { courier }) });
+  /** Deletes orders of one courier by their order numbers and says how many went. Deleting an order twice does no harm: the second call finds nothing. */
+  async deleteOrders(orderIds: string[], courier?: string): Promise<{ deleted: number; reasons: string[] }> {
+    const body = await this.#write("deleteOrders", "DELETE", this.#keyed("/order"), { orderIds, ...(courier && { courier }) }, true);
+    const parsed = deleteOrdersResponseSchema.safeParse(body);
+    if (!parsed.success) throw new MengantarError("invalid_shape", "Mengantar delete-order response shape mismatch", 200, this.#sanitize(body));
+    return { deleted: parsed.data.deletedCount, reasons: providerTexts(parsed.data.errorMessages).map((t) => this.#redact(t)) };
   }
   deleteBatch(id: string, courier?: string) {
     return this.#write("deleteBatch", "DELETE", this.#keyed("/batch"), { id, ...(courier && { courier }) });
@@ -267,6 +325,7 @@ export class MengantarClient {
 
   async #once(method: string, url: string, body: unknown, raw: boolean, headers?: Record<string, string>): Promise<unknown> {
     let res: Response;
+    let text: string;
     try {
       res = await this.#fetch(url, {
         method,
@@ -274,11 +333,11 @@ export class MengantarClient {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(this.#timeoutMs),
       });
+      text = await res.text(); // inside the same guard: an answer that breaks off mid-body is a network failure or a timeout too, never a refusal
     } catch (e) {
       const timeout = e instanceof Error && e.name === "TimeoutError";
       throw new MengantarError(timeout ? "timeout" : "network", timeout ? `Mengantar timed out after ${this.#timeoutMs} ms` : `Mengantar request failed: ${this.#redact(e instanceof Error ? e.message : String(e))}`);
     }
-    const text = await res.text();
     let parsed: unknown = text;
     try {
       parsed = text ? JSON.parse(text) : {};
@@ -288,8 +347,13 @@ export class MengantarClient {
     const env = envelopeSchema.safeParse(parsed);
     const envelope = env.success ? env.data : undefined;
     if (!res.ok || envelope?.success === false) {
-      const message = envelope?.errorsFront || envelope?.message || `HTTP ${res.status}`;
-      throw new MengantarError(res.ok ? "provider" : "http", `Mengantar: ${this.#redact(message)}`, res.status, this.#sanitize(parsed), ((c) => c && this.#redact(c))(detectCode(envelope)));
+      // `errorsFront` is the provider's wording for people, in Indonesian, one entry per problem.
+      const message = providerTexts(envelope?.errorsFront).join("; ") || providerTexts(envelope?.message).join("; ") || `HTTP ${res.status}`;
+      const seconds = Number(res.headers?.get("retry-after") ?? NaN);
+      throw new MengantarError(res.ok ? "provider" : "http", `Mengantar: ${this.#redact(message)}`, res.status, this.#sanitize(parsed), ((c) => c && this.#redact(c))(detectCode(envelope)), {
+        retryAfterMs: Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined,
+        replayed: envelope?.idempotentReplayed === true || res.headers?.get("idempotent-replayed") === "true",
+      });
     }
     return !raw && envelope && "data" in envelope ? envelope.data : parsed;
   }
@@ -312,9 +376,19 @@ function qs(params: Query): string {
   return s ? `?${s}` : "";
 }
 
+/** The provider's words in a string, a list, or an object that carries them in `message` or `error`. */
+export function providerTexts(v: unknown): string[] {
+  if (typeof v === "string") return v.trim() ? [v.trim()] : [];
+  if (Array.isArray(v)) return v.flatMap(providerTexts);
+  if (!v || typeof v !== "object") return [];
+  const o = v as { message?: unknown; error?: unknown };
+  const message = providerTexts(o.message);
+  return message.length > 0 ? message : providerTexts(o.error);
+}
+
 function detectCode(env: z.infer<typeof envelopeSchema> | undefined): string | undefined {
   if (!env) return undefined;
   if (typeof env.code === "string") return env.code;
-  const m = `${JSON.stringify(env.errors ?? "")} ${env.message ?? ""}`.match(/\bX00[0-3]\b/);
+  const m = `${JSON.stringify(env.errors ?? "")} ${providerTexts(env.message).join(" ")}`.match(/\bX00[0-3]\b/);
   return m?.[0];
 }

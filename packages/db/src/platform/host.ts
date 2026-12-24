@@ -25,24 +25,15 @@ export const RESERVED_HOST_LABEL_LIST = [
 
 export type ReservedHostLabel = (typeof RESERVED_HOST_LABEL_LIST)[number];
 
-export const RESERVED_HOST_LABELS: Record<string, true> = {
-  owner: true,
-  app: true,
-  checkout: true,
-  affiliate: true,
-  buyer: true,
-  logs: true,
-  www: true,
-  api: true,
-  mail: true,
-  status: true,
-  docs: true,
-  assets: true,
-  cdn: true,
-  cname: true,
-  berkah: true,
-  bos: true,
-};
+/**
+ * Names that would pass for a page of Bukalaris itself (C13): no store can claim them and no host with one resolves to a store. They are a
+ * separate list because `RESERVED_HOST_LABEL_LIST` is also the database check `store_slug_not_reserved_chk`, which changes only with a migration.
+ */
+export const RESERVED_LOOKALIKE_LABEL_LIST = ["admin", "seller", "login", "panduan", "bantuan", "changelog"] as const;
+
+export const RESERVED_HOST_LABELS: Record<string, true> = Object.fromEntries(
+  [...RESERVED_HOST_LABEL_LIST, ...RESERVED_LOOKALIKE_LABEL_LIST].map((label) => [label, true as const]),
+);
 
 export const RESERVED_ROUTE_ROOTS: Record<string, true> = {
   report: true,
@@ -135,6 +126,26 @@ export function hostRoots(roots: string | HostRoots): HostRoots {
 export function hostRootsFromEnv(env: NodeJS.ProcessEnv = process.env): HostRoots {
   const store = env.STORE_ROOT_DOMAIN || "localhost";
   return hostRoots({ platform: env.PLATFORM_ROOT_DOMAIN || store, store });
+}
+
+/**
+ * T-94: the staged HSTS policy, from explicit settings only. `HSTS_MAX_AGE` (whole seconds, at most two years) unset or empty: no header.
+ * `0` tells browsers to forget the host, the only way back once a longer value was sent. `HSTS_INCLUDE_SUBDOMAINS=1` is a separate decision.
+ * There is no `preload` setting on purpose. Anything else throws: checked at start (`productionConfigProblems`) and used by the proxy.
+ */
+export type HstsPolicy = { maxAge: number; includeSubDomains: boolean };
+export const HSTS_MAX_AGE_LIMIT = 63_072_000;
+export function hstsPolicyFromEnv(env: NodeJS.ProcessEnv = process.env): HstsPolicy | null {
+  if (env.ENABLE_HSTS) throw new Error("ENABLE_HSTS is replaced by HSTS_MAX_AGE and HSTS_INCLUDE_SUBDOMAINS");
+  const age = env.HSTS_MAX_AGE;
+  const sub = env.HSTS_INCLUDE_SUBDOMAINS;
+  if (sub && sub !== "1") throw new Error("HSTS_INCLUDE_SUBDOMAINS must be 1 or unset");
+  if (!age) {
+    if (sub) throw new Error("HSTS_INCLUDE_SUBDOMAINS needs HSTS_MAX_AGE");
+    return null;
+  }
+  if (!/^[0-9]{1,8}$/.test(age) || Number(age) > HSTS_MAX_AGE_LIMIT) throw new Error(`HSTS_MAX_AGE must be whole seconds from 0 to ${HSTS_MAX_AGE_LIMIT}`);
+  return { maxAge: Number(age), includeSubDomains: sub === "1" };
 }
 
 export type HostSurface =
@@ -425,7 +436,7 @@ export function dispatchHostPath(input: {
     }
 
     case "checkout": {
-      if (matchesPrefix(pathname, "/checkout") || matchesPrefix(pathname, "/o") || pathname === "/api/signals") {
+      if (matchesPrefix(pathname, "/checkout") || matchesPrefix(pathname, "/o") || pathname === "/api/signals" || pathname === "/api/visits") {
         return { action: "pass", surface: "checkout" };
       }
       return { action: "not_found", status: 404, surface: "checkout" };
@@ -486,7 +497,7 @@ export function dispatchHostPath(input: {
 
     case "store": {
       const own: DispatchDecision = { action: "pass", surface: "store", storeSlug: surface.slug };
-      if (pathname === "/api/signals") return own;
+      if (pathname === "/api/signals" || pathname === "/api/visits") return own;
       // T-103 (ADR-0014 decision 5): checkout, confirmation, the recovery link and the signed order-status page run on the store
       // host; the app serves only this host's store on them (`hostStoreScope` in apps/web/src/lib/storefront.ts). The one-use
       // hand-off of PR-16 stays on the checkout host; only its static "link not valid" page is shared (the recovery link's refusal).

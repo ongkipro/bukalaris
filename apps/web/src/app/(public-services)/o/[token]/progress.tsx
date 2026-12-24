@@ -1,0 +1,68 @@
+import type { OrderStatus } from "@bukalaris/db";
+import { cn } from "cn";
+import { CheckIcon } from "lucide-react";
+
+type Step = { label: string; at: readonly OrderStatus[] };
+
+/** What happens next. None while a payment is awaited: the payment section right below knows whether to pay, renew the bill or wait for the seller. */
+function statusNote(status: OrderStatus, hasPhysical: boolean): string | null {
+  if (status === "awaiting_confirmation" || status === "on_hold")
+    return "Penjual sedang meninjau pesanan dan akan menghubungi nomor HP Anda sebelum dikirim.";
+  if (status === "placed" || status === "processing")
+    return hasPhysical
+      ? "Pesanan sedang disiapkan penjual untuk diserahkan ke kurir."
+      : "Pesanan Anda sedang diproses.";
+  if (status === "shipped") return "Paket sudah diserahkan ke kurir. Pantau perjalanan paket di bawah.";
+  if (status === "completed") return "Pesanan sudah selesai. Terima kasih sudah berbelanja.";
+  return null;
+}
+
+/** The buyer's view of where the order stands, from its status and payment method alone. An order that ended early gets a sentence instead. */
+export function OrderProgress({ status, paymentMethod, hasPhysical, refundShown, paymentExpired, paidAfterClose }: { status: OrderStatus; paymentMethod: string; hasPhysical: boolean; refundShown: boolean; paymentExpired: boolean; paidAfterClose: boolean }) {
+  const cod = paymentMethod === "cod";
+  if (status === "cancelled")
+    return (
+      <p className="text-muted-foreground" data-testid="cancel-reason">
+        {paymentExpired ? "Pesanan ini dibatalkan otomatis karena pembayaran belum diterima sampai batas waktu." : "Pesanan ini dibatalkan dan tidak akan diproses."}
+        {!cod && !refundShown && (paidAfterClose ? " Pembayaran Anda tercatat setelah pesanan dibatalkan. Penjual perlu mengembalikan dana Anda; hubungi penjual untuk refund." : " Hubungi penjual bila Anda sudah membayar.")}
+      </p>
+    );
+  if (status === "returned") return <p className="text-muted-foreground">Paket pesanan ini dikembalikan ke penjual. Hubungi penjual untuk langkah selanjutnya.</p>;
+  const steps: Step[] = [
+    cod ? { label: "Konfirmasi penjual", at: ["awaiting_confirmation", "on_hold"] } : { label: "Pembayaran", at: ["awaiting_payment"] },
+    { label: "Disiapkan", at: ["placed", "processing"] },
+    ...(hasPhysical ? [{ label: "Dikirim", at: ["shipped"] } satisfies Step] : []),
+    { label: "Selesai", at: ["completed"] },
+  ];
+  const here = steps.findIndex((s) => s.at.includes(status));
+  const note = statusNote(status, hasPhysical);
+  return (
+    <div className="grid gap-4">
+      {note && <p className="text-sm leading-relaxed text-muted-foreground">{note}</p>}
+      <ol aria-label="Progres pesanan" className="grid sm:flex sm:gap-2" data-testid="order-progress">
+        {steps.map((s, i) => {
+          const done = i < here || status === "completed";
+          const current = i === here && !done;
+          return (
+            <li
+              key={s.label}
+              aria-current={i === here ? "step" : undefined}
+              className={cn(
+                "relative flex items-center gap-2.5 pb-4 text-muted-foreground last:pb-0 not-last:before:absolute not-last:before:top-6 not-last:before:bottom-0 not-last:before:left-3 not-last:before:w-px not-last:before:bg-border sm:flex-1 sm:border-t-2 sm:pt-3 sm:pb-0 sm:not-last:before:hidden",
+                done && "not-last:before:bg-emerald-700/50 sm:border-emerald-700",
+                current && "sm:border-primary",
+                i <= here && "text-foreground",
+                i === here && "font-semibold",
+              )}
+            >
+              <span aria-hidden className={cn("relative z-10 grid size-6 shrink-0 place-items-center rounded-full border border-input bg-background text-xs tabular-nums", current && "border-primary bg-primary text-primary-foreground", done && "border-emerald-700 bg-emerald-700 text-white")}>
+                {done ? <CheckIcon className="size-3.5" /> : i + 1}
+              </span>
+              <span className="min-w-0">{s.label}{done && <span className="sr-only"> (sudah)</span>}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}

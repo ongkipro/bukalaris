@@ -1,52 +1,78 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
-import { storefrontUrl } from "@/lib/storefront";
-import { ConfirmSubmit } from "@/components/confirm-submit";
+import { Capped } from "@/components/pager";
+import { Code, ConsoleSection, KpiStrip, Nothing } from "@/components/console-section";
+import { MoneyRows } from "@/components/money-rows";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
+import { Timeline } from "@/components/timeline";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
-import Link from "next/link";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
+import { auditLabel, CASE_STATUS_LABEL, CASE_STATUS_TONE, reasonText } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
-import { tanggal } from "@/lib/format";
-import { auditAction, roleLabel, storeStatusLabel, storeStatusTone, themeName } from "@/lib/status";
+import { daysUntil, storeBillingLabel } from "@/lib/billing";
+import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { savedText } from "@/lib/governance";
-import { REASON_CODES } from "@/lib/governance";
-import { getStoreDetail, hasPlatformCap, storeCases, storeStatusHistory } from "@bukalaris/db";
+import { listReturn } from "@/lib/paging";
+import { roleLabel, storeStatusLabel, storeStatusTone, themeName, type StoreStatus } from "@/lib/status";
+import { storefrontUrl } from "@/lib/storefront";
+import { consoleStorePanel, getStoreDetail, hasPlatformCap, storeCases, storeOrders, storeStatusHistory, wibWindow } from "@bukalaris/db";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
-import { openCaseAction } from "../../cases/actions";
-import { setStoreStatusDetailAction } from "../actions";
+import { OpenCasePanel } from "../../cases/open-case-panel";
+import { reinviteOwnerAction } from "../actions";
+import { StoreReadiness } from "./readiness";
+import { StoreStatusStep } from "./status-step";
 
-const CASE_STATUS_LABEL: Record<string, string> = { open: "Terbuka", in_progress: "Dikerjakan", waiting: "Menunggu", resolved: "Selesai", closed: "Ditutup" };
+const storeStatusName = (s: string) => storeStatusLabel[s as StoreStatus] ?? s;
+
+/** Neighbouring audit rows that say the same are one line with a count here; every record stays its own row in the audit. */
+function sameTogether<T extends { id: number; action: string; reason: string | null; actorUserId: string; outcome: string | null }>(rows: readonly T[]) {
+  const out: { row: T; count: number }[] = [];
+  for (const row of rows) {
+    const last = out.at(-1);
+    if (last && last.row.action === row.action && last.row.reason === row.reason && last.row.actorUserId === row.actorUserId && last.row.outcome === row.outcome) last.count += 1;
+    else out.push({ row, count: 1 });
+  }
+  return out;
+}
 
 export default async function StoreDetailPage({ params, searchParams }: PageProps<"/admin/stores/[id]">) {
   const g = await consoleGate("/admin/stores/[id]");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { id } = await params;
-  const { error, saved } = await searchParams;
+  const { error, saved, back } = await searchParams;
   const storeId = /^[0-9]{1,15}$/.test(id) ? Number(id) : NaN;
   const s = Number.isSafeInteger(storeId) ? await allowed(getStoreDetail(g.op, storeId)) : null;
   if (s === undefined) return <AccessDenied capability="tenants.read" />;
   if (!s) notFound();
-  const next = s.status === "active" ? "suspended" : "active";
-  const [history, cases, canVerify, canCase] = await Promise.all([allowed(storeStatusHistory(g.op, storeId)), allowed(storeCases(g.op, storeId)), hasPlatformCap(g.op, "tenants.verify"), hasPlatformCap(g.op, "cases.write")]);
+  const [history, cases, canVerify, canCase, panel, sold] = await Promise.all([
+    allowed(storeStatusHistory(g.op, storeId)),
+    allowed(storeCases(g.op, storeId)),
+    hasPlatformCap(g.op, "tenants.verify"),
+    hasPlatformCap(g.op, "cases.write"),
+    consoleStorePanel(g.op, storeId),
+    storeOrders(g.op, storeId),
+  ]);
+  const billing = panel.subscription.state === "ok" ? panel.subscription.data : null;
+  const month = "30 hari terakhir";
   const counts = [
-    ["Produk", s.counts.products],
-    ["Pesanan", s.counts.orders],
-    ["Anggota", s.counts.members],
-    ["Koleksi", s.counts.collections],
-    ["Halaman", s.counts.pages],
-    ["Gambar", s.counts.images],
-  ] as const;
+    { label: "Produk", value: angka(s.counts.products) },
+    { label: "Pesanan", value: angka(s.counts.orders) },
+    { label: "Anggota", value: angka(s.counts.members) },
+    { label: "Koleksi", value: angka(s.counts.collections) },
+    { label: "Halaman", value: angka(s.counts.pages) },
+    { label: "Gambar", value: angka(s.counts.images) },
+  ];
   return (
     <section className="grid gap-6">
       <PageHeader
-        back={{ href: "/admin/stores", label: "Semua toko" }}
+        back={{ href: listReturn(back, "/admin/stores", ["status", "q", "billing", "group", "days", "sort", "page"]), label: "Semua toko" }}
         title={s.name}
         badge={<StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />}
         description={
@@ -56,115 +82,124 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
           </>
         }
       />
-      <Notice error={error} saved={saved} savedText={savedText(saved)} />
+      <Notice
+        error={error}
+        saved={saved}
+        savedText={
+          saved === "created"
+            ? `Toko dibuat. ${s.members.length ? "Pemiliknya sudah punya akun dan langsung terhubung." : "Undangan dikirim ke email pemilik."}`
+            : savedText(saved)
+        }
+      />
 
-      {/* Inventory counts, not KPIs: no period, no trend, nothing to misread (UI-7). */}
-      <dl className="grid grid-cols-2 divide-x divide-y rounded-lg border sm:grid-cols-3 sm:divide-y-0 lg:grid-cols-6">
-        {counts.map(([label, n]) => (
-          <div key={label} className="p-3">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="text-xl font-semibold tabular-nums">{n}</dd>
-          </div>
-        ))}
-      </dl>
+      <KpiStrip
+        label="Angka toko"
+        items={[
+          { label: "Pesanan 30 hari", value: angka(sold.orders), note: "tanpa batal dan pesanan uji", testId: "store-orders-30" },
+          { label: "Nilai pesanan", value: rupiah(sold.valueIdr), note: `${month}, termasuk yang batal, uang penjual` },
+          { label: "Batal dan retur", value: `${angka(sold.cancelled)} · ${angka(sold.returned)}`, note: month },
+          ...(billing ? [{ label: "Sisa masa coba", value: billing.state === "trial" ? `${angka(daysUntil(billing.coveredUntil))} hari` : "–", note: billing.state === "trial" ? `sampai ${tanggalSaja(billing.coveredUntil)}` : `${storeBillingLabel[billing.state]}, ${billing.coveredUntil > new Date() ? "sampai" : "berakhir"} ${tanggalSaja(billing.coveredUntil)}` }] : []),
+        ]}
+      />
 
-      <section aria-labelledby="anggota" className="grid gap-2">
-        <h2 id="anggota" className="text-lg font-semibold">Anggota</h2>
-        {s.members.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Toko ini belum punya anggota.</p>
+      <nav aria-label="Tautan tata kelola toko" className="flex flex-wrap items-center gap-2 text-sm">
+        {canVerify && <Link href={`/admin/stores/${s.id}/verification`} className={buttonVariants({ variant: "outline", size: "sm" })}>Catatan verifikasi (opsional)</Link>}
+        <Link href="/admin/risk" className={buttonVariants({ variant: "outline", size: "sm" })}>Tanda risiko</Link>
+        {g.caps.includes("finance.read") ? (
+          <Link href={`/admin/stores/${s.id}/ledger`} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="ledger-link">Buku besar toko</Link>
         ) : (
-          <ul className="divide-y rounded-lg border text-sm">
-            {s.members.map((m) => (
-              <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                <span className="min-w-0 break-words">{m.name} <span className="text-muted-foreground">· {m.email}</span> <Link href={`/admin/accounts/seller/${m.userId}`} className="underline underline-offset-4">Lihat akun</Link></span>
-                <Badge variant="outline">{roleLabel[m.role]}</Badge>
-              </li>
-            ))}
-          </ul>
+          <span className="text-muted-foreground" data-testid="ledger-denied">Buku besar toko butuh izin <code>finance.read</code>.</span>
         )}
-        <p className="text-xs text-muted-foreground">Kontak disamarkan. Mengungkap nilai asli butuh kasus terbuka, tujuan dan izin khusus (halaman akun).</p>
-      </section>
-
-      <nav aria-label="Tautan tata kelola toko" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-muted/20 px-4 py-3 text-sm">
-        {canVerify && <Link href={`/admin/stores/${s.id}/verification`} className="font-medium underline underline-offset-4">Catatan verifikasi (opsional)</Link>}
-        <Link href="/admin/risk" className="font-medium underline underline-offset-4">Tanda risiko</Link>
-        {g.caps.includes("finance.read") ? <Link href={`/admin/stores/${s.id}/ledger`} className="font-medium underline underline-offset-4" data-testid="ledger-link">Buku besar toko</Link> : <span className="text-muted-foreground" data-testid="ledger-denied">Buku besar toko butuh izin <code>finance.read</code>.</span>}
       </nav>
 
-      <form action={setStoreStatusDetailAction.bind(null, s.id, next)} className="grid gap-3 rounded-lg border p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-        <CsrfField />
-        <div className="grid gap-2">
-          <Label htmlFor="reasonCode">Kode alasan</Label>
-          <NativeSelect id="reasonCode" name="reasonCode" defaultValue="operator_decision">{REASON_CODES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</NativeSelect>
-          <Label htmlFor="reason">Alasan {next === "suspended" ? "penangguhan" : "pengaktifan kembali"}</Label>
-          <Input id="reason" name="reason" required minLength={5} maxLength={500} aria-describedby="reason-help" />
-          <p id="reason-help" className="text-xs text-muted-foreground">Minimal 5 karakter; tercatat di audit bersama akun Anda. Penangguhan tidak menghapus utang dan pembayaran tidak mencabut penangguhan.</p>
-          <Label htmlFor="caseId">Nomor kasus (opsional)</Label>
-          <Input id="caseId" name="caseId" placeholder="C-000123" pattern="C-\d{6,}" />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid min-w-0 gap-6">
+          <ConsoleSection id="anggota" title="Anggota" description="Kontak disamarkan.">
+            {s.members.length === 0 ? (
+              <div className="grid gap-3 text-sm">
+                <p className="text-muted-foreground">Toko ini belum punya anggota. Undangan sudah dikirim ke email pemilik dan berlaku 7 hari.</p>
+                {g.caps.includes("tenants.manage") && (
+                  <form action={reinviteOwnerAction.bind(null, s.id)} className="grid gap-2 sm:max-w-md" data-testid="reinvite-owner">
+                    <CsrfField />
+                    <Label htmlFor="ownerEmail">Email pemilik</Label>
+                    <Input id="ownerEmail" name="ownerEmail" type="email" required autoComplete="off" aria-describedby="reinvite-help" />
+                    <p id="reinvite-help" className="text-xs text-muted-foreground">Undangan sebelumnya langsung batal.</p>
+                    <SubmitButton variant="outline" className="sm:w-fit" pendingText="Mengirim…">Kirim undangan pemilik</SubmitButton>
+                  </form>
+                )}
+              </div>
+            ) : (
+              <ul className="divide-y text-sm">
+                {s.members.map((m) => (
+                  <li key={m.userId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
+                    <span className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
+                      <span className="flex flex-wrap items-center gap-2 font-medium">{m.name} <Badge variant="outline">{roleLabel[m.role]}</Badge></span>
+                      <span className="text-muted-foreground">{m.email}</span>
+                    </span>
+                    <Link href={`/admin/accounts/seller/${m.userId}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Lihat akun<span className="sr-only"> {m.name}</span></Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ConsoleSection>
+
+          <ConsoleSection id="kasus" title="Kasus untuk toko ini" action={canCase && <OpenCasePanel label="Buka kasus untuk toko ini" subjectKind="store" subjectId={String(s.id)} back={`/admin/stores/${s.id}`} kind="risk" />}>
+            {cases && cases.length > 0 ? (
+              <ul className="divide-y text-sm">
+                {cases.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <span className="min-w-0 [overflow-wrap:anywhere]"><Link href={`/admin/cases/${c.id}`} className="inline-flex min-h-6 items-center font-mono underline underline-offset-4">{c.caseNumber}</Link> · {c.title}</span>
+                    <StatusBadge label={CASE_STATUS_LABEL[c.status] ?? c.status} tone={CASE_STATUS_TONE[c.status] ?? "outline"} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Nothing>{cases === undefined ? <>Kasus butuh izin <code>cases.read</code>.</> : "Belum ada kasus."}</Nothing>
+            )}
+            <Capped shown={cases?.length ?? 0} cap={20}>sisanya di <Link href={`/admin/cases?q=${encodeURIComponent(String(s.id))}`} className="underline underline-offset-4">halaman Kasus</Link></Capped>
+          </ConsoleSection>
+
+          <ConsoleSection id="riwayat" title="Riwayat status">
+            {!history || history.length === 0 ? (
+              <Nothing>{history === undefined ? <>Riwayat butuh izin <code>tenants.read</code>.</> : "Belum ada riwayat."}</Nothing>
+            ) : (
+              <ol className="divide-y text-sm">
+                {history.map((h) => (
+                  <li key={h.id} className="grid gap-0.5 py-3 [overflow-wrap:anywhere]">
+                    <span className="font-medium">{h.fromStatus ? `${storeStatusName(h.fromStatus)} menjadi ${storeStatusName(h.toStatus)}` : storeStatusName(h.toStatus)} · {reasonText(h.reasonCode)}</span>
+                    {h.reasonNote && <span className="text-muted-foreground">{h.reasonNote}</span>}
+                    <Code>{h.fromStatus ?? "—"} → {h.toStatus} ({h.reasonCode})</Code>
+                    <time dateTime={h.createdAt.toISOString()} className="text-xs text-muted-foreground">{tanggal(h.createdAt)}</time>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <Capped shown={history?.length ?? 0} cap={50}>semuanya tercatat di audit</Capped>
+          </ConsoleSection>
+
+          <ConsoleSection id="audit" title="Audit terbaru" action={s.audit && <Link href={`/admin/audit?storeId=${s.id}&from=${encodeURIComponent(wibWindow(7).from.toISOString())}`} className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" })}>Semua audit toko ini</Link>}>
+            {s.audit === null ? (
+              <Nothing>Riwayat audit butuh izin <code>audit.read</code>.</Nothing>
+            ) : s.audit.length === 0 ? (
+              <Nothing>Belum ada catatan.</Nothing>
+            ) : (
+              <Timeline
+                label="Audit toko ini"
+                items={sameTogether(s.audit).map(({ row, count }) => ({ key: String(row.id), at: row.createdAt, text: <><span className="font-medium">{auditLabel(row.action) ?? row.action}</span>{count > 1 && <span className="text-muted-foreground"> · {angka(count)} kali</span>}</>, note: row.reason && <span className="text-muted-foreground">{row.reason}</span> }))}
+              />
+            )}
+          </ConsoleSection>
         </div>
-        {next === "suspended" ? (
-          <ConfirmSubmit variant="destructive" message={`Tangguhkan toko "${s.name}"? Seller Admin dan storefront /${s.slug} langsung tertutup untuk pembeli sampai diaktifkan kembali.`}>
-            Tangguhkan toko
-          </ConfirmSubmit>
-        ) : (
-          <SubmitButton pendingText="Mengaktifkan…">Aktifkan kembali</SubmitButton>
-        )}
-      </form>
 
-      <section aria-labelledby="riwayat" className="grid gap-2">
-        <h2 id="riwayat" className="text-lg font-semibold">Riwayat status</h2>
-        {!history || history.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{history === undefined ? "Riwayat butuh izin tenants.read." : "Belum ada riwayat."}</p>
-        ) : (
-          <ol className="divide-y rounded-lg border text-sm">
-            {history.map((h) => (
-              <li key={h.id} className="grid gap-0.5 p-3 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
-                <time dateTime={h.createdAt.toISOString()} className="text-muted-foreground">{tanggal(h.createdAt)}</time>
-                <span className="min-w-0 break-words">{h.fromStatus ?? "—"} → {h.toStatus} <span className="text-muted-foreground">({h.reasonCode}){h.reasonNote ? ` — ${h.reasonNote}` : ""}</span></span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+        <div className="grid min-w-0 gap-6">
+          <StoreReadiness storeId={s.id} storeName={s.name} panel={panel} />
 
-      <section aria-labelledby="kasus" className="grid gap-2">
-        <h2 id="kasus" className="text-lg font-semibold">Kasus untuk toko ini</h2>
-        {cases && cases.length > 0 ? (
-          <ul className="divide-y rounded-lg border text-sm">{cases.map((c) => <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 p-3"><span><Link href={`/admin/cases/${c.id}`} className="font-mono underline underline-offset-4">{c.caseNumber}</Link> · {c.title}</span><Badge variant="outline">{CASE_STATUS_LABEL[c.status] ?? c.status}</Badge></li>)}</ul>
-        ) : (
-          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{cases === undefined ? "Kasus butuh izin cases.read." : "Belum ada kasus untuk toko ini."}</p>
-        )}
-        {canCase && (
-          <form action={openCaseAction} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end" aria-label="Buka kasus untuk toko ini">
-        <CsrfField />
-            <input type="hidden" name="subjectKind" value="store" /><input type="hidden" name="subjectId" value={s.id} /><input type="hidden" name="back" value={`/admin/stores/${s.id}`} /><input type="hidden" name="kind" value="risk" />
-            <div className="grid gap-1.5"><Label htmlFor="case-title">Judul kasus</Label><Input id="case-title" name="title" required minLength={3} maxLength={200} /></div>
-            <div className="grid gap-1.5"><Label htmlFor="case-reason">Alasan</Label><Input id="case-reason" name="reason" required minLength={5} maxLength={500} /></div>
-            <SubmitButton variant="outline" pendingText="Membuka…">Buka kasus</SubmitButton>
-          </form>
-        )}
-      </section>
+          {/* Inventory counts, not KPIs: no period, no trend, nothing to misread (UI-7). */}
+          <ConsoleSection id="isi" title="Isi toko sekarang"><MoneyRows rows={counts.map((c) => ({ key: c.label, ...c }))} /></ConsoleSection>
+        </div>
+      </div>
 
-      <section aria-labelledby="audit" className="grid gap-2">
-        <h2 id="audit" className="text-lg font-semibold">Audit terbaru</h2>
-        {s.audit === null ? (
-          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Riwayat audit butuh izin <code>audit.read</code>.</p>
-        ) : s.audit.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Belum ada catatan.</p>
-        ) : (
-          <ol className="divide-y rounded-lg border text-sm">
-            {s.audit.map((a) => (
-              <li key={a.id} className="grid gap-0.5 p-3 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
-                <time dateTime={a.createdAt.toISOString()} className="text-muted-foreground">{tanggal(a.createdAt)}</time>
-                <span className="min-w-0 break-words">
-                  {auditAction(a.action)}
-                  {a.reason && <span className="text-muted-foreground"> — {a.reason}</span>}
-                </span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+      {g.caps.includes("tenants.manage") && <StoreStatusStep store={s} cases={cases} />}
     </section>
   );
 }

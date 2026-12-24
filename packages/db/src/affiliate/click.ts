@@ -28,9 +28,10 @@ export async function captureReferralClick(exec: Executor, input: { token: strin
   if (!LINK_TOKEN_RE.test(input.token)) return null;
   // Wave 5 review: the IP is checked FIRST and the link's own budget is spent only by a capture-eligible navigation of an IP under its limit. Before, any request
   // (HEAD, an <img>, a non-navigation fetch, one noisy IP) used up the link's budget, so real visitors lost their click, and the link's owner was flagged for it.
-  const ip = input.clientIp ? await hit(exec, `click:ip:${input.clientIp}`, RL_CLICK.ip) : null;
+  // T-90: a failing counter store never costs the visitor the redirect or the affiliate the click (both budgets are `open`).
+  const ip = input.clientIp ? await hit(exec, `click:ip:${input.clientIp}`, RL_CLICK.ip, "open") : null;
   const ipOver = ip !== null && ip.count > RL_CLICK.ip.limit;
-  const link = !ipOver && input.decision === "capture" ? await hit(exec, `click:link:${createHash("sha256").update(input.token).digest("hex").slice(0, 32)}`, RL_CLICK.link) : null;
+  const link = !ipOver && input.decision === "capture" ? await hit(exec, `click:link:${createHash("sha256").update(input.token).digest("hex").slice(0, 32)}`, RL_CLICK.link, "open") : null;
   const linkOver = link !== null && link.count > RL_CLICK.link.limit;
   // Only the LINK dimension is charged to the link's owner in the risk counters; a refusal caused by the visitor's IP is not the affiliate's doing.
   const mode: ClickOutcome["mode"] = ipOver ? "redirect_only" : linkOver ? (link!.count === RL_CLICK.link.limit + 1 ? "refused_rate" : "redirect_only") : input.decision === "capture" ? "capture" : "non_navigation";

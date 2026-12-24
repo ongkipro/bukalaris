@@ -1,43 +1,78 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
+import { ConsoleSection } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { Streamed } from "@/components/route-loading";
+import { SaveBar } from "@/components/save-bar";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
-import { can, DomainError, getPickupArea, PROVINCES, searchPickupAreas, sellerShippingAccounts, sellerShippingRules, shippingReadiness, SUGGESTED_COD_BLOCKED, type Area, type ReadinessGap } from "@bukalaris/db";
+import { can, DomainError, getPickupArea, PROVINCES, searchPickupAreas, sellerShippingAccounts, sellerShippingRules, shippingReadiness, shipsOnPlatformAccount, SUGGESTED_COD_BLOCKED, type Area, type ReadinessGap, type SellerScope } from "@bukalaris/db";
 import Link from "next/link";
-import { saveCourierRulesAction, saveShippingSettingsAction, setPickupAddressAction, setPickupAreaAction } from "./actions";
+import { Disclosure } from "@/components/disclosure";
+import { saveShippingRulesAction, setPickupAddressAction, setPickupAreaAction } from "./actions";
+import { CodFollows } from "./cod-follows";
 
 export const metadata = { title: "Pengiriman — Bukalaris" };
 
 /** T-105: what still stops a store on its own courier account from shipping (ADR-0013 decision 12). */
-const gapText: Partial<Record<ReadinessGap, string>> = {
-  key: "Kunci akun kurir belum terhubung (Akun penyedia).",
-  check: "Pengecekan kunci terakhir gagal (Akun penyedia).",
-  dedicated: "Akun kurir belum dikonfirmasi sebagai akun baru yang khusus untuk toko ini (Akun kurir toko).",
-  pickup_area: "Area pickup belum dipilih.",
-  pickup_registered: "Alamat pickup belum terdaftar di akun kurir Anda: simpan alamat lengkap di bawah.",
+const gapText: Partial<Record<ReadinessGap, { text: string; href: string }>> = {
+  key: { text: "Kunci Akun Mengantar belum terhubung", href: "/seller/payments" },
+  check: { text: "Pengecekan kunci terakhir gagal", href: "/seller/payments" },
+  dedicated: { text: "Akun Mengantar belum dikonfirmasi khusus untuk toko ini", href: "/seller/shipping/account" },
+  pickup_area: { text: "Area pickup belum dipilih", href: "#pickup" },
+  pickup_registered: { text: "Alamat pickup belum terdaftar di Akun Mengantar", href: "#pickup" },
 };
-const checkboxClass = "size-4 shrink-0 accent-foreground";
 
 export default async function SellerShippingPage({ searchParams }: PageProps<"/seller/shipping">) {
   const { error, saved, q } = await searchParams;
   const scope = await sellerScope();
   const manage = can(scope, "shipping.manage");
-  const keyword = typeof q === "string" ? q : "";
-  const current = await getPickupArea(scope);
-  const shipping = await sellerShippingAccounts(scope);
   const rules = await sellerShippingRules(scope);
   const own = rules.ownAccount;
+  return (
+    <section className="grid max-w-4xl gap-6">
+      <PageHeader
+        title="Pengiriman"
+        description={manage ? undefined : "Hanya pemilik toko yang bisa mengubah pengiriman."}
+        action={
+          manage && own && (
+            <Link href="/seller/shipping/account" className={buttonVariants({ variant: "outline" })} data-testid="own-account-sync-link">
+              Akun Mengantar
+            </Link>
+          )
+        }
+      />
+      <Notice error={error} saved={saved} />
+
+      <Streamed shape="form">{setup(scope, rules, typeof q === "string" ? q : "")}</Streamed>
+    </section>
+  );
+}
+
+async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof sellerShippingRules>>, keyword: string) {
+  const manage = can(scope, "shipping.manage");
+  const own = rules.ownAccount;
+  const [current, shipping] = await Promise.all([getPickupArea(scope), sellerShippingAccounts(scope)]);
   const ready = own ? await shippingReadiness(scope) : null;
+  // T-164: a new store ships on its own account only. Until one is connected nothing below can be set: areas and pickup addresses are that account's.
+  const unconnected = !own && !(await shipsOnPlatformAccount(scope));
+  const activeCouriers = rules.couriers.filter((c) => c.enabled);
+  const codCouriers = activeCouriers.filter((c) => c.codEnabled).length;
+  const couriers = [...activeCouriers, ...rules.couriers.filter((c) => !c.enabled)];
+  const blocked = rules.settings.codBlockedProvinces;
+  const pickupDone = Boolean(current?.addressText) && (!own || !ready?.missing.includes("pickup_registered"));
   let results: Area[] = [];
   let searchError: string | undefined;
-  if (manage && keyword) {
+  if (manage && keyword && !unconnected) {
     try {
       results = await searchPickupAreas(scope, keyword);
     } catch (err) {
@@ -45,223 +80,234 @@ export default async function SellerShippingPage({ searchParams }: PageProps<"/s
       searchError = err.message;
     }
   }
-  return (
-    <section className="grid max-w-3xl gap-6">
-      <PageHeader
-        title="Pengiriman"
-        description={`Area pickup menentukan ongkir yang dilihat pembeli. ${manage ? "Cari kelurahan/kecamatan toko Anda, lalu pilih." : "Hanya pemilik toko yang dapat mengubahnya."}`}
-      />
-      <Notice error={error} saved={saved} />
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid content-start gap-1.5 rounded-lg border p-4" data-testid="pickup-area">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-medium text-muted-foreground">Area pickup saat ini</h2>
-            <StatusBadge label={current ? "Diatur" : "Belum diatur"} tone={current ? "success" : "warning"} />
-          </div>
-          {current ? (
-            <>
-              <p className="font-medium">{current.areaLabel}</p>
-              <p className="text-sm text-muted-foreground">{current.addressText || "Alamat lengkap belum diisi."}</p>
-            </>
-          ) : (
-            <p className="text-sm" role="note">Belum diatur — pembeli belum bisa melihat ongkir.</p>
-          )}
+  const pickupForms = manage && !unconnected && (
+    <div className="grid min-w-0 gap-4">
+      <form method="get" action="/seller/shipping" className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <div className="grid gap-2">
+          <Label htmlFor="q">Cari area (kelurahan, kecamatan, kota atau kode pos)</Label>
+          <Input id="q" name="q" defaultValue={keyword} minLength={3} required placeholder="mis. Braga" aria-describedby={searchError ? "q-error" : undefined} aria-invalid={searchError ? true : undefined} />
         </div>
-
-        {own ? (
-          <div className="grid content-start gap-1.5 rounded-lg border p-4" data-testid="shipping-account">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-muted-foreground">Akun kurir milik toko</h2>
-              <StatusBadge label={ready?.ready ? "Siap kirim" : "Belum siap"} tone={ready?.ready ? "success" : "warning"} data-testid="shipping-ready" />
+        <Button type="submit" variant="outline" className="max-sm:h-11">Cari</Button>
+      </form>
+      {searchError && <p id="q-error" role="alert" className="text-sm text-destructive">{searchError}</p>}
+      {keyword && !searchError && (
+        <ul aria-label="Hasil pencarian area" className="divide-y text-sm">
+          {results.length === 0 && <li className="py-3 text-muted-foreground">Area tidak ditemukan untuk “{keyword}”. Coba nama kecamatan atau kode pos.</li>}
+          {results.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              <span className="min-w-0 break-words">{a.label}</span>
+              <form action={setPickupAreaAction}>
+                <CsrfField />
+                <input type="hidden" name="areaId" value={a.id} />
+                <input type="hidden" name="areaLabel" value={a.label} />
+                <SubmitButton size="sm" className="max-sm:h-11" aria-label={`Pilih ${a.label}`} pendingText="Memilih…">Pilih</SubmitButton>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form action={setPickupAddressAction} className="mt-2 grid gap-3" aria-label="Alamat pickup">
+        <CsrfField />
+        <div className="grid gap-2">
+          <Label htmlFor="addressText">Alamat lengkap pickup</Label>
+          <Textarea
+            id="addressText"
+            name="addressText"
+            rows={3}
+            minLength={10}
+            maxLength={500}
+            required
+            disabled={!current}
+            defaultValue={current?.addressText ?? ""}
+            placeholder={current ? "Nama jalan, nomor, patokan" : "Pilih area terlebih dahulu"}
+            aria-describedby="address-help"
+          />
+          <p id="address-help" className="text-xs text-muted-foreground">
+            Minimal 10 karakter.
+          </p>
+        </div>
+        {own && (
+          <div className="grid items-start gap-3 sm:grid-cols-2">
+            <div className="grid gap-2">
+              <Label htmlFor="contactName">Nama penanggung jawab pickup</Label>
+              <Input id="contactName" name="contactName" required minLength={2} maxLength={120} autoComplete="name" disabled={!current} />
             </div>
-            <p className="font-medium" data-testid="shipping-account-kind">Pesanan dikirim dengan akun kurir Anda sendiri</p>
-            {ready?.ready ? (
-              <p className="text-sm text-muted-foreground">Pembeli melihat tarif umum kurir yang Anda aktifkan; ongkos kirim dan COD diselesaikan langsung antara Anda dan Mengantar.</p>
-            ) : (
-              <ul className="list-disc space-y-0.5 pl-5 text-sm" data-testid="shipping-gaps">
-                {ready?.missing.map((g) => <li key={g}>{gapText[g] ?? g}</li>)}
+            <div className="grid gap-2">
+              <Label htmlFor="contactPhone">Nomor HP penanggung jawab</Label>
+              <Input id="contactPhone" name="contactPhone" type="tel" inputMode="tel" required pattern="\+?[0-9]{10,15}" autoComplete="tel" disabled={!current} aria-describedby="contact-help" />
+              <p id="contact-help" className="text-xs text-muted-foreground">10–15 angka. Hanya dikirim ke Mengantar, tidak disimpan di sini.</p>
+            </div>
+          </div>
+        )}
+        <SubmitButton disabled={!current} className="justify-self-start">{own ? "Simpan dan daftarkan alamat" : "Simpan alamat"}</SubmitButton>
+      </form>
+    </div>
+  );
+
+  return (
+    <>
+      <ConsoleSection
+        id="account"
+        title={own || unconnected ? "Akun Mengantar" : "Akun Bukalaris Kirim"}
+        split
+        data-testid="shipping-account"
+        action={
+          own ? (
+            <StatusBadge label={ready?.ready ? "Siap kirim" : "Belum siap"} tone={ready?.ready ? "success" : "warning"} data-testid="shipping-ready" />
+          ) : unconnected ? (
+            <StatusBadge label="Belum siap" tone="warning" data-testid="shipping-ready" />
+          ) : (
+            <StatusBadge
+              label={!shipping.selected ? "Dipulihkan" : shipping.selected.kind === "partner_managed" ? "Aktif" : "Sementara"}
+              tone={!shipping.selected ? "warning" : shipping.selected.kind === "partner_managed" ? "success" : "secondary"}
+            />
+          )
+        }
+      >
+        {own ? (
+          <div className="grid gap-3 text-sm">
+            <p className="font-medium" data-testid="shipping-account-kind">Pesanan dikirim dengan Akun Mengantar milikmu</p>
+            {ready && !ready.ready && (
+              <ul className="list-disc space-y-1 pl-5" data-testid="shipping-gaps">
+                {ready.missing.map((g) => <li key={g}>{gapText[g] ? <Link href={gapText[g].href} className="underline underline-offset-4">{gapText[g].text}</Link> : g}</li>)}
               </ul>
             )}
             <p className="text-xs text-muted-foreground" data-testid="shipping-money-notice">
-              Uang pengiriman (ongkos kirim, saldo dan isi ulang akun, pencairan COD, biaya COD, retur, cashback, dan klaim) diselesaikan langsung antara Anda dan Mengantar; Bukalaris tidak memegang uang pengiriman dan tidak mencocokkan akun Mengantar Anda.
+              Ongkir, saldo, dan uang COD diurus langsung dengan Mengantar, bukan lewat Bukalaris.
             </p>
+            {manage && (
+              <p className="text-muted-foreground" data-testid="own-account-link">
+                Kunci akun diatur di <Link href="/seller/payments" className="font-medium text-foreground underline underline-offset-4">Akun & rekening</Link>.
+              </p>
+            )}
+          </div>
+        ) : unconnected ? (
+          <div className="grid justify-items-start gap-3 text-sm">
+            <p className="font-medium" data-testid="shipping-account-kind">Akun Mengantar belum terhubung</p>
+            {manage && <Link href="/seller/payments" className={buttonVariants()}>Hubungkan Akun Mengantar</Link>}
           </div>
         ) : (
-          <div className="grid content-start gap-1.5 rounded-lg border p-4" data-testid="shipping-account">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-muted-foreground">Akun Bukalaris Kirim yang dipakai</h2>
-              <StatusBadge
-                label={!shipping.selected ? "Dipulihkan" : shipping.selected.kind === "partner_managed" ? "Aktif" : "Sementara"}
-                tone={!shipping.selected ? "warning" : shipping.selected.kind === "partner_managed" ? "success" : "secondary"}
-              />
-            </div>
+          <div className="grid gap-2 text-sm">
             {shipping.selected ? (
               <>
-                <p className="font-medium" data-testid="shipping-account-kind">{shipping.selected.kind === "partner_managed" ? "Akun khusus toko Anda" : "Akun induk Bukalaris Kirim (sementara)"}</p>
-                <p className="text-sm text-muted-foreground">{shipping.selected.kind === "partner_managed" ? "Dibuat dan dikelola otomatis oleh Bukalaris. Anda tidak perlu mengisi kunci apa pun." : "Akun khusus toko Anda sedang disiapkan. Pesanan tetap dikirim lewat akun induk; Anda tidak perlu melakukan apa pun."}</p>
+                <p className="font-medium" data-testid="shipping-account-kind">{shipping.selected.kind === "partner_managed" ? "Akun khusus tokomu" : "Akun induk Bukalaris Kirim (sementara)"}</p>
+                {shipping.selected.kind !== "partner_managed" && <p className="text-muted-foreground">Akun khusus tokomu sedang disiapkan; pesanan tetap dikirim.</p>}
               </>
             ) : (
-              <p className="text-sm" role="note" data-testid="shipping-account-waiting">Akun pengiriman sedang dipulihkan oleh Bukalaris. Pesanan baru menunggu sampai akun siap; tidak ada tindakan dari Anda.</p>
+              <p role="note" data-testid="shipping-account-waiting">Akun sedang dipulihkan Bukalaris; pesanan baru menunggu sampai siap.</p>
             )}
-            <p className="mt-1 text-xs text-muted-foreground">COD ditawarkan hanya untuk layanan: {shipping.services.filter((s) => s.codAllowed && s.returnFree).map((s) => s.courierCode).join(", ") || "belum ada"}.</p>
+            <p className="text-xs text-muted-foreground">COD ditawarkan hanya untuk layanan: {shipping.services.filter((s) => s.codAllowed && s.returnFree).map((s) => s.courierCode).join(", ") || "belum ada"}.</p>
+            {manage && (
+              <p className="text-muted-foreground" data-testid="own-account-link">
+                Punya Akun Mengantar sendiri? Hubungkan di <Link href="/seller/payments" className="font-medium text-foreground underline underline-offset-4">Akun & rekening</Link>.
+              </p>
+            )}
           </div>
         )}
-      </div>
+      </ConsoleSection>
 
-      {manage && (
-        <p className="text-sm text-muted-foreground" data-testid="own-account-link">
-          Akun kurir milik toko Anda sendiri dihubungkan di <Link href="/seller/payments" className="font-medium text-foreground underline underline-offset-4">Akun penyedia</Link>.
-          {own && (
-            <>
-              {" "}Konfirmasi akun khusus, webhook, sinkronisasi paket, saldo dan tagihan ada di{" "}
-              <Link href="/seller/shipping/account" className="font-medium text-foreground underline underline-offset-4" data-testid="own-account-sync-link">Akun kurir toko</Link>.
-            </>
-          )}
-        </p>
-      )}
-
-      {manage && (
-        <>
-          <form method="get" action="/seller/shipping" className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-            <div className="grid gap-2">
-              <Label htmlFor="q">Cari area (kelurahan, kecamatan, kota atau kode pos)</Label>
-              <Input id="q" name="q" defaultValue={keyword} minLength={3} required placeholder="mis. Braga" aria-describedby={searchError ? "q-error" : undefined} aria-invalid={searchError ? true : undefined} />
-            </div>
-            <Button type="submit" variant="outline">Cari</Button>
-          </form>
-          {searchError && <p id="q-error" role="alert" className="text-sm text-destructive">{searchError}</p>}
-          {keyword && !searchError && (
-            <ul aria-label="Hasil pencarian area" className={results.length > 0 ? "divide-y rounded-lg border" : "grid gap-2"}>
-              {results.length === 0 && <li className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Area tidak ditemukan untuk “{keyword}”. Coba nama kecamatan atau kode pos.</li>}
-              {results.map((a) => (
-                <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
-                  <span className="min-w-0 break-words">{a.label}</span>
-                  <form action={setPickupAreaAction}>
-                    <CsrfField />
-                    <input type="hidden" name="areaId" value={a.id} />
-                    <input type="hidden" name="areaLabel" value={a.label} />
-                    <SubmitButton size="sm" aria-label={`Pilih ${a.label}`} pendingText="Memilih…">Pilih</SubmitButton>
-                  </form>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <form action={setPickupAddressAction} className="grid gap-3" aria-label="Alamat pickup">
-            <CsrfField />
-            <div className="grid gap-2">
-              <Label htmlFor="addressText">Alamat lengkap pickup</Label>
-              <Textarea
-                id="addressText"
-                name="addressText"
-                rows={3}
-                minLength={10}
-                maxLength={500}
-                required
-                disabled={!current}
-                defaultValue={current?.addressText ?? ""}
-                placeholder={current ? "Nama jalan, nomor, patokan" : "Pilih area terlebih dahulu"}
-                aria-describedby="address-help"
-              />
-              <p id="address-help" className="text-xs text-muted-foreground">
-                Dipakai kurir saat penjemputan paket; minimal 10 karakter.{own ? " Alamat ini didaftarkan ke akun kurir Anda saat disimpan; bila penyedia menolak, tidak ada yang berubah." : ""}
-              </p>
-            </div>
-            {own && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="grid gap-2">
-                  <Label htmlFor="contactName">Nama penanggung jawab pickup</Label>
-                  <Input id="contactName" name="contactName" required minLength={2} maxLength={120} autoComplete="name" disabled={!current} />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="contactPhone">Nomor HP penanggung jawab</Label>
-                  <Input id="contactPhone" name="contactPhone" type="tel" inputMode="tel" required pattern="\+?[0-9]{10,15}" autoComplete="tel" disabled={!current} aria-describedby="contact-help" />
-                  <p id="contact-help" className="text-xs text-muted-foreground">Angka saja, 10–15 digit. Dihubungi kurir saat menjemput.</p>
-                </div>
-              </div>
-            )}
-            <SubmitButton disabled={!current} className="justify-self-start">{own ? "Simpan dan daftarkan alamat" : "Simpan alamat"}</SubmitButton>
-          </form>
-        </>
-      )}
-
-      {own && (
-        <section aria-labelledby="couriers" className="grid gap-3 rounded-lg border p-4" data-testid="courier-rules">
-          <div className="grid gap-1">
-            <h2 id="couriers" className="text-base font-semibold">Kurir dan COD</h2>
-            <p className="text-sm text-muted-foreground">Pembeli hanya melihat kurir yang Anda aktifkan; kurir yang belum diatur tidak ditawarkan. COD hanya untuk kurir yang COD-nya Anda nyalakan.</p>
+      <ConsoleSection
+        id="pickup"
+        title="Alamat pickup"
+        split
+        action={<StatusBadge label={current ? "Diatur" : "Belum diatur"} tone={current ? "success" : "warning"} />}
+        data-testid="pickup-area"
+      >
+        {current ? (
+          <div className="grid gap-0.5 text-sm">
+            <p className="font-medium break-words">{current.areaLabel}</p>
+            <p className="break-words text-muted-foreground">{current.addressText || "Alamat lengkap belum diisi."}</p>
           </div>
-          <form action={saveCourierRulesAction} className="grid gap-3" aria-label="Kurir dan COD">
-            <CsrfField />
-            <fieldset className="grid gap-0 divide-y rounded-lg border" disabled={!manage}>
-              <legend className="sr-only">Kurir yang ditawarkan</legend>
-              {rules.couriers.map((c) => (
-                <div key={c.courierCode} className="grid gap-2 px-3 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-4" data-testid={`courier-${c.courierCode}`}>
-                  <span className="min-w-0 break-words font-medium">{c.label}</span>
-                  <label className="flex min-h-6 items-center gap-2">
-                    <input type="checkbox" name={`enabled:${c.courierCode}`} defaultChecked={c.enabled} className={checkboxClass} aria-label={`Aktifkan ${c.label}`} />
-                    Aktif
-                  </label>
-                  <label className="flex min-h-6 items-center gap-2">
-                    <input type="checkbox" name={`cod:${c.courierCode}`} defaultChecked={c.codEnabled} className={checkboxClass} aria-label={`COD ${c.label}`} />
-                    COD
-                  </label>
-                  {c.codRefusedAt && <input type="hidden" name={`refused:${c.courierCode}`} value="1" />}
-                  {c.codRefusedAt && (
-                    <p className="text-xs text-destructive sm:col-span-3" data-testid={`courier-${c.courierCode}-refused`}>
-                      Penyedia menolak COD untuk akun Anda pada kurir ini; COD dimatikan otomatis. Nyalakan lagi hanya bila penyedia sudah membukanya.
-                    </p>
-                  )}
-                </div>
-              ))}
-            </fieldset>
-            {manage && <SubmitButton className="justify-self-start">Simpan kurir</SubmitButton>}
-          </form>
-        </section>
-      )}
+        ) : (
+          <p className="text-sm text-muted-foreground" role="note">{unconnected ? "Diisi setelah Akun Mengantar terhubung." : "Pembeli belum bisa melihat ongkir sampai area dipilih."}</p>
+        )}
+        {pickupForms && (pickupDone ? <Disclosure title="Ubah alamat pickup" open={Boolean(keyword || searchError)}>{pickupForms}</Disclosure> : pickupForms)}
+      </ConsoleSection>
 
       {own && (
-        <section aria-labelledby="cod" className="grid gap-3 rounded-lg border p-4" data-testid="cod-settings">
-          <h2 id="cod" className="text-base font-semibold">COD toko</h2>
-          <form action={saveShippingSettingsAction} className="grid gap-4" aria-label="COD toko">
+        <ConsoleSection id="couriers" title="Kurir dan COD" split data-testid="courier-rules">
+          <form action={saveShippingRulesAction} className="flex min-w-0 flex-col gap-4" aria-label="Kurir dan COD">
             <CsrfField />
             <input type="hidden" name="revision" value={rules.settings.revision} />
-            <fieldset className="grid gap-4" disabled={!manage}>
-              <label className="flex min-h-6 items-start gap-2 text-sm">
-                <input type="checkbox" name="codEnabled" defaultChecked={rules.settings.codEnabled} className={`${checkboxClass} mt-0.5`} />
-                <span>Terima COD (bayar di tempat). Dicek lagi saat pesanan dibuat.</span>
+            <fieldset className="min-w-0" disabled={!manage}>
+              <legend className="sr-only">Kurir yang ditawarkan</legend>
+              <Disclosure
+                open={activeCouriers.length === 0}
+                title="Kurir"
+                meta={activeCouriers.length > 0 ? `${activeCouriers.length} kurir nyala, ${codCouriers > 0 ? `COD di ${codCouriers}` : "tanpa COD"}` : "belum ada yang nyala"}
+              >
+                <CodFollows>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-full">Kurir</TableHead>
+                        <TableHead>Aktif</TableHead>
+                        <TableHead>COD</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {couriers.map((c) => (
+                        <TableRow key={c.courierCode} data-testid={`courier-${c.courierCode}`}>
+                          <TableCell className="whitespace-normal">
+                            <span className="font-medium">{c.label}</span>
+                            {c.codRefusedAt && <input type="hidden" name={`refused:${c.courierCode}`} value="1" />}
+                            {c.codRefusedAt && (
+                              <span className="block text-xs text-destructive" data-testid={`courier-${c.courierCode}-refused`}>
+                                COD ditolak Mengantar; nyalakan lagi hanya kalau sudah dibuka.
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell><label className="flex min-h-11 items-center sm:min-h-6"><Switch name={`enabled:${c.courierCode}`} defaultChecked={c.enabled} aria-label={`Aktifkan ${c.label}`} /></label></TableCell>
+                          <TableCell><label className="flex min-h-11 items-center sm:min-h-6"><Switch name={`cod:${c.courierCode}`} defaultChecked={c.enabled && c.codEnabled} aria-label={`COD ${c.label}`} /></label></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CodFollows>
+              </Disclosure>
+            </fieldset>
+            <fieldset id="cod" className="grid min-w-0 scroll-mt-24 gap-4" disabled={!manage} data-testid="cod-settings">
+              <legend className="sr-only">COD toko</legend>
+              <label className="flex min-h-11 items-start gap-2.5 py-2 text-sm sm:min-h-6 sm:py-0">
+                <Switch name="codEnabled" defaultChecked={rules.settings.codEnabled} className="mt-0.5" />
+                <span>Terima COD (bayar di tempat)</span>
               </label>
               <div className="grid gap-2 sm:max-w-xs">
                 <Label htmlFor="codFeeBearer">Biaya COD ditanggung</Label>
-                <NativeSelect id="codFeeBearer" name="codFeeBearer" defaultValue={rules.settings.codFeeBearer} aria-describedby="bearer-help">
+                <NativeSelect key={rules.settings.codFeeBearer} id="codFeeBearer" name="codFeeBearer" defaultValue={rules.settings.codFeeBearer} aria-describedby="bearer-help">
                   <option value="buyer">Pembeli</option>
                   <option value="seller">Toko</option>
                 </NativeSelect>
-                <p id="bearer-help" className="text-xs text-muted-foreground" data-testid="bearer-help">Pembeli: biaya COD ditambahkan ke tagihan dan ditagih kurir. Toko: tagihan sama dengan total pesanan dan biaya COD Anda tanggung sendiri di akun Mengantar.</p>
-              </div>
-              <fieldset className="grid gap-2">
-                <legend className="mb-1 text-sm font-medium">Provinsi tanpa COD</legend>
-                <p className="text-xs text-muted-foreground">
-                  COD ditolak ke provinsi yang dicentang, dan juga bila provinsi tujuan tidak bisa dipastikan. Tanda “disarankan” hanya saran; tidak ada yang diblokir sebelum Anda menyimpannya.
+                <p id="bearer-help" className="text-xs text-muted-foreground" data-testid="bearer-help">
+                  Pembeli: biaya COD masuk tagihan. Toko: kamu tanggung di Akun Mengantar.
                 </p>
-                <div className="grid gap-1 rounded-lg border p-3 sm:grid-cols-2">
-                  {PROVINCES.map(([code, name]) => (
-                    <label key={code} className="flex min-h-6 items-center gap-2 text-sm">
-                      <input type="checkbox" name="blocked" value={code} defaultChecked={rules.settings.codBlockedProvinces.includes(code)} className={checkboxClass} />
-                      <span className="min-w-0 break-words">
-                        {name}
-                        {SUGGESTED_COD_BLOCKED.includes(code) && <span className="text-xs text-muted-foreground"> (disarankan)</span>}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              </div>
+              <Disclosure
+                title={<span id="cod-provinces">Provinsi tanpa COD</span>}
+                meta={blocked.length > 0 ? `${blocked.length} provinsi` : "tidak ada"}
+              >
+                <fieldset className="grid min-w-0 gap-3" aria-labelledby="cod-provinces">
+                  <p className="text-xs text-muted-foreground">
+                    COD juga ditolak kalau provinsi tujuan tidak bisa dipastikan.
+                  </p>
+                  <div className="grid gap-x-4 sm:grid-cols-2">
+                    {PROVINCES.map(([code, name]) => (
+                      <label key={code} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
+                        <Checkbox name="blocked" value={code} defaultChecked={blocked.includes(code)} />
+                        <span className="min-w-0 break-words">
+                          {name}
+                          {SUGGESTED_COD_BLOCKED.includes(code) && <span className="text-xs text-muted-foreground"> (disarankan)</span>}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </Disclosure>
             </fieldset>
-            {manage && <SubmitButton className="justify-self-start">Simpan COD</SubmitButton>}
+            {manage && <SaveBar />}
           </form>
-        </section>
+        </ConsoleSection>
       )}
-    </section>
+    </>
   );
 }

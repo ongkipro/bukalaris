@@ -4,21 +4,24 @@ import type { Executor } from "../client.ts";
 import { DomainError, requireCap, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
 import { hit } from "../platform/rate-limit.ts";
+import { COD_FEE_CODE, isPricedChannel, paymentFee, type FeeSchedule } from "../payments/contract.ts";
 import { auditLog, courierServicePolicy } from "../schema.ts";
-import { COURIER_LABELS } from "./mengantar/adapter.ts";
+import { codFits, goodsValueFits, weightFits } from "./courier-rules.ts";
+import { COURIER_LABELS, routeUnsupported } from "./mengantar/adapter.ts";
 import { CREATE_ORDER_COURIER } from "./mengantar/booking.ts";
 import type { CourierRate } from "./mengantar/schemas.ts";
 import { PROVINCE_CODES, provinceCode, type ProvinceCode } from "./provinces.ts";
 import { storeShippingAccount, type ProviderEnvironment } from "./schema-accounts.ts";
 import { shippingArea, storeCourierRule, storeShippingSetting } from "./schema-shipping.ts";
-import { courierLabel, sellerMengantar, type SellerArea } from "./seller.ts";
+import { courierLabel, sellerMengantar, sellerTransport, type SellerArea } from "./seller.ts";
 
 // T-105 (ADR-0013 section 4): the seller's own filters and the ONE eligibility function behind the buyer's method list and the check at order
 // submit (`shippingOptions` → `sellerShippingOptions` → `sellerMethods`, then `chosenShippingFee` in `placeOrder`). Every row of the section 4
 // table that belongs to shipping is enforced here:
 //   courier enabled (a courier WITHOUT a rule row is closed) · courier COD enabled · provider: unsupported route, COD unsupported on the route ·
 //   cargo services dropped · missing or zero price dropped · COD-blocked provinces, and an unresolved province refuses COD · store COD switch ·
-//   the provider's COD refusal for the seller (the worker switches that courier's COD off, `fulfillment.ts`).
+//   the provider's COD refusal for the seller (the worker switches that courier's COD off, `fulfillment.ts`) · T-162: a weight or goods value the
+//   courier does not carry drops the service, and a COD amount outside its limits refuses COD (`courier-rules.ts`; the estimate checks few of them).
 // C-P2: the platform per-service policy (`courier_service_policy`) is a ceiling the Owner console lowers (a row that is disabled or refuses COD);
 // it never widens the seller's choice, and the free-return condition of the platform-managed model is dropped (decision 32).
 // Prices (decisions 15 to 17): the buyer pays the provider's public rate (`price`), no margin, and the quote never asks for the provider's COD fee.
@@ -35,8 +38,8 @@ export type ShippingSettings = { codEnabled: boolean; codFeeBearer: "buyer" | "s
 /** Before the seller saves anything: COD on (once shipping is ready), buyer bears the COD fee, no province blocked (OPEN-P4). */
 export const SHIPPING_SETTINGS_DEFAULTS: ShippingSettings = { codEnabled: true, codFeeBearer: "buyer", codBlockedProvinces: [], revision: 0 };
 
-export type DropReason = "no_rule" | "courier_off" | "unsupported" | "cargo" | "no_price";
-export type CodRefusal = "store_cod_off" | "courier_cod_off" | "route_no_cod" | "platform_ceiling" | "province_unresolved" | "province_blocked";
+export type DropReason = "no_rule" | "courier_off" | "unsupported" | "cargo" | "no_price" | "weight" | "goods_value";
+export type CodRefusal = "store_cod_off" | "courier_cod_off" | "route_no_cod" | "platform_ceiling" | "province_unresolved" | "province_blocked" | "cod_limit";
 export type SellerMethod = { courier: string; label: string; etd: string | undefined; fee: number; cod: boolean; codRefusal: CodRefusal | null };
 export type MethodContext = {
   rules: ReadonlyMap<string, { enabled: boolean; codEnabled: boolean }>;
@@ -45,6 +48,8 @@ export type MethodContext = {
   codCeiling: (courier: string) => boolean;
   /** The destination's province code, or null when it could not be resolved. */
   province: ProvinceCode | null;
+  /** The parcel being quoted; `codDue`: what the courier would collect with this shipping fee (goods, shipping and the COD fee the buyer bears). */
+  parcel: { weightKg: number; goodsValue: number; codDue: (fee: number) => number };
 };
 
 /** The public tariff of an estimate entry: `price`, else the undiscounted estimate without any COD fee. Null when missing. */
@@ -63,7 +68,7 @@ export function sellerMethods(rates: Readonly<Record<string, CourierRate>>, ctx:
   for (const [courier, rate] of Object.entries(rates)) {
     const rule = ctx.rules.get(courier);
     const fee = publicRate(rate);
-    const reason: DropReason | null = isCargoService(courier) ? "cargo" : !rule ? "no_rule" : !rule.enabled ? "courier_off" : rate.unsupported === true || rate.unsupportedOriginSpx === true ? "unsupported" : fee === null || fee <= 0 ? "no_price" : null;
+    const reason: DropReason | null = isCargoService(courier) ? "cargo" : !rule ? "no_rule" : !rule.enabled ? "courier_off" : routeUnsupported(rate) ? "unsupported" : fee === null || fee <= 0 ? "no_price" : !weightFits(courier, ctx.parcel.weightKg) ? "weight" : !goodsValueFits(courier, ctx.parcel.goodsValue) ? "goods_value" : null;
     if (reason) {
       dropped.push({ courier, reason });
       continue;
@@ -80,7 +85,9 @@ export function sellerMethods(rates: Readonly<Record<string, CourierRate>>, ctx:
               ? "province_unresolved"
               : ctx.settings.codBlockedProvinces.includes(ctx.province)
                 ? "province_blocked"
-                : null;
+                : !codFits(courier, ctx.parcel.codDue(fee!))
+                  ? "cod_limit"
+                  : null;
     methods.push({ courier, label: courierLabel(courier), etd: rate.estimate_delivery ?? rate.estimatedDate, fee: fee!, cod: codRefusal === null, codRefusal });
   }
   methods.sort((a, b) => a.fee - b.fee || a.courier.localeCompare(b.courier));
@@ -123,6 +130,15 @@ export async function sellerAccount(exec: Executor, storeId: number) {
   return a ? { ...a, environment: a.environment as ProviderEnvironment } : null;
 }
 
+/** What the store's switches let a buyer choose: no courier, couriers without COD, or COD too (the setup checklist of the seller and of the Owner console). */
+export async function courierSwitches(scope: Pick<SellerScope, "exec" | "storeId">): Promise<"off" | "on" | "cod"> {
+  return inStore(scope, async ({ exec }) => {
+    const [rules, settings] = await Promise.all([readRules(exec, scope.storeId), readSettings(exec, scope.storeId)]);
+    const on = rules.filter((r) => r.enabled && SELLER_COURIERS.includes(r.courierCode));
+    return on.length === 0 ? "off" : settings.codEnabled && on.some((r) => r.codEnabled) ? "cod" : "on";
+  });
+}
+
 /** The seller's shipping-rules screen (owner and staff read; the owner changes). */
 export async function sellerShippingRules(scope: SellerScope) {
   requireCap(scope, "shipping.read");
@@ -135,6 +151,43 @@ export async function sellerShippingRules(scope: SellerScope) {
       settings,
     };
   });
+}
+
+/** What the courier would collect for these goods, by shipping fee: the COD fee is in it only where the buyer bears it. */
+const codDueFor = (settings: Pick<ShippingSettings, "codFeeBearer">, fees: FeeSchedule, goods: number) => {
+  const buyerPaysCodFee = settings.codFeeBearer === "buyer" && isPricedChannel(fees, COD_FEE_CODE);
+  return (fee: number) => goods + fee + (buyerPaysCodFee ? paymentFee(fees, COD_FEE_CODE, goods, goods + fee) : 0);
+};
+
+// lazy: a guessed shipping fee per started kg, on the high side; it only decides how far below a courier's COD limit the product page goes silent.
+const COD_SHIPPING_ALLOWANCE_PER_KG = 50_000;
+/**
+ * May a product page say "Bisa COD"? Every condition of `sellerMethods` that is known before the buyer names an address: shipping ready and open on this
+ * server, the store's COD switch, a courier switched on with COD that the platform allows and that takes a parcel of this price and weight (with
+ * room under its COD limit for shipping and the COD fee), and a province left to send to. The route itself is decided at checkout.
+ */
+export async function storeTakesCod(scope: StorefrontScope, p: { kind: "physical" | "digital"; price: number; weightGrams: number | null }): Promise<boolean> {
+  if (p.kind === "digital" || !p.weightGrams) return false; // an order with a digital product is never COD (ADR-0016)
+  const { shippingReadiness } = await providerAccounts();
+  if (!(await shippingReadiness(scope)).ready) return false;
+  const { currentFeeSchedule } = await import("../payments/seller.ts"); // loaded on use, as above
+  const [account, rules, settings, ceiling, fees] = await inStore(scope, ({ exec }) =>
+    Promise.all([sellerAccount(exec, scope.storeId), readRules(exec, scope.storeId), readSettings(exec, scope.storeId), codCeiling(exec), currentFeeSchedule(exec)]),
+  );
+  if (!account || !settings.codEnabled || settings.codBlockedProvinces.length >= PROVINCE_CODES.length) return false;
+  const kg = Math.ceil(p.weightGrams / 1000);
+  const due = codDueFor(settings, fees, p.price)(kg * COD_SHIPPING_ALLOWANCE_PER_KG);
+  const takes = ({ courierCode: c, ...r }: CourierRule) =>
+    r.enabled && r.codEnabled && !isCargoService(c) && ceiling(c) && weightFits(c, kg) && goodsValueFits(c, p.price) && codFits(c, p.price) && codFits(c, due);
+  if (!rules.some(takes)) return false;
+  // The same refusal the quote would meet: no provider on this server, or production calls not opened yet.
+  return sellerTransport(scope.exec, account.environment).then(
+    () => true,
+    (err: unknown) => {
+      if (err instanceof DomainError) return false;
+      throw err;
+    },
+  );
 }
 
 // ── Seller changes (capability `shipping.manage`, C-P6) ──────────────────────────────────────────────────────────────────────
@@ -151,6 +204,8 @@ export async function saveCourierRules(scope: SellerScope, raw: unknown): Promis
   requireCap(scope, "shipping.manage");
   const { couriers } = rulesInput.parse(raw);
   if (new Set(couriers.map((c) => c.courierCode)).size !== couriers.length) throw new DomainError("invalid", "Setiap kurir hanya boleh muncul sekali.");
+  const off = couriers.find((c) => c.codEnabled && !c.enabled);
+  if (off) throw new DomainError("cod_courier_off", `COD ${courierLabel(off.courierCode)} butuh kurirnya aktif. Aktifkan kurirnya atau matikan COD-nya.`);
   await inStore(scope, async ({ exec }) => {
     const current = new Map((await exec.select(RULE_COLUMNS).from(storeCourierRule).where(eq(storeCourierRule.storeId, scope.storeId)).for("update")).map((r) => [r.courierCode, r]));
     for (const c of couriers) {
@@ -187,6 +242,13 @@ export async function saveShippingSettings(scope: SellerScope, raw: unknown): Pr
   });
 }
 
+/** The whole form of the shipping page: the couriers and the COD settings are saved together or not at all. */
+export const saveShippingRules = (scope: SellerScope, raw: { couriers: unknown; settings: unknown }): Promise<ShippingSettings> =>
+  inStore(scope, async (scoped) => {
+    await saveCourierRules(scoped, { couriers: raw.couriers });
+    return saveShippingSettings(scoped, raw.settings);
+  });
+
 // ── Provider areas and their province ─────────────────────────────────────────────────────────────────────────────────────
 
 /** Records the province name each searched area carries (provider answers only), per environment: sandbox never overwrites production (review minor 5). */
@@ -210,7 +272,7 @@ export async function areaProvince(exec: Executor, areaId: string, environment: 
  * pickup-area search (an authenticated owner action) has its own bucket and never shares the buyer one (confirmation review 2).
  */
 export const SELLER_PROVIDER_LIMITS = {
-  area: { store: { limit: 3000, windowSec: 600 }, ip: { limit: 60, windowSec: 600 } },
+  area: { store: { limit: 3000, windowSec: 600 }, ip: { limit: 120, windowSec: 600 } }, // the checkout searches while the buyer types (D-89): a few searches per buyer
   quote: { store: { limit: 6000, windowSec: 600 }, ip: { limit: 120, windowSec: 600 } },
   pickup: { store: { limit: 120, windowSec: 600 }, ip: { limit: 120, windowSec: 600 } },
 } as const;
@@ -238,16 +300,19 @@ export type SellerOption = { courier: string; label: string; etd?: string | unde
  * The method list of a `seller_owned` store. A store whose shipping is not ready shows no method (decision 13: never shown and then failed).
  * The provider call runs outside any transaction; the store's filters are read in its store context.
  */
-export async function sellerShippingOptions(scope: StorefrontScope, account: { environment: ProviderEnvironment }, route: { originAreaId: string; destinationAreaId: string; weightKg: number }, clientIp?: string): Promise<SellerOption[]> {
+export async function sellerShippingOptions(scope: StorefrontScope, account: { environment: ProviderEnvironment }, route: { originAreaId: string; destinationAreaId: string; weightKg: number }, subtotal: number, clientIp?: string): Promise<SellerOption[]> {
   const { openProviderKey, shippingReadiness } = await providerAccounts();
   const readiness = await shippingReadiness(scope);
   if (!readiness.ready) throw new DomainError("shipping_not_ready", "Toko ini belum siap mengirim pesanan. Hubungi penjual.");
   await limitSellerProviderUse(scope.exec, "quote", scope.storeId, clientIp);
   const client = await sellerMengantar(scope.exec, await openProviderKey(scope, "mengantar"), account.environment);
   const rates = await client.estimate(route);
+  const { currentFeeSchedule } = await import("../payments/seller.ts"); // loaded on use, as above
   const ctx = await inStore(scope, async ({ exec }) => {
-    const [rules, settings, ceiling, province] = await Promise.all([readRules(exec, scope.storeId), readSettings(exec, scope.storeId), codCeiling(exec), areaProvince(exec, route.destinationAreaId, account.environment)]);
-    return { rules: new Map(rules.map((r) => [r.courierCode, r])), settings, codCeiling: ceiling, province } satisfies MethodContext;
+    const [rules, settings, ceiling, province, fees] = await Promise.all([readRules(exec, scope.storeId), readSettings(exec, scope.storeId), codCeiling(exec), areaProvince(exec, route.destinationAreaId, account.environment), currentFeeSchedule(exec)]);
+    // lazy: the goods before any voucher, which is typed after this list; `placeOrder` checks the exact amount.
+    const codDue = codDueFor(settings, fees, subtotal);
+    return { rules: new Map(rules.map((r) => [r.courierCode, r])), settings, codCeiling: ceiling, province, parcel: { weightKg: route.weightKg, goodsValue: subtotal, codDue } } satisfies MethodContext;
   });
   return sellerMethods(rates, ctx).methods.map((m) => ({ courier: m.courier, label: m.label, etd: m.etd, fee: m.fee, cod: m.cod }));
 }
@@ -274,7 +339,7 @@ export function chosenShippingFee<F extends Fee>(options: readonly QuotedOption<
   const option = options.find((o) => o.courier === courier);
   if (!option) throw new DomainError("courier", "Pilihan kurir tidak tersedia untuk area tujuan ini. Pilih kurir lain dari daftar terbaru.");
   const fee = paymentMethod === "cod" ? option.cod : option.prepaid;
-  if (!fee) throw new DomainError("courier_cod", `${option.label} tidak melayani COD ke area tujuan ini. Pilih kurir lain atau bayar transfer.`);
+  if (!fee) throw new DomainError("courier_cod", `${option.label} tidak melayani COD untuk pesanan ini. Pilih kurir lain atau bayar transfer.`);
   // Review minor 2: a store on its own account always compares (the buyer's public rate can change at the provider at any time).
   if (requireSeen && !seenQuote) throw new DomainError("quote_changed", "Muat ulang halaman checkout: daftar kurir yang Anda lihat tidak ikut terkirim.");
   if (seenQuote) {

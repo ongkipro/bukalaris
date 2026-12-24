@@ -8,17 +8,17 @@ test("buyer: storefront → cart → hosted checkout → confirmation", async ({
 
   await page.getByRole("link", { name: /Kaos Katun Basic/ }).click();
   await expect(page).toHaveURL(/\/products\/kaos-katun-basic$/);
-  await page.getByLabel("Jumlah").fill("2");
+  await page.getByRole("spinbutton", { name: "Jumlah" }).fill("2");
   await evidence(page, info, "11-storefront-product");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
 
   await expect(page.getByRole("heading", { name: "Keranjang" })).toBeVisible();
-  await expect(page.getByText("Rp 178.000")).toBeVisible();
+  await expect(page.getByTestId("cart-subtotal")).toHaveText("Rp 178.000");
   await evidence(page, info, "12-cart");
   await page.getByRole("link", { name: "Checkout" }).click();
 
   await expectCheckout(page, "Toko Ayu");
-  await expect(page.getByTestId("subtotal")).toHaveText("Rp 178.000");
+  await expect(page.getByTestId("checkout-estimate").getByTestId("subtotal")).toHaveText("Rp 178.000");
   await chooseDestination(page);
   // A tampered hidden price field is ignored: the server derives totals.
   await page.locator("form").last().evaluate((f) => {
@@ -43,8 +43,12 @@ test("buyer: storefront → cart → hosted checkout → confirmation", async ({
 
   // The order outcome is bound to this buyer's cookie, not the order number.
   const url = page.url();
+  // T-160: a COD buyer without an e-mail reaches the status page from here; its signed link works without the cookie.
+  const status = await page.getByTestId("order-status-link").getAttribute("href");
   await page.context().clearCookies();
   expect((await page.goto(url))?.status()).toBe(404);
+  await page.goto(status!);
+  await expect(page.getByText("Menunggu konfirmasi penjual")).toBeVisible();
 });
 
 test("carts of two stores coexist in path mode and checkout uses the right one", async ({ page }) => {
@@ -66,9 +70,17 @@ test("carts of two stores coexist in path mode and checkout uses the right one",
   await page.getByRole("link", { name: "Checkout" }).click();
   await expect(page).toHaveURL(/\/checkout\?store=toko-a$/);
   await expectCheckout(page, "Toko Ayu");
-  await expect(page.getByText(/Kaos Katun Basic · M × 1/)).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(/Kaos Katun Basic\s*M × 1/);
 
   await page.goto("/checkout?store=toko-b");
   await expectCheckout(page, "Toko Bima");
-  await expect(page.getByText(/Kopi Arabika 250g · Biji × 1/)).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(/Kopi Arabika 250g\s*Biji × 1/);
+});
+
+test("a buyer removes a cart line with its own button", async ({ page }) => {
+  await page.goto("/s/toko-a/products/kaos-katun-basic");
+  await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
+  await expect(page.getByRole("heading", { name: "Keranjang" })).toBeVisible();
+  await page.getByRole("button", { name: /^Hapus Kaos Katun Basic/ }).click();
+  await expect(page.getByText("Keranjang masih kosong.")).toBeVisible();
 });

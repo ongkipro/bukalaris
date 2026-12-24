@@ -26,7 +26,7 @@ const rootTokens = (page: Page) =>
     const root = getComputedStyle(document.documentElement);
     return { brandShell: document.querySelectorAll(".brand-ui").length, primary: root.getPropertyValue("--primary").trim(), canvas: root.getPropertyValue("--canvas").trim() };
   });
-const BRAND = { brandShell: 1, primary: "#0a6170", canvas: "#f4f6f6" };
+const BRAND = { brandShell: 1, primary: "#0068d6", canvas: "#ecf1fa" };
 const STOREFRONT = { brandShell: 0, canvas: "" };
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 /** Every visible link, button, field and disclosure at least 24 × 24 CSS px (WCAG 2.2 SC 2.5.8). */
@@ -56,6 +56,16 @@ test("auth fields carry the right autocomplete tokens and accept paste, the TOTP
   await page.goto("/login");
   await expectField(page.locator("#email"), "username");
   await expectField(page.locator("#password"), "current-password");
+  // The show control changes only how the field is drawn; a form sent before the scripts run must not put the password in the URL.
+  const show = page.getByRole("button", { name: "Tampilkan sandi" });
+  await page.locator("#password").fill("contoh-123");
+  await show.click();
+  await expect(page.locator("#password")).toHaveAttribute("type", "text");
+  await expect(show).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#password")).toHaveValue("contoh-123");
+  await show.click();
+  await expect(page.locator("#password")).toHaveAttribute("type", "password");
+  await expect(page.locator("form", { has: page.locator("#password") })).toHaveAttribute("method", "post");
   await page.goto("/account/recovery");
   await expectField(page.locator("#email"), "email");
   await page.goto("/account/recovery/reset?token=ui2pub-not-a-token");
@@ -123,11 +133,11 @@ test("public pages show one 2 px focus outline in the focus colour", async ({ pa
         const s = getComputedStyle(el);
         return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`;
       });
-    await expect.poll(outline, { message: path, timeout: 2_000 }).toBe("solid 2px rgb(10, 97, 112)");
+    await expect.poll(outline, { message: path, timeout: 2_000 }).toBe("solid 2px rgb(0, 104, 214)");
   }
 });
 
-test("buyer pages: the store leads checkout and its tab; fields have a 3:1 boundary and a 2 px ink focus outline (UI-10, D-65)", async ({ page }) => {
+test("buyer pages: the store leads checkout and its tab; fields have a 3:1 boundary and a 2 px focus outline (UI-10, D-65, D-89)", async ({ page }) => {
   const outline = (selector: string) => () =>
     page.locator(selector).evaluate((el) => {
       const s = getComputedStyle(el);
@@ -137,6 +147,11 @@ test("buyer pages: the store leads checkout and its tab; fields have a 3:1 bound
   await page.goto("/s/toko-a");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
+  const menuButton = page.getByRole("button", { name: "Buka menu" });
+  if (await menuButton.isVisible()) {
+    await expect(menuButton).toBeFocused(); // on a phone the menu button stands before the name (D-95)
+    await page.keyboard.press("Tab");
+  }
   await expect(page.locator("header a").first()).toBeFocused();
   await expect.poll(outline("header a >> nth=0"), { timeout: 2_000 }).toBe("solid 2px rgb(23, 23, 23)");
 
@@ -150,8 +165,8 @@ test("buyer pages: the store leads checkout and its tab; fields have a 3:1 bound
   expect(await page.locator("#q").evaluate((el) => getComputedStyle(el).borderTopColor), "control boundary (--input)").toBe("rgb(133, 133, 133)");
   await page.getByTestId("buyer-store").focus();
   await page.keyboard.press("Tab");
-  await expect(page.locator("#q")).toBeFocused();
-  await expect.poll(outline("#q"), { timeout: 2_000 }).toBe("solid 2px rgb(23, 23, 23)");
+  await expect(page.getByRole("link", { name: /^Kembali ke keranjang, / })).toBeFocused();
+  await expect.poll(outline("header a >> nth=1"), { timeout: 2_000 }).toBe("solid 2px rgb(29, 78, 216)"); // the checkout's own blue (D-89)
 });
 
 test("public pages keep 24 px targets and reflow at 320 px without horizontal scroll", async ({ page }) => {

@@ -46,27 +46,26 @@ const loaded = (img: Locator) => expect.poll(() => img.evaluate((el: HTMLImageEl
 const style = (l: Locator, prop: "backgroundColor" | "color" | "textDecorationColor") => l.evaluate((el, p) => getComputedStyle(el)[p], prop);
 const outline = (l: Locator) => () => l.evaluate((el) => `${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineWidth} ${getComputedStyle(el).outlineColor}`);
 
-test("the owner's accent and logo restyle the storefront; checkout shows the logo in neutral tokens; removal brings the name back", async ({ page }, info) => {
+test("the owner's accent and logo restyle the storefront; checkout shows the logo in its own colours; removal brings the name back", async ({ page }, info) => {
   const { email, slug, name } = seedFixtureStore("t136");
   const { productSlug } = seedProduct(slug, email);
-  page.on("dialog", (d) => void d.accept());
 
   // Settings: each accent is drawn as the store's own button; the owner picks teal and saves.
   await login(page, email);
-  await page.goto("/seller/settings");
+  await page.goto("/seller/theme");
   const accents = page.getByRole("group", { name: "Warna aksen toko" });
   await expect(accents.getByRole("radio")).toHaveCount(6);
   await expect(accents.getByRole("radio", { name: /Hitam/ })).toBeChecked();
   const tealOption = accents.locator("label", { has: page.getByRole("radio", { name: /Toska/ }) });
-  expect(await style(tealOption.getByText("Beli", { exact: true }), "backgroundColor"), "the teal option shows the teal button").toBe(TEAL);
-  await accents.getByRole("radio", { name: /Toska/ }).check();
-  await page.getByRole("button", { name: "Simpan pengaturan" }).click();
+  expect(await style(tealOption.locator("[data-swatch]"), "backgroundColor"), "the teal option shows the teal of the store").toBe(TEAL);
+  await tealOption.click();
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   await expect(accents.getByRole("radio", { name: /Toska/ })).toBeChecked();
 
   // Logo: uploaded through the form, shown from the Seller Admin route (the seller host serves no storefront path).
-  await page.getByLabel("Pilih berkas logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await logoPng() });
-  await page.getByRole("button", { name: "Unggah logo" }).click();
+  await page.getByLabel("Logo baru").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await logoPng() });
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   const settingsLogo = page.getByTestId("settings-logo-image");
   await loaded(settingsLogo);
@@ -86,6 +85,12 @@ test("the owner's accent and logo restyle the storefront; checkout shows the log
   expect(box.width, "and never wider than 240 px").toBeLessThanOrEqual(240);
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
+  const menuButton = page.getByRole("button", { name: "Buka menu" });
+  if (await menuButton.isVisible()) {
+    // On a phone, in a store with a menu, its button stands before the logo.
+    await expect(menuButton).toBeFocused();
+    await page.keyboard.press("Tab");
+  }
   await expect(page.locator("header a").first()).toBeFocused();
   await expect.poll(outline(page.locator("header a").first()), { timeout: 2_000 }).toBe(`solid 2px ${TEAL}`);
   expect(await style(page.locator("header a").first(), "textDecorationColor"), "link underlines take the accent").toBe(TEAL);
@@ -93,8 +98,9 @@ test("the owner's accent and logo restyle the storefront; checkout shows the log
 
   await page.goto(`/s/${slug}/products/${productSlug}`);
   const add = page.getByRole("button", { name: "Tambah ke keranjang" });
-  expect(await style(add, "backgroundColor")).toBe(TEAL);
-  expect(await style(add, "color")).toBe("rgb(255, 255, 255)");
+  const buy = page.getByRole("button", { name: "Beli sekarang" }); // the filled one of the two
+  expect(await style(buy, "backgroundColor")).toBe(TEAL);
+  expect(await style(buy, "color")).toBe("rgb(255, 255, 255)");
   await evidence(page, info, "t136-storefront-product");
   await add.click();
   const checkoutLink = page.getByRole("link", { name: "Checkout" });
@@ -112,13 +118,13 @@ test("the owner's accent and logo restyle the storefront; checkout shows the log
   await expect(frameLogo).toHaveAttribute("alt", name);
   await loaded(frameLogo);
   await expect(page.locator("[data-store-accent]")).toHaveCount(0);
-  expect(await page.locator(".buyer-ui").evaluate((el) => getComputedStyle(el).getPropertyValue("--primary").trim())).toBe("#171717");
+  expect(await page.locator(".buyer-ui").evaluate((el) => getComputedStyle(el).getPropertyValue("--primary").trim())).toBe("#2563eb"); // the checkout's own blue (D-89)
   await evidence(page, info, "t136-checkout");
-  // Past the destination step the courier and payment choices appear: their radios keep the ink fill.
+  // Past the destination step the courier and payment choices appear: their radios carry the checkout's blue, never the store's accent.
   await chooseDestination(page);
   const fills = await page.locator("input[type=radio]").evaluateAll((els) => els.map((el) => getComputedStyle(el).accentColor));
   expect(fills.length, "checkout shows choices").toBeGreaterThan(0);
-  expect(new Set(fills)).toEqual(new Set(["rgb(23, 23, 23)"]));
+  expect(new Set(fills)).toEqual(new Set(["rgb(37, 99, 235)"]));
   await evidence(page, info, "t136-checkout-choices");
 
   // The logo route: the current version only, immutable, sandboxed; any other version is 404.
@@ -131,8 +137,9 @@ test("the owner's accent and logo restyle the storefront; checkout shows the log
   expect((await page.request.get(`/s/${slug}/logo/1?w=777`)).status()).toBe(404);
 
   // Removal: the name is back in the header, and the old URL is gone.
-  await page.goto("/seller/settings");
-  await page.getByRole("button", { name: "Hapus logo" }).click();
+  await page.goto("/seller/theme");
+  await page.getByLabel("Hapus logo").click();
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   await expect(page.getByTestId("settings-logo-image")).toHaveCount(0);
   await page.goto(`/s/${slug}`);

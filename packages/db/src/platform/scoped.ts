@@ -3,6 +3,7 @@ import type { Executor } from "../client.ts";
 import { platformOperator } from "../schema.ts";
 import { billingAccess, type BillingAccess } from "../billing/access.ts";
 import { resolveMemberStores, resolveStoreBySlug, resolveUserSuspended } from "./resolvers.ts";
+import "./zod-messages.ts";
 export { slugFromHost } from "./host.ts";
 export { inStore, withAffiliate, withBuyer, withStore } from "./tenant.ts";
 
@@ -131,7 +132,7 @@ export function requireRead(scope: SellerScope, cap: Capability): void {
 export function requireCap(scope: SellerScope, cap: Capability): void {
   requireRead(scope, cap);
   if (!scope.billing.writable && !BILLING_READ_ONLY_ALLOWED.includes(cap)) {
-    throw new DomainError("billing_read_only", "Langganan belum aktif, sehingga Seller Admin hanya bisa dibaca. Selesaikan pembayaran di menu Langganan; data dan toko Anda tetap aman.");
+    throw new DomainError("billing_read_only", "Langganan belum aktif, sehingga Seller Admin hanya bisa dibaca. Cara mengaktifkannya ada di menu Langganan; data dan tokomu tetap aman.");
   }
 }
 

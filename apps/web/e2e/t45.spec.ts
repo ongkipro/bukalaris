@@ -31,7 +31,7 @@ const percent = (n: number, d: number) => (d === 0 ? "—" : `${(Math.round((n *
 
 async function toCheckout(page: Page) {
   await page.goto("/s/toko-a/products/kaos-katun-basic");
-  await page.getByLabel("Jumlah").fill("2");
+  await page.getByRole("spinbutton", { name: "Jumlah" }).fill("2");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await expectCheckout(page, "Toko Ayu");
@@ -42,7 +42,7 @@ test("checkout: the notice is shown, nothing is stored before the buyer types, t
   await toCheckout(page);
   await expect(page.getByTestId("capture-notice")).toContainText("disimpan sementara");
   await expect(page.getByTestId("capture-notice")).toContainText("tidak dibagikan ke platform iklan");
-  subtotalText = (await page.getByTestId("subtotal").textContent()) ?? "";
+  subtotalText = (await page.getByTestId("checkout-estimate").getByTestId("subtotal").textContent()) ?? "";
   await page.waitForTimeout(2500); // longer than the debounce: an untouched form sends nothing
   expect(await sessions()).toEqual([]);
 
@@ -141,8 +141,8 @@ test("buyer resumes from the link on another device; tampered and foreign links 
   const page = await buyer.newPage();
   await page.goto(resumeUrl);
   await expect(page).toHaveURL(/\/checkout\?store=toko-a$/);
-  await expect(page.getByTestId("subtotal")).toHaveText(subtotalText); // the saved cart is back
-  await expect(page.locator("#buyerName")).toHaveCount(0); // the area comes first; nothing of the buyer is prefilled
+  await expect(page.getByTestId("checkout-estimate").getByTestId("subtotal")).toHaveText(subtotalText); // the saved cart is back
+  await expect(page.locator("#buyerName")).toHaveValue(""); // nothing of the buyer is prefilled
   await chooseDestination(page);
   await expect(page.getByLabel("Nama")).toHaveValue(""); // the link carries no buyer data
   await page.getByLabel("Nama").fill("Siti Aminah");
@@ -166,7 +166,7 @@ test("owner: the rescue is counted, the queue is empty and the contact is gone f
   await page.goto("/seller/customers/carts");
   await expect(page.getByText("Belum ada keranjang tertinggal")).toBeVisible();
   await expect(page.getByTestId("recovery-rate")).toContainText("100%"); // 1 rescued of 1 ever abandoned
-  await expect(page.getByTestId("recovery-rate")).toContainText("1 pesanan dibuat dari 1 checkout");
+  await expect(page.getByTestId("recovery-rate")).toContainText("1 dari 1 keranjang jadi pesanan");
   await expect(page.getByTestId("abandon-rate")).toContainText("0%"); // nothing is abandoned right now
   await expect(page.getByText(phone)).toHaveCount(0);
   await evidence(page, info, "t45-carts-rescued");

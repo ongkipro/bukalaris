@@ -356,14 +356,17 @@ describe("T-52 slice 3: the commission is frozen from the canonical allocation, 
     expect(await attributionOf(o.orderId)).toMatchObject({ commissionIdr: 1, commissionBaseIdr: 14 });
   });
 
-  it("zero base: a free product earns nothing and creates no attribution (a commission above zero is required)", async () => {
-    const s = await makeStore("toko-a", { price: 0, stock: 20 });
+  it("zero base: goods fully covered by a voucher earn nothing and create no attribution (a commission above zero is required)", async () => {
+    const s = await makeStore("toko-a", { price: 50_000, stock: 20 });
     await openStore(s);
     await optIn(s);
     const a = await makeAffiliate();
     await member(a, s);
     await code(a, "FREEITEM");
-    await expectNoAttribution((await buy(s, { code: "FREEITEM" })).orderId);
+    const all = await saveVoucher(s.owner, { kind: "percent", scope: "all", value: 10_000, ...window() });
+    const o = await buy(s, { code: "FREEITEM", over: { voucherCode: all.code } });
+    expect(await fin(o.orderId)).toMatchObject({ subtotalIdr: 50_000, goodsDiscountIdr: 50_000 });
+    await expectNoAttribution(o.orderId);
     expect(await attributions()).toHaveLength(0);
   });
 

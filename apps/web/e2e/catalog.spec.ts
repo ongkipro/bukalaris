@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { chooseDestination, evidence, login, testPhone, test } from "./helpers";
+import { chooseDestination, evidence, login, testPhone, test, openMore, changeStock } from "./helpers";
 
 const CATALOG_ID = /^[1-9][0-9]{4,}$/;
 
@@ -14,8 +14,9 @@ test("stale variant form preserves a sale and stock changes use audited inventor
   page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
   await page.getByRole("link", { name: "Tambah produk" }).click();
   await page.getByLabel("Judul produk").fill(title);
+  await openMore(page);
   await page.getByLabel("Status").selectOption("active");
-  await page.getByLabel("Slug URL (opsional)").fill(slug.replaceAll(" ", "-"));
+  await page.getByLabel("Alamat link").fill(slug.replaceAll(" ", "-"));
   await page.getByLabel("Nama varian").fill("M");
   await page.getByLabel("Harga (Rp)").fill("100000");
   await page.getByLabel("Stok").fill("5");
@@ -23,6 +24,7 @@ test("stale variant form preserves a sale and stock changes use audited inventor
   await page.getByRole("button", { name: "Simpan produk", exact: true }).click();
   await expect(page.getByTestId("variant-stock")).toHaveText("5");
   const editor = page.url().split("?")[0]!;
+  await page.getByRole("link", { name: "Ubah varian M" }).click();
   const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Simpan varian", exact: true }) });
   await expect(form.locator('input[name$="_stock"]')).toHaveCount(0);
   await form.getByLabel("Harga (Rp)").fill("110000");
@@ -45,28 +47,30 @@ test("stale variant form preserves a sale and stock changes use audited inventor
   } finally {
     await customer.close();
   }
-  await expect(page.getByTestId("variant-stock")).toHaveText("5");
+  await expect(form.getByTestId("variant-panel-stock")).toHaveText("5");
   await form.getByRole("button", { name: "Simpan varian", exact: true }).click();
   await page.waitForURL(/saved=1/);
   await expect(page.getByTestId("variant-stock")).toHaveText("4");
-  await expect(form.getByLabel("Harga (Rp)")).toHaveValue("110000");
+  await expect(page.getByTestId("variant-row")).toContainText("Rp 110.000");
   await page.reload();
   await expect(page.getByTestId("variant-stock")).toHaveText("4");
   await evidence(page, info, "80-stock-safe-product");
 
   // The replacement control is keyboard-accessible and leads to the existing audited delta path.
+  await page.getByRole("link", { name: "Ubah varian M" }).click();
+  await expect(form.getByLabel("Harga (Rp)")).toHaveValue("110000");
   const inventoryLink = form.getByRole("link", { name: "Ubah di Inventaris", exact: true });
   await inventoryLink.focus();
   await expect(inventoryLink).toBeFocused();
   expect((await inventoryLink.boundingBox())?.height).toBeGreaterThanOrEqual(24);
   await page.keyboard.press("Enter");
   await page.waitForURL(/\/seller\/inventory$/);
-  const row = page.getByRole("listitem").filter({ hasText: title });
+  const row = page.getByRole("row").filter({ hasText: title });
   await expect(row.getByTestId("stock")).toHaveText("4");
-  await row.getByLabel(/Perubahan stok/).fill("-1");
-  await row.getByLabel(/Alasan perubahan/).fill("T-80 fixture inventory adjustment");
-  await row.getByRole("button", { name: "Sesuaikan", exact: true }).click();
+  await changeStock(page, row, "Kurang", 1, "T-80 fixture inventory adjustment");
+  await expect(row).toContainText("4 jadi 3");
   await expect(row.getByTestId("stock")).toHaveText("3");
+  await page.reload();
   await expect(page.getByRole("region", { name: "Riwayat penyesuaian" })).toContainText("T-80 fixture inventory adjustment");
   await page.goto(editor);
   await expect(page.getByTestId("variant-stock")).toHaveText("3");
@@ -87,8 +91,9 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
   // --- Create: product + first variant.
   await page.getByRole("link", { name: "Tambah produk" }).click();
   await page.getByLabel("Judul produk").fill(title);
+  await openMore(page);
   await page.getByLabel("Status").selectOption("active");
-  await page.getByLabel("Slug URL (opsional)").fill(`sepatu-${tag}`);
+  await page.getByLabel("Alamat link").fill(`sepatu-${tag}`);
   await page.getByLabel("Nama varian").fill("40");
   await page.getByLabel("Harga (Rp)").fill("250000");
   await page.getByLabel("Stok").fill("4");
@@ -122,11 +127,11 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
   // --- Rename the slug twice: every old slug lands on the current one in a single hop; the id never moves.
   for (const next of [`sepatu-baru-${tag}`, `sepatu-final-${tag}`]) {
     await page.goto(editor); // fresh page: the previous "Tersimpan." banner must not satisfy the next wait
-    await page.getByLabel("Slug URL (opsional)").fill(next);
+    await page.getByLabel("Alamat link").fill(next);
     await page.getByRole("button", { name: "Simpan produk" }).click();
     await page.waitForURL(/saved=1/);
     await expect(page.getByRole("status")).toHaveText("Tersimpan.");
-    await expect(page.getByLabel("Slug URL (opsional)")).toHaveValue(next);
+    await expect(page.getByLabel("Alamat link")).toHaveValue(next);
   }
   await expect(page.getByTestId("product-id")).toHaveText(productId);
   for (const old of [`sepatu-${tag}`, `sepatu-baru-${tag}`, productId]) {
@@ -142,7 +147,8 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
   // --- An old slug cannot be taken by a new product of the same store.
   await page.goto("/seller/products/new");
   await page.getByLabel("Judul produk").fill(`Peniru ${tag}`);
-  await page.getByLabel("Slug URL (opsional)").fill(`sepatu-${tag}`);
+  await openMore(page);
+  await page.getByLabel("Alamat link").fill(`sepatu-${tag}`);
   await page.getByLabel("Harga (Rp)").fill("1000");
   await page.getByLabel("Berat (gram)").fill("500");
   await page.getByRole("button", { name: "Simpan produk" }).click();
@@ -150,15 +156,18 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
 
   // --- Price change → history panel row with before/after, actor and time.
   await page.goto(editor);
-  await page.getByLabel("Harga (Rp)").first().fill("275000");
-  await page.getByRole("button", { name: "Simpan varian" }).click();
+  await page.getByRole("link", { name: "Ubah varian 40" }).click();
+  const editForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Simpan varian", exact: true }) });
+  await expect(editForm.locator('input[name$="_stock"]')).toHaveCount(0);
+  await editForm.getByLabel("Harga (Rp)").fill("275000");
+  await editForm.getByRole("button", { name: "Simpan varian", exact: true }).click();
   await page.waitForURL(/saved=1/);
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   const history = page.getByTestId("product-history");
+  await history.locator("summary").click();
   await expect(history.getByText("Varian diubah")).toBeVisible();
   await expect(history.getByText("harga: Rp 250.000 → Rp 275.000")).toBeVisible();
   await expect(page.getByTestId("variant-stock")).toHaveText("4");
-  await expect(page.locator("form").filter({ has: page.getByRole("button", { name: "Simpan varian", exact: true }) }).locator('input[name$="_stock"]')).toHaveCount(0);
   const variantChange = history.getByRole("listitem").filter({ hasText: "Varian diubah" });
   await expect(variantChange).toHaveCount(1);
   await expect(variantChange.getByText(/^stok:/)).toHaveCount(0);
@@ -169,9 +178,10 @@ test("catalog ids are shown and copyable, slug renames redirect without chains, 
 
   // --- Storefront API exposes both ids as strings (channel token issued by the seller).
   await page.goto("/seller/channels");
+  await page.getByRole("link", { name: "Tambah channel" }).click();
   await page.getByLabel("Nama").fill(`Feed ${tag}`);
-  await page.getByLabel("Origin storefront").fill("https://feed.example");
-  await page.getByLabel("Path kembali").fill("/thanks");
+  await page.getByLabel("Alamat website").fill("https://feed.example");
+  await page.getByLabel("Halaman setelah checkout").fill("/thanks");
   await page.getByRole("button", { name: "Buat channel" }).click();
   const token = (await page.getByTestId("channel-token").textContent())!.trim();
   const detail = (await (await page.request.get(`/api/storefront/v1/products/sepatu-${tag}`, { headers: { Authorization: `Bearer ${token}` } })).json()) as {

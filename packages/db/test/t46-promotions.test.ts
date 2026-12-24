@@ -1,11 +1,11 @@
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { checkoutPromotionPreview, placeOrder } from "../src/seller/commerce/checkout.ts";
+import { checkoutPromotionPreview, checkoutShippingOptions, checkoutSummary, checkoutTotals, placeOrder } from "../src/seller/commerce/checkout.ts";
 import { createProduct } from "../src/seller/commerce/catalog.ts";
 import { addProductMedia, createCollection, removeProductMedia } from "../src/storefront/content.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { saveFlashSale, savePromoHub, saveVoucher, sellerPromotions } from "../src/promotions/manage.ts";
-import { storefrontPromotions } from "../src/promotions/storefront.ts";
+import { cardFlashPrices, flashPrices, storefrontPromotions } from "../src/promotions/storefront.ts";
 import { discount, discountBuyerUsage, discountRedemption, flashSale, flashSaleItem, flashSaleRedemption, promoHub } from "../src/promotions/schema-promotions.ts";
 import { createDb } from "../src/client.ts";
 import { localRoleUrl } from "../src/local-roles.ts";
@@ -332,8 +332,8 @@ describe("T-46 voucher codes are not enumerable and are bound to their store", (
     for (let i = 0; i < 12; i++) results.push((await code(checkoutPromotionPreview(db, c, input))) ?? "ok");
     expect(results.slice(0, 10)).toEqual(Array(10).fill("voucher_unavailable"));
     expect(results.slice(10)).toEqual(["rate_limited", "rate_limited"]);
-    // another phone has its own budget; the rate limit key holds a fingerprint, not the number
-    expect(await code(checkoutPromotionPreview(db, c, { ...input, buyerPhone: "081299990002" }))).toBe("voucher_unavailable");
+    // another phone in another cart has its own budget; the rate limit key holds a fingerprint, not the number
+    expect(await code(checkoutPromotionPreview(db, await cart(s), { ...input, buyerPhone: "081299990002" }))).toBe("voucher_unavailable");
     const keys = (await platform.execute(sql`select key from rate_limit where key like 'voucher:%'`)) as unknown as { key: string }[];
     expect(keys.length).toBeGreaterThan(0);
     expect(keys.every((k) => !/0812999900/.test(k.key))).toBe(true);
@@ -350,6 +350,25 @@ describe("T-46 voucher codes are not enumerable and are bound to their store", (
     const id = await buy(s, c, { buyerPhone: phoneNo, voucherCode: v.code });
     const f = await fin(id);
     expect(preview).toMatchObject({ goodsDiscount: f.goodsDiscountIdr, shippingDiscount: f.shippingDiscountIdr, payable: f.payableIdr });
+  });
+
+  it("the total shown before a voucher is the total of the order: flash price and automatic free shipping included, nothing reserved", async () => {
+    const s = await makeStore("toko-a", { price: 100_000, stock: 10 });
+    await saveFlashSale(s.owner, { title: "Kilat", ...window(), items: [{ variantId: s.variantId, salePriceIdr: 60_000, stockCap: 5 }] });
+    const freeFrom = (threshold: number) => savePromoHub(s.owner, { enabled: true, title: "Promo", subtitle: "", bannerMediaId: null, bannerCtaLabel: "", bannerCtaHref: "", freeShipEnabled: true, freeShipThresholdIdr: threshold, percentRounding: "floor", featuredCollectionIds: [] });
+    // The threshold counts what is paid after the flash price: 120.000, not 200.000.
+    for (const [threshold, free] of [[120_000, true], [120_001, false]] as const) {
+      await freeFrom(threshold);
+      const c = await cart(s, s.variantId, 2);
+      const summary = (await checkoutSummary(db, c))!;
+      const { options } = await checkoutShippingOptions(s.sf, DESTINATION.destinationAreaId, { lines: summary.lines, subtotal: summary.subtotal });
+      const shown = (await checkoutTotals(s.sf, summary.lines, options)).couriers.JNE!.cod!;
+      expect((await platform.select().from(flashSaleRedemption)).length).toBe(free ? 0 : 1);
+      const id = await buy(s, c, { courier: "JNE", paymentMethod: "cod" });
+      const f = await fin(id);
+      expect(shown).toMatchObject({ subtotal: 200_000, goodsDiscount: 80_000, shippingDiscount: f.shippingDiscountIdr, shipping: f.shippingChargedIdr, total: f.payableIdr + shown.codFee });
+      expect(shown.shippingDiscount > 0).toBe(free);
+    }
   });
 });
 
@@ -453,5 +472,33 @@ describe("T-46 store isolation, capabilities and billing", () => {
     });
     expect(await left(demo.storeId)).toEqual({ discounts: 0, redemptions: 0, hubs: 0 });
     expect(await left(real.storeId)).toEqual({ discounts: 1, redemptions: 2, hubs: 1 }); // another store's evidence is untouched
+  });
+});
+
+describe("flash prices shown before checkout", () => {
+  it("the price on the product page and card is the price of the order: oldest running sale, never a used-up, ended, dearer or foreign one", async () => {
+    const s = await makeStore("toko-a", { price: 100_000, stock: 10 });
+    const b = await makeStore("toko-b", { price: 100_000 });
+    const sale = (scope: S, title: string, salePriceIdr: number, over: Record<string, unknown> = {}, stockCap: number | null = 2) =>
+      saveFlashSale(scope.owner, { title, ...window(), ...over, items: [{ variantId: scope.variantId, salePriceIdr, stockCap }] });
+    const shown = async () => (await flashPrices(s.sf, [s.productId])).get(s.variantId);
+    await sale(b, "Toko lain", 10_000);
+    await sale(s, "Belum mulai", 20_000, { startsAt: new Date(Date.now() + HOUR), endsAt: new Date(Date.now() + 2 * HOUR) });
+    expect(await shown()).toBeUndefined();
+    await sale(s, "Pertama", 60_000);
+    await sale(s, "Kedua", 50_000, {}, null);
+    expect(await shown()).toMatchObject({ basePrice: 100_000, salePrice: 60_000, left: 2, inStock: true });
+    expect((await cardFlashPrices(s.sf, [s.productId])).get(s.productId)?.salePrice).toBe(60_000);
+    expect((await flashPrices(s.sf, [])).size).toBe(0);
+    const paid = async (quantity: number) => (await fin(await buy(s, await cart(s, s.variantId, quantity)))).goodsDiscountIdr;
+    expect(await paid(2)).toBe(2 * 40_000);
+    // The first sale is used up: page and order both move to the second.
+    expect(await shown()).toMatchObject({ salePrice: 50_000, left: null });
+    expect(await paid(1)).toBe(50_000);
+    // A normal price under the sale price: no sale is shown.
+    await platform.update(variant).set({ price: 45_000 }).where(eq(variant.id, s.variantId));
+    expect(await shown()).toBeUndefined();
+    await platform.update(variant).set({ price: 100_000, stock: 0 }).where(eq(variant.id, s.variantId));
+    expect((await cardFlashPrices(s.sf, [s.productId])).size).toBe(0);
   });
 });

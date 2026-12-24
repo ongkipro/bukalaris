@@ -74,8 +74,8 @@ fi
 # web and worker share them, as a deployment would.
 rand_text() { head -c 36 /dev/urandom | base64 | tr -d '\n=+/'; }
 rand_ring() { printf 'k1:%s' "$(head -c 32 /dev/urandom | base64 | tr -d '\n')"; }
-shared_secrets=(-e AUTOLARIS_CALLBACK_SECRET="$(rand_text)" -e KEYRING_BUYER_FINGERPRINT="$(rand_ring)"
-  -e KEYRING_SHIPPING_CREDENTIALS="$(rand_ring)" -e KEYRING_PAYMENT_CREDENTIALS="$(rand_ring)"
+shared_secrets=(-e KEYRING_BUYER_FINGERPRINT="$(rand_ring)"
+  -e KEYRING_SHIPPING_CREDENTIALS="$(rand_ring)"
   -e KEYRING_INTEGRATION_TOKENS="$(rand_ring)")
 docker run -d --name "$ctr" --network "$DB_NETWORK" "${publish[@]}" \
   -v "$vol:/data/media" \

@@ -1,7 +1,7 @@
 "use server";
 
-import { db, defaultProviders, DomainError, getOrderForLink, PROOF_MAX_BYTES, PROOF_MAX_FILES, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, submitRefundDestination, unlinkProofFile, uploadPaymentProof, writeProofFile } from "@bukalaris/db";
-import { userError, withError } from "@/lib/errors";
+import { db, defaultProviders, DomainError, getOrderForLink, PROOF_MAX_BYTES, PROOF_MAX_FILES, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, submitRefundDestination, submitReview, unlinkProofFile, uploadPaymentProof, writeProofFile } from "@bukalaris/db";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { clientIp, servesStore } from "@/lib/storefront";
 import { redirect } from "next/navigation";
 
@@ -22,15 +22,11 @@ export async function submitRefundDestinationAction(token: string, f: FormData) 
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back, error) : `${back}?saved=1#refund`);
+  redirect(error ? withError(back, error) : savedAt(back, "refund"));
 }
 
-/**
- * T-106: "check now" and "new instruction" on the signed one-order page. The verified link is the only authority (as for the refund
- * destination); the services re-check the order state, RL-PAY-RECHECK and the method rules, and never call the provider from this request
- * except through the queued jobs.
- */
-async function linkPayment(token: string, op: (ref: { storeId: number; orderId: number }, ip: string | undefined) => Promise<unknown>, saved: string) {
+/** One buyer action on the signed one-order page. The verified link is the only authority (as for the refund destination). `done` and `failed`: where on the page the answer shows. */
+async function byLink(token: string, op: (ref: { storeId: number; orderId: number }, ip: string | undefined) => Promise<unknown>, done: () => string, failed = "") {
   const back = `/o/${token}`;
   let error: string | undefined;
   try {
@@ -42,13 +38,22 @@ async function linkPayment(token: string, op: (ref: { storeId: number; orderId: 
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back, error) : `${back}?saved=${saved}#payment`);
+  redirect(error ? withError(`${back}${failed}`, error) : done());
 }
+/**
+ * T-106: "check now" and "new instruction". The services re-check the order state, RL-PAY-RECHECK and the method rules, and never call the
+ * provider from this request except through the queued jobs.
+ */
 export async function recheckPaymentByLinkAction(token: string) {
-  await linkPayment(token, (ref, ip) => requestPaymentCheck(db(), ref, { clientIp: ip }), "recheck");
+  await byLink(token, (ref, ip) => requestPaymentCheck(db(), ref, { clientIp: ip }), () => savedAt(`/o/${token}`, "payment", "recheck"));
 }
 export async function retryPaymentByLinkAction(token: string) {
-  await linkPayment(token, (ref, ip) => retryOrderPayment(db(), ref, defaultProviders().payment, { clientIp: ip }), "retry");
+  await byLink(token, (ref, ip) => retryOrderPayment(db(), ref, defaultProviders().payment, { clientIp: ip }), () => savedAt(`/o/${token}`, "payment", "retry"));
+}
+
+/** T-170: the buyer's review of one line. The service checks RL-REVIEW, that the order is completed and real, and that the line belongs to it. */
+export async function reviewByLinkAction(token: string, variantId: number, f: FormData) {
+  await byLink(token, (ref, ip) => submitReview(db(), ref, { variantId, rating: f.get("rating"), body: text(f, "body") }, { clientIp: ip }), () => savedAt(`/o/${token}`, "ulasan").replace("?", "?untuk=ulasan&"), "?untuk=ulasan#ulasan");
 }
 
 /**
@@ -72,5 +77,5 @@ export async function uploadProofByLinkAction(token: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back, error) : `${back}?saved=proof#bank-transfer`);
+  redirect(error ? withError(back, error) : savedAt(back, "bank-transfer", "proof"));
 }

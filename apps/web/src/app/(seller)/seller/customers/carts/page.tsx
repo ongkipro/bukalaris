@@ -1,88 +1,201 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
+import { Pager } from "@/components/pager";
+import { pageOf, parsePage } from "@/lib/paging";
+import { ConsoleSection, KpiStrip } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
+import { buttonVariants } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { allowed, sellerScope } from "@/lib/context";
-import { rupiah, tanggal } from "@/lib/format";
-import { can, getAbandonedCarts, REDACTED } from "@bukalaris/db";
+import { angka, rupiah, tanggal } from "@/lib/format";
+import { can, getAbandonedCarts, REDACTED, type AbandonedCart } from "@bukalaris/db";
+import { MessageCircleIcon, PhoneIcon } from "lucide-react";
+import Link from "next/link";
 import { openWhatsApp } from "./actions";
 
 export const metadata = { title: "Keranjang tertinggal — Bukalaris" };
 
-const percent = (bps: number | null) => (bps === null ? "—" : `${(bps / 100).toLocaleString("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 1 })}%`);
+const LIST = "/seller/customers/carts";
+const percent = (bps: number | null) => (bps === null ? "–" : `${(bps / 100).toLocaleString("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 1 })}%`);
+const TABS = [
+  { value: "", label: "Semua", has: () => true },
+  { value: "belum", label: "Belum dihubungi", has: (c: AbandonedCart) => !c.waOpenedAt },
+  { value: "wa", label: "WA dibuka", has: (c: AbandonedCart) => !!c.waOpenedAt },
+] as const;
+const CONTACTS = [
+  { value: "hp", label: "Ada nomor HP" },
+  { value: "tanpa", label: "Tanpa nomor HP" },
+] as const;
 
 // T-45 (SC-26, UX-15): who left checkout after typing contact details, ranked by phone presence and time-decayed value. Both roles read it (it is the
 // contact the order screens already show); opening WhatsApp stamps the row, so it is a write and follows the subscription's read-only state.
 export default async function AbandonedCartsPage({ searchParams }: PageProps<"/seller/customers/carts">) {
-  const { error } = await searchParams;
+  const sp = await searchParams;
   const scope = await sellerScope();
   const view = await allowed(getAbandonedCarts(scope));
-  if (!view) return <p role="alert" className="rounded-lg border bg-background p-6">Akses ditolak.</p>;
+  if (!view) return <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-3 text-sm text-destructive">Akses ditolak.</p>;
   const canRecover = can(scope, "carts.recover") && scope.billing.writable;
   const { counts, rates } = view;
 
+  const tab = TABS.find((t) => t.value === sp.tab) ?? TABS[0];
+  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
+  const kontak = CONTACTS.some((k) => k.value === sp.kontak) ? String(sp.kontak) : "";
+  const needle = q.toLowerCase();
+  const found = view.queue.filter((c) => {
+    if (kontak === "hp" && !c.hasPhone) return false;
+    if (kontak === "tanpa" && c.hasPhone) return false;
+    if (!needle) return true;
+    return (
+      (c.buyerName?.toLowerCase().includes(needle) ?? false) ||
+      (c.buyerPhone?.toLowerCase().includes(needle) ?? false) ||
+      (c.buyerEmail?.toLowerCase().includes(needle) ?? false) ||
+      c.items.some((i) => i.title.toLowerCase().includes(needle) || i.variant.toLowerCase().includes(needle))
+    );
+  });
+  const list = pageOf(found.filter(tab.has), parsePage(sp.page));
+  const rows = list.rows;
+
+  const href = (over: Record<string, string | undefined> = {}) => {
+    const query = new URLSearchParams(Object.entries({ tab: tab.value || undefined, q: q || undefined, kontak: kontak || undefined, ...over }).flatMap(([k, v]) => (v ? [[k, v]] : [])));
+    return query.size ? `${LIST}?${query}` : LIST;
+  };
+
   return (
-    <section className="grid max-w-4xl gap-6">
-      <PageHeader title="Keranjang tertinggal" description="Pembeli yang sudah mengisi data di checkout tetapi belum memesan. Hubungi lewat WhatsApp dengan tautan untuk melanjutkan checkout." />
-      <Notice error={error} />
-      {!canRecover && <p role="note" className="rounded-lg border bg-muted/30 p-3 text-sm">{can(scope, "carts.recover") ? "Langganan belum aktif: daftar ini hanya bisa dibaca, tombol WhatsApp dinonaktifkan." : "Akun ini tidak dapat menghubungi pembeli."}</p>}
+    <section className="grid gap-6">
+      <PageHeader
+        title="Keranjang tertinggal"
+      />
+      <Notice error={sp.error} />
+      {!canRecover && (
+        <p role="note" className="text-sm text-muted-foreground">
+          {can(scope, "carts.recover") ? "Langganan belum aktif, jadi belum bisa menghubungi pembeli dari sini." : "Akun ini tidak bisa menghubungi pembeli."}
+        </p>
+      )}
 
-      <section aria-labelledby="ringkasan" className="grid gap-3">
-        <h2 id="ringkasan" className="text-base font-semibold">{view.sinceDays} hari terakhir</h2>
-        <dl className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-lg border p-4" data-testid="abandon-rate">
-            <dt className="text-sm text-muted-foreground">Tingkat ditinggalkan</dt>
-            <dd className="text-2xl font-semibold tabular-nums">{percent(rates.abandonBps)}</dd>
-            <dd className="text-xs text-muted-foreground">{counts.abandoned} ditinggalkan dari {counts.abandoned + counts.orders} (ditinggalkan + pesanan)</dd>
-          </div>
-          <div className="rounded-lg border p-4" data-testid="recovery-rate">
-            <dt className="text-sm text-muted-foreground">Tingkat pulih</dt>
-            <dd className="text-2xl font-semibold tabular-nums">{percent(rates.recoveryBps)}</dd>
-            <dd className="text-xs text-muted-foreground">{counts.rescued} pesanan dibuat dari {counts.rescued + counts.abandoned} checkout yang sempat ditinggalkan</dd>
-          </div>
-        </dl>
-        <p className="text-xs text-muted-foreground">Checkout yang masih berjalan tidak dihitung. Pesanan biasa tanpa jeda tidak menaikkan tingkat pulih.</p>
-      </section>
+      {counts.abandoned + counts.rescued > 0 && <ConsoleSection
+        id="ringkasan"
+        title={`${view.sinceDays} hari terakhir`}
+      >
+        <KpiStrip
+          label={`Ringkasan ${view.sinceDays} hari terakhir`}
+          items={[
+            {
+              testId: "abandon-rate",
+              label: "Keranjang ditinggal",
+              value: percent(rates.abandonBps),
+              note: `${angka(counts.abandoned)} dari ${angka(counts.abandoned + counts.orders)} keranjang dan pesanan`,
+            },
+            {
+              testId: "recovery-rate",
+              label: "Jadi pesanan",
+              value: percent(rates.recoveryBps),
+              note: `${angka(counts.rescued)} dari ${angka(counts.rescued + counts.abandoned)} keranjang jadi pesanan`,
+            },
+          ]}
+        />
+      </ConsoleSection>}
 
-      <section aria-labelledby="antrean" className="grid gap-3">
-        <h2 id="antrean" className="text-base font-semibold">Perlu dihubungi</h2>
-        {view.queue.length === 0 ? (
-          <EmptyState title="Belum ada keranjang tertinggal">Checkout yang tidak dilanjutkan selama 60 menit muncul di sini, lengkap dengan nomor HP yang diisi pembeli.</EmptyState>
-        ) : (
-          <ul className="divide-y rounded-lg border" data-testid="queue">
-            {view.queue.map((c) => {
-              const redacted = c.buyerName === REDACTED || c.buyerPhone === REDACTED;
-              return (
-                <li key={c.id} className="grid gap-2 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid="queue-row">
-                  <div className="grid min-w-0 gap-1">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <strong className="break-words">{redacted ? "Data dihapus" : (c.buyerName ?? "Tanpa nama")}</strong>
-                      <span className="font-medium tabular-nums">{rupiah(c.subtotalIdr)}</span>
-                      {c.waOpenedAt && <StatusBadge label={`WA dibuka ${tanggal(c.waOpenedAt)}`} tone="secondary" />}
-                    </div>
-                    <p className="break-all text-muted-foreground">
-                      {c.hasPhone ? c.buyerPhone : redacted ? "Nomor dihapus atas permintaan pembeli" : (c.buyerEmail ?? "Belum mengisi nomor HP")}
-                      {" · "}terakhir aktif <time dateTime={c.lastActivityAt.toISOString()}>{tanggal(c.lastActivityAt)}</time>
-                    </p>
-                    {c.items.length > 0 && <p className="text-muted-foreground">{c.items.map((i) => `${i.title} · ${i.variant} × ${i.quantity}`).join("; ")}</p>}
-                  </div>
-                  <form action={openWhatsApp} className="grid gap-1 sm:justify-items-end">
-        <CsrfField />
-                    <input type="hidden" name="id" value={c.id} />
-                    <SubmitButton size="sm" className="w-full sm:w-auto" pendingText="Membuka WA…" disabled={!c.hasPhone || !canRecover}>
-                      {c.waOpenedAt ? "Hubungi lagi" : "Hubungi lewat WhatsApp"}
-                    </SubmitButton>
-                    {!c.hasPhone && <span className="text-xs text-muted-foreground">Nomor HP belum valid</span>}
-                  </form>
-                </li>
-              );
-            })}
-          </ul>
+      <ConsoleSection id="antrean" title="Perlu dihubungi">
+        {view.queue.length > 0 && (
+          <div className="grid gap-4">
+            <FilterTabs
+              label="Filter status keranjang"
+              current={tab.value}
+              items={TABS.map((t) => ({ value: t.value, label: t.label, href: href({ tab: t.value || undefined }), count: found.filter(t.has).length }))}
+            />
+            <ListToolbar
+              key={tab.value}
+              action={LIST}
+              keep={{ tab: tab.value || undefined }}
+              search={{ value: q, label: "Cari pembeli, nomor HP, atau produk", placeholder: "Cari pembeli, nomor HP, atau produk" }}
+              filters={[{ name: "kontak", label: "Kontak", icon: <PhoneIcon />, value: kontak, options: CONTACTS }]}
+            />
+          </div>
         )}
+        {view.queue.length === 0 ? (
+          <EmptyState title="Belum ada keranjang tertinggal">
+            Checkout yang berhenti 60 menit muncul di sini.
+          </EmptyState>
+        ) : rows.length === 0 ? (
+          <EmptyState
+            filtered
+            title={q ? `Tidak ada keranjang yang cocok dengan “${q}”` : `Tidak ada keranjang di tab “${tab.label}”`}
+            action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua keranjang</Link>}
+          >
+            {q ? "Coba nama pembeli, nomor HP, atau produk." : "Coba tab atau filter kontak lain."}
+          </EmptyState>
+        ) : (
+          <Table cards stickyHeader data-testid="queue">
+            <caption className="sr-only">Daftar keranjang tertinggal</caption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Pembeli</TableHead>
+                <TableHead>Barang</TableHead>
+                <TableHead numeric>Subtotal</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead><span className="sr-only">Tindakan</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((c) => {
+                const redacted = c.buyerName === REDACTED || c.buyerPhone === REDACTED;
+                return (
+                  <TableRow key={c.id} data-testid="queue-row">
+                    <TableCell place="name" className="whitespace-normal *:whitespace-normal">
+                      <strong className="font-medium [overflow-wrap:anywhere]">{redacted ? "Data dihapus" : (c.buyerName ?? "Tanpa nama")}</strong>
+                      <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                        {c.hasPhone ? c.buyerPhone : redacted ? "Nomor dihapus atas permintaan pembeli" : (c.buyerEmail ?? "Belum mengisi nomor HP")}
+                      </span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground sm:hidden">{c.items.map((i) => `${i.title} × ${i.quantity}`).join("; ")}</span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">
+                        Terakhir aktif <time dateTime={c.lastActivityAt.toISOString()}>{tanggal(c.lastActivityAt)}</time>
+                      </span>
+                    </TableCell>
+                    <TableCell className="whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">
+                      {c.items.map((i) => `${i.title} · ${i.variant} × ${i.quantity}`).join("; ")}
+                    </TableCell>
+                    <TableCell numeric place="amount" className="font-medium">
+                      {rupiah(c.subtotalIdr)}
+                    </TableCell>
+                    <TableCell place="state" className="whitespace-normal">
+                      {c.waOpenedAt ? (
+                        <StatusBadge label={`WA dibuka ${tanggal(c.waOpenedAt)}`} tone="secondary" />
+                      ) : !c.hasPhone ? (
+                        <StatusBadge label="Nomor HP belum valid" tone="outline" />
+                      ) : (
+                        <StatusBadge label="Belum dihubungi" tone="warning" />
+                      )}
+                    </TableCell>
+                    <TableCell place="step" className="text-right">
+                      <form action={openWhatsApp} className="grid gap-1 sm:justify-items-end">
+                        <CsrfField />
+                        <input type="hidden" name="id" value={c.id} />
+                        <SubmitButton
+                          size="sm"
+                          variant={c.waOpenedAt ? "outline" : "default"}
+                          className="max-sm:h-11"
+                          pendingText="Membuka WA…"
+                          disabled={!c.hasPhone || !canRecover}
+                        >
+                          <MessageCircleIcon data-icon="inline-start" aria-hidden />
+                          {c.waOpenedAt ? "Hubungi lagi" : "Hubungi lewat WhatsApp"}
+                        </SubmitButton>
+                      </form>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        <Pager page={list.page} pages={list.pages} total={list.total} noun="keranjang" href={(n) => href({ page: n > 1 ? String(n) : undefined })} />
         {view.truncated && <p className="text-xs text-muted-foreground">Menampilkan {view.queue.length} keranjang dengan prioritas tertinggi.</p>}
-      </section>
+      </ConsoleSection>
     </section>
   );
 }

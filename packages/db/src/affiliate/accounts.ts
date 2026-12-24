@@ -30,7 +30,7 @@ export async function registerAffiliate(exec: Executor, input: { userId: string;
   const phone = normalizePhone(parsed.phone);
   if (!phone) throw new DomainError("bad_phone", "Isi nomor HP/WhatsApp Indonesia yang valid.");
   const [u] = await exec.select({ verified: user.emailVerified }).from(user).where(eq(user.id, parsed.userId));
-  if (!u?.verified) throw new DomainError("email_unverified", "Verifikasi alamat email Anda dulu sebelum mendaftar sebagai afiliasi.");
+  if (!u?.verified) throw new DomainError("email_unverified", "Verifikasi alamat emailmu dulu sebelum mendaftar sebagai afiliasi.");
   try {
     const [row] = await exec.insert(affiliate).values({ userId: parsed.userId, displayName: parsed.displayName, contactPhone: phone, status: "active" }).returning({ id: affiliate.id });
     return row!.id;
@@ -43,14 +43,18 @@ export async function registerAffiliate(exec: Executor, input: { userId: string;
 // ── The affiliate's own selectors. `affiliateId` comes from the verified affiliate session of the portal (T-54), never from a request field; every statement runs in that affiliate's
 // row-level-security context, so another affiliate's links and codes do not exist for it. Only an active account may create (database trigger).
 
-/** Create a link to a store's front page, or to one opted-in offer of that store. Returns the public token. */
-export async function createLink(exec: Executor, affiliateId: number, input: { storeId: number; offerId?: number | null; expiresAt?: Date | null }): Promise<{ id: number; token: string }> {
+/** The affiliate's own name for a link: one line, optional. */
+const linkLabel = z.string().transform((s) => s.replace(/\s+/g, " ").trim()).pipe(z.string().max(60, "Nama tautan maksimal 60 karakter.")).transform((s) => s || null);
+
+/** Create a link to a store's front page, or to one product of that store (`offerId`: the destination links had before T-182). Returns the public token. */
+export async function createLink(exec: Executor, affiliateId: number, input: { storeId: number; productId?: number | null; label?: string | null; offerId?: number | null; expiresAt?: Date | null }): Promise<{ id: number; token: string }> {
   const token = randomBytes(12).toString("base64url");
+  const label = linkLabel.parse(input.label ?? "");
   return withAffiliate(exec, affiliateId, async (tx) => {
     try {
       const [row] = await tx
         .insert(affiliateLink)
-        .values({ affiliateId, token, storeId: input.storeId, offerId: input.offerId ?? null, source: AFFILIATE_SOURCE, expiresAt: input.expiresAt ?? null })
+        .values({ affiliateId, token, storeId: input.storeId, offerId: input.offerId ?? null, productId: input.productId ?? null, label, source: AFFILIATE_SOURCE, expiresAt: input.expiresAt ?? null })
         .returning({ id: affiliateLink.id });
       return { id: row!.id, token };
     } catch (err) {
@@ -77,6 +81,15 @@ export async function createCode(exec: Executor, affiliateId: number, input: { c
   });
 }
 
+/** Change the name of one own link; the destination never moves. */
+export function renameLink(exec: Executor, affiliateId: number, linkId: number, label: string): Promise<void> {
+  const name = linkLabel.parse(label);
+  return withAffiliate(exec, affiliateId, async (tx) => {
+    const rows = await tx.update(affiliateLink).set({ label: name }).where(and(eq(affiliateLink.affiliateId, affiliateId), eq(affiliateLink.id, linkId))).returning({ id: affiliateLink.id });
+    if (rows.length === 0) throw new DomainError("not_found", "Tautan tidak ditemukan.");
+  });
+}
+
 export function revokeLink(exec: Executor, affiliateId: number, linkId: number): Promise<void> {
   return withAffiliate(exec, affiliateId, async (tx) => {
     const rows = await tx.update(affiliateLink).set({ status: "revoked", revokedAt: new Date() }).where(and(eq(affiliateLink.affiliateId, affiliateId), eq(affiliateLink.id, linkId), eq(affiliateLink.status, "active"))).returning({ id: affiliateLink.id });
@@ -92,7 +105,7 @@ export function revokeCode(exec: Executor, affiliateId: number, codeId: number):
 }
 
 export function listOwnLinks(exec: Executor, affiliateId: number) {
-  return withAffiliate(exec, affiliateId, (tx) => tx.select({ id: affiliateLink.id, token: affiliateLink.token, storeId: affiliateLink.storeId, offerId: affiliateLink.offerId, status: affiliateLink.status, expiresAt: affiliateLink.expiresAt }).from(affiliateLink).orderBy(asc(affiliateLink.id)));
+  return withAffiliate(exec, affiliateId, (tx) => tx.select({ id: affiliateLink.id, token: affiliateLink.token, storeId: affiliateLink.storeId, offerId: affiliateLink.offerId, productId: affiliateLink.productId, label: affiliateLink.label, status: affiliateLink.status, expiresAt: affiliateLink.expiresAt }).from(affiliateLink).orderBy(asc(affiliateLink.id)));
 }
 
 export function listOwnCodes(exec: Executor, affiliateId: number) {
@@ -228,11 +241,11 @@ export async function startAffiliateSignup(
     // otherwise make the platform send a stranger their own words; the name shows in the portal once the account is verified.
     text: [
       "Halo,",
-      "Buka tautan berikut untuk memverifikasi alamat email dan mengaktifkan akun afiliasi Anda di Bukalaris (berlaku 24 jam, sekali pakai):",
+      "Buka tautan berikut untuk memverifikasi alamat email dan mengaktifkan akun afiliasimu di Bukalaris (berlaku 24 jam, sekali pakai):",
       verifyUrl(token),
-      "Setelah aktif, Anda dapat masuk ke portal afiliasi dan mengajukan bergabung ke toko yang membuka program afiliasi.",
+      "Setelah aktif, kamu dapat masuk ke portal afiliasi dan mengajukan bergabung ke toko yang membuka program afiliasi.",
       "Komisi afiliasi merupakan kewajiban dan dibayarkan langsung oleh penjual toko; Bukalaris tidak memegang, menjamin, atau menalangi komisi.",
-      "Abaikan email ini jika Anda tidak mendaftar.",
+      "Abaikan email ini jika kamu tidak mendaftar.",
     ].join("\n"),
   });
   return { outcome: "queued" };

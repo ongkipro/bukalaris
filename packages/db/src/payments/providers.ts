@@ -3,6 +3,8 @@
 // (server-only); AutoLaris stays fake until its gate (T-6) passes.
 
 import type { AdviceInput, PaymentChannel, PaymentCreateInput, PaymentInstruction } from "./contract.ts";
+import { DomainError } from "../platform/scoped.ts";
+import { loopbackHarness } from "../platform/mail-transport.ts";
 import { fakeAutoLaris } from "./fake.ts";
 export { fakeAutoLaris } from "./fake.ts";
 export type { PaymentInstruction, PaymentCreateInput, PaymentChannel } from "./contract.ts";
@@ -90,3 +92,16 @@ export const fakeMengantar: ShippingAdapter = {
 
 export type Providers = { shipping: ShippingAdapter; payment: PaymentAdapter };
 export const fakeProviders: Providers = { shipping: fakeMengantar, payment: fakeAutoLaris };
+
+const refuse = async (): Promise<never> => {
+  throw new DomainError("provider_unavailable", "Layanan ini belum tersedia di server ini.");
+};
+/** Offers nothing and refuses every write: no channel, no area, no quote, so no caller can start a payment or a parcel on it. */
+export const unavailableProviders: Providers = {
+  shipping: { searchArea: async () => [], estimate: async () => [] },
+  payment: { mode: "live", listChannels: async () => [], submit: refuse, advice: refuse },
+};
+/** T-160: a simulation serves development, tests and the loopback harness only. A real deployment must never show a buyer or a seller a made-up bill, quote or tracking number. */
+export const simulationAllowed = (env: NodeJS.ProcessEnv = process.env): boolean => env.NODE_ENV !== "production" || loopbackHarness(env);
+/** The platform's own providers. No live platform transport exists in this build, so production gets the ones that refuse. */
+export const platformProviders = (): Providers => (simulationAllowed() ? fakeProviders : unavailableProviders);

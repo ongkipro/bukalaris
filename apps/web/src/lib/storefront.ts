@@ -71,17 +71,23 @@ export const checkoutCart = cache(async (requested: unknown): Promise<{ scope: S
 });
 
 /**
- * T-136 (D-69): the store's logo for the buyer frame (checkout, its confirmation, the order-status page), at a URL this host serves:
- * a store host serves its storefront at the root, the one-host path mode under `/s/<slug>`. The hosted checkout host (PR-16) serves no
- * storefront, so there the frame keeps the name. A store that is not active shows its name too (`storefrontScope` is active stores only).
+ * What a platform-owned buyer page shows of the store: its logo (undefined on the checkout host, which serves no store images) and its WhatsApp
+ * number. Nothing for a store that is not active.
  */
-export async function buyerLogo(slug: string): Promise<LogoImage | undefined> {
+export async function buyerStore(slug: string): Promise<{ logo?: LogoImage; whatsapp?: string }> {
+  const media = await buyerMedia(slug);
+  const scope = media?.scope ?? (await storefrontScope(db(), slug));
+  if (!scope) return {};
+  const { logo, whatsapp } = await getStorefrontStore(scope);
+  return { logo: media && logo ? logoImage(media.base, logo) : undefined, whatsapp: whatsapp ?? undefined };
+}
+
+/** Where a platform-owned buyer page of this store loads the store's own images from; undefined on the checkout host, which serves none. */
+export async function buyerMedia(slug: string): Promise<{ scope: StorefrontScope; base: string } | undefined> {
   const own = await hostStoreScope();
   if (own === undefined && resolveHostSurface((await headers()).get("host"), hostRootsFromEnv()).kind === "checkout") return undefined;
   const scope = own ?? (await storefrontScope(db(), slug));
-  if (!scope || scope.storeSlug !== slug) return undefined;
-  const { logo } = await getStorefrontStore(scope);
-  return logo ? logoImage(own ? "" : `/s/${encodeURIComponent(slug)}`, logo) : undefined;
+  return scope && scope.storeSlug === slug ? { scope, base: own ? "" : `/s/${encodeURIComponent(slug)}` } : undefined;
 }
 
 /**

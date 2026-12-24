@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { chooseDestination, enrolTotpViaApi, evidence, login, seedFixtureStore, testPhone, totp, test } from "./helpers";
+import { chooseDestination, enrolTotpViaApi, evidence, login, seedFixtureStore, testPhone, totp, test, openStep } from "./helpers";
 
 // T-105 (ADR-0013 sections 4 and 7, SC-22 and SC-09): a store on its OWN Mengantar account, end to end on the fake seller client (no origin is
 // configured, so no request leaves the process). The owner connects the key (T-104 screen), registers the pickup address, switches couriers
@@ -69,6 +69,7 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   await termsForm.getByRole("checkbox").check();
   await termsForm.getByRole("button", { name: "Setujui syarat penjual" }).click();
   await expect(main(page).getByRole("status")).toContainText("Persetujuan syarat penjual tercatat");
+  await openStep(page, "mengantar");
   const mengantar = page.getByRole("form", { name: "Simpan kunci Mengantar" });
   await mengantar.getByLabel("Lingkungan").selectOption("sandbox");
   await mengantar.getByLabel("Kunci API").fill(`T105-E2E-${info.project.name}-key-0123456789abcdef`);
@@ -99,30 +100,32 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   await couriers.getByLabel("Aktifkan JNE Express").check();
   await couriers.getByLabel("COD JNE Express").check();
   await couriers.getByLabel("Aktifkan SiCepat Ekspres").check();
-  await saveAndReload(page, couriers, "Simpan kurir", "/seller/shipping");
-  await expect(page.getByRole("form", { name: "Kurir dan COD" }).getByLabel("COD JNE Express")).toBeChecked();
-  const cod = page.getByRole("form", { name: "COD toko" });
-  await expect(cod.getByLabel("Terima COD (bayar di tempat). Dicek lagi saat pesanan dibuat.")).toBeChecked();
-  await cod.getByLabel(/^DKI Jakarta/).check();
-  await cod.getByLabel("Biaya COD ditanggung").selectOption("seller");
-  await saveAndReload(page, cod, "Simpan COD", "/seller/shipping");
-  await expect(page.getByRole("form", { name: "COD toko" }).getByLabel(/^DKI Jakarta/)).toBeChecked();
-  await expect(page.getByRole("form", { name: "COD toko" }).getByLabel("Biaya COD ditanggung")).toHaveValue("seller");
-  await expect(page.getByRole("form", { name: "Kurir dan COD" }).getByLabel("Aktifkan Anteraja")).not.toBeChecked();
+  await expect(couriers.getByLabel("COD Anteraja")).toBeDisabled(); // no COD on a courier that is off
+  await expect(couriers.getByLabel("Terima COD (bayar di tempat)")).toBeChecked();
+  await couriers.locator("summary").filter({ hasText: "Provinsi tanpa COD" }).click();
+  await couriers.getByLabel(/^DKI Jakarta/).check();
+  await couriers.getByLabel("Biaya COD ditanggung").selectOption("seller");
+  await saveAndReload(page, couriers, "Simpan", "/seller/shipping"); // one save writes all of it
+  await expect(couriers.getByText("2 kurir nyala, COD di 1")).toBeVisible();
+  await expect(couriers.getByLabel("COD JNE Express")).toBeChecked();
+  await expect(couriers.getByLabel(/^DKI Jakarta/)).toBeChecked();
+  await expect(couriers.getByLabel("Biaya COD ditanggung")).toHaveValue("seller");
+  await expect(couriers.getByLabel("Aktifkan Anteraja")).not.toBeChecked();
   await evidence(page, info, "t105-seller-shipping");
 
   // 4. The buyer (another browser context): only the enabled couriers, at the public rate; no COD to the blocked province.
   const buyerContext = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: page.viewportSize()!, isMobile: info.project.use.isMobile, hasTouch: info.project.use.hasTouch });
   const buyerPage = await buyerContext.newPage();
   await buyerPage.goto(`/s/${store.slug}/products/${product.slug}`);
-  await buyerPage.getByLabel("Jumlah").fill("1");
+  await expect(buyerPage.getByTestId("payment-note")).toHaveText("Bisa COD di area yang dilayani kurir."); // C10: JNE takes COD; no bank account is listed
+  await buyerPage.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await buyerPage.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await buyerPage.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(buyerPage);
   const courierNames = buyerPage.locator('input[name="courier"]');
   await expect(courierNames).toHaveCount(2);
   await expect(buyerPage.locator('input[name="courier"][value="anteraja"]')).toHaveCount(0);
-  await expect(buyerPage.getByText(/Transfer Rp\s?12\.000/)).toBeVisible(); // JNE at the public rate of the fake account, no margin
+  await expect(buyerPage.locator("label").filter({ hasText: "JNE Express" })).toContainText(/Rp\s?12\.000/); // JNE at the public rate of the fake account, no margin
   await expect(buyerPage.locator('input[name="paymentMethod"][value="cod"]')).toHaveCount(0);
   await expect(buyerPage.getByText("COD tidak tersedia untuk area ini.")).toBeVisible();
   await evidence(buyerPage, info, "t105-checkout-no-cod");
@@ -144,7 +147,7 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   // 5. The owner confirms and books with a drop-off on the store's own account; the worker issues the resi.
   const orderPath = `/seller/orders/${orderId}`;
   await page.goto(orderPath);
-  await saveAndReload(page, page.getByRole("region", { name: "Tindakan" }), "Konfirmasi pesanan", orderPath);
+  await saveAndReload(page, page.getByRole("main"), "Konfirmasi pesanan", orderPath);
   await expect(page.getByTestId("order-status")).toHaveText("Baru");
   await expect(page.getByTestId("cod-locked")).toHaveCount(0); // the platform COD gate does not apply to the store's own account
   const book = page.getByRole("form", { name: "Booking pengiriman" });
@@ -154,22 +157,20 @@ test("a store on its own courier account: pickup registered, couriers and COD fi
   await reloadUntil(page, orderPath, "order-status", "Dikirim");
   await expect(page.getByTestId("shipment-resi")).toHaveText(/^FAKE-JNE-/);
   await expect(page.getByTestId("shipment-status")).toHaveText("Resi terbit, menunggu pickup");
-  await expect(page.getByTestId("order-shipping-account")).toHaveText("Akun Mengantar: milik toko Anda");
+  await expect(page.getByTestId("order-shipping-account")).toHaveText("Akun Mengantar: milik toko");
   await evidence(page, info, "t105-order-booked");
 });
 
 test("Owner console: the production switch for sellers' Mengantar keys stays closed until a sandbox pass is recorded", async ({ page }, info) => {
   await login(page, "admin@bukalaris.local", "/admin");
-  await page.goto("/admin/shipping");
+  await page.goto("/admin/shipping?tab=akses");
   const section = page.getByTestId("mengantar-production");
   await expect(section.getByRole("heading", { name: "Panggilan produksi pada akun Mengantar milik penjual" })).toBeVisible();
-  // No spec records a sandbox pass, so the switch is closed and opening it is refused with a reason on record.
+  // No spec records a sandbox pass, so the switch is closed and opening it is not offered; the page says what comes first (the service refuses too: t105 of the database tests).
   await expect(section.getByTestId("production-state")).toHaveText("Tertutup");
   await expect(section.getByTestId("sandbox-pass")).toHaveText("Belum ada uji sandbox yang tercatat.");
-  const request = section.getByRole("form", { name: "Ajukan pembukaan panggilan produksi Mengantar" });
-  await request.getByLabel("Alasan").fill("Pilot dimulai");
-  await request.getByRole("button", { name: "Ajukan pembukaan" }).click();
-  await expect(main(page).getByRole("alert")).toContainText("Catat dulu uji sandbox");
+  await expect(section).toContainText("Catat uji sandbox dulu.");
+  await expect(section.getByRole("link", { name: "Ajukan pembukaan" })).toHaveCount(0);
   await expect(page.getByTestId("production-state")).toHaveText("Tertutup");
   await evidence(page, info, "t105-admin-production-switch");
 });

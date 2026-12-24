@@ -15,7 +15,7 @@ const OWNER = "owner-a@bukalaris.local";
 
 async function buy(page: Page, payment: "cod" | "manual_transfer", email?: string) {
   await page.goto("/s/toko-a/products/kaos-katun-basic");
-  await page.getByLabel("Jumlah").fill("1");
+  await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);
@@ -92,6 +92,52 @@ test("seller books a paid order through Mengantar → resi + shipped by the work
   await expect(page.getByTestId("tracking-status")).toHaveText("Terkirim ke pembeli");
   await expect(page.getByTestId("tracking-timeline")).toContainText("Paket diterima pembeli (simulasi)");
   await evidence(page, info, "103-fulfillment-buyer-tracking");
+});
+
+test("seller books two orders at once with a result per order, then prints their packing slips", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const paid = await buy(page, "manual_transfer");
+  const cod = await buy(page, "cod");
+  await page.context().clearCookies();
+  await login(page, OWNER);
+  await page.goto(`/seller/orders/${paid}`);
+  await page.getByRole("button", { name: "Tandai sudah dibayar" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Baru");
+  await page.goto(`/seller/orders/${cod}`);
+  await page.getByRole("button", { name: "Konfirmasi pesanan" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Baru");
+
+  await page.goto("/seller/orders");
+  await expect(page.getByTestId("bulk-bar")).toHaveCount(0); // the bar comes with the first ticked row
+  for (const id of [paid, cod]) await page.getByLabel(`Pilih pesanan #${id}`, { exact: true }).check();
+  await page.getByTestId("bulk-bar").getByRole("button", { name: "Booking" }).click();
+  await page.getByRole("button", { name: "Booking sekarang" }).click();
+  // The platform COD gate refuses the COD order; the paid one is booked all the same.
+  const results = page.getByTestId("bulk-results").getByRole("listitem");
+  await expect(results).toHaveCount(2);
+  await expect(results.filter({ hasText: `#${paid}` })).toContainText("Masuk antrean");
+  await expect(results.filter({ hasText: `#${cod}` })).toContainText("Tidak dibooking");
+  await evidence(page, info, "105-fulfillment-bulk");
+
+  await page.goto(`/seller/orders/${paid}`);
+  await reloadUntil(page, "order-status", "Dikirim");
+  await page.goto("/seller/orders");
+  for (const id of [paid, cod]) await page.getByLabel(`Pilih pesanan #${id}`, { exact: true }).check();
+  await page.getByRole("button", { name: "Cetak slip" }).click();
+  await expect(page.getByRole("heading", { name: "Slip pengemasan" })).toBeVisible();
+  const slip = (id: string) => page.getByRole("article", { name: `Slip pesanan #${id}`, exact: true });
+  await expect(slip(paid).getByTestId("slip-waybill")).toHaveText(`FAKE-JNE-${paid}`);
+  await expect(slip(paid).getByTestId("slip-cod")).toHaveText("Tidak ada (sudah dibayar)");
+  await expect(slip(cod).getByTestId("slip-waybill")).toHaveText("Resi belum ada");
+  await expect(slip(cod).getByTestId("slip-cod")).toHaveText("Rp 106.500");
+  await expect(slip(cod)).toContainText("bukan label resmi kurir");
+  await evidence(page, info, "106-fulfillment-slips");
+  // On paper only the slips remain.
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("button", { name: "Cetak", exact: true })).toBeHidden();
+  await expect(page.locator("[data-shell-bar]")).toBeHidden();
+  await expect(slip(paid)).toBeVisible();
+  await page.emulateMedia({ media: null });
 });
 
 test("COD orders cannot be booked through Mengantar while Q-17 is open", async ({ page }, info) => {

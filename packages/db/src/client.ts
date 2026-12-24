@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema.ts";
@@ -13,6 +14,27 @@ import {
 } from "./platform/db-identity.ts";
 
 export { assertExpectedDatabaseIdentity, DatabaseIdentityError, findDatabaseIdentityError, queryDatabaseIdentity, type DatabaseIdentity, type ExpectedPoolRole };
+
+/** C52: error text of a query without its values: Drizzle's list of parameters, and the value PostgreSQL quotes back at the end of "invalid input …" or in "value … is out of range". */
+export const scrubDbText = (s: string): string =>
+  s.replace(/\nparams:[\s\S]*$/i, "").replace(/(: )"[\s\S]*"$/gm, '$1"[redacted]"').replace(/\bvalue "[\s\S]*"/g, 'value "[redacted]"');
+
+/**
+ * C52: a failed query prints without its bound values. Drizzle puts them in the message and in `params`, and the console lines of Next
+ * and Better Auth print the whole error, so an outage wrote live reset tokens and buyer data into the container log. Both print through
+ * Node's inspect. PostgreSQL's own error keeps message and code only: its `detail` quotes the row. `message` itself stays as it is for the program.
+ */
+const frames = (e: Error): string => e.stack?.slice(Math.max(0, e.stack.search(/\n\s+at /))) ?? "";
+const printed = (proto: object, text: (e: Error) => string) => {
+  const value = function (this: Error) { return text(this); };
+  Object.defineProperty(proto, Symbol.for("nodejs.util.inspect.custom"), { configurable: true, value: function (this: Error) { return text(this) + frames(this) + (this.cause ? `\n  cause: ${String(this.cause)}` : ""); } });
+  Object.defineProperty(proto, "toString", { configurable: true, writable: true, value });
+};
+printed(DrizzleQueryError.prototype, (e) => `DrizzleQueryError: Failed query: ${(e as DrizzleQueryError).query}`);
+printed(postgres.PostgresError.prototype, (e) => `PostgresError: ${scrubDbText(e.message)} (${String((e as { code?: unknown }).code ?? "no code")})`);
+
+/** Node prints an uncaught error raw, past the above: a process of ours prints it through the console instead and ends. Next does the same for web. */
+export const exitOnUncaught = (): void => void process.on("uncaughtException", (err) => { console.error(err); process.exit(1); });
 
 export interface CreateDbOptions {
   /** When set, the pool proves its PostgreSQL role and flags once before running any query (SEC-25, T-76). */

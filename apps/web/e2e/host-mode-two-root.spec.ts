@@ -3,7 +3,8 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import postgres from "postgres";
-import { activateNoJs, chooseDestination, evidence, expectCheckout, login, testPhone, test } from "./helpers";
+import { PNG } from "pngjs";
+import { activateNoJs, chooseDestination, evidence, expectCheckout, login, seedFixtureStore, testPhone, test, withoutCounter } from "./helpers";
 
 // T-102 (ADR-0014 §1-3, DOM-5): two root domains on one production build. Platform surfaces live on PLATFORM_ROOT_DOMAIN,
 // native storefronts on STORE_ROOT_DOMAIN. Locally both are siblings under `localhost` (Chrome resolves *.localhost to
@@ -321,7 +322,7 @@ test("T-103 the checkout host serves the one-use hand-off of PR-16 and refuses a
     await c.goto(`/checkout/h/${code}`);
     await expect(c).toHaveURL(`${origin(`checkout.${PLATFORM}`)}/checkout?store=toko-a`);
     await expectCheckout(c, "Toko Ayu");
-    await expect(c.getByTestId("subtotal")).toBeVisible();
+    await expect(c.getByTestId("checkout-estimate").getByTestId("subtotal")).toHaveText("Rp 89.000");
     await expect(c.getByTestId("buyer-store"), "the way back of a hand-off is the channel's registered return").toHaveAttribute("href", "https://headless.example/thanks");
     await sql`update storefront_channel set status = 'revoked', revoked_at = now() where id = ${ch!.id}`;
   } finally {
@@ -372,19 +373,27 @@ test("T-103 C-D1 the store host serves the referral click route for its own stor
 // ── T-103 independent review (2026-11-16): findings 1 to 3 ──────────────────────────────────────────────────────────────
 type Fields = [string, string][];
 /** Runs service code of packages/db against the e2e database as the platform role (the pattern of t37.spec), for states only the ledger may write. */
-function runDb(body: string): void {
+function runDb<T = void>(body: string, extraEnv: Record<string, string> = {}): T {
   const script = `
     import { createDb } from "./src/client.ts";
     import { withStore } from "./src/platform/tenant.ts";
-    import { recordPaymentInquiry } from "./src/payments/attempts.ts";
+    import { paymentCreateInput, recordPaymentInquiry, storeInstruction } from "./src/payments/attempts.ts";
+    import { fakeProviders } from "./src/payments/providers.ts";
+    import { storefrontScope } from "./src/platform/scoped.ts";
+    import { setCartLine } from "./src/storefront/storefront.ts";
+    import { placeOrder } from "./src/seller/commerce/checkout.ts";
     import { applyProviderTransition } from "./src/seller/commerce/orders.ts";
     const db = createDb(process.env.E2E_PLATFORM_DATABASE_URL);
+    const app = createDb(process.env.E2E_APP_DATABASE_URL);
     const admin = createDb(process.env.E2E_DATABASE_URL);
-    await (async () => { ${body} })();
+    const out = await (async () => { ${body} })();
     await db.$client.end();
+    await app.$client.end();
     await admin.$client.end();
+    console.log("@@" + JSON.stringify(out ?? null));
   `;
-  execFileSync("node", ["--input-type=module", "-e", script], { cwd: resolve(process.cwd(), "../../packages/db"), env: process.env, stdio: ["ignore", "inherit", "inherit"] });
+  const stdout = execFileSync("node", ["--input-type=module", "-e", script], { cwd: resolve(process.cwd(), "../../packages/db"), env: { ...process.env, ...extraEnv }, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  return JSON.parse(stdout.slice(stdout.lastIndexOf("@@") + 2)) as T;
 }
 const formFields = (page: Page, button: string) =>
   page.locator("form", { has: page.getByRole("button", { name: button, exact: true }) }).evaluate((el) => Array.from(new FormData(el as HTMLFormElement).entries()).map(([k, v]) => [k, String(v)] as [string, string]));
@@ -414,26 +423,31 @@ test("T-103 review 1 and 2b: a suspended store keeps its order-status page and r
   const buyer = await browser.newContext({ baseURL: origin(STORE_A) });
   const [sa] = await sql`select id from store where slug = 'toko-a'`;
   try {
-    // A transfer order on the store host; the worker creates its payment attempt; a pending refund as the ledger writes it for a cancelled order.
+    // A historical paid transfer order on toko-a (seeded via service with PAYMENT_GATEWAY=autolaris) cancelled by provider so the ledger opens a pending refund;
+    // the two-root server runs without a gateway, proving historical gateway orders and refunds stay readable on the store's own host.
     const page = await buyer.newPage();
-    await addKaosToCart(page);
-    await page.goto("/checkout?store=toko-a");
-    await chooseDestination(page);
-    await page.getByLabel("Nama", { exact: true }).fill("Budi Refund");
-    await page.getByLabel("Nomor HP").fill(testPhone());
-    await page.getByLabel("Alamat lengkap").fill("Jl. Merdeka No. 37, Menteng, Jakarta");
-    await page.locator('input[name="paymentMethod"][value="manual_transfer"]').check();
-    await page.locator('input[name="paymentChannel"]').first().check();
-    await page.getByRole("button", { name: "Buat pesanan" }).click();
-    await expect(page.getByRole("heading", { name: "Pesanan diterima" })).toBeVisible({ timeout: 30_000 });
-    const orderId = Number((await page.getByTestId("order-id").textContent())!.replace("#", ""));
-    await expect.poll(async () => (await sql`select request_state from payment_attempt where order_id = ${orderId}`)[0]?.request_state, { timeout: 30_000 }).toBe("accepted");
-    // Paid through the fake provider's status check, then cancelled by the provider: the ledger opens the refund (as in t37.spec).
-    runDb(`
-      const [a] = await admin.$client.unsafe("select id, store_id, total_idr from payment_attempt where order_id = ${orderId}");
+    const orderId = runDb<number>(`
+      const sf = await storefrontScope(app, "toko-a");
+      const [v] = await admin.$client.unsafe("select v.id from variant v join product p on p.id = v.product_id where p.store_id = ${sa!.id} and p.slug = 'kaos-katun-basic' limit 1");
+      const cartId = await setCartLine(sf, undefined, { variantId: Number(v.id), quantity: 1 }, "add");
+      const { orderId } = await placeOrder(app, cartId, {
+        idempotencyKey: crypto.randomUUID(), buyerName: "Budi Refund", buyerPhone: ${JSON.stringify(testPhone())},
+        shippingAddress: "Jl. Merdeka No. 37, Menteng, Jakarta", destinationAreaId: "b1b1b1b1b1b1b1b1b1b1b1b1",
+        destinationAreaLabel: "Menteng, Menteng, Jakarta Pusat, DKI Jakarta 10310", courier: "JNE",
+        paymentMethod: "manual_transfer", paymentChannel: "VABCA",
+      });
+      const [a] = await admin.$client.unsafe("select * from payment_attempt where order_id = $1", [orderId]);
+      const attempt = {
+        id: a.id, storeId: Number(a.store_id), orderId: Number(a.order_id), ownerKind: a.owner_kind, ownerId: a.owner_id,
+        reffId: a.reff_id, channelCode: a.channel_code, customer: a.customer, amountIdr: Number(a.amount_idr),
+        adminFeeIdr: Number(a.admin_fee_idr), totalIdr: Number(a.total_idr), expiresAt: new Date(a.expires_at),
+      };
+      const instruction = await fakeProviders.payment.submit(paymentCreateInput(attempt));
+      await storeInstruction({ exec: db, storeId: Number(a.store_id) }, attempt, instruction);
       await recordPaymentInquiry({ exec: db, storeId: Number(a.store_id) }, a.id, { rc: "00", ket: "Sukses", data: { status: "PAID", amount: Number(a.total_idr) } }, { source: "reconcile", mode: "fake" });
-      await withStore(db, Number(a.store_id), (tx) => applyProviderTransition(tx, Number(a.store_id), ${orderId}, "cancelled", { source: "provider", note: "t103-e2e" }));
-    `);
+      await withStore(db, Number(a.store_id), (tx) => applyProviderTransition(tx, Number(a.store_id), orderId, "cancelled", { source: "provider", note: "t103-e2e" }));
+      return orderId;
+    `, { PAYMENT_GATEWAY: "autolaris" });
     expect((await sql`select status from refund where order_id = ${orderId}`)[0]?.status, "the ledger opened a pending refund").toBe("pending");
     const destination = async () => (await sql`select destination_account from refund where order_id = ${orderId}`)[0]!.destination_account as string | null;
     const token = orderToken(orderId);
@@ -479,6 +493,11 @@ test("T-103 review 2a: a valid recovery link of another store is refused on a st
     const own = await getAs(STORE_B, path);
     expect(own.location, "own store host redeems the link").toBe("/checkout?store=toko-b");
     expect(own.setCookie, "own store host binds the cart").toMatch(/bl_cart_\d+=/);
+    // T-90: while the counter store fails the link is not looked at, and the page may not call a live link dead.
+    const busy = await withoutCounter(sql, () => getAs(STORE_B, path));
+    expect([busy.status, busy.location]).toEqual([303, "/checkout/h/invalid?nanti"]);
+    expect(busy.setCookie, "no cart cookie").not.toMatch(/bl_cart_/);
+    expect((await getAs(STORE_B, path)).location, "the same link works again afterwards").toBe("/checkout?store=toko-b");
     for (const name of [STORE_A, `checkout.${PLATFORM}`]) {
       const res = await getAs(name, path);
       expect(res.status, name).toBe(303);
@@ -527,5 +546,78 @@ test("T-103 review 3: another store's cart id in this store's cart cookie is nev
     if (!hadPickup) await sql`delete from store_pickup_area where store_id = ${sb!.id}`;
     await ctx.close();
     await sql.end();
+  }
+});
+
+test("C09, C38: every public page of a store names its own public address and picture, whatever host asked; checkout does not; sitemap and robots.txt", async ({ browser }) => {
+  const shop = seedFixtureStore("share");
+  const photo = new PNG({ width: 64, height: 64 });
+  photo.data.fill(255);
+  execFileSync("node", ["--input-type=module", "-e", `
+    import { createDb } from "./src/client.ts";
+    import { sellerContext } from "./src/platform/scoped.ts";
+    import { createProduct } from "./src/seller/commerce/catalog.ts";
+    import { addProductMedia, createCollection, createPage } from "./src/storefront/content.ts";
+    import { createLandingPage, getLandingPage, publishLandingPage } from "./src/storefront/landing.ts";
+    const admin = createDb(process.env.E2E_DATABASE_URL);
+    const app = createDb(process.env.E2E_APP_DATABASE_URL);
+    const [u] = await admin.$client.unsafe('select id from "user" where email = $1', [${JSON.stringify(shop.email)}]);
+    const { scope } = await sellerContext(app, u.id);
+    const product = (title, slug, status) => createProduct(scope, { title, slug, status, variant: { title: "U", price: 50000, stock: 5, weightGrams: 100 } });
+    const tee = await product("Kaos Bagi", "kaos-bagi", "active");
+    await product("Kaos Konsep", "kaos-konsep", "draft");
+    await addProductMedia(scope, tee, Buffer.from(${JSON.stringify(PNG.sync.write(photo).toString("base64"))}, "base64"), "Foto kaos", async () => {}); // only the address is read here
+    await createCollection(scope, { title: "Pilihan", slug: "pilihan", description: "Pilihan minggu ini.", status: "published", productIds: [tee] });
+    await createPage(scope, { title: "Tentang", slug: "tentang", body: "Dijahit di [Bandung](/).", status: "published" });
+    const lp = await createLandingPage(scope, { title: "Promo Bagi", slug: "promo-bagi" });
+    await publishLandingPage(scope, lp, (await getLandingPage(scope, lp)).draftRevisionId);
+    await admin.$client.end();
+    await app.$client.end();
+  `], { cwd: resolve(process.cwd(), "../../packages/db"), env: process.env, stdio: ["ignore", "ignore", "inherit"] });
+
+  const base = origin(`${shop.slug}.${STORE}`);
+  const ctx = await browser.newContext({ baseURL: base });
+  const sql = sqlClient();
+  try {
+    const page = await ctx.newPage();
+    const content = (property: string) => page.locator(`meta[property="${property}"]`).evaluateAll((els) => els.map((e) => e.getAttribute("content")));
+    for (const [path, title, picture] of [
+      ["", shop.name, true],
+      ["/products/kaos-bagi", `Kaos Bagi — ${shop.name}`, true],
+      ["/collections/pilihan", `Pilihan — ${shop.name}`, true],
+      ["/pages/tentang", `Tentang — ${shop.name}`, false], // no picture of its own, and this store has no logo
+      ["/lp/promo-bagi", `Promo Bagi — ${shop.name}`, false],
+    ] as const) {
+      await page.goto(path || "/");
+      expect(await content("og:title"), path).toEqual([title]);
+      expect((await content("og:description"))[0], path).toBeTruthy();
+      // Next writes the bare origin with or without its slash.
+      expect((await content("og:url")).map((u) => u!.replace(/\/$/, "")), path).toEqual([base + path]);
+      expect((await page.locator('link[rel="canonical"]').getAttribute("href"))!.replace(/\/$/, ""), path).toBe(base + path);
+      const images = await content("og:image");
+      expect(images.length, path).toBe(picture ? 1 : 0);
+      if (picture) expect(images[0], path).toMatch(new RegExp(`^${base.replaceAll(".", "\\.")}/media/[0-9]+$`));
+    }
+    await page.goto("/pages/tentang");
+    expect(await content("og:description")).toEqual(["Dijahit di Bandung."]);
+    await page.goto("/products/kaos-bagi");
+    const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent())!) as { url: string; image: string[] };
+    expect(ld.url).toBe(`${base}/products/kaos-bagi`);
+    expect(ld.image).toEqual(await content("og:image"));
+    await page.goto("/checkout");
+    expect(await content("og:url")).toEqual([]);
+
+    const sitemap = await ctx.request.get("/sitemap.xml");
+    expect(sitemap.headers()["content-type"]).toContain("application/xml");
+    expect([...(await sitemap.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])).toEqual([base, `${base}/collections/pilihan`, `${base}/pages/tentang`, `${base}/products/kaos-bagi`]);
+    const robots = await (await ctx.request.get("/robots.txt")).text();
+    for (const path of ["/cart", "/checkout", "/o/", "/api/"]) expect(robots).toContain(`Disallow: ${path}\n`);
+    expect(robots).toContain(`Sitemap: ${base}/sitemap.xml`);
+    await sql`update store set status = 'suspended' where slug = ${shop.slug}`;
+    for (const path of ["/sitemap.xml", "/robots.txt"]) expect((await at(`${shop.slug}.${STORE}`, path)).status, path).toBe(404);
+  } finally {
+    await sql`update store set status = 'active' where slug = ${shop.slug}`;
+    await sql.end();
+    await ctx.close();
   }
 });

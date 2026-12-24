@@ -62,6 +62,7 @@ describe("DATA-14 core: cases and notes (SA-20)", () => {
     await expect(code(moveCase(op, id, { from: "open", to: "resolved", resolutionCode: "done", reason: "loncat langsung" }))).resolves.toBe("illegal_transition");
     const results = await Promise.all([op, other].map((o) => code(moveCase(o, id, { from: "open", to: "in_progress", reason: "mulai ditangani" }))));
     expect(results.sort()).toEqual(["conflict", "ok"]);
+    expect((await getCase(op, id))!.notes.filter((n) => n.kind === "system").map((n) => n.body)).toEqual(["status open -> in_progress: mulai ditangani"]);
     await expect(code(moveCase(op, id, { from: "in_progress", to: "resolved", reason: "selesai tanpa kode" }))).resolves.toBe("resolution_required");
     await moveCase(op, id, { from: "in_progress", to: "resolved", resolutionCode: "answered", reason: "sudah dijawab" });
     await moveCase(op, id, { from: "resolved", to: "closed", reason: "ditutup" });

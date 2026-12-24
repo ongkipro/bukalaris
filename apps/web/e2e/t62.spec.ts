@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, inMenu, login, test } from "./helpers";
+import { answerDialog, evidence, inMenu, login, openReport, signOut, test } from "./helpers";
 
 // T-62 (Owner console shell, navigation, approvals, access evidence, "Lapor masalah"). Database facts are read with the
 // superuser URL of the disposable e2e database, never through the application under test.
@@ -49,30 +49,30 @@ const menu = (page: Page) => page.getByRole("navigation", { name: "Owner console
 
 test("shell: brand, context chip, title template, grouped navigation with aria-current, honest dashboard, no leftover Bos or Super Admin copy", async ({ page }, info) => {
   await login(page, "admin@bukalaris.local", "/admin");
-  await expect(page.getByRole("link", { name: "Bukalaris · Owner" })).toBeVisible();
-  await expect(page.locator("header").getByText("Owner console", { exact: true })).toBeVisible();
+  if ((page.viewportSize()?.width ?? 1440) >= 1024) await expect(page.getByRole("link", { name: "Bukalaris Owner" })).toBeVisible();
+  await expect(page.locator("header").getByText("Owner", { exact: true })).toBeVisible();
+  await expect(page.locator("header").getByText("Owner console")).toHaveCount(0); // the brand says it once
   await expect(page).toHaveTitle("Ringkasan — Bukalaris Owner");
   await expect(page.getByRole("heading", { name: "Ringkasan", level: 1 })).toBeVisible();
-  await inMenu(page, () => expect(menu(page).getByRole("list").first().getByRole("link")).toHaveText(["Ringkasan", "Toko", "Afiliasi", "Akun pengguna", "Keuangan", "Platform", "Operasional", "Staf dan akses"])); // T-63 adds account/staff; T-110 adds Afiliasi
+  await inMenu(page, () => expect(menu(page).locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Persetujuan", "Kasus", "Toko", "Afiliasi", "Akun pengguna", "Keuangan", "Platform", "Operasional", "Staf dan akses"])); // T-63 adds account/staff; T-110 adds Afiliasi
   await inMenu(page, () => expect(menu(page).getByRole("link", { name: "Ringkasan" })).toHaveAttribute("aria-current", "page"));
 
   // Store slices sum to the total; cards without a source say so instead of showing 0.
-  const text = (await page.getByTestId("stores-status").textContent()) ?? "";
-  const slices = /(\d+) aktif \+ (\d+) ditangguhkan = (\d+) toko/.exec(text);
-  expect(slices, text).not.toBeNull();
-  expect(Number(slices![1]) + Number(slices![2])).toBe(Number(slices![3])); // active + suspended = total
-  const billing = (await page.getByTestId("stores-billing").textContent()) ?? ""; // T-157: the billing state slices the same stores (PR-18)
-  const states = /Langganan: (\d+) masa coba \+ (\d+) aktif \+ (\d+) lewat jatuh tempo \+ (\d+) ditangguhkan tagihan(?: \+ (\d+) tanpa langganan)? = (\d+) toko/.exec(billing);
-  expect(states, billing).not.toBeNull();
-  expect([1, 2, 3, 4, 5].reduce((n, i) => n + Number(states![i] ?? 0), 0)).toBe(Number(states![6]));
-  expect(Number(states![6])).toBe(Number(slices![3]));
-  await expect(page.getByTestId("card-approvals")).toBeVisible();
-  await expect(page.getByTestId("card-jobs")).toBeVisible();
-  // T-157: cases, risk flags and subscription revenue read their sources; only the two legacy platform-held money cards stay listed as not built.
-  await expect(page.getByTestId("card-cases")).toBeVisible();
-  await expect(page.getByTestId("card-risk")).toBeVisible();
-  await expect(page.getByTestId("card-revenue")).toContainText("Comp tidak dihitung sebagai pendapatan.");
-  await expect(page.getByTestId("card-revenue")).toContainText("PPN terpisah"); // the seed operator holds tax.manage
+  const status = /Aktif(\d+)Ditangguhkan(\d+)Jumlah(\d+)$/.exec((await page.getByTestId("stores-status").textContent()) ?? "");
+  expect(status).not.toBeNull();
+  expect(Number(status![1]) + Number(status![2])).toBe(Number(status![3])); // active + suspended = total
+  // T-157: the billing state slices the same stores (PR-18).
+  const slices = await page.getByTestId("stores-billing").getByRole("listitem").locator("[data-value]").allTextContents();
+  expect(slices.length).toBeGreaterThanOrEqual(1); // a state without a store is left out
+  expect(slices.reduce((n, t) => n + Number(t.replace(/\D/g, "")), 0)).toBe(Number(status![3]));
+  // C-03: only a queue that holds something has a tile; with nothing at all one line says so.
+  const tiles = page.getByRole("region", { name: "Perlu tindakan" }).locator("dt + dd");
+  if (await tiles.count()) for (const n of await tiles.allTextContents()) expect(Number(n.replace(/\D/g, ""))).toBeGreaterThan(0);
+  else await expect(page.getByTestId("queues-done")).toHaveText("Beres. Tidak ada yang menunggu.");
+  // One subscription panel, PPN apart from the DPP; only the two legacy platform-held money pages stay listed as links.
+  await expect(page.getByTestId("card-subscriptions")).toHaveCount(1);
+  await expect(page.getByTestId("card-subscriptions")).toContainText("Dibayar bulan ini (DPP)");
+  await expect(page.getByTestId("card-subscriptions")).toContainText("PPN dibayar bulan ini"); // the seed operator holds tax.manage
   await expect(page.locator('[data-testid^="card-planned-"]')).toHaveCount(2);
   await expect(page.locator("body")).not.toContainText(/\bBos\b|Super Admin/);
   await evidence(page, info, "t62-01-dashboard");
@@ -99,7 +99,11 @@ test("a staff member with one capability sees exactly that group and item; unlis
   await inMenu(page, () => expect(menu(page).getByRole("link")).toHaveText(["Operasional"]));
   await inMenu(page, () => menu(page).getByRole("link", { name: "Operasional" }).click());
   await expect(page).toHaveURL(/\/admin\/audit$/);
-  await inMenu(page, () => expect(menu(page).getByRole("list", { name: "Menu Operasional" }).getByRole("link")).toHaveText(["Audit"]));
+  // One permitted page: the section is that page's plain link, with nothing to fold out.
+  await inMenu(page, async () => {
+    await expect(menu(page).getByRole("link", { name: "Operasional" })).toHaveAttribute("aria-current", "page");
+    await expect(menu(page).getByRole("button", { name: /menu Operasional/ })).toHaveCount(0);
+  });
   for (const path of ["/admin/ops", "/admin/issues", "/admin/approvals", "/admin/settings", "/admin/stores", "/admin/staff"]) { // /admin/staff is a live page since T-63: denied, not not-found
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Akses ditolak." }), path).toBeVisible();
@@ -138,8 +142,10 @@ test("audit and issue viewers are no-store, redact by allowlist (canary) and aud
   expect(html).not.toContain(canary);
   await expect(page.getByText("job=424242").first()).toBeVisible();
   await evidence(page, info, "t62-03-audit");
+  await expect(page.locator('[data-testid="audit-row"][data-action="audit.read"]')).toHaveCount(0); // the first tab holds changes only
+  await page.goto("/admin/audit?tab=baca");
+  await expect(page.locator('[data-testid="audit-row"][data-action="audit.read"]').first()).toBeVisible(); // the previous read is itself in the log
   await page.goto("/admin/audit");
-  await expect(page.getByRole("row", { name: /audit\.read/ }).first()).toBeVisible(); // the previous read is itself in the log
 
   // T-158: an entry opens on its own page through the same allowlist, and opening it is itself audited with the entry as subject.
   const entryId = q<{ id: string }[]>(`select id from audit_log where action = 'jobs.requeue' and reason like '%${canary}%'`)[0]!.id;
@@ -150,7 +156,7 @@ test("audit and issue viewers are no-store, redact by allowlist (canary) and aud
   expect(await page.content()).not.toContain(canary);
   await evidence(page, info, "t62-03b-audit-entry");
   await page.getByRole("link", { name: "Siapa yang membuka entri ini (7 hari terakhir)" }).click();
-  await expect(page.getByRole("row", { name: /audit\.read/ })).toHaveCount(1); // this viewer's one read of the entry
+  await expect(page.locator('[data-testid="audit-row"][data-action="audit.read"]')).toHaveCount(1); // this viewer's one read of the entry
   expect(Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'audit.read' and subject_kind = 'audit_log' and subject_id = '${entryId}'`)[0]!.n)).toBe(1);
   expect(((await page.goto("/admin/issues"))!).headers()["cache-control"]).toContain("no-store");
   await expect(page.getByRole("heading", { name: "Laporan masalah", level: 1 })).toBeVisible();
@@ -163,22 +169,20 @@ test("Lapor masalah from two pages: keyboard only at both viewports, focus retur
   const seen: string[] = [];
   page.on("response", (r) => {
     const id = r.headers()["x-request-id"];
-    if (id && r.request().resourceType() === "fetch") seen.push(id);
+    // Not the router's background prefetches: the report leaves them out too (T-68), and one often answers after the page's own request.
+    if (id && r.request().resourceType() === "fetch" && !r.request().headers()["next-router-prefetch"]) seen.push(id);
   });
   await login(page, email, "/admin");
-  const trigger = page.getByRole("button", { name: "Lapor masalah" });
-  await expect(trigger).toBeVisible();
+  await expect(page.getByRole("button", { name: "Akun saya" })).toBeVisible();
 
   async function report(from: string, description: string) {
-    await trigger.focus();
-    await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Lapor masalah" });
+    const { account, dialog } = await openReport(page);
     await expect(dialog).toBeVisible();
-    // Escape closes and returns focus to the trigger.
+    // Escape closes and returns focus to the account menu it was opened from.
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    await expect(trigger).toBeFocused();
-    await page.keyboard.press("Enter");
+    await expect(account).toBeFocused();
+    await openReport(page);
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("radio").first()).toBeFocused(); // focus moved inside, first control
     await evidence(page, info, `t62-04-report-dialog-${from}`);
@@ -193,7 +197,7 @@ test("Lapor masalah from two pages: keyboard only at both viewports, focus retur
     await page.keyboard.press("Enter");
     await expect(page.getByText(/Laporan #\d+ terkirim/)).toBeVisible();
     await expect(dialog).toBeHidden();
-    await expect(trigger).toBeFocused();
+    await expect(account).toBeFocused();
   }
 
   // Page 1: the store list, reached by a client-side navigation so the buffer holds real response correlation ids.
@@ -239,16 +243,20 @@ test("approvals: the approver reads the exact payload; the requester cannot appr
   await login(page, requester, "/admin");
   await page.goto("/admin/approvals");
   const own = page.getByTestId(`approval-${id}`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(own).toHaveCount(0); // "Menunggu saya" holds only what the reader may decide
+  await page.goto("/admin/approvals?tab=mine");
   await expect(own).toContainText("payout.approve_transfer");
-  await expect(own.getByTestId("own-note")).toBeVisible();
+  await expect(own).toContainText("Menunggu orang kedua");
   await expect(own.getByRole("button", { name: "Setujui" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Keluar" }).click();
-  await page.waitForURL((u) => u.pathname === "/login");
+  await signOut(page);
 
   // The approver reads the exact canonical text and hash, and the bank snapshot view is logged.
   await login(page, approver, "/admin");
   await page.goto("/admin/approvals");
   const item = page.getByTestId(`approval-${id}`);
+  await expect(item.getByTestId("approval-facts")).toContainText("Budi Santoso");
+  await expect(item.getByTestId("approval-facts")).toContainText("1234567890");
   await expect(item.getByTestId("payload")).toHaveText('{"amountIdr":250000,"bank":"BCA","destination":"1234567890","holder":"Budi Santoso"}');
   await expect(item).toContainText("SHA-256");
   await expect(item.getByRole("button", { name: "Setujui" })).toBeVisible();
@@ -272,22 +280,24 @@ test("system health: a dead replay-safe job is requeued with a reason by an ops.
   const key = `e2e-${unique(info)}`;
   const jobId = Number(
     q<{ id: string }[]>(
-      `insert into job (kind, store_id, key, status, attempts, last_error) values ('order.notify', 1, '${key}', 'dead', 10, 'gagal uji Bearer abcdefghijklmnop1234567890') returning id`,
+      `insert into job (kind, store_id, key, status, attempts, last_error) values ('order.notify', 1, '${key}', 'dead', 10, 'gagal uji ${key} Bearer abcdefghijklmnop1234567890') returning id`,
     )[0]!.id,
   );
   await login(page, "admin@bukalaris.local", "/admin");
   await page.goto("/admin/ops");
   await expect(page.getByRole("heading", { name: "Kesehatan sistem", level: 1 })).toBeVisible();
-  // T-154: webhook receipts and refusals of the last 24 hours, and the sources the console does not receive.
-  await expect(page.getByTestId("webhook-autolaris.callback")).toContainText("Callback pembayaran AutoLaris");
+  // T-154 / T-161: webhook receipts and refusals of the last 24 hours; AutoLaris is omitted when no gateway is configured.
+  await expect(page.getByTestId("webhook-autolaris.callback")).toHaveCount(0);
   await expect(page.getByTestId("webhook-mengantar.webhook")).toContainText("Webhook status paket Mengantar");
-  await expect(page.getByRole("heading", { name: "Belum dilaporkan ke konsol", level: 2 })).toBeVisible();
-  const row = page.getByTestId(`job-${jobId}`);
-  await expect(row).toContainText("order.notify");
+  await expect(page.getByTestId("scheduler-state")).toBeInViewport();
+  await expect(page.getByTestId("backup-note")).toBeVisible();
+  const row = page.getByTestId("jobs-order.notify").filter({ hasText: key });
+  await row.locator("summary").click();
+  await expect(row.getByTestId(`job-${jobId}`)).toBeVisible();
   expect(await page.content()).not.toContain("abcdefghijklmnop1234567890");
   await evidence(page, info, "t62-06-ops");
-  await row.getByLabel("Alasan antre ulang").fill("uji requeue e2e");
-  await row.getByRole("button", { name: "Antre ulang" }).click();
+  await row.getByRole("button", { name: "Jalankan ulang 1" }).click();
+  await answerDialog(page, "Alasan jalankan ulang", "uji requeue e2e");
   await expect(page.getByRole("status")).toContainText("tercatat di audit");
   expect(q<{ status: string }[]>(`select status from job where id = ${jobId}`)[0]!.status).not.toBe("dead"); // back in the queue (the e2e worker may already be retrying it)
   expect(Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'jobs.requeue' and reason like 'job:${jobId} %'`)[0]!.n)).toBe(1);
@@ -298,11 +308,12 @@ test("settings and provider health render read-only without any secret", async (
   await login(page, "admin@bukalaris.local", "/admin");
   await page.goto("/admin/settings");
   await expect(page.getByRole("heading", { name: "Pengaturan platform", level: 1 })).toBeVisible();
+  await page.getByText("Referensi teknis").click();
   await expect(page.getByText("berkah").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Simpan/ })).toHaveCount(0);
   await evidence(page, info, "t62-07-settings");
   await page.goto("/admin/settings/providers");
-  await expect(page.getByTestId("provider-mengantar")).toContainText("Tidak diketahui");
+  await expect(page.getByTestId("provider-mengantar")).toContainText("Belum dipakai");
   const content = await page.getByRole("main").innerHTML();
   expect(content).not.toMatch(/api[_-]?key|secret|token|password/i);
   await evidence(page, info, "t62-08-providers");

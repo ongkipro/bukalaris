@@ -1,9 +1,10 @@
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
-import { requirePlatformCap } from "../ops/capabilities.ts";
+import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
 import { consoleMutation } from "../ops/console.ts";
-import { consumeApproval, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
+import { approvedRequest, consumeApproval, liveApproval, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
+import type { ShippingRequest } from "./policy.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { assertSellerTermsReviewed } from "../platform/terms.ts";
 import { providerLiveSetting } from "./schema-shipping.ts";
@@ -34,6 +35,26 @@ const requestInput = z.strictObject({ revision, reason });
  */
 export const PRODUCTION_ON_ACTION = "providers.production_on" as const;
 const productionOnPayload = (row: { sandboxPassedAt: Date | null; revision: number }) => ({ provider: "mengantar", enabled: true, sandboxPassAt: row.sandboxPassedAt?.toISOString() ?? null, revision: row.revision });
+
+const PRODUCTION_ON = { actionKey: PRODUCTION_ON_ACTION, targetKind: "provider_production_switch", targetId: "mengantar" } as const;
+const storedProductionOn = z.strictObject({ provider: z.literal("mengantar"), enabled: z.literal(true), sandboxPassAt: z.string().nullable(), revision: z.number().int().nonnegative() });
+
+/** The live request to switch ON, for whoever may ask for it (`mayAsk`: the rule's own capability). */
+export async function mengantarProductionRequest(op: OperatorScope): Promise<{ mayAsk: boolean; request: ShippingRequest<{ revision: number }> | null }> {
+  await requirePlatformCap(op, "shipping.manage");
+  if (!(await hasPlatformCap(op, "providers.manage"))) return { mayAsk: false, request: null };
+  const [r, current] = [await liveApproval(op, PRODUCTION_ON), await mengantarLiveSetting(op)];
+  if (!r) return { mayAsk: true, request: null };
+  const asked = storedProductionOn.safeParse(r.payload);
+  return { mayAsk: true, request: asked.success ? { id: r.id, step: r.step, status: r.status, reason: r.reason, asked: asked.data, stale: asked.data.revision !== current.revision } : null };
+}
+
+/** Run the actor's own approved request to switch ON; the revision and the reason are the approved ones. */
+export async function runApprovedMengantarProduction(op: OperatorScope, approvalId: number): Promise<void> {
+  await requirePlatformCap(op, "shipping.manage");
+  const { payload, reason: why } = await approvedRequest(op.exec, op, approvalId, PRODUCTION_ON, storedProductionOn);
+  await setMengantarProductionCalls(op, { revision: payload.revision, enabled: true, reason: why.slice(0, 300), approvalId });
+}
 
 async function lockedRow(tx: Tx, userId: string, expected: number) {
   await tx.insert(providerLiveSetting).values({ provider: "mengantar", updatedBy: userId }).onConflictDoNothing();

@@ -3,6 +3,7 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
 
 import { ensureInit, fire } from "@/components/pixels/runtime";
+import { countStep } from "@/components/visit-counter";
 import { rupiah } from "@/lib/format";
 import type { BrowserSignals } from "@bukalaris/db";
 import { useRef } from "react";
@@ -19,6 +20,8 @@ export type OrderVariant = { id: number; catalogId: string; title: string; price
 export function OrderForm({
   action,
   store,
+  storeHome,
+  product,
   productKind = "physical",
   variants,
   signals,
@@ -26,6 +29,9 @@ export function OrderForm({
 }: {
   action?: (f: FormData) => Promise<void>;
   store: string;
+  storeHome?: string;
+  /** Catalog id, for the store's own counters. */
+  product?: string;
   productKind?: "physical" | "digital";
   variants: OrderVariant[];
   signals: BrowserSignals | null;
@@ -35,9 +41,18 @@ export function OrderForm({
   const formRef = useRef<HTMLFormElement>(null);
   const sellable = variants.filter((v) => v.trackStock === false || v.stock > 0);
   const first = sellable[0];
-  if (!first) return <p role="status" className="lp-card lp-soft p-4 font-medium">Stok habis. Hubungi penjual untuk informasi stok berikutnya.</p>;
+  if (!first)
+    return (
+      <div role="status" className="lp-card lp-soft grid gap-2 p-4">
+        <p className="font-medium">Stok habis. Hubungi penjual untuk informasi stok berikutnya.</p>
+        {!preview && storeHome && (
+          <a href={storeHome} className="lp-link lp-sm inline-flex min-h-8 w-fit items-center">Lihat produk lain di toko</a>
+        )}
+      </div>
+    );
 
   const onSubmit = () => {
+    if (product) countStep(store, "cart", product);
     if (!signals) return;
     const f = formRef.current;
     if (!f) return;
@@ -70,20 +85,22 @@ export function OrderForm({
         {variants.map((v) => (
           <label key={v.id} className="lp-option">
             <input type="radio" name="variantId" value={v.id} defaultChecked={v.id === first.id} disabled={v.trackStock !== false && v.stock === 0} required />
-            <span className="flex-1 font-medium">{v.title}</span>
-            <span className="tabular-nums">{rupiah(v.price)}</span>
-            <span className="lp-xs lp-muted">{v.trackStock === false ? "tersedia" : v.stock > 0 ? `stok ${v.stock}` : "habis"}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium break-words">{v.title}</span>
+              <span className="lp-xs lp-muted block tabular-nums">{v.trackStock === false ? "Tersedia" : v.stock > 0 ? `Stok ${v.stock}` : "Stok habis"}</span>
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums">{rupiah(v.price)}</span>
           </label>
         ))}
       </fieldset>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="grid w-24 gap-1.5">
+      <div className="grid gap-3 @[40rem]:flex @[40rem]:items-end">
+        <div className="grid gap-1.5 @[40rem]:w-24">
           <label htmlFor="lp-qty" className="lp-sm font-semibold">Jumlah</label>
-          <input id="lp-qty" name="quantity" type="number" inputMode="numeric" min={1} max={99} defaultValue={1} required className="lp-field" />
+          <input id="lp-qty" name="quantity" type="number" inputMode="numeric" min={1} max={99} defaultValue={1} required className="lp-field tabular-nums" />
         </div>
         <Submit preview={preview} />
       </div>
-      <p className="lp-xs lp-muted">Alamat, kurir dan pembayaran diisi di halaman checkout. Harga dan stok dihitung ulang saat pesanan dibuat.</p>
+      <p className="lp-xs lp-muted">Alamat, kurir dan pembayaran dipilih di halaman checkout. Harga dan stok dihitung ulang saat pesanan dibuat.</p>
     </form>
   );
 }
@@ -91,7 +108,7 @@ export function OrderForm({
 function Submit({ preview }: { preview?: boolean }) {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" className="lp-btn flex-1" disabled={pending || preview} aria-busy={pending || undefined} aria-describedby={preview ? "lp-preview-note" : undefined}>
+    <button type="submit" className="lp-btn w-full @[40rem]:flex-1" disabled={pending || preview} aria-busy={pending || undefined} aria-describedby={preview ? "lp-preview-note" : undefined}>
       {pending ? "Menyiapkan checkout…" : "Lanjut ke checkout"}
     </button>
   );

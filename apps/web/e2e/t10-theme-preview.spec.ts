@@ -15,7 +15,7 @@ test("owner previews both themes with the store's own catalog; nothing in the fr
   })();
   expect(publicTitles.length).toBeGreaterThan(0);
 
-  await page.goto("/seller/settings");
+  await page.goto("/seller/theme");
   await page.getByTestId("settings-preview-mobile").click();
   await expect(page).toHaveURL(/\/seller\/settings\/preview\?theme=mobile$/);
   const frame = page.getByTestId("theme-preview");
@@ -94,9 +94,9 @@ test("the public storefront ignores every preview input; saving still changes th
   await expect(page.getByTestId("theme-preview")).toHaveAttribute("data-preview-theme", "mobile");
   expect(await themeOf(`/s/${fx.slug}`)).toBe("responsive");
   // Saving as before.
-  await page.goto("/seller/settings");
+  await page.goto("/seller/theme");
   await page.getByRole("radio", { name: /Mobile/ }).check();
-  await page.getByRole("button", { name: "Simpan pengaturan" }).click();
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   expect(await themeOf(`/s/${fx.slug}`)).toBe("mobile");
 });

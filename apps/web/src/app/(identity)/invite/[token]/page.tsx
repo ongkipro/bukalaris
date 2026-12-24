@@ -5,6 +5,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { currentUser } from "@/lib/context";
 import { db, previewInvitation } from "@bukalaris/db";
+import { cn } from "cn";
 import Link from "next/link";
 import { signOut } from "../../login/actions";
 import { acceptAsCurrentUser } from "../actions";
@@ -13,10 +14,11 @@ import { NewAccountForm } from "./new-account-form";
 export const metadata = { title: "Undangan toko — Bukalaris" };
 
 const closed: Record<"invalid" | "accepted" | "revoked" | "expired", string> = {
-  invalid: "Tautan undangan tidak dikenal. Periksa kembali tautan dari email Anda.",
-  accepted: "Undangan ini sudah dipakai. Jika itu Anda, silakan masuk.",
-  revoked: "Undangan ini sudah dibatalkan oleh pemilik toko.",
-  expired: "Undangan ini sudah kedaluwarsa. Minta pemilik toko mengirim undangan baru.",
+  invalid: "Tautan undangan tidak dikenal. Periksa kembali tautan dari emailmu.",
+  accepted: "Undangan ini sudah dipakai. Jika itu kamu, silakan masuk.",
+  // The sender is the store's owner, or Bukalaris for the owner's own invitation; sending it again also closes the earlier link.
+  revoked: "Undangan ini sudah dibatalkan atau diganti. Buka tautan di email undangan terbaru, atau minta undangan baru ke pengirimnya.",
+  expired: "Undangan ini sudah kedaluwarsa. Minta undangan baru ke pengirimnya.",
 };
 
 export default async function InvitePage({ params, searchParams }: PageProps<"/invite/[token]">) {
@@ -29,7 +31,7 @@ export default async function InvitePage({ params, searchParams }: PageProps<"/i
 
   return (
     <>
-      <h1 className="text-xl font-semibold">Undangan toko</h1>
+      <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">Undangan toko</h1>
       {inv.status !== "pending" ? (
         <>
           <Notice alert={closed[inv.status]} />
@@ -38,7 +40,7 @@ export default async function InvitePage({ params, searchParams }: PageProps<"/i
       ) : (
         <>
           <p className="text-sm">
-            Anda diundang menjadi <span className="font-medium">{roleLabel}</span> toko{" "}
+            Kamu diundang menjadi <span className="font-medium">{roleLabel}</span> toko{" "}
             <span className="font-medium">{inv.storeName}</span> untuk alamat <span className="font-medium">{inv.email}</span>.
           </p>
           <Notice error={error} />
@@ -46,21 +48,21 @@ export default async function InvitePage({ params, searchParams }: PageProps<"/i
             user.email.toLowerCase() === inv.email ? (
               <form action={acceptAsCurrentUser.bind(null, token)}>
                 <CsrfField token={csrfToken} />
-                <SubmitButton pendingText="Bergabung…">Gabung ke {inv.storeName}</SubmitButton>
+                <SubmitButton pendingText="Bergabung…" className="h-auto min-h-11 w-full py-2 whitespace-normal">Gabung ke {inv.storeName}</SubmitButton>
               </form>
             ) : (
               <>
-                <Notice alert={`Anda sedang masuk sebagai ${user.email}. Undangan ini ditujukan ke ${inv.email}; keluar dulu lalu masuk dengan alamat tersebut.`} />
+                <Notice alert={`Kamu sedang masuk sebagai ${user.email}. Undangan ini ditujukan ke ${inv.email}; keluar dulu lalu masuk dengan alamat tersebut.`} />
                 <form action={signOut}>
                   <CsrfField token={csrfToken} />
-                  <Button type="submit" variant="outline">Keluar</Button>
+                  <Button type="submit" className="h-11 w-full" variant="outline">Keluar</Button>
                 </form>
               </>
             )
           ) : inv.hasAccount ? (
             <>
               <p className="text-sm text-muted-foreground">Alamat ini sudah punya akun Bukalaris. Masuk untuk menerima undangan.</p>
-              <Link href={`/login?next=/invite/${encodeURIComponent(token)}`} className={buttonVariants()}>Masuk untuk menerima</Link>
+              <Link href={`/login?next=/invite/${encodeURIComponent(token)}`} className={cn(buttonVariants(), "h-11 w-full")}>Masuk untuk menerima</Link>
             </>
           ) : (
             <NewAccountForm token={token} email={inv.email} />

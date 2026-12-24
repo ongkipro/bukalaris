@@ -28,7 +28,7 @@ export const discount = pgTable("discount", {
   check("discount_value_chk", sql`(${t.kind} = 'percent' and ${t.value} between 1 and 10000) or (${t.kind} = 'fixed' and ${t.value} > 0) or (${t.kind} = 'free_shipping' and ${t.value} = 0)`),
   check("discount_limits_chk", sql`${t.minPurchaseIdr} >= 0 and (${t.maxDiscountIdr} is null or ${t.maxDiscountIdr} >= 0) and (${t.usageLimit} is null or ${t.usageLimit} >= 1) and (${t.buyerUsageLimit} is null or ${t.buyerUsageLimit} >= 1) and ${t.usedCount} >= 0 and (${t.usageLimit} is null or ${t.usedCount} <= ${t.usageLimit})`),
   check("discount_window_chk", sql`${t.endsAt} > ${t.startsAt} and ${t.status} in ('active', 'disabled')`),
-  check("discount_code_chk", sql`${t.code} ~ '^[A-F0-9]{24}$' and ${t.codeSha256} ~ '^[a-f0-9]{64}$'`),
+  check("discount_code_chk", sql`(${t.code} ~ '^[A-Z0-9]{4,20}$' or ${t.code} ~ '^[A-F0-9]{24}$') and ${t.codeSha256} ~ '^[a-f0-9]{64}$'`),
 ]);
 
 export const discountBuyerUsage = pgTable("discount_buyer_usage", {

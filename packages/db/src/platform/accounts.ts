@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { account, auditLog, mailOutbox, membership, platformOperator, session, store, storeInvitation, user } from "../schema.ts";
@@ -56,6 +56,45 @@ export type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
 const statusOf = (r: { acceptedAt: Date | null; revokedAt: Date | null; expiresAt: Date }, now = new Date()): InvitationStatus =>
   r.acceptedAt ? "accepted" : r.revokedAt ? "revoked" : r.expiresAt <= now ? "expired" : "pending";
 
+/** One live invitation per e-mail per store: a new invite supersedes the pending one. The token goes only into the e-mail. */
+async function issueInvitation(tx: Executor, a: { storeId: number; email: string; role: Role; invitedBy: string }) {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
+  await tx
+    .update(storeInvitation)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(storeInvitation.storeId, a.storeId), eq(storeInvitation.email, a.email), isNull(storeInvitation.acceptedAt), isNull(storeInvitation.revokedAt)));
+  const [row] = await tx.insert(storeInvitation).values({ ...a, tokenHash: hashToken(token), expiresAt }).returning({ id: storeInvitation.id });
+  await tx.insert(auditLog).values({ actorUserId: a.invitedBy, storeId: a.storeId, action: `invite.create:${row!.id}:${a.role}` });
+  return { id: row!.id, token, expiresAt };
+}
+const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+const invitationMail = (a: { to: string; role: Role; storeName: string; url: string; expiresAt: Date }): Mail => ({
+  to: a.to,
+  subject: `Undangan bergabung ke ${a.storeName} di Bukalaris`,
+  oneTime: { purpose: "invitation", expiresAt: a.expiresAt },
+  text: [
+    `Kamu diundang menjadi ${a.role === "owner" ? "pemilik" : "staf"} toko ${a.storeName} di Bukalaris.`,
+    `Terima undangan: ${a.url}`,
+    `Tautan berlaku sampai ${wib.format(a.expiresAt)} WIB dan hanya dapat dipakai sekali.`,
+  ].join("\n"),
+});
+
+/**
+ * T-160: the platform invites the first owner of a store nobody belongs to yet. Public sign-up is closed, so this is how a new seller gets
+ * an account. The caller holds `tenants.manage`, runs this in its own transaction (platform pool) and passes a mailer on that transaction.
+ */
+export async function inviteFirstOwner(tx: Executor, a: { storeId: number; storeName: string; email: string; operatorId: string }, acceptUrl: (token: string) => string): Promise<void> {
+  const to = email.parse(a.email);
+  // The invitation that counts is the last one sent, whoever it was sent to: an address typed wrong must not keep a way in.
+  await tx.update(storeInvitation).set({ revokedAt: new Date() }).where(and(eq(storeInvitation.storeId, a.storeId), isNull(storeInvitation.acceptedAt), isNull(storeInvitation.revokedAt)));
+  // Read the members only after that update: it waits for an acceptance in progress on the same row, whose member is then visible here.
+  const [member] = await tx.select({ userId: membership.userId }).from(membership).where(eq(membership.storeId, a.storeId)).limit(1);
+  if (member) throw new DomainError("already_member", "Toko ini sudah punya anggota; pemiliknya yang mengundang anggota lain.");
+  const inv = await issueInvitation(tx, { storeId: a.storeId, email: to, role: "owner", invitedBy: a.operatorId });
+  await dbMailer(tx).send(invitationMail({ to, role: "owner", storeName: a.storeName, url: acceptUrl(inv.token), expiresAt: inv.expiresAt }));
+}
+
 /**
  * Invite an e-mail address to the scope's store. Returns the invitation id; the
  * token leaves the server only inside the e-mail sent through `mailer`.
@@ -68,40 +107,19 @@ export async function createInvitation(
 ): Promise<number> {
   requireCap(scope, "members.manage");
   const input = inviteInput.parse(raw);
-  if (!assignable[scope.role].includes(input.role)) throw new DomainError("forbidden", "Peran di luar wewenang Anda.");
+  if (!assignable[scope.role].includes(input.role)) throw new DomainError("forbidden", "Peran di luar wewenangmu.");
 
-  const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
-  const id = await inStore(scope, async ({ exec: tx }) => {
+  const inv = await inStore(scope, async ({ exec: tx }) => {
     const [existing] = await tx
       .select({ userId: membership.userId })
       .from(membership)
       .innerJoin(user, eq(user.id, membership.userId))
       .where(and(eq(membership.storeId, scope.storeId), sql`lower(${user.email}) = ${input.email}`));
     if (existing) throw new DomainError("already_member", "Email ini sudah menjadi anggota toko.");
-    // One live invitation per e-mail per store: a new invite supersedes the pending one.
-    await tx
-      .update(storeInvitation)
-      .set({ revokedAt: new Date() })
-      .where(and(eq(storeInvitation.storeId, scope.storeId), eq(storeInvitation.email, input.email), isNull(storeInvitation.acceptedAt), isNull(storeInvitation.revokedAt)));
-    const [row] = await tx
-      .insert(storeInvitation)
-      .values({ storeId: scope.storeId, email: input.email, role: input.role, tokenHash: hashToken(token), invitedBy: scope.userId, expiresAt })
-      .returning({ id: storeInvitation.id });
-    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: `invite.create:${row!.id}:${input.role}` });
-    return row!.id;
+    return issueInvitation(tx, { storeId: scope.storeId, email: input.email, role: input.role, invitedBy: scope.userId });
   });
-  await mailer.send({
-    to: input.email,
-    subject: `Undangan bergabung ke ${scope.storeName} di Bukalaris`,
-    oneTime: { purpose: "invitation", expiresAt },
-    text: [
-      `Anda diundang menjadi ${input.role === "owner" ? "pemilik" : "staf"} toko ${scope.storeName} di Bukalaris.`,
-      `Terima undangan: ${acceptUrl(token)}`,
-      `Tautan berlaku sampai ${expiresAt.toISOString()} dan hanya dapat dipakai sekali.`,
-    ].join("\n"),
-  });
-  return id;
+  await mailer.send(invitationMail({ to: input.email, role: input.role, storeName: scope.storeName, url: acceptUrl(inv.token), expiresAt: inv.expiresAt }));
+  return inv.id;
 }
 
 export async function listInvitations(scope: SellerScope) {
@@ -193,7 +211,7 @@ export async function acceptInvitation(exec: Executor, token: string, acceptor: 
       await tx.insert(account).values({ id: randomUUID(), accountId: userId, providerId: "credential", userId, password: acceptor.passwordHash });
     }
     const [member] = await tx.select({ userId: membership.userId }).from(membership).where(and(eq(membership.storeId, inv.storeId), eq(membership.userId, userId)));
-    if (member) throw new DomainError("already_member", "Anda sudah menjadi anggota toko ini.");
+    if (member) throw new DomainError("already_member", "Kamu sudah menjadi anggota toko ini.");
     await tx.insert(membership).values({ storeId: inv.storeId, userId, role: inv.role });
     await tx.update(storeInvitation).set({ acceptedAt: new Date(), acceptedUserId: userId }).where(eq(storeInvitation.id, inv.id));
     await tx.insert(auditLog).values({ actorUserId: userId, storeId: inv.storeId, action: `invite.accept:${inv.id}:${inv.role}` });
@@ -223,6 +241,39 @@ export async function endOtherSessions(exec: Executor, userId: string, keepSessi
   return (await exec.delete(session).where(and(eq(session.userId, userId), ne(session.id, keepSessionId))).returning({ id: session.id })).length;
 }
 
+/**
+ * C51: the sign-in surface of a session is the first part of its id (`<surface>.<random>`, written by the session id generator in
+ * `apps/web/src/lib/auth.ts`), so a portal lists and ends only its own sign-ins without a column for it.
+ */
+export type OwnSignIns = { userId: string; surface: string; currentSessionId: string };
+const onSurface = (o: OwnSignIns) => and(eq(session.userId, o.userId), sql`starts_with(${session.id}, ${`${o.surface}.`})`);
+
+/** The user's live sign-ins on this surface, the one of this request first. Never selects the token. lazy: the 50 newest; ending "all others" has no limit. */
+export async function listOwnSignIns(exec: Executor, o: OwnSignIns) {
+  const rows = await exec
+    .select({ id: session.id, createdAt: session.createdAt, userAgent: session.userAgent })
+    .from(session)
+    .where(and(eq(session.userId, o.userId), or(eq(session.id, o.currentSessionId), onSurface(o)), gt(session.expiresAt, new Date())))
+    .orderBy(desc(sql`${session.id} = ${o.currentSessionId}`), desc(session.createdAt))
+    .limit(50);
+  return rows.map((r) => ({ ...r, current: r.id === o.currentSessionId }));
+}
+
+/**
+ * End one other sign-in of the user on this surface (`only`), or all others; never the one of this request, another user's or another
+ * surface's. The audit row is written with it. Platform pool only (an account-level audit row has no store). Returns the number ended.
+ */
+export async function endOwnSignIns(exec: Executor, o: OwnSignIns, only?: string): Promise<number> {
+  return exec.transaction(async (tx) => {
+    const ended = await tx
+      .delete(session)
+      .where(and(onSurface(o), ne(session.id, o.currentSessionId), only === undefined ? undefined : eq(session.id, only)))
+      .returning({ id: session.id });
+    if (ended.length > 0) await tx.insert(auditLog).values({ actorUserId: o.userId, action: only === undefined ? "session.end_others" : "session.end" });
+    return ended.length;
+  });
+}
+
 /** Live (unexpired) sessions of a user — used by tests to prove revocation. */
 export async function countLiveSessions(exec: Executor, userId: string): Promise<number> {
   return (await exec.select({ id: session.id }).from(session).where(and(eq(session.userId, userId), gt(session.expiresAt, new Date())))).length;
@@ -235,6 +286,12 @@ export const RL_MFA_MANAGE = { limit: 5, windowSec: 300 } as const;
 
 /** `RL-MFA-VERIFY` (T-128): second-factor codes checked over HTTP on a signed-in session, per user from any address; a correct code refunds. */
 export const RL_MFA_VERIFY = { limit: 5, windowSec: 300 } as const;
+
+/** `RL-PASSWORD-CHANGE` (C51): tries at the current password when a signed-in user changes it, per user; a success refunds its attempt. */
+export const RL_PASSWORD_CHANGE = { limit: 5, windowSec: 300 } as const;
+
+/** `RL-SESSION-END` (C51): requests of a user to end own sign-ins. */
+export const RL_SESSION_END = { limit: 30, windowSec: 300 } as const;
 
 /**
  * Staff identity (any `platform_operator` row, also a deactivated one): its MFA is never switched off by the account itself (IAM-9, D-21);

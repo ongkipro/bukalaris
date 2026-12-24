@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { DEV_PASSWORD, evidence, login, saveTotpSecret, submitTotp, totp, totpSecrets, test } from "./helpers";
+import { DEV_PASSWORD, evidence, joinAsNewAccount, login, saveTotpSecret, signOut, submitTotp, test, totp, totpSecrets } from "./helpers";
 
 // The dev Mailer stores mail in `mail_outbox`; the spec reads the links back from the e2e database
 // (the /dev/outbox viewer is hidden in production builds, which this suite runs against).
@@ -56,6 +56,10 @@ test("password recovery never reveals whether an account exists and resets throu
   await page.getByRole("button", { name: "Simpan kata sandi" }).click();
   await expect(page.getByRole("status")).toContainText("berhasil diubah");
   await evidence(page, info, "31-recovery-done");
+  // C12: the account holder is told, without a link to follow.
+  const notice = (await lastMailTo(known))!;
+  expect(notice).toContain("diganti pada");
+  expect(notice).not.toMatch(/https?:/);
 
   // Single use: the same link is now rejected by Better Auth's callback.
   await page.goto(linkIn(mail!));
@@ -65,6 +69,50 @@ test("password recovery never reveals whether an account exists and resets throu
   await expect(page.getByRole("heading", { name: "Produk" })).toBeVisible();
 });
 
+// T-160: public sign-up is closed, so these two are how the first operator and every new seller get in.
+test("an account created without a password sets its first one through recovery", async ({ page }, info) => {
+  test.setTimeout(240_000);
+  const email = `pertama-${info.project.name}-${Date.now()}@example.com`;
+  await sql`insert into "user" (id, name, email, email_verified) values (${`first-${email}`}, 'Pertama', ${email}, false)`;
+  await requestReset(page, email);
+  await page.goto(linkIn((await lastMailTo(email))!));
+  await page.getByLabel("Kata sandi baru", { exact: true }).fill(DEV_PASSWORD);
+  await page.getByLabel("Ulangi kata sandi baru").fill(DEV_PASSWORD);
+  await page.getByRole("button", { name: "Simpan kata sandi" }).click();
+  await expect(page.getByRole("status")).toContainText("berhasil diubah");
+  const [row] = await sql<{ n: number }[]>`select count(*)::int as n from account where user_id = ${`first-${email}`} and provider_id = 'credential' and password is not null`;
+  expect(row!.n).toBe(1);
+});
+
+test("the operator creates a store for a new seller, corrects the address, and the seller joins as owner", async ({ page, browser }, info) => {
+  const stamp = `${info.project.name}-${Date.now().toString(36)}`;
+  const wrong = `salah-${stamp}@example.com`;
+  const seller = `penjual-${stamp}@example.com`;
+  await login(page, "admin@bukalaris.local", "/admin");
+  await page.goto("/admin/stores/new");
+  await page.getByLabel("Nama toko").fill("Toko Undangan");
+  await page.getByLabel("Slug").fill(`undangan-${stamp}`);
+  await page.getByLabel("Email pemilik").fill(wrong);
+  await page.getByRole("button", { name: "Buat toko" }).click();
+  await expect(page.getByText("Toko ini belum punya anggota.")).toBeVisible();
+  await page.getByLabel("Email pemilik").fill(seller);
+  await evidence(page, info, "t160-reinvite-owner");
+  await page.getByRole("button", { name: "Kirim undangan pemilik" }).click();
+  await expect(page.getByRole("status")).toHaveText("Tersimpan.");
+
+  const other = await browser.newContext({ baseURL: info.project.use.baseURL! });
+  const guest = await other.newPage();
+  await guest.goto(linkIn((await lastMailTo(wrong))!));
+  await expect(guest.getByLabel(/Kata sandi/).first(), "the address typed wrong has no way in").toHaveCount(0);
+  await guest.goto(linkIn((await lastMailTo(seller))!));
+  await guest.getByLabel("Nama", { exact: true }).fill("Penjual Baru");
+  await guest.getByLabel("Kata sandi", { exact: true }).fill(DEV_PASSWORD);
+  await guest.getByLabel("Ulangi kata sandi").fill(DEV_PASSWORD);
+  await joinAsNewAccount(guest, seller); // the overview with the setup checklist (T-164)
+  await expect(guest.getByText(/Toko Undangan/).first()).toBeVisible();
+  await other.close();
+});
+
 test("owner invites by e-mail; a new user accepts once, gets the invited role, and revoked links are dead", async ({ page }, info) => {
   const stamp = `${info.project.name}-${Date.now()}`;
   const invitee = `baru-${stamp}@example.com`;
@@ -72,18 +120,19 @@ test("owner invites by e-mail; a new user accepts once, gets the invited role, a
 
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/members");
-  // At 320 px every member's role form stays inside the viewport (a separate e-mail column used to push it out of the table's view).
+  // At 320 px every member's row menu stays inside the viewport.
   const width = page.viewportSize()!.width;
-  const roleSelects = page.locator('form select[name="role"]');
-  await expect(roleSelects.first()).toBeVisible(); // past the route skeleton: the streamed rows are revealed after the load event
-  const selects = await roleSelects.all();
-  expect(selects.length, "role selects found (members and the invite form)").toBeGreaterThan(1);
-  for (const select of selects) {
-    await expect(select).toBeVisible();
-    const box = (await select.boundingBox())!;
-    expect(box.x + box.width, "role select inside the viewport").toBeLessThanOrEqual(width);
+  const rowMenus = page.getByRole("button", { name: /^Ubah peran / });
+  await expect(rowMenus.first()).toBeVisible(); // past the route skeleton: the streamed rows are revealed after the load event
+  const menus = await rowMenus.all();
+  expect(menus.length, "member row menus found").toBeGreaterThanOrEqual(1);
+  for (const menu of menus) {
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.x + box.width, "row menu inside the viewport").toBeLessThanOrEqual(width);
   }
   for (const [email, role] of [[invitee, "staff"], [revoked, "owner"]] as const) {
+    await page.getByRole("link", { name: "Undang anggota" }).click();
     await page.getByLabel("Email", { exact: true }).fill(email);
     await page.getByLabel("Peran", { exact: true }).selectOption(role);
     await page.getByRole("button", { name: "Kirim undangan" }).click();
@@ -114,15 +163,14 @@ test("owner invites by e-mail; a new user accepts once, gets the invited role, a
   await page.getByLabel("Kata sandi", { exact: true }).fill("Sandi-undangan-1");
   await page.getByLabel("Ulangi kata sandi").fill("Sandi-undangan-1");
   await evidence(page, info, "41-invite-accept");
-  await page.getByRole("button", { name: "Buat akun dan gabung" }).click();
   // The account is created atomically with the invitation; sign-in goes through the rate-limited route.
-  await page.waitForURL((u) => u.pathname === "/seller/products" || u.pathname === "/login");
-  if (new URL(page.url()).pathname === "/login") await login(page, invitee, "/seller", "Sandi-undangan-1");
+  await joinAsNewAccount(page, invitee, "Sandi-undangan-1");
   await expect(page.getByText("Toko Ayu · Staf")).toBeVisible();
   await evidence(page, info, "42-invite-landed");
 
   // Staff has no member management; the owner's pending list no longer shows the accepted invite.
   await page.goto("/seller/members");
+  await expect(page.getByRole("link", { name: "Undang anggota" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Kirim undangan" })).toHaveCount(0);
   await expect(page.getByRole("cell", { name: invitee })).toBeVisible(); // the member cell holds the name over the e-mail
 
@@ -170,7 +218,7 @@ test("operator must enrol TOTP before the Owner console opens, then signs in wit
     await expect(page.getByText("wajib mengaktifkan")).toBeVisible();
     await evidence(page, info, "50-mfa-required");
 
-    await page.getByLabel("Kata sandi").fill(DEV_PASSWORD);
+    await page.getByLabel("Kata sandi", { exact: true }).fill(DEV_PASSWORD);
     await page.getByRole("button", { name: "Mulai aktivasi" }).click();
     const secret = (await page.getByTestId("totp-secret").textContent())!.trim();
     expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
@@ -218,8 +266,7 @@ test("operator must enrol TOTP before the Owner console opens, then signs in wit
     await expect(page.getByRole("heading", { name: "Ringkasan" })).toBeVisible();
 
     // From now on sign-in needs the code.
-    await page.getByRole("button", { name: "Keluar" }).click();
-    await page.waitForURL((u) => u.pathname === "/login");
+    await signOut(page);
     await login(page, email, "/admin");
   } else {
     const secret = totpSecrets()[email];
@@ -229,13 +276,12 @@ test("operator must enrol TOTP before the Owner console opens, then signs in wit
     await page.waitForURL((u) => u.pathname === "/admin");
   }
   await expect(page.getByRole("heading", { name: "Ringkasan" })).toBeVisible();
-  await page.goto("/admin/stores");
+  await page.goto("/admin/stores?sort=id");
   await expect(page.getByRole("heading", { name: "Toko", level: 1 })).toBeVisible();
-  await expect(page.getByText("/toko-a")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Toko Ayu", exact: true })).toBeVisible();
 
   // A wrong code is rejected without a session.
-  await page.getByRole("button", { name: "Keluar" }).click();
-  await page.waitForURL((u) => u.pathname === "/login");
+  await signOut(page);
   expect(await startAdminSignIn(page, email)).toBe("totp");
   await page.getByLabel("Kode autentikator").fill(totp(totpSecrets()[email]!) === "000000" ? "111111" : "000000");
   await page.getByRole("button", { name: "Verifikasi" }).click();

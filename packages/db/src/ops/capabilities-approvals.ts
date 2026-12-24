@@ -3,12 +3,12 @@
 // this module adds the friendly errors and the transaction shape: a proof is consumed by an UPDATE ... RETURNING
 // inside the mutation's own transaction, so a write that fails un-consumes it and a proof can never be used twice.
 import { createHash } from "node:crypto";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor, Tx } from "../client.ts";
-import { operatorStepUpProof, approvalRequest, fourEyesRule, sessionMfa } from "./schema-ops.ts";
+import { operatorStepUpProof, approvalRequest, FOUR_EYES_MATRIX, fourEyesRule, sessionMfa } from "./schema-ops.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
-import { holdsCapability, pgCode } from "./capabilities.ts";
+import { holdsCapability, pgCode, requirePlatformCap } from "./capabilities.ts";
 import type { FourEyesAction } from "./schema-ops.ts";
 
 /** Canonical JSON (sorted keys, ISO dates): the same logical payload always hashes the same. */
@@ -79,6 +79,58 @@ export async function decideApproval(actor: OperatorScope, approvalId: number, d
   });
 }
 
+const APPROVAL_INVALID = "Persetujuan tidak berlaku: tidak ada, kedaluwarsa, sudah dipakai, atau tidak cocok dengan tindakan ini.";
+/** What a request is about. The console names it (the page is the subject), never the operator. */
+export type ApprovalSubject = { actionKey: FourEyesAction; targetKind: string; targetId: string };
+/** A transfer approval carries a bank snapshot: only the inbox shows it, with an access record. */
+export const TRANSFER_ACTIONS = /^(payout|refund|affiliate_payout)\.approve_transfer$/;
+
+export type LiveApproval = {
+  id: number;
+  /** `waiting`: the reader's own request waits for a second person. `ready`: it is approved and the reader may run it. `others`: someone else asked, so only they can run it. */
+  step: "waiting" | "ready" | "others";
+  status: "pending" | "approved";
+  reason: string;
+  expiresAt: Date;
+  /** What was asked, as stored; parse it before use. Null for a transfer. */
+  payload: unknown;
+};
+
+/** The live request (pending or approved, not expired) about one subject: the reader's own before anyone else's, then the newest. None while the rule is off: it could not run. */
+export const liveApproval = async (op: OperatorScope, subject: ApprovalSubject): Promise<LiveApproval | null> => (await liveApprovals(op, subject, 1))[0] ?? null;
+/** All of them, where one subject may have several (the permissions of one staff member). Without a target: every subject of the action; `targetId` names it. */
+export async function liveApprovals(op: OperatorScope, subject: Pick<ApprovalSubject, "actionKey"> & Partial<ApprovalSubject>, limit = 100): Promise<(LiveApproval & { targetId: string })[]> {
+  await requirePlatformCap(op, FOUR_EYES_MATRIX.find((r) => r.actionKey === subject.actionKey)!.capability);
+  const own = sql`${approvalRequest.requestedBy} = ${op.userId}`;
+  const rows = await op.exec
+    .select({ id: approvalRequest.id, targetId: approvalRequest.targetId, status: approvalRequest.status, own: sql<boolean>`${own}`, reason: approvalRequest.reason, expiresAt: approvalRequest.expiresAt, canonical: approvalRequest.payloadCanonical })
+    .from(approvalRequest)
+    .innerJoin(fourEyesRule, and(eq(fourEyesRule.actionKey, approvalRequest.actionKey), eq(fourEyesRule.active, true)))
+    .where(and(eq(approvalRequest.actionKey, subject.actionKey), subject.targetKind === undefined ? undefined : eq(approvalRequest.targetKind, subject.targetKind), subject.targetId === undefined ? undefined : eq(approvalRequest.targetId, subject.targetId), inArray(approvalRequest.status, ["pending", "approved"]), gt(approvalRequest.expiresAt, sql`now()`)))
+    .orderBy(desc(own), desc(approvalRequest.id))
+    .limit(limit);
+  return rows.map((r) => {
+    const status = r.status as "pending" | "approved";
+    return { id: r.id, targetId: r.targetId, step: !r.own ? "others" : status === "approved" ? "ready" : "waiting", status, reason: r.reason, expiresAt: r.expiresAt, payload: TRANSFER_ACTIONS.test(subject.actionKey) ? null : JSON.parse(r.canonical) };
+  });
+}
+
+/**
+ * The approved text of the actor's own request, for running it without typing anything again. The id comes from a form, so the request must be of this
+ * action, this subject and this actor, and its stored text must still hash to the approved value. Whether it is approved, live and unused is decided
+ * by `consumeApproval` with the returned hash, in the transaction of the write.
+ */
+export async function approvedRequest<T>(exec: Executor, actor: { userId: string }, approvalId: number, subject: ApprovalSubject, payload: z.ZodType<T>): Promise<{ payload: T; payloadSha256: string; reason: string }> {
+  const [r] = await exec
+    .select({ canonical: approvalRequest.payloadCanonical, sha: approvalRequest.payloadSha256, reason: approvalRequest.reason })
+    .from(approvalRequest)
+    .where(and(eq(approvalRequest.id, approvalId), eq(approvalRequest.actionKey, subject.actionKey), eq(approvalRequest.targetKind, subject.targetKind), eq(approvalRequest.targetId, subject.targetId), eq(approvalRequest.requestedBy, actor.userId)));
+  const stored: unknown = r && JSON.parse(r.canonical);
+  const parsed = payload.safeParse(stored);
+  if (!r || !parsed.success || canonicalPayload(parsed.data) !== r.canonical || payloadHash(parsed.data) !== r.sha) throw new DomainError("approval_invalid", APPROVAL_INVALID);
+  return { payload: parsed.data, payloadSha256: r.sha, reason: r.reason };
+}
+
 /**
  * Consume an approved request for exactly this action, target and payload, once. Must run inside the transaction of the
  * write it authorizes (`Tx`): the status flips with `UPDATE ... WHERE status = 'approved' RETURNING`, so two executions
@@ -90,7 +142,7 @@ export async function consumeApproval(
   actor: { userId: string },
   input: { approvalId: number; actionKey: FourEyesAction; targetKind: string; targetId: string; payloadSha256: string },
 ): Promise<{ decidedBy: string }> {
-  const invalid = () => new DomainError("approval_invalid", "Persetujuan tidak berlaku: tidak ada, kedaluwarsa, sudah dipakai, atau tidak cocok dengan tindakan ini.");
+  const invalid = () => new DomainError("approval_invalid", APPROVAL_INVALID);
   const [rule] = await tx.select().from(fourEyesRule).where(eq(fourEyesRule.actionKey, input.actionKey));
   if (!rule?.active) throw invalid();
   if (!(await holdsCapability(tx, actor.userId, rule.capability))) throw new DomainError("forbidden", `Akses ditolak: butuh izin ${rule.capability}.`);
@@ -152,6 +204,8 @@ export async function sessionMfaVerified(exec: Executor, sessionId: string, user
 // ---------------------------------------------------------------------------
 /** How long a verified second-factor code stays "fresh" and how long an issued proof lives. A conservative default, not an owner decision (D-22 item 3). */
 export const STEP_UP_WINDOW_SECONDS = 300;
+/** Console screens have no code field: signing in again is how an operator verifies a new code. */
+const REAUTH = "Verifikasi dua langkah kamu sudah lebih dari 5 menit. Masuk lagi dengan kode baru, lalu ulangi.";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 type ProofBinding = { sessionId: string; userId: string; actionKey: string; subjectKind: string; subjectId: string };
@@ -164,13 +218,13 @@ export async function issueStepUpProof(exec: Executor, b: ProofBinding): Promise
     from session_mfa m
     where m.session_id = ${b.sessionId} and m.user_id = ${b.userId} and m.verified_at > now() - make_interval(secs => ${STEP_UP_WINDOW_SECONDS})
     returning id`)) as unknown as { id: string }[];
-  if (rows.length === 0) throw new DomainError("reauth_required", "Masukkan kode verifikasi dua langkah lagi untuk melanjutkan.");
+  if (rows.length === 0) throw new DomainError("reauth_required", REAUTH);
   return rows[0]!.id;
 }
 
 /** Consume a proof inside the write's transaction. A wrong session, action or subject, a used or an expired proof all fail the same way. */
 export async function consumeStepUpProof(tx: Tx, proofId: string, b: ProofBinding): Promise<void> {
-  const fail = () => new DomainError("reauth_required", "Masukkan kode verifikasi dua langkah lagi untuk melanjutkan.");
+  const fail = () => new DomainError("reauth_required", REAUTH);
   if (!UUID.test(proofId)) throw fail();
   const rows = await tx
     .update(operatorStepUpProof)

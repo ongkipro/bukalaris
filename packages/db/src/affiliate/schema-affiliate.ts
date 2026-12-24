@@ -80,6 +80,10 @@ export const affiliateLink = pgTable(
     storeId: storeKey().references(() => store.id),
     /** Optional product destination (an offer of the same store, compound FK); NULL sends the buyer to the store front page. */
     offerId: bigint("offer_id", { mode: "number" }),
+    /** T-182 (C58): any product of the same store as the destination, with or without an offer row (compound FK); never together with `offer_id`. */
+    productId: bigint("product_id", { mode: "number" }),
+    /** The affiliate's own name for the link; the only field that may change besides the revocation. */
+    label: text("label"),
     source: text("source").notNull().default(AFFILIATE_SOURCE),
     status: text("status", { enum: SELECTOR_STATUSES }).notNull().default("active"),
     /** Capture window of the link itself; a click already captured stays valid for its own window. */
@@ -91,6 +95,9 @@ export const affiliateLink = pgTable(
     unique("affiliate_link_owner_uq").on(t.affiliateId, t.id),
     unique("affiliate_link_target_uq").on(t.id, t.affiliateId, t.storeId),
     foreignKey({ name: "affiliate_link_offer_fk", columns: [t.storeId, t.offerId], foreignColumns: [affiliateOffer.storeId, affiliateOffer.id] }),
+    foreignKey({ name: "affiliate_link_product_fk", columns: [t.storeId, t.productId], foreignColumns: [product.storeId, product.id] }),
+    check("affiliate_link_destination_chk", sql`${t.offerId} is null or ${t.productId} is null`),
+    check("affiliate_link_label_chk", sql`${t.label} is null or char_length(btrim(${t.label})) between 1 and 60`),
     index("affiliate_link_affiliate_idx").on(t.affiliateId, t.id),
     check("affiliate_link_token_chk", sql`${t.token} ~ '^[A-Za-z0-9_-]{16,64}$'`),
     check("affiliate_link_source_chk", sql`${t.source} = 'bukalaris'`),
@@ -256,7 +263,7 @@ export const affiliateBlock = pgTable(
 /**
  * T-108 (ADR-0015 decision 1, C-A4): one affiliate's membership of one store's programme; `UNIQUE(store_id, affiliate_id)` is the "one open application per
  * affiliate and store" of RL-AFF-STORE-APPLY. Created only by `affiliate_apply()` (definer, the affiliate's own context); the seller moves the state through
- * four column grants under the store policy. `display_name`, `channels` and `application_note` are the application as submitted: the whole C-A4 projection
+ * five column grants under the store policy. `display_name`, `channels` and `application_note` are the application as submitted: the whole C-A4 projection
  * the seller reviews (no e-mail, phone or tax identity), so the seller never reads the affiliate account itself. The affiliate reads its own rows only through
  * `affiliate_own_memberships()`.
  */
@@ -273,6 +280,8 @@ export const affiliateMembership = pgTable(
     /** T-109 (ADR-0015 decision 8): the affiliate-notice version the affiliate accepted with this application (NULL only for applications before 0029). */
     noticeVersion: integer("notice_version"),
     statusReason: text("status_reason"),
+    /** T-182 (C60): the seller wrote `status_reason` in a form that says the affiliate reads it. False for every reason written before; set by the review itself. */
+    reasonShared: boolean("reason_shared").notNull().default(false),
     reviewedBy: text("reviewed_by"),
     reviewedAt: timestamptz("reviewed_at"),
     revision: integer("revision").notNull().default(1),
@@ -284,6 +293,7 @@ export const affiliateMembership = pgTable(
     index("affiliate_membership_affiliate_idx").on(t.affiliateId),
     check("affiliate_membership_status_chk", sql`${t.status} in (${quoted(MEMBERSHIP_STATUSES)}) and (${t.status} = 'pending' or ${t.reviewedAt} is not null)`),
     check("affiliate_membership_reason_chk", sql`${t.status} not in ('rejected', 'suspended') or char_length(btrim(coalesce(${t.statusReason}, ''))) between 1 and 300`),
+    check("affiliate_membership_shared_chk", sql`not ${t.reasonShared} or ${t.statusReason} is not null`),
     check("affiliate_membership_application_chk", sql`char_length(btrim(${t.displayName})) between 2 and 80 and cardinality(${t.channels}) <= 5 and (${t.applicationNote} is null or char_length(${t.applicationNote}) <= 500)`),
   ],
 );

@@ -1,24 +1,39 @@
 import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { ListToolbar } from "@/components/list-toolbar";
 import { PageHeader } from "@/components/page-header";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { OlderPager } from "@/components/pager";
+import { Streamed } from "@/components/route-loading";
+import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { consoleGate } from "@/lib/console-gate";
-import { AccessDenied } from "../access-denied";
+import { logCodeLabel } from "@/lib/console-labels";
+import { angka, hariLabel, jamDetik } from "@/lib/format";
 import { log } from "@/lib/log";
-import { DomainError, listSystemLogs, LOG_LEVELS, MODULE_MAP } from "@bukalaris/db";
+import { DomainError, listSystemLogs, LOG_LEVELS, MODULE_MAP, type LogBar, type OperatorScope } from "@bukalaris/db";
+import { BoxIcon, FlagIcon, HashIcon, PlugIcon, RefreshCwIcon, StoreIcon } from "lucide-react";
 import Link from "next/link";
+import { Fragment } from "react";
 import { ZodError } from "zod";
-import { fmtTime, LEVEL_LABEL, LevelBadge } from "./shared";
+import { AccessDenied } from "../access-denied";
+import { fmtTime, LEVEL_LABEL, LevelBadge, providerLabel } from "./shared";
 
 export const metadata = { title: "Log System" };
 
-const RANGES = { "15m": ["15 menit terakhir", 15], "1h": ["1 jam terakhir", 60], "6h": ["6 jam terakhir", 360], "24h": ["24 jam terakhir", 1440] } as const;
+const RANGES = { "15m": ["15 menit", 15], "1h": ["1 jam", 60], "6h": ["6 jam", 360], "24h": ["24 jam", 1440] } as const;
 type RangeKey = keyof typeof RANGES;
-const FILTER_KEYS = ["level", "module", "requestId", "storeId", "range", "from", "to", "cursor"] as const;
+const FILTER_KEYS = ["q", "level", "module", "provider", "requestId", "storeId", "range", "from", "to", "cursor"] as const;
 
+type Query = Record<(typeof FILTER_KEYS)[number], string>;
+/** The page's query with some of its filters replaced or dropped. */
+const search = (q: Query, over: Partial<Record<keyof Query, string | undefined>>) => {
+  const p = new URLSearchParams();
+  for (const k of FILTER_KEYS) {
+    const v = k in over ? over[k] : q[k];
+    if (v) p.set(k, v);
+  }
+  return p.size ? `?${p}` : "";
+};
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 /** Explicit from/to freeze the window while paginating; otherwise the window is "now minus range". */
 function timeWindow(from: string, to: string, range: RangeKey) {
@@ -30,12 +45,28 @@ function timeWindow(from: string, to: string, range: RangeKey) {
 export default async function LogsPage({ searchParams }: PageProps<"/admin/logs">) {
   const g = await consoleGate("/admin/logs");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const op = g.op;
   const sp = await searchParams;
-  const q = Object.fromEntries(FILTER_KEYS.map((k) => [k, first(sp[k])])) as Record<(typeof FILTER_KEYS)[number], string>;
+  const q = Object.fromEntries(FILTER_KEYS.map((k) => [k, first(sp[k])])) as Query;
+  return (
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <PageHeader
+        title="Log System"
+        action={
+          <Link href={`/admin/logs${search(q, { from: undefined, to: undefined, cursor: undefined })}`} className={buttonVariants({ variant: "outline" })}>
+            <RefreshCwIcon data-icon="inline-start" aria-hidden />Segarkan
+          </Link>
+        }
+      />
+      <Streamed shape="list">{events(g.op, q)}</Streamed>
+    </section>
+  );
+}
+
+async function events(op: OperatorScope, q: Query) {
   const range: RangeKey = q.range in RANGES ? (q.range as RangeKey) : "1h";
   const { from, to } = timeWindow(q.from, q.to, range);
-  const hasFilter = Boolean(q.level || q.module || q.requestId || q.storeId);
+  const hasFilter = Boolean(q.q || q.level || q.module || q.provider || q.requestId || q.storeId);
+  const frozen = Boolean(q.from && q.to);
 
   type State =
     | { kind: "ok"; data: Awaited<ReturnType<typeof listSystemLogs>> }
@@ -56,145 +87,117 @@ export default async function LogsPage({ searchParams }: PageProps<"/admin/logs"
     }
   }
 
-  const qs = (over: Partial<Record<(typeof FILTER_KEYS)[number], string | undefined>>) => {
-    const p = new URLSearchParams();
-    for (const k of FILTER_KEYS) {
-      const v = k in over ? over[k] : q[k];
-      if (v) p.set(k, v);
-    }
-    const s = p.toString();
-    return s ? `?${s}` : "";
-  };
+  const qs = (over: Partial<Record<keyof Query, string | undefined>>) => search(q, over);
   const back = encodeURIComponent(qs({}));
 
   return (
-    <section className="grid gap-6">
-      <PageHeader title="Log System" description="Kejadian peringatan dan error yang sudah disanitasi, lingkungan saat ini, waktu WIB. Buka kejadian untuk detail dan korelasi request ID." />
-
+    <>
       {state.kind === "denied" ? (
-        <div role="alert" className="rounded-lg border p-6">
-          <p className="font-medium">Akses ditolak.</p>
-          <p className="mt-1 text-sm text-muted-foreground">Melihat Log System butuh izin platform <code>logs.read</code>; minta operator lain memberikannya.</p>
-        </div>
+        <AccessDenied capability="logs.read" />
       ) : (
         <>
-          <form method="get" action="/admin/logs" aria-label="Filter log" className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-5">
-            <div className="grid gap-1.5">
-              <Label htmlFor="f-level">Level</Label>
-              <NativeSelect id="f-level" name="level" defaultValue={q.level}>
-                <option value="">Semua level</option>
-                {LOG_LEVELS.map((l) => (
-                  <option key={l} value={l}>{LEVEL_LABEL[l]}</option>
-                ))}
-              </NativeSelect>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="f-module">Modul</Label>
-              <NativeSelect id="f-module" name="module" defaultValue={q.module}>
-                <option value="">Semua modul</option>
-                {[...Object.keys(MODULE_MAP), "unknown"].map((m) => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
-              </NativeSelect>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="f-range">Rentang waktu</Label>
-              <NativeSelect id="f-range" name="range" defaultValue={range}>
-                {Object.entries(RANGES).map(([k, [label]]) => (
-                  <option key={k} value={k}>{label}</option>
-                ))}
-              </NativeSelect>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="f-request">Request ID</Label>
-              <Input id="f-request" name="requestId" defaultValue={q.requestId} placeholder="mis. 7f3c…" pattern="[A-Za-z0-9_-]{1,128}" className="font-mono" aria-describedby="f-request-help" />
-              <p id="f-request-help" className="text-xs text-muted-foreground">Nilai header x-request-id, utuh.</p>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="f-store">Store ID</Label>
-              <Input id="f-store" name="storeId" defaultValue={q.storeId} inputMode="numeric" pattern="[0-9]{1,16}" className="tabular-nums" />
-            </div>
-            <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-5">
-              <Button type="submit">Terapkan</Button>
-              <Link href="/admin/logs" className={buttonVariants({ variant: "outline" })}>Reset</Link>
-              <Link href={`/admin/logs${qs({ from: undefined, to: undefined, cursor: undefined })}`} className={buttonVariants({ variant: "ghost" })}>Segarkan</Link>
-            </div>
-          </form>
+          <div className="grid gap-4">
+            <FilterTabs
+              label="Rentang waktu"
+              current={frozen ? "" : range}
+              items={Object.entries(RANGES).map(([value, [label]]) => ({ value, label, href: `/admin/logs${qs({ range: value === "1h" ? undefined : value, from: undefined, to: undefined, cursor: undefined })}` }))}
+            />
+            <ListToolbar
+              action="/admin/logs"
+              keep={{ range: q.range, from: q.from, to: q.to }}
+              search={{ value: q.q, label: "Cari di rentang waktu ini", placeholder: "Pesan, kode, atau request ID" }}
+              filters={[
+                { name: "level", label: "Level", icon: <FlagIcon />, value: q.level, options: LOG_LEVELS.map((l) => ({ value: l, label: LEVEL_LABEL[l], ...(state.kind === "ok" && { count: state.data.levels[l] }) })) },
+                { name: "module", label: "Modul", icon: <BoxIcon />, value: q.module, options: [...Object.entries(MODULE_MAP).map(([value, m]) => ({ value, label: m.label })), { value: "unknown", label: "Tidak terpetakan" }] },
+                // Set by a link: a store in a row, a request in a report.
+                ...(q.storeId ? [{ name: "storeId", label: "Toko", icon: <StoreIcon />, value: q.storeId, options: [{ value: q.storeId, label: (state.kind === "ok" && state.data.items[0]?.storeName) || `ID ${q.storeId}` }] }] : []),
+                ...(q.provider ? [{ name: "provider", label: "Penyedia", icon: <PlugIcon />, value: q.provider, options: [{ value: q.provider, label: providerLabel(q.provider) }] }] : []),
+                ...(q.requestId ? [{ name: "requestId", label: "Request ID", icon: <HashIcon />, value: q.requestId, options: [{ value: q.requestId, label: q.requestId }] }] : []),
+              ]}
+            />
+          </div>
 
           {state.kind === "invalid" && (
-            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">{state.message}</p>
+            <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-2.5 text-sm text-destructive">{state.message}</p>
           )}
           {state.kind === "unavailable" && (
-            <p role="alert" className="rounded-lg border border-destructive/40 p-6">
-              <strong className="block">Sumber log tidak tersedia.</strong>
-              Daftar tidak bisa dimuat dari penyimpanan log, jadi ini bukan berarti tidak ada kejadian. Coba segarkan beberapa saat lagi.
+            <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
+              <strong className="block font-semibold">Sumber log tidak tersedia.</strong>
+              Ini bukan berarti tidak ada kejadian. Segarkan sebentar lagi.
             </p>
           )}
           {state.kind === "ok" && (
             <>
-              <p className="text-sm text-muted-foreground" data-testid="freshness">
-                Jendela {fmtTime(state.data.from)} – {fmtTime(state.data.to)}
-                {" · "}
-                {state.data.items[0] ? `Terakhir diamati ${fmtTime(state.data.items[0].time)}` : "Kesegaran tidak tersedia"}
-              </p>
+              <div className="grid gap-2">
+                <Strip bars={state.data.bars} href={(b) => `/admin/logs${qs({ from: b.from.toISOString(), to: b.to.toISOString(), cursor: undefined })}`} />
+                <p className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid="freshness">
+                  <span>{fmtTime(state.data.from)} – {fmtTime(state.data.to)}{frozen && <> · <Link href={`/admin/logs${qs({ from: undefined, to: undefined, cursor: undefined })}`} className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-4 hover:underline">Kembali ke {RANGES[range][0]} terakhir</Link></>}</span>
+                  <span>{state.data.items[0] ? `Terakhir diamati ${fmtTime(state.data.items[0].time)}` : "Belum ada kejadian teramati"}</span>
+                </p>
+              </div>
               {state.data.items.length === 0 ? (
                 hasFilter ? (
-                  <EmptyState title="Tidak ada kejadian yang cocok dengan filter pada rentang ini." data-testid="empty" action={<Link href="/admin/logs" className={buttonVariants({ variant: "outline", size: "sm" })}>Hapus filter</Link>}>
-                    Sumber log tersedia; coba rentang waktu lebih panjang atau filter lain.
+                  <EmptyState filtered title="Tidak ada kejadian yang cocok dengan filter" data-testid="empty" action={<Link href="/admin/logs" className={buttonVariants({ variant: "outline", size: "sm" })}>Hapus filter</Link>}>
+                    Coba rentang waktu yang lebih panjang.
                   </EmptyState>
                 ) : (
-                  <EmptyState title="Tidak ada kejadian peringatan/error pada rentang ini." data-testid="empty">
-                    Sumber log tersedia dan dibaca; sistem tenang pada rentang ini.
-                  </EmptyState>
+                  <EmptyState title="Tidak ada kejadian di rentang ini" data-testid="empty" />
                 )
               ) : (
-                <Table stickyHeader>
-                  <caption className="sr-only">Daftar kejadian log</caption>
+                <Table stickyHeader cards aria-label="Kejadian log">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Waktu</TableHead>
-                      <TableHead className="hidden sm:table-cell">Level</TableHead>
-                      <TableHead className="hidden md:table-cell">Modul</TableHead>
-                      <TableHead>Pesan</TableHead>
-                      <TableHead className="hidden lg:table-cell">Request ID</TableHead>
-                      <TableHead numeric className="hidden md:table-cell">Toko</TableHead>
+                      <TableHead className="w-[55%]">Pesan</TableHead>
+                      <TableHead>Level</TableHead>
+                      <TableHead>Toko</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {state.data.items.map((e) => (
-                      <TableRow key={e.id}>
-                        <TableCell className="whitespace-normal text-muted-foreground">
-                          <time dateTime={e.time.toISOString()}>{fmtTime(e.time)}</time>
-                        </TableCell>
-                        <TableCell className="hidden sm:table-cell"><LevelBadge level={e.level} /></TableCell>
-                        <TableCell className="hidden md:table-cell font-mono">{e.module}</TableCell>
-                        <TableCell className="max-w-[11rem] whitespace-normal sm:max-w-xs lg:max-w-md">
-                          {/* Narrow screens: severity rides with the summary so time + summary stay readable without scrolling (UX-9). */}
-                          <span className="mb-1 block sm:hidden"><LevelBadge level={e.level} /></span>
-                          <Link href={`/admin/logs/${e.id}?back=${back}`} className="font-medium underline-offset-4 hover:underline" aria-label={`Detail kejadian ${e.id}: ${e.message.slice(0, 60)}`}>
-                            {e.message.length > 90 ? `${e.message.slice(0, 90)}…` : e.message}
-                          </Link>
-                          {e.code && <span className="ml-1 font-mono text-xs text-muted-foreground">{e.code}</span>}
-                        </TableCell>
-                        <TableCell className="hidden lg:table-cell font-mono">{e.requestId ?? "—"}</TableCell>
-                        <TableCell numeric className="hidden md:table-cell">{e.storeId ?? "—"}</TableCell>
-                      </TableRow>
-                    ))}
+                    {state.data.items.map((e, i, all) => {
+                      const day = hariLabel(e.time);
+                      return (
+                        <Fragment key={e.id}>
+                          {(i === 0 || day !== hariLabel(all[i - 1]!.time)) && <tr className="max-sm:block"><th scope="rowgroup" colSpan={4} data-day-head className="bg-background px-3 pt-4 pb-1 text-left text-xs font-medium text-muted-foreground max-sm:block">{day}</th></tr>}
+                          <TableRow href={`/admin/logs/${e.id}?back=${back}`}>
+                            <TableCell place="fact" className="text-muted-foreground tabular-nums"><time dateTime={e.time.toISOString()} title={fmtTime(e.time)}>{jamDetik(e.time)}</time></TableCell>
+                            <TableCell place="name" className="whitespace-normal [overflow-wrap:anywhere]">
+                              <Link href={`/admin/logs/${e.id}?back=${back}`} className="line-clamp-2 font-medium underline-offset-4 hover:underline" aria-label={`Detail kejadian ${e.id}: ${e.message.slice(0, 60)}`}>{e.message}</Link>
+                              <span className="block text-xs text-muted-foreground">{MODULE_MAP[e.module]?.label ?? e.module}{e.code && <> · {logCodeLabel(e.code)} <span className="font-mono">{e.code}</span></>}</span>
+                            </TableCell>
+                            <TableCell place="state"><LevelBadge level={e.level} /></TableCell>
+                            <TableCell place="amount" className="whitespace-normal">
+                              {e.storeId && <Link href={`/admin/logs${qs({ storeId: String(e.storeId), cursor: undefined })}`} aria-label={`Hanya kejadian ${e.storeName ?? `toko ${e.storeId}`}`} className="inline-flex min-h-6 items-center underline-offset-4 hover:underline">{e.storeName ?? `ID ${e.storeId}`}</Link>}
+                            </TableCell>
+                          </TableRow>
+                        </Fragment>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               )}
-              {state.data.nextCursor && (
-                <Link
-                  href={`/admin/logs${qs({ cursor: state.data.nextCursor, from: state.data.from.toISOString(), to: state.data.to.toISOString() })}`}
-                  className={buttonVariants({ variant: "outline" }) + " w-fit"}
-                >
-                  Muat lebih lama
-                </Link>
-              )}
+              <OlderPager newest={q.cursor ? `/admin/logs${qs({ cursor: undefined })}` : undefined} older={state.data.nextCursor ? `/admin/logs${qs({ cursor: state.data.nextCursor, from: state.data.from.toISOString(), to: state.data.to.toISOString() })}` : undefined} noun="log" />
             </>
           )}
         </>
       )}
-    </section>
+    </>
+  );
+}
+
+/** How many events, over the time of the list: a bar opens the list of its own from and to. SVG attributes only, because the CSP refuses `style=`. */
+function Strip({ bars, href }: { bars: readonly LogBar[]; href: (b: LogBar) => string }) {
+  const top = Math.max(1, ...bars.map((b) => b.count));
+  const tall = (n: number) => (n ? Math.max(3, (n / top) * 46) : 0);
+  return (
+    <svg viewBox={`0 0 ${bars.length * 10} 48`} preserveAspectRatio="none" role="group" aria-label="Jumlah kejadian menurut waktu" className="h-12 w-full border-b" data-testid="log-strip">
+      {bars.map((b, i) => b.count > 0 && (
+        <a key={i} href={href(b)} aria-label={`${jamDetik(b.from)} sampai ${jamDetik(b.to)}: ${angka(b.count)} kejadian${b.bad ? `, ${angka(b.bad)} error` : ""}`} className="group/bar outline-none">
+          <rect x={i * 10} y="0" width="10" height="48" className="fill-transparent group-hover/bar:fill-primary/5 group-focus-visible/bar:fill-primary/20" />
+          <rect x={i * 10 + 1.5} y={48 - tall(b.count)} width="7" height={tall(b.count)} className="fill-primary/40" />
+          {b.bad > 0 && <rect x={i * 10 + 1.5} y={48 - tall(b.bad)} width="7" height={tall(b.bad)} className="fill-destructive" />}
+        </a>
+      ))}
+    </svg>
   );
 }

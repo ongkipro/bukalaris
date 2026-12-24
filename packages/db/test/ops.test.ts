@@ -1,8 +1,11 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { desc, eq } from "drizzle-orm";
+import { spawnSync } from "node:child_process";
+import { inspect } from "node:util";
+import { desc, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { getSystemLog, listSystemLogs, MODULE_MAP, moduleForRoute, recordLogEvent, sanitizeEvent, scrubText, SinkThrottle } from "../src/ops/ops.ts";
+import { sanitizeError } from "../src/ops/jobs/jobs.ts";
 import { hasPlatformCap, requirePlatformCap } from "../src/ops/capabilities.ts";
 import { auditLog, operatorGrant, systemLog } from "../src/schema.ts";
 import { operatorScope } from "../src/platform/scoped.ts";
@@ -82,6 +85,36 @@ describe("Log System sink (PR-11, OBS-5)", () => {
     expect(moduleForRoute(undefined)).toBe("unknown");
   });
 
+  it("C52: a failed query prints without its bound values, also inside another error", async () => {
+    const canary = "reset-password:C52canary";
+    const err = await db.execute(sql`select ${canary}::text from no_such_table`).then(() => null, (e: unknown) => e);
+    expect(String((err as Error).message)).toContain(canary); // what Drizzle itself would print
+    for (const printed of [inspect(err), inspect(new Error("outer", { cause: err }), { depth: 9 }), inspect({ err }, { depth: 9 })]) {
+      expect(printed).not.toContain("C52canary");
+      expect(printed).toContain("no_such_table");
+      expect(printed).toContain("42P01");
+      expect(printed).toMatch(/\n\s+at /);
+    }
+  });
+
+  it("C52: a value the database quotes back, a wrapped query error and an uncaught one keep no bound value either", async () => {
+    const failing = (q: ReturnType<typeof sql>) => db.execute(q).then(() => null, (e: unknown) => e as Error);
+    const uuid = (await failing(sql`select ${"blfd_C52canary"}::uuid`))!;
+    const range = (await failing(sql`select ${"99999999999C52"}::text::int`))!;
+    for (const err of [uuid, range, uuid.cause, new Error("notify failed", { cause: new Error("again", { cause: uuid }) })]) {
+      for (const printed of [inspect(err, { depth: 9 }), sanitizeError(err), String(err)]) {
+        expect(printed).not.toContain("C52");
+        expect(printed.length).toBeGreaterThan(10);
+      }
+    }
+    expect(sanitizeError(uuid)).toContain("invalid input syntax for type uuid");
+    // What Node prints when nobody catches it.
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", `import { exitOnUncaught } from "./src/client.ts"; exitOnUncaught(); import { DrizzleQueryError } from "drizzle-orm/errors"; throw new DrizzleQueryError("select $1", [process.env.CANARY], new Error("down"));`], { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8", env: { ...process.env, CANARY: "C52canary" } });
+    expect(child.status).toBe(1);
+    expect(child.stderr).toContain("select $1");
+    expect(child.stderr).not.toContain("C52canary");
+  });
+
   it("denies operators without logs.read and sellers entirely", async () => {
     const plain = await makeOperator();
     expect(await hasPlatformCap(plain, "logs.read")).toBe(false);
@@ -137,6 +170,41 @@ describe("Log System sink (PR-11, OBS-5)", () => {
     expect(JSON.parse(audits.at(-1)!.reason!)).toMatchObject({ from: base.from, to: base.to });
     // The diagnostic stream never contains the audit of its own reads.
     expect((await listSystemLogs(op, base)).items.some((e) => e.message.includes("logs.list"))).toBe(false);
+  });
+
+  it("the provider of a link narrows the list to its own events and is named in the audit", async () => {
+    const op = await reader();
+    const at = new Date("2026-10-06T10:00:00Z");
+    await event({ time: at });
+    await event({ time: at }, { provider: "autolaris" });
+    const mine = await event({ time: at }, { provider: "mengantar" });
+    const { items, levels } = await listSystemLogs(op, { from: new Date(at.getTime() - 60_000).toISOString(), to: new Date(at.getTime() + 60_000).toISOString(), provider: "mengantar" });
+    expect(items.map((e) => e.id)).toEqual([mine]);
+    expect(levels.error).toBe(1);
+    const [read] = await platform.select().from(auditLog).where(eq(auditLog.action, "logs.list"));
+    expect(JSON.parse(read!.reason!)).toMatchObject({ provider: "mengantar" });
+  });
+
+  it("a bar holds exactly the rows of its own from and to, text is found only inside the range, and the typed text is not audited", async () => {
+    const op = await reader();
+    const t0 = new Date("2026-10-06T10:00:00Z");
+    const at = (m: number) => new Date(t0.getTime() + m * 60_000);
+    for (const m of [0, 4.9, 5, 5, 61, 119.99]) await event({ time: at(m), level: m === 5 ? "error" : "warn", message: `kejadian ${m} Bearer abcdefghijklmnop1234567890` });
+    await event({ time: at(120), message: "kejadian di luar" });
+    const base = { from: at(0).toISOString(), to: at(120).toISOString() };
+    const list = await listSystemLogs(op, base);
+    expect(list.items).toHaveLength(6);
+    expect(list.bars.reduce((n, b) => n + b.count, 0)).toBe(6);
+    expect(list.levels).toMatchObject({ warn: 4, error: 2 });
+    for (const b of list.bars.filter((x) => x.count)) expect((await listSystemLogs(op, { from: b.from.toISOString(), to: b.to.toISOString() })).items).toHaveLength(b.count);
+    const errors = await listSystemLogs(op, { ...base, level: "error" });
+    expect([errors.bars.reduce((n, b) => n + b.count, 0), errors.levels.warn]).toEqual([2, 4]);
+    expect((await listSystemLogs(op, { ...base, q: "KEJADIAN 61" })).items).toHaveLength(1);
+    expect((await listSystemLogs(op, { ...base, q: "luar" })).items).toEqual([]);
+    expect((await listSystemLogs(op, { ...base, q: "abcdefghijklmnop" })).items).toEqual([]); // redacted before it was stored
+    expect(JSON.stringify(list)).not.toContain("abcdefghijklmnop");
+    const audits = await platform.select().from(auditLog).where(eq(auditLog.action, "logs.list"));
+    expect(audits.some((a) => a.reason!.includes("KEJADIAN"))).toBe(false);
   });
 
   it("detail returns correlated events and the page/module mapping, or null when unknown", async () => {

@@ -18,7 +18,30 @@ import postgres from "postgres";
  * active inside a test and leaving auth (`auth:*`), webhook (`autolaris-cb:*`), affiliate (`aff-*`), step-up, per-cart
  * (`order:cart:*`) and per-phone (`order:phone:*`) buckets untouched.
  */
-export const test = base.extend<{ _isolateLoopbackIpLimits: void }, { _limitSql: ReturnType<typeof postgres> | null }>({
+export const test = base.extend<{ _isolateLoopbackIpLimits: void }, { _limitSql: ReturnType<typeof postgres> | null; _acceptDialogs: void }>({
+  // D-88: a confirmation is a dialog of the page. Every page of a spec accepts it by itself; one that asks for a reason is answered by its spec (`answerDialog`).
+  _acceptDialogs: [
+    async ({ browser }, use) => {
+      const open = browser.newContext.bind(browser);
+      browser.newContext = async (options) => {
+        const context = await open(options);
+        // In the page, not a locator handler: Playwright looks for those once per assertion, so a dialog that opened just after was never answered.
+        await context.addInitScript(() => {
+          const answered = new WeakSet<Element>();
+          new MutationObserver(() => {
+            for (const button of document.querySelectorAll<HTMLElement>("[role=alertdialog] [data-confirm]")) {
+              if (answered.has(button) || button.closest("[role=alertdialog]")?.querySelector("textarea")) continue;
+              answered.add(button);
+              setTimeout(() => button.click(), 50); // once React has attached its handlers
+            }
+          }).observe(document, { childList: true, subtree: true });
+        });
+        return context;
+      };
+      await use();
+    },
+    { scope: "worker", auto: true },
+  ],
   _limitSql: [
     async ({}, use) => {
       const url = process.env.E2E_DATABASE_URL;
@@ -42,6 +65,7 @@ export const test = base.extend<{ _isolateLoopbackIpLimits: void }, { _limitSql:
              or key like 'pay-recheck:ip:%'
              or key like 'proof:ip:%'
              or key like 'access-open:ip:%'
+             or key like 'review:ip:%'
              or key like 'voucher:%:ip:%'
         `;
       }
@@ -72,6 +96,16 @@ export const DEV_PASSWORD = "bukalaris-dev-123";
  */
 export const activateNoJs = (target: Locator) => target.press("Enter");
 
+/** The store menu of the storefront header. On a narrow header it is a drawer behind the menu button, which is opened first. */
+export async function storeMenu(page: Page, activate = (target: Locator) => target.click()) {
+  const nav = page.getByRole("navigation", { name: "Navigasi toko" });
+  const opener = page.getByRole("button", { name: "Buka menu" });
+  await expect(nav.or(opener)).toBeVisible();
+  if (await opener.isVisible()) await activate(opener);
+  await expect(nav).toBeVisible();
+  return nav;
+}
+
 /** On a store's checkout (D-65): the page heading is "Checkout" and the frame's top bar names the store (the cart's, never another). */
 export async function expectCheckout(page: Page, store?: string) {
   await expect(page.getByRole("heading", { name: "Checkout", exact: true })).toBeVisible();
@@ -84,6 +118,12 @@ export async function chooseDestination(page: Page, keyword = "menteng", pick: R
   await activate(page.getByRole("button", { name: "Cari area" }));
   await activate(page.getByRole("link", { name: pick }));
   await expect(page.getByTestId("destination-area")).toBeVisible();
+}
+
+/** Below the two-column layout the checkout's summary with its codes and amounts is folded behind one bar. */
+export async function openSummary(page: Page) {
+  const bar = page.getByText("Lihat ringkasan pesanan");
+  if ((await bar.isVisible()) && !(await page.getByLabel("Kode voucher").isVisible())) await bar.click();
 }
 
 /** Full-page screenshot into docs/evidence/m1 plus a no-horizontal-scroll check (NFR-3 reflow). */
@@ -115,6 +155,50 @@ export async function inMenu<T>(page: Page, step: () => Promise<T>): Promise<T> 
   const result = await step();
   if (await page.locator("#shell-nav:popover-open").count()) await page.keyboard.press("Escape");
   return result;
+}
+
+/** An entry of the page header's "Lainnya", such as "Batalkan pesanan". */
+export async function headerMenu(page: Page, item: string) {
+  await page.getByRole("button", { name: "Lainnya", exact: true }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** Ship an order with a waybill of the seller's own; its field stands folded where a booking is offered too. */
+export async function shipByHand(page: Page, waybill: string) {
+  const fold = page.getByText("Sudah punya resi sendiri?");
+  await expect(page.getByRole("form", { name: "Resi sendiri", includeHidden: true })).toHaveCount(1);
+  if (await fold.count()) await fold.click();
+  await page.getByLabel("Nomor resi kurir").fill(waybill);
+  await page.getByRole("button", { name: "Kirim pesanan" }).click();
+}
+
+/** Types the reason a dialog asks for and confirms it. */
+export async function answerDialog(page: Page, label: string, text: string) {
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByLabel(label).fill(text);
+  await dialog.locator("[data-confirm]").click();
+}
+
+/** Opens "Lapor masalah" from the account menu, by keyboard as well as by mouse; the focus comes back to the menu's button. */
+export async function openReport(page: Page) {
+  const account = page.getByRole("button", { name: "Akun saya" });
+  await account.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Lapor masalah" }).press("Enter");
+  return { account, dialog: page.getByRole("dialog", { name: "Lapor masalah" }) };
+}
+
+/** Leaves through the account menu of the console bar. */
+export async function signOut(page: Page) {
+  await page.getByRole("button", { name: "Akun saya" }).click();
+  await page.getByRole("menuitem", { name: "Keluar" }).click();
+  await page.waitForURL((u) => u.pathname === "/login");
+}
+
+/** Chooses another store of the same account in the console bar. */
+export async function switchStore(page: Page, name: string) {
+  await page.getByRole("button", { name: "Ganti toko" }).click();
+  await page.getByRole("menuitemradio", { name }).click();
 }
 
 export async function evidence(page: Page, info: TestInfo, step: string) {
@@ -205,6 +289,16 @@ export async function enrolTotpViaApi(page: Page, email: string, password = DEV_
  * (3 sign-ins / 10 s per IP) by waiting out a 429, the two-factor step for users
  * enrolled during this run, and the operator MFA gate (enrols via API if needed).
  */
+/** Submit the invitation form of a new account and land on the seller overview. Sign-in is throttled per address (3 per 10 s): then the login page says that the account exists and finishes the job. */
+export async function joinAsNewAccount(page: Page, email: string, password = DEV_PASSWORD) {
+  await page.getByRole("button", { name: "Buat akun dan gabung" }).click();
+  await page.waitForURL((u) => u.pathname === "/seller" || u.pathname === "/login");
+  if (new URL(page.url()).pathname === "/seller") return;
+  await expect(page.getByRole("status")).toContainText("Akunmu sudah dibuat.");
+  await login(page, email, "/seller", password);
+  await page.goto("/seller");
+}
+
 export async function login(page: Page, email: string, next: "/seller" | "/admin" = "/seller", password = DEV_PASSWORD) {
   const landing = next === "/seller" ? "/seller/products" : "/admin";
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -253,6 +347,24 @@ export async function submitTotp(page: Page, secret: string) {
     await page.waitForTimeout(11_000);
   }
   throw new Error("TOTP verification kept being rate limited");
+}
+
+/**
+ * T-90: run `body` while the shared counter fails: every counter of the app role, or only the keys of one `bucket`, which is the only way to
+ * reach a limiter that sits behind another one. Disposable e2e database, one worker, so no other spec runs meanwhile.
+ */
+export async function withoutCounter<T>(sql: ReturnType<typeof postgres>, body: () => Promise<T>, bucket?: string): Promise<T> {
+  if (bucket)
+    await sql.unsafe(`create or replace function public.e2e_refuse_counter() returns trigger language plpgsql as $$
+      begin if new.key like '${bucket}:%' then raise exception 'e2e: this counter fails'; end if; return new; end $$;
+      create trigger e2e_refuse_counter before insert on rate_limit for each row execute function public.e2e_refuse_counter()`);
+  else await sql`revoke select, insert, update on rate_limit from bukalaris_app`;
+  try {
+    return await body();
+  } finally {
+    if (bucket) await sql`drop function public.e2e_refuse_counter() cascade`;
+    else await sql`grant select, insert, update on rate_limit to bukalaris_app`;
+  }
 }
 
 /**
@@ -321,3 +433,83 @@ export function seedFixtureStore(prefix: string, opts: { legacy?: boolean } = {}
   `);
   return { email, slug, name: `Toko ${slug}` };
 }
+
+/** The periods of the seller's figures wait behind the button that prints the dates in force; nothing happens when it is open already. */
+export async function openPeriods(page: Page): Promise<void> {
+  const button = page.getByTestId("period-open");
+  await expect(button).toBeVisible();
+  if (!(await page.getByRole("navigation", { name: "Periode" }).isVisible())) await button.click();
+}
+
+/** Below 40rem the filters, the sorting and the view of a list stand in a sheet behind "Filter"; on wide screens they are in the toolbar. */
+export async function inFilters(page: Page, act: () => Promise<unknown>): Promise<void> {
+  const open = page.getByRole("button", { name: /^Filter( \(\d+\))?$/ });
+  const sheet = page.getByRole("dialog", { name: "Filter" });
+  if ((page.viewportSize()?.width ?? 0) < 640) {
+    await open.click();
+    await expect(sheet).toBeVisible();
+  }
+  await act();
+  const done = sheet.getByRole("button", { name: /^Tampilkan/ });
+  if (await done.isVisible()) await done.click({ timeout: 5_000 }).catch(() => undefined); // another view replaces the page and its sheet
+  await expect(sheet).toBeHidden();
+}
+
+/** Chooses one option of a list filter, as a menu on wide screens and as a field of the sheet on phones. */
+export async function chooseFilter(page: Page, label: string, option: string): Promise<void> {
+  await inFilters(page, async () => {
+    if ((page.viewportSize()?.width ?? 0) < 640) {
+      const field = page.getByRole("dialog", { name: "Filter" }).getByLabel(label, { exact: true });
+      await field.selectOption((await field.locator("option", { hasText: option }).first().getAttribute("value"))!); // the text may carry a count
+      return;
+    }
+    await page.getByRole("button", { name: new RegExp(`^${label}`) }).click();
+    await page.getByRole("menuitem", { name: option }).click();
+  });
+}
+
+/** Opens the folded "Lainnya" part of a form: status, kind, address and the like already have a value there. */
+export async function openMore(page: Page): Promise<void> {
+  const part = page.getByRole("main").locator("details").filter({ has: page.locator("summary", { hasText: /^Lainnya/ }) }).first();
+  await expect(part).toBeAttached();
+  if (!(await part.evaluate((el: HTMLDetailsElement) => el.open))) await part.locator("summary").first().click();
+}
+
+type Photo = { name: string; mimeType: string; buffer: Buffer };
+/** Photos upload as soon as they are chosen in the product editor; the alternative text comes afterwards from the photo's own menu. */
+export async function uploadPhoto(page: Page, photo: Photo, alt: string): Promise<void> {
+  const field = page.getByLabel("Tambah foto");
+  await expect(field).toBeAttached();
+  const photos = page.getByTestId("product-images").getByRole("listitem");
+  const before = await photos.count();
+  await field.setInputFiles(photo);
+  await expect(photos).toHaveCount(before + 1);
+  await page.getByRole("button", { name: `Aksi gambar ${before + 1}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "Tulis teks alternatif" }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByLabel("Teks alternatif").fill(alt);
+  await panel.getByRole("button", { name: "Simpan", exact: true }).click();
+  await expect(page.getByTestId("product-images").getByRole("img", { name: alt })).toBeVisible();
+}
+
+/** The state of a product changes in the menu on its badge. */
+export async function showInStore(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /, ubah tampilan di toko$/ }).click();
+  await page.getByRole("menuitem", { name: "Tampilkan di toko" }).click();
+}
+
+/** Changes the stock of one inventory row in place. */
+export async function changeStock(page: Page, row: Locator, way: "Jadi" | "Tambah" | "Kurang", amount: number, reason: string): Promise<void> {
+  await row.getByLabel(/^Ubah stok/).click();
+  const box = page.getByRole("dialog");
+  await box.locator("label", { hasText: way }).first().click();
+  await box.getByLabel(/^Jumlah stok/).fill(String(amount));
+  await box.getByLabel("Alasan", { exact: true }).selectOption("lain");
+  await box.getByLabel("Alasan lain", { exact: true }).fill(reason);
+  await box.getByRole("button", { name: "Simpan", exact: true }).click();
+}
+/** Opens one step of "Akun & rekening" by its anchor (mengantar, autolaris, rekening, syarat-penjual); an open one stays open. */
+export const openStep = async (page: Page, id: string) => {
+  const step = page.locator(`details#${id}`);
+  if (!(await step.evaluate((el: HTMLDetailsElement) => el.open))) await step.locator("> summary").click();
+};

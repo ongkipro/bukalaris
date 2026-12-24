@@ -13,11 +13,11 @@ import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { auditLog, job, mailOutbox, order, shipment, shipmentCost, user } from "../src/schema.ts";
 import { placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
-import { bookShipment, COD_REFUSED_MESSAGE, refreshTracking, linkUnknownBooking, releaseUnknownBooking, setBookingAdapter, SHIPMENT_BOOK, SHIPMENT_TRACK, OWN_UNCERTAIN_MESSAGE, PAY_UNCERTAIN_MESSAGE, UNCERTAIN_MESSAGE, type BookingAdapter, type BookingInput } from "../src/shipping/fulfillment.ts";
+import { bookShipment, COD_REFUSED_MESSAGE, pickupTimes, refreshTracking, linkUnknownBooking, releaseUnknownBooking, setBookingAdapter, SHIPMENT_BOOK, SHIPMENT_TRACK, OWN_UNCERTAIN_MESSAGE, PAY_UNCERTAIN_MESSAGE, UNCERTAIN_MESSAGE, type BookingAdapter, type BookingInput } from "../src/shipping/fulfillment.ts";
 import { recordMengantarSandboxPass, requestMengantarProductionOn, setMengantarProductionCalls } from "../src/shipping/live-setting.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { MengantarClient, MengantarError } from "../src/shipping/mengantar/client.ts";
-import { areaProvince, chosenShippingFee, formatShippingQuote, rememberAreas, saveCourierRules, saveShippingSettings, SELLER_PROVIDER_LIMITS, sellerMethods, sellerShippingRules, type MethodContext } from "../src/shipping/rules.ts";
+import { areaProvince, chosenShippingFee, formatShippingQuote, rememberAreas, saveCourierRules, saveShippingRules, saveShippingSettings, SELLER_PROVIDER_LIMITS, sellerMethods, sellerShippingRules, type MethodContext } from "../src/shipping/rules.ts";
 import { storeShippingAccount } from "../src/shipping/schema-accounts.ts";
 import { providerLiveSetting, storeCourierRule, storeShippingSetting } from "../src/shipping/schema-shipping.ts";
 import { fakeSellerMengantar, SellerMengantar, sellerTransport, setSellerMengantarFetch } from "../src/shipping/seller.ts";
@@ -91,6 +91,7 @@ function scripted(createOrder?: (input: BookingInput) => Promise<void>): Scripte
     inputs: [],
     active: 0,
     maxActive: 0,
+    pickupTime: async () => "TIME-1",
     async createOrder(input) {
       a.inputs.push(input);
       a.active++;
@@ -103,6 +104,7 @@ function scripted(createOrder?: (input: BookingInput) => Promise<void>): Scripte
       return { providerOrderId: `ORD-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: `RESI-${input.orderId}`, paid: true, providerStatus: "PENDING PICKUP" };
     },
     async payUnpaid() {},
+    async cancelOrder() {},
     async track() {
       return { trackingNumber: null, providerStatus: "ON DELIVERY", paid: true, history: [] };
     },
@@ -153,6 +155,7 @@ describe("T-105 the filters of ADR-0013 section 4: one eligibility function", ()
       OFF: rate(9_000),
       NOROUTE: rate(9_000, { unsupported: true }),
       SPXORIGIN: rate(9_000, { unsupportedOriginSpx: true }),
+      SICEPATORIGIN: rate(9_000, { unsupportedOriginSicepat: true }),
       JNECargo: rate(40_000),
       ZERO: rate(0),
       MISSING: rate(undefined),
@@ -162,13 +165,14 @@ describe("T-105 the filters of ADR-0013 section 4: one eligibility function", ()
     };
     const on = { enabled: true, codEnabled: true };
     const ctx: MethodContext = {
-      rules: new Map(Object.entries({ JNE: on, OFF: { enabled: false, codEnabled: true }, NOROUTE: on, SPXORIGIN: on, JNECargo: on, ZERO: on, MISSING: on, ROUTENOCOD: on, COURIERNOCOD: { enabled: true, codEnabled: false }, CEILING: on })),
+      rules: new Map(Object.entries({ JNE: on, OFF: { enabled: false, codEnabled: true }, NOROUTE: on, SPXORIGIN: on, SICEPATORIGIN: on, JNECargo: on, ZERO: on, MISSING: on, ROUTENOCOD: on, COURIERNOCOD: { enabled: true, codEnabled: false }, CEILING: on })),
       settings: { codEnabled: true, codBlockedProvinces: ["papua"] },
       codCeiling: (c) => c !== "CEILING",
       province: "dki-jakarta",
+      parcel: { weightKg: 1, goodsValue: 100_000, codDue: (fee) => 100_000 + fee },
     };
     const r = sellerMethods(rates, ctx);
-    expect(Object.fromEntries(r.dropped.map((d) => [d.courier, d.reason]))).toEqual({ NORULE: "no_rule", OFF: "courier_off", NOROUTE: "unsupported", SPXORIGIN: "unsupported", JNECargo: "cargo", ZERO: "no_price", MISSING: "no_price" });
+    expect(Object.fromEntries(r.dropped.map((d) => [d.courier, d.reason]))).toEqual({ NORULE: "no_rule", OFF: "courier_off", NOROUTE: "unsupported", SPXORIGIN: "unsupported", SICEPATORIGIN: "unsupported", JNECargo: "cargo", ZERO: "no_price", MISSING: "no_price" });
     expect(r.methods.map((m) => [m.courier, m.fee, m.cod, m.codRefusal])).toEqual([
       ["ROUTENOCOD", 10_000, false, "route_no_cod"],
       ["COURIERNOCOD", 11_000, false, "courier_cod_off"],
@@ -195,6 +199,23 @@ describe("T-105 the filters of ADR-0013 section 4: one eligibility function", ()
     await saveCourierRules(s.me, { couriers: [{ courierCode: "JNE", enabled: false, codEnabled: false }, ...RULES.slice(1)] });
     expect((await quote(s)).options.map((o) => o.courier)).toEqual(["SiCepat"]);
     for (const courier of ["JNE", "lion", "pos", "JNECargo"]) expect(await code(submit(s, { courier, paymentMethod: "manual_transfer" })), courier).toBe("courier");
+  });
+
+  it("COD on a courier that is off is refused, and the form of the page is saved as a whole or not at all", async () => {
+    const s = await ownStore("t105-cod-off");
+    const settings = { codEnabled: false, codFeeBearer: "seller", codBlockedProvinces: ["aceh"], revision: 0 };
+    const before = await sellerShippingRules(s.me);
+    const off = [{ courierCode: "JNE", enabled: false, codEnabled: true }];
+    expect(await code(saveCourierRules(s.me, { couriers: off }))).toBe("cod_courier_off");
+    expect(await code(saveShippingRules(s.me, { couriers: off, settings }))).toBe("cod_courier_off");
+    // The couriers are fine, the settings are stale: neither is saved.
+    expect(await code(saveShippingRules(s.me, { couriers: [{ courierCode: "JNE", enabled: false, codEnabled: false }], settings: { ...settings, revision: 9 } }))).toBe("conflict");
+    expect(await sellerShippingRules(s.me)).toEqual(before);
+    await saveShippingRules(s.me, { couriers: [{ courierCode: "JNE", enabled: false, codEnabled: false }], settings });
+    const after = await sellerShippingRules(s.me);
+    expect(after.couriers.find((c) => c.courierCode === "JNE")).toMatchObject({ enabled: false, codEnabled: false });
+    expect(after.settings).toEqual({ codEnabled: false, codFeeBearer: "seller", codBlockedProvinces: ["aceh"], revision: 1 });
+    expect(await code(saveShippingRules({ ...s.owner, role: "staff" }, { couriers: [], settings }))).toBe("forbidden");
   });
 
   it("COD is checked again at submit: a direct COD submit to a blocked or unresolved province, with the store or courier COD off, is refused", async () => {
@@ -334,7 +355,7 @@ describe("T-105 booking on the seller's key", () => {
     const outcomes = await Promise.all([bookShipment(s.me, first, { pickupType: "drop_off" }), bookShipment(s.me, first, { pickupType: "drop_off" }), bookShipment(s.me, first, { pickupType: "drop_off" })]);
     expect(outcomes.filter((o) => o.created)).toHaveLength(1);
     expect(new Set(outcomes.map((o) => o.shipmentId)).size).toBe(1);
-    await bookShipment(s.me, second);
+    await bookShipment(s.me, second, { pickupType: "scheduled_pickup", pickupAt: pickupTimes(["JNE"]).first, pickupVolume: "motor" });
     // Worker A takes the first booking and holds the store's dispatch lease; worker B finds the store busy and retries later.
     const a = run("A", 1);
     await vi.waitFor(() => expect(adapter.inputs).toHaveLength(1));
@@ -364,7 +385,7 @@ describe("T-105 booking on the seller's key", () => {
     });
     setBookingAdapter(adapter);
     const orderId = await paidOrder(s);
-    await bookShipment(s.me, orderId);
+    await bookShipment(s.me, orderId, { pickupType: "drop_off" });
     await run();
     expect(await shipmentOf(orderId)).toMatchObject({ status: "unknown", providerOrderId: null, lastError: expect.stringContaining(OWN_UNCERTAIN_MESSAGE) });
     // Blocked: no second booking (seller), and the stale job never books again.
@@ -378,13 +399,13 @@ describe("T-105 booking on the seller's key", () => {
     await releaseUnknownBooking(s.me, orderId, { reason: "Daftar order akun kurir sudah dicek: kosong" });
     expect((await shipmentOf(orderId))!.status).toBe("failed");
     fail = null;
-    await bookShipment(s.me, orderId);
+    await bookShipment(s.me, orderId, { pickupType: "drop_off" });
     await run();
     expect(adapter.inputs.map((i) => i.idempotencyKey)).toEqual([`bk-${s.storeId}-${orderId}-0`, `bk-${s.storeId}-${orderId}-1`]);
     expect(await shipmentOf(orderId)).toMatchObject({ status: "booked", bookingAttempts: 1 });
     // Recovery 2 on another order: a lost worker (and an HTTP 502) is unknown too; the seller links the order the provider did create.
     const other = await paidOrder(s);
-    await bookShipment(s.me, other);
+    await bookShipment(s.me, other, { pickupType: "drop_off" });
     await platform.update(shipment).set({ status: "booking" }).where(eq(shipment.orderId, other));
     await run();
     expect((await shipmentOf(other))!.status).toBe("unknown");
@@ -415,18 +436,18 @@ describe("T-105 booking on the seller's key", () => {
     // A 5xx after the request left is unknown as well; a definite 4xx is not.
     const third = await paidOrder(s);
     fail = new MengantarError("http", "Mengantar: HTTP 502", 502);
-    await bookShipment(s.me, third);
+    await bookShipment(s.me, third, { pickupType: "drop_off" });
     await run();
     expect((await shipmentOf(third))!.status).toBe("unknown");
     // So is an unreadable success (decision 30); a definite provider refusal is a plain failure the seller may retry.
     const fourth = await paidOrder(s);
     fail = new MengantarError("invalid_shape", "Mengantar create-order response shape mismatch", 200);
-    await bookShipment(s.me, fourth);
+    await bookShipment(s.me, fourth, { pickupType: "drop_off" });
     await run();
     expect((await shipmentOf(fourth))!.status).toBe("unknown");
     const fifth = await paidOrder(s);
     fail = new MengantarError("http", "Mengantar: HTTP 400", 400);
-    await bookShipment(s.me, fifth);
+    await bookShipment(s.me, fifth, { pickupType: "drop_off" });
     await run();
     expect((await shipmentOf(fifth))!.status).toBe("failed");
     // An uncertain pay-unpaid stays awaiting balance and says so: retrying it cannot create a second order (confirmation review 3).
@@ -436,10 +457,10 @@ describe("T-105 booking on the seller's key", () => {
     adapter.payUnpaid = async () => {
       throw new MengantarError("timeout", "Mengantar timed out after 8000 ms");
     };
-    await bookShipment(s.me, sixth);
+    await bookShipment(s.me, sixth, { pickupType: "drop_off" });
     await run();
     expect((await shipmentOf(sixth))!.status).toBe("awaiting_balance");
-    await bookShipment(s.me, sixth);
+    await bookShipment(s.me, sixth, { pickupType: "drop_off" });
     await run();
     expect(await shipmentOf(sixth)).toMatchObject({ status: "awaiting_balance", lastError: expect.stringContaining(PAY_UNCERTAIN_MESSAGE) });
   });
@@ -471,13 +492,13 @@ describe("T-105 booking on the seller's key", () => {
       throw new MengantarError("http", "Mengantar: Pos Indonesia COD is not available for this account", 403, { success: false, status: "new_seller", deliveredRate: 0, minimumDeliveredRate: 82 });
     }));
     const orderId = await paidOrder(s, { paymentMethod: "cod", courier: "JNE", ...gubeng });
-    await bookShipment(s.me, orderId);
+    await bookShipment(s.me, orderId, { pickupType: "drop_off" });
     await run();
     expect(await shipmentOf(orderId)).toMatchObject({ status: "failed", lastError: COD_REFUSED_MESSAGE });
     const rule = (await platform.select().from(storeCourierRule).where(and(eq(storeCourierRule.storeId, s.storeId), eq(storeCourierRule.courierCode, "JNE"))))[0]!;
     expect(rule).toMatchObject({ enabled: true, codEnabled: false, codRefusedAt: expect.any(Date) });
     const [owner] = await platform.select({ email: user.email }).from(user).where(eq(user.id, s.ownerId));
-    expect((await platform.select({ subject: mailOutbox.subject }).from(mailOutbox).where(eq(mailOutbox.toEmail, owner!.email))).map((m) => m.subject)).toContain("COD kurir JNE dimatikan untuk toko Anda");
+    expect((await platform.select({ subject: mailOutbox.subject }).from(mailOutbox).where(eq(mailOutbox.toEmail, owner!.email))).map((m) => m.subject)).toContain("COD kurir JNE dimatikan untuk tokomu");
     expect((await quote(s, GUBENG)).options.find((o) => o.courier === "JNE")!.cod).toBeNull();
     expect((await sellerShippingRules(s.me)).couriers.find((c) => c.courierCode === "JNE")).toMatchObject({ codEnabled: false, codRefusedAt: expect.any(Date) });
     // A form that did not show the refusal (opened before it) never switches the courier's COD back on (review minor 4).

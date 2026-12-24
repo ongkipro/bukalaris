@@ -2,7 +2,7 @@ import { expect, type Locator } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import sharp from "sharp";
-import { login, seedFixtureStore, test } from "./helpers";
+import { login, seedFixtureStore, switchStore, test } from "./helpers";
 
 // T-136 (D-69) on split hosts, as production runs: the seller host serves no storefront path, so Seller Admin shows the logo through
 // its own route (HTTP-37); the store host serves the public route (HTTP-36) at `/logo/<version>`. Both image routes keep their own
@@ -35,9 +35,9 @@ test("a logo uploaded on the seller host is shown there and on the store host, e
   await login(page, email);
   expect(new URL(page.url()).origin).toBe(APP_ORIGIN);
 
-  await page.goto(`${APP_ORIGIN}/seller/settings`);
-  await page.getByLabel("Pilih berkas logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await logoPng() });
-  await page.getByRole("button", { name: "Unggah logo" }).click();
+  await page.goto(`${APP_ORIGIN}/seller/theme`);
+  await page.getByLabel("Logo baru").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await logoPng() });
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   const settingsLogo = page.getByTestId("settings-logo-image");
   await expect(settingsLogo).toHaveAttribute("src", "/seller/settings/logo/1");
@@ -45,8 +45,8 @@ test("a logo uploaded on the seller host is shown there and on the store host, e
 
   // A refused upload (an SVG is never accepted) keeps the logo the store shows.
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><rect width="40" height="10"/></svg>');
-  await page.getByLabel("Pilih berkas logo").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: svg });
-  await page.getByRole("button", { name: "Ganti logo" }).click();
+  await page.getByLabel("Ganti logo").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: svg });
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   // Filtered: Next's route announcer is an `alert` too.
   await expect(page.getByRole("alert").filter({ hasText: "Berkas harus gambar JPG, PNG atau WebP." })).toBeVisible();
   await expect(settingsLogo).toHaveAttribute("src", "/seller/settings/logo/1");
@@ -92,15 +92,14 @@ test("the Seller Admin logo route reads a switched store only while the seller i
 
   // The first store (stores in id order) gets the logo; the second has none.
   await login(page, own.email);
-  await page.goto(`${APP_ORIGIN}/seller/settings`);
-  await page.getByLabel("Pilih berkas logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await logoPng() });
-  await page.getByRole("button", { name: "Unggah logo" }).click();
+  await page.goto(`${APP_ORIGIN}/seller/theme`);
+  await page.getByLabel("Logo baru").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await logoPng() });
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   const route = `${APP_ORIGIN}/seller/settings/logo/1`;
   expect((await page.request.get(route)).status()).toBe(200);
 
-  await page.getByLabel("Toko aktif").selectOption({ label: other.name });
-  await page.getByRole("button", { name: "Ganti", exact: true }).click();
+  await switchStore(page, other.name);
   await expect(page.getByText(`${other.name} · Pemilik`)).toBeVisible();
   expect((await page.request.get(route)).status(), "the switched store has no logo").toBe(404);
 

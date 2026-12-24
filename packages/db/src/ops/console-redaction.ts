@@ -61,6 +61,7 @@ export const AUDIT_VIEW: Readonly<Record<string, { fields: readonly string[]; re
   "verification.submit": { fields: [], reason: true },
   "verification.review": { fields: [], reason: true },
   "risk.ack": { fields: [], reason: true },
+  revoke: { fields: [], reason: true },
   "staff.deactivate": { fields: [], reason: true },
   "staff.reactivate": { fields: [], reason: true },
   "staff.revoke_sessions": { fields: [], reason: true },

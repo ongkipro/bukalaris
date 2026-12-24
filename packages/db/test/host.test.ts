@@ -7,6 +7,7 @@ import {
   redirectOriginForHost,
   resolveHostSurface,
   RESERVED_HOST_LABEL_LIST,
+  RESERVED_LOOKALIKE_LABEL_LIST,
   slugFromHost,
   storeLinks,
   surfaceCookieNames,
@@ -58,6 +59,7 @@ const MATRIX: [string, string, Cell[]][] = [
   ["/api/health", "GET", ["pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass"]],
   ["/api/ready", "GET", ["pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass"]],
   ["/api/signals", "POST", ["404", "404", "404", "pass", "404", "404", "404", "404", "pass"]],
+  ["/api/visits", "POST", ["404", "404", "404", "pass", "404", "404", "404", "404", "pass"]],
   ["/api/storefront/v1/products", "GET", ["404", "404", "pass", "404", "404", "404", "404", "404", "404"]],
   ["/api/payments/autolaris/callback", "POST", ["pass", "404", "404", "404", "404", "404", "404", "404", "404"]],
   ["/api/shipping/mengantar/webhook", "POST", ["pass", "404", "404", "404", "404", "404", "404", "404", "404"]],
@@ -116,7 +118,7 @@ describe("T-70 host × path × method golden table (DOM-5)", () => {
   });
 
   it("unknown, reserved-unused and nested hosts fail closed; www redirects safe methods to the apex", () => {
-    const hosts = ["bos.bukalaris.com", "berkah.bukalaris.com", "cname.bukalaris.com", "api.bukalaris.com", "a.b.bukalaris.com", "evil.com", "unknown.affiliate.bukalaris.com.evil.com", "a.b.affiliate.bukalaris.com"];
+    const hosts = [...RESERVED_LOOKALIKE_LABEL_LIST.map((label) => `${label}.${ROOT}`), "bos.bukalaris.com", "berkah.bukalaris.com", "cname.bukalaris.com", "api.bukalaris.com", "a.b.bukalaris.com", "evil.com", "unknown.affiliate.bukalaris.com.evil.com", "a.b.affiliate.bukalaris.com"];
     for (const host of hosts) {
       expect(dispatchHostPath({ host, rootDomain: ROOT, pathname: "/" }).action, host).toBe("not_found");
     }
@@ -183,7 +185,7 @@ describe("T-102 two root domains", () => {
   });
 
   it("a platform or reserved label on the store root fails closed", () => {
-    for (const label of RESERVED_HOST_LABEL_LIST.filter((l) => l !== "www")) {
+    for (const label of [...RESERVED_HOST_LABEL_LIST.filter((l) => l !== "www"), ...RESERVED_LOOKALIKE_LABEL_LIST]) {
       expect(resolveHostSurface(`${label}.bukalaris.id`, ROOTS), label).toEqual({ kind: "reserved_unused", label });
       expect(two(`${label}.bukalaris.id`).action, label).toBe("not_found");
       expect(two(`${label}.bukalaris.id`, "/api/auth/sign-in/email", "POST").action, label).toBe("not_found");
@@ -271,13 +273,22 @@ describe("T-102 two root domains", () => {
 
 describe("T-70 reserved labels", () => {
   it("every reserved label is refused as a host-derived store slug and as a store slug at creation", async () => {
-    for (const label of RESERVED_HOST_LABEL_LIST) {
+    for (const label of [...RESERVED_HOST_LABEL_LIST, ...RESERVED_LOOKALIKE_LABEL_LIST]) {
       expect(isReservedHostLabel(label), label).toBe(true);
       expect(slugFromHost(`${label}.${ROOT}`, ROOT), label).toBeNull();
       expect(storeCreateInput.safeParse({ slug: label, name: "X", ownerEmail: "a@b.co" }).success, label).toBe(false);
     }
     expect(RESERVED_HOST_LABEL_LIST).toEqual(expect.arrayContaining(["owner", "app", "checkout", "affiliate", "buyer", "logs", "cname", "berkah", "bos"]));
     expect(slugFromHost(`toko-a.${ROOT}`, ROOT)).toBe("toko-a");
+  });
+  it("names that look like a page of Bukalaris are refused at creation, whatever their case (C13); a slug that only contains one passes", async () => {
+    const op = await makeOperator();
+    expect([...RESERVED_LOOKALIKE_LABEL_LIST].sort()).toEqual(["admin", "bantuan", "changelog", "login", "panduan", "seller"]);
+    for (const label of RESERVED_LOOKALIKE_LABEL_LIST) {
+      for (const slug of [label, ` ${label.toUpperCase()} `]) await expect(createStore(op, { slug, name: "X", ownerUserId: op.userId }), slug).rejects.toMatchObject({ code: "slug_reserved" });
+    }
+    await expect(createStore(op, { slug: "admin-busana", name: "X", ownerUserId: op.userId })).resolves.toBeGreaterThan(0);
+    for (const demo of ["toko-a", "toko-b"]) expect(slugFromHost(`${demo}.${ROOT}`, ROOT)).toBe(demo);
   });
   it("the platform refuses a reserved store slug in createStore", async () => {
     const op = await makeOperator();

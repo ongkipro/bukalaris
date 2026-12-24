@@ -1,9 +1,11 @@
 // M2 track module (see AGENTS.md "Parallel tracks"): Log System sink, query
 // service (PR-11, OBS-5). Platform capability checks live in capabilities.ts (T-60).
-import { and, desc, eq, gte, lt, lte, or, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, desc, eq, gte, ilike, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Executor } from "../client.ts";
-import { auditLog } from "../schema.ts";
+import { scrubDbText, type Executor } from "../client.ts";
+import { auditLog, store } from "../schema.ts";
+import { containing } from "../platform/page.ts";
 import { LOG_LEVELS, systemLog, type LogLevel } from "./schema-ops.ts";
 import { requirePlatformCap } from "./capabilities.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
@@ -35,10 +37,14 @@ export const LOG_FIELD_ALLOWLIST = [
 const ALLOWED = new Set<string>(LOG_FIELD_ALLOWLIST);
 const TEXT_MAX = 500;
 
+/** C52: every route that carries a one-time or bearer token in its path (docs/RUNBOOK.md "One-time links and access logs" lists them). */
+const TOKEN_PATH = /((?:\/|%2f)(?:o|r|invite|feeds|checkout(?:\/|%2f)[rh]|account(?:\/|%2f)support-recovery|affiliate(?:\/|%2f)apply(?:\/|%2f)verify|reset-password)(?:\/|%2f))[^\s"'<>)]+/gi;
+export const scrubTokenPaths = (s: string) => s.replace(TOKEN_PATH, "$1[redacted]");
+
 /** Free text may still carry secrets (connection strings, phone numbers, query params); scrub known shapes and cap length. */
 export function scrubText(input: unknown, max = TEXT_MAX): string {
   const s = typeof input === "string" ? input : input == null ? "" : String(input);
-  return s
+  return scrubTokenPaths(scrubDbText(s))
     .replace(/\bparams:[\s\S]*$/i, "") // drizzle "Failed query: … params: …" carries bound values
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"']+/gi, "[url]") // URLs may embed credentials/query strings
     .replace(/\b(bearer|basic)\s+[a-z0-9._~+/=-]+/gi, "$1 [redacted]")
@@ -99,6 +105,7 @@ export const MODULE_MAP: Record<string, { pageId: string; label: string }> = {
   "seller.pages": { pageId: "SC-07", label: "Seller Admin · halaman" },
   "seller.settings": { pageId: "SC-10", label: "Seller Admin · pengaturan" },
   "seller.orders": { pageId: "SC-12", label: "Seller Admin · pesanan" },
+  "seller.media": { pageId: "SC-49", label: "Seller Admin · gambar toko" },
   "seller.landing": { pageId: "SC-14", label: "Seller Admin · landing page" },
   "seller.members": { pageId: "SC-19", label: "Seller Admin · anggota" },
   "seller.channels": { pageId: "SC-21", label: "Seller Admin · channel headless" },
@@ -121,6 +128,7 @@ export const MODULE_MAP: Record<string, { pageId: string; label: string }> = {
   "order.status": { pageId: "SF-11", label: "Status pesanan pembeli" },
   "api.storefront": { pageId: "HTTP-05", label: "Storefront API v1" },
   "api.signals": { pageId: "HTTP-04", label: "Sinyal iklan (browser)" },
+  "api.visits": { pageId: "HTTP-40", label: "Hitungan kunjungan toko" },
   "api.payments": { pageId: "HTTP-17", label: "Callback pembayaran" },
   "api.shipping": { pageId: "HTTP-26", label: "Webhook status paket" }, // T-115
   "api.referral": { pageId: "HTTP-27", label: "Tautan afiliasi (penangkap klik)" },
@@ -162,6 +170,7 @@ const ROUTE_PREFIXES: [string, string][] = [
   ["/seller/settings", "seller.settings"],
   ["/seller/orders", "seller.orders"],
   ["/seller/landing-pages", "seller.landing"],
+  ["/seller/media", "seller.media"],
   ["/seller/members", "seller.members"],
   ["/seller/channels", "seller.channels"],
   ["/seller/shipping", "seller.shipping"],
@@ -184,6 +193,7 @@ const ROUTE_PREFIXES: [string, string][] = [
   ["/o", "order.status"],
   ["/api/storefront", "api.storefront"],
   ["/api/signals", "api.signals"],
+  ["/api/visits", "api.visits"],
   ["/api/payments", "api.payments"],
   ["/api/shipping", "api.shipping"],
   ["/r", "api.referral"],
@@ -309,17 +319,20 @@ const optional = <T extends z.ZodType>(s: T) => z.preprocess((v) => (v === "" ||
 export const logFilters = z.object({
   level: optional(z.enum(LOG_LEVELS)),
   module: optional(z.string().regex(/^[a-z0-9._-]{1,100}$/i, "Modul tidak valid.")),
+  provider: optional(z.string().regex(/^[a-z0-9_-]{1,32}$/, "Penyedia tidak valid.")),
   requestId: optional(z.string().regex(ID_RE, "Request ID tidak valid.")),
   storeId: optional(z.coerce.number().int().positive("Store ID tidak valid.")),
   from: optional(z.coerce.date()),
   to: optional(z.coerce.date()),
+  /** In the message, the code, the operation, or a whole request id. Only ever inside the time range. */
+  q: optional(z.string().trim().max(100)),
   cursor: optional(z.string().regex(/^\d{1,16}$/, "Kursor tidak valid.")),
   limit: optional(z.coerce.number().int().min(1).max(200)),
 });
 export type LogFilters = z.infer<typeof logFilters>;
 
 function normalizeRange(f: LogFilters) {
-  const to = f.to ?? new Date();
+  const to = f.to ?? new Date(Date.now() + 1); // the end is not part of the range
   const from = f.from ?? new Date(to.getTime() - DEFAULT_RANGE_MS);
   if (!(from < to)) throw new DomainError("invalid_range", "Rentang waktu tidak valid: 'dari' harus sebelum 'sampai'.");
   if (to.getTime() - from.getTime() > MAX_RANGE_MS) throw new DomainError("range_too_wide", "Rentang waktu maksimal 24 jam.");
@@ -327,17 +340,32 @@ function normalizeRange(f: LogFilters) {
 }
 
 export type LogEvent = typeof systemLog.$inferSelect;
+export const LOG_BARS = 24;
+/** One bar of the strip above the list: the events of `from` up to, not including, `to`; `bad` are errors. */
+export type LogBar = { from: Date; to: Date; count: number; bad: number };
 
 export async function listSystemLogs(op: OperatorScope, raw: unknown) {
   await requirePlatformCap(op, "logs.read");
   const f = logFilters.parse(raw);
   const { from, to } = normalizeRange(f);
   const limit = f.limit ?? 50;
-  const conds = [gte(systemLog.time, from), lte(systemLog.time, to)];
-  if (f.level) conds.push(eq(systemLog.level, f.level));
+  const conds = [gte(systemLog.time, from), lt(systemLog.time, to)];
   if (f.module) conds.push(eq(systemLog.module, f.module));
+  if (f.provider) conds.push(sql`${systemLog.fields}->>'provider' = ${f.provider}`);
   if (f.requestId) conds.push(eq(systemLog.requestId, f.requestId));
   if (f.storeId) conds.push(eq(systemLog.storeId, f.storeId));
+  if (f.q) conds.push(or(ilike(systemLog.message, containing(f.q)), ilike(systemLog.code, containing(f.q)), ilike(systemLog.operation, containing(f.q)), eq(systemLog.requestId, f.q))!);
+  // Counted before the level narrows them, so the level menu keeps its numbers.
+  const step = Math.ceil((to.getTime() - from.getTime()) / LOG_BARS);
+  const bar = sql<number>`floor(extract(epoch from (${systemLog.time} - ${from.toISOString()}::timestamptz)) * 1000 / ${step}::int)::int`;
+  const counted = await op.exec.select({ bar: bar.as("bar"), level: systemLog.level, n: sql<number>`count(*)::int` }).from(systemLog).where(and(...conds)).groupBy(sql`1`, systemLog.level);
+  const levels = Object.fromEntries(LOG_LEVELS.map((l) => [l, counted.reduce((n, c) => (c.level === l ? n + c.n : n), 0)])) as Record<LogLevel, number>;
+  const bars: LogBar[] = Array.from({ length: LOG_BARS }, (_, i) => {
+    const mine = counted.filter((c) => c.bar === i && (!f.level || c.level === f.level));
+    const sum = (rows: typeof mine) => rows.reduce((n, c) => n + c.n, 0);
+    return { from: new Date(from.getTime() + i * step), to: new Date(Math.min(from.getTime() + (i + 1) * step, to.getTime())), count: sum(mine), bad: sum(mine.filter((c) => c.level === "error" || c.level === "fatal")) };
+  });
+  if (f.level) conds.push(eq(systemLog.level, f.level));
   // Cursor = id of the last row seen; ordering is (time desc, id desc), so continue strictly after it.
   if (f.cursor) {
     const c = Number(f.cursor);
@@ -345,20 +373,22 @@ export async function listSystemLogs(op: OperatorScope, raw: unknown) {
     conds.push(or(lt(systemLog.time, t), and(eq(systemLog.time, t), lt(systemLog.id, c)))!);
   }
   const rows = await op.exec
-    .select()
+    .select({ event: systemLog, storeName: store.name })
     .from(systemLog)
+    .leftJoin(store, eq(store.id, systemLog.storeId))
     .where(and(...conds))
     .orderBy(desc(systemLog.time), desc(systemLog.id))
     .limit(limit + 1);
-  const items = rows.slice(0, limit);
-  const filters = { level: f.level, module: f.module, requestId: f.requestId, storeId: f.storeId, from: from.toISOString(), to: to.toISOString() };
+  const items = rows.slice(0, limit).map(({ event, storeName }) => ({ ...event, storeName }));
+  // The typed text itself stays out of the audit.
+  const filters = { ...(f.q && { q: { sha256: createHash("sha256").update(f.q).digest("hex"), length: f.q.length } }), level: f.level, module: f.module, provider: f.provider, requestId: f.requestId, storeId: f.storeId, from: from.toISOString(), to: to.toISOString() };
   await op.exec.insert(auditLog).values({
     actorUserId: op.userId,
     storeId: f.storeId ?? null,
     action: "logs.list",
     reason: JSON.stringify(filters),
   });
-  return { items, nextCursor: rows.length > limit ? String(items.at(-1)!.id) : null, from, to };
+  return { items, nextCursor: rows.length > limit ? String(items.at(-1)!.id) : null, from, to, bars, levels };
 }
 
 export async function getSystemLog(op: OperatorScope, id: number) {
@@ -375,5 +405,6 @@ export async function getSystemLog(op: OperatorScope, id: number) {
         .orderBy(desc(systemLog.time), desc(systemLog.id))
         .limit(50)
     : [];
-  return { event, related, mapping: MODULE_MAP[event.module] ?? null };
+  const [named] = event.storeId ? await op.exec.select({ name: store.name }).from(store).where(eq(store.id, event.storeId)) : [];
+  return { event, related, storeName: named?.name ?? null, mapping: MODULE_MAP[event.module] ?? null };
 }

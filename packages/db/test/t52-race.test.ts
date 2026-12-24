@@ -536,7 +536,8 @@ describe("D-64: the order share-locks its products before its stock updates", ()
           found.push(`${f}: ${m[1]!.replaceAll('"', "")}`);
     expect(found.sort(), "a new entry needs its place in the D-64 lock order, then a line here").toEqual([
       "0026_t112_digital_delivery.sql: public.product_access_guard", // fired only by the access-content writes below
-      "seller/commerce/catalog.ts: lock",
+      "seller/commerce/catalog.ts: lock", // updateProduct
+      "seller/commerce/catalog.ts: lock", // addVariants: the product first, no other lock before it
       "seller/commerce/catalog.ts: product write in updateProduct",
       "seller/commerce/digital.ts: lock",
       "seller/commerce/digital.ts: lock",
