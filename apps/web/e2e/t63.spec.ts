@@ -258,7 +258,7 @@ test("reveal: needs an open case and a purpose; the value shows inside the windo
   await cases.locator("option").evaluate((o: HTMLOptionElement) => { o.value = "C-999999"; });
   await reveal.getByLabel("Alasan", { exact: true }).fill("memastikan alamat seller");
   await reveal.getByRole("button", { name: "Ungkap" }).click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText(/kasus/i);
+  await expect(page.getByRole("dialog", { name: "Ungkap nilai asli" }).getByRole("alert")).toContainText(/kasus/i);
   await page.goto(`/admin/accounts/seller/${userId}`);
   await expect(page.getByTestId("email")).not.toContainText(target);
   expect(Number(q<{ n: string }[]>(`select count(*) as n from personal_data_access_event where access_level = 'full' and target_id = '${userId}'`)[0]!.n)).toBe(0);

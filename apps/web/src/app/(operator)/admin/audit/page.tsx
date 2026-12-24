@@ -5,18 +5,23 @@ import { FilterTabs } from "@/components/filter-tabs";
 import { ListToolbar, type ListFilter } from "@/components/list-toolbar";
 import { PageHeader } from "@/components/page-header";
 import { OlderPager } from "@/components/pager";
+import { PanelBody } from "@/components/panel-form";
+import { SidePanel } from "@/components/side-panel";
+import { StorePicker } from "@/components/store-picker";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { consoleGate } from "@/lib/console-gate";
 import { ACCESS_LEVEL_LABEL, auditActionsNamed, capabilityLabel, FIELD_CLASS_LABEL, PURPOSE_LABEL, TARGET_KINDS, targetLabel } from "@/lib/console-labels";
 import { dayEnd, dayStart, tanggal } from "@/lib/format";
 import { log } from "@/lib/log";
-import { consoleAccessEvents, consoleAudit, DAY_MS, DomainError, jakartaDate, PLATFORM_CAPABILITIES, staffChoices, type AccessEventView, type AuditEntry, type AuditPage, type OperatorScope } from "@bukalaris/db";
+import { consoleAccessEvents, consoleAudit, DAY_MS, DomainError, jakartaDate, PLATFORM_CAPABILITIES, staffChoices, storeChoices, type AccessEventView, type AuditEntry, type AuditPage, type OperatorScope } from "@bukalaris/db";
 import { FolderIcon, HashIcon, KeyRoundIcon, StoreIcon, TargetIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ZodError } from "zod";
 import { AccessDenied } from "../access-denied";
+import { openedAt } from "../opened-from";
 import { Actor, auditSentence } from "./shared";
 
 export const metadata = { title: "Audit" };
@@ -42,20 +47,20 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
     }
     return p.size ? `/admin/audit?${p}` : "/admin/audit";
   };
+  // A store chosen in the panel becomes the filter, and the panel is closed.
+  if (tab !== "data" && typeof sp.toko === "string" && /^[1-9]\d{0,14}$/.test(sp.toko)) redirect(qs({ storeId: sp.toko, cursor: undefined }));
   return (
     <section className="grid gap-6">
       <PageHeader title="Audit" description="Membuka halaman ini juga tercatat." />
       <FilterTabs label="Jenis catatan audit" current={tab} items={TABS.map(([value, label]) => ({ value, label, href: value === "data" ? "/admin/audit?tab=data" : qs({ tab: value, cursor: undefined }) }))} />
-      {tab === "data" ? <PersonalData op={g.op} cursor={q.cursor} /> : <Entries op={g.op} q={q} view={VIEW[tab]} qs={qs} />}
+      {tab === "data" ? <PersonalData op={g.op} cursor={q.cursor} /> : <Entries op={g.op} q={q} view={VIEW[tab]} qs={qs} params={sp} />}
     </section>
   );
 }
 
-const Unread = () => (
-  <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive"><strong className="block font-semibold">Audit gagal dibaca.</strong>Ini bukan berarti tidak ada tindakan. Coba muat ulang.</p>
-);
+const Unread = () => <EmptyState kind="failed" title="Audit gagal dibaca. Ini bukan berarti tidak ada tindakan." />;
 
-async function Entries({ op, q, view, qs }: { op: OperatorScope; q: Query; view: "changes" | "reads" | "denied"; qs: (over: Partial<Record<keyof Query, string | undefined>>) => string }) {
+async function Entries({ op, q, view, qs, params }: { op: OperatorScope; q: Query; params: Record<string, string | string[] | undefined>; view: "changes" | "reads" | "denied"; qs: (over: Partial<Record<keyof Query, string | undefined>>) => string }) {
   let page: AuditPage | null = null;
   let invalid: string | null = null;
   try {
@@ -66,6 +71,7 @@ async function Entries({ op, q, view, qs }: { op: OperatorScope; q: Query; view:
     else await log("error", "audit source unavailable", { module: "admin.audit", operation: "consoleAudit", error_name: err instanceof Error ? err.name : "unknown" });
   }
   const staff = await staffChoices(op, "audit.read");
+  const store = /^[1-9]\d{0,14}$/.test(q.storeId) ? (await storeChoices(op, "audit.read", { id: Number(q.storeId) })).chosen : null;
   const now = new Date();
   const today = jakartaDate(now);
   const daysAgo = (n: number) => jakartaDate(new Date(now.getTime() - n * DAY_MS));
@@ -83,36 +89,45 @@ async function Entries({ op, q, view, qs }: { op: OperatorScope; q: Query; view:
 
   return (
     <>
-      <ListToolbar
-        action="/admin/audit"
-        keep={{ tab: q.tab, from: q.from, to: q.to }}
-        search={{ value: q.q, label: "Cari di audit", placeholder: "Tindakan atau ID target" }}
-        filters={[
-          ...(q.actor && !staff.some((s) => s.userId === q.actor) ? pinned("actor", "Pelaku", <UserIcon />, q.actor) : [{ name: "actor", label: "Pelaku", icon: <UserIcon />, value: q.actor, options: staff.map((s) => ({ value: s.userId, label: s.name })) }]),
-          { name: "subjectKind", label: "Target", icon: <TargetIcon />, value: q.subjectKind, options: TARGET_KINDS },
-          { name: "capability", label: "Izin", icon: <KeyRoundIcon />, value: q.capability, options: PLATFORM_CAPABILITIES.map((c) => ({ value: c, label: capabilityLabel(c) })) },
-          ...pinned("subjectId", "ID target", <HashIcon />, q.subjectId),
-          ...pinned("storeId", "Toko", <StoreIcon />, `Toko #${q.storeId}`),
-          ...pinned("caseId", "Kasus", <FolderIcon />, q.caseId),
-        ]}
-      >
-        <DateRange
-          action="/admin/audit"
-          presets={presets.map((p) => ({ value: p.value, label: p.label, href: qs({ from: p.from, to: p.to, cursor: undefined }) }))}
-          current={current}
-          from={jakartaDate(page?.from ?? now)}
-          to={jakartaDate(page?.to ?? now)}
-          today={today}
-          maxDays={MAX_DAYS}
-          keep={keep}
-        />
-      </ListToolbar>
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 flex-[1_1_15rem]">
+          <ListToolbar
+            action="/admin/audit"
+            keep={{ tab: q.tab, from: q.from, to: q.to }}
+            search={{ value: q.q, label: "Cari di audit", placeholder: "Tindakan atau ID target" }}
+            filters={[
+              ...(q.actor && !staff.some((s) => s.userId === q.actor) ? pinned("actor", "Pelaku", <UserIcon />, q.actor) : [{ name: "actor", label: "Pelaku", icon: <UserIcon />, value: q.actor, options: staff.map((s) => ({ value: s.userId, label: s.name })) }]),
+              { name: "subjectKind", label: "Target", icon: <TargetIcon />, value: q.subjectKind, options: TARGET_KINDS },
+              { name: "capability", label: "Izin", icon: <KeyRoundIcon />, value: q.capability, options: PLATFORM_CAPABILITIES.map((c) => ({ value: c, label: capabilityLabel(c) })) },
+              ...pinned("subjectId", "ID target", <HashIcon />, q.subjectId),
+              ...pinned("storeId", "Toko", <StoreIcon />, store?.name ?? `Toko #${q.storeId}`),
+              ...pinned("caseId", "Kasus", <FolderIcon />, q.caseId),
+            ]}
+          >
+            <DateRange
+              action="/admin/audit"
+              presets={presets.map((p) => ({ value: p.value, label: p.label, href: qs({ from: p.from, to: p.to, cursor: undefined }) }))}
+              current={current}
+              from={jakartaDate(page?.from ?? now)}
+              to={jakartaDate(page?.to ?? now)}
+              today={today}
+              maxDays={MAX_DAYS}
+              keep={keep}
+            />
+          </ListToolbar>
+        </div>
+        {!q.storeId && (
+          <SidePanel name="toko" title="Pilih toko" triggerVariant="outline" trigger={<><StoreIcon data-icon="inline-start" aria-hidden />Toko</>}>
+            <PanelBody><StorePicker op={op} capability="audit.read" action="/admin/audit" params={params} keep={{ ...Object.fromEntries(keep), from: q.from, to: q.to, panel: "toko" }}>{() => null}</StorePicker></PanelBody>
+          </SidePanel>
+        )}
+      </div>
       {invalid && <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-2.5 text-sm text-destructive">{invalid}</p>}
       {page === null ? !invalid && <Unread /> : (
         <>
           {page.items.length === 0 ? (
             <EmptyState filtered title={hasFilter ? "Tidak ada catatan yang cocok" : "Tidak ada catatan di rentang ini"} action={hasFilter ? <Link href={qs({ q: undefined, actor: undefined, capability: undefined, subjectKind: undefined, subjectId: undefined, storeId: undefined, caseId: undefined, cursor: undefined })} className={buttonVariants({ variant: "outline" })}>Hapus filter</Link> : undefined} />
-          ) : <EntryTable page={page} fold={view === "reads"} />}
+          ) : <EntryTable here={qs({})} page={page} fold={view === "reads"} />}
           <p className="text-xs text-muted-foreground" data-testid="freshness"><time dateTime={page.from.toISOString()}>{tanggal(page.from)}</time> – <time dateTime={page.to.toISOString()}>{tanggal(page.to)}</time></p>
           <OlderPager newest={q.cursor ? qs({ cursor: undefined }) : undefined} older={page.nextCursor ? qs({ from: page.from.toISOString(), to: page.to.toISOString(), cursor: page.nextCursor }) : undefined} noun="audit" />
         </>
@@ -133,22 +148,22 @@ function folded(items: readonly AuditEntry[]) {
   return groups;
 }
 
-const Open = ({ e, children }: { e: AuditEntry; children: ReactNode }) => <Link href={`/admin/audit/${e.id}`} className="relative inline-block min-h-6 underline-offset-4 hover:underline">{children}<span className="sr-only">, entri #{e.id}</span></Link>;
-function EntryTable({ page, fold }: { page: AuditPage; fold: boolean }) {
+const Open = ({ e, here, children }: { e: AuditEntry; here: string; children: ReactNode }) => <Link href={openedAt(`/admin/audit/${e.id}`, here)} className="relative inline-block min-h-6 underline-offset-4 hover:underline">{children}<span className="sr-only">, entri #{e.id}</span></Link>;
+function EntryTable({ page, fold, here }: { page: AuditPage; fold: boolean; here: string }) {
   const groups = fold ? folded(page.items) : page.items.map((e): [AuditEntry, ...AuditEntry[]] => [e]);
   return (
     <Table cards stickyHeader aria-label="Catatan audit">
       <TableHeader><TableRow><TableHead className="w-[55%]">Tindakan</TableHead><TableHead>Pelaku</TableHead><TableHead>Waktu</TableHead></TableRow></TableHeader>
       <TableBody>
         {groups.map(([e, ...more]) => (
-          <TableRow key={e.id} href={`/admin/audit/${e.id}`} data-testid="audit-row" data-action={e.action}>
+          <TableRow key={e.id} href={openedAt(`/admin/audit/${e.id}`, here)} data-testid="audit-row" data-action={e.action}>
             <TableCell place="name" className="align-top whitespace-normal [overflow-wrap:anywhere]">
-              <span className="font-medium"><Open e={e}>{auditSentence(e, page.names)}</Open></span>
+              <span className="font-medium"><Open e={e} here={here}>{auditSentence(e, page.names)}</Open></span>
               {(e.reason || Object.keys(e.fields).length > 0) && <span className="line-clamp-2 text-xs text-muted-foreground">{[...Object.entries(e.fields).map(([k, v]) => `${k}=${v}`), e.reason].filter(Boolean).join(" · ")}</span>}
               {more.length > 0 && (
                 <details className="text-xs">
                   <summary className="min-h-6 w-fit cursor-pointer py-1 font-medium text-primary underline-offset-4 hover:underline">{more.length + 1} kali</summary>
-                  <ul className="grid gap-1">{more.map((m) => <li key={m.id}><Open e={m}><time dateTime={m.createdAt.toISOString()}>{tanggal(m.createdAt)}</time></Open></li>)}</ul>
+                  <ul className="grid gap-1">{more.map((m) => <li key={m.id}><Open e={m} here={here}><time dateTime={m.createdAt.toISOString()}>{tanggal(m.createdAt)}</time></Open></li>)}</ul>
                 </details>
               )}
             </TableCell>

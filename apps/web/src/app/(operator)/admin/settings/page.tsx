@@ -1,22 +1,23 @@
+import { KeepForm } from "@/components/keep-form";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Code, ConsoleSection, Facts, Panel } from "@/components/console-section";
 import { Disclosure } from "@/components/disclosure";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, panelFormClass, PanelFooter } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { tanggal, tanggalIso } from "@/lib/format";
 import { consoleSellerTerms, consoleSettings, gatewayEnabled } from "@bukalaris/db";
 import { RESERVED_HOST_LABEL_LIST, RESERVED_LOOKALIKE_LABEL_LIST } from "@bukalaris/db/host";
 import { AccessDenied } from "../access-denied";
 import { publishTermsVersionAction, recordTermsReviewAction } from "./actions";
+import { keepPanelClass } from "../cases/open-case-panel";
 
 export const metadata = { title: "Pengaturan platform" };
 
@@ -70,9 +71,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
 
         <div className="flex flex-wrap gap-2">
           <SidePanel name="tinjauan" title={`Tinjauan penasihat versi ${terms.version}`} trigger="Catat tinjauan penasihat" triggerVariant="outline">
-            <form action={recordTermsReviewAction} className={panelFormClass} aria-label={`Catat tinjauan penasihat untuk versi ${terms.version}`}>
+            <KeepForm action={recordTermsReviewAction} className={keepPanelClass} aria-label={`Catat tinjauan penasihat untuk versi ${terms.version}`}>
               <PanelBody>
-                <CsrfField />
                 <input type="hidden" name="version" value={terms.version} />
                 <div className="grid min-w-0 gap-1.5">
                   <Label htmlFor="terms-adviser">Nama penasihat privasi/hukum</Label>
@@ -88,7 +88,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
                 </div>
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Mencatat…">Catat tinjauan</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
           <SidePanel
             name="versi-baru"
@@ -98,9 +98,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
             triggerVariant="outline"
             description="Versi yang sudah terbit tidak bisa diubah. Toko harus menyetujuinya sebelum menyimpan kunci atau rekening baru."
           >
-            <form action={publishTermsVersionAction} className={panelFormClass} aria-label="Terbitkan versi syarat penjual baru">
+            <KeepForm action={publishTermsVersionAction} className={keepPanelClass} aria-label="Terbitkan versi syarat penjual baru">
               <PanelBody>
-                <CsrfField />
                 <input type="hidden" name="baseVersion" value={terms.version} />
                 <div className="grid min-w-0 gap-1.5">
                   <Label htmlFor="terms-title">Judul</Label>
@@ -123,7 +122,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
                   Terbitkan versi {terms.version + 1}
                 </ConfirmSubmit>
               </PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         </div>
       </ConsoleSection>

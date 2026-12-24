@@ -44,7 +44,7 @@ const MOVING: Record<string, MotionIconName> = {
   "/admin/stores/new": "plus",
   "/admin/stores": "store",
   "/admin/billing": "payment",
-  "/affiliate/links#new-link-heading": "affiliate",
+  "/affiliate/links?panel=baru": "affiliate",
   "/affiliate?panel=ajukan": "store",
 };
 

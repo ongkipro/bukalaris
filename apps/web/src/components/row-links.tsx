@@ -1,18 +1,27 @@
 "use client";
 
-import { focusRow } from "@/components/list-keys";
+import { focusRow, ROWS, useRowKeys } from "@/components/list-keys";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 const CONTROL = "a,button,input,label,select,textarea,summary,[role=menuitem],[role=dialog],[role=alertdialog]";
 const pathOf = (href: string) => href.split(/[?#]/, 1)[0];
 
+/** The table the focus is in; else the list of the page: one that stands by itself or under a toolbar. A table in a panel of a home or a report leaves the arrows to scrolling. */
+function listOf(): HTMLElement | null {
+  const inside = document.activeElement?.closest<HTMLElement>("#main table");
+  if (inside) return inside.querySelector(ROWS) ? inside : null;
+  const first = document.querySelector<HTMLElement>(`#main ${ROWS}`)?.closest<HTMLElement>("table") ?? null;
+  return first?.closest("[data-panel]") && !document.querySelector("#main [data-list-toolbar]") ? null : first;
+}
+
 /**
  * A click anywhere on a `<TableRow href>` opens it (D-88). Only a shortcut for the mouse: every row still holds a real link for keyboard and screen readers.
- * Coming back from a record to a list that shows it puts the focus on its row again.
+ * The keys of a list (`useRowKeys`) work in every table with such rows. Coming back from a record to a list that shows it puts the focus on its row again.
  */
 export function RowLinks() {
   const router = useRouter();
+  useRowKeys(listOf, {});
   const at = usePathname();
   const before = useRef(at);
   useEffect(() => {

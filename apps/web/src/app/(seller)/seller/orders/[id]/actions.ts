@@ -4,7 +4,8 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
 import { savedAt, userError } from "@/lib/errors";
-import { bookShipment, buyerStatusLink, cancelBooking, confirmBankTransfer, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
+import { bookShipment, buyerStatusLink, cancelBooking, confirmBankTransfer, correctRecipient, correctWaybill, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
+import { redirect } from "next/navigation";
 import { handOver, orderPage, run, saved } from "../run";
 
 /** "Kirim lewat Mengantar" / "Coba lagi": enqueue the booking (T-39); the worker does the provider call. */
@@ -31,13 +32,16 @@ export async function linkUnknownBookingAction(orderId: number, f: FormData) {
   await run(back, () => saved(back, "linked"), () => linkUnknownBooking(scope, orderId, { providerOrderId: String(f.get("providerOrderId") ?? "") }));
 }
 
-/** T-162: "Cetak label" and "Buka label": the browser goes straight to the courier's file; a label that needs more time keeps its id for the next click. */
-export async function courierLabelAction(orderId: number, f: FormData) {
-  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
-  const scope = await sellerScope();
-  const back = await orderPage(orderId);
-  const wanted = f.has("generationId") ? { generationId: f.get("generationId") } : { format: f.get("format") };
-  await run(back, (label) => ("url" in label ? label.url : saved(back, `label&label=${label.generationId}`)), () => printCourierLabel(scope, orderId, wanted));
+export type CourierLabelState = { url?: string; /** A label asked for that needs more time: the next press reads it, never makes a second one. */ waiting?: string; error?: string } | null;
+/** T-162: "Cetak label". The file opens beside the console, and its address travels only in this answer. */
+export async function courierLabelAction(orderId: number, _previous: CourierLabelState, f: FormData): Promise<CourierLabelState> {
+  try {
+    await requirePortalCsrf(f);
+    const label = await printCourierLabel(await sellerScope(), orderId, f.has("generationId") ? { generationId: f.get("generationId") } : { format: f.get("format") });
+    return "url" in label ? { url: label.url } : { waiting: label.generationId };
+  } catch (err) {
+    return { error: userError(err) };
+  }
 }
 
 /** "Batalkan booking": the worker asks the courier account; the page says what came of it. A second press changes nothing. */
@@ -124,4 +128,23 @@ export async function revokeDigitalGrantAction(orderId: number, grantId: number,
   await run(back, () => savedAt(back, "akses-digital", "grant_revoked"), () =>
     revokeDigitalGrant(scope, grantId, { reason: String(f.get("reason") ?? "") }),
   );
+}
+
+/** `typed`: for a browser without JavaScript, where the page comes back with the stored values. */
+export type CorrectionState = { error?: string; typed?: Record<string, string> };
+async function correct(orderId: number, f: FormData, names: readonly string[], what: string, op: (typed: Record<string, string>) => Promise<void>): Promise<CorrectionState> {
+  const typed = Object.fromEntries(names.map((k) => [k, String(f.get(k) ?? "")]));
+  try {
+    await requirePortalCsrf(f);
+    await op(typed);
+  } catch (err) {
+    return { error: userError(err), typed };
+  }
+  redirect(saved(await orderPage(orderId), what));
+}
+export async function correctRecipientAction(orderId: number, _prev: CorrectionState, f: FormData): Promise<CorrectionState> {
+  return correct(orderId, f, ["buyerName", "buyerPhone", "shippingAddress"], "recipient", async (typed) => correctRecipient(await sellerScope(), orderId, typed));
+}
+export async function correctWaybillAction(orderId: number, _prev: CorrectionState, f: FormData): Promise<CorrectionState> {
+  return correct(orderId, f, ["trackingNumber"], "waybill", async (typed) => correctWaybill(await sellerScope(), orderId, typed));
 }

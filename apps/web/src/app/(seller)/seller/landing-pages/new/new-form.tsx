@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { CsrfField } from "@/lib/auth-csrf-form";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createLandingPageAction } from "../actions";
 
 const subscribe = () => () => {};
@@ -14,16 +14,19 @@ const subscribe = () => () => {};
 /** One form for both beginnings: a chosen product brings its own title and address, an empty page asks for them. */
 export function NewLandingForm({ products }: { products: { id: number; title: string; status: string }[] }) {
   const [product, setProduct] = useState("");
+  const select = useRef<HTMLSelectElement>(null);
+  // The browser keeps the choice, not React: a product chosen before the script was ready would otherwise fall back to the empty page.
+  useEffect(() => setProduct(select.current?.value ?? ""), []);
   // Without JavaScript both fields stay in sight, also when a product is chosen; then only the server can say whether they are missing.
   const scripts = useSyncExternalStore(subscribe, () => true, () => false);
   return (
-    <form action={createLandingPageAction}>
+    <form action={createLandingPageAction} onReset={() => setProduct("")}>
       <CsrfField />
       <Panel>
         {products.length > 0 && (
           <div className="grid gap-2">
             <Label htmlFor="productId">Mulai dari</Label>
-            <NativeSelect id="productId" name="productId" value={product} onChange={(e) => setProduct(e.target.value)}>
+            <NativeSelect id="productId" name="productId" ref={select} onChange={(e) => setProduct(e.target.value)}>
               <option value="">Halaman kosong</option>
               <optgroup label="Isi dari produk">
                 {products.map((p) => <option key={p.id} value={p.id}>{p.title}{p.status === "draft" ? " (draf)" : ""}</option>)}

@@ -503,6 +503,7 @@ export const auditLog = pgTable(
 
 // M2 track tables live in their own files so parallel branches merge cleanly.
 export * from "./seller/commerce/schema-orders.ts";
+export * from "./seller/commerce/schema-notes.ts";
 export * from "./seller/commerce/schema-digital.ts";
 export * from "./platform/schema-accounts.ts";
 export * from "./platform/schema-terms.ts";
@@ -525,6 +526,7 @@ export * from "./seller/commerce/schema-privacy.ts";
 export * from "./seller/commerce/schema-abandoned.ts";
 export * from "./payments/schema-payments.ts";
 export * from "./ops/schema-console.ts";
+export * from "./ops/schema-notice.ts";
 export * from "./ops/schema-governance.ts";
 export * from "./tax/schema-tax.ts";
 export * from "./ledger/schema-ledger.ts";

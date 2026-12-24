@@ -40,6 +40,7 @@ const HELPERS: Record<string, RegExp> = {
   "payments/bank-transfer.ts": /(?<!function )\baudit\(/g,
   "shipping/fulfillment.ts": /\bauditShipment\(/g,
   "ops/jobs/manage.ts": /\baudit\(/g,
+  "seller/commerce/notes.ts": /\baudit\(/g,
   "storefront/content.ts": /const action = /g,
 };
 const CODE = /^[a-z][a-z_]*(\.[a-z_]+)*(:.*)?$/;

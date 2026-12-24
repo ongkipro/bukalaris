@@ -165,7 +165,7 @@ test("an invited seller sets the store up from the checklist, sells by COD and s
     await operator.getByLabel("Email pemilik").fill(shop.email);
     await operator.getByRole("button", { name: "Buat toko" }).click();
     await expect(status(operator)).toHaveText("Toko dibuat. Undangan dikirim ke email pemilik.");
-    await expect(operator.getByText("Toko ini belum punya anggota. Undangan sudah dikirim ke email pemilik dan berlaku 7 hari")).toBeVisible();
+    await expect(operator.getByText(`Toko ini belum punya anggota. Undangan ke p***@e***.com menunggu sampai`)).toBeVisible();
     shop.id = Number(/\/admin\/stores\/(\d+)/.exec(operator.url())![1]);
     await expect(main(operator)).toContainText(`ID ${shop.id} ·`); // the number the free-period form asks for later
     await shoot(operator, info, "first-store-01-operator-created");
@@ -193,7 +193,7 @@ test("an invited seller sets the store up from the checklist, sells by COD and s
     await expect(seller.getByLabel(/Cari area/)).toHaveCount(0);
     await shoot(seller, info, "first-store-04-shipping-unconnected");
     await seller.getByRole("link", { name: "Hubungkan Akun Mengantar" }).click();
-    await expect(seller).toHaveURL(/\/seller\/payments$/);
+    await expect(seller).toHaveURL(/\/seller\/payments#mengantar$/);
   });
 
   await test.step("terms", async () => {
@@ -469,6 +469,12 @@ test("after the trial the operator gives a free period, a second person approves
     await expect(panel.getByTestId("store-chosen")).toContainText(shop.name);
     return panel;
   };
+  // An address that opens the panel at once: the server page and the browser must agree on what stands in it.
+  const broken: string[] = [];
+  operator.on("pageerror", (e) => broken.push(String(e)));
+  await operator.goto("/admin/cases?panel=baru");
+  await expect(operator.getByRole("dialog", { name: "Buka kasus baru" }).getByLabel("Cari toko")).toBeVisible();
+  expect(broken).toEqual([]);
   const panel = await openComp();
   const ask = panel.getByRole("form", { name: "Ajukan masa gratis" });
   await expect(ask).toContainText(shop.name);

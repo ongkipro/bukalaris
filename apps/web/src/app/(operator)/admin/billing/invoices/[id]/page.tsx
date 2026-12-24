@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { ApprovalStep } from "@/components/approval-step";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Code, ConsoleSection, Nothing, Panel } from "@/components/console-section";
@@ -7,13 +8,15 @@ import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { attemptStatusLabel, bpsPercent, channelName, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, voidReasonLabel } from "@/lib/billing";
 import { consoleGate } from "@/lib/console-gate";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
-import { billingInvoiceDetail, DomainError, markPaidRequest, type InvoiceDetail } from "@bukalaris/db";
+import { billingInvoiceDetail, consoleInvoices, DomainError, markPaidRequest, type InvoiceDetail } from "@bukalaris/db";
 import { notFound } from "next/navigation";
+import { parsePage } from "@/lib/paging";
 import { AccessDenied } from "../../../access-denied";
+import { besideOn, LIST_PARAMS, openedFrom } from "../../../opened-from";
+import { invoiceListFilter } from "../../list-filter";
 import { failUnknownAttemptAction, markPaidAction, requestMarkPaidAction, voidInvoiceAction } from "./actions";
 
 export const metadata = { title: "Tagihan" };
@@ -43,7 +46,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
   const g = await consoleGate("/admin/billing/invoices/[id]");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { id } = await params;
-  const { error, saved } = await searchParams;
+  const { error, saved, back } = await searchParams;
   let d: InvoiceDetail;
   try {
     d = await billingInvoiceDetail(g.op, id);
@@ -52,6 +55,8 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
     throw err;
   }
   const { invoice: i } = d;
+  const from = openedFrom(back, "/admin/billing", LIST_PARAMS.invoices);
+  const list = await consoleInvoices(g.op, { ...invoiceListFilter(from.sp), page: parsePage(from.sp.page) });
   const open = g.caps.includes("billing.manage") && i.kind === "subscription" && i.status === "pending";
   const manage = g.caps.includes("billing.manage");
   const request = open ? await markPaidRequest(g.op, i.id) : null;
@@ -60,9 +65,10 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
     <section className="grid max-w-4xl gap-6">
       <PageHeader
         title={<span className="break-all font-mono text-lg sm:text-xl">{i.number}</span>}
-        badge={<StatusBadge label={invoiceStatusLabel[i.status]} tone={invoiceStatusTone[i.status]} />}
+        badge={<StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} />}
         description={`${d.store.name} · ${invoiceKindLabel[i.kind]} · periode ${tanggalIso(i.periodStart)} sampai sebelum ${tanggalIso(i.periodEnd)} · dibuat oleh ${SOURCE_LABEL[i.source] ?? i.source}`}
-        back={{ href: "/admin/billing", label: "Kembali ke langganan" }}
+        back={{ href: from.href, label: "Semua tagihan" }}
+        neighbours={from.beside(besideOn(list.invoices, i.id), (x) => `/admin/billing/invoices/${x}`)}
       />
       <Notice error={error} saved={saved} savedText={saved === "asked" ? "Diajukan. Orang kedua memutuskannya di Persetujuan." : undefined} />
       <Panel className="gap-6">
@@ -98,11 +104,10 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
                 <span className="break-all font-mono font-medium">{a.localReference}</span>
                 <span className="text-muted-foreground">{channelName(a.channelCode)} · {rupiah(a.totalIdr)} · {attemptStatusLabel(a)} · berlaku sampai {tanggal(a.expiresAt)}</span>
                 {manage && a.requestState === "unknown" && a.status !== "paid" && (
-                  <form action={failUnknownAttemptAction.bind(null, i.id, i.storeId, a.id)} className="grid gap-2 pt-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-                    <CsrfField />
+                  <KeepForm action={failUnknownAttemptAction.bind(null, i.id, from.href, i.storeId, a.id)} className="grid gap-2 pt-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end [&>[role=alert]]:col-span-full">
                     <div className="grid gap-1.5"><Label htmlFor={`fu-${a.id}`}>Alasan (penyedia terbukti tidak membuat tagihan)</Label><Input id={`fu-${a.id}`} name="reason" required minLength={5} maxLength={500} /></div>
                     <ConfirmSubmit title="Tandai percobaan ini gagal?" message="Lakukan hanya kalau penyedia pasti tidak membuat tagihan." variant="outline">Tandai gagal</ConfirmSubmit>
-                  </form>
+                  </KeepForm>
                 )}
               </li>
             ))}
@@ -120,27 +125,25 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
           <ApprovalStep
             request={request}
             facts={request ? [["Bukti", request.payload.evidence], ["Alasan", request.reason]] : []}
-            run={markPaidAction.bind(null, i.id)}
+            run={markPaidAction.bind(null, i.id, from.href)}
             runLabel="Tandai lunas"
             confirm={{ title: "Tandai lunas?", message: `${i.number}, ${d.store.name}, ${rupiah(i.totalIdr)}. Masa aktif tidak bertambah, dan periode ini tidak bisa diberi masa gratis lagi.` }}
             ask={
-              <form action={requestMarkPaidAction.bind(null, i.id, i.storeId)} className="grid gap-3 md:grid-cols-2" aria-label="Ajukan pencatatan lunas">
-                <CsrfField />
+              <KeepForm action={requestMarkPaidAction.bind(null, i.id, from.href, i.storeId)} className="grid gap-3 md:grid-cols-2 [&>[role=alert]]:col-span-full" aria-label="Ajukan pencatatan lunas">
                 <div className="grid gap-1.5"><Label htmlFor="mp-evidence">Bukti (rujukan transfer)</Label><Input id="mp-evidence" name="evidence" required minLength={5} maxLength={200} /></div>
                 <div className="grid gap-1.5"><Label htmlFor="mp-reason">Alasan</Label><Input id="mp-reason" name="reason" required minLength={5} maxLength={500} /></div>
                 <div className="md:col-span-2"><SubmitButton>Ajukan pencatatan</SubmitButton></div>
-              </form>
+              </KeepForm>
             }
           />
         </ConsoleSection>
       )}
       {open && (
         <ConsoleSection id="batalkan" danger title="Batalkan tagihan" description="Penjual tidak bisa lagi membayar tagihan ini.">
-          <form action={voidInvoiceAction.bind(null, i.id, i.storeId)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" aria-label="Batalkan tagihan">
-            <CsrfField />
+          <KeepForm action={voidInvoiceAction.bind(null, i.id, from.href, i.storeId)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end [&>[role=alert]]:col-span-full" aria-label="Batalkan tagihan">
             <div className="grid gap-1.5"><Label htmlFor="void-reason">Alasan pembatalan</Label><Input id="void-reason" name="reason" required minLength={5} maxLength={500} /></div>
             <ConfirmSubmit message="Batalkan tagihan ini?" variant="destructive">Batalkan</ConfirmSubmit>
-          </form>
+          </KeepForm>
         </ConsoleSection>
       )}
 

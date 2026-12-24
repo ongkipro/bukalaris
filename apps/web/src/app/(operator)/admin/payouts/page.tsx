@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { Pager } from "@/components/pager";
 import { parsePage } from "@/lib/paging";
 import { DateRange } from "@/components/date-range";
@@ -6,7 +7,7 @@ import { FilterTabs } from "@/components/filter-tabs";
 import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -15,7 +16,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { allowed } from "@/lib/context";
 import { payoutStatusLabel, payoutStatusTone, refundStatusLabel, refundStatusTone } from "@/lib/finance";
@@ -25,12 +25,13 @@ import { cn } from "cn";
 import { CalendarIcon, EyeIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
+import { openedAt } from "../opened-from";
 import { setFreezeAction } from "./actions";
+import { TRANSFER_VIEW } from "./views";
+import { keepPanelClass } from "../cases/open-case-panel";
 
 export const metadata = { title: "Pencairan dan refund" };
 
-const OPEN = { payout: ["requested", "processing"], refund: ["pending", "processing"] } as const;
-const DONE = { payout: ["paid", "rejected"], refund: ["completed", "failed"] } as const;
 const SAVED: Record<string, string> = { frozen: "Pembekuan penarikan dinyalakan.", unfrozen: "Pembekuan penarikan dicabut." };
 
 export default async function PayoutsPage({ searchParams }: PageProps<"/admin/payouts">) {
@@ -47,7 +48,7 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/admin/pa
   const period = view === "done" ? customRange(rawFrom, rawTo) : null;
   const days = period && { from: String(rawFrom), to: String(rawTo) };
   const [queue, counts, freeze] = await Promise.all([
-    allowed(transferQueue(g.op, kind, (view === "open" ? OPEN : DONE)[kind], { q, page: parsePage(rawPage), oldestFirst: view === "open", finished: period ?? undefined })),
+    allowed(transferQueue(g.op, kind, TRANSFER_VIEW[view][kind], { q, page: parsePage(rawPage), oldestFirst: view === "open", finished: period ?? undefined })),
     openTransferCounts(g.op),
     canPayout ? payoutFreeze(g.op.exec) : null,
   ]);
@@ -56,6 +57,7 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/admin/pa
   const tone = kind === "payout" ? payoutStatusTone : refundStatusTone;
   const href = (over: Record<string, string | undefined> = {}) =>
     `/admin/payouts?${new URLSearchParams(Object.entries({ kind, view, q, ...days, ...over }).filter((e): e is [string, string] => !!e[1]))}`;
+  const detail = (id: number) => openedAt(`/admin/payouts/${kind}/${id}`, href({ page: queue && queue.page > 1 ? String(queue.page) : undefined }));
   const now = new Date();
   const today = jakartaDate(now);
   const last = (n: number) => jakartaDate(new Date(now.getTime() - (n - 1) * 86_400_000));
@@ -85,9 +87,8 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/admin/pa
             triggerSize="sm"
             trigger={freeze.frozen ? "Cabut pembekuan" : "Bekukan"}
           >
-            <form action={setFreezeAction} className={panelFormClass} aria-label="Pembekuan penarikan">
+            <KeepForm action={setFreezeAction} className={keepPanelClass} aria-label="Pembekuan penarikan">
               <PanelBody>
-                <CsrfField />
                 <input type="hidden" name="frozen" value={freeze.frozen ? "0" : "1"} />
                 <div className="grid gap-1.5">
                   <Label htmlFor="freeze-reason">Alasan ({freeze.frozen ? "pencabutan" : "pembekuan"})</Label>
@@ -95,7 +96,7 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/admin/pa
                 </div>
               </PanelBody>
               <PanelFooter><SubmitButton variant={freeze.frozen ? "default" : "destructive"} pendingText="Menyimpan…">{freeze.frozen ? "Cabut pembekuan" : "Bekukan penarikan"}</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         </div>
       )}
@@ -125,9 +126,9 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/admin/pa
           <EmptyState kind="done" title={view === "open" ? "Tidak ada yang menunggu" : "Belum ada yang selesai"} />
         )
       ) : (
-        <Table stickyHeader className="max-md:block" aria-label="Antrean" data-testid="transfer-queue">
+        <Table cards stickyHeader aria-label="Antrean" data-testid="transfer-queue">
           <caption className="sr-only">Antrean pencairan dan refund</caption>
-          <TableHeader className="max-md:sr-only">
+          <TableHeader>
             <TableRow>
               <TableHead className="w-[45%]">Permintaan</TableHead>
               <TableHead numeric>Jumlah</TableHead>
@@ -135,16 +136,15 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/admin/pa
               <TableHead><span className="sr-only">Tindakan</span></TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody className="max-md:block">
+          <TableBody>
             {shown.map((r) => (
               <TableRow
                 key={r.id}
-                href={`/admin/payouts/${kind}/${r.id}`}
+                href={detail(r.id)}
                 data-testid={`${kind}-${r.id}`}
-                className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-1.5 max-md:py-3 max-md:*:px-3 max-md:*:py-0"
               >
-                <TableCell className="whitespace-normal max-md:col-start-1">
-                  <Link href={`/admin/payouts/${kind}/${r.id}`} className="font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">
+                <TableCell place="name" className="whitespace-normal">
+                  <Link href={detail(r.id)} className="font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">
                     {kind === "payout" ? "Penarikan" : "Refund"} #{r.id} · {r.storeName}
                   </Link>
                   <span className="mt-0.5 block text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -154,18 +154,18 @@ export default async function PayoutsPage({ searchParams }: PageProps<"/admin/pa
                     {view === "open" && <span className="font-medium text-foreground"> · {menunggu(new Date(r.createdAt))}</span>}
                   </span>
                 </TableCell>
-                <TableCell numeric className="font-medium max-md:col-start-1 max-md:text-left">
+                <TableCell numeric place="amount" className="font-medium">
                   {rupiah(r.amountIdr)}
                 </TableCell>
-                <TableCell className="max-md:col-start-1">
+                <TableCell place="state">
                   <span className="flex flex-wrap gap-1.5">
                     {r.holderCheck === "mismatch" && <StatusBadge label="Nama berbeda" tone="warning" />}
                     {r.transferUnknownAt && <StatusBadge label="Hasil belum diketahui" tone="destructive" />}
                     <StatusBadge label={label[r.status] ?? r.status} tone={tone[r.status] ?? "secondary"} />
                   </span>
                 </TableCell>
-                <TableCell className="text-right max-md:col-start-2 max-md:row-start-1">
-                  <RowMenu label={`Aksi untuk ${kind === "payout" ? "penarikan" : "refund"} #${r.id}`} items={[{ label: "Buka rincian", icon: <EyeIcon />, href: `/admin/payouts/${kind}/${r.id}` }]} />
+                <TableCell place="menu" className="text-right">
+                  <RowMenu label={`Aksi untuk ${kind === "payout" ? "penarikan" : "refund"} #${r.id}`} items={[{ label: "Buka rincian", icon: <EyeIcon />, href: detail(r.id) }]} />
                 </TableCell>
               </TableRow>
             ))}

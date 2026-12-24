@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { DomainError, requireCap, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
@@ -130,13 +130,17 @@ export async function sellerAccount(exec: Executor, storeId: number) {
   return a ? { ...a, environment: a.environment as ProviderEnvironment } : null;
 }
 
-/** What the store's switches let a buyer choose: no courier, couriers without COD, or COD too (the setup checklist of the seller and of the Owner console). */
-export async function courierSwitches(scope: Pick<SellerScope, "exec" | "storeId">): Promise<"off" | "on" | "cod"> {
-  return inStore(scope, async ({ exec }) => {
-    const [rules, settings] = await Promise.all([readRules(exec, scope.storeId), readSettings(exec, scope.storeId)]);
-    const on = rules.filter((r) => r.enabled && SELLER_COURIERS.includes(r.courierCode));
-    return on.length === 0 ? "off" : settings.codEnabled && on.some((r) => r.codEnabled) ? "cod" : "on";
-  });
+/** What each store's switches let a buyer choose: no courier, couriers without COD, or COD too (the setup checklist of the seller and of the Owner console). */
+export async function courierSwitches(exec: Executor, storeIds: number[]): Promise<Map<number, "off" | "on" | "cod">> {
+  const [rules, settings] = await Promise.all([
+    exec.select({ storeId: storeCourierRule.storeId, cod: storeCourierRule.codEnabled }).from(storeCourierRule).where(and(inArray(storeCourierRule.storeId, storeIds), eq(storeCourierRule.enabled, true), inArray(storeCourierRule.courierCode, SELLER_COURIERS))),
+    exec.select({ storeId: storeShippingSetting.storeId, cod: storeShippingSetting.codEnabled }).from(storeShippingSetting).where(inArray(storeShippingSetting.storeId, storeIds)),
+  ]);
+  return new Map(storeIds.map((id) => {
+    const on = rules.filter((r) => r.storeId === id);
+    const cod = settings.find((r) => r.storeId === id)?.cod ?? SHIPPING_SETTINGS_DEFAULTS.codEnabled;
+    return [id, on.length === 0 ? "off" : cod && on.some((r) => r.cod) ? "cod" : "on"];
+  }));
 }
 
 /** The seller's shipping-rules screen (owner and staff read; the owner changes). */

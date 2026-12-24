@@ -1,18 +1,22 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Share2Icon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
 const never = () => () => {};
+const look = "text-muted-foreground hover:text-foreground max-sm:border-(--button-border) max-sm:text-foreground";
 
-/** The phone's own share sheet beside a copy button; drawn only where the browser has one. */
-export function ShareSheet({ title, url, label }: { title: string; url: string; /** Names what is shared for a screen reader. */ label: string }) {
+/** The phone's own share sheet beside a copy button. A browser without one, or without JavaScript, gets a link that opens WhatsApp with the same text. */
+export function ShareSheet({ title, url, text, label }: { title: string; url?: string; /** For what has no address of its own, such as a code. */ text?: string; /** Names what is shared for a screen reader. */ label: string }) {
   const has = useSyncExternalStore(never, () => typeof navigator.share === "function", () => false);
-  if (!has) return null;
+  const inside = <><Share2Icon data-icon="inline-start" aria-hidden />Bagikan</>;
+  if (!has) {
+    return <a href={`https://wa.me/?text=${encodeURIComponent([text, url].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" aria-label={`Bagikan ${label} lewat WhatsApp`} className={buttonVariants({ size: "sm", variant: "ghost", className: look })}>{inside}</a>;
+  }
   return (
-    <Button type="button" size="xs" variant="ghost" aria-label={`Bagikan ${label}`} className="text-muted-foreground hover:text-foreground" onClick={() => void navigator.share({ title, url }).catch(() => {}) /* closing the sheet is not an error */}>
-      <Share2Icon data-icon="inline-start" aria-hidden /><span className="max-sm:sr-only">Bagikan</span>
+    <Button type="button" size="sm" variant="ghost" aria-label={`Bagikan ${label}`} className={look} onClick={() => void navigator.share({ title, ...(url && { url }), ...(text && { text }) }).catch(() => {}) /* closing the sheet is not an error */}>
+      {inside}
     </Button>
   );
 }

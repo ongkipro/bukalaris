@@ -8,7 +8,7 @@ import { canonicalSlug, lockProduct } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { maskEmail, maskName } from "../ops/accounts-governance.ts";
 import { firstBlank } from "./page-starters.ts";
-import { inviteFirstOwner } from "../platform/accounts.ts";
+import { inviteFirstOwner, openOwnerInvitation } from "../platform/accounts.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
 import { shownPrice } from "../promotions/storefront.ts";
 import { MEDIA_MAX_PIXELS, MEDIA_PIXELS_MESSAGE, mediaFileKeys, renderedKeys, renderVariants } from "./media-variants.ts";
@@ -1045,14 +1045,16 @@ export async function createStoreForOwnerEmail(op: OperatorScope, raw: unknown, 
   }
 }
 
-/** T-160: send the owner invitation of a store without members again (it expired, or the address was wrong). */
-export async function reinviteStoreOwner(op: OperatorScope, storeId: number, ownerEmail: string, acceptUrl: (token: string) => string): Promise<void> {
+/** T-160: send the owner invitation of a store without members again (it expired, or the address was wrong). `ownerEmail` null: to the address of the open one. */
+export async function reinviteStoreOwner(op: OperatorScope, storeId: number, ownerEmail: string | null, acceptUrl: (token: string) => string): Promise<void> {
   await requirePlatformCap(op, "tenants.manage");
   await op.exec.transaction(async (tx) => {
     // `no key update`: two operators take turns, while an acceptance in progress can still add its member (a full lock deadlocks with it).
     const [s] = await tx.select({ name: store.name }).from(store).where(eq(store.id, storeId)).for("no key update");
     if (!s) throw new DomainError("not_found", "Toko tidak ditemukan.");
-    await inviteFirstOwner(tx, { storeId, storeName: s.name, email: ownerEmail, operatorId: op.userId }, acceptUrl);
+    const email = ownerEmail ?? (await openOwnerInvitation(tx, storeId))?.email;
+    if (email === undefined) throw new DomainError("not_found", "Tidak ada undangan yang bisa dikirim ulang. Isi email pemiliknya.");
+    await inviteFirstOwner(tx, { storeId, storeName: s.name, email, operatorId: op.userId }, acceptUrl);
   });
 }
 
@@ -1067,15 +1069,16 @@ export async function getStoreDetail(op: OperatorScope, storeId: number) {
   };
   const [products, orders, members, collections, pages, images] = await Promise.all([n(product), n(order), n(membership), n(collection), n(page), n(media)]);
   // PRIV-9: the team summary carries masked contact only (masked in the data layer), and the read is recorded as a masked access event.
-  const owners = await withPersonalDataAccess(op, { capability: "tenants.read", targetKind: "store", targetId: String(storeId), fieldClass: "email", purposeCode: "support_case", reason: "ringkasan tim di detail toko", accessLevel: "masked" }, async (tx) => {
+  const { members: team, invitation } = await withPersonalDataAccess(op, { capability: "tenants.read", targetKind: "store", targetId: String(storeId), fieldClass: "email", purposeCode: "support_case", reason: "ringkasan tim di detail toko", accessLevel: "masked" }, async (tx) => {
     const rows = await tx
       .select({ userId: user.id, email: user.email, name: user.name, role: membership.role })
       .from(membership)
       .innerJoin(user, eq(user.id, membership.userId))
       .where(eq(membership.storeId, storeId))
       .orderBy(asc(membership.role), asc(user.email));
-    return rows.map((r) => ({ userId: r.userId, email: maskEmail(r.email), name: maskName(r.name), role: r.role }));
+    const open = rows.length === 0 ? await openOwnerInvitation(tx, storeId) : null;
+    return { members: rows.map((r) => ({ userId: r.userId, email: maskEmail(r.email), name: maskName(r.name), role: r.role })), invitation: open && { ...open, email: maskEmail(open.email) } };
   });
   const audit = (await hasPlatformCap(op, "audit.read")) ? await op.exec.select().from(auditLog).where(eq(auditLog.storeId, storeId)).orderBy(desc(auditLog.id)).limit(20) : null;
-  return { ...s, counts: { products, orders, members, collections, pages, images }, members: owners, audit };
+  return { ...s, counts: { products, orders, members, collections, pages, images }, members: team, invitation, audit };
 }

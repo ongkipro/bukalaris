@@ -53,7 +53,7 @@ test("an operator with only logs.read sees only the Operasional group with Log S
   await expect(page.getByRole("heading", { name: "Akses ditolak." })).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Owner console" });
   await inMenu(page, () => expect(menu.getByRole("link")).toHaveText(["Operasional"]));
-  await expect(page.getByRole("link", { name: "Ongkir" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^(Pengiriman|Kurir dan ongkir)$/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Toko", exact: true })).toHaveCount(0);
 
   for (const [path, capability] of [
@@ -66,6 +66,7 @@ test("an operator with only logs.read sees only the Operasional group with Log S
     ["/admin/audit", "audit.read"],
     ["/admin/issues", "ops.issues.manage"],
     ["/admin/settings", "settings.manage"],
+    ["/admin/notices", "settings.manage"],
     ["/admin/settings/providers", "providers.read"],
   ] as const) {
     await page.goto(path);
@@ -81,7 +82,7 @@ test("a staff member with no capability sees no navigation and no data", async (
   await login(page, NO_GRANT, "/admin");
   await expect(page.getByRole("heading", { name: "Akses ditolak." })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Owner console" })).toHaveCount(0); // a group with no permitted child is never rendered
-  for (const name of ["Ringkasan", "Toko", "Keuangan", "Platform", "Operasional", "Ongkir", "Log System"]) await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+  for (const name of ["Ringkasan", "Toko", "Keuangan", "Platform", "Operasional", "Pengiriman", "Kurir dan ongkir", "Log System"]) await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
   await page.goto("/admin/logs");
   await expect(page.getByText("Akses ditolak")).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);

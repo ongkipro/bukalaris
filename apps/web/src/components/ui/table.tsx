@@ -8,8 +8,8 @@ const RULE = "relative after:pointer-events-none after:absolute after:inset-x-3 
 /**
  * Rows on the page's own surface without a frame. One hairline under the header and between rows, from the first text edge to the last one: `RULE` draws it
  * inset by the cell padding, at every width and also when a row is laid out as a card. The container reaches 12 px past the text on both sides, so the
- * first column lines up with the page title while a hovered row still has room. Wide tables scroll inside it on narrow screens (never the page). From `lg`
- * the container stops clipping so a `stickyHeader` can pin to the viewport while the operator scrolls a long list.
+ * first column lines up with the page title while a hovered row still has room. Wide tables scroll inside it on narrow screens (never the page). From 85rem
+ * the container stops clipping so a `stickyHeader` can pin to the viewport while the operator scrolls a long list; below that a wide row would push the page.
  * `cards` (opt-in): the phone form below 40rem. A row whose cells name their `place` (`TableCell`) becomes one compact row of two or three lines:
  * tick or photo, name, menu / state, amount / one fact or the next step at full width; a cell without a place is left out there. A row without places
  * keeps the older form, one line per cell named by its `data-label`. The header row stays for screen readers. Rules: `.table-cards` in globals.css.
@@ -23,14 +23,14 @@ function Table({
   return (
     <div
       data-slot="table-container"
-      className={cn("relative -mx-3 w-[calc(100%+1.5rem)] overflow-x-auto [scrollbar-width:thin]", stickyHeader && "lg:overflow-visible")}
+      className={cn("relative -mx-3 w-[calc(100%+1.5rem)] overflow-x-auto [scrollbar-width:thin]", stickyHeader && "min-[85rem]:overflow-visible")}
     >
       <table
         data-slot="table"
         className={cn(
           "w-full caption-bottom text-sm",
           cards && "table-cards",
-          stickyHeader && "lg:[&_thead]:sticky lg:[&_thead]:top-16 lg:[&_thead]:z-10 lg:[&_thead]:bg-background",
+          stickyHeader && "min-[85rem]:[&_thead]:sticky min-[85rem]:[&_thead]:top-16 min-[85rem]:[&_thead]:z-10 min-[85rem]:[&_thead]:bg-background",
           className
         )}
         {...props}

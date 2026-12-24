@@ -52,12 +52,13 @@ export async function switchPromotionAction(kind: "voucher" | "flash", id: numbe
   const here = query.size ? `${list}?${query}` : list;
   await requirePortalCsrf(f, here);
   const scope = await sellerScope();
-  const done = kind === "voucher" && status === "disabled"
-    ? withUndo({ message: "Voucher dinonaktifkan.", kind: "voucher.stop", target: id, former: "active", left: "disabled", store: scope.storeId, back: here })
+  const flash = kind === "flash";
+  const done = status === "disabled"
+    ? withUndo({ message: `${flash ? "Flash sale" : "Voucher"} dinonaktifkan.`, kind: flash ? "flash.stop" : "voucher.stop", target: id, former: "active", left: "disabled", store: scope.storeId, back: here })
     : `${here}${query.size ? "&" : "?"}saved=1`;
   await run(here, () => done, async () => {
     const to = z.enum(["active", "disabled"]).parse(status);
-    // A row that says "Aktif" and is not any more is refused, so "Urungkan" never starts a voucher that was off already.
+    // A row that says "Aktif" and is not any more is refused, so "Urungkan" never starts one that was off already.
     await setPromotionStatus(scope, z.enum(["voucher", "flash"]).parse(kind), z.number().int().positive().parse(id), to, to === "active" ? "disabled" : "active");
     revalidatePath("/seller/promotions", "layout");
     revalidatePath(`/s/${scope.storeSlug}/promo`);

@@ -14,6 +14,7 @@ import { SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AccessDenied } from "../access-denied";
+import { openedAt } from "../opened-from";
 
 export const metadata = { title: "Akun afiliator" };
 
@@ -41,6 +42,7 @@ export default async function AdminAffiliatesPage({ searchParams }: PageProps<"/
     const p = new URLSearchParams({ ...(s && { status: s }), ...(q && { q }), ...(c && { cursor: String(c) }) });
     return p.size ? `/admin/affiliates?${p}` : "/admin/affiliates";
   };
+  const here = href(status ?? "", cursor ? Number(cursor) : undefined);
   const narrowed = !!(status || q);
 
   return (
@@ -96,9 +98,9 @@ export default async function AdminAffiliatesPage({ searchParams }: PageProps<"/
           </TableHeader>
           <TableBody>
             {shown.map((a) => (
-              <TableRow key={a.id} href={`/admin/affiliates/${a.id}`} data-testid={`afiliasi-${a.id}`}>
+              <TableRow key={a.id} href={openedAt(`/admin/affiliates/${a.id}`, here)} data-testid={`afiliasi-${a.id}`}>
                 <TableCell place="name">
-                  <Link href={`/admin/affiliates/${a.id}`} className="font-medium underline-offset-4 hover:underline">{a.maskedName}</Link>
+                  <Link href={openedAt(`/admin/affiliates/${a.id}`, here)} className="font-medium underline-offset-4 hover:underline">{a.maskedName}</Link>
                   <span className="block text-xs text-muted-foreground max-sm:hidden">{a.maskedEmail} · #{a.id}</span>
                 </TableCell>
                 <TableCell place="state"><StatusBadge label={affiliateAccountStatusLabel[a.status] ?? a.status} tone={affiliateAccountStatusTone[a.status] ?? "outline"} /></TableCell>

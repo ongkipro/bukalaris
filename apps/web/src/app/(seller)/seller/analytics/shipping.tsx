@@ -3,14 +3,18 @@ import { cn } from "cn";
 import { ConsoleSection, KpiStrip, Nothing } from "@/components/console-section";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { angka, rupiah } from "@/lib/format";
-import { sellerAnalytics, sellerFulfilment, type AnalyticsRate } from "@bukalaris/db";
+import { RETURN_RATE_MIN_PARCELS, sellerAnalytics, sellerFulfilment, type AnalyticsRate } from "@bukalaris/db";
 import { FACT } from "./labels";
-import { Bar, Opens, persen, PHONE_ROW, PhoneLine, STILL, type PartProps } from "./parts";
+import { Opens, persen, PHONE_ROW, PhoneLine, STILL, type PartProps } from "./parts";
 import { before, ordersHref } from "./range.mts";
 
 /** A rate with what it is a rate of; over nothing it is unknown, not 0%. */
 const rate = (r: AnalyticsRate, of: string) => (r.bps === null ? { value: "Belum cukup data", note: `0 ${of}` } : { value: persen(r.bps), note: `${angka(r.numerator)} dari ${angka(r.denominator)} ${of}` });
+/** The rate of a courier or a city; with too few finished parcels their counts, and nothing before the first one. */
+const Returns = ({ of: r }: { of: AnalyticsRate }) => (r.denominator === 0 ? "—" : r.bps === null ? <span className="font-normal">{angka(r.numerator)} dari {angka(r.denominator)}</span> : <>{persen(r.bps)}<span className="font-normal text-muted-foreground md:hidden"> retur</span></>);
 const time = (minutes: number | null) => (minutes === null ? "—" : duration(minutes));
+
+const RATE_OF = `Diretur dari paket yang sudah sampai atau diretur, mulai ${RETURN_RATE_MIN_PARCELS} paket`;
 
 export async function Shipping({ scope, shown, now }: PartProps) {
   const [{ cod, couriers, areas }, parcels, past] = await Promise.all([sellerAnalytics(scope, shown.range, now), sellerFulfilment(scope, shown.range, now), sellerFulfilment(scope, before(shown.range), now)]);
@@ -31,7 +35,7 @@ export async function Shipping({ scope, shown, now }: PartProps) {
             { label: FACT.toShip, value: time(parcels.toShipMedianMin), note: was(past.toShipMedianMin) },
             { label: FACT.toArrive, value: time(parcels.toArriveMedianMin), note: was(past.toArriveMedianMin) },
             { label: "Paket dikirim", value: angka(parcels.shipped) },
-            { label: FACT.late, value: angka(parcels.late), note: "sekarang, lewat 2 hari", ...(parcels.late > 0 && { href: "/seller/orders/ship" }) },
+            { label: FACT.late, value: angka(parcels.late), note: "sekarang, lewat 2 hari", ...(parcels.late > 0 && { href: "/seller/orders/ship?state=all" }) },
           ]}
         />
       </ConsoleSection>
@@ -60,7 +64,7 @@ export async function Shipping({ scope, shown, now }: PartProps) {
                   <TableHead numeric>Dikirim</TableHead>
                   <TableHead numeric>Sampai</TableHead>
                   <TableHead numeric>Diretur</TableHead>
-                  <TableHead numeric title="Diretur dari paket yang sudah sampai atau diretur">Tingkat retur</TableHead>
+                  <TableHead numeric title={RATE_OF}>Tingkat retur</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody className="max-md:block">
@@ -74,7 +78,7 @@ export async function Shipping({ scope, shown, now }: PartProps) {
                     <TableCell numeric className="max-md:hidden">{angka(c.shipped)}</TableCell>
                     <TableCell numeric className="max-md:hidden">{parcelsOf(c.courierCode, "completed", c.delivered)}</TableCell>
                     <TableCell numeric className="max-md:hidden">{parcelsOf(c.courierCode, "returned", c.returned)}</TableCell>
-                    <TableCell numeric className="font-medium">{persen(c.returnRate.bps)}{c.returnRate.bps !== null && <span className="font-normal text-muted-foreground md:hidden"> retur</span>}</TableCell>
+                    <TableCell numeric className="font-medium"><Returns of={c.returnRate} /></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -82,16 +86,17 @@ export async function Shipping({ scope, shown, now }: PartProps) {
           )}
         </ConsoleSection>
 
-        <ConsoleSection id="area" title="Kota tujuan teratas" data-testid="analytics-areas">
+        <ConsoleSection id="area" title="Kota tujuan" data-testid="analytics-areas">
           {areas.length === 0 ? <Nothing>Belum ada pesanan yang dikirim di periode ini.</Nothing> : (
             <Table className="max-md:block">
-              <caption className="sr-only">Kota tujuan dengan nilai pesanan tertinggi</caption>
+              <caption className="sr-only">Kota tujuan, yang paling banyak diretur dulu</caption>
               <TableHeader className="max-md:sr-only">
                 <TableRow>
                   <TableHead>Kota</TableHead>
                   <TableHead numeric>Pesanan</TableHead>
                   <TableHead numeric>Diretur</TableHead>
                   <TableHead numeric>Nilai pesanan</TableHead>
+                  <TableHead numeric title={RATE_OF}>Tingkat retur</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody className="max-md:block">
@@ -100,12 +105,12 @@ export async function Shipping({ scope, shown, now }: PartProps) {
                     <TableCell className="w-full whitespace-normal max-md:pr-0!">
                       <span className="block font-medium break-words">{a.city}</span>
                       {a.province && <span className="block text-xs text-muted-foreground max-md:hidden">{a.province}</span>}
-                      <Bar value={a.valueIdr} max={Math.max(1, ...areas.map((x) => x.valueIdr))} />
-                      <PhoneLine parts={[[a.orders, "pesanan"], [a.returned, "diretur"]]} />
+                      <PhoneLine parts={[[a.orders, "pesanan"], [a.returned, "diretur"], rupiah(a.valueIdr)]} />
                     </TableCell>
                     <TableCell numeric className="max-md:hidden">{angka(a.orders)}</TableCell>
                     <TableCell numeric className="max-md:hidden">{angka(a.returned)}</TableCell>
-                    <TableCell numeric className="font-medium">{rupiah(a.valueIdr)}</TableCell>
+                    <TableCell numeric className="max-md:hidden">{rupiah(a.valueIdr)}</TableCell>
+                    <TableCell numeric className="font-medium"><Returns of={a.returnRate} /></TableCell>
                   </TableRow>
                 ))}
               </TableBody>

@@ -956,6 +956,7 @@ provider retry or tenant mutation is available from this diagnostic surface.
 | | Review marketplace (existing later scope, PR-6) | `/admin/marketplace` | SA-04 | capability per IAM-3 (not yet named) | P2 | Not a startup item |
 | Platform | Pengaturan platform | `/admin/settings` | SA-34 | `settings.manage` | P1 | Save conflict keeps prior value |
 | | Provider dan kesehatan kredensial | `/admin/settings/providers` | SA-35 | `providers.read` / `providers.manage` (production ON ◆) | P1 | Never shows a secret; "present / last result / unknown"; read-only without `providers.manage` |
+| | Pengumuman | `/admin/notices` | SA-57 | `settings.manage` | P1 | Preview is drawn by the component sellers see; a published notice can only be ended; sellers see one band, put away per browser |
 | | Update Log (pengumuman platform; authoring) | `/admin/updates`, `/admin/updates/new`, `/admin/updates/[id]` | SA-51, SA-52 | `updates.write` (drafts) / `updates.publish` (schedule, publish, unpublish) | P1.5 optional (T-69) | No entries; scheduled entry in the past awaiting the scheduler; stale-edit conflict keeps the draft |
 | Operasional | Log System | `/admin/logs`, `/admin/logs/[id]` | SA-05, SA-06 | `logs.read` | P1 (implemented) | Per UX-9 |
 | | Kesehatan sistem | `/admin/ops` | SA-36 | `ops.read` | P1 | Source unavailable vs healthy |

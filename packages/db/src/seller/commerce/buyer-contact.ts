@@ -3,7 +3,8 @@ import { BUYER_STATUS_LABEL, rupiah, signOrderLink } from "../../ops/jobs/notify
 import { storeLinks } from "../../platform/host.ts";
 import { requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { auditLog, order, orderFinancials, orderLine, orderRedaction } from "../../schema.ts";
+import { auditLog, order, orderFinancials, orderLine, orderRedaction, shipment } from "../../schema.ts";
+import { categoryKey, parcelStateOf } from "../../shipping/parcel-state.ts";
 import { recoveryGreeting, recoveryPhoneKey } from "./abandoned.ts";
 
 // WhatsApp from the seller to the buyer of an order. A link only opens the seller's own WhatsApp with a text to check and send: nothing here may say
@@ -27,17 +28,26 @@ async function reachable(scope: SellerScope, ids: number[]) {
     const rows = await exec
       .select({
         id: order.id, status: order.status, paymentMethod: order.paymentMethod, buyerName: order.buyerName, buyerPhone: order.buyerPhone, courier: order.courier, trackingNumber: order.trackingNumber,
+        shipmentStatus: shipment.status, providerStatus: shipment.providerStatus,
         bill: sql<number>`coalesce(${orderFinancials.payableIdr} + ${orderFinancials.buyerFeeIdr}, ${order.total})`.mapWith(Number),
       })
       .from(order)
       .leftJoin(orderFinancials, and(eq(orderFinancials.storeId, order.storeId), eq(orderFinancials.orderId, order.id)))
+      .leftJoin(shipment, and(eq(shipment.storeId, order.storeId), eq(shipment.orderId, order.id)))
       .leftJoin(orderRedaction, and(eq(orderRedaction.storeId, order.storeId), eq(orderRedaction.orderId, order.id)))
       .where(and(eq(order.storeId, storeId), inArray(order.id, ids), isNull(orderRedaction.orderId)));
     return rows.filter((o) => recoveryPhoneKey(o.buyerPhone) !== null);
   });
 }
 
-/** Per order the WhatsApp link that opens a chat about it: store, order number, items and, while the courier still has to collect it, the COD bill. */
+/** What a parcel on its way needs from the buyer: the courier could not deliver it, or carries it back. */
+function rescue(o: { status: string; shipmentStatus: string | null; providerStatus: string | null }): "undelivered" | "returning" | null {
+  if (o.status !== "shipped" || !o.providerStatus) return null;
+  if (o.shipmentStatus === "problem" && categoryKey(o.providerStatus) === "UNDELIVERED") return "undelivered";
+  return o.shipmentStatus === "in_transit" && parcelStateOf(o.providerStatus) === "returning" ? "returning" : null;
+}
+
+/** Per order the WhatsApp link that opens a chat about it: store, order number, items and, while the courier still has to collect it, the COD bill. A parcel to rescue names courier and waybill and asks when the buyer can receive it. */
 export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map<number, string>> {
   const orders = await reachable(scope, ids);
   if (orders.length === 0) return new Map();
@@ -53,6 +63,14 @@ export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map
     const items = own.slice(0, ITEMS_MAX).map((l) => `${l.title} · ${l.variant} × ${l.quantity}`).join(", ") + (own.length > ITEMS_MAX ? `, dan ${own.length - ITEMS_MAX} barang lain` : "");
     const waiting = o.status === "awaiting_confirmation" || o.status === "on_hold";
     const cod = o.paymentMethod === "cod" && !["completed", "cancelled", "returned"].includes(o.status) ? ` Total COD ${money(o.bill)}, dibayar ke kurir saat barang tiba.` : "";
+    const trouble = rescue(o);
+    if (trouble) {
+      const parcel = `kurir${o.courier ? ` ${o.courier}` : ""}${o.trackingNumber ? ` (resi ${o.trackingNumber})` : ""}`;
+      const hello = `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}.`;
+      return [o.id, waUrl(o.buyerPhone, trouble === "undelivered"
+        ? `${hello} Pesanan #${o.id} belum berhasil diantar ${parcel}: ${items}.${cod} Kapan Anda bisa menerima paketnya?`
+        : `${hello} Pesanan #${o.id} sedang dibawa ${parcel} kembali ke toko: ${items}. Apakah Anda masih mau menerimanya? Kalau ya, kapan Anda bisa menerima paketnya?`)!];
+    }
     const text = `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}${waiting ? ", mau konfirmasi" : " soal"} pesanan #${o.id}: ${items}.${cod}${waiting ? " Apakah pesanan ini jadi dikirim?" : ""}`;
     return [o.id, waUrl(o.buyerPhone, text)!];
   }));

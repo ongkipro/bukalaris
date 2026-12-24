@@ -1,3 +1,4 @@
+import { ApprovalStep } from "@/components/approval-step";
 import { Capped } from "@/components/pager";
 import { CaseReasonFields, CaseSelect } from "@/components/case-reason-fields";
 import { ConfirmSubmit } from "@/components/confirm-submit";
@@ -10,12 +11,11 @@ import { Timeline } from "@/components/timeline";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { reasonText } from "@/lib/console-labels";
 import { tanggal } from "@/lib/format";
 import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, savedText, statusLabel } from "@/lib/governance";
-import { accountDiagnostics, DomainError, hasPlatformCap, type AccountDiagnostics } from "@bukalaris/db";
+import { accountDiagnostics, DomainError, hasPlatformCap, liveApproval, ownRevealGrants, type AccountDiagnostics } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../../access-denied";
@@ -44,7 +44,9 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
     hasPlatformCap(g.op, "accounts.reveal"),
     hasPlatformCap(g.op, "cases.write"),
   ]);
-  const waiting = d.actions.filter((a) => a.actionKind === "reset_mfa" && ["awaiting_approval", "approved"].includes(a.status));
+  const grants = canReveal ? [] : await ownRevealGrants(g.op, d.id);
+  const request = canSupport ? await liveApproval(g.op, { actionKey: "mfa.reset", targetKind: "user", targetId: d.id }) : null;
+  const reset = request && d.actions.find((a) => a.approvalRequestId === request.id);
   const here = `/admin/accounts/seller/${d.id}`;
   const shown = (f: "email" | "name") => d.revealed.find((r) => r.field === f);
   return (
@@ -83,23 +85,20 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
             </ul>
           </ConsoleSection>
 
-          {waiting.length > 0 && (
-            <ConsoleSection id="menunggu" title="Reset verifikasi dua langkah menunggu">
-              {waiting.map((a) => (
-                <div key={a.id} className="grid gap-2 text-sm" data-testid={`menunggu-${a.id}`}>
-                  <p>{a.status === "approved" ? "Sudah disetujui orang kedua. Dijalankan oleh pemohonnya." : "Menunggu penyetuju kedua di halaman Persetujuan. Belum ada yang direset."}</p>
-                  {a.status === "approved" && canSupport && (
-                    <form action={executeMfaResetAction.bind(null, d.id, a.id)}>
-                      <CsrfField />
-                      <SubmitButton pendingText="Menjalankan…">Jalankan reset</SubmitButton>
-                    </form>
-                  )}
-                </div>
-              ))}
+          {reset && (
+            <ConsoleSection id="menunggu" title="Reset verifikasi dua langkah">
+              <ApprovalStep
+                request={request}
+                ask={null}
+                facts={[["Alasan", request.reason]]}
+                run={executeMfaResetAction.bind(null, d.id, reset.id)}
+                runLabel="Jalankan reset"
+                confirm={{ title: "Reset verifikasi dua langkah akun ini?", message: "Semua sesinya berakhir dan kontaknya diberi tahu." }}
+              />
             </ConsoleSection>
           )}
 
-          {(canSupport || canReveal) && (
+          {(canSupport || canReveal || grants.length > 0) && (
             <ConsoleSection id="tindakan" title="Tindakan akun">
               <ul className="divide-y">
                 {canSupport && (
@@ -110,23 +109,25 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
                     <AccountAction name="pulih" title="Kirim tautan pemulihan" note="Dikirim ke kontak yang tercatat. Kamu tidak akan melihat tautannya." trigger="Kirim tautan" action={startRecoveryAction.bind(null, d.id)} submit={<SubmitButton pendingText="Mengantre…" disabled={d.status === "suspended"}>Kirim tautan</SubmitButton>}>
                       <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="pulih" />
                     </AccountAction>
-                    <AccountAction
-                      name="mfa"
-                      title="Reset verifikasi dua langkah"
-                      note={d.storeOwner ? "Pemilik toko: butuh persetujuan staf kedua dulu." : d.affiliateAccount ? "Juga akun afiliasi: butuh persetujuan staf kedua dulu." : "Anggota tim: langsung direset, dan kontaknya diberi tahu."}
-                      trigger={d.storeOwner || d.affiliateAccount ? "Minta reset" : "Reset"}
-                      action={requestMfaResetAction.bind(null, d.id)}
-                      submit={<ConfirmSubmit variant="outline" message={d.storeOwner || d.affiliateAccount ? "Minta reset verifikasi dua langkah akun ini?" : "Reset verifikasi dua langkah akun ini?"}>{d.storeOwner || d.affiliateAccount ? "Minta reset" : "Reset"}</ConfirmSubmit>}
-                    >
-                      <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="mfa" />
-                    </AccountAction>
+                    {!reset && (
+                      <AccountAction
+                        name="mfa"
+                        title="Reset verifikasi dua langkah"
+                        note={d.storeOwner ? "Pemilik toko: butuh persetujuan staf kedua dulu." : d.affiliateAccount ? "Juga akun afiliasi: butuh persetujuan staf kedua dulu." : "Anggota tim: langsung direset, dan kontaknya diberi tahu."}
+                        trigger={d.storeOwner || d.affiliateAccount ? "Minta reset" : "Reset"}
+                        action={requestMfaResetAction.bind(null, d.id)}
+                        submit={<ConfirmSubmit variant="outline" message={d.storeOwner || d.affiliateAccount ? "Minta reset verifikasi dua langkah akun ini?" : "Reset verifikasi dua langkah akun ini?"}>{d.storeOwner || d.affiliateAccount ? "Minta reset" : "Reset"}</ConfirmSubmit>}
+                      >
+                        <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="mfa" />
+                      </AccountAction>
+                    )}
                   </>
                 )}
-                {canReveal && (
-                  <AccountAction name="ungkap" title="Ungkap nilai asli" note="Nilai tampil 5 menit dan pengungkapannya tercatat." trigger="Ungkap" action={revealAction.bind(null, d.id)} submit={<SubmitButton pendingText="Mengungkap…">Ungkap</SubmitButton>}>
+                {(canReveal || grants.length > 0) && (
+                  <AccountAction name="ungkap" title="Ungkap nilai asli" note={canReveal ? "Nilai tampil 5 menit dan pengungkapannya tercatat." : "Lewat akses darurat. Nilai tampil paling lama 5 menit dan tercatat."} trigger="Ungkap" action={revealAction.bind(null, d.id)} submit={<SubmitButton pendingText="Mengungkap…">Ungkap</SubmitButton>}>
                     <div className="grid gap-1.5"><Label htmlFor="ungkap-field">Kolom</Label><NativeSelect id="ungkap-field" name="field"><option value="email">Email</option><option value="name">Nama</option></NativeSelect></div>
                     <div className="grid gap-1.5"><Label htmlFor="ungkap-tujuan">Tujuan</Label><NativeSelect id="ungkap-tujuan" name="purposeCode"><option value="support_case">Kasus dukungan</option><option value="fraud_or_abuse_review">Tinjauan penipuan atau penyalahgunaan</option><option value="verification_review">Tinjauan verifikasi</option></NativeSelect></div>
-                    <div className="grid gap-1.5 sm:col-span-2"><CaseSelect id="ungkap-case" openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} /></div>
+                    <div className="grid gap-1.5 sm:col-span-2"><CaseSelect id="ungkap-case" openCases={canReveal ? d.openCases : grants} openCaseHref={canCase && "?panel=kasus"} /></div>
                     <div className="grid gap-1.5 sm:col-span-2"><Label htmlFor="ungkap-reason">Alasan</Label><Input id="ungkap-reason" name="reason" required minLength={5} maxLength={500} /></div>
                   </AccountAction>
                 )}

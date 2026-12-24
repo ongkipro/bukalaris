@@ -1,13 +1,15 @@
+import { KeepForm } from "@/components/keep-form";
 import { ApprovalStep } from "@/components/approval-step";
 import { AskButton } from "@/components/ask-button";
-import { Code, ConsoleSection, Facts, Nothing } from "@/components/console-section";
+import { ConsoleSection, Facts, Nothing } from "@/components/console-section";
 import { Disclosure } from "@/components/disclosure";
 import { FilterTabs } from "@/components/filter-tabs";
 import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
-import { PanelBody, panelFormClass, PanelFooter } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
+import { Streamed } from "@/components/route-loading";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -17,7 +19,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { capabilityLabel } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
@@ -29,8 +30,10 @@ import { RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
 import { closeProductionAction, recordSandboxPassAction, recoverAccountAction, requestMarginAction, requestProductionAction, requestSettingsAction, runMarginAction, runProductionAction, runSettingsAction, saveCashbackRuleAction, setCourierPolicyAction } from "./actions";
+import { AccountBadge, AccountReads, KIND_LABEL, STATUS_LABEL } from "./courier-health";
+import { keepPanelClass } from "../cases/open-case-panel";
 
-export const metadata = { title: "Ongkir" };
+export const metadata = { title: "Kurir dan ongkir" };
 
 const TABS = [["tarif", "Tarif"], ["kurir", "Kurir"], ["akses", "Akses penyedia"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -48,11 +51,7 @@ const SAVED: Record<string, string> = {
   sandbox_pass: "Uji sandbox tercatat.",
   production_switch: "Tersimpan.",
 };
-const STATUS_LABEL: Record<string, string> = { pending: "Menunggu pembuatan", active: "Aktif", needs_key: "Perlu pemulihan kunci", disabled: "Dinonaktifkan" };
-const STATUS_TONE: Record<string, "success" | "warning" | "destructive" | "secondary"> = { pending: "warning", active: "success", needs_key: "warning", disabled: "destructive" };
-const STATE_LABEL = { attention: "Perlu tindakan", pending: "Menunggu pembuatan", active: "Aktif" } as const;
-const RESULT_LABEL: Record<string, string> = { ready: "Siap dipakai", EMAIL_ALREADY_REGISTERED: "Email sudah terdaftar di penyedia" };
-const KIND_LABEL: Record<string, string> = { partner_managed: "Akun mitra toko", platform_master: "Akun induk", seller_owned: "Akun milik penjual" };
+const STATE_LABEL = { attention: "Perlu perhatian", pending: "Menunggu pembuatan", active: "Aktif" } as const;
 
 type Rule = { fixedIdr: number; percentBps: number; roundTo: number };
 const persen = (bps: number) => `${(bps / 100).toLocaleString("id-ID")}%`;
@@ -77,9 +76,8 @@ async function Rates({ op }: { op: OperatorScope }) {
         title="Margin"
         action={margin?.step !== "ready" && (
           <SidePanel name="ubah-margin" title="Ubah margin" description="Untuk pesanan baru, setelah orang kedua setuju." trigger="Ubah margin" triggerVariant="outline" triggerSize="sm">
-            <form action={requestMarginAction} className={panelFormClass} aria-label="Ubah margin">
+            <KeepForm action={requestMarginAction} className={keepPanelClass} aria-label="Ubah margin">
               <PanelBody>
-                <CsrfField />
                 <div className="grid gap-1.5"><Label htmlFor="fixedIdr">Margin tetap (Rp)</Label><Input id="fixedIdr" name="fixedIdr" type="number" inputMode="numeric" min={0} max={100000} step={1} defaultValue={rule.fixedIdr} required className="max-w-40 tabular-nums" /></div>
                 <div className="grid gap-1.5"><Label htmlFor="percent">Margin persen (%)</Label><Input id="percent" name="percent" type="number" inputMode="decimal" min={0} max={100} step={0.01} defaultValue={rule.percentBps / 100} required className="max-w-40 tabular-nums" /></div>
                 <div className="grid gap-1.5">
@@ -90,7 +88,7 @@ async function Rates({ op }: { op: OperatorScope }) {
                 </div>
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Mengajukan…">Ajukan perubahan</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         )}
       >
@@ -139,9 +137,8 @@ async function Rates({ op }: { op: OperatorScope }) {
         data-testid="shipping-settings"
         action={discount?.step !== "ready" && (
           <SidePanel name="ubah-diskon" title="Ubah diskon dan rute" description="Untuk pesanan baru, setelah orang kedua setuju." trigger="Ubah diskon" triggerVariant="outline" triggerSize="sm">
-            <form action={requestSettingsAction} className={panelFormClass} aria-label="Ubah diskon dan rute">
+            <KeepForm action={requestSettingsAction} className={keepPanelClass} aria-label="Ubah diskon dan rute">
               <PanelBody>
-                <CsrfField />
                 <input type="hidden" name="revision" value={settings.revision} />
                 <div className="grid gap-1.5"><Label htmlFor="discountIdr">Diskon tetap (Rp)</Label><Input id="discountIdr" name="discountIdr" type="number" inputMode="numeric" min={0} max={100000} step={1} defaultValue={settings.discountIdr} required className="max-w-40 tabular-nums" /></div>
                 <div className="grid gap-1.5"><Label htmlFor="discountPercent">Diskon persen (%)</Label><Input id="discountPercent" name="discountPercent" type="number" inputMode="decimal" min={0} max={100} step={0.01} defaultValue={settings.discountBps / 100} required className="max-w-40 tabular-nums" /></div>
@@ -152,7 +149,7 @@ async function Rates({ op }: { op: OperatorScope }) {
                 <div className="grid gap-1.5"><Label htmlFor="settings-reason">Alasan</Label><Input id="settings-reason" name="reason" minLength={5} maxLength={300} required /></div>
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Mengajukan…">Ajukan perubahan</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         )}
       >
@@ -186,9 +183,8 @@ async function Rates({ op }: { op: OperatorScope }) {
 function CashbackForm({ rule }: { rule?: { id: number; courierCode: string; serviceCode: string; sellerShareBps: number; fixedSellerBonusIdr: number; revision: number } }) {
   const id = `cb-${rule?.id ?? "baru"}`;
   return (
-    <form action={saveCashbackRuleAction} className={panelFormClass} aria-label="Draf aturan cashback">
+    <KeepForm action={saveCashbackRuleAction} className={keepPanelClass} aria-label="Draf aturan cashback">
       <PanelBody>
-        <CsrfField />
         <input type="hidden" name="revision" value={rule?.revision ?? 0} />
         <div className="grid gap-1.5"><Label htmlFor={`${id}-courier`}>Kode kurir (kosong = semua)</Label><Input id={`${id}-courier`} name="courierCode" maxLength={40} defaultValue={rule?.courierCode} readOnly={!!rule} className="max-w-52" /></div>
         <div className="grid gap-1.5"><Label htmlFor={`${id}-service`}>Kode layanan (kosong = semua)</Label><Input id={`${id}-service`} name="serviceCode" maxLength={40} defaultValue={rule?.serviceCode} readOnly={!!rule} className="max-w-52" /></div>
@@ -197,16 +193,15 @@ function CashbackForm({ rule }: { rule?: { id: number; courierCode: string; serv
         <div className="grid gap-1.5"><Label htmlFor={`${id}-reason`}>Alasan</Label><Input id={`${id}-reason`} name="reason" minLength={5} maxLength={300} required /></div>
       </PanelBody>
       <PanelFooter><SubmitButton>Simpan draf</SubmitButton></PanelFooter>
-    </form>
+    </KeepForm>
   );
 }
 
 function CourierForm({ service }: { service?: { id: number; courierCode: string; serviceCode: string; codAllowed: boolean; returnFree: boolean; status: string } }) {
   const id = `cp-${service?.id ?? "baru"}`;
   return (
-    <form action={setCourierPolicyAction} className={panelFormClass} aria-label="Kebijakan layanan kurir">
+    <KeepForm action={setCourierPolicyAction} className={keepPanelClass} aria-label="Kebijakan layanan kurir">
       <PanelBody>
-        <CsrfField />
         <div className="grid gap-1.5"><Label htmlFor={`${id}-courier`}>Kode kurir</Label><Input id={`${id}-courier`} name="courierCode" required maxLength={40} defaultValue={service?.courierCode} readOnly={!!service} className="max-w-52" /></div>
         <div className="grid gap-1.5"><Label htmlFor={`${id}-service`}>Kode layanan (kosong = semua)</Label><Input id={`${id}-service`} name="serviceCode" maxLength={40} defaultValue={service?.serviceCode} readOnly={!!service} className="max-w-52" /></div>
         <div className="grid gap-1.5"><Label htmlFor={`${id}-status`}>Status</Label><NativeSelect id={`${id}-status`} name="status" defaultValue={service?.status ?? "active"} className="max-w-52"><option value="active">Aktif</option><option value="disabled">Nonaktif</option></NativeSelect></div>
@@ -215,7 +210,7 @@ function CourierForm({ service }: { service?: { id: number; courierCode: string;
         <div className="grid gap-1.5"><Label htmlFor={`${id}-reason`}>Alasan</Label><Input id={`${id}-reason`} name="reason" minLength={5} maxLength={300} required /></div>
       </PanelBody>
       <PanelFooter><SubmitButton>Simpan kebijakan</SubmitButton></PanelFooter>
-    </form>
+    </KeepForm>
   );
 }
 
@@ -260,6 +255,7 @@ async function Couriers({ op, q, state, page }: { op: OperatorScope; q: string; 
 
       <section aria-labelledby="akun" className="grid gap-4" data-testid="shipping-accounts">
         <h2 id="akun" className="scroll-mt-24 text-base font-semibold">Akun pengiriman toko</h2>
+        {!q && health.counts.all > 0 && <p className="-mt-3 text-sm text-muted-foreground" data-testid="courier-attention">{angka(health.counts.attention)} dari {angka(health.counts.all)} toko perlu perhatian</p>}
         <FilterTabs
           label="Filter keadaan akun pengiriman"
           current={state ?? ""}
@@ -281,7 +277,7 @@ async function Couriers({ op, q, state, page }: { op: OperatorScope; q: string; 
                           {a.kind === "partner_managed" && a.status !== "disabled" ? (
                             <RowMenu
                               label={`Status akun ${a.id}: ${STATUS_LABEL[a.status] ?? a.status}`}
-                              status={<StatusBadge label={STATUS_LABEL[a.status] ?? a.status} tone={STATUS_TONE[a.status] ?? "secondary"} />}
+                              status={<AccountBadge account={a} />}
                               items={[{
                                 label: "Pulihkan akun",
                                 icon: <RotateCcwIcon />,
@@ -291,13 +287,9 @@ async function Couriers({ op, q, state, page }: { op: OperatorScope; q: string; 
                               }]}
                             />
                           ) : (
-                            <StatusBadge label={STATUS_LABEL[a.status] ?? a.status} tone={STATUS_TONE[a.status] ?? "secondary"} />
+                            <AccountBadge account={a} />
                           )}
-                          <span className="text-xs text-muted-foreground">
-                            {a.lastResult && (RESULT_LABEL[a.lastResult] ?? <Code>{a.lastResult}</Code>)}
-                            {a.registrationAttempts > 0 && ` · gagal ${angka(a.registrationAttempts)} kali`}
-                            {a.lastCheckedAt && ` · ${tanggal(new Date(a.lastCheckedAt))}`}
-                          </span>
+                          <AccountReads account={a} />
                           {a.autoRetryStopped && <span className="basis-full text-xs text-destructive">Percobaan otomatis berhenti. Pulihkan lewat menu status.</span>}
                         </li>
                       ))}
@@ -337,14 +329,13 @@ async function ProviderAccess({ op }: { op: OperatorScope }) {
               {live.sandboxPassedAt ? <>Tercatat {tanggal(live.sandboxPassedAt)}: <span className="break-words">{live.sandboxPassNote}</span></> : "Belum ada uji sandbox yang tercatat."}
             </p>
             <SidePanel name="uji-sandbox" title="Catat uji sandbox" description="Catatan baru menggugurkan persetujuan yang belum dijalankan." trigger={live.sandboxPassedAt ? "Catat uji baru" : "Catat uji sandbox"} triggerVariant={live.sandboxPassedAt ? "outline" : "default"} triggerSize="sm">
-              <form action={recordSandboxPassAction} className={panelFormClass} aria-label="Catat uji sandbox Mengantar">
+              <KeepForm action={recordSandboxPassAction} className={keepPanelClass} aria-label="Catat uji sandbox Mengantar">
                 <PanelBody>
-                  <CsrfField />
                   <input type="hidden" name="revision" value={live.revision} />
                   <div className="grid gap-1.5"><Label htmlFor="sandboxNote">Bukti uji sandbox</Label><Input id="sandboxNote" name="note" required minLength={10} maxLength={500} placeholder="Tanggal, hasil, letak catatan uji" /></div>
                 </PanelBody>
                 <PanelFooter><SubmitButton pendingText="Mencatat…">Catat uji sandbox</SubmitButton></PanelFooter>
-              </form>
+              </KeepForm>
             </SidePanel>
           </li>
           <li className="grid justify-items-start gap-2">
@@ -364,14 +355,13 @@ async function ProviderAccess({ op }: { op: OperatorScope }) {
                 confirm={{ title: "Buka panggilan produksi?", message: "Toko dengan kunci produksi langsung memakai Mengantar yang sebenarnya." }}
                 ask={
                   <SidePanel name="buka-produksi" title="Ajukan pembukaan" description="Dibuka setelah orang kedua setuju." trigger="Ajukan pembukaan" triggerSize="sm">
-                    <form action={requestProductionAction} className={panelFormClass} aria-label="Ajukan pembukaan panggilan produksi Mengantar">
+                    <KeepForm action={requestProductionAction} className={keepPanelClass} aria-label="Ajukan pembukaan panggilan produksi Mengantar">
                       <PanelBody>
-                        <CsrfField />
                         <input type="hidden" name="revision" value={live.revision} />
                         <div className="grid gap-1.5"><Label htmlFor="switchReason">Alasan</Label><Input id="switchReason" name="reason" required minLength={5} maxLength={300} placeholder="Contoh: uji sandbox lolos, pilot dimulai" /></div>
                       </PanelBody>
                       <PanelFooter><SubmitButton pendingText="Mengajukan…">Ajukan pembukaan</SubmitButton></PanelFooter>
-                    </form>
+                    </KeepForm>
                   </SidePanel>
                 }
               />
@@ -392,10 +382,12 @@ export default async function AdminShippingPage({ searchParams }: PageProps<"/ad
   if ((await allowed(shippingPolicyOverview(g.op))) === undefined) return <AccessDenied capability="shipping.manage" />;
   return (
     <section className="grid max-w-5xl gap-6">
-      <PageHeader title="Ongkir" description={<span data-testid="platform-held-only">Untuk pengiriman lewat akun Bukalaris, bukan akun Mengantar milik toko.</span>} />
+      <PageHeader title="Kurir dan ongkir" description={tab === "tarif" && <span data-testid="platform-held-only">Untuk pengiriman lewat akun Bukalaris, bukan akun Mengantar milik toko.</span>} />
       <Notice error={error} saved={saved} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
       <FilterTabs label="Bagian ongkir" current={tab} items={TABS.map(([value, label]) => ({ value, label, href: value === "tarif" ? "/admin/shipping" : `/admin/shipping?tab=${value}` }))} />
-      {tab === "tarif" ? <Rates op={g.op} /> : tab === "kurir" ? <Couriers op={g.op} q={q} state={ACCOUNT_STATES.find((s) => s === rawState)} page={parsePage(page)} /> : <ProviderAccess op={g.op} />}
+      <Streamed shape={tab === "kurir" ? "list" : "form"}>
+        {tab === "tarif" ? Rates({ op: g.op }) : tab === "kurir" ? Couriers({ op: g.op, q, state: ACCOUNT_STATES.find((s) => s === rawState), page: parsePage(page) }) : ProviderAccess({ op: g.op })}
+      </Streamed>
     </section>
   );
 }

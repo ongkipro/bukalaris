@@ -4,6 +4,7 @@ import { Code, Facts } from "@/components/console-section";
 import { Disclosure } from "@/components/disclosure";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
+import { KeepForm } from "@/components/keep-form";
 import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -13,7 +14,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { approvalFacts, approvalPage, timeLeft } from "./shared";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { APPROVAL_ACTION_LABEL, APPROVAL_STATUS, targetLabel } from "@/lib/console-labels";
 import { tanggal } from "@/lib/format";
@@ -47,6 +47,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
     await log("error", "approval source unavailable", { module: "admin.approvals", operation: "approvalInbox", error_name: err instanceof Error ? err.name : "unknown" });
   }
   const shown = inbox?.items ?? null;
+  const firstReady = shown?.find((a) => a.own && a.status === "approved")?.id; // one filled button on the page
   const names = inbox?.names ?? { people: {}, stores: {} };
   const tabHref = (t: InboxTab, page = 1, search = q) => {
     const query = new URLSearchParams({ ...(t !== "waiting" && { tab: t }), ...(search && { q: search }), ...(page > 1 && { page: String(page) }) });
@@ -71,9 +72,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
         )}
       </div>
       {shown === null ? (
-        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
-          <strong className="block font-semibold">Sumber persetujuan tidak tersedia.</strong>Mungkin ada permintaan yang menunggu. Coba muat ulang.
-        </p>
+        <EmptyState kind="failed" title="Persetujuan gagal dibaca. Mungkin ada yang menunggu." />
       ) : shown.length === 0 ? (
         q ? (
           <EmptyState filtered title={`Tidak ada persetujuan yang cocok dengan “${q}”`} action={<Link href={tabHref(tab, 1, "")} className={buttonVariants({ variant: "outline" })}>Reset pencarian</Link>} />
@@ -82,14 +81,14 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
         )
       ) : (
         <ul className="divide-y rounded-xl bg-card px-4 sm:px-6" data-panel>
-          {shown.map((a) => {
+          {shown.map((a, at) => {
             const [label, tone] = APPROVAL_STATUS[a.status] ?? [a.status, "secondary" as const];
             const action = (APPROVAL_ACTION_LABEL[a.actionKey] ?? a.actionKey).toLowerCase();
             const store = a.targetKind === "store" ? names.stores[a.targetId] : undefined;
             const open = a.status === "pending" || a.status === "approved";
             const facts = <div data-testid="approval-facts"><Facts columns={3} items={approvalFacts(a, names)} /></div>;
             return (
-              <li key={a.id} className="grid min-w-0 gap-4 py-5" data-testid={`approval-${a.id}`}>
+              <li key={a.id} id={`permintaan-${a.id}`} className="grid min-w-0 scroll-mt-20 gap-4 py-5" data-testid={`approval-${a.id}`}>
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
                   <div className="grid min-w-0 flex-1 basis-72 gap-0.5">
                     <h2 className="font-semibold [overflow-wrap:anywhere]">
@@ -104,7 +103,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
                   </div>
                   <span className="flex flex-wrap items-center gap-2">
                     {tab !== "waiting" && <StatusBadge label={label} tone={tone} />}
-                    {a.own && a.status === "approved" && <Link href={approvalPage(a)} className={buttonVariants({ size: "sm" })}>Buka untuk menjalankan</Link>}
+                    {a.own && a.status === "approved" && <Link href={approvalPage(a)} className={buttonVariants({ size: "sm", variant: a.id === firstReady ? "default" : "outline" })}>Buka untuk menjalankan</Link>}
                   </span>
                 </div>
                 {open ? facts : <Disclosure title="Isi permintaan">{facts}</Disclosure>}
@@ -118,15 +117,16 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
                 </details>
                 {TRANSFER_ACTIONS.test(a.actionKey) && <p className="text-xs text-muted-foreground">Kamu melihat rekening ini. Itu tercatat.</p>}
                 {a.status === "pending" && tab === "waiting" && (
-                  <form className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
-                    <CsrfField />
-                    <div className="grid gap-1.5">
-                      <Label htmlFor={`reason-${a.id}`}>Alasan keputusan</Label>
-                      <Input id={`reason-${a.id}`} name="reason" required minLength={5} maxLength={500} aria-describedby="stepup" />
+                  <KeepForm action={decideApprovalAction.bind(null, a.id, tabHref(tab, inbox?.page), at > 0 ? (shown[at + 1]?.id ?? null) : null)} className="grid gap-2.5">
+                    <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+                      <div className="grid gap-1.5">
+                        <Label htmlFor={`reason-${a.id}`}>Alasan keputusan</Label>
+                        <Input id={`reason-${a.id}`} name="reason" required minLength={5} maxLength={500} aria-describedby="stepup" />
+                      </div>
+                      <SubmitButton name="decision" value="approve" variant={at === 0 ? "default" : "outline"} pendingText="Menyimpan…" className="max-sm:h-11">Setujui</SubmitButton>
+                      <SubmitButton name="decision" value="reject" variant="outline" pendingText="Menyimpan…" className="max-sm:h-11">Tolak</SubmitButton>
                     </div>
-                    <SubmitButton formAction={decideApprovalAction.bind(null, a.id, "approve")} pendingText="Menyimpan…" className="max-sm:h-11">Setujui</SubmitButton>
-                    <SubmitButton formAction={decideApprovalAction.bind(null, a.id, "reject")} variant="outline" pendingText="Menyimpan…" className="max-sm:h-11">Tolak</SubmitButton>
-                  </form>
+                  </KeepForm>
                 )}
                 {a.status === "pending" && tab === "mine" && <p className="text-sm text-muted-foreground" data-testid="own-note">Menunggu orang kedua. Kamu tidak bisa menyetujui permintaanmu sendiri.</p>}
               </li>

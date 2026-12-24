@@ -1,6 +1,5 @@
 "use client";
 
-import { ConfirmDialog } from "@/components/confirm-dialog";
 import { BulkAction, BulkBar, useListSelection } from "@/components/list-selection";
 import { NoticeMessage } from "@/components/notice-message";
 import { useCsrfToken } from "@/lib/auth-csrf-form";
@@ -18,7 +17,6 @@ export function ProductPicks({ back, children }: { /** The list as it is shown n
   const csrf = useCsrfToken();
   const { listProps, picks, every, setAll, keep } = useListSelection();
   const ids = picks.map((p) => p.id);
-  const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<StatusState & { to?: Status }>({});
   const [busy, start] = useTransition();
   const run = (to: Status) => {
@@ -73,16 +71,8 @@ export function ProductPicks({ back, children }: { /** The list as it is shown n
       <BulkBar noun="produk" count={ids.length} every={every} busy={busy} onAll={() => setAll(true)} onClear={() => setAll(false)}>
         <BulkAction aria-disabled={busy || undefined} onClick={() => run("active")}>Aktifkan</BulkAction>
         <BulkAction aria-disabled={busy || undefined} onClick={() => run("draft")}>Jadikan draf</BulkAction>
-        <BulkAction aria-disabled={busy || undefined} onClick={() => { if (!busy) setAsking(true); }}>Arsipkan</BulkAction>
+        <BulkAction aria-disabled={busy || undefined} onClick={() => run("archived")}>Arsipkan</BulkAction>
       </BulkBar>
-      <ConfirmDialog
-        open={asking}
-        onOpenChange={setAsking}
-        title={`Arsipkan ${ids.length} produk?`}
-        message="Produk hilang dari toko. Pesanan lama tetap utuh, dan produk bisa ditampilkan lagi kapan saja."
-        confirmLabel="Arsipkan"
-        onConfirm={() => run("archived")}
-      />
     </div>
   );
 }

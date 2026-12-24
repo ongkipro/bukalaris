@@ -1,5 +1,6 @@
 import { ConsoleSection, KpiStrip } from "@/components/console-section";
 import { CopyButton } from "@/components/copy-button";
+import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { OrderStatusBadge, StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -7,12 +8,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggalSaja } from "@/lib/format";
 import { paymentShortLabel } from "@/lib/status";
-import { CUSTOMER_SEGMENT_INFO, getCustomer, waUrl } from "@bukalaris/db";
+import { can, CUSTOMER_SEGMENT_INFO, customerNeighbours, getCustomer, listCustomerNotes, waUrl } from "@bukalaris/db";
 import { MessageCircleIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { noteSaved, StoreNotes } from "../../orders/notes";
 import { parseId } from "../../orders/status";
-import { SEGMENT_TONE, telHref } from "../segments";
+import { customerBack, customerFilterOf, customerHref, SEGMENT_TONE, telHref } from "../segments";
 
 export const metadata = { title: "Detail pelanggan — Bukalaris" };
 
@@ -20,12 +22,17 @@ export const metadata = { title: "Detail pelanggan — Bukalaris" };
  * Customer detail (T-166): addressed strictly by numeric customer id (first eligible order id), never by phone.
  * No `loading.tsx` above this route because it calls `notFound()`.
  */
-export default async function CustomerDetailPage({ params }: PageProps<"/seller/customers/[id]">) {
+export default async function CustomerDetailPage({ params, searchParams }: PageProps<"/seller/customers/[id]">) {
   const { id } = await params;
   const customerId = parseId(id);
   const scope = await sellerScope();
-  const detail = Number.isSafeInteger(customerId) ? await getCustomer(scope, customerId) : null;
+  const sp = await searchParams;
+  const back = customerBack(sp.back);
+  const [detail, beside, notes] = Number.isSafeInteger(customerId)
+    ? await Promise.all([getCustomer(scope, customerId), customerNeighbours(scope, customerId, customerFilterOf(Object.fromEntries(new URLSearchParams(back.split("?")[1])))), listCustomerNotes(scope, customerId)])
+    : [null, null, []];
   if (!detail) notFound();
+  const besideHref = (id: number | null | undefined) => (id ? customerHref(id, back) : undefined);
 
   const { customer, orders, areas } = detail;
   const chat = waUrl(customer.phone);
@@ -34,7 +41,8 @@ export default async function CustomerDetailPage({ params }: PageProps<"/seller/
   return (
     <section className="grid min-w-0 gap-6">
       <PageHeader
-        back={{ href: "/seller/customers", label: "Semua pelanggan" }}
+        back={{ href: back, label: "Semua pelanggan" }}
+        neighbours={{ previous: besideHref(beside?.previous), next: besideHref(beside?.next) }}
         title={customer.name}
         badge={
           customer.segments.length > 0 && (
@@ -46,12 +54,19 @@ export default async function CustomerDetailPage({ params }: PageProps<"/seller/
           )
         }
         description={<>Pelanggan sejak <time dateTime={customer.firstOrderAt.toISOString()}>{tanggalSaja(customer.firstOrderAt)}</time></>}
-        action={chat && (
-          <a href={chat} target="_blank" rel="noopener noreferrer" className={buttonVariants()} data-testid="buyer-whatsapp">
-            <MessageCircleIcon data-icon="inline-start" aria-hidden />WhatsApp
-          </a>
-        )}
+        action={
+          <>
+            {can(scope, "orders.fulfill") && <Link href={`/seller/orders/new?from=${customer.lastOrderId}`} className={buttonVariants({ variant: "outline" })}>Buat pesanan</Link>}
+            {chat && (
+              <a href={chat} target="_blank" rel="noopener noreferrer" className={buttonVariants()} data-testid="buyer-whatsapp">
+                <MessageCircleIcon data-icon="inline-start" aria-hidden />WhatsApp
+              </a>
+            )}
+          </>
+        }
       />
+
+      <Notice error={sp.error} saved={sp.saved} savedText={Object.entries(noteSaved).find(([k]) => k === sp.saved)?.[1]} />
 
       {customer.segments.includes("risky") && (
         <p className="text-sm text-muted-foreground" data-testid="risk-reason">
@@ -83,6 +98,7 @@ export default async function CustomerDetailPage({ params }: PageProps<"/seller/
             {customer.email && <p className="[overflow-wrap:anywhere]">{customer.email}</p>}
             {areas.length <= 1 && customer.area && <p className="text-muted-foreground" data-testid="customer-area">{customer.area}</p>}
           </ConsoleSection>
+          <StoreNotes about="customer" id={customer.id} notes={notes} canAdd={can(scope, "orders.fulfill")} />
           {areas.length > 1 && (
             <ConsoleSection id="area" title="Area pengiriman" data-testid="customer-areas">
               <ul className="grid gap-2 text-sm">{areas.map((area) => <li key={area} className="break-words">{area}</li>)}</ul>

@@ -22,7 +22,7 @@ export * from "./payments/anomalies.ts";
 export { buyerOrderPayment, confirmPaymentByHand, currentFeeSchedule, paymentPlatformSettings, publishPaymentFeeRates, recordAutoLarisSandboxPass, requestAutoLarisProduction, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, sellerPaymentAttempts, sellerPaymentPreferences, sellerRequestPaymentCheck, setAutoLarisProduction, setPaymentChannelLock, setPaymentPreferences, type BuyerOrderRef, type PaymentPreferences, type SellerAttemptView, type StorePaymentMethods } from "./payments/seller.ts";
 // T-104: the seller screen and readiness only; `openProviderKey` and the check transport seam stay server-internal.
 export { checkProviderNow, paymentReadiness, PROVIDER_NAME, PROVIDERS, removeProviderKey, saveProviderKey, sellerProviderAccounts, setPaymentAccountDetails, shippingReadiness, storeReadiness, type PaymentAccountDetails, type Provider, type ProviderAccountView, type Readiness, type ReadinessGap } from "./payments/provider-accounts.ts";
-export { operatorSetupChecklist, sellerSetupChecklist, setupChecklist, shipsOnPlatformAccount, type SetupChecklist, type SetupChecklistInput, type SetupLock, type SetupStep, type SetupStepId } from "./payments/setup-checklist.ts";
+export { operatorSetupChecklist, sellerSetupChecklist, sellingBlockers, setupChecklist, type SellingBlocker, shipsOnPlatformAccount, type SetupChecklist, type SetupChecklistInput, type SetupLock, type SetupStep, type SetupStepId } from "./payments/setup-checklist.ts";
 // T-113: bank transfer to the seller's own bank account; the private proof store (read only after the link or the finance role was checked).
 export * from "./payments/bank-transfer.ts";
 export { isProofKey, proofResponse, readProofFile, unlinkProofFile, writeProofFile } from "./payments/proof-store.ts";
@@ -31,10 +31,13 @@ export * from "./platform/platform.ts";
 export * from "./platform/terms.ts";
 export * from "./seller/commerce/orders.ts";
 export * from "./seller/commerce/orders-export.ts";
+export { correctRecipient, correctWaybill, recipientOpen } from "./seller/commerce/order-corrections.ts";
 export * from "./seller/commerce/low-stock.ts";
-export { sellerWaiting, type SellerWaiting } from "./seller/commerce/waiting.ts";
-export { orderMatching, sellerSearch, type SellerSearch } from "./seller/commerce/search.ts";
+export { sellerWaiting, TRANSFER_TO_CHECK, type SellerWaiting } from "./seller/commerce/waiting.ts";
+export { ORDER_LIST_MAX, ORDER_SEARCH_MAX, orderMatching, pastedNumbers, sellerSearch, type SellerSearch } from "./seller/commerce/search.ts";
 export * from "./seller/commerce/digital.ts";
+export { saveProduct } from "./seller/commerce/product-form.ts";
+export { saveVariantCosts, variantCosts } from "./seller/commerce/cost.ts";
 export * from "./member-area/index.ts";
 export * from "./platform/accounts.ts";
 export { resolveUserSuspended } from "./platform/resolvers.ts";
@@ -43,6 +46,7 @@ export * from "./platform/boot-secrets.ts";
 export * from "./platform/production-config.ts";
 export { supportContact, type SupportContact } from "./platform/support.ts";
 export * from "./ops/ops.ts";
+export * from "./ops/notices.ts"; // T-191
 export * from "./ops/capabilities.ts";
 export * from "./ops/capabilities-approvals.ts";
 export * from "./ops/capabilities-grants.ts";
@@ -75,6 +79,8 @@ export { displayableCategory, PARCEL_STATE_LABEL, parcelStateOf, type ParcelStat
 export * from "./storefront/feeds.ts";
 export * from "./seller/commerce/dashboard.ts";
 export * from "./seller/commerce/customers.ts";
+export { addCustomerNote, addOrderNote, deleteNote, listCustomerNotes, listOrderNotes, type StoreNote } from "./seller/commerce/notes.ts"; // T-191
+export { NOTE_MAX, type NoteSubject } from "./schema.ts";
 export * from "./seller/commerce/analytics.ts";
 export * from "./seller/commerce/insights.ts"; // T-180 (D-96)
 export * from "./seller/commerce/income.ts";
@@ -90,6 +96,7 @@ export * from "./ops/console-routes.ts";
 export * from "./ops/console-access.ts";
 export * from "./ops/console-approvals.ts";
 export * from "./ops/console-issues.ts";
+export { transferNeighbours, type Neighbours } from "./ops/neighbours.ts";
 export * from "./ops/console-redaction.ts";
 export * from "./ops/accounts-governance.ts";
 export * from "./ops/accounts-governance-cases.ts";

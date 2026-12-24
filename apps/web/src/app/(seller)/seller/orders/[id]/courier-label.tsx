@@ -1,26 +1,35 @@
+"use client";
+
 import { SubmitButton } from "@/components/submit-button";
+import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { CsrfField } from "@/lib/auth-csrf-form";
-import { LABEL_FORMAT_LABEL, LABEL_FORMATS } from "@bukalaris/db";
-import { courierLabelAction } from "./actions";
+import { useActionState } from "react";
+import type { LabelFormats } from "../label-run";
+import { courierLabelAction, type CourierLabelState } from "./actions";
 
-/** T-162: the courier's own label of a parcel booked on the store's account, as a PDF. `waiting` is a label asked for a moment ago that was not ready in time. */
-export function CourierLabel({ orderId, waiting }: { orderId: number; waiting: string | undefined }) {
+/** T-162: the courier's own label of a parcel booked on the store's account, as a PDF that opens in a tab of its own. */
+export function CourierLabel({ orderId, formats }: { orderId: number; formats: LabelFormats }) {
+  const [state, action] = useActionState<CourierLabelState, FormData>(courierLabelAction.bind(null, orderId), null);
   return (
-    <form action={courierLabelAction.bind(null, orderId)} className="flex flex-wrap items-end gap-2" aria-label="Label resmi kurir">
+    <form id="label" action={action} className="flex scroll-mt-24 flex-wrap items-end gap-2" aria-label="Label resmi kurir">
       <CsrfField />
-      {waiting ? (
-        <input type="hidden" name="generationId" value={waiting} />
+      {state?.waiting ? (
+        <input type="hidden" name="generationId" value={state.waiting} />
       ) : (
         <div className="grid gap-1.5">
           <Label htmlFor="labelFormat">Label resmi kurir (PDF)</Label>
           <NativeSelect id="labelFormat" name="format">
-            {LABEL_FORMATS.map((v) => <option key={v} value={v}>{LABEL_FORMAT_LABEL[v]}</option>)}
+            {formats.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
           </NativeSelect>
         </div>
       )}
-      <SubmitButton variant="outline" pendingText="Menyiapkan label…">{waiting ? "Buka label" : "Cetak label"}</SubmitButton>
+      <SubmitButton variant="outline" pendingText="Menyiapkan label…">{state?.waiting ? "Cek label" : "Cetak label"}</SubmitButton>
+      {state?.url && <a href={state.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline" })}>Buka label</a>}
+      <p role={state?.error ? "alert" : "status"} className={state?.error ? "basis-full text-sm text-destructive" : "basis-full text-sm text-muted-foreground empty:hidden"}>
+        {state?.error ?? (state?.waiting ? "Label masih disiapkan. Tunggu sebentar, lalu cek lagi." : state?.url && "Label siap. Tautannya berlaku 15 menit.")}
+      </p>
     </form>
   );
 }

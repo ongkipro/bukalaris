@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { DAY_MS, jakartaDate, jakartaMidnight } from "../../billing/period.ts";
 import type { Executor } from "../../client.ts";
 import { pageAt } from "../../platform/page.ts";
@@ -15,6 +15,7 @@ import { coverSql, runningLowSql, soldSql } from "./low-stock.ts";
 import { inventoryPage, listOrders, orderStatusCounts } from "./orders.ts";
 import { REDACTED } from "./privacy.ts";
 import { shipQueue } from "./ship-queue.ts";
+import { TRANSFER_TO_CHECK, TRANSFER_UNPAID } from "./waiting.ts";
 
 // Seller home and analytics read service (T-180, D-96). Read-only, store-scoped, one bounded aggregate per figure.
 //
@@ -168,12 +169,20 @@ export type SellerWork = {
   toProcess: number;
   /** /seller/orders?status=processing */
   toShip: number;
-  /** /seller/orders?status=awaiting_payment&payment=bank_transfer */
+  /** /seller/orders?tab=belum-bayar&bukti=1 : a proof was sent (`TRANSFER_TO_CHECK`). */
   transferToCheck: number;
+  /** The other unpaid bank transfers: they wait for the buyer. */
+  transferWaiting: number;
   /** Always null for now: a returned order is finished, there is no open state to list. */
   returnsOpen: number | null;
   /** /seller/orders/ship?state=problem */
   shipProblems: number;
+  /** /seller/orders/ship?state=returning, and minutes since the last courier update of the parcel that waits longest. */
+  parcelsReturning: number;
+  returningOldestMin: number | null;
+  /** /seller/orders/ship?state=stuck, the same way. */
+  parcelsStuck: number;
+  stuckOldestMin: number | null;
   /** /seller/inventory?tab=habis&status=active : variants of active products whose stock is used up. */
   lowStock: number;
   /** /seller/customers/reviews?status=waiting */
@@ -648,21 +657,24 @@ export async function sellerPromotionMarks(scope: SellerScope, input: InsightsRa
 export async function sellerWork(scope: SellerScope, now: Date = new Date()): Promise<SellerWork> {
   requireCap(scope, "orders.read");
   return inStore(scope, async (scoped) => {
-    const [counts, [more], stock, reviews, carts, parcels] = await Promise.all([
+    const [counts, [more], [unpaid], [proven], stock, reviews, carts, parcels] = await Promise.all([
       orderStatusCounts(scoped),
-      rows<{ transfer: number; oldest: Num | null; oldest_status: OrderStatus | null }>(scoped.exec, sql`
-        select (select count(*)::int from ${order} t where t.store_id = ${scoped.storeId} and t.status = 'awaiting_payment' and t.payment_method = 'bank_transfer') as transfer,
-               extract(epoch from (${ts(now)} - w.created_at)) / 60 as oldest, w.status as oldest_status
+      rows<{ oldest: Num | null; oldest_status: OrderStatus | null }>(scoped.exec, sql`
+        select extract(epoch from (${ts(now)} - w.created_at)) / 60 as oldest, w.status as oldest_status
           from (select 1) one left join lateral (select o.created_at, o.status from ${order} o
            where o.store_id = ${scoped.storeId} and o.status in ('awaiting_confirmation', 'on_hold', 'placed', 'processing') order by o.id limit 1) w on true`),
+      scoped.exec.select({ n: count() }).from(order).where(and(eq(order.storeId, scoped.storeId), TRANSFER_UNPAID)),
+      scoped.exec.select({ n: count() }).from(order).where(and(eq(order.storeId, scoped.storeId), TRANSFER_TO_CHECK)),
       inventoryPage(scoped, { status: "active", level: "out" }),
       listReviews(scoped, { status: "waiting", limit: 1 }),
       getAbandonedCarts(scoped, now),
-      shipQueue(scoped, { state: "problem" }),
+      shipQueue(scoped, { state: "problem" }, now),
     ]);
+    const minutes = (since: Date | null) => since && Math.max(0, Math.floor((now.getTime() - since.getTime()) / 60_000));
     return {
       confirmCod: counts.awaiting_confirmation, onHold: counts.on_hold, toProcess: counts.placed, toShip: counts.processing,
-      transferToCheck: more!.transfer, returnsOpen: null, shipProblems: parcels.counts.problem, lowStock: stock.counts.soldOut, reviewsWaiting: reviews.counts.waiting,
+      transferToCheck: proven!.n, transferWaiting: Math.max(0, unpaid!.n - proven!.n), returnsOpen: null, shipProblems: parcels.counts.problem,
+      parcelsReturning: parcels.counts.returning, returningOldestMin: minutes(parcels.oldest.returning), parcelsStuck: parcels.counts.stuck, stuckOldestMin: minutes(parcels.oldest.stuck), lowStock: stock.counts.soldOut, reviewsWaiting: reviews.counts.waiting,
       abandonedCarts: carts.queue.filter((c) => !c.waOpenedAt).length,
       oldestWaitingStatus: more!.oldest_status,
       oldestWaitingMin: more!.oldest === null ? null : Math.max(0, Math.floor(Number(more!.oldest))),
@@ -674,9 +686,9 @@ export async function sellerWork(scope: SellerScope, now: Date = new Date()): Pr
 export async function sellerFlow(scope: SellerScope, now: Date = new Date()): Promise<Record<FlowStage, FlowOrder[]>> {
   requireCap(scope, "orders.read");
   return inStore(scope, async (scoped) => {
-    const list = async (status: OrderStatus | OrderStatus[], more: { payment?: string; sort?: "newest" } = {}) => (await listOrders(scoped, { status, sort: "oldest", limit: FLOW_MAX, ...more })).orders;
+    const list = async (status: OrderStatus | OrderStatus[], more: { sort?: "newest"; bukti?: true } = {}) => (await listOrders(scoped, { status, sort: "oldest", limit: FLOW_MAX, ...more })).orders;
     const [confirm, transfer, process, ship, road, done] = [
-      await list(["awaiting_confirmation", "on_hold"]), await list("awaiting_payment", { payment: "bank_transfer" }), await list("placed"), await list("processing"), await list("shipped"), await list("completed", { sort: "newest" }),
+      await list(["awaiting_confirmation", "on_hold"]), await list("awaiting_payment", { bukti: true }), await list("placed"), await list("processing"), await list("shipped"), await list("completed", { sort: "newest" }),
     ];
     const stages = { confirm: [...confirm, ...transfer].sort((a, b) => a.id - b.id).slice(0, FLOW_MAX), process, ship, road, done };
     const ids = Object.values(stages).flat().map((o) => o.id);

@@ -1,31 +1,48 @@
 "use client";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { useRouter } from "next/navigation";
+import { guardBack } from "@/lib/back-guard.mts";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-const lines = (s: string) => s.replace(/\r\n?/g, "\n"); // a stored description has the line ends of a submitted form
+export const lines = (s: string) => s.replace(/\r\n?/g, "\n"); // a stored description has the line ends of a submitted form
 /** Compared with what the server rendered, so typing something back, a finished save and a reset all count as unchanged. */
-export const differs = (form: HTMLFormElement) =>
-  [...form.elements].some((el) => {
-    if (el instanceof HTMLTextAreaElement) return lines(el.value) !== lines(el.defaultValue);
-    if (el instanceof HTMLSelectElement) {
-      const options = [...el.options];
-      // Without a default the browser itself chooses the first option.
-      const first = el.multiple || options.some((o) => o.defaultSelected) ? undefined : options.find((o) => !o.disabled);
-      return options.some((o) => o.selected !== (o.defaultSelected || o === first));
-    }
-    if (!(el instanceof HTMLInputElement) || el.type === "hidden") return false;
-    return el.type === "checkbox" || el.type === "radio" ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
-  });
+export const fieldDiffers = (el: Element) => {
+  if (el instanceof HTMLTextAreaElement) return lines(el.value) !== lines(el.defaultValue);
+  if (el instanceof HTMLSelectElement) {
+    const options = [...el.options];
+    // Without a default the browser itself chooses the first option.
+    const first = el.multiple || options.some((o) => o.defaultSelected) ? undefined : options.find((o) => !o.disabled);
+    return options.some((o) => o.selected !== (o.defaultSelected || o === first));
+  }
+  if (!(el instanceof HTMLInputElement) || el.type === "hidden") return false;
+  return el.type === "checkbox" || el.type === "radio" ? el.checked !== el.defaultChecked : el.value !== el.defaultValue;
+};
+export const differs = (form: HTMLFormElement) => [...form.elements].some(fieldDiffers);
+
+/** Where the reader was going: a link of the console, or one step back. */
+export type Leaving = { href: string } | "back";
 
 /**
- * While `unsaved()` says so, leaving asks first: the browser in its own words when the page unloads, and `ask` with the address for a link of the console.
- * A panel of this page (`?panel=`), a new tab and a download leave everything as it is.
+ * While `unsaved()` says so, leaving asks first: the browser in its own words when the page unloads, and `ask` for a link of the console or the back
+ * button. A panel of this page (`?panel=`), a new tab and a download leave everything as it is. `panel`: this is such a panel, which any step back closes.
  */
-export function useLeaveGuard(unsaved: () => boolean, ask: (href: string) => void) {
+export function useLeaveGuard(unsaved: () => boolean, ask: (to: Leaving) => void, panel = false) {
   const latest = useRef({ unsaved, ask });
   useEffect(() => { latest.current = { unsaved, ask }; });
+  // When the back button is heard of, the address is the earlier one already.
+  const here = useRef<{ url: string; path: string; state: unknown }>(null);
+  const address = `${usePathname()}?${useSearchParams()}`;
+  useEffect(() => { here.current = { url: window.location.href, path: window.location.pathname, state: window.history.state }; }, [address]);
+  useEffect(() => guardBack((e) => {
+    const at = here.current;
+    if (!at || (!panel && window.location.pathname === at.path) || !latest.current.unsaved()) return false;
+    // The router must not see this step: the address is put in place again and the question comes first.
+    e.stopImmediatePropagation();
+    window.history.pushState(at.state, "", at.url);
+    latest.current.ask("back");
+    return true;
+  }, panel), [panel]);
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => { if (latest.current.unsaved()) e.preventDefault(); };
     // Before the router sees the click; another site unloads the page.
@@ -35,7 +52,7 @@ export function useLeaveGuard(unsaved: () => boolean, ask: (href: string) => voi
       if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download") || a.origin !== location.origin || a.pathname === location.pathname || !latest.current.unsaved()) return;
       e.preventDefault();
       e.stopImmediatePropagation(); // nor does a second guard on the page ask again
-      latest.current.ask(a.pathname + a.search + a.hash);
+      latest.current.ask({ href: a.pathname + a.search + a.hash });
     };
     window.addEventListener("beforeunload", onUnload);
     document.addEventListener("click", onClick, true);
@@ -50,12 +67,12 @@ export function useLeaveGuard(unsaved: () => boolean, ask: (href: string) => voi
 export function FormGuard() {
   const mark = useRef<HTMLSpanElement>(null);
   const leaving = useRef(false);
-  const [href, setHref] = useState<string | null>(null);
+  const [to, setTo] = useState<Leaving | null>(null);
   const router = useRouter();
   useLeaveGuard(() => {
     const form = mark.current?.closest("form");
     return !!form && !leaving.current && differs(form);
-  }, setHref);
+  }, setTo);
   useEffect(() => {
     const form = mark.current?.closest("form");
     if (!form) return;
@@ -71,14 +88,15 @@ export function FormGuard() {
   return (
     <span ref={mark} className="contents">
       <ConfirmDialog
-        open={href !== null}
-        onOpenChange={(open) => { if (!open) setHref(null); }}
+        open={to !== null}
+        onOpenChange={(open) => { if (!open) setTo(null); }}
         title="Tinggalkan halaman ini?"
         message="Perubahan yang belum disimpan akan hilang."
         confirmLabel="Tinggalkan"
         onConfirm={() => {
           leaving.current = true;
-          if (href) router.push(href);
+          if (to === "back") window.history.back();
+          else if (to) router.push(to.href);
         }}
       />
     </span>

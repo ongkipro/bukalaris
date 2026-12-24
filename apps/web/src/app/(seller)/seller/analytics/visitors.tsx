@@ -56,7 +56,7 @@ export async function Visitors({ scope, shown, now, sort }: PartProps & { sort: 
             label="Kunjungan hari itu"
             items={[
               { label: "Kunjungan", value: angka(totals.visits!) },
-              { label: "Pesanan", value: angka(totals.orders) },
+              { label: "Pesanan", value: angka(totals.orders), href: totals.orders > 0 ? ordersHref(shown) : undefined },
               { label: "Konversi", value: persen(totals.conversionBps), note: "pesanan per kunjungan" },
             ]}
           />

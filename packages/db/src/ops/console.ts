@@ -5,6 +5,7 @@ import { auditLog, platformOperator, store, storeSubscription, user } from "../s
 import { containing } from "../platform/page.ts";
 import { DomainError, operatorScope, type OperatorScope } from "../platform/scoped.ts";
 import { gatewayEnabled } from "../payments/gateway.ts";
+import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { billingStateSql } from "../billing/access.ts";
 import { consoleInvoices } from "../billing/console-invoices.ts";
@@ -56,7 +57,7 @@ export async function authorizeConsole(exec: Executor, userId: string, template:
  */
 export async function consoleMutation<T>(
   op: OperatorScope,
-  input: { capability: PlatformCapability; action: string; targetKind: string; targetId: string; reason: string; reasonCode: string; caseId?: string },
+  input: { capability: PlatformCapability; action: string; targetKind: string; /** From the result when the change makes the record. */ targetId: string | ((result: T) => string); reason: string; reasonCode: string; caseId?: string },
   mutate: (tx: Tx) => Promise<T>,
 ): Promise<T> {
   await requirePlatformCap(op, input.capability);
@@ -75,7 +76,7 @@ export async function consoleMutation<T>(
       actorCapability: input.capability,
       action: input.action,
       subjectKind: input.targetKind,
-      subjectId: input.targetId,
+      subjectId: typeof input.targetId === "string" ? input.targetId : input.targetId(result),
       caseId: input.caseId ?? null,
       purposeCode: input.reasonCode,
       reason: scrubText(input.reason),
@@ -165,7 +166,7 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
   const caps = await operatorCapabilities(op.exec, op.userId);
   const asOf = new Date();
   const approvalCaps = approvalCapsOf(caps);
-  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices] = await Promise.all([
+  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready] = await Promise.all([
     // Operator status and billing state (the derived one the store list filters by) are two independent slicings of the same stores (PR-18); each sums to the total.
     card(caps.includes("tenants.read"), async () => {
       const rows = await op.exec
@@ -218,8 +219,9 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
     card(caps.includes("tenants.read"), () => consoleNewStores(op, asOf)),
     card(caps.includes("billing.read"), () => subscriptionFigures(op)),
     card(caps.includes("billing.read"), async () => (await consoleInvoices(op, { size: 5 })).invoices),
+    card(caps.includes("tenants.read"), async () => ({ count: (await sellingBlockers(op)).size })),
   ]);
-  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices };
+  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready };
 }
 
 // ── System health SA-36 ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -230,11 +232,20 @@ export interface ConsoleJobHealth {
   letters: DeadLetterPage;
   scheduler: SchedulerHealth;
 }
+const scrubbedLetters = async (exec: Executor, jobs: DeadLetterFilter): Promise<DeadLetterPage> => {
+  const letters = await deadLetters(exec, jobs);
+  return { ...letters, groups: letters.groups.map((l) => ({ ...l, lastError: l.lastError ? scrubText(l.lastError) : null })) };
+};
 export async function consoleJobHealth(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<ConsoleJobHealth> {
   await requirePlatformCap(op, "ops.read");
   const now = new Date();
-  const [lag, letters, scheduler] = await Promise.all([jobLagByKind(op.exec, now), deadLetters(op.exec, jobs), schedulerHealth(op.exec, { now })]);
-  return { asOf: now, lag, letters: { ...letters, groups: letters.groups.map((l) => ({ ...l, lastError: l.lastError ? scrubText(l.lastError) : null })) }, scheduler };
+  const [lag, letters, scheduler] = await Promise.all([jobLagByKind(op.exec, now), scrubbedLetters(op.exec, jobs), schedulerHealth(op.exec, { now })]);
+  return { asOf: now, lag, letters, scheduler };
+}
+/** Only the failed jobs, for staff who run them again (`ops.jobs.manage`) without the figures of `ops.read`. */
+export async function consoleFailedJobs(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<DeadLetterPage> {
+  await requirePlatformCap(op, "ops.jobs.manage");
+  return scrubbedLetters(op.exec, jobs);
 }
 
 // ── Webhook health SA-36 (docs/17 "webhook receipt and signature-failure counts", T-154) ─────────────────────────────

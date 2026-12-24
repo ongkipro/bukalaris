@@ -1,20 +1,25 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { userError, withError, withSaved } from "@/lib/errors";
 import { failUnknownAttemptAsOperator, markApprovedInvoicePaid, requestMarkPaidApproval, voidInvoiceAsOperator } from "@bukalaris/db";
 import { redirect } from "next/navigation";
+import { LIST_PARAMS, openedFrom } from "../../../opened-from";
 
 // SA-10 actions (T-50). Gate first, capability re-checked by the service. Mark-paid is four-eyes and BOOKKEEPING ONLY (no coverage); the store id comes
 // from the invoice row the operator is looking at, passed as a bound argument, never typed into the form.
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 const TEMPLATE = "/admin/billing/invoices/[id]";
-const leave = (id: string, error: string | undefined, saved = "1"): never => redirect(error ? withError(`/admin/billing/invoices/${id}`, error) : `/admin/billing/invoices/${id}?saved=${saved}`);
+const leave = (id: string, from: string, error: string | undefined, saved = "1"): never => {
+  const here = openedFrom(from, "/admin/billing", LIST_PARAMS.invoices).to(`/admin/billing/invoices/${id}`);
+  redirect(error ? withError(here, error) : withSaved(here, saved));
+};
 
-export async function requestMarkPaidAction(invoiceId: string, storeId: number, f: FormData) {
+export async function requestMarkPaidAction(invoiceId: string, from: string, storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
@@ -23,11 +28,12 @@ export async function requestMarkPaidAction(invoiceId: string, storeId: number, 
   } catch (err) {
     error = userError(err);
   }
-  leave(invoiceId, error, "asked");
+  if (error) return { error };
+  return leave(invoiceId, from, error, "asked");
 }
 
 /** Runs exactly the evidence and the reason that were approved: the form carries neither. */
-export async function markPaidAction(invoiceId: string, approvalId: number, f: FormData) {
+export async function markPaidAction(invoiceId: string, from: string, approvalId: number, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
@@ -36,10 +42,10 @@ export async function markPaidAction(invoiceId: string, approvalId: number, f: F
   } catch (err) {
     error = userError(err);
   }
-  leave(invoiceId, error);
+  leave(invoiceId, from, error);
 }
 
-export async function voidInvoiceAction(invoiceId: string, storeId: number, f: FormData) {
+export async function voidInvoiceAction(invoiceId: string, from: string, storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
@@ -48,10 +54,11 @@ export async function voidInvoiceAction(invoiceId: string, storeId: number, f: F
   } catch (err) {
     error = userError(err);
   }
-  leave(invoiceId, error);
+  if (error) return { error };
+  return leave(invoiceId, from, error);
 }
 
-export async function failUnknownAttemptAction(invoiceId: string, storeId: number, attemptId: string, f: FormData) {
+export async function failUnknownAttemptAction(invoiceId: string, from: string, storeId: number, attemptId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
@@ -60,5 +67,6 @@ export async function failUnknownAttemptAction(invoiceId: string, storeId: numbe
   } catch (err) {
     error = userError(err);
   }
-  leave(invoiceId, error);
+  if (error) return { error };
+  return leave(invoiceId, from, error);
 }

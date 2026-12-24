@@ -8,14 +8,15 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { clientIp } from "@/lib/storefront";
-import { bankTransferReady, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
+import { bankTransferReady, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
 import { MinusIcon, PlusIcon } from "lucide-react";
-import Form from "next/form";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import type { ReactNode } from "react";
+import { parseId } from "../status";
 import { itemsOf } from "./items";
 import { ChatOrderForm } from "./order-form";
+import { QuantityForm } from "./quantity-form";
 
 export const metadata = { title: "Catat pesanan chat — Bukalaris" };
 
@@ -31,7 +32,7 @@ const said = (raw: unknown): string => {
 
 /**
  * An order the buyer placed by chat (C49). The items and the destination are steps of the address, as on the checkout, so they work without JavaScript;
- * the buyer's details are only ever in the form. Prices, shipping and totals are the checkout's own calculation.
+ * the buyer's details are only ever in the form: a repeat order names the earlier one (`from`, then `untuk` once its items are in the address). Prices, shipping and totals are the checkout's own calculation.
  */
 export default async function ChatOrderPage({ searchParams }: PageProps<"/seller/orders/new">) {
   const scope = await sellerScope();
@@ -43,8 +44,13 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
       </section>
     );
   const sp = await searchParams;
-  const [cari, q, areaId] = [str(sp.cari), str(sp.q), str(sp.area)];
-  const asked = itemsOf(sp).slice(0, CART_MAX_LINES);
+  const [first, sourceId] = [str(sp.from) !== "", parseId(str(sp.from) || str(sp.untuk))];
+  const source = Number.isSafeInteger(sourceId) ? await chatOrderFrom(scope, sourceId) : null;
+  const again = first ? source : null;
+  const cari = str(sp.cari);
+  // The area is searched again by its first name, as a member would; when the courier no longer gives it, the results stand there to choose from.
+  const [q, areaId] = again?.area ? [str(again.area.label.split(",")[0]), again.area.id] : [str(sp.q), str(sp.area)];
+  const asked = (again?.items ?? itemsOf(sp)).slice(0, CART_MAX_LINES);
   const [draft, choices, store] = await Promise.all([chatOrderDraft(scope, asked), chatOrderChoices(scope, cari), storefrontScope(db(), scope.storeSlug)]);
   const { lines } = draft;
   const covers = await coverImages(scope, [...lines, ...choices].map((l) => l.productId));
@@ -53,16 +59,17 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
   const pieces = lines.reduce((n, l) => n + l.quantity, 0);
 
   const quantities = Object.fromEntries(lines.map((l) => [`i${l.variantId}`, String(l.quantity)]));
-  const view = (over: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({ ...quantities, cari, q, area: areaId, ...over }).filter((e): e is [string, string] => !!e[1]));
+  const view = (over: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({ ...quantities, cari, q, area: areaId, untuk: source ? String(sourceId) : undefined, ...over }).filter((e): e is [string, string] => !!e[1]));
   const href = (over: Record<string, string | undefined>) => `${PATH}?${new URLSearchParams(view(over))}`;
 
   return (
     <section className="grid min-w-0 max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader back={back} title="Catat pesanan chat" />
       <ConsoleSection id="barang" title="Barang" className="flex flex-col">
+        {!!again?.missing.length && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">Habis atau tidak dijual lagi, jadi tidak ikut: {again.missing.join(", ")}.</p>}
         {lines.length < asked.length && <p role="alert" className="text-sm text-destructive">Ada barang yang tidak lagi dijual, jadi dikeluarkan dari pesanan ini.</p>}
         {lines.length > 0 && (
-          <Form action={PATH} replace scroll={false} className="grid gap-3" aria-label="Barang di pesanan ini">
+          <QuantityForm action={PATH} replace scroll={false} className="grid gap-3" aria-label="Barang di pesanan ini">
             {Object.entries(view(Object.fromEntries(Object.keys(quantities).map((k) => [k, undefined])))).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
             <ul className="-mt-3 divide-y" data-testid="chat-order-lines">
               {lines.map((l) => (
@@ -81,8 +88,8 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
                 </li>
               ))}
             </ul>
-            <Button type="submit" variant="outline" className="justify-self-start">Perbarui jumlah</Button>
-          </Form>
+            <Button type="submit" variant="outline" className="hidden justify-self-start noscript:inline-flex">Perbarui jumlah</Button>
+          </QuantityForm>
         )}
         <ListToolbar action={PATH} keep={view({ cari: undefined })} search={{ name: "cari", value: cari, label: "Cari produk", placeholder: "Cari nama produk atau SKU" }} />
         {choices.length === 0 ? <Nothing>{cari ? "Tidak ada produk yang cocok." : "Belum ada produk yang dijual."}</Nothing> : (
@@ -127,13 +134,14 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
           </p>
         )}
       </ConsoleSection>
-      {lines.length > 0 && store && <Rest scope={scope} store={store} draft={draft} q={q} areaId={areaId} keep={view({ q: undefined, area: undefined })} href={href} />}
+      {lines.length > 0 && store && <Rest recipient={source?.recipient} scope={scope} store={store} draft={draft} q={q} areaId={areaId} keep={view({ q: undefined, area: undefined })} href={href} />}
     </section>
   );
 }
 
+type Recipient = NonNullable<Awaited<ReturnType<typeof chatOrderFrom>>>["recipient"] | undefined;
 /** Where it goes, then who ordered it and how it is sent and paid. */
-async function Rest({ scope, store, draft, q, areaId, keep, href }: { scope: SellerScope; store: StorefrontScope; draft: Awaited<ReturnType<typeof chatOrderDraft>>; q: string; areaId: string; keep: Record<string, string>; href: (over: Record<string, string | undefined>) => string }) {
+async function Rest({ recipient, scope, store, draft, q, areaId, keep, href }: { recipient: Recipient; scope: SellerScope; store: StorefrontScope; draft: Awaited<ReturnType<typeof chatOrderDraft>>; q: string; areaId: string; keep: Record<string, string>; href: (over: Record<string, string | undefined>) => string }) {
   const { lines, hasPhysical, hasDigital } = draft;
   const ctx = { clientIp: await clientIp() };
   let areas: Awaited<ReturnType<typeof searchDestinationAreas>> = [];
@@ -146,7 +154,7 @@ async function Rest({ scope, store, draft, q, areaId, keep, href }: { scope: Sel
     }
   // As on the checkout: the area must be one of the present results, so its label is the courier's and not the address's.
   const area = areas.find((a) => a.id === areaId) ?? null;
-  let order: Omit<Parameters<typeof ChatOrderForm>[0], "idempotencyKey" | "items" | "area" | "emailRequired"> | undefined;
+  let order: Omit<Parameters<typeof ChatOrderForm>[0], "idempotencyKey" | "items" | "area" | "emailRequired" | "recipient"> | undefined;
   let refusal: string | undefined;
   if (!hasPhysical || area)
     try {
@@ -188,7 +196,7 @@ async function Rest({ scope, store, draft, q, areaId, keep, href }: { scope: Sel
         </ConsoleSection>
       )}
       {refusal && <p role="alert" className="text-sm text-destructive">{refusal}</p>}
-      {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map(({ variantId, quantity }) => ({ variantId, quantity }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} />}
+      {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map(({ variantId, quantity }) => ({ variantId, quantity }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} recipient={recipient ? { ...recipient, buyerEmail: recipient.buyerEmail ?? "", shippingAddress: recipient.shippingAddress ?? "" } : undefined} />}
     </>
   );
 }

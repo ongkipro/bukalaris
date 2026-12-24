@@ -92,6 +92,9 @@ export function parcelStateOf(raw: string | null | undefined): ParcelState | nul
   return PARCEL_STATE_MAP[categoryKey(raw)]?.parcel ?? null;
 }
 
+/** The categories of a parcel on its way back to the store, as `categoryKey` spells them. */
+export const RETURNING_CATEGORIES: readonly string[] = Object.keys(PARCEL_STATE_MAP).filter((k) => PARCEL_STATE_MAP[k]!.parcel === "returning");
+
 /** The shipment status of a raw category, or null (default branch). */
 export function shipmentStatusOf(raw: string | null | undefined): ShipmentStatus | null {
   const row = raw?.trim() ? PARCEL_STATE_MAP[categoryKey(raw)] : undefined;

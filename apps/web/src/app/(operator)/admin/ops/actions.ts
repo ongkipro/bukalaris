@@ -4,13 +4,16 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
+import { listReturn } from "@/lib/paging";
 import { requeueDeadGroup, requeueDeadJob, resolveUnknownJob } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
+/** The failed jobs as they stood: tab, search and page. */
+const back = (from: string) => listReturn(from, "/admin/ops", ["jobStatus", "q", "page"]);
 const jobId = (v: number) => (Number.isSafeInteger(v) && v > 0 ? v : -1);
 
 /** Put a dead, replay-safe job back to pending. Needs `ops.jobs.manage` (gate and service); the service writes the audit row. */
-export async function requeueJobAction(id: number, f: FormData) {
+export async function requeueJobAction(id: number, from: string, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/ops", "ops.jobs.manage");
@@ -19,11 +22,11 @@ export async function requeueJobAction(id: number, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError("/admin/ops", error) : savedAt("/admin/ops", "dead"));
+  redirect(error ? withError(back(from), error) : savedAt(back(from), "dead"));
 }
 
 /** Every dead job of one equal error, one audit row each. The key only finds them; the service checks each job itself. */
-export async function requeueGroupAction(key: string, f: FormData) {
+export async function requeueGroupAction(key: string, from: string, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/ops", "ops.jobs.manage");
@@ -32,11 +35,11 @@ export async function requeueGroupAction(key: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError("/admin/ops", error) : savedAt("/admin/ops", "dead"));
+  redirect(error ? withError(back(from), error) : savedAt(back(from), "dead"));
 }
 
 /** Settle an `unknown` job after someone established whether its effect happened. Needs `ops.jobs.manage`. */
-export async function resolveJobAction(id: number, outcome: "effect_confirmed" | "effect_absent", f: FormData) {
+export async function resolveJobAction(id: number, outcome: "effect_confirmed" | "effect_absent", from: string, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/ops", "ops.jobs.manage");
@@ -45,5 +48,5 @@ export async function resolveJobAction(id: number, outcome: "effect_confirmed" |
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError("/admin/ops", error) : savedAt("/admin/ops", "dead"));
+  redirect(error ? withError(back(from), error) : savedAt(back(from), "dead"));
 }

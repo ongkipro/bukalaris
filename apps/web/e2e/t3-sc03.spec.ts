@@ -78,7 +78,7 @@ test("F-15: an archived product comes back by \"Urungkan\", also without JavaScr
   await login(page, "owner-b@bukalaris.local");
   await page.goto(`/seller/products/${p!.id}`);
   await page.getByRole("button", { name: "Draf, ubah tampilan di toko" }).click();
-  await page.getByRole("menuitem", { name: "Arsipkan" }).click(); // the confirmation is accepted by the shared fixture
+  await page.getByRole("menuitem", { name: "Arsipkan" }).click(); // no question: it can be taken back
   await expect(page.getByRole("status")).toHaveText(`${title} diarsipkan.`);
   await expect(page.getByRole("button", { name: "Urungkan", exact: true })).toBeVisible();
   expect(await status()).toBe("archived");

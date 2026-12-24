@@ -49,7 +49,7 @@ export function useListSelection() {
     sync();
   };
 
-  useRowKeys(ref, {
+  useRowKeys(() => ref.current, {
     onEscape: () => { if (state.picks.length) setAll(false); },
     onRange: (rows, from, left, to) => {
       const [a, b] = [rows.indexOf(from), rows.indexOf(to)];
@@ -58,6 +58,7 @@ export function useListSelection() {
         const box = row.querySelector<HTMLInputElement>(ROW_PICK);
         if (box) box.checked = within.includes(row);
       }
+      last.current = to.querySelector<HTMLInputElement>(ROW_PICK); // a Shift click goes on from here
       sync();
     },
   });
@@ -66,7 +67,7 @@ export function useListSelection() {
   useEffect(() => { latest.current = sync; });
   useEffect(() => {
     const seen = new MutationObserver(() => latest.current());
-    seen.observe(ref.current!, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-step", "data-no-parcel"] });
+    seen.observe(ref.current!, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-step"] });
     return () => seen.disconnect();
   }, []);
 
@@ -104,7 +105,7 @@ export function useListSelection() {
 export function BulkBar({ noun, count, max, every, onAll, onClear, busy = false, children }: { /** "pesanan", "produk". */ noun: string; count: number; /** Most rows the server takes at once. */ max?: number; every: boolean; onAll: () => void; onClear: () => void; busy?: boolean; children: ReactNode }) {
   if (!count) return null;
   return (
-    <div role="region" aria-label={`${noun[0]!.toUpperCase()}${noun.slice(1)} terpilih`} data-testid="bulk-bar" className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center justify-center gap-1 rounded-xl bg-foreground p-1.5 text-sm text-background shadow-xl max-sm:w-full max-sm:[&_button>svg[data-icon]]:hidden animate-in fade-in-0 slide-in-from-bottom-4 duration-(--motion-panel) ease-(--ease-in-view)">
+    <div role="region" aria-label={`${noun[0]!.toUpperCase()}${noun.slice(1)} terpilih`} data-bulk-bar data-testid="bulk-bar" className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center justify-center gap-1 rounded-xl bg-foreground p-1.5 text-sm text-background shadow-xl max-sm:w-full max-sm:[&_button>svg[data-icon]]:hidden animate-in fade-in-0 slide-in-from-bottom-4 duration-(--motion-panel) ease-(--ease-in-view)">
       <span className="flex items-center gap-1.5 px-1.5 font-medium max-sm:flex-1" aria-live="polite">
         <span className="min-w-7 rounded-lg bg-primary px-2 py-1 text-center text-primary-foreground tabular-nums">{count}</span> {busy ? "Menyimpan…" : `dipilih di halaman ini${max && count > max ? ` (maksimal ${max})` : ""}`}
       </span>

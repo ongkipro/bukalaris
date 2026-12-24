@@ -1,6 +1,6 @@
 import { FOUR_EYES_MATRIX, PLATFORM_CAPABILITIES, type PlatformCapability } from "./schema-ops.ts";
 
-export type ConsoleRoute = { path: string; pageId: string; capabilities: readonly PlatformCapability[]; phase: "P1" | "P1.5" | "P2"; group: string; label?: string; /** Opened without anybody using a right (a timer, a wrong address): it leaves no last use for the access review. */ passive?: true };
+export type ConsoleRoute = { path: string; pageId: string; capabilities: readonly PlatformCapability[]; phase: "P1" | "P1.5" | "P2"; group: string; label?: string; /** About money the platform holds: out of the menu while no gateway is set (D-79). Search and links still open it. */ gateway?: true; /** Opened without anybody using a right (a timer, a wrong address): it leaves no last use for the access review. */ passive?: true };
 const approvalCaps = [...new Set(FOUR_EYES_MATRIX.filter((r) => r.active).map((r) => r.capability))];
 /** Exact templates, never prefixes: new pages and mutation entrypoints are closed until classified. */
 export const CONSOLE_ROUTES: readonly ConsoleRoute[] = [
@@ -9,12 +9,13 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = [
   { path: "/admin/cases", pageId: "SA-20", capabilities: ["cases.read"], phase: "P1", group: "Kasus", label: "Kasus" },
   { path: "/admin/cases/[id]", pageId: "SA-20", capabilities: ["cases.read"], phase: "P1", group: "Kasus" },
   { path: "/admin/stores", pageId: "SA-02", capabilities: ["tenants.read"], phase: "P1", group: "Toko", label: "Daftar toko" },
-  { path: "/admin/search", pageId: "HTTP-48", capabilities: ["tenants.read"], phase: "P1", group: "Toko" },
+  { path: "/admin/search", pageId: "HTTP-48", capabilities: ["tenants.read", "cases.read", "billing.read", "ops.issues.manage"], phase: "P1", group: "Toko" },
   { path: "/admin/stores/new", pageId: "SA-03", capabilities: ["tenants.manage"], phase: "P1", group: "Toko", label: "Tambah toko" },
   { path: "/admin/stores/[id]", pageId: "SA-03", capabilities: ["tenants.read"], phase: "P1", group: "Toko" },
   { path: "/admin/stores/[id]/verification", pageId: "SA-16", capabilities: ["tenants.verify"], phase: "P1", group: "Toko" },
   { path: "/admin/stores/[id]/ledger", pageId: "SA-17", capabilities: ["finance.read"], phase: "P1", group: "Toko" },
   { path: "/admin/risk", pageId: "SA-18", capabilities: ["tenants.read"], phase: "P1", group: "Toko", label: "Risiko toko" },
+  { path: "/admin/shipping", pageId: "SA-07", capabilities: ["shipping.manage"], phase: "P1", group: "Pengiriman", label: "Kurir dan ongkir" },
   { path: "/admin/affiliates", pageId: "SA-11", capabilities: ["affiliate.accounts.read"], phase: "P1", group: "Afiliasi", label: "Akun afiliasi" },
   { path: "/admin/affiliates/[id]", pageId: "SA-11", capabilities: ["affiliate.accounts.read"], phase: "P1", group: "Afiliasi" },
   { path: "/admin/affiliates/arrears", pageId: "SA-55", capabilities: ["affiliate.arrears.read", "affiliate.programme.freeze", "affiliate.policy.manage"], phase: "P1", group: "Afiliasi", label: "Tunggakan afiliasi" },
@@ -22,14 +23,14 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = [
   { path: "/admin/accounts/[kind]/[id]", pageId: "SA-24", capabilities: ["accounts.read"], phase: "P1", group: "Akun pengguna" },
   { path: "/admin/billing", pageId: "SA-09", capabilities: ["billing.read"], phase: "P1", group: "Keuangan", label: "Langganan" },
   { path: "/admin/billing/invoices/[id]", pageId: "SA-10", capabilities: ["billing.read"], phase: "P1", group: "Keuangan" },
-  { path: "/admin/payouts", pageId: "SA-08", capabilities: ["payouts.process", "refunds.process"], phase: "P1", group: "Keuangan", label: "Pencairan dan refund" },
+  { path: "/admin/payouts", pageId: "SA-08", capabilities: ["payouts.process", "refunds.process"], phase: "P1", group: "Keuangan", label: "Pencairan dan refund", gateway: true },
   { path: "/admin/payouts/[kind]/[id]", pageId: "SA-08", capabilities: ["payouts.process", "refunds.process"], phase: "P1", group: "Keuangan" },
   { path: "/admin/money", pageId: "SA-26", capabilities: ["finance.read"], phase: "P1", group: "Keuangan", label: "Ringkasan keuangan" },
-  { path: "/admin/money/cod-reconciliation", pageId: "SA-53", capabilities: ["payouts.reconcile", "payouts.process"], phase: "P1", group: "Keuangan", label: "Rekonsiliasi COD" },
+  { path: "/admin/money/cod-reconciliation", pageId: "SA-53", capabilities: ["payouts.reconcile", "payouts.process"], phase: "P1", group: "Keuangan", label: "Rekonsiliasi COD", gateway: true },
   { path: "/admin/money/cod-reconciliation/[batchId]", pageId: "SA-53", capabilities: ["payouts.reconcile"], phase: "P1", group: "Keuangan" },
-  { path: "/admin/money/anomalies", pageId: "SA-56", capabilities: ["finance.read"], phase: "P1", group: "Keuangan", label: "Anomali pembayaran" },
-  { path: "/admin/shipping", pageId: "SA-07", capabilities: ["shipping.manage"], phase: "P1", group: "Keuangan", label: "Ongkir" },
+  { path: "/admin/money/anomalies", pageId: "SA-56", capabilities: ["finance.read"], phase: "P1", group: "Keuangan", label: "Anomali pembayaran", gateway: true },
   { path: "/admin/settings", pageId: "SA-34", capabilities: ["settings.manage"], phase: "P1", group: "Platform", label: "Pengaturan platform" },
+  { path: "/admin/notices", pageId: "SA-57", capabilities: ["settings.manage"], phase: "P1", group: "Platform", label: "Pengumuman" },
   { path: "/admin/settings/providers", pageId: "SA-35", capabilities: ["providers.read"], phase: "P1", group: "Platform", label: "Kesehatan provider" },
   { path: "/admin/logs", pageId: "SA-05", capabilities: ["logs.read"], phase: "P1", group: "Operasional", label: "Log System" },
   { path: "/admin/logs/[id]", pageId: "SA-06", capabilities: ["logs.read"], phase: "P1", group: "Operasional" },
@@ -55,10 +56,11 @@ export function resolveConsolePath(pathname: string) {
   // Static templates win over dynamic detail routes (e.g. new and access-reviews).
   return CONSOLE_ROUTES.find((r) => r.path === path) ?? CONSOLE_ROUTES.find((r) => r.path.includes("[") && !r.path.includes("[...") && new RegExp(`^${r.path.replace(/\[[^\]]+\]/g, "[A-Za-z0-9_-]+")}$`).test(path));
 }
-export function consoleNavigation(caps: readonly PlatformCapability[]) {
+/** The menu of these capabilities; `gateway: false` leaves out the pages about money the platform does not hold. */
+export function consoleNavigation(caps: readonly PlatformCapability[], { gateway = true }: { gateway?: boolean } = {}) {
   const groups = new Map<string, { href: string; label: string }[]>();
   for (const route of CONSOLE_ROUTES) {
-    if (route.phase !== "P1" || !route.label || !route.capabilities.some((c) => caps.includes(c))) continue;
+    if (route.phase !== "P1" || !route.label || (route.gateway && !gateway) || !route.capabilities.some((c) => caps.includes(c))) continue;
     const items = groups.get(route.group) ?? [];
     items.push({ href: route.path, label: route.label });
     groups.set(route.group, items);

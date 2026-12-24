@@ -19,6 +19,7 @@ export function CategoryPicker({ initial, suggestion }: { initial: Category | nu
   const [found, setFound] = useState<{ q: string; hits: Category[] | "error" } | null>(null);
   const [pending, startTransition] = useTransition();
   const statusId = useId();
+  const field = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -50,8 +51,20 @@ export function CategoryPicker({ initial, suggestion }: { initial: Category | nu
           ? "Tidak ada kategori yang cocok."
           : `${hits.length} kategori ditemukan.`;
 
+  // "Batalkan" of the form; its own field goes back by itself.
+  useEffect(() => {
+    const form = field.current?.form;
+    const back = (e: Event) => { if (!e.defaultPrevented) setSelected(initial); };
+    form?.addEventListener("reset", back);
+    return () => form?.removeEventListener("reset", back);
+  }, [initial]);
+
   const choose = (c: Category | null, fromDialog = false) => {
     setSelected(c);
+    if (field.current) {
+      field.current.value = String(c?.id ?? "");
+      field.current.dispatchEvent(new Event("input", { bubbles: true })); // the save bar listens to it
+    }
     setOpen(false);
     // The suggestion and clear buttons disappear once used: keep keyboard focus on the picker (the dialog restores its own trigger).
     if (!fromDialog) requestAnimationFrame(() => searchButton.current?.focus());
@@ -60,7 +73,7 @@ export function CategoryPicker({ initial, suggestion }: { initial: Category | nu
   return (
     <div className="grid gap-2" data-testid="category-picker">
       <span className="text-sm font-medium" id={`${statusId}-label`}>Kategori Google</span>
-      <input type="hidden" name="googleCategoryId" value={selected?.id ?? ""} />
+      <input ref={field} type="text" hidden readOnly name="googleCategoryId" defaultValue={initial?.id ?? ""} />
       <p className="text-sm break-words" aria-labelledby={`${statusId}-label`} aria-live="polite" data-testid="category-selected">
         {selected ? (
           <>

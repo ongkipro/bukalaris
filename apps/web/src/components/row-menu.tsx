@@ -62,7 +62,7 @@ export function RowMenu({ label, items, status, text }: { status?: ReactNode; /*
       {rows.some((r) => "copy" in r) && <span aria-live="polite" className="text-xs text-muted-foreground">{copied}</span>}
       <DropdownMenu>
         {status ? (
-          <DropdownMenuTrigger disabled={busy} aria-label={label} aria-busy={busy || undefined} className="group/status relative inline-flex min-h-6 cursor-pointer items-center rounded-md text-left [&_[data-slot=badge]]:pr-6">
+          <DropdownMenuTrigger disabled={busy} aria-label={label} aria-busy={busy || undefined} className="group/status relative inline-flex min-h-6 cursor-pointer items-center rounded-md text-left max-sm:-mt-2.5 max-sm:-mb-1.5 max-sm:min-h-11 [&_[data-slot=badge]]:pr-6 [&_[data-slot=badge]]:whitespace-nowrap">
             {status}
             {busy ? <LoaderCircleIcon aria-hidden className="absolute right-1.5 size-3.5 motion-safe:animate-spin" /> : <ChevronDownIcon aria-hidden className="absolute right-1.5 size-3.5 opacity-30 transition-opacity group-hover/status:opacity-100 group-focus-visible/status:opacity-100 group-data-popup-open/status:opacity-100" />}
           </DropdownMenuTrigger>

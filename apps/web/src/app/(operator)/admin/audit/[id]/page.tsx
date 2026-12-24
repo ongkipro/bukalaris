@@ -8,6 +8,7 @@ import { consoleGate } from "@/lib/console-gate";
 import { ACCESS_LEVEL_LABEL, auditLabel, targetLabel } from "@/lib/console-labels";
 import { tanggal } from "@/lib/format";
 import { log } from "@/lib/log";
+import { listReturn } from "@/lib/paging";
 import { consoleAuditEntry, DomainError, type AuditEntryDetail } from "@bukalaris/db";
 import Link from "next/link";
 import { AccessDenied } from "../../access-denied";
@@ -20,7 +21,7 @@ const DAY = 86_400_000;
 const around = (at: Date, filter: Record<string, string>) =>
   `/admin/audit?${new URLSearchParams({ ...filter, from: new Date(at.getTime() - 3 * DAY).toISOString(), to: new Date(at.getTime() + 3 * DAY).toISOString() })}`;
 
-export default async function AuditEntryPage({ params }: PageProps<"/admin/audit/[id]">) {
+export default async function AuditEntryPage({ params, searchParams }: PageProps<"/admin/audit/[id]">) {
   const g = await consoleGate("/admin/audit/[id]");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { id } = await params;
@@ -40,7 +41,7 @@ export default async function AuditEntryPage({ params }: PageProps<"/admin/audit
   return (
     <section className="grid max-w-4xl gap-6">
       <PageHeader
-        back={{ href: "/admin/audit", label: "Kembali ke audit" }}
+        back={{ href: listReturn((await searchParams).back, "/admin/audit"), label: "Kembali ke audit" }}
         title={e ? `Entri audit #${e.id}` : "Entri audit"}
         description={e && detail ? auditSentence(e, detail.names) : undefined}
         badge={
@@ -53,9 +54,7 @@ export default async function AuditEntryPage({ params }: PageProps<"/admin/audit
         }
       />
       {state === "unavailable" && (
-        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
-          <strong className="block font-semibold">Entri gagal dibaca.</strong>Coba lagi sebentar lagi.
-        </p>
+        <EmptyState kind="failed" title="Entri gagal dibaca." />
       )}
       {state === "ok" && !e && (
         <EmptyState kind="none" title="Entri tidak ditemukan atau sudah melewati masa simpan" action={<Link href="/admin/audit" className={buttonVariants({ variant: "outline", size: "sm" })}>Kembali ke audit</Link>} />

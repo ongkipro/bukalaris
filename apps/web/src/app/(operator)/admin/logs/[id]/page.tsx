@@ -6,7 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { consoleGate } from "@/lib/console-gate";
 import { log } from "@/lib/log";
-import { DomainError, getSystemLog } from "@bukalaris/db";
+import { DomainError, getSystemLog, logWindowAround } from "@bukalaris/db";
 import Link from "next/link";
 import { AccessDenied } from "../../access-denied";
 import { fmtTime, LevelBadge, safeBack } from "../shared";
@@ -50,9 +50,7 @@ export default async function LogDetailPage({ params, searchParams }: PageProps<
       />
       {state === "denied" && <AccessDenied capability="logs.read" />}
       {state === "unavailable" && (
-        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
-          <strong className="block font-semibold">Sumber log tidak tersedia.</strong>Coba lagi sebentar lagi.
-        </p>
+        <EmptyState kind="failed" title="Log gagal dibaca." />
       )}
       {state === "ok" && !detail && (
         <EmptyState kind="none" title="Kejadian tidak ditemukan atau sudah melewati masa simpan" action={<Link href={backHref} className={buttonVariants({ variant: "outline", size: "sm" })}>Kembali ke daftar</Link>} />
@@ -129,7 +127,7 @@ export default async function LogDetailPage({ params, searchParams }: PageProps<
             title="Kejadian dengan request ID yang sama"
             action={
               detail.event.requestId && (
-                <Link href={`/admin/logs?requestId=${encodeURIComponent(detail.event.requestId)}&range=24h`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Link href={`/admin/logs?${new URLSearchParams({ requestId: detail.event.requestId, ...logWindowAround(detail.event.time) })}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
                   Lihat di daftar
                 </Link>
               )
@@ -155,12 +153,12 @@ export default async function LogDetailPage({ params, searchParams }: PageProps<
                     const href = `/admin/logs/${e.id}?back=${encodeURIComponent(backHref.slice("/admin/logs".length))}`;
                     return (
                       <TableRow key={e.id} href={href}>
-                        <TableCell className="whitespace-normal text-muted-foreground">
+                        <TableCell place="fact" className="whitespace-normal text-muted-foreground">
                           <time dateTime={e.time.toISOString()}>{fmtTime(e.time)}</time>
                         </TableCell>
-                        <TableCell data-label="Level"><LevelBadge level={e.level} /></TableCell>
-                        <TableCell data-label="Modul" className="font-mono">{e.module}</TableCell>
-                        <TableCell data-label="Pesan" className="whitespace-normal [overflow-wrap:anywhere] sm:max-w-md">
+                        <TableCell place="state"><LevelBadge level={e.level} /></TableCell>
+                        <TableCell place="amount" className="font-mono">{e.module}</TableCell>
+                        <TableCell place="name" className="whitespace-normal [overflow-wrap:anywhere] sm:max-w-md">
                           <Link href={href} className="inline-flex min-h-6 items-center font-medium underline-offset-4 hover:underline">
                             {e.message.length > 90 ? `${e.message.slice(0, 90)}…` : e.message}
                           </Link>

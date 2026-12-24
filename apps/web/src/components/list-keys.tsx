@@ -1,26 +1,26 @@
 "use client";
 
 import { OPEN_POPUP } from "@/components/command-palette";
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef } from "react";
 
 /** A checkbox that ticks one row; the box in the table head that ticks them all has the value "all". */
 export const ROW_PICK = 'input[data-row-pick]:not([data-row-pick="all"])';
-const ROWS = "tr[data-href]";
+export const ROWS = "tr[data-href]";
 
 /**
  * A list by keyboard: up and down walk the rows, Shift with them ticks a range, X ticks one, Esc lets go. The row in hand is the one whose own link has the
  * focus, so Enter opens it and a screen reader reads it without anything added. The keys are listed at the foot of the search dialog. The arrows start from
  * the page itself; the letters work only inside the list (WCAG 2.1.4). `onRange` gets every row and the span that is ticked now.
  */
-export function useRowKeys(list: RefObject<HTMLElement | null>, { onEscape, onRange }: { onEscape?: () => void; onRange?: (rows: HTMLElement[], from: HTMLElement, left: HTMLElement, to: HTMLElement) => void }) {
-  const latest = useRef({ onEscape, onRange });
-  useEffect(() => { latest.current = { onEscape, onRange }; });
+export function useRowKeys(list: () => HTMLElement | null, { onEscape, onRange }: { onEscape?: () => void; onRange?: (rows: HTMLElement[], from: HTMLElement, left: HTMLElement, to: HTMLElement) => void }) {
+  const latest = useRef({ list, onEscape, onRange });
+  useEffect(() => { latest.current = { list, onEscape, onRange }; });
   useEffect(() => {
     /** Where the range began; any other key ends it. */
     let from: HTMLElement | null = null;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Shift") return;
-      const root = list.current;
+      const root = latest.current.list();
       const at = document.activeElement;
       const range = e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp") && !!latest.current.onRange;
       if (!range) from = null;
@@ -51,18 +51,11 @@ export function useRowKeys(list: RefObject<HTMLElement | null>, { onEscape, onRa
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [list]);
-}
-
-/** The keys for a table a server page renders, without anything to tick. */
-export function RowKeys({ children }: { children: ReactNode }) {
-  const list = useRef<HTMLDivElement>(null);
-  useRowKeys(list, {});
-  return <div ref={list}>{children}</div>;
+  }, []);
 }
 
 /** Puts the focus on the row's own link and brings the row into view. */
 export function focusRow(row: HTMLElement) {
-  row.querySelector<HTMLElement>(`a[href="${CSS.escape(row.dataset.href ?? "")}"]`)?.focus({ preventScroll: true });
+  (row.querySelector<HTMLElement>(`a[href="${CSS.escape(row.dataset.href ?? "")}"]`) ?? row.querySelector<HTMLElement>("a[href]"))?.focus({ preventScroll: true });
   row.scrollIntoView({ block: "nearest" });
 }

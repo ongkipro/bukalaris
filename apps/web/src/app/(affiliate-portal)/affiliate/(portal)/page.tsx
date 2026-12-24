@@ -1,18 +1,19 @@
-import { CommissionAmount, CommissionPanel } from "./_commission";
+import { ANSWERED, awaitsAnswer } from "./_commission";
+import { keepPanelClass } from "./_panel";
+import { PaymentAnswer } from "./_payment-answer";
 import { ShowNumbers, TrendChart } from "@/components/charts/trend-chart";
 import { Disclosure } from "@/components/disclosure";
 import { inlineLinkClass } from "@/lib/ui";
 import { Pager } from "@/components/pager";
 import { listPages } from "@/lib/paging";
-import { AskButton } from "@/components/ask-button";
 import { CommissionSummary } from "@/components/commission-summary";
-import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ActionTiles, type ActionTile } from "@/components/action-tiles";
 import { HomeBand } from "@/components/home-band";
-import { PanelBody, panelFormClass, PanelFooter } from "@/components/panel-form";
+import { KeepForm } from "@/components/keep-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StageRibbon } from "@/components/stage-ribbon";
-import { ConsoleSection, Facts, Panel } from "@/components/console-section";
+import { ConsoleSection, Facts } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
 import { Notice } from "@/components/notice";
 import { StatusBadge } from "@/components/status-badge";
@@ -26,7 +27,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { SELLER_PAYS_DISCLOSURE,
   affiliateAccountStatusLabel,
   portalCommissionLabel,
-  commissionStatusTone,
   ledgerHref,
   membershipStatusLabel,
   membershipStatusTone,
@@ -34,30 +34,36 @@ import { SELLER_PAYS_DISCLOSURE,
   rateLabel,
   portalOutcomeLabel,
   responseOutcomeTone } from "@/lib/affiliate";
-import { CsrfField } from "@/lib/auth-csrf-form";
-import { affiliateSession, listPublicAffiliateStores, listPublicStoreProducts, toAffiliateLogin } from "@/lib/context";
-import { angka, bulanTahun, rupiah, tanggal, tanggalSaja } from "@/lib/format";
+import { affiliateSession, listPublicAffiliateStores, listPublicStoreContacts, listPublicStoreProducts, toAffiliateLogin } from "@/lib/context";
+import { angka, rupiah, tanggal } from "@/lib/format";
 import { affiliateProgrammeLimits, currentAffiliateTerms, db, listOwnMemberships, ownAffiliateOverview, ownBankDetails, ownCommissionDays, ownCommissionLedger, sumCommissions, type StatementPayment, type CommissionStatus } from "@bukalaris/db";
-import { FlagIcon, LandmarkIcon, LinkIcon, PlusIcon, StoreIcon, TicketIcon } from "lucide-react";
+import { storeLinks } from "@bukalaris/db/host";
+import { LandmarkIcon, LinkIcon, PlusIcon, StoreIcon, TicketIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
-import { applyToStoreAction, disputePaymentAction, respondPaymentAction } from "../actions";
+import { applyToStoreAction } from "../actions";
 
 export const metadata = { title: "Laporan & Toko — Portal Afiliasi" };
 
-/** The home shows a few and links to the ledger (D-91). */
-const LATEST = 5;
-const MONTHS = 6;
 const TREND_DAYS = 30;
 /** The states of money that counts, in the order a commission goes through them, each with its own colour. */
 const STATES = [["pending", "hold"], ["payable", "new"], ["paid", "ship"], ["confirmed", "done"], ["disputed", "stop"]] as const satisfies readonly (readonly [CommissionStatus, string])[];
 const DAY = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Jakarta" });
+/** "nunggu paling lama 3 hari", nothing on the first day. */
+const waiting = (days: number) => (days > 0 ? `nunggu paling lama ${angka(days)} hari` : undefined);
 const SAVED_LABEL: Record<string, string> = {
   applied_pending: "Pengajuan terkirim. Tunggu persetujuan penjual.",
   applied_active: "Langsung diterima di toko ini. Tautan promosi sudah bisa dibuat.",
-  payment_confirmed: "Penerimaan pembayaran dikonfirmasi.",
-  payment_disputed: "Sengketa tercatat dan bisa dilihat penjual.",
+  ...ANSWERED,
 };
+
+/** The store's own public addresses: its storefront and, when it published a number, WhatsApp. */
+const StoreAddresses = ({ of: s, name }: { of: { slug: string; whatsapp: string | null }; name: string }) => (
+  <span className="flex flex-wrap gap-x-4 text-xs font-normal">
+    <a href={storeLinks(s.slug).storefront} target="_blank" rel="noopener noreferrer" aria-label={`Buka toko ${name}`} className={inlineLinkClass}>Buka toko</a>
+    {s.whatsapp && <a href={`https://wa.me/${s.whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${name}`} className={inlineLinkClass}>WhatsApp</a>}
+  </span>
+);
 
 /** One transfer a seller recorded, or its reversal; the two answers stand under it while it waits for one. */
 const Payment = ({ p, store }: { p: StatementPayment; store: string }) => (
@@ -76,7 +82,7 @@ const Payment = ({ p, store }: { p: StatementPayment; store: string }) => (
             data-testid={`aff-payment-response-${p.paymentId}`}
           />
         )}
-        {p.kind === "payment" && p.reversedBy === null && !p.response && (
+        {awaitsAnswer(p) && (
           <StatusBadge label="Perlu ditanggapi" tone="warning" />
         )}
       </div>
@@ -84,6 +90,7 @@ const Payment = ({ p, store }: { p: StatementPayment; store: string }) => (
     </div>
     <Facts
       columns={2}
+      className="max-sm:grid-cols-2 max-sm:gap-x-4"
       items={
         p.kind === "payment"
           ? [
@@ -101,27 +108,7 @@ const Payment = ({ p, store }: { p: StatementPayment; store: string }) => (
             ]
       }
     />
-    {p.kind === "payment" && p.reversedBy === null && !p.response && (
-      <div className="flex flex-wrap items-center gap-2">
-        <form action={respondPaymentAction} aria-label={`Konfirmasi pembayaran #${p.paymentId}`}>
-          <CsrfField />
-          <input type="hidden" name="paymentId" value={p.paymentId} />
-          <input type="hidden" name="outcome" value="confirmed" />
-          <ConfirmSubmit title={`Konfirmasi transfer ${rupiah(p.amountIdr)} diterima?`} message={`Referensi ${p.bankReference}. Tidak bisa diubah.`}>
-            Konfirmasi diterima
-          </ConfirmSubmit>
-        </form>
-        <AskButton
-          danger
-          action={disputePaymentAction.bind(null, p.paymentId)}
-          label="Sengketakan"
-          icon={<FlagIcon />}
-          title={`Sengketakan pembayaran #${p.paymentId}?`}
-          message="Sengketa tercatat dan dilihat penjual."
-          ask={{ name: "reason", label: "Alasan sengketa", placeholder: "Misal: dana belum masuk atau nominal kurang", minLength: 3, maxLength: 300 }}
-        />
-      </div>
-    )}
+    {awaitsAnswer(p) && <PaymentAnswer p={p} />}
   </li>
 );
 
@@ -136,7 +123,7 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
 
   const [statement, ledger, days, memberships, notice, openStores, bank] = await Promise.all([
     ownAffiliateOverview(db(), affiliate.id),
-    ownCommissionLedger(db(), affiliate.id, {}, { limit: LATEST }),
+    ownCommissionLedger(db(), affiliate.id, {}, { limit: 1 }),
     ownCommissionDays(db(), affiliate.id, TREND_DAYS),
     listOwnMemberships(db(), affiliate.id),
     currentAffiliateTerms(db(), "notice"),
@@ -155,16 +142,14 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
   const preselected = sp.toko === undefined ? eligibleStores[0] : eligibleStores.find((st) => st.slug === sp.toko);
   const { figures } = ledger;
   /** What counts as income: everything but the cancelled. */
-  const earned = (f: { month?: string; storeId?: number } = {}) => {
+  const earned = (f: { storeId?: number } = {}) => {
     const all = sumCommissions(figures, f), voided = sumCommissions(figures, { ...f, status: "void" });
     return { count: all.count - voided.count, idr: all.idr - voided.idr };
   };
-  const months = [...new Set(figures.map((f) => f.month))].slice(0, MONTHS);
   const noticeParagraphs = notice.body.split("\n\n").filter(Boolean);
   // What needs the affiliate first (D-55): seller-recorded payments that wait for a confirmation or a dispute.
-  const awaits = (p: (typeof statement.payments)[number]) => p.kind === "payment" && p.reversedBy === null && !p.response;
-  const open = statement.payments.filter(awaits);
-  const answered = statement.payments.filter((p) => !awaits(p));
+  const open = statement.payments.filter(awaitsAnswer).sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
+  const answered = statement.payments.filter((p) => !awaitsAnswer(p));
   // One row per store: its membership, what it owes and what it has recorded so far.
   const owed = new Map(statement.summary.map((x) => [x.storeId, x]));
   const rows = [
@@ -176,6 +161,7 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
   const history = at("riwayat", answered, "aff-history");
   const corrections = at("koreksi", statement.corrections, "aff-corrections-heading");
   const stores = at("anggota", rows, "aff-stores-heading");
+  const contacts = new Map((await listPublicStoreContacts([...new Set([...stores.rows.map((x) => x.storeId), ...memberships.filter((m) => sp.panel === `toko-${m.membershipId}`).map((m) => m.storeId)])])).map((c) => [c.storeId, c]));
   const panelHref = (panel: string) => `/affiliate?${new URLSearchParams({ ...(stores.page > 1 && { anggota: String(stores.page) }), panel })}`;
   const storeOf = (id: number) => storeNames.get(id) ?? `Toko #${id}`;
 
@@ -188,23 +174,62 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
     sum: owed.get(shown.storeId),
   };
 
+  const late = statement.summary.filter((x) => x.inArrears), asked = memberships.filter((m) => m.status === "pending");
+  const askedDays = Math.floor((new Date().getTime() - Math.min(...asked.map((m) => m.createdAt.getTime()))) / 86_400_000);
   const tiles = [
-    open.length > 0 && { key: "payments", label: "Pembayaran belum ditanggapi", action: "Tanggapi", href: "#aff-payments-heading", count: open.length, note: `${rupiah(open.reduce((n, p) => n + p.amountIdr, 0))} dari ${[...new Set(open.map((p) => storeOf(p.storeId)))].slice(0, 2).join(", ")}${new Set(open.map((p) => p.storeId)).size > 2 ? ", dan lainnya" : ""}` },
     !bank && { key: "bank", label: "Rekening penerima", action: "Isi rekening", href: "/affiliate/profile#profile-bank-heading", count: 1, value: "Isi rekening", note: "Penjual membayar ke rekening ini." },
-    { key: "arrears", label: "Toko menunggak komisi", action: "Lihat", href: "#aff-stores-heading", count: statement.summary.filter((x) => x.inArrears).length },
-    { key: "pending", label: "Menunggu persetujuan toko", action: "Lihat", href: "#aff-stores-heading", count: memberships.filter((m) => m.status === "pending").length },
+    { key: "arrears", label: "Toko menunggak komisi", action: "Lihat", href: "#aff-stores-heading", count: late.length, note: waiting(Math.max(...late.map((x) => x.oldestPayableAgeDays ?? 0))) },
+    { key: "pending", label: "Menunggu persetujuan toko", action: "Lihat", href: "#aff-stores-heading", count: asked.length, note: waiting(askedDays) },
   ].filter((t) => !!t && t.count > 0) as ActionTile[];
+
+  // Everything about transfers in one place: first while one waits for an answer, else after the figures.
+  const transfers = (open.length > 0 || answered.length > 0 || statement.corrections.length > 0) && (
+    <ConsoleSection id="aff-payments-heading" title={open.length > 0 ? "Pembayaran belum ditanggapi" : "Pembayaran dari toko"} data-testid="affiliate-payments-section">
+      {open.length > 0 && (
+        <>
+          <ul className="divide-y">{payments.rows.map((p) => <Payment key={p.paymentId} p={p} store={storeOf(p.storeId)} />)}</ul>
+          <Pager page={payments.page} pages={payments.pages} total={payments.total} noun="pembayaran" name="pembayaran" href={payments.href} />
+        </>
+      )}
+      <div className="grid gap-1 empty:hidden">
+        {answered.length > 0 && (
+          <div id="aff-history" className="scroll-mt-24">
+            <Disclosure title="Riwayat pembayaran" meta={angka(answered.length)} open={savedKey?.startsWith("payment_") || !!sp.riwayat}>
+              <ul className="divide-y">{history.rows.map((p) => <Payment key={p.paymentId} p={p} store={storeOf(p.storeId)} />)}</ul>
+              <Pager page={history.page} pages={history.pages} total={history.total} noun="pembayaran" name="riwayat pembayaran" href={history.href} />
+            </Disclosure>
+          </div>
+        )}
+        {statement.corrections.length > 0 && (
+          <div id="aff-corrections-heading" className="scroll-mt-24" data-testid="affiliate-corrections-section">
+            <Disclosure title="Koreksi komisi" meta={angka(statement.corrections.length)} open={!!sp.koreksi}>
+              <ul className="divide-y">
+                {corrections.rows.map((k) => (
+                  <li key={k.correctionId} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 py-3">
+                    <span className="font-medium">Koreksi #{k.correctionId} · {storeOf(k.storeId)}</span>
+                    <span className={cn("text-right font-medium tabular-nums", k.amountIdr < 0 && "text-destructive")}>{rupiah(k.amountIdr)}</span>
+                    <span className="col-span-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{k.reason} · {k.paymentId !== null ? `masuk pembayaran #${k.paymentId}` : "masuk pembayaran berikutnya"}</span>
+                  </li>
+                ))}
+              </ul>
+              <Pager page={corrections.page} pages={corrections.pages} total={corrections.total} noun="koreksi" name="koreksi" href={corrections.href} />
+            </Disclosure>
+          </div>
+        )}
+      </div>
+    </ConsoleSection>
+  );
 
   return (
     <section className="grid gap-6">
       <HomeBand
         title={`Halo, ${affiliate.displayName}`}
-        note={<>{DAY.format(new Date())} · {open.length > 0 ? <strong className="font-semibold text-foreground">{angka(open.length)} pembayaran perlu ditanggapi</strong> : "semua pembayaran sudah ditanggapi"}</>}
+        note={<>{DAY.format(new Date())}{open.length > 0 ? <> · <strong className="font-semibold text-foreground">{angka(open.length)} pembayaran perlu ditanggapi</strong></> : rows.length > 0 && tiles.length === 0 && " · beres, tidak ada yang menunggu"}</>}
         shortcuts={[
-          { href: "/affiliate/links#new-link-heading", label: "Buat tautan", icon: <LinkIcon /> },
-          { href: "/affiliate/links#codes-heading", label: "Buat kode", icon: <TicketIcon /> },
+          { href: "/affiliate/links?panel=baru", label: "Buat tautan", icon: <LinkIcon /> },
+          { href: "/affiliate/links?panel=kode", label: "Buat kode", icon: <TicketIcon /> },
           ...(affiliate.status === "active" ? [{ href: "/affiliate?panel=ajukan", label: "Ajukan ke toko", icon: <StoreIcon /> }] : []),
-          { href: "/affiliate/profile#profile-bank-heading", label: bank ? "Ganti rekening" : "Isi rekening", icon: <LandmarkIcon /> },
+          { href: bank && affiliate.twoFactorEnabled ? "/affiliate/profile?panel=rekening" : "/affiliate/profile#profile-bank-heading", label: bank ? "Ganti rekening" : "Isi rekening", icon: <LandmarkIcon /> },
         ]}
       />
       <Notice error={error} saved={savedKey} savedText={savedKey ? SAVED_LABEL[savedKey] : undefined} />
@@ -217,14 +242,8 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
         </aside>
       )}
 
+      {open.length > 0 && transfers}
       {tiles.length > 0 && <div data-testid="affiliate-todo"><ActionTiles items={tiles} /></div>}
-
-      {open.length > 0 && (
-        <ConsoleSection id="aff-payments-heading" title="Pembayaran belum ditanggapi" data-testid="affiliate-payments-section">
-          <ul className="divide-y">{payments.rows.map((p) => <Payment key={p.paymentId} p={p} store={storeOf(p.storeId)} />)}</ul>
-          <Pager page={payments.page} pages={payments.pages} total={payments.total} noun="pembayaran" name="pembayaran" href={payments.href} />
-        </ConsoleSection>
-      )}
 
       {figures.length > 0 && (
         <StageRibbon
@@ -238,52 +257,30 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
       )}
 
       {figures.length > 0 && (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <ConsoleSection id="aff-trend-heading" title={`Komisi ${TREND_DAYS} hari terakhir`} action={<ShowNumbers />} data-testid="affiliate-trend-section">
-            <TrendChart
-              now={new Date()}
-              compare={false}
-              series={{
-                granularity: "day",
-                keys: days.map((d) => d.day),
-                series: [
-                  { key: "idr", label: "Komisi", unit: "rupiah", values: days.map((d) => d.idr), total: days.reduce((n, d) => n + d.idr, 0) },
-                  { key: "count", label: "Pesanan", unit: "angka", values: days.map((d) => d.count), total: days.reduce((n, d) => n + d.count, 0) },
-                ],
-              }}
-            />
-          </ConsoleSection>
-          <ConsoleSection
-            id="aff-latest-heading"
-            title="Komisi terbaru"
-            className="text-sm"
-            action={<Link href="/affiliate/commissions" className={inlineLinkClass}>Semua komisi</Link>}
-            data-testid="affiliate-latest-section"
-          >
-            <ul className="-mx-2">
-              {ledger.rows.map((l) => (
-                <li key={l.commissionId} className={cn("relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-lg px-2 py-2 transition-colors hover:bg-muted", l.status === "void" && "text-muted-foreground")}>
-                  <Link href={panelHref(`komisi-${l.commissionId}`)} scroll={false} className="min-w-0 truncate font-medium underline-offset-4 after:absolute after:inset-0 hover:underline">{l.storeName}</Link>
-                  <span className="text-right tabular-nums"><CommissionAmount line={l} /></span>
-                  <span className="text-xs text-muted-foreground">#{l.commissionId} · {tanggalSaja(l.createdAt)}</span>
-                  <span className="justify-self-end"><StatusBadge label={portalCommissionLabel[l.status] ?? l.status} tone={commissionStatusTone[l.status] ?? "outline"} /></span>
-                </li>
-              ))}
-            </ul>
-          </ConsoleSection>
-        </div>
+        <ConsoleSection id="aff-trend-heading" title={`Komisi ${TREND_DAYS} hari terakhir`} action={<><Link href="/affiliate/commissions" className={inlineLinkClass}>Semua komisi</Link><ShowNumbers /></>} data-testid="affiliate-trend-section">
+          <TrendChart
+            now={new Date()}
+            compare={false}
+            series={{
+              granularity: "day",
+              keys: days.map((d) => d.day),
+              series: [
+                { key: "idr", label: "Komisi", unit: "rupiah", values: days.map((d) => d.idr), total: days.reduce((n, d) => n + d.idr, 0) },
+                { key: "count", label: "Pesanan", unit: "angka", values: days.map((d) => d.count), total: days.reduce((n, d) => n + d.count, 0) },
+              ],
+            }}
+          />
+        </ConsoleSection>
       )}
 
-      <div className={figures.length > 0 ? "grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : undefined}>
       <ConsoleSection
         id="aff-stores-heading"
         title="Toko"
         className="text-sm"
         action={affiliate.status === "active" && (
           <SidePanel name="ajukan" title="Ajukan ke toko" wide trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Ajukan ke toko</>}>
-            <form action={applyToStoreAction} className={panelFormClass} aria-label="Ajukan bergabung ke toko" data-testid="apply-store-form">
+            <KeepForm action={applyToStoreAction} className={keepPanelClass} aria-label="Ajukan bergabung ke toko" data-testid="apply-store-form">
               <PanelBody>
-                <CsrfField />
                 <input type="hidden" name="noticeVersion" value={notice.version} />
                 <div className="grid content-start gap-2">
                   <Label htmlFor="apply-store-select">Pilih toko yang membuka program</Label>
@@ -320,7 +317,7 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
                 </label>
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Mengajukan…">Ajukan bergabung ke toko</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         )}
         data-testid="affiliate-memberships-section"
@@ -339,10 +336,10 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
             </TableHeader>
             <TableBody>
               {stores.rows.map((x) => {
-                const m = x.membership, href = m && panelHref(`toko-${m.membershipId}`);
+                const contact = contacts.get(x.storeId), m = x.membership, href = m && panelHref(`toko-${m.membershipId}`);
                 return (
                   <TableRow key={x.storeId} data-testid={`own-membership-${x.storeId}`} current={!!m && m === shown} {...(href && { href })}>
-                    <TableCell place="name" className="font-medium">{href ? <Link href={href} scroll={false} className="underline-offset-4 hover:underline">{x.name}</Link> : x.name}</TableCell>
+                    <TableCell place="name" className="font-medium">{href ? <Link href={href} scroll={false} className="underline-offset-4 hover:underline">{x.name}</Link> : x.name}{contact && <StoreAddresses of={contact} name={x.name} />}</TableCell>
                     <TableCell place="state" className="whitespace-normal">
                       <span className="flex flex-wrap gap-1.5">
                         {m && <StatusBadge label={membershipStatusLabel[m.status] ?? m.status} tone={membershipStatusTone[m.status] ?? "outline"} />}
@@ -359,7 +356,7 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
             {figures.length > 0 && (
               <TableFooter className="bg-transparent max-sm:block" data-testid="aff-stores-total">
                 <TableRow className="hover:bg-transparent max-sm:flex max-sm:items-baseline max-sm:justify-between">
-                  <TableCell colSpan={2}>Total {angka(earned().count)} komisi</TableCell>
+                  <TableCell colSpan={2}><Link href="/affiliate/commissions" className={inlineLinkClass}>Total {angka(earned().count)} komisi</Link></TableCell>
                   <TableCell numeric className="font-semibold">{rupiah(earned().idr)}</TableCell>
                   <TableCell numeric className="font-semibold max-sm:hidden">{rupiah(statement.summary.reduce((n, x) => n + x.netOwedIdr, 0))}</TableCell>
                 </TableRow>
@@ -369,66 +366,18 @@ export default async function AffiliateOverviewPage({ searchParams }: PageProps<
         )}
         <Pager page={stores.page} pages={stores.pages} total={stores.total} noun="toko" name="keanggotaan toko" href={stores.href} />
       </ConsoleSection>
-      {figures.length > 0 && (
-          <ConsoleSection id="aff-months-heading" title="Komisi per bulan" className="text-sm" data-testid="affiliate-months-section">
-            <ul className="-mx-2">
-              {months.map((month) => {
-                const total = earned({ month });
-                const parts = STATES.map(([status]) => [portalCommissionLabel[status]!, sumCommissions(figures, { month, status }).idr] as const).filter(([, idr]) => idr > 0);
-                return (
-                  <li key={month} className="relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 rounded-lg px-2 py-2 transition-colors hover:bg-muted" data-testid={`aff-month-${month}`}>
-                    <Link href={ledgerHref({ month })} className="font-medium underline-offset-4 after:absolute after:inset-0 hover:underline">{bulanTahun(month)}</Link>
-                    <span className="text-right font-medium tabular-nums">{rupiah(total.idr)}</span>
-                    <span className="col-span-2 text-xs text-muted-foreground tabular-nums">{[`${angka(total.count)} komisi`, ...parts.map(([label, idr]) => `${label} ${rupiah(idr)}`)].join(" · ")}</span>
-                  </li>
-                );
-              })}
-            </ul>
-            {new Set(figures.map((f) => f.month)).size > MONTHS && <p className="text-xs text-muted-foreground">{MONTHS} bulan terakhir yang ada komisinya.</p>}
-          </ConsoleSection>
-      )}
-      </div>
-
-      {(answered.length > 0 || statement.corrections.length > 0) && (
-        <Panel className="gap-1">
-          {answered.length > 0 && (
-            <div id="aff-history" className="scroll-mt-24">
-              <Disclosure title="Riwayat pembayaran" meta={angka(answered.length)} open={savedKey?.startsWith("payment_") || !!sp.riwayat}>
-                <ul className="divide-y">{history.rows.map((p) => <Payment key={p.paymentId} p={p} store={storeOf(p.storeId)} />)}</ul>
-                <Pager page={history.page} pages={history.pages} total={history.total} noun="pembayaran" name="riwayat pembayaran" href={history.href} />
-              </Disclosure>
-            </div>
-          )}
-          {statement.corrections.length > 0 && (
-            <div id="aff-corrections-heading" className="scroll-mt-24" data-testid="affiliate-corrections-section">
-              <Disclosure title="Koreksi komisi" meta={angka(statement.corrections.length)} open={!!sp.koreksi}>
-                <ul className="divide-y">
-                  {corrections.rows.map((k) => (
-                    <li key={k.correctionId} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 py-3">
-                      <span className="font-medium">Koreksi #{k.correctionId} · {storeOf(k.storeId)}</span>
-                      <span className={cn("text-right font-medium tabular-nums", k.amountIdr < 0 && "text-destructive")}>{rupiah(k.amountIdr)}</span>
-                      <span className="col-span-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{k.reason} · {k.paymentId !== null ? `masuk pembayaran #${k.paymentId}` : "masuk pembayaran berikutnya"}</span>
-                    </li>
-                  ))}
-                </ul>
-                <Pager page={corrections.page} pages={corrections.pages} total={corrections.total} noun="koreksi" name="koreksi" href={corrections.href} />
-              </Disclosure>
-            </div>
-          )}
-        </Panel>
-      )}
+      {open.length === 0 && transfers}
 
       <p role="note" data-testid="affiliate-seller-pays-notice" className="text-sm text-muted-foreground">
         {SELLER_PAYS_DISCLOSURE}
       </p>
-      <CommissionPanel affiliateId={affiliate.id} panel={sp.panel} rows={ledger.rows} />
       {shown && shownRules && (
         <SidePanel name={`toko-${shown.membershipId}`} title={shown.storeName}>
           <PanelBody className="text-sm" data-testid="membership-panel">
             <Facts
               items={[
                 ["Status", <StatusBadge key="s" label={membershipStatusLabel[shown.status] ?? shown.status} tone={membershipStatusTone[shown.status] ?? "outline"} />],
-                ["Alamat toko", <span key="u" className="font-mono text-xs">{shown.storeSlug}</span>],
+                ["Alamat toko", <span key="u" className="grid gap-1"><span className="font-mono text-xs">{shown.storeSlug}</span>{contacts.has(shown.storeId) && <StoreAddresses of={contacts.get(shown.storeId)!} name={shown.storeName} />}</span>],
                 ["Diajukan", `${tanggal(shown.createdAt)}${shown.reviewedAt ? ` · ditinjau ${tanggal(shown.reviewedAt)}` : ""}`],
                 shown.reason ? ["Alasan dari toko", <span key="r" className="whitespace-pre-line" data-testid="membership-reason">{shown.reason}</span>] : null,
                 ["Komisi standar", shownRules.store ? (shownRules.store.defaultRateBps === null ? "Tidak ada" : rateLabel(shownRules.store.defaultRateBps)) : "Program toko sedang tutup"],

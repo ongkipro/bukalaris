@@ -1,5 +1,4 @@
 import { EmptyState } from "@/components/empty-state";
-import { RowKeys } from "@/components/list-keys";
 import { ListToolbar } from "@/components/list-toolbar";
 import { Pager } from "@/components/pager";
 import { SortHead } from "@/components/sort-head";
@@ -38,7 +37,7 @@ export async function StoresTab({ op, params }: { op: OperatorScope; params: Rec
       {list.stores.length === 0 ? (
         q || state ? <EmptyState filtered title="Tidak ada toko yang cocok" action={<Link href="/admin/billing?tab=toko" className={buttonVariants({ variant: "outline" })}>Lihat semua toko</Link>} /> : <EmptyState title="Belum ada toko" />
       ) : (
-        <RowKeys><Table cards stickyHeader>
+        <Table cards stickyHeader>
           <caption className="sr-only">Langganan per toko</caption>
           <TableHeader>
             <TableRow>
@@ -61,7 +60,7 @@ export async function StoresTab({ op, params }: { op: OperatorScope; params: Rec
               </TableRow>
             ))}
           </TableBody>
-        </Table></RowKeys>
+        </Table>
       )}
       <Pager page={list.page} pages={list.pages} total={list.total} noun="toko" href={(n) => href(n)} />
     </div>

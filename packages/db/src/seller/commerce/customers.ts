@@ -87,6 +87,8 @@ export type CustomerRow = {
   cancelled: number;
   /** Integer IDR: money the store really received across paid orders, minus recorded refunds. */
   paidIdr: number;
+  /** The newest order, the one a repeat order starts from. */
+  lastOrderId: number;
   /** Integer IDR: the bills of this customer's open orders that are not paid yet. */
   openIdr: number;
   firstOrderAt: Date;
@@ -143,6 +145,7 @@ export const customerPhoneKeySql = (column: SQLWrapper): SQL<string | null> =>
 
 type RawCustomerRow = {
   id: string | number;
+  last_id: string | number;
   name: string;
   phone: string;
   email: string | null;
@@ -169,6 +172,7 @@ function mapCustomerRow(r: RawCustomerRow): CustomerRow {
   if (r.is_dormant) segments.push("dormant");
   return {
     id: Number(r.id),
+    lastOrderId: Number(r.last_id),
     name: r.name,
     phone: r.phone,
     email: r.email,
@@ -252,6 +256,7 @@ function customersCte(storeId: number, now: Date, phoneKeyFilter?: string): SQL 
     customers as (
       select
         max(id) filter (where seq_asc = 1)::bigint as id,
+        max(id) filter (where seq_desc = 1)::bigint as last_id,
         phone_key,
         max(buyer_name) filter (where seq_desc = 1) as name,
         max(buyer_phone) filter (where seq_desc = 1) as phone,
@@ -319,6 +324,11 @@ function segmentFilter(segment: CustomerSegment): SQL {
 const SORT_COLUMN: Record<CustomerSort, string> = { recent: "last_order_at", orders: "orders", paid: "paid_idr", open: "open_idr" };
 const orderByClause = (sort: CustomerSort, dir: "asc" | "desc"): SQL => sql.raw(`filtered.${SORT_COLUMN[sort]} ${dir === "asc" ? "asc" : "desc"}, filtered.last_order_at desc, filtered.id desc`);
 
+function listFilter(rawQ: string | undefined, segment: CustomerSegment | undefined): SQL {
+  const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
+  return sql.join([sql`true`, ...(q ? [searchFilter(q)] : []), ...(segment ? [segmentFilter(segment)] : [])], sql` and `);
+}
+
 export async function listCustomers(
   scope: SellerScope,
   opts: CustomerListQuery = {},
@@ -328,13 +338,8 @@ export async function listCustomers(
   const segment = opts.segment !== undefined ? segmentSchema.parse(opts.segment) : undefined;
   const sort = opts.sort !== undefined ? sortSchema.parse(opts.sort) : "recent";
   const page = typeof opts.page === "number" && Number.isInteger(opts.page) && opts.page >= 1 ? opts.page : 1;
-  const q = typeof opts.q === "string" ? opts.q.trim().slice(0, 100) : "";
   const offset = (page - 1) * CUSTOMERS_PAGE_SIZE;
-
-  const filters: SQL[] = [sql`true`];
-  if (q.length > 0) filters.push(searchFilter(q));
-  if (segment) filters.push(segmentFilter(segment));
-  const whereClause = sql.join(filters, sql` and `);
+  const whereClause = listFilter(opts.q, segment);
 
   return inStore(scope, async ({ exec, storeId }) => {
     const rows = (await exec.execute(sql`
@@ -350,7 +355,7 @@ export async function listCustomers(
       )
       select
         (select count(*)::int from filtered) as total,
-        p.id, p.name, p.phone, p.email, p.area,
+        p.id, p.last_id, p.name, p.phone, p.email, p.area,
         p.orders, p.completed, p.returned, p.cancelled,
         p.paid_idr, p.open_idr, p.first_order_at, p.last_order_at,
         p.is_new, p.is_repeat, p.is_risky, p.is_dormant
@@ -370,6 +375,26 @@ export async function listCustomers(
       pageSize: CUSTOMERS_PAGE_SIZE,
       totalPages: Math.ceil(total / CUSTOMERS_PAGE_SIZE),
     };
+  });
+}
+
+/** The customers before and after this one in the list `opts` describes (its page plays no part); both null for a customer that list does not hold. */
+export async function customerNeighbours(scope: SellerScope, id: number, opts: Omit<CustomerListQuery, "page"> = {}, now: Date = new Date()): Promise<{ previous: number | null; next: number | null }> {
+  requireCap(scope, "orders.read");
+  const where = listFilter(opts.q, segmentSchema.optional().parse(opts.segment));
+  const by = orderByClause(sortSchema.optional().parse(opts.sort) ?? "recent", opts.dir ?? "desc");
+  return inStore(scope, async ({ exec, storeId }) => {
+    const [row] = (await exec.execute(sql`
+      ${customersCte(storeId, now)},
+      filtered as (
+        select * from customers c where ${where}
+      ),
+      placed as (
+        select id, lag(id) over (order by ${by}) as previous, lead(id) over (order by ${by}) as next from filtered
+      )
+      select previous, next from placed where id = ${id}
+    `)) as unknown as [{ previous: string | number | null; next: string | number | null } | undefined];
+    return { previous: row?.previous ? Number(row.previous) : null, next: row?.next ? Number(row.next) : null };
   });
 }
 
@@ -440,7 +465,7 @@ export async function getCustomer(
       exec.execute(sql`
         ${customersCte(storeId, now, phoneKey)}
         select
-          id, name, phone, email, area,
+          id, last_id, name, phone, email, area,
           orders, completed, returned, cancelled,
           paid_idr, open_idr, first_order_at, last_order_at,
           is_new, is_repeat, is_risky, is_dormant

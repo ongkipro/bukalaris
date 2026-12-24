@@ -80,6 +80,7 @@ test("the owner's accent and logo restyle the storefront; checkout shows the log
   await expect(logo).toHaveAttribute("alt", name);
   await expect(page.locator("header").getByRole("link", { name })).toHaveCount(1);
   await loaded(logo);
+  expect(await page.locator('link[rel="icon"]').evaluateAll((links) => links.map((l) => l.getAttribute("href"))), "the logo is the icon of the tab").toEqual([`/s/${slug}/logo/1`]);
   const box = (await logo.boundingBox())!;
   expect(box.height, "the logo is drawn 32 or 40 px high").toBeLessThanOrEqual(40);
   expect(box.width, "and never wider than 240 px").toBeLessThanOrEqual(240);

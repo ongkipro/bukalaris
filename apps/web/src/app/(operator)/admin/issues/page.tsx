@@ -12,13 +12,17 @@ import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
-import { dayEnd, dayStart, tanggal } from "@/lib/format";
-import { ISSUE_CATEGORY_LABEL, ISSUE_LIST_PARAMS, ISSUE_SEVERITY_LABEL, ISSUE_SEVERITY_TONE, ISSUE_STATUS_LABEL, ISSUE_STATUS_TONE } from "@/lib/governance";
-import { consoleIssues, DAY_MS, ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES, jakartaDate, staffChoices, type IssuePage } from "@bukalaris/db";
+import { tanggal } from "@/lib/format";
+import { log } from "@/lib/log";
+import { ISSUE_CATEGORY_LABEL, ISSUE_SEVERITY_LABEL, ISSUE_SEVERITY_TONE, ISSUE_STATUS_LABEL, ISSUE_STATUS_TONE } from "@/lib/governance";
+import { consoleIssues, DAY_MS, DomainError, ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES, jakartaDate, staffChoices, type IssuePage } from "@bukalaris/db";
 import { DownloadIcon, FileTextIcon, FlagIcon, ScrollTextIcon, TagIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
+import { ZodError } from "zod";
 import { AccessDenied } from "../access-denied";
+import { openedAt } from "../opened-from";
 import { takeIssueAction } from "./actions";
+import { issueListFilter } from "./list-filter";
 
 export const metadata = { title: "Laporan masalah" };
 
@@ -27,15 +31,15 @@ export default async function IssuesPage({ searchParams }: PageProps<"/admin/iss
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const sp = await searchParams;
   const { error: failed, saved } = sp;
-  const values: Record<string, string> = Object.fromEntries(Object.entries(sp).filter((pair): pair is [string, string] => ISSUE_LIST_PARAMS.includes(pair[0]) && typeof pair[1] === "string" && pair[1] !== ""));
-  const filter: Record<string, string> = { ...values, ...(values.from && { from: dayStart(values.from) }), ...(values.to && { to: dayEnd(values.to) }) };
+  const { values, filter } = issueListFilter(sp);
   const staff = await staffChoices(g.op, "ops.issues.manage", "ops.issues.manage");
   let data: IssuePage | undefined;
   let error: string | undefined;
   try {
     data = await consoleIssues(g.op, filter);
-  } catch {
-    error = "Laporan gagal dibaca. Ini bukan berarti antrean kosong; periksa filternya.";
+  } catch (err) {
+    if (err instanceof ZodError || err instanceof DomainError) error = "Filter ini tidak valid.";
+    else await log("error", "issue source unavailable", { module: "admin.issues", operation: "consoleIssues", error_name: err instanceof Error ? err.name : "unknown" });
   }
   const params = new URLSearchParams(values);
   params.delete("cursor");
@@ -121,9 +125,10 @@ export default async function IssuesPage({ searchParams }: PageProps<"/admin/iss
       </ListToolbar>
       </div>
 
+      {!data && !error && <EmptyState kind="failed" title="Laporan gagal dibaca. Ini bukan berarti antrean kosong." />}
       {error && (
         <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-2.5 text-sm text-destructive">
-          {error}
+          {error} <Link href="/admin/issues" className="font-medium underline underline-offset-4">Hapus filter</Link>
         </p>
       )}
       {data && (
@@ -152,9 +157,9 @@ export default async function IssuesPage({ searchParams }: PageProps<"/admin/iss
               </TableHeader>
               <TableBody>
                 {data.items.map((r) => (
-                  <TableRow key={r.id} href={`/admin/issues/${r.id}`} data-testid="issue-row">
+                  <TableRow key={r.id} href={openedAt(`/admin/issues/${r.id}`, here)} data-testid="issue-row">
                     <TableCell place="name" className="whitespace-normal [overflow-wrap:anywhere]">
-                      <Link className="line-clamp-2 font-medium underline-offset-4 hover:underline" href={`/admin/issues/${r.id}`}>{r.description}</Link>
+                      <Link className="line-clamp-2 font-medium underline-offset-4 hover:underline" href={openedAt(`/admin/issues/${r.id}`, here)}>{r.description}</Link>
                       <span className="mt-0.5 block text-xs text-muted-foreground">
                         #{r.id} · {r.pageTitle} ({r.pageId}) · <time dateTime={r.createdAt.toISOString()}>{tanggal(r.createdAt)}</time>
                       </span>
@@ -163,7 +168,7 @@ export default async function IssuesPage({ searchParams }: PageProps<"/admin/iss
                     <TableCell place="state"><StatusBadge label={ISSUE_STATUS_LABEL[r.status] ?? r.status} tone={ISSUE_STATUS_TONE[r.status] ?? "secondary"} /></TableCell>
                     <TableCell place="step" className="whitespace-normal">
                       {r.assigneeId ? (r.assigneeId === g.op.userId ? "Kamu" : (data.people[r.assigneeId] ?? "Staf yang sudah pergi")) : (
-                        <form action={takeIssueAction.bind(null, r.id, here)}>
+                        <form action={takeIssueAction.bind(null, r.id, here, "list")}>
                           <CsrfField />
                           <SubmitButton variant="outline" size="sm" pendingText="Mengambil…">Ambil sendiri<span className="sr-only"> laporan #{r.id}</span></SubmitButton>
                         </form>

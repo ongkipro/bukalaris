@@ -1,15 +1,15 @@
+import { KeepForm } from "@/components/keep-form";
 import { ConsoleSection, Facts } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { allowed, operator } from "@/lib/context";
 import { tanggal } from "@/lib/format";
@@ -18,7 +18,7 @@ import { activeVerificationReveals, hasPlatformCap, listVerifications, storeCase
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { AccessDenied } from "../../../access-denied";
-import { OpenCasePanel } from "../../../cases/open-case-panel";
+import { keepPanelClass, OpenCasePanel } from "../../../cases/open-case-panel";
 import { revealVerificationAction, reviewVerificationAction, submitVerificationAction } from "./actions";
 
 const storeIdOf = (id: string) => (/^[1-9][0-9]{0,14}$/.test(id) ? Number(id) : undefined);
@@ -73,9 +73,8 @@ export default async function StoreVerificationPage({ params, searchParams }: Pa
           <>
             {canReveal && masked && openCases.length === 0 && canCase && <OpenCasePanel label="Buka kasus untuk toko ini" subjectKind="store" subjectId={String(storeId)} back={`/admin/stores/${storeId}/verification`} kind="verification" />}
             <SidePanel name="ajukan" title="Ajukan versi baru" description="Versi yang sudah diajukan tidak bisa diubah." trigger="Ajukan versi">
-              <form action={submitVerificationAction.bind(null, storeId)} className={panelFormClass} aria-label="Ajukan versi baru">
+              <KeepForm action={submitVerificationAction.bind(null, storeId)} className={keepPanelClass} aria-label="Ajukan versi baru">
                 <PanelBody>
-                  <CsrfField />
                   <div className="grid content-start gap-1.5">
                     <Label htmlFor="kind">Jenis</Label>
                     <NativeSelect id="kind" name="kind" defaultValue="identity">
@@ -95,7 +94,7 @@ export default async function StoreVerificationPage({ params, searchParams }: Pa
                   <div className="grid gap-1.5"><Label htmlFor="reason">Alasan</Label><Input id="reason" name="reason" required minLength={5} maxLength={500} /></div>
                 </PanelBody>
                 <PanelFooter><SubmitButton pendingText="Menyimpan…">Simpan versi</SubmitButton></PanelFooter>
-              </form>
+              </KeepForm>
             </SidePanel>
           </>
         }
@@ -133,9 +132,8 @@ export default async function StoreVerificationPage({ params, searchParams }: Pa
                   <div className="flex flex-wrap items-center gap-2">
                     {NEXT[v.status] && (
                       <SidePanel name={`putusan-${v.id}`} title={`Keputusan versi ${v.version}`} description="Tercatat di audit; toko tidak berubah." triggerVariant="outline" triggerSize="sm" trigger="Putuskan">
-                        <form className={panelFormClass} aria-label={`Keputusan versi ${v.version}`}>
+                        <KeepForm action={reviewVerificationAction.bind(null, storeId, v.id)} className={keepPanelClass} aria-label={`Keputusan versi ${v.version}`}>
                           <PanelBody>
-                            <CsrfField />
                             <div className="grid gap-1.5">
                               <Label htmlFor={`alasan-${v.id}`}>Alasan keputusan</Label>
                               <Input id={`alasan-${v.id}`} name="reason" required minLength={5} maxLength={500} />
@@ -143,19 +141,18 @@ export default async function StoreVerificationPage({ params, searchParams }: Pa
                           </PanelBody>
                           <PanelFooter>
                             {NEXT[v.status]!.map(([to, label]) => (
-                              <SubmitButton key={to} formAction={reviewVerificationAction.bind(null, storeId, v.id, to as "verified")} variant={to === "verified" ? "default" : "outline"} pendingText="Menyimpan…">
+                              <SubmitButton key={to} name="to" value={to} variant={to === "verified" ? "default" : "outline"} pendingText="Menyimpan…">
                                 {label}
                               </SubmitButton>
                             ))}
                           </PanelFooter>
-                        </form>
+                        </KeepForm>
                       </SidePanel>
                     )}
                     {canReveal && (v.maskedName || v.maskedEmail || v.maskedPhone) && (openCases.length > 0 ? (
                       <SidePanel name={`ungkap-${v.id}`} title={`Ungkap satu kolom, versi ${v.version}`} description="Nilai tampil 5 menit dan pengungkapannya tercatat." triggerVariant="outline" triggerSize="sm" trigger="Ungkap satu kolom">
-                        <form action={revealVerificationAction.bind(null, storeId, v.id)} className={panelFormClass} aria-label={`Ungkap versi ${v.version}`}>
+                        <KeepForm action={revealVerificationAction.bind(null, storeId, v.id)} className={keepPanelClass} aria-label={`Ungkap versi ${v.version}`}>
                           <PanelBody>
-                            <CsrfField />
                             <div className="grid gap-1.5">
                               <Label htmlFor={`kolom-${v.id}`}>Kolom</Label>
                               <NativeSelect id={`kolom-${v.id}`} name="field">
@@ -172,7 +169,7 @@ export default async function StoreVerificationPage({ params, searchParams }: Pa
                             </div>
                           </PanelBody>
                           <PanelFooter><SubmitButton pendingText="Mengungkap…">Ungkap</SubmitButton></PanelFooter>
-                        </form>
+                        </KeepForm>
                       </SidePanel>
                     ) : (
                       <span className="text-sm text-muted-foreground">{cases === undefined ? "Mengungkap data butuh izin membaca kasus." : "Buka kasus dulu untuk mengungkap data."}</span>

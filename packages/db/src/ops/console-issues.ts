@@ -8,6 +8,7 @@ import { redactIssueContext, type IssueContextView } from "./console-redaction.t
 import { CONSOLE_ROUTES, resolveConsolePath } from "./console-routes.ts";
 import { consoleMutation } from "./console.ts";
 import { withPersonalDataAccess } from "./console-access.ts";
+import { neighboursOf, type Neighbours } from "./neighbours.ts";
 import { MODULE_MAP, scrubText } from "./ops.ts";
 import { ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES, issueNotification, issueReport, issueReportEvent } from "./schema-console.ts";
 const safeId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -132,6 +133,19 @@ export async function consoleIssues(op: OperatorScope, raw: unknown = {}): Promi
     const pages = f.id ? [] : await tx.selectDistinct({ pageId: issueReport.pageId }).from(issueReport).orderBy(asc(issueReport.pageId));
     return { people: Object.fromEntries(people.map((p) => [p.id, p.name])), pages: pages.map(({ pageId }) => ({ pageId, title: issuePageIdentity(pageId).title })), items: rows.slice(0, 50).map(issueDto), nextCursor: rows.length > 50 ? (f.cursor ?? 0) + 50 : null, counts, events: events.map((e) => ({ ...e, reason: e.reason ? scrubText(e.reason, 2000) : null })), duplicates: duplicates.map(issueDto) };
   });
+}
+
+/** The reports right above and below one report in the queue with this filter. */
+export async function issueNeighbours(op: OperatorScope, id: number, raw: unknown = {}): Promise<Neighbours> {
+  await requirePlatformCap(op, "ops.issues.manage");
+  const f = issueFilters.parse(raw);
+  return neighboursOf(op.exec, { id: issueReport.id, from: sql`${issueReport}`, found: whereIssues(f), order: issueOrder(f) }, id);
+}
+/** Whether a report with this number exists, for the console's search: its number, page and state, never its text. */
+export async function issueByNumber(op: OperatorScope, id: number) {
+  await requirePlatformCap(op, "ops.issues.manage");
+  const [r] = await op.exec.select({ id: issueReport.id, pageId: issueReport.pageId, status: issueReport.status }).from(issueReport).where(eq(issueReport.id, id));
+  return r ? { id: r.id, status: r.status, pageTitle: issuePageIdentity(r.pageId).title } : null;
 }
 
 export type IssueStatus = typeof ISSUE_STATUSES[number];

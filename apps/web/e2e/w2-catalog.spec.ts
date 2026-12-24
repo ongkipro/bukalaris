@@ -104,6 +104,16 @@ test("leaving a product with unsaved text asks first; not when nothing changed o
   await expect(question(page)).toBeHidden();
   expect(page.url()).toBe(address);
   await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
+  // The back button of a phone: a step within this product (before its status changed) keeps the text and asks nothing; the step that leaves it asks the same.
+  await page.evaluate(() => history.back());
+  await expect(page).not.toHaveURL(address);
+  await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
+  const earlier = page.url();
+  await page.evaluate(() => history.back());
+  await question(page).getByRole("button", { name: "Batal" }).click();
+  await expect(question(page)).toBeHidden();
+  expect(page.url()).toBe(earlier);
+  await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
 
   await page.getByRole("button", { name: "Simpan produk" }).click();
   await expect(page.getByText("Tersimpan.")).toBeVisible();
@@ -111,6 +121,12 @@ test("leaving a product with unsaved text asks first; not when nothing changed o
   await back.click(); // just saved
   await expect(page.getByRole("heading", { name: "Produk", level: 1 })).toBeVisible();
 
+  await page.getByRole("link", { name: title, exact: true }).click();
+  await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
+  await text.fill("Belum disimpan");
+  await page.evaluate(() => history.back());
+  await question(page).getByRole("button", { name: "Tinggalkan" }).click();
+  await expect(page.getByRole("heading", { name: "Produk", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: title, exact: true }).click();
   await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
   await back.click(); // nothing changed
@@ -146,6 +162,13 @@ test("a panel with typed text asks before Escape, X and back; an untouched one c
 
   await opener.click();
   await panel.getByLabel("Warna").fill("Hitam");
+  await panel.getByLabel("Warna").fill(""); // taken away again: nothing to lose
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(asks).toHaveCount(0);
+
+  await opener.click();
+  await panel.getByLabel("Warna").fill("Hitam");
   for (const leave of [() => page.keyboard.press("Escape"), () => panel.getByRole("button", { name: "Tutup", exact: true }).click(), () => page.evaluate(() => history.back())]) {
     await leave();
     await asks.getByRole("button", { name: "Lanjut isi" }).click();
@@ -171,7 +194,7 @@ test("a product opened right after typing in the search stays open", async ({ pa
     await new Promise((done) => setTimeout(done, 700));
     await route.continue();
   });
-  await page.getByLabel("Cari nama atau ID produk").fill(title);
+  await page.getByLabel("Cari nama, SKU, atau ID produk").fill(title);
   await link.evaluate((a: HTMLAnchorElement) => a.click());
   await expect(page.getByLabel("Judul produk")).toHaveValue(title);
   await expect(page).toHaveURL(/\/seller\/products\/\d+$/);
@@ -307,7 +330,6 @@ test("the list is sorted by price, and several products change status with a rea
 
   await page.getByRole("checkbox", { name: `Pilih ${base} mahal` }).check();
   await page.getByTestId("bulk-bar").getByRole("button", { name: "Arsipkan" }).click();
-  await page.getByRole("alertdialog", { name: "Arsipkan 1 produk?" }).getByRole("button", { name: "Arsipkan" }).click();
   await expect(rows.filter({ hasText: "mahal" })).toContainText("Diarsipkan");
   await page.getByRole("button", { name: "Urungkan", exact: true }).click();
   await expect(rows.filter({ hasText: "mahal" })).toContainText("Aktif"); // back to its own state, not to a draft

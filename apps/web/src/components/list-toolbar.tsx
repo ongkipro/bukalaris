@@ -18,12 +18,12 @@ export type ListFilter = { name: string; label: string; icon: ReactNode; value: 
 /**
  * One toolbar above a list (D-88): a search that filters while you type, and filters as menus that print what they hold, each with its own X. Everything
  * lives in the address, so a filtered list can be linked and survives a reload. `keep` holds the parameters of the current view (the tab). On phones it is
- * one line: the search and "Filter (2)", which opens the filters and `children` (sorting, view) in a sheet; `found` names what its button will show.
+ * one line: the search and "Filter (2)", which opens the filters and `children` (sorting, view) in a sheet, with what is chosen as chips below it; `found` names what its button will show.
  * Without JavaScript the search and the filters are two GET forms.
  * `refuse`: text that must never enter the address (a contact). `pattern` is a regex source for the whole text, `title` the browser's own message when
  * such a form is submitted, `hint` what stands under the search meanwhile (`shown`: the server refused the text already).
  */
-export function ListToolbar({ action, search, keep = {}, filters: given = [], found, children }: { action: string; search?: { name?: string; value: string; label: string; placeholder: string; refuse?: { pattern: string; title: string; hint: ReactNode; shown?: boolean } }; keep?: Record<string, string | undefined>; filters?: readonly ListFilter[]; /** The rows of the list now; leave it out when the page knows no total. */ found?: { count: number; noun: string }; children?: ReactNode }) {
+export function ListToolbar({ action, search, keep = {}, filters: given = [], found, children }: { action: string; search?: { name?: string; value: string; label: string; placeholder: string; /** For a search that takes a pasted list; 100 otherwise. */ maxLength?: number; refuse?: { pattern: string; title: string; hint: ReactNode; shown?: boolean } }; keep?: Record<string, string | undefined>; filters?: readonly ListFilter[]; /** The rows of the list now; leave it out when the page knows no total. */ found?: { count: number; noun: string }; children?: ReactNode }) {
   const router = useRouter();
   const [searching, start] = useTransition();
   const [open, setOpen] = useState(false);
@@ -34,6 +34,17 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
   const field = search?.name ?? "q";
   const [text, setText] = useState(search?.value ?? "");
   const [sent, setSent] = useState(search?.value ?? "");
+  // The address changed from outside (the back button, "Hapus pencarian" under an empty list): the field follows, unless something newer is being typed.
+  const [seen, setSeen] = useState(sent);
+  const now = search?.value ?? "";
+  if (now !== seen && !searching) {
+    setSeen(now);
+    if (now !== sent) {
+      setSent(now);
+      if (text.trim() === sent) setText(now);
+    }
+  }
+  const filterButton = useRef<HTMLButtonElement>(null);
   const kept = Object.entries(keep).filter((e): e is [string, string] => !!e[1]);
   const chosen = filters.filter((f) => f.value);
   /** The list with some parameters changed; paging always starts again. */
@@ -48,6 +59,7 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
     const query = params.toString();
     return query ? `${action}?${query}` : action;
   };
+  const max = search?.maxLength ?? 100;
   const refuse = search?.refuse;
   const refused = (value: string) => !!refuse && new RegExp(`^(?:${refuse.pattern})$`).test(value);
   const go = (value: string) => {
@@ -96,22 +108,40 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
         >
           {hiddenInputs([...kept, ...chosen.map((f) => [f.name, f.value] as const)])}
           {searching ? <LoaderCircleIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" /> : <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />}
-          <Input name={field} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); clear(); } }} aria-label={search.label} placeholder={search.placeholder} maxLength={100} enterKeyHint="search" autoComplete="off" {...(refuse && { pattern: `(?!(?:${refuse.pattern})$).*`, title: refuse.title })} className="border-(--button-border) pr-9 pl-8.5 text-ellipsis" />
+          <Input name={field} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); clear(); } }} aria-label={search.label} placeholder={search.placeholder} maxLength={max} onPaste={(e) => {
+            // A browser joins pasted lines into one word; here every line stays a part of its own.
+            const lines = e.clipboardData.getData("text").trim();
+            if (!lines.includes("\n")) return;
+            e.preventDefault();
+            const { selectionStart, selectionEnd } = e.currentTarget;
+            setText((text.slice(0, selectionStart ?? text.length) + lines.replace(/\s*\n\s*/g, ", ") + text.slice(selectionEnd ?? text.length)).slice(0, max));
+          }} enterKeyHint="search" autoComplete="off" {...(refuse && { pattern: `(?!(?:${refuse.pattern})$).*`, title: refuse.title })} className="border-(--button-border) pr-9 pl-8.5 text-ellipsis" />
           {text && (
             <button type="button" onClick={clear} className="absolute top-1/2 right-1.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
               <XIcon aria-hidden className="size-4" />
               <span className="sr-only">Hapus pencarian</span>
             </button>
           )}
-          <noscript><button className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-2")}>Cari</button></noscript>
+          {/* Not a <noscript>: a side panel repeats its content in one, and a browser cannot nest them. */}
+          <button className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-2 hidden noscript:inline-flex")}>Cari</button>
         </form>
       )}
       {refuse && <div role="status" className="order-last w-full text-sm empty:-mt-2 sm:order-none">{(refuse.shown || refused(text.trim())) && refuse.hint}</div>}
       {filters.length > 0 && (
         <>
-          <Button variant="outline" aria-haspopup="dialog" onClick={() => setOpen(true)} className={cn("shrink-0 sm:hidden noscript:hidden", chosen.length > 0 && "border-primary/40 bg-accent text-accent-foreground hover:bg-accent")}>
+          <Button ref={filterButton} variant="outline" aria-haspopup="dialog" onClick={() => setOpen(true)} className={cn("shrink-0 sm:hidden noscript:hidden", chosen.length > 0 && "border-primary/40 bg-accent text-accent-foreground hover:bg-accent")}>
             <ListFilterIcon data-icon="inline-start" aria-hidden />Filter{chosen.length > 0 && ` (${chosen.length})`}
           </Button>
+          {chosen.length > 0 && (
+            <div data-testid="filter-chips" className="order-last -m-1 flex w-[calc(100%+0.5rem)] gap-2 overflow-x-auto p-1 [scrollbar-width:none] sm:hidden">
+              {chosen.map((f) => (
+                <Link key={f.name} href={to({ [f.name]: "" })} scroll={false} replace onClick={() => filterButton.current?.focus() /* this chip goes away */} aria-label={`Hapus filter ${f.label}`} className={buttonVariants({ variant: "outline", className: "max-w-60 border-primary/40 bg-accent text-accent-foreground" })}>
+                  <span className="truncate">{f.label}: {f.options.find((o) => o.value === f.value)?.label ?? f.value}</span>
+                  <XIcon data-icon="inline-end" aria-hidden />
+                </Link>
+              ))}
+            </div>
+          )}
           <div className="contents max-sm:hidden noscript:hidden">
             {filters.map((f) => {
               const current = f.options.find((o) => o.value === f.value && o.value);
@@ -166,7 +196,8 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
                     </div>
                   </div>
                 ))}
-                {children && <div className="flex flex-wrap items-center gap-2 pt-1">{children}</div>}
+                {/* Sorting and the view are links: one choice, and the list is there. The fields above stay open for a second one. */}
+                {children && <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => { if ((e.target as Element).closest("a[href]")) setOpen(false); }}>{children}</div>}
               </div>
               <div className="flex items-center gap-2 px-5 pt-3 pb-4">
                 <SheetClose render={<Button className="flex-1" aria-busy={searching || undefined} />}>{found ? `Tampilkan ${angka(found.count)} ${found.noun}` : "Tampilkan hasil"}</SheetClose>

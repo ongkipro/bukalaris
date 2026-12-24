@@ -1,8 +1,6 @@
-import { RowKeys } from "@/components/list-keys";
 import { Pager } from "@/components/pager";
 import { SortHead } from "@/components/sort-head";
 import { Badge } from "@/components/ui/badge";
-import { parsePage } from "@/lib/paging";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
 import { ListToolbar } from "@/components/list-toolbar";
@@ -18,12 +16,14 @@ import { daysUntil, storeBillingLabel } from "@/lib/billing";
 import { angka, tanggalSaja } from "@/lib/format";
 import { storeStatusLabel, storeStatusTone } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
-import { listStores, STORE_BILLING_STATES, STORE_GROUPS, STORE_SORTS } from "@bukalaris/db";
+import { listStores, STORE_BILLING_STATES } from "@bukalaris/db";
 import { BanIcon, CheckCircle2Icon, CreditCardIcon, ExternalLinkIcon, EyeIcon, PlusIcon, StoreIcon } from "lucide-react";
 import Link from "next/link";
 import { SortMenu } from "@/components/sort-menu";
 import { AccessDenied } from "../access-denied";
 import { reactivateStoreAction } from "./actions";
+import { storeListFilter } from "./list-filter";
+import { SETUP_STEP_LABEL } from "./setup-steps";
 
 export const metadata = { title: "Toko" };
 
@@ -34,21 +34,18 @@ const TABS = [
 ] as const;
 
 const SORT_LABEL = { last: "Pesanan terbaru", orders: "Pesanan terbanyak", ends: "Langganan segera habis", id: "Terlama terdaftar" } as const;
-const GROUP_LABEL = { new: "Baru, 30 hari", selling: "Ada pesanan", paying: "Membayar", comp: "Masa gratis", ending: "Habis dalam 7 hari" } as const;
+const GROUP_LABEL = { new: "Baru, 30 hari", selling: "Ada pesanan", paying: "Membayar", comp: "Masa gratis", ending: "Habis dalam 7 hari", unready: "Belum siap jualan", quiet: "Sepi 14 hari" } as const;
 
 export default async function AdminStoresPage({ searchParams }: PageProps<"/admin/stores">) {
   const g = await consoleGate("/admin/stores");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const { error, saved, status: rawStatus, q: rawQ, page: rawPage, billing: rawBilling, group: rawGroup, days: rawDays, sort: rawSort } = await searchParams;
-  const status = rawStatus === "active" || rawStatus === "suspended" ? rawStatus : "";
-  const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
+  const sp = await searchParams;
+  const { error, saved } = sp;
   const canBilling = g.caps.includes("billing.read");
-  const billing = canBilling ? STORE_BILLING_STATES.find((b) => b === rawBilling) : undefined;
-  const sort = STORE_SORTS.find((s) => s === rawSort && (s !== "ends" || canBilling)) ?? "last";
-  const groups = STORE_GROUPS.filter((x) => canBilling || x === "new" || x === "selling");
-  const group = groups.find((x) => x === rawGroup);
-  const days = rawDays === "7" ? 7 : 30;
-  const list = await allowed(listStores(g.op, { q, status: status || undefined, billing, group, days, sort, page: parsePage(rawPage) }));
+  const { filter, groups } = storeListFilter(sp, canBilling);
+  const { q, billing, group, days, sort } = filter;
+  const status = filter.status ?? "";
+  const list = await allowed(listStores(g.op, filter));
   if (list === undefined) return <AccessDenied capability="tenants.read" />;
   const { stores: shown, counts } = list;
   const canManage = g.caps.includes("tenants.manage");
@@ -112,7 +109,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
           <EmptyState title="Belum ada toko" action={canManage && <Link href="/admin/stores/new" className={buttonVariants({ variant: "outline" })}>Buat toko pertama</Link>} />
         )
       ) : (
-        <RowKeys><Table stickyHeader cards>
+        <Table stickyHeader cards>
           <caption className="sr-only">Daftar toko</caption>
           <TableHeader>
             <TableRow>
@@ -147,6 +144,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                   <TableCell place="name" className="whitespace-normal">
                     <Link href={detail(s.id)} title={s.name} className="font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">{s.name}</Link>
                     <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere] max-sm:hidden">/{s.slug} · ID {s.id}</span>
+                    {s.blocker && <span className="mt-0.5 block text-xs text-warning" data-testid="store-blocker">Belum: {SETUP_STEP_LABEL[s.blocker]}</span>}
                   </TableCell>
                   {canBilling && (
                     <TableCell place="state" className="whitespace-normal" data-testid="store-subscription">
@@ -187,7 +185,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
               );
             })}
           </TableBody>
-        </Table></RowKeys>
+        </Table>
       )}
       <Pager page={list.page} pages={list.pages} total={list.total} noun="toko" href={(n) => href(status, n)} />
     </section>

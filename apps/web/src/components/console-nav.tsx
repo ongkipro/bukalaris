@@ -76,7 +76,7 @@ export function ShellMenuButton() {
     <button
       type="button"
       popoverTarget={SHELL_NAV_ID}
-      className="-ml-1 inline-flex h-10 shrink-0 items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-current/10 lg:hidden"
+      className="-ml-1 inline-flex h-10 shrink-0 max-sm:h-11 items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-current/10 lg:hidden"
     >
       <MenuIcon className="size-5" aria-hidden />
       Menu

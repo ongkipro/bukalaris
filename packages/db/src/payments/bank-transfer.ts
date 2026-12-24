@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Executor, Tx } from "../client.ts";
 import { cutoverError } from "../ledger/boundary.ts";
@@ -56,6 +56,13 @@ export async function bankTransferState(exec: Executor, storeId: number): Promis
 /** Is bank transfer ready (decision 14 counts it as a prepaid method)? */
 export async function bankTransferReady(exec: Executor, storeId: number): Promise<boolean> {
   return withStore(exec, storeId, async (tx) => (await bankTransferState(tx, storeId)).ready);
+}
+
+/** The same rule for several stores in one read (`storesReadiness`): not switched off, and at least one listed account. */
+export async function bankTransferReadyStores(exec: Executor, storeIds: number[]): Promise<Set<number>> {
+  const rows = await exec.selectDistinct({ storeId: storeBankAccount.storeId }).from(storeBankAccount).leftJoin(storeBankTransfer, eq(storeBankTransfer.storeId, storeBankAccount.storeId))
+    .where(and(inArray(storeBankAccount.storeId, storeIds), isNull(storeBankAccount.removedAt), sql`coalesce(${storeBankTransfer.enabled}, true)`));
+  return new Set(rows.map((r) => r.storeId));
 }
 
 // ── Seller: the account list and the switch (SC-32, owner) ───────────────────────────────────────────────────────────

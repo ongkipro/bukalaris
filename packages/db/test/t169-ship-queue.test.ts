@@ -100,13 +100,13 @@ afterEach(() => {
 });
 
 describe("T-169 shipQueue", () => {
-  it("classifies all 4 queue states, counts them in one query, reuses orderFulfilment, matches packingSlips COD amount, keeps test orders, and excludes redacted/digital/in-transit/closed orders", async () => {
+  it("classifies the queue states, counts them in one query, reuses orderFulfilment, matches packingSlips COD amount, keeps test orders, and excludes redacted/digital/in-transit/closed orders", async () => {
     const s = await ownStore("t169-states");
     const errors: Record<number, unknown> = {};
     scripted((id) => errors[id]);
 
     expect(SHIP_QUEUE_PAGE_SIZE).toBe(BATCH_MAX);
-    expect(SHIP_QUEUE_STATES).toEqual(["needs_booking", "booking", "awaiting_pickup", "problem"]);
+    expect(SHIP_QUEUE_STATES).toEqual(["needs_booking", "booking", "awaiting_pickup", "problem", "returning", "stuck"]);
     for (const st of SHIP_QUEUE_STATES) expect(SHIP_QUEUE_STATE_LABEL[st].length).toBeGreaterThan(0);
 
     // 1. needs_booking: fresh confirmed COD with qty 3 (3 kg).
@@ -191,6 +191,8 @@ describe("T-169 shipQueue", () => {
       booking: 1,
       awaiting_pickup: 1,
       problem: 2,
+      returning: 0,
+      stuck: 0,
     });
     expect(all.total).toBe(6);
     expect(all.rows.map((r) => r.orderId).sort((a, b) => a - b)).toEqual(
@@ -306,7 +308,7 @@ describe("T-169 shipQueue", () => {
     // Filter by courier SiCepat: prepaid orders have codAmountIdr = 0.
     const onlySicepat = await shipQueue(s.me, { courier: "SiCepat" });
     expect(onlySicepat.total).toBe(2);
-    expect(onlySicepat.counts).toEqual({ all: 2, needs_booking: 2, booking: 0, awaiting_pickup: 0, problem: 0 });
+    expect(onlySicepat.counts).toEqual({ all: 2, needs_booking: 2, booking: 0, awaiting_pickup: 0, problem: 0, returning: 0, stuck: 0 });
     expect(onlySicepat.rows.map((r) => [r.orderId, r.codAmountIdr])).toEqual([[s1, 0], [s2, 0]]);
   });
 
@@ -317,7 +319,8 @@ describe("T-169 shipQueue", () => {
     // Empty store A.
     expect(await shipQueue(a.owner)).toEqual({
       rows: [],
-      counts: { all: 0, needs_booking: 0, booking: 0, awaiting_pickup: 0, problem: 0 },
+      counts: { all: 0, needs_booking: 0, booking: 0, awaiting_pickup: 0, problem: 0, returning: 0, stuck: 0 },
+      oldest: { returning: null, stuck: null },
       couriers: [],
       total: 0,
       page: 1,

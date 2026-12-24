@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import type { BuyerOrderRef } from "../payments/seller.ts";
@@ -167,8 +167,8 @@ export async function productRatings(scope: StorefrontScope, productIds: readonl
 
 // ── Seller: decide and answer ──────────────────────────────────────────────────────────
 
-/** The store's reviews, newest first, hidden ones included. `counts` stand on the tabs, so they follow the search and the stars; `average` and `found` cover every page of the list. */
-export async function listReviews(scope: SellerScope, { status, before, q, rating, limit = 20 }: { status?: ReviewStatus | undefined; before?: number | undefined; /** Words, product, shown name or order number. */ q?: string | undefined; rating?: number | undefined; limit?: number } = {}) {
+/** The store's reviews, newest first unless `oldest`, hidden ones included. `counts` stand on the tabs, so they follow the search and the stars; `average` and `found` cover every page of the list. */
+export async function listReviews(scope: SellerScope, { status, before, q, rating, oldest = false, limit = 20 }: { status?: ReviewStatus | undefined; /** The last review of the page before. */ before?: number | undefined; oldest?: boolean | undefined; /** Words, product, shown name or order number. */ q?: string | undefined; rating?: number | undefined; limit?: number } = {}) {
   requireCap(scope, "catalog.read");
   return inStore(scope, async ({ exec: tx }) => {
     const own = and(eq(productReview.storeId, scope.storeId), rating ? eq(productReview.rating, rating) : undefined, reviewMatching(q));
@@ -190,8 +190,8 @@ export async function listReviews(scope: SellerScope, { status, before, q, ratin
       })
       .from(productReview)
       .innerJoin(orderLine, line)
-      .where(and(own, status ? eq(productReview.status, status) : undefined, before ? lt(productReview.id, before) : undefined))
-      .orderBy(desc(productReview.id))
+      .where(and(own, status ? eq(productReview.status, status) : undefined, before ? (oldest ? gt : lt)(productReview.id, before) : undefined))
+      .orderBy((oldest ? asc : desc)(productReview.id))
       .limit(limit + 1);
     const totals = await tx.select({ status: productReview.status, n: sql<number>`count(*)`.mapWith(Number), stars: sql<number>`sum(${productReview.rating})`.mapWith(Number) }).from(productReview).innerJoin(orderLine, line).where(own).groupBy(productReview.status);
     const [s] = await tx.select({ autoShow: store.reviewsAutoShow }).from(store).where(eq(store.id, scope.storeId));

@@ -12,14 +12,14 @@ import { Thumb } from "@/components/thumb";
 import { ViewSwitch } from "@/components/view-switch";
 import { buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { angka, hariLabel, jam, rupiah, tanggal } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderStatusLabel, paymentShortLabel } from "@/lib/status";
-import { allowedActions, BATCH_MAX, buyerChats, can, coverImages, listOrders, ORDER_STATUSES, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, SHIPMENT_STATUS_LABEL, type BulkStep, type OrderFulfilment, type OrderStatus } from "@bukalaris/db";
-import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, TicketPercentIcon, TruckIcon } from "lucide-react";
+import { allowedActions, BATCH_MAX, buyerChats, can, codRisks, coverImages, listOrders, ORDER_STATUSES, ORDER_LIST_MAX, ORDER_SEARCH_MAX, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, orderTotals, pastedNumbers, SHIPMENT_STATUS_LABEL, type BulkStep, type OrderFulfilment, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, FileTextIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, ReceiptIcon, StickyNoteIcon, TicketPercentIcon, TruckIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { SOURCE_LABEL } from "../analytics/labels";
@@ -27,10 +27,12 @@ import { listOrderAction, type ListOrderAction } from "./actions";
 import { Age, ageOf } from "./age";
 import { BoardDrag } from "./board-drag";
 import { courierFilter, OwnDays, periodFilter } from "./filters";
+import { jobsOf, LABEL_SIZES } from "./jobs";
 import { OrderPicks } from "./order-picks";
 import { PickupChoice } from "./pickup-choice";
 import { cityOf, parseId, shipmentTone, shortArea } from "./status";
 import { LIST, narrowingOf, orderHref, queryOf, viewOf, type Narrowing } from "./narrowing";
+import { CANCEL_REASONS, REJECT_REASONS } from "./reasons";
 import { BOARD_ENDS, BOARD_WORK, ORDER_TABS } from "./tabs";
 
 export const metadata = { title: "Pesanan — Bukalaris" };
@@ -42,6 +44,13 @@ function paymentNote(method: keyof typeof paymentShortLabel, status: OrderStatus
     : status === "awaiting_payment" ? "belum dibayar" : status === "cancelled" ? "" : "sudah dibayar";
   return [paymentShortLabel[method], at].filter(Boolean).join(" · ");
 }
+/** The one thing to know before the next step: a COD risk in two words (all reasons stand on the order), or that a transfer can be checked now. */
+function Mark({ method, risks, proof }: { method: keyof typeof paymentShortLabel; risks: readonly RiskReason[] | undefined; proof: boolean }) {
+  if (risks?.length) return <span className="font-medium text-warning" title={risks.map((r) => r.message).join(" ")} data-testid="order-risk">{paymentShortLabel[method]} · <span className="sr-only">risiko: </span>{risks[0]!.short}{risks.length > 1 && ` +${risks.length - 1}`}</span>;
+  return proof ? <span className="font-medium text-success" data-testid="order-proof">Bukti masuk</span> : null;
+}
+/** The orders of a page that can have a risk mark. */
+const waitingCod = (orders: readonly { id: number; status: OrderStatus; paymentMethod: string }[]) => orders.filter((o) => o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold")).map((o) => o.id);
 /** The result of a step taken in this list. */
 const SAVED: Record<ListOrderAction, string> = { confirm: "dikonfirmasi", process: "mulai diproses", hold: "ditahan", reject: "ditolak", cancel: "dibatalkan" };
 function savedText(saved: unknown): string | undefined {
@@ -60,14 +69,21 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
   const paged = Number.isSafeInteger(cursor);
   const scope = await sellerScope();
   if (sp.view === "board") return <OrderBoard scope={scope} asked={asked} error={sp.error} saved={sp.saved} />;
-  const [{ orders, nextCursor }, counts, couriers, methods] = await Promise.all([listOrders(scope, { status: status ?? tab.statuses, ...narrowing, sort, cursor: paged ? cursor : undefined }), orderStatusCounts(scope, narrowing), orderCouriers(scope), orderPaymentMethods(scope)]);
-  const [fulfilment, chats, covers] = await Promise.all([orderFulfilment(scope, orders.map((o) => o.id)), buyerChats(scope, orders.map((o) => o.id)), coverImages(scope, orders.flatMap((o) => o.firstItem?.productId ?? []))]);
+  const [{ orders, nextCursor }, counts, couriers, methods, sum] = await Promise.all([
+    listOrders(scope, { status: status ?? tab.statuses, ...narrowing, sort, cursor: paged ? cursor : undefined }),
+    orderStatusCounts(scope, narrowing),
+    orderCouriers(scope),
+    orderPaymentMethods(scope),
+    narrowing.period ? orderTotals(scope, { ...narrowing, status: status ?? tab.statuses, period: narrowing.period }) : null,
+  ]);
+  const [risks, fulfilment, chats, covers] = await Promise.all([codRisks(scope, waitingCod(orders)), orderFulfilment(scope, orders.map((o) => o.id)), buyerChats(scope, orders.map((o) => o.id)), coverImages(scope, orders.flatMap((o) => o.firstItem?.productId ?? []))]);
   const fulfil = can(scope, "orders.fulfill");
-  const canExport = can(scope, "privacy.manage");
+  const pay = can(scope, "finance.confirm_payment");
   /** A row is ticked for a parcel (booking, slip) or for a step several orders can take at once. */
   const parcel = (id: number) => fulfil && !!fulfilment.get(id)?.selectable;
   const stepOf = (o: (typeof orders)[number]) => (fulfil ? quickStep(o.status, allowedActions(o.status, o.hasPhysical)) : undefined);
-  const picks = orders.some((o) => parcel(o.id) || stepOf(o));
+  const jobs = (o: (typeof orders)[number]) => (fulfil ? jobsOf(o.status, fulfilment.get(o.id), stepOf(o)) : []);
+  const picks = orders.some((o) => jobs(o).length > 0);
   const handOver = [...new Set(orders.flatMap((o) => (parcel(o.id) && fulfilment.get(o.id)!.handOverCourier) || []))];
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const lead = leading(orders);
@@ -83,8 +99,10 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
   const listed = (status ? [status] : tab.statuses.length ? tab.statuses : ORDER_STATUSES).reduce((n, s) => n + counts[s], 0);
   const slips = orders.filter((o) => parcel(o.id)).map((o) => o.id);
   const days: { label: string; orders: typeof orders }[] = [];
+  // Transfers that can be checked come first in the unpaid tab, whatever their day.
+  const proofsApart = tab.value === "belum-bayar" && !narrowing.bukti;
   for (const o of orders) {
-    const label = hariLabel(o.createdAt);
+    const label = proofsApart && o.proofWaiting ? "Bukti masuk" : hariLabel(o.createdAt);
     if (days.at(-1)?.label === label) days.at(-1)!.orders.push(o);
     else days.push({ label, orders: [o] });
   }
@@ -95,8 +113,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
         title="Pesanan"
         action={fulfil && <ChatOrderLink />}
         more={[
-          canExport && listed > 0 && { label: "Unduh CSV", icon: <DownloadIcon />, href: `${LIST}/export?${queryOf(view)}`, external: true, note: listed > ORDERS_CSV_MAX_ROWS && `Hanya ${angka(ORDERS_CSV_MAX_ROWS)} pesanan terbaru` },
-          slips.length > 0 && slips.length <= BATCH_MAX && { label: `Cetak ${slips.length} slip`, icon: <PrinterIcon />, href: `${LIST}/print?ids=${slips.join(",")}`, note: "Paket di halaman ini" },
+          csvItem(scope, listed, queryOf(view)),
+          slipsItem(slips),
         ]}
       />
       <Notice error={sp.error} saved={savedText(sp.saved) && "1"} savedText={savedText(sp.saved)} />
@@ -112,25 +130,26 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
             found={{ count: listed, noun: "pesanan" }}
             filters={[
               ...(tab.statuses.length > 1 ? [{ name: "status", label: "Tahap", icon: <ListChecksIcon />, value: status ?? "", options: tab.statuses.map((s) => ({ value: s, label: orderStatusLabel[s], count: counts[s] })) }] : []),
-              ...filtersOf(narrowing, pickDays, couriers, methods),
+              ...filtersOf(narrowing, pickDays, couriers, methods, tab.value === "belum-bayar"),
             ]}
           >
             <OwnDays action={LIST} period={narrowing.period} pickDays={pickDays} bad={asked.badDays} keep={{ ...view, period: undefined }} />
             <SortMenu value={sort ?? ""} options={[{ value: "", label: "Terbaru dulu", href: href({ sort: undefined }) }, { value: "oldest", label: "Terlama dulu", href: href({ sort: "oldest" }) }]} />
             <Views current="list" narrowing={narrowing} />
           </ListToolbar>
+          <TooMany q={q} />
         </div>
       )}
       {orders.length === 0 ? (
         narrowed ? (
-          <EmptyState filtered title={q ? `Tidak ada pesanan yang cocok dengan “${q}”` : filtered ? "Tidak ada pesanan dengan filter ini" : `Tidak ada pesanan berstatus “${status ? orderStatusLabel[status] : tab.label}”`} action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua pesanan</Link>}>
-            {q ? "Coba nomor pesanan, nama, nomor HP, resi, atau nama produk." : undefined}
+          <EmptyState filtered title={q ? `Tidak ada pesanan yang cocok dengan “${q.length > 60 ? `${q.slice(0, 60)}…` : q}”` : filtered ? "Tidak ada pesanan dengan filter ini" : `Tidak ada pesanan berstatus “${status ? orderStatusLabel[status] : tab.label}”`} action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua pesanan</Link>}>
+            {q ? "Coba nomor pesanan, nama, nomor HP, resi, SKU, atau nama produk." : undefined}
           </EmptyState>
         ) : (
           <EmptyState pose="packing" title="Belum ada pesanan">Bagikan link tokomu, pesanan pertama langsung muncul di sini.</EmptyState>
         )
       ) : (
-        <OrderPicks key={here} max={BATCH_MAX} handOver={handOver.length > 0 && <PickupChoice couriers={handOver} />}>
+        <OrderPicks key={here} max={BATCH_MAX} labelFormats={LABEL_SIZES} handOver={handOver.length > 0 && <PickupChoice couriers={handOver} />}>
           <Table cards stickyHeader className="sm:max-2xl:[&_:is(td,th):not(:first-child,:last-child)]:px-2">
             <caption className="sr-only">Daftar pesanan</caption>
             <TableHeader>
@@ -138,7 +157,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                 {picks && <TableHead className="w-8 pr-0"><Checkbox data-row-pick="all" aria-label="Pilih semua pesanan di halaman ini" className="align-middle" /></TableHead>}
                 <TableHead className="w-full min-w-40">Pesanan</TableHead>
                 <TableHead className="max-xl:hidden">Pembeli</TableHead>
-                <TableHead className="max-xl:hidden">Kurir</TableHead>
+                <TableHead className="max-[90rem]:hidden">Kurir</TableHead>
                 <TableHead numeric>Tagihan</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead><span className="sr-only">Langkah berikutnya</span></TableHead>
@@ -161,11 +180,13 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                       const item = o.firstItem;
                       const actions = allowedActions(o.status, o.hasPhysical);
                       const resi = f?.trackingNumber ?? o.trackingNumber;
+                      const own = jobs(o);
+                      const next = fulfil && nextStep({ id: o.id, status: o.status, actions, back: here, lead, transfer: pay && o.paymentMethod === "bank_transfer" });
                       return (
                         <TableRow key={o.id} href={orderHref(o.id, here)} data-testid="order-row">
                           {picks && (
                             <TableCell place="tick" className="pr-0">
-                              {(parcel(o.id) || stepOf(o)) && <label className="-m-2 inline-flex p-2 align-middle"><Checkbox data-row-pick="" data-step={stepOf(o)} data-no-parcel={parcel(o.id) ? undefined : ""} value={o.id} aria-label={`Pilih pesanan #${o.id}`} /></label>}
+                              {own.length > 0 && <label className="-m-2 inline-flex p-2 align-middle"><Checkbox data-row-pick="" data-step={own.join(" ")} value={o.id} aria-label={`Pilih pesanan #${o.id}`} /></label>}
                             </TableCell>
                           )}
                           <TableCell place="name">
@@ -174,10 +195,16 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                               <div className="grid min-w-0 gap-0.5">
                                 <Link href={orderHref(o.id, here)} title={item?.title} className="truncate font-medium underline-offset-4 hover:underline"><span className="font-normal text-muted-foreground tabular-nums">#{o.id}</span> {item?.title}</Link>
                                 <span className="truncate text-xs text-muted-foreground">
-                                  <span className="xl:hidden">{o.buyerName}{o.destination && ` · ${cityOf(o.destination)}`}</span>
+                                  {o.hasNote && <span title="Ada catatan toko" data-testid="order-has-note"><StickyNoteIcon aria-hidden className="mr-1 inline size-3.5 align-text-bottom" /><span className="sr-only">Ada catatan toko · </span></span>}
+                                  <span className="xl:hidden">
+                                    {o.buyerName}
+                                    {o.destination && <span className={resi ? "sm:hidden" : undefined}> · {cityOf(o.destination)}</span>}
+                                    {/* On a phone the courier has a line of its own where no step stands. */}
+                                    {o.courier && <span className={next ? undefined : "max-sm:hidden"}> · {o.courier}{resi && ` ${resi}`}</span>}
+                                  </span>
                                   <span className="max-xl:hidden">
                                     {item && <>{item.variant} × {item.quantity}{o.lineCount > 1 && ` +${o.lineCount - 1} lagi`} · </>}
-                                    <time dateTime={o.createdAt.toISOString()} title={tanggal(o.createdAt)}>{jam(o.createdAt)}</time>
+                                    <time dateTime={o.createdAt.toISOString()} title={tanggal(o.createdAt)}>{proofsApart && o.proofWaiting ? tanggal(o.createdAt) : jam(o.createdAt)}</time>
                                   </span>
                                   {o.testOrder && " · Pesanan uji"}
                                 </span>
@@ -188,13 +215,13 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                             <span className="block max-w-36 truncate 2xl:max-w-44" title={o.buyerName}>{o.buyerName}</span>
                             {o.destination && <span className="block max-w-36 truncate text-xs text-muted-foreground 2xl:max-w-44" title={o.destination}>{shortArea(o.destination)}</span>}
                           </TableCell>
-                          <TableCell className="max-xl:hidden">
-                            <span className="block max-w-36 truncate">{o.courier}</span>
-                            {resi && <span className="block max-w-36 truncate font-mono text-xs text-muted-foreground" title={resi} data-testid="booking-waybill">{resi}</span>}
+                          <TableCell place={next || !(o.courier || resi) ? undefined : "fact"} className="max-sm:text-xs max-sm:text-muted-foreground sm:max-[90rem]:hidden">
+                            {o.courier && <span className="max-w-36 truncate sm:block">{o.courier}</span>}{" "}
+                            {resi && <span className="max-w-36 truncate font-mono text-xs text-muted-foreground sm:block" title={resi} data-testid="booking-waybill">{resi}</span>}
                           </TableCell>
                           <TableCell numeric place="amount">
                             <span className="block font-medium">{rupiah(o.billIdr)}</span>
-                            <span className="block text-xs text-muted-foreground">{paymentNote(o.paymentMethod, o.status)}</span>
+                            <span className="block text-xs text-muted-foreground max-sm:whitespace-normal">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting }) ?? paymentNote(o.paymentMethod, o.status)}</span>
                           </TableCell>
                           <TableCell place="state">
                             <span className="grid justify-items-start gap-0.5">
@@ -203,12 +230,13 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                             </span>
                           </TableCell>
                           <TableCell place="step" className="text-right">
-                            {fulfil && nextStep({ id: o.id, status: o.status, actions, back: here, lead })}
+                            {next}
                           </TableCell>
                           <TableCell place="menu" className="pl-0 text-right">
                             <RowMenu
                               label={`Aksi lain untuk pesanan #${o.id}`}
                               items={[
+                                own.includes("labels") && { label: "Label kurir", icon: <FileTextIcon />, href: orderHref(o.id, here, "label") },
                                 f?.selectable && { label: "Cetak slip", icon: <PrinterIcon />, href: `${LIST}/print?ids=${o.id}` },
                                 chats.has(o.id) && { label: "WhatsApp", icon: <MessageCircleIcon />, href: chats.get(o.id)!, external: true },
                                 ...(fulfil ? refusals(o.id, o.status, here, o.hasPhysical) : []),
@@ -222,6 +250,18 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                 );
               })}
             </TableBody>
+            {sum && (
+              <TableFooter className="bg-transparent max-sm:block" data-testid="orders-sum">
+                <TableRow className="hover:bg-transparent max-sm:flex max-sm:items-baseline max-sm:justify-between">
+                  {picks && <TableCell className="max-sm:hidden" />}
+                  <TableCell className="whitespace-normal">Total filter ini <span className="font-normal text-muted-foreground">· {angka(sum.orders)} pesanan</span></TableCell>
+                  <TableCell className="max-xl:hidden" />
+                  <TableCell className="max-[90rem]:hidden" />
+                  <TableCell numeric className="font-semibold">{rupiah(sum.billIdr)}</TableCell>
+                  <TableCell colSpan={3} className="max-sm:hidden" />
+                </TableRow>
+              </TableFooter>
+            )}
           </Table>
         </OrderPicks>
       )}
@@ -236,8 +276,14 @@ const leading = (orders: readonly { status: OrderStatus }[]) => (["awaiting_conf
 /** The step an order takes without anything to fill in, as a button in its row and for several ticked rows at once. A held order is looked at first. */
 const quickStep = (status: OrderStatus, actions: readonly string[]): BulkStep | undefined => (status === "awaiting_confirmation" ? "confirm" : actions.includes("process") ? "process" : undefined);
 
+/** Export and slips stand in "Lainnya" of the list and of the board. */
+const csvItem = (scope: Awaited<ReturnType<typeof sellerScope>>, rows: number, query: URLSearchParams) =>
+  can(scope, "privacy.manage") && rows > 0 && { label: "Unduh CSV", icon: <DownloadIcon />, href: `${LIST}/export?${query}`, external: true, note: rows > ORDERS_CSV_MAX_ROWS && `Hanya ${angka(ORDERS_CSV_MAX_ROWS)} pesanan terbaru` };
+const slipsItem = (ids: readonly number[]) =>
+  ids.length > 0 && ids.length <= BATCH_MAX && { label: `Cetak ${ids.length} slip`, icon: <PrinterIcon />, href: `${LIST}/print?ids=${ids.join(",")}`, note: "Paket di halaman ini" };
+
 /** The one most likely step. Confirming and starting to process need nothing else, so they happen here; the rest opens the order at its actions. */
-function nextStep({ id, status, actions, back, lead }: { id: number; status: OrderStatus; actions: readonly string[]; back: string; lead: OrderStatus | undefined }) {
+function nextStep({ id, status, actions, back, lead, transfer = false }: { id: number; status: OrderStatus; actions: readonly string[]; back: string; lead: OrderStatus | undefined; /** A bank transfer that this member may confirm. */ transfer?: boolean }) {
   const variant = status === lead ? "default" : "outline";
   const sr = <span className="sr-only"> pesanan #{id}</span>;
   const step = quickStep(status, actions);
@@ -250,10 +296,11 @@ function nextStep({ id, status, actions, back, lead }: { id: number; status: Ord
         </SubmitButton>
       </form>
     );
-  if (status !== "processing" && status !== "on_hold") return null;
+  const label = status === "processing" ? "Kirim" : status === "on_hold" ? "Tinjau" : status === "awaiting_payment" && transfer ? "Cek transfer" : null;
+  if (!label) return null;
   return (
     <Link href={orderHref(id, back, "actions")} className={buttonVariants({ variant, size: "sm", className: "max-sm:h-11 xl:min-w-24" })}>
-      {status === "processing" ? "Kirim" : "Tinjau"}{sr}
+      {label}{sr}
     </Link>
   );
 }
@@ -261,12 +308,12 @@ function nextStep({ id, status, actions, back, lead }: { id: number; status: Ord
 /** Stopping an order asks why, in the same place; the reason is kept in the order's history. */
 function refusals(id: number, status: OrderStatus, back: string, hasPhysical: boolean) {
   const closed = hasPhysical ? "Stok kembali, pesanan ditutup" : "Pesanan ditutup";
-  const step = (action: ListOrderAction, label: string, icon: React.ReactNode, note: string, title: string, message: string, ask: string, placeholder: string) =>
-    ({ label, icon, note, action: listOrderAction.bind(null, id, action, back), danger: action !== "hold", separated: action !== "reject", confirm: { title, message, label, ask: { name: "reason", label: ask, placeholder } } });
+  const step = (action: ListOrderAction, label: string, icon: React.ReactNode, note: string, title: string, message: string, ask: string, placeholder: string, choices?: readonly string[]) =>
+    ({ label, icon, note, action: listOrderAction.bind(null, id, action, back), danger: action !== "hold", separated: action !== "reject", confirm: { title, message, label, ask: { name: "reason", label: ask, placeholder, choices } } });
   return allowedActions(status).flatMap((a) =>
     a === "hold" ? [step(a, "Tahan pesanan", <PauseIcon key="i" />, "Belum dikirim, stok tetap disimpan", `Tahan pesanan #${id}?`, "Pesanan tidak dikirim dulu. Bisa dikonfirmasi atau ditolak nanti.", "Alasan penahanan", "mis. Nomor HP belum bisa dihubungi")]
-    : a === "reject" ? [step(a, "Tolak pesanan", <BanIcon key="i" />, closed, `Tolak pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan penolakan", "Tercatat di riwayat pesanan")]
-    : a === "cancel" ? [step(a, "Batalkan pesanan", <BanIcon key="i" />, closed, `Batalkan pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan pembatalan", "Tercatat di riwayat pesanan")]
+    : a === "reject" ? [step(a, "Tolak pesanan", <BanIcon key="i" />, closed, `Tolak pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan penolakan", "Tercatat di riwayat pesanan", REJECT_REASONS)]
+    : a === "cancel" ? [step(a, "Batalkan pesanan", <BanIcon key="i" />, closed, `Batalkan pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan pembatalan", "Tercatat di riwayat pesanan", CANCEL_REASONS)]
     : []);
 }
 
@@ -282,12 +329,15 @@ function Standing({ id, status, since, f, back }: { id: number; status: OrderSta
   );
 }
 
-const SEARCH = { label: "Cari pesanan", placeholder: "Cari nomor, nama, HP, resi, atau produk" };
-const filtersOf = (n: Narrowing, pickDays: boolean, couriers: readonly { code: string; label: string }[], methods: readonly string[]) => [
+const SEARCH = { label: "Cari pesanan", placeholder: "Cari nomor, nama, HP, resi, SKU, atau produk", maxLength: ORDER_SEARCH_MAX };
+const TooMany = ({ q }: { q: string }) => (pastedNumbers(q)?.total ?? 0) > ORDER_LIST_MAX && <p role="status" className="text-sm text-warning">Hanya {ORDER_LIST_MAX} nomor pertama yang dicari.</p>;
+const filtersOf = (n: Narrowing, pickDays: boolean, couriers: readonly { code: string; label: string }[], methods: readonly string[], unpaid = false) => [
   ...(methods.length > 1 || n.payment ? [{ name: "payment", label: "Pembayaran", icon: <CreditCardIcon />, value: n.payment, options: Object.entries(paymentShortLabel).filter(([m]) => methods.includes(m) || m === n.payment).map(([value, label]) => ({ value, label })) }] : []),
   ...courierFilter(n.courier, couriers),
   periodFilter(n.period, pickDays),
   ...(n.voucher ? [{ name: "voucher", label: "Voucher", icon: <TicketPercentIcon />, value: String(n.voucher), options: [{ value: String(n.voucher), label: "Voucher ini" }] }] : []),
+  ...(unpaid || n.bukti ? [{ name: "bukti", label: "Bukti", icon: <ReceiptIcon />, value: n.bukti ? "1" : "", options: [{ value: "1", label: "Masuk" }] }] : []),
+  ...(n.sameBuyer ? [{ name: "sameBuyer", label: "Nomor HP", icon: <UserIcon />, value: String(n.sameBuyer), options: [{ value: String(n.sameBuyer), label: `Sama dengan #${n.sameBuyer}` }] }] : []),
   // Set by a link of a report; here they can only be taken off again.
   ...(n.source ? [{ name: "source", label: "Asal", icon: <ListFilterIcon />, value: n.source, options: Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label })) }] : []),
   ...(n.counted ? [{ name: "counted", label: "Isi", icon: <ListFilterIcon />, value: "1", options: [{ value: "1", label: "Tanpa batal & uji" }] }] : []),
@@ -323,9 +373,11 @@ const BOARD_MAX = 10;
 async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<ReturnType<typeof sellerScope>>; asked: ReturnType<typeof narrowingOf>; error: unknown; saved: unknown }) {
   const { narrowing, pickDays } = asked;
   const [counts, couriers, methods, ...lists] = await Promise.all([orderStatusCounts(scope, narrowing), orderCouriers(scope), orderPaymentMethods(scope), ...BOARD_WORK.map((c) => listOrders(scope, { status: c.statuses, ...narrowing, sort: "oldest", limit: BOARD_MAX }))]);
-  const covers = await coverImages(scope, lists.flatMap((l) => l.orders.flatMap((o) => o.firstItem?.productId ?? [])));
+  const cards = lists.flatMap((l) => l.orders);
+  const [risks, chats, covers] = await Promise.all([codRisks(scope, waitingCod(cards)), buyerChats(scope, cards.map((o) => o.id)), coverImages(scope, cards.flatMap((o) => o.firstItem?.productId ?? []))]);
   const fulfil = can(scope, "orders.fulfill");
-  const lead = leading(lists.flatMap((l) => l.orders));
+  const lead = leading(cards);
+  const total = ORDER_STATUSES.reduce((n, s) => n + counts[s], 0);
   const here = `${LIST}?${queryOf({ view: "board", ...narrowing })}`;
   const count = (c: { statuses: readonly OrderStatus[] }) => c.statuses.reduce((n, s) => n + counts[s], 0);
   const listOf = (list: { tab?: string; status?: OrderStatus }, sort?: "oldest") => `${LIST}?${queryOf({ ...list, ...narrowing, sort })}`;
@@ -333,12 +385,17 @@ async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<Retur
   const number = (n: number) => <span className="font-normal tabular-nums">{angka(n)}</span>;
   return (
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
-      <PageHeader title="Pesanan" action={fulfil && <ChatOrderLink />} />
+      <PageHeader
+        title="Pesanan"
+        action={fulfil && <ChatOrderLink />}
+        more={[csvItem(scope, total, queryOf(narrowing)), slipsItem(fulfil ? cards.filter((o) => o.hasPhysical && (o.status === "placed" || o.status === "processing")).map((o) => o.id) : [])]}
+      />
       <Notice error={error as string | undefined} saved={savedText(saved) && "1"} savedText={savedText(saved)} />
-      <ListToolbar action={LIST} keep={{ view: "board" }} search={{ value: narrowing.q, ...SEARCH }} found={{ count: ORDER_STATUSES.reduce((n, s) => n + counts[s], 0), noun: "pesanan" }} filters={filtersOf(narrowing, pickDays, couriers, methods)}>
+      <ListToolbar action={LIST} keep={{ view: "board" }} search={{ value: narrowing.q, ...SEARCH }} found={{ count: total, noun: "pesanan" }} filters={filtersOf(narrowing, pickDays, couriers, methods)}>
         <OwnDays action={LIST} period={narrowing.period} pickDays={pickDays} bad={asked.badDays} keep={{ view: "board", ...narrowing, period: undefined }} />
         <Views current="board" narrowing={narrowing} />
       </ListToolbar>
+      <TooMany q={narrowing.q} />
       <nav aria-label="Kolom papan" className="flex flex-wrap items-center gap-x-5 text-sm">
         {BOARD_WORK.map((c) => count(c) > 0 && <a key={c.id} href={`#kolom-${c.id}`} className={`${jump} lg:hidden`}>{c.label} {number(count(c))}</a>)}
         {BOARD_ENDS.map((c) => <Link key={c.id} href={listOf(c.list)} data-hue={c.hue} className={`${jump} lg:last:ml-auto`}><span aria-hidden data-dot className="size-2 rounded-full" />{c.label} {number(count(c))}<ChevronRightIcon aria-hidden className="size-4" /></Link>)}
@@ -362,11 +419,12 @@ async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<Retur
                         <Link href={orderHref(o.id, `${here}&kolom=${c.id}`)} draggable={false} className="truncate font-medium after:absolute after:inset-0 after:rounded-lg">{o.buyerName}</Link>
                         <span className="truncate text-xs text-muted-foreground">#{o.id} {o.firstItem?.title}{o.lineCount > 1 && ` +${o.lineCount - 1} lagi`}</span>
                       </div>
+                      {chats.has(o.id) && <a href={chats.get(o.id)} target="_blank" rel="noopener noreferrer" draggable={false} aria-label={`WhatsApp pembeli pesanan #${o.id}`} className={buttonVariants({ variant: "ghost", size: "icon-sm", className: "relative z-10 -mt-1 -mr-1 text-muted-foreground max-sm:-mt-2 max-sm:-mr-2 max-sm:size-11" })}><MessageCircleIcon aria-hidden /></a>}
                     </div>
                     <div className="flex items-end justify-between gap-2">
                       <span className="grid min-w-0">
                         <span className="font-semibold tabular-nums">{rupiah(o.billIdr)}</span>
-                        <span className="truncate text-xs text-muted-foreground">{paymentShortLabel[o.paymentMethod]}{ageOf(o.status, o.statusSince) && " · "}<Age status={o.status} since={o.statusSince} /></span>
+                        <span className="truncate text-xs text-muted-foreground">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: false }) ?? paymentShortLabel[o.paymentMethod]}{ageOf(o.status, o.statusSince) && " · "}<Age status={o.status} since={o.statusSince} /></span>
                       </span>
                       {fulfil && <span data-next-step className="relative z-10 shrink-0">{nextStep({ id: o.id, status: o.status, actions: allowedActions(o.status, o.hasPhysical), back: here, lead })}</span>}
                     </div>

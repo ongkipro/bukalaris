@@ -32,11 +32,12 @@ import { CUSTOM_RANGE_MAX_DAYS, periodRange, type FunnelStep, type Period } from
 //                   the product (`groupIds`, falling back to `contentIds` via variant), or `null` when signal tracking
 //                   is not enabled and no product signal events exist in the range.
 //   couriers      = real physical orders created in `range` that were shipped (`status in ('shipped','completed','returned')`),
-//                   grouped by `courier_code`: `shipped = delivered + returned + inTransit`; the highest return rate first, an unknown one last.
-//                   `returnRate` = `returned / (delivered + returned)` (`bps` is null when denominator is 0).
+//                   grouped by `courier_code`: `shipped = delivered + returned + inTransit`; the most returned parcels first, then the most sent.
+//                   `returnRate` = `returned / (delivered + returned)`; `bps` is null below `RETURN_RATE_MIN_PARCELS` finished parcels.
 //   areas         = top 15 by `(city, province)` extracted from `destination_area_label` (same comma-segment convention
 //                   as `provinceOfLabel`, postal code stripped) across non-cancelled real physical orders in `range`,
-//                   ordered by `valueIdr DESC, orders DESC, province ASC, city ASC`.
+//                   ordered by `returned DESC, valueIdr DESC, orders DESC, province ASC, city ASC`, so a small city with many returns is in it.
+//                   `returnRate` as for couriers.
 //   cod           = real COD orders created in `range`:
 //                     - awaiting:         `status in ('awaiting_confirmation', 'on_hold')`
 //                     - confirmed:        `confirmed_at is not null` (matches dashboard)
@@ -49,13 +50,15 @@ import { CUSTOM_RANGE_MAX_DAYS, periodRange, type FunnelStep, type Period } from
 
 export const ANALYTICS_TOP_PRODUCTS = 20;
 export const ANALYTICS_TOP_AREAS = 15;
+/** Finished parcels (delivered plus returned) from which a courier or a city has a return rate; below it one parcel moves the rate too much. */
+export const RETURN_RATE_MIN_PARCELS = 10;
 
 export type AnalyticsRange = Period | { from: Date; to: Date };
 
 export type AnalyticsRate = {
   numerator: number;
   denominator: number;
-  /** Basis points (10000 = 100.00%), or `null` when `denominator === 0`. */
+  /** Basis points (10000 = 100.00%), or `null` when `denominator` is 0 or too small for a rate. */
   bps: number | null;
 };
 
@@ -107,7 +110,7 @@ export type AnalyticsCourier = {
   delivered: number;
   returned: number;
   inTransit: number;
-  /** `returned / (delivered + returned)`; `bps` is `null` when no parcel has a final outcome yet. */
+  /** `returned / (delivered + returned)`; `bps` is `null` below `RETURN_RATE_MIN_PARCELS`. */
   returnRate: AnalyticsRate;
 };
 
@@ -116,7 +119,10 @@ export type AnalyticsArea = {
   province: string;
   orders: number;
   valueIdr: number;
+  delivered: number;
   returned: number;
+  /** As for a courier. */
+  returnRate: AnalyticsRate;
 };
 
 export type AnalyticsCod = {
@@ -150,10 +156,10 @@ export type SellerAnalytics = {
 
 const n = (expr: ReturnType<typeof sql>) => sql<number>`coalesce(${expr}, 0)`.mapWith(Number);
 
-const makeRate = (numerator: number, denominator: number): AnalyticsRate => ({
+const makeRate = (numerator: number, denominator: number, min = 1): AnalyticsRate => ({
   numerator,
   denominator,
-  bps: denominator === 0 ? null : Math.round((numerator * 10_000) / denominator),
+  bps: denominator < min ? null : Math.round((numerator * 10_000) / denominator),
 });
 
 /** Shared with insights.ts (T-180). */
@@ -391,16 +397,18 @@ export async function sellerAnalytics(
           province,
           count(*)::int as orders,
           coalesce(sum(bill_idr), 0)::bigint as value_idr,
+          count(*) filter (where status = 'completed')::int as delivered,
           count(*) filter (where status = 'returned')::int as returned
         from normalized
         group by city, province
-        order by sum(bill_idr) desc, count(*) desc, province asc, city asc
+        order by count(*) filter (where status = 'returned') desc, sum(bill_idr) desc, count(*) desc, province asc, city asc
         limit ${ANALYTICS_TOP_AREAS}
       `) as unknown as Promise<{
         city: string;
         province: string;
         orders: number;
         value_idr: string | number;
+        delivered: number;
         returned: number;
       }[]>,
     ]);
@@ -529,15 +537,17 @@ export async function sellerAnalytics(
           delivered,
           returned,
           inTransit: Number(c.in_transit),
-          returnRate: makeRate(returned, delivered + returned),
+          returnRate: makeRate(returned, delivered + returned, RETURN_RATE_MIN_PARCELS),
         };
-      }).sort((a, b) => (b.returnRate.bps ?? -1) - (a.returnRate.bps ?? -1)), // equal rates keep the most parcels first
+      }).sort((a, b) => b.returned - a.returned), // equal counts keep the most parcels first
       areas: areaRows.map((a) => ({
         city: a.city,
         province: a.province,
         orders: Number(a.orders),
         valueIdr: Number(a.value_idr),
+        delivered: Number(a.delivered),
         returned: Number(a.returned),
+        returnRate: makeRate(Number(a.returned), Number(a.delivered) + Number(a.returned), RETURN_RATE_MIN_PARCELS),
       })),
       cod: {
         total: codTotal,

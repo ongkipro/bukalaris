@@ -129,7 +129,7 @@ test("navigation without JavaScript: the sidebar, or the drawer opened by the br
 test("capability filtering: staff never see the owner-only items; a seller gets no Owner console navigation", async ({ page }) => {
   await login(page, "staff-a@bukalaris.local");
   await page.goto("/seller/shipping");
-  await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Analitik", "Tema", "Halaman", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
+  await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Analitik", "Tema", "Halaman", "Gambar", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
   await page.goto("/seller/settings");
   await inMenu(page, () => expect(nav(page, "Seller").getByRole("list", { name: "Menu Pengaturan" }).getByRole("link")).toHaveText(["Pengiriman", "Anggota", "Langganan", "Data pembeli"]));
   await page.goto("/admin");
@@ -141,7 +141,7 @@ test("capability filtering: staff never see the owner-only items; a seller gets 
 test("capability filtering: the store owner sees the owner-only items in the same menu", async ({ page }) => {
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/shipping");
-  await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Keuangan", "Analitik", "Pemasaran", "Tema", "Halaman", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
+  await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Keuangan", "Analitik", "Pemasaran", "Tema", "Halaman", "Gambar", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
   await page.goto("/seller/settings");
   await inMenu(page, () => expect(nav(page, "Seller").getByRole("list", { name: "Menu Pengaturan" }).getByRole("link")).toHaveText(["Pengiriman", "Akun & rekening", "Anggota", "Langganan", "Data pembeli"]));
   // Seller Admin look (compare the Owner console test): blue top bar, blue location marker (D-92).

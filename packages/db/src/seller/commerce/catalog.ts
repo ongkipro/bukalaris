@@ -8,6 +8,7 @@ import { catalogAudit, media, orderLine, product, PRODUCT_KINDS, productSlugAlia
 import { pgCode } from "../../ops/capabilities.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { pageAt } from "../../platform/page.ts";
+import { saveVariantCosts } from "./cost.ts";
 import { coverSql, soldOutSql, soldSql } from "./low-stock.ts";
 import { productMatching } from "./search.ts";
 import { inStore } from "../../platform/tenant.ts";
@@ -178,13 +179,21 @@ export type ProductTab = (typeof PRODUCT_TABS)[number];
 export const CATALOG_PAGE_SIZE = 25;
 export const CATALOG_SORTS = ["newest", "name", "price", "stock", "sold", "cover"] as const;
 export type CatalogSort = (typeof CATALOG_SORTS)[number];
+/** What an active physical product still lacks for the catalog feeds: `foto` = no photo (left out of them), `perlu` = no photo or no category. */
+export const PRODUCT_GAPS = ["perlu", "foto"] as const;
+export type ProductGap = (typeof PRODUCT_GAPS)[number];
+/** The one rule for the list and for the counts on Pemasaran (`feedSettings`). */
+export const productGapSql = (gap: ProductGap): SQL => {
+  const noPhoto = sql`not exists (select 1 from ${media} where ${media.storeId} = ${product.storeId} and ${media.productId} = ${product.id})`;
+  return sql`(${product.status} = 'active' and ${product.kind} = 'physical' and (${gap === "foto" ? noPhoto : sql`${noPhoto} or ${product.googleCategoryId} is null`}))`;
+};
 
 /**
  * One page of the catalogue for SC-02, newest first unless sorted (name A to Z, lowest price, least stock, most sold, shortest cover; `dir` turns it round, a
  * product without the figure stays last), with the count of every tab under the same search (D-91). The tabs count products; `habis` is the rule of
  * low-stock.ts over all variants of a product. `sold30` / `coverDays` as in `inventoryPage`. A page past the end shows the last one.
  */
-export async function productPage(scope: SellerScope, { tab, q = "", kind, sort = "newest", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { tab?: ProductTab | undefined; q?: string; kind?: ProductKind | undefined; sort?: CatalogSort; dir?: "asc" | "desc" | undefined; page?: number } = {}, now: Date = new Date()) {
+export async function productPage(scope: SellerScope, { tab, q = "", kind, gap, sort = "newest", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { tab?: ProductTab | undefined; q?: string; kind?: ProductKind | undefined; gap?: ProductGap | undefined; sort?: CatalogSort; dir?: "asc" | "desc" | undefined; page?: number } = {}, now: Date = new Date()) {
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
     const list = scope.exec
@@ -207,7 +216,7 @@ export async function productPage(scope: SellerScope, { tab, q = "", kind, sort 
       .from(product)
       .leftJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
       .leftJoin(sql`${soldSql(scope.storeId, now)} sold`, sql`sold.variant_id = ${variant.id}`)
-      .where(and(eq(product.storeId, scope.storeId), kind && eq(product.kind, kind), productMatching(q)))
+      .where(and(eq(product.storeId, scope.storeId), kind && eq(product.kind, kind), gap && productGapSql(gap), productMatching(q)))
       .groupBy(product.id)
       .as("list");
     const shelf = { tracked: sql`not ${list.hasUnlimitedStock}`, stock: list.stock, status: list.status };
@@ -514,7 +523,8 @@ export async function duplicateProduct(scope: SellerScope, productId: number, co
   });
 }
 
-export async function addVariant(scope: SellerScope, productId: number, raw: unknown): Promise<number> {
+/** `cost`: as typed, only from the owner; it is saved with the variant or neither is. */
+export async function addVariant(scope: SellerScope, productId: number, raw: unknown, cost?: string): Promise<number> {
   requireCap(scope, "catalog.write");
   const input = variantInput.parse(raw);
   return inStore(scope, async ({ exec: tx }) => {
@@ -529,6 +539,7 @@ export async function addVariant(scope: SellerScope, productId: number, raw: unk
     // The compound (store_id, product_id) FK also rejects a foreign product at the database.
     const [v] = await tx.insert(variant).values({ title: input.title, sku: input.sku, price: input.price, color: input.color, size: input.size, ...vNorm, storeId: scope.storeId, productId }).returning();
     await audit(tx, scope, { productId, variantId: v!.id, action: "variant.create", after: variantSnapshot(v!) });
+    if (cost) await saveVariantCosts({ ...scope, exec: tx }, productId, [{ variantId: v!.id, cost }]);
     return v!.id;
   });
 }
@@ -537,8 +548,8 @@ export const VARIANT_BATCH_MAX = 100;
 /** One colour and size once per product, however it is written. */
 const pairKey = (v: { color?: string | null | undefined; size?: string | null | undefined }) => JSON.stringify([v.color, v.size].map((x) => (x ?? "").trim().toLowerCase()));
 
-/** Many colour and size variants of a physical product in one transaction: all rows or none. A colour and size the product already has is skipped. */
-export async function addVariants(scope: SellerScope, productId: number, raw: unknown): Promise<{ created: number; skipped: number }> {
+/** Many colour and size variants of a physical product in one transaction: all rows or none. A colour and size the product already has is skipped. `cost`: of each new one, as in `addVariant`. */
+export async function addVariants(scope: SellerScope, productId: number, raw: unknown, cost?: string): Promise<{ created: number; skipped: number }> {
   requireCap(scope, "catalog.write");
   const list = z.array(z.unknown()).min(1, "Isi minimal satu warna atau ukuran.").max(VARIANT_BATCH_MAX, `Maksimal ${VARIANT_BATCH_MAX} varian sekali simpan.`).parse(raw);
   const rowError = (i: number, message: string) => new DomainError("variant_row", `Baris ${i + 1}: ${message}`);
@@ -564,6 +575,7 @@ export async function addVariants(scope: SellerScope, productId: number, raw: un
     if (fresh.length > 0) {
       const created = await tx.insert(variant).values(fresh).returning();
       await tx.insert(catalogAudit).values(created.map((v) => ({ storeId: scope.storeId, actorUserId: scope.userId, productId, variantId: v.id, action: "variant.create" as const, after: variantSnapshot(v) })));
+      if (cost) await saveVariantCosts({ ...scope, exec: tx }, productId, created.map((v) => ({ variantId: v.id, cost })));
     }
     return { created: fresh.length, skipped: rows.length - fresh.length };
   });

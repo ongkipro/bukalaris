@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { can, type SellerScope } from "../../platform/scoped.ts";
 import { containing, searchText } from "../../platform/page.ts";
 import { inStore } from "../../platform/tenant.ts";
@@ -14,19 +14,39 @@ export { containing, searchText };
 export const BILL_IDR = sql<number>`coalesce(${orderFinancials.payableIdr} + ${orderFinancials.buyerFeeIdr}, ${order.total})`.mapWith(Number);
 export const hasBill = and(eq(orderFinancials.storeId, order.storeId), eq(orderFinancials.orderId, order.id));
 
-/** An order is found by its number, the buyer's name, (part of) the phone number however it was typed, the tracking number, or a product in it. */
+export const ORDER_LIST_MAX = 50;
+/** Room for a pasted list of that many waybills. */
+export const ORDER_SEARCH_MAX = 1_200;
+/**
+ * A pasted list of order numbers and waybills, separated by space, comma or new line: every part holds a digit. A phone number typed in groups is no list.
+ * Only the first `ORDER_LIST_MAX` are looked for; `total` says how many there were.
+ */
+export function pastedNumbers(raw: unknown): { numbers: string[]; total: number } | null {
+  const text = typeof raw === "string" ? raw.trim().slice(0, ORDER_SEARCH_MAX) : "";
+  const parts = [...new Set(text.split(/[\s,;]+/).filter(Boolean).map((p) => p.replace(/^#/, "").toUpperCase()))];
+  if (parts.length < 2 || !parts.every((p) => /^(?=.*\d)[A-Z0-9-]{1,40}$/.test(p))) return null;
+  if (!/[,;\n]/.test(text) && /^(0|62)[\d\s-]*$/.test(text) && text.replace(/\D/g, "").length <= 15) return null;
+  return { numbers: parts.slice(0, ORDER_LIST_MAX), total: parts.length };
+}
+
+/** An order is found by its number, the buyer's name, (part of) the phone number however it was typed, the tracking number, a product in it or its SKU; several orders at once by a pasted list. */
 export function orderMatching(raw: unknown): SQL | undefined {
   const q = searchText(raw);
   if (!q) return undefined;
+  const listed = pastedNumbers(raw)?.numbers;
+  const ids = listed?.filter((n) => /^\d{1,15}$/.test(n)).map(Number) ?? [];
   const number = /^#?(\d{1,15})$/.exec(q)?.[1];
   const digits = q.replace(/[\s().+-]/g, "");
   const phone = /^\d{4,15}$/.test(digits) ? digits.replace(/^(62|0)/, "") : "";
   return or(
+    ids.length ? inArray(order.id, ids) : undefined,
+    listed && inArray(sql`upper(${order.trackingNumber})`, listed),
     number ? eq(order.id, Number(number)) : undefined,
     ilike(order.buyerName, containing(q)),
     phone ? sql`regexp_replace(${order.buyerPhone}, '[^0-9]', '', 'g') like ${`%${phone}%`}` : undefined,
     ilike(order.trackingNumber, containing(q)),
     sql`exists (select 1 from ${orderLine} where ${orderLine.storeId} = ${order.storeId} and ${orderLine.orderId} = ${order.id} and ${orderLine.productTitle} ilike ${containing(q)})`,
+    sql`exists (select 1 from ${orderLine} join ${variant} on ${variant.storeId} = ${orderLine.storeId} and ${variant.id} = ${orderLine.variantId} where ${orderLine.storeId} = ${order.storeId} and ${orderLine.orderId} = ${order.id} and ${variant.sku} ilike ${containing(q)})`,
   );
 }
 

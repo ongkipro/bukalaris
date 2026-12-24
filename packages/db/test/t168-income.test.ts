@@ -16,7 +16,7 @@ import { acceptSellerTerms } from "../src/platform/terms.ts";
 import { cart, membership, order } from "../src/schema.ts";
 import { placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
 import { collectedIn, periodRange, startOfJakartaDay } from "../src/seller/commerce/dashboard.ts";
-import { INCOME_CSV_COLUMNS, INCOME_CSV_MAX_ROWS, INCOME_PAGE_SIZE, sellerIncome, sellerIncomeCsv, sellerMoneyIn } from "../src/seller/commerce/income.ts";
+import { INCOME_CSV_COLUMNS, INCOME_CSV_MAX_ROWS, INCOME_PAGE_SIZE, incomeLines, sellerIncome, sellerIncomeCsv, sellerMoneyIn } from "../src/seller/commerce/income.ts";
 import { applyProviderTransition, orderMoney, recordSellerRefund, transitionOrder } from "../src/seller/commerce/orders.ts";
 import { redactOrders } from "../src/seller/commerce/privacy.ts";
 import { formatShippingQuote, saveCourierRules, saveShippingSettings, sellerShippingRules } from "../src/shipping/rules.ts";
@@ -211,6 +211,10 @@ describe("T-168 sellerIncome", () => {
       expect(row.storeFeeIdr, `order ${row.orderId} storeFee`).toBe(expectedStoreFee);
     }
 
+    // T-190: the lines above the table end in the same net, without a rest, on orders with every fee bearer, refund and state.
+    expect(incomeLines(res.totals).reduce((n, l) => n + l.idr, 0)).toBe(res.totals.netIdr);
+    expect(res.totals.otherIdr).toBe(0);
+
     const byId = new Map(res.rows.map((r) => [r.orderId, r]));
     // Seller-borne COD fee + 12,000 refund subtracted from goods net.
     const rCodSeller = byId.get(codSellerFee)!;
@@ -400,6 +404,7 @@ describe("T-168 sellerIncome", () => {
       orders: 0, collectedOrders: 0, buyerPaysIdr: 0, collectedIdr: 0, goodsIdr: 0,
       goodsDiscountIdr: 0, shippingDiscountIdr: 0, discountIdr: 0, shippingIdr: 0,
       codFeeIdr: 0, storeFeeIdr: 0, refundedIdr: 0, netIdr: 0, expectedNetIdr: 0,
+      courierShippingIdr: 0, lostIdr: 0, otherIdr: 0, costedOrders: 0, costIdr: 0, marginIdr: 0,
     });
     const emptyCsv = await sellerIncomeCsv(a.owner, "today", now);
     expect(emptyCsv.rows).toBe(0);

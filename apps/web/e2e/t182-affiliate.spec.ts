@@ -51,6 +51,7 @@ test("an affiliate names a product link, sees its clicks, and reads why the stor
 
   // C59: with a typed code and no link, a period without orders still offers the other periods.
   await page.goto("/affiliate/links");
+  await page.getByRole("link", { name: "Buat kode" }).click();
   await page.getByLabel("Kode baru").fill(`T${testPhone().replace(/\D/g, "").slice(-10)}`);
   await page.getByRole("button", { name: "Buat kode" }).click();
   await expect(page.getByText("Kode afiliasi dibuat.")).toBeVisible();
@@ -59,15 +60,19 @@ test("an affiliate names a product link, sees its clicks, and reads why the stor
 
   // C58: any product with a rate is a destination, and a product of another store is refused even when the form is changed.
   await page.goto("/affiliate/links");
+  await page.getByRole("main").getByRole("link", { name: "Buat tautan" }).click();
   const form = page.getByTestId("create-link-form");
   const product = form.getByLabel("Tujuan");
   const option = product.locator("option", { hasText: PRODUCT });
   await expect(option).toContainText("(10%)");
   await option.evaluate((o, id) => { (o as HTMLOptionElement).value = id; }, `${a.storeId}-${a.foreignProduct}`);
   await product.selectOption(`${a.storeId}-${a.foreignProduct}`);
+  await form.getByLabel("Nama tautan (opsional)").fill("Tetap di sini");
   await form.getByRole("button", { name: "Buat tautan" }).click();
-  await expect(page.getByText("Produk ini tidak ikut program afiliasi.")).toBeVisible();
-  await page.goto("/affiliate/links");
+  // U6: a refusal stands in the panel, which stays open with what was typed.
+  await expect(form.getByRole("alert")).toHaveText("Produk ini tidak ikut program afiliasi.");
+  await expect(form.getByLabel("Nama tautan (opsional)")).toHaveValue("Tetap di sini");
+  await page.goto("/affiliate/links?panel=baru");
   await product.selectOption((await option.getAttribute("value"))!);
   await form.getByLabel("Nama tautan (opsional)").fill("Bio Instagram");
   await form.getByRole("button", { name: "Buat tautan" }).click();
@@ -75,10 +80,16 @@ test("an affiliate names a product link, sees its clicks, and reads why the stor
   const list = page.getByTestId("affiliate-links-section");
   await expect(list.getByText("Bio Instagram")).toBeVisible();
   await expect(list.getByText(new RegExp(`· ${PRODUCT}$`))).toBeVisible();
-  await expect(list.getByRole("button", { name: "Salin tautan Bio Instagram" })).toBeVisible();
+  // U13: copy and share are thumb-sized on a phone; a browser without a share sheet gets WhatsApp with the same address.
+  const copy = list.getByRole("button", { name: "Salin tautan Bio Instagram" });
+  await expect(copy).toBeVisible();
+  if (page.viewportSize()!.width < 640) expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  if (!(await page.evaluate(() => typeof navigator.share === "function"))) {
+    await expect(list.getByRole("link", { name: "Bagikan tautan Bio Instagram lewat WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/\?text=http.*%2Fr%2F/);
+  }
 
   // The name changes in the side panel, where the link is also withdrawn.
-  await list.getByRole("link", { name: "Ubah Bio Instagram" }).click();
+  await list.getByRole("link", { name: "Bio Instagram", exact: true }).click();
   await page.getByRole("dialog").getByRole("textbox", { name: "Nama tautan" }).fill("Bio TikTok");
   await page.getByRole("dialog").getByRole("button", { name: "Simpan nama" }).click();
   await expect(page.getByText("Nama tautan disimpan.")).toBeVisible();
@@ -98,6 +109,16 @@ test("an affiliate names a product link, sees its clicks, and reads why the stor
   await noSidewaysScroll(page);
   await evidence(page, info, "t182-affiliate-01-links");
 
+  // U13: from two links on, a search narrows the list and its total.
+  await page.goto("/affiliate/links?panel=baru");
+  await form.getByLabel("Nama tautan (opsional)").fill("Grup keluarga");
+  await form.getByRole("button", { name: "Buat tautan" }).click();
+  await expect(list.locator('[data-testid^="own-link-url-"]')).toHaveCount(2);
+  await list.getByRole("textbox", { name: "Cari tautan" }).fill("tiktok");
+  await expect(page).toHaveURL(/q=tiktok/);
+  await expect(list.locator('[data-testid^="own-link-url-"]')).toHaveCount(1);
+  await expect(list.getByRole("link", { name: "Bio TikTok", exact: true })).toBeVisible();
+
   // C60 and C61: the seller is told that the reason is read, the affiliate gets one mail without it and reads it in the portal.
   await page.context().clearCookies();
   await login(page, "owner-a@bukalaris.local", "/seller");
@@ -112,7 +133,7 @@ test("an affiliate names a product link, sees its clicks, and reads why the stor
   expect(mails[0]!.text_body).not.toContain("Kanal promosi belum cocok");
 
   await signIn(page, a.email);
-  await page.getByTestId(`own-membership-${a.storeId}`).getByRole("link").click();
+  await page.getByTestId(`own-membership-${a.storeId}`).getByRole("link", { name: "Toko Ayu", exact: true }).click();
   const panel = page.getByTestId("membership-panel");
   await expect(panel.getByTestId("membership-reason")).toHaveText("Kanal promosi belum cocok");
   await expect(panel).toContainText("10%");

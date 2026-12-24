@@ -1,15 +1,18 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
+import { listReturn } from "@/lib/paging";
 import { DomainError, freezeAffiliateProgramme, setAffiliateArrearsDays, unfreezeAffiliateProgramme } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 const PAGE = "/admin/affiliates/arrears";
+const back = (from: string) => listReturn(from, PAGE, ["status", "q", "page"]);
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 
-export async function freezeAffiliateProgrammeAction(storeId: number, f: FormData) {
+export async function freezeAffiliateProgrammeAction(storeId: number, from: string, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/affiliates/arrears", "affiliate.programme.freeze");
@@ -18,10 +21,10 @@ export async function freezeAffiliateProgrammeAction(storeId: number, f: FormDat
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : savedAt(PAGE, "frozen-list-heading", "frozen"));
+  redirect(error ? withError(back(from), error) : savedAt(back(from), "arrears-queue-heading", "frozen"));
 }
 
-export async function unfreezeAffiliateProgrammeAction(storeId: number, f: FormData) {
+export async function unfreezeAffiliateProgrammeAction(storeId: number, from: string, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/affiliates/arrears", "affiliate.programme.freeze");
@@ -30,10 +33,10 @@ export async function unfreezeAffiliateProgrammeAction(storeId: number, f: FormD
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : savedAt(PAGE, "frozen-list-heading", "unfrozen"));
+  redirect(error ? withError(back(from), error) : savedAt(back(from), "arrears-queue-heading", "unfrozen"));
 }
 
-export async function setAffiliateArrearsDaysAction(f: FormData) {
+export async function setAffiliateArrearsDaysAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/affiliates/arrears", "affiliate.policy.manage");
@@ -46,5 +49,6 @@ export async function setAffiliateArrearsDaysAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : savedAt(PAGE, "policy-heading", "arrears_days"));
+  if (error) return { error };
+  redirect(savedAt(PAGE, "policy-heading", "arrears_days"));
 }

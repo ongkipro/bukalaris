@@ -84,6 +84,10 @@ test("owner and staff see cancelled and returned orders with history reasons and
   await expect(returnRow).toBeVisible();
   await expect(returnRow.getByTestId("return-reason")).toContainText("Penerima menolak paket saat kurir datang");
   await expect(page.getByTestId("returns-sum")).toContainText(/^\d+ pesanan · Rp/);
+  await expect(returnRow).toContainText("JNE");
+  await returnRow.getByRole("button", { name: `Aksi lain untuk pesanan #${returnedId}` }).click();
+  await expect(page.getByRole("menuitem", { name: "WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/62/);
+  await page.keyboard.press("Escape");
   await evidenceAllWidths(page, info, "t169-returns-list");
 
   const tabs = page.getByRole("navigation", { name: "Filter status pembatalan dan retur" });

@@ -10,6 +10,7 @@ import type { KeepFormState } from "@/components/keep-form";
 import { text } from "../_run";
 
 export async function updateSettingsAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  // By redirect, not as an answer in the form: after a switch of store the page is drawn anew for the other one, and an answer in the form would vanish with it (F-11).
   await requirePortalCsrf(f, "/seller/settings");
   const scope = await sellerScope();
   const fields = ["name", "description", "whatsapp", "publicAddress", "publicCity", "publicEmail", "instagram", "tiktok"];

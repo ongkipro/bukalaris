@@ -18,7 +18,7 @@ import { angka, tanggal } from "@/lib/format";
 import { inlineLinkClass } from "@/lib/ui";
 import { log } from "@/lib/log";
 import { jobStatusLabel, jobStatusTone } from "@/lib/status";
-import { consoleFunctionHealth, consoleJobHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, type ConsoleJobHealth, type FunctionHealthRow, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
+import { consoleFailedJobs, consoleFunctionHealth, consoleJobHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, type ConsoleJobHealth, type DeadLetterPage, type FunctionHealthRow, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
 import { CircleCheckIcon, CircleXIcon, RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
@@ -46,28 +46,34 @@ const FUNCTION_COLUMNS: readonly (readonly [string, (r: FunctionHealthRow) => nu
 const age = (ms: number | null) => (ms === null ? "—" : ms < 60_000 ? `${Math.round(ms / 1000)} dtk` : `${Math.round(ms / 60_000)} mnt`);
 
 export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">) {
-  const g = await consoleGate("/admin/ops", "ops.read");
+  const g = await consoleGate("/admin/ops");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { error, saved, jobStatus: rawJobStatus, q: rawQ, page: rawPage } = await searchParams;
   const jobStatus = rawJobStatus === "dead" || rawJobStatus === "unknown" ? rawJobStatus : "";
   const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
   const kinds = q ? jobKindsNamed(q) : [];
   const canManage = g.caps.includes("ops.jobs.manage");
+  // Staff who only run jobs again see the failed jobs, not the figures of `ops.read`.
+  const canRead = g.caps.includes("ops.read");
+  const canStores = g.caps.includes("tenants.read");
 
   let h: ConsoleJobHealth | null = null;
+  let letters: DeadLetterPage | null = null;
   try {
-    h = await consoleJobHealth(g.op, { status: jobStatus || undefined, q, kinds, page: parsePage(rawPage) });
+    const wanted = { status: jobStatus || undefined, q, kinds, page: parsePage(rawPage) } as const;
+    if (canRead) h = await consoleJobHealth(g.op, wanted);
+    letters = h ? h.letters : await consoleFailedJobs(g.op, wanted);
   } catch (err) {
     await log("error", "job health source unavailable", { module: "admin.ops", operation: "consoleJobHealth", error_name: err instanceof Error ? err.name : "unknown" });
   }
   let webhooks: Awaited<ReturnType<typeof consoleWebhookHealth>> | null = null;
-  try {
+  if (canRead) try {
     webhooks = await consoleWebhookHealth(g.op);
   } catch (err) {
     await log("error", "webhook health source unavailable", { module: "admin.ops", operation: "consoleWebhookHealth", error_name: err instanceof Error ? err.name : "unknown" });
   }
   let signals: StoreSignalHealth[] | null = null;
-  try {
+  if (canRead) try {
     signals = await operatorSignalHealth(g.op);
   } catch (err) {
     await log("error", "signal health source unavailable", { module: "admin.ops", operation: "operatorSignalHealth", error_name: err instanceof Error ? err.name : "unknown" });
@@ -81,13 +87,14 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
     }
   }
 
-  const jobTotal = (st?: "dead" | "unknown") => (h?.letters.counts ?? []).reduce((sum, c) => (!st || c.status === st ? sum + c.count : sum), 0);
-  const groups = h?.letters.groups ?? [];
+  const jobTotal = (st?: "dead" | "unknown") => (letters?.counts ?? []).reduce((sum, c) => (!st || c.status === st ? sum + c.count : sum), 0);
+  const groups = letters?.groups ?? [];
   const sum = <T,>(rows: readonly T[], of: (r: T) => number) => rows.reduce((n, r) => n + of(r), 0);
-  const jobsHref = (n: number) => {
-    const query = new URLSearchParams({ ...(jobStatus && { jobStatus }), ...(q && { q }), ...(n > 1 && { page: String(n) }) });
+  const jobsHref = (n: number, status: string = jobStatus) => {
+    const query = new URLSearchParams({ ...(status && { jobStatus: status }), ...(q && { q }), ...(n > 1 && { page: String(n) }) });
     return `/admin/ops${query.size ? `?${query}` : ""}`;
   };
+  const here = jobsHref(letters?.page ?? 1);
   const narrowedJobs = !!(jobStatus || q);
 
   const hasSignal = (r: FunctionHealthRow) => r.low + r.medium + r.high + r.blocking + r.week + r.errors > 0;
@@ -102,13 +109,11 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
         action={g.caps.includes("audit.read") && <Link href="/admin/audit?q=jobs." className={buttonVariants({ variant: "outline" })}>Riwayat tindakan</Link>}
       />
       <Notice error={error} saved={saved} savedText="Tersimpan dan tercatat di audit." />
-      {h === null ? (
-        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
-          <strong className="block font-semibold">Kesehatan sistem gagal dibaca.</strong>Ini bukan berarti sistem sehat. Coba muat ulang.
-        </p>
+      {letters === null ? (
+        <EmptyState kind="failed" title="Kesehatan sistem gagal dibaca. Ini bukan berarti sistem sehat." />
       ) : (
         <>
-          <Panel>
+          {h && <Panel>
             <KpiStrip
               label="Kesehatan sistem"
               items={[
@@ -119,7 +124,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 { label: "Sinyal iklan gagal, 7 hari", value: signals ? angka(sum(signals, (r) => r.failed)) : "Gagal dibaca", href: "#signals" },
               ]}
             />
-          </Panel>
+          </Panel>}
           <ConsoleSection id="dead" title="Job gagal">
             {(jobTotal() > 0 || narrowedJobs) && (
               <div className="grid gap-3">
@@ -127,9 +132,9 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                   label="Filter status job"
                   current={jobStatus}
                   items={[
-                    { value: "", label: "Semua", href: "/admin/ops", count: jobTotal() },
-                    { value: "dead", label: "Gagal permanen", href: "/admin/ops?jobStatus=dead", count: jobTotal("dead") },
-                    { value: "unknown", label: "Hasil belum diketahui", href: "/admin/ops?jobStatus=unknown", count: jobTotal("unknown") },
+                    { value: "", label: "Semua", href: jobsHref(1, ""), count: jobTotal() },
+                    { value: "dead", label: "Gagal permanen", href: jobsHref(1, "dead"), count: jobTotal("dead") },
+                    { value: "unknown", label: "Hasil belum diketahui", href: jobsHref(1, "unknown"), count: jobTotal("unknown") },
                   ]}
                 />
                 <ListToolbar
@@ -171,18 +176,18 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                               {l.jobs.map((j) => (
                                 <li key={j.id} data-testid={`job-${j.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
                                   <span>#{j.id}</span>
-                                  {j.storeId && <Link href={`/admin/stores/${j.storeId}`} className={inlineLinkClass}>{j.storeName ?? `Toko ${j.storeId}`}</Link>}
+                                  {j.storeId && (canStores ? <Link href={`/admin/stores/${j.storeId}`} className={inlineLinkClass}>{j.storeName ?? `Toko ${j.storeId}`}</Link> : <span>{j.storeName ?? `Toko ${j.storeId}`}</span>)}
                                   <span className="text-muted-foreground"><time dateTime={j.updatedAt.toISOString()}>{tanggal(j.updatedAt)}</time>, {j.attempts} kali dicoba</span>
                                   {canManage && l.requeueable && l.count > 1 && (
-                                    <RowMenu label={`Aksi lain untuk job #${j.id}`} items={[{ label: "Jalankan ulang", icon: <RotateCcwIcon />, action: requeueJobAction.bind(null, j.id), confirm: { title: `Jalankan ulang job #${j.id}?`, ask: RERUN } }]} />
+                                    <RowMenu label={`Aksi lain untuk job #${j.id}`} items={[{ label: "Jalankan ulang", icon: <RotateCcwIcon />, action: requeueJobAction.bind(null, j.id, here), confirm: { title: `Jalankan ulang job #${j.id}?`, ask: RERUN } }]} />
                                   )}
                                   {canManage && l.status === "unknown" && (
                                     <RowMenu
                                       label={`Catat hasil job #${j.id}`}
                                       status={<Badge variant="outline" className="h-8 text-sm">Catat hasil</Badge>}
                                       items={[
-                                        { label: "Efek terjadi", icon: <CircleCheckIcon />, action: resolveJobAction.bind(null, j.id, "effect_confirmed"), confirm: { title: `Efek job #${j.id} terjadi?`, message: "Job ditutup dan tidak dijalankan lagi.", ask: EVIDENCE } },
-                                        { label: "Efek tidak terjadi", icon: <CircleXIcon />, action: resolveJobAction.bind(null, j.id, "effect_absent"), confirm: { title: `Efek job #${j.id} tidak terjadi?`, message: "Job dijalankan lagi. Pastikan efeknya memang belum ada, supaya tidak dobel.", ask: EVIDENCE } },
+                                        { label: "Efek terjadi", icon: <CircleCheckIcon />, action: resolveJobAction.bind(null, j.id, "effect_confirmed", here), confirm: { title: `Efek job #${j.id} terjadi?`, message: "Job ditutup dan tidak dijalankan lagi.", ask: EVIDENCE } },
+                                        { label: "Efek tidak terjadi", icon: <CircleXIcon />, action: resolveJobAction.bind(null, j.id, "effect_absent", here), confirm: { title: `Efek job #${j.id} tidak terjadi?`, message: "Job dijalankan lagi. Pastikan efeknya memang belum ada, supaya tidak dobel.", ask: EVIDENCE } },
                                       ]}
                                     />
                                   )}
@@ -198,7 +203,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                       {canManage && (
                         <TableCell place="step" className="text-right align-top whitespace-normal">
                           {l.requeueable ? (
-                            <AskButton action={l.count === 1 ? requeueJobAction.bind(null, l.jobs[0]!.id) : requeueGroupAction.bind(null, l.key)} label={`Jalankan ulang ${angka(Math.min(l.count, REQUEUE_GROUP_MAX))}`} icon={<RotateCcwIcon />} title={`Jalankan ulang ${angka(Math.min(l.count, REQUEUE_GROUP_MAX))} job ini?`} message={l.count > REQUEUE_GROUP_MAX ? `Paling banyak ${REQUEUE_GROUP_MAX} sekali jalan.` : undefined} ask={RERUN} />
+                            <AskButton action={l.count === 1 ? requeueJobAction.bind(null, l.jobs[0]!.id, here) : requeueGroupAction.bind(null, l.key, here)} label={`Jalankan ulang ${angka(Math.min(l.count, REQUEUE_GROUP_MAX))}`} icon={<RotateCcwIcon />} title={`Jalankan ulang ${angka(Math.min(l.count, REQUEUE_GROUP_MAX))} job ini?`} message={l.count > REQUEUE_GROUP_MAX ? `Paling banyak ${REQUEUE_GROUP_MAX} sekali jalan.` : undefined} ask={RERUN} />
                           ) : l.status === "dead" && <span className="text-xs text-muted-foreground">Tidak bisa diulang</span>}
                         </TableCell>
                       )}
@@ -207,10 +212,10 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 </TableBody>
               </Table>
             )}
-            <Pager page={h.letters.page} pages={h.letters.pages} total={h.letters.total} noun="kelompok" href={jobsHref} />
+            <Pager page={letters.page} pages={letters.pages} total={letters.total} noun="kelompok" href={jobsHref} />
           </ConsoleSection>
 
-          <ConsoleSection id="lag" title="Antrean per jenis">
+          {h && <ConsoleSection id="lag" title="Antrean per jenis">
             {h.lag.length === 0 ? (
               <Nothing>Antrean kosong.</Nothing>
             ) : (
@@ -242,15 +247,13 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 </TableBody>
               </Table>
             )}
-          </ConsoleSection>
+          </ConsoleSection>}
         </>
       )}
 
-      <ConsoleSection id="webhooks" title="Webhook penyedia, 24 jam terakhir">
+      {canRead && <ConsoleSection id="webhooks" title="Webhook penyedia, 24 jam terakhir">
         {webhooks === null ? (
-          <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
-            <strong className="block font-semibold">Data webhook gagal dibaca.</strong>Ini bukan berarti tidak ada penolakan.
-          </p>
+          <EmptyState kind="failed" />
         ) : (
           <>
             <Table cards data-testid="webhook-health">
@@ -267,11 +270,11 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
               <TableBody>
                 {webhooks.rows.map((r) => (
                   <TableRow key={r.source} data-testid={`webhook-${r.source}`}>
-                    <TableCell className="font-medium whitespace-normal">{WEBHOOK_LABEL[r.source]}</TableCell>
-                    <TableCell numeric data-label="Diterima">{r.received}</TableCell>
-                    <TableCell numeric data-label="Gagal verifikasi">{r.verificationFailures}</TableCell>
-                    <TableCell numeric data-label="Ditolak lainnya">{r.otherRefusals}</TableCell>
-                    <TableCell data-label="Terakhir">{r.lastReceivedAt ? <time dateTime={r.lastReceivedAt.toISOString()}>{tanggal(r.lastReceivedAt)}</time> : "Belum pernah"}</TableCell>
+                    <TableCell place="name" className="font-medium whitespace-normal">{WEBHOOK_LABEL[r.source]}</TableCell>
+                    <TableCell numeric place="amount">{angka(r.received)}<span className="sm:hidden"> diterima</span></TableCell>
+                    <TableCell numeric place="fact" className="max-sm:text-left">{angka(r.verificationFailures)}<span className="sm:hidden"> gagal verifikasi · {angka(r.otherRefusals)} ditolak lainnya</span></TableCell>
+                    <TableCell numeric>{angka(r.otherRefusals)}</TableCell>
+                    <TableCell>{r.lastReceivedAt ? <time dateTime={r.lastReceivedAt.toISOString()}>{tanggal(r.lastReceivedAt)}</time> : "Belum pernah"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -282,13 +285,11 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
             </details>
           </>
         )}
-      </ConsoleSection>
+      </ConsoleSection>}
 
-      <ConsoleSection id="signals" title="Sinyal iklan, 7 hari">
+      {canRead && <ConsoleSection id="signals" title="Sinyal iklan, 7 hari">
         {signals === null ? (
-          <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
-            <strong className="block font-semibold">Data sinyal iklan gagal dibaca.</strong>Ini bukan berarti tidak ada yang gagal.
-          </p>
+          <EmptyState kind="failed" />
         ) : signals.length === 0 ? (
           <Nothing>Belum ada toko yang memakai sinyal iklan.</Nothing>
         ) : (
@@ -308,25 +309,25 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
             <TableBody>
               {signals.map((r) => (
                 <TableRow key={`${r.storeId}-${r.provider}`} data-testid="signal-row">
-                  <TableCell className="font-medium whitespace-normal"><Link href={`/admin/stores/${r.storeId}`} className="inline-flex min-h-6 items-center [overflow-wrap:anywhere] underline-offset-4 hover:underline">{r.storeName}</Link></TableCell>
-                  <TableCell data-label="Tujuan">{SIGNAL_LABEL[r.provider]}</TableCell>
-                  <TableCell numeric data-label="Gagal" className={r.failed ? "font-semibold text-destructive" : undefined}>{angka(r.failed)}</TableCell>
-                  <TableCell numeric data-label="Menunggu">{angka(r.pending)}</TableCell>
-                  <TableCell numeric data-label="Terkirim">{angka(r.sent)}</TableCell>
-                  <TableCell numeric data-label="Simulasi">{angka(r.simulated)}</TableCell>
-                  <TableCell data-label="Terakhir terkirim">{r.lastSentAt ? <time dateTime={r.lastSentAt.toISOString()}>{tanggal(r.lastSentAt)}</time> : "Belum pernah"}</TableCell>
+                  <TableCell place="name" className="font-medium whitespace-normal"><Link href={`/admin/stores/${r.storeId}`} className="inline-flex min-h-6 items-center [overflow-wrap:anywhere] underline-offset-4 hover:underline">{r.storeName}</Link></TableCell>
+                  <TableCell place="state">{SIGNAL_LABEL[r.provider]}</TableCell>
+                  <TableCell numeric place="amount" className={r.failed ? "font-semibold text-destructive" : undefined}>{angka(r.failed)}<span className="sm:hidden"> gagal</span></TableCell>
+                  <TableCell numeric place="fact" className="max-sm:text-left">{angka(r.pending)}<span className="sm:hidden"> menunggu · {angka(r.sent)} terkirim{r.simulated > 0 && ` · ${angka(r.simulated)} simulasi`}</span></TableCell>
+                  <TableCell numeric>{angka(r.sent)}</TableCell>
+                  <TableCell numeric>{angka(r.simulated)}</TableCell>
+                  <TableCell>{r.lastSentAt ? <time dateTime={r.lastSentAt.toISOString()}>{tanggal(r.lastSentAt)}</time> : "Belum pernah"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         )}
         {signals?.length === 100 && <p className="text-xs text-muted-foreground">Hanya 100 baris, yang gagal lebih dulu.</p>}
-      </ConsoleSection>
+      </ConsoleSection>}
 
       {g.caps.includes("ops.issues.manage") && (
         <ConsoleSection id="function-health" title="Kesehatan fungsi per halaman">
           {functions === null ? (
-            <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">Laporan per halaman gagal dibaca. Ini bukan berarti tidak ada laporan.</p>
+            <EmptyState kind="failed" />
           ) : (
             <>
               {active.length === 0 ? <Nothing>Tidak ada laporan atau error dalam 7 hari terakhir.</Nothing> : <FunctionTable rows={active} />}
@@ -347,7 +348,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
         </ConsoleSection>
       )}
 
-      <p className="text-sm text-muted-foreground" data-testid="backup-note">Backup belum terpantau di sini. Cek di server: <code>pnpm db:backup</code>, <code>pnpm db:restore-rehearsal</code>.</p>
+      {canRead && <p className="text-sm text-muted-foreground" data-testid="backup-note">Backup belum terpantau di sini. Cek di server: <code>pnpm db:backup</code>, <code>pnpm db:restore-rehearsal</code>.</p>}
     </section>
   );
 }
@@ -365,12 +366,16 @@ function FunctionTable({ rows }: { rows: FunctionHealthRow[] }) {
       <TableBody>
         {rows.map((r) => (
           <TableRow key={r.pageId} href={`/admin/issues?pageId=${r.pageId}`} data-testid={`health-${r.pageId}`}>
-            <TableCell className="whitespace-normal">
+            <TableCell place="name" className="whitespace-normal">
               <Link className="inline-flex min-h-6 items-center font-medium underline-offset-4 hover:underline" href={`/admin/issues?pageId=${r.pageId}`}>
                 {r.pageId} · {r.title}
               </Link>
             </TableCell>
-            {FUNCTION_COLUMNS.map(([label, value]) => <TableCell key={label} numeric data-label={label}>{value(r)}</TableCell>)}
+            {FUNCTION_COLUMNS.map(([label, value], i) => (
+              <TableCell key={label} numeric place={i === 0 ? "fact" : undefined} className={i === 0 ? "max-sm:text-left" : undefined}>
+                {i === 0 ? <><span className="max-sm:hidden">{value(r)}</span><span className="sm:hidden">{r.low + r.medium + r.high + r.blocking} terbuka{r.blocking > 0 && `, ${r.blocking} menghambat`} · {r.errors} error 24 jam</span></> : value(r)}
+              </TableCell>
+            ))}
           </TableRow>
         ))}
       </TableBody>

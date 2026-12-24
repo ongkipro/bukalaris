@@ -1,7 +1,9 @@
+import { ApprovalStep } from "@/components/approval-step";
+import { KeepForm } from "@/components/keep-form";
 import { Code, ConsoleSection, Nothing, Panel } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
@@ -13,11 +15,14 @@ import { APPROVAL_ACTION_LABEL, APPROVAL_STATUS } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
 import { payoutStatusLabel, payoutStatusTone, refundReasonLabel, refundStatusLabel, refundStatusTone } from "@/lib/finance";
 import { rupiah, tanggal } from "@/lib/format";
-import { transferDetail, type PlatformCapability, type TransferDetail } from "@bukalaris/db";
+import { liveApproval, transferDetail, transferNeighbours, type PlatformCapability, type TransferDetail } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../../access-denied";
+import { LIST_PARAMS, openedFrom } from "../../../opened-from";
+import { TRANSFER_VIEW } from "../../views";
 import { claimAction, completeAction, executeApprovalAction, executeRejectAction, rejectDirectAction, reopenRefundAction, requestApprovalAction, requestRejectAction, unknownAction } from "./actions";
+import { keepPanelClass } from "../../../cases/open-case-panel";
 
 export const metadata = { title: "Rincian pencairan" };
 
@@ -38,7 +43,7 @@ export default async function TransferDetailPage({ params, searchParams }: PageP
   const g = await consoleGate("/admin/payouts/[kind]/[id]");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { kind: rawKind, id: rawId } = await params;
-  const { error, saved } = await searchParams;
+  const { error, saved, back } = await searchParams;
   if ((rawKind !== "payout" && rawKind !== "refund") || !/^[0-9]{1,15}$/.test(rawId)) notFound();
   const kind = rawKind;
   const id = Number(rawId);
@@ -53,11 +58,11 @@ export default async function TransferDetailPage({ params, searchParams }: PageP
     throw err;
   }
   if (!d) return <AccessDenied capability={needed} />;
-  const mine = (key: string, status: string) => d.approvals.find((a) => a.actionKey === key && a.status === status && a.requestedBy === g.userId);
-  const waitingApprove = d.approvals.find((a) => a.actionKey === APPROVE_ACTION[kind] && a.status === "pending");
-  const readyApprove = mine(APPROVE_ACTION[kind], "approved");
-  const waitingReject = d.approvals.find((a) => a.actionKey === REJECT_ACTION[kind] && a.status === "pending");
-  const readyReject = mine(REJECT_ACTION[kind], "approved");
+  const subject = { targetKind: kind, targetId: String(id) };
+  const from = openedFrom(back, "/admin/payouts", LIST_PARAMS.payouts);
+  // lazy: the requests beside it are those of the queue; a search or a period in the address is not applied.
+  const view = from.sp.view === "done" ? "done" : "open";
+  const [beside, approval, rejection] = await Promise.all([transferNeighbours(g.op, kind, id, { statuses: TRANSFER_VIEW[view][kind], oldestFirst: view === "open" }), liveApproval(g.op, { ...subject, actionKey: APPROVE_ACTION[kind] }), liveApproval(g.op, { ...subject, actionKey: REJECT_ACTION[kind] })]);
   const initial = kind === "payout" ? "requested" : "pending";
   const claimLive = d.claimedBy === g.userId && d.claimExpiresAt !== null && new Date(d.claimExpiresAt) > new Date();
   const iAmReporter = d.claimedBy === g.userId && d.transferUnknownAt !== null;
@@ -67,10 +72,11 @@ export default async function TransferDetailPage({ params, searchParams }: PageP
   return (
     <section className="grid gap-6">
       <PageHeader
-        back={{ href: `/admin/payouts?kind=${kind}`, label: "Antrean" }}
+        back={{ href: from.sp.kind ? from.href : `/admin/payouts?kind=${kind}`, label: "Antrean" }}
+        neighbours={from.beside(beside, (x) => `/admin/payouts/${kind}/${x}`)}
         title={`${kind === "payout" ? "Penarikan" : "Refund"} #${d.id}`}
         badge={<StatusBadge label={label[d.status] ?? d.status} tone={tone[d.status] ?? "secondary"} data-testid="transfer-status" />}
-        description={<>Toko <Link href={`/admin/stores/${d.storeId}/ledger`} className="underline underline-offset-4">{d.storeName}</Link> · {rupiah(d.amountIdr)}{d.orderId ? <> · pesanan #{d.orderId}</> : null}</>}
+        description={<>Toko {g.caps.includes("finance.read") ? <Link href={`/admin/stores/${d.storeId}/ledger`} className="underline underline-offset-4">{d.storeName}</Link> : d.storeName} · {rupiah(d.amountIdr)}{d.orderId ? <> · pesanan #{d.orderId}</> : null}</>}
       />
       <Notice error={error} saved={typeof saved === "string" ? saved : undefined} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
       <p className="text-sm text-warning">Data pribadi. Aksesmu tercatat (kasus <span className="font-mono">{kind}:{d.id}</span>) dan berlaku 10 menit.</p>
@@ -82,72 +88,68 @@ export default async function TransferDetailPage({ params, searchParams }: PageP
           <>
             {kind === "payout" && d.status === initial && (
               <SidePanel name="tolak" title="Tolak penarikan" description="Dana kembali ke penjual." triggerVariant="outline" triggerSize="sm" trigger="Tolak">
-                <form action={rejectDirectAction.bind(null, kind, id)} className={panelFormClass} data-testid="reject-direct">
+                <KeepForm action={rejectDirectAction.bind(null, kind, id, from.href)} className={keepPanelClass} data-testid="reject-direct">
                   <PanelBody>
-                    <CsrfField />
                     <div className="grid gap-1.5"><Label htmlFor="reject-reason">Alasan menolak</Label><Input id="reject-reason" name="reason" required minLength={5} maxLength={500} /></div>
                   </PanelBody>
                   <PanelFooter><SubmitButton variant="destructive" pendingText="Menolak…">Tolak penarikan</SubmitButton></PanelFooter>
-                </form>
+                </KeepForm>
               </SidePanel>
             )}
-            {d.status === "processing" && !readyReject && !waitingReject && (
+            {d.status === "processing" && !rejection && (
               <SidePanel name="tolak" title="Tidak ada transfer yang terkirim" description="Penolakan perlu orang kedua dan bukti dari bank." triggerVariant="outline" triggerSize="sm" trigger="Tolak">
-                <form action={requestRejectAction.bind(null, kind, id)} className={panelFormClass} data-testid="request-reject">
+                <KeepForm action={requestRejectAction.bind(null, kind, id, from.href)} className={keepPanelClass} data-testid="request-reject">
                   <PanelBody>
-                    <CsrfField />
                     <div className="grid gap-1.5"><Label htmlFor="rej-reason">Alasan</Label><Input id="rej-reason" name="reason" required minLength={5} maxLength={500} /></div>
                     <div className="grid gap-1.5"><Label htmlFor="rej-ref">Referensi bukti bank (tidak ada transfer)</Label><Input id="rej-ref" name="noTransferEvidenceRef" required minLength={6} maxLength={120} autoComplete="off" /></div>
                   </PanelBody>
                   <PanelFooter><SubmitButton pendingText="Mengirim…">Minta persetujuan penolakan</SubmitButton></PanelFooter>
-                </form>
+                </KeepForm>
               </SidePanel>
             )}
-            {kind === "refund" && d.status === "pending" && !readyReject && !waitingReject && (
+            {kind === "refund" && d.status === "pending" && !rejection && (
               <SidePanel name="gagal" title="Refund gagal" description="Perlu orang kedua. Dana pembeli tetap terutang." triggerVariant="outline" triggerSize="sm" trigger="Refund gagal">
-                <form action={requestRejectAction.bind(null, kind, id)} className={panelFormClass} data-testid="request-reject">
+                <KeepForm action={requestRejectAction.bind(null, kind, id, from.href)} className={keepPanelClass} data-testid="request-reject">
                   <PanelBody>
-                    <CsrfField />
                     <div className="grid gap-1.5"><Label htmlFor="fail-reason">Alasan refund gagal</Label><Input id="fail-reason" name="reason" required minLength={5} maxLength={500} /></div>
                   </PanelBody>
                   <PanelFooter><SubmitButton pendingText="Mengirim…">Minta persetujuan gagal</SubmitButton></PanelFooter>
-                </form>
+                </KeepForm>
               </SidePanel>
             )}
           </>
         )}
       >
-        {d.status === initial && (readyApprove ? (
-          <form action={executeApprovalAction.bind(null, kind, id)} className="grid gap-2.5" data-testid="execute-approval">
-            <CsrfField />
-            <p className="text-sm">Orang kedua sudah menyetujui (<span className="font-mono">#{readyApprove.id}</span>).</p>
-            <div><SubmitButton pendingText="Menjalankan…">Setujui untuk transfer</SubmitButton></div>
-          </form>
-        ) : waitingApprove ? (
-          <p className="text-sm" data-testid="waiting-approval">Menunggu orang kedua di <Link href="/admin/approvals" className="font-medium underline underline-offset-4">Persetujuan</Link> (<span className="font-mono">#{waitingApprove.id}</span>).</p>
-        ) : kind === "refund" && !d.account ? (
+        {d.status === initial && (!approval && kind === "refund" && !d.account ? (
           <p className="text-sm">Menunggu pembeli mengisi rekening tujuan.</p>
         ) : (
-          <form action={requestApprovalAction.bind(null, kind, id)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" data-testid="request-approval">
-            <CsrfField />
-            <div className="grid gap-1.5">
-              <Label htmlFor="approve-reason">Alasan permintaan persetujuan transfer</Label>
-              <Input id="approve-reason" name="reason" required minLength={5} maxLength={500} />
-            </div>
-            <SubmitButton pendingText="Mengirim…">Minta persetujuan transfer</SubmitButton>
-          </form>
+          <ApprovalStep
+            request={approval}
+            facts={[["Jumlah", rupiah(d.amountIdr)], ...(approval ? [["Alasan", approval.reason] as const] : [])]}
+            run={executeApprovalAction.bind(null, kind, id, from.href)}
+            runLabel="Setujui untuk transfer"
+            confirm={{ title: "Setujui untuk transfer?", message: `${rupiah(d.amountIdr)} ke rekening ${d.bank ?? ""} yang tertulis di halaman ini. Belum ada uang yang terkirim.` }}
+            ask={
+              <KeepForm action={requestApprovalAction.bind(null, kind, id, from.href)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end [&>[role=alert]]:col-span-full" data-testid="request-approval">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="approve-reason">Alasan permintaan persetujuan transfer</Label>
+                  <Input id="approve-reason" name="reason" required minLength={5} maxLength={500} />
+                </div>
+                <SubmitButton pendingText="Mengirim…">Minta persetujuan transfer</SubmitButton>
+              </KeepForm>
+            }
+          />
         ))}
 
         {d.status === "processing" && !claimLive && !d.transferUnknownAt && (
-          <form action={claimAction.bind(null, kind, id)} className="grid gap-2.5" data-testid="claim">
+          <form action={claimAction.bind(null, kind, id, from.href)} className="grid gap-2.5" data-testid="claim">
             <CsrfField />
             <p className="text-sm">Klaim dulu sebelum transfer. Berlaku 30 menit, hanya untukmu. Butuh verifikasi dua langkah dalam 5 menit terakhir.</p>
             <div><SubmitButton pendingText="Mengklaim…">Klaim transfer ini</SubmitButton></div>
           </form>
         )}
         {d.status === "processing" && (claimLive || iAmReporter) && (
-          <form action={completeAction.bind(null, kind, id)} encType="multipart/form-data" className="grid gap-3 sm:grid-cols-2" data-testid="complete">
-            <CsrfField />
+          <KeepForm action={completeAction.bind(null, kind, id, from.href)} encType="multipart/form-data" className="grid gap-3 sm:grid-cols-2 [&>[role=alert]]:col-span-full" data-testid="complete">
             <div className="grid gap-1.5">
               <Label htmlFor="evidenceRef">Referensi transfer bank</Label>
               <Input id="evidenceRef" name="evidenceRef" required minLength={6} maxLength={120} autoComplete="off" />
@@ -158,10 +160,10 @@ export default async function TransferDetailPage({ params, searchParams }: PageP
             </div>
             <p className="text-xs text-muted-foreground sm:col-span-2">Referensi dan berkas harus yang belum pernah dipakai.</p>
             <div className="sm:col-span-2"><SubmitButton pendingText="Mencatat…">Catat transfer selesai</SubmitButton></div>
-          </form>
+          </KeepForm>
         )}
         {d.status === "processing" && claimLive && !d.transferUnknownAt && (
-          <form action={unknownAction.bind(null, kind, id)} className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="unknown">
+          <form action={unknownAction.bind(null, kind, id, from.href)} className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="unknown">
             <CsrfField />
             <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">Tidak yakin uangnya terkirim? Dana tetap ditahan dan tidak bisa dikirim lagi.</p>
             <SubmitButton variant="outline" size="sm" pendingText="Mencatat…">Hasil transfer tidak diketahui</SubmitButton>
@@ -169,26 +171,22 @@ export default async function TransferDetailPage({ params, searchParams }: PageP
         )}
         {d.status === "processing" && !claimLive && d.transferUnknownAt && !iAmReporter && <p className="text-sm">Menunggu staf yang mentransfer mencatat hasilnya dari bukti bank.</p>}
 
-        {(d.status === "processing" || (kind === "refund" && d.status === "pending")) && (readyReject ? (
-          <form action={executeRejectAction.bind(null, kind, id)} className="grid gap-2.5" data-testid="execute-reject">
-            <CsrfField />
-            <input type="hidden" name="approvalId" value={readyReject.id} />
-            <p className="text-sm">
-              {d.status === "processing" ? <>Orang kedua menyetujui bahwa <strong>tidak ada transfer yang terkirim</strong></> : "Orang kedua sudah menyetujui"} (<span className="font-mono">#{readyReject.id}</span>).
-              {kind === "payout" ? " Dana kembali ke penjual." : " Dana pembeli tetap terutang."}
-            </p>
-            <div><SubmitButton variant="destructive" pendingText="Menjalankan…">{d.status === "processing" ? "Jalankan penolakan" : "Jalankan: refund gagal"}</SubmitButton></div>
-          </form>
-        ) : waitingReject && (
-          <p className="text-sm">{kind === "refund" && d.status === "pending" ? "Kegagalan refund" : "Penolakan"} menunggu orang kedua di <Link href="/admin/approvals" className="font-medium underline underline-offset-4">Persetujuan</Link> (<span className="font-mono">#{waitingReject.id}</span>).</p>
-        ))}
+        {rejection && (d.status === "processing" || (kind === "refund" && d.status === "pending")) && (
+          <ApprovalStep
+            request={rejection}
+            ask={null}
+            facts={[["Keputusan", d.status === "processing" ? "Tidak ada transfer yang terkirim" : "Refund gagal"], ["Alasan", rejection.reason]]}
+            run={executeRejectAction.bind(null, kind, id, from.href)}
+            runLabel={d.status === "processing" ? "Jalankan penolakan" : "Jalankan: refund gagal"}
+            confirm={{ title: d.status === "processing" ? "Jalankan penolakan?" : "Tandai refund gagal?", message: kind === "payout" ? "Dana kembali ke penjual." : "Dana pembeli tetap terutang." }}
+          />
+        )}
 
         {kind === "refund" && d.status === "failed" && (
-          <form action={reopenRefundAction.bind(null, id)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" data-testid="reopen">
-            <CsrfField />
+          <KeepForm action={reopenRefundAction.bind(null, id, from.href)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end [&>[role=alert]]:col-span-full" data-testid="reopen">
             <div className="grid gap-1.5"><Label htmlFor="reopen-reason">Alasan dibuka kembali (pembeli tetap berhak atas dananya)</Label><Input id="reopen-reason" name="reason" required minLength={5} maxLength={500} /></div>
             <SubmitButton pendingText="Membuka…">Buka kembali</SubmitButton>
-          </form>
+          </KeepForm>
         )}
         {(d.status === "paid" || d.status === "completed" || d.status === "rejected") && <p className="text-sm text-muted-foreground">Sudah final dan tidak bisa diubah.</p>}
       </ConsoleSection>

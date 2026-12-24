@@ -6,9 +6,10 @@ import { MotionIcon } from "@/components/motion-icon";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
 import { cn } from "cn";
-import { CornerDownLeftIcon, HistoryIcon, PackageIcon, SearchIcon, Settings2Icon, ShoppingBagIcon, StoreIcon, UsersIcon, XIcon } from "lucide-react";
+import { CornerDownLeftIcon, FlagIcon, FolderOpenIcon, HistoryIcon, PackageIcon, ReceiptTextIcon, SearchIcon, Settings2Icon, ShoppingBagIcon, StoreIcon, UsersIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 /** `create` is the short name under "Buat"; an action without one is offered by the search only. */
@@ -16,17 +17,17 @@ export type PaletteAction = { href: string; label: string; icon?: ReactNode; cre
 /** One setting, found by its name, its page (`note`) or other words for it. */
 export type PaletteSetting = { href: string; label: string; note: string; words?: string | undefined };
 /** One found record, from the page's own search route: never more than a list page already shows. */
-export type PaletteHit = { kind: "order" | "customer" | "product" | "store"; href: string; label: string; note?: string; amount?: string };
+export type PaletteHit = { kind: "order" | "customer" | "product" | "case" | "invoice" | "issue" | "store"; href: string; label: string; note?: string; amount?: string };
 type Entry = { value: string; href: string; label: string; note?: string; amount?: string; icon?: ReactNode };
 type EntryGroup = { value: string; items: Entry[] };
 
-const HIT: Record<PaletteHit["kind"], { title: string; icon: ReactNode }> = { order: { title: "Pesanan", icon: <ShoppingBagIcon /> }, customer: { title: "Pelanggan", icon: <UsersIcon /> }, product: { title: "Produk", icon: <PackageIcon /> }, store: { title: "Toko", icon: <StoreIcon /> } };
+const HIT: Record<PaletteHit["kind"], { title: string; icon: ReactNode }> = { order: { title: "Pesanan", icon: <ShoppingBagIcon /> }, customer: { title: "Pelanggan", icon: <UsersIcon /> }, product: { title: "Produk", icon: <PackageIcon /> }, case: { title: "Kasus", icon: <FolderOpenIcon /> }, invoice: { title: "Tagihan", icon: <ReceiptTextIcon /> }, issue: { title: "Laporan masalah", icon: <FlagIcon /> }, store: { title: "Toko", icon: <StoreIcon /> } };
 const MIN_QUERY = 2;
 
 /** Records by address; the number is all that is kept of them. */
 const RECORD: readonly (readonly [address: RegExp, kind: string])[] = [
   [/^\/seller\/orders\/(\d+)$/, "Pesanan"], [/^\/seller\/products\/(\d+)$/, "Produk"], [/^\/seller\/customers\/(\d+)$/, "Pelanggan"], [/^\/seller\/collections\/(\d+)$/, "Koleksi"], [/^\/seller\/affiliates\/(\d+)$/, "Afiliator"],
-  [/^\/admin\/stores\/(\d+)$/, "Toko"], [/^\/admin\/cases\/(\d+)$/, "Kasus"], [/^\/admin\/affiliates\/(\d+)$/, "Akun afiliator"], [/^\/admin\/issues\/(\d+)$/, "Laporan masalah"], [/^\/(?:admin|seller)\/billing\/invoices\/(\d+)$/, "Tagihan"],
+  [/^\/admin\/stores\/(\d+)$/, "Toko"], [/^\/admin\/cases\/(\d+)$/, "Kasus"], [/^\/admin\/affiliates\/(\d+)$/, "Akun afiliator"], [/^\/admin\/issues\/(\d+)$/, "Laporan masalah"],
 ];
 type Recent = { kind: string; number: string; href: string };
 const RECENT = "bl-recent-";
@@ -72,10 +73,20 @@ const Key = ({ children }: { children: ReactNode }) => <kbd aria-hidden classNam
  */
 export function CreateMenu({ actions }: { actions: PaletteAction[] }) {
   const items = actions.filter((a) => a.create);
-  if (items.length === 0) return null;
+  const look = "micon-host inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md bg-shell-foreground pr-3.5 pl-2.5 text-sm font-semibold text-shell transition-colors hover:bg-shell-foreground/90 max-sm:size-11 max-sm:px-0 max-[22.5rem]:hidden";
+  const [only] = items;
+  if (!only) return null;
+  if (items.length === 1) {
+    return (
+      <Link href={only.href} className={look}>
+        <MotionIcon name="plus" className="size-4.5" />
+        <span className="max-sm:sr-only">Buat<span className="sr-only"> {only.create!.toLowerCase()}</span></span>
+      </Link>
+    );
+  }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="micon-host inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md bg-shell-foreground pr-3.5 pl-2.5 text-sm font-semibold text-shell transition-colors hover:bg-shell-foreground/90 max-sm:size-10 max-sm:px-0 max-[22.5rem]:hidden">
+      <DropdownMenuTrigger className={look}>
         <MotionIcon name="plus" className="size-4.5" />
         <span className="max-sm:sr-only">Buat</span>
       </DropdownMenuTrigger>
@@ -109,7 +120,7 @@ export function SearchField({ label }: { label: string }) {
 /** The same opener as an icon in the narrow top bar. */
 export function SearchIconButton({ label }: { label: string }) {
   return (
-    <Dialog.Trigger handle={palette} aria-label={label} className="inline-flex size-10 shrink-0 items-center justify-center rounded-md hover:bg-current/10 lg:hidden">
+    <Dialog.Trigger handle={palette} aria-label={label} className="inline-flex size-10 shrink-0 items-center justify-center rounded-md hover:bg-current/10 max-sm:size-11 lg:hidden">
       <SearchIcon aria-hidden className="size-5" />
     </Dialog.Trigger>
   );
@@ -121,13 +132,14 @@ const words = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
  * D-88: jump to any page of the menu, a frequent action, or a record found by the console's own search route (`searchHref`, tenant-scoped on the
  * server). Built on Base UI's Autocomplete inside its Dialog, so arrows, Enter, Escape and the announcements are the library's.
  */
-export function CommandPalette({ groups, actions = [], settings = [], recentKey, searchHref, placeholder, hint, tip = "Coba nama halaman lain." }: { groups: ConsoleNavGroup[]; actions?: PaletteAction[]; settings?: PaletteSetting[]; /** Keeps "Terakhir dibuka" of one store apart from another. */ recentKey: string; searchHref?: string; placeholder: string; hint?: string; tip?: string }) {
+export function CommandPalette({ groups, actions = [], settings = [], recentKey, searchHref, placeholder, hint, tip = "Coba nama halaman lain." }: { groups: ConsoleNavGroup[]; actions?: PaletteAction[]; settings?: PaletteSetting[]; /** Keeps "Terakhir dibuka" of one console and store apart from another. */ recentKey: string; searchHref?: string; placeholder: string; hint?: string; tip?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const [recent, setRecent] = useState<Recent[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<{ q: string; hits: PaletteHit[] }>({ q: "", hits: [] });
+  const [found, setFound] = useState<{ q: string; hits: PaletteHit[]; failed?: boolean }>({ q: "", hits: [] });
+  const [tries, setTries] = useState(0);
   const query = q.trim();
   const remote = !!searchHref && query.length >= MIN_QUERY;
 
@@ -154,16 +166,17 @@ export function CommandPalette({ groups, actions = [], settings = [], recentKey,
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`${searchHref}?q=${encodeURIComponent(query)}`, { signal: stop.signal, headers: { accept: "application/json" } });
-        setFound({ q: query, hits: res.ok ? ((await res.json()) as { hits: PaletteHit[] }).hits : [] });
+        if (!res.ok) throw new Error(String(res.status));
+        setFound({ q: query, hits: ((await res.json()) as { hits: PaletteHit[] }).hits });
       } catch {
-        if (!stop.signal.aborted) setFound({ q: query, hits: [] }); // offline: the pages of the menu stay usable
+        if (!stop.signal.aborted) setFound({ q: query, hits: [], failed: true }); // offline, signed out: the pages of the menu stay usable
       }
     }, 180);
     return () => {
       clearTimeout(timer);
       stop.abort();
     };
-  }, [query, remote, searchHref]);
+  }, [query, remote, searchHref, tries]);
 
   const pages = useMemo<Entry[]>(() => groups.flatMap((g) => g.items.map((i) => ({ value: `page:${i.href}`, href: i.href, label: i.label, note: i.label === g.label ? undefined : g.label, icon: g.icon }))), [groups]);
   const view = useMemo<EntryGroup[]>(() => {
@@ -179,6 +192,7 @@ export function CommandPalette({ groups, actions = [], settings = [], recentKey,
     return [...records, { value: "Terakhir dibuka", items: seen }, { value: "Aksi cepat", items: quick }, { value: "Halaman", items: pages.filter(matches) }, { value: "Setelan", items: set }].filter((g) => g.items.length > 0);
   }, [query, remote, found, pages, actions, settings, recent, pathname]);
   const waiting = remote && found.q !== query;
+  const failed = remote && !waiting && !!found.failed;
   const total = view.reduce((n, g) => n + g.items.length, 0);
 
   return (
@@ -209,9 +223,15 @@ export function CommandPalette({ groups, actions = [], settings = [], recentKey,
                 <span className="sr-only">Tutup pencarian</span>
               </Dialog.Close>
             </div>
-            <Autocomplete.Status className="sr-only">{waiting ? "Mencari…" : query ? `${total} hasil` : ""}</Autocomplete.Status>
+            <Autocomplete.Status className="sr-only">{waiting ? "Mencari…" : query && !failed ? `${total} hasil` : ""}</Autocomplete.Status>
+            {failed && (
+              <div role="alert" className="flex items-center justify-between gap-3 px-4 pt-2 text-sm">
+                Gagal mencari data.
+                <Button variant="ghost" size="sm" className="text-primary max-sm:h-11" onClick={() => { input.current?.focus(); setFound({ q: "", hits: [] }); setTries((n) => n + 1); }}>Coba lagi</Button>
+              </div>
+            )}
             <Autocomplete.Empty className="empty:hidden">
-              {total === 0 && (
+              {total === 0 && !failed && (
                 <span className="block px-4 py-10 text-center text-sm text-muted-foreground">
                   {waiting ? "Mencari…" : <>Tidak ada hasil untuk “{query}”.<br />{tip}</>}
                 </span>

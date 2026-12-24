@@ -1,22 +1,19 @@
 import { log } from "@/lib/log";
-import { dayShort, full } from "@/components/charts/geometry.mts";
+import { dayShort } from "@/components/charts/geometry.mts";
 import { ShareBar } from "@/components/charts/share-bar";
 import { ShowNumbers, TrendChart, type TrendMetric } from "@/components/charts/trend-chart";
 import { BackTo, DateRange } from "@/components/date-range";
-import { EmptyState } from "@/components/empty-state";
 import { MoneyRows, Total } from "@/components/money-rows";
 import { Notice } from "@/components/notice";
-import { ConsoleSection, KpiStrip } from "@/components/console-section";
+import { ConsoleSection } from "@/components/console-section";
 import { HomeBand } from "@/components/home-band";
 import { buttonVariants } from "@/components/ui/button";
 import { seller } from "@/lib/context";
 import { rupiah } from "@/lib/format";
-import { buyerChats, can, coverImages, CUSTOM_RANGE_MAX_DAYS, customRange, PERIODS, listReviews, orderStatusCounts, recentOrders, sellerAnalytics, sellerDashboard, sellerFlow, sellerFulfilment, sellerProducts, sellerProductSignals, sellerTraffic, sellerTrend, sellerWork, startOfJakartaDay, sellerSetupChecklist, type Period } from "@bukalaris/db";
+import { buyerChats, can, coverImages, CUSTOM_RANGE_MAX_DAYS, customRange, PERIODS, listReviews, orderStatusCounts, recentOrders, sellerDashboard, sellerFlow, sellerProducts, sellerProductSignals, sellerTrend, sellerWork, startOfJakartaDay, sellerSetupChecklist, type Period } from "@bukalaris/db";
 import { PlusIcon, ShoppingBagIcon, StoreIcon, TicketPercentIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
-import { FACT, SOURCE_LABEL } from "./analytics/labels";
-import { persen } from "./analytics/parts";
 import { dayQuery, ordersHref, readBack } from "./analytics/range.mts";
 import { angka } from "./_dashboard/kpi";
 import { OrderFlow } from "./_dashboard/flow";
@@ -37,7 +34,6 @@ const COLUMNS = "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]";
 const DAY_METRICS = ["value", "orders", "average", "cancelled"] as const satisfies readonly TrendMetric[];
 const METRICS = ["value", "orders", "visits", "conversion", "average", "cancelled"] as const satisfies readonly TrendMetric[];
 const PERIOD_LABEL: Record<Period, string> = { today: "Hari ini", "7d": "7 hari", "30d": "30 hari" };
-const SHIPPING = "/seller/analytics?bagian=pengiriman";
 const SAVED: Record<string, string> = { confirm: "dikonfirmasi", process: "mulai diproses" };
 function savedText(saved: unknown): string | undefined {
   const [, step, id] = /^([a-z]+)-(\d{1,15})$/.exec(typeof saved === "string" ? saved : "") ?? [];
@@ -62,8 +58,8 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
   const range = custom ?? (period === "custom" ? "today" : period);
   // T-117 (SC-01): only the owner sees the setup checklist (staff see nothing of it); it is fetched only for them.
   // Four lines of reads instead of fourteen at once: each read holds a pooled connection.
-  const [[d, traffic], [trend, top], [work, counts, flow, chats, [newest]], [signals, month, sending, checklist, lately, covers]] = await Promise.all([
-    (async () => [await sellerDashboard(ctx.scope, range, now), await sellerTraffic(ctx.scope, range, now)] as const)(),
+  const [d, [trend, top], [work, counts, flow, chats, [newest]], [signals, checklist, lately, covers]] = await Promise.all([
+    sellerDashboard(ctx.scope, range, now),
     (async () => {
       const shown = await sellerTrend(ctx.scope, range, now);
       const best = async (of: typeof range) => (await sellerProducts(ctx.scope, of, now)).rows.filter((p) => p.units > 0);
@@ -78,12 +74,10 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
     // Returns need time to come back and stock lasts days: both look at the last 30 days, whatever the period.
     (async () => {
       const signals = await sellerProductSignals(ctx.scope, now);
-      const month = await sellerAnalytics(ctx.scope, "30d", now);
-      const sending = await sellerFulfilment(ctx.scope, "30d", now);
       // A checklist failure must not take the whole overview down: the card is then left out and the error logged.
       const checklist = can(ctx.scope, "integrations.manage") && ctx.scope.billing.writable ? await sellerSetupChecklist(ctx.scope).catch((err: unknown) => (void log("error", err, { module: "seller.dashboard", operation: "setup_checklist" }), null)) : null;
       const { reviews } = await listReviews(ctx.scope, { limit: 3 });
-      return [signals, month, sending, checklist, reviews, await coverImages(ctx.scope, [...new Set(reviews.map((r) => r.productId))])] as const;
+      return [signals, checklist, reviews, await coverImages(ctx.scope, [...new Set(reviews.map((r) => r.productId))])] as const;
     })(),
   ]);
   const { kpi } = d;
@@ -94,9 +88,6 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
   const money = orderMoney(d.money);
   const waiting = work.confirmCod + work.transferToCheck + work.onHold + work.toProcess + work.toShip;
   const hourly = trend.granularity === "hour";
-  const [source] = traffic.sources.filter((s) => s.orders > 0);
-  const [ended, returned] = month.couriers.reduce(([all, back], c) => [all + c.returnRate.denominator, back + c.returnRate.numerator], [0, 0]);
-  const { cod } = month;
   const query = custom ? `from=${sp.from}&to=${sp.to}${back ? `&dari=${back.value}` : ""}` : period === "today" ? "" : `period=${period}`;
   /** The same days on the analytics page. */
   const analytics = (part?: string) => `/seller/analytics?${part ? `bagian=${part}&` : ""}${query || "period=today"}`;
@@ -107,13 +98,6 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
     { href: "/seller/theme", label: "Tema toko", icon: <StoreIcon /> },
   ];
   const when = period === "today" ? "hari ini" : period === "custom" ? "di rentang ini" : PERIOD_LABEL[period];
-  const facts = [
-    trend.totals.visits !== null && trend.totals.visits > 0 && { label: "Kunjungan jadi pesanan", value: persen(trend.totals.conversionBps), note: `${angka(trend.totals.visits)} kunjungan ${when}`, href: analytics("pengunjung"), testId: "fact-visits" },
-    source && { label: "Sumber terbesar", value: SOURCE_LABEL[source.source], note: `${angka(source.orders)} pesanan ${when}`, href: analytics("pengunjung"), testId: "fact-source" },
-    sending.shipped > 0 && { label: FACT.toShip, value: full(sending.toShipMedianMin, "menit"), note: sending.late > 0 ? <span className="text-destructive">{angka(sending.late)} paket telat</span> : "30 hari terakhir", href: SHIPPING, testId: "fact-speed" },
-    cod.total > 0 && { label: FACT.codConfirmed, value: persen(cod.confirmationRate.bps), note: `${angka(cod.confirmationRate.numerator)} dari ${angka(cod.confirmationRate.denominator)}, 30 hari`, href: SHIPPING, testId: "kpi-cod-confirmed" },
-    ended > 0 && { label: FACT.returns, value: persen(Math.round((returned * 10_000) / ended)), note: `${angka(returned)} dari ${angka(ended)} paket, 30 hari`, href: SHIPPING, testId: "return-rate" },
-  ].filter((f) => !!f);
   /** A store that never had an order has no period to look at yet, unless the address asks for one. */
   const numbers = !!newest || period !== "today";
   const setup = checklist && <SetupChecklistCard checklist={checklist} />;
@@ -142,19 +126,13 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
 
       <div className={cn("grid gap-6", (income.length > 0 || money) && COLUMNS)}>
         {kpi.total === 0 ? (
-          <EmptyState pose="chart"
-            title={period === "custom" ? "Belum ada pesanan di rentang ini" : `Belum ada pesanan ${period === "today" ? "hari ini" : `dalam ${PERIOD_LABEL[period]} terakhir`}`}
-            action={
-              period !== "30d" ? (
-                <Link href="/seller?period=30d" className={buttonVariants({ variant: "outline", size: "sm" })}>
-                  Lihat 30 hari
-                </Link>
-              ) : (
-                <Link href="/seller/orders" className={buttonVariants({ variant: "outline", size: "sm" })}>
-                  Buka daftar pesanan
-                </Link>
-              )
-            }
+          <ConsoleSection
+            id="kpi-heading"
+            title="Penjualan"
+            empty={<>
+              {period === "custom" ? "Belum ada pesanan di rentang ini" : `Belum ada pesanan ${period === "today" ? "hari ini" : `dalam ${PERIOD_LABEL[period]} terakhir`}`}.{" "}
+              {period !== "30d" && <Link href="/seller?period=30d" className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-4 hover:underline">Lihat 30 hari</Link>}
+            </>}
           />
         ) : (
           <ConsoleSection id="kpi-heading" title="Penjualan" description={`Termasuk yang belum dibayar.${trend.since && !hourly ? ` Kunjungan dihitung sejak ${dayShort(trend.since)}.` : ""}`} className="grid-rows-[auto_1fr]" action={<div className="flex flex-wrap gap-x-4 gap-y-1"><ShowNumbers /><a href={`/seller/analytics/export?${query || "period=today"}`} data-testid="home-export" className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" })}>Unduh CSV</a><More href={analytics()}>Lihat analitik</More></div>}>
@@ -186,11 +164,6 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
       {lately.length > 0 && (
         <ConsoleSection id="reviews-heading" title="Ulasan terbaru" action={<More href="/seller/customers/reviews">Semua ulasan</More>}>
           <RecentReviews reviews={lately} covers={covers} now={now} />
-        </ConsoleSection>
-      )}
-      {facts.length > 0 && (
-        <ConsoleSection id="facts-heading" title="Performa toko" action={<More href={analytics()}>Buka analitik</More>}>
-          <KpiStrip label="Performa toko" items={facts} />
         </ConsoleSection>
       )}
       <NewOrders latestId={newest?.id ?? 0} />

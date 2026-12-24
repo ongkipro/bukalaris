@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { angka, rupiah, tanggal } from "@/lib/format";
 import { ChevronRightIcon, PencilIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
+import { undoAction } from "../../undo";
 import { PromotionEditor } from "../editor";
 import { byRunState, listHref, promotionPage, ReadOnly, RunBadge, runState, SwitchMenu, wib } from "../shared";
 
@@ -42,7 +43,7 @@ export default async function FlashSalesPage({ searchParams }: PageProps<"/selle
           </SidePanel>
         )}
       />
-      <Notice error={sp.error} saved={sp.saved} />
+      <Notice error={sp.error} saved={sp.saved} savedText={sp.saved === "urung" ? "Perubahan diurungkan." : undefined} undo={undoAction} />
       {readOnly && <ReadOnly>{readOnly}</ReadOnly>}
       {data.sales.length > 0 && <FilterTabs label="Filter status flash sale" current={tabs.current.value} items={tabs.items} />}
       {data.sales.length === 0 ? (
@@ -50,16 +51,16 @@ export default async function FlashSalesPage({ searchParams }: PageProps<"/selle
       ) : tabs.shown.length === 0 ? (
         <EmptyState filtered title={`Tidak ada flash sale berstatus “${tabs.current.label}”`} action={<Link href={PATH} className={buttonVariants({ variant: "outline" })}>Lihat semua</Link>}>Coba tab lain.</EmptyState>
       ) : (
-        <Table stickyHeader>
+        <Table cards stickyHeader>
           <caption className="sr-only">Daftar flash sale</caption>
-          <TableHeader className="max-sm:sr-only">
+          <TableHeader>
             <TableRow><TableHead>Flash sale</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Tindakan</span></TableHead></TableRow>
           </TableHeader>
           {GROUPS.map(({ label, states }) => {
             const sales = list.rows.filter((s) => states.includes(runState(s)));
             return sales.length > 0 && (
               <TableBody key={label} aria-label={label}>
-                {!tabs.current.value && <TableRow className="hover:bg-transparent"><th colSpan={3} scope="rowgroup" className="px-3 pt-6 pb-2 text-left text-sm font-semibold">{label}</th></TableRow>}
+                {!tabs.current.value && <TableRow className="hover:bg-transparent max-sm:py-0!"><th colSpan={3} scope="rowgroup" className="px-3 pt-6 pb-2 max-sm:block text-left text-sm font-semibold">{label}</th></TableRow>}
                 {sales.map((s) => {
                   const rows = data.items.filter((i) => i.flashSaleId === s.id).map((i) => ({ ...i, variant: variants.get(i.variantId) }));
                   const names = [...new Set(rows.map((i) => (i.variant && title.get(i.variant.productId)) ?? "Produk"))];
@@ -68,7 +69,7 @@ export default async function FlashSalesPage({ searchParams }: PageProps<"/selle
                   const cap = capped.length === rows.length ? `${angka(sold)} dari ${angka(capped.reduce((n, i) => n + i.stockCap!, 0))} terjual` : `${angka(sold)} terjual, ${capped.length ? "sebagian tanpa batas" : "tanpa batas stok"}`;
                   return (
                     <TableRow key={s.id} current={s.id === editing?.id} data-testid="flash-row">
-                      <TableCell className="w-full max-w-0 align-top">
+                      <TableCell place="name" className="w-full max-w-0 align-top">
                         <details className="group min-w-0">
                           {/* Two lines whatever the number of variants; the prices are inside. */}
                           <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
@@ -86,8 +87,8 @@ export default async function FlashSalesPage({ searchParams }: PageProps<"/selle
                           </ul>
                         </details>
                       </TableCell>
-                      <TableCell className="align-top"><RunBadge rule={s} /></TableCell>
-                      <TableCell className="text-right align-top">
+                      <TableCell place="state" className="align-top"><RunBadge rule={s} /></TableCell>
+                      <TableCell place="menu" className="text-right align-top">
                         {writable && <SwitchMenu kind="flash" rule={s} name={s.title} back={toPage(list.page)} more={[{ label: "Ubah", icon: <PencilIcon />, href: listHref(PATH, tabs.current.value, list.page, `edit-${s.id}`) }]} />}
                       </TableCell>
                     </TableRow>

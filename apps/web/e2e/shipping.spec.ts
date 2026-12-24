@@ -8,7 +8,7 @@ import { evidence, login, test } from "./helpers";
 test("operator form: the preview follows the stored rule, a request alone and invalid input leave it as it is", async ({ page }, info) => {
   await login(page, "admin@bukalaris.local", "/admin");
   await page.goto("/admin/shipping");
-  await expect(page.getByRole("heading", { name: "Ongkir", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Kurir dan ongkir", level: 1 })).toBeVisible();
   const row = page.getByTestId("margin-preview").filter({ hasText: "Rp 22.320" });
   await expect(row).toContainText("Rp 2.180"); // default Rp 2.000 flat, rounded up to Rp 500: 22.320 -> 24.500
   await expect(row).toContainText("Rp 24.500");
@@ -21,7 +21,7 @@ test("operator form: the preview follows the stored rule, a request alone and in
   await form.getByLabel("Margin tetap (Rp)").fill("-5");
   await form.getByLabel("Margin tetap (Rp)").evaluate((el: HTMLInputElement) => el.removeAttribute("min"));
   await form.getByRole("button", { name: "Ajukan perubahan" }).click();
-  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  await expect(form.getByRole("alert")).toBeVisible();
   await expect(row).toContainText("Rp 24.500");
   await expect(page.getByText("Riwayat perubahan margin")).toBeVisible();
 });

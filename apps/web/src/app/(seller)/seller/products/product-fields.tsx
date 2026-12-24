@@ -10,12 +10,15 @@ export function VariantFields({
   productKind,
   d,
   minPrice = 0,
+  cost = false,
 }: {
   prefix?: string;
   productKind: "physical" | "digital";
   d?: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null; color?: string | null; size?: string | null };
   /** 1 for a product on sale: it may not cost Rp0. A draft may. */
   minPrice?: 0 | 1;
+  /** Also ask what the new variant costs the store; the owner only. */
+  cost?: boolean;
 }) {
   const id = (k: string) => `${prefix}${k}`;
   const isDigital = productKind === "digital";
@@ -29,6 +32,12 @@ export function VariantFields({
           <Label htmlFor={id("price")}>Harga (Rp)</Label>
           <Input id={id("price")} name={id("price")} type="number" inputMode="numeric" min={minPrice} step={1} required defaultValue={d?.price} className="tabular-nums" />
         </div>
+        {cost && (
+          <div className="grid content-start gap-2">
+            <Label htmlFor={id("cost")}>Harga modal (Rp, opsional)</Label>
+            <Input id={id("cost")} name={id("cost")} inputMode="numeric" autoComplete="off" maxLength={17} className="tabular-nums" />
+          </div>
+        )}
         <div className="grid content-start gap-2">
           {d ? (
             <>

@@ -118,7 +118,7 @@ const approvalOf = (action: string, kind: string, id: number) =>
 async function executeClaimComplete(page: Page, requester: string, kind: "payout" | "refund", id: number, ref: string) {
   await login(page, requester, "/admin");
   await page.goto(`/admin/payouts/${kind}/${id}`);
-  await page.getByTestId("execute-approval").getByRole("button", { name: "Setujui untuk transfer" }).click();
+  await page.getByTestId("approval-step").getByRole("button", { name: "Setujui untuk transfer" }).click();
   await expect(page.getByTestId("transfer-status")).toContainText("Sedang ditransfer");
   await page.getByTestId("claim").getByRole("button", { name: "Klaim transfer ini" }).click();
   await expect(status(page)).toContainText("Klaim aktif 30 menit");
@@ -213,7 +213,7 @@ test("seller payout end to end: destination held 72 hours, request with a step-u
   await A.page.getByLabel("Alasan permintaan persetujuan transfer").fill("pencairan e2e");
   await A.page.getByRole("button", { name: "Minta persetujuan transfer" }).click();
   await expect(status(A.page)).toContainText("Permintaan persetujuan dikirim");
-  await expect(A.page.getByTestId("waiting-approval")).toBeVisible();
+  await expect(A.page.getByTestId("approval-step")).toHaveAttribute("data-step", "waiting");
   await evidence(A.page, info, "t37-payout-detail");
   await signOut(A.page);
 
@@ -283,12 +283,12 @@ test("a payout in processing is rejected only with a second person's approval of
   await A.page.goto(`/admin/payouts/payout/${payoutId}`);
   await A.page.getByLabel("Alasan permintaan persetujuan transfer").fill("pencairan e2e");
   await A.page.getByRole("button", { name: "Minta persetujuan transfer" }).click();
-  await expect(A.page.getByTestId("waiting-approval")).toBeVisible();
+  await expect(A.page.getByTestId("approval-step")).toHaveAttribute("data-step", "waiting");
   await signOut(A.page);
   await approveAsSecondPerson(B.page, appr, approvalOf("payout.approve_transfer", "payout", payoutId));
   await login(A.page, reqr, "/admin");
   await A.page.goto(`/admin/payouts/payout/${payoutId}`);
-  await A.page.getByTestId("execute-approval").getByRole("button", { name: "Setujui untuk transfer" }).click();
+  await A.page.getByTestId("approval-step").getByRole("button", { name: "Setujui untuk transfer" }).click();
   await A.page.getByTestId("claim").getByRole("button", { name: "Klaim transfer ini" }).click();
   await expect(status(A.page)).toContainText("Klaim aktif");
   await A.page.getByTestId("unknown").getByRole("button", { name: "Hasil transfer tidak diketahui" }).click();
@@ -308,12 +308,12 @@ test("a payout in processing is rejected only with a second person's approval of
   await A.page.getByTestId("request-reject").getByLabel(/Referensi bukti bank/).fill(`BANK-STMT-${tag}`);
   await A.page.getByRole("button", { name: "Minta persetujuan penolakan" }).click();
   await expect(status(A.page)).toContainText("Permintaan persetujuan penolakan dikirim");
-  await expect(A.page.getByTestId("execute-reject")).toHaveCount(0); // not without the second person
+  await expect(A.page.getByTestId("approval-step")).toHaveAttribute("data-step", "waiting"); // not without the second person
   await signOut(A.page);
   await approveAsSecondPerson(B.page, appr, approvalOf("payout.reject_processing", "payout", payoutId));
   await login(A.page, reqr, "/admin");
   await A.page.goto(`/admin/payouts/payout/${payoutId}`);
-  await A.page.getByTestId("execute-reject").getByRole("button", { name: "Jalankan penolakan" }).click();
+  await A.page.getByTestId("approval-step").getByRole("button", { name: "Jalankan penolakan" }).click();
   await expect(A.page.getByTestId("transfer-status")).toContainText("Ditolak");
   await A.ctx.close();
   await B.ctx.close();

@@ -10,7 +10,7 @@ import { storeOr404 } from "@/lib/storefront";
 import { getPublishedLandingPage, publishedProductImages } from "@bukalaris/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { shareMeta } from "../../(shop)/_lib";
+import { shareMeta, storeIcon } from "../../(shop)/_lib";
 import { LandingRenderer } from "../_components/landing-renderer";
 import { orderFromLanding } from "../actions";
 
@@ -25,7 +25,8 @@ export async function generateMetadata({ params }: PageProps<"/s/[store]/lp/[slu
   const lp = await getPublishedLandingPage(scope, slug);
   if (!lp) return { title: scope.storeName };
   const shown = lp.document.blocks.map((b) => ("mediaId" in b && b.mediaId ? lp.media.get(b.mediaId) : undefined)).find(Boolean);
-  return shareMeta(store, { title: `${lp.title} — ${scope.storeName}`, path: `/lp/${lp.slug}`, image: shown ?? (lp.product && (await publishedProductImages(scope, lp.product.id))[0]) });
+  const meta = await shareMeta(store, { title: `${lp.title} — ${scope.storeName}`, path: `/lp/${lp.slug}`, image: shown ?? (lp.product && (await publishedProductImages(scope, lp.product.id))[0]) });
+  return { ...meta, ...(await storeIcon(store)) };
 }
 
 export default async function LandingPage({ params, searchParams }: PageProps<"/s/[store]/lp/[slug]">) {

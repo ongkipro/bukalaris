@@ -1,18 +1,19 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { savedKey } from "@/lib/governance";
-import { DomainError, executeMfaReset, requestMfaReset, revealAccountField, revokeUserSessions, searchAccounts, setIdentitySuspension, startSupportRecovery, type AccountSearchResult } from "@bukalaris/db";
+import { DomainError, executeMfaReset, hasPlatformCap, ownRevealGrants, requestMfaReset, revealAccountField, revokeUserSessions, searchAccounts, setIdentitySuspension, startSupportRecovery, type AccountSearchResult } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 const base = (f: FormData) => ({ caseRef: text(f, "caseRef").trim(), reasonCode: text(f, "reasonCode") || "operator_decision", reason: text(f, "reason"), idempotencyKey: text(f, "idempotencyKey") });
 const back = (userId: string) => `/admin/accounts/seller/${userId}`;
 
-export async function revokeSessionsAction(userId: string, f: FormData) {
+export async function revokeSessionsAction(userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let saved: string | undefined;
   try {
@@ -22,11 +23,12 @@ export async function revokeSessionsAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "sesi-h", saved));
+  if (error) return { error };
+  redirect(savedAt(back(userId), "sesi-h", saved));
 }
 
 /** The link goes to the contact on file through the outbox. This action never receives, returns or redirects with it. */
-export async function startRecoveryAction(userId: string, f: FormData) {
+export async function startRecoveryAction(userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let saved: string | undefined;
   try {
@@ -36,10 +38,11 @@ export async function startRecoveryAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "pulih", saved));
+  if (error) return { error };
+  redirect(savedAt(back(userId), "pulih", saved));
 }
 
-export async function suspendAction(userId: string, suspend: boolean, f: FormData) {
+export async function suspendAction(userId: string, suspend: boolean, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let saved: string | undefined;
   try {
@@ -49,10 +52,11 @@ export async function suspendAction(userId: string, suspend: boolean, f: FormDat
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "tangguh", saved));
+  if (error) return { error };
+  redirect(savedAt(back(userId), "tangguh", saved));
 }
 
-export async function requestMfaResetAction(userId: string, f: FormData) {
+export async function requestMfaResetAction(userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let saved: string | undefined;
   try {
@@ -62,11 +66,12 @@ export async function requestMfaResetAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "mfa", saved));
+  if (error) return { error };
+  redirect(savedAt(back(userId), "mfa", saved));
 }
 
 /** Only the requester can execute, after a different holder approved (the approvals inbox). */
-export async function executeMfaResetAction(userId: string, supportActionId: number, f: FormData) {
+export async function executeMfaResetAction(userId: string, supportActionId: number, _approvalId: number, f: FormData) {
   let error: string | undefined;
   let saved: string | undefined;
   try {
@@ -80,18 +85,21 @@ export async function executeMfaResetAction(userId: string, supportActionId: num
 }
 
 /** The value is never carried in the redirect: the page shows it from the open reveal window. */
-export async function revealAction(userId: string, f: FormData) {
+export async function revealAction(userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     // The page capability gates the entry; the service itself requires accounts.reveal or a valid break-glass grant for this exact target and case.
     const { op } = await consoleActionOp("/admin/accounts/[kind]/[id]", "accounts.read");
     await requirePortalCsrf(f);
-    const grant = Number(text(f, "breakGlassGrantId"));
-    await revealAccountField(op, "seller", userId, { field: text(f, "field"), purposeCode: text(f, "purposeCode"), caseRef: text(f, "caseRef").trim(), reason: text(f, "reason"), breakGlassGrantId: Number.isSafeInteger(grant) && grant > 0 ? grant : undefined });
+    // Without the standing capability: the reader's own live emergency access for this account and case, found here and never taken from the form.
+    const caseRef = text(f, "caseRef").trim();
+    const grant = (await hasPlatformCap(op, "accounts.reveal")) ? undefined : (await ownRevealGrants(op, userId)).find((g) => g.caseNumber === caseRef);
+    await revealAccountField(op, "seller", userId, { field: text(f, "field"), purposeCode: text(f, "purposeCode"), caseRef, reason: text(f, "reason"), breakGlassGrantId: grant?.grantId });
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back(userId), error) : savedAt(back(userId), "ungkap", "reveal"));
+  if (error) return { error };
+  redirect(savedAt(back(userId), "ungkap", "reveal"));
 }
 
 export type SearchState = { result: AccountSearchResult | null; problem: string | null; searched: boolean };

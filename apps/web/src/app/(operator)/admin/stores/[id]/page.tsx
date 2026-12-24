@@ -1,6 +1,8 @@
+import { KeepForm } from "@/components/keep-form";
 import { Capped } from "@/components/pager";
 import { Code, ConsoleSection, KpiStrip, Nothing } from "@/components/console-section";
 import { MoneyRows } from "@/components/money-rows";
+import { Disclosure } from "@/components/disclosure";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
@@ -10,22 +12,22 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { auditLabel, CASE_STATUS_LABEL, CASE_STATUS_TONE, reasonText } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
 import { daysUntil, storeBillingLabel } from "@/lib/billing";
 import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { savedText } from "@/lib/governance";
-import { listReturn } from "@/lib/paging";
 import { roleLabel, storeStatusLabel, storeStatusTone, themeName, type StoreStatus } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
-import { consoleStorePanel, getStoreDetail, hasPlatformCap, storeCases, storeOrders, storeStatusHistory, wibWindow } from "@bukalaris/db";
+import { consoleStorePanel, getStoreDetail, hasPlatformCap, listStores, storeCases, storeOrders, storeStatusHistory, wibWindow, type OwnerInvitation } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
 import { OpenCasePanel } from "../../cases/open-case-panel";
+import { besideOn, LIST_PARAMS, openedFrom } from "../../opened-from";
 import { reinviteOwnerAction } from "../actions";
+import { storeListFilter } from "../list-filter";
 import { StoreReadiness } from "./readiness";
 import { StoreStatusStep } from "./status-step";
 
@@ -40,6 +42,14 @@ function sameTogether<T extends { id: number; action: string; reason: string | n
     else out.push({ row, count: 1 });
   }
   return out;
+}
+
+/** Where the owner's invitation stands, from the invitation and what the mail provider said about its mail. */
+function InvitationState({ invitation: i }: { invitation: OwnerInvitation }) {
+  const until = <time dateTime={i.expiresAt.toISOString()}>{tanggal(i.expiresAt)}</time>;
+  if (i.state === "undelivered") return <span className="text-destructive">Undangan ke {i.email} {i.bounced ? "ditolak alamat tujuan" : "gagal dikirim"}.</span>;
+  if (i.state === "expired") return <span className="text-destructive">Undangan ke {i.email} kedaluwarsa {until}.</span>;
+  return <>Undangan ke {i.email} menunggu sampai {until}.{!i.mailed && " Terkirimnya e-mail belum terkonfirmasi."}</>;
 }
 
 export default async function StoreDetailPage({ params, searchParams }: PageProps<"/admin/stores/[id]">) {
@@ -59,6 +69,8 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
     consoleStorePanel(g.op, storeId),
     storeOrders(g.op, storeId),
   ]);
+  const from = openedFrom(back, "/admin/stores", LIST_PARAMS.stores);
+  const beside = besideOn((await listStores(g.op, storeListFilter(from.sp, g.caps.includes("billing.read")).filter)).stores, storeId);
   const billing = panel.subscription.state === "ok" ? panel.subscription.data : null;
   const month = "30 hari terakhir";
   const counts = [
@@ -72,7 +84,8 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
   return (
     <section className="grid gap-6">
       <PageHeader
-        back={{ href: listReturn(back, "/admin/stores", ["status", "q", "billing", "group", "days", "sort", "page"]), label: "Semua toko" }}
+        back={{ href: from.href, label: "Semua toko" }}
+        neighbours={from.beside(beside, (x) => `/admin/stores/${x}`)}
         title={s.name}
         badge={<StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />}
         description={
@@ -104,7 +117,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
 
       <nav aria-label="Tautan tata kelola toko" className="flex flex-wrap items-center gap-2 text-sm">
         {canVerify && <Link href={`/admin/stores/${s.id}/verification`} className={buttonVariants({ variant: "outline", size: "sm" })}>Catatan verifikasi (opsional)</Link>}
-        <Link href="/admin/risk" className={buttonVariants({ variant: "outline", size: "sm" })}>Tanda risiko</Link>
+        <Link href={`/admin/risk?q=${encodeURIComponent(s.name)}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Tanda risiko</Link>
         {g.caps.includes("finance.read") ? (
           <Link href={`/admin/stores/${s.id}/ledger`} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="ledger-link">Buku besar toko</Link>
         ) : (
@@ -117,15 +130,23 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
           <ConsoleSection id="anggota" title="Anggota" description="Kontak disamarkan.">
             {s.members.length === 0 ? (
               <div className="grid gap-3 text-sm">
-                <p className="text-muted-foreground">Toko ini belum punya anggota. Undangan sudah dikirim ke email pemilik dan berlaku 7 hari.</p>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-testid="owner-invitation">
+                  <p className="min-w-0 flex-1 basis-60 [overflow-wrap:anywhere]">Toko ini belum punya anggota. {s.invitation ? <InvitationState invitation={s.invitation} /> : "Tidak ada undangan terbuka."}</p>
+                  {s.invitation && g.caps.includes("tenants.manage") && (
+                    <KeepForm action={reinviteOwnerAction.bind(null, s.id, "last")}>
+                      <SubmitButton variant="outline" size="sm" pendingText="Mengirim…">Kirim ulang</SubmitButton>
+                    </KeepForm>
+                  )}
+                </div>
                 {g.caps.includes("tenants.manage") && (
-                  <form action={reinviteOwnerAction.bind(null, s.id)} className="grid gap-2 sm:max-w-md" data-testid="reinvite-owner">
-                    <CsrfField />
-                    <Label htmlFor="ownerEmail">Email pemilik</Label>
-                    <Input id="ownerEmail" name="ownerEmail" type="email" required autoComplete="off" aria-describedby="reinvite-help" />
-                    <p id="reinvite-help" className="text-xs text-muted-foreground">Undangan sebelumnya langsung batal.</p>
-                    <SubmitButton variant="outline" className="sm:w-fit" pendingText="Mengirim…">Kirim undangan pemilik</SubmitButton>
-                  </form>
+                  <Disclosure title={s.invitation ? "Kirim ke email lain" : "Kirim undangan"} open={s.invitation?.state !== "waiting" && s.invitation?.state !== "expired"}>
+                    <KeepForm action={reinviteOwnerAction.bind(null, s.id, "typed")} className="grid gap-2 sm:max-w-md" data-testid="reinvite-owner">
+                      <Label htmlFor="ownerEmail">Email pemilik</Label>
+                      <Input id="ownerEmail" name="ownerEmail" type="email" required autoComplete="off" aria-describedby="reinvite-help" />
+                      <p id="reinvite-help" className="text-xs text-muted-foreground">Undangan sebelumnya langsung batal.</p>
+                      <SubmitButton variant="outline" className="sm:w-fit" pendingText="Mengirim…">Kirim undangan pemilik</SubmitButton>
+                    </KeepForm>
+                  </Disclosure>
                 )}
               </div>
             ) : (
@@ -136,7 +157,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
                       <span className="flex flex-wrap items-center gap-2 font-medium">{m.name} <Badge variant="outline">{roleLabel[m.role]}</Badge></span>
                       <span className="text-muted-foreground">{m.email}</span>
                     </span>
-                    <Link href={`/admin/accounts/seller/${m.userId}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Lihat akun<span className="sr-only"> {m.name}</span></Link>
+                    {g.caps.includes("accounts.read") && <Link href={`/admin/accounts/seller/${m.userId}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Lihat akun<span className="sr-only"> {m.name}</span></Link>}
                   </li>
                 ))}
               </ul>

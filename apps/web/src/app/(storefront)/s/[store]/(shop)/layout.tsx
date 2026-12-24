@@ -5,7 +5,7 @@ import { CsrfProvider } from "@/lib/auth-csrf-form";
 import type { Metadata } from "next";
 import { logoImage } from "@/lib/media";
 import { ShellFooter, ShellHeader } from "./_components/shell";
-import { storeAccentAttr, storeCart, storeShell } from "./_lib";
+import { storeAccentAttr, storeCart, storeIcon, storeShell } from "./_lib";
 
 /**
  * Storefront shell (SF-01..06). The seller's theme only changes presentation:
@@ -19,8 +19,9 @@ import { storeAccentAttr, storeCart, storeShell } from "./_lib";
  * inherited text rather than falling back to it).
  */
 export async function generateMetadata({ params }: LayoutProps<"/s/[store]">): Promise<Metadata> {
-  const { scope, profile } = await storeShell((await params).store);
-  return { title: scope.storeName, description: profile.description.trim().replace(/\s+/g, " ").slice(0, 160) || null };
+  const { store } = await params;
+  const { scope, profile } = await storeShell(store);
+  return { ...(await storeIcon(store)), title: scope.storeName, description: profile.description.trim().replace(/\s+/g, " ").slice(0, 160) || null };
 }
 
 export default async function StoreLayout({ children, params }: LayoutProps<"/s/[store]">) {

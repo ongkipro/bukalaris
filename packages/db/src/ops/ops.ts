@@ -84,6 +84,7 @@ export const MODULE_MAP: Record<string, { pageId: string; label: string }> = {
   "admin.overview": { pageId: "SA-14", label: "Owner console · ringkasan" },
   "admin.approvals": { pageId: "SA-28", label: "Owner console · persetujuan" },
   "admin.settings": { pageId: "SA-34", label: "Owner console · pengaturan platform" },
+  "admin.notices": { pageId: "SA-57", label: "Owner console · pengumuman" },
   "admin.providers": { pageId: "SA-35", label: "Owner console · kesehatan provider" },
   "admin.ops": { pageId: "SA-36", label: "Owner console · kesehatan sistem" },
   "admin.audit": { pageId: "SA-37", label: "Owner console · audit" },
@@ -142,6 +143,7 @@ const ROUTE_PREFIXES: [string, string][] = [
   ["/admin/approvals", "admin.approvals"],
   ["/admin/settings/providers", "admin.providers"],
   ["/admin/settings", "admin.settings"],
+  ["/admin/notices", "admin.notices"],
   ["/admin/ops", "admin.ops"],
   ["/admin/audit", "admin.audit"],
   ["/admin/issues", "admin.issues"],
@@ -338,6 +340,12 @@ function normalizeRange(f: LogFilters) {
   if (to.getTime() - from.getTime() > MAX_RANGE_MS) throw new DomainError("range_too_wide", "Rentang waktu maksimal 24 jam.");
   return { from, to };
 }
+
+/**
+ * The list window for one request known only by a moment, such as an event or a report sent after it: as wide as a window may be, most of it before
+ * that moment. The list then opens on a range that holds the event, however old it is.
+ */
+export const logWindowAround = (at: Date) => ({ from: new Date(at.getTime() - MAX_RANGE_MS + DEFAULT_RANGE_MS).toISOString(), to: new Date(at.getTime() + DEFAULT_RANGE_MS).toISOString() });
 
 export type LogEvent = typeof systemLog.$inferSelect;
 export const LOG_BARS = 24;

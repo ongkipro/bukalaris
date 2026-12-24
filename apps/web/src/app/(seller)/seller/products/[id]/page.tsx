@@ -1,6 +1,7 @@
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsoleSection, Facts, Nothing, Panel } from "@/components/console-section";
 import { CopyButton } from "@/components/copy-button";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PlainActions } from "@/components/plain-actions";
@@ -34,6 +35,7 @@ import {
   storeBaseUrl,
   suggestGoogleCategory,
   VARIANT_BATCH_MAX,
+  variantCosts,
 } from "@bukalaris/db";
 import { ArchiveIcon, ChevronDownIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
@@ -42,12 +44,12 @@ import { addVariantAction, duplicateProductAction, productDetailStatusAction, up
 import { addVariantsAction } from "../batch-actions";
 import { CategoryPicker } from "../category-picker";
 import { CellEdit } from "../cell-edit";
-import { addAccessLinkAction, removeAccessLinkAction, reorderAccessLinkAction, saveAccessNoteAction } from "../digital-actions";
+import { CostField } from "../cost-field";
+import { addAccessLinkAction, removeAccessLinkAction, reorderAccessLinkAction } from "../digital-actions";
 import { updateMediaAltAction } from "../media-actions";
 import { VariantFields } from "../product-fields";
 import { ProductHistory } from "../product-history";
 import { ProductImages, ProductPhotoForm } from "../product-images";
-import { updateFeedAttributesAction } from "../taxonomy-actions";
 import { VariantBatch } from "../variant-batch";
 import { undoAction } from "../../undo";
 
@@ -62,13 +64,13 @@ const SAVED_TEXT: Record<string, string> = {
 
 export default async function ProductPage({ params, searchParams }: PageProps<"/seller/products/[id]">) {
   const { id } = await params;
-  const { error, saved, panel, open } = await searchParams;
+  const { error, saved, panel } = await searchParams;
   const scope = await sellerScope();
   const productId = /^[0-9]{1,15}$/.test(id) ? Number(id) : NaN;
   const p = Number.isSafeInteger(productId) ? await getProduct(scope, productId) : null;
   if (!p) notFound();
   const write = can(scope, "catalog.write");
-  const [images, history, access, suggestion, category, collections] = await Promise.all([
+  const [images, history, access, suggestion, category, collections, costs] = await Promise.all([
     listProductMedia(scope, p.id),
     listCatalogHistory(scope, p.id),
     p.kind === "digital" ? getProductAccessContent(scope, p.id) : Promise.resolve(null),
@@ -76,6 +78,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     // The current taxonomy path (a refresh may rename it; the product keeps the id and the path it was saved with).
     p.kind === "physical" && p.googleCategoryId ? getTaxonomy(scope, p.googleCategoryId) : Promise.resolve(null),
     listProductCollections(scope, p.id),
+    can(scope, "finance.read") ? variantCosts(scope, p.id) : Promise.resolve(null),
   ]);
   const url = `${storeBaseUrl(scope.storeSlug)}/products/${canonicalSlug(p)}`;
   // Shown as a path; the link and the copy button carry the absolute URL (host mode or path mode, DOM-3).
@@ -84,23 +87,14 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const editingMediaIndex = write && typeof panel === "string" ? images.findIndex((img) => `alt-${img.id}` === panel) : -1;
   const editingMedia = editingMediaIndex >= 0 ? images[editingMediaIndex] : undefined;
   const hasFeedAttributes = Boolean(p.googleCategoryId || p.brand || p.gtin || p.mpn || p.gender || p.ageGroup);
-  const openFeedAttributes = hasFeedAttributes || saved === "atribut" || open === "atribut";
   const minPrice = p.status === "active" ? 1 : 0;
   const totalStock = p.variants.some((v) => !v.trackStock) ? "Tak terbatas" : angka(p.variants.reduce((n, v) => n + v.stock, 0));
 
   const statusItems = [
     p.status !== "active" && { label: "Tampilkan di toko", icon: <EyeIcon />, action: productDetailStatusAction.bind(null, p.id, "active"), separated: true },
     p.status === "active" && { label: "Sembunyikan (draf)", icon: <EyeOffIcon />, action: productDetailStatusAction.bind(null, p.id, "draft"), separated: true },
-    p.status !== "archived" && {
-      label: "Arsipkan",
-      icon: <ArchiveIcon />,
-      action: productDetailStatusAction.bind(null, p.id, "archived"),
-      danger: true,
-      confirm: {
-        title: `Arsipkan ${p.title}?`,
-        message: "Produk hilang dari toko. Pesanan lama tetap utuh, dan produk bisa ditampilkan lagi kapan saja.",
-      },
-    },
+    // Without a question: the answer carries "Urungkan" (P-17).
+    p.status !== "archived" && { label: "Arsipkan", icon: <ArchiveIcon />, action: productDetailStatusAction.bind(null, p.id, "archived"), danger: true },
   ];
 
   const stockWrite = can(scope, "inventory.write");
@@ -148,8 +142,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       <Notice error={error} saved={saved} savedText={typeof saved === "string" ? SAVED_TEXT[saved] : undefined} undo={undoAction} />
       {write && <PlainActions items={statusItems} />}
 
-      <form action={updateProductAction.bind(null, p.id)} className="flex flex-col gap-6">
-        <CsrfField />
+      <KeepForm action={updateProductAction.bind(null, p.id)} className="flex flex-col gap-6">
         {/* SC-03 revision conflict: the save is refused when the product changed after this page was rendered. */}
         <input type="hidden" name="expectedUpdatedAt" value={p.updatedAt.toISOString()} />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -180,8 +173,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                   <TableRow>
                     <TableHead>Varian</TableHead>
                     <TableHead numeric>Harga</TableHead>
+                    {costs && <TableHead numeric>Harga modal (Rp)</TableHead>}
                     <TableHead numeric>Stok</TableHead>
-                    {p.kind === "physical" && <TableHead numeric>Berat</TableHead>}
+                    {p.kind === "physical" && <TableHead numeric className={costs ? "max-xl:hidden" : undefined}>Berat</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -190,7 +184,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                     const name = p.variants.length > 1 ? `${p.title} ${v.title}` : p.title;
                     return (
                       <TableRow key={v.id} current={v.id === editingVariant?.id} data-testid="variant-row">
-                        <TableCell place="name" className="w-full max-w-0">
+                        <TableCell place="name" className="w-full max-w-0 sm:min-w-32">
                           {write ? <Link href={`${here}?panel=varian-${v.id}`} scroll={false} aria-label={`Ubah varian ${v.title}`} title={v.title} className="block truncate font-medium underline-offset-4 hover:underline">{v.title}</Link> : <span className="block truncate font-medium">{v.title}</span>}
                           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                             <span className="min-w-0 truncate">{[v.color, v.size, v.sku && `SKU ${v.sku}`].filter(Boolean).map((t) => `${t} · `)}<span className="tabular-nums" data-testid="variant-catalog-id">{v.catalogId}</span></span>
@@ -198,12 +192,13 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                           </span>
                         </TableCell>
                         <TableCell place="amount" numeric>{write ? <CellEdit field="price" name={name} productId={p.id} variantId={v.id} value={v.price} /> : rupiah(v.price)}</TableCell>
+                        {costs && <TableCell place="step" numeric><CostField key={costs.get(v.id) ?? "none"} variantId={v.id} name={name} price={v.price} cost={costs.get(v.id) ?? null} disabled={!write} /></TableCell>}
                         <TableCell place="state" numeric className={soldOut ? "text-destructive" : undefined}>
                           <span className="text-xs text-muted-foreground sm:hidden">Stok </span>
                           <span data-testid="variant-stock">{!v.trackStock ? "Tak terbatas" : write && stockWrite ? <CellEdit field="stock" name={name} productId={p.id} variantId={v.id} value={v.stock} /> : angka(v.stock)}</span>
                           {soldOut && <StatusBadge label="Habis" tone="destructive" className="ml-1.5" />}
                         </TableCell>
-                        {p.kind === "physical" && <TableCell numeric className="text-muted-foreground">{v.weightGrams ? `${angka(v.weightGrams)} g` : "–"}</TableCell>}
+                        {p.kind === "physical" && <TableCell numeric className={`text-muted-foreground${costs ? " max-xl:hidden" : ""}`}>{v.weightGrams ? `${angka(v.weightGrams)} g` : "–"}</TableCell>}
                       </TableRow>
                     );
                   })}
@@ -264,14 +259,70 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             </div>
           </Panel>
         </div>
+        {access && (
+          <Panel className="gap-2">
+            <Label htmlFor="access-note">Catatan akses (opsional, teks polos)</Label>
+            <Textarea id="access-note" name="note" rows={3} maxLength={5000} disabled={!write} defaultValue={access.note} placeholder="Petunjuk membuka file atau kontennya." />
+          </Panel>
+        )}
+        {p.kind === "physical" && (
+          <details id="atribut-katalog" open={hasFeedAttributes} data-panel className="group scroll-mt-20 rounded-xl bg-card p-4 sm:p-5" data-testid="feed-attributes-section">
+            <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+              <span className="text-base font-semibold">Atribut katalog iklan</span>
+              <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+            </summary>
+            <div className="mt-4 grid gap-4">
+              <fieldset disabled={!write} className="grid gap-4">
+                <CategoryPicker initial={category ? { id: category.id, path: category.path } : null} suggestion={suggestion} />
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid content-start gap-2">
+                    <Label htmlFor="brand">Merek</Label>
+                    <Input id="brand" name="brand" maxLength={70} defaultValue={p.brand ?? ""} placeholder={scope.storeName} aria-describedby="brand-help" />
+                    <p id="brand-help" className="text-xs text-muted-foreground">Kosong: nama toko.</p>
+                  </div>
+                  <div className="grid content-start gap-2">
+                    <Label htmlFor="gtin">GTIN / barcode</Label>
+                    <Input id="gtin" name="gtin" inputMode="numeric" maxLength={20} defaultValue={p.gtin ?? ""} aria-describedby="gtin-help" className="tabular-nums" />
+                    <p id="gtin-help" className="text-xs text-muted-foreground">8, 12, 13, atau 14 digit resmi GS1, bukan kode internal toko.</p>
+                  </div>
+                  <div className="grid content-start gap-2">
+                    <Label htmlFor="mpn">MPN</Label>
+                    <Input id="mpn" name="mpn" maxLength={70} defaultValue={p.mpn ?? ""} aria-describedby="mpn-help" />
+                    <p id="mpn-help" className="text-xs text-muted-foreground">Nomor part dari produsen.</p>
+                  </div>
+                  <div className="grid content-start gap-2">
+                    <Label htmlFor="gender">Gender</Label>
+                    <NativeSelect key={p.gender} id="gender" name="gender" defaultValue={p.gender ?? ""}>
+                      <option value="">Tidak diisi</option>
+                      <option value="female">Wanita</option>
+                      <option value="male">Pria</option>
+                      <option value="unisex">Unisex</option>
+                    </NativeSelect>
+                  </div>
+                  <div className="grid content-start gap-2">
+                    <Label htmlFor="ageGroup">Kelompok usia</Label>
+                    <NativeSelect key={p.ageGroup} id="ageGroup" name="ageGroup" defaultValue={p.ageGroup ?? ""}>
+                      <option value="">Tidak diisi</option>
+                      <option value="adult">Dewasa</option>
+                      <option value="kids">Anak</option>
+                      <option value="toddler">Balita</option>
+                      <option value="infant">Bayi</option>
+                      <option value="newborn">Bayi baru lahir</option>
+                    </NativeSelect>
+                  </div>
+                </div>
+              </fieldset>
+            </div>
+          </details>
+        )}
         {write && <SaveBar>Simpan produk</SaveBar>}
-      </form>
+      </KeepForm>
       {write && <ProductPhotoForm productId={p.id} />}
 
       {p.kind === "digital" && access && (
         <ConsoleSection
           id="akses-digital"
-          title="Tautan & catatan akses produk digital"
+          title="Tautan akses"
           description="Tampil ke pembeli setelah pembayaran terverifikasi. Izin filenya tetap diatur di tempat penyimpananmu."
           data-testid="digital-access-section"
         >
@@ -329,79 +380,14 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               <SubmitButton variant="outline" size="sm" className="justify-self-start" pendingText="Menambahkan…">Tambah tautan</SubmitButton>
             </form>
           )}
-          <form action={saveAccessNoteAction.bind(null, p.id)} className="grid gap-2 pt-2" aria-label="Catatan akses produk digital">
-            <CsrfField />
-            <Label htmlFor="access-note">Catatan akses (opsional, teks polos)</Label>
-            <Textarea id="access-note" name="note" rows={3} maxLength={5000} disabled={!write} defaultValue={access.note} placeholder="Petunjuk membuka file atau kontennya." />
-            {write && <SubmitButton variant="outline" size="sm" className="justify-self-start" pendingText="Menyimpan…">Simpan catatan akses</SubmitButton>}
-          </form>
         </ConsoleSection>
-      )}
-
-      {p.kind === "physical" && (
-        <details id="atribut-katalog" open={openFeedAttributes} data-panel className="group scroll-mt-20 rounded-xl bg-card p-4 sm:p-5" data-testid="feed-attributes-section">
-          <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-            <span className="text-base font-semibold">Atribut katalog iklan</span>
-            <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />
-          </summary>
-          <div className="mt-4 grid gap-4">
-            <form action={updateFeedAttributesAction.bind(null, p.id)} className="grid gap-4">
-              <CsrfField />
-              <fieldset disabled={!write} className="grid gap-4">
-                <CategoryPicker initial={category ? { id: category.id, path: category.path } : null} suggestion={suggestion} />
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <div className="grid content-start gap-2">
-                    <Label htmlFor="brand">Merek</Label>
-                    <Input id="brand" name="brand" maxLength={70} defaultValue={p.brand ?? ""} placeholder={scope.storeName} aria-describedby="brand-help" />
-                    <p id="brand-help" className="text-xs text-muted-foreground">Kosong: nama toko.</p>
-                  </div>
-                  <div className="grid content-start gap-2">
-                    <Label htmlFor="gtin">GTIN / barcode</Label>
-                    <Input id="gtin" name="gtin" inputMode="numeric" maxLength={20} defaultValue={p.gtin ?? ""} aria-describedby="gtin-help" className="tabular-nums" />
-                    <p id="gtin-help" className="text-xs text-muted-foreground">8, 12, 13, atau 14 digit resmi GS1, bukan kode internal toko.</p>
-                  </div>
-                  <div className="grid content-start gap-2">
-                    <Label htmlFor="mpn">MPN</Label>
-                    <Input id="mpn" name="mpn" maxLength={70} defaultValue={p.mpn ?? ""} aria-describedby="mpn-help" />
-                    <p id="mpn-help" className="text-xs text-muted-foreground">Nomor part dari produsen.</p>
-                  </div>
-                  <div className="grid content-start gap-2">
-                    <Label htmlFor="gender">Gender</Label>
-                    <NativeSelect id="gender" name="gender" defaultValue={p.gender ?? ""}>
-                      <option value="">Tidak diisi</option>
-                      <option value="female">Wanita</option>
-                      <option value="male">Pria</option>
-                      <option value="unisex">Unisex</option>
-                    </NativeSelect>
-                  </div>
-                  <div className="grid content-start gap-2">
-                    <Label htmlFor="ageGroup">Kelompok usia</Label>
-                    <NativeSelect id="ageGroup" name="ageGroup" defaultValue={p.ageGroup ?? ""}>
-                      <option value="">Tidak diisi</option>
-                      <option value="adult">Dewasa</option>
-                      <option value="kids">Anak</option>
-                      <option value="toddler">Balita</option>
-                      <option value="infant">Bayi</option>
-                      <option value="newborn">Bayi baru lahir</option>
-                    </NativeSelect>
-                  </div>
-                </div>
-              </fieldset>
-              {write && (
-                <div>
-                  <SubmitButton variant="outline" size="sm">Simpan atribut katalog</SubmitButton>
-                </div>
-              )}
-            </form>
-          </div>
-        </details>
       )}
 
       <ProductHistory rows={history} />
 
       {write && panel === "varian-banyak" && p.kind === "physical" && (
         <SidePanel name="varian-banyak" title="Tambah banyak varian" wide>
-          <VariantBatch action={addVariantsAction.bind(null, p.id)} existing={p.variants.map((v) => ({ color: v.color, size: v.size }))} max={VARIANT_BATCH_MAX} minPrice={minPrice} />
+          <VariantBatch action={addVariantsAction.bind(null, p.id)} existing={p.variants.map((v) => ({ color: v.color, size: v.size }))} max={VARIANT_BATCH_MAX} minPrice={minPrice} cost={!!costs} />
         </SidePanel>
       )}
       {write && panel === "varian-baru" && (
@@ -409,7 +395,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <form action={addVariantAction.bind(null, p.id)} className={panelFormClass}>
             <CsrfField />
             <PanelBody>
-              <VariantFields prefix="new_" productKind={p.kind} minPrice={minPrice} />
+              <VariantFields prefix="new_" productKind={p.kind} minPrice={minPrice} cost={!!costs} />
             </PanelBody>
             <PanelFooter>
               <SubmitButton pendingText="Menambahkan…">Tambah varian</SubmitButton>

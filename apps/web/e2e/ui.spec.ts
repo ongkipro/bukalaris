@@ -217,7 +217,7 @@ test.describe("Owner console shell and pages", () => {
     await evidence(page, info, "95-ui-admin-store-new");
 
     await page.goto("/admin/shipping");
-    await expect(page.getByRole("heading", { name: "Ongkir", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Kurir dan ongkir", level: 1 })).toBeVisible();
     await evidence(page, info, "96-ui-admin-shipping");
 
     for (const path of ["/admin/stores/999999999", "/admin/tidak-ada"]) {

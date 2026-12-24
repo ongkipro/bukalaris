@@ -21,15 +21,15 @@ import { pickerImage } from "@/lib/media-thumb";
 import { publishStatusLabel, publishStatusTone } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
 import { can, getDraftLandingPage, getLandingPage, listOrderableProducts, listStoreMedia, LP_FONT_SCALES } from "@bukalaris/db";
-import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { CopyPlusIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { publishAction, unpublishAction, updateSettingsAction } from "../actions";
+import { duplicateLandingPageAction, publishAction, unpublishAction, updateSettingsAction } from "../actions";
 import { AddBlockForm, BlockForm, BlockRow } from "../block-editor";
 import { AccentChoice } from "../../accent-choice";
 import { accentLabel, blockLabel, fontScaleLabel } from "../labels";
 
-const savedText: Record<string, string> = { "1": "Tersimpan.", published: "Landing page terbit.", unpublished: "Landing page ditarik dari toko. Draf tetap tersimpan." };
+const savedText: Record<string, string> = { "1": "Tersimpan.", duplicate: "Salinan ini masih draf.", published: "Landing page terbit.", unpublished: "Landing page ditarik dari toko. Draf tetap tersimpan." };
 
 /** SC-15: Landing Page Builder editor — settings, ordered blocks, preview, publish/unpublish. */
 export default async function LandingPageEditor({ params, searchParams }: PageProps<"/seller/landing-pages/[id]">) {
@@ -69,11 +69,11 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
             <Link href={`/seller/landing-pages/${p.id}/preview`} className={buttonVariants({ variant: "outline" })}>
               <EyeIcon data-icon="inline-start" aria-hidden />Pratinjau draf
             </Link>
-            {write && live && (
+            {write && (
               <RowMenu
                 text="Lainnya"
                 label={`Aksi lain untuk ${p.title}`}
-                items={[{ label: "Tarik dari toko", icon: <EyeOffIcon />, danger: true, action: unpublishAction.bind(null, p.id), confirm: { title: `Tarik “${p.title}” dari toko?`, message: "Alamatnya tidak bisa dibuka lagi. Draf tetap tersimpan.", label: "Tarik dari toko" } }]}
+                items={[{ label: "Duplikat", icon: <CopyPlusIcon />, action: duplicateLandingPageAction.bind(null, p.id) }, live && { label: "Tarik dari toko", icon: <EyeOffIcon />, danger: true, action: unpublishAction.bind(null, p.id), confirm: { title: `Tarik “${p.title}” dari toko?`, message: "Alamatnya tidak bisa dibuka lagi. Draf tetap tersimpan.", label: "Tarik dari toko" } }]}
               />
             )}
             {write && (
@@ -88,7 +88,7 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
         }
       />
       <Notice error={error} saved={savedKey} savedText={savedText[savedKey ?? "1"] ?? "Tersimpan."} />
-      {write && live && <PlainActions items={[{ label: "Tarik dari toko", action: unpublishAction.bind(null, p.id) }]} />}
+      {write && <PlainActions items={[{ label: "Duplikat", action: duplicateLandingPageAction.bind(null, p.id) }, live && { label: "Tarik dari toko", action: unpublishAction.bind(null, p.id) }]} />}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="grid min-w-0 gap-6">

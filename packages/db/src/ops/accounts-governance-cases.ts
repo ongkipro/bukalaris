@@ -1,16 +1,20 @@
 // SA-20 cases and notes (DATA-14). A case is the container every account action, reveal and verification review cites.
 // Notes are append-only and scrubbed of contact, URL, token and number shapes; the title is scrubbed too, so a case never
 // carries personal data of its own (sensitive data is referenced by id).
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { affiliate } from "../affiliate/schema-affiliate.ts";
+import { jakartaDate } from "../billing/period.ts";
 import type { Executor, Tx } from "../client.ts";
 import { accountStatusEvent, supportAction, supportCase, supportCaseNote, CASE_KINDS, CASE_PRIORITIES, CASE_STATUSES, CASE_TRANSITIONS, SUBJECT_KINDS } from "./schema-governance.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { containing, searchText } from "../platform/page.ts";
 import { store, user } from "../schema.ts";
 import { requirePlatformCap } from "./capabilities.ts";
+import { withinTx } from "./accounts-governance-reveal.ts";
+import { staffChoices } from "./accounts-governance-staff.ts";
 import { governed, maskName, OPEN_CASE_STATUSES, reasonCode, reasonText } from "./accounts-governance.ts";
+import { neighboursOf, type Neighbours } from "./neighbours.ts";
 import { scrubText } from "./ops.ts";
 import { pgCode } from "./capabilities.ts";
 
@@ -76,26 +80,40 @@ async function caseNames(exec: Executor, cases: readonly { subjectKind: string |
 const DUE = sql`(case when ${supportCase.status} in ('open', 'in_progress', 'waiting') then (extract(epoch from ${supportCase.dueAt}) * 1000000)::bigint end)`;
 const isOverdue = (c: { dueAt: Date | null; status: string }) => c.dueAt !== null && c.dueAt.getTime() < Date.now() && (OPEN_CASE_STATUSES as readonly string[]).includes(c.status);
 
-/** Cases by deadline, the longest overdue first, then those without one by number. `status` may be `live`: everything not finished. */
-export async function listCases(op: OperatorScope, raw: unknown = {}): Promise<{ items: CaseListItem[]; nextCursor: string | null; counts: Record<"all" | "live" | (typeof CASE_STATUSES)[number], number> }> {
-  await requirePlatformCap(op, "cases.read");
-  const f = z.object({ status: z.enum([...CASE_STATUSES, "live"]).optional(), subjectKind: z.string().max(32).optional(), subjectId: z.string().max(64).optional(), q: z.string().optional(), kinds: z.array(z.enum(CASE_KINDS)).default([]), cursor: z.string().regex(/^(\d{1,18}|-)\.[1-9]\d{0,14}$/).nullish(), limit: z.coerce.number().int().min(1).max(100).default(25) }).parse(raw);
+const CASE_ORDER = [sql`${DUE} asc nulls last`, desc(supportCase.id)];
+/** The filter of the case list as the address of the page holds it. */
+function caseFilter(op: OperatorScope, raw: unknown) {
+  const f = z.object({ status: z.enum([...CASE_STATUSES, "live"]).optional(), subjectKind: z.string().max(32).optional(), subjectId: z.string().max(64).optional(), q: z.string().optional(), kinds: z.array(z.enum(CASE_KINDS)).default([]), assignee: z.enum(["me", "none"]).optional(), cursor: z.string().regex(/^(\d{1,18}|-)\.[1-9]\d{0,14}$/).nullish(), limit: z.coerce.number().int().min(1).max(100).default(25) }).parse(raw);
   const text = searchText(f.q);
   const pattern = containing(text);
   // `kinds`: the kinds whose shown name matched the search (names live in the web app).
   const found = and(
+    f.assignee && (f.assignee === "me" ? eq(supportCase.assigneeUserId, op.userId) : isNull(supportCase.assigneeUserId)),
     f.subjectKind ? eq(supportCase.subjectKind, f.subjectKind as never) : undefined,
     f.subjectId ? eq(supportCase.subjectId, f.subjectId) : undefined,
     text ? or(ilike(supportCase.caseNumber, pattern), ilike(supportCase.title, pattern), eq(supportCase.subjectId, text), f.kinds.length ? inArray(supportCase.kind, f.kinds) : undefined) : undefined,
   );
+  return { f, found, inStatus: f.status === "live" ? inArray(supportCase.status, [...OPEN_CASE_STATUSES]) : f.status ? eq(supportCase.status, f.status) : undefined };
+}
+/** The cases right above and below one case in that list. */
+export async function caseNeighbours(op: OperatorScope, id: number, raw: unknown = {}): Promise<Neighbours> {
+  await requirePlatformCap(op, "cases.read");
+  const { found, inStatus } = caseFilter(op, raw);
+  return neighboursOf(op.exec, { id: supportCase.id, from: sql`${supportCase}`, found: and(inStatus, found), order: CASE_ORDER }, id);
+}
+
+/** Cases by deadline, the longest overdue first, then those without one by number. `status` may be `live`: everything not finished. */
+export async function listCases(op: OperatorScope, raw: unknown = {}): Promise<{ items: CaseListItem[]; nextCursor: string | null; counts: Record<"all" | "live" | (typeof CASE_STATUSES)[number], number> }> {
+  await requirePlatformCap(op, "cases.read");
+  const { f, found, inStatus } = caseFilter(op, raw);
   const [due, id] = f.cursor?.split(".") ?? [];
   const older = due === undefined ? undefined : due === "-" ? sql`${DUE} is null and ${supportCase.id} < ${id}::bigint` : sql`(${DUE} is null or ${DUE} > ${due}::bigint or (${DUE} = ${due}::bigint and ${supportCase.id} < ${id}::bigint))`;
   const [rows, byStatus] = await Promise.all([
     op.exec
       .select({ c: supportCase, due: sql<string | null>`${DUE}::text` })
       .from(supportCase)
-      .where(and(f.status === "live" ? inArray(supportCase.status, [...OPEN_CASE_STATUSES]) : f.status ? eq(supportCase.status, f.status) : undefined, found, older))
-      .orderBy(sql`${DUE} asc nulls last`, desc(supportCase.id))
+      .where(and(inStatus, found, older))
+      .orderBy(...CASE_ORDER)
       .limit(f.limit + 1),
     op.exec.select({ status: supportCase.status, n: sql<number>`count(*)::int` }).from(supportCase).where(found).groupBy(supportCase.status),
   ]);
@@ -120,8 +138,16 @@ export async function getCase(op: OperatorScope, id: number) {
     op.exec.select({ id: supportAction.id, actionKind: supportAction.actionKind, status: supportAction.status, resultCode: supportAction.resultCode, createdAt: supportAction.createdAt }).from(supportAction).where(eq(supportAction.caseId, id)).orderBy(desc(supportAction.id)).limit(50),
     op.exec.select({ id: accountStatusEvent.id, subjectKind: accountStatusEvent.subjectKind, subjectId: accountStatusEvent.subjectId, fromStatus: accountStatusEvent.fromStatus, toStatus: accountStatusEvent.toStatus, reasonCode: accountStatusEvent.reasonCode, createdAt: accountStatusEvent.createdAt }).from(accountStatusEvent).where(eq(accountStatusEvent.caseId, id)).orderBy(desc(accountStatusEvent.id)).limit(50),
   ]);
+  const holders = (n: (typeof notes)[number]) => (n.kind === "system" && /^assignee (\S+) -> (\S+): /.exec(n.body)?.slice(1)) || [];
+  const ids = [...new Set(notes.flatMap(holders))].filter((v) => v !== "-");
+  const staff = ids.length ? await op.exec.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids)) : [];
+  const nameOf = (v: string) => (v === "-" ? v : (staff.find((s) => s.id === v)?.name ?? "staf yang sudah pergi"));
+  const named = (n: (typeof notes)[number]) => {
+    const [from, to] = holders(n);
+    return from && to ? `assignee ${nameOf(from)} -> ${nameOf(to)}: ${n.body.slice(`assignee ${from} -> ${to}: `.length)}` : n.body;
+  };
   // Notes were scrubbed when written; they are scrubbed again on the way out so a row written by another path cannot leak a contact shape.
-  return { ...c, ...(await caseNames(op.exec, [c]))(c), caseNumber: c.caseNumber!, overdue: isOverdue(c), notes: notes.map((n) => ({ ...n, body: scrubText(n.body, 2000) })), actions, events };
+  return { ...c, ...(await caseNames(op.exec, [c]))(c), caseNumber: c.caseNumber!, overdue: isOverdue(c), notes: notes.map((n) => ({ ...n, body: scrubText(named(n), 2000) })), actions, events };
 }
 
 /** Append a note (cases.write). Contact, URL, token and long-number shapes are removed before storage; a closed case takes no notes. */
@@ -170,5 +196,52 @@ export async function moveCase(op: OperatorScope, caseId: number, input: { from:
       if (pgCode(err) === "23514") throw new DomainError("illegal_transition", "Perpindahan status kasus ini tidak diizinkan.");
       throw err;
     }
+  });
+}
+
+/**
+ * One change of a case that is not closed, as a compare-and-swap on what the caller saw (`seen`), with its system note. Of two people changing the
+ * same thing one wins and the other gets `conflict`, with the name of who holds the case now.
+ */
+async function changeCase(tx: Tx, op: OperatorScope, caseId: number, seen: SQL, set: Partial<typeof supportCase.$inferInsert>, note: string): Promise<void> {
+  const done = await tx
+    .update(supportCase)
+    .set({ ...set, updatedAt: sql`now()` as unknown as Date })
+    .where(and(eq(supportCase.id, caseId), ne(supportCase.status, "closed"), seen))
+    .returning({ id: supportCase.id });
+  if (done.length === 0) {
+    const [c] = await tx.select({ status: supportCase.status, holder: user.name }).from(supportCase).leftJoin(user, eq(user.id, supportCase.assigneeUserId)).where(eq(supportCase.id, caseId));
+    if (!c) throw new DomainError("not_found", "Kasus tidak ditemukan.");
+    if (c.status === "closed") throw new DomainError("case_closed", "Kasus sudah ditutup.");
+    throw new DomainError("conflict", set.assigneeUserId !== undefined && c.holder ? `Kasus sudah dipegang ${c.holder}. Muat ulang halaman.` : "Kasus sudah berubah. Muat ulang halaman.");
+  }
+  await tx.insert(supportCaseNote).values({ caseId, authorUserId: op.userId, kind: "system", body: note });
+}
+
+const staffRef = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "Pilih staf.").nullable();
+
+/** Take (`assigneeId` is the caller), hand over or let go (null) of a case. The new holder is active staff with `cases.write`; the note keeps ids, `getCase` names them. */
+export async function assignCase(op: OperatorScope, caseId: number, input: { expected: string | null; assigneeId: string | null; reason: string }): Promise<void> {
+  const [expected, assigneeId] = [staffRef.parse(input.expected), staffRef.parse(input.assigneeId)];
+  await governed(op, { capability: "cases.write", action: "case.assign", subjectKind: "case", subjectId: String(caseId), reasonCode: "case_assigned", reason: input.reason }, async (tx) => {
+    if (assigneeId === expected) throw new DomainError("invalid", assigneeId ? "Kasus sudah dipegang staf itu." : "Kasus memang belum ada petugasnya.");
+    if (assigneeId && !(await staffChoices(withinTx(op, tx), "cases.write", "cases.write")).some((s) => s.userId === assigneeId)) throw new DomainError("invalid_assignee", "Staf ini tidak aktif atau tidak punya izin mengurus kasus.");
+    await changeCase(tx, op, caseId, sql`${supportCase.assigneeUserId} is not distinct from ${expected}`, { assigneeUserId: assigneeId }, `assignee ${expected ?? "-"} -> ${assigneeId ?? "-"}: ${scrubText(input.reason, 500)}`);
+  });
+}
+
+const urgency = z.object({ priority: z.enum(CASE_PRIORITIES), dueAt: z.date("Tanggal jatuh tempo tidak valid.").nullable() });
+/** 30/12/2026 in WIB. Slashes: the scrubber reads a date with dashes as a phone number. */
+const dueDay = (at: Date | null) => (at ? jakartaDate(at).split("-").reverse().join("/") : "-");
+
+/** Change the priority and the deadline of a case; `from` is what the caller saw. */
+export async function rescheduleCase(op: OperatorScope, caseId: number, input: { from: z.input<typeof urgency>; to: z.input<typeof urgency>; reason: string }): Promise<void> {
+  const [from, to] = [urgency.parse(input.from), urgency.parse(input.to)];
+  const changes = [from.priority !== to.priority && `priority ${from.priority} -> ${to.priority}`, from.dueAt?.getTime() !== to.dueAt?.getTime() && `due ${dueDay(from.dueAt)} -> ${dueDay(to.dueAt)}`].filter((c) => c !== false);
+  await governed(op, { capability: "cases.write", action: "case.reschedule", subjectKind: "case", subjectId: String(caseId), reasonCode: "case_rescheduled", reason: input.reason }, async (tx) => {
+    if (changes.length === 0) throw new DomainError("invalid", "Prioritas dan tenggatnya masih sama.");
+    // A Date keeps milliseconds, the column microseconds.
+    const seen = sql`${supportCase.priority} = ${from.priority} and date_trunc('milliseconds', ${supportCase.dueAt}) is not distinct from ${from.dueAt?.toISOString() ?? null}::timestamptz`;
+    await changeCase(tx, op, caseId, seen, to, `${changes.join(", ")}: ${scrubText(input.reason, 500)}`);
   });
 }

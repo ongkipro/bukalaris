@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { Pager } from "@/components/pager";
 import { listPages } from "@/lib/paging";
 import { ApprovalStep } from "@/components/approval-step";
@@ -12,7 +13,6 @@ import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { allowed } from "@/lib/context";
 import { angka, rupiah, tanggal } from "@/lib/format";
@@ -84,13 +84,12 @@ export default async function MoneyPage({ searchParams }: PageProps<"/admin/mone
             <PanelBody>
               <StorePicker op={g.op} capability="ledger.adjust" action="/admin/money" params={sp} keep={{ panel: "penyesuaian" }}>
                 {(store) => (
-                  <form action={requestAdjustmentAction.bind(null, store.id)} className="grid gap-5" aria-label="Penyesuaian manual">
-                    <CsrfField />
+                  <KeepForm action={requestAdjustmentAction.bind(null, store.id)} className="grid gap-5" aria-label="Penyesuaian manual">
                     <div className="grid gap-1.5"><Label htmlFor="adj-amount">Jumlah (Rp, minus untuk mengurangi)</Label><Input id="adj-amount" name="amountIdr" type="number" step={1} required /></div>
                     <div className="grid gap-1.5"><Label htmlFor="adj-ref">Referensi bisnis (unik)</Label><Input id="adj-ref" name="businessRef" required minLength={4} maxLength={80} /></div>
                     <div className="grid gap-1.5"><Label htmlFor="adj-reason">Alasan</Label><Input id="adj-reason" name="reason" required minLength={5} maxLength={500} /></div>
                     <div><SubmitButton pendingText="Mengirim…">Minta persetujuan</SubmitButton></div>
-                  </form>
+                  </KeepForm>
                 )}
               </StorePicker>
             </PanelBody>
