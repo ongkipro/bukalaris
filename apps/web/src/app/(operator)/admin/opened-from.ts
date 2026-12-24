@@ -27,6 +27,7 @@ export function besideOn<T extends number | string>(rows: readonly { id: T }[], 
 export const LIST_PARAMS = {
   cases: ["status", "petugas", "q", "cursor"],
   affiliates: ["status", "q", "cursor"],
+  faktur: ["view", "page"],
   invoices: ["status", "store", "q", "page"],
   payouts: ["kind", "view", "q", "from", "to", "page"],
   stores: ["status", "q", "billing", "group", "days", "sort", "page"],

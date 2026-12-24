@@ -8,12 +8,13 @@ import { SubmitButton } from "@/components/submit-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { rupiah, tanggal } from "@/lib/format";
+import { rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { checkRowClass } from "@/lib/ui";
 import { termLabel } from "@/lib/billing";
-import { billingOverview, planPriceRequest, SUBSCRIPTION_TERMS, TERM_PRICE, transferAccount, transferAccountRequest, type OperatorScope, type PlanPriceInput } from "@bukalaris/db";
-import { changeDaysAction, changePriceAction, requestAccountAction, requestPriceAction, setAccountAction, setControlsAction, setPpnAction } from "./actions";
+import { billingOverview, companyTaxProfile, planPriceRequest, PRICE_STEP_IDR, SUBSCRIPTION_TERMS, TERM_PRICE, transferAccount, transferAccountRequest, type OperatorScope, type PlanPriceInput } from "@bukalaris/db";
+import { changeDaysAction, changePriceAction, requestAccountAction, requestPriceAction, setAccountAction, setCompanyTaxAction, setControlsAction, setPpnAction } from "./actions";
 import { keepPanelClass } from "../cases/open-case-panel";
+import Link from "next/link";
 
 const field = "grid min-w-0 content-start gap-1.5";
 const planRow = "grid gap-x-6 gap-y-2 py-3 first:pt-0 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-center";
@@ -24,7 +25,7 @@ const prices = (p: PlanPriceInput) => SUBSCRIPTION_TERMS.map((t) => [termLabel(t
 
 /** SA-09, tab Paket: the plan every new invoice is made from, and the switches of the billing jobs. */
 export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: boolean; tax: boolean }) {
-  const [o, price, account, asked] = await Promise.all([billingOverview(op), manage ? planPriceRequest(op) : null, transferAccount(op.exec), manage ? transferAccountRequest(op) : null]);
+  const [o, company, price, account, asked] = await Promise.all([billingOverview(op), companyTaxProfile(op), manage ? planPriceRequest(op) : null, transferAccount(op.exec), manage ? transferAccountRequest(op) : null]);
   return (
     <ConsoleSection id="paket" title="Paket saat ini">
       <dl className="divide-y text-sm" data-testid="billing-plan">
@@ -45,7 +46,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
                     <KeepForm action={requestPriceAction} className={keepPanelClass} aria-label="Ajukan harga baru">
                       <PanelBody>
                         {SUBSCRIPTION_TERMS.map((t) => (
-                          <div key={t} className={field}><Label htmlFor={`p-${t}`}>Harga {termLabel(t)} (Rp)</Label><Input id={`p-${t}`} name={TERM_PRICE[t]} type="number" min={1} step={1} defaultValue={o.plan[TERM_PRICE[t]]} required /></div>
+                          <div key={t} className={field}><Label htmlFor={`p-${t}`}>Harga {termLabel(t)} (Rp)</Label><Input id={`p-${t}`} name={TERM_PRICE[t]} type="number" min={PRICE_STEP_IDR} step={PRICE_STEP_IDR} defaultValue={o.plan[TERM_PRICE[t]]} required /></div>
                         ))}
                         {reason("p-reason")}
                       </PanelBody>
@@ -87,7 +88,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
           <dt className="text-muted-foreground">PPN</dt>
           <dd className="grid gap-0.5">
             <span data-testid="billing-ppn-state">{o.plan.ppnEnabled ? "Menyala" : "Mati"}</span>
-            <span className="text-xs text-muted-foreground" data-testid="billing-ppn-pkp">PPN hanya boleh dipungut oleh PKP. Bukalaris belum menerbitkan faktur pajak.</span>
+            <span className="text-xs text-muted-foreground" data-testid="billing-ppn-pkp">PPN hanya boleh dipungut oleh PKP. Untuk tiap tagihan lunas, tim membuat faktur di Coretax lalu mencatat nomornya di <Link href="/admin/billing/faktur" className="font-medium underline underline-offset-4">Faktur pajak</Link>.</span>
           </dd>
           {tax && (
             <dd>
@@ -106,6 +107,30 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
                       {o.plan.ppnEnabled ? "Matikan PPN" : "Nyalakan PPN"}
                     </ConfirmSubmit>
                   </PanelFooter>
+                </KeepForm>
+              </SidePanel>
+            </dd>
+          )}
+        </div>
+        <div id="perusahaan" className={planRow}>
+          <dt className="text-muted-foreground">Data pajak perusahaan</dt>
+          <dd className="grid gap-0.5 [overflow-wrap:anywhere]" data-testid="billing-company">
+            {([["Nama", company.legalName], ["NPWP", company.npwp && (company.npwp.last4 ? `berakhir ${company.npwp.last4}` : "tersimpan, tapi kuncinya tidak ada")], ["PKP sejak", company.pkpSince && tanggalIso(company.pkpSince)], ["Alamat", company.registeredAddress]] as const).map(([label, value]) => (
+              <span key={label}>{label}: {value || <span className="text-muted-foreground">belum diisi</span>}</span>
+            ))}
+          </dd>
+          {tax && (
+            <dd>
+              <SidePanel name="perusahaan" title="Data pajak perusahaan" description="Penjual jasa di faktur pajak. Kosongkan yang belum diketahui." triggerVariant="outline" triggerSize="sm" trigger="Ubah data">
+                <KeepForm action={setCompanyTaxAction} className={keepPanelClass} aria-label="Data pajak perusahaan">
+                  <PanelBody>
+                    <div className={field}><Label htmlFor="ct-name">Nama perusahaan</Label><Input id="ct-name" name="legalName" maxLength={150} defaultValue={company.legalName ?? ""} /></div>
+                    <div className={field}><Label htmlFor="ct-npwp">NPWP (16 digit)</Label><Input id="ct-npwp" name="npwp" inputMode="numeric" maxLength={30} autoComplete="off" aria-describedby="ct-npwp-help" /><p id="ct-npwp-help" className="text-xs text-muted-foreground">{company.npwp ? "Kosongkan kalau tidak berubah." : "Disimpan terenkripsi."}</p></div>
+                    <div className={field}><Label htmlFor="ct-pkp">PKP sejak</Label><Input id="ct-pkp" name="pkpSince" type="date" defaultValue={company.pkpSince ?? ""} /></div>
+                    <div className={field}><Label htmlFor="ct-address">Alamat terdaftar</Label><Input id="ct-address" name="registeredAddress" maxLength={300} defaultValue={company.registeredAddress ?? ""} /></div>
+                    {reason("ct-reason")}
+                  </PanelBody>
+                  <PanelFooter><SubmitButton>Simpan data</SubmitButton></PanelFooter>
                 </KeepForm>
               </SidePanel>
             </dd>

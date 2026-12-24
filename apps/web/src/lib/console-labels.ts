@@ -17,6 +17,10 @@ const SYSTEM_REASON: Record<string, string> = {
   store_created: "Pembuatan toko",
   approval_not_granted: "Persetujuan tidak diberikan",
   mfa_reset: "Verifikasi dua langkah direset",
+  faktur_recorded: "Faktur dicatat",
+  faktur_cancelled: "Faktur dibatalkan di Coretax",
+  faktur_replaced: "Faktur diganti di Coretax",
+  company_tax_data: "Data pajak perusahaan",
 };
 export const reasonText = (code: string) => SYSTEM_REASON[code] ?? reasonLabel(code);
 
@@ -143,6 +147,10 @@ const AUDIT_LABEL: Record<string, string> = {
   "billing.attempt.fail_unknown": "Percobaan pembayaran dinyatakan gagal",
   "billing.comp.grant": "Masa gratis diberikan",
   "billing.controls": "Kontrol penagihan diubah",
+  "billing.faktur.cancel": "Faktur pajak dibatalkan",
+  "billing.faktur.export": "Daftar faktur untuk Coretax diunduh",
+  "billing.faktur.record": "Faktur pajak dicatat",
+  "billing.faktur.replace": "Faktur pajak diganti",
   "billing.invoice.create": "Tagihan dibuat",
   "billing.invoice.mark_paid": "Tagihan dilunasi lewat transfer",
   "billing.invoice.void": "Tagihan dibatalkan",
@@ -151,6 +159,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "billing.plan.price": "Harga paket diubah",
   "billing.ppn.disable": "PPN dimatikan",
   "billing.ppn.enable": "PPN dinyalakan",
+  "billing.tax_data.submit": "Data pajak toko diisi penjual",
   "billing.transfer_account.set": "Rekening tujuan langganan diubah",
   "billing.trial.extend": "Masa coba diperpanjang",
   "billing.vip.end": "VIP diakhiri",
@@ -281,6 +290,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "support.revoke_sessions": "Sesi akun diakhiri",
   "support.start_recovery": "Tautan pemulihan dikirim",
   "support.suspend": "Akun penjual ditangguhkan",
+  "tax.company.set": "Data pajak perusahaan diubah",
   "tax.setting.append": "Pengaturan pajak ditambahkan",
   "verification.review": "Verifikasi diputuskan",
   "verification.submit": "Versi verifikasi diajukan",
