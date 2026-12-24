@@ -49,7 +49,7 @@ export async function Overview({ scope, shown, now }: PartProps) {
 
   return (
     <>
-      <ConsoleSection id="tren" title="Penjualan" description="Termasuk yang belum dibayar." action={<>{totals.orders > 0 && <Link href={ordersHref(shown)} className="inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline" data-testid="trend-orders">{angka(totals.orders)} pesanan</Link>}<ShowNumbers /></>}>
+      <ConsoleSection id="tren" title="Penjualan" description="Termasuk yang belum dibayar." action={<div className="flex flex-wrap items-center gap-x-4 gap-y-1">{totals.orders > 0 && <Link href={ordersHref(shown)} className="inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11" data-testid="trend-orders">{angka(totals.orders)} pesanan</Link>}<ShowNumbers /></div>}>
         <div className="grid min-w-0 gap-6" data-testid="daily-chart">
           <TrendChart
             key={trend.granularity}
