@@ -4,6 +4,8 @@ Updated: 2026-12-24. `main` is at `git log -1 origin/main` and holds T-159 to T-
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
+**In review:** production routing (#89) and, on top of it, the console work T-186 to T-192 with migration 0050. Every merge to `main` deploys while the server's automatic deploy is on.
+
 **Waits for the owner:** two Cloudflare tokens (mail; DNS and certificates).
 
 **Before the first store:** DNS, certificates and the first deploy, one proven mail, backups that leave the server encrypted, the console staff accounts, the adviser review of the seller terms, and a live proof of a Mengantar booking.
