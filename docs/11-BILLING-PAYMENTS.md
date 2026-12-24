@@ -352,7 +352,8 @@ A second person approves the exact amount, period,
 transfer reference and transfer date (not in the future, WIB); the payment then
 extends coverage once by exactly that invoice's stored period, in the same
 transaction and under the subscription lock, with settlement source
-`bookkeeping`. It is refused for a void, paid, comp or lapsed invoice and while
+`bookkeeping`. It is refused for a void, paid, comp or lapsed invoice, while
+an older period is still unpaid (oldest first), and while
 an online payment attempt of the invoice is live or its outcome is unknown, and
 an approval that does not name the invoice's amount and period cannot run. It is
 money received, never a comp; it does not synthesize provider evidence and never

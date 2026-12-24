@@ -11,7 +11,7 @@ import { withStore } from "../platform/tenant.ts";
 import { resolveTaxPolicy, TaxRefusal } from "../tax/compute.ts";
 import { failUnknownAttempt, type SubscriptionAttempt } from "./attempts.ts";
 import { billingControls } from "./cycle.ts";
-import { ensureSubscriptionInvoice, getInvoice, newReference, type Invoice } from "./invoices.ts";
+import { ensureSubscriptionInvoice, getInvoice, newReference, openInvoices, type Invoice } from "./invoices.ts";
 import { jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, targetPeriodIndex, type DerivedState } from "./period.ts";
 import { effectivePlan, type Plan } from "./plan.ts";
 import { billingControl, storeSubscription, subscriptionEvent, subscriptionInvoice, subscriptionPaymentAttempt, subscriptionPlan } from "./schema-billing.ts";
@@ -100,6 +100,12 @@ function payableByTransfer(invoice: Invoice | undefined, now: Date): Invoice {
   return invoice;
 }
 
+/** Periods are paid oldest first (BILL-7): coverage runs from now to the paid period's end, so a later invoice would give the older unpaid period away. */
+async function refuseOlderUnpaid(exec: Executor, invoice: Invoice, now: Date) {
+  const [oldest] = await openInvoices(exec, invoice.storeId, now);
+  if (oldest && oldest.periodIndex < invoice.periodIndex) throw new DomainError("older_unpaid", `Tagihan ${oldest.number} untuk periode sebelumnya belum dibayar. Catat atau batalkan yang itu dulu.`);
+}
+
 async function request(op: OperatorScope, actionKey: FourEyesAction, targetKind: string, targetId: string, payload: unknown, reason: string) {
   await requirePlatformCap(op, "billing.manage");
   return requestApproval(op, { actionKey, targetKind, targetId, payload, reason });
@@ -112,7 +118,10 @@ export async function requestMarkPaidApproval(op: OperatorScope, raw: unknown) {
   const i = markPaidInput.parse(raw);
   await requirePlatformCap(op, "billing.manage");
   const [invoice] = await op.exec.select().from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, i.storeId), eq(subscriptionInvoice.id, i.invoiceId)));
-  return request(op, "billing.mark_paid", "invoice", i.invoiceId, markPaidPayload(i, payableByTransfer(invoice, new Date())), i.reason);
+  const now = new Date();
+  const payable = payableByTransfer(invoice, now);
+  await refuseOlderUnpaid(op.exec, payable, now);
+  return request(op, "billing.mark_paid", "invoice", i.invoiceId, markPaidPayload(i, payable), i.reason);
 }
 export async function requestPlanPriceApproval(op: OperatorScope, raw: unknown) {
   const i = priceInput.parse(raw);
@@ -288,7 +297,7 @@ export async function grantApprovedComp(op: OperatorScope, raw: unknown): Promis
 /**
  * A subscription invoice paid by bank transfer (four-eyes `billing.mark_paid`, T-195): records who, why, the transfer reference and its date, and extends
  * coverage by exactly the invoice's stored period, once, through `applyCoverage` with settlement source `bookkeeping`. The approved text must match the
- * amount and the period of the invoice as it stands now. Refused while an online payment of the invoice could still take money. No provider evidence is made up
+ * amount and the period of the invoice as it stands now. Refused while an older period is unpaid or an online payment of the invoice could still take money. No provider evidence is made up
  * and `store.suspended_at` is untouched.
  */
 export async function markInvoicePaidByTransfer(op: OperatorScope, raw: unknown): Promise<Invoice> {
@@ -298,9 +307,10 @@ export async function markInvoicePaidByTransfer(op: OperatorScope, raw: unknown)
   return consoleMutation(op, { capability: "billing.manage", action: "billing.invoice.mark_paid", targetKind: "invoice", targetId: i.invoiceId, reason: i.reason, reasonCode: "bookkeeping_paid" }, (tx) =>
     withStore(tx, i.storeId, async (stx) => {
       await lockSubscription(stx, i.storeId);
-      // The row lock also waits for a payment attempt that is being inserted, so the check below sees it.
+      // The row lock also waits for a payment attempt that is being inserted, so the check below sees it, and a later one is refused (`ensureLiveAttempt`).
       const [row] = await stx.select().from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, i.storeId), eq(subscriptionInvoice.id, i.invoiceId))).for("update");
       const invoice = payableByTransfer(row, now);
+      await refuseOlderUnpaid(stx, invoice, now);
       await consumeApproval(tx, op, { approvalId, actionKey: "billing.mark_paid", targetKind: "invoice", targetId: i.invoiceId, payloadSha256: payloadHash(markPaidPayload(i, invoice)) });
       await refuseLiveAttempt(stx, [invoice.id]);
       await recordEvent(stx, { storeId: i.storeId, kind: "invoice_marked_paid", actor: op.userId, invoiceId: invoice.id, fromStatus: "pending", toStatus: "paid", detail: { source: "bookkeeping", entitlement: true, transferDate: i.transferDate } });

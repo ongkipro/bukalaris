@@ -306,6 +306,46 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     expect((await subscriptionOf(other.storeId)).currentPeriodEnd).toEqual(paidUntil(comp));
   });
 
+  it("a seller's Pay that starts while the transfer is being recorded gets no payment instruction for the paid invoice", async () => {
+    const s = await billingStore("toko-a");
+    const m = await manager();
+    const invoice = await pendingInvoice(s.storeId);
+    const run = await approvedTransfer(m, s.storeId, invoice.id);
+    const p = new FakeAutoLaris();
+    setPaymentAdapter(p);
+    const scope = await s.sellerAt();
+    const blocked = (n: number) => vi.waitFor(async () => {
+      const [r] = await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+      expect(r!.n).toBe(n);
+    }, { timeout: 5000 });
+    // Holding the approval row stops the recording after it locked the invoice; the seller then reads "pending" and waits on the invoice.
+    const [mark, pay] = await admin.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from approval_request where id = ${run.approvalId} for update`);
+      const marking = code(markInvoicePaidByTransfer(m.requester, run));
+      await blocked(1);
+      const paying = code(paySubscription(scope, { channel: "VABCA", invoiceId: invoice.id }, providersOf(p)));
+      await blocked(2);
+      return [marking, paying].map((r) => () => r);
+    });
+    expect([await mark!(), await pay!()]).toEqual(["allowed", "already_paid"]);
+    expect(await attemptsOf(invoice.id)).toHaveLength(0);
+  });
+
+  it("never for a later period while an older one is unpaid: that would cover the older one for free", async () => {
+    const s = await billingStore("toko-a");
+    const m = await manager();
+    const [older, later] = [await pendingInvoice(s.storeId), await pendingInvoice(s.storeId, 1)];
+    const before = await subscriptionOf(s.storeId);
+    expect(await code(requestMarkPaidApproval(m.requester, transfer(s.storeId, later.id)))).toBe("older_unpaid");
+    const { reason: _reason, ...said } = transfer(s.storeId, later.id);
+    const approvalId = await approved(m.requester, m.approver, { actionKey: "billing.mark_paid", targetKind: "invoice", targetId: later.id, payload: { ...said, amountIdr: later.totalIdr, coverageStart: later.periodStart, coverageEnd: later.periodEnd } });
+    expect(await code(markApprovedInvoicePaid(m.requester, { invoiceId: later.id, approvalId }))).toBe("older_unpaid");
+    expect(await subscriptionOf(s.storeId)).toEqual(before);
+    await markInvoicePaidByTransfer(m.requester, await approvedTransfer(m, s.storeId, older.id));
+    await markApprovedInvoicePaid(m.requester, { invoiceId: later.id, approvalId }); // the refusal did not use up the approval
+    expect((await subscriptionOf(s.storeId)).currentPeriodEnd).toEqual(paidUntil(later));
+  });
+
   it("C-11: an invoice is marked paid only from its own approved request, with the approved evidence and reason", async () => {
     const { requester, approver } = await manager();
     const [a, b] = [await billingStore("toko-a"), await billingStore("toko-b")];
