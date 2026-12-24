@@ -198,7 +198,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
       <Label htmlFor="trackingNumber">Nomor resi kurir</Label>
       <div className="flex flex-wrap gap-2">
         <Input id="trackingNumber" name="trackingNumber" required minLength={3} maxLength={80} placeholder={`Resi ${o.courier}`} className="w-0 min-w-40 grow" />
-        <SubmitButton variant={canBook ? "outline" : "default"} pendingText="Mengirim…">{orderActionLabel.ship}</SubmitButton>
+        <SubmitButton variant={canBook ? "outline" : "default"} className="max-sm:h-11" pendingText="Mengirim…">{orderActionLabel.ship}</SubmitButton>
       </div>
     </form>
   );
@@ -237,7 +237,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                   ) : (
                     <span className="flex flex-wrap gap-3">
                       {Array.from({ length: p.files }, (_, i) => (
-                        <a key={i} href={`/seller/orders/${o.id}/proof/${p.id}/${i + 1}`} className="inline-flex min-h-6 items-center underline underline-offset-4" download data-testid="seller-proof-file">Unduh foto {i + 1}</a>
+                        <a key={i} href={`/seller/orders/${o.id}/proof/${p.id}/${i + 1}`} className="inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11" download data-testid="seller-proof-file">Unduh foto {i + 1}</a>
                       ))}
                     </span>
                   )}
@@ -248,7 +248,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                         <Label htmlFor={`reject-${p.id}`}>Alasan menolak (dibaca pembeli)</Label>
                         <Input id={`reject-${p.id}`} name="reason" required minLength={5} maxLength={500} />
                       </div>
-                      <SubmitButton variant="outline" pendingText="Menolak…">Tolak bukti</SubmitButton>
+                      <SubmitButton variant="outline" className="max-sm:h-11" pendingText="Menolak…">Tolak bukti</SubmitButton>
                     </form>
                   )}
                 </li>
@@ -270,7 +270,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                 <Label htmlFor="bank-reason">Alasan</Label>
                 <Input id="bank-reason" name="reason" required minLength={5} maxLength={500} placeholder="Contoh: dana masuk di mutasi BCA tanggal …" />
               </div>
-              <SubmitButton className="justify-self-start" pendingText="Mengonfirmasi…">Konfirmasi transfer diterima</SubmitButton>
+              <SubmitButton className="justify-self-start max-sm:h-11 max-sm:w-full" pendingText="Mengonfirmasi…">Konfirmasi transfer diterima</SubmitButton>
             </form>
           )}
         </ConsoleSection>
@@ -442,7 +442,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                     <fieldset className="grid gap-2">
                       <legend className="mb-2 text-sm font-medium">Hasil pengiriman</legend>
                       {([["completed", "Sudah diterima", cod ? "Pesanan selesai dan COD dicatat sudah dibayar." : "Pesanan selesai."], ["returned", "Kembali ke toko", "Pesanan ditutup sebagai retur."]] as const).map(([value, name, effect]) => (
-                        <label key={value} className="flex min-h-6 items-start gap-2 text-sm">
+                        <label key={value} className="flex min-h-11 items-start gap-2 py-1.5 text-sm">
                           <input type="radio" name="outcome" value={value} required className="mt-0.5 size-4 accent-primary" />
                           <span>{name}<span className="block text-muted-foreground">{effect}</span></span>
                         </label>
@@ -479,7 +479,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <CsrfField />
               <p className="text-sm">{o.courier} · {o.weightKg} kg{cod && ` · COD ${rupiah(o.billIdr)}`}</p>
               {ownAccount && <PickupChoice couriers={[o.courierCode!]} orderId={o.id} />}
-              <SubmitButton variant={bookingVariant} className="justify-self-start" pendingText="Mengantre…">{ownAccount ? "Booking sekarang" : "Kirim dengan Bukalaris Kirim"}</SubmitButton>
+              <SubmitButton variant={bookingVariant} className="justify-self-start max-sm:h-11 max-sm:w-full" pendingText="Mengantre…">{ownAccount ? "Booking sekarang" : "Kirim dengan Bukalaris Kirim"}</SubmitButton>
             </form>
           )}
 
@@ -501,13 +501,13 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                       <Label htmlFor="providerOrderId">ID order kurir</Label>
                       <Input id="providerOrderId" name="providerOrderId" required minLength={3} maxLength={64} autoComplete="off" />
                     </div>
-                    <SubmitButton variant="outline" className="justify-self-start" pendingText="Menautkan…">Tautkan order</SubmitButton>
+                    <SubmitButton variant="outline" className="justify-self-start max-sm:h-11" pendingText="Menautkan…">Tautkan order</SubmitButton>
                   </form>
                   <form action={releaseUnknownBookingAction.bind(null, o.id)} className="grid gap-2" aria-label="Lepaskan booking">
                     <CsrfField />
                     <Label htmlFor="releaseReason">Tidak ada order di akun Mengantar: lepaskan booking</Label>
                     <Input id="releaseReason" name="reason" required minLength={5} maxLength={300} placeholder="mis. Daftar order akun Mengantar sudah dicek, kosong" />
-                    <ConfirmSubmit variant="destructive" className="justify-self-start" message={`Lepaskan booking pesanan #${o.id}? Pastikan paket ini tidak ada di akun Mengantar, supaya tidak terbit dua order.`}>
+                    <ConfirmSubmit variant="destructive" className="justify-self-start max-sm:h-11" message={`Lepaskan booking pesanan #${o.id}? Pastikan paket ini tidak ada di akun Mengantar, supaya tidak terbit dua order.`}>
                       Lepaskan booking
                     </ConfirmSubmit>
                   </form>
@@ -524,22 +524,22 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                       {ownAccount && !paying && <PickupChoice couriers={[shipmentRow.courierCode]} orderId={o.id} />}
                       {askFirst && <p className="text-sm">Hubungi Bukalaris dulu sebelum mencoba lagi, supaya tidak terbit dua order.</p>}
                       {askFirst ? (
-                        <ConfirmSubmit variant="outline" className="justify-self-start" message={`Coba lagi booking pesanan #${o.id}? Lanjutkan hanya kalau Bukalaris sudah memastikan belum ada order yang terbit.`}>Coba lagi</ConfirmSubmit>
+                        <ConfirmSubmit variant="outline" className="justify-self-start max-sm:h-11" message={`Coba lagi booking pesanan #${o.id}? Lanjutkan hanya kalau Bukalaris sudah memastikan belum ada order yang terbit.`}>Coba lagi</ConfirmSubmit>
                       ) : (
-                        <SubmitButton variant={bookingVariant} className="justify-self-start" pendingText="Mengantre…">Coba lagi</SubmitButton>
+                        <SubmitButton variant={bookingVariant} className="justify-self-start max-sm:h-11" pendingText="Mengantre…">Coba lagi</SubmitButton>
                       )}
                     </form>
                   )}
                   {shipmentRow.providerOrderId && !(TERMINAL as readonly string[]).includes(shipmentRow.status) && (
                     <form action={refreshTrackingAction.bind(null, o.id)}>
                       <CsrfField />
-                      <SubmitButton variant="outline" pendingText="Meminta…">Perbarui status</SubmitButton>
+                      <SubmitButton variant="outline" className="max-sm:h-11" pendingText="Meminta…">Perbarui status</SubmitButton>
                     </form>
                   )}
                   {ownAccount && cancellable(shipmentRow) && (
                     <form action={cancelBookingAction.bind(null, o.id)}>
                       <CsrfField />
-                      <ConfirmSubmit variant="destructive" title={`Batalkan booking pesanan #${o.id}?`} message={`Resi ${shipmentRow.trackingNumber} dihapus dari akun Mengantar toko dan pesanan kembali ke Diproses. Pesanannya sendiri tidak dibatalkan.`}>
+                      <ConfirmSubmit variant="destructive" className="max-sm:h-11" title={`Batalkan booking pesanan #${o.id}?`} message={`Resi ${shipmentRow.trackingNumber} dihapus dari akun Mengantar toko dan pesanan kembali ke Diproses. Pesanannya sendiri tidak dibatalkan.`}>
                         Batalkan booking
                       </ConfirmSubmit>
                     </form>
