@@ -1546,7 +1546,7 @@ Common contract for T-80 to T-94: Allowed Paths are scope ceilings, not instruct
 - Evidence: `test/t94-hsts.test.ts` runs the real proxy (off by default, ramp, `0`, subdomain flag, custom domain, loopback and plain HTTP); five mutations each failed a named test. `e2e/security-headers.spec.ts`. Ramp and rollback: `docs/DEPLOY-COOLIFY.md` "HSTS", `docs/RUNBOOK.md` "Withdrawing HSTS".
 
 ### T-75 — PPN activation readiness (deferred)
-- Status: Planned (Deferred; owner decision D-17, 2026-10-27; do not start until the entry criteria hold; specification only)
+- Status: Mostly replaced by T-202 (D-108, 2026-12-25): the company is a PKP and fakturs are made by hand in Coretax. Left here: credit notes and refunds (OPEN-T17) and the accountant's confirmation (OPEN-T20)
 - Primary requirement: PR-18
 - Constraints: PR-18, PR-31, BILL-7, BILL-9, DATA-10, DATA-15, IAM-15, ADR-0012, DECISIONS D-17. PPN is OFF by default; no 11% or other rate is computed or hard-coded; the rate is always an effective confirmed `vat_output` policy value. Not tax advice.
 - Dependencies: T-50, T-65, T-71
@@ -3559,3 +3559,10 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Primary requirement: PR-15
 - Risk Level: R2 (layout, forms, streaming; no migration, no new right)
 - Done when: every point of `docs/design/DASHBOARD-NEEDS.md` section 10 is built or noted as wrong with its proof, and the browser suite passes on one build.
+
+### T-202 — Faktur pajak for subscription invoices, made by hand in Coretax (D-108)
+- Status: Built on `lane/ppn-faktur` (migration 0055); evidence in `BUILD-LOG.md` 2026-12-25. Browser proof is open
+- Primary requirement: PR-18
+- Risk Level: R3 (money figures, personal tax data, migration)
+- Constraints: ADR-0012 section 10, PRIV-9, PRIV-10. No connection to a tax service. NPWP, PKP date and address of the company come from the owner. Not tax advice.
+- Done when: an invoice shows price, DPP nilai lain, 12% and total; the owner of a store can give its tax data and nobody else can read it; an operator sees every paid invoice with PPN that has no faktur, late ones first, and records, cancels and re-records one; the list for Coretax opens in a spreadsheet with whole numbers and leaves an access event; the seller sees number and date.

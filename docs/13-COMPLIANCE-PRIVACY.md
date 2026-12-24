@@ -22,6 +22,7 @@ blocker (ADR-0011, ADR-0012). Privacy engineering controls in this document
 | Global buyer profile/identifiers/address book | Cross-seller buyer association and verified self-service | Platform-controlled; authenticated buyer only through own scope; seller cannot browse global profile | Proposed (PRIV-8, ADR-0010) |
 | Order/payment references | Reconciliation, service, audit | Restricted finance/operations roles | Proposed |
 | Affiliate account/contact | Platform affiliate approval and service | Own affiliate + restricted platform roles; never seller-owned | Proposed |
+| Store tax data (`tax_identity`, subject `store`): perorangan or badan usaha, NPWP or NIK, registered name and address | Make the faktur pajak of the store's own subscription | Given by the owner of the store, who reads back kind and last four digits only; no staff, other store or affiliate. Opened only for the faktur list, by `tax.manage`, purpose `tax_filing_export`, a reason, an access event and an audit row. Sealed with AES-256-GCM (`tax_identity` keyring) | Implemented locally (T-202); PRIV-10 |
 | Affiliate click/attribution | Referral evidence and seller-funded commission | Platform processing; affiliate aggregate outcomes only | Proposed |
 | Affiliate tax/bank identity, payout and earnings statements | Bank transfer audit; optional voluntary tax identity (startup), tax gate and withholding evidence (Phase 2, PRIV-10); earnings statements | Own submission/masked view + dedicated platform finance/tax roles | Proposed |
 | Diagnostics/audit | Security and operations | Restricted operators | Proposed |
@@ -457,7 +458,7 @@ codes (a fixed list, not free text): `support_case`, `verification_review`
 (optional startup flow), `fraud_or_abuse_review`, `finance_reconciliation`,
 `payout_review`, `legal_request` (Phase 2 or advisor-directed), `privacy_request`
 (Phase 2), `incident_response` (Phase 2), `tax_identity_review` (Phase 2) and
-`tax_filing_export` (Phase 2). Each console capability maps to the
+`tax_filing_export` (used since T-202 by `tax.manage`, for the faktur list only). Each console capability maps to the
 purposes it may use; a purpose outside that map is refused.
 
 > **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-104, T-109, T-110). In the "Affiliate contact and bank" row, the legacy platform payout processing flow (BILL-8) does not exist for the seller-run programme; outside the console, the affiliate's bank details are shown unmasked only to the paying store's owner (`affiliate.payments.manage`, audited) while a commission is payable (ADR-0015 decision 9). The purposes `payout_review` and `finance_reconciliation` apply only to money Bukalaris holds. A seller's sealed Mengantar or AutoLaris key is never a revealable field: no console view, reveal or break-glass grant returns it (ADR-0013 decision 5).
@@ -568,6 +569,7 @@ purposes it may use; a purpose outside that map is refused.
 |---|---|---|---|---|---|
 | Payee tax identity | S voluntary; D reviewed | Class (individual/entity), id kind, identifier, registered name | Sealed (AES-256-GCM, AAD bound to subject, version and kind; key outside the database), keyed fingerprint for duplicate detection, last four characters for masking | Own affiliate (masked); Owner `tax.identity.review` (masked, D); full value only by PRIV-9 break-glass or the export service | Immutable versions; withdrawal erases if unreferenced; referenced versions follow the tax-record retention below |
 | Seller PKP/tax profile | D only, when `pkp_gate_enabled` | PKP status, since date, evidence reference, identifier as above | Same | Own store owner (masked); Owner tax roles | Same; no seller tax KYC exists in startup mode |
+| Store tax data for the subscription faktur (T-202) | S, given by choice | Class, id kind, identifier, registered name, registered address | Same sealing; keyed fingerprint; last four digits | Own store owner (masked); `tax.manage` through the faktur list, which holds it in full | Immutable versions, a new entry supersedes the old one; a version named by a faktur cannot be erased (trigger); see retention below |
 | Platform taxpayer profile | D prerequisite | Legal name, entity label, NPWP, PKP status, accountant label, access-confirmation timestamps, deposit-account label | NPWP sealed; account numbers and credentials never stored (label only) | Owner `tax.read`/`tax.manage` | Versioned, confirmed rows immutable |
 | Earnings statement | S | Amount totals per period from the affiliate ledger | Frozen payload and hash; PDF/CSV are renders; no identifier beyond the optional last four, no buyer, order, click or bank number | Own affiliate; Owner `tax.read` (audited export) | Financial record retention under PRIV-4; replaced, never edited |
 | Tax evidence document and filing pack | D | Slip/invoice fields, computation figures, identity reference | Payload holds an identity reference, not the value; unsealing only in the export service; downloads are no-store, short-lived and hashed in `tax_export_run` | Owner `tax.documents.issue`/`tax.read` with a purpose; payee gets own slips | Statutory retention (below) |
@@ -592,10 +594,20 @@ stays OFF and the capture screens stay hidden with no other change.
 - The data-layer DTO for every role is masked before serialization; the filing
   export names its identity columns in the export template and still requires the
   purpose record, and four-eyes approval (`approval_request`) when it contains
-  unsealed identifiers.
+  unsealed identifiers. Exception (T-202): the faktur list of subscription invoices
+  needs no second person, like the other exports of the console; one person makes the
+  fakturs. It keeps the capability, the reason, the access event and the audit row.
 - Test fixtures use synthetic, deliberately invalid identifiers; real values never
   enter fixtures, screenshots, bug reports ("Lapor masalah" scrubs identifier
   shapes and, in Phase 1, accepts no screenshot or attachment, PRIV-9) or evidence folders.
+
+### Store tax data and the faktur (T-202)
+
+- Purpose: the faktur pajak of the store's own subscription. The page says so next to the form. Not needed to pay.
+- The full values leave the database only in the faktur list, which an operator types into Coretax. That file then lives outside the product: the panel asks to delete it after use.
+- Kept: a version named by a recorded faktur, as long as the tax rules require it. **How many years is OPEN (OPEN-T18): no source was checked, so no number is written here.**
+- A version no faktur names may be erased (`withdrawn` clears the sealed values and the fingerprint). There is no button for it: a request is handled by hand (PRIV-4).
+- The registered address of the company itself is business data and is stored readable; its NPWP is sealed.
 
 ### Retention versus erasure
 

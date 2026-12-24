@@ -3,6 +3,7 @@
 - **Status:** Accepted (owner, 2026-10-28, D-21; accepted as a decision, not implementation evidence). Earlier text: Proposed (owner direction 2026-10-27, revised the same day: startup phase relaxed; not implementation evidence)
 - **Date:** 2026-10-27
 - **Amended:** 2026-12-25 (owner decision, T-197): PPN on subscription invoices is ON from migration 0054, at 11% on top of the price, paid by the subscribing seller. The migration records it as a confirmed `vat_output` version with owner-decision basis, not advisor-confirmed; section 9's "OFF by default" and "never in seeds" no longer hold for this one version. The switch in the Owner console still works both ways for new invoices. PPN may be collected only by a PKP; no e-Faktur is issued or claimed (T-75). The text below is kept as decided in 2026-10.
+- **Amended:** 2026-12-25 (owner decision D-108, T-202): the operator is a CV, not a PT, and a PKP. Fakturs for subscription invoices are made by hand in Coretax and only recorded here; see section 10. Where sections 1, 8 and 9 or the open items speak of a PT, of no PKP or of no seller tax data, section 10 applies.
 - **Author:** Architecture + finance planning
 - **Deciders:** Paduka Ongki (product + finance owner)
 - **Owner:** Bukalaris finance owner with qualified tax/privacy advisors (advisors not yet named, OPEN)
@@ -110,6 +111,16 @@ Each aggregate has one transition service; same-state events are no-ops; rejecte
 - The rate is a policy value entered, with an effective date, when PPN is switched ON (a `vat_output` version for the `subscription` line, owner-decision basis, shown as "not advisor-confirmed"). It is never a constant or default in code or seeds, and **no 11% (or any other) VAT computation exists in the startup phase** while PPN is OFF. The switch affects only NEW invoices. The same mechanism supplies the `cod_fee` line's VAT (ADR-0006), which is 0 while PPN is OFF.
 - The company (PT) legal documents are not yet issued, so tax-invoice and e-Faktur readiness is deferred to the future task T-75 "PPN activation readiness". Entry criteria: PT legal documents issued, PKP status confirmed, an accountant named, an invoice/e-Faktur export built and verified, and the rate policy confirmed by the accountant or advisor (OPEN-T20).
 
+### 10. Faktur pajak for subscription invoices (owner decision 2026-12-25, T-202)
+
+- **Process.** The seller pays, an operator records the transfer, a person makes the faktur in Coretax and copies its number and date into the console. Nothing here calls a tax service.
+- **Amounts.** The policy keeps 11% of the price with `base_fraction_bps` 10000: 11/12 has no exact value in basis points. The legal form (12% of 11/12 of the price) is derived from the stored amounts by one function and only for a stored rate of 1100 bps.
+- **Policy version.** Migration 0055 replaces the version written by 0054: tax point `payment_confirmed`, identity kinds `npwp` and `nik`. A confirmed version is immutable, so the old one is retired. A version a person confirmed is not touched.
+- **Buyer.** `tax_identity` with subject `store`, given by the owner of the store through two functions bound to its own store. This is the seller extension section 8 left out: a store may now reach its own row, never another one.
+- **Why not `tax_document` kind `vat_invoice`.** Its `subscription_invoice_id` is a bigint while invoice ids are uuids, its guard lets `official_number` be rewritten, and it holds the documents this platform issues with a payload and a number of its own. A faktur is issued in Coretax. So the records are a small table next to the invoice, `subscription_faktur`. The kind `vat_invoice` stays unused.
+- **Not confirmed by an accountant.** One faktur per payment for the whole term, its date, the due date we count, code 04, and that a shop owner is not a final consumer are our reading of the rules. Questions: `docs/legal/README.md` section 5.
+- **Still unknown.** NPWP, PKP date and registered address of the company (OPEN-T2, OPEN-T3). PPN may not be collected for a date before the PKP date.
+
 ## Alternatives considered
 
 - **Treat Bukalaris as a marketplace collector now:** rejected. Not designated (F1); the owner direction is online-store platform. Revisit under section 6.
@@ -133,9 +144,9 @@ T-65 (tax foundation), T-71 (earnings statements, seller invoice register and Ow
 
 | ID | OPEN item | Owner / gate |
 |---|---|---|
-| OPEN-T1 | Platform legal entity type | Owner, before activation |
+| OPEN-T1 | Closed 2026-12-25: a CV (CV Teknologi Memakmurkan Negeri) | Owner |
 | OPEN-T2 | Platform NPWP | Owner, before activation |
-| OPEN-T3 | Platform PKP status and date | Owner + advisor, before `pkp_gate_enabled` (Phase 2 document requirements) and T-75 |
+| OPEN-T3 | Platform PKP date (status given 2026-12-25: PKP) | Owner + advisor, before `pkp_gate_enabled` (Phase 2 document requirements) and T-75 |
 | OPEN-T4 | Named tax advisor and accountant | Owner, before activation |
 | OPEN-T5 | e-Bupot and e-Faktur access (evidence only, no credentials) | Owner, before activation |
 | OPEN-T6 | Deposit procedure: bank account(s) and billing-code process for tax deposits | Owner + accountant, before activation |
@@ -145,13 +156,13 @@ T-65 (tax foundation), T-71 (earnings statements, seller invoice register and Ow
 | OPEN-T10 | Earnings statement disclaimer wording and generation timing after month end | Owner + advisor |
 | OPEN-T11 | Withholding party named on evidence (platform as payer vs seller as principal with platform as paying agent) | Advisor, before activation |
 | OPEN-T12 | Platform fee on commission and its effect on the tax base | Owner + advisor (also PR-28/BILL-8) |
-| OPEN-T13 | Recognition event and period for each tax type (payout paid vs other) | Advisor, per policy version |
+| OPEN-T13 | Recognition event and period for each tax type (payout paid vs other). Subscription PPN uses `payment_confirmed` since 0055, not confirmed by an advisor | Advisor, per policy version |
 | OPEN-T14 | Deadline holiday shifts and e-Bupot import format | Advisor/accountant |
 | OPEN-T15 | Treatment of returns/chargebacks/fraud clawbacks after withholding | Advisor, per policy version |
 | OPEN-T16 | Tax treatment of shipping margin, payment-fee margin, COD fee and its VAT component already snapshotted in DATA-7 (policy-derived, `0` while no effective `cod_fee` version exists), cashback share, affiliate platform fee | Advisor; not decided here (BILL-9 W8) |
 | OPEN-T17 | Subscription refund policy (needed before credit notes) | Owner (BILL-7) |
 | OPEN-T18 | Statutory retention period for tax records (UNVERIFIED; no duration asserted) | Advisor + privacy owner (PRIV-10) |
-| OPEN-T20 | PPN activation readiness (T-75) entry criteria met: PT legal documents, PKP status, accountant, invoice/e-Faktur export, rate policy confirmed | Owner + accountant, before T-75 starts; the PPN switch itself needs none of them (section 9) |
+| OPEN-T20 | PPN activation readiness (T-75) entry criteria met: PKP letter, accountant, invoice/e-Faktur export, rate policy confirmed | Owner + accountant, before T-75 starts; the PPN switch itself needs none of them (section 9) |
 
 ## More information
 
