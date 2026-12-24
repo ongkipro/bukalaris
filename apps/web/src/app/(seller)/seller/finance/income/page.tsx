@@ -2,6 +2,7 @@ import { OlderPager } from "@/components/pager";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
 import { ConsoleSection, KpiStrip } from "@/components/console-section";
+import { MoneyRows } from "@/components/money-rows";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
@@ -12,12 +13,15 @@ import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import type { Tone } from "@/lib/status";
 import {
   can,
+  incomeLines,
   INCOME_CSV_MAX_ROWS,
   MONEY_STATES,
   OPEN_MONEY_STATES,
   orderCouriers,
   sellerIncome,
+  type CodStage,
   type CollectedMethod,
+  type IncomeLine,
   type MoneyState,
 } from "@bukalaris/db";
 import { DownloadIcon, XIcon } from "lucide-react";
@@ -55,6 +59,20 @@ const METHOD_SHORT: Record<CollectedMethod, string> = {
   other: "Lainnya",
 };
 
+const STAGE_LABEL: Record<CodStage, string> = { unsent: "COD belum dikirim", road: "COD di jalan", trouble: "COD bermasalah atau balik" };
+const LINE_LABEL: Record<IncomeLine["key"], string> = {
+  goods: "Nilai barang kotor",
+  discount: "Diskon barang",
+  shipping: "Ongkir dari pembeli",
+  courier: "Ongkir untuk kurir",
+  other: "Pajak dan komisi",
+  fee: "Biaya toko",
+  refund: "Refund dicatat",
+  open: "Belum diterima",
+  lost: "Batal atau retur, tidak dibayar",
+};
+const signed = (idr: number) => (idr < 0 ? `−${rupiah(-idr)}` : rupiah(idr));
+
 const isOpen = (s: MoneyState) => (OPEN_MONEY_STATES as readonly MoneyState[]).includes(s);
 const FootLabel = ({ children }: { children: ReactNode }) => <span className="block text-xs font-normal text-muted-foreground md:hidden">{children}</span>;
 const Less = ({ children }: { children: ReactNode }) => <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{children}</span>;
@@ -80,7 +98,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
   const now = new Date();
   const resolved = resolveReportRange(sp, now, "30d");
   const filter = incomeFilterOf(sp);
-  const { state, method, courier } = filter;
+  const { state, method, courier, stage } = filter;
   const paid = filter.basis === "paid";
   const when = periodWords(resolved);
   const basisText = paid ? `dibayar ${when}` : `dari pesanan ${when}`;
@@ -111,7 +129,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
   const days: Record<string, string> = resolved.period === "custom" ? { from: resolved.fromDay, to: resolved.toDay } : { period: resolved.period };
   const exportParams = new URLSearchParams([...Object.entries(days), ...Object.entries(filter)]);
   const exportHref = `/seller/finance/income/export?${exportParams}`;
-  const narrowed = !!(state || method || courier || paged);
+  const narrowed = !!(state || method || courier || stage || paged);
 
   return (
     <section className="grid min-w-0 gap-6">
@@ -135,6 +153,11 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <PeriodPicker action="/seller/finance/income" period={resolved.period} today={resolved.todayWib} range={result.range} keep={filter} />
           <FilterTabs<"" | "paid"> label="Tanggal yang dipakai" current={paid ? "paid" : ""} items={[{ value: "", label: "Tanggal pesanan", href: href({ basis: undefined, cursor: undefined }) }, { value: "paid", label: "Tanggal dibayar", href: href({ basis: "paid", cursor: undefined }) }]} />
+          {stage && (
+            <Link href={href({ stage: undefined, cursor: undefined })} aria-label={`Hapus filter ${STAGE_LABEL[stage]}`} className={buttonVariants({ variant: "outline", className: "border-primary/40 bg-accent text-accent-foreground hover:bg-accent" })}>
+              {STAGE_LABEL[stage]}<XIcon data-icon="inline-end" aria-hidden />
+            </Link>
+          )}
           {courier && (
             <Link href={href({ courier: undefined, cursor: undefined })} aria-label="Hapus filter Kurir" className={buttonVariants({ variant: "outline", className: "border-primary/40 bg-accent text-accent-foreground hover:bg-accent" })}>
               {courier === "none" ? "Tanpa kurir" : `Kurir: ${couriers.find((c) => c.code === courier)?.label ?? courier}`}<XIcon data-icon="inline-end" aria-hidden />
@@ -144,14 +167,14 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
 
         <FilterTabs<"" | "open" | MoneyState>
           label="Filter status uang pesanan"
-          current={state ?? ""}
+          current={state ?? (stage ? "cod_outstanding" : "")}
           items={[
-            { value: "", label: "Semua", href: href({ state: undefined, cursor: undefined }), count: all },
-            { value: "open", label: "Belum diterima", href: href({ state: "open", cursor: undefined }), count: OPEN_MONEY_STATES.reduce((n, s) => n + states[s], 0) },
+            { value: "", label: "Semua", href: href({ state: undefined, stage: undefined, cursor: undefined }), count: all },
+            { value: "open", label: "Belum diterima", href: href({ state: "open", stage: undefined, cursor: undefined }), count: OPEN_MONEY_STATES.reduce((n, s) => n + states[s], 0) },
             ...MONEY_STATES.map((s) => ({
               value: s,
               label: MONEY_STATE_LABEL[s],
-              href: href({ state: s, cursor: undefined }),
+              href: href({ state: s, stage: undefined, cursor: undefined }),
               count: states[s],
             })),
           ]}
@@ -209,7 +232,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
             filtered
             title={method ? `Tidak ada pesanan ${METHOD_SHORT[method]}${stateName ? ` berstatus “${stateName}”` : ""} di periode ini` : stateName ? `Tidak ada pesanan berstatus “${stateName}” di periode ini` : "Tidak ada pesanan lagi di halaman ini"}
             action={
-              <Link href={href({ state: undefined, method: undefined, courier: undefined, cursor: undefined })} className={buttonVariants({ variant: "outline" })}>
+              <Link href={href({ state: undefined, stage: undefined, method: undefined, courier: undefined, cursor: undefined })} className={buttonVariants({ variant: "outline" })}>
                 Lihat semua pesanan
               </Link>
             }
@@ -231,7 +254,17 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
           />
         )
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-6">
+          <ConsoleSection id="rincian" title="Dari nilai barang ke bersih toko" data-testid="income-lines">
+            <div className="max-w-xl">
+              <MoneyRows
+                rows={[
+                  ...incomeLines(totals).map((l) => ({ key: l.key, label: LINE_LABEL[l.key], value: signed(l.idr), testId: `income-line-${l.key}` })),
+                  { key: "net", label: <strong className="font-semibold">Bersih toko</strong>, value: <strong className="font-semibold">{signed(totals.netIdr)}</strong>, testId: "income-line-net" },
+                ]}
+              />
+            </div>
+          </ConsoleSection>
           <Table stickyHeader className="max-md:block">
             <caption className="sr-only">Penghasilan per pesanan</caption>
             <TableHeader className="max-md:sr-only">

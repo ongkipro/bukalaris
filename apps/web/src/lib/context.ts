@@ -1,5 +1,5 @@
 import "server-only";
-import { affiliateContext, bindSession, hasStaffIdentity, completeAffiliateVerification, db, dbMailer, DomainError, endOwnSignIns, hit, listOpenAffiliateStores, listOwnSignIns, listStoreAffiliateProducts, openAffiliateProgramme, operatorCapabilities, operatorScope, platformDb, previewAffiliateVerification, RL_SESSION_END, sellerContext, sessionMfaVerified, startAffiliateSignup, type AffiliateAccount } from "@bukalaris/db";
+import { affiliateContext, bindSession, hasStaffIdentity, completeAffiliateVerification, db, dbMailer, DomainError, endOwnSignIns, hit, listOpenAffiliateStores, listOwnSignIns, listStoreAffiliateProducts, openAffiliateProgramme, operatorCapabilities, operatorScope, platformDb, previewAffiliateVerification, publicStoreContacts, RL_SESSION_END, sellerContext, sessionMfaVerified, startAffiliateSignup, type AffiliateAccount } from "@bukalaris/db";
 import { surfaceCookieNames } from "@bukalaris/db/host";
 import { auditLog } from "@bukalaris/db/schema";
 import { cookies, headers } from "next/headers";
@@ -134,4 +134,6 @@ export const completeAffiliateVerifyToken = (token: string) => completeAffiliate
 export const listPublicAffiliateStores = () => listOpenAffiliateStores(platformDb());
 /** The programme a recruiting link names, or null (unknown, inactive, closed and frozen alike). */
 export const publicAffiliateProgramme = cache((slug: string) => openAffiliateProgramme(platformDb(), slug));
+/** The storefront address and public WhatsApp number of active stores, as their own storefront shows them. */
+export const listPublicStoreContacts = (storeIds: readonly number[]) => publicStoreContacts(platformDb(), storeIds);
 export const listPublicStoreProducts = (storeId: number) => listStoreAffiliateProducts(platformDb(), storeId);

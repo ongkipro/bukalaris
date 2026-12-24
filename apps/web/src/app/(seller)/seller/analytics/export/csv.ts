@@ -67,7 +67,7 @@ const SHEETS: Record<Section, (scope: SellerScope, range: Range, now: Date) => P
   async pengiriman(scope, range, now) {
     const [a, f] = await Promise.all([sellerAnalytics(scope, range, now), sellerFulfilment(scope, range, now)]);
     return {
-      columns: ["Kelompok", "Nama", "Jumlah", "Sampai", "Diretur", "Di jalan", "Nilai pesanan (Rp)"],
+      columns: ["Kelompok", "Nama", "Jumlah", "Sampai", "Diretur", "Di jalan", "Nilai pesanan (Rp)", "Tingkat retur (%)"],
       rows: [
         ["Ringkasan", `${FACT.toShip}, median (menit)`, f.toShipMedianMin, null, null, null, null],
         ["Ringkasan", `${FACT.toArrive}, median (menit)`, f.toArriveMedianMin, null, null, null, null],
@@ -75,8 +75,8 @@ const SHEETS: Record<Section, (scope: SellerScope, range: Range, now: Date) => P
         ["COD", "Pesanan COD", a.cod.total, a.cod.delivered, a.cod.returned, null, null],
         ["COD", FACT.codConfirmed, a.cod.confirmed, null, null, null, null],
         ["COD", FACT.codRejected, a.cod.rejected, null, null, null, null],
-        ...a.couriers.map((c) => ["Kurir", c.courier, c.shipped, c.delivered, c.returned, c.inTransit, null]),
-        ...a.areas.map((c) => ["Kota", [c.city, c.province].filter(Boolean).join(", "), c.orders, null, c.returned, null, c.valueIdr]),
+        ...a.couriers.map((c) => ["Kurir", c.courier, c.shipped, c.delivered, c.returned, c.inTransit, null, percent(c.returnRate.bps)]),
+        ...a.areas.map((c) => ["Kota", [c.city, c.province].filter(Boolean).join(", "), c.orders, c.delivered, c.returned, null, c.valueIdr, percent(c.returnRate.bps)]),
       ],
     };
   },

@@ -274,13 +274,13 @@ describe("figures open their rows (A-02, A-04, A-06, A-07, A-09, A-10)", () => {
     expect([await inWeek(s, { payment: "cod", status: "cancelled", real: true }), await inWeek(s, { payment: "cod", status: "returned", counted: true })]).toEqual([1, 1]);
   });
 
-  it("couriers come by return rate, unknown last", async () => {
+  it("couriers come by returned parcels, then by parcels sent", async () => {
     const s = await makeStore("courier-rate");
     const send = async (courier: string, status: OrderStatus) => { const id = await put(s, wib("2026-12-12"), { status }); await raw(sql`update "order" set courier_code = ${courier}, courier = ${courier} where id = ${id}`); };
     for (const st of ["completed", "completed", "completed", "returned"] as const) await send("JNE", st);
     for (const st of ["completed", "returned"] as const) await send("SiCepat", st);
     for (let i = 0; i < 6; i++) await send("SAP", "shipped");
-    expect((await sellerAnalytics(s.owner, week, NOW)).couriers.map((c) => [c.courierCode, c.returnRate.bps])).toEqual([["SiCepat", 5000], ["JNE", 2500], ["SAP", null]]);
+    expect((await sellerAnalytics(s.owner, week, NOW)).couriers.map((c) => [c.courierCode, c.returned])).toEqual([["JNE", 1], ["SiCepat", 1], ["SAP", 0]]);
   });
 
   it("no conversion below 20 views; the filters of the table count their own rows", async () => {

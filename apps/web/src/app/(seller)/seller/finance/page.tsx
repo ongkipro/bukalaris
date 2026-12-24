@@ -19,7 +19,7 @@ import { BANKS, ledgerStatusLabel, ledgerStatusTone, payoutStatusLabel, payoutSt
 import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal } from "@/lib/format";
 import { inlineLinkClass } from "@/lib/ui";
-import { can, COLLECTED_METHOD_LABEL, gatewayEnabled, jakartaDate, ledgerStatement, SELLER_KIND_LABEL, sellerCollected, sellerFinance, sellerIncome, sellerMoneyIn, type Collected, type SellerScope } from "@bukalaris/db";
+import { can, COLLECTED_METHOD_LABEL, gatewayEnabled, jakartaDate, ledgerStatement, SELLER_KIND_LABEL, sellerCollected, sellerFinance, sellerIncome, sellerMoneyIn, COD_STAGES, type CodStage, type Collected, type SellerScope } from "@bukalaris/db";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { PeriodPicker, periodWords, resolveReportRange } from "../_lib/period";
@@ -224,6 +224,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/seller/f
   );
 }
 
+const COD_STAGE_LABEL: Record<CodStage, string> = { unsent: "Belum dikirim", road: "Di jalan", trouble: "Bermasalah atau balik" };
 const inlineMore = "inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline";
 
 /** What came in and what is still to come (M-01). Every figure, day and row opens the orders it is the total of, on the income page. */
@@ -281,6 +282,11 @@ async function OwnAccounts({ scope, own, sp }: { scope: SellerScope; own: { last
           </div>
         )}
       </ConsoleSection>
+      {cod.orders > 0 && (
+        <ConsoleSection id="posisi-cod" title="Posisi COD belum masuk" data-testid="finance-cod-stages">
+          <RankBars label="COD belum masuk per posisi paket" unit="rupiah" total={cod.idr} rows={COD_STAGES.map((stage) => ({ key: stage, label: COD_STAGE_LABEL[stage], value: open.codStages[stage].amountIdr, note: `${angka(open.codStages[stage].orders)} pesanan`, ...(open.codStages[stage].orders > 0 && { href: income({ state: "cod_outstanding", stage }) }) }))} />
+        </ConsoleSection>
+      )}
       {total.orders > 0 && (
         <div className="grid min-w-0 gap-6 lg:grid-cols-2">
           <ConsoleSection id="cara-bayar" title="Cara bayar" data-testid="finance-methods">
