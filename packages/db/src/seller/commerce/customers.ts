@@ -378,6 +378,23 @@ export async function listCustomers(
   });
 }
 
+/** The first `limit` customers of the list `opts` describes (its page plays no part), in its order. For `customersCsv`, which asks for the second factor and writes the audit entry. */
+export async function firstCustomers(scope: SellerScope, opts: Omit<CustomerListQuery, "page">, limit: number, now: Date = new Date()): Promise<CustomerRow[]> {
+  requireCap(scope, "orders.read");
+  const where = listFilter(opts.q, segmentSchema.optional().parse(opts.segment));
+  const by = orderByClause(sortSchema.optional().parse(opts.sort) ?? "recent", opts.dir ?? "desc");
+  return inStore(scope, async ({ exec, storeId }) => {
+    const rows = (await exec.execute(sql`
+      ${customersCte(storeId, now)},
+      filtered as (
+        select * from customers c where ${where}
+      )
+      select * from filtered order by ${by} limit ${limit}
+    `)) as unknown as RawCustomerRow[];
+    return rows.map(mapCustomerRow);
+  });
+}
+
 /** The customers before and after this one in the list `opts` describes (its page plays no part); both null for a customer that list does not hold. */
 export async function customerNeighbours(scope: SellerScope, id: number, opts: Omit<CustomerListQuery, "page"> = {}, now: Date = new Date()): Promise<{ previous: number | null; next: number | null }> {
   requireCap(scope, "orders.read");

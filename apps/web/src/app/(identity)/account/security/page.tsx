@@ -17,7 +17,7 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
   const { next, mfa, error, saved } = await searchParams;
   const savedText = typeof saved === "string" ? ACCOUNT_SAVED[saved] : undefined;
   const csrf = await portalCsrfToken();
-  const target = next === "/admin" || next === "/seller/payments" ? next : await signInHome();
+  const target = next === "/admin" || next === "/seller/payments" || next === "/seller/customers" ? next : await signInHome();
   const isOperator = await checkOperator(user.id);
   return (
     <>

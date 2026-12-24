@@ -99,6 +99,8 @@ seller membership cannot query whether the buyer also shops at another store.
 
 > **Direction change (D-49, 2026-12-15, BILL-7):** implemented locally (T-50 follow-up). Taking access away is split from granting it: `members.remove` (remove a member, revoke an invitation), `integrations.revoke` (revoke a storefront channel, remove a bank account or the Mengantar Webhook Secret, both with a fresh step-up) and `marketing.revoke` (forget a marketing server token, revoke the feed token), store owner only, stay usable while billing is read-only. Granting or changing access and removing a provider key stay on `members.manage` / `integrations.manage` / `marketing.manage` and are refused while read-only. Reads behind those capabilities check the role only (`requireRead`).
 
+> **Customer list as a file (T-196):** downloading it with phone numbers needs `privacy.manage` (store owner) and a fresh step-up (IAM-9, proof action `customers.export`), and writes the audit entry `customer.export` in the same transaction.
+
 > **Direction change (D-30, 2026-11-14, ADR-0016 decision 17):** implemented locally on `main` (T-111, T-112). Extending and revoking a digital access grant requires `orders.fulfill` and writes an audit row.
 
 - Status: Proposed
