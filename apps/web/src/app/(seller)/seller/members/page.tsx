@@ -1,8 +1,9 @@
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsoleSection, Facts } from "@/components/console-section";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter, keepPanelClass } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -44,8 +45,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
               description="Tautan dikirim ke email, berlaku 7 hari dan sekali pakai."
               trigger={<><UserPlusIcon data-icon="inline-start" aria-hidden />Undang anggota</>}
             >
-              <form key={invitations.length} action={inviteMemberAction} className={panelFormClass} aria-label="Undang anggota">
-                <CsrfField />
+              <KeepForm key={invitations.length} action={inviteMemberAction} className={keepPanelClass} aria-label="Undang anggota">
                 <PanelBody>
                   <div className="grid gap-2">
                     <Label htmlFor="invite-email">Email</Label>
@@ -65,7 +65,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
                 <PanelFooter>
                   <SubmitButton pendingText="Mengirim…">Kirim undangan</SubmitButton>
                 </PanelFooter>
-              </form>
+              </KeepForm>
             </SidePanel>
           )
         }

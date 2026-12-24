@@ -13,7 +13,7 @@ import { CsrfField } from "@/lib/auth-csrf-form";
 import { BanIcon, CheckIcon, FileTextIcon, PrinterIcon, TruckIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useRef, useState, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { LabelRun, type LabelFormats } from "./label-run";
 import { bulkBookAction, bulkStepAction, bulkStopAction, type BulkBookState, type BulkStepState } from "./actions";
 import type { BulkJob } from "./jobs";
@@ -133,11 +133,19 @@ function BulkForm({ job, ids, action: act, onAnswer, onDone, children }: { job: 
     onAnswer(next.results);
     return next;
   }, { results: [] });
+  const sending = useRef(false);
+  useEffect(() => { sending.current = false; }, [state]);
   const text = JOBS[job];
   const good = state.results.filter((r) => taken(r.outcome)).length;
   const done = state.results.length > 0;
   return (
-    <form action={action} className={panelFormClass} aria-label={text.form}>
+    <form
+      action={action}
+      className={panelFormClass}
+      aria-label={text.form}
+      onSubmit={() => { sending.current = true; }}
+      onReset={(e) => { if (sending.current) e.preventDefault(); }} // as in KeepForm: a refused run keeps the reason and the hand-over
+    >
       <CsrfField />
       {ids.map((id) => <input key={id} type="hidden" name="orderId" value={id} />)}
       <PanelBody>

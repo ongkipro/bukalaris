@@ -1,13 +1,12 @@
 import { KeepForm } from "@/components/keep-form";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter, keepPanelClass } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { openCaseAction } from "./actions";
 
-/** A `KeepForm` that fills a side panel: its refusal stands in line with the fields. */
-export const keepPanelClass = `${panelFormClass} [&>[role=alert]]:mx-5 [&>[role=alert]]:mt-5`;
+export { keepPanelClass };
 
 /** Opens a case about one store or account from its own page (`?panel=kasus`); `back` is that page. */
 export const OpenCasePanel = ({ label, subjectKind, subjectId, back, kind }: { label: string; subjectKind: "store" | "user" | "affiliate"; subjectId: string; back: string; kind?: "risk" | "verification" }) => (
