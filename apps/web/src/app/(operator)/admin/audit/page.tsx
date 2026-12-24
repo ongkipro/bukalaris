@@ -21,6 +21,7 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ZodError } from "zod";
 import { AccessDenied } from "../access-denied";
+import { openedAt } from "../opened-from";
 import { Actor, auditSentence } from "./shared";
 
 export const metadata = { title: "Audit" };
@@ -57,9 +58,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
   );
 }
 
-const Unread = () => (
-  <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive"><strong className="block font-semibold">Audit gagal dibaca.</strong>Ini bukan berarti tidak ada tindakan. Coba muat ulang.</p>
-);
+const Unread = () => <EmptyState kind="failed" title="Audit gagal dibaca. Ini bukan berarti tidak ada tindakan." />;
 
 async function Entries({ op, q, view, qs, params }: { op: OperatorScope; q: Query; params: Record<string, string | string[] | undefined>; view: "changes" | "reads" | "denied"; qs: (over: Partial<Record<keyof Query, string | undefined>>) => string }) {
   let page: AuditPage | null = null;
@@ -128,7 +127,7 @@ async function Entries({ op, q, view, qs, params }: { op: OperatorScope; q: Quer
         <>
           {page.items.length === 0 ? (
             <EmptyState filtered title={hasFilter ? "Tidak ada catatan yang cocok" : "Tidak ada catatan di rentang ini"} action={hasFilter ? <Link href={qs({ q: undefined, actor: undefined, capability: undefined, subjectKind: undefined, subjectId: undefined, storeId: undefined, caseId: undefined, cursor: undefined })} className={buttonVariants({ variant: "outline" })}>Hapus filter</Link> : undefined} />
-          ) : <EntryTable page={page} fold={view === "reads"} />}
+          ) : <EntryTable here={qs({})} page={page} fold={view === "reads"} />}
           <p className="text-xs text-muted-foreground" data-testid="freshness"><time dateTime={page.from.toISOString()}>{tanggal(page.from)}</time> – <time dateTime={page.to.toISOString()}>{tanggal(page.to)}</time></p>
           <OlderPager newest={q.cursor ? qs({ cursor: undefined }) : undefined} older={page.nextCursor ? qs({ from: page.from.toISOString(), to: page.to.toISOString(), cursor: page.nextCursor }) : undefined} noun="audit" />
         </>
@@ -149,22 +148,22 @@ function folded(items: readonly AuditEntry[]) {
   return groups;
 }
 
-const Open = ({ e, children }: { e: AuditEntry; children: ReactNode }) => <Link href={`/admin/audit/${e.id}`} className="relative inline-block min-h-6 underline-offset-4 hover:underline">{children}<span className="sr-only">, entri #{e.id}</span></Link>;
-function EntryTable({ page, fold }: { page: AuditPage; fold: boolean }) {
+const Open = ({ e, here, children }: { e: AuditEntry; here: string; children: ReactNode }) => <Link href={openedAt(`/admin/audit/${e.id}`, here)} className="relative inline-block min-h-6 underline-offset-4 hover:underline">{children}<span className="sr-only">, entri #{e.id}</span></Link>;
+function EntryTable({ page, fold, here }: { page: AuditPage; fold: boolean; here: string }) {
   const groups = fold ? folded(page.items) : page.items.map((e): [AuditEntry, ...AuditEntry[]] => [e]);
   return (
     <Table cards stickyHeader aria-label="Catatan audit">
       <TableHeader><TableRow><TableHead className="w-[55%]">Tindakan</TableHead><TableHead>Pelaku</TableHead><TableHead>Waktu</TableHead></TableRow></TableHeader>
       <TableBody>
         {groups.map(([e, ...more]) => (
-          <TableRow key={e.id} href={`/admin/audit/${e.id}`} data-testid="audit-row" data-action={e.action}>
+          <TableRow key={e.id} href={openedAt(`/admin/audit/${e.id}`, here)} data-testid="audit-row" data-action={e.action}>
             <TableCell place="name" className="align-top whitespace-normal [overflow-wrap:anywhere]">
-              <span className="font-medium"><Open e={e}>{auditSentence(e, page.names)}</Open></span>
+              <span className="font-medium"><Open e={e} here={here}>{auditSentence(e, page.names)}</Open></span>
               {(e.reason || Object.keys(e.fields).length > 0) && <span className="line-clamp-2 text-xs text-muted-foreground">{[...Object.entries(e.fields).map(([k, v]) => `${k}=${v}`), e.reason].filter(Boolean).join(" · ")}</span>}
               {more.length > 0 && (
                 <details className="text-xs">
                   <summary className="min-h-6 w-fit cursor-pointer py-1 font-medium text-primary underline-offset-4 hover:underline">{more.length + 1} kali</summary>
-                  <ul className="grid gap-1">{more.map((m) => <li key={m.id}><Open e={m}><time dateTime={m.createdAt.toISOString()}>{tanggal(m.createdAt)}</time></Open></li>)}</ul>
+                  <ul className="grid gap-1">{more.map((m) => <li key={m.id}><Open e={m} here={here}><time dateTime={m.createdAt.toISOString()}>{tanggal(m.createdAt)}</time></Open></li>)}</ul>
                 </details>
               )}
             </TableCell>

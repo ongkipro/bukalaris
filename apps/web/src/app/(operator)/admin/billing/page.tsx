@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { Facts } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
@@ -15,7 +16,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { invoiceStatusLabel, invoiceStatusTone, periode } from "@/lib/billing";
 import { consoleGate } from "@/lib/console-gate";
 import { rupiah, tanggalIso, tanggalSaja } from "@/lib/format";
@@ -25,7 +25,9 @@ import { GiftIcon, PlusIcon, ReceiptIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
 import { FreePeriod } from "../stores/free-period";
+import { openedAt } from "../opened-from";
 import { createInvoiceAction } from "./actions";
+import { INVOICE_STATUS, invoiceListFilter } from "./list-filter";
 import { HashTab } from "./hash-tab";
 import { PlanTab } from "./plan-tab";
 import { StoresTab } from "./stores-tab";
@@ -34,7 +36,6 @@ export const metadata = { title: "Langganan" };
 
 const TABS = [["tagihan", "Tagihan"], ["toko", "Toko"], ["paket", "Paket"]] as const;
 const PLAN_PANELS = ["harga", "hari", "ppn", "cron"];
-const INVOICE_STATUS = [["pending", "Menunggu"], ["paid", "Dibayar"], ["void", "Dibatalkan"]] as const;
 const SAVED: Record<string, string> = { comp_asked: "Masa gratis diajukan. Orang kedua memutuskannya di Persetujuan.", comp_granted: "Masa gratis berjalan." };
 
 async function CompFor({ op, store }: { op: OperatorScope; store: StoreChoice }) {
@@ -52,8 +53,7 @@ async function InvoiceFor({ op, store }: { op: OperatorScope; store: StoreChoice
         </p>
       ))}
       {free.length > 0 && (
-        <form action={createInvoiceAction.bind(null, store.id)} className="grid gap-5" aria-label="Buat tagihan manual">
-          <CsrfField />
+        <KeepForm action={createInvoiceAction.bind(null, store.id)} className="grid gap-5" aria-label="Buat tagihan manual">
           {free.length === 1 ? (
             <>
               <input type="hidden" name="periodIndex" value={free[0]!.periodIndex} />
@@ -67,7 +67,7 @@ async function InvoiceFor({ op, store }: { op: OperatorScope; store: StoreChoice
           )}
           <div className="grid gap-1.5"><Label htmlFor="reason">Alasan</Label><Input id="reason" name="reason" required minLength={5} maxLength={500} /></div>
           <div><SubmitButton>Buat tagihan</SubmitButton></div>
-        </form>
+        </KeepForm>
       )}
     </>
   );
@@ -115,10 +115,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps<"/adm
 }
 
 async function InvoicesTab({ op, params }: { op: OperatorScope; params: Record<string, string | string[] | undefined> }) {
-  const status = INVOICE_STATUS.find(([s]) => s === params.status)?.[0];
-  const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
-  const storeId = typeof params.store === "string" && /^[1-9]\d{0,14}$/.test(params.store) ? Number(params.store) : undefined;
-  const bills = await consoleInvoices(op, { q, status, storeId, page: parsePage(params.page) });
+  const filter = invoiceListFilter(params);
+  const { status, q, storeId } = filter;
+  const bills = await consoleInvoices(op, { ...filter, page: parsePage(params.page) });
   const href = (n: number) => {
     const p = new URLSearchParams({ ...(status && { status }), ...(storeId && { store: String(storeId) }), ...(q && { q }), ...(n > 1 && { page: String(n) }) });
     return `/admin/billing${p.size ? `?${p}` : ""}`;
@@ -158,13 +157,13 @@ async function InvoicesTab({ op, params }: { op: OperatorScope; params: Record<s
           </TableHeader>
           <TableBody>
             {bills.invoices.map((i) => (
-              <TableRow key={i.id} href={`/admin/billing/invoices/${i.id}`} data-testid="invoice-row">
-                <TableCell><Link href={`/admin/billing/invoices/${i.id}`} className="inline-flex min-h-6 items-center font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline">{i.number}</Link></TableCell>
-                <TableCell data-label="Toko" className="whitespace-normal [overflow-wrap:anywhere]">{i.storeName}</TableCell>
-                <TableCell data-label="Periode mulai">{tanggalIso(i.periodStart)}</TableCell>
-                <TableCell numeric data-label="Total">{rupiah(i.totalIdr)}</TableCell>
-                <TableCell data-label="Status"><StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} /></TableCell>
-                <TableCell data-label="Dibuat"><time dateTime={i.createdAt.toISOString()}>{tanggalSaja(i.createdAt)}</time></TableCell>
+              <TableRow key={i.id} href={openedAt(`/admin/billing/invoices/${i.id}`, href(bills.page))} data-testid="invoice-row">
+                <TableCell place="name"><Link href={openedAt(`/admin/billing/invoices/${i.id}`, href(bills.page))} className="inline-flex min-h-6 items-center font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline">{i.number}</Link></TableCell>
+                <TableCell place="fact" className="whitespace-normal [overflow-wrap:anywhere]">{i.storeName}</TableCell>
+                <TableCell>{tanggalIso(i.periodStart)}</TableCell>
+                <TableCell numeric place="amount">{rupiah(i.totalIdr)}</TableCell>
+                <TableCell place="state"><StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} /></TableCell>
+                <TableCell><time dateTime={i.createdAt.toISOString()}>{tanggalSaja(i.createdAt)}</time></TableCell>
               </TableRow>
             ))}
           </TableBody>

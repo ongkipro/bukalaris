@@ -1,17 +1,18 @@
+import { KeepForm } from "@/components/keep-form";
 import { ApprovalStep } from "@/components/approval-step";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsoleSection, Facts } from "@/components/console-section";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { SubmitButton } from "@/components/submit-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { rupiah, tanggal } from "@/lib/format";
 import { checkRowClass } from "@/lib/ui";
 import { billingOverview, planPriceRequest, type OperatorScope } from "@bukalaris/db";
 import { changeDaysAction, changePriceAction, requestPriceAction, setControlsAction, setPpnAction } from "./actions";
+import { keepPanelClass } from "../cases/open-case-panel";
 
 const field = "grid min-w-0 content-start gap-1.5";
 const planRow = "grid gap-x-6 gap-y-2 py-3 first:pt-0 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-center";
@@ -37,15 +38,14 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
                 confirm={{ title: "Jalankan harga baru?", message: `Dari ${rupiah(o.plan.monthlyDppIdr)} menjadi ${price ? rupiah(price.payload.monthlyDppIdr) : ""} untuk semua tagihan yang dibuat setelah ini.` }}
                 ask={
                   <SidePanel name="harga" title="Ubah harga paket" description="Hanya untuk tagihan baru, dan butuh persetujuan orang kedua." triggerVariant="outline" triggerSize="sm" trigger="Ubah harga">
-                    <form action={requestPriceAction} className={panelFormClass} aria-label="Ajukan harga baru">
+                    <KeepForm action={requestPriceAction} className={keepPanelClass} aria-label="Ajukan harga baru">
                       <PanelBody>
-                        <CsrfField />
                         <Facts items={[["Harga sekarang", `${rupiah(o.plan.monthlyDppIdr)} per toko per bulan`]]} />
                         <div className={field}><Label htmlFor="p-price">Harga DPP baru (Rp)</Label><Input id="p-price" name="monthlyDppIdr" type="number" min={1} step={1} required /></div>
                         {reason("p-reason")}
                       </PanelBody>
                       <PanelFooter><SubmitButton>Ajukan harga</SubmitButton></PanelFooter>
-                    </form>
+                    </KeepForm>
                   </SidePanel>
                 }
               />
@@ -58,9 +58,8 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
           {manage && (
             <dd>
               <SidePanel name="hari" title="Hari percobaan dan tenggang" triggerVariant="outline" triggerSize="sm" trigger="Ubah hari">
-                <form action={changeDaysAction} className={panelFormClass} aria-label="Hari percobaan dan tenggang">
+                <KeepForm action={changeDaysAction} className={keepPanelClass} aria-label="Hari percobaan dan tenggang">
                   <PanelBody>
-                    <CsrfField />
                     <div className={field}>
                       <Label htmlFor="d-trial">Hari percobaan</Label>
                       <Input id="d-trial" name="trialDays" type="number" min={0} max={60} defaultValue={o.plan.trialDays} required aria-describedby="d-trial-help" />
@@ -74,7 +73,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
                     {reason("d-reason")}
                   </PanelBody>
                   <PanelFooter><SubmitButton>Simpan hari</SubmitButton></PanelFooter>
-                </form>
+                </KeepForm>
               </SidePanel>
             </dd>
           )}
@@ -85,9 +84,8 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
           {tax && (
             <dd>
               <SidePanel name="ppn" title="Saklar PPN" description="Hanya untuk tagihan baru. Menyalakan butuh kebijakan PPN keluaran yang berlaku." triggerVariant="outline" triggerSize="sm" trigger="Ubah PPN">
-                <form action={setPpnAction} className={panelFormClass} aria-label="Saklar PPN">
+                <KeepForm action={setPpnAction} className={keepPanelClass} aria-label="Saklar PPN">
                   <PanelBody>
-                    <CsrfField />
                     <input type="hidden" name="enabled" value={o.plan.ppnEnabled ? "0" : "1"} />
                     {reason("ppn-reason")}
                     <label className={checkRowClass}>
@@ -100,7 +98,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
                       {o.plan.ppnEnabled ? "Matikan PPN" : "Nyalakan PPN"}
                     </ConfirmSubmit>
                   </PanelFooter>
-                </form>
+                </KeepForm>
               </SidePanel>
             </dd>
           )}
@@ -111,9 +109,8 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
           {manage && (
             <dd>
               <SidePanel name="cron" title="Kontrol cron" triggerVariant="outline" triggerSize="sm" trigger="Atur cron">
-                <form action={setControlsAction} className={panelFormClass} aria-label="Kontrol cron tagihan">
+                <KeepForm action={setControlsAction} className={keepPanelClass} aria-label="Kontrol cron tagihan">
                   <PanelBody>
-                    <CsrfField />
                     <label className={checkRowClass}>
                       <Checkbox name="jobsFrozen" defaultChecked={o.controls.jobsFrozen} className="mt-0.5" />
                       <span>Bekukan cron tagihan (setelah pemulihan basis data)</span>
@@ -125,7 +122,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
                     {reason("c-reason")}
                   </PanelBody>
                   <PanelFooter><SubmitButton>Simpan kontrol</SubmitButton></PanelFooter>
-                </form>
+                </KeepForm>
               </SidePanel>
             </dd>
           )}

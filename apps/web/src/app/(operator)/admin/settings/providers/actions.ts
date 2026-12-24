@@ -1,5 +1,6 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
 import { userError, withError } from "@/lib/errors";
@@ -53,7 +54,8 @@ function parseWholeIdr(raw: string): number {
   return idr;
 }
 
-export async function setChannelLockAction(f: FormData) {
+/** Locks from the panel, unlocks from the row menu, which shows a refusal on the page. */
+export async function setChannelLockAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   const locked = text(f, "locked") === "lock";
   let error: string | undefined;
   try {
@@ -67,10 +69,11 @@ export async function setChannelLockAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error && locked) return { error };
   redirect(done(error, locked ? "channel_locked" : "channel_unlocked"));
 }
 
-export async function publishFeeRateAction(f: FormData) {
+export async function publishFeeRateAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let version = 0;
   try {
@@ -87,6 +90,7 @@ export async function publishFeeRateAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, "fee_rate_published", version > 0 ? `&version=${version}` : ""));
 }
 

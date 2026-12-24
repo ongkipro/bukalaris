@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { Pager } from "@/components/pager";
 import { parsePage } from "@/lib/paging";
 import { ApprovalStep } from "@/components/approval-step";
@@ -6,7 +7,7 @@ import { ConsoleSection } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
@@ -25,6 +26,7 @@ import { checkRowClass } from "@/lib/ui";
 import { BREAK_GLASS_ALLOWLIST, breakGlassRequests, breakGlassStarts, listBreakGlass } from "@bukalaris/db";
 import { AccessDenied } from "../../access-denied";
 import { activateBreakGlassAction, requestBreakGlassAction, revokeBreakGlassAction } from "./actions";
+import { keepPanelClass } from "../../cases/open-case-panel";
 
 export const metadata = { title: "Akses darurat" };
 const STATE = { active: { label: "Aktif", tone: "warning" }, revoked: { label: "Dicabut", tone: "destructive" }, expired: { label: "Berakhir", tone: "secondary" } } as const;
@@ -47,9 +49,8 @@ export default async function BreakGlassPage({ searchParams }: PageProps<"/admin
         title="Akses darurat"
         action={starts.length > 0 && (
           <SidePanel name="minta" title="Minta akses darurat" description="Orang kedua harus menyetujuinya. Semua pembaca audit diberi tahu." trigger="Minta akses darurat">
-            <form action={requestBreakGlassAction} className={panelFormClass} aria-label="Minta akses darurat">
+            <KeepForm action={requestBreakGlassAction} className={keepPanelClass} aria-label="Minta akses darurat">
               <PanelBody>
-                <CsrfField />
                 <div className="grid gap-1.5">
                   <Label htmlFor="start">Akun dan kasus</Label>
                   <NativeSelect id="start" name="start" defaultValue={from ? `${from.caseNumber}:${from.userId}` : undefined}>
@@ -64,7 +65,7 @@ export default async function BreakGlassPage({ searchParams }: PageProps<"/admin
                 <div className="grid gap-1.5"><Label htmlFor="reason">Alasan</Label><Input id="reason" name="reason" required minLength={5} maxLength={500} defaultValue={from ? `Menangani kasus ${from.caseNumber}` : undefined} /></div>
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Meminta…">Minta persetujuan</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         )}
       />

@@ -12,7 +12,7 @@ import { FreePeriod } from "../free-period";
 import { SETUP_STEP_LABEL } from "../setup-steps";
 
 const link = "inline-flex min-h-6 items-center underline underline-offset-4";
-const Unread = () => <p className="text-sm font-medium text-destructive">Gagal dibaca. Coba muat ulang.</p>;
+const Unread = () => <p className="text-sm font-medium text-destructive">Gagal dibaca. <a href="" className="inline-flex min-h-6 items-center underline underline-offset-4">Coba lagi</a></p>;
 const Needs = ({ capability }: { capability: string }) => <p className="text-sm text-muted-foreground">Butuh izin {capabilityLabel(capability)} (<code>{capability}</code>).</p>;
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="grid gap-2 py-4 first:pt-0 last:pb-0">

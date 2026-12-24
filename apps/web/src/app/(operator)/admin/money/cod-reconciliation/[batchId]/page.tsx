@@ -1,9 +1,10 @@
+import { KeepForm } from "@/components/keep-form";
 import { ApprovalStep } from "@/components/approval-step";
 import { ShareBar } from "@/components/charts/share-bar";
 import { ConsoleSection, Panel } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
@@ -19,6 +20,7 @@ import { cn } from "cn";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../../access-denied";
 import { applyBatchAction, submitBatchAction, voidBatchAction, voidItemAction, voidStaleBatchAction } from "./actions";
+import { keepPanelClass } from "../../../cases/open-case-panel";
 
 export const metadata = { title: "Batch rekonsiliasi COD" };
 
@@ -59,17 +61,17 @@ export default async function BatchPage({ params, searchParams }: PageProps<"/ad
         badge={<StatusBadge label={BATCH_STATUS_LABEL[batch.status] ?? batch.status} tone={BATCH_STATUS_TONE[batch.status] ?? "secondary"} data-testid="batch-status" />}
         action={stale ? (
           <SidePanel name="batal" title="Batalkan batch lama" description={`${stale === "no_account" ? "Tanpa akun pengiriman" : "Isinya beda dari yang disetujui"}. Uang tidak bergerak.`} triggerVariant="outline" trigger="Batalkan batch lama">
-            <form action={voidStaleBatchAction.bind(null, id)} className={panelFormClass} data-testid="void-stale-batch">
-              <PanelBody><CsrfField /><div className="grid gap-1.5"><Label htmlFor="stale-reason">Alasan pembatalan</Label><Input id="stale-reason" name="reason" required minLength={5} maxLength={300} /></div></PanelBody>
+            <KeepForm action={voidStaleBatchAction.bind(null, id)} className={keepPanelClass} data-testid="void-stale-batch">
+              <PanelBody><div className="grid gap-1.5"><Label htmlFor="stale-reason">Alasan pembatalan</Label><Input id="stale-reason" name="reason" required minLength={5} maxLength={300} /></div></PanelBody>
               <PanelFooter><SubmitButton variant="destructive" pendingText="Membatalkan…">Batalkan batch lama</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         ) : mine && (batch.status === "draft" || batch.status === "pending_approval") && (
           <SidePanel name="batal" title="Batalkan batch" description="Tidak ada uang yang bergerak." triggerVariant="outline" trigger="Batalkan batch">
-            <form action={voidBatchAction.bind(null, id)} className={panelFormClass}>
-              <PanelBody><CsrfField /><div className="grid gap-1.5"><Label htmlFor="void-reason">Alasan pembatalan batch</Label><Input id="void-reason" name="reason" required minLength={5} maxLength={500} /></div></PanelBody>
+            <KeepForm action={voidBatchAction.bind(null, id)} className={keepPanelClass}>
+              <PanelBody><div className="grid gap-1.5"><Label htmlFor="void-reason">Alasan pembatalan batch</Label><Input id="void-reason" name="reason" required minLength={5} maxLength={500} /></div></PanelBody>
               <PanelFooter><SubmitButton variant="destructive" pendingText="Membatalkan…">Batalkan batch</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         )}
         description={<>Referensi <span className="font-mono">{batch.evidenceRef}</span> · disiapkan {who(batch.preparedBy)} · {tanggal(new Date(batch.createdAt))}{batch.approvedBy ? <> · disetujui {who(batch.approvedBy)}</> : null}</>}
@@ -125,14 +127,13 @@ export default async function BatchPage({ params, searchParams }: PageProps<"/ad
 
       {batch.status === "draft" && mine && (
         <ConsoleSection id="ajukan-batch" title="Ajukan untuk persetujuan">
-          <form action={submitBatchAction.bind(null, id)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end" data-testid="submit-batch">
-            <CsrfField />
+          <KeepForm action={submitBatchAction.bind(null, id)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end [&>[role=alert]]:col-span-full" data-testid="submit-batch">
             <div className="grid gap-1.5">
               <Label htmlFor="submit-reason">Alasan pengajuan</Label>
               <Input id="submit-reason" name="reason" required minLength={5} maxLength={500} />
             </div>
             <SubmitButton pendingText="Mengajukan…" disabled={breaks.length > 0 || live.length === 0}>Ajukan untuk persetujuan</SubmitButton>
-          </form>
+          </KeepForm>
         </ConsoleSection>
       )}
       {batch.status === "pending_approval" && (

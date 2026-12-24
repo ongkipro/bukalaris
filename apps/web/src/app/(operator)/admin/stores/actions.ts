@@ -27,7 +27,7 @@ export async function createStoreAction(_: KeepFormState, f: FormData): Promise<
 }
 
 /** T-160: the owner invitation of a store without members, sent again: to the address of the open one, which stays on the server, or to a typed one. */
-export async function reinviteOwnerAction(storeId: number, to: "last" | "typed", f: FormData) {
+export async function reinviteOwnerAction(storeId: number, to: "last" | "typed", _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/stores/[id]", "tenants.manage");
@@ -37,11 +37,12 @@ export async function reinviteOwnerAction(storeId: number, to: "last" | "typed",
     error = userError(err);
   }
   const back = `/admin/stores/${storeId}`;
-  redirect(error ? withError(back, error) : savedAt(back, "anggota"));
+  if (error) return { error };
+  redirect(savedAt(back, "anggota"));
 }
 
 /** Suspend or reactivate from the store's own page (SA-03). `storeName` is what the operator typed: suspending needs the store's exact name. */
-export async function setStoreStatusDetailAction(storeId: number, status: "active" | "suspended", f: FormData) {
+export async function setStoreStatusDetailAction(storeId: number, status: "active" | "suspended", _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/stores/[id]", "tenants.manage");
@@ -51,7 +52,8 @@ export async function setStoreStatusDetailAction(storeId: number, status: "activ
     error = userError(err);
   }
   const back = `/admin/stores/${storeId}`;
-  redirect(error ? withError(back, error) : savedAt(back, "riwayat"));
+  if (error) return { error };
+  redirect(savedAt(back, "riwayat"));
 }
 
 /** Reactivate from the store list (SA-02). Suspending is asked on the store's own page. */
@@ -79,7 +81,7 @@ const compFailed = (from: CompFrom, storeId: number, error: string) => withError
  * C18: a free period (four-eyes `billing.comp`) for a store that is chosen, never typed. The store and the shown period are bound by the page and
  * checked again by the service.
  */
-export async function requestStoreCompAction(from: CompFrom, storeId: number, shownPeriod: number, f: FormData) {
+export async function requestStoreCompAction(from: CompFrom, storeId: number, shownPeriod: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(COMP_PAGE[from], "billing.manage");
@@ -88,7 +90,8 @@ export async function requestStoreCompAction(from: CompFrom, storeId: number, sh
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? compFailed(from, storeId, error) : compBack(from, storeId, "comp_asked"));
+  if (error) return { error };
+  redirect(compBack(from, storeId, "comp_asked"));
 }
 export async function runStoreCompAction(from: CompFrom, storeId: number, approvalId: number, f: FormData) {
   let error: string | undefined;

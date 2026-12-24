@@ -9,7 +9,7 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = [
   { path: "/admin/cases", pageId: "SA-20", capabilities: ["cases.read"], phase: "P1", group: "Kasus", label: "Kasus" },
   { path: "/admin/cases/[id]", pageId: "SA-20", capabilities: ["cases.read"], phase: "P1", group: "Kasus" },
   { path: "/admin/stores", pageId: "SA-02", capabilities: ["tenants.read"], phase: "P1", group: "Toko", label: "Daftar toko" },
-  { path: "/admin/search", pageId: "HTTP-48", capabilities: ["tenants.read"], phase: "P1", group: "Toko" },
+  { path: "/admin/search", pageId: "HTTP-48", capabilities: ["tenants.read", "cases.read", "billing.read", "ops.issues.manage"], phase: "P1", group: "Toko" },
   { path: "/admin/stores/new", pageId: "SA-03", capabilities: ["tenants.manage"], phase: "P1", group: "Toko", label: "Tambah toko" },
   { path: "/admin/stores/[id]", pageId: "SA-03", capabilities: ["tenants.read"], phase: "P1", group: "Toko" },
   { path: "/admin/stores/[id]/verification", pageId: "SA-16", capabilities: ["tenants.verify"], phase: "P1", group: "Toko" },

@@ -1,14 +1,15 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
-import { savedAt, userError, withError } from "@/lib/errors";
+import { savedAt, userError } from "@/lib/errors";
 import { setPayoutFreeze } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 /** The post-restore payout freeze (RUNBOOK 14): `payouts.process`, a reason, audited. While on, no payout request, transfer step or COD release moves money. */
-export async function setFreezeAction(f: FormData) {
+export async function setFreezeAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   const frozen = f.get("frozen") === "1";
   try {
@@ -18,5 +19,6 @@ export async function setFreezeAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError("/admin/payouts", error) : savedAt("/admin/payouts", "freeze-heading", frozen ? "frozen" : "unfrozen"));
+  if (error) return { error };
+  redirect(savedAt("/admin/payouts", "freeze-heading", frozen ? "frozen" : "unfrozen"));
 }

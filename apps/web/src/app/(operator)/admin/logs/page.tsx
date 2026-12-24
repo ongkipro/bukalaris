@@ -121,10 +121,7 @@ async function events(op: OperatorScope, q: Query) {
             <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-2.5 text-sm text-destructive">{state.message}</p>
           )}
           {state.kind === "unavailable" && (
-            <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
-              <strong className="block font-semibold">Sumber log tidak tersedia.</strong>
-              Ini bukan berarti tidak ada kejadian. Segarkan sebentar lagi.
-            </p>
+            <EmptyState kind="failed" title="Log gagal dibaca. Ini bukan berarti tidak ada kejadian." />
           )}
           {state.kind === "ok" && (
             <>

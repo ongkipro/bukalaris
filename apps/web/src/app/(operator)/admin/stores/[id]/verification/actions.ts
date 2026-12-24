@@ -1,9 +1,10 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { userError } from "@/lib/errors";
 import { reviewVerification, revealVerificationField, submitVerification } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
@@ -12,7 +13,7 @@ const opt = (f: FormData, k: string) => text(f, k).trim() || undefined;
 const path = (storeId: number) => `/admin/stores/${storeId}/verification`;
 
 /** A new immutable version of the optional record (tenants.verify). Nothing about the store depends on it. */
-export async function submitVerificationAction(storeId: number, f: FormData) {
+export async function submitVerificationAction(storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/stores/[id]/verification", "tenants.verify");
@@ -21,23 +22,25 @@ export async function submitVerificationAction(storeId: number, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(path(storeId), error) : `${path(storeId)}?saved=verification_saved`);
+  if (error) return { error };
+  redirect(`${path(storeId)}?saved=verification_saved`);
 }
 
-export async function reviewVerificationAction(storeId: number, versionId: number, to: "in_review" | "verified" | "rejected" | "revoked", f: FormData) {
+export async function reviewVerificationAction(storeId: number, versionId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/stores/[id]/verification", "tenants.verify");
     await requirePortalCsrf(f);
-    await reviewVerification(op, versionId, { to, reasonCode: text(f, "reasonCode") || "verification_decision", reason: text(f, "reason") });
+    await reviewVerification(op, versionId, { to: text(f, "to"), reasonCode: text(f, "reasonCode") || "verification_decision", reason: text(f, "reason") });
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(path(storeId), error) : `${path(storeId)}?saved=verification_reviewed`);
+  if (error) return { error };
+  redirect(`${path(storeId)}?saved=verification_reviewed`);
 }
 
 /** Field reveal (accounts.reveal, an open case, purpose `verification_review`). The value is never put in a URL: the page that follows shows it from the open reveal window. */
-export async function revealVerificationAction(storeId: number, versionId: number, f: FormData) {
+export async function revealVerificationAction(storeId: number, versionId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/stores/[id]/verification", "accounts.reveal");
@@ -46,5 +49,6 @@ export async function revealVerificationAction(storeId: number, versionId: numbe
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(path(storeId), error) : `${path(storeId)}?saved=reveal`);
+  if (error) return { error };
+  redirect(`${path(storeId)}?saved=reveal`);
 }

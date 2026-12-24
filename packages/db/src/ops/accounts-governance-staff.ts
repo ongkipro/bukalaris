@@ -76,7 +76,7 @@ export interface StaffDetail extends StaffRow {
   events: { id: number; capability: string; action: string; source: string; actorUserId: string | null; reason: string; createdAt: Date }[];
   openRequests: { id: number; actionKey: string; status: string; expiresAt: Date }[];
   /** Staff MFA resets still waiting: `approvalStatus` is `approved` once a second holder decided, and only the requester can then execute. */
-  pendingMfaResets: { supportActionId: number; requestedBy: string; approvalStatus: string | null }[];
+  pendingMfaResets: { supportActionId: number; requestedBy: string; approvalRequestId: number | null; approvalStatus: string | null }[];
 }
 export async function staffDetail(op: OperatorScope, userId: string): Promise<StaffDetail | null> {
   const id = staffId.parse(userId);
@@ -86,7 +86,7 @@ export async function staffDetail(op: OperatorScope, userId: string): Promise<St
     op.exec.select({ id: operatorGrantEvent.id, capability: operatorGrantEvent.capability, action: operatorGrantEvent.action, source: operatorGrantEvent.source, actorUserId: operatorGrantEvent.actorUserId, reason: operatorGrantEvent.reason, createdAt: operatorGrantEvent.createdAt }).from(operatorGrantEvent).where(eq(operatorGrantEvent.operatorUserId, id)).orderBy(desc(operatorGrantEvent.id)).limit(30),
     op.exec.select({ id: approvalRequest.id, actionKey: approvalRequest.actionKey, status: approvalRequest.status, expiresAt: approvalRequest.expiresAt }).from(approvalRequest).where(and(eq(approvalRequest.requestedBy, id), inArray(approvalRequest.status, ["pending", "approved"]))).orderBy(desc(approvalRequest.id)).limit(20),
     op.exec
-      .select({ supportActionId: supportAction.id, requestedBy: supportAction.requestedBy, approvalStatus: approvalRequest.status })
+      .select({ supportActionId: supportAction.id, requestedBy: supportAction.requestedBy, approvalRequestId: supportAction.approvalRequestId, approvalStatus: approvalRequest.status })
       .from(supportAction)
       .leftJoin(approvalRequest, eq(approvalRequest.id, supportAction.approvalRequestId))
       .where(and(eq(supportAction.subjectId, id), eq(supportAction.actionKey, "staff.mfa_reset"), eq(supportAction.status, "awaiting_approval"))),

@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { ConsoleSection, Nothing, Panel } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -12,12 +13,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { tanggal } from "@/lib/format";
-import { ISSUE_CATEGORY_LABEL, ISSUE_SEVERITY_LABEL, ISSUE_SEVERITY_TONE, ISSUE_STATUS_LABEL, ISSUE_STATUS_TONE } from "@/lib/governance";
-import { consoleIssues, ISSUE_TRANSITIONS, logWindowAround, type IssueStatus } from "@bukalaris/db";
+import { ISSUE_CATEGORY_LABEL, ISSUE_LIST_PARAMS, ISSUE_SEVERITY_LABEL, ISSUE_SEVERITY_TONE, ISSUE_STATUS_LABEL, ISSUE_STATUS_TONE } from "@/lib/governance";
+import { consoleIssues, ISSUE_TRANSITIONS, issueNeighbours, logWindowAround, type IssueStatus } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ZodError } from "zod";
 import { AccessDenied } from "../../access-denied";
+import { openedFrom } from "../../opened-from";
 import { assignIssueAction, takeIssueAction, transitionIssueAction } from "../actions";
+import { issueListFilter } from "../list-filter";
 
 export const metadata = { title: "Detail laporan" };
 
@@ -39,12 +43,16 @@ export default async function IssueDetailPage({ params, searchParams }: PageProp
   const r = data?.items[0];
   if (!r) notFound();
   const c = r.context;
-  const { error, saved } = await searchParams;
+  const { error, saved, back } = await searchParams;
+  const from = openedFrom(back, "/admin/issues", ISSUE_LIST_PARAMS);
+  // An address typed by hand may hold a filter that does not exist: then there is no list to stand in.
+  const beside = await issueNeighbours(g.op, r.id, issueListFilter(from.sp).filter).catch((err) => { if (err instanceof ZodError) return { previous: null, next: null }; throw err; });
 
   return (
     <section className="grid gap-6">
       <PageHeader
-        back={{ href: "/admin/issues", label: "Semua laporan" }}
+        back={{ href: from.href, label: "Semua laporan" }}
+        neighbours={from.beside(beside, (x) => `/admin/issues/${x}`)}
         title={`Laporan #${r.id}`}
         badge={
           <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -144,22 +152,20 @@ export default async function IssueDetailPage({ params, searchParams }: PageProp
         <div className="grid min-w-0 gap-6">
           <ConsoleSection id="triage" title="Triage dan penugasan" className="gap-6">
             {!r.assigneeId && (
-              <form action={takeIssueAction.bind(null, r.id, "")}>
+              <form action={takeIssueAction.bind(null, r.id, from.href, "report")}>
                 <CsrfField />
-                <SubmitButton pendingText="Mengambil…">Ambil sendiri</SubmitButton>
+                <SubmitButton variant="outline" pendingText="Mengambil…">Ambil sendiri</SubmitButton>
               </form>
             )}
-            <form action={assignIssueAction.bind(null, r.id, r.assigneeId)} className="grid min-w-0 content-start gap-3">
-              <CsrfField />
+            <KeepForm action={assignIssueAction.bind(null, r.id, from.href, r.assigneeId)} className="grid min-w-0 content-start gap-3">
               <div className="grid gap-1.5">
                 <Label htmlFor="issue-assignee">Penanggung jawab</Label>
                 <StaffPicker id="issue-assignee" name="assigneeId" defaultValue={r.assigneeId ?? ""} op={g.op} capability="ops.issues.manage" holding="ops.issues.manage" empty="Belum ditugaskan" />
               </div>
               <div><SubmitButton variant="outline" pendingText="Menyimpan…">Simpan penugasan</SubmitButton></div>
-            </form>
+            </KeepForm>
 
-            <form action={transitionIssueAction.bind(null, r.id, r.status as IssueStatus)} className="grid min-w-0 content-start gap-3">
-              <CsrfField />
+            <KeepForm action={transitionIssueAction.bind(null, r.id, from.href, r.status as IssueStatus)} className="group/status grid min-w-0 content-start gap-3">
               <div className="grid gap-1.5">
                 <Label htmlFor="issue-status-next">Status berikut</Label>
                 <NativeSelect id="issue-status-next" name="to">
@@ -173,12 +179,12 @@ export default async function IssueDetailPage({ params, searchParams }: PageProp
                 <Textarea id="issue-note" name="note" maxLength={2000} rows={3} aria-describedby="note-help" />
               </div>
               <p id="note-help" className="text-xs text-muted-foreground">Wajib untuk menutup laporan. Jangan tulis data pribadi atau kredensial.</p>
-              <div className="grid gap-1.5">
+              <div className="hidden gap-1.5 group-has-[option[value=duplicate]:checked]/status:grid">
                 <Label htmlFor="issue-dup">Nomor target duplikat</Label>
                 <Input id="issue-dup" type="number" min={1} name="duplicateOf" />
               </div>
               <div><SubmitButton pendingText="Menyimpan…">Simpan status</SubmitButton></div>
-            </form>
+            </KeepForm>
           </ConsoleSection>
 
           <ConsoleSection id="duplikat" title="Kemungkinan duplikat">
@@ -187,7 +193,17 @@ export default async function IssueDetailPage({ params, searchParams }: PageProp
                 {data!.duplicates.map((d) => (
                   <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                     <Link className="font-medium underline underline-offset-4" href={`/admin/issues/${d.id}`}>#{d.id}</Link>
-                    <StatusBadge label={ISSUE_STATUS_LABEL[d.status] ?? d.status} tone={ISSUE_STATUS_TONE[d.status] ?? "secondary"} />
+                    <span className="flex flex-wrap items-center gap-2">
+                      <StatusBadge label={ISSUE_STATUS_LABEL[d.status] ?? d.status} tone={ISSUE_STATUS_TONE[d.status] ?? "secondary"} />
+                      {d.status !== "duplicate" && ISSUE_TRANSITIONS[r.status as IssueStatus].includes("duplicate") && (
+                        <KeepForm action={transitionIssueAction.bind(null, r.id, from.href, r.status as IssueStatus)} className="grid gap-2">
+                          <input type="hidden" name="to" value="duplicate" />
+                          <input type="hidden" name="duplicateOf" value={d.id} />
+                          <input type="hidden" name="note" value={`Duplikat dari #${d.id}`} />
+                          <SubmitButton variant="outline" size="sm" pendingText="Menandai…">Tandai duplikat<span className="sr-only"> dari #{d.id}</span></SubmitButton>
+                        </KeepForm>
+                      )}
+                    </span>
                   </li>
                 ))}
               </ul>

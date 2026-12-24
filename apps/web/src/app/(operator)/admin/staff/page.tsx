@@ -15,6 +15,7 @@ import { staffList } from "@bukalaris/db";
 import { ClipboardCheckIcon, ShieldAlertIcon, ShieldOffIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
+import { openedAt } from "../opened-from";
 import { isSensitive } from "./grant-row";
 
 export const metadata = { title: "Staf dan izin" };
@@ -108,9 +109,9 @@ export default async function StaffPage({ searchParams }: PageProps<"/admin/staf
             {visible.map((s) => {
               const sensitive = s.grants.filter((gr) => isSensitive(gr.capability)).length;
               return (
-                <TableRow key={s.userId} href={`/admin/staff/${s.userId}`} data-testid={`staf-${s.email}`}>
+                <TableRow key={s.userId} href={openedAt(`/admin/staff/${s.userId}`, tabHref(statusFilter, list.page))} data-testid={`staf-${s.email}`}>
                   <TableCell place="name" className="whitespace-normal [overflow-wrap:anywhere]">
-                    <Link href={`/admin/staff/${s.userId}`} className="inline-block min-h-6 font-medium underline-offset-4 hover:underline">{s.name}</Link>
+                    <Link href={openedAt(`/admin/staff/${s.userId}`, tabHref(statusFilter, list.page))} className="inline-block min-h-6 font-medium underline-offset-4 hover:underline">{s.name}</Link>
                     <span className="block text-xs text-muted-foreground">{s.email}</span>
                   </TableCell>
                   <TableCell place="fact" className="tabular-nums">{s.grants.length} izin{sensitive > 0 && <span className="text-muted-foreground">, {sensitive} sensitif</span>}<span className="text-muted-foreground sm:hidden"> · {s.lastSessionAt ? tanggal(s.lastSessionAt) : "tidak sedang masuk"}</span></TableCell>

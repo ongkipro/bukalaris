@@ -468,7 +468,8 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
 
   await arrearsItem.getByRole("button", { name: "Bekukan program" }).click();
   await answerDialog(page, "Alasan pembekuan", "Tunggakan komisi melewati 14 hari");
-  await expect(page.getByTestId(`frozen-store-${storeAId}`)).toBeVisible();
+  await expect(page.getByTestId(`arrears-frozen-status-${storeAId}`)).toHaveText("Dibekukan");
+  await expect(page.getByTestId(`arrears-store-${storeAId}`)).toHaveCount(1); // one row, in arrears and frozen
 
   // Frozen store attributes nothing on a fresh checkout using the active member's code.
   await page.context().clearCookies();
@@ -485,10 +486,10 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await page.context().clearCookies();
   await login(page, "admin@bukalaris.local", "/admin");
   await page.goto("/admin/affiliates/arrears");
-  const frozenCard = page.getByTestId(`frozen-store-${storeAId}`);
+  const frozenCard = page.getByTestId(`arrears-store-${storeAId}`);
   await frozenCard.getByRole("button", { name: "Cabut pembekuan" }).click();
   await answerDialog(page, "Alasan pencabutan pembekuan", "Penjual berkomitmen menyelesaikan tunggakan");
-  await expect(page.getByTestId(`frozen-store-${storeAId}`)).toHaveCount(0);
+  await expect(page.getByTestId(`arrears-frozen-status-${storeAId}`)).toHaveText("Aktif");
 
   // Changing arrears_days to 30 clears the 16-day arrears item; restoring to 14 brings it back.
   const openLimit = page.getByTestId("arrears-policy-section").getByRole("link", { name: "Ubah batas" });

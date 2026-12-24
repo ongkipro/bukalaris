@@ -1,5 +1,6 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { queueShippingAccountRecovery, recordMengantarSandboxPass, requestMarginRule, requestMengantarProductionOn, requestShippingSettings, runApprovedMargin, runApprovedMengantarProduction, runApprovedShippingSettings, saveCashbackRule, setCourierPolicy, setMengantarProductionCalls, marginRuleInput } from "@bukalaris/db";
@@ -26,7 +27,7 @@ const settings = (f: FormData) => ({
   reason: text(f, "reason"),
 });
 
-export async function requestMarginAction(f: FormData) {
+export async function requestMarginAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
@@ -35,6 +36,7 @@ export async function requestMarginAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, "margin", "requested"));
 }
 
@@ -50,7 +52,7 @@ export async function runMarginAction(approvalId: number, f: FormData) {
   redirect(done(error, "margin", "applied"));
 }
 
-export async function requestSettingsAction(f: FormData) {
+export async function requestSettingsAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
@@ -59,6 +61,7 @@ export async function requestSettingsAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, "kebijakan", "requested"));
 }
 
@@ -74,7 +77,7 @@ export async function runSettingsAction(approvalId: number, f: FormData) {
   redirect(done(error, "kebijakan", "applied"));
 }
 
-export async function saveCashbackRuleAction(f: FormData) {
+export async function saveCashbackRuleAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
@@ -83,10 +86,11 @@ export async function saveCashbackRuleAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, "cashback", "cashback_saved"));
 }
 
-export async function setCourierPolicyAction(f: FormData) {
+export async function setCourierPolicyAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
@@ -95,6 +99,7 @@ export async function setCourierPolicyAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, "layanan", "courier_saved"));
 }
 
@@ -111,7 +116,7 @@ export async function recoverAccountAction(f: FormData) {
 }
 
 /** T-105 (ADR-0013 decision 34): record the sandbox pass that allows the production switch. */
-export async function recordSandboxPassAction(f: FormData) {
+export async function recordSandboxPassAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
@@ -120,6 +125,7 @@ export async function recordSandboxPassAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, "produksi", "sandbox_pass"));
 }
 
@@ -150,7 +156,7 @@ export async function runProductionAction(approvalId: number, f: FormData) {
 }
 
 /** T-105 review: switching production calls ON is four-eyes; this files the request a second operator approves (SA-28). */
-export async function requestProductionAction(f: FormData) {
+export async function requestProductionAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/shipping", "shipping.manage");
@@ -159,5 +165,6 @@ export async function requestProductionAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
+  if (error) return { error };
   redirect(done(error, "produksi", "requested"));
 }

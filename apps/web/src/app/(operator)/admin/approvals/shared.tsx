@@ -52,15 +52,16 @@ export function approvalPage({ actionKey, targetKind, targetId, affiliateId }: P
   switch (actionKey) {
     case "shipping.margin": return `/admin/shipping#${targetKind === "shipping_policy" ? "kebijakan" : "margin"}`;
     case "providers.production_on": return targetId === "mengantar" ? "/admin/shipping?tab=akses#produksi" : "/admin/settings/providers";
-    case "billing.comp": return `/admin/stores/${id}`;
-    case "billing.mark_paid": return `/admin/billing/invoices/${id}`;
-    case "billing.plan_price": return "/admin/billing";
+    case "billing.comp": return `/admin/stores/${id}#kesiapan`;
+    case "billing.mark_paid": return `/admin/billing/invoices/${id}#aksi`;
+    case "billing.plan_price": return "/admin/billing?tab=paket#harga";
     case "cod.reconcile_release": return `/admin/money/cod-reconciliation/${id}`;
-    case "cod.manual_complete": return "/admin/money/cod-reconciliation";
-    case "ledger.adjust": return "/admin/money";
-    case "grant.sensitive": case "staff.mfa_reset": return `/admin/staff/${id}`;
-    case "breakglass.approve": return `/admin/staff/break-glass`;
-    case "mfa.reset": return affiliateId ? `/admin/affiliates/${affiliateId}` : `/admin/accounts/seller/${id}`;
+    case "cod.manual_complete": return "/admin/money/cod-reconciliation#manual";
+    case "ledger.adjust": return "/admin/money#perlu";
+    case "grant.sensitive": return `/admin/staff/${id}#permintaan`;
+    case "staff.mfa_reset": return `/admin/staff/${id}#status`;
+    case "breakglass.approve": return "/admin/staff/break-glass#permintaan";
+    case "mfa.reset": return `${affiliateId ? `/admin/affiliates/${affiliateId}` : `/admin/accounts/seller/${id}`}#menunggu`;
     default: return "/admin/approvals?tab=ready";
   }
 }

@@ -91,6 +91,7 @@ export * from "./ops/console-routes.ts";
 export * from "./ops/console-access.ts";
 export * from "./ops/console-approvals.ts";
 export * from "./ops/console-issues.ts";
+export { transferNeighbours, type Neighbours } from "./ops/neighbours.ts";
 export * from "./ops/console-redaction.ts";
 export * from "./ops/accounts-governance.ts";
 export * from "./ops/accounts-governance-cases.ts";

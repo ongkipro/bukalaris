@@ -1,17 +1,22 @@
+import { KeepForm } from "@/components/keep-form";
 import { Pager } from "@/components/pager";
-import { listPages } from "@/lib/paging";
+import { pageOf, parsePage } from "@/lib/paging";
 import { AskButton } from "@/components/ask-button";
 import { ConsoleSection, Facts } from "@/components/console-section";
+import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
+import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { rateLabel } from "@/lib/affiliate";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { allowed } from "@/lib/context";
 import { rupiah, tanggal } from "@/lib/format";
@@ -28,6 +33,7 @@ import {
   setAffiliateArrearsDaysAction,
   unfreezeAffiliateProgrammeAction,
 } from "./actions";
+import { keepPanelClass } from "../../cases/open-case-panel";
 
 export const metadata = { title: "Tunggakan afiliasi" };
 
@@ -55,116 +61,96 @@ export default async function AdminAffiliateArrearsPage({ searchParams }: PagePr
     canRead || canFreeze ? allowed(listFrozenAffiliateProgrammes(g.op)) : Promise.resolve(undefined),
     allowed(affiliateArrearsPolicy(g.op)),
   ]);
-  const at = listPages("/admin/affiliates/arrears", ["tunggakan", "beku"], sp);
-  const queuePage = at("tunggakan", queue ?? [], "arrears-queue-heading");
-  const frozenPage = at("beku", frozen ?? [], "frozen-list-heading");
+  // A store in arrears whose programme is frozen is one row, not two.
+  const frozenOf = new Map((frozen ?? []).map((f) => [f.storeId, f]));
+  const owing = queue ?? [];
+  const stores = [
+    ...owing.map((owed) => ({ storeId: owed.storeId, storeName: owed.storeName, storeSlug: owed.storeSlug, owed, freeze: frozenOf.get(owed.storeId) })),
+    ...(frozen ?? []).filter((f) => !owing.some((o) => o.storeId === f.storeId)).map((f) => ({ storeId: f.storeId, storeName: f.storeName, storeSlug: f.storeSlug, owed: undefined, freeze: f })),
+  ];
+  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
+  const found = stores.filter((s) => `${s.storeName} ${s.storeSlug} ${s.storeId}`.toLowerCase().includes(q.toLowerCase()));
+  const tabs = { "": found, owed: found.filter((s) => s.owed), frozen: found.filter((s) => s.freeze) };
+  const status = sp.status === "owed" || sp.status === "frozen" ? sp.status : "";
+  const list = pageOf(tabs[status], parsePage(sp.page));
+  const href = (page: number, tab: string = status) => {
+    const query = new URLSearchParams({ ...(tab && { status: tab }), ...(q && { q }), ...(page > 1 && { page: String(page) }) });
+    return `/admin/affiliates/arrears${query.size ? `?${query}` : ""}`;
+  };
+  const here = href(list.page);
 
   return (
     <section className="grid gap-6">
       <PageHeader title="Tunggakan komisi" />
       <Notice error={error} saved={savedKey} savedText={savedKey ? SAVED_LABEL[savedKey] : undefined} />
 
-      {canRead && queue !== undefined && (
-        <ConsoleSection
-          id="arrears-queue-heading"
-          title="Toko dalam tunggakan"
-          description={policy ? `Lewat ${policy.arrearsDays} hari sejak komisi siap bayar.` : undefined}
-          data-testid="arrears-queue-section"
-          empty={queue.length === 0 && "Tidak ada toko yang menunggak."}
-        >
-            <ul className="divide-y text-sm">
-              {queuePage.rows.map((row) => (
-                <li key={row.storeId} className="grid gap-3.5 py-5 first:pt-1" data-testid={`arrears-store-${row.storeId}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <Link href={`/admin/stores/${row.storeId}`} className="inline-flex min-h-6 items-center font-semibold [overflow-wrap:anywhere] underline underline-offset-4">
-                        {row.storeName}
-                      </Link>
-                      <span className="font-mono text-xs text-muted-foreground">{row.storeSlug}</span>
-                      <span className="text-xs text-muted-foreground">· {row.affiliates} afiliator menunggak</span>
-                    </div>
-                    <StatusBadge
-                      label={row.frozen ? "Program dibekukan" : "Program aktif"}
-                      tone={row.frozen ? "destructive" : "warning"}
-                      data-testid={`arrears-frozen-status-${row.storeId}`}
-                    />
-                  </div>
-                  <dl className="grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-4">
-                    <div className="grid gap-0.5">
-                      <dt className="text-xs text-muted-foreground">Lewat batas ({row.overdueCount})</dt>
-                      <dd className="font-medium tabular-nums">{rupiah(row.overdueIdr)}</dd>
-                    </div>
-                    <div className="grid gap-0.5">
-                      <dt className="text-xs text-muted-foreground">Siap dibayar</dt>
-                      <dd className="font-medium tabular-nums">{rupiah(row.payableIdr)}</dd>
-                    </div>
-                    <div className="grid gap-0.5">
-                      <dt className="text-xs text-muted-foreground">Koreksi terbuka</dt>
-                      <dd className="font-medium tabular-nums">{rupiah(row.openCorrectionsIdr)}</dd>
-                    </div>
-                    <div className="grid gap-0.5">
-                      <dt className="text-xs text-muted-foreground">Harus dibayar</dt>
-                      <dd className="font-semibold tabular-nums">{rupiah(row.netOwedIdr)}</dd>
-                    </div>
-                  </dl>
-                  <p className="text-xs text-muted-foreground">
-                    Komisi siap bayar tertua: <time dateTime={row.oldestPayableAt.toISOString()}>{tanggal(row.oldestPayableAt)}</time>
-                  </p>
-                  {canFreeze && !row.frozen && (
-                    <div role="group" aria-label={`Bekukan program afiliasi ${row.storeName}`}>
-                      <AskButton
-                        danger
-                        action={freezeAffiliateProgrammeAction.bind(null, row.storeId)}
-                        label="Bekukan program"
-                        title={`Bekukan program afiliasi ${row.storeName}?`}
-                        message="Pengajuan dan atribusi baru berhenti; komisi lama tetap harus dibayar."
-                        ask={{ name: "reason", label: "Alasan pembekuan (minimal 5 karakter)", placeholder: "Tunggakan komisi melewati batas hari", maxLength: 300 }}
-                      />
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          <Pager page={queuePage.page} pages={queuePage.pages} total={queuePage.total} noun="toko" name="toko menunggak" href={queuePage.href} />
-        </ConsoleSection>
-      )}
-
-      {(canRead || canFreeze) && frozen !== undefined && (
-        <ConsoleSection
-          id="frozen-list-heading"
-          title="Program yang dibekukan"
-          data-testid="frozen-programmes-section"
-          empty={frozen.length === 0 && "Tidak ada."}
-        >
-            <ul className="divide-y text-sm">
-              {frozenPage.rows.map((f) => (
-                <li key={f.freezeId} className="grid gap-3 py-5 first:pt-1" data-testid={`frozen-store-${f.storeId}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <Link href={`/admin/stores/${f.storeId}`} className="inline-flex min-h-6 items-center font-semibold [overflow-wrap:anywhere] underline underline-offset-4">
-                        {f.storeName}
-                      </Link>
-                      <span className="font-mono text-xs text-muted-foreground">{f.storeSlug}</span>
-                    </div>
-                    <StatusBadge label="Dibekukan" tone="destructive" />
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Dibekukan sejak <time dateTime={f.frozenAt.toISOString()}>{tanggal(f.frozenAt)}</time>: {f.reason}
-                  </p>
-                  {canFreeze && (
-                    <div role="group" aria-label={`Cabut pembekuan program afiliasi ${f.storeName}`}>
-                      <AskButton
-                        action={unfreezeAffiliateProgrammeAction.bind(null, f.storeId)}
-                        label="Cabut pembekuan"
-                        title={`Cabut pembekuan program afiliasi ${f.storeName}?`}
-                        ask={{ name: "reason", label: "Alasan pencabutan pembekuan (minimal 5 karakter)", placeholder: "Tunggakan sudah diselesaikan penjual", maxLength: 300 }}
-                      />
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          <Pager page={frozenPage.page} pages={frozenPage.pages} total={frozenPage.total} noun="toko" name="program dibekukan" href={frozenPage.href} />
+      {(queue !== undefined || frozen !== undefined) && (
+        <ConsoleSection id="arrears-queue-heading" title="Toko" description={policy && queue ? `Menunggak: lewat ${policy.arrearsDays} hari sejak komisi siap bayar.` : undefined} data-testid="arrears-queue-section">
+          {stores.length > 0 && (
+            <div className="grid gap-3">
+              {queue && <FilterTabs label="Status program" current={status} items={[{ value: "", label: "Semua", href: href(1, ""), count: found.length }, { value: "owed", label: "Menunggak", href: href(1, "owed"), count: tabs.owed.length }, { value: "frozen", label: "Dibekukan", href: href(1, "frozen"), count: tabs.frozen.length }]} />}
+              <ListToolbar action="/admin/affiliates/arrears" keep={{ status: status || undefined }} search={{ value: q, label: "Cari toko", placeholder: "Nama, slug, atau ID toko" }} />
+            </div>
+          )}
+          {list.rows.length === 0 ? (
+            q || status
+              ? <EmptyState filtered title="Tidak ada toko yang cocok" action={<Link href="/admin/affiliates/arrears" className={buttonVariants({ variant: "outline" })}>Hapus filter</Link>} />
+              : <EmptyState kind="done" title={queue ? "Tidak ada toko yang menunggak." : "Tidak ada program yang dibekukan."} />
+          ) : (
+            <Table cards stickyHeader aria-label="Toko yang menunggak atau dibekukan">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Toko</TableHead>
+                  <TableHead>Program</TableHead>
+                  {queue && <><TableHead numeric>Lewat batas</TableHead><TableHead numeric>Siap dibayar</TableHead><TableHead numeric>Koreksi terbuka</TableHead><TableHead numeric>Harus dibayar</TableHead><TableHead>Tertua</TableHead></>}
+                  {canFreeze && <TableHead><span className="sr-only">Tindakan</span></TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.rows.map(({ storeId, storeName, storeSlug, owed, freeze }) => (
+                  <TableRow key={storeId} data-testid={`arrears-store-${storeId}`}>
+                    <TableCell place="name" className="align-top whitespace-normal [overflow-wrap:anywhere]">
+                      <Link href={`/admin/stores/${storeId}`} className="inline-flex min-h-6 items-center font-medium underline-offset-4 hover:underline">{storeName}</Link>
+                      <span className="block text-xs text-muted-foreground">{storeSlug}{owed && ` · ${owed.affiliates} afiliator`}</span>
+                      {freeze && <span className="block text-xs text-muted-foreground">Sejak <time dateTime={freeze.frozenAt.toISOString()}>{tanggal(freeze.frozenAt)}</time>: {freeze.reason}</span>}
+                    </TableCell>
+                    <TableCell place="state" className="align-top"><StatusBadge label={freeze ? "Dibekukan" : "Aktif"} tone={freeze ? "destructive" : "warning"} data-testid={`arrears-frozen-status-${storeId}`} /></TableCell>
+                    {queue && (owed ? (
+                      <>
+                        <TableCell place="fact" numeric className="align-top max-sm:text-left">{rupiah(owed.overdueIdr)}<span className="sm:hidden"> lewat batas, sejak {tanggal(owed.oldestPayableAt)}</span></TableCell>
+                        <TableCell numeric className="align-top">{rupiah(owed.payableIdr)}</TableCell>
+                        <TableCell numeric className="align-top">{rupiah(owed.openCorrectionsIdr)}</TableCell>
+                        <TableCell place="amount" numeric className="align-top font-medium">{rupiah(owed.netOwedIdr)}</TableCell>
+                        <TableCell className="align-top"><time dateTime={owed.oldestPayableAt.toISOString()}>{tanggal(owed.oldestPayableAt)}</time></TableCell>
+                      </>
+                    ) : <TableCell colSpan={5} className="align-top text-muted-foreground">Tidak menunggak</TableCell>)}
+                    {canFreeze && (
+                      <TableCell place="step" className="text-right align-top">
+                        {freeze ? (
+                          <AskButton
+                            action={unfreezeAffiliateProgrammeAction.bind(null, storeId, here)}
+                            label="Cabut pembekuan"
+                            title={`Cabut pembekuan program afiliasi ${storeName}?`}
+                            ask={{ name: "reason", label: "Alasan pencabutan pembekuan (minimal 5 karakter)", placeholder: "Tunggakan sudah diselesaikan penjual", maxLength: 300 }}
+                          />
+                        ) : (
+                          <AskButton
+                            danger
+                            action={freezeAffiliateProgrammeAction.bind(null, storeId, here)}
+                            label="Bekukan program"
+                            title={`Bekukan program afiliasi ${storeName}?`}
+                            message="Pengajuan dan atribusi baru berhenti; komisi lama tetap harus dibayar."
+                            ask={{ name: "reason", label: "Alasan pembekuan (minimal 5 karakter)", placeholder: "Tunggakan komisi melewati batas hari", maxLength: 300 }}
+                          />
+                        )}
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <Pager page={list.page} pages={list.pages} total={list.total} noun="toko" href={(n) => href(n)} />
         </ConsoleSection>
       )}
 
@@ -174,9 +160,8 @@ export default async function AdminAffiliateArrearsPage({ searchParams }: PagePr
           title="Aturan komisi"
           action={canPolicy && (
             <SidePanel name="batas" title="Ubah batas tunggakan" description="Langsung berlaku untuk semua toko." trigger="Ubah batas" triggerVariant="outline" triggerSize="sm">
-              <form action={setAffiliateArrearsDaysAction} className={panelFormClass} aria-label="Ubah batas hari tunggakan">
+              <KeepForm action={setAffiliateArrearsDaysAction} className={keepPanelClass} aria-label="Ubah batas hari tunggakan">
                 <PanelBody>
-                  <CsrfField />
                   <div className="grid gap-2">
                     <Label htmlFor="arrears-days-input">Batas hari (1–365)</Label>
                     <Input key={policy.arrearsDays} id="arrears-days-input" name="days" type="number" min={1} max={365} defaultValue={policy.arrearsDays} required className="max-w-32" />
@@ -187,7 +172,7 @@ export default async function AdminAffiliateArrearsPage({ searchParams }: PagePr
                   </div>
                 </PanelBody>
                 <PanelFooter><SubmitButton>Simpan batas hari</SubmitButton></PanelFooter>
-              </form>
+              </KeepForm>
             </SidePanel>
           )}
           data-testid="arrears-policy-section"

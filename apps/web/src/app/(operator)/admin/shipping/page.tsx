@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { ApprovalStep } from "@/components/approval-step";
 import { AskButton } from "@/components/ask-button";
 import { ConsoleSection, Facts, Nothing } from "@/components/console-section";
@@ -7,7 +8,7 @@ import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
-import { PanelBody, panelFormClass, PanelFooter } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -17,7 +18,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { capabilityLabel } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
@@ -30,6 +30,7 @@ import Link from "next/link";
 import { AccessDenied } from "../access-denied";
 import { closeProductionAction, recordSandboxPassAction, recoverAccountAction, requestMarginAction, requestProductionAction, requestSettingsAction, runMarginAction, runProductionAction, runSettingsAction, saveCashbackRuleAction, setCourierPolicyAction } from "./actions";
 import { AccountBadge, AccountReads, KIND_LABEL, STATUS_LABEL } from "./courier-health";
+import { keepPanelClass } from "../cases/open-case-panel";
 
 export const metadata = { title: "Kurir dan ongkir" };
 
@@ -74,9 +75,8 @@ async function Rates({ op }: { op: OperatorScope }) {
         title="Margin"
         action={margin?.step !== "ready" && (
           <SidePanel name="ubah-margin" title="Ubah margin" description="Untuk pesanan baru, setelah orang kedua setuju." trigger="Ubah margin" triggerVariant="outline" triggerSize="sm">
-            <form action={requestMarginAction} className={panelFormClass} aria-label="Ubah margin">
+            <KeepForm action={requestMarginAction} className={keepPanelClass} aria-label="Ubah margin">
               <PanelBody>
-                <CsrfField />
                 <div className="grid gap-1.5"><Label htmlFor="fixedIdr">Margin tetap (Rp)</Label><Input id="fixedIdr" name="fixedIdr" type="number" inputMode="numeric" min={0} max={100000} step={1} defaultValue={rule.fixedIdr} required className="max-w-40 tabular-nums" /></div>
                 <div className="grid gap-1.5"><Label htmlFor="percent">Margin persen (%)</Label><Input id="percent" name="percent" type="number" inputMode="decimal" min={0} max={100} step={0.01} defaultValue={rule.percentBps / 100} required className="max-w-40 tabular-nums" /></div>
                 <div className="grid gap-1.5">
@@ -87,7 +87,7 @@ async function Rates({ op }: { op: OperatorScope }) {
                 </div>
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Mengajukan…">Ajukan perubahan</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         )}
       >
@@ -136,9 +136,8 @@ async function Rates({ op }: { op: OperatorScope }) {
         data-testid="shipping-settings"
         action={discount?.step !== "ready" && (
           <SidePanel name="ubah-diskon" title="Ubah diskon dan rute" description="Untuk pesanan baru, setelah orang kedua setuju." trigger="Ubah diskon" triggerVariant="outline" triggerSize="sm">
-            <form action={requestSettingsAction} className={panelFormClass} aria-label="Ubah diskon dan rute">
+            <KeepForm action={requestSettingsAction} className={keepPanelClass} aria-label="Ubah diskon dan rute">
               <PanelBody>
-                <CsrfField />
                 <input type="hidden" name="revision" value={settings.revision} />
                 <div className="grid gap-1.5"><Label htmlFor="discountIdr">Diskon tetap (Rp)</Label><Input id="discountIdr" name="discountIdr" type="number" inputMode="numeric" min={0} max={100000} step={1} defaultValue={settings.discountIdr} required className="max-w-40 tabular-nums" /></div>
                 <div className="grid gap-1.5"><Label htmlFor="discountPercent">Diskon persen (%)</Label><Input id="discountPercent" name="discountPercent" type="number" inputMode="decimal" min={0} max={100} step={0.01} defaultValue={settings.discountBps / 100} required className="max-w-40 tabular-nums" /></div>
@@ -149,7 +148,7 @@ async function Rates({ op }: { op: OperatorScope }) {
                 <div className="grid gap-1.5"><Label htmlFor="settings-reason">Alasan</Label><Input id="settings-reason" name="reason" minLength={5} maxLength={300} required /></div>
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Mengajukan…">Ajukan perubahan</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         )}
       >
@@ -183,9 +182,8 @@ async function Rates({ op }: { op: OperatorScope }) {
 function CashbackForm({ rule }: { rule?: { id: number; courierCode: string; serviceCode: string; sellerShareBps: number; fixedSellerBonusIdr: number; revision: number } }) {
   const id = `cb-${rule?.id ?? "baru"}`;
   return (
-    <form action={saveCashbackRuleAction} className={panelFormClass} aria-label="Draf aturan cashback">
+    <KeepForm action={saveCashbackRuleAction} className={keepPanelClass} aria-label="Draf aturan cashback">
       <PanelBody>
-        <CsrfField />
         <input type="hidden" name="revision" value={rule?.revision ?? 0} />
         <div className="grid gap-1.5"><Label htmlFor={`${id}-courier`}>Kode kurir (kosong = semua)</Label><Input id={`${id}-courier`} name="courierCode" maxLength={40} defaultValue={rule?.courierCode} readOnly={!!rule} className="max-w-52" /></div>
         <div className="grid gap-1.5"><Label htmlFor={`${id}-service`}>Kode layanan (kosong = semua)</Label><Input id={`${id}-service`} name="serviceCode" maxLength={40} defaultValue={rule?.serviceCode} readOnly={!!rule} className="max-w-52" /></div>
@@ -194,16 +192,15 @@ function CashbackForm({ rule }: { rule?: { id: number; courierCode: string; serv
         <div className="grid gap-1.5"><Label htmlFor={`${id}-reason`}>Alasan</Label><Input id={`${id}-reason`} name="reason" minLength={5} maxLength={300} required /></div>
       </PanelBody>
       <PanelFooter><SubmitButton>Simpan draf</SubmitButton></PanelFooter>
-    </form>
+    </KeepForm>
   );
 }
 
 function CourierForm({ service }: { service?: { id: number; courierCode: string; serviceCode: string; codAllowed: boolean; returnFree: boolean; status: string } }) {
   const id = `cp-${service?.id ?? "baru"}`;
   return (
-    <form action={setCourierPolicyAction} className={panelFormClass} aria-label="Kebijakan layanan kurir">
+    <KeepForm action={setCourierPolicyAction} className={keepPanelClass} aria-label="Kebijakan layanan kurir">
       <PanelBody>
-        <CsrfField />
         <div className="grid gap-1.5"><Label htmlFor={`${id}-courier`}>Kode kurir</Label><Input id={`${id}-courier`} name="courierCode" required maxLength={40} defaultValue={service?.courierCode} readOnly={!!service} className="max-w-52" /></div>
         <div className="grid gap-1.5"><Label htmlFor={`${id}-service`}>Kode layanan (kosong = semua)</Label><Input id={`${id}-service`} name="serviceCode" maxLength={40} defaultValue={service?.serviceCode} readOnly={!!service} className="max-w-52" /></div>
         <div className="grid gap-1.5"><Label htmlFor={`${id}-status`}>Status</Label><NativeSelect id={`${id}-status`} name="status" defaultValue={service?.status ?? "active"} className="max-w-52"><option value="active">Aktif</option><option value="disabled">Nonaktif</option></NativeSelect></div>
@@ -212,7 +209,7 @@ function CourierForm({ service }: { service?: { id: number; courierCode: string;
         <div className="grid gap-1.5"><Label htmlFor={`${id}-reason`}>Alasan</Label><Input id={`${id}-reason`} name="reason" minLength={5} maxLength={300} required /></div>
       </PanelBody>
       <PanelFooter><SubmitButton>Simpan kebijakan</SubmitButton></PanelFooter>
-    </form>
+    </KeepForm>
   );
 }
 
@@ -331,14 +328,13 @@ async function ProviderAccess({ op }: { op: OperatorScope }) {
               {live.sandboxPassedAt ? <>Tercatat {tanggal(live.sandboxPassedAt)}: <span className="break-words">{live.sandboxPassNote}</span></> : "Belum ada uji sandbox yang tercatat."}
             </p>
             <SidePanel name="uji-sandbox" title="Catat uji sandbox" description="Catatan baru menggugurkan persetujuan yang belum dijalankan." trigger={live.sandboxPassedAt ? "Catat uji baru" : "Catat uji sandbox"} triggerVariant={live.sandboxPassedAt ? "outline" : "default"} triggerSize="sm">
-              <form action={recordSandboxPassAction} className={panelFormClass} aria-label="Catat uji sandbox Mengantar">
+              <KeepForm action={recordSandboxPassAction} className={keepPanelClass} aria-label="Catat uji sandbox Mengantar">
                 <PanelBody>
-                  <CsrfField />
                   <input type="hidden" name="revision" value={live.revision} />
                   <div className="grid gap-1.5"><Label htmlFor="sandboxNote">Bukti uji sandbox</Label><Input id="sandboxNote" name="note" required minLength={10} maxLength={500} placeholder="Tanggal, hasil, letak catatan uji" /></div>
                 </PanelBody>
                 <PanelFooter><SubmitButton pendingText="Mencatat…">Catat uji sandbox</SubmitButton></PanelFooter>
-              </form>
+              </KeepForm>
             </SidePanel>
           </li>
           <li className="grid justify-items-start gap-2">
@@ -358,14 +354,13 @@ async function ProviderAccess({ op }: { op: OperatorScope }) {
                 confirm={{ title: "Buka panggilan produksi?", message: "Toko dengan kunci produksi langsung memakai Mengantar yang sebenarnya." }}
                 ask={
                   <SidePanel name="buka-produksi" title="Ajukan pembukaan" description="Dibuka setelah orang kedua setuju." trigger="Ajukan pembukaan" triggerSize="sm">
-                    <form action={requestProductionAction} className={panelFormClass} aria-label="Ajukan pembukaan panggilan produksi Mengantar">
+                    <KeepForm action={requestProductionAction} className={keepPanelClass} aria-label="Ajukan pembukaan panggilan produksi Mengantar">
                       <PanelBody>
-                        <CsrfField />
                         <input type="hidden" name="revision" value={live.revision} />
                         <div className="grid gap-1.5"><Label htmlFor="switchReason">Alasan</Label><Input id="switchReason" name="reason" required minLength={5} maxLength={300} placeholder="Contoh: uji sandbox lolos, pilot dimulai" /></div>
                       </PanelBody>
                       <PanelFooter><SubmitButton pendingText="Mengajukan…">Ajukan pembukaan</SubmitButton></PanelFooter>
-                    </form>
+                    </KeepForm>
                   </SidePanel>
                 }
               />

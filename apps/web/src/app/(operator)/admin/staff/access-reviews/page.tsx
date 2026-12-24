@@ -55,6 +55,7 @@ export default async function AccessReviewsPage({ searchParams }: PageProps<"/ad
     if (to > 1) p.set("page", String(to));
     return p.size ? `${PATH}?${p}` : PATH;
   };
+  const here = tabHref(statusFilter, list.page);
   const filtered = Boolean(statusFilter || q);
   const opened = list.rows.find((p) => !p.own && !finished(p)) ?? list.rows[0];
 
@@ -100,8 +101,8 @@ export default async function AccessReviewsPage({ searchParams }: PageProps<"/ad
                       <div className="flex flex-wrap items-end gap-2">
                         <div className="grid min-w-0 flex-1 basis-56 gap-1.5"><Label htmlFor={`alasan-${p.operatorUserId}`}>Alasan</Label><Input id={`alasan-${p.operatorUserId}`} name="reason" required minLength={5} maxLength={500} /></div>
                         <TickAll name="capabilities" label="Centang semua" />
-                        <SubmitButton formAction={reviewGrantsAction.bind(null, p.operatorUserId, "confirmed")} pendingText="Menyimpan…">Tetap berlaku<TickedCount name="capabilities" /></SubmitButton>
-                        {canRevoke && <ConfirmSubmit formAction={reviewGrantsAction.bind(null, p.operatorUserId, "revoked")} variant="outline" title="Cabut izin yang dicentang?" message={`Semua sesi ${p.name} berakhir.`} confirmLabel="Cabut">Cabut<TickedCount name="capabilities" /></ConfirmSubmit>}
+                        <SubmitButton formAction={reviewGrantsAction.bind(null, p.operatorUserId, "confirmed", here)} pendingText="Menyimpan…">Tetap berlaku<TickedCount name="capabilities" /></SubmitButton>
+                        {canRevoke && <ConfirmSubmit formAction={reviewGrantsAction.bind(null, p.operatorUserId, "revoked", here)} variant="outline" title="Cabut izin yang dicentang?" message={`Semua sesi ${p.name} berakhir.`} confirmLabel="Cabut">Cabut<TickedCount name="capabilities" /></ConfirmSubmit>}
                       </div>
                     )}
                   </form>
@@ -124,7 +125,7 @@ export default async function AccessReviewsPage({ searchParams }: PageProps<"/ad
                   {e.state === "revoked" ? " (dicabut)" : ""}
                 </span>
                 {e.requestedBy !== g.userId ? (
-                  <form action={reviewBreakGlassAction.bind(null, e.id)}>
+                  <form action={reviewBreakGlassAction.bind(null, e.id, here)}>
                     <CsrfField />
                     <SubmitButton variant="outline" pendingText="Menyimpan…">Tandai ditinjau</SubmitButton>
                   </form>

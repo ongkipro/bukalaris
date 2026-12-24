@@ -1,8 +1,9 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
-import { savedAt, userError, withError } from "@/lib/errors";
+import { savedAt, userError } from "@/lib/errors";
 import { publishSellerTermsVersion, recordSellerTermsReview } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
@@ -11,7 +12,7 @@ import { redirect } from "next/navigation";
 const PAGE = "/admin/settings";
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 
-export async function recordTermsReviewAction(f: FormData) {
+export async function recordTermsReviewAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/settings", "settings.manage");
@@ -20,10 +21,11 @@ export async function recordTermsReviewAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : savedAt(PAGE, "terms", "terms_review"));
+  if (error) return { error };
+  redirect(savedAt(PAGE, "terms", "terms_review"));
 }
 
-export async function publishTermsVersionAction(f: FormData) {
+export async function publishTermsVersionAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let version = 0;
   try {
@@ -33,5 +35,6 @@ export async function publishTermsVersionAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : `${PAGE}?saved=terms_published&version=${version}&t=${Date.now().toString(36)}#terms`);
+  if (error) return { error };
+  redirect(`${PAGE}?saved=terms_published&version=${version}&t=${Date.now().toString(36)}#terms`);
 }
