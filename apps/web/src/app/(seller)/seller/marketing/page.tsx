@@ -26,6 +26,7 @@ import {
   SIGNAL_PROVIDERS,
   type DestinationView,
   type FeedSettings,
+  type ProductGap,
   type SignalProvider,
 } from "@bukalaris/db";
 import { cn } from "cn";
@@ -147,6 +148,7 @@ export default async function MarketingPage({ searchParams }: PageProps<"/seller
 
 /** T-40: token-protected catalog feeds for Meta Commerce Manager and Google Merchant Center. */
 function FeedSection({ feeds }: { feeds: FeedSettings }) {
+  const lacking = (gap: ProductGap, n: number, what: string) => <Link href={`/seller/products?kelengkapan=${gap}`} aria-label={`${angka(n)} ${what}`} className="inline-flex min-h-6 min-w-6 items-center justify-end text-primary underline underline-offset-4">{angka(n)}</Link>;
   return (
     <ConsoleSection
       id="feed"
@@ -160,7 +162,13 @@ function FeedSection({ feeds }: { feeds: FeedSettings }) {
         {feeds.withoutImage > 0 && (
           <>
             <dt className="text-muted-foreground">Dilewati karena tanpa foto</dt>
-            <dd className="text-right font-medium text-destructive">{angka(feeds.withoutImage)}</dd>
+            <dd className="text-right font-medium">{lacking("foto", feeds.withoutImage, "produk tanpa foto")}</dd>
+          </>
+        )}
+        {feeds.incomplete > 0 && (
+          <>
+            <dt className="text-muted-foreground">Perlu dilengkapi (foto atau kategori)</dt>
+            <dd className="text-right font-medium">{lacking("perlu", feeds.incomplete, "produk yang perlu dilengkapi")}</dd>
           </>
         )}
       </dl>

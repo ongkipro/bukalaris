@@ -87,10 +87,14 @@ test("owner: the queue shows the abandoned checkout with the honest rates and op
   await expect(page.getByTestId("recovery-rate")).toContainText("0%"); // rescued / (rescued + abandoned): nobody rescued yet
   await evidence(page, info, "t45-carts-queue");
 
-  await page.route("https://wa.me/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>wa.me</title>WhatsApp (stub)" }));
+  await page.context().route("https://wa.me/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>wa.me</title>WhatsApp (stub)" }));
+  await page.goto("/seller/customers/carts?tab=belum&kontak=hp");
+  const opened = page.waitForEvent("popup"); // the seller keeps the list open
   await row.getByRole("button", { name: "Hubungi lewat WhatsApp" }).click();
-  await page.waitForURL(/^https:\/\/wa\.me\//);
-  const wa = new URL(page.url());
+  const chat = await opened;
+  await chat.waitForURL(/^https:\/\/wa\.me\//);
+  const wa = new URL(chat.url());
+  await expect(page).toHaveURL(/\/seller\/customers\/carts\?tab=belum&kontak=hp$/);
   expect(wa.pathname).toBe(`/62${phone.slice(1)}`); // the 62… comparison key of the typed 08… number
   const text = wa.searchParams.get("text")!;
   expect(text).toMatch(/^Halo Siti, kami dari Toko Ayu\./);
@@ -100,7 +104,18 @@ test("owner: the queue shows the abandoned checkout with the honest rates and op
   const [stamped] = await sessions();
   expect(stamped!.wa_opened_at).not.toBeNull();
   expect(resumeUrl.split("/checkout/r/")[1]!.split(".")[3]).not.toBe(String(stamped!.id)); // the handle is a random uuid, never the primary key
-  await page.unroute("https://wa.me/**");
+  await chat.close();
+
+  // Refused (the cart is no row of this store): the new tab shows the list with the same tab and filter, and the reason.
+  await page.goto("/seller/customers/carts?tab=wa&kontak=hp");
+  await row.locator('input[name="id"]').evaluate((input: HTMLInputElement) => { input.value = "999999999"; });
+  const refused = page.waitForEvent("popup");
+  await row.getByRole("button", { name: "Hubungi lagi" }).click();
+  const answer = await refused;
+  await answer.waitForURL(/\/seller\/customers\/carts\?tab=wa&kontak=hp&error=/);
+  await expect(answer.getByRole("main").getByRole("alert")).toContainText("Keranjang tidak ditemukan.");
+  await answer.close();
+  await page.context().unroute("https://wa.me/**");
 
   await page.goto("/seller/customers/carts");
   await expect(page.getByTestId("queue-row")).toContainText("WA dibuka");

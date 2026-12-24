@@ -178,13 +178,21 @@ export type ProductTab = (typeof PRODUCT_TABS)[number];
 export const CATALOG_PAGE_SIZE = 25;
 export const CATALOG_SORTS = ["newest", "name", "price", "stock", "sold", "cover"] as const;
 export type CatalogSort = (typeof CATALOG_SORTS)[number];
+/** What an active physical product still lacks for the catalog feeds: `foto` = no photo (left out of them), `perlu` = no photo or no category. */
+export const PRODUCT_GAPS = ["perlu", "foto"] as const;
+export type ProductGap = (typeof PRODUCT_GAPS)[number];
+/** The one rule for the list and for the counts on Pemasaran (`feedSettings`). */
+export const productGapSql = (gap: ProductGap): SQL => {
+  const noPhoto = sql`not exists (select 1 from ${media} where ${media.storeId} = ${product.storeId} and ${media.productId} = ${product.id})`;
+  return sql`(${product.status} = 'active' and ${product.kind} = 'physical' and (${gap === "foto" ? noPhoto : sql`${noPhoto} or ${product.googleCategoryId} is null`}))`;
+};
 
 /**
  * One page of the catalogue for SC-02, newest first unless sorted (name A to Z, lowest price, least stock, most sold, shortest cover; `dir` turns it round, a
  * product without the figure stays last), with the count of every tab under the same search (D-91). The tabs count products; `habis` is the rule of
  * low-stock.ts over all variants of a product. `sold30` / `coverDays` as in `inventoryPage`. A page past the end shows the last one.
  */
-export async function productPage(scope: SellerScope, { tab, q = "", kind, sort = "newest", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { tab?: ProductTab | undefined; q?: string; kind?: ProductKind | undefined; sort?: CatalogSort; dir?: "asc" | "desc" | undefined; page?: number } = {}, now: Date = new Date()) {
+export async function productPage(scope: SellerScope, { tab, q = "", kind, gap, sort = "newest", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { tab?: ProductTab | undefined; q?: string; kind?: ProductKind | undefined; gap?: ProductGap | undefined; sort?: CatalogSort; dir?: "asc" | "desc" | undefined; page?: number } = {}, now: Date = new Date()) {
   requireCap(scope, "catalog.read");
   return inStore(scope, async (scope) => {
     const list = scope.exec
@@ -207,7 +215,7 @@ export async function productPage(scope: SellerScope, { tab, q = "", kind, sort 
       .from(product)
       .leftJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
       .leftJoin(sql`${soldSql(scope.storeId, now)} sold`, sql`sold.variant_id = ${variant.id}`)
-      .where(and(eq(product.storeId, scope.storeId), kind && eq(product.kind, kind), productMatching(q)))
+      .where(and(eq(product.storeId, scope.storeId), kind && eq(product.kind, kind), gap && productGapSql(gap), productMatching(q)))
       .groupBy(product.id)
       .as("list");
     const shelf = { tracked: sql`not ${list.hasUnlimitedStock}`, stock: list.stock, status: list.status };

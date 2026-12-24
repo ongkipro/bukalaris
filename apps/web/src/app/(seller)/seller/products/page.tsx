@@ -21,8 +21,8 @@ import { coverThumb } from "@/lib/media-thumb";
 import { isUndo } from "@/lib/notice-token.mts";
 import { productStatusLabel, productStatusTone } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
-import { can, CATALOG_SORTS, coverImages, getProduct, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATE, mediaWidths, productPage, type CatalogSort } from "@bukalaris/db";
-import { ArchiveIcon, BoxIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, ImagePlusIcon, PencilIcon, PlusIcon, UploadIcon } from "lucide-react";
+import { can, CATALOG_SORTS, coverImages, getProduct, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATE, mediaWidths, PRODUCT_GAPS, productPage, type CatalogSort } from "@bukalaris/db";
+import { ArchiveIcon, BoxIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, ImagePlusIcon, ListTodoIcon, PencilIcon, PlusIcon, UploadIcon } from "lucide-react";
 import Link from "next/link";
 import { duplicateProductAction, productStatusAction } from "../actions";
 import { undoAction } from "../undo";
@@ -43,6 +43,7 @@ const TABS = [
 ] as const;
 
 const KINDS = [{ value: "physical", label: "Barang fisik" }, { value: "digital", label: "Produk digital" }] as const;
+const GAP_LABEL = { perlu: "Perlu dilengkapi", foto: "Tanpa foto" } as const;
 const SORT_LABEL: Record<CatalogSort, string> = { newest: "Terbaru", name: "Nama A–Z", price: "Harga terendah", stock: "Stok paling sedikit", sold: "Paling laku", cover: "Paling cepat habis" };
 type Product = Awaited<ReturnType<typeof productPage>>["products"][number];
 const SAVED: Record<string, string> = { active: "Produk sekarang tampil di toko.", draft: "Produk disembunyikan dari toko.", archived: "Produk diarsipkan.", impor: "Produk dari file tersimpan sebagai draf.", varian: "Harga dan stok tersimpan.", urung: "Perubahan diurungkan." };
@@ -55,15 +56,16 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
   const tab = TABS.find((t) => t.value === sp.tab) ?? TABS[0];
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   const kind = KINDS.find((k) => k.value === sp.kind)?.value;
+  const gap = PRODUCT_GAPS.find((g) => g === sp.kelengkapan);
   const grid = sp.view === "grid";
   const sort = CATALOG_SORTS.find((s) => s === sp.sort) ?? "newest";
   const dir = sp.dir === "asc" || sp.dir === "desc" ? sp.dir : usual(sort);
-  const { products, counts, total, page, pages } = await productPage(scope, { tab: tab.value || undefined, q, kind, sort, dir, page: parsePage(sp.page) });
-  const any = counts.all > 0 || !!q || !!kind; // an empty catalogue shows no toolbar
+  const { products, counts, total, page, pages } = await productPage(scope, { tab: tab.value || undefined, q, kind, gap, sort, dir, page: parsePage(sp.page) });
+  const any = counts.all > 0 || !!q || !!kind || !!gap; // an empty catalogue shows no toolbar
   const write = can(scope, "catalog.write");
   const covers = await coverImages(scope, products.map((p) => p.id));
   const href = (t: string, to = 1, view = grid ? "grid" : "", by: CatalogSort = sort, way: "asc" | "desc" = by === sort ? dir : usual(by)) => {
-    const query = new URLSearchParams(Object.entries({ view, tab: t, q, kind: kind ?? "", sort: by === "newest" ? "" : by, dir: by === "newest" || way === usual(by) ? "" : way, page: to > 1 ? String(to) : "" }).filter(([, v]) => v));
+    const query = new URLSearchParams(Object.entries({ view, tab: t, q, kind: kind ?? "", kelengkapan: gap ?? "", sort: by === "newest" ? "" : by, dir: by === "newest" || way === usual(by) ? "" : way, page: to > 1 ? String(to) : "" }).filter(([, v]) => v));
     return query.size ? `/seller/products?${query}` : "/seller/products";
   };
   const here = href(tab.value, page);
@@ -112,7 +114,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
   );
   const none = (
     <EmptyState filtered title="Tidak ada produk yang cocok" action={<Link href="/seller/products" className={buttonVariants({ variant: "outline" })}>Lihat semua produk</Link>}>
-      {q ? `Tidak ada nama atau ID “${q}” di tab ini.` : "Coba tab atau jenis lain."}
+      {q ? `Tidak ada nama, SKU, atau ID “${q}” di tab ini.` : "Coba tab atau filter lain."}
     </EmptyState>
   );
   return (
@@ -139,8 +141,8 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
             action="/seller/products"
             keep={{ view: grid ? "grid" : undefined, tab: tab.value, sort: sort === "newest" ? undefined : sort, dir: dir === usual(sort) ? undefined : dir }}
             found={{ count: total, noun: "produk" }}
-            search={{ value: q, label: "Cari nama atau ID produk", placeholder: "Cari nama atau ID produk" }}
-            filters={[{ name: "kind", label: "Jenis", icon: <BoxIcon />, value: kind ?? "", options: KINDS }]}
+            search={{ value: q, label: "Cari nama, SKU, atau ID produk", placeholder: "Cari nama, SKU, atau ID produk" }}
+            filters={[{ name: "kind", label: "Jenis", icon: <BoxIcon />, value: kind ?? "", options: KINDS }, { name: "kelengkapan", label: "Kelengkapan", icon: <ListTodoIcon />, value: gap ?? "", options: PRODUCT_GAPS.map((g) => ({ value: g, label: GAP_LABEL[g] })) }]}
           >
             <SortMenu value={sort} options={CATALOG_SORTS.map((s) => ({ value: s, label: SORT_LABEL[s], href: href(tab.value, 1, undefined, s) }))} />
             <ViewSwitch current={grid ? "grid" : "list"} items={[{ view: "list", href: href(tab.value, page, "") }, { view: "grid", href: href(tab.value, page, "grid") }]} />

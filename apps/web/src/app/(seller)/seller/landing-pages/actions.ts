@@ -9,6 +9,7 @@ import {
   createLandingPage,
   createLandingPageFromProduct,
   DomainError,
+  duplicateLandingPage,
   getLandingPage,
   listOrderableProducts,
   moveBlock,
@@ -52,6 +53,13 @@ export async function createLandingPageAction(f: FormData) {
   await run("/seller/landing-pages/new", (id) => `${editor(id as number)}?saved=1`, () =>
     text(f, "productId") ? createLandingPageFromProduct(scope, text(f, "productId")) : createLandingPage(scope, { title: text(f, "title"), slug: text(f, "slug") }),
   );
+}
+
+/** A draft copy with its own address (T-190), opened in the editor. */
+export async function duplicateLandingPageAction(pageId: number, f: FormData) {
+  await requirePortalCsrf(f, editor(pageId));
+  const scope = await sellerScope();
+  await run(editor(pageId), (id) => `${editor(id as number)}?saved=duplicate`, () => duplicateLandingPage(scope, pageId));
 }
 
 /** Title/slug live on the page row; accent and font scale are part of the versioned document. */

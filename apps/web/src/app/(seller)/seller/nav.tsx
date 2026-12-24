@@ -1,7 +1,7 @@
 import type { PaletteAction, PaletteSetting } from "@/components/command-palette";
 import type { ConsoleNavGroup } from "@/components/console-nav";
 import { MotionIcon } from "@/components/motion-icon";
-import { can, sellerWaiting, type Capability, type SellerScope } from "@bukalaris/db";
+import { can, gatewayEnabled, sellerWaiting, type Capability, type SellerScope } from "@bukalaris/db";
 import { FilePlusIcon, FolderPlusIcon, MegaphoneIcon, MessageSquarePlusIcon, PanelsTopLeftIcon, PlusIcon, TicketPercentIcon, UserPlusIcon, ZapIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { helpTopics } from "./help/topics";
@@ -36,7 +36,6 @@ const SECTIONS: Section[] = [
     { href: "/seller/promotions/flash-sales", label: "Flash sale" },
     { href: "/seller/promotions/hub", label: "Halaman promo" },
     { href: "/seller/landing-pages", label: "Landing page" }, // T-42
-    { href: "/seller/media", label: "Gambar" }, // T-182
   ] },
   { label: "Keuangan", icon: <MotionIcon name="finance" />, rows: [
     { href: "/seller/finance", label: "Keuangan", cap: "finance.read" }, // T-37 (SC-25); owner only
@@ -49,6 +48,7 @@ const SECTIONS: Section[] = [
   ] },
   { label: "Tema", icon: <MotionIcon name="theme" />, block: "Toko online", rows: [{ href: "/seller/theme", label: "Tema" }] },
   { label: "Halaman", icon: <MotionIcon name="pages" />, block: "Toko online", rows: [{ href: "/seller/pages", label: "Halaman" }] },
+  { label: "Gambar", icon: <MotionIcon name="images" />, block: "Toko online", rows: [{ href: "/seller/media", label: "Gambar" }] }, // T-182
   { label: "Navigasi", icon: <MotionIcon name="navigation" />, block: "Toko online", rows: [{ href: "/seller/navigation", label: "Navigasi" }] }, // T-170
   { label: "Plugin", icon: <MotionIcon name="plugin" />, block: "Toko online", rows: [{ href: "/seller/plugins", label: "Plugin" }] }, // SC-47
   { label: "Pengaturan", icon: <MotionIcon name="settings" />, block: "", rows: [
@@ -96,8 +96,8 @@ export const sellerActions = (scope: SellerScope): PaletteAction[] => {
   ];
 };
 
-/** Single settings by name, found by Ctrl/⌘ K; each opens at its own part of the page. `cap` as in the menu. */
-const SETTINGS: (PaletteSetting & { cap?: Capability })[] = [
+/** Single settings by name, found by Ctrl/⌘ K; each opens at its own part of the page. `cap` as in the menu; `gateway`: only while it is on. */
+const SETTINGS: (PaletteSetting & { cap?: Capability; gateway?: true })[] = [
   { href: "/seller/settings#profile", label: "Nama dan WhatsApp toko", note: "Pengaturan", words: "profil alamat deskripsi" },
   { href: "/seller/settings#contact", label: "Kontak publik", note: "Pengaturan", words: "email alamat instagram tiktok" },
   { href: "/seller/settings#terms", label: "Syarat penjual", note: "Pengaturan" },
@@ -111,8 +111,8 @@ const SETTINGS: (PaletteSetting & { cap?: Capability })[] = [
   { href: "/seller/shipping#cod", label: "Bayar di tempat (COD)", note: "Pengiriman", words: "biaya provinsi batas" },
   { href: "/seller/shipping/account", label: "Kunci dan webhook kurir", note: "Pengiriman", words: "mengantar secret", cap: "shipping.manage" },
   { href: "/seller/payments#rekening", label: "Rekening transfer bank", note: "Akun & rekening", words: "bca mandiri pembayaran", cap: "integrations.manage" },
-  { href: "/seller/payments#autolaris", label: "Kunci AutoLaris", note: "Akun & rekening", words: "qris virtual account pembayaran", cap: "integrations.manage" },
-  { href: "/seller/payments/transactions", label: "Transaksi pembayaran", note: "Akun & rekening", words: "konfirmasi manual", cap: "integrations.manage" },
+  { href: "/seller/payments#autolaris", label: "Kunci AutoLaris", note: "Akun & rekening", words: "qris virtual account pembayaran", cap: "integrations.manage", gateway: true },
+  { href: "/seller/payments/transactions", label: "Transaksi pembayaran", note: "Akun & rekening", words: "konfirmasi manual", cap: "integrations.manage", gateway: true },
   { href: "/seller/marketing#destination-meta", label: "Meta Pixel", note: "Pemasaran", words: "facebook instagram conversions api", cap: "marketing.manage" },
   { href: "/seller/marketing#destination-tiktok", label: "TikTok Pixel", note: "Pemasaran", words: "events api", cap: "marketing.manage" },
   { href: "/seller/marketing#destination-google", label: "Google Ads", note: "Pemasaran", words: "tag konversi", cap: "marketing.manage" },
@@ -121,6 +121,6 @@ const SETTINGS: (PaletteSetting & { cap?: Capability })[] = [
 ];
 /** The settings and the questions of Bantuan. */
 export const sellerSettings = (scope: SellerScope): PaletteSetting[] => [
-  ...SETTINGS.filter((s) => !s.cap || can(scope, s.cap)).map(({ href, label, note, words }) => ({ href, label, note, words })),
+  ...SETTINGS.filter((s) => (!s.cap || can(scope, s.cap)) && (!s.gateway || gatewayEnabled())).map(({ href, label, note, words }) => ({ href, label, note, words })),
   ...helpTopics(scope).flatMap((t) => t.answers.map((a) => ({ href: `/seller/help#${a.id}`, label: a.q, note: "Bantuan", words: t.title }))),
 ];
