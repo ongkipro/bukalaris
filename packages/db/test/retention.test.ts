@@ -240,10 +240,12 @@ describe("the purge function is pinned to the owner, a fixed search_path and the
 });
 
 describe("sweeps are coordinated through the database", () => {
+  // Every schedule of the worker is loaded here, as in production; the retention sweeps are picked out by name.
+  const sweeps = <T extends { kind: string }>(rows: T[]) => rows.filter((r) => r.kind.startsWith("retention."));
   it("every registered schedule has a registered platform kind and a platform handler; the four retention sweeps are daily", async () => {
     const kinds = registeredSchedules().map((s) => s.kind).sort();
-    expect(kinds).toEqual(["retention.access_event", "retention.affiliate_click", "retention.audit_log", "retention.issue_report", "retention.job", "retention.signal_event", "retention.system_log"]);
-    expect(registeredSchedules().every((s) => s.period === "day")).toBe(true);
+    expect(sweeps(registeredSchedules()).map((s) => s.kind).sort()).toEqual(["retention.access_event", "retention.affiliate_click", "retention.audit_log", "retention.issue_report", "retention.job", "retention.signal_event", "retention.system_log"]);
+    expect(sweeps(registeredSchedules()).every((s) => s.period === "day")).toBe(true);
     const registered = (await platform.execute<{ kind: string }>(sql`select kind from platform_job_kind`)).map((r) => r.kind);
     for (const k of kinds) {
       expect(registered).toContain(k);
@@ -258,16 +260,16 @@ describe("sweeps are coordinated through the database", () => {
     await enable("audit_log", 30); // system_log stays disabled
     const now = new Date("2026-10-28T02:00:00Z");
     const results = await Promise.all([schedulerTick(platform, { now, tickIntervalMs: 30_000 }), schedulerTick(platform, { now, tickIntervalMs: 30_000 })]);
-    expect(results.flatMap((r) => r.enqueued).map((e) => e.kind).sort()).toEqual(["retention.access_event", "retention.affiliate_click", "retention.audit_log", "retention.issue_report", "retention.job", "retention.signal_event", "retention.system_log"]);
-    expect((await schedulerTick(platform, { now: new Date("2026-10-28T09:00:00Z"), tickIntervalMs: 30_000 })).enqueued).toEqual([]);
+    expect(sweeps(results.flatMap((r) => r.enqueued)).map((e) => e.kind).sort()).toEqual(["retention.access_event", "retention.affiliate_click", "retention.audit_log", "retention.issue_report", "retention.job", "retention.signal_event", "retention.system_log"]);
+    expect(sweeps((await schedulerTick(platform, { now: new Date("2026-10-28T09:00:00Z"), tickIntervalMs: 30_000 })).enqueued)).toEqual([]);
 
     const out = await runOnce(platform, { workerId: "W", batch: 20 });
-    expect(out.map((o) => o.status)).toEqual(["done", "done", "done", "done", "done", "done", "done"]);
+    expect(sweeps(out).map((o) => o.status)).toEqual(["done", "done", "done", "done", "done", "done", "done"]);
     expect(await count("audit_log", "action = 'test.old'")).toBe(2);
     expect(await count("system_log")).toBe(4); // no period configured: untouched
 
     // The next day another sweep is created, once.
     const next = await schedulerTick(platform, { now: new Date("2026-10-29T02:00:00Z"), tickIntervalMs: 30_000 });
-    expect(next.enqueued.map((e) => e.key)).toEqual(["2026-10-29", "2026-10-29", "2026-10-29", "2026-10-29", "2026-10-29", "2026-10-29", "2026-10-29"]);
+    expect(sweeps(next.enqueued).map((e) => e.key)).toEqual(["2026-10-29", "2026-10-29", "2026-10-29", "2026-10-29", "2026-10-29", "2026-10-29", "2026-10-29"]);
   });
 });
