@@ -34,9 +34,9 @@ test.describe("Log System (PR-11)", () => {
     seedEvents(rid);
     await login(page, "admin@bukalaris.local", "/admin");
     await inMenu(page, () => page.getByRole("link", { name: "Operasional" }).click()); // the group opens on its first item, Log System
-    await inMenu(page, () => expect(page.getByRole("navigation", { name: "Owner console" }).getByRole("link", { name: "Log System" })).toHaveAttribute("aria-current", "page"));
+    await inMenu(page, () => expect(page.getByRole("navigation", { name: "Owner console" }).getByRole("link", { name: "Log sistem" })).toHaveAttribute("aria-current", "page"));
     await expect(page).toHaveURL(/\/admin\/logs$/);
-    await expect(page.getByRole("heading", { name: "Log System" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Log sistem" })).toBeVisible();
     await expect(page.getByTestId("freshness")).toContainText("Terakhir diamati");
     await evidence(page, info, "30-admin-logs");
 

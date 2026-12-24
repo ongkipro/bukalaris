@@ -434,7 +434,7 @@ export async function placeOrder(
       }
       // D-53: no product or variant title in these two messages. The refusal is sealed into `?error=`, and a seal is not bound to its page,
       // so a seller-written title ("… pesan via WhatsApp 0812…") would become text another store's page or /login shows as Bukalaris's own.
-      if (lines.some((l) => l.productStatus !== "active")) throw new DomainError("unavailable", "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang Anda.");
+      if (lines.some((l) => l.productStatus !== "active")) throw new DomainError("unavailable", "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang kamu.");
 
       const subtotal = sumOf(lines);
       const promotion = await checkoutPromotions(tx, storeId, lines, fee, input.voucherCode, input.buyerPhone, true);

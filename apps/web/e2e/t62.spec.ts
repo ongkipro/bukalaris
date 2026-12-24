@@ -79,7 +79,7 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
 
   for (const [group, item, path] of [
     ["Toko", "Daftar toko", /\/admin\/stores$/],
-    ["Operasional", "Log System", /\/admin\/logs$/],
+    ["Operasional", "Log sistem", /\/admin\/logs$/],
     ["Platform", "Pengaturan platform", /\/admin\/settings$/],
   ] as const) {
     await inMenu(page, () => menu(page).getByRole("link", { name: group, exact: true }).click());
@@ -87,7 +87,7 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
     await inMenu(page, () => expect(menu(page).getByRole("list", { name: `Menu ${group}` }).getByRole("link", { name: item })).toHaveAttribute("aria-current", "page"));
   }
   await page.goto("/admin/logs");
-  await expect(page).toHaveTitle("Log System — Bukalaris Owner");
+  await expect(page).toHaveTitle("Log sistem — Bukalaris Owner");
   await expect(page.locator("body")).not.toContainText(/\bBos\b|Super Admin/);
 });
 
@@ -211,7 +211,7 @@ test("Lapor masalah from two pages: keyboard only at both viewports, focus retur
   // Page 2: Log System.
   await inMenu(page, () => menu(page).getByRole("link", { name: "Operasional" }).click());
   await expect(page).toHaveURL(/\/admin\/logs$/);
-  await expect(page.getByRole("heading", { name: "Log System", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log sistem", level: 1 })).toBeVisible();
   await report("logs", `Daftar log salah ${info.project.name}`);
 
   const rows = q<{ page_id: string; route: string; linked: string; ids: string }[]>(

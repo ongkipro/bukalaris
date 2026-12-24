@@ -32,7 +32,7 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = [
   { path: "/admin/settings", pageId: "SA-34", capabilities: ["settings.manage"], phase: "P1", group: "Platform", label: "Pengaturan platform" },
   { path: "/admin/notices", pageId: "SA-57", capabilities: ["settings.manage"], phase: "P1", group: "Platform", label: "Pengumuman" },
   { path: "/admin/settings/providers", pageId: "SA-35", capabilities: ["providers.read"], phase: "P1", group: "Platform", label: "Kesehatan provider" },
-  { path: "/admin/logs", pageId: "SA-05", capabilities: ["logs.read"], phase: "P1", group: "Operasional", label: "Log System" },
+  { path: "/admin/logs", pageId: "SA-05", capabilities: ["logs.read"], phase: "P1", group: "Operasional", label: "Log sistem" },
   { path: "/admin/logs/[id]", pageId: "SA-06", capabilities: ["logs.read"], phase: "P1", group: "Operasional" },
   { path: "/admin/ops", pageId: "SA-36", capabilities: ["ops.read", "ops.jobs.manage"], phase: "P1", group: "Operasional", label: "Kesehatan sistem" },
   { path: "/admin/audit", pageId: "SA-37", capabilities: ["audit.read"], phase: "P1", group: "Operasional", label: "Audit" },

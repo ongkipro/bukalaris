@@ -470,7 +470,7 @@ describe("T-107 Seller Admin: collected amounts, refunds recorded by the seller"
     await drain();
     const two = await refundMails(orderId);
     expect(two).toHaveLength(2);
-    expect(two[1]!.text).toContain(`Refund ${rupiah(1_000)} · ${day} · Ke metode pembayaran Anda\n`);
+    expect(two[1]!.text).toContain(`Refund ${rupiah(1_000)} · ${day} · Ke metode pembayaranmu\n`);
     expect(two.map((x) => x.subject + x.text + x.html).join("\n"), "never the seller's note, reference or provider name").not.toMatch(/TRF-T138-RAHASIA|Catatan internal|Sisa ongkir|AutoLaris/);
     const rows = await admin.select({ refundId: orderNotification.refundId }).from(orderNotification).where(and(eq(orderNotification.orderId, orderId), eq(orderNotification.event, "refunded")));
     expect(rows.map((r) => r.refundId!).sort(byId), "one notification row per refund").toEqual([first, second].sort(byId));

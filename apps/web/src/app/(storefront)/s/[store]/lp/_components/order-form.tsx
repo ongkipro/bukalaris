@@ -3,6 +3,7 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
 
 import { ensureInit, fire } from "@/components/pixels/runtime";
+import { QuantityInput } from "@/components/quantity-input";
 import { countStep } from "@/components/visit-counter";
 import { rupiah } from "@/lib/format";
 import type { BrowserSignals } from "@bukalaris/db";
@@ -94,9 +95,9 @@ export function OrderForm({
         ))}
       </fieldset>
       <div className="grid gap-3 @[40rem]:flex @[40rem]:items-end">
-        <div className="grid gap-1.5 @[40rem]:w-24">
+        <div className="grid gap-1.5 @[40rem]:w-auto">
           <label htmlFor="lp-qty" className="lp-sm font-semibold">Jumlah</label>
-          <input id="lp-qty" name="quantity" type="number" inputMode="numeric" min={1} max={99} defaultValue={1} required className="lp-field tabular-nums" />
+          <QuantityInput id="lp-qty" name="quantity" min={1} max={99} defaultValue={1} required />
         </div>
         <Submit preview={preview} />
       </div>

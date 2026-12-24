@@ -145,7 +145,7 @@ export async function getOrderForLink(exec: Executor, token: string, now = Date.
 }
 
 /** T-107: how the seller refunded, in the buyer's words (buyer screens and mails never name the seller's provider accounts). */
-export const BUYER_REFUND_METHOD_LABEL: Record<SellerRefundMethod, string> = { bank_transfer: "Transfer bank", autolaris: "Ke metode pembayaran Anda", cash: "Tunai", other: "Cara lain" };
+export const BUYER_REFUND_METHOD_LABEL: Record<SellerRefundMethod, string> = { bank_transfer: "Transfer bank", autolaris: "Ke metode pembayaranmu", cash: "Tunai", other: "Cara lain" };
 
 /** Buyer-facing status wording (a held COD order is still "waiting for the seller" to the buyer). */
 export const BUYER_STATUS_LABEL: Record<OrderStatus, string> = {
@@ -245,9 +245,9 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
         return {
           subject: `Refund pesanan ${n} dari ${o.storeName}`,
           lead: [
-            `Halo ${o.buyerName}, ${o.storeName} mencatat refund untuk pesanan Anda.`,
+            `Halo ${o.buyerName}, ${o.storeName} mencatat refund untuk pesananmu.`,
             `Refund ${rupiah(refund.amountIdr)} · ${day} · ${BUYER_REFUND_METHOD_LABEL[refund.method]}`,
-            `Dibayar langsung oleh ${o.storeName} dan dicatat pada pesanan ini. Hubungi penjual bila belum Anda terima.`,
+            `Dibayar langsung oleh ${o.storeName} dan dicatat pada pesanan ini. Hubungi penjual bila belum kamu terima.`,
           ],
         };
       }
@@ -255,23 +255,23 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
         return {
           subject: `Pesanan ${n} di ${o.storeName} diterima`,
           lead: [
-            `Halo ${o.buyerName}, pesanan Anda di ${o.storeName} sudah kami terima.`,
+            `Halo ${o.buyerName}, pesananmu di ${o.storeName} sudah kami terima.`,
             ...(o.paymentMethod === "cod"
-              ? ["Bayar di tempat (COD) saat barang tiba. Penjual akan menghubungi nomor HP Anda untuk konfirmasi sebelum pesanan dikirim."]
+              ? ["Bayar di tempat (COD) saat barang tiba. Penjual akan menghubungi nomor HP kamu untuk konfirmasi sebelum pesanan dikirim."]
               : o.bank
                 ? bankLines(o)
                 : ["Selesaikan pembayaran transfer sesuai instruksi di halaman konfirmasi; pesanan diproses setelah pembayaran dikonfirmasi penjual."]),
           ],
         };
       case "confirmed":
-        return { subject: `Pesanan ${n} dikonfirmasi oleh ${o.storeName}`, lead: [`Halo ${o.buyerName}, pesanan Anda sudah dikonfirmasi penjual dan akan segera disiapkan.`] };
+        return { subject: `Pesanan ${n} dikonfirmasi oleh ${o.storeName}`, lead: [`Halo ${o.buyerName}, pesananmu sudah dikonfirmasi penjual dan akan segera disiapkan.`] };
       case "shipped":
         return {
           subject: `Pesanan ${n} dikirim · resi ${o.trackingNumber ?? "-"}`,
-          lead: [`Halo ${o.buyerName}, pesanan Anda sudah dikirim dengan ${o.courier}.`, `Nomor resi: ${o.trackingNumber ?? "-"}`],
+          lead: [`Halo ${o.buyerName}, pesananmu sudah dikirim dengan ${o.courier}.`, `Nomor resi: ${o.trackingNumber ?? "-"}`],
         };
       case "cancelled":
-        return { subject: `Pesanan ${n} dibatalkan`, lead: [`Halo ${o.buyerName}, pesanan Anda di ${o.storeName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu. Bila Anda sudah membayar, hubungi penjual" : ". Hubungi penjual bila ada pertanyaan"}.`] };
+        return { subject: `Pesanan ${n} dibatalkan`, lead: [`Halo ${o.buyerName}, pesananmu di ${o.storeName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu. Bila kamu sudah membayar, hubungi penjual" : ". Hubungi penjual bila ada pertanyaan"}.`] };
     }
   }
   switch (event) {
@@ -284,7 +284,7 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
         : o.bank && o.total === 0
           ? { subject: `[${o.storeName}] Pesanan baru ${n} sudah lunas`, lead: [`Pesanan baru dari ${o.buyerName}. Voucher menutup seluruh tagihan, jadi tidak ada transfer yang perlu dicek.`] }
         : o.bank
-          ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Pesanan transfer bank baru dari ${o.buyerName}, total ${rupiah(o.total)}.`, "Cek mutasi rekening Anda; setelah dana masuk, konfirmasi transfer pada pesanan di Seller Admin (dengan alasan). Bukti dari pembeli saja tidak mengubah status pesanan."] }
+          ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Pesanan transfer bank baru dari ${o.buyerName}, total ${rupiah(o.total)}.`, "Cek mutasi rekeningmu; setelah dana masuk, konfirmasi transfer pada pesanan di Seller Admin (dengan alasan). Bukti dari pembeli saja tidak mengubah status pesanan."] }
           : { subject: `[${o.storeName}] Pesanan baru ${n} menunggu pembayaran`, lead: [`Pesanan transfer baru dari ${o.buyerName}.`, "Tandai sudah dibayar di Seller Admin setelah pembayaran masuk."] };
     case "cancelled":
       return { subject: `[${o.storeName}] Pesanan ${n} dibatalkan`, lead: [`Pesanan ${n} dari ${o.buyerName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu" : ""}; stok sudah dikembalikan.`] };

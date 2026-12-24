@@ -98,7 +98,7 @@ describe("route resolution and navigation", () => {
 
   it("a group appears only with a permitted child, and dormant (P1.5) items never appear", () => {
     expect(consoleNavigation([])).toEqual([]);
-    expect(consoleNavigation(["logs.read"])).toEqual([{ label: "Operasional", items: [{ href: "/admin/logs", label: "Log System" }] }]);
+    expect(consoleNavigation(["logs.read"])).toEqual([{ label: "Operasional", items: [{ href: "/admin/logs", label: "Log sistem" }] }]);
     expect(consoleNavigation(["updates.write", "updates.publish"])).toEqual([]); // P1.5
     const groups = consoleNavigation(["tenants.manage"]); // no list
     expect(groups).toEqual([{ label: "Toko", items: [{ href: "/admin/stores/new", label: "Tambah toko" }, { href: "/admin/domains", label: "Domain" }] }]);

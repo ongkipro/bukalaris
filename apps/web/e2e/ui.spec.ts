@@ -193,8 +193,8 @@ test.describe("Owner console shell and pages", () => {
     await tabTo(page, nav(page, "Owner console").getByRole("link", { name: "Operasional" }));
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/admin\/logs$/);
-    await inMenu(page, () => expect(nav(page, "Owner console").getByRole("link", { name: "Log System" })).toHaveAttribute("aria-current", "page"));
-    await expect(page.getByRole("heading", { name: "Log System", level: 1 })).toBeVisible(); // past the route skeleton
+    await inMenu(page, () => expect(nav(page, "Owner console").getByRole("link", { name: "Log sistem" })).toHaveAttribute("aria-current", "page"));
+    await expect(page.getByRole("heading", { name: "Log sistem", level: 1 })).toBeVisible(); // past the route skeleton
     await evidence(page, info, "91-ui-admin-logs");
     const event = page.getByRole("table").getByRole("link", { name: /^Detail kejadian/ }).first();
     if (await event.count()) {

@@ -196,10 +196,10 @@ test("a buyer reviews a delivered order; the product page shows it once the sell
   await section.getByRole("radio", { name: "4" }).focus();
   await page.keyboard.press("Space");
   await expect(section.getByRole("radio", { name: "4" })).toBeChecked();
-  await section.getByLabel(/Cerita Anda/).fill(words);
+  await section.getByLabel(/Ceritamu/).fill(words);
   await evidence(page, info, "t170-review-form");
   await section.getByRole("button", { name: "Kirim ulasan" }).click();
-  await expect(section.getByRole("status")).toHaveText("Ulasan Anda tersimpan.");
+  await expect(section.getByRole("status")).toHaveText("Ulasanmu tersimpan.");
   await expect(section.getByTestId("review-state")).toContainText("Menunggu persetujuan penjual");
   await expect(section).toContainText("4 dari 5");
   await page.goto(product);

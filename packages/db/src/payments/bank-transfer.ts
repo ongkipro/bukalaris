@@ -224,7 +224,7 @@ export async function uploadPaymentProof(exec: Executor, ref: BuyerOrderRef, fil
     if (waiting) throw new DomainError("proof_waiting", "Bukti transfer sebelumnya masih menunggu pemeriksaan penjual.");
     // Decision 37: the window bounds the upload too, so a proof sent after it cannot keep the stock reserved (the expiry sweep skips waiting proofs).
     const [t] = await tx.select({ expiresAt: orderBankTransfer.expiresAt }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, ref.storeId), eq(orderBankTransfer.orderId, ref.orderId), sql`${orderBankTransfer.expiresAt} > now()`));
-    if (!t) throw new DomainError("window_closed", "Batas waktu pembayaran sudah lewat. Hubungi penjual bila Anda sudah mentransfer.");
+    if (!t) throw new DomainError("window_closed", "Batas waktu pembayaran sudah lewat. Hubungi penjual bila kamu sudah mentransfer.");
     const stored: ProofFile[] = checked.map(({ bytes, img }) => ({ key: `${ref.storeId}/${randomUUID()}.${mediaExt[img.mime]}`, mime: img.mime, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }));
     const [row] = await tx.insert(paymentProof).values({ storeId: ref.storeId, orderId: ref.orderId, files: stored }).returning({ id: paymentProof.id });
     for (let i = 0; i < stored.length; i++) {

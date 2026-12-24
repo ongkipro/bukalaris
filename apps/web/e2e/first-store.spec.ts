@@ -133,7 +133,7 @@ async function orderByCod(buyer: Page, onCheckout?: () => Promise<void>): Promis
   await expect(buyer.getByTestId("order-total")).toHaveText(rp(bill.total));
   await expect(buyer.getByTestId("cod-fee")).toHaveText(rp(bill.codFee));
   await expect(buyer.getByTestId("cod-bill")).toHaveText(rp(bill.courierCollects));
-  await expect(main(buyer)).toContainText("Anda membayar ke kurir saat barang tiba.");
+  await expect(main(buyer)).toContainText("Kamu membayar ke kurir saat barang tiba.");
   const id = Number((await buyer.getByTestId("order-id").textContent())!.replace("#", ""));
   return { id, statusPath: (await buyer.getByTestId("order-status-link").getAttribute("href"))! };
 }

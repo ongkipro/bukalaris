@@ -63,9 +63,9 @@ export function AdminShell({
       <header data-shell-bar className="z-30 bg-shell text-shell-foreground lg:sticky lg:top-0 print:hidden">
         <div className="flex h-14 items-center gap-1 px-3 text-sm sm:gap-2 sm:px-4 lg:h-16 lg:gap-0 lg:pr-6 lg:pl-0">
           {hasNav && <ShellMenuButton />}
-          <Link href={home} className={cn("flex min-w-0 items-baseline gap-1.5 rounded-sm text-lg font-bold tracking-tight lg:w-64 lg:shrink-0 lg:px-6", context && hasNav && "max-lg:hidden")}>
+          <Link href={home} className={cn("flex min-w-0 shrink-0 items-baseline gap-1.5 rounded-sm text-lg font-bold tracking-tight max-lg:min-h-11 max-lg:items-center lg:w-64 lg:px-6", context && hasNav && "max-lg:hidden")}>
             Bukalaris
-            <span className="truncate text-sm font-medium text-shell-muted">{brand}</span>
+            <span className="truncate text-sm font-medium text-shell-muted max-[400px]:hidden">{brand}</span>
           </Link>
           {context && <div className="flex min-w-0 items-center gap-x-2 lg:pl-8">{context}</div>}
           <div className="ml-auto flex shrink-0 items-center gap-1">

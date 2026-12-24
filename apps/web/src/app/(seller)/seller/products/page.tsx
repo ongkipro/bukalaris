@@ -21,7 +21,7 @@ import { coverThumb } from "@/lib/media-thumb";
 import { isUndo } from "@/lib/notice-token.mts";
 import { productStatusLabel, productStatusTone } from "@/lib/status";
 import { storefrontHome } from "@/lib/storefront";
-import { can, CATALOG_SORTS, coverImages, getProduct, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATE, mediaWidths, PRODUCT_GAPS, productPage, type CatalogSort } from "@bukalaris/db";
+import { can, CATALOG_SORTS, coverImages, getProduct, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATE, LOW_STOCK_LIMIT, mediaWidths, PRODUCT_GAPS, productPage, type CatalogSort } from "@bukalaris/db";
 import { ArchiveIcon, BoxIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, ImagePlusIcon, ListTodoIcon, PencilIcon, PlusIcon, UploadIcon } from "lucide-react";
 import Link from "next/link";
 import { duplicateProductAction, productStatusAction } from "../actions";
@@ -76,6 +76,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
   const head = (by: CatalogSort) => ({ href: href(tab.value, 1, undefined, by, by === sort ? (dir === "asc" ? "desc" : "asc") : usual(by)), active: by === sort && (dir === "asc" ? "ascending" as const : "descending" as const) });
   const stockText = (p: Product) => (p.hasUnlimitedStock ? "Tak terbatas" : angka(p.stock ?? 0));
   const out = (p: Product) => !p.hasUnlimitedStock && !p.stock;
+  const low = (p: Product) => !p.hasUnlimitedStock && (p.stock ?? 0) > 0 && (p.stock ?? 0) <= LOW_STOCK_LIMIT;
   /** Under the stock while the list is sorted by it. */
   const lasts = (p: Product) => sort === "cover" && p.coverDays !== null && `cukup ${angka(p.coverDays)} hari`;
   const count = (p: Product) => `${angka(p.variants)} varian`;
@@ -124,14 +125,8 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title="Produk"
-        action={write && (
-          <>
-            <SidePanel name="impor" title="Impor produk dari CSV" wide triggerVariant="outline" trigger={<><UploadIcon data-icon="inline-start" aria-hidden />Impor CSV</>}>
-              <ImportForm maxRows={IMPORT_MAX_ROWS} maxBytes={IMPORT_MAX_BYTES} template={IMPORT_TEMPLATE} />
-            </SidePanel>
-            {any && add}
-          </>
-        )}
+        action={write && any && add}
+        more={write ? [{ label: "Impor CSV", icon: <UploadIcon />, href: `${here}${here.includes("?") ? "&" : "?"}panel=impor` }] : []}
       />
       <Notice error={sp.error} saved={typeof sp.saved === "string" && (SAVED[sp.saved] || isUndo(sp.saved)) ? sp.saved : undefined} savedText={typeof sp.saved === "string" ? SAVED[sp.saved] : undefined} undo={undoAction} />
       {any && (
@@ -178,7 +173,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
                   </div>
                   <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 tabular-nums">
                     <span className="font-semibold"><span className="sr-only">Harga mulai </span>{rupiah(p.minPrice)}</span>
-                    <span className={out(p) ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>Stok {stockText(p).toLowerCase()}{lasts(p) && `, ${lasts(p)}`}</span>
+                    <span className={out(p) ? "text-xs text-destructive" : low(p) ? "text-xs text-warning" : "text-xs text-muted-foreground"}>Stok {stockText(p).toLowerCase()}{lasts(p) && `, ${lasts(p)}`}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="relative z-10 inline-flex">{statusOf(p)}</span>
@@ -224,10 +219,10 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
                   </TableCell>
                   <TableCell place="state">{statusOf(p)}</TableCell>
                   <TableCell place="amount" numeric>
-                    <span className={out(p) ? "text-xs text-destructive sm:hidden" : "text-xs text-muted-foreground sm:hidden"}>Stok {stockText(p).toLowerCase()}{lasts(p) && `, ${lasts(p)}`} · </span>
+                    <span className={out(p) ? "text-xs text-destructive sm:hidden" : low(p) ? "text-xs text-warning sm:hidden" : "text-xs text-muted-foreground sm:hidden"}>Stok {stockText(p).toLowerCase()}{lasts(p) && `, ${lasts(p)}`} · </span>
                     {cell(p, "price")}
                   </TableCell>
-                  <TableCell numeric className={out(p) ? "text-destructive" : undefined}>{cell(p, "stock")}{lasts(p) && <span className="block text-xs text-muted-foreground" data-testid="cover">{lasts(p)}</span>}</TableCell>
+                  <TableCell numeric className={out(p) ? "text-destructive" : low(p) ? "text-warning" : undefined}>{cell(p, "stock")}{lasts(p) && <span className="block text-xs text-muted-foreground" data-testid="cover">{lasts(p)}</span>}</TableCell>
                   <TableCell numeric className="text-muted-foreground">{p.sold30 ? angka(p.sold30) : "–"}</TableCell>
                   <TableCell place="menu" className="pl-0 text-right sm:w-0">{menuOf(p)}</TableCell>
                 </TableRow>
@@ -237,6 +232,11 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
         </ProductPicks>
       )}
       <Pager page={page} pages={pages} total={total} noun="produk" href={(to) => href(tab.value, to)} />
+      {write && (
+        <SidePanel name="impor" title="Impor produk dari CSV" wide>
+          <ImportForm maxRows={IMPORT_MAX_ROWS} maxBytes={IMPORT_MAX_BYTES} template={IMPORT_TEMPLATE} />
+        </SidePanel>
+      )}
       {editing && (
         <SidePanel name={`varian-${editing.id}`} title="Harga dan stok" description={editing.title} wide>
           <VariantCells key={editing.id} productId={editing.id} back={here} stock={can(scope, "inventory.write")} variants={editing.variants.map(({ id, title, price, stock, trackStock }) => ({ id, title, price, stock, trackStock }))} />

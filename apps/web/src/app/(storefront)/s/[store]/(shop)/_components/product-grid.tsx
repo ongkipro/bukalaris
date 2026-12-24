@@ -20,7 +20,7 @@ const LOOK = {
     list: "gap-x-4 gap-y-6 @2xl:grid-cols-4 @2xl:gap-x-6 @2xl:gap-y-10",
     link: "block rounded-lg",
     media: "rounded-lg",
-    title: "line-clamp-1 mt-2 text-sm leading-snug",
+    title: "line-clamp-2 mt-2 text-sm leading-snug",
   },
   butik: {
     list: "gap-x-3 gap-y-6 @2xl:grid-cols-3 @2xl:gap-x-5 @2xl:gap-y-8 @5xl:grid-cols-4",

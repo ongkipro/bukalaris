@@ -50,7 +50,7 @@ export function ShareBar({ parts, unit, label, more, columns = false, max = 6, .
       )}
       <ul aria-label={label} className={cn("grid grid-cols-[minmax(0,1fr)] text-sm", columns && "@lg:grid-cols-2 @lg:gap-x-10")}>
         {all.map((p) => (
-          <li key={p.key} {...mark(p.key)} className={cn("group/part relative -mx-2 flex min-h-9 items-center gap-2.5 rounded-md px-2 outline-ring transition-colors has-focus-visible:outline-2", on === p.key && p.href && "bg-muted", more && p.minor && !open && "max-sm:hidden")}>
+          <li key={p.key} {...mark(p.key)} className={cn("group/part relative -mx-2 flex min-h-9 items-center gap-2.5 rounded-md px-2 outline-ring transition-colors has-focus-visible:outline-2 max-sm:min-h-11", on === p.key && p.href && "bg-muted", more && p.minor && !open && "max-sm:hidden")}>
             <svg aria-hidden width="10" height="10" className="shrink-0"><rect width="10" height="10" rx="3" className={p.fill} /></svg>
             <span className="min-w-0 flex-1 truncate">{p.href ? <Link href={p.href} className="outline-none! underline-offset-4 group-hover/part:underline after:absolute after:inset-0 after:rounded-md">{p.label}</Link> : p.label}</span>
             <span className="shrink-0 font-medium tabular-nums">{full(p.value, unit)}</span>
@@ -58,7 +58,7 @@ export function ShareBar({ parts, unit, label, more, columns = false, max = 6, .
           </li>
         ))}
       </ul>
-      {more && all.some((p) => p.minor) && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="w-fit min-h-9 text-sm font-medium text-primary underline-offset-4 hover:underline sm:hidden">{open ? "Lebih sedikit" : more}</button>}
+      {more && all.some((p) => p.minor) && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="w-fit min-h-9 text-sm font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11 sm:hidden">{open ? "Lebih sedikit" : more}</button>}
     </div>
   );
 }
