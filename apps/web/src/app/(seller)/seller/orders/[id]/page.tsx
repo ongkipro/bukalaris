@@ -402,7 +402,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <dd className="flex flex-wrap items-center gap-x-2">
                 <span className={resi ? "font-mono break-all" : "text-muted-foreground"} data-testid={shipmentRow ? "shipment-resi" : "tracking"}>{resi ?? "Resi belum ada"}</span>
                 {resi && <CopyButton value={resi} label="resi" />}
-                {fulfil && o.status === "shipped" && !shipmentRow && !o.redacted && (
+                {fulfil && o.status === "shipped" && !booked && !o.redacted && (
                   <SidePanel name="resi" title="Ubah resi" triggerVariant="outline" triggerSize="sm" trigger="Ubah resi">
                     <CorrectionForm action={correctWaybillAction.bind(null, o.id)} label="Ubah resi" fields={[{ name: "trackingNumber", label: "Nomor resi kurir", value: o.trackingNumber ?? "", minLength: 3, maxLength: 80 }]} />
                   </SidePanel>

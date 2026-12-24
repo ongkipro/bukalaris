@@ -527,7 +527,8 @@ const bookingOutcome = (err: unknown): WriteOutcome => (err instanceof DomainErr
  * A finished booking whose outcome nobody knows: blocked on the store's own account (`unknown`); on a platform account (T-39) it is `failed`
  * with a text that says to ask Bukalaris before trying again. It never reads as safe to repeat.
  */
-export const bookingUncertain = (s: Pick<ShipmentView, "status" | "lastError">): boolean => s.status === "unknown" || (s.status === "failed" && /hubungi Bukalaris sebelum mencoba lagi/i.test(s.lastError ?? ""));
+export const ASK_FIRST = "hubungi Bukalaris sebelum mencoba lagi";
+export const bookingUncertain = (s: Pick<ShipmentView, "status" | "lastError">): boolean => s.status === "unknown" || (s.status === "failed" && (s.lastError ?? "").toLowerCase().includes(ASK_FIRST.toLowerCase()));
 /** A platform booking that cannot be repeated here: its reserved shipping debit was returned (ADR-0006 decision 7). */
 export const rebookClosed = (s: Pick<ShipmentView, "status" | "lastError">): boolean => s.status === "failed" && (s.lastError ?? "").includes(REBOOK_CLOSED_MESSAGE);
 /**

@@ -215,6 +215,16 @@ describe("Ubah resi", () => {
     expect(await code(correctWaybill(a.owner, id, { trackingNumber: "JNE-LAIN" }))).toBe("waybill_closed");
     expect((await rowOf(id)).trackingNumber).toBe("JNE-BENAR-1");
   });
+
+  it("a booking that ended does not close it, and its waybill is not taken", async () => {
+    const s = await makeStore("toko-a", { stock: 50 });
+    const id = await place(s);
+    await shipByHand(s, id, "JNE-SALAH-1");
+    await platform.insert(shipment).values({ storeId: s.storeId, orderId: id, requestedBy: s.ownerId, courierCode: "JNE", originAreaId: "a", destinationAreaId: "b", weightKg: 1, status: "cancelled", providerOrderId: "MGT-1", paid: true, trackingNumber: "JNE-KURIR" });
+    expect(await code(correctWaybill(s.owner, id, { trackingNumber: "JNE-KURIR" }))).toBe("validation");
+    await correctWaybill(s.owner, id, { trackingNumber: "JNE-BENAR-1" });
+    expect((await rowOf(id)).trackingNumber).toBe("JNE-BENAR-1");
+  });
 });
 
 describe("Pesan lagi", () => {

@@ -6,6 +6,7 @@ import { inStore } from "../../platform/tenant.ts";
 import { auditLog, order, orderRedaction, orderStatusHistory, shipment, type OrderStatus } from "../../schema.ts";
 import { bookingUncertain } from "../../shipping/fulfillment.ts";
 import { checkoutInput } from "./checkout.ts";
+import { courierReports } from "./order-endings.ts";
 import { shipInput } from "./orders.ts";
 
 // T-187: what a seller may still correct on an order. The area, the courier and every amount stay as the buyer saw them.
@@ -28,7 +29,7 @@ async function locked(tx: Executor, storeId: number, orderId: number) {
     .where(and(eq(order.storeId, storeId), eq(order.id, orderId)))
     .for("update");
   if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
-  const [s] = await tx.select({ status: shipment.status, providerOrderId: shipment.providerOrderId, lastError: shipment.lastError }).from(shipment).where(and(eq(shipment.storeId, storeId), eq(shipment.orderId, orderId)));
+  const [s] = await tx.select({ status: shipment.status, providerOrderId: shipment.providerOrderId, lastError: shipment.lastError, trackingNumber: shipment.trackingNumber }).from(shipment).where(and(eq(shipment.storeId, storeId), eq(shipment.orderId, orderId)));
   const [erased] = await tx.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, storeId), eq(orderRedaction.orderId, orderId)));
   return { ...o, redacted: !!erased, booking: s };
 }
@@ -49,14 +50,15 @@ export async function correctRecipient(scope: SellerScope, orderId: number, raw:
   });
 }
 
-/** "Ubah resi": the waybill the store typed itself. One the courier issued to a booking is the courier's fact and stays. */
+/** "Ubah resi": the waybill the store typed itself. One the courier issued to a booking is the courier's fact and stays; that of an ended booking is no parcel of this order. */
 export async function correctWaybill(scope: SellerScope, orderId: number, raw: unknown): Promise<void> {
   requireCap(scope, "orders.fulfill");
   const { trackingNumber } = shipInput.parse(raw);
   await inStore(scope, async ({ exec: tx }) => {
     const o = await locked(tx, scope.storeId, orderId);
-    if (o.status !== "shipped" || o.booking || o.redacted) throw new DomainError("waybill_closed", "Resi pesanan ini tidak bisa diubah.");
+    if (o.status !== "shipped" || courierReports(o.trackingNumber, o.booking) || o.redacted) throw new DomainError("waybill_closed", "Resi pesanan ini tidak bisa diubah.");
     if (trackingNumber === o.trackingNumber) return;
+    if (trackingNumber === o.booking?.trackingNumber) throw new DomainError("validation", "Itu resi booking yang sudah berakhir. Isi resi paket yang benar-benar dikirim.");
     await tx.update(order).set({ trackingNumber, updatedAt: new Date() }).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
     await tx.insert(orderStatusHistory).values({ storeId: scope.storeId, orderId, fromStatus: o.status, toStatus: o.status, actorUserId: scope.userId, note: `Resi diubah: ${o.trackingNumber} → ${trackingNumber}` });
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "orders.fulfill", action: "order.waybill.correct", subjectKind: "order", subjectId: String(orderId), accessLevel: "write", outcome: "allowed" });
