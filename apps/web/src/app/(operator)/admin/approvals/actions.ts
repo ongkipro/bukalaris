@@ -4,7 +4,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import type { KeepFormState } from "@/components/keep-form";
-import { userError } from "@/lib/errors";
+import { userError, withSaved } from "@/lib/errors";
 import { listReturn } from "@/lib/paging";
 import { decideConsoleApproval, DomainError } from "@bukalaris/db";
 import { redirect } from "next/navigation";
@@ -13,9 +13,9 @@ import { redirect } from "next/navigation";
  * Approve or reject one request. The second person's decision needs a reason and a fresh second-factor verification of this
  * session (a single-use proof consumed in the same transaction as the decision); the requester is refused by the service and
  * by the database. The action never executes the approved change: execution is the requester's, with the same capability
- * re-checked (`consumeApproval`).
+ * re-checked (`consumeApproval`). `next`: the request that stood below it, where the reader goes on.
  */
-export async function decideApprovalAction(approvalId: number, back: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+export async function decideApprovalAction(approvalId: number, back: string, next: number | null, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   try {
     const { op, sessionId } = await consoleActionOp("/admin/approvals");
     await requirePortalCsrf(f);
@@ -26,5 +26,5 @@ export async function decideApprovalAction(approvalId: number, back: string, _: 
     return { error: userError(err) };
   }
   const list = listReturn(back, "/admin/approvals", ["tab", "q", "page"]);
-  redirect(`${list}${list.includes("?") ? "&" : "?"}saved=1`);
+  redirect(`${withSaved(list, "1")}${next ? `#permintaan-${next}` : ""}`);
 }

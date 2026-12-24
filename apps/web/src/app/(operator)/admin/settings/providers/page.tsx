@@ -1,9 +1,10 @@
+import { KeepForm } from "@/components/keep-form";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Code, ConsoleSection, Facts, Nothing, Panel } from "@/components/console-section";
 import { Disclosure } from "@/components/disclosure";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, panelFormClass, PanelFooter } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -28,6 +29,7 @@ import {
   setChannelLockAction,
 } from "./actions";
 import { providerLabel } from "../../logs/shared";
+import { keepPanelClass } from "../../cases/open-case-panel";
 
 export const metadata = { title: "Kesehatan provider" };
 
@@ -208,9 +210,8 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
             title="Kanal yang dikunci"
             action={canManage && (
               <SidePanel name="kunci-kanal" title="Kunci kanal pembayaran" description="Kanal hilang dari checkout dan tidak bisa diaktifkan penjual." trigger="Kunci kanal" triggerVariant="outline">
-                <form action={setChannelLockAction} className={panelFormClass} aria-label="Kunci kanal pembayaran">
+                <KeepForm action={setChannelLockAction} className={keepPanelClass} aria-label="Kunci kanal pembayaran">
                   <PanelBody>
-                    <CsrfField />
                     <input type="hidden" name="locked" value="lock" />
                     <div className="grid min-w-0 gap-1.5">
                       <Label htmlFor="lock-channel-code">Kode kanal</Label>
@@ -222,7 +223,7 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
                     </div>
                   </PanelBody>
                   <PanelFooter><SubmitButton variant="destructive" pendingText="Mengunci…">Kunci kanal</SubmitButton></PanelFooter>
-                </form>
+                </KeepForm>
               </SidePanel>
             )}
             data-testid="payment-channel-locks"
@@ -243,17 +244,17 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
                 <TableBody>
                   {pay.locks.map((l) => (
                     <TableRow key={l.channelCode} data-testid={`locked-channel-${l.channelCode}`}>
-                      <TableCell className="font-mono font-medium">{l.channelCode}</TableCell>
-                      <TableCell data-label="Alasan" className="whitespace-normal break-words">{l.reason}</TableCell>
-                      <TableCell data-label="Dikunci pada" className="whitespace-normal"><time dateTime={l.lockedAt.toISOString()}>{tanggal(l.lockedAt)}</time></TableCell>
+                      <TableCell place="name" className="font-mono font-medium">{l.channelCode}</TableCell>
+                      <TableCell place="fact" className="whitespace-normal break-words">{l.reason}</TableCell>
+                      <TableCell place="state" className="whitespace-normal"><time dateTime={l.lockedAt.toISOString()}>{tanggal(l.lockedAt)}</time></TableCell>
                       {canManage && (
-                        <TableCell className="text-right">
+                        <TableCell place="menu" className="text-right">
                           <RowMenu
                             label={`Aksi untuk kanal ${l.channelCode}`}
                             items={[{
                               label: "Buka kunci",
                               icon: <LockOpenIcon />,
-                              action: setChannelLockAction,
+                              action: setChannelLockAction.bind(null, {}),
                               fields: { channelCode: l.channelCode, locked: "unlock" },
                               confirm: { title: `Buka kunci kanal ${l.channelCode}?`, ask: { name: "reason", label: `Alasan buka kunci ${l.channelCode}`, placeholder: "Tercatat di audit", minLength: 3, maxLength: 500 } },
                             }]}
@@ -273,9 +274,8 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
             title={<>Tarif biaya pembayaran <StatusBadge label={`Versi ${pay.schedule.version}`} tone="secondary" data-testid="fee-schedule-version" /></>}
             action={canManage && (
               <SidePanel name="tarif" title="Ubah tarif kanal" description="Pesanan lama tetap memakai tarif lamanya." trigger="Ubah tarif" triggerVariant="outline">
-                <form action={publishFeeRateAction} className={panelFormClass} aria-label="Terbitkan versi tarif biaya pembayaran">
+                <KeepForm action={publishFeeRateAction} className={keepPanelClass} aria-label="Terbitkan versi tarif biaya pembayaran">
                   <PanelBody>
-                    <CsrfField />
                     <div className="grid min-w-0 gap-1.5">
                       <Label htmlFor="fee-channel">Kode kanal</Label>
                       <Input id="fee-channel" name="channelCode" required pattern="[A-Za-z0-9_\-]{1,40}" maxLength={40} placeholder="mis. VABNI atau QRIS" className="font-mono uppercase" />
@@ -302,7 +302,7 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
                     </div>
                   </PanelBody>
                   <PanelFooter><SubmitButton pendingText="Menerbitkan…">Terbitkan versi tarif baru</SubmitButton></PanelFooter>
-                </form>
+                </KeepForm>
               </SidePanel>
             )}
             data-testid="payment-fee-rates"
@@ -320,10 +320,10 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
               <TableBody>
                 {rateEntries.map(([code, r]) => (
                   <TableRow key={code} data-testid={`fee-rate-${code}`}>
-                    <TableCell className="font-mono font-medium">{code}</TableCell>
-                    <TableCell data-label="Dasar" className="whitespace-normal">{BASE_LABEL[r.base] ?? r.base}</TableCell>
-                    <TableCell numeric data-label="Persen">{r.base === "flat" ? "—" : formatPercent(r.rateBps)}</TableCell>
-                    <TableCell numeric data-label="Biaya tetap">{rupiah(r.fixedIdr)}</TableCell>
+                    <TableCell place="name" className="font-mono font-medium">{code}</TableCell>
+                    <TableCell place="fact" className="whitespace-normal">{BASE_LABEL[r.base] ?? r.base}</TableCell>
+                    <TableCell numeric place="state">{r.base === "flat" ? "—" : formatPercent(r.rateBps)}</TableCell>
+                    <TableCell numeric place="amount">{rupiah(r.fixedIdr)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -344,9 +344,9 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
                   <TableBody>
                     {pay.versions.map((v) => (
                       <TableRow key={v.version} data-testid={`fee-version-${v.version}`}>
-                        <TableCell className="font-mono tabular-nums">v{v.version}</TableCell>
-                        <TableCell data-label="Waktu" className="whitespace-normal">{v.createdAt ? <time dateTime={v.createdAt.toISOString()}>{tanggal(v.createdAt)}</time> : "—"}</TableCell>
-                        <TableCell data-label="Alasan" className="whitespace-normal break-words">{v.reason ?? "—"}</TableCell>
+                        <TableCell place="name" className="font-mono tabular-nums">v{v.version}</TableCell>
+                        <TableCell place="amount" className="whitespace-normal">{v.createdAt ? <time dateTime={v.createdAt.toISOString()}>{tanggal(v.createdAt)}</time> : "—"}</TableCell>
+                        <TableCell place="fact" className="whitespace-normal break-words">{v.reason ?? "—"}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

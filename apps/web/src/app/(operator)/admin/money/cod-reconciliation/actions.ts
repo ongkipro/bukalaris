@@ -1,5 +1,6 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
@@ -37,7 +38,7 @@ export async function evidenceAction(_prev: EvidenceState, f: FormData): Promise
 }
 
 /** `cod.manual_complete`: a COD order the courier never reported DELIVERED, completed on courier proof with a second approver (never part of a batch). The order is bound by its row, or typed for one without a claim. */
-export async function requestManualCompleteAction(orderId: number | null, f: FormData) {
+export async function requestManualCompleteAction(orderId: number | null, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/money/cod-reconciliation", "payouts.process");
@@ -46,7 +47,8 @@ export async function requestManualCompleteAction(orderId: number | null, f: For
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(BACK, error) : `${BACK}?saved=manual_requested`);
+  if (error) return { error };
+  redirect(`${BACK}?saved=manual_requested`);
 }
 
 export async function applyManualCompleteAction(orderId: number, approvalId: number, f: FormData) {

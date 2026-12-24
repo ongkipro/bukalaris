@@ -1,10 +1,11 @@
+import { KeepForm } from "@/components/keep-form";
 import { Pager } from "@/components/pager";
 import { listPages } from "@/lib/paging";
 import { ApprovalStep } from "@/components/approval-step";
 import { ConsoleSection, Nothing } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, panelFormClass, PanelFooter } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
@@ -13,7 +14,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { allowed } from "@/lib/context";
 import { BATCH_STATUS_LABEL, BATCH_STATUS_TONE } from "@/lib/finance";
@@ -25,6 +25,7 @@ import { AccessDenied } from "../../access-denied";
 import { applyManualCompleteAction, requestManualCompleteAction } from "./actions";
 import { EvidenceForm } from "./evidence-form";
 import { OrderPicker } from "./order-picker";
+import { keepPanelClass } from "../../cases/open-case-panel";
 
 export const metadata = { title: "Rekonsiliasi COD" };
 const PATH = "/admin/money/cod-reconciliation";
@@ -227,15 +228,14 @@ export default async function CodReconciliationPage({ searchParams }: PageProps<
 function ManualPanel({ name, title, trigger, orderId }: { name: string; title: string; trigger: string; orderId?: number }) {
   return (
     <SidePanel name={name} title={title} description="Butuh bukti kurir dan persetujuan orang kedua." triggerVariant="outline" triggerSize="sm" trigger={trigger}>
-      <form action={requestManualCompleteAction.bind(null, orderId ?? null)} className={panelFormClass} aria-label={title}>
+      <KeepForm action={requestManualCompleteAction.bind(null, orderId ?? null)} className={keepPanelClass} aria-label={title}>
         <PanelBody>
-          <CsrfField />
           {!orderId && <div className="grid gap-1.5"><Label htmlFor="mc-order">Nomor pesanan</Label><Input id="mc-order" name="orderId" inputMode="numeric" required /></div>}
           <div className="grid gap-1.5"><Label htmlFor={`${name}-ref`}>Referensi bukti kurir</Label><Input id={`${name}-ref`} name="evidenceRef" required minLength={4} maxLength={160} /></div>
           <div className="grid gap-1.5"><Label htmlFor={`${name}-reason`}>Alasan</Label><Input id={`${name}-reason`} name="reason" required minLength={5} maxLength={500} /></div>
         </PanelBody>
         <PanelFooter><SubmitButton pendingText="Mengirim…">Minta persetujuan</SubmitButton></PanelFooter>
-      </form>
+      </KeepForm>
     </SidePanel>
   );
 }

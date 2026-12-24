@@ -11,6 +11,7 @@ import { containing, searchText } from "../seller/commerce/search.ts";
 import { requirePlatformCap } from "./capabilities.ts";
 import { withPersonalDataAccess } from "./console-access.ts";
 import { maskEmail, maskName, maskPhone, requireAccountTarget } from "./accounts-governance.ts";
+import { neighboursOf, type Neighbours } from "./neighbours.ts";
 import { accountStatusEvent, supportAction, supportCase } from "./schema-governance.ts";
 import type { AccountProjection } from "./accounts-governance-accounts.ts";
 import type { AffiliateStatus } from "../affiliate/accounts.ts";
@@ -100,6 +101,13 @@ export async function listAffiliateAccounts(op: OperatorScope, raw: unknown): Pr
     nextCursor: rows.length > PAGE ? page[page.length - 1]!.id : null,
     counts,
   };
+}
+
+/** The accounts right above and below one account in that list. */
+export async function affiliateNeighbours(op: OperatorScope, id: number, raw: unknown = {}): Promise<Neighbours> {
+  await requirePlatformCap(op, "affiliate.accounts.read");
+  const f = listInput.parse(raw);
+  return neighboursOf(op.exec, { id: affiliate.id, from: sql`${affiliate}`, found: and(notStaff, affiliateMatching(f.q), f.status ? eq(affiliate.status, f.status) : undefined), order: [desc(affiliate.id)] }, id);
 }
 
 export interface AffiliateDiagnostics {

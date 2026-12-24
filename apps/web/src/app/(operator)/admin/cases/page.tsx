@@ -26,27 +26,29 @@ import { CASE_KINDS, CASE_STATUSES, hasPlatformCap, listCases } from "@bukalaris
 import { PlusIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
+import { openedAt } from "../opened-from";
 import { openCaseAction } from "./actions";
+import { caseListFilter } from "./list-filter";
 
 export const metadata = { title: "Kasus" };
-const PETUGAS = { saya: "me", kosong: "none" } as const;
 const Nil = ({ children }: { children: string }) => <span className="text-muted-foreground">{children}</span>;
 
 export default async function CasesPage({ searchParams }: PageProps<"/admin/cases">) {
   const g = await consoleGate("/admin/cases");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const sp = await searchParams;
-  const { error, saved, status: rawStatus, cursor, q: rawQ } = sp;
+  const { error, saved, status: rawStatus, cursor } = sp;
   const petugas = sp.petugas === "saya" || sp.petugas === "kosong" ? sp.petugas : undefined;
   const status = typeof rawStatus === "string" && ["all", ...CASE_STATUSES].includes(rawStatus) ? rawStatus : undefined;
-  const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
-  const kinds = q ? CASE_KINDS.filter((k) => (CASE_KIND_LABEL[k] ?? "").toLowerCase().includes(q.toLowerCase())) : [];
+  const filter = caseListFilter(sp);
+  const { q } = filter;
   const href = (over: Record<string, string> = {}) => { const query = new URLSearchParams({ ...(status && { status }), ...(petugas && { petugas }), ...(q && { q }), ...over }); return `/admin/cases${query.size ? `?${query}` : ""}`; };
   const tab = (s?: string) => { const query = new URLSearchParams({ ...(s && { status: s }), ...(petugas && { petugas }), ...(q && { q }) }); return `/admin/cases${query.size ? `?${query}` : ""}`; };
-  const list = await allowed(listCases(g.op, { status: status === "all" ? undefined : (status ?? "live"), assignee: petugas && PETUGAS[petugas], q, kinds, cursor: typeof cursor === "string" && /^(\d{1,18}|-)\.[1-9]\d{0,14}$/.test(cursor) ? cursor : undefined }));
+  const list = await allowed(listCases(g.op, { ...filter, cursor: typeof cursor === "string" && /^(\d{1,18}|-)\.[1-9]\d{0,14}$/.test(cursor) ? cursor : undefined }));
   if (list === undefined) return <AccessDenied capability="cases.read" />;
   const canWrite = await hasPlatformCap(g.op, "cases.write");
   const shown = list.items;
+  const here = href(typeof cursor === "string" ? { cursor } : {});
   const narrowed = !!(status || petugas || q);
 
   return (
@@ -110,9 +112,9 @@ export default async function CasesPage({ searchParams }: PageProps<"/admin/case
           </TableHeader>
           <TableBody>
             {shown.map((c) => (
-              <TableRow key={c.id} href={`/admin/cases/${c.id}`} data-testid="case-row">
+              <TableRow key={c.id} href={openedAt(`/admin/cases/${c.id}`, here)} data-testid="case-row">
                 <TableCell place="name" className="whitespace-normal">
-                  <Link href={`/admin/cases/${c.id}`} className="inline-block min-h-6 font-medium underline-offset-4 [overflow-wrap:anywhere] hover:underline">{c.title}</Link>
+                  <Link href={openedAt(`/admin/cases/${c.id}`, here)} className="inline-block min-h-6 font-medium underline-offset-4 [overflow-wrap:anywhere] hover:underline">{c.title}</Link>
                   <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"><span className="font-mono">{c.caseNumber}</span>{CASE_KIND_LABEL[c.kind] ?? c.kind} · dibuka <time dateTime={c.createdAt.toISOString()}>{tanggalSaja(c.createdAt)}</time></span>
                 </TableCell>
                 <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{c.subjectKind ? <>{c.subject ?? <Code>{c.subjectId}</Code>}<span className="block text-xs text-muted-foreground">{targetLabel(c.subjectKind)}</span></> : <Nil>Tanpa subjek</Nil>}</TableCell>

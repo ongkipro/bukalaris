@@ -4,7 +4,7 @@ import { Capped } from "@/components/pager";
 import { Code, ConsoleSection, Facts, Panel } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StaffPicker } from "@/components/staff-picker";
 import { StatusBadge } from "@/components/status-badge";
@@ -14,19 +14,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { CASE_KIND_LABEL, CASE_PRIORITY, CASE_RESOLUTION, CASE_STATUS_LABEL, CASE_STATUS_TONE, reasonText, targetLabel } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
 import { tanggal } from "@/lib/format";
 import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, savedText, statusLabel } from "@/lib/governance";
 import { checkRowClass, inlineLinkClass } from "@/lib/ui";
-import { CASE_TRANSITIONS, getCase, hasPlatformCap, jakartaDate, type CaseStatus } from "@bukalaris/db";
+import { CASE_TRANSITIONS, caseNeighbours, getCase, hasPlatformCap, jakartaDate, type CaseStatus } from "@bukalaris/db";
 import { ChevronDownIcon, ShieldAlertIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
 import { addNoteAction, assignCaseAction, handOverCaseAction, moveCaseAction, rescheduleCaseAction } from "../actions";
+import { LIST_PARAMS, openedFrom } from "../../opened-from";
+import { caseListFilter } from "../list-filter";
 import { keepPanelClass } from "../open-case-panel";
 
 const MOVE_LABEL: Record<string, string> = { in_progress: "Kerjakan", waiting: "Tandai menunggu", resolved: "Selesaikan", closed: "Tutup kasus", open: "Buka kembali" };
@@ -51,18 +52,20 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
   const g = await consoleGate("/admin/cases/[id]");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { id } = await params;
-  const { error, saved } = await searchParams;
+  const { error, saved, back } = await searchParams;
   const caseId = /^[0-9]{1,15}$/.test(id) ? Number(id) : NaN;
   const c = Number.isSafeInteger(caseId) ? await allowed(getCase(g.op, caseId)) : null;
   if (c === undefined) return <AccessDenied capability="cases.read" />;
   if (!c) notFound();
-  const canWrite = await hasPlatformCap(g.op, "cases.write");
+  const from = openedFrom(back, "/admin/cases", LIST_PARAMS.cases);
+  const [canWrite, beside] = await Promise.all([hasPlatformCap(g.op, "cases.write"), caseNeighbours(g.op, c.id, caseListFilter(from.sp))]);
   const moves = CASE_TRANSITIONS[c.status as CaseStatus];
   const chip = <StatusBadge label={CASE_STATUS_LABEL[c.status] ?? c.status} tone={CASE_STATUS_TONE[c.status] ?? "outline"} />;
   return (
     <section className="grid gap-6">
       <PageHeader
-        back={{ href: "/admin/cases", label: "Semua kasus" }}
+        back={{ href: from.href, label: "Semua kasus" }}
+        neighbours={from.beside(beside, (id) => `/admin/cases/${id}`)}
         title={c.title}
         description={<span className="font-mono">{c.caseNumber}</span>}
         more={[c.subjectKind === "user" && !!c.subjectId && moves.length > 0 && c.status !== "resolved" && g.caps.includes("break_glass.approve") && { label: "Minta akses darurat", icon: <ShieldAlertIcon />, href: `/admin/staff/break-glass?${new URLSearchParams({ user: c.subjectId, case: c.caseNumber, panel: "minta" })}` }]}
@@ -70,9 +73,8 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
           <span className="inline-flex flex-wrap items-center gap-1.5">
             {canWrite && moves.length > 0 ? (
               <SidePanel name="status" title="Ubah status kasus" triggerVariant="ghost" triggerSize="sm" trigger={<><span className="sr-only">Ubah status, sekarang </span>{chip}<ChevronDownIcon data-icon="inline-end" aria-hidden /></>}>
-                <form action={moveCaseAction.bind(null, c.id, c.status as CaseStatus)} className={`${panelFormClass} group/move`} aria-label="Ubah status kasus">
+                <KeepForm action={moveCaseAction.bind(null, c.id, from.href, c.status as CaseStatus)} className={`${keepPanelClass} group/move`} aria-label="Ubah status kasus">
                   <PanelBody>
-                    <CsrfField />
                     <fieldset className="grid gap-1">
                       <legend className="mb-1 font-medium">Langkah berikutnya</legend>
                       {moves.map((to) => <label key={to} className={checkRowClass}><input type="radio" name="to" value={to} required defaultChecked={moves.length === 1} className="mt-0.5 size-4 shrink-0 accent-primary" />{MOVE_LABEL[to]}</label>)}
@@ -86,7 +88,7 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
                     <div className="grid gap-1.5"><Label htmlFor="reason">Alasan</Label><Input id="reason" name="reason" required minLength={5} maxLength={500} /></div>
                   </PanelBody>
                   <PanelFooter><SubmitButton pendingText="Menyimpan…">Simpan status</SubmitButton></PanelFooter>
-                </form>
+                </KeepForm>
               </SidePanel>
             ) : chip}
             {c.overdue && <StatusBadge label="Lewat tenggat" tone="destructive" />}
@@ -97,13 +99,12 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <ConsoleSection id="riwayat" title="Riwayat">
           {canWrite && c.status !== "closed" && (
-            <form action={addNoteAction.bind(null, c.id)} className="grid gap-2">
-              <CsrfField />
+            <KeepForm action={addNoteAction.bind(null, c.id, from.href)} className="grid gap-2">
               <Label htmlFor="body">Tambah catatan</Label>
               <Textarea id="body" name="body" required maxLength={2000} rows={3} aria-describedby="body-help" />
               <p id="body-help" className="text-xs text-muted-foreground">Tidak bisa diubah. Kontak, tautan dan nomor panjang dibuang saat disimpan.</p>
               <div><SubmitButton size="sm" pendingText="Menyimpan…">Simpan catatan</SubmitButton></div>
-            </form>
+            </KeepForm>
           )}
           <Timeline
             label="Riwayat kasus"
@@ -131,10 +132,10 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
           {canWrite && c.status !== "closed" && (
             <div className="flex flex-wrap items-center gap-2">
               {c.assigneeUserId
-                ? <AskButton action={assignCaseAction.bind(null, c.id, c.assigneeUserId, false)} label="Lepas" title="Lepas kasus ini?" message="Kasus kembali ke antrean tanpa petugas." ask={REASON} />
-                : <AskButton action={assignCaseAction.bind(null, c.id, null, true)} label="Ambil" title="Ambil kasus ini?" ask={REASON} />}
+                ? <AskButton action={assignCaseAction.bind(null, c.id, from.href, c.assigneeUserId, false)} label="Lepas" title="Lepas kasus ini?" message="Kasus kembali ke antrean tanpa petugas." ask={REASON} />
+                : <AskButton action={assignCaseAction.bind(null, c.id, from.href, null, true)} label="Ambil" title="Ambil kasus ini?" ask={REASON} />}
               <SidePanel name="oper" title="Oper kasus" triggerVariant="outline" trigger="Oper">
-                <KeepForm action={handOverCaseAction.bind(null, c.id, c.assigneeUserId)} className={keepPanelClass} aria-label="Oper kasus">
+                <KeepForm action={handOverCaseAction.bind(null, c.id, from.href, c.assigneeUserId)} className={keepPanelClass} aria-label="Oper kasus">
                   <PanelBody>
                     <div className="grid gap-1.5"><Label htmlFor="assigneeId">Petugas baru</Label><StaffPicker id="assigneeId" name="assigneeId" defaultValue="" required op={g.op} capability="cases.write" holding="cases.write" /></div>
                     <div className="grid gap-1.5"><Label htmlFor="oper-reason">Alasan</Label><Input id="oper-reason" name="reason" required minLength={5} maxLength={500} /></div>
@@ -143,7 +144,7 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
                 </KeepForm>
               </SidePanel>
               <SidePanel name="tenggat" title="Prioritas dan tenggat" triggerVariant="outline" trigger="Ubah tenggat">
-                <KeepForm action={rescheduleCaseAction.bind(null, c.id, { priority: c.priority, dueAt: c.dueAt })} className={keepPanelClass} aria-label="Prioritas dan tenggat">
+                <KeepForm action={rescheduleCaseAction.bind(null, c.id, from.href, { priority: c.priority, dueAt: c.dueAt })} className={keepPanelClass} aria-label="Prioritas dan tenggat">
                   <PanelBody>
                     <div className="grid gap-1.5"><Label htmlFor="case-priority">Prioritas</Label><NativeSelect id="case-priority" name="priority" defaultValue={c.priority}>{Object.entries(CASE_PRIORITY).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</NativeSelect></div>
                     <div className="grid gap-1.5"><Label htmlFor="case-due">Tenggat (opsional)</Label><Input id="case-due" name="due" type="date" defaultValue={c.dueAt ? jakartaDate(c.dueAt) : ""} /></div>

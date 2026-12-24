@@ -7,8 +7,12 @@ import { userError, savedAt, withError } from "@/lib/errors";
 import type { KeepFormState } from "@/components/keep-form";
 import { addCaseNote, assignCase, jakartaDate, moveCase, openCase, rescheduleCase, type CASE_PRIORITIES, type CaseStatus } from "@bukalaris/db";
 import { redirect } from "next/navigation";
+import { LIST_PARAMS, openedFrom } from "../opened-from";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
+
+/** The case again, with the list it was opened from. */
+const here = (caseId: number, back: string) => openedFrom(back, "/admin/cases", LIST_PARAMS.cases).to(`/admin/cases/${caseId}`);
 
 /** The end of that WIB day. No day at all, or one that does not exist (30 February rolls over), is an invalid date, which the service refuses. */
 const endOfDay = (day: string) => {
@@ -33,7 +37,7 @@ export async function openCaseAction(_: KeepFormState, f: FormData): Promise<Kee
   redirect(back === "/admin/cases" ? `/admin/cases/${id}?saved=case_opened` : `${back}${back.includes("?") ? "&" : "?"}saved=case_opened`);
 }
 
-export async function addNoteAction(caseId: number, f: FormData) {
+export async function addNoteAction(caseId: number, back: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/cases/[id]", "cases.write");
@@ -42,11 +46,11 @@ export async function addNoteAction(caseId: number, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  const back = `/admin/cases/${caseId}`;
-  redirect(error ? withError(back, error) : savedAt(back, "riwayat", "note_added"));
+  if (error) return { error };
+  redirect(savedAt(here(caseId, back), "riwayat", "note_added"));
 }
 
-export async function moveCaseAction(caseId: number, from: CaseStatus, f: FormData) {
+export async function moveCaseAction(caseId: number, back: string, from: CaseStatus, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/cases/[id]", "cases.write");
@@ -55,12 +59,12 @@ export async function moveCaseAction(caseId: number, from: CaseStatus, f: FormDa
   } catch (err) {
     error = userError(err);
   }
-  const back = `/admin/cases/${caseId}`;
-  redirect(error ? withError(back, error) : savedAt(back, "riwayat", "case_moved"));
+  if (error) return { error };
+  redirect(savedAt(here(caseId, back), "riwayat", "case_moved"));
 }
 
 /** "Ambil" and "Lepas": the reader takes the case or lets go of it. `expected` is who held it on the page. */
-export async function assignCaseAction(caseId: number, expected: string | null, take: boolean, f: FormData) {
+export async function assignCaseAction(caseId: number, back: string, expected: string | null, take: boolean, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/cases/[id]", "cases.write");
@@ -69,11 +73,10 @@ export async function assignCaseAction(caseId: number, expected: string | null, 
   } catch (err) {
     error = userError(err);
   }
-  const back = `/admin/cases/${caseId}`;
-  redirect(error ? withError(back, error) : savedAt(back, "riwayat", "case_assigned"));
+  redirect(error ? withError(here(caseId, back), error) : savedAt(here(caseId, back), "riwayat", "case_assigned"));
 }
 
-export async function handOverCaseAction(caseId: number, expected: string | null, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+export async function handOverCaseAction(caseId: number, back: string, expected: string | null, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   try {
     const { op } = await consoleActionOp("/admin/cases/[id]", "cases.write");
     await requirePortalCsrf(f);
@@ -81,11 +84,11 @@ export async function handOverCaseAction(caseId: number, expected: string | null
   } catch (err) {
     return { error: userError(err) };
   }
-  redirect(savedAt(`/admin/cases/${caseId}`, "riwayat", "case_assigned"));
+  redirect(savedAt(here(caseId, back), "riwayat", "case_assigned"));
 }
 
 type Priority = (typeof CASE_PRIORITIES)[number];
-export async function rescheduleCaseAction(caseId: number, from: { priority: Priority; dueAt: Date | null }, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+export async function rescheduleCaseAction(caseId: number, back: string, from: { priority: Priority; dueAt: Date | null }, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   try {
     const { op } = await consoleActionOp("/admin/cases/[id]", "cases.write");
     await requirePortalCsrf(f);
@@ -96,5 +99,5 @@ export async function rescheduleCaseAction(caseId: number, from: { priority: Pri
   } catch (err) {
     return { error: userError(err) };
   }
-  redirect(savedAt(`/admin/cases/${caseId}`, "riwayat", "case_rescheduled"));
+  redirect(savedAt(here(caseId, back), "riwayat", "case_rescheduled"));
 }

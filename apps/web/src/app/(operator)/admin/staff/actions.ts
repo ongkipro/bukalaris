@@ -1,5 +1,6 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
@@ -15,7 +16,7 @@ const done = (id: string, error: string | undefined, section: string, saved = "s
   redirect(error ? withError(back(id), error) : savedAt(back(id), section, saved));
 
 /** Gives a permission at once, or asks a second `staff.manage` holder first when it is a sensitive one; which of the two is decided here, not by the form. */
-export async function giveAction(userId: string, f: FormData) {
+export async function giveAction(userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let saved: string | undefined;
   try {
@@ -31,7 +32,8 @@ export async function giveAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error, "izin", saved);
+  if (error) return { error };
+  return done(userId, error, "izin", saved);
 }
 
 /** Runs what the second person approved: permission, end and reason are read from the request. */
@@ -62,7 +64,7 @@ export async function revokeAction(userId: string, f: FormData) {
   done(userId, error, "izin", saved);
 }
 
-export async function deactivateAction(userId: string, f: FormData) {
+export async function deactivateAction(userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/staff/[id]", "staff.manage");
@@ -71,10 +73,11 @@ export async function deactivateAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error, "status");
+  if (error) return { error };
+  return done(userId, error, "status");
 }
 
-export async function reactivateAction(userId: string, f: FormData) {
+export async function reactivateAction(userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/staff/[id]", "staff.manage");
@@ -83,10 +86,11 @@ export async function reactivateAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error, "status");
+  if (error) return { error };
+  return done(userId, error, "status");
 }
 
-export async function revokeSessionsAction(userId: string, f: FormData) {
+export async function revokeSessionsAction(userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/staff/[id]", "staff.manage");
@@ -95,10 +99,11 @@ export async function revokeSessionsAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error, "status");
+  if (error) return { error };
+  return done(userId, error, "status");
 }
 
-export async function requestMfaResetAction(userId: string, f: FormData) {
+export async function requestMfaResetAction(userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let saved: string | undefined;
   try {
@@ -108,10 +113,11 @@ export async function requestMfaResetAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error, "status", saved);
+  if (error) return { error };
+  return done(userId, error, "status", saved);
 }
 
-export async function executeMfaResetAction(userId: string, supportActionId: number, f: FormData) {
+export async function executeMfaResetAction(userId: string, supportActionId: number, _approvalId: number, f: FormData) {
   let error: string | undefined;
   let saved: string | undefined;
   try {

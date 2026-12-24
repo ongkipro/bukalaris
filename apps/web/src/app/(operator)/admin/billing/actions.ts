@@ -1,5 +1,6 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
@@ -19,7 +20,7 @@ const leave = (error: string | undefined, section: string): never =>
   redirect(error ? withError(`${BACK}?tab=paket`, error) : `${BACK}?tab=paket&saved=1&t=${Date.now().toString(36)}#${section}`);
 
 /** The store was chosen by name and is bound by the page; the period is one of those `billablePeriods` offered. */
-export async function createInvoiceAction(storeId: number, f: FormData) {
+export async function createInvoiceAction(storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   let query = "";
   try {
@@ -31,11 +32,12 @@ export async function createInvoiceAction(storeId: number, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(`${BACK}?toko=${storeId}`, error) : `${BACK}?${query}`);
+  if (error) return { error };
+  redirect(`${BACK}?${query}`);
 }
 
 /** The PPN switch (D-17): tax.manage, the confirmation tick and a reason; not four-eyes, no PKP gate. */
-export async function setPpnAction(f: FormData) {
+export async function setPpnAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(BACK, "tax.manage");
@@ -44,10 +46,11 @@ export async function setPpnAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  leave(error, "ppn");
+  if (error) return { error };
+  return leave(error, "ppn");
 }
 
-export async function changeDaysAction(f: FormData) {
+export async function changeDaysAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(BACK, "billing.manage");
@@ -56,10 +59,11 @@ export async function changeDaysAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  leave(error, "harga");
+  if (error) return { error };
+  return leave(error, "harga");
 }
 
-export async function setControlsAction(f: FormData) {
+export async function setControlsAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(BACK, "billing.manage");
@@ -68,10 +72,11 @@ export async function setControlsAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  leave(error, "kontrol");
+  if (error) return { error };
+  return leave(error, "kontrol");
 }
 
-export async function requestPriceAction(f: FormData) {
+export async function requestPriceAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(BACK, "billing.manage");
@@ -80,7 +85,8 @@ export async function requestPriceAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  leave(error, "harga");
+  if (error) return { error };
+  return leave(error, "harga");
 }
 
 /** Runs exactly the price and the reason that were approved. */

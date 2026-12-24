@@ -10,7 +10,7 @@ import { pgCode, requirePlatformCap } from "./capabilities.ts";
 import { withPersonalDataAccess } from "./console-access.ts";
 import { canonicalPhone, governed, maskEmail, maskName, maskPhone, reasonCode, reasonText, requireOpenCase } from "./accounts-governance.ts";
 import { scrubText } from "./ops.ts";
-import { REVEAL_WINDOW_SECONDS } from "./accounts-governance-reveal.ts";
+import { REVEAL_WINDOW_SECONDS, withinTx } from "./accounts-governance-reveal.ts";
 
 /** Status history of a store, newest first (append-only `account_status_event`; every transition has exactly one row). */
 export async function storeStatusHistory(op: OperatorScope, storeId: number) {
@@ -242,15 +242,33 @@ export async function riskQueue(op: OperatorScope, raw: unknown = {}): Promise<R
   };
 }
 
-/** Acknowledge a flag with a reason and an expiry (tenants.manage). The flag stays derived from its source; the acknowledgement only hides it until `expiresAt`. */
-export async function acknowledgeRisk(op: OperatorScope, storeId: number, raw: unknown): Promise<void> {
-  const i = z.strictObject({ flagKey: z.enum(RISK_RULES.filter((r) => r.available).map((r) => r.key) as [string, ...string[]]), reason: reasonText, expiresAt: z.date() }).parse(raw);
+const flagKey = z.enum(RISK_RULES.filter((r) => r.available).map((r) => r.key) as [string, ...string[]], "Tanda risiko tidak dikenal.");
+/** Most flags one acknowledgement takes: one page of the queue. */
+export const RISK_ACK_MAX = 25;
+/**
+ * Acknowledge flags with one reason and one end (tenants.manage), all or none: one row per flag and one audit row per store (U26). A flag stays derived
+ * from its source; the acknowledgement only hides it until `expiresAt`.
+ */
+export async function acknowledgeRisks(op: OperatorScope, raw: unknown): Promise<{ flags: number; stores: number }> {
+  await requirePlatformCap(op, "tenants.manage");
+  const i = z.strictObject({ flags: z.array(z.strictObject({ storeId: z.number().int().positive(), flagKey })).min(1, "Centang dulu tandanya.").max(RISK_ACK_MAX, `Paling banyak ${RISK_ACK_MAX} tanda sekali jalan.`), reason: reasonText, expiresAt: z.date() }).parse(raw);
   if (i.expiresAt.getTime() <= Date.now()) throw new DomainError("invalid", "Batas waktu pengakuan harus di masa depan.");
-  await governed(op, { capability: "tenants.manage", action: "risk.ack", subjectKind: "store", subjectId: String(storeId), storeId, reasonCode: "risk_acknowledged", reason: i.reason }, async (tx) => {
-    const [s] = await tx.select({ id: store.id }).from(store).where(eq(store.id, storeId));
-    if (!s) throw new DomainError("not_found", "Toko tidak ditemukan.");
-    await tx.insert(storeRiskAck).values({ storeRef: storeId, flagKey: i.flagKey, acknowledgedBy: op.userId, reason: scrubText(i.reason, 500), expiresAt: i.expiresAt });
+  const byStore = new Map<number, Set<string>>();
+  for (const f of i.flags) byStore.set(f.storeId, (byStore.get(f.storeId) ?? new Set()).add(f.flagKey));
+  await op.exec.transaction(async (outer) => {
+    for (const [storeId, keys] of byStore) {
+      await governed(withinTx(op, outer), { capability: "tenants.manage", action: "risk.ack", subjectKind: "store", subjectId: String(storeId), storeId, reasonCode: "risk_acknowledged", reason: i.reason }, async (tx) => {
+        const [s] = await tx.select({ id: store.id }).from(store).where(eq(store.id, storeId));
+        if (!s) throw new DomainError("not_found", "Toko tidak ditemukan.");
+        await tx.insert(storeRiskAck).values([...keys].map((key) => ({ storeRef: storeId, flagKey: key, acknowledgedBy: op.userId, reason: scrubText(i.reason, 500), expiresAt: i.expiresAt })));
+      });
+    }
   });
+  return { flags: [...byStore.values()].reduce((n, keys) => n + keys.size, 0), stores: byStore.size };
+}
+/** One flag of one store. */
+export async function acknowledgeRisk(op: OperatorScope, storeId: number, raw: { flagKey: string; reason: string; expiresAt: Date }): Promise<void> {
+  await acknowledgeRisks(op, { flags: [{ storeId, flagKey: raw.flagKey }], reason: raw.reason, expiresAt: raw.expiresAt });
 }
 
 /** Cases that name this store (SA-03 "cases for this store"). */

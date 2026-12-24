@@ -1,3 +1,4 @@
+import { ApprovalStep } from "@/components/approval-step";
 import { Capped } from "@/components/pager";
 import { CaseReasonFields } from "@/components/case-reason-fields";
 import { ConfirmSubmit } from "@/components/confirm-submit";
@@ -8,15 +9,15 @@ import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { Timeline } from "@/components/timeline";
 import { affiliateAccountStatusLabel, affiliateAccountStatusTone, commissionStatusLabel, membershipStatusLabel, membershipStatusTone } from "@/lib/affiliate";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { reasonText } from "@/lib/console-labels";
 import { angka, rupiah, tanggal } from "@/lib/format";
 import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, savedText, statusLabel } from "@/lib/governance";
-import { affiliateAccountDiagnostics, DomainError, hasPlatformCap, type AffiliateDiagnostics } from "@bukalaris/db";
+import { affiliateAccountDiagnostics, affiliateNeighbours, DomainError, hasPlatformCap, liveApproval, type AffiliateDiagnostics } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
+import { LIST_PARAMS, openedFrom } from "../../opened-from";
 import { AccountAction, AccountStep } from "../../accounts/account-action";
 import { OpenCasePanel } from "../../cases/open-case-panel";
 import { executeAffiliateMfaResetAction, requestAffiliateMfaResetAction, revokeAffiliateSessionsAction, startAffiliateRecoveryAction, suspendAffiliateAction } from "../actions";
@@ -28,7 +29,8 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
   const g = await consoleGate("/admin/affiliates/[id]");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { id } = await params;
-  const { error, saved } = await searchParams;
+  const { error, saved, back } = await searchParams;
+  const from = openedFrom(back, "/admin/affiliates", LIST_PARAMS.affiliates);
   let d: AffiliateDiagnostics;
   try {
     d = await affiliateAccountDiagnostics(g.op, id);
@@ -37,13 +39,15 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
     if (err instanceof DomainError && err.code === "not_found") notFound(); // unknown account or staff identity: no existence hint
     throw err;
   }
-  const [canReview, canSupport, canCase] = await Promise.all([
+  const [canReview, canSupport, canCase, beside] = await Promise.all([
     hasPlatformCap(g.op, "affiliate.accounts.review"),
     hasPlatformCap(g.op, "accounts.support"),
     hasPlatformCap(g.op, "cases.write"),
+    affiliateNeighbours(g.op, d.id, { status: (["active", "suspended", "closed"] as const).find((x) => x === from.sp.status), q: from.sp.q }),
   ]);
-  const waiting = d.actions.filter((a) => a.actionKind === "reset_mfa" && ["awaiting_approval", "approved"].includes(a.status));
-  const here = `/admin/affiliates/${d.id}`;
+  const request = canSupport ? await liveApproval(g.op, { actionKey: "mfa.reset", targetKind: "user", targetId: d.userId }) : null;
+  const reset = request && d.actions.find((a) => a.approvalRequestId === request.id);
+  const here = from.to(`/admin/affiliates/${d.id}`);
   const switchable = d.status === "active" || d.status === "suspended";
   const count = (n: number) => `${angka(n)} komisi`;
   const c = d.commissions;
@@ -55,7 +59,8 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
   return (
     <section className="grid gap-6">
       <PageHeader
-        back={{ href: "/admin/affiliates", label: "Akun afiliator" }}
+        back={{ href: from.href, label: "Akun afiliator" }}
+        neighbours={from.beside(beside, (x) => `/admin/affiliates/${x}`)}
         title={<span data-testid="nama">{d.maskedName}</span>}
         badge={<StatusBadge label={affiliateAccountStatusLabel[d.status] ?? d.status} tone={affiliateAccountStatusTone[d.status] ?? "outline"} />}
         description={<>Afiliator #{d.id}</>}
@@ -89,41 +94,40 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
             </ul>
           </ConsoleSection>
 
-          {waiting.length > 0 && (
-            <ConsoleSection id="menunggu" title="Reset verifikasi dua langkah menunggu">
-              {waiting.map((a) => (
-                <div key={a.id} className="grid gap-2 text-sm" data-testid={`menunggu-${a.id}`}>
-                  <p>{a.status === "approved" ? "Sudah disetujui orang kedua. Dijalankan oleh pemohonnya." : "Menunggu penyetuju kedua di halaman Persetujuan. Belum ada yang direset."}</p>
-                  {a.status === "approved" && canSupport && (
-                    <form action={executeAffiliateMfaResetAction.bind(null, d.id, a.id)}>
-                      <CsrfField />
-                      <SubmitButton pendingText="Menjalankan…">Jalankan reset</SubmitButton>
-                    </form>
-                  )}
-                </div>
-              ))}
+          {reset && (
+            <ConsoleSection id="menunggu" title="Reset verifikasi dua langkah">
+              <ApprovalStep
+                request={request}
+                ask={null}
+                facts={[["Alasan", request.reason]]}
+                run={executeAffiliateMfaResetAction.bind(null, d.id, from.href, reset.id)}
+                runLabel="Jalankan reset"
+                confirm={{ title: "Reset verifikasi dua langkah akun ini?", message: "Semua sesinya berakhir dan kontaknya diberi tahu." }}
+              />
             </ConsoleSection>
           )}
 
           {canSupport && (
             <ConsoleSection id="tindakan" title="Tindakan akun">
               <ul className="divide-y">
-                <AccountAction name="sesi" title="Akhiri semua sesi" trigger="Akhiri sesi" action={revokeAffiliateSessionsAction.bind(null, d.id, d.userId)} submit={<ConfirmSubmit variant="outline" message="Akhiri semua sesi akun ini?">Akhiri sesi</ConfirmSubmit>}>
+                <AccountAction name="sesi" title="Akhiri semua sesi" trigger="Akhiri sesi" action={revokeAffiliateSessionsAction.bind(null, d.id, from.href, d.userId)} submit={<ConfirmSubmit variant="outline" message="Akhiri semua sesi akun ini?">Akhiri sesi</ConfirmSubmit>}>
                   <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="sesi" />
                 </AccountAction>
-                <AccountAction name="pulih" title="Kirim tautan pemulihan" note="Dikirim ke email yang tercatat. Kamu tidak akan melihat tautannya." trigger="Kirim tautan" action={startAffiliateRecoveryAction.bind(null, d.id, d.userId)} submit={<SubmitButton pendingText="Mengantre…" disabled={d.identitySuspended}>Kirim tautan</SubmitButton>}>
+                <AccountAction name="pulih" title="Kirim tautan pemulihan" note="Dikirim ke email yang tercatat. Kamu tidak akan melihat tautannya." trigger="Kirim tautan" action={startAffiliateRecoveryAction.bind(null, d.id, from.href, d.userId)} submit={<SubmitButton pendingText="Mengantre…" disabled={d.identitySuspended}>Kirim tautan</SubmitButton>}>
                   <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="pulih" />
                 </AccountAction>
-                <AccountAction
-                  name="mfa"
-                  title="Reset verifikasi dua langkah"
-                  note="Butuh persetujuan staf kedua dulu."
-                  trigger="Minta reset"
-                  action={requestAffiliateMfaResetAction.bind(null, d.id, d.userId)}
-                  submit={<ConfirmSubmit variant="outline" message="Minta reset verifikasi dua langkah akun ini?">Minta reset</ConfirmSubmit>}
-                >
-                  <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="mfa" />
-                </AccountAction>
+                {!reset && (
+                  <AccountAction
+                    name="mfa"
+                    title="Reset verifikasi dua langkah"
+                    note="Butuh persetujuan staf kedua dulu."
+                    trigger="Minta reset"
+                    action={requestAffiliateMfaResetAction.bind(null, d.id, from.href, d.userId)}
+                    submit={<ConfirmSubmit variant="outline" message="Minta reset verifikasi dua langkah akun ini?">Minta reset</ConfirmSubmit>}
+                  >
+                    <CaseReasonFields openCases={d.openCases} openCaseHref={canCase && "?panel=kasus"} prefix="mfa" />
+                  </AccountAction>
+                )}
               </ul>
             </ConsoleSection>
           )}
@@ -141,7 +145,7 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
                   name="tangguh"
                   title={d.status === "suspended" ? "Pulihkan akun afiliator" : "Tangguhkan akun afiliator"}
                   trigger={d.status === "suspended" ? "Pulihkan akun" : "Tangguhkan akun"}
-                  action={suspendAffiliateAction.bind(null, d.id, d.status !== "suspended")}
+                  action={suspendAffiliateAction.bind(null, d.id, from.href, d.status !== "suspended")}
                   submit={d.status === "suspended" ? (
                     <SubmitButton pendingText="Memulihkan…">Pulihkan akun</SubmitButton>
                   ) : (

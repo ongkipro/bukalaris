@@ -1,5 +1,6 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
@@ -9,7 +10,7 @@ import { redirect } from "next/navigation";
 const PATH = "/admin/staff/break-glass";
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 
-export async function requestBreakGlassAction(f: FormData) {
+export async function requestBreakGlassAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/staff/break-glass", "break_glass.approve");
@@ -19,7 +20,8 @@ export async function requestBreakGlassAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PATH, error) : savedAt(PATH, "permintaan", "break_glass_requested"));
+  if (error) return { error };
+  redirect(savedAt(PATH, "permintaan", "break_glass_requested"));
 }
 
 export async function activateBreakGlassAction(approvalId: number, f: FormData) {

@@ -3,11 +3,14 @@ import { portalCsrfToken } from "@/lib/auth-csrf";
 import { CsrfProvider } from "@/lib/auth-csrf-form";
 import { AdminShell, ShellNotice } from "@/components/admin-shell";
 import { operator } from "@/lib/context";
+import { CONSOLE_ROUTES } from "@bukalaris/db";
 import { ShieldCheckIcon } from "lucide-react";
 import { reportIssueAction } from "./issue-actions";
 import { adminActions, adminNav, adminSettings } from "./nav";
 
 export const metadata = { title: { default: "Owner Console — Bukalaris", template: "%s — Bukalaris Owner" } };
+
+const SEARCH_CAPS = CONSOLE_ROUTES.find((r) => r.path === "/admin/search")!.capabilities;
 
 // The navigation is derived from the route registry (docs/04 ARCH-5, `packages/db/src/ops/console-routes.ts`) and the
 // operator's capabilities, re-read on every request: a group appears only with a permitted child, and dormant (P2, P1.5)
@@ -15,6 +18,7 @@ export const metadata = { title: { default: "Owner Console — Bukalaris", templ
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const { user, op, caps } = await operator();
   const csrfToken = await portalCsrfToken();
+  const finds = SEARCH_CAPS.some((c) => caps.includes(c));
   const groups = op ? await adminNav(op, caps) : [];
   return (
     <CsrfProvider token={csrfToken}>
@@ -23,7 +27,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
       brand="Owner"
       home="/admin"
       navLabel="Owner console"
-      search={op ? { ...(caps.includes("tenants.read") ? { placeholder: "Cari halaman atau toko", href: "/admin/search" } : { placeholder: "Cari halaman console" }), actions: adminActions(caps), settings: adminSettings(caps) } : undefined}
+      search={op ? { placeholder: caps.includes("tenants.read") ? "Cari halaman atau toko" : finds ? "Cari halaman atau nomor" : "Cari halaman console", ...(finds && { href: "/admin/search" }), actions: adminActions(caps), settings: adminSettings(caps) } : undefined}
       account={{ email: user.email, role: op ? "Staf Owner console" : undefined, signOut: signOut.bind(null, csrfToken), links: [{ href: "/account/security", label: "Keamanan akun", icon: <ShieldCheckIcon /> }] }}
       groups={groups}
       // Asked only when a row has a count: every refusal of the route is a denial row in the audit.

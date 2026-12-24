@@ -14,6 +14,7 @@ import { requirePlatformCap } from "./capabilities.ts";
 import { withinTx } from "./accounts-governance-reveal.ts";
 import { staffChoices } from "./accounts-governance-staff.ts";
 import { governed, maskName, OPEN_CASE_STATUSES, reasonCode, reasonText } from "./accounts-governance.ts";
+import { neighboursOf, type Neighbours } from "./neighbours.ts";
 import { scrubText } from "./ops.ts";
 import { pgCode } from "./capabilities.ts";
 
@@ -79,9 +80,9 @@ async function caseNames(exec: Executor, cases: readonly { subjectKind: string |
 const DUE = sql`(case when ${supportCase.status} in ('open', 'in_progress', 'waiting') then (extract(epoch from ${supportCase.dueAt}) * 1000000)::bigint end)`;
 const isOverdue = (c: { dueAt: Date | null; status: string }) => c.dueAt !== null && c.dueAt.getTime() < Date.now() && (OPEN_CASE_STATUSES as readonly string[]).includes(c.status);
 
-/** Cases by deadline, the longest overdue first, then those without one by number. `status` may be `live`: everything not finished. */
-export async function listCases(op: OperatorScope, raw: unknown = {}): Promise<{ items: CaseListItem[]; nextCursor: string | null; counts: Record<"all" | "live" | (typeof CASE_STATUSES)[number], number> }> {
-  await requirePlatformCap(op, "cases.read");
+const CASE_ORDER = [sql`${DUE} asc nulls last`, desc(supportCase.id)];
+/** The filter of the case list as the address of the page holds it. */
+function caseFilter(op: OperatorScope, raw: unknown) {
   const f = z.object({ status: z.enum([...CASE_STATUSES, "live"]).optional(), subjectKind: z.string().max(32).optional(), subjectId: z.string().max(64).optional(), q: z.string().optional(), kinds: z.array(z.enum(CASE_KINDS)).default([]), assignee: z.enum(["me", "none"]).optional(), cursor: z.string().regex(/^(\d{1,18}|-)\.[1-9]\d{0,14}$/).nullish(), limit: z.coerce.number().int().min(1).max(100).default(25) }).parse(raw);
   const text = searchText(f.q);
   const pattern = containing(text);
@@ -92,14 +93,27 @@ export async function listCases(op: OperatorScope, raw: unknown = {}): Promise<{
     f.subjectId ? eq(supportCase.subjectId, f.subjectId) : undefined,
     text ? or(ilike(supportCase.caseNumber, pattern), ilike(supportCase.title, pattern), eq(supportCase.subjectId, text), f.kinds.length ? inArray(supportCase.kind, f.kinds) : undefined) : undefined,
   );
+  return { f, found, inStatus: f.status === "live" ? inArray(supportCase.status, [...OPEN_CASE_STATUSES]) : f.status ? eq(supportCase.status, f.status) : undefined };
+}
+/** The cases right above and below one case in that list. */
+export async function caseNeighbours(op: OperatorScope, id: number, raw: unknown = {}): Promise<Neighbours> {
+  await requirePlatformCap(op, "cases.read");
+  const { found, inStatus } = caseFilter(op, raw);
+  return neighboursOf(op.exec, { id: supportCase.id, from: sql`${supportCase}`, found: and(inStatus, found), order: CASE_ORDER }, id);
+}
+
+/** Cases by deadline, the longest overdue first, then those without one by number. `status` may be `live`: everything not finished. */
+export async function listCases(op: OperatorScope, raw: unknown = {}): Promise<{ items: CaseListItem[]; nextCursor: string | null; counts: Record<"all" | "live" | (typeof CASE_STATUSES)[number], number> }> {
+  await requirePlatformCap(op, "cases.read");
+  const { f, found, inStatus } = caseFilter(op, raw);
   const [due, id] = f.cursor?.split(".") ?? [];
   const older = due === undefined ? undefined : due === "-" ? sql`${DUE} is null and ${supportCase.id} < ${id}::bigint` : sql`(${DUE} is null or ${DUE} > ${due}::bigint or (${DUE} = ${due}::bigint and ${supportCase.id} < ${id}::bigint))`;
   const [rows, byStatus] = await Promise.all([
     op.exec
       .select({ c: supportCase, due: sql<string | null>`${DUE}::text` })
       .from(supportCase)
-      .where(and(f.status === "live" ? inArray(supportCase.status, [...OPEN_CASE_STATUSES]) : f.status ? eq(supportCase.status, f.status) : undefined, found, older))
-      .orderBy(sql`${DUE} asc nulls last`, desc(supportCase.id))
+      .where(and(inStatus, found, older))
+      .orderBy(...CASE_ORDER)
       .limit(f.limit + 1),
     op.exec.select({ status: supportCase.status, n: sql<number>`count(*)::int` }).from(supportCase).where(found).groupBy(supportCase.status),
   ]);

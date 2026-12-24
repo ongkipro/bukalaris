@@ -73,7 +73,7 @@ test("T68 two-page reports: correct ARCH ids and correlation, inert text, assign
   await page.goto(`/admin/issues?q=${tag}&assigneeId=unassigned`); await expect(page.getByTestId("issue-row")).toHaveCount(1);
   await page.getByRole("button", { name: "Ambil sendiri" }).click(); await expect(page).toHaveURL(/[?&]saved=assignment/); await expect(page.getByTestId("issue-row")).toHaveCount(0);
   await page.goto("/admin/ops"); const before = Number((await page.getByTestId("health-SA-02").getByRole("cell").nth(1).textContent())!);
-  await page.goto(`/admin/issues/${a}`); await page.getByLabel("Status berikut").selectOption("duplicate");
+  await page.goto(`/admin/issues/${a}`); await expect(page.getByLabel("Nomor target duplikat")).toBeHidden(); await page.getByLabel("Status berikut").selectOption("duplicate");
   await page.getByLabel("Catatan penyelesaian", { exact: true }).fill("Masalah yang sama, lihat laporan tujuan"); await page.getByLabel("Nomor target duplikat").fill(String(b)); await keyboardSubmit(page, "Simpan status");
   await expect(page.getByText("duplicate", { exact: true }).first()).toBeVisible(); await expect(page.getByText("Masalah yang sama, lihat laporan tujuan", { exact: true }).first()).toBeVisible();
   await page.goto("/admin/ops"); await expect(page.getByTestId("health-SA-02").getByRole("cell").nth(1)).toHaveText(String(before - 1));

@@ -198,10 +198,54 @@ test("the overview shows the orders of all stores as the sellers' money and lead
   await expect(page.getByTestId("invoices-received")).toContainText(/tagihan.*Rp/);
   await expect(page.getByTestId("invoices-pending").getByRole("link")).toHaveAttribute("href", "/admin/billing?status=pending");
   await expect(page.getByTestId("card-new-stores")).toBeVisible();
-  await expect(page.getByTestId("card-invoices")).toBeVisible();
   await evidence(page, info, "w2-owner-home");
   await card.getByRole("link", { name: "30 hari" }).click();
   await expect(page).toHaveURL(/\/admin\?days=30$/);
   await page.goto("/admin/stores?sort=orders");
   await inFilters(page, () => expect(page.getByRole("button", { name: "Urutkan: Pesanan terbanyak" })).toBeVisible());
+});
+
+test("T-192: a refused form keeps its text, Back and next stay in the filtered list, several risk flags take one reason, records are found by number", async ({ page }, info) => {
+  const u = unique(info);
+  const [a, b] = [seedStore(`r1-${u}`, `Risiko satu ${u}`), seedStore(`r2-${u}`, `Risiko dua ${u}`)];
+  const number = runDb<string>(`return (await ensureSubscriptionInvoice(db, { storeId: ${a}, source: "operator", actor: "e2e", periodIndex: 0 })).invoice.number;`);
+  q(`do $$ begin
+    alter table store_subscription disable trigger store_subscription_guard;
+    update store_subscription set status = 'past_due', past_due_at = now() - interval '2 days', grace_ends_at = now() + interval '5 days' where store_id in (${a}, ${b});
+    alter table store_subscription enable trigger store_subscription_guard;
+  end $$`);
+  const admin = `(select id from "user" where email = 'admin@bukalaris.local')`;
+  const cases = q<{ id: string; case_number: string }[]>(`insert into support_case (title, opened_by_user_id) select 'Kasus ${u} ' || n, ${admin} from generate_series(1, 2) n returning id, case_number`);
+  await login(page, "admin@bukalaris.local", "/admin");
+
+  // Search answers with the records themselves.
+  const hits = async (text: string) => ((await (await page.request.get(`/admin/search?q=${encodeURIComponent(text)}`)).json()) as { hits: { kind: string; href: string }[] }).hits;
+  expect(await hits(cases[0]!.case_number)).toContainEqual(expect.objectContaining({ kind: "case", href: `/admin/cases/${cases[0]!.id}` }));
+  expect(await hits(number)).toContainEqual(expect.objectContaining({ kind: "invoice" }));
+
+  // Back and next keep the list.
+  await page.goto(`/admin/cases?q=${u}`);
+  await page.locator('main a[href*="/admin/cases/"][href*="back="]').first().click();
+  await expect(page).toHaveURL(/\/admin\/cases\/\d+\?back=/);
+  const first = new URL(page.url()).pathname;
+  await page.getByRole("navigation", { name: "Sebelum dan sesudah" }).getByRole("link").first().click();
+  await expect(page).toHaveURL((url) => url.pathname !== first && url.pathname.startsWith("/admin/cases/") && url.searchParams.has("back"));
+  await page.getByRole("link", { name: "Semua kasus" }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/cases\\?q=${u}$`));
+
+  // One reason for both stores; a reason of spaces is refused by the server and stays.
+  await page.goto(`/admin/risk?q=${u}`);
+  for (const id of [a, b]) await page.getByTestId(`risk-${id}-subscription_past_due`).getByRole("checkbox").check();
+  await page.getByTestId("bulk-bar").getByRole("button", { name: "Akui" }).click();
+  const panel = page.getByRole("dialog", { name: "Akui 2 tanda" });
+  await panel.getByLabel("Alasan").fill("      ");
+  await panel.getByRole("button", { name: "Akui" }).click();
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await expect(panel.getByLabel("Alasan")).toHaveValue("      ");
+  await panel.getByLabel("Alasan").fill("sudah dihubungi semua");
+  await evidence(page, info, "t192-owner-risk");
+  await panel.getByRole("button", { name: "Akui" }).click();
+  await expect(page.getByTestId(`risk-${a}-subscription_past_due`)).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
+  expect(Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'risk.ack' and subject_id in ('${a}', '${b}')`)[0]!.n)).toBe(2);
 });

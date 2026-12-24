@@ -1,10 +1,11 @@
+import { KeepForm, type KeepFormState } from "@/components/keep-form";
 import { ApprovalStep } from "@/components/approval-step";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Code, ConsoleSection, SettingRow } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Capped } from "@/components/pager";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
@@ -19,13 +20,15 @@ import { APPROVAL_ACTION_LABEL, APPROVAL_STATUS, byArea, capabilityLabel, GRANT_
 import { allowed } from "@/lib/context";
 import { tanggal } from "@/lib/format";
 import { REASON_CODES, savedText } from "@/lib/governance";
-import { CAPABILITY_CATALOGUE, hasPlatformCap, staffDetail, staffGrantRequests } from "@bukalaris/db";
+import { CAPABILITY_CATALOGUE, hasPlatformCap, liveApproval, staffDetail, staffGrantRequests } from "@bukalaris/db";
 import { PlusIcon } from "lucide-react";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
+import { listReturn } from "@/lib/paging";
 import { AccessDenied } from "../../access-denied";
 import { deactivateAction, executeMfaResetAction, giveAction, reactivateAction, requestMfaResetAction, revokeAction, revokeSessionsAction, runGrantAction } from "../actions";
 import { GrantRow, isSensitive } from "../grant-row";
+import { keepPanelClass } from "../../cases/open-case-panel";
 
 export const metadata = { title: "Detail staf" };
 
@@ -33,7 +36,7 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
   const g = await consoleGate("/admin/staff/[id]");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { id } = await params;
-  const { error, saved } = await searchParams;
+  const { error, saved, back } = await searchParams;
   const d = /^[A-Za-z0-9_-]{8,64}$/.test(id) ? await allowed(staffDetail(g.op, id)) : null;
   if (d === undefined) return <AccessDenied capability="staff.read" />;
   if (!d) notFound();
@@ -44,13 +47,13 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
   const requests = manage ? await staffGrantRequests(g.op, d.userId) : [];
   const held = new Set(d.grants.map((gr) => gr.capability));
   const grantable = CAPABILITY_CATALOGUE.filter((c) => c.phase !== "P2" && !held.has(c.name)).map((c) => ({ capability: c.name }));
-  // A refused or expired request is over: a new one can be asked for.
-  const resets = d.pendingMfaResets.filter((r) => r.approvalStatus === "pending" || r.approvalStatus === "approved");
+  const resetRequest = change ? await liveApproval(g.op, { actionKey: "staff.mfa_reset", targetKind: "staff", targetId: d.userId }) : null;
+  const reset = resetRequest && (d.pendingMfaResets.find((r) => r.approvalRequestId === resetRequest.id) ?? null);
 
   return (
     <section className="grid gap-6">
       <PageHeader
-        back={{ href: "/admin/staff", label: "Semua staf" }}
+        back={{ href: listReturn(back, "/admin/staff", ["status", "q", "mfa", "page"]), label: "Semua staf" }}
         title={d.name}
         badge={
           <span className="inline-flex flex-wrap gap-1.5">
@@ -61,9 +64,8 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
         description={<><span className="break-all">{d.email}</span>{own && ". Izinmu sendiri tidak bisa kamu ubah sendiri."}</>}
         action={change && active && (
           <SidePanel name="beri" title="Beri izin" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Beri izin</>}>
-            <form action={giveAction.bind(null, d.userId)} className={panelFormClass} aria-label="Beri izin">
+            <KeepForm action={giveAction.bind(null, d.userId)} className={keepPanelClass} aria-label="Beri izin">
               <PanelBody>
-                <CsrfField />
                 <div className="grid gap-1.5">
                   <Label htmlFor="capability">Izin</Label>
                   <NativeSelect id="capability" name="capability" aria-describedby="capability-help">
@@ -75,7 +77,7 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
                 <div className="grid gap-1.5"><Label htmlFor="grant-reason">Alasan</Label><Input id="grant-reason" name="reason" required minLength={5} maxLength={500} /></div>
               </PanelBody>
               <PanelFooter><SubmitButton pendingText="Menyimpan…">Beri izin</SubmitButton></PanelFooter>
-            </form>
+            </KeepForm>
           </SidePanel>
         )}
       />
@@ -126,13 +128,16 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
                 {active && (
                   <SettingRow
                     title="Verifikasi dua langkah"
-                    note={resets.length === 0 ? (d.mfaEnrolled ? "Aktif." : "Belum aktif.") : resets.map((r) => <span key={r.supportActionId} className="block" data-testid={`reset-${r.supportActionId}`}>{r.approvalStatus === "approved" ? "Reset disetujui. Dijalankan oleh yang meminta." : "Reset menunggu orang kedua."}</span>)}
+                    note={d.mfaEnrolled ? "Aktif." : "Belum aktif."}
                   >
-                    {resets.length === 0 ? (
-                      <ReasonPanel name="reset" title="Minta reset verifikasi dua langkah" trigger="Minta reset" action={requestMfaResetAction.bind(null, d.userId)} label="Minta reset" note="Staf pengelola kedua harus menyetujuinya dulu." idempotent />
-                    ) : resets.filter((r) => r.approvalStatus === "approved" && r.requestedBy === g.userId).map((r) => (
-                      <form key={r.supportActionId} action={executeMfaResetAction.bind(null, d.userId, r.supportActionId)}><CsrfField /><SubmitButton pendingText="Menjalankan…">Jalankan reset</SubmitButton></form>
-                    ))}
+                    <ApprovalStep
+                      request={reset && resetRequest}
+                      ask={<ReasonPanel name="reset" title="Minta reset verifikasi dua langkah" trigger="Minta reset" action={requestMfaResetAction.bind(null, d.userId)} label="Minta reset" note="Staf pengelola kedua harus menyetujuinya dulu." idempotent />}
+                      facts={resetRequest ? [["Alasan", resetRequest.reason]] : []}
+                      run={executeMfaResetAction.bind(null, d.userId, reset?.supportActionId ?? 0)}
+                      runLabel="Jalankan reset"
+                      confirm={{ title: `Reset verifikasi dua langkah ${d.name}?`, message: "Semua sesinya berakhir. Ia mendaftar lagi saat masuk berikutnya." }}
+                    />
                   </SettingRow>
                 )}
                 {d.openRequests.length > 0 && (
@@ -159,12 +164,11 @@ export default async function StaffDetailPage({ params, searchParams }: PageProp
 }
 
 /** One thing done to the account with a reason, beside the page. */
-function ReasonPanel({ name, title, trigger, action, label, note, danger = false, codes = false, idempotent = false }: { name: string; title: string; trigger?: string; action: (f: FormData) => Promise<void>; label: string; note?: string | undefined; danger?: boolean; codes?: boolean; idempotent?: boolean }) {
+function ReasonPanel({ name, title, trigger, action, label, note, danger = false, codes = false, idempotent = false }: { name: string; title: string; trigger?: string; action: (prev: KeepFormState, f: FormData) => Promise<KeepFormState>; label: string; note?: string | undefined; danger?: boolean; codes?: boolean; idempotent?: boolean }) {
   return (
     <SidePanel name={name} title={title} description={note} triggerVariant="outline" triggerSize="sm" trigger={trigger ?? label}>
-      <form action={action} className={panelFormClass} aria-label={title}>
+      <KeepForm action={action} className={keepPanelClass} aria-label={title}>
         <PanelBody>
-          <CsrfField />
           {idempotent && <input type="hidden" name="idempotencyKey" value={randomUUID()} />}
           {codes ? (
             <div className="grid gap-1.5"><Label htmlFor={`${name}-kode`}>Kode alasan</Label><NativeSelect id={`${name}-kode`} name="reasonCode">{REASON_CODES.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</NativeSelect></div>
@@ -172,7 +176,7 @@ function ReasonPanel({ name, title, trigger, action, label, note, danger = false
           <div className="grid gap-1.5"><Label htmlFor={`${name}-alasan`}>Alasan</Label><Input id={`${name}-alasan`} name="reason" required minLength={5} maxLength={500} /></div>
         </PanelBody>
         <PanelFooter><SubmitButton variant={danger ? "destructive" : "default"} pendingText="Menyimpan…">{label}</SubmitButton></PanelFooter>
-      </form>
+      </KeepForm>
     </SidePanel>
   );
 }

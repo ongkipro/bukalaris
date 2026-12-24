@@ -1,20 +1,20 @@
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { KeepForm, type KeepFormState } from "@/components/keep-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import type { ReactNode } from "react";
+import { keepPanelClass } from "../cases/open-case-panel";
 
-type Step = { name: string; title: string; note?: string; trigger: string; action: (form: FormData) => Promise<void>; submit: ReactNode; children: ReactNode };
+type Step = { name: string; title: string; note?: string; trigger: string; action: (prev: KeepFormState, form: FormData) => Promise<KeepFormState>; submit: ReactNode; children: ReactNode };
 
 /** One step on an account: its button; what it does, its case and reason fields in a side panel (`?panel=<name>`). */
 export const AccountStep = ({ name, title, note, trigger, action, submit, children }: Step) => (
   <SidePanel name={name} title={title} description={note} triggerVariant="outline" triggerSize="sm" trigger={trigger}>
-    <form action={action} className={panelFormClass}>
+    <KeepForm action={action} className={keepPanelClass}>
       <PanelBody>
-        <CsrfField />
         <div className="grid gap-4 sm:grid-cols-2">{children}</div>
       </PanelBody>
       <PanelFooter>{submit}</PanelFooter>
-    </form>
+    </KeepForm>
   </SidePanel>
 );
 
