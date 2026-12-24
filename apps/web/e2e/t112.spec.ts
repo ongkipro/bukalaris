@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
+import { answerDialog, chooseDestination, evidence, login, seedFixtureStore, testPhone, test, showInStore } from "./helpers";
 
 const DB_CWD = resolve(process.cwd(), "../../packages/db");
 function node<T>(body: string): T {
@@ -68,7 +68,7 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
   // 1. Seller adds access link + plain-text note on SC-03 and activates the digital product.
   await login(page, store.email, "/seller");
   await page.goto(`/seller/products/${digId}`);
-  await expect(page.getByTestId("digital-access-section")).toContainText("tetap diatur di host penyimpanan Anda");
+  await expect(page.getByTestId("digital-access-section")).toContainText("tetap diatur di tempat penyimpananmu");
   const linkForm = page.getByRole("form", { name: "Tambah tautan akses" });
   await linkForm.getByLabel("Label tautan").fill("Unduh E-Book PDF");
   await linkForm.getByLabel("Tautan https://").fill(ACCESS_URL);
@@ -82,8 +82,7 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
   ]);
   await page.goto(`/seller/products/${digId}`);
   await expect(noteForm.getByLabel(/Catatan akses/)).toHaveValue(ACCESS_NOTE);
-  await page.getByLabel("Status").selectOption("active");
-  await page.getByRole("button", { name: "Simpan produk" }).click();
+  await showInStore(page);
   await expect(page.locator("[data-slot=badge]", { hasText: "Aktif" })).toBeVisible();
 
   // 2. Storefront HTML, Storefront API, and reserved member-area paths leak NOTHING and reserved paths return 404.
@@ -118,7 +117,6 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
 
   // 4. Seller confirms transfer -> buyer now sees label, host, no-referrer link and literal plain-text note.
   await page.goto(`/seller/orders/${orderId}`);
-  page.on("dialog", (d) => d.accept());
   const confirmForm = page.getByRole("form", { name: "Konfirmasi transfer bank" });
   await confirmForm.getByLabel("Alasan").fill("Dana masuk mutasi BCA");
   await confirmForm.getByRole("button", { name: "Konfirmasi transfer diterima" }).click();
@@ -135,6 +133,8 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
   await evidence(bp, info, "t112-buyer-digital-access");
 
   // 5. Seller extends then revokes grant -> buyer sees no link after revocation.
+  await page.getByRole("button", { name: /^Ubah akses/ }).click();
+  await page.getByRole("menuitem", { name: "Perpanjang akses" }).click();
   const extForm = page.getByRole("form", { name: /Perpanjang akses/ });
   await extForm.getByLabel(/Tambah hari/).fill("30");
   await extForm.getByLabel("Alasan perpanjangan").fill("Perpanjangan akses 30 hari");
@@ -142,9 +142,9 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
   await expect(page.getByRole("main").getByRole("status")).toContainText("Masa berlaku akses digital diperbarui");
   await evidence(page, info, "t112-seller-grant-controls");
 
-  const revForm = page.getByRole("form", { name: /Cabut akses/ });
-  await revForm.getByLabel("Alasan pencabutan").fill("Permintaan refund selesai");
-  await revForm.getByRole("button", { name: "Cabut akses" }).click();
+  await page.getByRole("button", { name: /^Ubah akses/ }).click();
+  await page.getByRole("menuitem", { name: "Cabut akses" }).click();
+  await answerDialog(page, "Alasan pencabutan", "Permintaan refund selesai");
   await expect(page.getByRole("main").getByRole("status")).toContainText("Akses digital dicabut");
 
   await bp.goto(statusUrl);

@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { decodeQr, evidence, inMenu, login, test } from "./helpers";
 
@@ -78,11 +78,11 @@ test("seller billing: trial status and plan, a double Pay gives one invoice and 
   const email = `${slug}@bukalaris.local`;
   const storeId = seedStore(slug, email);
   await loginOwner(page, email);
-  await expect(page).toHaveTitle("Langganan — Bukalaris");
+  await expect(page).toHaveTitle(/^(\(\d+\+?\) )?Langganan — Bukalaris$/);
   await expect(page.getByRole("heading", { name: "Langganan", level: 1 })).toBeVisible();
-  await expect(page.getByTestId("billing-state")).toHaveText("Masa percobaan");
-  await expect(page.getByTestId("billing-summary")).toContainText("Masa percobaan sampai");
-  await expect(page.getByText(/Rp\s?175\.000 per toko per bulan/)).toBeVisible();
+  await expect(page.getByTestId("billing-state")).toHaveText("Masa coba");
+  await expect(page.getByTestId("billing-summary")).toContainText("Masa coba sampai");
+  await expect(page.getByTestId("billing-status")).toContainText(/Rp\s?175\.000 per bulan/);
   await expect(page.getByText("Belum dipungut (Rp0).")).toBeVisible(); // PPN off by default
   await expect(page.getByTestId("billing-banner")).toHaveCount(0); // writable: no restriction banner
   await inMenu(page, () => expect(page.getByRole("link", { name: "Langganan", exact: true })).toBeVisible());
@@ -121,8 +121,12 @@ test("seller billing: trial status and plan, a double Pay gives one invoice and 
   await evidence(page, info, "t50-invoice-instruction");
 
   // Back keeps the filter context and the pending instruction is reused from the list page.
-  await page.goto("/seller/billing?status=pending");
-  await expect(page.getByTestId("billing-invoices").getByRole("listitem")).toHaveCount(1);
+  await page.goto("/seller/billing");
+  const filter = page.getByRole("navigation", { name: "Filter tagihan" });
+  await filter.getByRole("link", { name: "Menunggu pembayaran" }).click();
+  await expect(page).toHaveURL(/\/seller\/billing\?status=pending$/);
+  await expect(filter.getByRole("link", { name: "Menunggu pembayaran" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("billing-invoices").getByTestId("billing-invoice-row")).toHaveCount(1);
   await expect(page.getByTestId("billing-instruction")).toBeVisible();
   await page.getByTestId("billing-invoices").getByRole("link").first().click();
   await page.getByRole("link", { name: "Kembali ke langganan" }).click();
@@ -145,7 +149,7 @@ test("past due: a banner, Seller Admin writes denied by the server, billing and 
 
   // A direct write (the real form action) is refused by the server with the billing reason; nothing changes.
   await page.getByLabel("Nama toko").fill("Nama Diubah");
-  await page.getByRole("button", { name: "Simpan pengaturan" }).click();
+  await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.locator("p[role=alert]")).toContainText("hanya bisa dibaca");
   expect(q<{ name: string }[]>(`select name from store where id = ${storeId}`)[0]!.name).toBe(`Toko ${slug}`);
 
@@ -174,7 +178,9 @@ test("past due: a banner, Seller Admin writes denied by the server, billing and 
     await expect(page.getByRole("heading", { level: 1 }).first(), path).toBeVisible();
     await expect(page.getByText("Halaman ini sedang tidak bisa ditampilkan"), path).toHaveCount(0);
   }
-  // A pickup-area search is refused with the billing reason on the page itself, not an error page.
+  // A pickup-area search is refused with the billing reason on the page itself, not an error page (T-164: only a store with a courier account
+  // has the search; this one is put on the platform account, the pre-0027 model).
+  q(`update store set legacy_platform_shipping = true where id = ${storeId}`);
   await page.goto("/seller/shipping?q=jakarta");
   await expect(page.locator("#q-error")).toContainText("hanya bisa dibaca");
   await expect(page.getByText("Halaman ini sedang tidak bisa ditampilkan")).toHaveCount(0);
@@ -190,13 +196,16 @@ test("past due: a banner, Seller Admin writes denied by the server, billing and 
   await evidence(page, info, "t50-readonly-revoke");
 });
 
-/** Every static Seller Admin route (the dynamic ones need a row id). */
-const SELLER_SCREENS = [
-  "/seller", "/seller/affiliates", "/seller/billing", "/seller/channels", "/seller/collections", "/seller/collections/new", "/seller/customers/carts",
-  "/seller/finance", "/seller/inventory", "/seller/landing-pages", "/seller/landing-pages/new", "/seller/marketing", "/seller/members", "/seller/orders",
-  "/seller/pages", "/seller/pages/new", "/seller/payments", "/seller/payments/transactions", "/seller/privacy", "/seller/products", "/seller/products/new",
-  "/seller/promotions", "/seller/settings", "/seller/shipping", "/seller/shipping/account",
-];
+/**
+ * Every static Seller Admin route, read from the page files so a new screen is covered without editing this list. Dynamic ones need a row id;
+ * the gateway's transaction list is a 404 for a store that never used the gateway (D-79).
+ */
+const SELLER_ROOT = resolve(process.cwd(), "src/app/(seller)/seller");
+const SELLER_SCREENS = readdirSync(SELLER_ROOT, { recursive: true, encoding: "utf8" })
+  .filter((file) => /(^|\/)page\.tsx$/.test(file) && !file.includes("["))
+  .map((file) => `/seller/${file}`.replace(/\/page\.tsx$/, ""))
+  .filter((route) => route !== "/seller/payments/transactions")
+  .sort();
 
 test("store A cannot open store B's invoice (not found)", async ({ page }, info) => {
   const slug = `iso-${unique(info)}`;
@@ -232,25 +241,29 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   `);
 
   await login(page, manager, "/admin");
-  // The store list pages by store id, 50 at a time: open it at this store, which the stores of earlier specs can push past page one.
-  await page.goto(`/admin/billing?after=${storeId - 1}`);
+  await page.goto("/admin/billing?tab=paket");
   await expect(page.getByRole("heading", { name: "Langganan dan tagihan", level: 1 })).toBeVisible();
   await expect(page.getByTestId("billing-plan")).toContainText(/Rp\s175\.000/);
   await expect(page.getByTestId("billing-ppn-state")).toContainText("Mati");
-  await expect(page.getByTestId("billing-store-row").filter({ hasText: `Toko ${slug}` })).toBeVisible();
+  await page.goto(`/admin/billing?after=${storeId - 1}`); // an address from before the tabs opens the store list
+  await page.getByLabel("Cari toko").fill(slug);
+  await page.getByLabel("Cari toko").press("Enter");
+  await expect(page.getByTestId("billing-store-row")).toHaveCount(1);
+  await expect(page.getByTestId("billing-store-row")).toContainText(`Toko ${slug}`);
   await evidence(page, info, "t50-admin-billing");
 
-  await page.getByLabel("ID toko").first().fill(String(storeId));
-  await page.getByLabel(/Periode ke- \(kosong/).fill("0");
-  await page.locator("#reason").fill("buat manual untuk uji e2e");
-  await page.getByRole("button", { name: "Buat tagihan" }).click();
-  await expect(page.getByTestId("billing-created")).toContainText("sudah ada; tidak dibuat ganda");
-  await expect(page.getByTestId("billing-created").getByRole("link")).toHaveAttribute("href", `/admin/billing/invoices/${first.id}`);
+  await page.getByRole("link", { name: "Buat tagihan" }).click();
+  const make = page.getByRole("dialog", { name: "Buat tagihan manual" });
+  await make.getByLabel("Cari toko").fill(slug);
+  await make.getByLabel("Cari toko").press("Enter");
+  await make.getByRole("link", { name: `Toko ${slug}` }).click();
+  const taken = make.getByTestId("period-taken").getByRole("link", { name: /sudah ada tagihan/ });
+  await expect(taken).toHaveAttribute("href", `/admin/billing/invoices/${first.id}`);
   expect(count(`select count(*) as n from subscription_invoice where store_id = ${storeId}`)).toBe(1);
 
-  await page.getByTestId("billing-created").getByRole("link").click();
+  await taken.click();
   await expect(page.getByTestId("admin-invoice-coverage")).toHaveText("Belum diberikan");
-  await expect(page.getByRole("heading", { name: "Tindakan" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Catat lunas manual" })).toBeVisible();
   await evidence(page, info, "t50-admin-invoice");
 
   // D-53 review: ?requested= and ?invoice= are echoed only in the shape the actions write (a numeric approval id, a UUID); a crafted text shows nothing.
@@ -260,17 +273,14 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   await expect(page.getByText(crafted)).toHaveCount(0);
   await page.goto(`/admin/billing?requested=${encodeURIComponent(crafted)}&invoice=${encodeURIComponent(crafted)}&created=1`);
   await expect(page.getByRole("heading", { name: "Langganan dan tagihan", level: 1 })).toBeVisible();
-  await expect(page.getByTestId("billing-requested")).toHaveCount(0);
   await expect(page.getByTestId("billing-created")).toHaveCount(0);
   await expect(page.getByText(crafted)).toHaveCount(0);
-  await page.goto("/admin/billing?requested=42");
-  await expect(page.getByTestId("billing-requested")).toContainText("Permintaan persetujuan #42 dikirim.");
 
   // PPN switch: refused with no effective vat_output policy (the page says why); the rate is never typed here.
-  await page.goto("/admin/billing");
+  await page.goto("/admin/billing?tab=paket");
+  await page.getByRole("link", { name: "Ubah PPN" }).click();
   await page.locator("#ppn-reason").fill("uji tanpa kebijakan pajak");
   await page.getByLabel(/Saya paham/).check();
-  page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Nyalakan PPN" }).click();
   await expect(page.locator("p[role=alert]")).toContainText("belum ada kebijakan PPN keluaran");
   await expect(page.getByTestId("billing-ppn-state")).toContainText("Mati");
@@ -281,8 +291,13 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   await login(page, viewer, "/admin");
   await page.goto("/admin/billing");
   await expect(page.getByRole("heading", { name: "Langganan dan tagihan", level: 1 })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Buat tagihan" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Nyalakan PPN|Matikan PPN/ })).toHaveCount(0);
+  // The forms live in side panels: no way to open one, and no form when the address asks for it.
+  for (const [panel, button] of [["tagihan", "Buat tagihan"], ["ppn", /Nyalakan PPN|Matikan PPN/]] as const) {
+    await page.goto(`/admin/billing?tab=paket&panel=${panel}`);
+    await expect(page.getByTestId("billing-plan")).toBeVisible();
+    await expect(page.getByRole("link", { name: /^(Buat tagihan|Beri masa gratis|Ubah harga|Ubah hari|Ubah PPN|Atur cron)$/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: button })).toHaveCount(0);
+  }
   await page.goto(`/admin/billing/invoices/${first.id}`);
   await expect(page.getByRole("button", { name: "Batalkan" })).toHaveCount(0);
   await evidence(page, info, "t50-admin-viewer");
@@ -301,8 +316,8 @@ test("invoice CSV export (SC-31, HTTP-29): the own store's invoices as stored, n
   const mine = invoiceOf(storeId);
   const theirs = invoiceOf(otherId);
   await loginOwner(page, email);
-  await page.getByRole("link", { name: "Ekspor CSV" }).click();
-  await expect(page.getByRole("heading", { name: "Ekspor invoice langganan", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Unduh CSV" }).click();
+  await expect(page.getByRole("heading", { name: "Unduh tagihan langganan", level: 1 })).toBeVisible();
   await evidence(page, info, "t71-export-form");
 
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Unduh CSV" }).click()]);

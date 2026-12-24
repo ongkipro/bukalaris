@@ -1,111 +1,383 @@
+import { OlderPager } from "@/components/pager";
 import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { ListToolbar } from "@/components/list-toolbar";
+import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { StatusBadge } from "@/components/status-badge";
+import { RowMenu } from "@/components/row-menu";
+import { OrderStatusBadge } from "@/components/status-badge";
+import { SortMenu } from "@/components/sort-menu";
+import { SubmitButton } from "@/components/submit-button";
+import { Thumb } from "@/components/thumb";
+import { ViewSwitch } from "@/components/view-switch";
 import { buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
-import { rupiah, tanggal } from "@/lib/format";
-import { orderStatusLabel, orderStatusTone, paymentShortLabel } from "@/lib/status";
-import { listOrders, ORDER_STATUSES, type OrderStatus } from "@bukalaris/db";
+import { angka, hariLabel, jam, rupiah, tanggal } from "@/lib/format";
+import { coverThumb } from "@/lib/media-thumb";
+import { orderStatusLabel, paymentShortLabel } from "@/lib/status";
+import { allowedActions, BATCH_MAX, buyerChats, can, coverImages, listOrders, ORDER_STATUSES, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, SHIPMENT_STATUS_LABEL, type BulkStep, type OrderFulfilment, type OrderStatus } from "@bukalaris/db";
+import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, TicketPercentIcon, TruckIcon } from "lucide-react";
 import Link from "next/link";
-import { parseId } from "./status";
+import { Fragment } from "react";
+import { SOURCE_LABEL } from "../analytics/labels";
+import { listOrderAction, type ListOrderAction } from "./actions";
+import { Age, ageOf } from "./age";
+import { BoardDrag } from "./board-drag";
+import { courierFilter, OwnDays, periodFilter } from "./filters";
+import { OrderPicks } from "./order-picks";
+import { PickupChoice } from "./pickup-choice";
+import { cityOf, parseId, shipmentTone, shortArea } from "./status";
+import { LIST, narrowingOf, orderHref, queryOf, viewOf, type Narrowing } from "./narrowing";
+import { BOARD_ENDS, BOARD_WORK, ORDER_TABS } from "./tabs";
 
 export const metadata = { title: "Pesanan — Bukalaris" };
 
-const isStatus = (s: unknown): s is OrderStatus => typeof s === "string" && (ORDER_STATUSES as readonly string[]).includes(s);
-
-/** Separate payment axis from fulfilment/order status: a confirmed or shipped COD order is not paid yet (admin-dashboard §8). */
-function paymentAxisNote(method: "cod" | "manual_transfer" | "bank_transfer", status: OrderStatus): string {
-  if (method === "cod") {
-    if (status === "cancelled" || status === "returned") return "Tidak tertagih";
-    if (status === "completed") return "Diterima kurir";
-    return "Bayar saat terima";
-  }
-  if (status === "awaiting_payment") return "Belum dibayar";
-  if (status === "cancelled") return "Dibatalkan";
-  return "Sudah dibayar";
+/** Where the money stands, apart from the step of the order: a delivered COD order was collected by the courier, which does not make it the store's yet. */
+function paymentNote(method: keyof typeof paymentShortLabel, status: OrderStatus): string {
+  const at = method === "cod"
+    ? status === "cancelled" || status === "returned" ? "tidak ditagih" : status === "completed" ? "ditagih kurir" : "bayar saat terima"
+    : status === "awaiting_payment" ? "belum dibayar" : status === "cancelled" ? "" : "sudah dibayar";
+  return [paymentShortLabel[method], at].filter(Boolean).join(" · ");
 }
+/** The result of a step taken in this list. */
+const SAVED: Record<ListOrderAction, string> = { confirm: "dikonfirmasi", process: "mulai diproses", hold: "ditahan", reject: "ditolak", cancel: "dibatalkan" };
+function savedText(saved: unknown): string | undefined {
+  const [, action, id] = /^([a-z]+)-(\d{1,15})$/.exec(typeof saved === "string" ? saved : "") ?? [];
+  return action && action in SAVED ? `Pesanan #${id} ${SAVED[action as ListOrderAction]}.` : undefined;
+}
+
+const ChatOrderLink = () => <Link href="/seller/orders/new" aria-label="Catat pesanan chat" className={buttonVariants({ variant: "outline" })}>Catat pesanan<span className="max-sm:hidden"> chat</span></Link>;
+
 export default async function OrdersPage({ searchParams }: PageProps<"/seller/orders">) {
   const sp = await searchParams;
-  const status = isStatus(sp.status) ? sp.status : undefined;
+  const asked = narrowingOf(sp);
+  const { status, tab, narrowing, sort, pickDays } = asked;
+  const { q } = narrowing;
   const cursor = typeof sp.cursor === "string" ? parseId(sp.cursor) : NaN;
+  const paged = Number.isSafeInteger(cursor);
   const scope = await sellerScope();
-  const { orders, nextCursor } = await listOrders(scope, { status, cursor: Number.isSafeInteger(cursor) ? cursor : undefined });
-  const href = (s?: OrderStatus, c?: number) => `/seller/orders${s ? `?status=${s}` : ""}${c ? `${s ? "&" : "?"}cursor=${c}` : ""}`;
+  if (sp.view === "board") return <OrderBoard scope={scope} asked={asked} error={sp.error} saved={sp.saved} />;
+  const [{ orders, nextCursor }, counts, couriers, methods] = await Promise.all([listOrders(scope, { status: status ?? tab.statuses, ...narrowing, sort, cursor: paged ? cursor : undefined }), orderStatusCounts(scope, narrowing), orderCouriers(scope), orderPaymentMethods(scope)]);
+  const [fulfilment, chats, covers] = await Promise.all([orderFulfilment(scope, orders.map((o) => o.id)), buyerChats(scope, orders.map((o) => o.id)), coverImages(scope, orders.flatMap((o) => o.firstItem?.productId ?? []))]);
+  const fulfil = can(scope, "orders.fulfill");
+  const canExport = can(scope, "privacy.manage");
+  /** A row is ticked for a parcel (booking, slip) or for a step several orders can take at once. */
+  const parcel = (id: number) => fulfil && !!fulfilment.get(id)?.selectable;
+  const stepOf = (o: (typeof orders)[number]) => (fulfil ? quickStep(o.status, allowedActions(o.status, o.hasPhysical)) : undefined);
+  const picks = orders.some((o) => parcel(o.id) || stepOf(o));
+  const handOver = [...new Set(orders.flatMap((o) => (parcel(o.id) && fulfilment.get(o.id)!.handOverCourier) || []))];
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const lead = leading(orders);
+  const filtered = Object.values(narrowing).some(Boolean);
+  const narrowed = !!(filtered || tab.value || status);
+
+  const view = viewOf(asked);
+  const href = (over: Record<string, string | number | undefined> = {}) => {
+    const query = queryOf({ ...view, ...over });
+    return query.size ? `${LIST}?${query}` : LIST;
+  };
+  const here = href({ cursor: paged ? cursor : undefined });
+  const listed = (status ? [status] : tab.statuses.length ? tab.statuses : ORDER_STATUSES).reduce((n, s) => n + counts[s], 0);
+  const slips = orders.filter((o) => parcel(o.id)).map((o) => o.id);
+  const days: { label: string; orders: typeof orders }[] = [];
+  for (const o of orders) {
+    const label = hariLabel(o.createdAt);
+    if (days.at(-1)?.label === label) days.at(-1)!.orders.push(o);
+    else days.push({ label, orders: [o] });
+  }
 
   return (
-    <section className="grid gap-6">
-      <PageHeader title="Pesanan" description="Pesanan terbaru di atas. Buka pesanan untuk mengonfirmasi, memproses, mengirim, atau membatalkan." />
-      {/* Status is the primary axis of the queue (UI-7), so it is a URL-addressable filter strip, not a dropdown. */}
-      <nav aria-label="Filter status" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {[undefined, ...ORDER_STATUSES].map((s) => (
-          <Link
-            key={s ?? "all"}
-            href={href(s)}
-            aria-current={s === status ? "page" : undefined}
-            className={buttonVariants({ variant: s === status ? "default" : "outline", size: "sm" })}
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
+      <PageHeader
+        title="Pesanan"
+        action={fulfil && <ChatOrderLink />}
+        more={[
+          canExport && listed > 0 && { label: "Unduh CSV", icon: <DownloadIcon />, href: `${LIST}/export?${queryOf(view)}`, external: true, note: listed > ORDERS_CSV_MAX_ROWS && `Hanya ${angka(ORDERS_CSV_MAX_ROWS)} pesanan terbaru` },
+          slips.length > 0 && slips.length <= BATCH_MAX && { label: `Cetak ${slips.length} slip`, icon: <PrinterIcon />, href: `${LIST}/print?ids=${slips.join(",")}`, note: "Paket di halaman ini" },
+        ]}
+      />
+      <Notice error={sp.error} saved={savedText(sp.saved) && "1"} savedText={savedText(sp.saved)} />
+      {(total > 0 || narrowed) && (
+        <div className="grid grid-cols-1 gap-3 sm:gap-4">
+          {/* The work is the primary axis of the queue (UI-7), so it is a URL-addressable strip, not a dropdown. */}
+          <FilterTabs label="Filter status" current={tab.value} items={ORDER_TABS.map((t) => ({ value: t.value, label: t.label, href: href({ tab: t.value, status: undefined }), count: t.statuses.length ? t.statuses.reduce((n, s) => n + counts[s], 0) : total }))} />
+          <ListToolbar
+            key={`${tab.value}:${status}`}
+            action={LIST}
+            keep={{ tab: tab.value, sort }}
+            search={{ value: q, ...SEARCH }}
+            found={{ count: listed, noun: "pesanan" }}
+            filters={[
+              ...(tab.statuses.length > 1 ? [{ name: "status", label: "Tahap", icon: <ListChecksIcon />, value: status ?? "", options: tab.statuses.map((s) => ({ value: s, label: orderStatusLabel[s], count: counts[s] })) }] : []),
+              ...filtersOf(narrowing, pickDays, couriers, methods),
+            ]}
           >
-            {s ? orderStatusLabel[s] : "Semua"}
-          </Link>
-        ))}
-      </nav>
-      {orders.length === 0 ? (
-        status ? (
-          <EmptyState title={`Tidak ada pesanan berstatus "${orderStatusLabel[status]}"`} action={<Link href="/seller/orders" className={buttonVariants({ variant: "outline", size: "sm" })}>Hapus filter</Link>}>
-            Filter aktif menyembunyikan pesanan lain.
-          </EmptyState>
-        ) : (
-          <EmptyState title="Belum ada pesanan">Pesanan dari toko Anda akan muncul di sini begitu pembeli menyelesaikan checkout.</EmptyState>
-        )
-      ) : (
-        <Table stickyHeader>
-          <caption className="sr-only">Daftar pesanan</caption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>No.</TableHead>
-              <TableHead className="max-md:hidden">Waktu</TableHead>
-              <TableHead>Pembeli</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="max-md:hidden">Pembayaran</TableHead>
-              <TableHead numeric className="max-sm:hidden">Total</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {orders.map((o) => (
-              <TableRow key={o.id}>
-                <TableCell>
-                  <Link href={`/seller/orders/${o.id}`} className="font-mono text-xs font-medium tabular-nums underline-offset-4 hover:underline">#{o.id}</Link>
-                </TableCell>
-                <TableCell className="text-muted-foreground max-md:hidden">
-                  <time dateTime={o.createdAt.toISOString()}>{tanggal(o.createdAt)}</time>
-                </TableCell>
-                <TableCell className="whitespace-normal">
-                  <Link href={`/seller/orders/${o.id}`} className="font-medium underline-offset-4 hover:underline">{o.buyerName}</Link>
-                  <span className="mt-0.5 block text-xs text-muted-foreground md:hidden">
-                    <span className="font-medium text-foreground tabular-nums sm:hidden">{rupiah(o.total)} · </span>
-                    {paymentShortLabel[o.paymentMethod]} ({paymentAxisNote(o.paymentMethod, o.status).toLowerCase()}) · <time dateTime={o.createdAt.toISOString()}>{tanggal(o.createdAt)}</time>
-                  </span>
-                </TableCell>
-                <TableCell>
-                  <StatusBadge label={orderStatusLabel[o.status]} tone={orderStatusTone[o.status]} />
-                </TableCell>
-                <TableCell className="max-md:hidden">
-                  <span>{paymentShortLabel[o.paymentMethod]}</span>
-                  <span className="block text-xs text-muted-foreground">{paymentAxisNote(o.paymentMethod, o.status)}</span>
-                </TableCell>
-                <TableCell numeric className="max-sm:hidden">{rupiah(o.total)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-      {nextCursor && (
-        <div>
-          <Link href={href(status, nextCursor)} className={buttonVariants({ variant: "outline", size: "sm" })} rel="next">
-            Pesanan lebih lama
-          </Link>
+            <OwnDays action={LIST} period={narrowing.period} pickDays={pickDays} bad={asked.badDays} keep={{ ...view, period: undefined }} />
+            <SortMenu value={sort ?? ""} options={[{ value: "", label: "Terbaru dulu", href: href({ sort: undefined }) }, { value: "oldest", label: "Terlama dulu", href: href({ sort: "oldest" }) }]} />
+            <Views current="list" narrowing={narrowing} />
+          </ListToolbar>
         </div>
       )}
+      {orders.length === 0 ? (
+        narrowed ? (
+          <EmptyState filtered title={q ? `Tidak ada pesanan yang cocok dengan “${q}”` : filtered ? "Tidak ada pesanan dengan filter ini" : `Tidak ada pesanan berstatus “${status ? orderStatusLabel[status] : tab.label}”`} action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua pesanan</Link>}>
+            {q ? "Coba nomor pesanan, nama, nomor HP, resi, atau nama produk." : undefined}
+          </EmptyState>
+        ) : (
+          <EmptyState pose="packing" title="Belum ada pesanan">Bagikan link tokomu, pesanan pertama langsung muncul di sini.</EmptyState>
+        )
+      ) : (
+        <OrderPicks key={here} max={BATCH_MAX} handOver={handOver.length > 0 && <PickupChoice couriers={handOver} />}>
+          <Table cards stickyHeader className="sm:max-2xl:[&_:is(td,th):not(:first-child,:last-child)]:px-2">
+            <caption className="sr-only">Daftar pesanan</caption>
+            <TableHeader>
+              <TableRow>
+                {picks && <TableHead className="w-8 pr-0"><Checkbox data-row-pick="all" aria-label="Pilih semua pesanan di halaman ini" className="align-middle" /></TableHead>}
+                <TableHead className="w-full min-w-40">Pesanan</TableHead>
+                <TableHead className="max-xl:hidden">Pembeli</TableHead>
+                <TableHead className="max-xl:hidden">Kurir</TableHead>
+                <TableHead numeric>Tagihan</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead><span className="sr-only">Langkah berikutnya</span></TableHead>
+                <TableHead><span className="sr-only">Tindakan lain</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {days.map((d, i) => {
+                // A day that goes on over the page's edge has no number: it would count only what stands here.
+                const whole = !(paged && i === 0) && !(nextCursor && i === days.length - 1);
+                return (
+                  <Fragment key={d.label}>
+                    <tr className="max-sm:py-0!">
+                      <th scope="rowgroup" colSpan={picks ? 8 : 7} data-day-head className="px-3 pt-4 pb-1 text-left text-xs font-medium text-muted-foreground max-sm:block max-sm:pt-3">
+                        {d.label}{whole && <span className="font-normal tabular-nums"> · {angka(d.orders.length)} pesanan</span>}
+                      </th>
+                    </tr>
+                    {d.orders.map((o) => {
+                      const f = fulfilment.get(o.id);
+                      const item = o.firstItem;
+                      const actions = allowedActions(o.status, o.hasPhysical);
+                      const resi = f?.trackingNumber ?? o.trackingNumber;
+                      return (
+                        <TableRow key={o.id} href={orderHref(o.id, here)} data-testid="order-row">
+                          {picks && (
+                            <TableCell place="tick" className="pr-0">
+                              {(parcel(o.id) || stepOf(o)) && <label className="-m-2 inline-flex p-2 align-middle"><Checkbox data-row-pick="" data-step={stepOf(o)} data-no-parcel={parcel(o.id) ? undefined : ""} value={o.id} aria-label={`Pilih pesanan #${o.id}`} /></label>}
+                            </TableCell>
+                          )}
+                          <TableCell place="name">
+                            <div className="flex items-center gap-3 sm:w-0 sm:min-w-full">
+                              <Thumb seed={item?.productId} src={item && coverThumb(item.productId, covers.get(item.productId))} className="max-sm:hidden" />
+                              <div className="grid min-w-0 gap-0.5">
+                                <Link href={orderHref(o.id, here)} title={item?.title} className="truncate font-medium underline-offset-4 hover:underline"><span className="font-normal text-muted-foreground tabular-nums">#{o.id}</span> {item?.title}</Link>
+                                <span className="truncate text-xs text-muted-foreground">
+                                  <span className="xl:hidden">{o.buyerName}{o.destination && ` · ${cityOf(o.destination)}`}</span>
+                                  <span className="max-xl:hidden">
+                                    {item && <>{item.variant} × {item.quantity}{o.lineCount > 1 && ` +${o.lineCount - 1} lagi`} · </>}
+                                    <time dateTime={o.createdAt.toISOString()} title={tanggal(o.createdAt)}>{jam(o.createdAt)}</time>
+                                  </span>
+                                  {o.testOrder && " · Pesanan uji"}
+                                </span>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="max-xl:hidden">
+                            <span className="block max-w-36 truncate 2xl:max-w-44" title={o.buyerName}>{o.buyerName}</span>
+                            {o.destination && <span className="block max-w-36 truncate text-xs text-muted-foreground 2xl:max-w-44" title={o.destination}>{shortArea(o.destination)}</span>}
+                          </TableCell>
+                          <TableCell className="max-xl:hidden">
+                            <span className="block max-w-36 truncate">{o.courier}</span>
+                            {resi && <span className="block max-w-36 truncate font-mono text-xs text-muted-foreground" title={resi} data-testid="booking-waybill">{resi}</span>}
+                          </TableCell>
+                          <TableCell numeric place="amount">
+                            <span className="block font-medium">{rupiah(o.billIdr)}</span>
+                            <span className="block text-xs text-muted-foreground">{paymentNote(o.paymentMethod, o.status)}</span>
+                          </TableCell>
+                          <TableCell place="state">
+                            <span className="grid justify-items-start gap-0.5">
+                              {fulfil ? <StatusMenu id={o.id} status={o.status} hasPhysical={o.hasPhysical} back={here} /> : <OrderStatusBadge status={o.status} />}
+                              <Standing id={o.id} status={o.status} since={o.statusSince} f={f} back={here} />
+                            </span>
+                          </TableCell>
+                          <TableCell place="step" className="text-right">
+                            {fulfil && nextStep({ id: o.id, status: o.status, actions, back: here, lead })}
+                          </TableCell>
+                          <TableCell place="menu" className="pl-0 text-right">
+                            <RowMenu
+                              label={`Aksi lain untuk pesanan #${o.id}`}
+                              items={[
+                                f?.selectable && { label: "Cetak slip", icon: <PrinterIcon />, href: `${LIST}/print?ids=${o.id}` },
+                                chats.has(o.id) && { label: "WhatsApp", icon: <MessageCircleIcon />, href: chats.get(o.id)!, external: true },
+                                ...(fulfil ? refusals(o.id, o.status, here, o.hasPhysical) : []),
+                              ]}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </Fragment>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </OrderPicks>
+      )}
+      <OlderPager newest={paged ? href() : undefined} older={nextCursor ? href({ cursor: nextCursor }) : undefined} noun="pesanan" {...(sort && { labels: ["Kembali ke terlama", "Pesanan lebih baru"] as const })} />
+    </section>
+  );
+}
+
+/** The first kind of work in the list: only its buttons are in the action colour, so a page never has a column of them. */
+const leading = (orders: readonly { status: OrderStatus }[]) => (["awaiting_confirmation", "placed", "processing"] as const).find((s) => orders.some((o) => o.status === s));
+
+/** The step an order takes without anything to fill in, as a button in its row and for several ticked rows at once. A held order is looked at first. */
+const quickStep = (status: OrderStatus, actions: readonly string[]): BulkStep | undefined => (status === "awaiting_confirmation" ? "confirm" : actions.includes("process") ? "process" : undefined);
+
+/** The one most likely step. Confirming and starting to process need nothing else, so they happen here; the rest opens the order at its actions. */
+function nextStep({ id, status, actions, back, lead }: { id: number; status: OrderStatus; actions: readonly string[]; back: string; lead: OrderStatus | undefined }) {
+  const variant = status === lead ? "default" : "outline";
+  const sr = <span className="sr-only"> pesanan #{id}</span>;
+  const step = quickStep(status, actions);
+  if (step)
+    return (
+      <form action={listOrderAction.bind(null, id, step, back)}>
+        <CsrfField />
+        <SubmitButton size="sm" variant={variant} pendingText="Menyimpan…" className="max-sm:h-11 xl:min-w-24">
+          {step === "confirm" ? "Konfirmasi" : "Proses"}{sr}
+        </SubmitButton>
+      </form>
+    );
+  if (status !== "processing" && status !== "on_hold") return null;
+  return (
+    <Link href={orderHref(id, back, "actions")} className={buttonVariants({ variant, size: "sm", className: "max-sm:h-11 xl:min-w-24" })}>
+      {status === "processing" ? "Kirim" : "Tinjau"}{sr}
+    </Link>
+  );
+}
+
+/** Stopping an order asks why, in the same place; the reason is kept in the order's history. */
+function refusals(id: number, status: OrderStatus, back: string, hasPhysical: boolean) {
+  const closed = hasPhysical ? "Stok kembali, pesanan ditutup" : "Pesanan ditutup";
+  const step = (action: ListOrderAction, label: string, icon: React.ReactNode, note: string, title: string, message: string, ask: string, placeholder: string) =>
+    ({ label, icon, note, action: listOrderAction.bind(null, id, action, back), danger: action !== "hold", separated: action !== "reject", confirm: { title, message, label, ask: { name: "reason", label: ask, placeholder } } });
+  return allowedActions(status).flatMap((a) =>
+    a === "hold" ? [step(a, "Tahan pesanan", <PauseIcon key="i" />, "Belum dikirim, stok tetap disimpan", `Tahan pesanan #${id}?`, "Pesanan tidak dikirim dulu. Bisa dikonfirmasi atau ditolak nanti.", "Alasan penahanan", "mis. Nomor HP belum bisa dihubungi")]
+    : a === "reject" ? [step(a, "Tolak pesanan", <BanIcon key="i" />, closed, `Tolak pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan penolakan", "Tercatat di riwayat pesanan")]
+    : a === "cancel" ? [step(a, "Batalkan pesanan", <BanIcon key="i" />, closed, `Batalkan pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan pembatalan", "Tercatat di riwayat pesanan")]
+    : []);
+}
+
+/** Under the status: a booking that runs or failed, as a link to the parcel (why is told there), else how long the order stands at this step. */
+function Standing({ id, status, since, f, back }: { id: number; status: OrderStatus; since: Date; f: OrderFulfilment | undefined; back: string }) {
+  const open = f?.selectable && f.shipmentStatus && f.shipmentStatus !== "booked" && f.shipmentStatus !== "in_transit" ? f.shipmentStatus : null;
+  if (!open) return <Age status={status} since={since} />;
+  const label = SHIPMENT_STATUS_LABEL[open];
+  return (
+    <Link href={orderHref(id, back, "shipment")} data-testid="booking-state" className={`inline-flex min-h-6 items-center text-xs underline-offset-4 hover:underline ${shipmentTone[open] === "destructive" ? "text-destructive" : "text-warning"}`}>
+      {f!.ownAccount ? label.replaceAll("Bukalaris Kirim", "Mengantar") : label}
+    </Link>
+  );
+}
+
+const SEARCH = { label: "Cari pesanan", placeholder: "Cari nomor, nama, HP, resi, atau produk" };
+const filtersOf = (n: Narrowing, pickDays: boolean, couriers: readonly { code: string; label: string }[], methods: readonly string[]) => [
+  ...(methods.length > 1 || n.payment ? [{ name: "payment", label: "Pembayaran", icon: <CreditCardIcon />, value: n.payment, options: Object.entries(paymentShortLabel).filter(([m]) => methods.includes(m) || m === n.payment).map(([value, label]) => ({ value, label })) }] : []),
+  ...courierFilter(n.courier, couriers),
+  periodFilter(n.period, pickDays),
+  ...(n.voucher ? [{ name: "voucher", label: "Voucher", icon: <TicketPercentIcon />, value: String(n.voucher), options: [{ value: String(n.voucher), label: "Voucher ini" }] }] : []),
+  // Set by a link of a report; here they can only be taken off again.
+  ...(n.source ? [{ name: "source", label: "Asal", icon: <ListFilterIcon />, value: n.source, options: Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label })) }] : []),
+  ...(n.counted ? [{ name: "counted", label: "Isi", icon: <ListFilterIcon />, value: "1", options: [{ value: "1", label: "Tanpa batal & uji" }] }] : []),
+  ...(n.real ? [{ name: "real", label: "Isi", icon: <ListFilterIcon />, value: "1", options: [{ value: "1", label: "Tanpa pesanan uji" }] }] : []),
+];
+
+const Views = ({ current, narrowing }: { current: "list" | "board"; narrowing: Narrowing }) => {
+  const at = (view?: string) => {
+    const query = queryOf({ view, ...narrowing });
+    return query.size ? `${LIST}?${query}` : LIST;
+  };
+  return <ViewSwitch current={current} items={[{ view: "list", href: at() }, { view: "board", href: at("board") }]} />;
+};
+
+/** The status badge as the place to change the status: the next step, then the ways to stop the order. A finished order has a plain badge. */
+function StatusMenu({ id, status, hasPhysical, back }: { id: number; status: OrderStatus; hasPhysical: boolean; back: string }) {
+  const actions = allowedActions(status, hasPhysical);
+  const badge = <OrderStatusBadge status={status} />;
+  const items = [
+    actions.includes("confirm") && { label: "Konfirmasi", note: "Status jadi Baru", icon: <CheckIcon />, action: listOrderAction.bind(null, id, "confirm", back) },
+    actions.includes("process") && { label: "Mulai proses", note: "Status jadi Diproses, belum ada resi", icon: <PackageIcon />, action: listOrderAction.bind(null, id, "process", back) },
+    actions.includes("ship") && { label: "Kirim", note: "Pembeli dapat resi", icon: <TruckIcon />, href: orderHref(id, back, "actions") },
+    ...refusals(id, status, back, hasPhysical),
+  ].filter((i) => !!i);
+  return items.length ? <RowMenu label={`Ubah status pesanan #${id}: ${orderStatusLabel[status]}`} status={badge} items={items} /> : badge;
+}
+
+const BOARD_MAX = 10;
+/**
+ * The same orders as cards in columns (D-92), the ones that wait longest first. The four columns of work fill the screen; what waits for the buyer's money and
+ * what is done are links to their tab. A card is moved on by its button or by dragging it to the next column. Below 64rem the columns stand under each other.
+ */
+async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<ReturnType<typeof sellerScope>>; asked: ReturnType<typeof narrowingOf>; error: unknown; saved: unknown }) {
+  const { narrowing, pickDays } = asked;
+  const [counts, couriers, methods, ...lists] = await Promise.all([orderStatusCounts(scope, narrowing), orderCouriers(scope), orderPaymentMethods(scope), ...BOARD_WORK.map((c) => listOrders(scope, { status: c.statuses, ...narrowing, sort: "oldest", limit: BOARD_MAX }))]);
+  const covers = await coverImages(scope, lists.flatMap((l) => l.orders.flatMap((o) => o.firstItem?.productId ?? [])));
+  const fulfil = can(scope, "orders.fulfill");
+  const lead = leading(lists.flatMap((l) => l.orders));
+  const here = `${LIST}?${queryOf({ view: "board", ...narrowing })}`;
+  const count = (c: { statuses: readonly OrderStatus[] }) => c.statuses.reduce((n, s) => n + counts[s], 0);
+  const listOf = (list: { tab?: string; status?: OrderStatus }, sort?: "oldest") => `${LIST}?${queryOf({ ...list, ...narrowing, sort })}`;
+  const jump = "inline-flex min-h-9 items-center gap-1.5 rounded-md font-medium text-muted-foreground hover:text-foreground";
+  const number = (n: number) => <span className="font-normal tabular-nums">{angka(n)}</span>;
+  return (
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
+      <PageHeader title="Pesanan" action={fulfil && <ChatOrderLink />} />
+      <Notice error={error as string | undefined} saved={savedText(saved) && "1"} savedText={savedText(saved)} />
+      <ListToolbar action={LIST} keep={{ view: "board" }} search={{ value: narrowing.q, ...SEARCH }} found={{ count: ORDER_STATUSES.reduce((n, s) => n + counts[s], 0), noun: "pesanan" }} filters={filtersOf(narrowing, pickDays, couriers, methods)}>
+        <OwnDays action={LIST} period={narrowing.period} pickDays={pickDays} bad={asked.badDays} keep={{ view: "board", ...narrowing, period: undefined }} />
+        <Views current="board" narrowing={narrowing} />
+      </ListToolbar>
+      <nav aria-label="Kolom papan" className="flex flex-wrap items-center gap-x-5 text-sm">
+        {BOARD_WORK.map((c) => count(c) > 0 && <a key={c.id} href={`#kolom-${c.id}`} className={`${jump} lg:hidden`}>{c.label} {number(count(c))}</a>)}
+        {BOARD_ENDS.map((c) => <Link key={c.id} href={listOf(c.list)} data-hue={c.hue} className={`${jump} lg:last:ml-auto`}><span aria-hidden data-dot className="size-2 rounded-full" />{c.label} {number(count(c))}<ChevronRightIcon aria-hidden className="size-4" /></Link>)}
+      </nav>
+      <BoardDrag>
+        <div role="group" aria-label="Papan pesanan" className="grid gap-x-4 gap-y-6 lg:grid-cols-4">
+          {BOARD_WORK.map((c, i) => {
+            const { orders, nextCursor } = lists[i]!;
+            return (
+              <section key={c.id} data-column={c.id} aria-labelledby={`kolom-${c.id}`} className="grid min-w-0 content-start gap-2 rounded-xl transition-shadow data-[drop=over]:bg-accent data-[drop=over]:ring-2 data-[drop=over]:ring-primary data-[drop=target]:ring-2 data-[drop=target]:ring-primary/40 sm:max-lg:grid-cols-2">
+                <h2 id={`kolom-${c.id}`} data-hue={c.hue} className="flex min-h-9 scroll-mt-20 items-center gap-2 px-1 text-sm font-semibold sm:max-lg:col-span-full">
+                  <span aria-hidden data-dot className="size-2 shrink-0 rounded-full" />
+                  {c.label}
+                  <span className="ml-auto font-normal text-muted-foreground tabular-nums">{angka(count(c))}</span>
+                </h2>
+                {orders.map((o) => (
+                  <article key={o.id} data-card={o.id} data-next={fulfil && o.hasPhysical ? c.next : undefined} draggable={fulfil && o.hasPhysical && !!c.next} aria-label={`Pesanan #${o.id}`} data-testid="order-card" className="relative grid content-between gap-3 rounded-lg bg-card p-3 text-sm transition-shadow hover:shadow-md [&[draggable=true]]:cursor-grab [&[draggable=true]]:active:cursor-grabbing">
+                    <div className="flex items-start gap-3">
+                      <Thumb seed={o.firstItem?.productId} src={o.firstItem && coverThumb(o.firstItem.productId, covers.get(o.firstItem.productId))} />
+                      <div className="grid min-w-0 flex-1 gap-0.5">
+                        <Link href={orderHref(o.id, `${here}&kolom=${c.id}`)} draggable={false} className="truncate font-medium after:absolute after:inset-0 after:rounded-lg">{o.buyerName}</Link>
+                        <span className="truncate text-xs text-muted-foreground">#{o.id} {o.firstItem?.title}{o.lineCount > 1 && ` +${o.lineCount - 1} lagi`}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-end justify-between gap-2">
+                      <span className="grid min-w-0">
+                        <span className="font-semibold tabular-nums">{rupiah(o.billIdr)}</span>
+                        <span className="truncate text-xs text-muted-foreground">{paymentShortLabel[o.paymentMethod]}{ageOf(o.status, o.statusSince) && " · "}<Age status={o.status} since={o.statusSince} /></span>
+                      </span>
+                      {fulfil && <span data-next-step className="relative z-10 shrink-0">{nextStep({ id: o.id, status: o.status, actions: allowedActions(o.status, o.hasPhysical), back: here, lead })}</span>}
+                    </div>
+                  </article>
+                ))}
+                {nextCursor && <Link href={listOf(c.list, "oldest")} className="flex min-h-9 items-center justify-center rounded-lg text-sm font-medium text-primary hover:bg-card">{angka(count(c) - orders.length)} pesanan lagi</Link>}
+              </section>
+            );
+          })}
+        </div>
+      </BoardDrag>
     </section>
   );
 }

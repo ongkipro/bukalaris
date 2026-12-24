@@ -1,14 +1,15 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Executor } from "../client.ts";
+import type { Executor, Tx } from "../client.ts";
 import { pgCode } from "../ops/capabilities.ts";
-import { hit } from "../platform/rate-limit.ts";
+import { CounterUnavailableError, hit } from "../platform/rate-limit.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { withAffiliate, withStore } from "../platform/tenant.ts";
 import { auditLog, product, store } from "../schema.ts";
 import { affiliateCommission, affiliateMembership, affiliateOffer, affiliatePolicy, affiliateProgrammeFreeze, affiliateSellerPolicy, COMMISSION_STATUSES, MEMBERSHIP_STATUSES, AFFILIATE_SOURCE } from "./schema-affiliate.ts";
 import { effectiveOfferRate } from "./catalog.ts";
-import { RL_AFF_STORE_APPLY } from "./settings.ts";
+import { notifyAffiliate } from "./notify.ts";
+import { RL_AFF_DECISION_MAIL, RL_AFF_STORE_APPLY } from "./settings.ts";
 import { ELIGIBILITY_BUSY, lockStoreEligibility } from "./referral.ts";
 
 // Store membership of the affiliate programme and the seller's commission obligations (T-108, ADR-0015 decisions 1 and 4, C-A4). The state machines live in
@@ -47,14 +48,14 @@ export async function applyToStore(exec: Executor, affiliateId: number, raw: { s
       return { membershipId: Number(rows[0]!.r_membership_id), status: rows[0]!.r_status };
     });
   } catch (err) {
-    if (pgCode(err) === "BKAF1") throw new DomainError("unavailable", "Program afiliasi toko ini tidak tersedia untuk Anda.");
+    if (pgCode(err) === "BKAF1") throw new DomainError("unavailable", "Program afiliasi toko ini tidak tersedia untuk kamu.");
     if (pgCode(err) === "BKAF2") throw new DomainError("notice_stale", "Pemberitahuan untuk afiliator sudah diperbarui. Baca versi terbaru lalu ajukan lagi.");
     if (pgCode(err) === "55P03") throw new DomainError("busy", ELIGIBILITY_BUSY); // D-50: the automatic approval's bounded wait
     throw err;
   }
 }
 
-export type OwnMembership = { membershipId: number; storeId: number; storeSlug: string; storeName: string; status: MembershipStatus; createdAt: Date; reviewedAt: Date | null };
+export type OwnMembership = { membershipId: number; storeId: number; storeSlug: string; storeName: string; status: MembershipStatus; createdAt: Date; reviewedAt: Date | null; /** The store's reason, when that review told the seller the affiliate reads it (T-182). */ reason: string | null };
 
 export async function listOwnMemberships(exec: Executor, affiliateId: number): Promise<OwnMembership[]> {
   const rows = (await withAffiliate(exec, ident.parse(affiliateId), (tx) => tx.execute(sql`select * from public.affiliate_own_memberships()`))) as unknown as Record<string, unknown>[];
@@ -66,6 +67,7 @@ export async function listOwnMemberships(exec: Executor, affiliateId: number): P
     status: r.r_status as MembershipStatus,
     createdAt: new Date(r.r_created_at as string),
     reviewedAt: r.r_reviewed_at ? new Date(r.r_reviewed_at as string) : null,
+    reason: (r.r_reason as string | null) ?? null,
   }));
 }
 
@@ -113,6 +115,20 @@ export async function listMemberships(scope: SellerScope, opts: { status?: Membe
   );
 }
 
+/**
+ * Why this decision goes without a mail, or null. A counter that fails is closed for the mail only, in a savepoint: it never stops the decision.
+ * Counted in the decision's transaction, so one that is refused or rolled back spends nothing.
+ */
+async function decisionMailSkip(tx: Tx, membershipId: number): Promise<"limit" | "counter_failed" | null> {
+  try {
+    const { count } = await tx.transaction((sp) => hit(sp, `aff-decision-mail:${membershipId}`, RL_AFF_DECISION_MAIL));
+    return count > RL_AFF_DECISION_MAIL.limit ? "limit" : null;
+  } catch (err) {
+    if (err instanceof CounterUnavailableError) return "counter_failed";
+    throw err;
+  }
+}
+
 const review = z.discriminatedUnion("to", [
   z.strictObject({ membershipId: ident, to: z.literal("active") }),
   z.strictObject({ membershipId: ident, to: z.enum(["rejected", "suspended"]), reason: z.string().trim().min(1, "Isi alasan.").max(300) }),
@@ -120,7 +136,8 @@ const review = z.discriminatedUnion("to", [
 
 /**
  * Approve (pending or suspended -> active), reject (pending) or suspend (active) one membership of this store. A suspension stops new attribution at once
- * and rewrites nothing that was earned. Capability: the owner's affiliate management (`affiliate.blocks.manage`, the same power as blocking an affiliate).
+ * and rewrites nothing that was earned. The affiliate reads the reason (T-182, C60): every form that asks for one says so. One mail tells the affiliate, in
+ * this transaction (C61), up to RL-AFF-DECISION-MAIL. Capability: the owner's affiliate management (`affiliate.blocks.manage`, the same power as blocking an affiliate).
  */
 export async function reviewMembership(scope: SellerScope, raw: { membershipId: number; to: "active" | "rejected" | "suspended"; reason?: string }): Promise<void> {
   requireCap(scope, "affiliate.blocks.manage");
@@ -131,7 +148,7 @@ export async function reviewMembership(scope: SellerScope, raw: { membershipId: 
     try {
       const rows = await tx
         .update(affiliateMembership)
-        .set({ status: input.to, statusReason: reason, reviewedBy: scope.userId, reviewedAt: new Date() })
+        .set({ status: input.to, statusReason: reason, reasonShared: reason !== null, reviewedBy: scope.userId, reviewedAt: new Date() })
         .where(and(eq(affiliateMembership.storeId, scope.storeId), eq(affiliateMembership.id, input.membershipId)))
         .returning({ id: affiliateMembership.id });
       if (rows.length === 0) throw new DomainError("not_found", "Pengajuan afiliasi tidak ditemukan.");
@@ -143,6 +160,9 @@ export async function reviewMembership(scope: SellerScope, raw: { membershipId: 
       throw err;
     }
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, action: `affiliate.membership.${input.to}`, subjectKind: "affiliate_membership", subjectId: String(input.membershipId), reason });
+    const skip = await decisionMailSkip(tx, input.membershipId);
+    if (skip) console.log(JSON.stringify({ ts: new Date().toISOString(), level: "warn", event: "affiliate_decision_mail_skipped", storeId: scope.storeId, membershipId: input.membershipId, reason: skip }));
+    else await notifyAffiliate(tx, scope, { kind: "membership", id: input.membershipId, to: input.to });
   });
 }
 
@@ -165,8 +185,8 @@ export async function listStoreCommissions(scope: SellerScope): Promise<StoreCom
 
 export type OpenAffiliateStore = { storeId: number; slug: string; name: string; defaultRateBps: number | null; autoApprove: boolean };
 
-/** Active stores with an open, unfrozen affiliate programme. Carries public store fields only (never block/membership hints). */
-export async function listOpenAffiliateStores(exec: Executor): Promise<OpenAffiliateStore[]> {
+/** Active stores with an open, unfrozen affiliate programme (one of them when `slug` is given). Carries public store fields only (never block/membership hints). */
+export async function listOpenAffiliateStores(exec: Executor, slug?: string): Promise<OpenAffiliateStore[]> {
   const rows = await exec
     .select({
       storeId: store.id,
@@ -182,16 +202,35 @@ export async function listOpenAffiliateStores(exec: Executor): Promise<OpenAffil
         eq(store.status, "active"),
         eq(affiliateSellerPolicy.participation, "open"),
         sql`not exists (select 1 from affiliate_programme_freeze f where f.store_id = ${store.id} and f.lifted_at is null)`,
+        slug === undefined ? undefined : eq(store.slug, slug),
       ),
     )
     .orderBy(asc(store.name), asc(store.id));
   return rows;
 }
 
-export type StoreAffiliateOffer = { offerId: number; productId: number; productTitle: string; rateBps: number };
+/** What the page behind a seller's recruiting link shows (AF-13). */
+export type AffiliateProgramme = OpenAffiliateStore & {
+  holdDays: number;
+  /** False while no product earns anything: no standard rate and no active product with its own. */
+  paysCommission: boolean;
+};
 
-/** Active per-product offers for one open, active store (used by active members when picking a product destination for a link). */
-export async function listStoreAffiliateOffers(exec: Executor, storeId: number): Promise<StoreAffiliateOffer[]> {
+/** The open programme of one store by slug; null alike for an unknown slug and an inactive, closed or frozen store. */
+export async function openAffiliateProgramme(exec: Executor, slug: string): Promise<AffiliateProgramme | null> {
+  if (!/^[a-z0-9-]+$/.test(slug)) return null;
+  const [found] = await listOpenAffiliateStores(exec, slug);
+  const [policy] = await exec.select({ holdDays: affiliatePolicy.holdDays }).from(affiliatePolicy).limit(1);
+  if (!found || !policy) return null;
+  const paysCommission = found.defaultRateBps !== null || (await listStoreAffiliateProducts(exec, found.storeId)).length > 0;
+  return { ...found, holdDays: policy.holdDays, paysCommission };
+}
+
+/** One product an affiliate earns with; `special`: at a rate of its own instead of the store's standard rate. `offerId` names it on links made before T-182. */
+export type StoreAffiliateProduct = { productId: number; offerId: number | null; productTitle: string; rateBps: number; special: boolean };
+
+/** Every active product of one open, active store with a rate above zero (T-182, C58), with or without an offer row: the destinations a link may have. */
+export async function listStoreAffiliateProducts(exec: Executor, storeId: number): Promise<StoreAffiliateProduct[]> {
   const sid = ident.parse(storeId);
   const [st] = await exec.select({ status: store.status }).from(store).where(eq(store.id, sid)).limit(1);
   if (!st || st.status !== "active") return [];
@@ -210,26 +249,24 @@ export async function listStoreAffiliateOffers(exec: Executor, storeId: number):
   const [bounds] = await exec.select({ minRateBps: affiliatePolicy.minRateBps, maxRateBps: affiliatePolicy.maxRateBps }).from(affiliatePolicy).limit(1);
   if (!bounds) return [];
   const rows = await exec
-    .select({ offerId: affiliateOffer.id, productId: affiliateOffer.productId, productTitle: product.title, offerStatus: affiliateOffer.status, offerRateBps: affiliateOffer.rateBps, productStatus: product.status })
-    .from(affiliateOffer)
-    .innerJoin(product, and(eq(product.storeId, affiliateOffer.storeId), eq(product.id, affiliateOffer.productId)))
-    .where(and(eq(affiliateOffer.storeId, sid), eq(affiliateOffer.source, AFFILIATE_SOURCE), eq(affiliateOffer.status, "active"), eq(product.status, "active")))
-    .orderBy(asc(product.title), asc(affiliateOffer.id));
+    .select({ offerId: affiliateOffer.id, productId: product.id, productTitle: product.title, offerStatus: affiliateOffer.status, offerRateBps: affiliateOffer.rateBps, productStatus: product.status })
+    .from(product)
+    .leftJoin(affiliateOffer, and(eq(affiliateOffer.storeId, product.storeId), eq(affiliateOffer.productId, product.id), eq(affiliateOffer.source, AFFILIATE_SOURCE)))
+    .where(and(eq(product.storeId, sid), eq(product.status, "active")))
+    .orderBy(asc(product.title), asc(product.id));
   return rows
     .map((r) => ({
-      offerId: r.offerId,
       productId: r.productId,
+      offerId: r.offerId,
       productTitle: r.productTitle,
-      rateBps: effectiveOfferRate({
-        offerStatus: r.offerStatus,
-        participation: sp.participation,
-        productStatus: r.productStatus,
-        storeStatus: st.status,
-        offerRateBps: r.offerRateBps,
-        defaultRateBps: sp.defaultRateBps,
-        minRateBps: bounds.minRateBps,
-        maxRateBps: bounds.maxRateBps,
-      }),
+      rateBps: effectiveOfferRate({ ...r, participation: sp.participation, storeStatus: st.status, defaultRateBps: sp.defaultRateBps, ...bounds }),
+      special: r.offerRateBps !== null && r.offerRateBps !== sp.defaultRateBps,
     }))
     .filter((r) => r.rateBps > 0);
+}
+
+/** The platform's limits every store programme runs under: how long a click counts, and how long after delivery a commission waits. */
+export async function affiliateProgrammeLimits(exec: Executor): Promise<{ windowDays: number; holdDays: number }> {
+  const [row] = await exec.select({ windowDays: affiliatePolicy.attributionWindowDays, holdDays: affiliatePolicy.holdDays }).from(affiliatePolicy).limit(1);
+  return row!;
 }

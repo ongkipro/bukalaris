@@ -8,6 +8,7 @@ import { withError } from "./errors";
 import { cache } from "react";
 import { authForHost, surfaceSecret } from "./auth";
 import { createCsrfToken, csrfFormToken, validCsrfOrigin, validCsrfToken, type CsrfBinding } from "./auth-csrf-token.mts";
+import { STORE_COOKIE } from "./context";
 import { DUPLICATE_COOKIES_HEADER, duplicateCookieNames } from "./host-header";
 import { cartCookie } from "./storefront";
 
@@ -33,7 +34,7 @@ export async function portalCsrfContext(h: Headers) {
   const pending = parseCookies(raw).get(pendingName);
   if (pending && pending.length > 4096) return { surface, origin, secret, binding: null, ambiguous: true };
   const binding: CsrfBinding | null = current
-    ? { kind: "session", surface, origin, id: current.session.id }
+    ? { kind: "session", surface, origin, id: current.session.id, store: parseCookies(raw).get(STORE_COOKIE) }
     : pending ? { kind: "pending-mfa", surface, origin, id: pending } : null;
   return { surface, origin, secret, binding, ambiguous };
 }

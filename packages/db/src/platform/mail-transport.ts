@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ResendTransport } from "./mail-resend.ts";
 import { hostRootsFromEnv, surfaceOriginsFromEnv } from "./host.ts";
 
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
@@ -55,10 +56,15 @@ export function requireLocalMailMode(env: Environment = process.env): void {
 }
 
 let installed: MailTransport | null = null;
-/** Bootstrap hook for the owner-selected server-only adapter. No provider is selected implicitly (Q-16). */
+/** Test seam, and the hook for another provider. No provider is selected implicitly (Q-16): `MAIL_PROVIDER` names it. */
 export function setMailTransport(transport: MailTransport | null): void { installed = transport; }
+/** Throws when the built-in transport `MAIL_PROVIDER` names cannot be made from `env`; installs nothing. */
+export function builtInMailTransport(config: MailConfiguration, env: Environment = process.env): MailTransport | null {
+  return config.mode === "provider" && config.provider === "resend" ? new ResendTransport(env.RESEND_API_KEY ?? "") : null;
+}
 export function configuredMailTransport(config: MailConfiguration): MailTransport | null {
   if (config.mode === "local") return null;
+  installed ??= builtInMailTransport(config);
   if (!installed || installed.provider !== config.provider) throw new Error("configured mail provider has no installed transport (Q-16); refusing to start");
   return installed;
 }

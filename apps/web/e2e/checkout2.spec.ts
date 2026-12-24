@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { chooseDestination, evidence, expectCheckout, login, testPhone, test } from "./helpers";
+import { answerDialog, chooseDestination, headerMenu, login, test, testPhone, evidence, expectCheckout } from "./helpers";
 
 // checkout2 track (T-34 phase 2, T-35, T-30). The e2e server has no MENGANTAR_* env,
 // so every quote comes from the fake adapter: no network call leaves the test.
@@ -10,12 +10,21 @@ async function fillRecipient(page: Page, phone = testPhone(), address = "Jl. Mer
   await page.getByLabel("Alamat lengkap").fill(address);
 }
 
-const courierRadios = (page: Page) => page.getByRole("group", { name: "2. Kurir" }).getByRole("radio");
+const courierRadios = (page: Page) => page.getByRole("group", { name: "Pengiriman", exact: true }).getByRole("radio");
+/** SiCepat refuses COD here and COD is the only way to pay, so the page does not let a buyer choose it; the server must refuse it on its own. */
+const forceSiCepat = (page: Page) =>
+  page.getByRole("radio", { name: /SiCepat/ }).evaluate((el: HTMLInputElement) => {
+    el.disabled = false;
+    el.checked = true;
+  });
 
-/** Submit the checkout form and wait for the server-action redirect to re-render it (fields come back empty). */
+/** Submit the checkout form and wait for the refusal: every one arrives as a newly sealed notice in the address, and what was typed stays. */
 async function submitExpectingError(page: Page) {
+  const before = page.url();
+  await page.waitForTimeout(1_020 - (Date.now() % 1_000)); // the seal counts in seconds: the same refusal within one second has the same address
   await page.getByRole("button", { name: "Buat pesanan" }).click();
-  await expect(page.getByLabel("Nama")).toHaveValue("");
+  await expect(page).not.toHaveURL(before);
+  await expect(page.getByLabel("Nama")).toHaveValue("Budi Santoso");
   return page.getByRole("main").getByRole("alert");
 }
 
@@ -28,8 +37,11 @@ async function cartWithKaos(page: Page) {
 
 test("checkout quotes couriers per destination area; COD gating and the server re-quote hold", async ({ page }, info) => {
   await cartWithKaos(page);
-  // No courier or order form before a destination is chosen.
-  await expect(page.getByRole("button", { name: "Buat pesanan" })).toHaveCount(0);
+  // No courier or payment before a destination is chosen; the order button then asks for it.
+  await expect(courierRadios(page)).toHaveCount(0);
+  await expect(page.locator("input[name=paymentMethod]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Buat pesanan" }).click();
+  await expect(page.getByLabel(/Cari kelurahan/)).toBeFocused();
   await page.getByLabel(/Cari kelurahan/).fill("bandung");
   await page.getByRole("button", { name: "Cari area" }).click();
   await expect(page.getByRole("list", { name: "Hasil pencarian area" }).getByRole("listitem")).toHaveCount(2);
@@ -42,25 +54,27 @@ test("checkout quotes couriers per destination area; COD gating and the server r
   await expect(page.getByText(/POS Indonesia/)).toHaveCount(0);
   await expect(page.getByRole("radio", { name: /JNE Express/ })).toBeChecked();
   await expect(page.getByRole("radio", { name: /SiCepat/ })).toHaveAccessibleName(/Tidak melayani COD/);
+  await expect(page.getByRole("radio", { name: /SiCepat/ })).toBeDisabled();
+  await expect(page.getByTestId("checkout-estimate")).toContainText("Rp 106.500"); // 89.000 + COD ongkir 17.500, before the order exists
   await evidence(page, info, "61-checkout-courier-options");
 
   // The server re-quotes and rejects COD on a courier that refuses it, keeping the chosen area.
-  await page.getByRole("radio", { name: /SiCepat/ }).check();
+  await forceSiCepat(page);
   await fillRecipient(page);
   await expect(await submitExpectingError(page)).toContainText("tidak melayani COD");
   await expect(page.getByTestId("destination-area")).toContainText("Cihapit, Bandung Wetan");
+  await expect(page.getByLabel("Alamat lengkap")).not.toHaveValue(""); // nothing has to be typed twice
 
-  // SiCepat prepaid is fine: 89.000 + (8.000 + Rp 2.000 margin → 10.000).
-  await page.getByRole("radio", { name: /SiCepat/ }).check();
-  await page.locator('input[name="paymentMethod"][value="manual_transfer"]').check();
+  // JNE COD is fine: 89.000 + COD ongkir 17.500 -> 106.500.
+  await page.getByRole("radio", { name: /JNE Express/ }).check();
   await fillRecipient(page);
   await page.getByRole("button", { name: "Buat pesanan" }).click();
   await expect(page.getByRole("heading", { name: "Pesanan diterima" })).toBeVisible();
-  await expect(page.getByTestId("shipping-route")).toContainText("SiCepat Ekspres (simulasi)");
+  await expect(page.getByTestId("shipping-route")).toContainText("JNE Express (simulasi)");
   await expect(page.getByTestId("shipping-route")).toContainText("Cihapit, Bandung Wetan");
-  await expect(page.getByTestId("order-shipping")).toHaveText("Rp 10.000");
-  await expect(page.getByTestId("order-total")).toHaveText("Rp 99.000");
-  await evidence(page, info, "62-checkout-confirmation-transfer");
+  await expect(page.getByTestId("order-shipping")).toHaveText("Rp 17.500");
+  await expect(page.getByTestId("order-total")).toHaveText("Rp 106.500");
+  await evidence(page, info, "62-checkout-confirmation-cod");
 });
 
 test("a store without a pickup area cannot be checked out; an area without COD hides COD", async ({ page }, info) => {
@@ -75,13 +89,15 @@ test("a store without a pickup area cannot be checked out; an area without COD h
   await expect(page.getByRole("button", { name: "Buat pesanan" })).toHaveCount(0);
   await evidence(page, info, "63-checkout-no-pickup-area");
 
-  // Toko A to a destination where every courier refuses COD: couriers listed, COD not offered.
+  // Toko A to a destination where every courier refuses COD: couriers listed, COD not offered; without a gateway or bank transfer, checkout disables submit.
   await cartWithKaos(page);
   await chooseDestination(page, "wamena", /^Pilih Wamena/);
   await expect(courierRadios(page)).toHaveCount(2);
   await expect(page.getByRole("radio", { name: /Bayar di tempat/ })).toHaveCount(0);
-  await expect(page.getByRole("radio", { name: /^Bayar online/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^Bayar online/ })).toHaveCount(0);
   await expect(page.getByText("COD tidak tersedia untuk area ini.")).toBeVisible();
+  await expect(page.getByTestId("no-payment-method")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Buat pesanan" })).toBeDisabled();
   await evidence(page, info, "64-checkout-no-cod-area");
 });
 
@@ -96,7 +112,7 @@ test("seller sees COD risk reasons, holds, confirms, and rejects (restock) befor
     await expect(page.getByRole("status")).toContainText("konfirmasi");
     return (await page.getByTestId("order-id").textContent())!.replace("#", "");
   };
-  const stockRow = page.getByRole("listitem").filter({ hasText: "Kaos Katun Basic" }).filter({ hasText: "· M" });
+  const stockRow = page.getByRole("row").filter({ hasText: "Kaos Katun Basic" }).filter({ hasText: "· M" });
 
   const first = await buy("Gang Mawar dekat masjid"); // no house number → address risk
   const second = await buy();
@@ -114,10 +130,13 @@ test("seller sees COD risk reasons, holds, confirms, and rejects (restock) befor
   await expect(page.getByRole("button", { name: "Proses pesanan" })).toHaveCount(0); // nothing ships unconfirmed
   await evidence(page, info, "65-seller-cod-awaiting");
 
-  await page.getByLabel("Alasan penahanan").fill("Nomor belum bisa dihubungi");
-  await page.getByRole("button", { name: "Tahan pesanan" }).click();
+  await headerMenu(page, "Tahan pesanan");
+  await answerDialog(page, "Alasan penahanan", "Nomor belum bisa dihubungi");
   await expect(page.getByTestId("order-status")).toHaveText("Ditahan");
-  await expect(page.getByRole("button", { name: "Tahan pesanan" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Lainnya", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Tolak pesanan" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Tahan pesanan" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(page.getByText("Nomor belum bisa dihubungi")).toBeVisible();
   await evidence(page, info, "66-seller-cod-on-hold");
   await page.getByRole("button", { name: "Konfirmasi pesanan" }).click();
@@ -128,11 +147,10 @@ test("seller sees COD risk reasons, holds, confirms, and rejects (restock) befor
   // The second order: the first is confirmed now, so no signal; rejecting it restocks once.
   await page.goto(`/seller/orders/${second}`);
   await expect(page.getByTestId("cod-risk")).toContainText("Tidak ada sinyal risiko");
-  await page.getByLabel("Alasan penolakan").fill("Pembeli tidak mengakui pesanan");
-  page.once("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "Tolak pesanan" }).click();
+  await headerMenu(page, "Tolak pesanan");
+  await answerDialog(page, "Alasan penolakan", "Pembeli tidak mengakui pesanan");
   await expect(page.getByTestId("order-status")).toHaveText("Dibatalkan");
-  await expect(page.getByRole("region", { name: "Tindakan" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Konfirmasi pesanan" })).toHaveCount(0);
   await expect(page.getByText("Pembeli tidak mengakui pesanan")).toBeVisible();
   await evidence(page, info, "67-seller-cod-rejected");
   await page.goto("/seller/inventory");
@@ -158,7 +176,7 @@ test("order submission is rate limited per cart with a retryable message (T-30)"
   if (left < 25) await page.waitForTimeout(left * 1000 + 500);
   // Five refused attempts (COD on a courier that refuses it) count; the sixth is stopped by the limiter before quoting.
   for (let i = 0; i < 5; i++) {
-    await page.getByRole("radio", { name: /SiCepat/ }).check();
+    await forceSiCepat(page);
     await fillRecipient(page, phone);
     await expect(await submitExpectingError(page)).toContainText("tidak melayani COD");
   }

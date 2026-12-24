@@ -1,54 +1,62 @@
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { CopyButton } from "@/components/copy-button";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { ConsoleSection } from "@/components/console-section";
+import { Disclosure } from "@/components/disclosure";
+import { HashTarget } from "@/components/hash-target";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { StatusBadge } from "@/components/status-badge";
+import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { RowMenu } from "@/components/row-menu";
+import { SidePanel } from "@/components/side-panel";
+import { OrderStatusBadge, StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
+import { Thumb } from "@/components/thumb";
+import { Timeline, type TimelineItem } from "@/components/timeline";
+import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
-import { orderActionLabel, orderStatusLabel, orderStatusTone, paymentLabel, type Tone } from "@/lib/status";
-import { BOOKABLE, can, codBookingAllowed, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, PARCEL_STATE_LABEL, parcelStateOf, providerStatusLabel, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, TERMINAL, whiteLabel, wibToday, type OrderStatus, type ShipmentStatus } from "@bukalaris/db";
+import { coverThumb } from "@/lib/media-thumb";
+import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, SLIP_STATUSES, TERMINAL, whiteLabel, wibToday, type OrderStatus } from "@bukalaris/db";
+import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PlusIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { orderAction } from "../actions";
-import { parseId } from "../status";
-import { bookShipmentAction, confirmBankTransferAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
+import { Age } from "../age";
+import { openedFrom, orderHref } from "../narrowing";
+import { PickupChoice } from "../pickup-choice";
+import { parseId, shipmentTone } from "../status";
+import { CourierLabel } from "./courier-label";
+import { ParcelHelp } from "./parcel-help";
+import { StatusLink } from "./status-link";
+import { OrderSteps } from "./steps";
+import { bookShipmentAction, cancelBookingAction, confirmBankTransferAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
 import { PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 
 const label = (s: string) => orderStatusLabel[s as OrderStatus] ?? s;
-const shipmentTone: Record<ShipmentStatus, Tone> = {
-  queued: "warning",
-  booking: "warning",
-  unknown: "destructive",
-  awaiting_account: "warning",
-  awaiting_balance: "warning",
-  booked: "outline",
-  in_transit: "default",
-  delivered: "success",
-  returned: "destructive",
-  problem: "warning",
-  cancelled: "destructive",
-  failed: "destructive",
-};
 const savedText: Record<string, string> = {
-  booking: "Booking diminta. Resi dan status pesanan diperbarui otomatis; muat ulang halaman ini sebentar lagi.",
+  chat: "Pesanan chat dicatat.",
+  booking: "Booking diminta. Resi dan status terisi otomatis; muat ulang halaman ini sebentar lagi.",
+  cancel: "Pembatalan diminta. Hasilnya terisi otomatis; muat ulang halaman ini sebentar lagi.",
   tracking: "Pembaruan status diminta; muat ulang halaman ini sebentar lagi.",
-  released: "Booking dilepas. Anda boleh membooking pesanan ini lagi.",
-  linked: "Order dari akun Mengantar ditautkan. Status diperbarui otomatis dari akun Mengantar Anda.",
-  refund: "Refund tercatat pada pesanan ini. Bukalaris tidak mengirim uang; refund sudah Anda bayar sendiri.",
-  bank_confirmed: "Transfer bank dikonfirmasi. Pesanan sekarang berstatus dibayar dan bisa diproses.",
-  proof_rejected: "Bukti ditolak. Pembeli melihat alasan Anda dan bisa mengirim bukti baru.",
-  grant_extended: "Masa berlaku akses digital diperbarui dan tercatat di audit.",
-  grant_revoked: "Akses digital dicabut dan tercatat di audit. Tautan tidak lagi tampil di halaman status pesanan pembeli.",
+  label: "Label masih disiapkan akun Mengantar toko. Tunggu sebentar, lalu klik Buka label.",
+  released: "Booking dilepas. Pesanan ini bisa dibooking lagi.",
+  linked: "Order dari akun Mengantar ditautkan. Statusnya diperbarui otomatis.",
+  refund: "Refund tercatat pada pesanan ini. Bukalaris tidak mengirim uangnya.",
+  bank_confirmed: "Transfer bank dikonfirmasi. Pesanan sudah dibayar dan bisa diproses.",
+  proof_rejected: "Bukti ditolak. Pembeli melihat alasannya dan bisa mengirim bukti baru.",
+  grant_extended: "Masa berlaku akses digital diperbarui.",
+  grant_revoked: "Akses digital dicabut. Tautannya tidak lagi tampil ke pembeli.",
 };
-const bearerText = { buyer: "ditanggung pembeli", seller: "ditanggung toko" } as const;
-const pickupChoices = [
-  { value: "scheduled_pickup", label: "Dijemput kurir di alamat pickup" },
-  { value: "drop_off", label: "Antar sendiri ke agen kurir" },
-] as const;
+/** C50: "accepted" is the mail server's word, never the buyer's inbox. */
+const MAIL_STATUS = { pending: "Menunggu dikirim", accepted: "Diterima server email", failed: "Gagal dikirim", expired: "Kedaluwarsa sebelum terkirim" } as const;
+const FeeRow = ({ label, value, testId }: { label: string; value: number; testId: string }) => (
+  <><dt>{label}</dt><dd className="text-right" data-testid={testId}>{rupiah(value)}</dd></>
+);
 
 /** T-115: the documented per-parcel fields of the store's own courier account, named as the account names them (their meaning is the account's). */
 const FIGURE_LABEL: Record<string, string> = {
@@ -62,7 +70,7 @@ const FIGURE_LABEL: Record<string, string> = {
 
 export default async function OrderPage({ params, searchParams }: PageProps<"/seller/orders/[id]">) {
   const { id } = await params;
-  const { error, saved } = await searchParams;
+  const { error, saved, label: labelId, panel, back } = await searchParams;
   const scope = await sellerScope();
   const orderId = parseId(id);
   const o = Number.isSafeInteger(orderId) ? await getOrder(scope, orderId) : null;
@@ -76,385 +84,105 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   // T-107: an order paid to the store's own accounts is never booked on a platform shipping account (no platform debit or margin); without its own
   // Mengantar account the seller ships with a waybill of their own (the service and the database refuse the platform booking too).
   const platformBookingClosed = o.money?.mode === "seller_owned" && !ownAccount;
-  const carrier = ownAccount ? "akun Mengantar toko" : "Bukalaris Kirim";
   // T-107 (ADR-0013 section 8): the seller holds the Mengantar and AutoLaris accounts, so Seller Admin names them; the platform-managed path stays white-label.
-  const brand = (t: string) => (ownAccount ? t.replaceAll("Bukalaris Kirim", "Mengantar") : t);
+  const brand = (t: string) => (ownAccount ? t.replaceAll("Bukalaris Kirim", "Mengantar").replace(/\b(a)kun kurir\b/gi, "$1kun Mengantar") : t);
   const money = o.money?.mode === "seller_owned" ? o.money : null;
-  const refundLeft = money ? money.billIdr - money.refundedIdr : 0;
+  const refundLeft = money ? money.refundableIdr : 0;
+  const canRefund = can(scope, "finance.confirm_payment") && (!!o.paidAt || o.paidAfterClose);
+  const cod = o.paymentMethod === "cod";
+  const buyerPaysFee = (cod ? money?.codFeeBearer : money?.paymentFeeBearer) === "buyer";
+  const fee = money && o.paymentMethod !== "bank_transfer" && {
+    label: `${cod ? "Biaya COD" : "Biaya layanan"} (perkiraan)${buyerPaysFee ? "" : ", ditanggung toko"}`,
+    value: cod ? money.expectedCodFeeIdr : money.expectedGatewayFeeIdr,
+    testId: cod ? "order-cod-fee" : "order-gateway-fee",
+  };
   const todayWib = wibToday();
   // T-115: the parcel's status categories as read from the store's own account (decision 42) and the account's own figures (decision 45).
   const statusHistory = ownAccount && shipmentRow ? await shipmentStatusHistory(scope, o.id) : [];
-  const rebookable = !!shipmentRow && ((RETRYABLE as readonly string[]).includes(shipmentRow.status) || (ownAccount && shipmentRow.status === "cancelled"));
-  const simple = o.actions.filter((a) => a === "confirm" || a === "pay" || a === "process");
+  const helpable = ownAccount && !!shipmentRow?.providerOrderId && !!shipmentRow.trackingNumber && shipmentRow.status !== "cancelled";
+  const cancelling = ownAccount && !!shipmentRow && cancelPending(shipmentRow);
+  const rebookable = !!shipmentRow && !rebookClosed(shipmentRow) && ((RETRYABLE as readonly string[]).includes(shipmentRow.status) || (ownAccount && shipmentRow.status === "cancelled"));
+  // A platform booking whose outcome is not known: repeating it is never one plain click.
+  const askFirst = !ownAccount && !!shipmentRow && bookingUncertain(shipmentRow);
+  // T-162: an unpaid order that exists at the courier is only paid, so its hand-over stands.
+  const paying = !!shipmentRow?.providerOrderId && shipmentRow.status !== "cancelled";
+  // The first sentence of the courier's refusal is read at once, the rest on demand.
+  const [problem, ...rest] = brand(whiteLabel(shipmentRow?.lastError ?? "")).split(/(?<=[.!?])\s+(?=[A-Z(])/);
+  const problemRest = rest.join(" ");
   const confirming = o.status === "awaiting_confirmation" || o.status === "on_hold";
   // T-113: a bank-transfer order: the frozen destinations, the buyer's proofs (finance role only) and the confirmation of decision 38.
   const bank = o.paymentMethod === "bank_transfer" ? await sellerBankTransferOrder(scope, o.id) : null;
   const digitalGrants = o.hasDigital ? await sellerOrderDigitalGrants(scope, o.id) : [];
+  const [mails, chat, customerId] = await Promise.all([orderMails(scope, o.id), buyerChats(scope, [o.id]).then((m) => m.get(o.id)), customerIdOfOrder(scope, o.id)]);
   const finance = can(scope, "finance.confirm_payment");
-
-  return (
-    <section className="grid max-w-3xl gap-6">
-      <PageHeader
-        back={{ href: "/seller/orders", label: "Semua pesanan" }}
-        title={`Pesanan #${o.id}`}
-        badge={
-          <span className="flex flex-wrap gap-1.5">
-            <StatusBadge label={orderStatusLabel[o.status]} tone={orderStatusTone[o.status]} data-testid="order-status" />
-            {o.testOrder && <StatusBadge label="Pesanan uji" tone="outline" data-testid="test-order" />}
-          </span>
-        }
-        description={
-          <>
-            Dibuat <time dateTime={o.createdAt.toISOString()}>{tanggal(o.createdAt)}</time> · diperbarui <time dateTime={o.updatedAt.toISOString()}>{tanggal(o.updatedAt)}</time>
-          </>
-        }
-      />
-      <Notice error={error} saved={saved} savedText={typeof saved === "string" ? savedText[saved] : undefined} />
-      {o.testOrder && (
-        <p role="note" className="rounded-lg border border-dashed px-3 py-2.5 text-sm text-muted-foreground" data-testid="test-order-note">
-          Pesanan uji: dibuat lewat akun sandbox Mengantar atau AutoLaris. Tidak ada uang sungguhan, dan pesanan ini tidak dihitung di angka penjualan.
-        </p>
-      )}
-
-      {confirming && (
-        <section aria-labelledby="risk" className="grid gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 text-sm" data-testid="cod-risk">
-          <h2 id="risk" className="text-base font-semibold">Sinyal risiko COD</h2>
-          <p className="text-muted-foreground">
-            Dari data toko ini saja. Hubungi pembeli di nomor HP di bawah sebelum mengonfirmasi; pesanan yang belum dikonfirmasi tidak akan dikirim.
-          </p>
-          {o.risk.length === 0 ? (
-            <p>Tidak ada sinyal risiko dari riwayat toko ini.</p>
-          ) : (
-            <ul className="list-disc space-y-1 pl-5">
-              {o.risk.map((r) => (
-                <li key={r.code}>{r.message}</li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {fulfil && o.actions.length > 0 && (
-        <section aria-labelledby="actions" className="grid gap-4 rounded-lg border p-4">
-          <h2 id="actions" className="text-base font-semibold">Tindakan</h2>
-          {o.actions.includes("confirm") && (
-            <p className="text-sm text-muted-foreground">Konfirmasi hanya setelah pembeli membenarkan pesanan dan alamatnya. Tahan jika belum bisa dihubungi; tolak jika pesanan tidak valid.</p>
-          )}
-          {o.actions.includes("pay") && (
-            <p className="text-sm text-muted-foreground">
-              Tandai dibayar hanya setelah Anda memeriksa transfer masuk sendiri. Ini konfirmasi manual, bukan rekonsiliasi otomatis dari penyedia pembayaran.
-            </p>
-          )}
-          {o.status === "awaiting_payment" && o.payment?.sellerAccount && (
-            <p className="text-sm text-muted-foreground" data-testid="own-account-confirm">
-              Pembayaran pesanan ini lewat akun pembayaran milik toko. Status dicek otomatis; bila uangnya sudah masuk tetapi belum terverifikasi, konfirmasi dengan alasan dan bukti di{" "}
-              <Link href="/seller/payments/transactions" className="font-medium text-foreground underline underline-offset-4">Transaksi pembayaran</Link>.
-            </p>
-          )}
-          {simple.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {simple.map((a) => (
-                <form key={a} action={orderAction.bind(null, o.id, a)}>
-        <CsrfField />
-                  <SubmitButton variant={a === "pay" ? "outline" : "default"} pendingText="Memproses…">{orderActionLabel[a]}</SubmitButton>
-                </form>
-              ))}
-            </div>
-          )}
-          {o.actions.includes("ship") && (
-            <form action={orderAction.bind(null, o.id, "ship")} className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-        <CsrfField />
-              <div className="grid gap-2">
-                <Label htmlFor="trackingNumber">Nomor resi kurir</Label>
-                <Input id="trackingNumber" name="trackingNumber" required minLength={3} maxLength={80} placeholder={`Resi ${o.courier}`} aria-describedby="tracking-help" />
-                <p id="tracking-help" className="text-xs text-muted-foreground">Resi yang Anda buat sendiri di {o.courier}. Untuk resi otomatis, gunakan {ownAccount ? "booking Mengantar" : "Bukalaris Kirim"} di bawah.</p>
-              </div>
-              <SubmitButton pendingText="Mengirim…">{orderActionLabel.ship}</SubmitButton>
-            </form>
-          )}
-          {o.actions.includes("hold") && (
-            <form action={orderAction.bind(null, o.id, "hold")} className="grid gap-2 border-t pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
-        <CsrfField />
-              <div className="grid gap-2">
-                <Label htmlFor="holdReason">Alasan penahanan</Label>
-                <Input id="holdReason" name="reason" required minLength={5} maxLength={500} placeholder="mis. Nomor HP belum bisa dihubungi" aria-describedby="hold-help" />
-                <p id="hold-help" className="text-xs text-muted-foreground">Pesanan menunggu tanpa dikirim; bisa dikonfirmasi atau ditolak nanti.</p>
-              </div>
-              <SubmitButton variant="outline" pendingText="Menahan…">{orderActionLabel.hold}</SubmitButton>
-            </form>
-          )}
-          {o.actions.includes("reject") && (
-            <form action={orderAction.bind(null, o.id, "reject")} className="grid gap-2 border-t pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
-        <CsrfField />
-              <div className="grid gap-2">
-                <Label htmlFor="rejectReason">Alasan penolakan</Label>
-                <Input id="rejectReason" name="reason" required minLength={5} maxLength={500} placeholder="Wajib, tercatat di riwayat" aria-describedby="reject-help" />
-                <p id="reject-help" className="text-xs text-muted-foreground">Pesanan dibatalkan dan stok setiap barang dikembalikan sekali.</p>
-              </div>
-              <ConfirmSubmit variant="destructive" message={`Tolak pesanan COD #${o.id}? Stok barang akan dikembalikan dan pesanan tidak bisa dilanjutkan.`}>
-                {orderActionLabel.reject}
-              </ConfirmSubmit>
-            </form>
-          )}
-          {o.actions.includes("cancel") && (
-            <form action={orderAction.bind(null, o.id, "cancel")} className="grid gap-2 border-t pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
-        <CsrfField />
-              <div className="grid gap-2">
-                <Label htmlFor="reason">Alasan pembatalan</Label>
-                <Input id="reason" name="reason" required minLength={5} maxLength={500} placeholder="Wajib, tercatat di riwayat" aria-describedby="cancel-help" />
-                <p id="cancel-help" className="text-xs text-muted-foreground">Stok setiap barang dikembalikan sekali saat dibatalkan.</p>
-              </div>
-              <ConfirmSubmit variant="destructive" message={`Batalkan pesanan #${o.id}? Stok barang akan dikembalikan dan pesanan tidak bisa dilanjutkan.`}>
-                {orderActionLabel.cancel}
-              </ConfirmSubmit>
-            </form>
-          )}
-        </section>
-      )}
-      {!fulfil && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Akun Anda hanya dapat melihat pesanan; tindakan pemenuhan dilakukan pemilik atau staf toko.</p>}
-
-      {platformBookingClosed && !shipmentRow && fulfil && bookable && (
-        <p role="note" className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground" data-testid="platform-booking-closed">
-          Toko ini memakai akun pembayaran sendiri, jadi pengiriman tidak dibooking lewat akun Bukalaris. Hubungkan akun Mengantar toko di{" "}
-          <Link href="/seller/payments" className="font-medium text-foreground underline underline-offset-4">Akun penyedia</Link> untuk booking otomatis, atau kirim dengan resi Anda sendiri lewat &ldquo;Kirim&rdquo; di atas.
-        </p>
-      )}
-
-      {o.hasPhysical && (shipmentRow || (fulfil && bookable && !platformBookingClosed)) && (
-        <section aria-labelledby="shipment" className="grid gap-4 rounded-lg border p-4" data-testid="shipment">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="shipment" className="text-base font-semibold">{ownAccount ? "Pengiriman lewat akun Mengantar toko" : "Pengiriman Bukalaris Kirim"}</h2>
-            {shipmentRow && <StatusBadge label={SHIPMENT_STATUS_LABEL[shipmentRow.status]} tone={shipmentTone[shipmentRow.status]} data-testid="shipment-status" />}
-          </div>
-
-          {!shipmentRow && codLocked && (
-            <p className="text-sm text-muted-foreground" data-testid="cod-locked">
-              Booking COD lewat Bukalaris Kirim belum dibuka: kebijakan remitansi COD masih menunggu keputusan pemilik platform. Kirim pesanan COD ini dengan resi manual di atas.
-            </p>
-          )}
-          {!shipmentRow && !codLocked && (
-            <form action={bookShipmentAction.bind(null, o.id)} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end" aria-label="Booking pengiriman">
-              <CsrfField />
-              <div className="grid gap-3">
-                <p className="text-sm text-muted-foreground">
-                  Booking {o.courier} ke {o.destinationAreaLabel} ({o.weightKg} kg{o.paymentMethod === "cod" ? `, COD ${rupiah(o.total)}` : ""}) lewat {carrier}. Resi terbit otomatis dan pesanan berpindah ke
-                  &ldquo;Dikirim&rdquo;; pembeli diberi tahu sekali.
-                </p>
-                {ownAccount && <PickupChoice />}
-              </div>
-              <SubmitButton pendingText="Mengantre…">{ownAccount ? "Booking sekarang" : "Kirim dengan Bukalaris Kirim"}</SubmitButton>
-            </form>
-          )}
-
-          {shipmentRow && (
-            <>
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-                <dt className="text-muted-foreground">Resi</dt>
-                <dd className="font-mono break-all" data-testid="shipment-resi">{shipmentRow.trackingNumber ?? "Belum terbit"}</dd>
-                <dt className="text-muted-foreground">Status kurir</dt>
-                <dd data-testid="shipment-provider-status">{providerStatusLabel(shipmentRow.providerStatus) ?? "Belum ada pembaruan"}</dd>
-                <dt className="text-muted-foreground">{ownAccount ? "ID order Mengantar" : "Order Bukalaris Kirim"}</dt>
-                <dd className="font-mono break-all">{shipmentRow.providerOrderId ?? "—"}</dd>
-                <dt className="text-muted-foreground">Diperbarui</dt>
-                <dd>{shipmentRow.lastTrackedAt ? tanggal(shipmentRow.lastTrackedAt) : "—"}</dd>
-                {ownAccount && shipmentRow.providerStatus && (
-                  <>
-                    <dt className="text-muted-foreground">Status paket</dt>
-                    <dd data-testid="parcel-state">
-                      {(() => {
-                        const state = parcelStateOf(shipmentRow.providerStatus);
-                        const raw = displayableCategory(shipmentRow.providerStatus);
-                        return state ? PARCEL_STATE_LABEL[state] : `Kode dari akun kurir: ${raw ?? "tidak terbaca"} (belum dikenal Bukalaris, ditampilkan apa adanya)`;
-                      })()}
-                    </dd>
-                  </>
-                )}
-              </dl>
-              {ownAccount && shipmentRow.providerFiguresAt && Object.keys(shipmentRow.providerFigures).length > 0 && (
-                <div className="grid gap-1.5" data-testid="parcel-figures">
-                  <p className="text-sm font-medium">Angka dari akun Mengantar toko (hanya dibaca)</p>
-                  <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 rounded-lg border p-3 text-sm">
-                    {(Object.entries(shipmentRow.providerFigures) as [string, number][]).map(([field, value]) => (
-                      <div key={field} className="contents">
-                        <dt className="min-w-0 break-words text-muted-foreground">{FIGURE_LABEL[field] ?? field}</dt>
-                        <dd className="text-right tabular-nums">{rupiah(value)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <p className="text-xs text-muted-foreground">Dibaca {tanggal(shipmentRow.providerFiguresAt)}. Angka ini milik akun kurir Anda; Bukalaris tidak mencatat atau mencocokkannya.</p>
-                </div>
-              )}
-              {shipmentRow.lastError && (
-                <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive" data-testid="shipment-error">
-                  {brand(whiteLabel(shipmentRow.lastError))}
-                </p>
-              )}
-              {fulfil && ownAccount && shipmentRow.status === "unknown" && (
-                <div className="grid gap-4 rounded-lg border border-destructive/30 p-3" data-testid="shipment-unknown">
-                  <p className="text-sm">Booking ulang dikunci. Buka daftar order di akun Mengantar toko, lalu pilih salah satu:</p>
-                  <form action={linkUnknownBookingAction.bind(null, o.id)} className="grid gap-2" aria-label="Tautkan order kurir">
-                    <CsrfField />
-                    <p className="text-sm font-medium">Order ada di akun kurir: tautkan</p>
-                    <div className="grid gap-2">
-                      <Label htmlFor="providerOrderId">ID order kurir</Label>
-                      <Input id="providerOrderId" name="providerOrderId" required minLength={3} maxLength={64} autoComplete="off" aria-describedby="link-help" />
-                      <p id="link-help" className="text-xs text-muted-foreground">Resi dan status diambil dari akun kurir toko; pesanan berpindah ke &ldquo;Dikirim&rdquo; setelah resinya terbaca.</p>
-                    </div>
-                    <SubmitButton variant="outline" className="justify-self-start" pendingText="Menautkan…">Tautkan order</SubmitButton>
-                  </form>
-                  <form action={releaseUnknownBookingAction.bind(null, o.id)} className="grid gap-2 border-t pt-4" aria-label="Lepaskan booking">
-                    <CsrfField />
-                    <Label htmlFor="releaseReason">Tidak ada order di akun kurir: lepaskan booking</Label>
-                    <Input id="releaseReason" name="reason" required minLength={5} maxLength={300} placeholder="mis. Daftar order akun kurir sudah dicek, kosong" />
-                    <ConfirmSubmit variant="destructive" className="justify-self-start" message={`Lepaskan booking pesanan #${o.id}? Pastikan akun kurir tidak memuat order untuk paket ini, agar tidak terbit dua order.`}>
-                      Lepaskan booking
-                    </ConfirmSubmit>
-                  </form>
-                </div>
-              )}
-              {fulfil && (rebookable || (shipmentRow.providerOrderId && !(TERMINAL as readonly string[]).includes(shipmentRow.status))) && (
-                <div className="flex flex-wrap items-end gap-2">
-                  {rebookable && bookable && (
-                    <form action={bookShipmentAction.bind(null, o.id)} className="grid gap-2">
-                      <CsrfField />
-                      {ownAccount && <PickupChoice current={shipmentRow.pickupType} />}
-                      <SubmitButton className="justify-self-start" pendingText="Mengantre…">Coba lagi</SubmitButton>
-                    </form>
-                  )}
-                  {shipmentRow.providerOrderId && !(TERMINAL as readonly string[]).includes(shipmentRow.status) && (
-                    <form action={refreshTrackingAction.bind(null, o.id)}>
-        <CsrfField />
-                      <SubmitButton variant="outline" pendingText="Meminta…">Perbarui status</SubmitButton>
-                    </form>
-                  )}
-                </div>
-              )}
-              {statusHistory.length > 0 && (
-                <ol className="divide-y rounded-lg border text-sm" aria-label="Riwayat status di akun kurir" data-testid="parcel-status-history">
-                  {statusHistory.map((h, i) => (
-                    <li key={i} className="grid gap-0.5 p-3 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
-                      <time dateTime={(h.providerChangedAt ?? h.observedAt).toISOString()} className="text-muted-foreground">{tanggal(h.providerChangedAt ?? h.observedAt)}</time>
-                      <span className="break-words">
-                        {h.parcelState ? PARCEL_STATE_LABEL[h.parcelState as keyof typeof PARCEL_STATE_LABEL] : "Belum dikenal Bukalaris"} <span className="font-mono text-xs text-muted-foreground">{displayableCategory(h.category) ?? ""}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              <ol className="divide-y rounded-lg border text-sm" aria-label="Riwayat pengiriman" data-testid="shipment-timeline">
-                {shipmentTimeline(shipmentRow, ownAccount ? "Mengantar" : undefined).map((t, i) => (
-                  <li key={i} className="grid gap-0.5 p-3 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
-                    {typeof t.at === "string" ? (
-                      <span className="text-muted-foreground tabular-nums">{t.at ? `${t.at} WIB` : "—"}</span>
-                    ) : (
-                      <time dateTime={t.at.toISOString()} className="text-muted-foreground">{tanggal(t.at)}</time>
-                    )}
-                    <span className="break-words">{brand(t.text)}</span>
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
-        </section>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <section aria-labelledby="buyer" className="grid content-start gap-1.5 rounded-lg border p-4 text-sm">
-          <h2 id="buyer" className="text-base font-semibold">{o.hasPhysical ? "Pembeli & Pengiriman" : "Pembeli"}</h2>
-          <p className="font-medium">{o.buyerName}</p>
-          <p><a href={`tel:${o.buyerPhone}`} className="underline underline-offset-4">{o.buyerPhone}</a></p>
-          {o.buyerEmail && <p className="text-muted-foreground">{o.buyerEmail}</p>}
-          {o.hasPhysical ? (
-            <>
-              <p className="whitespace-pre-line text-muted-foreground">{o.shippingAddress}</p>
-              <p className="text-muted-foreground">Area: {o.destinationAreaLabel}</p>
-              <p className="text-muted-foreground">Kurir: {o.courier} <span className="font-mono text-xs">({o.courierCode})</span> · {o.weightKg} kg</p>
-              <p className="text-muted-foreground" data-testid="order-shipping-account">
-                {ownAccount ? "Akun Mengantar: milik toko Anda" : `Akun Bukalaris Kirim: ${o.shippingAccountKind === "partner_managed" ? "Akun khusus toko Anda" : "Akun induk Bukalaris Kirim"}`}
-              </p>
-              {o.trackingNumber && <p>Resi: <span className="font-mono font-medium" data-testid="tracking">{o.trackingNumber}</span></p>}
-            </>
-          ) : (
-            <p className="text-muted-foreground" data-testid="seller-order-digital">Pesanan digital — tanpa pengiriman fisik.</p>
-          )}
-          {o.status === "returned" && (
-            <p className="mt-1 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">
-              Paket dikembalikan ke penjual (RTS). Stok setiap barang sudah dikembalikan ke inventaris.
-            </p>
-          )}
-        </section>
-        <section aria-labelledby="payment" className="grid content-start gap-1.5 rounded-lg border p-4 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="payment" className="text-base font-semibold">Pembayaran</h2>
-            <StatusBadge
-              label={
-                o.paymentMethod === "cod"
-                  ? o.status === "completed"
-                    ? "COD diterima kurir"
-                    : o.status === "cancelled" || o.status === "returned"
-                      ? "COD tidak tertagih"
-                      : "Bayar saat terima"
-                  : o.paidAt || o.payment?.status === "paid"
-                    ? "Sudah dibayar"
-                    : o.status === "cancelled"
-                      ? "Dibatalkan"
-                      : "Belum dibayar"
-              }
-              tone={
-                o.paymentMethod === "cod"
-                  ? o.status === "completed"
-                    ? "success"
-                    : o.status === "cancelled" || o.status === "returned"
-                      ? "outline"
-                      : "warning"
-                  : o.paidAt || o.payment?.status === "paid"
-                    ? "success"
-                    : o.status === "cancelled"
-                      ? "outline"
-                      : "warning"
-              }
-            />
-          </div>
-          <p className="font-medium">{paymentLabel[o.paymentMethod]}{o.payment?.sellerAccount ? " · akun AutoLaris toko" : ""}</p>
-          {o.payment ? (
-            <p className="text-muted-foreground" data-testid="payment-attempt">
-              {o.payment.channelCode} · Total tagihan {rupiah(o.payment.totalIdr)} (termasuk biaya layanan {rupiah(o.payment.adminFeeIdr)}) ·{" "}
-              {o.payment.status === "paid"
-                ? "terverifikasi"
-                : o.paidAt
-                  ? "dikonfirmasi manual oleh penjual"
-                  : o.payment.requestState === "failed"
-                    ? "instruksi gagal dibuat"
-                    : o.payment.requestState === "unknown"
-                      ? "menunggu pengecekan ke penyedia"
-                      : o.payment.requestState === "in_progress"
-                        ? "instruksi sedang disiapkan"
-                        : "menunggu pembayaran"}
-            </p>
-          ) : (
-            <p className="text-muted-foreground">Tagihan online: —</p>
-          )}
-          {o.paidAt && <p className="text-muted-foreground">Dikonfirmasi dibayar {tanggal(o.paidAt)}</p>}
-          {o.confirmedAt && <p className="text-muted-foreground">Pesanan COD dikonfirmasi {tanggal(o.confirmedAt)}</p>}
-          {o.paymentMethod === "cod" && !o.paidAt && (
-            <p className="text-muted-foreground">
-              {o.status === "completed"
-                ? money
-                  ? "COD: paket sudah diterima pembeli; uang COD dibayarkan Mengantar ke akun Anda."
-                  : "COD: paket sudah diterima pembeli; dana masuk ke Dana dalam Proses sampai direkonsiliasi ke Saldo Tersedia."
-                : o.status === "cancelled" || o.status === "returned"
-                  ? "COD: pesanan batal atau kembali ke toko (RTS), tidak ada uang yang ditagih."
-                  : "COD: uang diterima kurir saat barang sampai, belum tercatat sebagai pembayaran."}
-            </p>
-          )}
-        </section>
+  const income = can(scope, "finance.read") ? await orderIncome(scope, o.id) : null;
+  // What the buyer paid and the store passes on: shipping, and a fee the buyer bears. With it the rows lead from the bill to the net.
+  const shippingOut = income && income.orderStatus !== "cancelled" ? income.shippingIdr + income.shippingDiscountIdr : 0;
+  const passedOn = income ? income.buyerPaysIdr - income.storeFeeIdr - income.refundedIdr - income.netIdr : 0;
+  const passedOnLabel = passedOn === shippingOut ? "Ongkir untuk kurir" : `${shippingOut > 0 ? "Ongkir dan biaya" : "Biaya"} ${cod ? "COD" : "layanan"}`;
+  const from = openedFrom(back);
+  const self = orderHref(o.id, from.href);
+  const [covers, beside] = await Promise.all([coverImages(scope, o.lines.map((l) => l.productId)), from.list && orderNeighbours(scope, o.id, from.list)]);
+  // C49: the first history row of a chat order names the member who entered it.
+  const [entry, moves] = o.source === "chat" ? [o.history[0], o.history.slice(1)] : [undefined, o.history];
+  // One story of the order, its parcel and the buyer's mails. The courier's own status list, when there is one, tells the parcel's part instead of the raw events.
+  const parcelEvents = !shipmentRow ? [] : shipmentTimeline(shipmentRow, ownAccount ? "Mengantar" : undefined).map((t) => {
+    const raw = typeof t.at === "string";
+    const at = typeof t.at === "string" ? new Date(`${t.at.replace(" ", "T")}+07:00`) : t.at;
+    return { raw, at: Number.isNaN(at.getTime()) ? (shipmentRow.lastTrackedAt ?? shipmentRow.createdAt) : at, text: brand(t.text) };
+  });
+  const quiet = (text: string) => <span className="text-muted-foreground">{text}</span>;
+  const story: TimelineItem[] = [
+    { key: "made", at: o.createdAt, text: `${o.source === "chat" ? `Pesanan chat dicatat oleh ${entry?.actorName ?? "–"}` : "Pesanan dibuat oleh pembeli"} · ${paymentLabel[o.paymentMethod]}` },
+    ...moves.map((m) => ({
+      key: `move-${m.id}`,
+      at: m.createdAt,
+      text: m.fromStatus === m.toStatus ? "Catatan" : <strong className="font-medium">{label(m.toStatus)}</strong>,
+      note: (m.actorName || m.note) && quiet([m.actorName && `oleh ${m.actorName}`, m.note && brand(m.note)].filter(Boolean).join(" · ")),
+    })),
+    ...mails.map((m) => ({ key: `mail-${m.id}`, at: m.createdAt, text: <span data-testid="order-mail">Email ke pembeli: {MAIL_STATUS[m.status]}</span>, note: quiet(m.subject) })),
+    ...parcelEvents.filter((e) => !(e.raw && statusHistory.length > 0)).map((e, i) => ({ key: `parcel-${i}`, at: e.at, text: e.text })),
+    ...statusHistory.map((h, i) => ({
+      key: `courier-${i}`,
+      at: h.providerChangedAt ?? h.observedAt,
+      text: <>{h.parcelState ? PARCEL_STATE_LABEL[h.parcelState as keyof typeof PARCEL_STATE_LABEL] : "Status kurir belum dikenal"} <span className="font-mono text-xs text-muted-foreground">{displayableCategory(h.category) ?? ""}</span></>,
+    })),
+  ];
+  const payWord = cod
+    ? o.status === "completed" ? "COD diterima kurir" : o.status === "cancelled" || o.status === "returned" ? "COD tidak tertagih" : "Belum dibayar"
+    : o.paidAt || o.payment?.status === "paid" ? "Sudah dibayar" : o.status === "cancelled" ? "Dibatalkan" : "Belum dibayar";
+  // What the parcel panel offers: the booking first, a waybill of one's own folded under it, or alone where no booking is possible.
+  const canBook = fulfil && bookable && !platformBookingClosed && !codLocked;
+  const resi = shipmentRow ? shipmentRow.trackingNumber : o.trackingNumber;
+  const ownWaybill = fulfil && o.actions.includes("ship");
+  const parcel = o.hasPhysical && !!(shipmentRow || o.trackingNumber || (fulfil && bookable));
+  /** The one filled button of the page: the order's own step in the header, else the parcel's. */
+  const step = fulfil ? o.actions.find((a) => a === "confirm" || a === "pay" || a === "process") : undefined;
+  const bookingVariant = step ? "outline" : "default";
+  const bankOpen = !!bank && !bank.confirmation && o.status === "awaiting_payment";
+  const closing = (word: string) => [
+    o.lines.some((l) => l.trackStock) && "Stok barangnya kembali.",
+    o.buyerEmail ? "Pembeli dapat email." : "Pembeli tidak dikabari otomatis.",
+    o.paidAt && (!money && o.payment?.status === "paid" ? "Refund dibuka untuk pembeli." : "Uangnya kamu kembalikan sendiri."),
+    `Pesanan yang ${word} tidak bisa dibuka lagi.`,
+  ].filter(Boolean).join(" ");
+  const manual = (
+    <form action={orderAction.bind(null, o.id, "ship")} className="grid gap-2" aria-label="Resi sendiri">
+      <CsrfField />
+      <Label htmlFor="trackingNumber">Nomor resi kurir</Label>
+      <div className="flex flex-wrap gap-2">
+        <Input id="trackingNumber" name="trackingNumber" required minLength={3} maxLength={80} placeholder={`Resi ${o.courier}`} className="w-0 min-w-40 grow" />
+        <SubmitButton variant={canBook ? "outline" : "default"} pendingText="Mengirim…">{orderActionLabel.ship}</SubmitButton>
       </div>
+    </form>
+  );
+  const hasGateway = gatewayEnabled();
+  const extending = fulfil && typeof panel === "string" ? digitalGrants.find((g) => g.state === "active" && `akses-${g.id}` === panel) : undefined;
 
-      {bank && (
-        <section aria-labelledby="bank-transfer" className="grid gap-3 rounded-lg border p-4 text-sm" data-testid="bank-transfer">
-          <h2 id="bank-transfer" className="text-base font-semibold">Transfer bank</h2>
+  const bankSection = bank && (
+        <ConsoleSection id="bank-transfer" title={<>Transfer bank</>} className="text-sm" data-testid="bank-transfer">
           <p className="text-muted-foreground">
-            Pembeli diminta mentransfer tepat <strong className="tabular-nums text-foreground">{rupiah(o.total)}</strong> ke salah satu rekening ini sebelum {tanggal(bank.expiresAt)}. Cocokkan dengan mutasi rekening Anda sendiri: Bukalaris tidak memeriksa rekening bank.
+            Pembeli harus transfer tepat <strong className="tabular-nums text-foreground">{rupiah(o.total)}</strong> sebelum {tanggal(bank.expiresAt)}.
           </p>
           <ul className="grid gap-1" aria-label="Rekening tujuan pesanan ini">
             {bank.accounts.map((a) => <li key={`${a.bankCode}-${a.accountNumber}`} className="font-mono">{a.bankCode} {a.accountNumber} · <span className="font-sans">a.n. {a.holderName}</span></li>)}
@@ -465,16 +193,16 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
             <p className="text-muted-foreground">Bukti transfer dan konfirmasi hanya untuk pemilik toko.</p>
           ) : null}
           {bank.proofs && bank.proofs.length > 0 && (
-            <ul className="divide-y rounded-lg border" aria-label="Bukti transfer dari pembeli" data-testid="seller-proofs">
+            <ul className="divide-y" aria-label="Bukti transfer dari pembeli" data-testid="seller-proofs">
               {bank.proofs.map((p) => (
-                <li key={p.id} className="grid gap-2 p-3">
+                <li key={p.id} className="grid gap-2 py-3">
                   <span className="flex flex-wrap justify-between gap-x-4">
                     <span data-testid="seller-proof-status">{PROOF_STATUS_LABEL[p.status]}</span>
                     <span className="text-muted-foreground">{tanggal(p.createdAt)}</span>
                   </span>
                   {p.rejectReason && <span>Alasan ditolak: {p.rejectReason}</span>}
                   {p.purged ? (
-                    <span className="text-muted-foreground">Foto sudah dihapus sesuai masa simpan (90 hari setelah pesanan selesai).</span>
+                    <span className="text-muted-foreground">Foto sudah dihapus (disimpan 90 hari setelah pesanan selesai).</span>
                   ) : (
                     <span className="flex flex-wrap gap-3">
                       {Array.from({ length: p.files }, (_, i) => (
@@ -497,11 +225,11 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
             </ul>
           )}
           {!bank.confirmation && o.status === "awaiting_payment" && finance && (
-            <form action={confirmBankTransferAction.bind(null, o.id)} className="grid gap-2 rounded-lg bg-muted/40 p-3" aria-label="Konfirmasi transfer bank">
+            <form action={confirmBankTransferAction.bind(null, o.id)} className="grid gap-3" aria-label="Konfirmasi transfer bank">
               <CsrfField />
-              <p className="text-muted-foreground">Konfirmasi hanya setelah dana {rupiah(o.total)} terlihat di mutasi rekening Anda. Catatan konfirmasi tidak bisa diubah.</p>
+              <p className="text-muted-foreground">Cek dulu {rupiah(o.total)} di mutasi rekeningmu; Bukalaris tidak memeriksanya. Konfirmasi tidak bisa diubah.</p>
               <div className="grid gap-1.5">
-                <Label htmlFor="bank-proof">Bukti yang Anda cocokkan</Label>
+                <Label htmlFor="bank-proof">Bukti yang dicocokkan</Label>
                 <NativeSelect id="bank-proof" name="proofId" defaultValue={bank.proofs?.find((p) => p.status === "sent")?.id ?? ""}>
                   <option value="">Tanpa bukti (dana sudah terlihat di rekening)</option>
                   {bank.proofs?.filter((p) => p.status === "sent").map((p) => <option key={p.id} value={p.id}>Bukti {tanggal(p.createdAt)}</option>)}
@@ -511,29 +239,366 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                 <Label htmlFor="bank-reason">Alasan</Label>
                 <Input id="bank-reason" name="reason" required minLength={5} maxLength={500} placeholder="Contoh: dana masuk di mutasi BCA tanggal …" />
               </div>
-              <SubmitButton pendingText="Mengonfirmasi…">Konfirmasi transfer diterima</SubmitButton>
+              <SubmitButton className="justify-self-start" pendingText="Mengonfirmasi…">Konfirmasi transfer diterima</SubmitButton>
             </form>
           )}
-        </section>
+        </ConsoleSection>
+  );
+
+  return (
+    <section className="grid gap-4 sm:gap-6">
+      <HashTarget />
+      <PageHeader
+        back={{ href: from.href, label: from.label }}
+        {...(beside && { neighbours: { previous: beside.previous ? orderHref(beside.previous, from.href) : undefined, next: beside.next ? orderHref(beside.next, from.href) : undefined } })}
+        title={`Pesanan #${o.id}`}
+        action={step && (
+          <form action={orderAction.bind(null, o.id, step)}>
+            <CsrfField />
+            <SubmitButton pendingText="Memproses…">{orderActionLabel[step]}</SubmitButton>
+          </form>
+        )}
+        more={[
+          o.hasPhysical && SLIP_STATUSES.includes(o.status) && { label: "Cetak slip", icon: <PrinterIcon />, href: `/seller/orders/print?ids=${o.id}` },
+          fulfil && o.actions.includes("hold") && { label: orderActionLabel.hold, icon: <PauseIcon />, action: orderAction.bind(null, o.id, "hold"), confirm: { title: `Tahan pesanan #${o.id}?`, message: "Pesanan tidak dikirim dulu dan stoknya tetap disimpan. Bisa dikonfirmasi atau ditolak nanti.", label: orderActionLabel.hold, ask: { name: "reason", label: "Alasan penahanan", placeholder: "mis. Nomor HP belum bisa dihubungi" } } },
+          fulfil && o.actions.includes("reject") && { label: orderActionLabel.reject, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "reject"), confirm: { title: `Tolak pesanan COD #${o.id}?`, message: closing("ditolak"), label: orderActionLabel.reject, ask: { name: "reason", label: "Alasan penolakan", placeholder: "Tercatat di riwayat pesanan" } } },
+          fulfil && o.actions.includes("cancel") && { label: orderActionLabel.cancel, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "cancel"), confirm: { title: `Batalkan pesanan #${o.id}?`, message: closing("dibatalkan"), label: orderActionLabel.cancel, ask: { name: "reason", label: "Alasan pembatalan", placeholder: "Tercatat di riwayat pesanan" } } },
+        ]}
+        badge={
+          <span className="flex flex-wrap items-center gap-2">
+            <OrderStatusBadge status={o.status} data-testid="order-status" />
+            <Age status={o.status} since={o.statusSince} />
+            {o.testOrder && <span className="text-sm text-muted-foreground" data-testid="test-order">Pesanan uji</span>}
+          </span>
+        }
+        description={<time dateTime={o.createdAt.toISOString()}>{tanggal(o.createdAt)}</time>}
+      />
+      <Notice error={error} saved={saved} savedText={typeof saved === "string" ? savedText[saved] : undefined} />
+      {o.testOrder && (
+        <p role="note" className="text-sm text-muted-foreground" data-testid="test-order-note">
+          Pesanan uji: tidak ada uang sungguhan dan tidak dihitung di penjualan.
+        </p>
       )}
-      {o.hasDigital && digitalGrants.length > 0 && (
-        <section id="akses-digital" aria-labelledby="grants-heading" className="grid gap-3 rounded-lg border p-4 text-sm" data-testid="seller-digital-grants">
-          <h2 id="grants-heading" className="text-base font-semibold">Akses digital pesanan</h2>
-          <p className="text-muted-foreground">
-            Tautan akses hanya tampil di halaman status pesanan pembeli selama status akses aktif. Mencabut akses menyembunyikan tautan di Bukalaris (izin di host penyimpanan Anda tetap Anda kelola sendiri).
+
+      {o.paymentExpired && (
+        <p role="note" className="text-sm text-muted-foreground" data-testid="payment-expired-note">
+          Dibatalkan otomatis karena lewat batas waktu bayar. Stok sudah kembali.
+        </p>
+      )}
+      {o.paidAfterClose && (
+        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2.5 text-sm" data-testid="paid-after-close-note">
+          Pembayaran masuk setelah pesanan ditutup.{" "}
+          {refundLeft > 0 ? "Kembalikan dana ke pembeli dari akun toko, lalu catat refund di bawah." : "Refund penuh sudah dicatat."}
+        </p>
+      )}
+
+      <OrderSteps status={o.status} paymentMethod={o.paymentMethod} hasPhysical={o.hasPhysical} />
+
+      {/* Reading order on phones: what to do, what was bought, who to call, the money, the history. From 64rem the buyer and the money stand beside it. */}
+      <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
+      <div id="actions" className="grid min-w-0 scroll-mt-24 gap-4 sm:gap-6">
+      {confirming && (o.risk.length === 0 ? (
+        <p className="text-sm text-muted-foreground" data-testid="cod-risk">Tidak ada sinyal risiko dari riwayat toko ini. Tetap telepon pembeli dulu.</p>
+      ) : (
+        <ConsoleSection id="risk" title={<><span aria-hidden className="mr-2 inline-block size-2 rounded-full bg-status-warning align-middle" />Sinyal risiko COD</>} className="gap-2 text-sm" data-testid="cod-risk">
+          {o.risk.length === 1 ? (
+            <p>{o.risk[0]!.message} Telepon pembeli dulu.</p>
+          ) : (
+            <>
+              <p>Telepon pembeli dulu.</p>
+              <ul className="list-disc space-y-1 pl-5">
+                {o.risk.map((r) => (
+                  <li key={r.code}>{r.message}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </ConsoleSection>
+      ))}
+
+      {step === "pay" && <p className="text-sm text-muted-foreground">Cek dulu transfernya di rekeningmu; Bukalaris tidak memeriksanya.</p>}
+      {fulfil && o.status === "awaiting_payment" && o.payment?.sellerAccount && (
+        <p className="text-sm text-muted-foreground" data-testid="own-account-confirm">
+          Uang sudah masuk tapi belum terverifikasi? Konfirmasi di{" "}
+          <Link href="/seller/payments/transactions" className="font-medium text-foreground underline underline-offset-4">Transaksi pembayaran</Link>.
+        </p>
+      )}
+      {!fulfil && <p className="text-sm text-muted-foreground">Akun ini hanya bisa melihat. Pemilik atau staf toko yang memproses pesanan.</p>}
+      {bankOpen && bankSection}
+
+      {parcel && (
+        <ConsoleSection
+          id="shipment"
+          title={bookable ? "Kirim paket" : "Paket"}
+          action={shipmentRow && <span className={`text-sm ${shipmentTone[shipmentRow.status] === "destructive" ? "text-destructive" : "text-muted-foreground"}`} data-testid="shipment-status">{cancelling ? "Pembatalan belum pasti" : brand(SHIPMENT_STATUS_LABEL[shipmentRow.status])}</span>}
+          data-testid="shipment"
+        >
+          {(shipmentRow || o.trackingNumber) && (
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">Resi</dt>
+              <dd className="flex flex-wrap items-center gap-x-2">
+                <span className={resi ? "font-mono break-all" : "text-muted-foreground"} data-testid={shipmentRow ? "shipment-resi" : "tracking"}>{resi ?? "Resi belum ada"}</span>
+                {resi && <CopyButton value={resi} label="resi" />}
+              </dd>
+              {shipmentRow?.providerStatus && (
+                <>
+                  <dt className="text-muted-foreground">Status kurir</dt>
+                  {ownAccount ? (
+                    <dd data-testid="parcel-state">
+                      {(() => {
+                        const state = parcelStateOf(shipmentRow.providerStatus);
+                        return state ? PARCEL_STATE_LABEL[state] : `Kode dari akun Mengantar: ${displayableCategory(shipmentRow.providerStatus) ?? "tidak terbaca"} (belum dikenal Bukalaris)`;
+                      })()}
+                    </dd>
+                  ) : (
+                    <dd data-testid="shipment-provider-status">{providerStatusLabel(shipmentRow.providerStatus) ?? "Belum dikenal"}</dd>
+                  )}
+                </>
+              )}
+              {ownAccount && shipmentRow && (
+                <>
+                  <dt className="text-muted-foreground">Cara serah</dt>
+                  <dd data-testid="shipment-hand-over">
+                    {shipmentRow.pickupType === "drop_off" ? "Antar sendiri ke agen kurir" : shipmentRow.pickupAt && shipmentRow.pickupVolume ? `Dijemput ${pickupText(shipmentRow.pickupAt)}, ${PICKUP_VOLUME_LABEL[shipmentRow.pickupVolume].toLowerCase()}` : "Dijemput kurir"}
+                  </dd>
+                </>
+              )}
+            </dl>
+          )}
+
+          {!shipmentRow && platformBookingClosed && fulfil && bookable && (
+            <p role="note" className="text-sm text-muted-foreground" data-testid="platform-booking-closed">
+              Booking otomatis butuh Akun Mengantar.{" "}
+              <Link href="/seller/payments" className="font-medium text-foreground underline underline-offset-4">Hubungkan</Link>, atau kirim dengan resi sendiri{o.status === "placed" && " setelah diproses"}.
+            </p>
+          )}
+          {!shipmentRow && codLocked && fulfil && bookable && (
+            <p className="text-sm text-muted-foreground" data-testid="cod-locked">Booking COD belum dibuka. Kirim dengan resi sendiri{o.status === "placed" && " setelah diproses"}.</p>
+          )}
+          {!shipmentRow && canBook && (
+            <form action={bookShipmentAction.bind(null, o.id)} className="grid gap-4" aria-label="Booking pengiriman">
+              <CsrfField />
+              <p className="text-sm">{o.courier} · {o.weightKg} kg{cod && ` · COD ${rupiah(o.billIdr)}`}</p>
+              {ownAccount && <PickupChoice couriers={[o.courierCode!]} orderId={o.id} />}
+              <SubmitButton variant={bookingVariant} className="justify-self-start" pendingText="Mengantre…">{ownAccount ? "Booking sekarang" : "Kirim dengan Bukalaris Kirim"}</SubmitButton>
+            </form>
+          )}
+
+          {shipmentRow && (
+            <>
+              {shipmentRow.lastError && (
+                <div className="rounded-lg bg-danger-soft px-3 py-2.5 text-sm break-words text-destructive" data-testid="shipment-error">
+                  {problem}{" "}
+                  {problemRest && <details className="mt-1"><summary className="w-fit cursor-pointer font-medium underline-offset-4 hover:underline">Selengkapnya</summary>{problemRest}</details>}
+                </div>
+              )}
+              {fulfil && ownAccount && shipmentRow.status === "unknown" && !cancelling && (
+                <div className="grid gap-6" data-testid="shipment-unknown">
+                  <p className="text-sm">Booking ulang dikunci. Cek daftar order di akun Mengantar toko, lalu pilih salah satu:</p>
+                  <form action={linkUnknownBookingAction.bind(null, o.id)} className="grid gap-2" aria-label="Tautkan order kurir">
+                    <CsrfField />
+                    <p className="text-sm font-medium">Order ada di akun Mengantar: tautkan</p>
+                    <div className="grid gap-2">
+                      <Label htmlFor="providerOrderId">ID order kurir</Label>
+                      <Input id="providerOrderId" name="providerOrderId" required minLength={3} maxLength={64} autoComplete="off" />
+                    </div>
+                    <SubmitButton variant="outline" className="justify-self-start" pendingText="Menautkan…">Tautkan order</SubmitButton>
+                  </form>
+                  <form action={releaseUnknownBookingAction.bind(null, o.id)} className="grid gap-2" aria-label="Lepaskan booking">
+                    <CsrfField />
+                    <Label htmlFor="releaseReason">Tidak ada order di akun Mengantar: lepaskan booking</Label>
+                    <Input id="releaseReason" name="reason" required minLength={5} maxLength={300} placeholder="mis. Daftar order akun Mengantar sudah dicek, kosong" />
+                    <ConfirmSubmit variant="destructive" className="justify-self-start" message={`Lepaskan booking pesanan #${o.id}? Pastikan paket ini tidak ada di akun Mengantar, supaya tidak terbit dua order.`}>
+                      Lepaskan booking
+                    </ConfirmSubmit>
+                  </form>
+                </div>
+              )}
+              {ownAccount && shipmentRow.providerOrderId && shipmentRow.trackingNumber && !cancelling && !(TERMINAL as readonly string[]).includes(shipmentRow.status) && (
+                <CourierLabel orderId={o.id} waiting={typeof labelId === "string" && !error ? labelId : undefined} />
+              )}
+              {fulfil && (rebookable || helpable || (shipmentRow.providerOrderId && !(TERMINAL as readonly string[]).includes(shipmentRow.status))) && (
+                <div className="flex flex-wrap items-end gap-2">
+                  {rebookable && bookable && (
+                    <form action={bookShipmentAction.bind(null, o.id)} className="grid gap-2">
+                      <CsrfField />
+                      {ownAccount && !paying && <PickupChoice couriers={[shipmentRow.courierCode]} orderId={o.id} />}
+                      {askFirst && <p className="text-sm">Hubungi Bukalaris dulu sebelum mencoba lagi, supaya tidak terbit dua order.</p>}
+                      {askFirst ? (
+                        <ConfirmSubmit variant="outline" className="justify-self-start" message={`Coba lagi booking pesanan #${o.id}? Lanjutkan hanya kalau Bukalaris sudah memastikan belum ada order yang terbit.`}>Coba lagi</ConfirmSubmit>
+                      ) : (
+                        <SubmitButton variant={bookingVariant} className="justify-self-start" pendingText="Mengantre…">Coba lagi</SubmitButton>
+                      )}
+                    </form>
+                  )}
+                  {shipmentRow.providerOrderId && !(TERMINAL as readonly string[]).includes(shipmentRow.status) && (
+                    <form action={refreshTrackingAction.bind(null, o.id)}>
+                      <CsrfField />
+                      <SubmitButton variant="outline" pendingText="Meminta…">Perbarui status</SubmitButton>
+                    </form>
+                  )}
+                  {ownAccount && cancellable(shipmentRow) && (
+                    <form action={cancelBookingAction.bind(null, o.id)}>
+                      <CsrfField />
+                      <ConfirmSubmit variant="destructive" title={`Batalkan booking pesanan #${o.id}?`} message={`Resi ${shipmentRow.trackingNumber} dihapus dari akun Mengantar toko dan pesanan kembali ke Diproses. Pesanannya sendiri tidak dibatalkan.`}>
+                        Batalkan booking
+                      </ConfirmSubmit>
+                    </form>
+                  )}
+                  {helpable && <ParcelHelp orderId={o.id} />}
+                </div>
+              )}
+            </>
+          )}
+          {ownWaybill && (canBook ? <Disclosure title="Sudah punya resi sendiri?">{manual}</Disclosure> : manual)}
+        </ConsoleSection>
+      )}
+
+      <ConsoleSection id="lines" title="Barang">
+        <ul className="-my-3 divide-y text-sm">
+          {o.lines.map((l) => (
+            <li key={l.variantId} className="flex items-center gap-3 py-3">
+              <Thumb seed={l.productId} src={coverThumb(l.productId, covers.get(l.productId))} />
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <Link href={`/seller/products/${l.productId}`} className="font-medium underline-offset-4 [overflow-wrap:anywhere] hover:underline">{l.productTitle} · {l.variantTitle}</Link>
+                <span className="text-muted-foreground tabular-nums">{l.quantity} × {rupiah(l.unitPrice)}</span>
+              </span>
+              <span className="shrink-0 font-medium tabular-nums">{rupiah(l.lineTotal)}</span>
+            </li>
+          ))}
+        </ul>
+      </ConsoleSection>
+      </div>
+
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2 sm:gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:grid-cols-1">
+        <ConsoleSection id="buyer" title="Pembeli" className="gap-2 text-sm">
+          <p className="font-medium">{customerId ? <Link href={`/seller/customers/${customerId}`} className="underline-offset-4 hover:underline" data-testid="order-customer">{o.buyerName}</Link> : o.buyerName}</p>
+          <p className="flex flex-wrap items-center gap-x-2">
+            <a href={`tel:${o.buyerPhone}`} className="inline-flex min-h-6 items-center underline-offset-4 hover:underline">{o.buyerPhone}</a>
+            <CopyButton value={o.buyerPhone} label="nomor HP" />
           </p>
-          <ul className="grid gap-3">
+          {o.buyerEmail && <p className="text-muted-foreground [overflow-wrap:anywhere]">{o.buyerEmail}</p>}
+          {chat && <a href={chat} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm", className: "w-fit max-sm:h-11" })} data-testid="buyer-whatsapp"><MessageCircleIcon data-icon="inline-start" aria-hidden />WhatsApp</a>}
+          {chat && <StatusLink key={`${o.status}-${o.trackingNumber}`} orderId={o.id} />}
+          {!o.hasPhysical && <p className="text-muted-foreground" data-testid="seller-order-digital">Pesanan digital, tanpa pengiriman.</p>}
+        </ConsoleSection>
+        {o.hasPhysical && (
+          <ConsoleSection id="address" title="Alamat" className="gap-2 text-sm" action={<CopyButton value={[o.buyerName, o.buyerPhone, o.shippingAddress, o.destinationAreaLabel].filter(Boolean).join("\n")} label="alamat" />}>
+            <p className="whitespace-pre-line [overflow-wrap:anywhere]">{o.shippingAddress}</p>
+            <p className="text-muted-foreground">{o.destinationAreaLabel}</p>
+            {o.status === "returned" && <p className="text-destructive">Paket kembali ke toko dan stoknya sudah kembali.</p>}
+          </ConsoleSection>
+        )}
+        <ConsoleSection id="payment" title="Pembayaran" className="gap-1.5 text-sm">
+          <p className="font-medium">{payWord}</p>
+          <p className="text-muted-foreground">{paymentLabel[o.paymentMethod]}{o.payment?.sellerAccount ? " · akun AutoLaris toko" : ""}</p>
+          {o.payment && (
+            <p className="text-muted-foreground" data-testid="payment-attempt">
+              {o.payment.channelCode} · Total tagihan {rupiah(o.payment.totalIdr)} (termasuk biaya layanan {rupiah(o.payment.adminFeeIdr)}) ·{" "}
+              {o.payment.status === "paid"
+                ? "terverifikasi"
+                : o.paidAt
+                  ? "dikonfirmasi manual oleh penjual"
+                  : o.payment.requestState === "failed"
+                    ? "instruksi gagal dibuat"
+                    : o.payment.requestState === "unknown"
+                      ? "menunggu pengecekan ke penyedia"
+                      : o.payment.requestState === "in_progress"
+                        ? "instruksi sedang disiapkan"
+                        : "menunggu pembayaran"}
+            </p>
+          )}
+          {o.paidAt && <p className="text-muted-foreground">Dikonfirmasi dibayar {tanggal(o.paidAt)}</p>}
+          {o.confirmedAt && <p className="text-muted-foreground">Pesanan COD dikonfirmasi {tanggal(o.confirmedAt)}</p>}
+          {o.paymentMethod === "cod" && !o.paidAt && o.status === "completed" && (
+            <p className="text-muted-foreground">{money ? "Uangnya dibayar Mengantar ke akun toko." : "Uangnya masih di Dana dalam Proses."}</p>
+          )}
+        </ConsoleSection>
+        <ConsoleSection id="bill" title="Rincian biaya" className="gap-3">
+        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular-nums">
+          <dt>Subtotal</dt><dd className="text-right">{rupiah(o.subtotal)}</dd>
+          {o.goodsDiscount > 0 && <><dt>Diskon barang (dibiayai toko)</dt><dd className="text-right" data-testid="order-goods-discount">−{rupiah(o.goodsDiscount)}</dd></>}
+          {o.hasPhysical && (
+            <><dt>Ongkir{o.shippingDiscount > 0 && <span className="font-normal text-muted-foreground"> (diskon ongkir dibiayai toko {rupiah(o.shippingDiscount)})</span>}</dt><dd className="text-right">{rupiah(o.shippingFee)}</dd></>
+          )}
+          {/* A fee the buyer bears is part of the bill; one the store bears stands under it. */}
+          {fee && buyerPaysFee && <FeeRow {...fee} />}
+          {money ? (
+            <><dt className="font-semibold">{o.paymentMethod === "cod" ? "Ditagih kurir ke pembeli" : "Tagihan ke pembeli"}</dt><dd className="text-right font-semibold" data-testid="order-bill">{rupiah(money.billIdr)}</dd></>
+          ) : (
+            <><dt className="font-semibold">Total</dt><dd className="text-right font-semibold" data-testid="order-total">{rupiah(o.total)}</dd></>
+          )}
+          {fee && !buyerPaysFee && <FeeRow {...fee} />}
+          {/* What stays with the store, by the rule of the income report; nothing is an amount before the money came in. */}
+          {income && (income.paidAt ? (
+            <>
+              {passedOn > 0 && <FeeRow label={passedOnLabel} value={passedOn} testId="order-net-shipping" />}
+              {income.refundedIdr > 0 && <FeeRow label="Refund" value={income.refundedIdr} testId="order-net-refund" />}
+              <dt className="font-semibold">Bersih untuk toko</dt><dd className="text-right font-semibold" data-testid="order-net">{rupiah(income.netIdr)}</dd>
+            </>
+          ) : (
+            <><dt>Bersih untuk toko</dt><dd className="text-right text-muted-foreground" data-testid="order-net">{income.orderStatus === "cancelled" || income.orderStatus === "returned" ? "Tidak ada uang masuk" : "Belum diterima"}</dd></>
+          ))}
+        </dl>
+        </ConsoleSection>
+        {o.hasPhysical && (
+          <div className="px-4 sm:col-span-full sm:px-6">
+            <Disclosure title="Detail teknis">
+              <dl className="grid gap-2 [&_dd]:break-words [&_dt]:text-xs [&_dt]:text-muted-foreground">
+                <div><dt>Layanan kurir</dt><dd>{o.courier} <span className="font-mono text-xs">{o.courierCode}</span> · {o.weightKg} kg</dd></div>
+                <div><dt>Akun kurir</dt><dd data-testid="order-shipping-account">{ownAccount ? "Akun Mengantar: milik toko" : `Akun Bukalaris Kirim: ${o.shippingAccountKind === "partner_managed" ? "Akun khusus toko" : "Akun induk Bukalaris Kirim"}`}</dd></div>
+                {shipmentRow?.providerOrderId && <div><dt>{ownAccount ? "ID order Mengantar" : "Order Bukalaris Kirim"}</dt><dd className="font-mono">{shipmentRow.providerOrderId}</dd></div>}
+                {shipmentRow?.lastTrackedAt && <div><dt>Status kurir dibaca</dt><dd>{tanggal(shipmentRow.lastTrackedAt)}</dd></div>}
+              </dl>
+              {ownAccount && shipmentRow?.providerFiguresAt && Object.keys(shipmentRow.providerFigures).length > 0 && (
+                <div className="grid gap-1.5" data-testid="parcel-figures">
+                  <p className="text-sm font-medium">Angka dari akun Mengantar toko</p>
+                  <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-sm">
+                    {(Object.entries(shipmentRow.providerFigures) as [string, number][]).map(([field, value]) => (
+                      <div key={field} className="contents">
+                        <dt className="min-w-0 break-words text-muted-foreground">{FIGURE_LABEL[field] ?? field}</dt>
+                        <dd className="text-right tabular-nums">{rupiah(value)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="text-xs text-muted-foreground">Dibaca {tanggal(shipmentRow.providerFiguresAt)}, tidak dicocokkan oleh Bukalaris.</p>
+                </div>
+              )}
+              {statusHistory.length > 0 && parcelEvents.some((e) => e.raw) && (
+                <Timeline label="Semua kejadian di kurir" data-testid="shipment-timeline" items={parcelEvents.filter((e) => e.raw).map((e, i) => ({ key: String(i), at: e.at, text: e.text }))} />
+              )}
+            </Disclosure>
+          </div>
+        )}
+      </div>
+
+      <div className="grid min-w-0 gap-4 sm:gap-6">
+      {!bankOpen && bankSection}
+      {o.hasDigital && digitalGrants.length > 0 && (
+        <ConsoleSection id="akses-digital" title={<>Akses digital pesanan</>} className="text-sm" data-testid="seller-digital-grants">
+          <ul className="divide-y">
             {digitalGrants.map((g) => {
               const expired = g.expiresAt !== null && g.expiresAt <= new Date();
               const tone = g.state === "revoked" ? "destructive" : expired ? "warning" : "success";
               const stateText = g.state === "revoked" ? "Dicabut" : expired ? "Kedaluwarsa" : "Aktif";
               return (
-                <li key={g.id} className="grid gap-2.5 rounded-md border p-3" data-testid={`grant-${g.id}`}>
+                <li key={g.id} className="grid gap-2.5 py-3" data-testid={`grant-${g.id}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">{g.productTitle} · {g.variantTitle}</span>
                     <span className="flex flex-wrap gap-1.5">
                       {g.isTest && <StatusBadge label="Uji coba" tone="secondary" />}
-                      <StatusBadge label={stateText} tone={tone} data-testid={`grant-state-${g.id}`} />
+                      {g.state === "active" && fulfil ? (
+                        <RowMenu
+                          label={`Ubah akses ${g.productTitle} · ${g.variantTitle}: ${stateText}`}
+                          status={<StatusBadge label={stateText} tone={tone} data-testid={`grant-state-${g.id}`} />}
+                          items={[
+                            { label: "Perpanjang akses", icon: <CalendarPlusIcon />, href: `${self}${self.includes("?") ? "&" : "?"}panel=akses-${g.id}` },
+                            { label: "Cabut akses", icon: <BanIcon />, action: revokeDigitalGrantAction.bind(null, o.id, g.id), danger: true, separated: true, confirm: { title: `Cabut akses ${g.productTitle}?`, message: "Tautan hilang dari halaman pembeli, tapi izin filenya tetap kamu atur sendiri.", ask: { name: "reason", label: "Alasan pencabutan", placeholder: "mis. permintaan refund" } } },
+                          ]}
+                        />
+                      ) : (
+                        <StatusBadge label={stateText} tone={tone} data-testid={`grant-state-${g.id}`} />
+                      )}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
@@ -542,72 +607,71 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                   {g.state === "revoked" && g.revokedReason && (
                     <p className="text-xs text-destructive">Alasan pencabutan: {g.revokedReason}</p>
                   )}
-                  {g.state === "active" && fulfil && (
-                    <div className="grid gap-3 border-t pt-2.5 sm:grid-cols-2">
-                      <form action={extendDigitalGrantAction.bind(null, o.id, g.id)} className="grid gap-2" aria-label={`Perpanjang akses ${g.productTitle}`}>
-                        <CsrfField />
-                        <div className="grid gap-1">
-                          <Label htmlFor={`grant-days-${g.id}`}>Tambah hari (kosong = tanpa batas)</Label>
-                          <Input id={`grant-days-${g.id}`} name="days" type="number" min={1} max={3650} placeholder="mis. 30" />
-                        </div>
-                        <div className="grid gap-1">
-                          <Label htmlFor={`grant-ext-reason-${g.id}`}>Alasan perpanjangan</Label>
-                          <Input id={`grant-ext-reason-${g.id}`} name="reason" required minLength={5} maxLength={500} placeholder="mis. perpanjangan atas permintaan pembeli" />
-                        </div>
-                        <SubmitButton variant="outline" size="sm" className="justify-self-start" pendingText="Menyimpan…">Perpanjang akses</SubmitButton>
-                      </form>
-                      <form action={revokeDigitalGrantAction.bind(null, o.id, g.id)} className="grid gap-2" aria-label={`Cabut akses ${g.productTitle}`}>
-                        <CsrfField />
-                        <div className="grid gap-1">
-                          <Label htmlFor={`grant-rev-reason-${g.id}`}>Alasan pencabutan</Label>
-                          <Input id={`grant-rev-reason-${g.id}`} name="reason" required minLength={5} maxLength={500} placeholder="mis. permintaan refund / penyalahgunaan" />
-                        </div>
-                        <ConfirmSubmit variant="destructive" size="sm" className="justify-self-start" message="Cabut akses digital ini? Tautan tidak lagi tampil di halaman status pesanan pembeli.">
-                          Cabut akses
-                        </ConfirmSubmit>
-                      </form>
-                    </div>
-                  )}
                 </li>
               );
             })}
           </ul>
-        </section>
+        </ConsoleSection>
       )}
 
-      {money && (
-        <section aria-labelledby="money" className="grid gap-3 rounded-lg border p-4 text-sm" data-testid="order-money">
-          <h2 id="money" className="text-base font-semibold">Uang pesanan</h2>
+      {money && ((canRefund && refundLeft > 0) || money.refunds.length > 0) && (
+        <ConsoleSection
+          id="money"
+          title="Refund"
+          className="text-sm"
+          data-testid="order-money"
+          action={canRefund && refundLeft > 0 && (
+            <SidePanel name="refund" title="Catat refund" triggerVariant="outline" triggerSize="sm" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Catat refund</>}>
+              <form action={recordRefundAction.bind(null, o.id)} className={panelFormClass} aria-label="Catat refund">
+                <CsrfField />
+                <PanelBody>
+                  <p className="text-muted-foreground">
+                    Catat uang yang sudah kamu kembalikan sendiri; Bukalaris tidak mengirim refund. Sisa yang bisa dicatat: <strong className="font-medium text-foreground tabular-nums">{rupiah(refundLeft)}</strong>.
+                  </p>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="refundAmount">Jumlah refund (Rp)</Label>
+                    <Input id="refundAmount" name="amountIdr" inputMode="numeric" pattern="[0-9.]+" required autoComplete="off" className="tabular-nums" />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="refundedOn">Tanggal refund</Label>
+                    <Input id="refundedOn" name="refundedOn" type="date" required max={todayWib} defaultValue={todayWib} />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="refundMethod">Cara refund</Label>
+                    <NativeSelect id="refundMethod" name="method" defaultValue="bank_transfer">
+                      {SELLER_REFUND_METHODS.filter((m) => hasGateway || o.payment?.sellerAccount || m !== "autolaris").map((m) => <option key={m} value={m}>{SELLER_REFUND_METHOD_LABEL[m]}</option>)}
+                    </NativeSelect>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="refundReference">Referensi transfer <span className="font-normal text-muted-foreground">(opsional)</span></Label>
+                    <Input id="refundReference" name="reference" maxLength={120} autoComplete="off" />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="refundReason">Alasan</Label>
+                    <Input id="refundReason" name="reason" required minLength={5} maxLength={500} placeholder="mis. Barang habis, uang dikembalikan penuh" />
+                  </div>
+                  {o.buyerEmail && <p className="text-xs text-muted-foreground">Pembeli langsung menerima e-mail refund ini, tanpa alasan dan referensinya.</p>}
+                </PanelBody>
+                <PanelFooter>
+                  <SubmitButton pendingText="Mencatat…">Catat refund</SubmitButton>
+                </PanelFooter>
+              </form>
+            </SidePanel>
+          )}
+        >
           <p className="text-muted-foreground">
-            Dibayar langsung ke {o.paymentMethod === "cod" ? "akun Mengantar" : o.paymentMethod === "bank_transfer" ? "rekening bank" : "akun AutoLaris"} milik toko Anda. Bukalaris hanya mencatat: tidak memegang, memotong atau meneruskan uang ini.
+            Dibayar langsung ke {o.paymentMethod === "cod" ? "akun Mengantar" : o.paymentMethod === "bank_transfer" ? "rekening bank" : "akun AutoLaris"} milik toko. Refund kamu bayar sendiri, lalu dicatat di sini.
           </p>
-          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 tabular-nums">
-            <dt>Total pesanan</dt>
-            <dd className="text-right">{rupiah(o.total)}</dd>
-            {o.paymentMethod === "cod" ? (
-              <>
-                <dt>Biaya COD Mengantar (perkiraan), {money.codFeeBearer ? bearerText[money.codFeeBearer] : "—"}</dt>
-                <dd className="text-right" data-testid="order-cod-fee">{rupiah(money.expectedCodFeeIdr)}</dd>
-              </>
-            ) : o.paymentMethod === "bank_transfer" ? null : (
-              <>
-                <dt>Biaya layanan AutoLaris (perkiraan), {money.paymentFeeBearer ? bearerText[money.paymentFeeBearer] : "—"}</dt>
-                <dd className="text-right" data-testid="order-gateway-fee">{rupiah(money.expectedGatewayFeeIdr)}</dd>
-              </>
-            )}
-            <dt className="font-semibold">{o.paymentMethod === "cod" ? "Ditagih kurir ke pembeli" : "Tagihan ke pembeli"}</dt>
-            <dd className="text-right font-semibold" data-testid="order-bill">{rupiah(money.billIdr)}</dd>
-            {money.refundedIdr > 0 && (
-              <>
-                <dt>Refund yang Anda catat</dt>
-                <dd className="text-right" data-testid="order-refunded">−{rupiah(money.refundedIdr)}</dd>
-              </>
-            )}
-          </dl>
+          {money.refundedIdr > 0 && (
+            <dl className="flex justify-between gap-4 tabular-nums">
+              <dt>Refund tercatat</dt>
+              <dd data-testid="order-refunded">−{rupiah(money.refundedIdr)}</dd>
+            </dl>
+          )}
           {money.refunds.length > 0 && (
-            <ol className="divide-y rounded-lg border" aria-label="Refund tercatat" data-testid="order-refunds">
+            <ol className="divide-y" aria-label="Refund tercatat" data-testid="order-refunds">
               {money.refunds.map((r) => (
-                <li key={r.id} className="grid gap-0.5 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
+                <li key={r.id} className="grid gap-0.5 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
                   <div className="min-w-0">
                     <p>
                       {tanggalIso(r.refundedOn)} · {SELLER_REFUND_METHOD_LABEL[r.method]}
@@ -620,97 +684,36 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               ))}
             </ol>
           )}
-          {can(scope, "finance.confirm_payment") && o.paidAt && refundLeft > 0 && (
-            <form action={recordRefundAction.bind(null, o.id)} className="grid gap-3 border-t pt-3 sm:grid-cols-2" aria-label="Catat refund">
-              <CsrfField />
-              <p className="text-muted-foreground sm:col-span-2">
-                Sudah mengembalikan uang pembeli sendiri (dari rekening atau akun AutoLaris Anda)? Catat di sini. Bukalaris tidak mengirim refund. Sisa yang bisa dicatat: {rupiah(refundLeft)}.
-                {o.buyerEmail && " Pembeli langsung menerima e-mail berisi jumlah, tanggal, dan cara refund; alasan dan referensi tidak ikut dikirim."}
-              </p>
-              <div className="grid gap-1.5">
-                <Label htmlFor="refundAmount">Jumlah refund (Rp)</Label>
-                <Input id="refundAmount" name="amountIdr" inputMode="numeric" pattern="[0-9.]+" required autoComplete="off" />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="refundedOn">Tanggal refund</Label>
-                <Input id="refundedOn" name="refundedOn" type="date" required max={todayWib} defaultValue={todayWib} />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="refundMethod">Cara refund</Label>
-                <NativeSelect id="refundMethod" name="method" defaultValue="bank_transfer">
-                  {SELLER_REFUND_METHODS.map((m) => <option key={m} value={m}>{SELLER_REFUND_METHOD_LABEL[m]}</option>)}
-                </NativeSelect>
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="refundReference">Referensi transfer <span className="font-normal text-muted-foreground">(opsional)</span></Label>
-                <Input id="refundReference" name="reference" maxLength={120} autoComplete="off" />
-              </div>
-              <div className="grid gap-1.5 sm:col-span-2">
-                <Label htmlFor="refundReason">Alasan</Label>
-                <Input id="refundReason" name="reason" required minLength={5} maxLength={500} placeholder="mis. Barang habis, uang dikembalikan penuh" />
-              </div>
-              <SubmitButton className="justify-self-start" pendingText="Mencatat…">Catat refund</SubmitButton>
-            </form>
-          )}
-        </section>
+        </ConsoleSection>
       )}
 
-      <section aria-labelledby="lines" className="grid gap-2">
-        <h2 id="lines" className="text-base font-semibold">Barang</h2>
-        <ul className="divide-y rounded-lg border text-sm">
-          {o.lines.map((l) => (
-            <li key={l.variantId} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-3">
-              <span>
-                {l.productTitle} · {l.variantTitle}
-                <span className="text-muted-foreground tabular-nums"> × {l.quantity} @ {rupiah(l.unitPrice)}</span>
-              </span>
-              <span className="font-medium tabular-nums">{rupiah(l.lineTotal)}</span>
-            </li>
-          ))}
-        </ul>
-        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 px-3 text-sm tabular-nums">
-          <dt>Subtotal</dt><dd className="text-right">{rupiah(o.subtotal)}</dd>
-          {o.goodsDiscount > 0 && <><dt>Diskon barang (dibiayai toko)</dt><dd className="text-right" data-testid="order-goods-discount">−{rupiah(o.goodsDiscount)}</dd></>}
-          {o.hasPhysical && (
-            <><dt>Ongkir{o.shippingDiscount > 0 && <span className="font-normal text-muted-foreground"> (diskon ongkir dibiayai toko {rupiah(o.shippingDiscount)})</span>}</dt><dd className="text-right">{rupiah(o.shippingFee)}</dd></>
-          )}
-          <dt className="font-semibold">Total</dt><dd className="text-right font-semibold" data-testid="order-total">{rupiah(o.total)}</dd>
-        </dl>
-      </section>
+      <ConsoleSection id="history" title="Riwayat">
+        <Timeline label="Riwayat pesanan" items={story} data-testid="order-timeline" />
+        {mails.some((m) => m.status === "accepted") && <p className="text-xs text-muted-foreground">Diterima server email belum tentu sampai di kotak masuk pembeli.</p>}
+      </ConsoleSection>
+      </div>
+      </div>
 
-      <section aria-labelledby="history" className="grid gap-2">
-        <h2 id="history" className="text-base font-semibold">Riwayat status</h2>
-        <ol className="divide-y rounded-lg border text-sm">
-          <li className="grid gap-0.5 p-3 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
-            <time dateTime={o.createdAt.toISOString()} className="text-muted-foreground">{tanggal(o.createdAt)}</time>
-            <span>Pesanan dibuat oleh pembeli ({paymentLabel[o.paymentMethod]})</span>
-          </li>
-          {o.history.map((h) => (
-            <li key={h.id} className="grid gap-0.5 p-3 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
-              <time dateTime={h.createdAt.toISOString()} className="text-muted-foreground">{tanggal(h.createdAt)}</time>
-              <div>
-                <span>{label(h.fromStatus)} → <strong>{label(h.toStatus)}</strong> oleh {h.actorName ?? "—"}</span>
-                {h.note && <p className="mt-1 break-words text-muted-foreground">{h.note}</p>}
+      {extending && (
+        <SidePanel name={`akses-${extending.id}`} title={`Perpanjang akses ${extending.productTitle}`}>
+          <form key={extending.id} action={extendDigitalGrantAction.bind(null, o.id, extending.id)} className={panelFormClass} aria-label={`Perpanjang akses ${extending.productTitle}`}>
+            <CsrfField />
+            <PanelBody>
+              <div className="grid gap-1.5">
+                <Label htmlFor={`grant-days-${extending.id}`}>Tambah hari (kosong = tanpa batas)</Label>
+                <Input id={`grant-days-${extending.id}`} name="days" type="number" min={1} max={3650} placeholder="mis. 30" className="tabular-nums" />
               </div>
-            </li>
-          ))}
-        </ol>
-      </section>
+              <div className="grid gap-1.5">
+                <Label htmlFor={`grant-ext-reason-${extending.id}`}>Alasan perpanjangan</Label>
+                <Input id={`grant-ext-reason-${extending.id}`} name="reason" required minLength={5} maxLength={500} placeholder="mis. permintaan pembeli" />
+              </div>
+            </PanelBody>
+            <PanelFooter>
+              <SubmitButton>Perpanjang akses</SubmitButton>
+            </PanelFooter>
+          </form>
+        </SidePanel>
+      )}
     </section>
-  );
-}
-
-/** T-105 (ADR-0013 decision 28): how the parcel reaches the courier, chosen on every booking request. */
-function PickupChoice({ current = "scheduled_pickup" }: { current?: string }) {
-  return (
-    <fieldset className="grid gap-1.5">
-      <legend className="mb-1 text-sm font-medium">Cara serah paket</legend>
-      {pickupChoices.map((c) => (
-        <label key={c.value} className="flex min-h-6 items-center gap-2 text-sm">
-          <input type="radio" name="pickupType" value={c.value} defaultChecked={current === c.value} required className="size-4 accent-foreground" />
-          {c.label}
-        </label>
-      ))}
-    </fieldset>
   );
 }

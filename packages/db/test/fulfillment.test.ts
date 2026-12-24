@@ -12,6 +12,8 @@ import {
   MAX_TRACK_POLLS,
   providerStatusLabel,
   refreshTracking,
+  REFUSED_MESSAGE,
+  REFUSED_NEXT_STEP,
   setBookingAdapter,
   SHIPMENT_BOOK,
   SHIPMENT_TRACK,
@@ -85,11 +87,13 @@ function scripted(over: Partial<BookingAdapter> = {}, tracks: TrackingResult[] =
     calls: { createOrder: 0, payUnpaid: 0, track: 0 },
     inputs: [],
     tracks,
+    pickupTime: async () => "TIME-1",
     async createOrder(input) {
       a.calls.createOrder++;
       a.inputs.push(input);
       return { providerOrderId: `MGT-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: `RESI-${input.orderId}`, paid: true, providerStatus: "PENDING PICKUP" };
     },
+    async cancelOrder() {},
     async payUnpaid() {
       a.calls.payUnpaid++;
     },
@@ -202,7 +206,7 @@ describe("booking through the outbox (T-39, PR-5)", () => {
     expect(adapter.calls).toEqual({ createOrder: 1, payUnpaid: 1, track: 1 });
     expect(await row(orderId)).toMatchObject({ status: "booked", trackingNumber: `RESI-${orderId}`, paid: true, lastError: null, trackingHistory: [{ at: "07-10-2026 10:00", desc: "Order dibayar" }] });
     expect(await orderRow(orderId)).toEqual({ status: "shipped", trackingNumber: `RESI-${orderId}` });
-    expect((await shipmentJobs(orderId)).map((j) => j.key)).toEqual([`shipment:${orderId}:0`, `shipment:${orderId}:1`, `track:${orderId}:pay:1`, `track:${orderId}:1`]);
+    expect((await shipmentJobs(orderId)).map((j) => j.key)).toEqual([`shipment:${orderId}:0`, `shipment:${orderId}:1`, `track:${orderId}:pay:1`, `track:${orderId}:b1:1`]);
   });
 
   it("409 (concurrent batch) retries with backoff and books exactly one provider order; a timeout fails closed instead of risking a second order", async () => {
@@ -256,7 +260,7 @@ describe("booking through the outbox (T-39, PR-5)", () => {
     const orderId = await placed(s);
     await bookShipment(s.owner, orderId);
     expect(await run()).toMatchObject([{ status: "done" }]);
-    expect(await row(orderId)).toMatchObject({ status: "failed", lastError: "MengantarError: Mengantar: customerAddressDataId tidak valid" });
+    expect(await row(orderId)).toMatchObject({ status: "failed", lastError: `${REFUSED_MESSAGE} Alasan dari penyedia: "customerAddressDataId tidak valid". ${REFUSED_NEXT_STEP}` }); // no drop-off advice: a platform account has no choice of pickup
     expect(await orderRow(orderId)).toMatchObject({ status: "placed" });
 
     // Real adapter over a client without MENGANTAR_WRITE_ENABLED: refused before any request.
@@ -955,6 +959,12 @@ describe("Mengantar booking adapter (pure mapping, UNVERIFIED provider shapes)",
     // Per-order error and empty data are provider failures (permanent), never a booked state.
     await expect(mengantarBooking(client({ success: true, data: [{ error: "address invalid" }] }), { pickupAddressId: "p" }).createOrder(input)).rejects.toMatchObject({ code: "provider" });
     await expect(mengantarBooking(client({ success: true, data: [], errors: ["dropshipper invalid"] }), { pickupAddressId: "p" }).createOrder(input)).rejects.toMatchObject({ code: "provider", message: "Mengantar: dropshipper invalid" });
+    // The provider's own words are read out of an error object; an answer with neither an order nor an error proves nothing (never a refusal).
+    await expect(mengantarBooking(client({ success: true, data: [], errors: [{ message: "time_id wajib diisi" }] }), { pickupAddressId: "p" }).createOrder(input)).rejects.toMatchObject({ code: "provider", message: "Mengantar: time_id wajib diisi" });
+    await expect(mengantarBooking(client({ success: true, data: [] }), { pickupAddressId: "p" }).createOrder(input)).rejects.toMatchObject({ code: "invalid_shape" });
+    // An answer that breaks off mid-body is a network failure (unknown outcome), not a plain error that would read as a refusal.
+    const cut = (async () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError("terminated")) }), { status: 200 })) as unknown as typeof fetch;
+    await expect(mengantarBooking(new MengantarClient({ apiKey: "secret-key", fetchImpl: cut, writeEnabled: true }), { pickupAddressId: "p" }).createOrder(input)).rejects.toMatchObject({ code: "network" });
     // Tracking: list, paginated and single-object shapes all normalise to the first order.
     const tracked = await mengantarBooking(client({ success: true, data: [{ ORDER_ID: "ORD-1", cnote_no: "SAP123", statusCategory: "ON DELIVERY", history: [{ date: "07-10-2026 09:00", desc: "Diambil" }, { date: "07-10-2026 10:00" }] }] }), { pickupAddressId: "p" }).track({ providerOrderId: "ORD-1", trackingNumber: null });
     expect(tracked).toEqual({ trackingNumber: "SAP123", providerStatus: "ON DELIVERY", paid: null, history: [{ at: "07-10-2026 09:00", desc: "Diambil" }] });

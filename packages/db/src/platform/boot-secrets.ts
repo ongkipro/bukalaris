@@ -1,4 +1,5 @@
 import { buyerFingerprintKeyring } from "../buyer/fingerprint.ts";
+import { paymentGateway, type PaymentGateway } from "../payments/gateway.ts";
 import { resumeKeyring } from "../seller/commerce/abandoned.ts";
 import { credentialKeyring } from "../shipping/credentials.ts";
 import { tokenKey } from "../storefront/signals.ts";
@@ -19,11 +20,16 @@ const RINGS = ["KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEY
 /** A 32-byte key in hex or base64. */
 const KEYS = ["INTEGRATION_TOKEN_KEY"];
 
-/** What each process cannot serve its core paths without. Every other secret is checked only when it is set. */
+/** What each process cannot serve its core paths without. Gateway secrets join only when `PAYMENT_GATEWAY=autolaris` (D-79); every other secret is checked only when set. */
 export const REQUIRED_SECRETS: Record<SecretRole, readonly string[]> = {
-  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
-  worker: ["ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
+  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
+  worker: ["ORDER_LINK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
 };
+/** Required in addition to `REQUIRED_SECRETS` only when `PAYMENT_GATEWAY=autolaris` (T-161, D-79). */
+export const GATEWAY_SECRETS: readonly string[] = ["AUTOLARIS_CALLBACK_SECRET", "KEYRING_PAYMENT_CREDENTIALS"];
+export function requiredSecrets(role: SecretRole, env: NodeJS.ProcessEnv = process.env): readonly string[] {
+  return paymentGateway(env) === "autolaris" ? [...REQUIRED_SECRETS[role], ...GATEWAY_SECRETS] : REQUIRED_SECRETS[role];
+}
 
 /** Words the committed development, test and CI values carry. Outside the loopback harness such a value never serves. */
 const PLACEHOLDER = /placeholder|not-a-(?:real-)?secret|change-?me|example|(?:dev|test|e2e|ci|verify)-only/i;
@@ -71,7 +77,14 @@ export function assertProductionSecrets(role: SecretRole): void {
   const env = process.env;
   if (env.NODE_ENV !== "production") return;
   const problems: string[] = [];
-  for (const name of REQUIRED_SECRETS[role]) if (!env[name]) problems.push(`${name} is not set`);
+  let gateway: PaymentGateway = "none";
+  try {
+    gateway = paymentGateway(env);
+  } catch (err) {
+    problems.push((err as Error).message);
+  }
+  const required = gateway === "autolaris" ? [...REQUIRED_SECRETS[role], ...GATEWAY_SECRETS] : REQUIRED_SECRETS[role];
+  for (const name of required) if (!env[name]) problems.push(`${name} is not set`);
   for (const name of TEXT) if (env[name] && env[name].length < 32) problems.push(`${name} is shorter than 32 characters`);
   for (const [name, validate] of Object.entries(VALIDATE)) {
     if (!env[name]) continue;

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, max, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, sql, sum } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Executor } from "../client.ts";
 import { enqueue } from "../ops/jobs/jobs.ts";
@@ -9,15 +9,17 @@ import { consumeApproval, payloadHash, requestApproval } from "../ops/capabiliti
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { hit, type LimitRule } from "../platform/rate-limit.ts";
 import { resolveCartStore, resolveOrderStore } from "../platform/resolvers.ts";
+import { pageAt } from "../platform/page.ts";
 import { DomainError, requireCap, requireRead, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
 import { assertSellerTermsReviewed } from "../platform/terms.ts";
 import { withStore } from "../platform/tenant.ts";
-import { auditLog, order, store } from "../schema.ts";
+import { auditLog, order, store, storeStepUpProof } from "../schema.ts";
 import { credentialKeyring, keyFingerprint, resealSweep, sealCredential, unsealCredential } from "../shipping/credentials.ts";
 import type { ProviderEnvironment } from "../shipping/schema-accounts.ts";
-import { applySellerSettlement, PAYMENT_INSTRUCTION, PAYMENT_VERIFY, type Attempt } from "./attempts.ts";
+import { applySellerSettlement, PAYMENT_INSTRUCTION, PAYMENT_VERIFY, sellerSettlementEnabled, type Attempt } from "./attempts.ts";
 import { COD_FEE_CODE, isPricedChannel, paymentFee, PaymentContractError, type FeeSchedule, type PaymentChannel, type SubmitProfile } from "./contract.ts";
 import { FakeAutoLaris } from "./fake.ts";
+import { gatewayEnabled } from "./gateway.ts";
 import { autolarisProductionOn, fakeCheckAllowed, openProviderKey, paymentReadiness, providerOrigin } from "./provider-accounts.ts";
 import type { PaymentAdapter } from "./providers.ts";
 import { orderPaymentView, type OrderPaymentView } from "./view.ts";
@@ -42,8 +44,8 @@ export function errorCode(err: unknown): string {
   return err instanceof Error && SAFE_ERROR_CODES.has(err.message) ? err.message : "error";
 }
 /** One structured line with a code only (the worker's log convention, like `shipping.partner.skipped`). */
-export function logCode(event: string, storeId: number | null, err: unknown): void {
-  console.log(JSON.stringify({ ts: new Date().toISOString(), level: "warn", event, storeId, code: errorCode(err) }));
+export function logCode(event: string, storeId: number | null, err: unknown, orderId?: number): void {
+  console.log(JSON.stringify({ ts: new Date().toISOString(), level: "warn", event, storeId, ...(orderId === undefined ? {} : { orderId }), code: errorCode(err) }));
 }
 
 // ── Server-side transport for the seller's key ─────────────────────────────────────────────────────────────────────
@@ -101,6 +103,15 @@ function sellerTransport(environment: ProviderEnvironment): SellerPaymentTranspo
   throw new DomainError("provider_unavailable", "Koneksi ke AutoLaris belum tersedia di server ini.");
 }
 
+/** T-88: may a sweep act on an "unpaid" answer in this environment? Never without a transport, and never live while the provider's status words are unconfirmed. */
+export function sellerInquiryTrusted(environment: ProviderEnvironment): boolean {
+  try {
+    return sellerSettlementEnabled(sellerTransport(environment).mode);
+  } catch {
+    return false;
+  }
+}
+
 type AccountRow = {
   id: number; environment: ProviderEnvironment; status: string; lastResult: string | null; enabled: boolean; excludedChannels: string[]; feeBearer: "buyer" | "seller";
   originAreaId: string | null; destinationAreaId: string | null; shipperEmail: string | null; senderAddress: string | null;
@@ -116,12 +127,18 @@ async function accountRow(tx: Executor, storeId: number): Promise<AccountRow | u
 }
 
 export type StoreAutoLaris = { accountId: number; environment: ProviderEnvironment; adapter: PaymentAdapter; profile: SubmitProfile };
+/** Refuses gateway-only mutations when `PAYMENT_GATEWAY` is absent or `none` (T-161, D-79). */
+const requireGateway = () => {
+  if (!gatewayEnabled()) throw new DomainError("gateway_disabled", "Gateway pembayaran sedang tidak aktif.");
+};
+
 /**
  * The provider adapter bound to THIS store's key, for the web app (app pool) and the worker (platform pool) alike. The key is opened through
  * `provider_key_envelope` (bound to `app_store_id()`), never returned. Refused while the account has no key, while a production account waits
  * for the decision-34 switch, and where no transport exists.
  */
 export async function storeAutoLaris(exec: Executor, storeId: number): Promise<StoreAutoLaris> {
+  requireGateway();
   const { a, name, productionOn } = await withStore(exec, storeId, async (tx) => {
     const [s] = await tx.select({ name: store.name }).from(store).where(eq(store.id, storeId));
     return { a: await accountRow(tx, storeId), name: s?.name ?? "Toko", productionOn: await autolarisProductionOn(tx) };
@@ -145,9 +162,25 @@ export async function attemptAdapter(db: Executor, a: Pick<Attempt, "storeId" | 
   if (a.paymentAccountId === null) return { adapter: platform };
   const s = await storeAutoLaris(db, a.storeId);
   // Review finding 3: the row keeps its id when the account moves sandbox <-> production; an attempt is only ever created or checked in its own environment.
-  // lazy: a key replaced within one environment is not detected (no stable per-key id survives a ring rotation); its status check then finds no bill and never settles.
+  // lazy: a key replaced within one environment is not refused (no stable per-key id survives a ring rotation): a status check then finds no bill and never
+  // settles, and the expiry sweep does not believe its "not paid" (`keyInUseSince`).
   if (s.accountId !== a.paymentAccountId || s.environment !== a.environment) throw new DomainError("account_changed", "Akun AutoLaris toko berubah.");
   return { adapter: s.adapter, profile: s.profile };
+}
+
+/**
+ * When the key in use was saved: its step-up proof is consumed in the transaction that writes it, and a ring rotation leaves the reference alone. Null
+ * without a key. A bill made before that moment may stand in another AutoLaris account, so "not paid" from the present one proves nothing about it.
+ */
+export async function keyInUseSince(db: Executor, storeId: number): Promise<Date | null> {
+  return withStore(db, storeId, async (tx) => {
+    const [p] = await tx
+      .select({ at: storeStepUpProof.consumedAt })
+      .from(storePaymentAccount)
+      .innerJoin(storeStepUpProof, and(eq(storeStepUpProof.storeId, storePaymentAccount.storeId), eq(storeStepUpProof.id, storePaymentAccount.stepUpRef)))
+      .where(and(eq(storePaymentAccount.storeId, storeId), eq(storePaymentAccount.status, "active")));
+    return p?.at ?? null;
+  });
 }
 
 // ── Platform settings read by checkout ─────────────────────────────────────────────────────────────────────────────
@@ -172,6 +205,10 @@ export type StorePaymentMethods = {
  * exclusions; empty when the seller switched AutoLaris off, the account is not ready or production is not switched on.
  */
 export async function storePaymentMethods(exec: Executor, storeId: number, platform: PaymentAdapter): Promise<StorePaymentMethods> {
+  if (!gatewayEnabled()) {
+    // Keep reading the fee schedule so COD fee terms stay identical with and without a gateway (T-161, D-79).
+    return { channels: [], schedule: await withStore(exec, storeId, (tx) => currentFeeSchedule(tx)), account: null };
+  }
   const { schedule, locks, a, ready } = await withStore(exec, storeId, async (tx) => {
     const a = await accountRow(tx, storeId);
     return { schedule: await currentFeeSchedule(tx), locks: await lockedChannels(tx), a, ready: a ? (await paymentReadiness({ exec: tx, storeId })).ready : false };
@@ -265,6 +302,7 @@ const checkableOf = (tx: Executor, storeId: number, orderId: number) =>
  * covers. The web request never calls the provider and never changes a payment; the worker pulls with the owning store's key.
  */
 export async function requestPaymentCheck(exec: Executor, ref: BuyerOrderRef, ctx: { clientIp?: string | undefined } = {}): Promise<number> {
+  requireGateway();
   await limitRecheck(exec, ref.orderId, ctx.clientIp);
   const bucket = Math.floor(Date.now() / 60_000);
   return withStore(exec, ref.storeId, async (tx) => {
@@ -280,6 +318,7 @@ export async function requestPaymentCheck(exec: Executor, ref: BuyerOrderRef, ct
  * function as at submit (switched off, excluded, locked or not ready = refused). Only on the store's own account (T-49 keeps one attempt).
  */
 export async function retryOrderPayment(exec: Executor, ref: BuyerOrderRef, platform: PaymentAdapter, ctx: { clientIp?: string | undefined } = {}): Promise<Attempt> {
+  requireGateway();
   await limitRecheck(exec, ref.orderId, ctx.clientIp);
   const latest = await withStore(exec, ref.storeId, async (tx) => (await tx.select().from(paymentAttempt).where(and(eq(paymentAttempt.storeId, ref.storeId), eq(paymentAttempt.orderId, ref.orderId))).orderBy(desc(paymentAttempt.attemptNo)).limit(1))[0]);
   if (!latest || latest.paymentAccountId === null) throw new DomainError("not_retryable", "Tagihan pesanan ini tidak bisa dibuat ulang. Hubungi penjual.");
@@ -329,6 +368,7 @@ export async function sellerPaymentPreferences(scope: SellerScope) {
 /** Owner only (`integrations.manage`, C-P6), audited; not a key change, so no step-up. Needs the store's account row. */
 export async function setPaymentPreferences(scope: SellerScope, raw: unknown): Promise<PaymentPreferences> {
   requireCap(scope, "integrations.manage");
+  requireGateway();
   const input = preferencesInput.parse(raw);
   const excluded = [...new Set(input.excludedChannels)].sort();
   return withStore(scope.exec, scope.storeId, async (tx) => {
@@ -345,25 +385,43 @@ export type SellerAttemptView = {
   amountIdr: number; adminFeeIdr: number; totalIdr: number; expectedFeeIdr: number | null; requestState: Attempt["requestState"]; status: Attempt["status"];
   expiresAt: Date; paidAt: Date | null; createdAt: Date; manual: { reason: string; evidence: string; at: Date } | null; anomalies: ("second_settled" | "paid_after_close")[];
 };
-/** The store's recent attempts on its own account (newest first) with their manual confirmation and anomalies. Never a provider id or a callback. */
-export async function sellerPaymentAttempts(scope: SellerScope, limit = 50): Promise<SellerAttemptView[]> {
+export type SellerAttemptState = "waiting" | "paid" | "closed";
+/** Paid: verified by the provider or confirmed by hand. Closed: refused, or its time to pay ended. Waiting: everything else, so also one that is being checked. */
+const ATTEMPT_STATE = sql<SellerAttemptState>`case
+  when payment_attempt.status = 'paid' or exists (select 1 from ${paymentManualConfirmation} m where m.store_id = payment_attempt.store_id and m.attempt_id = payment_attempt.id) then 'paid'
+  when payment_attempt.request_state = 'failed' or (payment_attempt.request_state = 'accepted' and payment_attempt.expires_at <= now()) then 'closed'
+  else 'waiting' end`;
+/**
+ * The store's attempts on its own account (newest first) with their manual confirmation and anomalies. Never a provider id or a callback.
+ * `counts` and `paid` cover every page and ignore `state`; `paid.testIdr` is the part of `paid.idr` that was only a sandbox payment.
+ */
+export async function sellerPaymentAttempts(scope: SellerScope, page = 1, state?: SellerAttemptState): Promise<{ rows: SellerAttemptView[]; total: number; page: number; pages: number; counts: Record<SellerAttemptState | "all", number>; paid: { idr: number; testIdr: number } }> {
   requireRead(scope, "finance.confirm_payment");
   return withStore(scope.exec, scope.storeId, async (tx) => {
+    const own = and(eq(paymentAttempt.storeId, scope.storeId), isNotNull(paymentAttempt.paymentAccountId));
+    const totals = await tx.select({ state: ATTEMPT_STATE, n: count(), idr: sum(paymentAttempt.totalIdr).mapWith(Number), testIdr: sql<number>`coalesce(sum(${paymentAttempt.totalIdr}) filter (where ${paymentAttempt.environment} = 'sandbox'), 0)`.mapWith(Number) }).from(paymentAttempt).where(own).groupBy(sql`1`);
+    const counts = { all: 0, waiting: 0, paid: 0, closed: 0 };
+    for (const t of totals) { counts[t.state] = t.n; counts.all += t.n; }
+    const settled = totals.find((t) => t.state === "paid");
+    const paid = { idr: settled?.idr ?? 0, testIdr: settled?.testIdr ?? 0 };
+    const total = counts[state ?? "all"];
+    const at = pageAt(total, page, 25);
     const rows = await tx.select({
       id: paymentAttempt.id, orderId: paymentAttempt.orderId, attemptNo: paymentAttempt.attemptNo, channelCode: paymentAttempt.channelCode, environment: paymentAttempt.environment, feeBearer: paymentAttempt.feeBearer,
       amountIdr: paymentAttempt.amountIdr, adminFeeIdr: paymentAttempt.adminFeeIdr, totalIdr: paymentAttempt.totalIdr, expectedFeeIdr: paymentAttempt.expectedFeeIdr,
       requestState: paymentAttempt.requestState, status: paymentAttempt.status, expiresAt: paymentAttempt.expiresAt, paidAt: paymentAttempt.paidAt, createdAt: paymentAttempt.createdAt,
-    }).from(paymentAttempt).where(and(eq(paymentAttempt.storeId, scope.storeId), isNotNull(paymentAttempt.paymentAccountId))).orderBy(desc(paymentAttempt.createdAt), desc(paymentAttempt.attemptNo)).limit(Math.min(Math.max(limit, 1), 200));
-    if (rows.length === 0) return [];
+    }).from(paymentAttempt).where(and(own, state && eq(ATTEMPT_STATE, state))).orderBy(desc(paymentAttempt.createdAt), desc(paymentAttempt.attemptNo), desc(paymentAttempt.id)).limit(25).offset(at.offset);
+    if (rows.length === 0) return { rows: [], total, page: at.page, pages: at.pages, counts, paid };
     const ids = rows.map((r) => r.id);
     const [manual, anomalies] = await Promise.all([
       tx.select().from(paymentManualConfirmation).where(and(eq(paymentManualConfirmation.storeId, scope.storeId), inArray(paymentManualConfirmation.attemptId, ids))),
       tx.select().from(paymentAnomaly).where(and(eq(paymentAnomaly.storeId, scope.storeId), inArray(paymentAnomaly.attemptId, ids))).orderBy(asc(paymentAnomaly.id)),
     ]);
-    return rows.map((r) => {
+    const views = rows.map((r) => {
       const m = manual.find((x) => x.attemptId === r.id);
       return { ...r, manual: m ? { reason: m.reason, evidence: m.evidence, at: m.createdAt } : null, anomalies: anomalies.filter((x) => x.attemptId === r.id).map((x) => x.kind) };
     });
+    return { rows: views, total, page: at.page, pages: at.pages, counts, paid };
   });
 }
 
@@ -419,6 +477,7 @@ const reason = z.string().trim().min(3, "Alasan wajib diisi.").max(500);
 const lockInput = z.strictObject({ channelCode, locked: z.boolean(), reason });
 /** Lock (never offered, cannot be enabled by a seller) or unlock a channel. Audited (`providers.manage`). */
 export async function setPaymentChannelLock(op: OperatorScope, raw: unknown) {
+  requireGateway();
   const input = lockInput.parse(raw);
   return consoleMutation(op, { capability: "providers.manage", action: input.locked ? "payment.channel.lock" : "payment.channel.unlock", targetKind: "payment_channel", targetId: input.channelCode, reason: input.reason, reasonCode: "payment_channel" }, async (tx) => {
     if (input.locked) await tx.insert(paymentChannelLock).values({ channelCode: input.channelCode, reason: input.reason, lockedBy: op.userId }).onConflictDoNothing();
@@ -453,6 +512,7 @@ const passInput = z.strictObject({ evidence: z.string().trim().min(3, "Bukti uji
  * the stored one in place; every recording keeps its own audit row (the history).
  */
 export async function recordAutoLarisSandboxPass(op: OperatorScope, raw: unknown) {
+  requireGateway();
   const input = passInput.parse(raw);
   return consoleMutation(op, { capability: "providers.manage", action: "payment.production.sandbox_pass", targetKind: "payment_production_switch", targetId: "autolaris", reason: input.reason, reasonCode: "sandbox_pass" }, async (tx) => {
     await tx.update(paymentProductionSwitch).set({ sandboxPassAt: sql`now()` as unknown as Date, sandboxPassEvidence: input.evidence, updatedBy: op.userId, updatedAt: sql`now()` as unknown as Date, revision: sql`revision + 1` as unknown as number }).where(eq(paymentProductionSwitch.provider, "autolaris"));
@@ -471,6 +531,7 @@ const switchInput = z.strictObject({ enabled: z.boolean(), reason, approvalId: z
  * approval request id; another operator with `providers.manage` decides it (`decideApproval`).
  */
 export async function requestAutoLarisProduction(op: OperatorScope, raw: unknown): Promise<{ approvalId: number }> {
+  requireGateway();
   await requirePlatformCap(op, "providers.manage");
   const { reason: why } = z.strictObject({ reason }).parse(raw);
   const [row] = await op.exec.select().from(paymentProductionSwitch).where(eq(paymentProductionSwitch.provider, "autolaris"));
@@ -484,6 +545,7 @@ export async function requestAutoLarisProduction(op: OperatorScope, raw: unknown
  * consumed here) or off (one operator: the safe direction). Audited; the CHECK refuses ON without a pass too.
  */
 export async function setAutoLarisProduction(op: OperatorScope, raw: unknown) {
+  requireGateway();
   const input = switchInput.parse(raw);
   return consoleMutation(op, { capability: "providers.manage", action: input.enabled ? "payment.production.on" : "payment.production.off", targetKind: "payment_production_switch", targetId: "autolaris", reason: input.reason, reasonCode: "production_switch" }, async (tx) => {
     const [row] = await tx.select().from(paymentProductionSwitch).where(eq(paymentProductionSwitch.provider, "autolaris")).for("update");
@@ -504,6 +566,7 @@ export async function setAutoLarisProduction(op: OperatorScope, raw: unknown) {
  * (review finding 1; `resealSweep`, T-133).
  */
 export async function resealPaymentCredentials(db: Db, limit = 100): Promise<{ changed: number; failed: number }> {
+  if (!gatewayEnabled()) return { changed: 0, failed: 0 };
   const current = credentialKeyring("payment_credentials")[0]!;
   return resealSweep(
     db,

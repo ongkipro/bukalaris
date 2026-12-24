@@ -6,7 +6,7 @@
 // period. `--once` only drains due jobs. Logs JSON lines; never secrets or buyer data.
 import { hostname } from "node:os";
 import { sql } from "drizzle-orm";
-import { findDatabaseIdentityError, platformDb, verifyDbIdentity } from "./client.ts";
+import { exitOnUncaught, findDatabaseIdentityError, platformDb, verifyDbIdentity } from "./client.ts";
 import { JOB_CHANNEL, runOnce, sanitizeError } from "./ops/jobs/jobs.ts";
 import "./ops/jobs/retention.ts"; // registers the retention sweeps and their daily schedules (T-74)
 import { reconcileUnknownJobs } from "./ops/jobs/manage.ts";
@@ -16,6 +16,8 @@ import { requireOrderLinkSecret } from "./ops/jobs/notify.ts"; // registers the 
 import "./ops/jobs/mail.ts"; // T-73 delivery and credential-body expiry sweep
 import { configuredMailTransport, requireMailConfiguration } from "./platform/mail-transport.ts";
 import { assertProductionSecrets } from "./platform/boot-secrets.ts";
+import { assertProductionConfig } from "./platform/production-config.ts";
+import { paymentGateway } from "./payments/gateway.ts";
 import "./storefront/signals.ts"; // registers the signal.* handlers (T-38)
 import "./shipping/fulfillment.ts"; // registers the shipment.* handlers (T-39)
 import "./shipping/jobs.ts"; // T-48 Partner provisioning sweep, bounded account reconciliation, shipping key re-seal (JOB-08, JOB-23)
@@ -28,6 +30,7 @@ import "./payments/jobs.ts"; // registers payment.instruction / payment.verify, 
 import "./ledger/release.ts"; // registers JOB-24 ledger.release (T-37)
 import "./ledger/reconciliation.ts"; // registers JOB-33 cod.reconciliation.poll, a no-op while provider reconciliation is off (T-37)
 
+exitOnUncaught();
 const once = process.argv.includes("--once");
 const workerId = `${hostname()}:${process.pid}`;
 const pollMs = Math.min(Math.max(Number(process.env.WORKER_POLL_MS) || 2_000, 100), 30_000);
@@ -36,9 +39,11 @@ const tickMs = Math.min(Math.max(Number(process.env.SCHEDULER_TICK_MS) || 30_000
 const log = (event: string, fields: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", event, workerId, ...fields }));
 
-// Fail before claiming anything: production cannot silently use the local mail sink.
+// Fail before claiming anything: production cannot silently use the local mail sink, and an unknown gateway stops the start (D-79).
+paymentGateway();
 configuredMailTransport(requireMailConfiguration());
 assertProductionSecrets("worker"); // SEC-22 (T-131, D-61)
+assertProductionConfig("worker"); // T-160
 requireOrderLinkSecret();
 const db = platformDb(); // worker role: bukalaris_platform (BYPASSRLS), PLATFORM_DATABASE_URL only
 let stopping = false;

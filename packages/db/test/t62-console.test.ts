@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { revokeCapability } from "../src/ops/capabilities-grants.ts";
-import { authorizeConsole, consoleDashboard, consoleJobHealth, consoleMutation, consoleProviderHealth, consoleSettings } from "../src/ops/console.ts";
+import { authorizeConsole, consoleDashboard, consoleWaiting, consoleJobHealth, consoleMutation, consoleProviderHealth, consoleSettings } from "../src/ops/console.ts";
 import { enqueue } from "../src/ops/jobs/jobs.ts";
 import { job } from "../src/ops/jobs/schema-jobs.ts";
 import { requestApproval } from "../src/ops/capabilities-approvals.ts";
@@ -145,7 +145,28 @@ describe("dashboard (SA-14): honest cards", () => {
     const d = await consoleDashboard(viewer);
     expect(d.approvals).toMatchObject({ state: "ok", data: { pending: 1 } });
     expect(d.approvals.state === "ok" && d.approvals.data.oldest).toBeInstanceOf(Date);
-    expect(d.issues).toEqual({ state: "ok", data: [{ pageId: "SA-02", open: 2 }, { pageId: "SA-05", open: 1 }] });
+    expect(d.issues).toMatchObject({ state: "ok", data: { open: 3, pages: [{ pageId: "SA-02", open: 2 }, { pageId: "SA-05", open: 1 }], statuses: [{ status: "new", count: 2 }, { status: "triaged", count: 1 }] } });
+  });
+
+  it("F-11: the counts of the menu are the dashboard's, and a row the operator may not open has none", async () => {
+    const requester = await makeOperator(["payouts.process"]);
+    await requestApproval(requester, { actionKey: "payout.approve_transfer", targetKind: "payout", targetId: "p1", payload: { amount: 1 }, reason: "uji persetujuan" });
+    expect(await consoleWaiting(await makeOperator(["payouts.process"]))).toEqual({ approvals: 1 });
+    expect(await consoleWaiting(await makeOperator(["cases.read"]))).toEqual({ cases: 0 });
+    expect(await consoleWaiting(await makeOperator(["logs.read"]))).toEqual({});
+  });
+
+  it("F-11: the menu's timer and a wrong address leave no last use on a grant, and a refusal still leaves its denial row", async () => {
+    const op = await makeOperator(["cases.read"]);
+    const used = async () => (await admin.select({ at: operatorGrant.lastUsedAt }).from(operatorGrant).where(eq(operatorGrant.userId, op.userId)))[0]!.at;
+    await authorizeConsole(platform, op.userId, "/admin/waiting");
+    await authorizeConsole(platform, op.userId, "/admin/[...rest]");
+    expect(await used()).toBeNull();
+    await authorizeConsole(platform, op.userId, "/admin/cases");
+    expect(await used()).not.toBeNull();
+    const other = await makeOperator(["logs.read"]);
+    expect(await code(authorizeConsole(platform, other.userId, "/admin/waiting"))).toBe("forbidden");
+    expect((await denials(other.userId)).map((r) => [r.action, r.outcome])).toEqual([["operator.denied", "denied"]]);
   });
 
   it("a failing source shows as its own error card and does not take the page down; it is never reported as zero", async () => {
@@ -163,18 +184,16 @@ describe("dashboard (SA-14): honest cards", () => {
 });
 
 describe("system health (SA-36) and provider health (SA-35): sanitized, capability-gated", () => {
-  it("dead letters carry a scrubbed error; the replay history needs audit.read in addition to ops.read", async () => {
+  it("dead letters carry a scrubbed error and need ops.read", async () => {
     const s = await makeStore("toko-a");
     const { id } = await enqueue(platform, { kind: "order.notify", storeId: s.storeId, key: "k1" });
     await platform.update(job).set({ status: "dead", attempts: 10, lastError: "boom Bearer abcdefghijklmnop1234567890 postgres://user:pw@host/db contact budi@example.com" }).where(eq(job.id, id!));
     const reader = await makeOperator(["ops.read"]);
     const h = await consoleJobHealth(reader);
-    expect(h.letters.jobs).toHaveLength(1);
-    const e = h.letters.jobs[0]!.lastError!;
+    expect(h.letters.groups).toHaveLength(1);
+    const e = h.letters.groups[0]!.lastError!;
     expect(e).not.toMatch(/abcdefghijklmnop|user:pw|budi@example/);
-    expect(h.letters.jobs[0]!.requeueable).toBe(true);
-    expect(h.replay).toBeNull();
-    expect((await consoleJobHealth(await makeOperator(["ops.read", "audit.read"]))).replay).toEqual([]);
+    expect(h.letters.groups[0]!.requeueable).toBe(true);
     expect(await code(consoleJobHealth(await makeOperator(["logs.read"])))).toBe("forbidden");
   });
 

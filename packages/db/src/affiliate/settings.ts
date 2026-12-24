@@ -15,6 +15,8 @@ export const AFFILIATE_MAX_RATE_BPS_DEFAULT = 5000;
 
 /** RL-AFF-STORE-APPLY (doc 16, D-33): applications per affiliate and day (fixed window). The "one open application per affiliate and store" half is the table's unique key. */
 export const RL_AFF_STORE_APPLY = { limit: 20, windowSec: 86_400 } as const;
+/** RL-AFF-DECISION-MAIL (doc 16): mails about decisions on one membership per day (fixed window). A decision over it stands without a mail. */
+export const RL_AFF_DECISION_MAIL = { limit: 5, windowSec: 86_400 } as const;
 /** Obligations one run of `affiliate.commission.release` (JOB-38) moves to `payable`; a longer backlog is taken by the next minute's run. */
 export const AFFILIATE_RELEASE_BATCH = 500;
 

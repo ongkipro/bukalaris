@@ -1,57 +1,65 @@
 "use server";
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
-
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
+import { refusedText } from "@/lib/console-labels";
 import { savedKey } from "@/lib/governance";
-import { deactivateStaff, executeStaffMfaReset, grantPayload, grantStaffCapability, reactivateStaff, requestApproval, requestStaffMfaReset, revokeStaffCapability, revokeStaffSessions, type PlatformCapability } from "@bukalaris/db";
+import { deactivateStaff, executeStaffMfaReset, grantPayload, grantStaffCapability, reactivateStaff, requestApproval, requestStaffMfaReset, revokeStaffCapabilities, revokeStaffSessions, runApprovedGrant, SENSITIVE_CAPABILITIES, type PlatformCapability } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 const why = (f: FormData) => ({ reasonCode: text(f, "reasonCode") || "staff_change", reason: text(f, "reason") });
 const back = (id: string) => `/admin/staff/${id}`;
-const done = (id: string, error: string | undefined, saved = "staff_changed") => redirect(error ? withError(back(id), error) : `${back(id)}?saved=${saved}`);
+const done = (id: string, error: string | undefined, section: string, saved = "staff_changed") =>
+  redirect(error ? withError(back(id), error) : savedAt(back(id), section, saved));
 
-export async function grantAction(userId: string, f: FormData) {
+/** Gives a permission at once, or asks a second `staff.manage` holder first when it is a sensitive one; which of the two is decided here, not by the form. */
+export async function giveAction(userId: string, f: FormData) {
   let error: string | undefined;
+  let saved: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/staff/[id]", "staff.manage");
     await requirePortalCsrf(f);
-    const hours = Number(text(f, "hours"));
-    const approval = Number(text(f, "approvalRequestId"));
-    await grantStaffCapability(op, { userId, capability: text(f, "capability"), reason: text(f, "reason"), expiresAt: hours > 0 ? new Date(Date.now() + hours * 3_600_000) : undefined, approvalRequestId: approval > 0 ? approval : undefined });
-  } catch (err) {
-    error = userError(err);
-  }
-  done(userId, error);
-}
-
-/** A sensitive grant needs a second `staff.manage` holder to approve this exact payload first (the approvals inbox); the grant is then made with the approval id. */
-export async function requestSensitiveGrantAction(userId: string, f: FormData) {
-  let error: string | undefined;
-  try {
-    const { op } = await consoleActionOp("/admin/staff/[id]", "staff.manage");
-    await requirePortalCsrf(f);
+    const capability = text(f, "capability") as PlatformCapability;
     const hours = Number(text(f, "hours"));
     const expiresAt = hours > 0 ? new Date(Date.now() + hours * 3_600_000) : undefined;
-    await requestApproval(op, { actionKey: "grant.sensitive", targetKind: "operator", targetId: userId, payload: grantPayload({ userId, capability: text(f, "capability") as PlatformCapability, expiresAt }), reason: text(f, "reason"), ttlSeconds: undefined });
+    if (SENSITIVE_CAPABILITIES.includes(capability)) {
+      await requestApproval(op, { actionKey: "grant.sensitive", targetKind: "operator", targetId: userId, payload: grantPayload({ userId, capability, expiresAt }), reason: text(f, "reason"), ttlSeconds: undefined });
+      saved = "grant_requested";
+    } else await grantStaffCapability(op, { userId, capability, reason: text(f, "reason"), expiresAt });
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error, "staff_changed");
+  done(userId, error, "izin", saved);
 }
 
-export async function revokeAction(userId: string, capability: string, f: FormData) {
+/** Runs what the second person approved: permission, end and reason are read from the request. */
+export async function runGrantAction(userId: string, approvalId: number, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/staff/[id]", "staff.manage");
     await requirePortalCsrf(f);
-    await revokeStaffCapability(op, { userId, capability, reason: text(f, "reason") });
+    await runApprovedGrant(op, userId, approvalId);
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error);
+  done(userId, error, "izin");
+}
+
+export async function revokeAction(userId: string, f: FormData) {
+  let error: string | undefined;
+  let saved: string | undefined;
+  try {
+    const { op } = await consoleActionOp("/admin/staff/[id]", "staff.manage");
+    await requirePortalCsrf(f);
+    const batch = await revokeStaffCapabilities(op, { userId, capabilities: f.getAll("capabilities").map(String), reason: text(f, "reason") });
+    error = refusedText(batch, "dicabut");
+    saved = `grants_revoked.${batch.done.length}`;
+  } catch (err) {
+    error = userError(err);
+  }
+  done(userId, error, "izin", saved);
 }
 
 export async function deactivateAction(userId: string, f: FormData) {
@@ -63,7 +71,7 @@ export async function deactivateAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error);
+  done(userId, error, "status");
 }
 
 export async function reactivateAction(userId: string, f: FormData) {
@@ -75,7 +83,7 @@ export async function reactivateAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error);
+  done(userId, error, "status");
 }
 
 export async function revokeSessionsAction(userId: string, f: FormData) {
@@ -87,7 +95,7 @@ export async function revokeSessionsAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error);
+  done(userId, error, "status");
 }
 
 export async function requestMfaResetAction(userId: string, f: FormData) {
@@ -100,7 +108,7 @@ export async function requestMfaResetAction(userId: string, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error, saved);
+  done(userId, error, "status", saved);
 }
 
 export async function executeMfaResetAction(userId: string, supportActionId: number, f: FormData) {
@@ -113,5 +121,5 @@ export async function executeMfaResetAction(userId: string, supportActionId: num
   } catch (err) {
     error = userError(err);
   }
-  done(userId, error, saved);
+  done(userId, error, "status", saved);
 }

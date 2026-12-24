@@ -352,7 +352,9 @@ describe("T-106 retry, late payment, anomaly and manual confirmation", () => {
     await age(two!.id, {});
     await checkSellerPayments(platform, platformFake);
     expect((await platform.select().from(paymentAnomaly)).map((x) => [x.attemptId, x.kind])).toEqual([[two!.id, "second_settled"]]);
-    expect((await sellerPaymentAttempts(s.me)).find((x) => x.id === two!.id)?.anomalies).toEqual(["second_settled"]);
+    expect((await sellerPaymentAttempts(s.me)).rows.find((x) => x.id === two!.id)?.anomalies).toEqual(["second_settled"]);
+    const all = await sellerPaymentAttempts(s.me);
+    expect(all).toMatchObject({ counts: { all: 2, paid: 2, waiting: 0, closed: 0 }, paid: { idr: first.totalIdr + two!.totalIdr, testIdr: first.totalIdr + two!.totalIdr } });
     expect(await platform.select().from(ledgerEntry).where(eq(ledgerEntry.storeId, s.storeId))).toEqual([]); // the money is the seller's (ADR-0013 section 8)
     expect(await code(retryOrderPayment(db, ref, platformFake))).toBe("not_retryable"); // paid order
   });
@@ -410,6 +412,13 @@ describe("T-106 retry, late payment, anomaly and manual confirmation", () => {
     await age(y.a.id, { expiresHoursAgo: 1 });
     const y2 = await retryOrderPayment(db, (await resolveBuyerOrder(db, { orderId: y.orderId, cartId: y.cartId }))!, platformFake);
     await drain();
+    // The seller's list: the state filter and the paid total cover every page, only what is paid (by the provider or by hand), and only this store.
+    const list = await sellerPaymentAttempts(s.me, 9);
+    expect(list).toMatchObject({ page: 1, counts: { all: 3, paid: 1, waiting: 1, closed: 1 }, paid: { idr: a.totalIdr } });
+    for (const [state, id] of [["paid", a.id], ["waiting", y2.id], ["closed", y.a.id]] as const) expect((await sellerPaymentAttempts(s.me, 1, state)).rows.map((r) => r.id)).toEqual([id]);
+    await openOrder(other);
+    expect(await sellerPaymentAttempts(other.me)).toMatchObject({ total: 1, counts: { all: 1, paid: 0 }, paid: { idr: 0 } });
+    expect(await sellerPaymentAttempts(s.me)).toMatchObject({ counts: list.counts, paid: list.paid });
     expect(await confirmPaymentByHand(s.me, { attemptId: y2.id, reason: "Uang masuk di mutasi BCA", evidence: "MUT-3" })).toEqual({ outcome: "paid" });
     expect(await confirmPaymentByHand(s.me, { attemptId: y.a.id, reason: "Pembeli juga membayar tagihan lama", evidence: "MUT-4" })).toEqual({ outcome: "anomaly" });
     expect((await platform.select().from(paymentAnomaly)).map((x) => [x.attemptId, x.kind])).toEqual([[y.a.id, "second_settled"]]);

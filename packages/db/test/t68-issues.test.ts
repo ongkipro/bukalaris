@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { assignIssue, consoleIssues, exportIssues, issueCsvCell, noteDigest, reportConsoleIssue, transitionIssue, type IssueStatus } from "../src/ops/console-issues.ts";
 import { consoleFunctionHealth, FakeIssueAlertSink } from "../src/ops/console-issue-health.ts";
 import { ISSUE_STATUSES, issueNotification, issueReport, issueReportEvent } from "../src/ops/schema-console.ts";
-import { auditLog, operatorGrant } from "../src/schema.ts";
+import { auditLog, operatorGrant, user } from "../src/schema.ts";
 import { purgeBatch, setRetentionPeriod } from "../src/ops/jobs/retention.ts";
 import { scrubText } from "../src/ops/ops.ts";
 import { admin, db, makeOperator, platform } from "./helpers.ts";
@@ -42,6 +42,15 @@ describe("CAS, duplicate graph, assignments and evidence", () => {
     const winner = (await admin.select().from(issueReport)).find((r) => r.status === "duplicate")!;
     const c = await fixture(op);
     await expect(transitionIssue(op, { id: c.id, from: "new", to: "duplicate", duplicateOf: winner.id, note: "same" })).rejects.toMatchObject({ code: "invalid_duplicate" });
+  });
+  it("two people take the same report at once: one gets it, the other reads who", async () => {
+    const people = [await makeOperator(["ops.issues.manage"]), await makeOperator(["ops.issues.manage"])]; const r = await fixture(people[0]!);
+    const out = await Promise.allSettled(people.map((op) => assignIssue(op, { id: r.id, expected: null, assigneeId: op.userId })));
+    const [row] = await admin.select({ assigneeId: issueReport.assigneeId, name: user.name }).from(issueReport).innerJoin(user, eq(user.id, issueReport.assigneeId));
+    const lost = out.filter((o) => o.status === "rejected");
+    expect(lost).toHaveLength(1);
+    expect(lost[0]!.reason).toMatchObject({ code: "conflict", message: `Sudah dipegang ${row!.name}.` });
+    expect((await consoleIssues(people[0]!)).people[row!.assigneeId!]).toBe(row!.name);
   });
   it.each(["resolved", "wont_fix", "duplicate"])("%s requires a scrubbed nonempty resolution note", async (to) => {
     const op = await makeOperator(["ops.issues.manage"]); const r = await fixture(op, "triaged");

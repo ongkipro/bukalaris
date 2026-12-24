@@ -2,7 +2,7 @@ import { expect, type Browser, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, enrolTotpViaApi, evidence, inMenu, login, testPhone, totp, test } from "./helpers";
+import { chooseDestination, enrolTotpViaApi, evidence, inMenu, login, signOut, test, testPhone, totp } from "./helpers";
 
 // T-37 (seller ledger, payouts, buyer refunds, COD reconciliation) end to end against the FAKE adapters. The Owner console runs through the T-62 gate with two
 // operators (four-eyes): a requester and a second person who approves in Persetujuan with a fresh second factor. Database facts and time travel use the superuser URL of
@@ -94,10 +94,6 @@ const rp = (n: number) => new RegExp(`Rp\\s?${n.toLocaleString("id-ID").replace(
 const code = (secret: string, step: 0 | 1) => totp(secret, Date.now() + step * 30_000);
 const png = () => ({ name: "bukti.png", mimeType: "image/png", buffer: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(24)]) });
 
-async function signOut(page: Page) {
-  await page.getByRole("button", { name: "Keluar" }).click();
-  await page.waitForURL((u) => u.pathname === "/login");
-}
 async function newPage(browser: Browser, info: { project: { use: { baseURL?: string } } }) {
   const ctx = await browser.newContext({ baseURL: info.project.use.baseURL! });
   return { ctx, page: await ctx.newPage() };
@@ -148,7 +144,7 @@ test("seller payout end to end: destination held 72 hours, request with a step-u
   await login(page, owner, "/seller");
   const secret = await enrolTotpViaApi(page, owner);
   await page.goto("/seller/finance");
-  await expect(page).toHaveTitle("Keuangan — Bukalaris");
+  await expect(page).toHaveTitle(/^(\(\d+\+?\) )?Keuangan — Bukalaris$/);
   await expect(page.getByRole("heading", { name: "Keuangan", level: 1 })).toBeVisible();
   await inMenu(page, () => expect(page.getByRole("link", { name: "Keuangan", exact: true })).toBeVisible());
   await expect(page.getByTestId("balance-available")).toHaveText(rp(500_000));
@@ -307,6 +303,7 @@ test("a payout in processing is rejected only with a second person's approval of
   await A.page.goto(`/admin/payouts/payout/${payoutId}`);
 
   // Rejection after approval says "no transfer was sent": it asks a second person and names the bank evidence.
+  await A.page.getByRole("link", { name: "Tolak", exact: true }).click();
   await A.page.getByTestId("request-reject").getByLabel("Alasan").fill("bank menyatakan tidak ada transfer");
   await A.page.getByTestId("request-reject").getByLabel(/Referensi bukti bank/).fill(`BANK-STMT-${tag}`);
   await A.page.getByRole("button", { name: "Minta persetujuan penolakan" }).click();
@@ -329,7 +326,7 @@ test("a payout in processing is rejected only with a second person's approval of
 /** A prepaid order bought through the real checkout, its payment VERIFIED by the (fake) provider inquiry. */
 async function paidOrder(page: Page): Promise<{ orderId: number; storeId: number }> {
   await page.goto("/s/toko-a/products/kaos-katun-basic");
-  await page.getByLabel("Jumlah").fill("1");
+  await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);
@@ -413,7 +410,7 @@ test("COD reconciliation: a break blocks the batch, the preparer cannot approve,
   seedStaff(appr, ["payouts.reconcile"]);
   const buyCod = async () => {
     await page.goto("/s/toko-a/products/kaos-katun-basic");
-    await page.getByLabel("Jumlah").fill("1");
+    await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
     await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
     await page.getByRole("link", { name: "Checkout" }).click();
     await chooseDestination(page);
@@ -442,16 +439,28 @@ test("COD reconciliation: a break blocks the batch, the preparer cannot approve,
   const B = await newPage(browser, info);
   await login(A.page, reqr, "/admin");
   await A.page.goto("/admin/money/cod-reconciliation");
-  await expect(A.page.getByTestId(`awaiting-${first}`)).toContainText("belum dalam batch");
+  await expect(A.page.getByTestId(`awaiting-${first}`)).toContainText("Belum");
   await expect(A.page.getByTestId(`awaiting-${second}`)).toBeVisible();
+  await A.page.getByRole("link", { name: "Siapkan batch" }).click();
   await A.page.getByLabel("Referensi invoice atau laporan kurir").fill(`INV-${tag}`);
-  await A.page.getByLabel(/Baris bukti/).fill(`${first}; LINE-${first}; ${payable(first)}; 2026-10-28\n${second}; LINE-${second}; ${payable(second) - 1000}; 2026-10-28`);
-  await A.page.getByRole("button", { name: "Siapkan batch" }).click();
+  await A.page.getByLabel("Baris bukti").fill(`${first}; LINE-${first}; ${payable(first)}; 2026-10-28\n${second}; LINE-${second}; ${payable(second) - 1000}; 2026-10-28`);
+  const lines = await A.page.getByLabel("Baris bukti").inputValue();
+  // C-14: a wrong line is marked with its number, and reading stores nothing.
+  await A.page.getByLabel("Baris bukti").fill(`${lines}\n${first}; LINE-X; 10.5; 2026-10-28`);
+  await A.page.getByRole("button", { name: "Baca baris" }).click();
+  await expect(A.page.getByTestId("line-3")).toContainText("Jumlah harus rupiah utuh");
+  await expect(A.page.getByRole("button", { name: "Buat batch" })).toHaveCount(0);
+  await A.page.getByLabel("Baris bukti").fill(lines);
+  await A.page.getByRole("button", { name: "Baca baris" }).click();
+  await expect(A.page.getByTestId("line-2")).toContainText(/-\s?Rp\s?1\.000/);
+  expect(Number(q<{ n: string }[]>(`select count(*) as n from reconciliation_batch where evidence_ref = 'INV-${tag}'`)[0]!.n)).toBe(0);
+  await evidence(A.page, info, "t37-cod-preview");
+  await A.page.getByRole("button", { name: "Buat batch" }).click();
   await expect(status(A.page)).toContainText("Batch disiapkan");
   const batchId = Number(A.page.url().match(/cod-reconciliation\/(\d+)/)![1]);
   // The evidence of the second order differs from its COD amount: a visible break that blocks submission.
   await expect(A.page.getByTestId("batch-breaks")).toContainText("1 selisih");
-  await expect(A.page.getByTestId(`item-${second}`)).toContainText("SELISIH");
+  await expect(A.page.getByTestId(`item-${second}`)).toContainText(/-\s?Rp\s?1\.000/);
   await expect(A.page.getByTestId("submit-batch").getByRole("button", { name: "Ajukan untuk persetujuan" })).toBeDisabled();
   await evidence(A.page, info, "t37-cod-batch-break");
   await A.page.getByTestId(`item-${second}`).getByRole("button", { name: "Hapus baris" }).click();
@@ -460,16 +469,16 @@ test("COD reconciliation: a break blocks the batch, the preparer cannot approve,
   await A.page.getByTestId("submit-batch").getByRole("button", { name: "Ajukan untuk persetujuan" }).click();
   await expect(status(A.page)).toContainText("Batch diajukan");
   await expect(A.page.getByTestId("batch-status")).toHaveText("Menunggu persetujuan");
-  // Applying before the second person decided is refused; the preparer has no way to approve.
-  await A.page.getByRole("button", { name: "Terapkan batch yang disetujui" }).click();
-  await expect(alert(A.page)).toContainText("Persetujuan tidak berlaku");
+  // Before the second person decided there is nothing to run (the service refuses it: t37-ledger.test.ts); the preparer has no way to approve.
+  await expect(A.page.getByTestId("pending-batch")).toContainText("Menunggu orang kedua");
+  await expect(A.page.getByRole("button", { name: "Terapkan batch" })).toHaveCount(0);
   await signOut(A.page);
   const approvalId = approvalOf("cod.reconcile_release", "reconciliation_batch", batchId);
   const payload = await approveAsSecondPerson(B.page, appr, approvalId);
   expect(JSON.parse(payload)).toMatchObject({ batchId, itemCount: 1 });
   await login(A.page, reqr, "/admin");
   await A.page.goto(`/admin/money/cod-reconciliation/${batchId}`);
-  await A.page.getByRole("button", { name: "Terapkan batch yang disetujui" }).click();
+  await A.page.getByRole("button", { name: "Terapkan batch" }).click();
   await expect(status(A.page)).toContainText("Batch diterapkan");
   await expect(A.page.getByTestId("batch-status")).toHaveText("Diterapkan");
   await A.ctx.close();
@@ -504,15 +513,17 @@ test("staff never see money, and the post-restore freeze stops payouts on the se
   await login(A.page, op, "/admin");
   await A.page.goto("/admin/payouts");
   await expect(A.page.getByTestId("freeze-state")).toHaveText("berjalan");
-  await A.page.getByTestId("payout-freeze").getByLabel(/Alasan/).fill("pemulihan data dari cadangan e2e");
+  await A.page.getByRole("link", { name: "Bekukan", exact: true }).click();
+  await A.page.getByRole("form", { name: "Pembekuan penarikan" }).getByLabel(/Alasan/).fill("pemulihan data dari cadangan e2e");
   await A.page.getByRole("button", { name: "Bekukan penarikan" }).click();
   await expect(status(A.page)).toContainText("Pembekuan penarikan dinyalakan");
-  await expect(A.page.getByTestId("freeze-state")).toHaveText("DIBEKUKAN");
+  await expect(A.page.getByTestId("freeze-state")).toHaveText("dibekukan");
   await login(page, owner, "/seller");
   await page.goto("/seller/finance");
   await expect(page.getByTestId("payouts-frozen")).toContainText("dibekukan sementara");
   await evidence(page, info, "t37-finance-frozen");
-  await A.page.getByTestId("payout-freeze").getByLabel(/Alasan/).fill("bukti bank sudah dicocokkan e2e");
+  await A.page.getByRole("link", { name: "Cabut pembekuan" }).click();
+  await A.page.getByRole("form", { name: "Pembekuan penarikan" }).getByLabel(/Alasan/).fill("bukti bank sudah dicocokkan e2e");
   await A.page.getByRole("button", { name: "Cabut pembekuan" }).click();
   await expect(A.page.getByTestId("freeze-state")).toHaveText("berjalan");
   await page.reload();

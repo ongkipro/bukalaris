@@ -201,7 +201,10 @@ fallback CNAME target label, DOM-3 guardrail 1) and the retired `berkah` and `bo
 seller claims and proposed affiliate handles. `owner` is the active Owner console host
 label and is not claimable as a store slug or affiliate handle; `berkah` and `bos` are
 retired/reserved-unused (interim names, never deployed, kept reserved so nobody can claim
-them); `logs` is reserved for the Update Log. Reserve each new platform label before use.
+them); `logs` is reserved for the Update Log. `admin`, `seller`, `login`, `panduan`,
+`bantuan` and `changelog` are reserved because such a store address could pass for
+Bukalaris itself (`RESERVED_LOOKALIKE_LABEL_LIST`; refused by the application, not yet by
+the database check). Reserve each new platform label before use.
 Exact platform hosts are matched before affiliate/store subdomain resolution.
 Proposal: Redirect `www.bukalaris.com` to the apex for public GET/HEAD only.
 No host in this table is claimed to be registered, provisioned or live.
@@ -322,7 +325,8 @@ Amendment 2026-11-14 (D-28, ADR-0014 decisions 2, 5 and 7): the Storefront colum
   prefix (`/admin`, `/seller`, `/affiliate`, `/buyer`, `/updates`, `/a`, `/s`) is
   served only on its own host and is 404 on every other host, the apex included.
   Unknown, inactive and reserved-but-unserved hosts (`www`, `api`, `mail`,
-  `status`, `docs`, `assets`, `cdn`, `cname`, `berkah`, `bos`) return 404 for
+  `status`, `docs`, `assets`, `cdn`, `cname`, `berkah`, `bos`, and the look-alike names
+  `admin`, `seller`, `login`, `panduan`, `bantuan`, `changelog`) return 404 for
   everything except the probes; `www` redirects `GET`/`HEAD` to the apex.
 - Acceptance: T-70 ships a golden table of host × path × method derived from
   this section and a negative case for every `404` cell of a privileged or
@@ -345,6 +349,7 @@ Columns: Apex = `bukalaris.com`; Owner = `owner`; Seller = `app`; Checkout =
 | `/api/auth/*` (HTTP-01) | 404 | pass (operator instance) | pass (seller instance) | 404 | pass (affiliate instance) | pass (buyer instance) | 404 | 404 | 404 |
 | `/api/health`, `/api/ready` (HTTP-02, HTTP-03) | pass | pass | pass | pass | pass | pass | pass | pass | pass (also on unknown and internal hosts; no data) |
 | `/api/signals` (HTTP-04) | 404 | 404 | 404 | pass | 404 | 404 | 404 | 404 | pass |
+| `/api/visits` (HTTP-40) | 404 | 404 | 404 | pass | 404 | 404 | 404 | 404 | pass |
 | `/api/storefront/v1/*` (HTTP-05 to HTTP-11) | 404 | 404 | pass | 404 | 404 | 404 | 404 | 404 | 404 |
 | `/api/payments/autolaris/callback` (HTTP-17), `/api/shipping/mengantar/webhook` (HTTP-26) | pass (`POST` only) | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 |
 | `/api/public/reports` (HTTP-20; 404 until the Compliance center is activated) | pass | 404 | 404 | 404 | 404 | 404 | 404 | 404 | 404 |
@@ -411,7 +416,7 @@ under the matrix above.
 
 ## DOM-6 — Cookie and origin rules
 
-Amendment 2026-11-14 (D-28, ADR-0014 decision 6): no cookie is set on `.bukalaris.id` or `.bukalaris.com`; storefronts are cross-site to every platform surface; `includeSubDomains` on `bukalaris.id` covers storefronts only and a custom domain gets HSTS on its own host without it (T-94).
+Amendment 2026-11-14 (D-28, ADR-0014 decision 6): no cookie is set on `.bukalaris.id` or `.bukalaris.com`; storefronts are cross-site to every platform surface; `includeSubDomains` on `bukalaris.id` covers storefronts only and a custom domain gets HSTS on its own host without it (T-94: `HSTS_MAX_AGE` and, as a separate decision, `HSTS_INCLUDE_SUBDOMAINS`).
 
 - Owner: Bukalaris platform owner
 - Status: Proposed as a product contract; **implemented locally 2026-10-28 by T-70** for the

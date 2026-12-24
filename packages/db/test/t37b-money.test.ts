@@ -12,6 +12,7 @@ import { approveForTransfer, claimTransfer, completeTransfer, recordTransferUnkn
 import { verifyLedger } from "../src/ledger/verify.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { signOrderLink } from "../src/ops/jobs/notify.ts";
+import { buyerStatusLink } from "../src/seller/commerce/buyer-contact.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
 import { auditLog, ledgerEntry, orderFinancials, payout, refund, shipmentCost } from "../src/schema.ts";
@@ -121,6 +122,19 @@ describe("the buyer's refund destination (D-20, OPEN-F4)", () => {
     await expect(submitRefundDestination(db, token, { ...dest, account: "12ab" })).rejects.toMatchObject({ name: "ZodError" });
     await expect(submitRefundDestination(db, token, { ...dest, bank: "BCA", extra: "x" })).rejects.toMatchObject({ name: "ZodError" });
     expect((await refundOf(other.orderId))!.destinationAccount).toBeNull(); // another order's refund is untouched
+  });
+
+  it("a link the store issued shows the refund but cannot set or change where it goes, also with its mark taken off", async () => {
+    const { s, orderId, token } = await cancelledPaid();
+    const byStore = (await buyerStatusLink(s.owner, orderId))!.url.split("/o/")[1]!;
+    expect(await getRefundForLink(db, byStore)).toMatchObject({ status: "pending", storeIssued: true });
+    expect(await code(submitRefundDestination(db, byStore, dest))).toBe("store_issued_link");
+    expect(await code(submitRefundDestination(db, byStore.replace("s.", "."), dest))).toBe("not_found");
+    expect((await refundOf(orderId))!.destinationAccount).toBeNull();
+    expect(await getRefundForLink(db, token)).toMatchObject({ storeIssued: false });
+    await submitRefundDestination(db, token, dest);
+    expect(await code(submitRefundDestination(db, byStore, { ...dest, account: "5555555555" }))).toBe("store_issued_link");
+    expect((await refundOf(orderId))!.destinationAccount).toBe("1234567890");
   });
 
   it("once approved for transfer the destination is frozen, the app login can change nothing else, and an order without a refund has no form", async () => {

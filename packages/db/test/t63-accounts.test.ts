@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ACCOUNT_PROJECTIONS, accountDiagnostics, canonicalizeQuery, searchAccounts } from "../src/ops/accounts-governance-accounts.ts";
-import { maskEmail, maskName, queryFingerprint } from "../src/ops/accounts-governance.ts";
+import { maskEmail, maskName, queryFingerprint, requireOpenCase } from "../src/ops/accounts-governance.ts";
 import { openCase, moveCase } from "../src/ops/accounts-governance-cases.ts";
 import { activeRevealedFields, activateBreakGlass, breakGlassReviewQueue, requestBreakGlass, revealAccountField, reviewBreakGlass, revokeBreakGlass } from "../src/ops/accounts-governance-reveal.ts";
 import { executeMfaReset, recoverStoreOwnership, redeemSupportRecovery, requestMfaReset, revokeUserSessions, setIdentitySuspension, startSupportRecovery } from "../src/ops/accounts-governance-support.ts";
@@ -138,6 +138,13 @@ describe("SA-24 diagnostic view: masked, no secrets, staff are never targets", (
     expect(d).toMatchObject({ kind: "seller", status: "active", mfaEnrolled: true, activeSessions: 2, storeOwner: true, maskedEmail: maskEmail(m.email), maskedName: maskName(RAW), revealed: [] });
     expect(d.memberships.map((x) => [x.storeId, x.role])).toEqual([[m.storeId, "owner"]]);
     expect(d.openCases.map((x) => x.caseNumber)).toEqual([c.caseNumber]);
+    // A case about the person's store is offered too, and every offered case is accepted; one about another store is not.
+    const about = (storeId: number) => openCase(op, { subjectKind: "store", subjectId: String(storeId), title: "laporan toko", reason: "laporan dari pembeli" });
+    const [mine, foreign] = [await about(m.storeId), await about((await seller("toko-lain")).storeId)];
+    const offered = (await accountDiagnostics(op, "seller", m.userId)).openCases.map((x) => x.caseNumber);
+    expect(offered).toEqual([mine.caseNumber, c.caseNumber]);
+    for (const ref of offered) await admin.transaction(async (tx) => expect((await requireOpenCase(tx, ref, { kind: "user", id: m.userId })).caseNumber).toBe(ref));
+    await expect(code(admin.transaction((tx) => requireOpenCase(tx, foreign.caseNumber, { kind: "user", id: m.userId })))).resolves.toBe("case_mismatch");
     const json = JSON.stringify(d);
     for (const leak of [m.email, "Siti", "TOPSECRET", "CODES-XYZ", "password", "token"]) expect(json).not.toContain(leak);
     // staff: never a target of accounts.*

@@ -1,10 +1,15 @@
-import { and, asc, count, desc, eq, min, sql, sum } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gt, inArray, min, sql, sum, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
 import { digitalPrepaidReady, physicalActivationAllowed, storeMoneyMode } from "../../ledger/boundary.ts";
+import { gatewayEnabled } from "../../payments/gateway.ts";
 import { catalogAudit, media, orderLine, product, PRODUCT_KINDS, productSlugAlias, store, user, variant, type CatalogAuditAction, type CatalogSnapshot, type ProductKind } from "../../schema.ts";
 import { pgCode } from "../../ops/capabilities.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
+import { pageAt } from "../../platform/page.ts";
+import { coverSql, soldOutSql, soldSql } from "./low-stock.ts";
+import { productMatching } from "./search.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { mediaFileKeys } from "../../storefront/media-variants.ts";
 
@@ -82,7 +87,12 @@ async function assertCanActivate(tx: Executor, scope: SellerScope, productKind: 
     const pay = await paymentReadiness({ exec: tx, storeId: scope.storeId });
     const bank = await bankTransferReady(tx, scope.storeId);
     if (!digitalPrepaidReady({ qrisVaReady: pay.ready, bankTransferReady: bank })) {
-      throw new DomainError("prepaid_not_ready", "Produk digital hanya bisa diaktifkan setelah metode pembayaran prabayar (QRIS/VA atau transfer bank) siap.");
+      throw new DomainError(
+        "prepaid_not_ready",
+        gatewayEnabled()
+          ? "Produk digital hanya bisa diaktifkan setelah metode pembayaran prabayar (QRIS/VA atau transfer bank) siap."
+          : "Produk digital hanya bisa diaktifkan setelah transfer bank toko siap. Tambahkan rekening tujuan dan aktifkan transfer bank di Akun & rekening.",
+      );
     }
     if (productId === null || !(await hasDigitalDeliveryContent(tx, scope.storeId, productId))) {
       throw new DomainError("delivery_content_required", "Produk digital tidak dapat diaktifkan sebelum memiliki minimal satu tautan akses atau catatan akses. Simpan sebagai Draf dulu, lalu tambahkan tautan akses.");
@@ -98,6 +108,12 @@ async function assertCanActivate(tx: Executor, scope: SellerScope, productKind: 
   if (!physicalActivationAllowed({ ...rule, shippingReady: (await shippingReadiness({ exec: tx, storeId: scope.storeId })).ready })) {
     throw new DomainError("shipping_not_ready", "Produk fisik hanya bisa diaktifkan setelah pengiriman toko siap.");
   }
+}
+
+/** An empty price is stored as 0, so nothing that is on sale may cost Rp0 (a draft or an archived product may). `checkoutPromotions` refuses such a line too. */
+function assertPriced(status: string, variants: readonly { title: string; price: number }[]): void {
+  const free = status === "active" ? variants.find((v) => v.price <= 0) : undefined;
+  if (free) throw new DomainError("price_required", `Harga varian “${free.title}” masih Rp0. Produk aktif wajib punya harga.`);
 }
 
 /** Canonical URL segment: the readable SEO-friendly slug, else the external numeric catalog id (string, ≥ 5 digits). Never the DB id. */
@@ -157,6 +173,63 @@ export async function listProducts(scope: SellerScope) {
   );
 }
 
+export const PRODUCT_TABS = ["active", "draft", "archived", "habis"] as const;
+export type ProductTab = (typeof PRODUCT_TABS)[number];
+export const CATALOG_PAGE_SIZE = 25;
+export const CATALOG_SORTS = ["newest", "name", "price", "stock", "sold", "cover"] as const;
+export type CatalogSort = (typeof CATALOG_SORTS)[number];
+
+/**
+ * One page of the catalogue for SC-02, newest first unless sorted (name A to Z, lowest price, least stock, most sold, shortest cover; `dir` turns it round, a
+ * product without the figure stays last), with the count of every tab under the same search (D-91). The tabs count products; `habis` is the rule of
+ * low-stock.ts over all variants of a product. `sold30` / `coverDays` as in `inventoryPage`. A page past the end shows the last one.
+ */
+export async function productPage(scope: SellerScope, { tab, q = "", kind, sort = "newest", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { tab?: ProductTab | undefined; q?: string; kind?: ProductKind | undefined; sort?: CatalogSort; dir?: "asc" | "desc" | undefined; page?: number } = {}, now: Date = new Date()) {
+  requireCap(scope, "catalog.read");
+  return inStore(scope, async (scope) => {
+    const list = scope.exec
+      .select({
+        id: product.id,
+        catalogId: product.catalogId,
+        title: product.title,
+        slug: product.slug,
+        kind: product.kind,
+        status: product.status,
+        variants: count(variant.id).as("variants"),
+        /** The variant itself when there is one: its price and stock are edited in the row. */
+        onlyVariantId: sql<number | null>`(case when count(${variant.id}) = 1 then min(${variant.id}) end)::float8`.as("only_variant_id"),
+        stock: sql<number>`coalesce(sum(${variant.stock}), 0)::float8`.as("stock"),
+        hasUnlimitedStock: sql<boolean>`coalesce(bool_or(not ${variant.trackStock}), false)`.as("has_unlimited_stock"),
+        minPrice: sql<number | null>`min(${variant.price})::float8`.as("min_price"),
+        sold30: sql<number>`coalesce(sum(sold.units), 0)::int`.as("sold_30"),
+        coverDays: sql<number | null>`${coverSql({ tracked: sql`bool_and(${variant.trackStock})`, stock: sql`sum(${variant.stock})` }, sql`sum(sold.units)`)}::int`.as("cover_days"),
+      })
+      .from(product)
+      .leftJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
+      .leftJoin(sql`${soldSql(scope.storeId, now)} sold`, sql`sold.variant_id = ${variant.id}`)
+      .where(and(eq(product.storeId, scope.storeId), kind && eq(product.kind, kind), productMatching(q)))
+      .groupBy(product.id)
+      .as("list");
+    const shelf = { tracked: sql`not ${list.hasUnlimitedStock}`, stock: list.stock, status: list.status };
+    const soldOut = soldOutSql(shelf);
+    const tally = (where: SQL) => sql<number>`count(*) filter (where ${where})::int`;
+    const [counts] = await scope.exec
+      .select({ all: sql<number>`count(*)::int`, active: tally(sql`${list.status} = 'active'`), draft: tally(sql`${list.status} = 'draft'`), archived: tally(sql`${list.status} = 'archived'`), habis: tally(soldOut) })
+      .from(list);
+    const total = tab ? counts![tab] : counts!.all;
+    const at = pageAt(total, page, CATALOG_PAGE_SIZE);
+    const by = { newest: undefined, name: sql`lower(${list.title})`, price: list.minPrice, stock: sql`(case when ${shelf.tracked} then ${list.stock} end)`, sold: list.sold30, cover: list.coverDays }[sort];
+    const products = await scope.exec
+      .select()
+      .from(list)
+      .where(tab === "habis" ? soldOut : tab ? eq(list.status, tab) : undefined)
+      .orderBy(...(by ? [sql`${by} ${sql.raw(dir === "desc" ? "desc" : "asc")} nulls last`] : []), desc(list.id))
+      .limit(CATALOG_PAGE_SIZE)
+      .offset(at.offset); // lazy: page numbers over an aggregate; a keyset cursor once one store holds tens of thousands of products
+    return { products, counts: counts!, total, page: at.page, pages: at.pages };
+  });
+}
+
 export async function getProduct(scope: SellerScope, productId: number) {
   requireCap(scope, "catalog.read");
   const byCatalogId = isCatalogId(String(productId));
@@ -187,6 +260,7 @@ export async function createProduct(scope: SellerScope, raw: unknown): Promise<n
   const vNorm = normalizeVariantForKind(input.kind, input.variant);
   try {
     return await inStore(scope, async ({ exec: tx }) => {
+      assertPriced(input.status, [input.variant]);
       if (input.status === "active") await assertCanActivate(tx, scope, input.kind, null);
       if (input.slug) await assertSlugFree(tx, scope, input.slug, null);
       const [p] = await tx
@@ -244,15 +318,17 @@ export const PRODUCT_BUSY = "Produk ini sedang dipesan pembeli. Coba simpan lagi
 /**
  * `opts.expectedUpdatedAt` (T-3 SC-03 revision conflict): the `updated_at` the seller's form was rendered with. When the product changed
  * since (another tab, a teammate), the save is refused instead of silently overwriting their change. Millisecond precision on both sides.
+ * Returns the id of the history row, or null when nothing of the history changed.
  */
-export async function updateProduct(scope: SellerScope, productId: number, raw: unknown, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
+export async function updateProduct(scope: SellerScope, productId: number, raw: unknown, opts: { expectedUpdatedAt?: string } = {}): Promise<number | null> {
   requireCap(scope, "catalog.write");
-  const input = productInput.parse(raw);
+  // Without a status the product keeps the one it has: the editor changes it from its header menu only.
+  const input = productInput.extend({ status: status.optional() }).parse(raw);
   const expected = opts.expectedUpdatedAt ? new Date(opts.expectedUpdatedAt) : null;
   if (expected && Number.isNaN(expected.getTime())) throw new DomainError("stale_edit", STALE_EDIT);
   const { defaultWeightGrams, ...fields } = input;
   try {
-    await inStore(scope, async ({ exec: tx }) => {
+    return await inStore(scope, async ({ exec: tx }) => {
       const [before] = await lockProduct(tx, () => tx
         .select({ title: product.title, slug: product.slug, status: product.status, kind: product.kind, updatedAt: product.updatedAt })
         .from(product)
@@ -261,7 +337,7 @@ export async function updateProduct(scope: SellerScope, productId: number, raw: 
       if (!before) throw new DomainError("not_found", "Produk tidak ditemukan.");
       if (expected && before.updatedAt.getTime() !== expected.getTime()) throw new DomainError("stale_edit", STALE_EDIT);
       const nextKind = fields.kind ?? before.kind;
-      const nextFields = { ...fields, kind: nextKind };
+      const nextFields = { ...fields, kind: nextKind, status: fields.status ?? before.status };
       let lockedVariants: (typeof variant.$inferSelect)[] = [];
       if (nextKind !== before.kind) {
         // Lock every variant row in id order before checking order_line so a concurrent checkout cannot slip an order_line past the check.
@@ -282,11 +358,13 @@ export async function updateProduct(scope: SellerScope, productId: number, raw: 
         }
       }
       if (nextFields.status === "active") {
-        const [{ n }] = (await tx
-          .select({ n: count() })
+        const variants = await tx
+          .select({ title: variant.title, price: variant.price })
           .from(variant)
-          .where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, productId)))) as [{ n: number }];
-        if (n === 0) throw new DomainError("no_variant", "Produk aktif wajib punya minimal satu varian.");
+          .where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, productId)))
+          .orderBy(asc(variant.id));
+        if (variants.length === 0) throw new DomainError("no_variant", "Produk aktif wajib punya minimal satu varian.");
+        assertPriced(nextFields.status, variants);
         if (before.status !== "active" || nextKind !== before.kind) await assertCanActivate(tx, scope, nextKind, productId);
       }
       if (nextFields.slug !== before.slug) {
@@ -314,7 +392,9 @@ export async function updateProduct(scope: SellerScope, productId: number, raw: 
       }
       const b = productSnapshot(before);
       const a = productSnapshot(after!);
-      if (changed(b, a)) await audit(tx, scope, { productId, action: "product.update", before: b, after: a });
+      if (!changed(b, a)) return null;
+      const [row] = await audit(tx, scope, { productId, action: "product.update", before: b, after: a }).returning({ id: catalogAudit.id });
+      return row!.id;
     });
   } catch (err) {
     if (isSlugTaken(err)) throw slugTaken();
@@ -322,7 +402,67 @@ export async function updateProduct(scope: SellerScope, productId: number, raw: 
   }
 }
 
-const STALE_EDIT = "Produk ini sudah diubah di tempat lain setelah halaman Anda dibuka. Muat ulang halaman untuk melihat versi terbaru, lalu ulangi perubahan Anda.";
+/** Only the status changes; the same rules as the editor decide whether the product may go live. */
+/** `from`: change it only when it still has this status (taking a change back must not undo what someone did after it). */
+export async function setProductStatus(scope: SellerScope, productId: number, status: "active" | "draft" | "archived", from?: "active" | "draft" | "archived"): Promise<number | null> {
+  requireCap(scope, "catalog.write");
+  // By database id only: `getProduct` reads a number from 10000 on as a catalog id, which may be another product.
+  const [p] = await inStore(scope, ({ exec }) => exec
+    .select({ title: product.title, description: product.description, slug: product.slug, status: product.status, updatedAt: product.updatedAt })
+    .from(product)
+    .where(and(eq(product.storeId, scope.storeId), eq(product.id, productId))));
+  if (!p) throw new DomainError("not_found", "Produk tidak ditemukan.");
+  if (from && p.status !== from) throw new DomainError("conflict", "Status produk ini sudah diubah lagi. Cek dulu, lalu ubah langsung di halamannya.");
+  return updateProduct(scope, productId, { title: p.title, description: p.description, slug: p.slug, status }, { expectedUpdatedAt: p.updatedAt.toISOString() });
+}
+
+export type ProductStatusResult = { id: number; title: string; /** Why this product was left as it is; null when its status changed. */ refused: string | null; /** The history row of the change, for `unarchiveProducts`. */ change: number | null };
+/** Several products of one list page, each on its own: one that may not change keeps its reason, the others change. */
+export async function setProductStatuses(scope: SellerScope, raw: unknown): Promise<ProductStatusResult[]> {
+  requireCap(scope, "catalog.write");
+  const { ids, status: to } = z.strictObject({ ids: z.array(z.coerce.number().int().positive().safe()).min(1, "Pilih minimal satu produk.").max(CATALOG_PAGE_SIZE), status }).parse(raw);
+  const own = await inStore(scope, ({ exec }) => exec.select({ id: product.id, title: product.title }).from(product).where(and(eq(product.storeId, scope.storeId), inArray(product.id, ids))));
+  const titles = new Map(own.map((p) => [p.id, p.title]));
+  const results: ProductStatusResult[] = [];
+  for (const id of new Set(ids)) {
+    results.push({ id, title: titles.get(id) ?? `Produk ${id}`, ...(await attempt(setProductStatus(scope, id, to))) });
+  }
+  return results;
+}
+const attempt = (change: Promise<number | null>) =>
+  change.then((id) => ({ refused: null, change: id }), (err: unknown) => {
+    if (err instanceof DomainError) return { refused: err.message, change: null };
+    throw err;
+  });
+
+/**
+ * "Urungkan" after archiving (P-17): each product goes back to the state its own history row holds. `changes` are the rows the archiving wrote. A product
+ * with a newer row was changed by someone since, so it is refused and named; the others go back, under the same rules as any status change.
+ */
+export async function unarchiveProducts(scope: SellerScope, changes: readonly number[]): Promise<ProductStatusResult[]> {
+  requireCap(scope, "catalog.write");
+  const ids = z.array(z.number().int().positive().safe()).min(1).max(CATALOG_PAGE_SIZE).parse(changes);
+  const newer = alias(catalogAudit, "newer");
+  const rows = await inStore(scope, ({ exec }) => exec
+    .select({
+      id: product.id,
+      title: product.title,
+      before: catalogAudit.before,
+      changed: exists(exec.select({ id: newer.id }).from(newer).where(and(eq(newer.storeId, scope.storeId), eq(newer.productId, product.id), gt(newer.id, catalogAudit.id)))).mapWith(Boolean),
+    })
+    .from(catalogAudit)
+    .innerJoin(product, and(eq(product.storeId, catalogAudit.storeId), eq(product.id, catalogAudit.productId)))
+    .where(and(eq(catalogAudit.storeId, scope.storeId), inArray(catalogAudit.id, ids), eq(catalogAudit.action, "product.update"), sql`${catalogAudit.after}->>'status' = 'archived'`))
+    .orderBy(asc(catalogAudit.id)));
+  const results: ProductStatusResult[] = [];
+  for (const { id, title, before, changed: moved } of rows) {
+    const former = status.safeParse(before?.status);
+    results.push({ id, title, ...(moved || !former.success ? { refused: "Sudah diubah lagi.", change: null } : await attempt(setProductStatus(scope, id, former.data, "archived"))) });
+  }
+  return results;
+}
+
+const STALE_EDIT = "Produk ini sudah diubah di tempat lain setelah halaman ini dibuka. Muat ulang halaman untuk melihat versi terbaru, lalu ulangi perubahanmu.";
 
 /**
  * T-3 SC-03 "Duplikat": a new DRAFT copy of one of this store's products, with its variants and images, in one transaction. Never copied:
@@ -379,16 +519,75 @@ export async function addVariant(scope: SellerScope, productId: number, raw: unk
   const input = variantInput.parse(raw);
   return inStore(scope, async ({ exec: tx }) => {
     const [owned] = await tx
-      .select({ id: product.id, kind: product.kind })
+      .select({ id: product.id, kind: product.kind, status: product.status })
       .from(product)
       .where(and(eq(product.storeId, scope.storeId), eq(product.id, productId)))
       .for("share");
     if (!owned) throw new DomainError("not_found", "Produk tidak ditemukan.");
+    assertPriced(owned.status, [input]);
     const vNorm = normalizeVariantForKind(owned.kind, input);
     // The compound (store_id, product_id) FK also rejects a foreign product at the database.
     const [v] = await tx.insert(variant).values({ title: input.title, sku: input.sku, price: input.price, color: input.color, size: input.size, ...vNorm, storeId: scope.storeId, productId }).returning();
     await audit(tx, scope, { productId, variantId: v!.id, action: "variant.create", after: variantSnapshot(v!) });
     return v!.id;
+  });
+}
+
+export const VARIANT_BATCH_MAX = 100;
+/** One colour and size once per product, however it is written. */
+const pairKey = (v: { color?: string | null | undefined; size?: string | null | undefined }) => JSON.stringify([v.color, v.size].map((x) => (x ?? "").trim().toLowerCase()));
+
+/** Many colour and size variants of a physical product in one transaction: all rows or none. A colour and size the product already has is skipped. */
+export async function addVariants(scope: SellerScope, productId: number, raw: unknown): Promise<{ created: number; skipped: number }> {
+  requireCap(scope, "catalog.write");
+  const list = z.array(z.unknown()).min(1, "Isi minimal satu warna atau ukuran.").max(VARIANT_BATCH_MAX, `Maksimal ${VARIANT_BATCH_MAX} varian sekali simpan.`).parse(raw);
+  const rowError = (i: number, message: string) => new DomainError("variant_row", `Baris ${i + 1}: ${message}`);
+  const rows = list.map((row, i) => {
+    const parsed = variantInput.safeParse(row);
+    if (!parsed.success) throw rowError(i, parsed.error.issues[0]!.message);
+    if (!parsed.data.color && !parsed.data.size) throw rowError(i, "Isi warna atau ukuran.");
+    return parsed.data;
+  });
+  return inStore(scope, async ({ exec: tx }) => {
+    // Exclusive, unlike one variant: a second run waits here and then finds the colours and sizes of the first.
+    const [owned] = await lockProduct(tx, () => tx.select({ kind: product.kind, status: product.status }).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, productId))).for("update"));
+    if (!owned) throw new DomainError("not_found", "Produk tidak ditemukan.");
+    if (owned.kind !== "physical") throw new DomainError("product_kind", "Warna dan ukuran hanya untuk produk fisik.");
+    const values = rows.map((row, i) => {
+      const weight = weightGrams.safeParse(row.weightGrams ?? undefined);
+      if (!weight.success) throw rowError(i, weight.error.issues[0]!.message);
+      if (owned.status === "active" && row.price <= 0) throw rowError(i, "Harga masih Rp0. Produk aktif wajib punya harga.");
+      return { title: row.title, sku: row.sku, price: row.price, color: row.color, size: row.size, ...normalizeVariantForKind(owned.kind, row), storeId: scope.storeId, productId };
+    });
+    const seen = new Set((await tx.select({ color: variant.color, size: variant.size }).from(variant).where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, productId)))).map(pairKey));
+    const fresh = values.filter((v) => !seen.has(pairKey(v)) && seen.add(pairKey(v)));
+    if (fresh.length > 0) {
+      const created = await tx.insert(variant).values(fresh).returning();
+      await tx.insert(catalogAudit).values(created.map((v) => ({ storeId: scope.storeId, actorUserId: scope.userId, productId, variantId: v.id, action: "variant.create" as const, after: variantSnapshot(v) })));
+    }
+    return { created: fresh.length, skipped: rows.length - fresh.length };
+  });
+}
+
+export type DraftProduct = { title: string; description: string; variants: z.output<typeof variantInput>[] };
+/** The rows of an import (`product-import.ts` checked them): new physical products, always drafts, all of them or none. Nothing existing is read or changed. */
+export async function createDraftProducts(scope: SellerScope, drafts: readonly DraftProduct[]): Promise<void> {
+  requireCap(scope, "catalog.write");
+  await inStore(scope, async ({ exec: tx }) => {
+    for (const d of drafts) {
+      const [p] = await tx
+        .insert(product)
+        .values({ storeId: scope.storeId, title: d.title, description: d.description, kind: "physical", status: "draft" })
+        .returning({ id: product.id, title: product.title, slug: product.slug, status: product.status, kind: product.kind });
+      const variants = await tx
+        .insert(variant)
+        .values(d.variants.map((v) => ({ title: v.title, sku: v.sku, price: v.price, color: v.color, size: v.size, ...normalizeVariantForKind("physical", v), storeId: scope.storeId, productId: p!.id })))
+        .returning();
+      await tx.insert(catalogAudit).values([
+        { storeId: scope.storeId, actorUserId: scope.userId, productId: p!.id, action: "product.create" as const, after: productSnapshot(p!) },
+        ...variants.map((v) => ({ storeId: scope.storeId, actorUserId: scope.userId, productId: p!.id, variantId: v.id, action: "variant.create" as const, after: variantSnapshot(v) })),
+      ]);
+    }
   });
 }
 
@@ -402,13 +601,14 @@ export async function updateVariant(scope: SellerScope, variantId: number, raw: 
     // matches the product id, so one that did would read as not found.
     const [ref] = await tx.select({ productId: variant.productId }).from(variant).where(and(eq(variant.storeId, scope.storeId), eq(variant.id, variantId)));
     if (!ref) throw new DomainError("not_found", "Varian tidak ditemukan.");
-    const [p] = await tx.select({ kind: product.kind }).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, ref.productId))).for("share");
+    const [p] = await tx.select({ kind: product.kind, status: product.status }).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, ref.productId))).for("share");
     const [before] = await tx
       .select()
       .from(variant)
       .where(and(eq(variant.storeId, scope.storeId), eq(variant.id, variantId), eq(variant.productId, ref.productId)))
       .for("update");
     if (!before) throw new DomainError("not_found", "Varian tidak ditemukan.");
+    assertPriced(p!.status, [input]);
     const vNorm = normalizeVariantForKind(p!.kind, { weightGrams: input.weightGrams, trackStock: input.trackStock ?? before.trackStock, stock: before.stock });
     const [after] = await tx
       .update(variant)
@@ -428,6 +628,40 @@ export async function updateVariant(scope: SellerScope, variantId: number, raw: 
     const b = variantSnapshot(before);
     const a = variantSnapshot(after!);
     if (changed(b, a)) await audit(tx, scope, { productId: before.productId, variantId, action: "variant.update", before: b, after: a });
+  });
+}
+
+const priceInput = z
+  .array(z.strictObject({ variantId: z.coerce.number().int().positive().safe(), /** The price the seller was looking at. */ seen: idr, price: idr.min(1, "Harga minimal Rp 1.") }))
+  .min(1)
+  .max(VARIANT_BATCH_MAX)
+  .refine((rows) => new Set(rows.map((r) => r.variantId)).size === rows.length, "Varian tidak boleh berulang.");
+/**
+ * Prices typed in the product list (P-03), of variants of one product. As `saveStockCount`: a variant whose price is no longer the one the seller saw is
+ * left alone and returned with its present price; the others are saved. Zero is refused here, also for a draft: an empty cell is a slip.
+ */
+export async function saveVariantPrices(scope: SellerScope, productId: number, raw: unknown): Promise<{ saved: number; refused: { variantId: number; price: number }[] }> {
+  requireCap(scope, "catalog.write");
+  const rows = priceInput.parse(raw);
+  return inStore(scope, async ({ exec: tx }) => {
+    // D-64: the product shared first, then its variants, as the order does.
+    await tx.select({ id: product.id }).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, productId))).for("share");
+    const now = await tx
+      .select()
+      .from(variant)
+      .where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, productId), inArray(variant.id, rows.map((r) => r.variantId))))
+      .orderBy(asc(variant.id))
+      .for("update");
+    if (now.length !== rows.length) throw new DomainError("not_found", "Varian tidak ditemukan.");
+    const wanted = new Map(rows.map((r) => [r.variantId, r]));
+    const refused = now.filter((v) => v.price !== wanted.get(v.id)!.seen).map((v) => ({ variantId: v.id, price: v.price }));
+    const changes = now.filter((v) => v.price === wanted.get(v.id)!.seen && v.price !== wanted.get(v.id)!.price);
+    for (const v of changes) {
+      const { price } = wanted.get(v.id)!;
+      await tx.update(variant).set({ price }).where(and(eq(variant.storeId, scope.storeId), eq(variant.id, v.id)));
+      await audit(tx, scope, { productId, variantId: v.id, action: "variant.update", before: variantSnapshot(v), after: variantSnapshot({ ...v, price }) });
+    }
+    return { saved: changes.length, refused };
   });
 }
 

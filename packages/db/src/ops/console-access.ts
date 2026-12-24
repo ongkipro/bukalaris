@@ -29,7 +29,7 @@ async function validBreakGlass(exec: Executor, userId: string, grantId: number, 
     .from(breakGlassGrant)
     .where(and(eq(breakGlassGrant.id, grantId), eq(breakGlassGrant.requestedBy, userId), sql`${breakGlassGrant.revokedAt} is null`, sql`${breakGlassGrant.startsAt} <= now()`, sql`${breakGlassGrant.expiresAt} > now()`));
   const [g] = await (lock ? q.for("share") : q);
-  const refuse = () => new DomainError("forbidden", "Akses darurat tidak berlaku: tidak ada, bukan milik Anda, belum mulai, kedaluwarsa, dicabut, atau untuk target lain.");
+  const refuse = () => new DomainError("forbidden", "Akses darurat tidak berlaku: tidak ada, bukan milikmu, belum mulai, kedaluwarsa, dicabut, atau untuk target lain.");
   // Break-glass confers only the allowlisted read and reveal capabilities, for the one target and case it was approved for.
   if (!g || !(BREAK_GLASS_ALLOWLIST as readonly string[]).includes(e.capability) || !g.capabilities.includes(e.capability)) throw refuse();
   if (g.targetKind !== e.targetKind || g.targetId !== e.targetId || (e.caseId ?? null) !== g.caseId) throw refuse();

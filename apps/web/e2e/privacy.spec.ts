@@ -31,22 +31,23 @@ test("owner finds a buyer by phone, exports JSON, is refused for an open order, 
 
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/privacy");
-  await expect(page.getByRole("heading", { name: "Data pembeli" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Data pembeli", exact: true })).toBeVisible();
   await evidence(page, info, "privacy-search");
 
   // Invalid key → inline alert, no results.
   await page.getByLabel("Nomor HP atau email pembeli").fill("bukan nomor");
-  await page.getByRole("button", { name: "Cari" }).click();
+  await page.getByRole("button", { name: "Cari", exact: true }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("nomor HP");
 
   // +62 spelling finds the 0… order.
   const spelled = `+62 ${phone.slice(1, 4)}-${phone.slice(4)}`;
   await page.getByLabel("Nomor HP atau email pembeli").fill(spelled);
-  await page.getByRole("button", { name: "Cari" }).click();
+  await page.getByRole("button", { name: "Cari", exact: true }).click();
   const row = page.getByTestId(`privacy-order-${orderId}`);
   await expect(row).toContainText("Privasi Uji");
   await expect(row).toContainText("Menunggu konfirmasi");
   await expect(page.getByTestId("privacy-results")).toContainText(`62${phone.slice(1)}`); // T-57: the lookup key is the canonical 62… form
+  await expect(page.getByTestId("privacy-redact").getByTestId("privacy-provider-notice")).toContainText("akun Mengantar");
   await evidence(page, info, "privacy-results");
 
   // Export: a downloaded JSON with this order, never cached.
@@ -64,7 +65,6 @@ test("owner finds a buyer by phone, exports JSON, is refused for an open order, 
   expect((await page.request.get("/seller/privacy/export?q=abc")).status()).toBe(400);
 
   // Redaction of an open order is refused without the override…
-  page.on("dialog", (d) => d.accept());
   await page.getByLabel(`Pilih pesanan #${orderId}`).check();
   await page.getByRole("button", { name: "Hapus data terpilih" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("belum selesai/dibatalkan");

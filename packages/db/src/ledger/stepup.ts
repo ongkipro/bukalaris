@@ -3,6 +3,7 @@ import type { Tx } from "../client.ts";
 import { storeStepUpProof } from "../schema.ts";
 import { DomainError, type SellerScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
+import { refundHit } from "../platform/rate-limit.ts";
 import { enforceLimits } from "../seller/commerce/checkout.ts";
 import { SELLER_STEP_UP_WINDOW_SECONDS } from "./settings.ts";
 
@@ -40,9 +41,8 @@ export function limitStepUpAttempts(scope: SellerScope): Promise<void> {
 
 /** Give the slot back after a CORRECT code: a legitimate owner's successful verifications never lock them out. */
 export async function refundStepUpAttempt(scope: SellerScope): Promise<void> {
-  const keys = [`stepup:user:${scope.userId}`, `stepup:store:${scope.storeId}`];
-  const { windowSec } = STEP_UP_ATTEMPT_LIMITS.user;
-  await scope.exec.execute(sql`update rate_limit set count = greatest(count - 1, 0) where key in (${sql.join(keys.map((k) => sql`${k}`), sql`, `)}) and window_start = to_timestamp(floor(extract(epoch from now()) / ${windowSec}) * ${windowSec})`);
+  await refundHit(scope.exec, `stepup:user:${scope.userId}`, STEP_UP_ATTEMPT_LIMITS.user);
+  await refundHit(scope.exec, `stepup:store:${scope.storeId}`, STEP_UP_ATTEMPT_LIMITS.store);
 }
 
 /** Issue a proof when this session verified a second-factor code within the window; the store owner only. */

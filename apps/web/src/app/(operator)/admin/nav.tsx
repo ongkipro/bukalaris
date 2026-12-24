@@ -1,0 +1,70 @@
+import type { PaletteAction, PaletteSetting } from "@/components/command-palette";
+import type { ConsoleNavGroup } from "@/components/console-nav";
+import { MotionIcon } from "@/components/motion-icon";
+import { consoleNavigation, consoleWaiting, type OperatorScope, type PlatformCapability } from "@bukalaris/db";
+import { FolderPlusIcon, PlusIcon, SearchIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+/** Section icons of the Owner console. */
+const ADMIN_GROUP_ICONS: Record<string, ReactNode> = {
+  Ringkasan: <MotionIcon name="home" />,
+  Persetujuan: <MotionIcon name="approval" />,
+  Kasus: <MotionIcon name="case" />,
+  Toko: <MotionIcon name="store" />,
+  Afiliasi: <MotionIcon name="affiliate" />,
+  "Akun pengguna": <MotionIcon name="customers" />,
+  Keuangan: <MotionIcon name="finance" />,
+  Platform: <MotionIcon name="settings" />,
+  Operasional: <MotionIcon name="jobs" />,
+  "Staf dan akses": <MotionIcon name="security" />,
+};
+
+const SYSTEM_GROUPS = new Set(["Platform", "Operasional", "Staf dan akses"]);
+
+/** The work waiting behind a row, by its address: rendered with the menu, then asked again by an open console (`GET /admin/waiting`). */
+export async function waitingRows(op: OperatorScope): Promise<Record<string, number>> {
+  const { approvals, cases } = await consoleWaiting(op);
+  return { ...(approvals !== undefined && { "/admin/approvals": approvals }), ...(cases !== undefined && { "/admin/cases": cases }) };
+}
+const WAITS: Record<string, string> = { "/admin/approvals": "permintaan menunggu keputusan", "/admin/cases": "kasus terbuka" };
+
+/**
+ * The Owner console navigation, derived from the route registry (`packages/db/src/ops/console-routes.ts`) and the
+ * operator's capabilities on every request: a group appears only with a permitted child, and dormant (P2, P1.5) items
+ * never appear. Core commerce operations stay together; platform, operational and access governance form a second block.
+ */
+export async function adminNav(op: OperatorScope, caps: readonly PlatformCapability[]): Promise<ConsoleNavGroup[]> {
+  const counts = await waitingRows(op);
+  return consoleNavigation(caps).map((g) => ({
+    ...g,
+    items: g.items.map((i) => (counts[i.href] === undefined ? i : { ...i, badge: { count: counts[i.href]!, what: WAITS[i.href]! } })),
+    icon: ADMIN_GROUP_ICONS[g.label],
+    block: SYSTEM_GROUPS.has(g.label) ? "Sistem" : undefined,
+  }));
+}
+
+/** Single settings by name, found by Ctrl/⌘ K. */
+const SETTINGS: (PaletteSetting & { cap: PlatformCapability })[] = [
+  { href: "/admin/settings#terms", label: "Syarat penjual", note: "Pengaturan platform", words: "versi tinjauan penasihat", cap: "settings.manage" },
+  { href: "/admin/settings#referensi", label: "Referensi teknis", note: "Pengaturan platform", words: "host domain label alamat dicadangkan subdomain batas laju rate limit", cap: "settings.manage" },
+  { href: "/admin/settings/providers#gates", label: "Saklar live", note: "Kesehatan provider", words: "produksi autolaris", cap: "providers.read" },
+  { href: "/admin/shipping#margin", label: "Margin ongkir", note: "Ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping#kebijakan", label: "Diskon ongkir dan rute akun", note: "Ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=kurir#layanan", label: "Layanan kurir", note: "Ongkir", words: "ekspedisi", cap: "shipping.manage" },
+  { href: "/admin/shipping#cashback", label: "Pembagian cashback ongkir", note: "Ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=akses#produksi", label: "Mode produksi Mengantar", note: "Ongkir", words: "sandbox gerbang", cap: "shipping.manage" },
+  { href: "/admin/billing?tab=paket", label: "Paket dan harga langganan", note: "Langganan", words: "ppn pajak", cap: "billing.read" },
+];
+export const adminSettings = (caps: readonly PlatformCapability[]): PaletteSetting[] => [
+  ...SETTINGS.filter((s) => caps.includes(s.cap)).map(({ href, label, note, words }) => ({ href, label, note, words })),
+  { href: "/account/security", label: "Kata sandi dan verifikasi dua langkah", note: "Keamanan akun", words: "2fa totp password" },
+];
+
+/** Frequent operator actions offered first in Ctrl/⌘ K, filtered by the same capabilities as the menu. */
+export function adminActions(caps: readonly PlatformCapability[]): PaletteAction[] {
+  return [
+    ...(caps.includes("tenants.manage") ? [{ href: "/admin/stores/new", label: "Tambah toko", create: "Toko", icon: <PlusIcon /> }] : []),
+    ...(caps.includes("cases.write") ? [{ href: "/admin/cases?panel=baru", label: "Buka kasus baru", create: "Kasus", icon: <FolderPlusIcon /> }] : []),
+    ...(caps.includes("accounts.read") ? [{ href: "/admin/accounts", label: "Cari akun pengguna", icon: <SearchIcon /> }] : []),
+  ];
+}

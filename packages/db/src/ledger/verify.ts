@@ -142,7 +142,9 @@ export async function verifyLedger(db: Db): Promise<LedgerVerification> {
           or f.affiliate_commission_idr <> 0 or f.cod_fee_idr <> 0 or f.cod_fee_vat_idr <> 0 or f.payment_fee_bearer is null or f.cod_fee_bearer is null)`)) add("seller_owned_snapshot_has_platform_money", r.store_id, `order ${r.order_id}`);
     for (const r of await rows(tx, sql`
       select r.order_id, r.store_id from order_seller_refund r join order_financials f on f.store_id = r.store_id and f.order_id = r.order_id
-       group by r.order_id, r.store_id, f.payable_idr, f.buyer_fee_idr, f.money_mode having sum(r.amount_idr) > f.payable_idr + f.buyer_fee_idr or f.money_mode <> 'seller_owned'`)) add("seller_refund_exceeds_bill", r.store_id, `order ${r.order_id}`);
+       group by r.order_id, r.store_id, f.payable_idr, f.buyer_fee_idr, f.money_mode
+      having sum(r.amount_idr) > greatest(f.payable_idr + f.buyer_fee_idr, (select coalesce(sum(a.total_idr), 0) from payment_attempt a where a.store_id = r.store_id and a.order_id = r.order_id and a.payment_account_id is not null
+               and (a.status = 'paid' or exists (select 1 from payment_manual_confirmation m where m.store_id = a.store_id and m.attempt_id = a.id)))) or f.money_mode <> 'seller_owned'`)) add("seller_refund_exceeds_bill", r.store_id, `order ${r.order_id}`);
 
     const [counts] = await rows(tx, sql`select (select count(*) from ledger_entry)::int as e, (select count(*) from "order")::int as o, (select count(*) from order_financials where money_mode = 'seller_owned')::int as so,
       (select count(distinct x.store_id) from (select store_id from store_shipping_account where kind = 'seller_owned' union select store_id from store_payment_account) x)::int as ss`);

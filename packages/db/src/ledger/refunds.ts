@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Executor } from "../client.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
-import { verifyOrderLink } from "../ops/jobs/notify.ts";
+import { isStoreIssuedLink, verifyOrderLink } from "../ops/jobs/notify.ts";
 import { auditLog, latePaymentObligation, order, refund } from "../schema.ts";
 import { resolveOrderStore } from "../platform/resolvers.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
@@ -20,7 +20,7 @@ const destinationInput = z.strictObject({
   holder: z.string().trim().min(2, "Nama pemilik rekening wajib diisi.").max(120),
 });
 
-export type RefundForLink = { id: number; status: string; amountIdr: number; goodsRefundIdr: number; shippingRefundIdr: number; feeRefundIdr: number; reason: string; destinationSet: boolean; destinationLast4: string | null; destinationBank: string | null };
+export type RefundForLink = { id: number; status: string; amountIdr: number; goodsRefundIdr: number; shippingRefundIdr: number; feeRefundIdr: number; reason: string; destinationSet: boolean; destinationLast4: string | null; destinationBank: string | null; /** The link came from the store, so the destination cannot be given through it. */ storeIssued: boolean };
 
 /** The refund of the order behind a signed link (app pool, store resolved through the definer function). Never echoes the account number. */
 export async function getRefundForLink(exec: Executor, token: string, now = Date.now()): Promise<RefundForLink | null> {
@@ -33,19 +33,20 @@ export async function getRefundForLink(exec: Executor, token: string, now = Date
       .select({ id: refund.id, status: refund.status, amountIdr: refund.amountIdr, goodsRefundIdr: refund.goodsRefundIdr, shippingRefundIdr: refund.shippingRefundIdr, feeRefundIdr: refund.feeRefundIdr, reason: refund.reason, last4: sql<string | null>`right(${refund.destinationAccount}, 4)`, bank: refund.destinationBank })
       .from(refund)
       .where(and(eq(refund.storeId, storeId), eq(refund.orderId, orderId), sql`${refund.status} <> 'failed'`));
-    return r ? { id: r.id, status: r.status, amountIdr: r.amountIdr, goodsRefundIdr: r.goodsRefundIdr, shippingRefundIdr: r.shippingRefundIdr, feeRefundIdr: r.feeRefundIdr, reason: r.reason, destinationSet: r.last4 !== null, destinationLast4: r.last4, destinationBank: r.bank } : null;
+    return r ? { id: r.id, status: r.status, amountIdr: r.amountIdr, goodsRefundIdr: r.goodsRefundIdr, shippingRefundIdr: r.shippingRefundIdr, feeRefundIdr: r.feeRefundIdr, reason: r.reason, destinationSet: r.last4 !== null, destinationLast4: r.last4, destinationBank: r.bank, storeIssued: isStoreIssuedLink(token) } : null;
   });
 }
 
 /**
  * The buyer submits (or corrects) the refund destination on the signed status page. Only while the refund is `pending`: once an operator approved it the destination is
- * frozen (the approval hash covers it), and the database refuses any other column from this login.
+ * frozen (the approval hash covers it), and the database refuses any other column from this login. A link a store member issued is refused: the money is the buyer's.
  */
 export async function submitRefundDestination(exec: Executor, token: string, raw: unknown, now = Date.now()): Promise<void> {
   const input = destinationInput.parse(raw);
   const orderId = verifyOrderLink(token, now);
   const storeId = orderId === null ? null : await resolveOrderStore(exec, orderId);
   if (orderId === null || !storeId) throw new DomainError("not_found", "Tautan tidak valid atau sudah kedaluwarsa.");
+  if (isStoreIssuedLink(token)) throw new DomainError("store_issued_link", "Rekening refund tidak bisa diisi lewat tautan dari penjual. Pakai tautan di email pesanan.");
   await withStore(exec, storeId, async (tx) => {
     const rows = await tx
       .update(refund)

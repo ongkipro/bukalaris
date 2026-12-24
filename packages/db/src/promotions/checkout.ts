@@ -10,9 +10,10 @@ import { discount, discountBuyerUsage, discountRedemption, flashSale, flashSaleI
 import { lockPromotions, voucherDigest } from "./manage.ts";
 
 export const VOUCHER_REDEEM_LIMITS = {
-  ip: { limit: 20, windowSec: 600 }, phone: { limit: 10, windowSec: 600 },
+  ip: { limit: 20, windowSec: 600 }, phone: { limit: 10, windowSec: 600 }, cart: { limit: 10, windowSec: 600 },
 } as const;
 export const VOUCHER_UNAVAILABLE = "Voucher tidak dapat dipakai: kode tidak valid, belum berlaku, berakhir, atau kuota habis.";
+const PRICE_MISSING = "Harga salah satu produk di keranjang belum diisi penjual, jadi belum bisa dipesan. Hapus produk itu atau hubungi toko.";
 export const PROMOTION_PERCENT_ROUNDING_DEFAULT = "floor" as const;
 export type PromotionLine = { variantId: number; productId: number; productKind: "physical" | "digital"; price: number; quantity: number };
 export type PromotionFee = { buyerFee: number; providerCost: number; margin: number };
@@ -45,10 +46,13 @@ export async function checkoutPromotions(tx: Executor, storeId: number, lines: r
   const financeLines = lines.map((l, i) => ({ lineNo: i + 1, unitPrice: l.price, quantity: l.quantity }));
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    // An empty price is stored as 0 (C01): no goods leave for the postage alone. A voucher may still cover everything; that is a decision, not a gap.
+    if (line.price <= 0) throw new DomainError("price_missing", PRICE_MISSING);
     // Overlap policy: oldest active flash wins; base price is never mutated. A depleted flash is no longer advertised/applied.
     const candidate = candidates.find(({ item, sale }) => item.variantId === line.variantId && sale.startsAt.getTime() <= now && now <= sale.endsAt.getTime() && item.salePriceIdr < line.price && (item.stockCap === null || item.soldCount < item.stockCap));
     if (!candidate) continue;
     const { item, sale } = candidate;
+    if (item.salePriceIdr <= 0) throw new DomainError("price_missing", PRICE_MISSING);
     if (item.stockCap !== null && item.soldCount + line.quantity > item.stockCap) throw new DomainError("flash_stock", "Kuota flash sale tidak cukup untuk jumlah ini. Kurangi jumlah dan coba lagi.");
     const amount = (line.price - item.salePriceIdr) * line.quantity;
     discounts.push({ amount, lineNos: [i + 1] });

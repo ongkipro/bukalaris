@@ -14,6 +14,7 @@ import {
   orderRedaction,
   orderSignalContext,
   orderStatusHistory,
+  productReview,
   shipment,
   signalEvent,
   store,
@@ -80,6 +81,10 @@ export const BUYER_DATA_INVENTORY: readonly { table: string; column: string; han
   { table: "checkout_session", column: "buyer_phone", handling: "redact" },
   { table: "checkout_session", column: "buyer_email", handling: "redact" },
   { table: "checkout_session", column: "shipping_address", handling: "redact" },
+  // T-170: a product review as the product page shows it. The answer is the seller's text but may name the buyer; the rating stays, without a name.
+  { table: "product_review", column: "buyer_name", handling: "redact" },
+  { table: "product_review", column: "body", handling: "redact" },
+  { table: "product_review", column: "reply", handling: "redact" },
   { table: "order_notification", column: "to_email", handling: "redact" },
   { table: "mail_outbox", column: "to_email", handling: "redact" },
   { table: "mail_outbox", column: "text_body", handling: "redact" },
@@ -94,6 +99,8 @@ export const BUYER_DATA_INVENTORY: readonly { table: string; column: string; han
   { table: "session", column: "ip_address", handling: "seller" },
   { table: "session", column: "user_agent", handling: "seller" },
   { table: "store", column: "whatsapp", handling: "seller" },
+  { table: "store", column: "public_address", handling: "seller" }, // T-182: what the store publishes about itself
+  { table: "store", column: "public_email", handling: "seller" },
   { table: "store_invitation", column: "email", handling: "seller" },
   { table: "store_pickup_area", column: "address_text", handling: "seller" },
   // T-57 global buyer identity (ADR-0010, PRIV-8). Platform data: a store owner redacts only the store-owned order snapshot above, and no store lookup reads these tables.
@@ -161,8 +168,8 @@ export async function findBuyerOrders(scope: SellerScope, rawKey: unknown) {
 /**
  * Everything this store holds about one buyer, as one JSON document: orders (contact,
  * shipping, payment, amounts), lines, status history, attribution context, signal events'
- * user blocks, notification records, the shipment (status, resi, provider status and tracking lines, T-47), the mails the dev outbox sent to the buyer and the checkout
- * sessions (what the buyer typed before ordering, T-45). Only the caller's store (RLS); the lookup is audited (`privacy.export`) with a hashed key.
+ * user blocks, notification records, the shipment (status, resi, provider status and tracking lines, T-47), product reviews with their answers (T-170), the mails the dev outbox
+ * sent to the buyer and the checkout sessions (what the buyer typed before ordering, T-45). Only the caller's store (RLS); the lookup is audited (`privacy.export`) with a hashed key.
  */
 export async function exportBuyerData(scope: SellerScope, rawKey: unknown) {
   requireCap(scope, "privacy.manage");
@@ -174,7 +181,7 @@ export async function exportBuyerData(scope: SellerScope, rawKey: unknown) {
       .where(and(eq(order.storeId, scope.storeId), matchesKey(key)))
       .orderBy(asc(order.id));
     const ids = rows.map((o) => o.id);
-    const [lines, history, contexts, events, notifications, redactions, shipments] = ids.length
+    const [lines, history, contexts, events, notifications, redactions, shipments, reviews] = ids.length
       ? await Promise.all([
           tx.select().from(orderLine).where(and(eq(orderLine.storeId, scope.storeId), inArray(orderLine.orderId, ids))).orderBy(asc(orderLine.orderId), asc(orderLine.variantId)),
           tx
@@ -213,8 +220,9 @@ export async function exportBuyerData(scope: SellerScope, rawKey: unknown) {
             })
             .from(shipment)
             .where(and(eq(shipment.storeId, scope.storeId), inArray(shipment.orderId, ids))),
+          tx.select().from(productReview).where(and(eq(productReview.storeId, scope.storeId), inArray(productReview.orderId, ids))).orderBy(asc(productReview.id)),
         ])
-      : [[], [], [], [], [], [], []];
+      : [[], [], [], [], [], [], [], []];
     // Only order-linked buyer copies can leave the definer; credential mail is never selectable by app.
     const mails = await tx.execute<{ orderId: number; toEmail: string; subject: string; textBody: string; createdAt: Date }>(
       sql`select order_id::int as "orderId", to_email as "toEmail", subject, text_body as "textBody", created_at as "createdAt" from public.mail_privacy_export(${`{${ids.join(",")}}`}::bigint[])`,
@@ -254,6 +262,7 @@ export async function exportBuyerData(scope: SellerScope, rawKey: unknown) {
         notifications: notifications.filter((n) => n.orderId === o.id).map(({ orderId: _o, ...n }) => n),
         mails: mails.filter((m) => m.orderId === o.id).map(({ orderId: _o, ...m }) => m),
         shipment: shipments.filter((s) => s.orderId === o.id).map(({ orderId: _o, ...s }) => s)[0] ?? null,
+        reviews: reviews.filter((r) => r.orderId === o.id).map(({ orderId: _o, storeId: _s, ...r }) => r),
       })),
       checkoutSessions: sessions,
     };
@@ -263,8 +272,8 @@ export type BuyerExport = Awaited<ReturnType<typeof exportBuyerData>>;
 
 // ── Redaction ──────────────────────────────────────────────────────────────────────────
 
-export type RedactionCounts = { orders: number; signalContexts: number; signalEvents: number; notifications: number; mails: number; shipments: number; checkoutSessions: number; grants: number };
-const zero = (): RedactionCounts => ({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0 });
+export type RedactionCounts = { orders: number; signalContexts: number; signalEvents: number; notifications: number; mails: number; shipments: number; checkoutSessions: number; grants: number; reviews: number };
+const zero = (): RedactionCounts => ({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0, reviews: 0 });
 const addCounts = (into: RedactionCounts, c: RedactionCounts) => {
   for (const k of Object.keys(into) as (keyof RedactionCounts)[]) into[k] += c[k];
 };
@@ -391,6 +400,15 @@ async function scrubOrders(tx: Executor, storeId: number, ids: number[], meta: P
       .set({ payload: sql`${signalEvent.payload} - 'user'` })
       .where(and(eq(signalEvent.storeId, storeId), inArray(signalEvent.orderId, ids), sql`${signalEvent.payload} ? 'user'`))
       .returning({ id: signalEvent.id })
+  ).length;
+
+  // T-170: the name, the words and the answer go; the rating keeps counting on the product page, without a name.
+  counts.reviews = (
+    await tx
+      .update(productReview)
+      .set({ buyerName: null, body: "", reply: null, repliedAt: null, updatedAt: new Date() })
+      .where(and(eq(productReview.storeId, storeId), inArray(productReview.orderId, ids), or(isNotNull(productReview.buyerName), ne(productReview.body, ""), isNotNull(productReview.reply))))
+      .returning({ id: productReview.id })
   ).length;
 
   // Owner-side function binds order ids to app_store_id() and strips every buyer and seller copy.
@@ -862,7 +880,7 @@ export type ReplayFailure =
 
 /**
  * Check a replay (SEC-23): every planned order must be recorded here and the redaction's own overwrite run once more on it must change nothing
- * (contact, shipment, grants, click context, signal user block, mails, notifications, its cart's session); every planned session must hold no
+ * (contact, shipment, grants, click context, signal user block, mails, notifications, reviews, its cart's session); every planned session must hold no
  * data. One store-context transaction per store, always rolled back, so the check covers exactly what the overwrite writes and cannot drift from it.
  */
 export async function verifyReplay(exec: Executor, plan: ReplayPlan): Promise<{ orders: number; sessions: number; failures: ReplayFailure[] }> {

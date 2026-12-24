@@ -1,7 +1,8 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Executor } from "../client.ts";
 import type { ProviderEnvironment } from "../shipping/schema-accounts.ts";
 import { paymentAttempt } from "./schema-payments.ts";
+import { BANK_TRANSFER_SYSTEM_ACTOR, PAYMENT_EXPIRY_ACTOR } from "./settings.ts";
 
 /** What a buyer or the owning seller may see of a payment attempt: never the provider transaction id, provider fee or callback data. */
 export type OrderPaymentView = {
@@ -33,4 +34,20 @@ export async function orderPaymentView(tx: Executor, storeId: number, orderId: n
     attemptNo: a.attemptNo, sellerAccount: a.paymentAccountId !== null, environment: a.environment,
     retryable: a.paymentAccountId !== null && a.status !== "paid" && (a.requestState === "failed" || (a.requestState === "accepted" && a.expiresAt <= now)),
   };
+}
+
+/**
+ * T-88: why a closed order is closed, and whether money still came in for it. `paymentExpired`: an expiry sweep cancelled it, nobody else.
+ * `paidAfterClose`: a bill on the store's own account settled (by the provider or by hand) but the order never became paid, so the seller owes the
+ * buyer a refund. `refundRecorded`: the seller recorded one. Caller carries the store context.
+ */
+export async function orderPaymentOutcome(tx: Executor, storeId: number, orderId: number): Promise<{ paymentExpired: boolean; paidAfterClose: boolean; refundRecorded: boolean }> {
+  const [r] = await tx.execute<{ expired: boolean; late: boolean; refunded: boolean }>(sql`
+    select exists (select 1 from public.order_status_history h where h.store_id = o.store_id and h.order_id = o.id and h.to_status = 'cancelled' and h.actor_user_id in (${PAYMENT_EXPIRY_ACTOR}, ${BANK_TRANSFER_SYSTEM_ACTOR})) as expired,
+           o.paid_at is null and (
+             exists (select 1 from public.payment_attempt a where a.store_id = o.store_id and a.order_id = o.id and a.payment_account_id is not null and a.status = 'paid')
+             or exists (select 1 from public.payment_manual_confirmation m where m.store_id = o.store_id and m.order_id = o.id)) as late,
+           exists (select 1 from public.order_seller_refund r where r.store_id = o.store_id and r.order_id = o.id) as refunded
+      from public."order" o where o.store_id = ${storeId} and o.id = ${orderId}`);
+  return { paymentExpired: r?.expired ?? false, paidAfterClose: r?.late ?? false, refundRecorded: r?.refunded ?? false };
 }

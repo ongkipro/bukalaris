@@ -12,25 +12,30 @@ export const PROOF_STATUS_LABEL = { sent: "Terkirim, menunggu penjual", accepted
 export function BankTransferInstruction({ bank, storeName }: { bank: BuyerBankTransfer; storeName: string }) {
   if (bank.confirmed || bank.orderStatus !== "awaiting_payment") return null;
   return (
-    <section aria-labelledby="bank-transfer-heading" className="grid gap-3 rounded-lg border p-3 text-sm" data-testid="bank-transfer-instruction">
-      <h2 id="bank-transfer-heading" className="font-medium">Transfer ke rekening {storeName}</h2>
-      <p className="flex flex-wrap items-center gap-2">
-        <span>Transfer tepat <strong className="tabular-nums" data-testid="bank-transfer-total">{rupiah(bank.totalIdr)}</strong></span>
-        <CopyButton value={String(bank.totalIdr)} label="jumlah transfer" />
-      </p>
-      <ul className="grid gap-2" aria-label="Rekening tujuan">
+    <section aria-labelledby="bank-transfer-heading" className="grid grid-cols-1 gap-3 text-sm" data-testid="bank-transfer-instruction">
+      <h2 id="bank-transfer-heading" className="text-base font-semibold">Transfer ke rekening {storeName}</h2>
+      <div className="grid gap-1 rounded-lg bg-muted/60 p-3.5">
+        <span className="text-xs text-muted-foreground">Jumlah transfer tepat</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong className="text-xl font-bold tracking-tight tabular-nums" data-testid="bank-transfer-total">{rupiah(bank.totalIdr)}</strong>
+          <CopyButton value={String(bank.totalIdr)} label="jumlah transfer" />
+        </div>
+      </div>
+      <ul className="divide-y rounded-lg border" aria-label="Rekening tujuan">
         {bank.accounts.map((a) => (
-          <li key={`${a.bankCode}-${a.accountNumber}`} className="grid gap-0.5 rounded-md bg-muted/50 p-2" data-testid="bank-account">
-            <span className="text-xs text-muted-foreground">{a.bankCode} · a.n. {a.holderName}</span>
-            <span className="flex flex-wrap items-center gap-2">
-              <strong className="select-all font-mono">{a.accountNumber}</strong>
-              <CopyButton value={a.accountNumber} label={`nomor rekening ${a.bankCode}`} />
+          <li key={`${a.bankCode}-${a.accountNumber}`} className="grid grid-cols-1 gap-1 p-3.5" data-testid="bank-account">
+            <span className="break-words text-xs text-muted-foreground">
+              <strong className="font-semibold text-foreground">{a.bankCode}</strong> · a.n. {a.holderName}
             </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="select-all break-all font-mono text-lg tracking-tight">{a.accountNumber}</strong>
+              <CopyButton value={a.accountNumber} label={`nomor rekening ${a.bankCode}`} />
+            </div>
           </li>
         ))}
       </ul>
-      <p className="text-muted-foreground">
-        Bayar sebelum <span data-testid="bank-transfer-expiry">{dt.format(bank.expiresAt)} WIB</span>; setelah itu pesanan dibatalkan otomatis. Pesanan diproses setelah penjual mengonfirmasi dana masuk di rekeningnya.
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Bayar sebelum <strong className="font-medium text-foreground" data-testid="bank-transfer-expiry">{dt.format(bank.expiresAt)} WIB</strong>; setelah itu pesanan dibatalkan otomatis. Pesanan diproses setelah penjual mengonfirmasi dana masuk di rekeningnya.
       </p>
     </section>
   );

@@ -1,147 +1,197 @@
+import { Code } from "@/components/console-section";
+import { DateRange } from "@/components/date-range";
 import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { ListToolbar, type ListFilter } from "@/components/list-toolbar";
 import { PageHeader } from "@/components/page-header";
-import { StatusBadge } from "@/components/status-badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
+import { OlderPager } from "@/components/pager";
+import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { consoleGate } from "@/lib/console-gate";
-import { tanggal } from "@/lib/format";
+import { ACCESS_LEVEL_LABEL, auditActionsNamed, capabilityLabel, FIELD_CLASS_LABEL, PURPOSE_LABEL, TARGET_KINDS, targetLabel } from "@/lib/console-labels";
+import { dayEnd, dayStart, tanggal } from "@/lib/format";
 import { log } from "@/lib/log";
-import { consoleAccessEvents, consoleAudit, DomainError, PLATFORM_CAPABILITIES, type AuditPage, type AccessEventView } from "@bukalaris/db";
+import { consoleAccessEvents, consoleAudit, DAY_MS, DomainError, jakartaDate, PLATFORM_CAPABILITIES, staffChoices, type AccessEventView, type AuditEntry, type AuditPage, type OperatorScope } from "@bukalaris/db";
+import { FolderIcon, HashIcon, KeyRoundIcon, StoreIcon, TargetIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { ZodError } from "zod";
 import { AccessDenied } from "../access-denied";
+import { Actor, auditSentence } from "./shared";
 
 export const metadata = { title: "Audit" };
 
-const KEYS = ["actor", "capability", "subjectKind", "subjectId", "caseId", "outcome", "from", "to", "cursor"] as const;
+const TABS = [["", "Perubahan"], ["baca", "Pembacaan"], ["ditolak", "Ditolak"], ["data", "Akses data pribadi"]] as const;
+const VIEW = { "": "changes", baca: "reads", ditolak: "denied" } as const;
+const KEYS = ["tab", "q", "actor", "capability", "subjectKind", "subjectId", "storeId", "caseId", "from", "to", "cursor"] as const;
+type Query = Record<(typeof KEYS)[number], string>;
+const MAX_DAYS = 7;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function AuditPage({ searchParams }: PageProps<"/admin/audit">) {
   const g = await consoleGate("/admin/audit");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const sp = await searchParams;
-  const q = Object.fromEntries(KEYS.map((k) => [k, first(sp[k])])) as Record<(typeof KEYS)[number], string>;
+  const q = Object.fromEntries(KEYS.map((k) => [k, first(sp[k])])) as Query;
+  const tab = TABS.find(([t]) => t === q.tab)?.[0] ?? "";
+  const qs = (over: Partial<Record<keyof Query, string | undefined>>) => {
+    const p = new URLSearchParams();
+    for (const k of KEYS) {
+      const v = k in over ? over[k] : q[k];
+      if (v) p.set(k, v);
+    }
+    return p.size ? `/admin/audit?${p}` : "/admin/audit";
+  };
+  return (
+    <section className="grid gap-6">
+      <PageHeader title="Audit" description="Membuka halaman ini juga tercatat." />
+      <FilterTabs label="Jenis catatan audit" current={tab} items={TABS.map(([value, label]) => ({ value, label, href: value === "data" ? "/admin/audit?tab=data" : qs({ tab: value, cursor: undefined }) }))} />
+      {tab === "data" ? <PersonalData op={g.op} cursor={q.cursor} /> : <Entries op={g.op} q={q} view={VIEW[tab]} qs={qs} />}
+    </section>
+  );
+}
+
+const Unread = () => (
+  <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive"><strong className="block font-semibold">Audit gagal dibaca.</strong>Ini bukan berarti tidak ada tindakan. Coba muat ulang.</p>
+);
+
+async function Entries({ op, q, view, qs }: { op: OperatorScope; q: Query; view: "changes" | "reads" | "denied"; qs: (over: Partial<Record<keyof Query, string | undefined>>) => string }) {
   let page: AuditPage | null = null;
-  let access: AccessEventView[] | null = null;
   let invalid: string | null = null;
   try {
-    page = await consoleAudit(g.op, { ...q, limit: 50 });
-    access = q.cursor ? null : await consoleAccessEvents(g.op, { limit: 20 });
+    page = await consoleAudit(op, { ...q, q: q.q.slice(0, 100), actions: q.q ? auditActionsNamed(q.q) : [], from: dayStart(q.from), to: dayEnd(q.to), view, limit: 50 });
   } catch (err) {
     if (err instanceof DomainError && err.code !== "forbidden") invalid = err.message;
     else if (err instanceof ZodError) invalid = err.issues[0]?.message ?? "Filter tidak valid.";
     else await log("error", "audit source unavailable", { module: "admin.audit", operation: "consoleAudit", error_name: err instanceof Error ? err.name : "unknown" });
   }
-  const next = page?.nextCursor ? new URLSearchParams({ ...Object.fromEntries(KEYS.filter((k) => q[k] && k !== "cursor").map((k) => [k, q[k]])), from: page.from.toISOString(), to: page.to.toISOString(), cursor: page.nextCursor }).toString() : null;
+  const staff = await staffChoices(op, "audit.read");
+  const now = new Date();
+  const today = jakartaDate(now);
+  const daysAgo = (n: number) => jakartaDate(new Date(now.getTime() - n * DAY_MS));
+  const presets = [
+    { value: "24h", label: "24 jam terakhir", from: undefined, to: undefined },
+    { value: "today", label: "Hari ini", from: today, to: today },
+    { value: "yesterday", label: "Kemarin", from: daysAgo(1), to: daysAgo(1) },
+    { value: "7d", label: "7 hari terakhir", from: daysAgo(MAX_DAYS - 1), to: today },
+  ];
+  const current = presets.find((p) => (p.from ?? "") === q.from && (p.to ?? "") === q.to)?.value ?? "custom";
+  // Set by a link from one entry: shown, and taken away with its own X.
+  const pinned = (name: "actor" | "subjectId" | "storeId" | "caseId", label: string, icon: ListFilter["icon"], text: string): ListFilter[] => (q[name] ? [{ name, label, icon, value: q[name], options: [{ value: q[name], label: text }] }] : []);
+  const hasFilter = Boolean(q.q || q.actor || q.capability || q.subjectKind || q.subjectId || q.storeId || q.caseId);
+  const keep = KEYS.flatMap((k) => (q[k] && !["from", "to", "cursor"].includes(k) ? [[k, q[k]] as const] : []));
+
   return (
-    <section className="grid gap-6">
-      <PageHeader title="Audit" description="Jejak tindakan staf. Nilai disamarkan menurut daftar yang diizinkan per tindakan; membaca halaman ini juga tercatat. Tidak ada ubah atau hapus." />
-      <form method="get" action="/admin/audit" aria-label="Filter audit" className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="grid gap-1.5">
-          <Label htmlFor="a-actor">Aktor (ID pengguna)</Label>
-          <Input id="a-actor" name="actor" defaultValue={q.actor} className="font-mono" />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="a-cap">Izin</Label>
-          <NativeSelect id="a-cap" name="capability" defaultValue={q.capability}>
-            <option value="">Semua</option>
-            {PLATFORM_CAPABILITIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </NativeSelect>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="a-kind">Jenis target</Label>
-          <Input id="a-kind" name="subjectKind" defaultValue={q.subjectKind} />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="a-id">ID target</Label>
-          <Input id="a-id" name="subjectId" defaultValue={q.subjectId} className="font-mono" />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="a-case">Kasus</Label>
-          <Input id="a-case" name="caseId" defaultValue={q.caseId} />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="a-outcome">Hasil</Label>
-          <NativeSelect id="a-outcome" name="outcome" defaultValue={q.outcome}>
-            <option value="">Semua</option>
-            <option value="allowed">Diizinkan</option>
-            <option value="denied">Ditolak</option>
-          </NativeSelect>
-        </div>
-        <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-          <Button type="submit">Terapkan</Button>
-          <Link href="/admin/audit" className={buttonVariants({ variant: "outline" })}>Reset</Link>
-        </div>
-        <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">Bawaan 24 jam terakhir, maksimal 7 hari.</p>
-      </form>
-      {invalid && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">{invalid}</p>}
-      {page === null && !invalid ? (
-        <p role="alert" className="rounded-lg border border-destructive/40 p-6">
-          <strong className="block">Sumber audit tidak tersedia.</strong>Ini bukan berarti tidak ada tindakan. Coba muat ulang.
-        </p>
-      ) : page ? (
+    <>
+      <ListToolbar
+        action="/admin/audit"
+        keep={{ tab: q.tab, from: q.from, to: q.to }}
+        search={{ value: q.q, label: "Cari di audit", placeholder: "Tindakan atau ID target" }}
+        filters={[
+          ...(q.actor && !staff.some((s) => s.userId === q.actor) ? pinned("actor", "Pelaku", <UserIcon />, q.actor) : [{ name: "actor", label: "Pelaku", icon: <UserIcon />, value: q.actor, options: staff.map((s) => ({ value: s.userId, label: s.name })) }]),
+          { name: "subjectKind", label: "Target", icon: <TargetIcon />, value: q.subjectKind, options: TARGET_KINDS },
+          { name: "capability", label: "Izin", icon: <KeyRoundIcon />, value: q.capability, options: PLATFORM_CAPABILITIES.map((c) => ({ value: c, label: capabilityLabel(c) })) },
+          ...pinned("subjectId", "ID target", <HashIcon />, q.subjectId),
+          ...pinned("storeId", "Toko", <StoreIcon />, `Toko #${q.storeId}`),
+          ...pinned("caseId", "Kasus", <FolderIcon />, q.caseId),
+        ]}
+      >
+        <DateRange
+          action="/admin/audit"
+          presets={presets.map((p) => ({ value: p.value, label: p.label, href: qs({ from: p.from, to: p.to, cursor: undefined }) }))}
+          current={current}
+          from={jakartaDate(page?.from ?? now)}
+          to={jakartaDate(page?.to ?? now)}
+          today={today}
+          maxDays={MAX_DAYS}
+          keep={keep}
+        />
+      </ListToolbar>
+      {invalid && <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-2.5 text-sm text-destructive">{invalid}</p>}
+      {page === null ? !invalid && <Unread /> : (
         <>
-          <p className="text-sm text-muted-foreground" data-testid="freshness">Jendela <time dateTime={page.from.toISOString()}>{tanggal(page.from)}</time> – <time dateTime={page.to.toISOString()}>{tanggal(page.to)}</time></p>
           {page.items.length === 0 ? (
-            <EmptyState title="Tidak ada baris">Tidak ada tindakan yang cocok pada jendela ini.</EmptyState>
-          ) : (
-            <Table>
-              <caption className="sr-only">Baris audit</caption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Waktu</TableHead>
-                  <TableHead>Aktor</TableHead>
-                  <TableHead>Tindakan</TableHead>
-                  <TableHead>Target</TableHead>
-                  <TableHead>Hasil</TableHead>
-                  <TableHead>Rincian</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {page.items.map((r) => (
-                  <TableRow key={r.id} data-testid="audit-row">
-                    <TableCell className="whitespace-normal">
-                      <Link href={`/admin/audit/${r.id}`} className="underline underline-offset-4">
-                        <time dateTime={r.createdAt.toISOString()}>{tanggal(r.createdAt)}</time>
-                        <span className="sr-only">, entri #{r.id}</span>
-                      </Link>
-                    </TableCell>
-                    <TableCell className="font-mono break-all whitespace-normal">{r.actorUserId}</TableCell>
-                    <TableCell className="whitespace-normal"><span className="font-mono">{r.action}</span>{r.actorCapability && <span className="block text-xs text-muted-foreground">{r.actorCapability}</span>}</TableCell>
-                    <TableCell className="font-mono break-all whitespace-normal">{r.subjectKind ? `${r.subjectKind}:${r.subjectId ?? ""}` : r.storeId ? `toko:${r.storeId}` : "—"}{r.caseId && <span className="block text-xs text-muted-foreground">kasus {r.caseId}</span>}</TableCell>
-                    <TableCell className="whitespace-normal">
-                      {r.outcome ? <StatusBadge label={r.outcome === "allowed" ? "Diizinkan" : r.outcome === "denied" ? "Ditolak" : r.outcome} tone={r.outcome === "allowed" ? "success" : r.outcome === "denied" ? "destructive" : "secondary"} /> : "—"}
-                      {r.accessLevel && <span className="block text-xs text-muted-foreground">{r.accessLevel}</span>}
-                    </TableCell>
-                    <TableCell className="max-w-[16rem] whitespace-normal [overflow-wrap:anywhere]">
-                      {Object.entries(r.fields).map(([k, v]) => <span key={k} className="block font-mono text-xs">{k}={v}</span>)}
-                      {r.reason ?? (Object.keys(r.fields).length === 0 ? "disamarkan" : null)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-          {next && <Link href={`/admin/audit?${next}`} className={buttonVariants({ variant: "outline" })}>Muat lebih lama</Link>}
+            <EmptyState filtered title={hasFilter ? "Tidak ada catatan yang cocok" : "Tidak ada catatan di rentang ini"} action={hasFilter ? <Link href={qs({ q: undefined, actor: undefined, capability: undefined, subjectKind: undefined, subjectId: undefined, storeId: undefined, caseId: undefined, cursor: undefined })} className={buttonVariants({ variant: "outline" })}>Hapus filter</Link> : undefined} />
+          ) : <EntryTable page={page} fold={view === "reads"} />}
+          <p className="text-xs text-muted-foreground" data-testid="freshness"><time dateTime={page.from.toISOString()}>{tanggal(page.from)}</time> – <time dateTime={page.to.toISOString()}>{tanggal(page.to)}</time></p>
+          <OlderPager newest={q.cursor ? qs({ cursor: undefined }) : undefined} older={page.nextCursor ? qs({ from: page.from.toISOString(), to: page.to.toISOString(), cursor: page.nextCursor }) : undefined} noun="audit" />
         </>
-      ) : null}
-      {access && (
-        <section aria-labelledby="access" className="grid gap-2">
-          <h2 id="access" className="text-lg font-semibold">Akses data pribadi</h2>
-          {access.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Belum ada nilai pribadi yang dibuka.</p>
-          ) : (
-            <ul className="divide-y rounded-lg border text-sm">
-              {access.map((e) => (
-                <li key={e.id} className="p-3"><time dateTime={e.createdAt.toISOString()} className="text-muted-foreground">{tanggal(e.createdAt)}</time> · <span className="font-mono text-xs">{e.accessLevel}</span> · <span className="font-mono text-xs">{e.fieldClass}</span> · <span className="font-mono text-xs">{e.purposeCode}</span> · <span className="font-mono">{e.targetKind}:{e.targetId}</span></li>
-              ))}
-            </ul>
-          )}
-        </section>
       )}
-    </section>
+    </>
+  );
+}
+
+/** Equal readings one after another, only within this page: the same person, action and target. */
+function folded(items: readonly AuditEntry[]) {
+  const same = (a: AuditEntry, b: AuditEntry) => a.actorUserId === b.actorUserId && a.action === b.action && a.subjectKind === b.subjectKind && a.subjectId === b.subjectId && a.storeId === b.storeId;
+  const groups: [AuditEntry, ...AuditEntry[]][] = [];
+  for (const e of items) {
+    const last = groups.at(-1);
+    if (last && same(last[0], e)) last.push(e);
+    else groups.push([e]);
+  }
+  return groups;
+}
+
+const Open = ({ e, children }: { e: AuditEntry; children: ReactNode }) => <Link href={`/admin/audit/${e.id}`} className="relative inline-block min-h-6 underline-offset-4 hover:underline">{children}<span className="sr-only">, entri #{e.id}</span></Link>;
+function EntryTable({ page, fold }: { page: AuditPage; fold: boolean }) {
+  const groups = fold ? folded(page.items) : page.items.map((e): [AuditEntry, ...AuditEntry[]] => [e]);
+  return (
+    <Table cards stickyHeader aria-label="Catatan audit">
+      <TableHeader><TableRow><TableHead className="w-[55%]">Tindakan</TableHead><TableHead>Pelaku</TableHead><TableHead>Waktu</TableHead></TableRow></TableHeader>
+      <TableBody>
+        {groups.map(([e, ...more]) => (
+          <TableRow key={e.id} href={`/admin/audit/${e.id}`} data-testid="audit-row" data-action={e.action}>
+            <TableCell place="name" className="align-top whitespace-normal [overflow-wrap:anywhere]">
+              <span className="font-medium"><Open e={e}>{auditSentence(e, page.names)}</Open></span>
+              {(e.reason || Object.keys(e.fields).length > 0) && <span className="line-clamp-2 text-xs text-muted-foreground">{[...Object.entries(e.fields).map(([k, v]) => `${k}=${v}`), e.reason].filter(Boolean).join(" · ")}</span>}
+              {more.length > 0 && (
+                <details className="text-xs">
+                  <summary className="min-h-6 w-fit cursor-pointer py-1 font-medium text-primary underline-offset-4 hover:underline">{more.length + 1} kali</summary>
+                  <ul className="grid gap-1">{more.map((m) => <li key={m.id}><Open e={m}><time dateTime={m.createdAt.toISOString()}>{tanggal(m.createdAt)}</time></Open></li>)}</ul>
+                </details>
+              )}
+            </TableCell>
+            <TableCell place="fact" className="align-top whitespace-normal [overflow-wrap:anywhere]"><Actor id={e.actorUserId} names={page.names} /></TableCell>
+            <TableCell place="state" className="align-top text-muted-foreground"><time dateTime={e.createdAt.toISOString()}>{tanggal(e.createdAt)}</time></TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+const ACCESS_PAGE = 50;
+async function PersonalData({ op, cursor }: { op: OperatorScope; cursor: string }) {
+  let events: AccessEventView[];
+  try {
+    events = await consoleAccessEvents(op, { limit: ACCESS_PAGE + 1, before: /^\d{1,15}$/.test(cursor) ? cursor : undefined });
+  } catch (err) {
+    await log("error", "audit source unavailable", { module: "admin.audit", operation: "consoleAccessEvents", error_name: err instanceof Error ? err.name : "unknown" });
+    return <Unread />;
+  }
+  const shown = events.slice(0, ACCESS_PAGE);
+  return (
+    <>
+      {shown.length === 0 ? <EmptyState kind="none" title="Belum ada data pribadi yang dibuka" /> : (
+        <Table cards stickyHeader aria-label="Akses data pribadi">
+          <TableHeader><TableRow><TableHead className="w-[45%]">Data</TableHead><TableHead>Keperluan</TableHead><TableHead>Pelaku</TableHead><TableHead>Waktu</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {shown.map((e) => (
+              <TableRow key={e.id} data-testid="access-row">
+                <TableCell place="name" className="align-top whitespace-normal [overflow-wrap:anywhere]">
+                  <span className="font-medium">{FIELD_CLASS_LABEL[e.fieldClass] ?? e.fieldClass}, {(ACCESS_LEVEL_LABEL[e.accessLevel] ?? e.accessLevel).toLowerCase()}</span>
+                  <span className="block text-xs text-muted-foreground">{targetLabel(e.targetKind)} <Code>{e.targetId}</Code></span>
+                </TableCell>
+                <TableCell place="fact" className="align-top whitespace-normal">{PURPOSE_LABEL[e.purposeCode] ?? e.purposeCode}{e.caseId && /^[1-9]\d{0,14}$/.test(e.caseId) ? <>, <Link href={`/admin/cases/${e.caseId}`} className="underline underline-offset-4">kasus {e.caseId}</Link></> : e.caseId && `, kasus ${e.caseId}`}</TableCell>
+                <TableCell place="amount" className="align-top whitespace-normal [overflow-wrap:anywhere]">{e.actorName ?? <Code>{e.actorUserId}</Code>}</TableCell>
+                <TableCell place="state" className="align-top text-muted-foreground"><time dateTime={e.createdAt.toISOString()}>{tanggal(e.createdAt)}</time></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      <OlderPager newest={cursor ? "/admin/audit?tab=data" : undefined} older={events.length > ACCESS_PAGE ? `/admin/audit?tab=data&cursor=${shown.at(-1)!.id}` : undefined} noun="akses" />
+    </>
   );
 }

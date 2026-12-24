@@ -1,15 +1,13 @@
-import { MengantarClient, MengantarError } from "./client.ts";
+import { MengantarClient, MengantarError, providerTexts } from "./client.ts";
 import { PARTNER_DISPATCH_LOCKED_MESSAGE } from "../copy.ts";
 import { trackingInfoSchema, type CreatedOrder, type TrackingInfo } from "./schemas.ts";
 import type { ShippingAccountKind } from "../schema-accounts.ts";
-import { PROVIDER_FIGURE_FIELDS, type PickupType, type ProviderFigures } from "../schema-fulfillment.ts";
+import { PROVIDER_FIGURE_FIELDS, type PickupType, type PickupVolume, type ProviderFigures } from "../schema-fulfillment.ts";
 
-// Shipment booking + tracking over the platform-owned Mengantar account (T-39, PR-5, Q-2).
-// `createOrder` and `payUnpaid` are WRITES: the client refuses them unless
-// MENGANTAR_WRITE_ENABLED=1 (never set in this repository; owner approval first). The
-// request/response shapes follow the partner documentation (~/Projects/mengantar-documentation
-// docs/01 §8–9, spec/openapi.yaml) and are UNVERIFIED until an observed, sanitized call is
-// recorded in docs/tracks/fulfillment.md.
+// Shipment booking + tracking over one Mengantar account: a store's own (T-105) or the platform's (T-39, PR-5, Q-2).
+// `createOrder`, `payUnpaid` and `addPickupTime` are WRITES: the client refuses them unless its caller opened writes
+// (`seller.ts`, or MENGANTAR_WRITE_ENABLED=1, never set in this repository; owner approval first). Requests, answers and
+// errors follow the official public API documentation 2.4.0 (T-162). No live write has been observed yet.
 
 export type BookingInput = {
   orderId: number;
@@ -19,6 +17,9 @@ export type BookingInput = {
   pickupAreaId?: string;
   /** T-105: drop-off or scheduled pickup, chosen by the seller (ADR-0013 decision 28); a platform-account booking uses the scheduled pickup. */
   pickupType?: PickupType;
+  /** T-162: the provider's pickup time (`BookingAdapter.pickupTime`) and the vehicle; a scheduled pickup needs both. */
+  pickupTimeId?: string;
+  pickupVolume?: PickupVolume;
   /** Provider `idempotencyKey` header (1-50 characters): one per booking attempt, so a resent identical request never creates a second order. */
   idempotencyKey?: string;
   pickupAddress?: string;
@@ -58,17 +59,27 @@ export type TrackingResult = {
 };
 
 export interface BookingAdapter {
+  /**
+   * WRITE, but safe to repeat: the id of the pickup time of the registered address at that instant. An upcoming one is reused, else it is added;
+   * at worst an unused time stays behind in the account.
+   */
+  pickupTime(at: Date): Promise<string>;
   /** WRITE. Books one shipment; must only be called under the per-account lock (409 rule). */
   createOrder(input: BookingInput): Promise<BookingResult>;
-  /** WRITE. Pays an unpaid batch after a top-up; the resi is then fetched with `track`. */
-  payUnpaid(batchId: string, courierCode: string): Promise<void>;
+  /**
+   * WRITE. Pays an unpaid batch after a top-up; the resi is then fetched with `track`. `order` is the one order of the batch and the seller's
+   * attempt: with it the request carries an idempotency key.
+   */
+  payUnpaid(batchId: string, courierCode: string, order?: { providerOrderId: string; attempt: number }): Promise<void>;
+  /** WRITE. Deletes one order that the courier has not picked up. Resolves only when the provider says the order is gone; `cancelOutcome` reads every error. */
+  cancelOrder(ref: { providerOrderId: string; courierCode: string }): Promise<void>;
   /** READ. Current provider status and history of a booked shipment. */
   track(ref: { providerOrderId: string | null; trackingNumber: string | null; shippingAccountId?: number; shippingAccountKind?: ShippingAccountKind }): Promise<TrackingResult>;
 }
 
 /**
- * Estimate key (order `courier_code`) → create-order `courier` value and cargo flag (docs 01 §8.1).
- * UNVERIFIED mapping for the cargo/lite keys; unknown keys are passed through unchanged.
+ * Estimate key (order `courier_code`) → create-order `courier` value and cargo flag (documented: `cargo` for JNE, SiCepat, Sap and iDexpress).
+ * UNVERIFIED: the lite keys, for which the documentation names no way to book; unknown keys are passed through unchanged.
  */
 export const CREATE_ORDER_COURIER: Record<string, { courier: string; cargo?: boolean }> = {
   JNE: { courier: "JNE" },
@@ -88,6 +99,11 @@ export const CREATE_ORDER_COURIER: Record<string, { courier: string; cargo?: boo
   spx: { courier: "spx" },
 };
 export const toCreateOrderCourier = (code: string) => CREATE_ORDER_COURIER[code] ?? { courier: code };
+/**
+ * JT Premium and SiCepat waybills are numbered one after another per account, so only one batch may run at a time (documented); the provider
+ * refuses a parallel JT batch and does not notice a parallel SiCepat one.
+ */
+export const numberedPerAccount = (code: string) => ["JT", "SiCepat"].includes(toCreateOrderCourier(code).courier);
 
 /** The documented money fields of a provider order object (decision 45): finite numbers only, rounded to whole rupiah; anything else is left out. */
 export function figuresOf(obj: unknown): ProviderFigures {
@@ -111,7 +127,7 @@ export function toTrackingResult(info: TrackingInfo): TrackingResult {
   return {
     ...(info.lastStatusChange ? { statusChangedAt: info.lastStatusChange } : {}),
     ...withFigures(info),
-    trackingNumber: info.cnote_no ?? null,
+    trackingNumber: info.cnote_no || null, // empty while the order is unpaid or refused
     providerStatus: info.statusCategory ?? info.status ?? null,
     paid: info.isPaid ?? null,
     history: (info.history ?? []).flatMap((h) => (h.desc ? [{ at: h.date ?? "", desc: h.desc }] : [])),
@@ -132,10 +148,18 @@ export function firstOrder(data: unknown): TrackingInfo | null {
   return null;
 }
 
+/** The provider's own words from an error entry: a string, or the text field of an object. */
+const errorText = (err: unknown): string => providerTexts(err).join("; ") || JSON.stringify(err);
+
 export function toBookingResult(created: CreatedOrder, batchId: string | undefined): BookingResult {
-  if (created.error) throw new MengantarError("provider", `Mengantar: ${typeof created.error === "string" ? created.error : JSON.stringify(created.error)}`, 200, created);
+  const trackingNumber = created.cnote_no || null; // null or empty while the order is unpaid
+  // The courier refused the order: it stands in the account as failed, was never charged and has no waybill (documented). One that has a waybill
+  // or is paid as well contradicts that, so it proves nothing.
+  if (created.error || created.status === "error") {
+    if (trackingNumber || created.isPaid === true) throw new MengantarError("invalid_shape", "Mengantar create-order answered an error and a waybill or payment for one order", 200, created);
+    throw new MengantarError("provider", `Mengantar: ${created.error ? errorText(created.error) : "error"}`, 200, created, undefined, { refusedOrderId: created.ORDER_ID });
+  }
   if (!created.ORDER_ID) throw new MengantarError("invalid_shape", "Mengantar create-order response has no ORDER_ID", 200, created);
-  const trackingNumber = created.cnote_no ?? null;
   return {
     ...withFigures(created),
     providerOrderId: created.ORDER_ID,
@@ -147,19 +171,110 @@ export function toBookingResult(created: CreatedOrder, batchId: string | undefin
   };
 }
 
-export type BookingEnv = { pickupAddressId: string; pickupTimeId?: string | undefined };
+/**
+ * What an error of a provider WRITE proves (documentation 2.4.0: "Idempotency key", "Batch Concurrency", "Read the result").
+ * - `retry`: nothing was created or paid, and the same request with the same key may be sent later: the concurrent-batch 409 (the one 409
+ *   without a `code`), 429, and 503 `IDEMPOTENCY_UNAVAILABLE`.
+ * - `refused`: nothing was created or paid, and the same request would be refused again.
+ * - `unknown`: everything else. The provider may hold an order or a payment, so it never reads as safe to repeat.
+ */
+export type WriteOutcome = "retry" | "refused" | "unknown";
+/** Codes that say nothing about what an earlier or partial request did, whatever HTTP status they come with. */
+const UNPROVEN_CODES: ReadonlySet<string> = new Set(["IDEMPOTENCY_KEY_REUSED", "IDEMPOTENCY_REQUEST_IN_PROGRESS", "IDEMPOTENCY_REQUEST_UNRESOLVED", "IDEMPOTENCY_UNAVAILABLE", "PAY_UNPAID_FAILED"]);
+export function writeOutcome(err: unknown): WriteOutcome {
+  if (!(err instanceof MengantarError)) return "unknown";
+  if (err.code === "write_disabled" || err.code === "entry_gate") return "refused"; // nothing left this process
+  if (err.code !== "http" && err.code !== "provider") return "unknown"; // timeout, dropped connection, unreadable success
+  // A stored answer exists only for a first request that got past validation: its error may have left a part of the batch behind.
+  if (err.meta.replayed) return "unknown";
+  if (err.meta.refusedOrderId || closedDestination(err) !== null) return "refused";
+  if (/"ORDER_ID":"[^"]/.test(JSON.stringify(err.body) ?? "")) return "unknown"; // an error answer that names an order
+  if (err.code === "provider") return UNPROVEN_CODES.has(err.providerCode ?? "") ? "unknown" : "refused";
+  if (err.status === 429 || (err.status === 409 && !err.providerCode) || (err.status === 503 && err.providerCode === "IDEMPOTENCY_UNAVAILABLE")) return "retry";
+  // KEY_REUSED: this request made nothing, but the earlier one under the same key may have. PAY_UNPAID_FAILED may have paid a part.
+  if (err.status === 408 || err.status === 409 || err.status >= 500 || UNPROVEN_CODES.has(err.providerCode ?? "")) return "unknown";
+  return "refused";
+}
 
-export function mengantarBooking(client: Pick<MengantarClient, "createOrder" | "payUnpaid" | "getOrder">, env: BookingEnv): BookingAdapter {
+/** The provider looked at the order and left it: the courier has it already, or refused to give it up. */
+export const NOT_DELETED = "ORDER_NOT_DELETED";
+/** A lookup by order number that answered with an empty list: the account of this key holds no such order. */
+export const ORDER_NOT_FOUND = "ORDER_NOT_FOUND";
+/**
+ * What an error of a cancellation proves. `refused`: the order stands. `retry`: nothing was tried, ask again later. Everything else is `unknown`, also the
+ * answer that no order matched: it may be gone already, or belong to another account.
+ */
+export function cancelOutcome(err: unknown): WriteOutcome {
+  if (!(err instanceof MengantarError)) return "unknown";
+  if (err.code === "write_disabled" || err.code === "entry_gate" || err.providerCode === NOT_DELETED || err.status === 401 || err.status === 403) return "refused";
+  return err.code === "http" && (err.status === 429 || err.status === 409) ? "retry" : "unknown";
+}
+
+/**
+ * The courier does not serve the destination, so no order was created (400, or a success without a created order): the provider's reason, empty
+ * when it gives none. Null when the answer says something else.
+ */
+export function closedDestination(err: unknown): string | null {
+  if (!(err instanceof MengantarError) || err.status >= 500) return null;
+  const body = err.body as { data?: unknown; ordersClosedDestination?: unknown } | null | undefined;
+  if (!Array.isArray(body?.ordersClosedDestination) || body.ordersClosedDestination.length === 0) return null;
+  if (Array.isArray(body.data) && body.data.length > 0) return null;
+  return providerTexts(body.ordersClosedDestination).join("; ");
+}
+
+/** Nothing is sent again later than this after the first request, so one write (each request times out after 8 s) ends inside the 60 s dispatch lease. */
+export const RESEND_WINDOW_MS = 30_000;
+const RETRY_AFTER_DEFAULT_MS = 10_000; // the value of every documented example
+/**
+ * One write with the documented retry flow. An unanswered request is sent once more, exactly the same under the same key; while the first one
+ * is still being processed the provider says how long to wait. Once a request went unanswered only a readable success ends the doubt: the
+ * documentation does not say whether validation runs before the key is looked up, so a later refusal does not prove that the first request
+ * made nothing. Without a key nothing is ever sent twice.
+ */
+async function resend<T>(keyed: boolean, until: number, send: () => Promise<T>): Promise<T> {
+  let doubt: unknown;
+  for (let unanswered = 0; ; ) {
+    try {
+      return await send();
+    } catch (err) {
+      const outcome = writeOutcome(err);
+      if (outcome === "unknown") doubt = err;
+      if (!doubt) throw err;
+      let wait: number | null = null;
+      if (err instanceof MengantarError) {
+        if (err.code === "timeout" || err.code === "network") wait = ++unanswered < 2 ? 1_000 : null;
+        else if (outcome === "retry" || err.providerCode === "IDEMPOTENCY_REQUEST_IN_PROGRESS") wait = Math.max(1_000, err.meta.retryAfterMs ?? RETRY_AFTER_DEFAULT_MS);
+      }
+      if (!keyed || wait === null || Date.now() + wait > until) throw doubt;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
+export type BookingEnv = { pickupAddressId: string; pickupTimeId?: string | undefined };
+const PICKUP_VOLUME: Record<PickupVolume, string> = { motor: "volumeMotor", mobil: "volumeMobil", truck: "volumeTruck" };
+const WIB_MS = 7 * 3_600_000;
+
+export function mengantarBooking(client: Pick<MengantarClient, "createOrder" | "payUnpaid" | "deleteOrders" | "getOrder" | "listPickupTimes" | "addPickupTime">, env: BookingEnv): BookingAdapter {
   return {
+    async pickupTime(at) {
+      const wall = at.getTime() + WIB_MS; // the provider writes the Jakarta date and hour as if they were UTC
+      const known = (await client.listPickupTimes(env.pickupAddressId)).find((t) => t.date === wall);
+      if (known) return known._id;
+      const [, year, month, day, hour] = /^(\d+)-(\d+)-(\d+)T(\d+)/.exec(new Date(wall).toISOString())!;
+      return client.addPickupTime({ address_id: env.pickupAddressId, date: `${month}-${day}-${year}`, time: `${hour}:00` });
+    },
     async createOrder(input) {
       if (input.shippingAccountKind === "partner_managed") throw new MengantarError("write_disabled", PARTNER_DISPATCH_LOCKED_MESSAGE);
       const { courier, cargo } = toCreateOrderCourier(input.courierCode);
-      const res = await client.createOrder({
+      // A store's own booking names the time the seller chose; the platform's comes from its environment.
+      const timeId = input.pickupTimeId ?? env.pickupTimeId;
+      const payload = {
         courier,
-        // Pickup from the platform's registered address (docs 01 §3.3/§4); a seller-specific origin
-        // would need `upsertOrigin` (write) — see docs/tracks/shipping.md "Pickup origin at the provider".
-        // UNVERIFIED (T-105): whether a scheduled pickup needs a `time_id`; none is sent for a seller account (the seller's own pickup slots stay in their account).
-        pickup: { type: input.pickupType === "drop_off" ? "dropOff" : "scheduledPickup", address_id: env.pickupAddressId, ...(env.pickupTimeId && { time_id: env.pickupTimeId }) },
+        pickup:
+          input.pickupType === "drop_off"
+            ? { type: "dropOff", address_id: env.pickupAddressId }
+            : { type: "scheduledPickup", address_id: env.pickupAddressId, ...(timeId && { time_id: timeId }), ...(input.pickupVolume && { volume: PICKUP_VOLUME[input.pickupVolume] }) },
         orders: [
           {
             customerAddressDataId: input.destinationAreaId,
@@ -174,20 +289,45 @@ export function mengantarBooking(client: Pick<MengantarClient, "createOrder" | "
             ...(input.codAmount > 0 ? { COD: input.codAmount } : { goodsValue: input.goodsValue }),
           },
         ],
-      }, input.idempotencyKey);
+      };
+      const res = await resend(input.idempotencyKey !== undefined, Date.now() + RESEND_WINDOW_MS, () => client.createOrder(payload, input.idempotencyKey));
       const [created] = res.data ?? [];
-      if (!created) {
-        const err = res.errors?.[0];
-        throw new MengantarError("provider", `Mengantar: ${err ? (typeof err === "string" ? err : JSON.stringify(err)) : "create-order returned no order"}`, 200, res);
-      }
-      return toBookingResult(created, res.batch_id);
+      if (created) return toBookingResult(created, res.batch_id);
+      const reason = [res.errors, res.ordersClosedDestination].find((v) => v && v.length > 0);
+      // No order and no reason given proves nothing: an unreadable answer (unknown outcome), never a refusal.
+      if (!reason) throw new MengantarError("invalid_shape", "Mengantar create-order returned neither an order nor an error", 200, res);
+      throw new MengantarError("provider", `Mengantar: ${errorText(reason)}`, 200, res);
     },
-    async payUnpaid(batchId, courierCode) {
-      await client.payUnpaid(batchId, toCreateOrderCourier(courierCode).courier);
+    async payUnpaid(batchId, courierCode, order) {
+      const { courier } = toCreateOrderCourier(courierCode);
+      const until = Date.now() + RESEND_WINDOW_MS;
+      const pay = async (key?: string) => {
+        const paid = await resend(key !== undefined, until, () => client.payUnpaid(batchId, courier, key));
+        // Five couriers answer 0 and four the error code when nothing was left to pay: one form for both.
+        if (paid === 0) throw new MengantarError("provider", "Mengantar: no unpaid orders in this batch", 200, undefined, "NO_UNPAID_ORDERS");
+      };
+      try {
+        // One key per batch, whoever asks and however often: while a payment runs, a second one is refused instead of charged. A key holds at most 50
+        // characters; with the documented 24-character batch id this one has 28, and the one below a few more.
+        await pay(order && `pay-${batchId}`);
+      } catch (err) {
+        // The earlier payment ended without a usable answer and keeps its key for 24 hours. Documented way on: read the order, then pay what is
+        // still unpaid with a new key (an order that was paid is skipped, never charged twice).
+        if (!order || Date.now() > until || !(err instanceof MengantarError) || !(err.meta.replayed || err.providerCode === "IDEMPOTENCY_REQUEST_UNRESOLVED")) throw err;
+        const now = await client.getOrder({ providerOrderId: order.providerOrderId }).then(firstOrder, () => null);
+        if (!now) throw err; // not readable: the payment stays in doubt
+        if (!now.cnote_no && now.isPaid !== true) await pay(`pay-${batchId}-${order.attempt}`);
+      }
+    },
+    async cancelOrder({ providerOrderId, courierCode }) {
+      const { deleted, reasons } = await client.deleteOrders([providerOrderId], toCreateOrderCourier(courierCode).courier);
+      // Without a reason nobody refused: the order may be gone already (a repeated request), so a later read decides.
+      if (deleted < 1) throw new MengantarError("provider", `Mengantar: ${reasons.join("; ") || "nothing deleted, no reason given"}`, 200, undefined, reasons.length ? NOT_DELETED : undefined);
     },
     async track(ref) {
-      const info = firstOrder(await client.getOrder(ref));
-      if (!info) throw new MengantarError("invalid_shape", "Mengantar: order not found in tracking response", 200);
+      const found = await client.getOrder(ref);
+      const info = firstOrder(found);
+      if (!info) throw new MengantarError("invalid_shape", "Mengantar: order not found in tracking response", 200, undefined, Array.isArray(found) && found.length === 0 ? ORDER_NOT_FOUND : undefined);
       return toTrackingResult(info);
     },
   };

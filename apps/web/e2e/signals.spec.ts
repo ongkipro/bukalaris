@@ -57,9 +57,11 @@ async function configure(page: Page, info: { project: { name: string } }) {
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/marketing");
   await expect(page.getByRole("heading", { name: "Pemasaran" })).toBeVisible();
-  await expect(page.getByTestId("signals-mode")).toContainText("simulasi");
+  await expect(page.getByTestId("signals-mode")).toContainText("Simulasi");
 
-  const meta = page.getByTestId("destination-meta");
+  // The settings of one provider open beside the page (D-92).
+  const meta = page.getByRole("form", { name: "Meta (Facebook/Instagram)" });
+  await page.getByRole("link", { name: /^(Atur|Hubungkan) Meta$/ }).click();
   await meta.getByLabel("Pixel ID").fill(META_PIXEL);
   await meta.getByLabel("Access token Conversions API").fill("EAAB-fake-token-never-sent");
   await meta.getByLabel("Kode test event (opsional)").fill("TEST12345");
@@ -68,11 +70,14 @@ async function configure(page: Page, info: { project: { name: string } }) {
   await expect(page.getByRole("status")).toHaveText("Tersimpan.");
   await expect(page.getByTestId("destination-meta")).toContainText("Aktif");
   // Write-only: the token never comes back into the form or the page.
-  await expect(page.getByTestId("destination-meta").getByLabel("Access token Conversions API")).toHaveValue("");
+  await page.getByRole("link", { name: "Atur Meta" }).click();
+  await expect(meta.getByLabel("Access token Conversions API")).toHaveValue("");
   expect(await page.content()).not.toContain("EAAB-fake");
-  await expect(page.getByTestId("destination-meta")).toContainText("Token terakhir disimpan");
+  await expect(meta).toContainText("Terakhir disimpan");
+  await page.getByRole("button", { name: "Tutup", exact: true }).click();
 
-  const tiktok = page.getByTestId("destination-tiktok");
+  const tiktok = page.getByRole("form", { name: "TikTok" });
+  await page.getByRole("link", { name: /^(Atur|Hubungkan) TikTok$/ }).click();
   await tiktok.getByLabel("Pixel Code").fill(TIKTOK_PIXEL);
   await tiktok.getByLabel("Access token Events API").fill("tt-fake-token-never-sent");
   await tiktok.getByLabel("Aktifkan pengiriman event").check();
@@ -82,8 +87,9 @@ async function configure(page: Page, info: { project: { name: string } }) {
   await evidence(page, info as never, "70-marketing-settings");
 
   // Validation: a non-numeric Meta pixel id is refused with the hint.
-  await page.getByTestId("destination-meta").getByLabel("Pixel ID").fill("abc");
-  await page.getByTestId("destination-meta").getByRole("button", { name: "Simpan Meta" }).click();
+  await page.getByRole("link", { name: "Atur Meta" }).click();
+  await meta.getByLabel("Pixel ID").fill("abc");
+  await meta.getByRole("button", { name: "Simpan Meta" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("5–20 digit");
   await page.context().clearCookies();
 }
@@ -110,7 +116,7 @@ test("seller configures Meta + TikTok; storefront → checkout → confirmation 
   await page.getByRole("link", { name: /Kaos Katun Basic/ }).click();
   await expect(page).toHaveURL(/\/products\/kaos-katun-basic$/);
   await collected;
-  await page.getByLabel("Jumlah").fill("2");
+  await page.getByRole("spinbutton", { name: "Jumlah" }).fill("2");
   const added = page.waitForResponse((r) => r.url().endsWith("/api/signals") && r.status() === 204);
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await expect(page.getByRole("heading", { name: "Keranjang" })).toBeVisible();
@@ -192,8 +198,8 @@ test("seller configures Meta + TikTok; storefront → checkout → confirmation 
   // Seller health shows the simulated deliveries; staff cannot open the page's settings.
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/marketing");
-  await expect(page.getByTestId("health-meta")).toContainText("Simulasi");
-  const simulated = await page.getByTestId("health-meta").locator("dd").nth(1).innerText();
+  await expect(page.getByTestId("health-meta")).toContainText("simulasi");
+  const simulated = /([\d.]+) simulasi/.exec((await page.getByTestId("health-meta").textContent())!)![1]!;
   expect(Number(simulated)).toBeGreaterThanOrEqual(4);
   await evidence(page, info, "72-marketing-health");
 });
@@ -211,6 +217,7 @@ test("storefront without destinations loads no pixel and seller/admin never moun
   await page.goto("/seller/marketing");
   await expect(page.getByRole("note")).toContainText("Hanya pemilik toko");
   await expect(page.getByRole("button", { name: /Simpan/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^(Atur|Hubungkan) / })).toHaveCount(0); // nothing to open either
   expect(await page.evaluate(() => typeof window.fbq)).toBe("undefined");
   expect(external).toEqual([]);
 });

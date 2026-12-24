@@ -22,7 +22,7 @@ export async function submitBatchAction(batchId: number, f: FormData) {
   redirect(error ? withError(back(batchId), error) : `${back(batchId)}?saved=submitted`);
 }
 
-export async function applyBatchAction(batchId: number, f: FormData) {
+export async function applyBatchAction(batchId: number, _approvalId: number, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/money/cod-reconciliation/[batchId]", "payouts.reconcile");

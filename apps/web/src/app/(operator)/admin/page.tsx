@@ -1,10 +1,21 @@
-import { PageHeader } from "@/components/page-header";
+import { ShowNumbers, TrendChart } from "@/components/charts/trend-chart";
+import { ConsoleSection } from "@/components/console-section";
+import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { ActionTiles, type ActionTile } from "@/components/action-tiles";
+import { HomeBand } from "@/components/home-band";
+import { MoneyRows, Total } from "@/components/money-rows";
+import { StageRibbon } from "@/components/stage-ribbon";
+import { buttonVariants } from "@/components/ui/button";
 import { consoleGate } from "@/lib/console-gate";
-import { allowed } from "@/lib/context";
-import { rupiah, tanggal, tanggalSaja } from "@/lib/format";
-import { consoleDashboard, issuePageIdentity, type PlatformCapability } from "@bukalaris/db";
+import { allowed, operator } from "@/lib/context";
+import { invoiceStatusLabel, storeBillingLabel } from "@/lib/billing";
+import { CASE_STATUS_LABEL } from "@/lib/console-labels";
+import { ISSUE_STATUS_LABEL } from "@/lib/governance";
+import { angka, menunggu, rupiah, tanggal, tanggalSaja } from "@/lib/format";
+import { consoleDashboard, consoleNavigation, issuePageIdentity, type PlatformCapability } from "@bukalaris/db";
+import { CircleAlertIcon, CircleCheckIcon, CreditCardIcon, PlusIcon, StoreIcon } from "lucide-react";
 import { cn } from "cn";
-import { CircleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccessDenied } from "./access-denied";
@@ -12,214 +23,263 @@ import { AccessDenied } from "./access-denied";
 // A layout's title template applies to child segments only, so the dashboard (same segment as the layout) names itself in full.
 export const metadata = { title: { absolute: "Ringkasan — Bukalaris Owner" } };
 
-// Cards of the planned sources. They are listed, with the capability that will gate them, so an operator sees what is not
-// built yet instead of a zero (UX-22 SA-14: "no data yet" is never rendered as 0). Both are legacy platform-held money (D-27).
+// Legacy platform-held money sources (D-27) whose live figures live on their own pages, never rendered here as 0 (UX-22 SA-14).
 const PLANNED: { capability: PlatformCapability; title: string; href: string }[] = [
   { capability: "finance.read", title: "Saldo penjual dan kewajiban", href: "/admin/money" },
   { capability: "payouts.process", title: "Antrean pencairan dan refund", href: "/admin/payouts" },
 ];
 
-/** One overview tile: the page it opens, the value (largest), one line saying what it is made of (D-55). `attention` tints it. */
-function Card({ title, children, href, testId, attention }: { title: string; children: ReactNode; href?: string; testId: string; attention?: boolean }) {
-  return (
-    <section aria-labelledby={`${testId}-t`} data-testid={testId} className={cn("grid content-start gap-1 rounded-lg border bg-card p-4", attention && "border-warning/50 bg-warning-soft")}>
-      <h3 id={`${testId}-t`} className={cn("text-sm font-medium", attention ? "text-warning" : "text-muted-foreground")}>
-        {href ? <Link href={href} className="underline-offset-4 hover:underline">{title}</Link> : title}
-      </h3>
-      {children}
-    </section>
-  );
-}
-const Value = ({ children }: { children: ReactNode }) => <p className="text-2xl font-bold tracking-[-0.02em] tabular-nums">{children}</p>;
-/** A source that failed to load: an alert-coloured sentence, never a number (zero and "not built yet" look different). */
-const Failed = ({ text }: { text: string }) => (
+/** Two panels to a row, equally high; one that is left alone takes the row. */
+const PAIR = "grid gap-6 lg:grid-cols-2 lg:*:last:odd:col-span-2";
+
+/** A source that failed to load: an alert-coloured sentence, never a number (zero and "unavailable" must never look alike). */
+const UNREAD = "Gagal dibaca. Ini bukan berarti 0.";
+const Failed = () => (
   <p className="flex items-start gap-1.5 text-sm font-medium text-destructive">
     <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-    {text}
+    <span>{UNREAD}</span>
   </p>
 );
+const seeAll = buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" });
 
-export default async function AdminDashboardPage() {
+export default async function AdminDashboardPage({ searchParams }: PageProps<"/admin">) {
   const g = await consoleGate("/admin");
-  if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const d = await allowed(consoleDashboard(g.op));
+  if (!g.ok) return <AccessDenied capability={g.capability} open={consoleNavigation((await operator()).caps).flatMap((group) => group.items)} />;
+  const d = await allowed(consoleDashboard(g.op, { days: (await searchParams).days === "30" ? 30 : 7 }));
   if (d === undefined) return <AccessDenied capability="dashboard.read" />;
+  const asOf = d.asOf;
   const planned = PLANNED.filter((p) => d.caps.includes(p.capability));
-  const approvalsWaiting = d.approvals.state === "ok" && d.approvals.data.pending > 0;
-  const jobsFailing = d.jobs.state === "ok" && d.jobs.data.dead + d.jobs.data.unknown > 0;
-  const issuesOpen = d.issues.state === "ok" && d.issues.data.length > 0;
-  const casesOpen = d.cases.state === "ok" && d.cases.data.open > 0;
-  const flagsOpen = d.risk.state === "ok" && d.risk.data.flags > 0;
-  const todo = [d.approvals, d.cases, d.risk, d.jobs, d.issues].some((c) => c.state !== "hidden");
-  const platform = d.stores.state !== "hidden" || d.revenue.state !== "hidden";
+  const age = (d: Date | null) => d && <time dateTime={d.toISOString()}>{menunggu(d, asOf)}</time>;
+  /** The queues that hold something, or could not be read; an empty one and one this operator may not see are left out. */
+  const tile = <T,>(card: { state: "hidden" } | { state: "error" } | { state: "ok"; data: T }, look: Omit<ActionTile, "count" | "error" | "note">, read: (data: T) => { count: number; note?: ReactNode }): ActionTile[] => {
+    if (card.state === "hidden") return [];
+    if (card.state === "error") return [{ ...look, error: UNREAD }];
+    const tile = read(card.data);
+    return tile.count > 0 ? [{ ...look, ...tile }] : [];
+  };
+  /** A queue whose list has one tab per status: one tile per tab, so its number is the number of rows it opens. */
+  const perStatus = (card: typeof d.cases | typeof d.issues, look: { key: string; noun: string; action: string; href: string }, names: Record<string, string>) =>
+    card.state !== "ok" ? tile(card, { ...look, label: look.noun, testId: `card-${look.key}` }, () => ({ count: 0 })) : card.data.statuses.map((x): ActionTile => ({ key: `${look.key}-${x.status}`, label: `${look.noun} ${(names[x.status] ?? x.status).toLowerCase()}`, action: look.action, href: `${look.href}?status=${x.status}`, testId: `card-${look.key}-${x.status}`, count: x.count, note: age(x.oldest) }));
+  const tiles = [
+    ...tile(d.approvals, { key: "approvals", label: "Persetujuan", action: "Putuskan", href: "/admin/approvals", testId: "card-approvals" }, (x) => ({ count: x.pending, note: age(x.oldest) })),
+    ...tile(d.ready, { key: "ready", label: "Siap dijalankan", action: "Jalankan", href: "/admin/approvals?tab=ready", testId: "card-ready" }, (x) => ({ count: x.count, note: age(x.oldest) })),
+    ...perStatus(d.cases, { key: "cases", noun: "Kasus", action: "Tangani", href: "/admin/cases" }, CASE_STATUS_LABEL),
+    ...tile(d.risk, { key: "risk", label: "Risiko toko", action: "Tinjau", href: "/admin/risk", testId: "card-risk" }, (x) => ({ count: x.flags, note: age(x.oldest) })),
+    ...tile(d.jobs, { key: "jobs", label: "Job gagal", action: "Perbaiki", href: "/admin/ops", testId: "card-jobs" }, (x) => ({ count: x.dead + x.unknown, note: age(x.oldestFailedAt) })),
+    ...perStatus(d.issues, { key: "issues", noun: "Laporan", action: "Baca", href: "/admin/issues" }, ISSUE_STATUS_LABEL),
+  ];
+  const queues = [d.approvals, d.ready, d.cases, d.risk, d.jobs, d.issues].some((c) => c.state !== "hidden");
+  const reports = (d.issues.state === "ok" && d.issues.data.pages.length > 0) || (d.risk.state === "ok" && d.risk.data.top.length > 0);
+  const platform = d.stores.state !== "hidden" || d.subscriptions.state !== "hidden";
+
   return (
-    <section className="grid gap-8">
-      <PageHeader title="Ringkasan" description={<>Angka dibaca langsung dari sumbernya, per <time dateTime={d.asOf.toISOString()}>{tanggal(d.asOf)}</time>. Kartu tanpa sumber tertulis &ldquo;Belum tersedia&rdquo;, bukan 0.</>} />
-      {todo && (
-        <section aria-labelledby="todo-heading" className="grid gap-3">
-          <h2 id="todo-heading" className="text-base font-semibold">Perlu tindakan</h2>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {d.approvals.state !== "hidden" && (
-              <Card title="Persetujuan menunggu" href="/admin/approvals" testId="card-approvals" attention={approvalsWaiting}>
-                {d.approvals.state === "error" ? (
-                  <Failed text="Sumber persetujuan tidak dapat dibaca. Ini bukan berarti 0." />
-                ) : (
-                  <>
-                    <Value>{d.approvals.data.pending}</Value>
-                    <p className="text-sm text-muted-foreground">{d.approvals.data.oldest ? <>Tertua sejak <time dateTime={d.approvals.data.oldest.toISOString()}>{tanggal(d.approvals.data.oldest)}</time></> : "Tidak ada yang menunggu."}</p>
-                  </>
-                )}
-              </Card>
-            )}
-            {d.cases.state !== "hidden" && (
-              <Card title="Kasus terbuka" href="/admin/cases" testId="card-cases" attention={casesOpen}>
-                {d.cases.state === "error" ? (
-                  <Failed text="Sumber kasus tidak dapat dibaca. Ini bukan berarti 0." />
-                ) : (
-                  <>
-                    <Value>{d.cases.data.open}</Value>
-                    <p className="text-sm text-muted-foreground">{d.cases.data.oldest ? <>Tertua dibuka <time dateTime={d.cases.data.oldest.toISOString()}>{tanggal(d.cases.data.oldest)}</time></> : "Tidak ada kasus terbuka."}</p>
-                  </>
-                )}
-              </Card>
-            )}
-            {d.risk.state !== "hidden" && (
-              <Card title="Bendera risiko toko" href="/admin/risk" testId="card-risk" attention={flagsOpen}>
-                {d.risk.state === "error" ? (
-                  <Failed text="Sumber bendera risiko tidak dapat dibaca. Ini bukan berarti 0." />
-                ) : (
-                  <>
-                    <Value>{d.risk.data.flags}</Value>
-                    <p className="text-sm text-muted-foreground tabular-nums">
-                      {d.risk.data.flags === 0 ? "Tidak ada bendera yang perlu ditinjau." : `${d.risk.data.flags} bendera di ${d.risk.data.stores} toko. Bendera yang diakui tidak dihitung.`}
-                    </p>
-                    {d.risk.data.top.length > 0 && (
-                      // Rule names and store counts only: the overview carries no store or seller identity (SA-14).
-                      <ul className="grid gap-1 pt-1 text-sm">
-                        {d.risk.data.top.map((r) => (
-                          <li key={r.key} className="flex items-baseline justify-between gap-3">
-                            <span>{r.rule}</span>
-                            <span className="shrink-0 tabular-nums text-muted-foreground">{r.stores} toko</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </>
-                )}
-              </Card>
-            )}
-            {d.jobs.state !== "hidden" && (
-              <Card title="Pekerjaan gagal" href="/admin/ops" testId="card-jobs" attention={jobsFailing}>
-                {d.jobs.state === "error" ? (
-                  <Failed text="Sumber pekerjaan tidak dapat dibaca. Ini bukan berarti 0." />
-                ) : (
-                  <>
-                    <Value>{d.jobs.data.dead + d.jobs.data.unknown}</Value>
-                    <p className="text-sm text-muted-foreground tabular-nums">{d.jobs.data.dead} gagal permanen, {d.jobs.data.unknown} hasil belum diketahui</p>
-                    <p className="text-sm text-muted-foreground tabular-nums">
-                      Antrean: {d.jobs.data.pending} menunggu
-                      {d.jobs.data.oldestDueAt ? <>, yang jatuh tempo tertua sejak <time dateTime={d.jobs.data.oldestDueAt.toISOString()}>{tanggal(d.jobs.data.oldestDueAt)}</time></> : null}.
-                    </p>
-                  </>
-                )}
-              </Card>
-            )}
-            {d.issues.state !== "hidden" && (
-              <Card title="Laporan masalah terbuka" href="/admin/issues" testId="card-issues" attention={issuesOpen}>
-                {d.issues.state === "error" ? (
-                  <Failed text="Sumber laporan tidak dapat dibaca. Ini bukan berarti 0." />
-                ) : d.issues.data.length === 0 ? (
-                  <>
-                    <Value>0</Value>
-                    <p className="text-sm text-muted-foreground">Belum ada laporan terbuka.</p>
-                  </>
-                ) : (
-                  // Page names, not ARCH-5 screen codes: the code stays in the link target and on the queue page.
-                  <ul className="grid gap-1 pt-1 text-sm">
-                    {d.issues.data.map((r) => {
-                      const title = issuePageIdentity(r.pageId).title;
-                      return (
-                        <li key={r.pageId}>
-                          <Link className="inline-flex min-h-6 items-baseline gap-1.5 underline underline-offset-4" href={`/admin/issues?pageId=${r.pageId}`}>
-                            <span className="font-medium">{title === "Tidak terpetakan" ? `Halaman tidak terpetakan (${r.pageId})` : title}</span>
-                            <span className="tabular-nums text-muted-foreground">{r.open} laporan</span>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </Card>
-            )}
-          </div>
-        </section>
+    <section className="grid gap-6">
+      <HomeBand
+        title="Ringkasan"
+        note={<>Data per <time dateTime={d.asOf.toISOString()}>{tanggal(d.asOf)}</time></>}
+        shortcuts={[
+          ...(d.caps.includes("tenants.manage") ? [{ href: "/admin/stores/new", label: "Buat toko", icon: <PlusIcon /> }] : []),
+          ...(d.stores.state !== "hidden" ? [{ href: "/admin/stores", label: "Toko", icon: <StoreIcon /> }] : []),
+          ...(d.revenue.state !== "hidden" ? [{ href: "/admin/billing", label: "Langganan", icon: <CreditCardIcon /> }] : []),
+        ]}
+      />
+
+      {tiles.length > 0 ? <ActionTiles items={tiles} /> : queues && (
+        <p className="flex items-center gap-2 text-sm font-medium" data-testid="queues-done"><CircleCheckIcon className="size-4 text-success" aria-hidden />Beres. Tidak ada yang menunggu.</p>
       )}
-      {platform && (
-        <section aria-labelledby="platform-heading" className="grid gap-3">
-          <h2 id="platform-heading" className="text-base font-semibold">Platform</h2>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {d.stores.state !== "hidden" && (
-              <Card title="Toko" href="/admin/stores" testId="card-stores">
-                {d.stores.state === "error" ? (
-                  <Failed text="Sumber toko tidak dapat dibaca. Ini bukan berarti 0." />
-                ) : (
-                  <>
-                    <Value>{d.stores.data.total}</Value>
-                    <p className="text-sm text-muted-foreground tabular-nums" data-testid="stores-status">
-                      {d.stores.data.active} aktif + {d.stores.data.suspended} ditangguhkan = {d.stores.data.total} toko
-                    </p>
-                    {/* Billing state is its own slicing of the same stores: an operator suspension is not a billing state (PR-18). */}
-                    <p className="text-sm text-muted-foreground tabular-nums" data-testid="stores-billing">
-                      Langganan: {d.stores.data.billing.trial} masa coba + {d.stores.data.billing.active} aktif + {d.stores.data.billing.pastDue} lewat jatuh tempo + {d.stores.data.billing.suspended} ditangguhkan tagihan
-                      {d.stores.data.billing.none > 0 ? ` + ${d.stores.data.billing.none} tanpa langganan` : ""} = {d.stores.data.total} toko
-                    </p>
-                  </>
-                )}
-              </Card>
-            )}
-            {d.revenue.state !== "hidden" && (
-              <Card title="Pendapatan langganan bulan ini" href="/admin/billing" testId="card-revenue">
-                {d.revenue.state === "error" ? (
-                  <Failed text="Sumber tagihan langganan tidak dapat dibaca. Ini bukan berarti 0." />
-                ) : (
-                  <>
-                    <Value>{rupiah(d.revenue.data.paid.dppIdr)}</Value>
-                    <p className="text-sm text-muted-foreground tabular-nums">
-                      DPP dibayar dari {d.revenue.data.paid.count} tagihan sejak <time dateTime={d.revenue.data.since.toISOString()}>{tanggalSaja(d.revenue.data.since)}</time>.
-                    </p>
-                    <p className="text-sm text-muted-foreground tabular-nums">
-                      Ditagihkan bulan ini: {d.revenue.data.invoiced.count} tagihan, DPP {rupiah(d.revenue.data.invoiced.dppIdr)}.
-                    </p>
-                    {d.revenue.data.ppn && (
-                      <p className="text-sm text-muted-foreground tabular-nums">
-                        PPN terpisah: {rupiah(d.revenue.data.ppn.paidIdr)} dibayar, {rupiah(d.revenue.data.ppn.invoicedIdr)} ditagihkan.
-                      </p>
-                    )}
-                    <p className="text-xs text-muted-foreground">Comp tidak dihitung sebagai pendapatan.</p>
-                  </>
-                )}
-              </Card>
-            )}
-          </div>
-        </section>
+
+      {d.stores.state === "ok" && d.stores.data.total > 0 && (
+        <StageRibbon
+          id="journey-heading"
+          title="Perjalanan toko"
+          data-testid="stores-billing"
+          action={d.subscriptions.state !== "hidden" && <Link href="/admin/billing?tab=toko" className={seeAll}>Semua langganan</Link>}
+          stages={[
+            ...([["trial", d.stores.data.billing.trial, "new"], ["active", d.stores.data.billing.active, "done"], ["past_due", d.stores.data.billing.pastDue, "confirm"], ["suspended", d.stores.data.billing.suspended, "stop"]] as const)
+              .map(([key, n, hue]) => ({ key, label: storeBillingLabel[key], value: angka(n), quiet: n === 0, hue, href: `/admin/stores?billing=${key}` })),
+            ...(d.stores.data.billing.none > 0 ? [{ key: "none", label: "Tanpa langganan", value: angka(d.stores.data.billing.none), hue: "hold" as const }] : []),
+          ]}
+        />
       )}
-      {planned.length > 0 && (
-        // Not data: a quiet list of pages whose numbers are not on the overview yet, so nothing here can be read as a zero.
-        <section aria-labelledby="planned-heading" className="grid gap-2 rounded-lg bg-canvas p-4">
-          <h2 id="planned-heading" className="text-sm font-semibold">Belum tersedia di sini</h2>
-          <p className="text-sm text-muted-foreground">Angka halaman berikut belum dibaca untuk ringkasan. Buka halamannya untuk data langsung.</p>
-          <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-            {planned.map((p) => (
-              <li key={p.title} data-testid={`card-planned-${p.capability.replace(/\./g, "-")}`}>
-                <Link href={p.href} className="inline-flex min-h-6 items-center underline underline-offset-4">{p.title}</Link>
+
+      {reports && <div className={PAIR}>
+      {d.issues.state === "ok" && d.issues.data.pages.length > 0 && (
+        // Page names, not ARCH-5 screen codes: the code stays in the link target and on the queue page.
+        <ConsoleSection id="issues-heading" title="Halaman yang dilaporkan">
+          <ul className="-mx-2 grid text-sm">
+            {d.issues.data.pages.map((r) => {
+              const title = issuePageIdentity(r.pageId).title;
+              return (
+                <li key={r.pageId}>
+                  <Link className="flex min-h-10 items-center justify-between gap-3 rounded-lg px-2 py-1.5 font-medium transition-colors hover:bg-muted" href={`/admin/issues?pageId=${r.pageId}`}>
+                    <span className="min-w-0">{title === "Tidak terpetakan" ? `Halaman tidak terpetakan (${r.pageId})` : title}</span>
+                    <span className="shrink-0 font-normal tabular-nums text-muted-foreground">{r.open} terbuka</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </ConsoleSection>
+      )}
+
+      {d.risk.state === "ok" && d.risk.data.top.length > 0 && (
+        // Rule names and store counts: the stores themselves are on the queue page (SA-14).
+        <ConsoleSection id="risk-heading" title="Risiko terbanyak">
+          <ul className="-mx-2 grid text-sm">
+            {d.risk.data.top.map((r) => (
+              <li key={r.key} className="relative flex min-h-10 items-center justify-between gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted">
+                <Link href={`/admin/risk?q=${encodeURIComponent(r.rule)}`} className="after:absolute after:inset-0 after:rounded-lg">{r.rule}</Link>
+                <span className="tabular-nums text-muted-foreground">{r.stores} toko</span>
               </li>
             ))}
           </ul>
-        </section>
+        </ConsoleSection>
       )}
-      {!platform && !todo && planned.length === 0 && (
-        <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">Izin Anda saat ini tidak membuka kartu ringkasan apa pun. Menu di samping hanya menampilkan halaman yang boleh Anda buka.</p>
+
+      </div>}
+
+      {d.orders.state !== "hidden" && <OrdersSection card={d.orders} now={asOf} />}
+
+      {d.subscriptions.state !== "hidden" && <SubscriptionsSection d={d} />}
+
+      {(d.stores.state !== "hidden" || d.invoices.state !== "hidden") && (
+        <div className={cn(PAIR, "items-start")}>
+          {d.stores.state !== "hidden" && (
+            <ConsoleSection id="stores-heading" title="Toko" data-testid="card-stores" action={<Link href="/admin/stores" className={seeAll}>Semua toko</Link>}>
+              {d.stores.state === "error" ? <Failed /> : (
+                <MoneyRows
+                  data-testid="stores-status"
+                  rows={[
+                    { key: "active", label: "Aktif", value: angka(d.stores.data.active), href: "/admin/stores?status=active" },
+                    { key: "suspended", label: "Ditangguhkan", value: angka(d.stores.data.suspended), href: "/admin/stores?status=suspended" },
+                    { key: "total", label: "Jumlah", value: angka(d.stores.data.total), href: "/admin/stores" },
+                  ]}
+                />
+              )}
+              {d.newStores.state === "error" ? <Failed /> : d.newStores.state === "ok" && (
+                <div className="grid gap-1" data-testid="card-new-stores">
+                  <MoneyRows rows={[
+                    { key: "new", label: <span className="font-medium">Baru, 30 hari</span>, value: angka(d.newStores.data.count), href: "/admin/stores?group=new" },
+                    ...d.newStores.data.latest.map((x) => ({ key: String(x.id), part: true, label: x.name, href: `/admin/stores/${x.id}`, value: <time dateTime={x.createdAt.toISOString()}>{tanggalSaja(x.createdAt)}</time> })),
+                  ]} />
+                </div>
+              )}
+            </ConsoleSection>
+          )}
+          {d.invoices.state !== "hidden" && (
+            <ConsoleSection id="invoices-heading" title="Tagihan terbaru" data-testid="card-invoices" empty={d.invoices.state === "ok" && d.invoices.data.length === 0 && "Belum ada tagihan."} action={<Link href="/admin/billing" className={seeAll}>Semua tagihan</Link>}>
+              {d.invoices.state === "error" ? <Failed /> : (
+                <MoneyRows rows={d.invoices.data.map((i) => ({ key: i.id, label: i.storeName, href: `/admin/billing/invoices/${i.id}`, count: i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status], value: rupiah(i.totalIdr) }))} />
+              )}
+            </ConsoleSection>
+          )}
+        </div>
+      )}
+
+      {planned.length > 0 && (
+        // Quiet pointer to legacy finance pages whose live figures are read on those pages rather than rendered here as 0 (SA-14).
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <span>Uang yang masih dipegang Bukalaris:</span>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">
+            {planned.map((p) => (
+              <li key={p.title} data-testid={`card-planned-${p.capability.replace(/\./g, "-")}`}>
+                <Link href={p.href} className="inline-flex min-h-6 items-center text-foreground underline underline-offset-4">{p.title}</Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!platform && !queues && planned.length === 0 && (
+        <EmptyState title="Belum ada yang bisa ditampilkan" />
       )}
     </section>
+  );
+}
+
+type Dashboard = Awaited<ReturnType<typeof consoleDashboard>>;
+type OrdersCard = Exclude<Dashboard["orders"], { state: "hidden" }>;
+/** C23: what all stores sold together. The value is the sellers' money, so it says so right where it stands. */
+function OrdersSection({ card, now }: { card: OrdersCard; now: Date }) {
+  if (card.state === "error") return <ConsoleSection id="orders-heading" title="Pesanan semua toko" data-testid="card-orders"><Failed /></ConsoleSection>;
+  const o = card.data;
+  const sellers = `/admin/stores?group=selling&sort=orders${o.days === 7 ? "&days=7" : ""}`;
+  const figure = (key: "orders" | "valueIdr" | "delivered" | "cancelled" | "returned", label: string, more: { testId?: string; down?: boolean } = {}) => ({
+    key, label, unit: key === "valueIdr" ? "rupiah" as const : "angka" as const, total: o[key], previous: o.previous[key], values: o.daily.map((x) => x[key]), before: o.before.map((x) => x[key]), ...more,
+  });
+  // Nothing sold in both periods: the figures say it, a flat chart would only take the room.
+  const quiet = [o, o.previous].every((x) => x.orders + x.delivered + x.cancelled + x.returned === 0);
+  return (
+    <ConsoleSection
+      id="orders-heading"
+      title="Pesanan semua toko"
+      data-testid="card-orders"
+      action={<><FilterTabs label="Rentang pesanan" current={String(o.days)} items={[{ value: "7", label: "7 hari", href: "/admin" }, { value: "30", label: "30 hari", href: "/admin?days=30" }]} />{!quiet && <ShowNumbers />}</>}
+    >
+      <div className={quiet ? undefined : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10"}>
+        {!quiet && <TrendChart
+          now={now}
+          series={{
+            granularity: "day", keys: o.daily.map((x) => x.day), previousDay: o.before[0]?.day,
+            series: [
+              figure("orders", "Pesanan", { testId: "orders-count" }), figure("valueIdr", "Nilai pesanan"), figure("delivered", "Terkirim"),
+              figure("cancelled", "Batal", { down: true }), figure("returned", "Retur", { down: true }),
+            ],
+          }}
+        />}
+        <div className={quiet ? "grid min-w-0 items-start gap-x-10 gap-y-4 lg:grid-cols-2" : "grid min-w-0 content-start gap-4"}>
+          <Total label="Nilai pesanan: uang penjual, bukan pendapatan Bukalaris" value={rupiah(o.valueIdr)} href={sellers} data-testid="orders-value" />
+          <MoneyRows
+            data-testid="orders-top"
+            rows={[
+              { key: "stores", label: <span className="font-medium">Toko dengan pesanan</span>, value: angka(o.sellingStores), href: sellers },
+              ...o.top.map((t) => ({ key: String(t.storeId), part: true, label: t.name, href: `/admin/stores/${t.storeId}`, count: angka(t.orders), value: rupiah(t.valueIdr) })),
+              { key: "cod", label: "Dibayar di tempat (COD)", value: o.orders ? `${angka(Math.round((o.cod / o.orders) * 100))}%` : "–" },
+            ]}
+          />
+        </div>
+      </div>
+    </ConsoleSection>
+  );
+}
+
+/** Everything about the subscriptions in one panel: what comes in and what is still open; the states of the stores stand on the ribbon. Free periods are never money. */
+function SubscriptionsSection({ d }: { d: Dashboard }) {
+  const bills = (n: number) => `${angka(n)} tagihan`;
+  const stores = d.caps.includes("tenants.read");
+  const month = d.revenue.state === "ok" ? d.revenue.data : null;
+  return (
+    <ConsoleSection id="subscriptions-heading" title="Langganan" data-testid="card-subscriptions" action={<Link href="/admin/billing" className={seeAll}>Semua tagihan</Link>}>
+      {d.subscriptions.state !== "ok" ? <Failed /> : (
+        <div className="grid gap-8 lg:grid-cols-2 lg:gap-10">
+          <div className="grid min-w-0 content-start gap-6">
+            <Total label="Per bulan dari toko yang membayar (DPP)" value={rupiah(d.subscriptions.data.recurringIdr)} />
+            {d.subscriptions.data.months.some((m) => m.paidIdr > 0) && <TrendChart now={d.asOf} series={{ granularity: "month", keys: d.subscriptions.data.months.map((m) => m.month), series: [{ key: "paid", label: "Dibayar, 6 bulan (DPP)", unit: "rupiah", total: d.subscriptions.data.months.reduce((n, m) => n + m.paidIdr, 0), values: d.subscriptions.data.months.map((m) => m.paidIdr) }] }} />}
+            <MoneyRows
+              rows={[
+                { key: "paying", label: "Toko membayar", value: angka(d.subscriptions.data.paying), ...(stores && { href: "/admin/stores?group=paying" }) },
+                { key: "comped", label: "Toko masa gratis", value: angka(d.subscriptions.data.comped), ...(stores && { href: "/admin/stores?group=comp" }) },
+                { key: "ending", label: "Habis dalam 7 hari", value: angka(d.subscriptions.data.endingSoon), ...(stores && { href: "/admin/stores?group=ending&sort=ends" }) },
+                { key: "converted", label: "Membayar setelah masa coba", value: d.subscriptions.data.trialEnded ? `${angka(d.subscriptions.data.trialPaid)} dari ${angka(d.subscriptions.data.trialEnded)}` : "–" },
+              ]}
+            />
+          </div>
+          <div className="grid min-w-0 content-start gap-6">
+            <MoneyRows
+              rows={[
+                { key: "pending", label: "Belum dibayar", count: bills(d.subscriptions.data.pending.count), value: rupiah(d.subscriptions.data.pending.totalIdr), href: "/admin/billing?status=pending", testId: "invoices-pending" },
+                ...(month ? [
+                  { key: "month-paid", label: "Dibayar bulan ini (DPP)", count: bills(month.paid.count), value: rupiah(month.paid.dppIdr) },
+                  { key: "month-billed", label: "Ditagih bulan ini (DPP)", count: bills(month.invoiced.count), value: rupiah(month.invoiced.dppIdr) },
+                  ...(month.ppn ? [{ key: "ppn-paid", label: "PPN dibayar bulan ini", value: rupiah(month.ppn.paidIdr) }, { key: "ppn-billed", label: "PPN ditagih bulan ini", value: rupiah(month.ppn.invoicedIdr) }] : []),
+                ] : []),
+                { key: "received", label: "Diterima sejak awal (DPP)", count: bills(d.subscriptions.data.received.count), value: rupiah(d.subscriptions.data.received.dppIdr), testId: "invoices-received" },
+              ]}
+            />
+            {d.revenue.state === "error" && <Failed />}
+          </div>
+        </div>
+      )}
+    </ConsoleSection>
   );
 }

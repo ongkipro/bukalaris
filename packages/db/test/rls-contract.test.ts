@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDb, platformDb, type Db } from "../src/client.ts";
 import { applySqlFile, localRoleUrl, pendingFile, prepareLocalDatabase, wipeLocalDatabase } from "../src/local-roles.ts";
@@ -14,9 +14,9 @@ import { schedulerHealth, schedulerTick } from "../src/ops/jobs/scheduler.ts";
 import { getStoreDetail } from "../src/storefront/content.ts";
 import { seedFakeCourierPolicy } from "../src/ledger/fixtures.ts";
 import { operatorScope, sellerContext, storefrontScope } from "../src/platform/scoped.ts";
-import { dbMailer, revokeSessionsIfOrphaned } from "../src/platform/accounts.ts";
+import { dbMailer, inviteFirstOwner, revokeSessionsIfOrphaned } from "../src/platform/accounts.ts";
 import { affiliateContext, completeAffiliateVerification, createCode, listOwnCodes, previewAffiliateVerification, startAffiliateSignup } from "../src/affiliate/accounts.ts";
-import { applyToStore, listOpenAffiliateStores, listStoreAffiliateOffers } from "../src/affiliate/membership.ts";
+import { applyToStore, listOpenAffiliateStores, listStoreAffiliateProducts } from "../src/affiliate/membership.ts";
 import { optInProduct, saveAffiliatePolicy, sellerAffiliateFreezeStatus } from "../src/affiliate/seller.ts";
 import { acceptAffiliateProgrammeTerms, currentAffiliateTerms, sellerAffiliateTermsStatus } from "../src/affiliate/terms.ts";
 import { affiliateArrearsPolicy, freezeAffiliateProgramme, listFrozenAffiliateProgrammes, unfreezeAffiliateProgramme } from "../src/ops/affiliate-arrears.ts";
@@ -34,7 +34,7 @@ import { deactivateStaff } from "../src/ops/accounts-governance-staff.ts";
 import { searchAccounts } from "../src/ops/accounts-governance-accounts.ts";
 import { riskQueue, submitVerification } from "../src/ops/accounts-governance-stores.ts";
 import type { PlatformCapability } from "../src/ops/schema-ops.ts";
-import { billingOverview, createInvoiceAsOperator, setBillingControls } from "../src/billing/console.ts";
+import { billingStores, createInvoiceAsOperator, setBillingControls } from "../src/billing/console.ts";
 import { paySubscription, recordSubscriptionInquiry } from "../src/billing/attempts.ts";
 import { acceptAutoLarisCallback } from "../src/billing/callback.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
@@ -52,7 +52,7 @@ import { transitionOrder } from "../src/seller/commerce/orders.ts";
 import { getMarginRule, setMarginRule, setPickupArea } from "../src/shipping/shipping.ts";
 import { requestMarginRule } from "../src/shipping/policy.ts";
 import { bookShipment, setBookingAdapter, type BookingAdapter } from "../src/shipping/fulfillment.ts";
-import { operatorGrant, order, platformOperator, session, shipment, store, user, variant } from "../src/schema.ts";
+import { operatorGrant, order, platformOperator, session, shipment, store, storeInvitation, user, variant } from "../src/schema.ts";
 import { purgeSignalContext, saveDestination } from "../src/storefront/signals.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { withStore } from "../src/platform/tenant.ts";
@@ -150,11 +150,17 @@ describe("contract step: the production access paths still work through the narr
     expect(op).not.toBeNull();
     const storeId = await createStore(op, { slug: "toko-c", name: "Toko C", ownerUserId: ownerId });
     await admin.update(store).set({ legacyPlatformShipping: true }).where(eq(store.id, storeId)); // T-117 (D-37): the probe store models a pre-0027 store
-    expect((await listStores(op)).map((s) => s.id)).toEqual([storeId]);
+    expect((await listStores(op)).stores.map((s) => s.id)).toEqual([storeId]);
     await setStoreStatus(op, storeId, { status: "suspended", reason: "contract probe" });
     expect(await storefrontScope(app, "toko-c")).toBeNull(); // resolver on the app pool: suspended
     await setStoreStatus(op, storeId, { status: "active", reason: "contract probe" });
     expect((await storeAudit(op, storeId)).length).toBe(3);
+    // T-160: the console invites the first owner of a store without members; a second address replaces the first invitation.
+    const [empty] = await admin.insert(store).values({ slug: "toko-undang", name: "Toko Undang" }).returning({ id: store.id });
+    const invite = (email: string) => platform.transaction((tx) => inviteFirstOwner(tx, { storeId: empty!.id, storeName: "Toko Undang", email, operatorId: opId }, (token) => `https://x.test/${token}`));
+    await invite("salah@test.local");
+    await invite("pemilik@test.local");
+    expect(await admin.select({ email: storeInvitation.email }).from(storeInvitation).where(and(eq(storeInvitation.storeId, empty!.id), isNull(storeInvitation.revokedAt)))).toEqual([{ email: "pemilik@test.local" }]);
     expect(await getMarginRule(platform)).toMatchObject({ fixedIdr: expect.any(Number) });
     const marginOp2 = randomUUID();
     await admin.insert(user).values({ id: marginOp2, name: "op2", email: `op2-${marginOp2.slice(0, 6)}@test.local` });
@@ -199,10 +205,12 @@ describe("contract step: the production access paths still work through the narr
 
     // Shipment: seller books (app pool), the worker books at the provider (scripted adapter), the order ships.
     setBookingAdapter({
+      pickupTime: async () => "TIME-1",
       async createOrder(input) {
         return { providerOrderId: `MGT-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: `RESI-${input.orderId}`, paid: true, providerStatus: "PENDING PICKUP" };
       },
       async payUnpaid() {},
+      async cancelOrder() {},
       async track() {
         return { trackingNumber: null, providerStatus: "PENDING PICKUP", paid: null, history: [] };
       },
@@ -267,7 +275,7 @@ describe("contract step: the production access paths still work through the narr
     expect((await platform.execute(sql`select count(*)::int as n from console_access_events(10, null)`))[0]).toEqual({ n: 2 }); // the store-detail read of the scenario above (T-63, masked) and this reveal
     const report = await reportConsoleIssue(op, { schemaVersion: 1, clientRequestId: randomUUID(), pathname: "/admin/logs", category: "other", severity: "low", description: "contract probe report" });
     expect((await consoleIssues(op, { id: report.id })).items).toHaveLength(1);
-    expect(await approvalInbox(op)).toEqual([]);
+    expect((await approvalInbox(op)).items).toEqual([]);
     expect((await consoleJobHealth(op)).scheduler).toBeDefined();
     expect((await consoleWebhookHealth(op)).rows).toHaveLength(2); // T-154: callbacks, webhook events and the log, read as counts
     expect((await consoleDashboard(op)).asOf).toBeInstanceOf(Date);
@@ -285,7 +293,7 @@ describe("contract step: the production access paths still work through the narr
     await admin.insert(operatorGrant).values(caps.map((capability) => ({ userId: id, capability })));
     const op = (await operatorScope(platform, id))!;
     const storeId = await createStore(op, { slug: "toko-bill", name: "Toko Bill", ownerUserId: ownerId });
-    expect((await billingOverview(op)).rows.map((r) => [r.storeId, r.derivedState])).toContainEqual([storeId, "trial"]); // the trigger created the subscription
+    expect((await billingStores(op)).stores.map((r) => [r.storeId, r.state])).toContainEqual([storeId, "trial"]); // the trigger created the subscription
     expect((await runBillingCycle(platform)).errors).toEqual([]);
     await setBillingControls(op, { dunningEnabled: false, reason: "contract probe" });
     const created = await createInvoiceAsOperator(op, { storeId, reason: "contract probe" });
@@ -312,7 +320,7 @@ describe("contract step: the production access paths still work through the narr
     expect(cb.outcome).toBe("accepted");
     const settled = await recordSubscriptionInquiry({ exec: platform, storeId }, paid.attempt.id, fake.adviceResults.get(String(accepted!.transaction_id)), { source: "callback", mode: "fake" });
     expect(settled.coverageApplied).toBe(true);
-    expect((await billingOverview(op)).rows.find((r) => r.storeId === storeId)!.derivedState).toBe("active");
+    expect((await billingStores(op)).stores.find((r) => r.storeId === storeId)!.state).toBe("active");
   }, 60_000);
 });
 
@@ -399,7 +407,7 @@ describe("contract step: T-110 affiliate screen paths on the narrowed roles", ()
 
     // Public directory & store offers on the narrowed platform role.
     expect((await listOpenAffiliateStores(platform)).map((s) => s.slug)).toContain("toko-aff-c");
-    expect(await listStoreAffiliateOffers(platform, storeId)).toHaveLength(1);
+    expect(await listStoreAffiliateProducts(platform, storeId)).toHaveLength(1);
 
     // Affiliate signup (app role), preview (app role), verification (app + platform roles), context (platform role).
     let token = "";

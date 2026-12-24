@@ -7,6 +7,7 @@ import { resolvePaymentAttemptStore } from "../platform/resolvers.ts";
 import { withStore } from "../platform/tenant.ts";
 import { PAYMENT_VERIFY, QUARANTINE_ORDER_STATUSES } from "./attempts.ts";
 import { PaymentContractError, safeIdr } from "./contract.ts";
+import { gatewayEnabled } from "./gateway.ts";
 import { paymentAttempt, paymentCallback } from "./schema-payments.ts";
 import { CALLBACK_BODY_MAX_BYTES, CALLBACK_MAX_PER_ATTEMPT } from "./settings.ts";
 import { verifyCallbackToken } from "./signature.ts";
@@ -28,6 +29,7 @@ const idOf = (v: unknown): string => (typeof v === "string" || typeof v === "num
  * obligation instead of settling). `secret` overrides the environment for tests; no secret means fail closed.
  */
 export async function acceptPaymentCallback(exec: Executor, input: { token: string | null; rawBody: string; secret?: string }): Promise<CallbackOutcome> {
+  if (!gatewayEnabled()) throw new PaymentContractError("not_found", "payment gateway disabled");
   const reffId = verifyCallbackToken(input.token, input.secret);
   if (Buffer.byteLength(input.rawBody) > CALLBACK_BODY_MAX_BYTES) throw new PaymentContractError("too_large", "callback body too large");
   let body: Record<string, unknown>;

@@ -224,6 +224,7 @@ brand visual approval remains open.
   identify the seller; external storefront CSS/scripts and either native theme
   never control checkout. LP freedom ends at entry to this platform-owned
   transactional surface.
+- Layout and colours: D-89 (one page, recessed summary, its own blue accent, `.checkout-ui` in `globals.css`).
 
 ## Initial admin visual proposal
 

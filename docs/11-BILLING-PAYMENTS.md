@@ -47,6 +47,34 @@ discount, delivery amount, payment channel amount/fee as returned by the
 provider, and chosen fulfillment method. Client-posted totals are informational
 only and cannot be booked as money truth.
 
+### Seller overview money figures (T-89, SC-01)
+
+One definition per figure, kept in the header of `packages/db/src/seller/commerce/dashboard.ts` and tested against separately written SQL in
+`test/t89-order-money.test.ts`. A period is a range of WIB calendar days: from 00:00 WIB of the first day up to, not including, 00:00 WIB of the
+day after the last. Test orders never count.
+
+| Figure (label on `/seller`) | Which orders or refunds | Amount | Day it belongs to |
+|---|---|---|---|
+| Order value ("Nilai semua pesanan") | every order, whatever happened to it | buyer's bill | order created |
+| Cancelled ("Dibatalkan atau ditolak") | status `cancelled`, also when the buyer had already paid | buyer's bill | order created |
+| Returned ("Diretur") | status `returned`, also when the buyer had already paid | buyer's bill | order created |
+| COD collected ("COD, uang sudah diterima kurir") | COD with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| COD outstanding ("COD, belum diterima pembeli") | COD without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| Paid prepaid ("Bayar di muka, sudah dibayar") | not COD, with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| Unpaid prepaid ("Bayar di muka, belum dibayar") | not COD, without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| Refunded ("Refund yang dibayar pada periode ini") | refunds the seller recorded, and platform refunds with status `completed` | refund amount | refund paid |
+
+- Every order is in exactly one of the six states, so the states add up to the order value.
+- The buyer's bill is `payable_idr + buyer_fee_idr`: goods, shipping and the fee the buyer bears. For platform-held money the channel's admin fee is
+  not in it.
+- Refunds stand beside the other figures and are never subtracted from them.
+- "Dibayar pembeli" by method (T-107) is a different figure: it counts by the day the money came in, for orders on the store's own accounts only. A
+  bank transfer to the store's own account is its own method there; before T-89 it was counted under "Lainnya (lewat AutoLaris)".
+- Orders on the store's own accounts are labelled as paid to those accounts. For orders whose money Bukalaris holds, the page points to Keuangan for
+  the balance that can be withdrawn.
+- The older tiles keep their numbers; their labels now say what they are: "Nilai barang dipesan" (was "Pendapatan barang"), "Ongkir pada pesanan"
+  (was "Ongkir dibayar pembeli") and "Rata-rata nilai barang" (was "Rata-rata nilai pesanan").
+
 ## BILL-2 — Payment state policy
 
 > **Direction change (D-27, D-31, 2026-11-14, ADR-0013 sections 6 and 10):** implemented locally on `main` (T-106, T-113; fake AutoLaris adapter). For a `seller_owned` store the payment instruction and the status check run on the store's own AutoLaris key: one instruction per attempt, a retry keeps the old attempt, and a callback is evidence only (D-21 stands). The seller may confirm a payment by hand with a reason and evidence (one append-only record, no four-eyes); a `bank_transfer` order becomes paid only by that confirmation. A second settled attempt on one order raises a payment anomaly (`payment_anomaly`) for the seller, and any refund is made by the seller outside Bukalaris and recorded on the order (`order_seller_refund`). The state table below is unchanged; the platform-account wording and the platform refund obligation describe the legacy `platform_held` model, which stays in the code unused (D-31) and is not offered in the first release.
@@ -669,7 +697,7 @@ must not be forced through prepaid paid-state rules.
 | Provider creation times out | Keep stable local reference and pending outcome; reconcile before recreate |
 | Duplicate request or callback | Return prior result / apply transition once |
 | Shipping booking returns no usable booking reference | Show pending/unbooked; do not claim dispatched |
-| Payment settles after cancellation/stock expiry | Quarantine for explicit Q-10 policy; no silent fulfillment |
+| Payment settles after cancellation/stock expiry | Never revives the order (D-84): recorded as an anomaly; on the store's own account the seller refunds and records it, on platform-held money a refund obligation opens |
 | Provider reconciliation unavailable | Truthful pending state with bounded retry/escalation |
 
 Initial release does not assume subscriptions, commissions, refunds or payouts

@@ -6,6 +6,11 @@ import { captureProgress } from "./actions";
 const FIELDS = ["buyerName", "buyerPhone", "buyerEmail", "shippingAddress"] as const;
 /** Quiet time after the last keystroke before the form state is reported. */
 const DEBOUNCE_MS = 1500;
+/**
+ * What the buyer typed, for as long as this document lives and nowhere else: a refused order loads the page's content anew, and must not ask for
+ * the address a second time.
+ */
+const typed = new Map<string, string>();
 
 /**
  * T-45 (PR-25): reports the four contact fields of the checkout form once the buyer has typed and paused. Renders nothing. It listens only to `input`
@@ -17,6 +22,11 @@ export function CaptureProgress({ store }: { store: string }) {
   useEffect(() => {
     const form = anchor.current?.closest("form");
     if (!form) return;
+    for (const k of FIELDS) {
+      const field = form.elements.namedItem(k) as HTMLInputElement | null;
+      const value = typed.get(`${store}:${k}`);
+      if (field && value && !field.value) field.value = value;
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     let last = "";
     const send = () => {
@@ -34,6 +44,7 @@ export function CaptureProgress({ store }: { store: string }) {
     const onInput = (e: Event) => {
       const name = (e.target as HTMLInputElement | null)?.name;
       if (!(FIELDS as readonly string[]).includes(name ?? "")) return;
+      typed.set(`${store}:${name}`, (e.target as HTMLInputElement).value);
       clearTimeout(timer);
       timer = setTimeout(send, DEBOUNCE_MS);
     };

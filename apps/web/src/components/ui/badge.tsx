@@ -23,6 +23,8 @@ const badgeVariants = cva(
           "bg-emerald-600/10 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300",
         warning:
           "bg-amber-500/15 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200",
+        transit:
+          "bg-violet-600/10 text-violet-800 dark:bg-violet-400/15 dark:text-violet-300",
       },
     },
     defaultVariants: {

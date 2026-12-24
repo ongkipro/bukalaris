@@ -6,7 +6,7 @@ import { evidence, login, test } from "./helpers";
 
 async function openProduct(page: Page, name: string) {
   await page.goto("/seller/products");
-  await page.getByRole("link", { name }).click();
+  await page.getByRole("link", { name, exact: true }).click();
   await expect(page.getByTestId("feed-attributes-section")).toBeVisible();
 }
 const section = (page: Page) => page.getByTestId("feed-attributes-section");
@@ -15,11 +15,12 @@ const save = async (page: Page) => {
 };
 
 test("one-click suggestion and the search dialog set the Google category; GTIN is checked; the feeds carry the attributes", async ({ page, request }, info) => {
-  page.on("dialog", (d) => d.accept());
   await login(page, "owner-a@bukalaris.local");
 
   // Suggestion: "Topi (draf)" → Hats (173), one click, kept after reload.
   await openProduct(page, "Topi (draf)");
+  await expect(section(page)).not.toHaveAttribute("open", "");
+  await section(page).locator("summary").click();
   await expect(section(page).getByTestId("category-selected")).toHaveText("Belum dipilih");
   await section(page).getByTestId("category-use-suggestion").click();
   await expect(section(page).getByTestId("category-selected")).toContainText("Apparel & Accessories > Clothing Accessories > Hats #173");
@@ -44,6 +45,7 @@ test("one-click suggestion and the search dialog set the Google category; GTIN i
 
   // Search dialog on the active "Kaos Katun Basic": pick Shirts & Tops, add an MPN, then read both feeds.
   await openProduct(page, "Kaos Katun Basic");
+  await section(page).locator("summary").click();
   await section(page).getByRole("button", { name: "Cari kategori" }).click();
   const dialog = page.getByRole("dialog", { name: "Pilih kategori Google" });
   await dialog.getByRole("searchbox", { name: "Cari kategori Google" }).fill("clothing shirts");
@@ -81,6 +83,7 @@ test("one-click suggestion and the search dialog set the Google category; GTIN i
     expect(kaosRow).toContain(`"Toko Ayu","212","","KAOS-BASIC","",`);
   } finally {
     await openProduct(page, "Kaos Katun Basic");
+    if ((await section(page).getAttribute("open")) === null) await section(page).locator("summary").click();
     await section(page).getByRole("button", { name: "Hapus kategori" }).click();
     await section(page).getByLabel("MPN").fill("");
     await section(page).getByLabel("Gender").selectOption("");

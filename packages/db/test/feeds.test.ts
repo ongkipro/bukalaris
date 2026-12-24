@@ -105,6 +105,7 @@ describe("renderers", () => {
     title: `Kaos "Premium" & <Co> - L`,
     description: "Bahan katun, 'adem'; cocok untuk > 30°C — Ünïcödé 😀",
     price: 125_000,
+    sale: null,
     inStock: true,
     link: "https://toko-a.bukalaris.com/products/kaos?a=1&b=2",
     imageLink: "https://toko-a.bukalaris.com/media/5",
@@ -122,7 +123,7 @@ describe("renderers", () => {
   it("Meta CSV: header per spec, quoted cells with doubled quotes, availability and price formats, CRLF", () => {
     const csv = renderMetaCsv([item, { ...item, id: "10002", inStock: false }]);
     expect(
-      csv.startsWith("id,item_group_id,title,description,availability,condition,price,link,image_link,brand,google_product_category,gtin,mpn,identifier_exists,color,size,gender,age_group\r\n"),
+      csv.startsWith("id,item_group_id,title,description,availability,condition,price,link,image_link,brand,google_product_category,gtin,mpn,identifier_exists,color,size,gender,age_group,sale_price,sale_price_effective_date\r\n"),
     ).toBe(true);
     expect(csv).toContain(`"Kaos ""Premium"" & <Co> - L"`);
     const [first, second] = parseCsv(csv);
@@ -145,9 +146,18 @@ describe("renderers", () => {
       size: "",
       gender: "",
       age_group: "",
+      sale_price: "",
+      sale_price_effective_date: "",
     });
     expect(second!.availability).toBe("out of stock");
     expect(csv.endsWith("\r\n")).toBe(true);
+  });
+
+  it("a running flash price is sent beside the normal price with its window, in each platform's own offset form", () => {
+    const sale = { ...item, sale: { price: 99_000, startsAt: new Date("2026-12-23T02:00:00Z"), endsAt: new Date("2026-12-24T16:59:30Z") } };
+    expect(parseCsv(renderMetaCsv([sale]))[0]).toMatchObject({ price: "125000 IDR", sale_price: "99000 IDR", sale_price_effective_date: "2026-12-23T02:00+00:00/2026-12-24T16:59+00:00" });
+    const [i] = xmlItems(renderGoogleRss([sale], { storeName: "Toko A", storeSlug: "toko-a" }));
+    expect([tag(i!, "g:price"), tag(i!, "g:sale_price"), tag(i!, "g:sale_price_effective_date")]).toEqual(["125000 IDR", "99000 IDR", "2026-12-23T02:00+0000/2026-12-24T16:59+0000"]);
   });
 
   it("Google RSS 2.0: g namespace, channel title/link/description, g: attributes, escaped text, unicode intact", () => {

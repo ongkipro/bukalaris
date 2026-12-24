@@ -20,7 +20,7 @@ function node<T>(body: string): T {
     await app.$client.end();
     console.log("@@" + JSON.stringify(out ?? null));
   `;
-  const stdout = execFileSync("node", ["--input-type=module", "-e", script], { cwd: DB_CWD, env: process.env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  const stdout = execFileSync("node", ["--input-type=module", "-e", script], { cwd: DB_CWD, env: { ...process.env, PAYMENT_GATEWAY: "autolaris" }, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
   return JSON.parse(stdout.slice(stdout.lastIndexOf("@@") + 2)) as T;
 }
 
@@ -105,9 +105,11 @@ test("seller-owned store: the order records the money and a refund made by the s
   // Order page: the money record of a sandbox (test) order on the store's own AutoLaris account.
   await page.goto(`/seller/orders/${testOrder}`);
   await expect(page.getByTestId("test-order")).toHaveText("Pesanan uji");
-  await expect(page.getByTestId("order-money")).toContainText("Dibayar langsung ke akun AutoLaris milik toko Anda");
+  await expect(page.getByTestId("order-money")).toContainText("Dibayar langsung ke akun AutoLaris milik toko.");
   await expect(page.getByTestId("order-bill")).toHaveText(rp(bills[0]!));
   // T-138: the buyer of the test order left no e-mail, so the refund form promises no mail.
+  await page.getByRole("link", { name: "Catat refund" }).click();
+  await expect(page.getByRole("form", { name: "Catat refund" })).toBeVisible();
   await expect(page.getByText("Pembeli langsung menerima e-mail")).toHaveCount(0);
 
   // Record a refund on the real order (a record only), then see it on the order.
@@ -118,8 +120,9 @@ test("seller-owned store: the order records the money and a refund made by the s
   await expect(page.getByRole("button", { name: "Booking sekarang" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Kirim dengan Bukalaris Kirim" })).toHaveCount(0);
   const form = page.getByRole("form", { name: "Catat refund" });
+  await page.getByRole("link", { name: "Catat refund" }).click();
   // T-138: the real order's buyer left an e-mail, so the form says what the buyer's mail carries and what it leaves out.
-  await expect(form).toContainText("Pembeli langsung menerima e-mail berisi jumlah, tanggal, dan cara refund; alasan dan referensi tidak ikut dikirim.");
+  await expect(form).toContainText("Pembeli langsung menerima e-mail refund ini, tanpa alasan dan referensinya.");
   await evidence(page, info, "t107-seller-refund-form");
   await form.getByLabel("Jumlah refund (Rp)").fill("25000");
   await form.getByLabel("Cara refund").selectOption("bank_transfer");
@@ -131,10 +134,11 @@ test("seller-owned store: the order records the money and a refund made by the s
   await expect(page.getByTestId("order-refunds")).toContainText("Transfer bank");
   await evidence(page, info, "t107-order-money");
   // Above the remaining bill is refused with the amount still recordable.
+  await page.getByRole("link", { name: "Catat refund" }).click();
   await form.getByLabel("Jumlah refund (Rp)").fill(String(realBill));
   await form.getByLabel("Alasan").fill("Melebihi tagihan pembeli");
   await form.getByRole("button", { name: "Catat refund" }).click();
-  await expect(page.getByRole("alert").first()).toContainText("Total refund melebihi tagihan pembeli");
+  await expect(page.getByRole("alert").first()).toContainText("Total refund melebihi uang yang dibayar pembeli");
 
   // Finance: collected amounts by method, labelled as paid to the store's own accounts; no balance, no payout form.
   await page.goto("/seller/finance");
@@ -142,14 +146,15 @@ test("seller-owned store: the order records the money and a refund made by the s
   await expect(page.getByTestId("finance-no-balance")).toContainText("Tidak ada Saldo Bukalaris");
   await expect(page.getByTestId("finance-balances")).toHaveCount(0);
   await expect(page.getByTestId("finance-payout")).toHaveCount(0);
-  await expect(page.getByTestId("collected-30d-qris")).toContainText("QRIS (lewat AutoLaris)");
-  await expect(page.getByTestId("collected-30d-total")).toHaveText(rp(realBill)); // the test order is not counted
-  await expect(page.getByTestId("collected-30d-refunded")).toHaveText(/Rp\s?25\.000/);
+  // Everything came in within 30 days, so the table shows one column of amounts.
+  await expect(page.getByTestId("collected-all-qris")).toContainText("QRIS (lewat AutoLaris)");
+  await expect(page.getByTestId("collected-all-total")).toHaveText(rp(realBill)); // the test order is not counted
+  await expect(page.getByTestId("collected-all-refunded")).toHaveText(/Rp\s?25\.000/);
   await evidence(page, info, "t107-finance");
 
   // Dashboard: the same figure for today.
   await page.goto("/seller");
-  await expect(page.getByTestId("dashboard-collected")).toContainText("Uang diterima di akun Anda");
+  await expect(page.getByTestId("dashboard-collected")).toContainText("Uang masuk");
   await expect(page.getByTestId("collected-period-total")).toHaveText(rp(realBill));
   await evidence(page, info, "t107-dashboard");
 
@@ -158,7 +163,7 @@ test("seller-owned store: the order records the money and a refund made by the s
   const buyerCtx = await browser.newContext({ baseURL: info.project.use.baseURL!, viewport: page.viewportSize()! });
   const bp = await buyerCtx.newPage();
   await bp.goto(`/s/${store.slug}/products/${productSlug}`);
-  await bp.getByLabel("Jumlah").fill("1");
+  await bp.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await bp.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(bp);
@@ -212,4 +217,11 @@ test("Owner console money screen lists only platform-held money", async ({ page 
   await page.goto("/admin/money");
   await expect(page.getByTestId("platform-held-only")).toContainText("Hanya uang yang dipegang Bukalaris");
   await evidence(page, info, "t107-admin-money");
+  // T-91 (SA-56): the read-only anomaly queue, reached from this screen; it has no form in its content.
+  await page.getByRole("main").getByRole("link", { name: "Anomali pembayaran", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Anomali pembayaran", level: 1 })).toBeVisible();
+  await page.getByRole("navigation", { name: "Jenis anomali" }).getByRole("link", { name: "Dibayar dua kali" }).click();
+  await expect(page).toHaveURL(/\/admin\/money\/anomalies\?kind=second_settled$/);
+  await expect(page.getByRole("main").getByRole("button", { name: /bayar|ulang|ubah/i })).toHaveCount(0);
+  await evidence(page, info, "t91-payment-anomalies");
 });

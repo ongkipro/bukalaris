@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
-import { consumeApproval, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
+import { approvedRequest, consumeApproval, liveApproval, payloadHash, requestApproval, type LiveApproval } from "../ops/capabilities-approvals.ts";
 import { consoleMutation } from "../ops/console.ts";
 import { cashbackRule, shippingControl } from "./schema-accounts.ts";
 import { courierServicePolicy, shippingMarginRule } from "../schema.ts";
@@ -21,6 +21,39 @@ export const shippingSettingsInput = z.strictObject({
 });
 export const cashbackRuleInput = z.strictObject({ courierCode: code, serviceCode: code, sellerShareBps: z.coerce.number().int().min(0).max(10_000), fixedSellerBonusIdr: z.coerce.number().int().min(0).max(100_000), revision: z.coerce.number().int().nonnegative(), reason });
 export const courierPolicyInput = z.strictObject({ courierCode: code.refine(Boolean), serviceCode: code, codAllowed: z.boolean(), returnFree: z.boolean(), status: z.enum(["active", "disabled"]), reason });
+
+const MARGIN = { actionKey: "shipping.margin", targetKind: "shipping_margin_rule", targetId: "default" } as const;
+const SETTINGS = { actionKey: "shipping.margin", targetKind: "shipping_policy", targetId: "default" } as const;
+// Functions: shipping.ts imports this file back, so its schema is not there yet while this one loads.
+const storedMargin = () => marginRuleInput.extend({ revision: z.number().int().nonnegative() });
+const storedSettings = () => shippingSettingsInput.omit({ reason: true });
+
+/** The open request of one form as the page shows it. `stale`: the settings changed after it was asked, so it can no longer run. */
+export type ShippingRequest<T> = Pick<LiveApproval, "id" | "step" | "status" | "reason"> & { asked: T; stale: boolean };
+const shown = <T extends { revision: number }>(r: LiveApproval | null, shape: z.ZodType<T>, revision: number): ShippingRequest<T> | null => {
+  if (!r) return null;
+  const asked = shape.safeParse(r.payload);
+  return asked.success ? { id: r.id, step: r.step, status: r.status, reason: r.reason, asked: asked.data, stale: asked.data.revision !== revision } : null;
+};
+/** The live requests for the margin and for the discount and route, found by their subject (`ApprovalStep`). */
+export async function shippingRequests(op: OperatorScope) {
+  await requirePlatformCap(op, "shipping.manage");
+  const [control] = await op.exec.select({ revision: shippingControl.revision }).from(shippingControl).where(eq(shippingControl.key, "default"));
+  const [margin, settings, revision] = [await liveApproval(op, MARGIN), await liveApproval(op, SETTINGS), await marginRevision(op.exec)];
+  return { margin: shown(margin, storedMargin(), revision), settings: shown(settings, storedSettings(), control?.revision ?? 0) };
+}
+/** Run the actor's own approved margin: the stored text runs, no value and no reason comes from the form. */
+export async function runApprovedMargin(op: OperatorScope, approvalId: number) {
+  await requirePlatformCap(op, "shipping.manage");
+  const { payload: { revision: _, ...rule } } = await approvedRequest(op.exec, op, approvalId, MARGIN, storedMargin());
+  return applyApprovedMargin(op, rule, approvalId);
+}
+/** The same for the discount and route; the audit row carries the reason that was approved. */
+export async function runApprovedShippingSettings(op: OperatorScope, approvalId: number) {
+  await requirePlatformCap(op, "shipping.manage");
+  const { payload, reason: why } = await approvedRequest(op.exec, op, approvalId, SETTINGS, storedSettings());
+  return applyShippingSettings(op, approvalId, { ...payload, reason: why.slice(0, 300) });
+}
 
 export async function shippingPolicyOverview(op: OperatorScope) {
   await requirePlatformCap(op, "shipping.manage");

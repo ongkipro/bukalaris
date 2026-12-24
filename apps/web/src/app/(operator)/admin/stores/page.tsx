@@ -1,72 +1,195 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
-import { ConfirmSubmit } from "@/components/confirm-submit";
+import { RowKeys } from "@/components/list-keys";
+import { Pager } from "@/components/pager";
+import { SortHead } from "@/components/sort-head";
+import { Badge } from "@/components/ui/badge";
+import { parsePage } from "@/lib/paging";
 import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { RowMenu } from "@/components/row-menu";
 import { StatusBadge } from "@/components/status-badge";
-import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { consoleGate } from "@/lib/console-gate";
 import { allowed } from "@/lib/context";
+import { daysUntil, storeBillingLabel } from "@/lib/billing";
+import { angka, tanggalSaja } from "@/lib/format";
 import { storeStatusLabel, storeStatusTone } from "@/lib/status";
-import { listStores } from "@bukalaris/db";
+import { storefrontUrl } from "@/lib/storefront";
+import { listStores, STORE_BILLING_STATES, STORE_GROUPS, STORE_SORTS } from "@bukalaris/db";
+import { BanIcon, CheckCircle2Icon, CreditCardIcon, ExternalLinkIcon, EyeIcon, PlusIcon, StoreIcon } from "lucide-react";
 import Link from "next/link";
+import { SortMenu } from "@/components/sort-menu";
 import { AccessDenied } from "../access-denied";
-import { setStoreStatusAction } from "./actions";
+import { reactivateStoreAction } from "./actions";
 
 export const metadata = { title: "Toko" };
+
+const TABS = [
+  { value: "", label: "Semua" },
+  { value: "active", label: "Aktif" },
+  { value: "suspended", label: "Ditangguhkan" },
+] as const;
+
+const SORT_LABEL = { last: "Pesanan terbaru", orders: "Pesanan terbanyak", ends: "Langganan segera habis", id: "Terlama terdaftar" } as const;
+const GROUP_LABEL = { new: "Baru, 30 hari", selling: "Ada pesanan", paying: "Membayar", comp: "Masa gratis", ending: "Habis dalam 7 hari" } as const;
 
 export default async function AdminStoresPage({ searchParams }: PageProps<"/admin/stores">) {
   const g = await consoleGate("/admin/stores");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const { error, saved } = await searchParams;
-  const stores = await allowed(listStores(g.op));
-  if (stores === undefined) return <AccessDenied capability="tenants.read" />;
+  const { error, saved, status: rawStatus, q: rawQ, page: rawPage, billing: rawBilling, group: rawGroup, days: rawDays, sort: rawSort } = await searchParams;
+  const status = rawStatus === "active" || rawStatus === "suspended" ? rawStatus : "";
+  const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
+  const canBilling = g.caps.includes("billing.read");
+  const billing = canBilling ? STORE_BILLING_STATES.find((b) => b === rawBilling) : undefined;
+  const sort = STORE_SORTS.find((s) => s === rawSort && (s !== "ends" || canBilling)) ?? "last";
+  const groups = STORE_GROUPS.filter((x) => canBilling || x === "new" || x === "selling");
+  const group = groups.find((x) => x === rawGroup);
+  const days = rawDays === "7" ? 7 : 30;
+  const list = await allowed(listStores(g.op, { q, status: status || undefined, billing, group, days, sort, page: parsePage(rawPage) }));
+  if (list === undefined) return <AccessDenied capability="tenants.read" />;
+  const { stores: shown, counts } = list;
+  const canManage = g.caps.includes("tenants.manage");
+  const narrowed = !!(status || q || billing || group);
+  const href = (nextStatus: string, to = 1, by: string = sort) => {
+    const p = new URLSearchParams();
+    if (nextStatus) p.set("status", nextStatus);
+    if (q) p.set("q", q);
+    if (billing) p.set("billing", billing);
+    if (group) p.set("group", group);
+    if (days === 7) p.set("days", "7");
+    if (by !== "last") p.set("sort", by);
+    if (to > 1) p.set("page", String(to));
+    return p.size ? `/admin/stores?${p}` : "/admin/stores";
+  };
+  const here = href(status, list.page);
+  const detail = (id: number) => `/admin/stores/${id}?back=${encodeURIComponent(here)}`;
+
   return (
     <section className="grid gap-6">
       <PageHeader
         title="Toko"
-        description="Semua toko di platform. Menangguhkan toko menutup Seller Admin dan storefront-nya sampai diaktifkan kembali; setiap perubahan tercatat di audit dengan alasannya."
-        action={<Link href="/admin/stores/new" className={buttonVariants()}>Buat toko</Link>}
+        action={canManage && (
+          <Link href="/admin/stores/new" className={buttonVariants()}>
+            <PlusIcon data-icon="inline-start" aria-hidden />Buat toko
+          </Link>
+        )}
       />
       <Notice error={error} saved={saved} />
-      {stores.length === 0 ? (
-        <EmptyState title="Belum ada toko" action={<Link href="/admin/stores/new" className={buttonVariants({ variant: "outline" })}>Buat toko pertama</Link>}>
-          Toko dibuat oleh operator untuk pemilik yang sudah punya akun.
-        </EmptyState>
-      ) : (
-        <ul className="grid gap-3">
-          {stores.map((s) => {
-            const next = s.status === "active" ? "suspended" : "active";
-            return (
-              <li key={s.id} className="grid gap-3 rounded-lg border p-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link href={`/admin/stores/${s.id}`} className="font-medium underline-offset-4 hover:underline">{s.name}</Link>
-                    <StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />
-                  </div>
-                  <p className="text-sm text-muted-foreground tabular-nums">
-                    /{s.slug} · ID {s.id} · {s.products} produk
-                  </p>
-                </div>
-                <form action={setStoreStatusAction.bind(null, s.id, next)} className="flex flex-wrap items-center gap-2">
-        <CsrfField />
-                  <label htmlFor={`reason-${s.id}`} className="sr-only">Alasan untuk {s.name}</label>
-                  <Input id={`reason-${s.id}`} name="reason" required minLength={5} maxLength={500} placeholder="Alasan (wajib, tercatat di audit)" className="w-64 max-w-full" />
-                  {next === "suspended" ? (
-                    <ConfirmSubmit variant="destructive" message={`Tangguhkan toko "${s.name}"? Seller Admin dan storefront /${s.slug} langsung tertutup untuk pembeli sampai diaktifkan kembali.`}>
-                      Tangguhkan
-                    </ConfirmSubmit>
-                  ) : (
-                    <SubmitButton pendingText="Mengaktifkan…">Aktifkan kembali</SubmitButton>
-                  )}
-                </form>
-              </li>
-            );
-          })}
-        </ul>
+      {(counts.all > 0 || narrowed) && (
+        <div className="grid gap-4">
+          <FilterTabs
+            label="Filter status toko"
+            current={status}
+            items={TABS.map((t) => ({
+              value: t.value,
+              label: t.label,
+              href: href(t.value),
+              count: counts[t.value || "all"],
+            }))}
+          />
+          <ListToolbar
+            key={status || "all"}
+            action="/admin/stores"
+            keep={{ status: status || undefined, sort: sort === "last" ? undefined : sort, days: days === 7 ? "7" : undefined }}
+            search={{ value: q, label: "Cari toko", placeholder: "Cari nama, slug, atau ID toko" }}
+            filters={[
+              ...(canBilling ? [{ name: "billing", label: "Langganan", icon: <CreditCardIcon />, value: billing ?? "", options: STORE_BILLING_STATES.map((b) => ({ value: b, label: storeBillingLabel[b] })) }] : []),
+              { name: "group", label: "Kelompok", icon: <StoreIcon />, value: group ?? "", options: groups.map((x) => ({ value: x, label: GROUP_LABEL[x] })) },
+            ]}
+            found={{ count: list.total, noun: "toko" }}
+          >
+            <SortMenu value={sort} options={(Object.keys(SORT_LABEL) as (keyof typeof SORT_LABEL)[]).filter((s) => s !== "ends" || canBilling).map((s) => ({ value: s, label: SORT_LABEL[s], href: href(status, 1, s) }))} />
+          </ListToolbar>
+        </div>
       )}
+      {shown.length === 0 ? (
+        narrowed ? (
+          <EmptyState filtered title={q ? `Tidak ada toko yang cocok dengan “${q}”` : "Tidak ada toko yang cocok dengan filter"} action={<Link href="/admin/stores" className={buttonVariants({ variant: "outline" })}>Lihat semua toko</Link>} />
+        ) : (
+          <EmptyState title="Belum ada toko" action={canManage && <Link href="/admin/stores/new" className={buttonVariants({ variant: "outline" })}>Buat toko pertama</Link>} />
+        )
+      ) : (
+        <RowKeys><Table stickyHeader cards>
+          <caption className="sr-only">Daftar toko</caption>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-[30%]">Toko</TableHead>
+              {canBilling && <SortHead href={href(status, 1, "ends")} active={sort === "ends" && "ascending"}>Langganan</SortHead>}
+              <SortHead numeric href={href(status, 1, "orders")} active={sort === "orders" && "descending"}>Pesanan {days} hari</SortHead>
+              <SortHead href={href(status, 1, "last")} active={sort === "last" && "descending"}>Pesanan terakhir</SortHead>
+              <TableHead numeric>Produk</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead><span className="sr-only">Tindakan</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((s) => {
+              const left = s.subscription && s.subscription.until > new Date() ? daysUntil(s.subscription.until) : null;
+              const badge = <StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />;
+              // Suspending asks for the store's name, a reason and a case, so it opens the panel of the store's own page.
+              const change = canManage && (s.status === "active"
+                ? { label: "Tangguhkan", icon: <BanIcon />, href: `${detail(s.id)}&panel=tangguhkan` }
+                : {
+                    label: "Aktifkan kembali",
+                    icon: <CheckCircle2Icon />,
+                    action: reactivateStoreAction.bind(null, s.id, here),
+                    confirm: {
+                      title: `Aktifkan kembali toko "${s.name}"?`,
+                      message: `Seller Admin dan storefront /${s.slug} terbuka lagi.`,
+                      ask: { name: "reason", label: "Alasan pengaktifan kembali", placeholder: "Minimal 5 karakter, tercatat di audit" },
+                    },
+                  });
+              return (
+                <TableRow key={s.id} href={detail(s.id)}>
+                  <TableCell place="name" className="whitespace-normal">
+                    <Link href={detail(s.id)} title={s.name} className="font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">{s.name}</Link>
+                    <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere] max-sm:hidden">/{s.slug} · ID {s.id}</span>
+                  </TableCell>
+                  {canBilling && (
+                    <TableCell place="state" className="whitespace-normal" data-testid="store-subscription">
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        {s.status === "suspended" && <span className="sm:hidden">{badge}</span>}
+                        {s.subscription ? (
+                          <>
+                            <span className={s.subscription.state === "past_due" || s.subscription.state === "suspended" ? "font-medium text-destructive" : undefined}>{storeBillingLabel[s.subscription.state]}</span>
+                            {left !== null && left <= 7 && <Badge variant="warning">sisa {left} hari</Badge>}
+                          </>
+                        ) : "–"}
+                      </span>
+                      {s.subscription && <span className="block text-xs text-muted-foreground max-sm:hidden">{left === null ? "berakhir" : "sampai"} <time dateTime={s.subscription.until.toISOString()}>{tanggalSaja(s.subscription.until)}</time></span>}
+                    </TableCell>
+                  )}
+                  <TableCell numeric place="amount" data-testid="store-orders">
+                    {angka(s.orders)} <span className="text-muted-foreground sm:hidden">pesanan</span>
+                  </TableCell>
+                  <TableCell place="fact">
+                    <span className="text-muted-foreground sm:hidden">Pesanan terakhir: </span>
+                    {s.lastOrderAt ? <time dateTime={s.lastOrderAt.toISOString()}>{tanggalSaja(s.lastOrderAt)}</time> : <span className="text-muted-foreground">Belum pernah</span>}
+                  </TableCell>
+                  <TableCell numeric>{angka(s.products)}</TableCell>
+                  <TableCell place={canBilling ? undefined : "state"}>
+                    {change ? <RowMenu label={`Ubah status ${s.name}: ${storeStatusLabel[s.status]}`} status={badge} items={[change]} /> : badge}
+                  </TableCell>
+                  <TableCell place="menu" className="text-right">
+                    <RowMenu
+                      label={`Aksi lain untuk ${s.name}`}
+                      items={[
+                        { label: "Buka detail toko", icon: <EyeIcon />, href: detail(s.id) },
+                        { label: "Lihat storefront", icon: <ExternalLinkIcon />, href: storefrontUrl(s.slug), external: true },
+                        change,
+                      ]}
+                    />
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table></RowKeys>
+      )}
+      <Pager page={list.page} pages={list.pages} total={list.total} noun="toko" href={(n) => href(status, n)} />
     </section>
   );
 }

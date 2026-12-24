@@ -10,8 +10,9 @@ import {
   previewAffiliateVerification,
   startAffiliateSignup,
 } from "../src/affiliate/accounts.ts";
-import { listOpenAffiliateStores, listStoreAffiliateOffers } from "../src/affiliate/membership.ts";
-import { sellerAffiliateFreezeStatus } from "../src/affiliate/seller.ts";
+import { sellerWaiting } from "../src/seller/commerce/waiting.ts";
+import { listOpenAffiliateStores, listStoreAffiliateProducts, openAffiliateProgramme } from "../src/affiliate/membership.ts";
+import { sellerAffiliateFreezeStatus, setOfferStatus } from "../src/affiliate/seller.ts";
 import { RL_AFF_STEPUP } from "../src/affiliate/settings.ts";
 import { acceptAffiliateProgrammeTerms, sellerAffiliateTermsStatus } from "../src/affiliate/terms.ts";
 import { affiliateArrearsPolicy, freezeAffiliateProgramme, listFrozenAffiliateProgrammes, unfreezeAffiliateProgramme } from "../src/ops/affiliate-arrears.ts";
@@ -20,7 +21,7 @@ import { hit, peekHits, refundHit } from "../src/platform/rate-limit.ts";
 import { account, auditLog, mailOutbox, rateLimit, user, verification } from "../src/schema.ts";
 import { admin, db, makeOperator, makeStore, makeUser, platform } from "./helpers.ts";
 import { billingTestSetup } from "./t50-fixtures.ts";
-import { errCode, makeAffiliate, openStore, optIn, resetFixtures } from "./t52-fixtures.ts";
+import { errCode, makeAffiliate, member, openStore, optIn, resetFixtures } from "./t52-fixtures.ts";
 
 billingTestSetup();
 beforeEach(resetFixtures);
@@ -286,7 +287,7 @@ describe("T-110 affiliate screen helpers", () => {
     await optIn(s, s.productId, 1_500);
     const openStores = await listOpenAffiliateStores(platform);
     expect(openStores.map((x) => x.slug)).toEqual(["toko-open"]);
-    const offers = await listStoreAffiliateOffers(platform, s.storeId);
+    const offers = await listStoreAffiliateProducts(platform, s.storeId);
     expect(offers).toHaveLength(1);
     expect(offers[0]!.rateBps).toBe(1_500);
 
@@ -312,7 +313,7 @@ describe("T-110 affiliate screen helpers", () => {
     await freezeAffiliateProgramme(op, { storeId: s.storeId, reason: "Tunggakan uji T110" });
     expect(await sellerAffiliateFreezeStatus(scope)).toMatchObject({ frozen: true, reason: "Tunggakan uji T110" });
     expect(await listOpenAffiliateStores(platform)).toEqual([]);
-    expect(await listStoreAffiliateOffers(platform, s.storeId)).toEqual([]);
+    expect(await listStoreAffiliateProducts(platform, s.storeId)).toEqual([]);
     const frozenList = await listFrozenAffiliateProgrammes(op);
     expect(frozenList).toHaveLength(1);
     expect(frozenList[0]).toMatchObject({ storeId: s.storeId, storeSlug: "toko-open", reason: "Tunggakan uji T110" });
@@ -326,5 +327,39 @@ describe("T-110 affiliate screen helpers", () => {
     // Suspended user identity is rejected by affiliateContext.
     await admin.execute(sql`update "user" set suspended_at = now() where id = ${a1.userId}`);
     expect(await affiliateContext(platform, a1.userId)).toEqual({ ok: false, reason: "identity_suspended" });
+  });
+
+  it("the recruiting link opens only a running programme: unknown, malformed, closed, frozen and inactive stores answer the same nothing; the seller counts waiting applications of its own store", async () => {
+    const s = await makeStore("toko-rekrut", { price: 100_000, stock: 5 });
+    const other = await makeStore("toko-lain", { price: 100_000, stock: 5 });
+    expect(await openAffiliateProgramme(platform, "toko-rekrut")).toBeNull(); // closed by default
+    await openStore(s, 750);
+    await openStore(other, 1_000);
+    expect(await openAffiliateProgramme(platform, "toko-rekrut")).toEqual({ storeId: s.storeId, slug: "toko-rekrut", name: "Toko toko-rekrut", defaultRateBps: 750, autoApprove: false, holdDays: 3, paysCommission: true });
+    // Without a standard rate it pays only through an active product with a rate of its own.
+    const pays = async () => (await openAffiliateProgramme(platform, "toko-rekrut"))!.paysCommission;
+    await openStore(s, null);
+    expect(await pays()).toBe(false);
+    const offerId = await optIn(s, s.productId, 1_500);
+    expect(await pays()).toBe(true);
+    await setOfferStatus(s.owner, { offerId, status: "paused" });
+    expect(await pays()).toBe(false);
+    await openStore(s, 750);
+    for (const slug of ["toko-hilang", "", "TOKO-REKRUT", "toko-rekrut\u0000", "../toko-rekrut", "%"]) expect(await openAffiliateProgramme(platform, slug), slug).toBeNull();
+
+    await member(await makeAffiliate(), s, "pending");
+    await member(await makeAffiliate(), s, "active");
+    await member(await makeAffiliate(), other, "pending");
+    expect((await sellerWaiting(s.owner)).affiliates).toBe(1);
+
+    const op = await makeOperator(["affiliate.programme.freeze"]);
+    await freezeAffiliateProgramme(op, { storeId: s.storeId, reason: "Tunggakan komisi" });
+    expect(await openAffiliateProgramme(platform, "toko-rekrut")).toBeNull();
+    await unfreezeAffiliateProgramme(op, { storeId: s.storeId, reason: "Sudah dibayar" });
+    expect(await openAffiliateProgramme(platform, "toko-rekrut")).not.toBeNull();
+    await admin.execute(sql`update store set status = 'suspended' where id = ${s.storeId}`);
+    expect(await openAffiliateProgramme(platform, "toko-rekrut")).toBeNull();
+    await openStore(other, 1_000, "closed");
+    expect(await openAffiliateProgramme(platform, "toko-lain")).toBeNull();
   });
 });

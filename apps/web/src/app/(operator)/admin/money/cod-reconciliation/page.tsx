@@ -1,143 +1,239 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
-import { EmptyState } from "@/components/empty-state";
+import { Pager } from "@/components/pager";
+import { listPages } from "@/lib/paging";
+import { ApprovalStep } from "@/components/approval-step";
+import { ConsoleSection, Nothing } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { PanelBody, panelFormClass, PanelFooter } from "@/components/panel-form";
+import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
+import { buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { allowed } from "@/lib/context";
 import { BATCH_STATUS_LABEL, BATCH_STATUS_TONE } from "@/lib/finance";
-import { rupiah, tanggal } from "@/lib/format";
-import { codAwaitingReconciliation, manualCompletionCandidates, reconciliationBatches, shippingReconciliationByAccount } from "@bukalaris/db";
+import { angka, rupiah, tanggal } from "@/lib/format";
+import { CONSOLE_QUEUE_LIMIT, codAwaitingReconciliation, jakartaDate, manualCompletionCandidates, manualCompletionRequests, previewEvidence, reconciliationBatches, shippingReconciliationByAccount } from "@bukalaris/db";
+import { FilePlus2Icon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../../access-denied";
-import { applyManualCompleteAction, prepareBatchAction, requestManualCompleteAction } from "./actions";
+import { applyManualCompleteAction, requestManualCompleteAction } from "./actions";
+import { EvidenceForm } from "./evidence-form";
+import { OrderPicker } from "./order-picker";
 
 export const metadata = { title: "Rekonsiliasi COD" };
+const PATH = "/admin/money/cod-reconciliation";
 
-const SAVED: Record<string, string> = { manual_requested: "Permintaan penyelesaian manual dikirim. Orang kedua memutuskan di Persetujuan.", manual_done: "Pesanan diselesaikan manual; penjualan COD dicatat sebagai dana dalam proses." };
+const SAVED: Record<string, string> = {
+  manual_requested: "Permintaan dikirim. Terapkan di sini setelah orang kedua menyetujui.",
+  manual_done: "Pesanan selesai. Penjualan COD masuk Dana dalam Proses.",
+};
 
 export default async function CodReconciliationPage({ searchParams }: PageProps<"/admin/money/cod-reconciliation">) {
   const g = await consoleGate("/admin/money/cod-reconciliation");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const { error, saved } = await searchParams;
+  const sp = await searchParams;
+  const { error, saved } = sp;
   const canReconcile = g.caps.includes("payouts.reconcile");
   const canComplete = g.caps.includes("payouts.process");
-  const [awaiting, batches, candidates, accounts] = await Promise.all([
-    canReconcile ? allowed(codAwaitingReconciliation(g.op)) : undefined,
+  const account = typeof sp.account === "string" && /^[1-9]\d{0,14}$/.test(sp.account) ? Number(sp.account) : undefined;
+  const [awaiting, batches, candidates, requests, accounts] = await Promise.all([
+    canReconcile ? allowed(codAwaitingReconciliation(g.op, account)) : undefined,
     canReconcile ? allowed(reconciliationBatches(g.op)) : undefined,
     canComplete ? allowed(manualCompletionCandidates(g.op)) : undefined,
+    canComplete ? manualCompletionRequests(g.op) : [],
     canReconcile ? allowed(shippingReconciliationByAccount(g.op)) : undefined,
   ]);
+  const at = listPages(PATH, ["pesanan", "batch", "akun", "klaim"], sp, account ? { account: String(account) } : {});
+  const waitingPage = at("pesanan", awaiting ?? [], "awaiting");
+  const batchPage = at("batch", batches ?? [], "batches");
+  const accountPage = at("akun", accounts ?? [], "per-akun");
+  // A request about an order without a claim stands above the claims, so it can be run too.
+  const claimed = new Set(candidates?.map((c) => c.orderId));
+  const claimPage = at("klaim", [...requests.filter((r) => !claimed.has(r.orderId)).map((r) => ({ orderId: r.orderId, claim: null })), ...(candidates ?? []).map((c) => ({ orderId: c.orderId, claim: c }))], "manual");
+
+  // Ticked orders arrive as lines paid in full, with the tracking number as the courier's reference; the operator reads and corrects them in the panel.
+  const today = jakartaDate(new Date());
+  const day = typeof sp.tanggal === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.tanggal) && sp.tanggal <= today ? sp.tanggal : today;
+  const ticked = new Set([sp.order ?? []].flat());
+  const text = (awaiting ?? []).filter((a) => ticked.has(String(a.orderId))).map((a) => `${a.orderId}; ${a.trackingNumber ?? a.orderId}; ${a.payableIdr}; ${day}`).join("\n");
+  const initial = text ? { text, preview: await previewEvidence(g.op, text) } : {};
+
   return (
     <section className="grid gap-6">
-      <PageHeader title="Rekonsiliasi COD" description="Uang COD baru menjadi Saldo Tersedia seller setelah paketnya diterima dan uangnya cocok dengan laporan kurir. Satu staf menyiapkan batch, staf lain menyetujui teks persisnya." />
+      <PageHeader
+        title="Rekonsiliasi COD"
+        action={canReconcile && (
+          <SidePanel
+            name="batch"
+            title="Siapkan batch"
+            description="Satu batch untuk satu akun pengiriman. Staf lain yang menyetujui."
+            wide
+            trigger={<><FilePlus2Icon data-icon="inline-start" aria-hidden />Siapkan batch</>}
+          >
+            <EvidenceForm key={text} initial={initial} />
+          </SidePanel>
+        )}
+      />
       <Notice error={error} saved={typeof saved === "string" ? saved : undefined} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
       {!canReconcile ? (
         <AccessDenied capability="payouts.reconcile" />
       ) : (
         <>
-          <section aria-labelledby="awaiting" className="grid gap-2" data-testid="cod-awaiting">
-            <h2 id="awaiting" className="text-lg font-semibold">Terkirim, belum direkonsiliasi</h2>
+          <ConsoleSection
+            id="awaiting"
+            title={`Terkirim, belum direkonsiliasi${account ? ` · akun #${account}` : ""}`}
+            description={awaiting?.some((a) => !a.inBatch) && "Centang yang dibayar penuh di laporan kurir."}
+            action={account && <Link href={`${PATH}#awaiting`} className={buttonVariants({ variant: "outline", size: "sm" })}>Semua akun</Link>}
+            data-testid="cod-awaiting"
+          >
             {!awaiting || awaiting.length === 0 ? (
-              <EmptyState title="Tidak ada pesanan COD yang menunggu">Pesanan COD yang dilaporkan terkirim oleh kurir muncul di sini sampai masuk batch yang diterapkan.</EmptyState>
+              <Nothing>Tidak ada pesanan COD yang menunggu.</Nothing>
             ) : (
-              <ul className="grid gap-2">
-                {awaiting.map((a) => (
-                  <li key={a.orderId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm" data-testid={`awaiting-${a.orderId}`}>
-                    <span>Pesanan <span className="font-mono">#{a.orderId}</span> · {a.storeName} · terkirim {tanggal(new Date(a.deliveredAt))}</span>
-                    <span className="tabular-nums">
-                      {rupiah(a.payableIdr)} diharapkan · {a.inBatch ? <Link href={`/admin/money/cod-reconciliation/${a.inBatch}`} className="underline underline-offset-4">dalam batch #{a.inBatch}</Link> : "belum dalam batch"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <OrderPicker today={today} account={account}>
+                <Table cards>
+                  <caption className="sr-only">Pesanan COD terkirim yang belum direkonsiliasi, terlama di atas</caption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-10"><Checkbox data-row-pick="all" aria-label="Pilih semua pesanan di halaman ini" /></TableHead>
+                      <TableHead>Pesanan</TableHead><TableHead>Terkirim</TableHead><TableHead>Batch</TableHead><TableHead numeric>Diharapkan</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {waitingPage.rows.map((a) => (
+                      <TableRow key={a.orderId} data-testid={`awaiting-${a.orderId}`}>
+                        <TableCell place="tick">{!a.inBatch && <Checkbox data-row-pick="" name="order" value={a.orderId} aria-label={`Pilih pesanan #${a.orderId}, dibayar penuh`} />}</TableCell>
+                        <TableCell place="name" className="whitespace-normal [overflow-wrap:anywhere]"><span className="max-sm:block max-sm:truncate">#{a.orderId} <span className="text-muted-foreground">· {a.storeName}</span></span></TableCell>
+                        <TableCell place="fact"><time dateTime={new Date(a.deliveredAt).toISOString()}>{tanggal(new Date(a.deliveredAt))}</time></TableCell>
+                        <TableCell place="state">{a.inBatch ? <Link href={`${PATH}/${a.inBatch}`} className="inline-flex min-h-6 items-center underline underline-offset-4">Batch #{a.inBatch}</Link> : <span className="text-muted-foreground">Belum</span>}</TableCell>
+                        <TableCell numeric place="amount">{rupiah(a.payableIdr)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                  {awaiting.length < CONSOLE_QUEUE_LIMIT && (
+                    <TableFooter><TableRow><TableCell colSpan={4}>{waitingPage.pages > 1 ? "Total semua halaman" : "Total"}</TableCell><TableCell numeric>{rupiah(awaiting.reduce((n, a) => n + a.payableIdr, 0))}</TableCell></TableRow></TableFooter>
+                  )}
+                </Table>
+              </OrderPicker>
             )}
-          </section>
+            <Pager page={waitingPage.page} pages={waitingPage.pages} total={waitingPage.total} noun="pesanan" href={waitingPage.href} />
+            {awaiting?.length === CONSOLE_QUEUE_LIMIT && <p role="note" className="text-xs text-muted-foreground">Hanya 100 pesanan terlama yang tampil.</p>}
+          </ConsoleSection>
 
-          <section aria-labelledby="per-akun" className="grid gap-2" data-testid="cod-accounts">
-            <h2 id="per-akun" className="text-lg font-semibold">Per akun pengiriman</h2>
-            <p className="text-sm text-muted-foreground">Satu batch hanya memuat bukti satu akun pengiriman; uang akun lain tidak ikut direkonsiliasi.</p>
-            {!accounts || accounts.length === 0 ? (
-              <EmptyState title="Belum ada pesanan per akun">Akun yang sudah dipakai pesanan tampil di sini dengan jumlah COD yang menunggu.</EmptyState>
-            ) : (
-              <ul className="grid gap-1 text-sm">
-                {accounts.map((a) => (
-                  <li key={a.accountId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2" data-testid={`cod-account-${a.accountId}`}>
-                    <span>Akun #{a.accountId} · {a.kind === "partner_managed" ? "mitra toko" : "induk"} · {a.storeName}</span>
-                    <span className="tabular-nums">{a.awaitingOrders} menunggu ({rupiah(a.awaitingCodIdr)}) · {a.openBatches} batch terbuka · {a.appliedBatches} diterapkan</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section aria-labelledby="prepare" className="grid gap-3">
-            <h2 id="prepare" className="text-lg font-semibold">Siapkan batch</h2>
-            <form action={prepareBatchAction} className="grid gap-3 rounded-lg border p-4" aria-label="Siapkan batch rekonsiliasi">
-        <CsrfField />
-              <div className="grid gap-1.5">
-                <Label htmlFor="evidenceRef">Referensi invoice atau laporan kurir</Label>
-                <Input id="evidenceRef" name="evidenceRef" required minLength={3} maxLength={160} />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="lines">Baris bukti (satu per baris: id pesanan; referensi baris kurir; jumlah; tanggal YYYY-MM-DD)</Label>
-                <Textarea id="lines" name="lines" rows={5} required placeholder="101; MGT-LINE-001; 125000; 2026-10-28" className="font-mono" />
-              </div>
-              <p className="text-xs text-muted-foreground">Jumlah yang diharapkan dibaca dari angka COD pesanan, bukan dari isian ini. Baris yang berbeda adalah selisih dan menahan pengajuan sampai diselesaikan atau dihapus.</p>
-              <div><SubmitButton pendingText="Menyiapkan…">Siapkan batch</SubmitButton></div>
-            </form>
-          </section>
-
-          <section aria-labelledby="batches" className="grid gap-2" data-testid="cod-batches">
-            <h2 id="batches" className="text-lg font-semibold">Batch</h2>
+          <ConsoleSection id="batches" title="Batch" data-testid="cod-batches">
             {!batches || batches.length === 0 ? (
-              <EmptyState title="Belum ada batch">Batch yang Anda siapkan atau yang disiapkan staf lain tampil di sini.</EmptyState>
+              <Nothing>Belum ada batch.</Nothing>
             ) : (
-              <ul className="grid gap-2">
-                {batches.map((b) => (
-                  <li key={b.id} className="grid gap-1 rounded-lg border p-3 text-sm sm:grid-cols-[1fr_auto] sm:items-center" data-testid={`batch-${b.id}`}>
-                    <div className="min-w-0 grid gap-0.5">
-                      <Link href={`/admin/money/cod-reconciliation/${b.id}`} className="font-medium underline underline-offset-4">Batch #{b.id} · {b.evidenceRef}{b.shippingAccountId ? ` · akun #${b.shippingAccountId}` : ""}</Link>
-                      <span className="text-muted-foreground">{b.itemCount} baris · disiapkan {b.preparedBy === g.userId ? "Anda" : b.preparedBy}{b.approvedBy ? ` · disetujui ${b.approvedBy}` : ""} · {tanggal(new Date(b.createdAt))}</span>
+              <ul className="divide-y text-sm">
+                {batchPage.rows.map((b) => (
+                  <li key={b.id} className="grid gap-1.5 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" data-testid={`batch-${b.id}`}>
+                    <div className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
+                      <Link href={`/admin/money/cod-reconciliation/${b.id}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">
+                        Batch #{b.id} · {b.evidenceRef}{b.shippingAccountId ? ` · akun #${b.shippingAccountId}` : ""}
+                      </Link>
+                      <span className="text-xs text-muted-foreground">
+                        {b.itemCount} baris · disiapkan {b.preparedBy === g.userId ? "kamu" : b.preparedBy}{b.approvedBy ? ` · disetujui ${b.approvedBy}` : ""} · {tanggal(new Date(b.createdAt))}
+                      </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      <span className="tabular-nums">{rupiah(b.evidenceTotalIdr)}</span>
+                      <span className="font-medium tabular-nums">{rupiah(b.evidenceTotalIdr)}</span>
                       <StatusBadge label={BATCH_STATUS_LABEL[b.status] ?? b.status} tone={BATCH_STATUS_TONE[b.status] ?? "secondary"} />
                     </div>
                   </li>
                 ))}
               </ul>
             )}
-          </section>
+            <Pager page={batchPage.page} pages={batchPage.pages} total={batchPage.total} noun="batch" href={batchPage.href} />
+            {batches?.length === CONSOLE_QUEUE_LIMIT && <p role="note" className="text-xs text-muted-foreground">Hanya 100 batch terbaru yang tampil.</p>}
+          </ConsoleSection>
+
+          <ConsoleSection
+            id="per-akun"
+            title="Per akun pengiriman"
+            data-testid="cod-accounts"
+          >
+            {!accounts || accounts.length === 0 ? (
+              <Nothing>Belum ada akun yang dipakai pesanan.</Nothing>
+            ) : (
+              <Table cards>
+                <caption className="sr-only">Rekonsiliasi per akun pengiriman</caption>
+                <TableHeader><TableRow><TableHead>Akun</TableHead><TableHead numeric>Menunggu</TableHead><TableHead numeric>Nilai</TableHead><TableHead numeric>Batch terbuka</TableHead><TableHead numeric>Diterapkan</TableHead></TableRow></TableHeader>
+                <TableBody>
+                  {accountPage.rows.map((a) => (
+                    <TableRow key={a.accountId} href={`${PATH}?account=${a.accountId}#awaiting`} data-testid={`cod-account-${a.accountId}`}>
+                      <TableCell place="name" className="whitespace-normal [overflow-wrap:anywhere]">
+                        <Link href={`${PATH}?account=${a.accountId}#awaiting`} className="font-medium underline-offset-4 hover:underline">{a.storeName}</Link>
+                        <span className="block text-xs text-muted-foreground">Akun #{a.accountId} · {a.kind === "partner_managed" ? "mitra toko" : "induk"}</span>
+                      </TableCell>
+                      <TableCell numeric place="state" className="max-sm:text-left">{angka(a.awaitingOrders)}<span className="sm:hidden"> menunggu</span></TableCell>
+                      <TableCell numeric place="amount">{rupiah(a.awaitingCodIdr)}</TableCell>
+                      <TableCell numeric place="fact" className="max-sm:text-left">{angka(a.openBatches)}<span className="sm:hidden"> batch terbuka · {angka(a.appliedBatches)} diterapkan</span></TableCell>
+                      <TableCell numeric>{angka(a.appliedBatches)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+            <Pager page={accountPage.page} pages={accountPage.pages} total={accountPage.total} noun="akun" href={accountPage.href} />
+          </ConsoleSection>
         </>
       )}
 
       {canComplete && (
-        <section aria-labelledby="manual" className="grid gap-3" data-testid="manual-completion">
-          <h2 id="manual" className="text-lg font-semibold">Penyelesaian manual (empat mata)</h2>
-          <p className="text-sm text-muted-foreground">Pesanan dalam pengiriman yang diklaim seller telah diterima tetapi tidak dilaporkan DELIVERED oleh kurir. Hanya bisa diselesaikan dengan bukti kurir dan orang kedua; seller sendiri tidak pernah bisa menyelesaikan pesanan untuk kredit.</p>
-          {!candidates || candidates.length === 0 ? (
-            <EmptyState title="Tidak ada klaim penerimaan">Klaim seller muncul di sini; klaim itu hanya catatan, bukan kredit.</EmptyState>
+        <ConsoleSection
+          id="manual"
+          title="Klaim diterima dari penjual"
+          description="Klaim tidak menambah saldo tanpa bukti kurir dan persetujuan orang kedua."
+          action={<ManualPanel name="manual" title="Selesaikan pesanan tanpa klaim" trigger="Pesanan tanpa klaim" />}
+          data-testid="manual-completion"
+        >
+          {claimPage.total === 0 ? (
+            <Nothing>Tidak ada klaim.</Nothing>
           ) : (
-            <ul className="grid gap-1 text-sm">{candidates.map((c) => <li key={c.orderId} className="rounded-lg border p-2">Pesanan <span className="font-mono">#{c.orderId}</span> · {c.storeName} · {c.method} · diklaim {tanggal(new Date(c.claimedAt))}</li>)}</ul>
+            <ul className="divide-y text-sm">
+              {claimPage.rows.map(({ orderId, claim }) => {
+                const request = requests.find((r) => r.orderId === orderId) ?? null;
+                return (
+                  <li key={orderId} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 py-3 [overflow-wrap:anywhere]" data-testid={`claim-${orderId}`}>
+                    <span>#{orderId}{claim && <span className="text-muted-foreground"> · {claim.storeName} · {claim.method === "cod" ? "COD" : claim.method} · diklaim {tanggal(new Date(claim.claimedAt))}</span>}</span>
+                    <ApprovalStep
+                      request={request}
+                      facts={request ? [["Bukti kurir", request.evidenceRef], ["Alasan", request.reason]] : []}
+                      run={applyManualCompleteAction.bind(null, orderId)}
+                      runLabel="Selesaikan pesanan"
+                      confirm={{ title: `Selesaikan pesanan #${orderId}?`, message: "Penjualannya masuk Dana dalam Proses dan pesanan tidak bisa dikembalikan ke Dikirim." }}
+                      ask={<ManualPanel name={`selesai-${orderId}`} orderId={orderId} title={`Selesaikan pesanan #${orderId}`} trigger="Minta selesaikan" />}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
           )}
-          <form className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2" aria-label="Penyelesaian manual">
-        <CsrfField />
-            <div className="grid gap-1.5"><Label htmlFor="mc-order">ID pesanan</Label><Input id="mc-order" name="orderId" inputMode="numeric" required /></div>
-            <div className="grid gap-1.5"><Label htmlFor="mc-ref">Referensi bukti kurir</Label><Input id="mc-ref" name="evidenceRef" required minLength={4} maxLength={160} /></div>
-            <div className="grid gap-1.5"><Label htmlFor="mc-reason">Alasan</Label><Input id="mc-reason" name="reason" minLength={5} maxLength={500} /></div>
-            <div className="grid gap-1.5"><Label htmlFor="mc-approval">ID persetujuan (untuk menerapkan)</Label><Input id="mc-approval" name="approvalId" inputMode="numeric" /></div>
-            <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-              <SubmitButton formAction={requestManualCompleteAction} variant="outline" pendingText="Mengirim…">Minta persetujuan</SubmitButton>
-              <SubmitButton formAction={applyManualCompleteAction} pendingText="Menerapkan…">Terapkan yang disetujui</SubmitButton>
-            </div>
-          </form>
-        </section>
+          <Pager page={claimPage.page} pages={claimPage.pages} total={claimPage.total} noun="klaim" href={claimPage.href} />
+          {candidates?.length === CONSOLE_QUEUE_LIMIT && <p role="note" className="text-xs text-muted-foreground">Hanya 100 klaim terlama yang tampil.</p>}
+        </ConsoleSection>
       )}
     </section>
+  );
+}
+
+function ManualPanel({ name, title, trigger, orderId }: { name: string; title: string; trigger: string; orderId?: number }) {
+  return (
+    <SidePanel name={name} title={title} description="Butuh bukti kurir dan persetujuan orang kedua." triggerVariant="outline" triggerSize="sm" trigger={trigger}>
+      <form action={requestManualCompleteAction.bind(null, orderId ?? null)} className={panelFormClass} aria-label={title}>
+        <PanelBody>
+          <CsrfField />
+          {!orderId && <div className="grid gap-1.5"><Label htmlFor="mc-order">Nomor pesanan</Label><Input id="mc-order" name="orderId" inputMode="numeric" required /></div>}
+          <div className="grid gap-1.5"><Label htmlFor={`${name}-ref`}>Referensi bukti kurir</Label><Input id={`${name}-ref`} name="evidenceRef" required minLength={4} maxLength={160} /></div>
+          <div className="grid gap-1.5"><Label htmlFor={`${name}-reason`}>Alasan</Label><Input id={`${name}-reason`} name="reason" required minLength={5} maxLength={500} /></div>
+        </PanelBody>
+        <PanelFooter><SubmitButton pendingText="Mengirim…">Minta persetujuan</SubmitButton></PanelFooter>
+      </form>
+    </SidePanel>
   );
 }

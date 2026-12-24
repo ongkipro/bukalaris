@@ -2,7 +2,7 @@
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { sellerScope } from "@/lib/context";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { addAccessLink, removeAccessLink, reorderAccessLink, saveAccessNote } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
@@ -16,7 +16,7 @@ async function run(productId: number, op: () => Promise<unknown>) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(back, error) : `${back}?saved=1#akses-digital`);
+  redirect(error ? withError(back, error) : savedAt(back, "akses-digital"));
 }
 
 export async function addAccessLinkAction(productId: number, f: FormData) {

@@ -1,4 +1,4 @@
-# Same gates as `pnpm verify` (lint, typecheck, test, build, e2e) plus the image smoke test
+# Same gates as `pnpm verify` (static checks, database tests, build, e2e) in parallel parts, plus the image smoke test
 # (`pnpm verify:docker`). Read-only token; no deploy, no secrets. Actions are pinned to full commit SHAs, each checked on 2026-12-16
 # against the release named in its comment (GitHub API: the release tag's commit is the pinned SHA; published, not a draft or prerelease).
 # To move a pin, resolve the new release the same way (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and update the comment.
@@ -22,11 +22,22 @@ env:
   STORE_ROOT_DOMAIN: localhost
   NEXT_TELEMETRY_DISABLED: "1"
 jobs:
-  verify:
+  # The gates of `pnpm verify` in independent parts, each with a database of its own (2026-12-24: one job would need about 90 minutes).
+  # The browser parts split by project, never by test: specs of one project share a database and run in order.
+  part:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    # T-100: measured on the runner: install ~1.5 min, DB tests ~10.5 min, build ~2 min, E2E ~22-25 min (about 40 min in total).
-    # 2026-12-16: green runs took 44-58 min (the E2E suite grew), too close to 60. 80 leaves room and still ends a hung run.
-    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: static, run: pnpm ops:check && pnpm migrations:check && pnpm map:check && pnpm lint && pnpm typecheck }
+          - { name: db-1, run: pnpm --filter @bukalaris/db exec vitest run --shard=1/2 }
+          - { name: db-2, run: pnpm --filter @bukalaris/db exec vitest run --shard=2/2 }
+          - { name: e2e-desktop, browser: true, run: pnpm build && pnpm --filter @bukalaris/web exec playwright test --project=desktop }
+          - { name: e2e-mobile, browser: true, run: pnpm build && pnpm --filter @bukalaris/web exec playwright test --project=mobile-320 }
+          - { name: e2e-rest, browser: true, run: pnpm build && pnpm --filter @bukalaris/web exec playwright test --project=mobile-480 --project=host-mode --project=gateway --project=gateway-320 }
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:17-alpine
@@ -60,22 +71,34 @@ jobs:
       # advisories; moderate and lower are reported but do not fail the job (recorded with
       # reachability in docs/tracks/hardening.md).
       - name: audit (production tree, blocking at high)
+        if: matrix.name == 'static'
         run: pnpm audit --prod --audit-level high
       - name: audit (production tree, full report)
+        if: matrix.name == 'static'
         run: pnpm audit --prod
         continue-on-error: true
       - run: pnpm exec playwright install --with-deps chromium
+        if: matrix.browser
         working-directory: apps/web
       # Test and e2e databases are created by their global setups when missing.
-      - run: pnpm verify
+      - run: ${{ matrix.run }}
       # Also on a cancelled job (timeout): a cancelled run must still leave its traces behind.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() || cancelled()
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.name }}
           path: apps/web/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The required check of the branch rule. It runs always: a skipped required check would count as passed.
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: part
+    if: always()
+    steps:
+      - run: test "${{ needs.part.result }}" = success
 
   image:
     runs-on: ubuntu-latest

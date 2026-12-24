@@ -1,59 +1,81 @@
-// Demo seed (M2 wave 4, track `demo`): a platform operator, four merchants with owner + staff,
-// catalog with generated images, collections, CMS pages, ad destinations and a month of orders
-// in every status. Local development and presentations only; `seed.ts` (the e2e fixture) is
-// untouched and both can live in one database.
+// Demo seed (M2 wave 4 + lane DEMO): a platform operator, four launch-ready fictional merchants
+// (seller-owned fake Mengantar + store bank account so COD and bank transfer both work with no
+// payment gateway configured), catalog with real WebP images (falling back to png.ts), logos,
+// collections, CMS pages, custom header/footer menus, published landing pages, vouchers, running
+// flash sales, enabled promo hubs with 3:1 banners, approved product reviews with seller replies,
+// ad destinations, orders in every status, and the months behind them (`history.ts`): orders over 112
+// days and 120 days of visit totals that fit them (T-180). Local development and presentations only;
+// `seed.ts` (the e2e fixture) is untouched and both can live in one database.
 //
 // Everything that has a service goes through it (same validation, audit rows, outbox jobs and
 // RLS context as the UI). Raw SQL is limited to what no service does: creating credential users
 // (Better Auth owns sign-up), the staff membership row (as `seed.ts`), back-dating timestamps
-// so the orders spread over the last 30 days, and the `--reset` deletion. Runs on the platform
-// pool (ADR-0005: seeding is a platform-role job).
+// so the orders and the ended flash sale lie in the past, and the `--reset` deletion. Runs on the platform
+// pool for platform actions, the app pool for tenant services (ADR-0005), and the owner pool for
+// owner-only reset deletions.
 //
 //   pnpm db:seed:demo            # no-op when demo stores already exist
 //   pnpm db:seed:demo --reset    # delete every demo row (marker: store slug `demo-*`, e-mail
 //                                # `@demo.bukalaris.local`, log message `demo: …`) and seed again
 import { hashPassword } from "better-auth/crypto";
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { and, asc, eq, like, sql } from "drizzle-orm";
+import { and, asc, count, countDistinct, eq, inArray, like, sql } from "drizzle-orm";
 import { addVariant, createProduct, getProduct } from "../seller/commerce/catalog.ts";
-import { placeOrder } from "../seller/commerce/checkout.ts";
+import { checkoutShippingOptions, placeOrder, searchDestinationAreas } from "../seller/commerce/checkout.ts";
 import { createDb, platformDb, type Db } from "../client.ts";
-import { addProductMedia, createCollection, createPage, updateStoreSettings } from "../storefront/content.ts";
+import { addProductMedia, createCollection, createPage, setStoreLogo, updateStoreSettings } from "../storefront/content.ts";
 import { runOnce } from "../ops/jobs/jobs.ts";
 import "../ops/jobs/notify.ts"; // registers the order e-mail handler
-import { applyProviderTransition, transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
+import { adjustStock, applyProviderTransition, transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
 import { withStore } from "../platform/tenant.ts";
 import { seedFakeCourierPolicy } from "../ledger/fixtures.ts";
+import { issueSellerStepUp } from "../ledger/stepup.ts";
 import { recordLogEvent } from "../ops/ops.ts";
+import { recordSessionMfa } from "../ops/capabilities-approvals.ts";
 import { createStore } from "../platform/platform.ts";
+import { acceptSellerTerms, currentSellerTerms } from "../platform/terms.ts";
+import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer } from "../payments/bank-transfer.ts";
+import { FakeProviderCheck, PROVIDER_KEY_ACTION, saveProviderKey, setProviderCheckTransport } from "../payments/provider-accounts.ts";
 import { FAKE_AREAS, fakeProviders } from "../payments/providers.ts";
-import { account, cart, membership, order, orderStatusHistory, platformOperator, stockAdjustment, store, systemLog, user, type OrderStatus } from "../schema.ts";
-import { operatorScope, sellerContext, storefrontScope, type SellerScope } from "../platform/scoped.ts";
+import { saveFlashSale, savePromoHub, saveVoucher } from "../promotions/manage.ts";
+import { account, cart, membership, order, orderLine, orderStatusHistory, platformOperator, productTrafficDaily, session, stockAdjustment, store, storeMenu, storeTrafficDaily, systemLog, user, type OrderStatus } from "../schema.ts";
+import { bindSession, operatorScope, sellerContext, storefrontScope, type SellerScope } from "../platform/scoped.ts";
 import { grantAsSystem } from "../ops/capabilities-grants.ts";
 import { LOCAL_SEED_OPERATOR_CAPABILITIES } from "../ops/capabilities-bootstrap.ts";
+import { pickupTimes } from "../shipping/courier-rules.ts";
+import { formatShippingQuote, saveCourierRules } from "../shipping/rules.ts";
 import { setPickupAddress, setPickupArea } from "../shipping/shipping.ts";
+import { confirmDedicatedAccount } from "../shipping/sync.ts";
 import { saveDestination } from "../storefront/signals.ts"; // also registers the signal.deliver handler
 import { bookShipment, fakeMengantarBooking, refreshTracking, setBookingAdapter } from "../shipping/fulfillment.ts"; // also registers the shipment.* handlers
 import { createFeedToken } from "../storefront/feeds.ts";
 import { createLandingPage, getLandingPage, newBlock, publishLandingPage, saveDraft, type LandingBlock } from "../storefront/landing.ts";
+import { saveMenu, type MenuItemInput } from "../storefront/menus.ts";
+import { answerReview, listReviews, setReviewStatus, submitReview } from "../storefront/reviews.ts";
 import { setCartLine } from "../storefront/storefront.ts";
+import { DEMO_AFFILIATE, demoAffiliate, demoClick, joinDemoProgramme, settleDemoCommissions } from "./affiliate.ts";
+import { HISTORY_ORDERS, pickOrigin, planHistory, planTraffic, type Origin } from "./history.ts";
 import { DEMO_ADMIN, DEMO_BUYERS, DEMO_EMAIL_DOMAIN, DEMO_PASSWORD, DEMO_SLUG_PREFIX, DEMO_STORES, demoPages, INCOMPLETE_ADDRESS_BUYER, NO_COD_AREA_INDEX, type DemoStore } from "./data.ts";
 import { initialsOf, placeholderPng } from "./png.ts";
 
 export type SeedDemoOptions = {
   /** Delete existing demo rows first instead of skipping. */
   reset?: boolean;
-  /** Where generated images go; defaults to the web app's `MEDIA_DIR` resolution (relative to apps/web). */
+  /** Where uploaded media variants go; defaults to the web app's `MEDIA_DIR` resolution (relative to apps/web). */
   mediaDir?: string;
-  /** Pixel size of the generated images (640 for dev, smaller in tests). */
+  /** When set, skips committed WebP assets and generates placeholder PNGs of this pixel size (used by fast tests). */
   imageSize?: number;
-  /** Subset of `DEMO_STORES` to seed (tests use one to stay fast). */
+  /** Subset of `DEMO_STORES` to seed (tests use one or two to stay fast). */
   stores?: DemoStore[];
+  /** Past orders per store besides the 16 of the plan; defaults to `HISTORY_ORDERS` (tests use fewer to stay fast). */
+  history?: number;
   log?: (line: string) => void;
-  /** Owner-role connection used for the one erase the platform login may not do (payment evidence). Defaults to `db` (tests). */
+  /** App-role connection (`bukalaris_app`) for tenant services. Derived on the same local database when omitted. */
+  appDb?: Db;
+  /** Owner-role connection used for the erases the platform login may not do (payment/promotion/review evidence). Defaults to `db` (tests). */
   ownerDb?: Db;
 };
 export type SeedDemoCounts = {
@@ -74,6 +96,14 @@ export type SeedDemoCounts = {
   landingPages: number;
   shipments: number;
   feedTokens: number;
+  logos: number;
+  vouchers: number;
+  flashSales: number;
+  promoHubs: number;
+  reviews: number;
+  reviewReplies: number;
+  menus: number;
+  trafficDays: number;
 };
 export type SeedDemoResult = { skipped: boolean; counts: SeedDemoCounts; mediaDir: string };
 
@@ -94,6 +124,7 @@ function prng(seed: number) {
 const pick = <T>(rng: () => number, xs: readonly T[]) => xs[Math.floor(rng() * xs.length)]!;
 const between = (rng: () => number, min: number, max: number) => min + Math.floor(rng() * (max - min + 1));
 
+const DAY_MS = 24 * 3_600_000;
 const WIB_MS = 7 * 3_600_000;
 /** `daysAgo` days before today at `hour:minute` Asia/Jakarta, never later than two minutes ago. */
 function wib(daysAgo: number, hour: number, minute: number, now = Date.now()): Date {
@@ -103,10 +134,10 @@ function wib(daysAgo: number, hour: number, minute: number, now = Date.now()): D
 }
 const plusHours = (d: Date, h: number, now = Date.now()) => new Date(Math.min(d.getTime() + h * 3_600_000, now - 60_000));
 
-// ── Order plan: what each store ends up with (16 orders, every status at least once) ───
-type Target = Exclude<OrderStatus, "returned"> | "rejected";
-/** A seller action, or the courier's DELIVERED (no seller can complete an order: ADR-0006 decision 4). */
-type DemoStep = OrderAction | "complete";
+// ── Order plan: the last month, every status but `returned` (the history has those) ─────
+type Target = OrderStatus | "rejected";
+/** A seller action, or the courier's DELIVERED or RETURNED (no seller can complete an order: ADR-0006 decision 4). */
+type DemoStep = OrderAction | "complete" | "return";
 const ORDER_PLAN: { target: Target; pay: "cod" | "transfer" | "mix"; days: [number, number] }[] = [
   { target: "completed", pay: "mix", days: [8, 29] },
   { target: "completed", pay: "cod", days: [8, 29] },
@@ -132,6 +163,7 @@ const COD_STEPS: Record<Target, DemoStep[]> = {
   processing: ["confirm", "process"],
   shipped: ["confirm", "process", "ship"],
   completed: ["confirm", "process", "ship", "complete"],
+  returned: ["confirm", "process", "ship", "return"],
   rejected: ["hold", "reject"],
   cancelled: ["confirm", "cancel"],
   awaiting_payment: [],
@@ -142,6 +174,7 @@ const TRANSFER_STEPS: Record<Target, DemoStep[]> = {
   processing: ["pay", "process"],
   shipped: ["pay", "process", "ship"],
   completed: ["pay", "process", "ship", "complete"],
+  returned: ["pay", "process", "ship", "return"],
   cancelled: ["cancel"],
   rejected: ["cancel"],
   awaiting_confirmation: [],
@@ -154,13 +187,41 @@ const REASONS: Record<string, string[]> = {
   cancel: ["Pembayaran tidak masuk setelah 2 hari.", "Pembeli ganti pesanan, dibuat ulang dengan varian lain."],
 };
 
+// ── Demo image loader (reads committed WebP when present, falls back to png.ts) ────────
+const DEMO_IMAGES_DIR = fileURLToPath(new URL("./images/", import.meta.url));
+
+async function loadDemoImage(storeSlug: string, fileName: string, fallback: () => Uint8Array, forcePlaceholder: boolean): Promise<Uint8Array> {
+  if (forcePlaceholder) return fallback();
+  try {
+    return await readFile(join(DEMO_IMAGES_DIR, storeSlug, fileName));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return fallback();
+    throw err;
+  }
+}
+
+// ── Local app-role pool helper (keeps callers that only pass `platform` working) ───────
+async function resolveAppDb(db: Db, databaseName: string, provided?: Db): Promise<{ appDb: Db; close: () => Promise<void> }> {
+  if (provided) return { appDb: provided, close: async () => {} };
+  const [{ role }] = rows<{ role: string }>(await db.execute(sql`select current_user as role`));
+  if (role !== "bukalaris_platform") return { appDb: db, close: async () => {} };
+  const rawHost = [db.$client.options.host].flat()[0] ?? "localhost";
+  const rawPort = [db.$client.options.port].flat()[0] ?? 5432;
+  const url = rawHost.startsWith("/")
+    ? `postgres://bukalaris_app:bukalaris_app@/${encodeURIComponent(databaseName)}?host=${encodeURIComponent(rawHost)}&port=${rawPort}`
+    : `postgres://bukalaris_app:bukalaris_app@${rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost}:${rawPort}/${encodeURIComponent(databaseName)}`;
+  const owned = createDb(url, "DATABASE_URL", { expectedRole: "bukalaris_app" });
+  return { appDb: owned, close: () => owned.$client.end() };
+}
+
 // ── Reset ──────────────────────────────────────────────────────────────────────────────
 const isFkViolation = (err: unknown) => (err as { cause?: { code?: string } })?.cause?.code === "23503";
 
 /** Delete demo rows: every table with `store_id` for the demo stores (FK-ordered by retrying), then stores, users, mails, logs and image files. */
 async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: string, log: (s: string) => void) {
   const ids = sql.join(storeIds.map((id) => sql`${id}`), sql`, `);
-  const demoUsers = sql`select id from "user" where email like ${`%@${DEMO_EMAIL_DOMAIN}`}`;
+  const demoStoreGuard = sql`select id from public.store where id in (${ids}) and slug like ${`${DEMO_SLUG_PREFIX}%`}`;
+  const demoUsers = sql`select id from "user" where email like ${`%@${DEMO_EMAIL_DOMAIN}`} and email <> ${DEMO_AFFILIATE.email}`; // the affiliate account stays (affiliate.ts)
   // Payment evidence (T-49) is append-only and the platform role cannot delete it: an owner-side function removes the demo stores' rows.
   // Subscription billing evidence (T-50) is append-only too: its own owner-side reset removes the demo stores' rows (invoices, attempts, events, notices, subscription).
   const PAYMENT_TABLES = ["digital_grant", "product_access_item", "product_access_note", "store_terms_acceptance", "bank_transfer_confirmation", "payment_proof", "order_bank_transfer", "store_bank_account", "store_bank_transfer", "order_seller_refund", "payment_attempt", "payment_attempt_event", "payment_callback", "payment_observation", "late_payment_obligation", "payment_manual_confirmation", "payment_anomaly", "store_subscription", "subscription_invoice", "subscription_payment_attempt", "subscription_payment_callback", "subscription_event", "subscription_notice"];
@@ -168,6 +229,13 @@ async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: str
   const LEDGER_TABLES = ["order_financials", "order_line_financials", "shipment_cost", "ledger_entry", "reconciliation_batch_item", "payout_destination", "payout", "refund", "store_step_up_proof"];
   // Affiliate attributions reference the frozen order financials and are never deleted by a login role (T-52): an owner-side reset removes the demo stores' rows first.
   const AFFILIATE_TABLES = ["affiliate_payment_response", "affiliate_payment_item", "affiliate_correction", "affiliate_payment", "affiliate_programme_freeze", "affiliate_terms_acceptance", "affiliate_commission", "affiliate_membership", "affiliate_attribution", "affiliate_click", "affiliate_link", "affiliate_catalog", "affiliate_block", "affiliate_offer", "affiliate_seller_policy"];
+  // T-170: product_review grants no DELETE to any login role and store_menu and the T-180 visit totals grant none to bukalaris_platform; clear them through the owner connection, guarded to demo-* stores only.
+  const OWNER_CLEARED_TABLES = ["product_review", "store_menu_item", "store_menu", "store_traffic_daily", "product_traffic_daily"];
+  await ownerDb.execute(sql`delete from public.store_traffic_daily where store_id in (${demoStoreGuard})`);
+  await ownerDb.execute(sql`delete from public.product_traffic_daily where store_id in (${demoStoreGuard})`);
+  await ownerDb.execute(sql`delete from public.product_review where store_id in (${demoStoreGuard})`);
+  await ownerDb.execute(sql`delete from public.store_menu_item where store_id in (${demoStoreGuard})`);
+  await ownerDb.execute(sql`delete from public.store_menu where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`select reset_demo_affiliate(array[${ids}]::bigint[])`);
   await ownerDb.execute(sql`select reset_demo_ledger(array[${ids}]::bigint[])`);
   await ownerDb.execute(sql`select reset_demo_payments(array[${ids}]::bigint[])`); // owner connection only: no login role may call it (wave 2 review)
@@ -177,9 +245,12 @@ async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: str
   await ownerDb.execute(sql`select reset_demo_buyers(array[${ids}]::bigint[])`); // buyer links and events reference the demo orders; same rule (T-57)
   let pending = rows<{ table_name: string }>(
     await db.execute(sql`select distinct c.table_name from information_schema.columns c join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE' where c.table_schema = 'public' and c.column_name = 'store_id' and c.table_name not like 'tax\\_%' and c.table_name not in ('buyer_order_link', 'buyer_identity_event', 'store_shipping_account', 'store_payment_account')`), // base tables only (T-37 added views with a store_id); tax records are platform data kept under PRIV-10 retention, never deleted with a store; shipping accounts (and, T-104, the store's own payment account) are deleted last by reset_demo_shipping (orders reference them)
-  ).map((r) => r.table_name).filter((t) => !PAYMENT_TABLES.includes(t) && !LEDGER_TABLES.includes(t) && !PROMOTION_TABLES.includes(t) && !AFFILIATE_TABLES.includes(t));
-  // Per-cart checkout counters (T-30) are keyed by cart id, not store: clear them while the carts still exist.
+  ).map((r) => r.table_name).filter((t) => !PAYMENT_TABLES.includes(t) && !LEDGER_TABLES.includes(t) && !PROMOTION_TABLES.includes(t) && !AFFILIATE_TABLES.includes(t) && !OWNER_CLEARED_TABLES.includes(t));
+  // Per-cart, per-order, per-parcel and per-store rate-limit counters created during seeding: clear before deleting parents.
   await db.execute(sql`delete from rate_limit where key in (select 'order:cart:' || id from cart where store_id in (${ids}))`);
+  await db.execute(sql`delete from rate_limit where key in (select 'review:order:' || id from "order" where store_id in (${ids}))`);
+  await db.execute(sql`delete from rate_limit where key in (select 'track-refresh:parcel:' || id from shipment where store_id in (${ids}))`);
+  await db.execute(sql`delete from rate_limit where key in (select p || s.id from store s, unnest(array['provider-check:store:', 'seller-area:store:', 'seller-quote:store:', 'seller-pickup:store:', 'track-refresh:store:']) as p where s.id in (${ids}))`);
   // No ownership-free order is known up front (tracks add tables): delete what the FKs allow, retry the rest.
   for (let pass = 0; pending.length > 0 && pass < 12; pass++) {
     const blocked: string[] = [];
@@ -197,7 +268,7 @@ async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: str
   await ownerDb.execute(sql`select reset_demo_shipping(array[${ids}]::bigint[])`); // owner connection only; the orders that referenced the accounts are gone (T-48)
   await db.execute(sql`delete from audit_log where actor_user_id in (${demoUsers})`);
   await db.execute(sql`delete from store where id in (${ids})`);
-  await db.execute(sql`delete from "user" where email like ${`%@${DEMO_EMAIL_DOMAIN}`}`); // account/session/operator rows cascade
+  await db.execute(sql`delete from "user" where id in (${demoUsers})`); // account/session/operator rows cascade
   await db.execute(sql`delete from mail_outbox where to_email like ${`%@${DEMO_EMAIL_DOMAIN}`}`);
   await db.execute(sql`delete from system_log where message like ${"demo: %"}`);
   for (const id of storeIds) await rm(join(mediaRoot, String(id)), { recursive: true, force: true });
@@ -210,6 +281,7 @@ const APPS_WEB = fileURLToPath(new URL("../../../../apps/web/", import.meta.url)
 export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<SeedDemoResult> {
   const log = opts.log ?? (() => {});
   if (process.env.NODE_ENV === "production") throw new Error("seed-demo: refused, NODE_ENV=production");
+  if (process.env.MENGANTAR_PRODUCTION_ORIGIN) throw new Error("seed-demo: refused while MENGANTAR_PRODUCTION_ORIGIN is set (demo must stay local/fake)");
   // Local only: every configured host must be loopback or a Unix socket (a production database is
   // never reached that way), the database a bukalaris* one, and never the disposable e2e database.
   const hosts: (string | undefined)[] = [db.$client.options.host].flat();
@@ -220,220 +292,495 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
   if (name.endsWith("_e2e")) throw new Error(`seed-demo: refused, "${name}" is the e2e database (its fixtures must stay exactly seed.ts)`);
   // Same resolution as apps/web/src/lib/media.ts, anchored at apps/web (the dev server's cwd).
   const mediaRoot = opts.mediaDir ?? resolve(APPS_WEB, process.env.MEDIA_DIR ?? "var/media");
-  const imageSize = opts.imageSize ?? 640;
+  const forcePlaceholder = opts.imageSize !== undefined;
+  const placeholderSize = opts.imageSize ?? 640;
   const stores = opts.stores ?? DEMO_STORES;
   await seedFakeCourierPolicy(db); // the fake courier JNE is a COD-capable fixture; SiCepat is not (ADR-0006 decision 4, ledger/fixtures.ts)
 
-  const existing = await db.select({ id: store.id }).from(store).where(like(store.slug, `${DEMO_SLUG_PREFIX}%`));
-  // The demo log events are written last: without them (or with fewer stores) an earlier run
-  // stopped half-way, so the partial rows are rebuilt instead of being reported as "done".
-  const complete =
-    existing.length === stores.length && (await db.select({ id: systemLog.id }).from(systemLog).where(like(systemLog.message, "demo: %")).limit(1)).length > 0;
-  if (existing.length > 0) {
-    if (complete && !opts.reset) {
-      log(`seed-demo: ${existing.length} demo stores already exist, nothing to do (use --reset to rebuild)`);
-      return { skipped: true, counts: await counts(db), mediaDir: mediaRoot };
-    }
-    await resetDemo(db, opts.ownerDb ?? db, existing.map((s) => s.id), mediaRoot, log);
-  }
-  // Checkout counts orders per buyer phone (T-30); the demo phones are a fixed test range, so a
-  // re-seed inside the 10-minute window would otherwise be refused. Dev-only counters, no service.
-  await db.execute(sql`delete from rate_limit where key like ${"order:phone:%"}`); // the key is a keyed fingerprint since T-57: no prefix of the demo range remains, so every phone counter of this local database goes
-  const tokens = !!process.env.KEYRING_INTEGRATION_TOKENS; // T-133: new server tokens are sealed under the integration ring
-  setBookingAdapter(fakeMengantarBooking); // T-47: demo shipments are always the in-process fake courier, even when real Mengantar variables are set in the environment
-  if (!tokens) log("seed-demo: KEYRING_INTEGRATION_TOKENS is not set; ad destinations get no server token (browser pixel only, no simulated delivery)");
-
-  // Users: Better Auth owns sign-up; a credential user is a `user` + `account` row (as in seed.ts).
-  const hash = await hashPassword(DEMO_PASSWORD);
-  async function makeUser(email: string, name: string) {
-    const id = randomUUID();
-    await db.insert(user).values({ id, email, name, emailVerified: true });
-    await db.insert(account).values({ id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: hash });
-    return id;
-  }
-  const scopeOf = async (userId: string, storeId: number): Promise<SellerScope> => {
-    const ctx = await sellerContext(db, userId, storeId);
-    if (!ctx.ok) throw new Error(`seed-demo: no seller scope (${ctx.reason})`);
-    return ctx.scope;
-  };
-  const persist = async (files: { key: string; bytes: Uint8Array }[]) => {
-    for (const f of files) {
-      const p = join(mediaRoot, f.key);
-      await mkdir(dirname(p), { recursive: true });
-      await writeFile(p, f.bytes); // overwrite: a dropped database may leave files of the same ids behind
-    }
-  };
-
-  const adminId = await makeUser(DEMO_ADMIN.email, DEMO_ADMIN.name);
-  await db.insert(platformOperator).values({ userId: adminId });
-  await grantAsSystem(db, { userId: adminId, capabilities: LOCAL_SEED_OPERATOR_CAPABILITIES, source: "system_bootstrap", reason: "local demo seed (docs/tracks/t60-capabilities.md)" });
-  const op = (await operatorScope(db, adminId))!;
-
-  const phoneUse = new Map<string, number>(); // checkout rate limit: 10 orders per phone per 10 minutes
-  let storeIndex = 0;
-  const trackTargets: { owner: SellerScope; orderId: number }[] = [];
-  for (const s of stores) {
-    const rng = prng(1000 + storeIndex++);
-    const ownerId = await makeUser(s.owner.email, s.owner.name);
-    const staffId = await makeUser(s.staff.email, s.staff.name);
-    const storeId = await createStore(op, { slug: s.slug, name: s.name, ownerUserId: ownerId });
-    // T-117 (D-37): the demo stores model the pre-0027 platform-shipping stores.
-    await db.update(store).set({ legacyPlatformShipping: true }).where(eq(store.id, storeId));
-    await db.insert(membership).values({ storeId, userId: staffId, role: "staff" }); // invitations are an e-mail flow; seed.ts does the same
-    const owner = await scopeOf(ownerId, storeId);
-    const staff = await scopeOf(staffId, storeId);
-    await updateStoreSettings(owner, { name: s.name, description: s.description, whatsapp: s.whatsapp, theme: s.theme });
-    await setPickupArea(owner, { areaId: s.pickup.areaId, areaLabel: s.pickup.areaLabel });
-    await setPickupAddress(owner, { addressText: s.pickup.addressText });
-
-    // Catalog with images (none for drafts; two angles for the first three products).
-    const catalog: { productId: number; variantIds: number[]; prices: number[]; stocks: number[]; active: boolean; tags: string[] }[] = [];
-    for (const [i, p] of s.products.entries()) {
-      const [first, ...rest] = p.variants;
-      // Fictional catalog: no per-variant weights are listed, so every demo variant weighs 300 g.
-      const withWeight = (v: (typeof p.variants)[number]) => ({ ...v, weightGrams: v.weightGrams ?? 300 });
-      const productId = await createProduct(owner, { title: p.title, slug: p.slug, description: p.description, status: p.draft ? "draft" : "active", variant: withWeight(first!) });
-      for (const v of rest) await addVariant(owner, productId, withWeight(v));
-      const variants = (await getProduct(owner, productId))!.variants;
-      catalog.push({ productId, variantIds: variants.map((v) => v.id), prices: variants.map((v) => v.price), stocks: variants.map((v) => v.stock), active: !p.draft, tags: p.tags });
-      if (p.draft) continue;
-      for (let k = 0; k < (i < 3 ? 2 : 1); k++) {
-        const bytes = placeholderPng({ hue: s.hue + i * 9, initials: initialsOf(p.title), size: imageSize, flip: k === 1 });
-        await addProductMedia(owner, productId, bytes, k === 0 ? p.title : `${p.title} (tampak lain)`, persist);
+  const { appDb, close: closeAppDb } = await resolveAppDb(db, name, opts.appDb);
+  try {
+    const existing = await db.select({ id: store.id }).from(store).where(like(store.slug, `${DEMO_SLUG_PREFIX}%`));
+    // The demo log events are written last: without them (or with fewer stores) an earlier run
+    // stopped half-way, so the partial rows are rebuilt instead of being reported as "done".
+    const complete =
+      existing.length === stores.length && (await db.select({ id: systemLog.id }).from(systemLog).where(like(systemLog.message, "demo: %")).limit(1)).length > 0;
+    if (existing.length > 0) {
+      if (complete && !opts.reset) {
+        log(`seed-demo: ${existing.length} demo stores already exist, nothing to do (use --reset to rebuild)`);
+        return { skipped: true, counts: await counts(db, appDb), mediaDir: mediaRoot };
       }
+      await resetDemo(db, opts.ownerDb ?? db, existing.map((s) => s.id), mediaRoot, log);
     }
-    for (const c of s.collections) {
-      const productIds = catalog.filter((p) => p.active && p.tags.includes(c.key)).map((p) => p.productId);
-      await createCollection(owner, { title: c.title, slug: c.slug, description: c.description, status: c.status ?? "published", productIds });
-    }
-    for (const pg of demoPages(s)) await createPage(owner, { ...pg, status: "published" });
-    // T-47: a published landing page selling the first active product, and the store's feed token (the URLs show on /seller/marketing).
-    const lpProduct = catalog.find((p) => p.active)!;
-    const lpId = await createLandingPage(owner, { title: `Promo ${s.name}`, slug: "promo-pekan-ini" });
-    const lpBlocks: LandingBlock[] = [
-      { ...(newBlock("hero", "demohero") as Extract<LandingBlock, { type: "hero" }>), headline: `Promo pekan ini dari ${s.name}`, subheadline: "Stok terbatas, harga khusus untuk pesanan minggu ini.", ctaLabel: "Pesan sekarang" },
-      { ...(newBlock("benefits", "demoben1") as Extract<LandingBlock, { type: "benefits" }>), title: "Kenapa pilih kami", items: [{ title: "Dibuat dengan rapi", body: "Dikerjakan pengrajin lokal." }, { title: "Bisa COD", body: "Bayar di tempat untuk area yang didukung kurir." }] },
-      { ...(newBlock("order", "demoord1") as Extract<LandingBlock, { type: "order" }>), productId: lpProduct.productId, title: "Pesan di sini", note: "Harga dan stok dicek ulang saat pesanan dibuat." },
-    ];
-    const lp = (await getLandingPage(owner, lpId))!;
-    const lpRevision = await saveDraft(owner, lpId, lp.draft.id, { version: 1, design: { accent: "teal", fontScale: "regular" }, blocks: lpBlocks });
-    await publishLandingPage(owner, lpId, lpRevision);
-    await createFeedToken(owner);
-    if (s.signals) {
-      const token = (provider: string) => (tokens ? `demo-${provider}-token-not-real` : undefined);
-      if (s.signals.meta) await saveDestination(owner, "meta", { pixelId: s.signals.meta, token: token("meta"), testEventCode: "TEST_DEMO", enabled: true });
-      if (s.signals.tiktok) await saveDestination(owner, "tiktok", { pixelId: s.signals.tiktok, token: token("tiktok"), testEventCode: "TEST_DEMO", enabled: true });
-      if (s.signals.google) await saveDestination(owner, "google", { pixelId: s.signals.google.tagId, conversionLabel: s.signals.google.label, enabled: true });
-    }
+    // Checkout counts orders per buyer phone (T-30); the demo phones are a fixed test range, so a
+    // re-seed inside the 10-minute window would otherwise be refused. Dev-only counters, no service.
+    const clearOrderCounters = () => db.execute(sql`delete from rate_limit where key like ${"order:phone:%"} or key like ${"voucher:%:phone:%"}`);
+    await clearOrderCounters(); // the key is a keyed fingerprint since T-57: no prefix of the demo range remains, so every phone counter of this local database goes
+    const tokens = !!process.env.KEYRING_INTEGRATION_TOKENS; // T-133: new server tokens are sealed under the integration ring
+    setBookingAdapter(fakeMengantarBooking); // T-47: demo shipments are always the in-process fake courier, even when real Mengantar variables are set in the environment
+    setProviderCheckTransport(new FakeProviderCheck()); // demo Mengantar key checks never hit a network
+    if (!tokens) log("seed-demo: KEYRING_INTEGRATION_TOKENS is not set; ad destinations get no server token (browser pixel only, no simulated delivery)");
 
-    // Orders through the storefront cart + hosted checkout, then seller transitions, then back-dating.
-    const sf = (await storefrontScope(db, s.slug))!;
-    const sellable = catalog.filter((p) => p.active);
-    // Placed oldest first, so order numbers (the list's newest-first sort) follow the back-dated times.
-    const planned = ORDER_PLAN.map((plan, n) => ({ plan, n, createdAt: wib(between(rng, plan.days[0], plan.days[1]), between(rng, 8, 20), between(rng, 0, 59)) }));
-    planned.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-    for (const { plan, n, createdAt } of planned) {
-      // Buyer: the repeat buyer (index 0) on the first pending COD order and the rejected one (risk
-      // signal "repeat cancelled"), the incomplete address on the second pending one; others random.
-      let buyer = plan.target === "rejected" || (plan.target === "awaiting_confirmation" && n === 10) ? DEMO_BUYERS[0]! : plan.target === "awaiting_confirmation" ? DEMO_BUYERS[INCOMPLETE_ADDRESS_BUYER]! : pick(rng, DEMO_BUYERS.slice(1, INCOMPLETE_ADDRESS_BUYER));
-      while ((phoneUse.get(buyer.phone) ?? 0) >= 9) buyer = pick(rng, DEMO_BUYERS.slice(1, INCOMPLETE_ADDRESS_BUYER));
-      let isCod = plan.pay === "cod" || (plan.pay === "mix" && rng() < 0.6);
-      if (buyer.areaIndex === NO_COD_AREA_INDEX) {
-        // No courier offers COD there: pay by transfer, or swap the buyer when the target state is COD-only.
-        if (COD_ONLY.has(plan.target)) buyer = DEMO_BUYERS[1]!;
-        else isCod = false;
+    // Users: Better Auth owns sign-up; a credential user is a `user` + `account` row (as in seed.ts).
+    const hash = await hashPassword(DEMO_PASSWORD);
+    async function makeUser(email: string, name: string) {
+      const id = randomUUID();
+      await db.insert(user).values({ id, email, name, emailVerified: true });
+      await db.insert(account).values({ id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: hash });
+      return id;
+    }
+    const scopeOf = async (userId: string, storeId: number): Promise<SellerScope> => {
+      const ctx = await sellerContext(appDb, userId, storeId);
+      if (!ctx.ok) throw new Error(`seed-demo: no seller scope (${ctx.reason})`);
+      return ctx.scope;
+    };
+    const persist = async (files: { key: string; bytes: Uint8Array }[]) => {
+      for (const f of files) {
+        const p = join(mediaRoot, f.key);
+        await mkdir(dirname(p), { recursive: true });
+        await writeFile(p, f.bytes); // overwrite: a dropped database may leave files of the same ids behind
       }
-      phoneUse.set(buyer.phone, (phoneUse.get(buyer.phone) ?? 0) + 1);
+    };
 
-      // 1–3 lines from variants that still have stock (checkout decrements; cancellations restock later).
-      let lines = between(rng, 1, 3);
-      let cartId: string | undefined;
-      for (const p of [...sellable].sort(() => rng() - 0.5)) {
-        const vi = between(rng, 0, p.variantIds.length - 1);
-        const qty = Math.min(p.stocks[vi]!, p.prices[vi]! < 60_000 ? between(rng, 1, 3) : between(rng, 1, 2));
-        if (qty < 1) continue;
-        p.stocks[vi]! -= qty;
-        cartId = await setCartLine(sf, cartId, { variantId: p.variantIds[vi], quantity: qty }, "add");
-        if (--lines === 0) break;
+    const adminId = await makeUser(DEMO_ADMIN.email, DEMO_ADMIN.name);
+    await db.insert(platformOperator).values({ userId: adminId });
+    await grantAsSystem(db, { userId: adminId, capabilities: LOCAL_SEED_OPERATOR_CAPABILITIES, source: "system_bootstrap", reason: "local demo seed (docs/tracks/t60-capabilities.md)" });
+    const op = (await operatorScope(db, adminId))!;
+    const { version: termsVersion } = await currentSellerTerms(appDb);
+
+    const affiliateId = await demoAffiliate(db, appDb, hash);
+    const phoneUse = new Map<string, number>(); // checkout rate limit: 10 orders per phone per 10 minutes
+    let storeIndex = 0;
+    const trackTargets: { owner: SellerScope; orderId: number }[] = [];
+    for (const s of stores) {
+      const rng = prng(1000 + storeIndex++);
+      const ownerId = await makeUser(s.owner.email, s.owner.name);
+      const staffId = await makeUser(s.staff.email, s.staff.name);
+      const storeId = await createStore(op, { slug: s.slug, name: s.name, ownerUserId: ownerId });
+      await db.insert(membership).values({ storeId, userId: staffId, role: "staff" }); // invitations are an e-mail flow; seed.ts does the same
+      // Short-lived owner session with MFA record so the real step-up services authorise Mengantar key and bank account setup.
+      const seedSessionId = randomUUID();
+      await appDb.insert(session).values({ id: seedSessionId, userId: ownerId, token: randomUUID(), expiresAt: new Date(Date.now() + 3_600_000) });
+      await recordSessionMfa(db, { sessionId: seedSessionId, userId: ownerId, method: "totp" });
+      const owner = bindSession(await scopeOf(ownerId, storeId), seedSessionId);
+      const staff = await scopeOf(staffId, storeId);
+
+      // Store profile, theme, accent and logo.
+      await updateStoreSettings(owner, { name: s.name, description: s.description, whatsapp: s.whatsapp, theme: s.theme, template: s.template, accent: s.accent });
+      const logoBytes = await loadDemoImage(s.slug, "logo.webp", () => placeholderPng({ hue: s.hue, initials: initialsOf(s.name), size: placeholderSize }), forcePlaceholder);
+      await setStoreLogo(owner, logoBytes, persist);
+
+      // Launch-ready seller-owned shipping + bank transfer (D-79, D-80, D-85): works without any payment gateway configured,
+      // and uses `production` on the local fake Mengantar transport so demo orders are real (`testOrder = false`) for dashboard and reviews.
+      await acceptSellerTerms(owner, { version: termsVersion, agreed: true });
+      await setPickupArea(owner, { areaId: s.pickup.areaId, areaLabel: s.pickup.areaLabel });
+      await saveProviderKey(owner, {
+        provider: "mengantar",
+        environment: "production",
+        apiKey: `DEMO-MENGANTAR-${s.slug}-0123456789`,
+        proofId: await issueSellerStepUp(owner, { action: PROVIDER_KEY_ACTION, subjectId: "mengantar" }),
+      });
+      await confirmDedicatedAccount(owner, { confirmed: true });
+      await setPickupAddress(owner, { addressText: s.pickup.addressText, contactName: s.owner.name, contactPhone: s.whatsapp.replace(/[^0-9]/g, "") });
+      await saveCourierRules(owner, {
+        couriers: [
+          { courierCode: "JNE", enabled: true, codEnabled: true },
+          { courierCode: "SiCepat", enabled: true, codEnabled: false },
+        ],
+      });
+      await addBankAccount(owner, { ...s.bank, proofId: await issueSellerStepUp(owner, BANK_ACCOUNT_STEP_UP) });
+      // Drop the temporary seed session once step-up writes are done.
+      await db.delete(session).where(eq(session.id, seedSessionId));
+
+      // Catalog with real product images (none for drafts; two angles for the first three active products).
+      const catalog: { productId: number; slug: string; variantIds: number[]; prices: number[]; stocks: number[]; weightGrams: number[]; coverMediaId: number | null; active: boolean; tags: string[] }[] = [];
+      let activeIndex = 0;
+      for (const [i, p] of s.products.entries()) {
+        const [first, ...rest] = p.variants;
+        // Fictional catalog: no per-variant weights are listed, so every demo variant weighs 300 g.
+        const withWeight = (v: (typeof p.variants)[number]) => ({ ...v, weightGrams: v.weightGrams ?? 300 });
+        const productId = await createProduct(owner, { title: p.title, slug: p.slug, description: p.description, status: p.draft ? "draft" : "active", variant: withWeight(first!) });
+        for (const v of rest) await addVariant(owner, productId, withWeight(v));
+        const variants = (await getProduct(owner, productId))!.variants;
+        let coverMediaId: number | null = null;
+        if (!p.draft) {
+          const angles = activeIndex < 3 ? 2 : 1;
+          for (let k = 0; k < angles; k++) {
+            const fileName = k === 0 ? `${p.slug}.webp` : `${p.slug}-2.webp`;
+            const bytes = await loadDemoImage(s.slug, fileName, () => placeholderPng({ hue: s.hue + i * 9, initials: initialsOf(p.title), size: placeholderSize, flip: k === 1 }), forcePlaceholder);
+            const uploaded = await addProductMedia(owner, productId, bytes, k === 0 ? p.title : `${p.title} (tampak lain)`, persist);
+            if (k === 0) coverMediaId = uploaded.id;
+          }
+          activeIndex++;
+        }
+        catalog.push({
+          productId,
+          slug: p.slug,
+          variantIds: variants.map((v) => v.id),
+          prices: variants.map((v) => v.price),
+          stocks: variants.map((v) => v.stock),
+          weightGrams: variants.map((v) => v.weightGrams ?? 300),
+          coverMediaId,
+          active: !p.draft,
+          tags: p.tags,
+        });
       }
-      const area = FAKE_AREAS[buyer.areaIndex]!;
-      const courier = isCod || rng() < 0.5 ? "JNE" : "SiCepat";
-      const { orderId } = await placeOrder(
-        db,
-        cartId,
-        {
-          idempotencyKey: randomUUID(),
-          buyerName: buyer.name,
-          buyerPhone: buyer.phone,
-          buyerEmail: buyer.email,
-          shippingAddress: buyer.address,
-          destinationAreaId: area.id,
-          destinationAreaLabel: area.label,
-          courier,
-          paymentMethod: isCod ? "cod" : "manual_transfer",
-          paymentChannel: "VABCA",
-        },
-        fakeProviders,
+
+      // Collections and CMS pages.
+      const createdCollections: { id: number; key: string; title: string; slug: string }[] = [];
+      for (const c of s.collections) {
+        const productIds = catalog.filter((p) => p.active && p.tags.includes(c.key)).map((p) => p.productId);
+        const id = await createCollection(owner, { title: c.title, slug: c.slug, description: c.description, status: c.status ?? "published", productIds });
+        createdCollections.push({ id, key: c.key, title: c.title, slug: c.slug });
+      }
+      const createdPages: { id: number; slug: string; title: string }[] = [];
+      for (const pg of demoPages(s)) {
+        const id = await createPage(owner, { ...pg, status: "published" });
+        createdPages.push({ id, slug: pg.slug, title: pg.title });
+      }
+
+      // Published landing page tailored to the store's flagship product, using the store's accent and hero photo.
+      const lpProduct = catalog.find((p) => p.active)!;
+      const lpId = await createLandingPage(owner, { title: s.landing.title, slug: s.landing.slug });
+      const lpBlocks: LandingBlock[] = [
+        { ...(newBlock("hero", "demohero") as Extract<LandingBlock, { type: "hero" }>), headline: s.landing.headline, subheadline: s.landing.subheadline, mediaId: lpProduct.coverMediaId, ctaLabel: s.landing.ctaLabel },
+        { ...(newBlock("benefits", "demoben1") as Extract<LandingBlock, { type: "benefits" }>), title: s.landing.benefitsTitle, items: s.landing.benefits },
+        { ...(newBlock("testimonials", "demotes1") as Extract<LandingBlock, { type: "testimonials" }>), title: s.landing.testimonialsTitle, items: s.landing.testimonials },
+        { ...(newBlock("faq", "demofaq1") as Extract<LandingBlock, { type: "faq" }>), title: s.landing.faqTitle, items: s.landing.faq },
+        { ...(newBlock("order", "demoord1") as Extract<LandingBlock, { type: "order" }>), productId: lpProduct.productId, title: s.landing.orderTitle, note: s.landing.orderNote },
+      ];
+      const lp = (await getLandingPage(owner, lpId))!;
+      const lpRevision = await saveDraft(owner, lpId, lp.draft.id, { version: 1, design: { accent: s.accent, fontScale: "regular" }, blocks: lpBlocks });
+      await publishLandingPage(owner, lpId, lpRevision);
+      await createFeedToken(owner);
+      if (s.signals) {
+        const token = (provider: string) => (tokens ? `demo-${provider}-token-not-real` : undefined);
+        if (s.signals.meta) await saveDestination(owner, "meta", { pixelId: s.signals.meta, token: token("meta"), testEventCode: "TEST_DEMO", enabled: true });
+        if (s.signals.tiktok) await saveDestination(owner, "tiktok", { pixelId: s.signals.tiktok, token: token("tiktok"), testEventCode: "TEST_DEMO", enabled: true });
+        if (s.signals.google) await saveDestination(owner, "google", { pixelId: s.signals.google.tagId, conversionLabel: s.signals.google.label, enabled: true });
+      }
+
+      // Orders through the storefront cart + hosted checkout (COD and store bank transfer), then seller transitions, then back-dating.
+      // Placed before creating today's live flash sale and free-shipping threshold so historical orders do not consume live flash stock caps.
+      const sf = (await storefrontScope(appDb, s.slug))!;
+      for (const kw of ["bandung", "jakarta", "surabaya", "wamena"]) await searchDestinationAreas(kw, fakeProviders.shipping, sf);
+      const sellable = catalog.filter((p) => p.active);
+      const affiliateLinks = await joinDemoProgramme(appDb, owner, affiliateId, s.slug, sellable[0]!.productId);
+      let referred = 0; // every other order of the affiliate comes through a link, the rest by its typed code
+      const byAffiliate = prng(9000 + storeIndex); // apart from both others
+      const origins = prng(5000 + storeIndex); // apart from `rng`, whose sequence decides the plan below
+      // Promotions: the public voucher is old enough for the past orders that used it; the running flash sale is made after the orders.
+      const voucherFrom = Date.now() - 80 * DAY_MS;
+      const voucher = await saveVoucher(owner, {
+        ...s.promo.voucher,
+        scope: "all",
+        productId: null,
+        collectionId: null,
+        public: true,
+        status: "active",
+        startsAt: new Date(voucherFrom),
+        endsAt: new Date(Date.now() + 14 * DAY_MS),
+      });
+      const voucherUses = new Map<string, number>();
+      let voucherLeft = 40;
+
+      // One product draws views and never sells, two run low (both outside the flash sale, whose stock caps need the stock).
+      const flashSlugs = new Set(s.promo.flash.items.map((i) => i.productSlug));
+      const plain = sellable.slice(3).filter((p) => !flashSlugs.has(p.slug));
+      const unsold = plain[0]!;
+      const runningLow = plain.slice(-2);
+      const selling = sellable.filter((p) => p !== unsold);
+
+      // The past: the seller restocked what it sold, so the stock of `data.ts` is what remains for the plan.
+      const history = planHistory(origins, s, storeIndex, selling, opts.history ?? HISTORY_ORDERS);
+      const sold = new Map<number, number>();
+      for (const l of history.flatMap((h) => h.lines)) {
+        const id = selling[l.product]!.variantIds[l.variant]!;
+        sold.set(id, (sold.get(id) ?? 0) + l.quantity);
+      }
+      for (const [variantId, units] of sold) await adjustStock(owner, variantId, { delta: units, reason: "Stok masuk dari pemasok (data demo)" });
+      await db.update(stockAdjustment).set({ createdAt: wib(119, 9, 0) }).where(eq(stockAdjustment.storeId, storeId));
+
+      const placed: { orderId: number; createdAt: Date; origin: Origin; productIds: number[] }[] = [];
+      const planCompleted: number[] = [];
+      const place = async (o: { target: Target; createdAt: Date; buyer: (typeof DEMO_BUYERS)[number]; isCod: boolean; lines: { p: (typeof catalog)[number]; vi: number; quantity: number }[]; origin: Origin; mayUseVoucher?: boolean }) => {
+        const { buyer, isCod, createdAt } = o;
+        if ((phoneUse.get(buyer.phone) ?? 0) >= 9) {
+          await clearOrderCounters();
+          phoneUse.clear();
+        }
+        phoneUse.set(buyer.phone, (phoneUse.get(buyer.phone) ?? 0) + 1);
+        let cartId: string | undefined;
+        for (const l of o.lines) cartId = await setCartLine(sf, cartId, { variantId: l.p.variantIds[l.vi], quantity: l.quantity }, "add", o.origin.source);
+        const subtotal = o.lines.reduce((n, l) => n + l.p.prices[l.vi]! * l.quantity, 0);
+        const uses = voucherUses.get(buyer.phone) ?? 0;
+        const useVoucher = Boolean(o.mayUseVoucher) && voucherLeft > 0 && uses < s.promo.voucher.buyerUsageLimit && subtotal >= s.promo.voucher.minPurchaseIdr;
+        if (useVoucher) {
+          voucherLeft--;
+          voucherUses.set(buyer.phone, uses + 1);
+        }
+        const area = FAKE_AREAS[buyer.areaIndex]!;
+        const courier = isCod || rng() < 0.5 ? "JNE" : "SiCepat";
+        const quote = await checkoutShippingOptions(sf, area.id, { lines: o.lines.map((l) => ({ quantity: l.quantity, weightGrams: l.p.weightGrams[l.vi]! })), subtotal }, fakeProviders.shipping);
+        const affiliateOrder = affiliateLinks !== null && createdAt.getTime() > Date.now() - 75 * DAY_MS && byAffiliate() < 0.25;
+        const viaLink = affiliateOrder && referred++ % 2 === 0 ? affiliateLinks[(referred >> 1) % affiliateLinks.length] : undefined;
+        const { orderId } = await placeOrder(
+          appDb,
+          cartId,
+          {
+            idempotencyKey: randomUUID(),
+            buyerName: buyer.name,
+            buyerPhone: buyer.phone,
+            buyerEmail: buyer.email,
+            shippingAddress: buyer.address,
+            destinationAreaId: area.id,
+            destinationAreaLabel: area.label,
+            courier,
+            paymentMethod: isCod ? "cod" : "bank_transfer",
+            shippingQuote: formatShippingQuote(quote.options),
+            ...(useVoucher ? { voucherCode: voucher.code } : {}),
+            ...(affiliateOrder && !viaLink ? { affiliateCode: DEMO_AFFILIATE.code } : {}),
+          },
+          fakeProviders,
+          viaLink ? { referral: { clickIds: [await demoClick(appDb, viaLink)] } } : {},
+        );
+
+        const steps = (isCod ? COD_STEPS : TRANSFER_STEPS)[o.target];
+        let at = createdAt;
+        const stepTimes: { action: DemoStep; at: Date }[] = [];
+        for (const action of steps) {
+          const actor = action === "confirm" || action === "pay" || action === "reject" || action === "cancel" ? owner : rng() < 0.5 ? owner : staff;
+          const input =
+            action === "ship"
+              ? { trackingNumber: `DEMO-${courier.toUpperCase()}-${String(between(rng, 10_000_000, 99_999_999))}` }
+              : REASONS[action]
+                ? { reason: pick(rng, REASONS[action]!) }
+                : {};
+          if (action === "complete" || action === "return") {
+            const [to, note] = action === "complete" ? (["completed", "Terkirim (data demo)"] as const) : (["returned", "Paket kembali ke penjual (data demo)"] as const);
+            await withStore(db, storeId, (tx) => applyProviderTransition(tx, storeId, orderId, to, { source: "provider", note }));
+          } else if (action === "pay" && !isCod) await confirmBankTransfer(owner, { orderId, reason: "Mutasi transfer masuk sesuai total pesanan (data demo)" });
+          else await transitionOrder(actor, orderId, action, input);
+          // The parcel travels for a day to three; what the seller does takes hours.
+          at = plusHours(at, (action === "complete" || action === "return" ? between(rng, 24, 72) : between(rng, 1, 18)) + rng());
+          stepTimes.push({ action, at });
+        }
+        await backdate(db, orderId, cartId!, createdAt, stepTimes, isCod);
+        placed.push({ orderId, createdAt, origin: o.origin, productIds: [...new Set(o.lines.map((l) => l.p.productId))] });
+        return orderId;
+      };
+
+      // An ended flash sale with results: made live for the orders of its three days, then moved to when it was.
+      const flashFrom = wib(47, 0, 0).getTime();
+      const flashTo = flashFrom + 3 * DAY_MS;
+      const pastFlash = {
+        title: "Flash Sale Gajian",
+        status: "active" as const,
+        items: selling.slice(0, 3).map((p) => ({ variantId: p.variantIds[0]!, salePriceIdr: Math.round((p.prices[0]! * 0.85) / 1000) * 1000, stockCap: null })),
+      };
+      let pastFlashId: number | undefined;
+      let pastFlashOpen = false;
+      const pastFlashWindow = async (open: boolean) => {
+        const window = open ? { startsAt: new Date(Date.now() - 60_000), endsAt: new Date(Date.now() + DAY_MS) } : { startsAt: new Date(flashFrom), endsAt: new Date(flashTo) };
+        pastFlashId = (await saveFlashSale(owner, { ...pastFlash, ...window }, pastFlashId)).id;
+        pastFlashOpen = open;
+      };
+
+      // Placed oldest first, so order numbers (the list's newest-first sort) follow the back-dated times.
+      const planned = [
+        ...ORDER_PLAN.map((plan, n) => ({ plan, n, past: undefined, createdAt: wib(between(rng, plan.days[0], plan.days[1]), between(rng, 8, 20), between(rng, 0, 59)) })),
+        ...history.map((past) => ({ plan: undefined, n: -1, past, createdAt: past.createdAt })),
+      ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      for (const { plan, n, past, createdAt } of planned) {
+        const inFlash = createdAt.getTime() >= flashFrom && createdAt.getTime() < flashTo;
+        if (inFlash !== pastFlashOpen) await pastFlashWindow(inFlash);
+        if (past) {
+          await place({
+            target: past.target,
+            createdAt,
+            buyer: past.buyer,
+            isCod: past.cod,
+            lines: past.lines.map((l) => ({ p: selling[l.product]!, vi: l.variant, quantity: l.quantity })),
+            origin: past.origin,
+            mayUseVoucher: !inFlash && createdAt.getTime() > voucherFrom && origins() < 0.3,
+          });
+          continue;
+        }
+        // Buyer: the repeat buyer (index 0) on the first pending COD order and the rejected one (risk
+        // signal "repeat cancelled"), the incomplete address on the second pending one; others random.
+        let buyer = plan.target === "rejected" || (plan.target === "awaiting_confirmation" && n === 10) ? DEMO_BUYERS[0]! : plan.target === "awaiting_confirmation" ? DEMO_BUYERS[INCOMPLETE_ADDRESS_BUYER]! : pick(rng, DEMO_BUYERS.slice(1, INCOMPLETE_ADDRESS_BUYER));
+        let isCod = plan.pay === "cod" || (plan.pay === "mix" && rng() < 0.6);
+        if (buyer.areaIndex === NO_COD_AREA_INDEX) {
+          // No courier offers COD there: pay by bank transfer, or swap the buyer when the target state is COD-only.
+          if (COD_ONLY.has(plan.target)) buyer = DEMO_BUYERS[1]!;
+          else isCod = false;
+        }
+
+        // 1–3 lines from variants that still have stock (checkout decrements; cancellations restock later).
+        // Anchor the first three completed orders on the store's top three products so their PDPs always receive real reviews.
+        const anchor = plan.target === "completed" && planCompleted.length < 3 ? selling[planCompleted.length] : undefined;
+        let left = between(rng, 1, 3);
+        const lines: { p: (typeof catalog)[number]; vi: number; quantity: number }[] = [];
+        for (const p of [...(anchor ? [anchor] : []), ...selling.filter((x) => x !== anchor).sort(() => rng() - 0.5)]) {
+          const vi = p === anchor ? 0 : between(rng, 0, p.variantIds.length - 1);
+          const quantity = Math.min(p.stocks[vi]!, p.prices[vi]! < 60_000 ? between(rng, 1, 3) : between(rng, 1, 2));
+          if (quantity < 1) continue;
+          p.stocks[vi]! -= quantity;
+          lines.push({ p, vi, quantity });
+          if (--left === 0) break;
+        }
+        const orderId = await place({ target: plan.target, createdAt, buyer, isCod, lines, origin: pickOrigin(origins, s) });
+        if (plan.target === "completed") planCompleted.push(orderId);
+      }
+      if (pastFlashOpen) await pastFlashWindow(false);
+      if (affiliateLinks) await settleDemoCommissions(opts.ownerDb ?? db, appDb, owner, affiliateId);
+
+      // Two products nearly gone, so "stok menipis" has something to show.
+      for (const p of runningLow)
+        for (const v of (await getProduct(owner, p.productId))!.variants) {
+          const target = Math.min(v.stock, 3);
+          if (v.stock > target) await adjustStock(owner, v.id, { delta: target - v.stock, reason: "Penyesuaian stok opname (data demo)" });
+        }
+
+      // T-180: the visits behind those orders, as the daily totals the storefront would have counted.
+      const traffic = planTraffic(
+        origins,
+        s,
+        placed,
+        [...selling.map((p, i) => ({ id: p.productId, interest: 1 / (i + 1.5), sells: true })), { id: unsold.productId, interest: 0.3, sells: false }],
       );
+      await withStore(appDb, storeId, async (tx) => {
+        await tx.insert(storeTrafficDaily).values(traffic.days.map((d) => ({ storeId, ...d })));
+        await tx.insert(productTrafficDaily).values(traffic.products.map((d) => ({ storeId, ...d })));
+      });
 
-      const steps = (isCod ? COD_STEPS : TRANSFER_STEPS)[plan.target];
-      let at = createdAt;
-      const stepTimes: { action: DemoStep; at: Date }[] = [];
-      for (const action of steps) {
-        const actor = action === "confirm" || action === "pay" || action === "reject" || action === "cancel" ? owner : rng() < 0.5 ? owner : staff;
-        const input =
-          action === "ship"
-            ? { trackingNumber: `DEMO-${courier.toUpperCase()}-${String(between(rng, 10_000_000, 99_999_999))}` }
-            : REASONS[action]
-              ? { reason: pick(rng, REASONS[action]!) }
-              : {};
-        if (action === "complete") await withStore(db, storeId, (tx) => applyProviderTransition(tx, storeId, orderId, "completed", { source: "provider", note: "Terkirim (data demo)" }));
-        else await transitionOrder(actor, orderId, action, input);
-        at = plusHours(at, between(rng, 1, 18) + rng());
-        stepTimes.push({ action, at });
+      // T-170: product reviews submitted from real completed demo orders, approved and answered through the T-170 service.
+      const completedLines = await withStore(appDb, storeId, (tx) =>
+        tx
+          .select({ orderId: orderLine.orderId, variantId: orderLine.variantId })
+          .from(orderLine)
+          .innerJoin(order, and(eq(order.storeId, orderLine.storeId), eq(order.id, orderLine.orderId)))
+          .where(and(eq(orderLine.storeId, storeId), inArray(orderLine.orderId, planCompleted)))
+          .orderBy(asc(orderLine.orderId), asc(orderLine.variantId)),
+      );
+      const reviewSpecs = s.reviews.slice(0, completedLines.length);
+      const reviewReplyByKey = new Map<string, { waiting: boolean; reply?: string }>();
+      for (const [idx, rev] of reviewSpecs.entries()) {
+        const line = completedLines[idx]!;
+        await submitReview(appDb, { storeId, orderId: line.orderId }, { variantId: line.variantId, rating: rev.rating, body: rev.body });
+        reviewReplyByKey.set(`${line.orderId}:${rev.body}`, { waiting: Boolean(rev.waiting), reply: rev.reply });
       }
-      await backdate(db, orderId, cartId!, createdAt, stepTimes);
-    }
-    // T-47: one booked fake shipment per store: the paid `placed` transfer order of the plan goes through the real booking path (fake courier); tracking is read after the settle below.
-    const [shippable] = await db.select({ id: order.id }).from(order).where(and(eq(order.storeId, storeId), eq(order.status, "placed"), eq(order.paymentMethod, "manual_transfer"))).orderBy(asc(order.id)).limit(1);
-    if (shippable) {
-      await bookShipment(owner, shippable.id);
-      trackTargets.push({ owner, orderId: shippable.id });
-    }
-    log(`seed-demo: ${s.name} (${s.slug}) ready — ${catalog.length} products, ${ORDER_PLAN.length} orders`);
-  }
+      const listedReviews = await listReviews(owner, { limit: 50 });
+      for (const r of listedReviews.reviews) {
+        const spec = reviewReplyByKey.get(`${r.orderId}:${r.body}`);
+        if (!spec) continue;
+        if (!spec.waiting) await setReviewStatus(owner, r.id, "shown");
+        if (spec.reply) await answerReview(owner, r.id, spec.reply);
+      }
 
-  // Settle the outbox like the worker would: payment references, e-mails (dev outbox), simulated ad signals, shipment bookings.
-  let jobsDone = 0;
-  let jobsFailed = 0;
-  const settle = async () => {
-    for (;;) {
-      const out = await runOnce(db, { workerId: "seed-demo", batch: 100, providers: fakeProviders });
-      if (out.length === 0) break;
-      for (const o of out) {
-        if (o.status === "done") jobsDone++;
-        else {
-          jobsFailed++;
-          log(`seed-demo: job ${o.id} (${o.kind}) ${o.status}: ${o.error ?? ""}`);
+      // Promotions beside the voucher above: one running 7-day flash sale with stock cap, and an enabled promo hub with the 3:1 banner.
+      const nowMs = Date.now();
+      const flashItems = s.promo.flash.items
+        .map((item) => {
+          const prod = catalog.find((c) => c.slug === item.productSlug);
+          const variantId = prod?.variantIds[item.variantIndex];
+          const remainingStock = prod?.stocks[item.variantIndex] ?? 0;
+          return prod && variantId && remainingStock > 0 ? { variantId, salePriceIdr: item.salePriceIdr, stockCap: item.stockCap } : null;
+        })
+        .filter((x): x is { variantId: number; salePriceIdr: number; stockCap: number } => x !== null);
+      if (flashItems.length > 0) {
+        await saveFlashSale(owner, {
+          title: s.promo.flash.title,
+          startsAt: new Date(nowMs - 60_000),
+          endsAt: new Date(nowMs + 7 * 24 * 3_600_000),
+          status: "active",
+          items: flashItems,
+        });
+      }
+      // Promo hub banner goes through addProductMedia (attached to the flagship active product after its product photos so position 0 stays the product cover).
+      const bannerBytes = await loadDemoImage(s.slug, "banner.webp", () => placeholderPng({ hue: s.hue + 15, initials: initialsOf(s.name), size: placeholderSize }), forcePlaceholder);
+      const bannerMedia = await addProductMedia(owner, lpProduct.productId, bannerBytes, `Banner ${s.promo.hubTitle}`, persist);
+      await savePromoHub(owner, {
+        enabled: true,
+        title: s.promo.hubTitle,
+        subtitle: s.promo.hubSubtitle,
+        bannerMediaId: bannerMedia.id,
+        bannerCtaLabel: s.promo.bannerCtaLabel,
+        bannerCtaHref: `/collections/${createdCollections[0]!.slug}`,
+        freeShipEnabled: true,
+        freeShipThresholdIdr: s.promo.freeShipThresholdIdr,
+        percentRounding: "floor",
+        featuredCollectionIds: createdCollections.slice(0, 2).map((c) => c.id),
+      });
+
+      // T-170: natural Indonesian header (with collection submenu) and footer navigation menus.
+      const pageBySlug = (slugVal: string) => createdPages.find((p) => p.slug === slugVal)!;
+      const headerItems: MenuItemInput[] = [
+        { label: "Beranda", target: "home", children: [] },
+        {
+          label: "Koleksi",
+          target: "products",
+          children: createdCollections.map((c) => ({ label: c.title, target: "collection" as const, targetId: c.id })),
+        },
+        { label: "Promo", target: "promo", children: [] },
+        { label: "Penawaran Spesial", target: "landing", targetId: lpId, children: [] },
+        { label: "Cara Belanja", target: "page", targetId: pageBySlug("cara-belanja").id, children: [] },
+      ];
+      const footerItems: MenuItemInput[] = [
+        { label: "Tentang Kami", target: "page", targetId: pageBySlug("tentang-kami").id, children: [] },
+        { label: "Cara Belanja", target: "page", targetId: pageBySlug("cara-belanja").id, children: [] },
+        { label: "Kebijakan Pengembalian", target: "page", targetId: pageBySlug("kebijakan-pengembalian").id, children: [] },
+        { label: "Halaman Promo", target: "promo", children: [] },
+      ];
+      await saveMenu(owner, "header", headerItems);
+      await saveMenu(owner, "footer", footerItems);
+
+      // T-47: one booked fake shipment per store: the paid `placed` transfer order goes through the real booking path (fake courier); tracking is read after the settle below.
+      const [shippable] = await db.select({ id: order.id, courierCode: order.courierCode }).from(order).where(and(eq(order.storeId, storeId), eq(order.status, "placed"), eq(order.paymentMethod, "bank_transfer"))).orderBy(asc(order.id)).limit(1);
+      if (shippable) {
+        const slot = pickupTimes([shippable.courierCode ?? "JNE"]).first;
+        await bookShipment(owner, shippable.id, { pickupType: "scheduled_pickup", pickupAt: slot, pickupVolume: "motor" });
+        trackTargets.push({ owner, orderId: shippable.id });
+      }
+      log(`seed-demo: ${s.name} (${s.slug}) ready — ${catalog.length} products, ${planned.length} orders`);
+    }
+
+    // Settle the outbox like the worker would: e-mails (dev outbox), simulated ad signals, shipment bookings.
+    let jobsDone = 0;
+    let jobsFailed = 0;
+    const settle = async () => {
+      for (;;) {
+        const out = await runOnce(db, { workerId: "seed-demo", batch: 100, providers: fakeProviders });
+        if (out.length === 0) break;
+        for (const o of out) {
+          if (o.status === "done") jobsDone++;
+          else {
+            jobsFailed++;
+            log(`seed-demo: job ${o.id} (${o.kind}) ${o.status}: ${o.error ?? ""}`);
+          }
         }
       }
-    }
-  };
-  await settle();
-  for (const t of trackTargets) await refreshTracking(t.owner, t.orderId); // the fake courier answers ON DELIVERY with the first tracking lines
-  await settle();
-  setBookingAdapter(null);
-  await demoLogs(db);
-  const c = await counts(db);
-  log(`seed-demo: done — ${c.stores} stores, ${c.users} users, ${c.products} products, ${c.media} images, ${c.orders} orders (${c.statuses.length} statuses), ${jobsDone} jobs settled${jobsFailed ? `, ${jobsFailed} failed` : ""}`);
-  return { skipped: false, counts: { ...c, jobsDone, jobsFailed }, mediaDir: mediaRoot };
+    };
+    await settle();
+    for (const t of trackTargets) await refreshTracking(t.owner, t.orderId); // the fake courier answers ON DELIVERY with the first tracking lines
+    await settle();
+    // The Purchase events of past orders happened when the order did.
+    await db.execute(sql`update signal_event e set created_at = o.created_at from "order" o join store s on s.id = o.store_id where e.store_id = o.store_id and e.event_id = 'purchase:' || o.id and s.slug like ${`${DEMO_SLUG_PREFIX}%`}`);
+    await demoLogs(db);
+    const c = await counts(db, appDb);
+    log(`seed-demo: done — ${c.stores} stores, ${c.users} users, ${c.products} products, ${c.media} images, ${c.logos} logos, ${c.orders} orders (${c.statuses.length} statuses), ${c.vouchers} vouchers, ${c.flashSales} flash sales, ${c.reviews} reviews, ${jobsDone} jobs settled${jobsFailed ? `, ${jobsFailed} failed` : ""}`);
+    return { skipped: false, counts: { ...c, jobsDone, jobsFailed }, mediaDir: mediaRoot };
+  } finally {
+    setBookingAdapter(null);
+    setProviderCheckTransport(null);
+    await closeAppDb();
+  }
 }
 
 /** Spread one order over time: created_at, each history row, confirmed/paid markers, restock rows and the cart. No service owns timestamps. */
-async function backdate(db: Db, orderId: number, cartId: string, createdAt: Date, steps: { action: DemoStep; at: Date }[]) {
+async function backdate(db: Db, orderId: number, cartId: string, createdAt: Date, steps: { action: DemoStep; at: Date }[], isCod: boolean) {
   const last = steps.at(-1)?.at ?? createdAt;
   const confirmedAt = steps.find((s) => s.action === "confirm")?.at ?? null;
-  const paidAt = steps.find((s) => s.action === "pay")?.at ?? null;
+  const paidAt = steps.find((s) => s.action === (isCod ? "complete" : "pay"))?.at ?? null; // COD is paid at the door
   await db.update(order).set({ createdAt, updatedAt: last, ...(confirmedAt ? { confirmedAt } : {}), ...(paidAt ? { paidAt } : {}) }).where(eq(order.id, orderId));
   await db.update(cart).set({ createdAt: new Date(createdAt.getTime() - 7 * 60_000) }).where(eq(cart.id, cartId));
   const history = await db.select({ id: orderStatusHistory.id }).from(orderStatusHistory).where(eq(orderStatusHistory.orderId, orderId)).orderBy(asc(orderStatusHistory.id));
@@ -441,7 +788,7 @@ async function backdate(db: Db, orderId: number, cartId: string, createdAt: Date
     const at = steps[i]?.at ?? last;
     await db.update(orderStatusHistory).set({ createdAt: at }).where(eq(orderStatusHistory.id, h.id));
   }
-  const restock = steps.find((s) => s.action === "reject" || s.action === "cancel");
+  const restock = steps.find((s) => s.action === "reject" || s.action === "cancel" || s.action === "return");
   if (restock) await db.update(stockAdjustment).set({ createdAt: restock.at }).where(eq(stockAdjustment.orderId, orderId));
 }
 
@@ -463,7 +810,7 @@ async function demoLogs(db: Db) {
   for (const e of events) await recordLogEvent(db, e);
 }
 
-async function counts(db: Db): Promise<SeedDemoCounts> {
+async function counts(db: Db, appDb: Db): Promise<SeedDemoCounts> {
   const [c] = rows<Record<string, string | null>>(
     await db.execute(sql`
       with s as (select id from store where slug like ${`${DEMO_SLUG_PREFIX}%`})
@@ -478,15 +825,31 @@ async function counts(db: Db): Promise<SeedDemoCounts> {
         (select count(*) from "order" where store_id in (select id from s)) as orders,
         (select string_agg(distinct status, ',') from "order" where store_id in (select id from s)) as statuses,
         (select count(*) from job where store_id in (select id from s) and status = 'done') as jobs_done,
-        (select count(*) from job where store_id in (select id from s) and status <> 'done') as jobs_failed,
+        (select count(*) from job where store_id in (select id from s) and status in ('dead', 'unknown')) as jobs_failed,
         (select count(*) from signal_event where store_id in (select id from s)) as signal_events,
         (select count(*) from mail_outbox where to_email like ${`%@${DEMO_EMAIL_DOMAIN}`}) as mails,
         (select count(*) from system_log where message like ${"demo: %"}) as logs,
         (select count(*) from landing_page where store_id in (select id from s) and status = 'published') as landing_pages,
         (select count(*) from shipment where store_id in (select id from s) and tracking_number is not null and booked_at is not null and jsonb_array_length(tracking_history) >= 1) as shipments,
-        (select count(*) from feed_token where store_id in (select id from s) and status = 'active') as feed_tokens
+        (select count(*) from feed_token where store_id in (select id from s) and status = 'active') as feed_tokens,
+        (select count(*) from store where id in (select id from s) and logo_width is not null and logo_height is not null) as logos,
+        (select count(*) from discount where store_id in (select id from s) and status = 'active') as vouchers,
+        (select count(*) from flash_sale where store_id in (select id from s) and status = 'active' and ends_at > now()) as flash_sales,
+        (select count(*) from promo_hub where store_id in (select id from s) and enabled = true and banner_media_id is not null) as promo_hubs,
+        (select count(*) from product_review where store_id in (select id from s) and status = 'shown') as reviews,
+        (select count(*) from product_review where store_id in (select id from s) and reply is not null) as review_replies
     `),
   );
+  // store_menu and the visit totals hold no bukalaris_platform SELECT in the isolation registry, so count per demo store through appDb.
+  const demoStores = await db.select({ id: store.id }).from(store).where(like(store.slug, `${DEMO_SLUG_PREFIX}%`));
+  let menus = 0;
+  let trafficDays = 0;
+  for (const s of demoStores) {
+    const [m] = await withStore(appDb, s.id, (tx) => tx.select({ n: count() }).from(storeMenu).where(eq(storeMenu.storeId, s.id)));
+    menus += m?.n ?? 0;
+    const [t] = await withStore(appDb, s.id, (tx) => tx.select({ n: countDistinct(storeTrafficDaily.day) }).from(storeTrafficDaily).where(eq(storeTrafficDaily.storeId, s.id)));
+    trafficDays += t?.n ?? 0;
+  }
   const n = (k: string) => Number(c![k] ?? 0);
   return {
     stores: n("stores"),
@@ -506,22 +869,31 @@ async function counts(db: Db): Promise<SeedDemoCounts> {
     landingPages: n("landing_pages"),
     shipments: n("shipments"),
     feedTokens: n("feed_tokens"),
+    logos: n("logos"),
+    vouchers: n("vouchers"),
+    flashSales: n("flash_sales"),
+    promoHubs: n("promo_hubs"),
+    reviews: n("reviews"),
+    reviewReplies: n("review_replies"),
+    menus,
+    trafficDays,
   };
 }
 
 // ── CLI: `node src/demo/seed-demo.ts [--reset]` (package script `seed:demo`) ──────────
 if (process.argv[1] && /seed-demo\.ts$/.test(process.argv[1])) {
   const db = platformDb();
-  const ownerDb = createDb(process.env.MIGRATION_DATABASE_URL, "MIGRATION_DATABASE_URL"); // payment evidence is erased only by the owner role
+  const appDb = process.env.DATABASE_URL ? createDb(process.env.DATABASE_URL, "DATABASE_URL", { expectedRole: "bukalaris_app" }) : undefined;
+  const ownerDb = createDb(process.env.MIGRATION_DATABASE_URL, "MIGRATION_DATABASE_URL"); // append-only evidence is erased only by the owner role
   try {
-    const r = await seedDemo(db, { reset: process.argv.includes("--reset"), log: console.log, ownerDb });
+    const r = await seedDemo(db, { reset: process.argv.includes("--reset"), log: console.log, appDb, ownerDb });
     const { statuses, ...c } = r.counts;
     console.log(`seed-demo: rows ${JSON.stringify(c)} statuses=${statuses.length}`);
     if (!r.skipped) {
       console.log(`seed-demo: images in ${r.mediaDir}`);
-      console.log(`seed-demo: logins (password "${DEMO_PASSWORD}"): ${DEMO_ADMIN.email}, ${DEMO_STORES.map((s) => `${s.owner.email}, ${s.staff.email}`).join(", ")}`);
+      console.log(`seed-demo: logins (password "${DEMO_PASSWORD}"): ${DEMO_ADMIN.email}, ${DEMO_STORES.map((s) => `${s.owner.email}, ${s.staff.email}`).join(", ")}, ${DEMO_AFFILIATE.email} (/affiliate)`);
     }
   } finally {
-    await Promise.all([db.$client.end(), ownerDb.$client.end()]);
+    await Promise.all([db.$client.end(), appDb?.$client.end(), ownerDb.$client.end()]);
   }
 }

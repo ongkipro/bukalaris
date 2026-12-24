@@ -1,8 +1,8 @@
-import { and, desc, eq, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { consumeApproval, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
+import { approvedRequest, consumeApproval, liveApprovals, payloadHash, requestApproval, type LiveApproval } from "../ops/capabilities-approvals.ts";
 import { pgCode, requirePlatformCap } from "../ops/capabilities.ts";
-import { auditLog, ledgerEntry, reconciliationBatch, reconciliationBatchItem } from "../schema.ts";
+import { auditLog, ledgerEntry, reconciliationBatch, reconciliationBatchItem, store } from "../schema.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { CONSOLE_QUEUE_LIMIT, STATEMENT_PAGE } from "./settings.ts";
@@ -23,37 +23,68 @@ export async function consoleMoneyPosition(op: OperatorScope): Promise<{ class: 
   return (await exec(op, sql`select class, amount_idr from platform_money_position`)).map((r) => ({ class: r.class!, amountIdr: Number(r.amount_idr) }));
 }
 
+export type StoreShare = { storeId: number; storeName: string; amountIdr: number };
+export const MONEY_STORES_SHOWN = 10;
+/**
+ * What each class of the position is made of: its amount per store, with the conditions of the view `platform_money_position`. The largest
+ * `MONEY_STORES_SHOWN` stores by name and the rest in one figure, so the parts always add up to the class. `finance.read`.
+ */
+export async function moneyPositionStores(op: OperatorScope): Promise<Record<string, { stores: StoreShare[]; others: { count: number; amountIdr: number } }>> {
+  await requirePlatformCap(op, "finance.read");
+  const rows = await exec(op, sql`
+    with part(class, store_id, idr) as (
+      select 'seller_' || status, store_id, amount_idr from ledger_entry where status in ('pending', 'available')
+      union all select 'payouts_' || status, store_id, amount_idr from payout where status in ('requested', 'processing')
+      union all select 'refunds_open', store_id, amount_idr from refund where status in ('pending', 'processing')
+      union all select 'refunds_failed', r.store_id, r.amount_idr from refund r where r.status = 'failed' and not exists (select 1 from refund n where n.store_id = r.store_id and n.order_id = r.order_id and n.status <> 'failed')
+      union all select 'platform_shipping_margin', store_id, platform_shipping_margin_idr - platform_shipping_discount_idr from shipment_cost
+      union all select v.class, f.store_id, v.idr from order_financials f cross join lateral (values ('platform_shipping_cashback', f.platform_cashback_idr), ('platform_cod_fee', f.cod_fee_idr), ('platform_cod_fee_vat', f.cod_fee_vat_idr)) v(class, idr) where f.money_mode = 'platform_held'
+      union all select 'platform_payment_fee_margin', store_id, admin_fee_idr - provider_fee_idr from payment_attempt where status = 'paid' and provider_fee_idr is not null and payment_account_id is null
+    ), per as (
+      select class, store_id, sum(idr) as idr, row_number() over (partition by class order by abs(sum(idr)) desc, store_id) as rank from part group by class, store_id having sum(idr) <> 0
+    )
+    select class, case when rank <= ${MONEY_STORES_SHOWN} then store_id end as store_id, max(s.name) as name, count(*)::text as n, sum(idr)::text as idr
+      from per join store s on s.id = per.store_id group by class, 2, case when rank <= ${MONEY_STORES_SHOWN} then rank end order by class, min(rank)`);
+  const out: Record<string, { stores: StoreShare[]; others: { count: number; amountIdr: number } }> = {};
+  for (const r of rows) {
+    const c = (out[r.class!] ??= { stores: [], others: { count: 0, amountIdr: 0 } });
+    if (r.store_id === null) c.others = { count: Number(r.n), amountIdr: Number(r.idr) };
+    else c.stores.push({ storeId: Number(r.store_id), storeName: r.name!, amountIdr: Number(r.idr) });
+  }
+  return out;
+}
+
 export type BatchListItem = { id: number; status: string; shippingAccountId: number | null; evidenceRef: string; itemCount: number; evidenceTotalIdr: number; preparedBy: string | null; approvedBy: string | null; approvalRequestId: number | null; createdAt: string; appliedAt: string | null };
 /** SA-53: reconciliation batches, newest first. `payouts.reconcile`. */
-export async function reconciliationBatches(op: OperatorScope): Promise<BatchListItem[]> {
+export async function reconciliationBatches(op: OperatorScope, only?: number): Promise<BatchListItem[]> {
   await requirePlatformCap(op, "payouts.reconcile");
-  const rows = await exec(op, sql`select id, status, shipping_account_id, evidence_ref, item_count, evidence_total_idr, prepared_by_user_id, approved_by_user_id, approval_request_id, created_at, applied_at from reconciliation_batch order by id desc limit ${CONSOLE_QUEUE_LIMIT}`);
+  const rows = await exec(op, sql`select id, status, shipping_account_id, evidence_ref, item_count, evidence_total_idr, prepared_by_user_id, approved_by_user_id, approval_request_id, created_at, applied_at from reconciliation_batch ${only === undefined ? sql`` : sql`where id = ${only}`} order by id desc limit ${CONSOLE_QUEUE_LIMIT}`);
   return rows.map((r) => ({ id: Number(r.id), status: r.status!, shippingAccountId: r.shipping_account_id == null ? null : Number(r.shipping_account_id), evidenceRef: r.evidence_ref!, itemCount: Number(r.item_count), evidenceTotalIdr: Number(r.evidence_total_idr), preparedBy: r.prepared_by_user_id, approvedBy: r.approved_by_user_id, approvalRequestId: r.approval_request_id == null ? null : Number(r.approval_request_id), createdAt: r.created_at!, appliedAt: r.applied_at }));
 }
 
-export type BatchItemView = { id: number; orderId: number; storeId: number; codAmountIdr: number; evidenceLineRef: string; evidenceAmountIdr: number; evidenceDate: string; reconciledAt: string | null; voided: boolean; brk: boolean };
+export type BatchItemView = { id: number; orderId: number; storeId: number; storeName: string; codAmountIdr: number; evidenceLineRef: string; evidenceAmountIdr: number; evidenceDate: string; reconciledAt: string | null; voided: boolean; brk: boolean };
 export async function reconciliationBatchDetail(op: OperatorScope, batchId: number): Promise<{ batch: BatchListItem; items: BatchItemView[]; stale: "no_account" | "hash_changed" | null } | null> {
   await requirePlatformCap(op, "payouts.reconcile");
-  const [b] = (await reconciliationBatches(op)).filter((x) => x.id === batchId);
+  const [b] = await reconciliationBatches(op, batchId);
   if (!b) return null;
   const [header] = await op.exec.select().from(reconciliationBatch).where(eq(reconciliationBatch.id, batchId));
   const live = await op.exec.select().from(reconciliationBatchItem).where(and(eq(reconciliationBatchItem.batchId, batchId), isNull(reconciliationBatchItem.voidedAt)));
   const stale = header ? staleBatchReason(header, live) : null; // a batch that can never be applied as it stands: the console offers the void-and-re-prepare action
-  const items = await exec(op, sql`select id, order_id, store_id, cod_amount_idr, evidence_line_ref, evidence_amount_idr, evidence_date, reconciled_at, voided_at from reconciliation_batch_item where batch_id = ${batchId} order by order_id`);
-  return { stale, batch: b, items: items.map((r) => ({ id: Number(r.id), orderId: Number(r.order_id), storeId: Number(r.store_id), codAmountIdr: Number(r.cod_amount_idr), evidenceLineRef: r.evidence_line_ref!, evidenceAmountIdr: Number(r.evidence_amount_idr), evidenceDate: String(r.evidence_date), reconciledAt: r.reconciled_at, voided: r.voided_at !== null, brk: r.cod_amount_idr !== r.evidence_amount_idr })) };
+  const items = await exec(op, sql`select i.id, i.order_id, i.store_id, s.name as store_name, i.cod_amount_idr, i.evidence_line_ref, i.evidence_amount_idr, i.evidence_date, i.reconciled_at, i.voided_at from reconciliation_batch_item i join store s on s.id = i.store_id where i.batch_id = ${batchId} order by i.order_id`);
+  return { stale, batch: b, items: items.map((r) => ({ id: Number(r.id), orderId: Number(r.order_id), storeId: Number(r.store_id), storeName: r.store_name!, codAmountIdr: Number(r.cod_amount_idr), evidenceLineRef: r.evidence_line_ref!, evidenceAmountIdr: Number(r.evidence_amount_idr), evidenceDate: String(r.evidence_date), reconciledAt: r.reconciled_at, voided: r.voided_at !== null, brk: r.cod_amount_idr !== r.evidence_amount_idr })) };
 }
 
-export type AwaitingReconciliation = { orderId: number; storeId: number; storeName: string; payableIdr: number; deliveredAt: string; inBatch: number | null };
-/** COD parcels delivered but not reconciled: the pending COD sales waiting for an applied batch. */
-export async function codAwaitingReconciliation(op: OperatorScope): Promise<AwaitingReconciliation[]> {
+export type AwaitingReconciliation = { orderId: number; storeId: number; storeName: string; payableIdr: number; deliveredAt: string; trackingNumber: string | null; inBatch: number | null };
+/** COD parcels delivered but not reconciled: the pending COD sales waiting for an applied batch, oldest first; `accountId`: those of one shipping account. */
+export async function codAwaitingReconciliation(op: OperatorScope, accountId?: number): Promise<AwaitingReconciliation[]> {
   await requirePlatformCap(op, "payouts.reconcile");
   const rows = await exec(op, sql`
-    select o.id, o.store_id, s.name as store_name, f.payable_idr, o.updated_at,
+    select o.id, o.store_id, s.name as store_name, f.payable_idr, o.updated_at, o.tracking_number,
            (select i.batch_id from reconciliation_batch_item i where i.order_id = o.id and i.voided_at is null limit 1) as in_batch
       from ledger_entry e join "order" o on o.store_id = e.store_id and o.id = e.order_id join order_financials f on f.store_id = o.store_id and f.order_id = o.id join store s on s.id = o.store_id
-     where e.kind = 'sale' and e.status = 'pending' and o.payment_method = 'cod' and o.status = 'completed'
+     where e.kind = 'sale' and e.status = 'pending' and o.payment_method = 'cod' and o.status = 'completed' ${accountId === undefined ? sql`` : sql`and o.shipping_account_id = ${accountId}`}
      order by o.id limit ${CONSOLE_QUEUE_LIMIT}`);
-  return rows.map((r) => ({ orderId: Number(r.id), storeId: Number(r.store_id), storeName: r.store_name!, payableIdr: Number(r.payable_idr), deliveredAt: r.updated_at!, inBatch: r.in_batch == null ? null : Number(r.in_batch) }));
+  return rows.map((r) => ({ orderId: Number(r.id), storeId: Number(r.store_id), storeName: r.store_name!, payableIdr: Number(r.payable_idr), deliveredAt: r.updated_at!, trackingNumber: r.tracking_number ?? null, inBatch: r.in_batch == null ? null : Number(r.in_batch) }));
 }
 
 export type ManualCompletionCandidate = { orderId: number; storeId: number; storeName: string; method: string; claimedAt: string };
@@ -86,6 +117,23 @@ export async function requestLedgerAdjustment(op: OperatorScope, raw: unknown): 
   await withStore(op.exec, i.storeId, (tx) => assertPlatformHeldStore(tx, i.storeId)); // T-107: no ledger for a store on its own accounts
   const req = await requestApproval(op, { actionKey: "ledger.adjust", targetKind: "ledger_adjustment", targetId: adjustmentTarget(i), payload: adjustmentPayload(i), reason: i.reason });
   return { approvalId: req.id };
+}
+
+export type AdjustmentRequest = LiveApproval & { storeName: string; payload: z.infer<typeof adjustmentInput> };
+/** The adjustments that wait for a second person or for their requester, the reader's own first. */
+export async function adjustmentRequests(op: OperatorScope): Promise<AdjustmentRequest[]> {
+  const live = (await liveApprovals(op, { actionKey: "ledger.adjust" })).map((r) => ({ ...r, payload: adjustmentInput.parse(r.payload) }));
+  if (live.length === 0) return [];
+  const names = new Map((await op.exec.select({ id: store.id, name: store.name }).from(store).where(inArray(store.id, live.map((r) => r.payload.storeId)))).map((s) => [s.id, s.name]));
+  return live.map((r) => ({ ...r, storeName: names.get(r.payload.storeId) ?? `Toko #${r.payload.storeId}` }));
+}
+
+/** Apply exactly the store, amount, reference and reason that were approved; the page only names which request. */
+export async function applyApprovedLedgerAdjustment(op: OperatorScope, raw: unknown): Promise<{ entryId: number }> {
+  await requirePlatformCap(op, "ledger.adjust");
+  const i = z.strictObject({ approvalId: z.number().int().positive(), storeId: z.number().int().positive(), businessRef: z.string() }).parse(raw);
+  const { payload } = await approvedRequest(op.exec, op, i.approvalId, { actionKey: "ledger.adjust", targetKind: "ledger_adjustment", targetId: adjustmentTarget(i) }, adjustmentInput);
+  return applyLedgerAdjustment(op, { ...payload, approvalId: i.approvalId });
 }
 
 /**

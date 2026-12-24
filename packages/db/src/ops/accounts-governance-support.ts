@@ -14,7 +14,7 @@ import { auditLog, membership, session, user } from "../schema.ts";
 import { affiliate, affiliateMembership } from "../affiliate/schema-affiliate.ts";
 import { lockStoreEligibility } from "../affiliate/referral.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
-import { consumeApproval, canonicalPayload, payloadHash, requestApproval } from "./capabilities-approvals.ts";
+import { approvedRequest, consumeApproval, requestApproval } from "./capabilities-approvals.ts";
 import { holdsCapability, pgCode, requirePlatformCap } from "./capabilities.ts";
 import { caseRefSchema, governed, idempotencyKey, reasonCode, reasonText, requireAccountTarget, type GovernedCase } from "./accounts-governance.ts";
 import { withinTx } from "./accounts-governance-reveal.ts";
@@ -109,10 +109,10 @@ export async function startSupportRecovery(op: OperatorScope, userId: string, ra
       oneTime: { purpose: "support_recovery", expiresAt },
       text: [
         `Halo ${u.name},`,
-        "Tim dukungan Bukalaris mengirim tautan pemulihan atas permintaan Anda.",
+        "Tim dukungan Bukalaris mengirim tautan pemulihan atas permintaanmu.",
         `Buka tautan berikut untuk mengatur ulang kata sandi (berlaku ${Math.round(SUPPORT_RECOVERY_TTL_SECONDS(env) / 60)} menit, sekali pakai):`,
         `${surfaceOriginsFromEnv(env).appOrigin}/account/support-recovery/${token}`,
-        "Abaikan email ini jika Anda tidak memintanya. Staf kami tidak pernah meminta kata sandi atau kode Anda.",
+        "Abaikan email ini jika kamu tidak memintanya. Staf kami tidak pernah meminta kata sandi atau kodemu.",
       ].join("\n"),
     });
     await finish(tx, row.id, "link_queued");
@@ -192,7 +192,7 @@ export interface MfaResetPayload {
 const mfaPayload = (userId: string, caseNumber: string): MfaResetPayload => ({ kind: "mfa_reset", userId, caseNumber });
 
 const noticeMail = (tx: Tx, to: string, name: string) =>
-  dbMailer(tx).send({ to, subject: "Verifikasi dua langkah akun Anda direset", text: [`Halo ${name},`, "Verifikasi dua langkah akun Bukalaris Anda direset oleh tim dukungan. Anda perlu mendaftarkannya lagi saat masuk berikutnya.", "Hubungi kami segera jika ini bukan permintaan Anda."].join("\n") });
+  dbMailer(tx).send({ to, subject: "Verifikasi dua langkah akunmu direset", text: [`Halo ${name},`, "Verifikasi dua langkah akun Bukalaris kamu direset oleh tim dukungan. Kamu perlu mendaftarkannya lagi saat masuk berikutnya.", "Hubungi kami segera jika ini bukan permintaanmu."].join("\n") });
 
 /**
  * Ask for a second-factor reset (accounts.support). For an account that owns a store or holds an affiliate account (T-72, IAM-15) the
@@ -264,9 +264,9 @@ export async function executeMfaReset(op: OperatorScope, supportActionId: number
       return { supportActionId, outcome: "mfa_reset_cancelled" as const, count: null, replayed: false, approvalRequestId: a.approvalRequestId };
     }
     if (ap.status === "pending") throw new DomainError("awaiting_approval", "Menunggu penyetuju kedua.");
-    const payload = JSON.parse(ap.payloadCanonical) as MfaResetPayload;
-    if (payload.kind !== "mfa_reset" || payload.userId !== a.subjectId || canonicalPayload(payload) !== ap.payloadCanonical || payloadHash(payload) !== ap.payloadSha256) throw new DomainError("approval_invalid", "Muatan persetujuan tidak cocok.");
-    await consumeApproval(tx, op, { approvalId: ap.id, actionKey: "mfa.reset", targetKind: "user", targetId: a.subjectId, payloadSha256: ap.payloadSha256 });
+    const subject = { actionKey: "mfa.reset", targetKind: "user", targetId: a.subjectId } as const;
+    const { payload, payloadSha256 } = await approvedRequest(tx, op, ap.id, subject, z.strictObject({ kind: z.literal("mfa_reset"), userId: z.literal(a.subjectId), caseNumber: z.string() }));
+    await consumeApproval(tx, op, { approvalId: ap.id, ...subject, payloadSha256 });
     const [u] = await tx.select({ email: user.email, name: user.name }).from(user).where(eq(user.id, a.subjectId));
     await resetNow(tx, op, a.subjectId, "accounts.support");
     await tx.update(supportAction).set({ status: "approved", updatedAt: sql`now()` as unknown as Date }).where(and(eq(supportAction.id, supportActionId), eq(supportAction.status, "awaiting_approval")));

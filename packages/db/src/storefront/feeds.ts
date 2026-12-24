@@ -4,6 +4,7 @@ import { canonicalSlug } from "../seller/commerce/catalog.ts";
 import { storeLinks, surfaceOriginsFromEnv } from "../platform/host.ts";
 import { hit, type LimitRule } from "../seller/commerce/checkout.ts";
 import type { Executor } from "../client.ts";
+import { flashPrices, type FlashPrice } from "../promotions/storefront.ts";
 import { coverImages } from "./content.ts";
 import { auditLog, feedToken, media, product, store, variant } from "../schema.ts";
 import { DomainError, requireCap, requireRead, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
@@ -152,9 +153,9 @@ export async function resolveFeedToken(exec: Executor, token: string): Promise<S
  */
 export const FEED_FETCH_LIMIT = { limit: 60, windowSec: 3600 } as const satisfies LimitRule;
 
-/** Count one feed fetch for the store; returns seconds to wait when over budget, else null. */
+/** Count one feed fetch for the store; returns seconds to wait when over budget, else null. A storefront read: a failing counter store lets it pass (T-90). */
 export async function limitFeedFetch(exec: Executor, scope: StorefrontScope): Promise<number | null> {
-  const { count, retryAfterSec } = await hit(exec, `feed:store:${scope.storeId}`, FEED_FETCH_LIMIT);
+  const { count, retryAfterSec } = await hit(exec, `feed:store:${scope.storeId}`, FEED_FETCH_LIMIT, "open");
   return count > FEED_FETCH_LIMIT.limit ? retryAfterSec : null;
 }
 
@@ -169,6 +170,8 @@ export type FeedItem = {
   description: string;
   /** Integer IDR. */
   price: number;
+  /** The running flash price and its window (the product page shows it, so the feeds must say it too), or null. */
+  sale: { price: number; startsAt: Date; endsAt: Date } | null;
   inStock: boolean;
   link: string;
   imageLink: string;
@@ -191,6 +194,10 @@ const plain = (s: string, max: number) => {
   return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t;
 };
 
+const saleOf = (f: FlashPrice | undefined): FeedItem["sale"] => (f ? { price: f.salePrice, startsAt: f.startsAt, endsAt: f.endsAt } : null);
+/** `sale_price_effective_date`: start/end as ISO 8601 with minutes. The offset is `+00:00` in Meta's fields page and `+0000` in Google's (answer/6324460), both read 2026-12-23. */
+const saleWindow = (s: { startsAt: Date; endsAt: Date }, offset: "+00:00" | "+0000") => [s.startsAt, s.endsAt].map((d) => `${d.toISOString().slice(0, 16)}${offset}`).join("/");
+
 /**
  * Every variant of every active product that has a cover image, in product then variant order.
  * Products without an image are left out and counted (`skipped`): both platforms require
@@ -206,6 +213,7 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
         productTitle: product.title,
         slug: product.slug,
         description: product.description,
+        variantId: variant.id,
         variantCatalogId: variant.catalogId,
         variantTitle: variant.title,
         price: variant.price,
@@ -225,6 +233,7 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
       .orderBy(asc(product.id), asc(variant.id));
     const productIds = [...new Set(rows.map((r) => r.productId))];
     const covers = await coverImages(scope, productIds);
+    const flash = await flashPrices(scope);
     const base = storeBaseUrl(scope.storeSlug);
     const items: FeedItem[] = [];
     for (const r of rows) {
@@ -237,6 +246,7 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
         title,
         description: plain(r.description, FEED_DESCRIPTION_MAX) || title,
         price: r.price,
+        sale: saleOf(flash.get(r.variantId)),
         inStock: r.stock > 0,
         link: `${base}/products/${canonicalSlug({ catalogId: r.productCatalogId, slug: r.slug })}`,
         imageLink: `${base}/media/${cover.id}`,
@@ -260,6 +270,7 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
 export const META_CSV_COLUMNS = [
   "id", "item_group_id", "title", "description", "availability", "condition", "price", "link", "image_link", "brand",
   "google_product_category", "gtin", "mpn", "identifier_exists", "color", "size", "gender", "age_group",
+  "sale_price", "sale_price_effective_date",
 ] as const;
 /** Every field quoted (RFC 4180): a quote doubles, commas and anything else stay literal. CRLF rows. */
 const csvCell = (v: string) => `"${v.replace(/"/g, '""')}"`;
@@ -272,6 +283,7 @@ export function renderMetaCsv(items: FeedItem[]): string {
         i.id, i.groupId, i.title, i.description, i.inStock ? "in stock" : "out of stock", "new", `${i.price} ${CURRENCY_IDR}`, i.link, i.imageLink, i.brand,
         i.googleCategoryId === null ? "" : String(i.googleCategoryId), i.gtin ?? "", i.mpn ?? "", i.identifierExists ? "" : "no",
         i.color ?? "", i.size ?? "", i.gender ?? "", i.ageGroup ?? "",
+        i.sale ? `${i.sale.price} ${CURRENCY_IDR}` : "", i.sale ? saleWindow(i.sale, "+00:00") : "",
       ]
         .map(csvCell)
         .join(","),
@@ -318,6 +330,8 @@ export function renderGoogleRss(items: FeedItem[], channel: { storeName: string;
         ["g:size", i.size],
         ["g:gender", i.gender],
         ["g:age_group", i.ageGroup],
+        ["g:sale_price", i.sale && `${i.sale.price} ${CURRENCY_IDR}`],
+        ["g:sale_price_effective_date", i.sale && saleWindow(i.sale, "+0000")],
       ].flatMap(([name, value]) => (value === null ? [] : [el(name!, value)])),
       "</item>",
     );

@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { enrolTotpViaApi, evidence, inMenu, login, seedFixtureStore, totp, test } from "./helpers";
+import { enrolTotpViaApi, evidence, inMenu, login, seedFixtureStore, totp, test, openStep } from "./helpers";
 
 // T-104 (SC-32): the store owner connects, replaces, checks and removes the store's own Mengantar and AutoLaris keys on the FAKE connection
 // check (no provider call leaves the process). Every key is a canary: the spec reads every response body the browser received (HTML, RSC
@@ -51,7 +51,6 @@ test("seller connects, replaces, checks and removes the store's own provider key
     const type = r.request().resourceType();
     if (type === "document" || type === "fetch" || type === "xhr") bodies.push(await r.text().catch(() => ""));
   });
-  page.on("dialog", (d) => d.accept()); // ConfirmSubmit names the key before a removal
 
   await login(page, store.email, "/seller");
   const secret = await enrolTotpViaApi(page, store.email);
@@ -59,11 +58,11 @@ test("seller connects, replaces, checks and removes the store's own provider key
 
   // The owner reaches the screen from the navigation and from the shipping page.
   await page.goto("/seller/shipping");
-  await page.getByTestId("own-account-link").getByRole("link", { name: "Akun penyedia" }).click();
+  await page.getByTestId("own-account-link").getByRole("link", { name: "Akun & rekening" }).click();
   await expect(page).toHaveURL(/\/seller\/payments$/);
-  await expect(page).toHaveTitle("Akun penyedia — Bukalaris");
-  await expect(page.getByRole("heading", { name: "Akun penyedia", level: 1 })).toBeVisible();
-  await inMenu(page, () => expect(page.getByRole("link", { name: "Akun penyedia", exact: true }).first()).toBeAttached());
+  await expect(page).toHaveTitle(/^(\(\d+\+?\) )?Akun & rekening — Bukalaris$/);
+  await expect(page.getByRole("heading", { name: "Akun & rekening", level: 1 })).toBeVisible();
+  await inMenu(page, () => expect(page.getByRole("link", { name: "Akun & rekening", exact: true }).first()).toBeAttached());
   await expect(page.getByTestId("readiness-payment")).toContainText("Belum siap");
   await expect(page.getByTestId("readiness-shipping")).toContainText("Kunci API belum dihubungkan.");
   await expect(page.getByTestId("autolaris-status")).toHaveText("Belum terhubung");
@@ -77,6 +76,7 @@ test("seller connects, replaces, checks and removes the store's own provider key
   await termsForm.getByRole("button", { name: "Setujui syarat penjual" }).click();
   await expect(status(page)).toContainText("Persetujuan syarat penjual tercatat");
 
+  await openStep(page, "autolaris");
   const autolaris = page.getByRole("form", { name: "Simpan kunci AutoLaris" });
   // A wrong code stores nothing.
   await autolaris.getByLabel("Kunci API").fill(CANARY.autolaris);
@@ -93,6 +93,7 @@ test("seller connects, replaces, checks and removes the store's own provider key
   await expect(page.getByTestId("autolaris-hint")).toHaveText(`${CANARY.autolaris.slice(0, 4)}••••${CANARY.autolaris.slice(-4)}`);
   await expect(page.getByTestId("autolaris-last-check")).toContainText("Berhasil");
   await expect(page.getByTestId("autolaris-last-check")).toContainText("WIB");
+  await page.getByTestId("provider-autolaris").getByText("Ganti atau hapus kunci").click();
   await expect(autolaris.getByLabel("Kunci API baru (opsional)")).toHaveValue(""); // never echoed back
 
   // Replace with a key the provider refuses: nothing changes, the previous key stays.
@@ -119,9 +120,10 @@ test("seller connects, replaces, checks and removes the store's own provider key
   await details.getByRole("button", { name: "Simpan data" }).click();
   await expect(status(page)).toContainText("Data akun AutoLaris tersimpan");
   await expect(page.getByTestId("readiness-payment")).toContainText("Siap");
-  await expect(page.getByTestId("readiness-open")).toContainText("setidaknya satu cara bayar yang siap.");
+  await expect(page.getByTestId("readiness-open")).toContainText("Sudah ada cara bayar yang siap.");
 
   // Mengantar in production: connected and checked, but shipping waits for the pickup registration of that account (T-105).
+  await openStep(page, "mengantar");
   const mengantar = page.getByRole("form", { name: "Simpan kunci Mengantar" });
   await mengantar.getByLabel("Lingkungan").selectOption("production");
   await mengantar.getByLabel("Kunci API").fill(CANARY.mengantar);
@@ -129,7 +131,7 @@ test("seller connects, replaces, checks and removes the store's own provider key
   await mengantar.getByRole("button", { name: "Simpan dan cek" }).click();
   await expect(status(page)).toContainText("Kunci lolos pengecekan");
   await expect(page.getByTestId("mengantar-status")).toHaveText("Terhubung");
-  await expect(page.getByTestId("mengantar-environment")).toHaveText("Produksi");
+  await expect(page.getByTestId("mengantar-environment")).toHaveCount(0); // only a test account is named
   await expect(page.getByTestId("readiness-shipping")).toContainText("Alamat pickup belum terdaftar di akun Mengantar ini.");
   await evidence(page, info, "t104-providers-connected");
 
@@ -137,6 +139,7 @@ test("seller connects, replaces, checks and removes the store's own provider key
   for (const headers of [{} as Record<string, string>, { RSC: "1" }]) bodies.push(await (await page.request.get("/seller/payments", { headers })).text());
 
   // Remove the Mengantar key: an explicit action with its own fresh code.
+  await page.getByTestId("provider-mengantar").getByText("Ganti atau hapus kunci").click();
   const remove = page.getByRole("form", { name: "Hapus kunci Mengantar" });
   await remove.getByLabel("Kode verifikasi").fill(await code());
   await remove.getByRole("button", { name: "Hapus kunci" }).click();
@@ -163,8 +166,8 @@ test("seller connects, replaces, checks and removes the store's own provider key
 
 test("staff of a store neither sees nor opens the provider accounts", async ({ page }) => {
   await login(page, "staff-a@bukalaris.local");
-  await expect(page.getByRole("link", { name: "Akun penyedia", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Akun & rekening", exact: true })).toHaveCount(0);
   await page.goto("/seller/payments");
-  await expect(page.getByTestId("providers-denied")).toContainText("Hanya pemilik toko");
+  await expect(page.getByTestId("providers-denied")).toContainText("Hanya untuk pemilik toko");
   await expect(page.getByRole("main").getByRole("form")).toHaveCount(0);
 });

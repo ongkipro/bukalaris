@@ -1,0 +1,79 @@
+import { ConsoleSection } from "@/components/console-section";
+import { StatusBadge } from "@/components/status-badge";
+import { billingStateTone, storeBillingLabel } from "@/lib/billing";
+import { capabilityLabel } from "@/lib/console-labels";
+import { angka, tanggal } from "@/lib/format";
+import type { ConsoleStorePanel, SetupStepId } from "@bukalaris/db";
+import { CheckIcon, CircleIcon } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { FreePeriod } from "../free-period";
+
+/** The setup steps with the words the seller reads on Beranda (`(seller)/seller/_dashboard/setup-checklist.tsx`), so both speak of the same step. */
+const SETUP_STEP_LABEL: Record<SetupStepId, string> = {
+  terms: "Setujui Ketentuan Penjual",
+  mengantar_account: "Hubungkan akun Mengantar khusus toko ini",
+  pickup: "Isi alamat pickup",
+  couriers: "Nyalakan kurir dan COD",
+  webhook: "Pasang webhook Mengantar",
+  autolaris: "Hubungkan akun AutoLaris",
+  bank_account: "Isi rekening bank",
+};
+
+const link = "inline-flex min-h-6 items-center underline underline-offset-4";
+const Unread = () => <p className="text-sm font-medium text-destructive">Gagal dibaca. Coba muat ulang.</p>;
+const Needs = ({ capability }: { capability: string }) => <p className="text-sm text-muted-foreground">Butuh izin {capabilityLabel(capability)} (<code>{capability}</code>).</p>;
+const Part = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div className="grid gap-2 py-4 first:pt-0 last:pb-0">
+    <h3 className="text-sm font-medium">{title}</h3>
+    {children}
+  </div>
+);
+/** SA-03 "Kesiapan dan langganan" (C17). A part that failed says so, and a part behind another permission names it; neither ever reads as 0. */
+export function StoreReadiness({ storeId, storeName, panel }: { storeId: number; storeName: string; panel: ConsoleStorePanel }) {
+  const { subscription, setup, lastOrder, risk, comp } = panel;
+  const open = setup.state === "ok" ? setup.data.steps.filter((s) => !s.done).length : 0;
+  return (
+    <ConsoleSection id="kesiapan" title="Kesiapan dan langganan" data-testid="store-readiness">
+      <div className="divide-y">
+        <Part title="Langganan">
+          {subscription.state === "hidden" ? <Needs capability="billing.read" /> : subscription.state === "error" ? <Unread /> : (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <StatusBadge label={storeBillingLabel[subscription.data.state]} tone={billingStateTone[subscription.data.state]} />
+              <span>{subscription.data.coveredUntil > new Date() ? "Sampai" : "Berakhir"} <time dateTime={subscription.data.coveredUntil.toISOString()}>{tanggal(subscription.data.coveredUntil)}</time></span>
+              <Link href={`/admin/billing?store=${storeId}#tagihan`} className={link}>Lihat tagihan</Link>
+            </div>
+          )}
+          {comp.state === "error" ? <Unread /> : comp.state === "ok" && <FreePeriod from="store" storeId={storeId} storeName={storeName} comp={comp.data} />}
+        </Part>
+        <Part title={setup.state !== "ok" ? "Persiapan toko" : open ? `Persiapan toko, ${angka(open)} belum selesai` : "Persiapan toko selesai"}>
+          {setup.state !== "ok" ? <Unread /> : (
+            <ul className="grid gap-1.5 text-sm">
+              {setup.data.steps.map((s) => (
+                <li key={s.id} className="flex items-start gap-2" data-testid={`step-${s.id}`}>
+                  {s.done ? <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" /> : <CircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                  <span className={s.done ? "text-muted-foreground" : undefined}>{SETUP_STEP_LABEL[s.id]}<span className="sr-only">: {s.done ? "sudah" : "belum"}</span>{!s.done && s.recommended && <span className="text-muted-foreground"> (disarankan)</span>}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Part>
+        <Part title="Pesanan terakhir">
+          {lastOrder.state !== "ok" ? <Unread /> : <p className="text-sm">{lastOrder.data ? <time dateTime={lastOrder.data.createdAt.toISOString()}>{tanggal(lastOrder.data.createdAt)}</time> : "Belum pernah"}</p>}
+        </Part>
+        <Part title="Tanda risiko">
+          {risk.state !== "ok" ? <Unread /> : risk.data.length === 0 ? <p className="text-sm text-muted-foreground">Tidak ada.</p> : (
+            <ul className="grid gap-1 text-sm">
+              {risk.data.map((f) => (
+                <li key={f.key} className="flex items-start justify-between gap-3">
+                  <Link href={`/admin/risk?q=${encodeURIComponent(storeName)}`} className={link}>{f.rule}</Link>
+                  <span className="tabular-nums text-muted-foreground">{angka(f.count)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Part>
+      </div>
+    </ConsoleSection>
+  );
+}

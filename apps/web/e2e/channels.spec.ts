@@ -11,9 +11,10 @@ test("headless channel: one-time token, external backend via API, one-use handof
   // Unique per project: both viewports share one store, and a same-named revoked row
   // from the other project must not satisfy this run's assertions.
   const channelName = `Storefront Uji ${info.project.name}`;
+  await page.getByRole("link", { name: "Tambah channel" }).click();
   await page.getByLabel("Nama").fill(channelName);
-  await page.getByLabel("Origin storefront").fill("https://toko-ayu.example");
-  await page.getByLabel("Path kembali").fill("/thanks");
+  await page.getByLabel("Alamat website").fill("https://toko-ayu.example");
+  await page.getByLabel("Halaman setelah checkout").fill("/thanks");
   await evidence(page, info, "30-channel-form");
   await page.getByRole("button", { name: "Buat channel" }).click();
   const token = (await page.getByTestId("channel-token").textContent())!.trim();
@@ -78,7 +79,7 @@ test("headless channel: one-time token, external backend via API, one-use handof
   await page.goto(checkout_url);
   await expect(page).toHaveURL(/\/checkout\?store=toko-a$/);
   await expectCheckout(page, "Toko Ayu");
-  await expect(page.getByTestId("subtotal")).toHaveText("Rp 178.000");
+  await expect(page.getByTestId("checkout-estimate").getByTestId("subtotal")).toHaveText("Rp 178.000");
   await evidence(page, info, "32-handoff-checkout");
   await chooseDestination(page);
   await page.getByLabel("Nama").fill("Budi Santoso");
@@ -100,7 +101,6 @@ test("headless channel: one-time token, external backend via API, one-use handof
 
   // Revocation in the UI denies the token immediately.
   await page.goto("/seller/channels");
-  page.once("dialog", (d) => d.accept()); // T-28: revoking a token is destructive → confirm first
   await page.getByRole("button", { name: `Cabut ${channelName}` }).click();
   await expect(page.getByRole("row").filter({ hasText: channelName }).getByText("Dicabut")).toBeVisible();
   await evidence(page, info, "35-channel-revoked");

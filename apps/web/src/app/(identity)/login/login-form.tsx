@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,19 +37,22 @@ export function LoginForm({ next }: { next: string }) {
     // Same message for unknown email and wrong password (no account enumeration).
     setError(
       res.status === 429
-        ? "Terlalu banyak percobaan. Coba lagi sebentar lagi."
+        ? "Terlalu banyak percobaan atau layanan sedang sibuk. Coba lagi sebentar lagi."
         : res.status === 0
           ? "Tidak dapat terhubung. Coba lagi."
-          : step === "password"
-            ? "Email atau kata sandi salah."
-            : res.status === 401 && res.code === "INVALID_TWO_FACTOR_COOKIE"
-              ? "Sesi verifikasi habis. Masuk ulang dari awal."
-              : "Kode tidak valid.",
+          : res.status >= 500 // a failure on our side says nothing about the password or the code
+            ? "Sistem gagal memeriksanya. Coba lagi; bila tetap gagal, hubungi tim Bukalaris."
+            : step === "password"
+              ? "Email atau kata sandi salah."
+              : res.status === 401 && res.code === "INVALID_TWO_FACTOR_COOKIE"
+                ? "Sesi verifikasi habis. Masuk ulang dari awal."
+                : "Kode tidak valid.",
     );
   }
 
+  // `method="post"`: a submit before hydration must not put the password in the URL.
   return (
-    <form onSubmit={onSubmit} className="grid gap-4">
+    <form method="post" onSubmit={onSubmit} className="grid gap-4">
       {error && (
         <NoticeMessage tone="error" id="login-error">
           {error}
@@ -56,29 +60,32 @@ export function LoginForm({ next }: { next: string }) {
       )}
       {step === "password" ? (
         <>
+          <p className="-mt-2 text-sm text-muted-foreground">Gunakan email dan kata sandi akunmu.</p>
           <div className="grid gap-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" name="email" type="email" autoComplete="username" required aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
+            <Input key="email" className="h-11" id="email" name="email" type="email" autoComplete="username" required aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="password">Kata sandi</Label>
-            <Input id="password" name="password" type="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
+            <PasswordInput id="password" name="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={error ? "login-error" : undefined} />
           </div>
-          <Button type="submit" disabled={pending}>{pending ? "Memproses…" : "Masuk"}</Button>
-          <Link href="/account/recovery" className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
+          <Button type="submit" className="h-11 w-full font-semibold" disabled={pending}>{pending ? "Memproses…" : "Masuk"}</Button>
+          <Link href="/account/recovery" className="inline-flex min-h-9 w-fit items-center rounded-sm py-1.5 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
             Lupa kata sandi?
           </Link>
         </>
       ) : (
         <>
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="-mt-2 text-sm text-muted-foreground">
             {step === "totp"
               ? "Akun ini memakai verifikasi dua langkah. Masukkan kode 6 digit dari aplikasi autentikator."
-              : "Masukkan salah satu kode cadangan yang Anda simpan saat mengaktifkan verifikasi dua langkah."}
+              : "Masukkan salah satu kode cadangan yang kamu simpan saat mengaktifkan verifikasi dua langkah."}
           </p>
           <div className="grid gap-2">
             <Label htmlFor="code">{step === "totp" ? "Kode autentikator" : "Kode cadangan"}</Label>
             <Input
+              key={step}
+              className="h-11"
               id="code"
               name="code"
               inputMode={step === "totp" ? "numeric" : "text"}
@@ -90,10 +97,10 @@ export function LoginForm({ next }: { next: string }) {
               aria-describedby={error ? "login-error" : undefined}
             />
           </div>
-          <Button type="submit" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi"}</Button>
+          <Button type="submit" className="h-11 w-full font-semibold" disabled={pending}>{pending ? "Memeriksa…" : "Verifikasi"}</Button>
           <button
             type="button"
-            className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-left text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex min-h-9 w-fit items-center rounded-sm py-1.5 text-left text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50"
             onClick={() => {
               setError(null);
               setStep(step === "totp" ? "backup" : "totp");

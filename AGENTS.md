@@ -18,6 +18,7 @@ implementation evidence. Edit docs only inside this repository.
 | `apps/web` | Next.js App Router app, routes grouped by surface (`src/app/(platform)`, `(operator)` Owner console `/admin`, `(seller)` Seller Admin `/seller`, `(affiliate-portal)` Affiliate Portal `/affiliate`, `(storefront)` `/s/<slug>` or `<slug>.<STORE_ROOT_DOMAIN>`, `(checkout)` store-host and PR-16 hand-off `/checkout`, `(identity)` login/account/invite, `(public-services)` buyer order status `/o/<token>`, `/r/<token>`, feeds, webhooks and `/dev/outbox`; route groups never appear in URLs), Storefront API `/api/storefront/v1`, `/api/{auth,health,ready,signals}`. `src/proxy.ts` applies the exact-host dispatch of `docs/08-DOMAIN-ROUTING.md` DOM-5; `src/lib/auth.ts` has one auth instance per surface (`owner`, `seller` on the `app` host, `affiliate`, `buyer`, and `local` for the one-host path mode on plain `localhost`) |
 | `packages/db` | Drizzle schema (`src/schema.ts` plus `src/**/schema-*.ts`), append-only SQL migrations (`drizzle/`), DB client with three roles (ADR-0005), store-scoped services in bounded contexts under `src/`: `platform/` (scopes, tenant, host dispatch and reserved labels, accounts, membership, store lifecycle, seller terms), `seller/commerce/` (catalog, digital access links/grants, checkout, orders, dashboard, privacy), `storefront/` (storefront reads, content, landing, channels, signals, feeds), `shipping/` (`mengantar/` client, seller-owned rules/sync/webhooks, booking, fulfillment, legacy Partner accounts), `payments/` (seller provider accounts, AutoLaris seller-key & bank-transfer adapters, setup checklist), `billing/` (subscription billing), `ledger/` (money boundary plus legacy platform-held seller ledger, payouts, COD reconciliation, step-up), `promotions/` (vouchers, promotions), `affiliate/` (affiliate accounts, store memberships, commission obligations, payment records, shared statement, clicks, attribution), `buyer/` (global buyer identity), `tax/` (dormant tax engine, voluntary tax identity), `member-area/` (reserved non-public structure, T-112), `ops/` and `ops/jobs/` (Log System, arrears queue, outbox, notifications), `demo/` (local demo seed); thin root entry points `src/worker.ts` (outbox worker), `src/cleanup.ts`, `src/migrate.ts`, `src/seed.ts`; integration tests |
 | `docs/` | Design pack (`02` to `17`), `TASKS.md`, `DECISIONS.md`, deploy plan, runbook; ADRs in `docs/adr/`; track reports in `docs/tracks/`; dated reviews and research in `docs/reviews/`, `docs/research/`; superseded material in `docs/archive/`; route-by-route map in `docs/04-SYSTEM-ARCHITECTURE.md` ARCH-5 |
+| `CODEMAP.md` | Where a thing lives: the owner file per task and one line per member. Look it up with `codemap --find <terms>` before scanning the tree; `codemap --check` fails when a file has no entry |
 | `BUILD-LOG.md` | Append-only phase log (what changed, commands, results, open issues) |
 | `REVIEW.md` | Senior reviewer notes — read at the start of every phase; resolve open items first |
 
@@ -47,6 +48,7 @@ pnpm db:backup                   # pg_dump of the DATABASE_URL database into var
 pnpm db:restore-rehearsal        # restore the newest dump into a scratch database and compare (docs/RUNBOOK.md)
 pnpm --filter @bukalaris/db bootstrap:console -- --holder <email> --runbook "<entry>"   # out-of-band console bootstrap (docs/RUNBOOK.md)
 docker build -f apps/web/Dockerfile -t bukalaris-web .
+scripts/production-env.sh <new file>   # fresh production secrets outside the repository (docs/DEPLOY-COOLIFY.md "Quick path")
 docker build -f apps/web/Dockerfile --target migrate -t bukalaris-migrate .
 ```
 
@@ -108,6 +110,9 @@ superuser as `DATABASE_URL` (it bypasses RLS).
   recorded in the track report). Reviews of sensitive work are done by a separate agent; findings and fixes are recorded in `BUILD-LOG.md` and on the task in `docs/TASKS.md`.
 - **UI:** reuse `PageHeader`, `EmptyState`, `StatusBadge`, `Notice`, `SubmitButton`, `ConfirmSubmit`, `CopyButton`; money is `Rp 1.234.567` right-aligned with tabular
   numerals, dates are WIB; minimum target 24 px; 320 px must reflow without horizontal scroll. Screenshots go under `docs/evidence/` (the rewritten baseline PNGs are noise: do not stage them).
+  Consoles follow D-88, D-91 and D-92: white panels (`ConsoleSection`, `Panel`) on the tinted page, never a panel in a panel; forms open in `SidePanel` (`?panel=`),
+  row work in `RowMenu`; `HomeBand` and `ActionTiles` on home pages, `SplitBar` for what a total is made of; every list is bounded (`Pager`, `OlderPager`, `Capped`).
+  Copy is short everyday Indonesian; warnings about money, privacy and irreversible steps keep their meaning. After a colour change run `node scripts/token-contrast.mjs`.
 - **Hosting (D-23):** Vultr + Coolify + Cloudflare, no Supabase; nothing is provisioned. `CLIENT_IP_HEADER` selects the single trusted client-IP header.
 
 ## History

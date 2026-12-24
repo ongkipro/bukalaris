@@ -2,7 +2,9 @@ import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { releasePayableCommissions } from "../src/affiliate/jobs.ts";
 import { applyToStore, listOwnCommissions, listOwnMemberships, reviewMembership } from "../src/affiliate/membership.ts";
+import { COMMISSION_CSV_COLUMNS, COMMISSION_LEDGER_PAGE, ownCommissionCsv, ownCommissionLedger, sumCommissions } from "../src/affiliate/ledger.ts";
 import {
+  ownAffiliateOverview,
   ownAffiliateStatement,
   ownBankDetails,
   payeeBankDetails,
@@ -74,6 +76,23 @@ const pay = (s: S, a: A, commissionIds: number[], amountIdr = commissionIds.leng
   recordAffiliatePayment(s.owner, { affiliateId: a.affiliateId, commissionIds, amountIdr, ...transfer, transferredAt: new Date(Date.now() - 60_000) });
 
 describe("T-109 payment records: the sum, coverage, immutability and reversal", () => {
+  it("T-182 (C61): a recorded payment mails the affiliate once, with the amount and no bank data; a payment refused at COMMIT and a reversal mail nobody", async () => {
+    const { s, a, codeText } = await world();
+    const c = await payable(s, codeText);
+    const mails = () => admin.select({ to: mailOutbox.toEmail, subject: mailOutbox.subject, text: mailOutbox.textBody }).from(mailOutbox).where(sql`${mailOutbox.eventKey} like 'affiliate-payment:%'`);
+    expect(await errCode(pay(s, a, [c], COMMISSION + 1))).toBe("amount_mismatch");
+    expect(await mails()).toEqual([]);
+    const { paymentId } = await pay(s, a, [c]);
+    await reverseAffiliatePayment(s.owner, { paymentId, reason: "salah nominal" });
+    const [m, ...more] = await mails();
+    expect(more).toEqual([]);
+    const [u] = (await admin.execute(sql`select email from "user" where id = ${a.userId}`)) as unknown as { email: string }[];
+    expect(m!.to).toBe(u!.email);
+    expect(m!.text).toMatch(/komisi Rp\s10\.000\./);
+    expect(m!.text).not.toContain(transfer.payeeAccountNumber);
+    expect(m!.text).not.toContain(transfer.bankReference);
+  });
+
   it("sum mismatch refused: a payment whose amount is not the sum of its covered commissions and corrections is refused at COMMIT (service and raw insert), and nothing changes", async () => {
     const { s, a, codeText } = await world();
     const c1 = await payable(s, codeText);
@@ -278,6 +297,10 @@ describe("T-109 the shared statement, arrears and privacy", () => {
     const c2 = await payable(s, codeText, 2);
     const c3 = await payable(s, codeText, 1);
     await buy(s, { code: codeText }); // pending
+    const cancelled = await buy(s, { code: codeText });
+    await transitionOrder(s.owner, cancelled.orderId, "confirm");
+    await transitionOrder(s.owner, cancelled.orderId, "cancel", { reason: "Pembeli batal" });
+    expect((await commissionOf(cancelled.orderId)).status).toBe("void");
     await recordAffiliateCorrection(s.owner, { affiliateId: a.affiliateId, amountIdr: 500, reason: "Kurang bayar bulan lalu" });
     const { paymentId } = await pay(s, a, [c2], COMMISSION + 500);
     await respondToAffiliatePayment(db, a.affiliateId, { paymentId, outcome: "disputed", reason: "Kurang Rp 500" });
@@ -305,6 +328,12 @@ describe("T-109 the shared statement, arrears and privacy", () => {
       frozen: false,
       oldestPayableAgeDays: 20,
     });
+    // Every part of the path is the sum of the rows its link lists, and the cancelled one is in none of them.
+    for (const part of ["pending", "payable", "paid", "confirmed", "disputed"] as const) {
+      const own = mine.lines.filter((l) => l.status === part);
+      expect([part, mine.summary[0]![part]]).toEqual([part, { count: own.length, idr: own.reduce((n, l) => n + l.commissionIdr, 0) }]);
+    }
+    expect(mine.lines.filter((l) => l.status === "void")).toHaveLength(1);
     expect(theirs.lines.find((l) => l.commissionId === c1)!.overdue).toBe(true);
     expect(theirs.lines.find((l) => l.commissionId === c3)!.overdue).toBe(false);
     expect(theirs.payments[0]!.payeeAccountMasked).toBe("••••8901");
@@ -423,6 +452,94 @@ describe("T-109 the shared statement, arrears and privacy", () => {
     expect(new Set([...oa.summary.map((r) => r.affiliateId), ...oa.lines.map((r) => r.affiliateId), ...oa.payments.map((r) => r.affiliateId)])).toEqual(new Set([A1.a.affiliateId]));
     expect(await errCode(respondToAffiliatePayment(db, A1.a.affiliateId, { paymentId: pB.paymentId, outcome: "disputed", reason: "bukan saya" }))).toBe("not_found");
     expect(await statusOf(cB)).toBe("paid");
+  });
+});
+
+describe("the affiliate's commission ledger (AF-12, HTTP-43, D-91)", () => {
+  const labels = { pending: "Menunggu", payable: "Siap dibayar", paid: "Sudah dicatat bayar", confirmed: "Dikonfirmasi", disputed: "Disengketakan", void: "Batal" };
+  const cells = (csv: string) => csv.replace(/^\uFEFF/, "").trimEnd().split("\r\n").map((line) => line.slice(1, -1).split('","'));
+  const recordedAt = (id: number, at: string) =>
+    admin.transaction(async (tx) => {
+      await tx.execute(sql`alter table affiliate_commission disable trigger affiliate_commission_guard`);
+      await tx.execute(sql`update affiliate_commission set created_at = ${at}::timestamptz where id = ${id}`);
+      await tx.execute(sql`alter table affiliate_commission enable trigger affiliate_commission_guard`);
+    });
+
+  it("status, store and month narrow rows, counts and the CSV alike; a month is a WIB month; the overview is the statement without its lines", async () => {
+    const { s, a, codeText } = await world();
+    const b = await makeStore("toko-b", { price: 100_000, stock: 200 });
+    await openStore(b, 1_000);
+    await optIn(b);
+    await member(a, b);
+    await admin.execute(sql`update store set name = '=HYPERLINK("x")' where id = ${b.storeId}`);
+    const paidId = await payable(s, codeText);
+    const { paymentId } = await pay(s, a, [paidId]);
+    const novEdge = await payable(s, codeText);
+    const decEdge = await payable(s, codeText);
+    const other = await payable(b, codeText);
+    await buy(s, { code: codeText });
+    await recordedAt(novEdge, "2026-11-30T16:59:59Z"); // 23.59 WIB on 30 November
+    await recordedAt(decEdge, "2026-11-30T17:00:00Z"); // midnight WIB, 1 December
+
+    const all = await ownCommissionLedger(db, a.affiliateId);
+    expect(all.rows.map((r) => r.commissionId)).toEqual([...all.rows.map((r) => r.commissionId)].sort((x, y) => y - x));
+    expect(all.rows).toHaveLength(5);
+    expect(all.older).toBeNull();
+    expect(sumCommissions(all.figures)).toEqual({ count: 5, idr: 5 * COMMISSION });
+    expect(all.rows.find((r) => r.commissionId === paidId)).toMatchObject({ status: "paid", paymentId, storeId: s.storeId });
+
+    const ids = async (f: Parameters<typeof ownCommissionLedger>[2]) => (await ownCommissionLedger(db, a.affiliateId, f)).rows.map((r) => r.commissionId);
+    expect(await ids({ month: "2026-11" })).toEqual([novEdge]);
+    expect(await ids({ month: "2026-12", storeId: s.storeId, status: "payable" })).toContain(decEdge);
+    expect(await ids({ month: "2026-12" })).not.toContain(novEdge);
+    expect(await ids({ storeId: b.storeId })).toEqual([other]);
+    for (const f of [{}, { status: "payable" }, { status: "void" }, { storeId: s.storeId }, { month: "2026-11" }, { status: "payable", storeId: b.storeId }] as const) {
+      const rows = (await ownCommissionLedger(db, a.affiliateId, f)).rows;
+      const total = { count: rows.length, idr: rows.reduce((n, r) => n + r.commissionIdr, 0) };
+      expect(sumCommissions(all.figures, f), JSON.stringify(f)).toEqual(total);
+      const [head, ...lines] = cells(await ownCommissionCsv(db, a.affiliateId, f, labels));
+      expect(head).toEqual([...COMMISSION_CSV_COLUMNS]);
+      expect({ count: lines.length, idr: lines.reduce((n, l) => n + Number(l[5]), 0) }, JSON.stringify(f)).toEqual(total);
+    }
+    const [, line] = cells(await ownCommissionCsv(db, a.affiliateId, { month: "2026-11" }, labels));
+    expect(line).toEqual([String(novEdge), "Toko toko-a", "2026-11-30", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), "100000", "10000", "Siap dibayar", ""]);
+    expect(await ownCommissionCsv(db, a.affiliateId, { storeId: b.storeId }, labels)).toContain(`"'=HYPERLINK(""x"")"`); // a store name cannot run as a formula
+    const { summary, payments, corrections } = await ownAffiliateStatement(db, a.affiliateId);
+    expect(await ownAffiliateOverview(db, a.affiliateId)).toEqual({ summary, payments, corrections });
+  });
+
+  it("another affiliate's rows stay out of rows, figures and CSV, also with its store id or a cursor; no order or buyer data", async () => {
+    const A1 = await world("toko-a", "KODEAAA1");
+    const B1 = await world("toko-b", "KODEBBB1");
+    const cA = await payable(A1.s, A1.codeText);
+    const cB = await payable(B1.s, B1.codeText);
+    const mine = await ownCommissionLedger(db, A1.a.affiliateId);
+    expect(mine.rows.map((r) => r.commissionId)).toEqual([cA]);
+    expect(new Set(mine.figures.map((f) => f.storeId))).toEqual(new Set([A1.s.storeId]));
+    expect((await ownCommissionLedger(db, A1.a.affiliateId, { storeId: B1.s.storeId })).rows).toEqual([]);
+    expect((await ownCommissionLedger(db, A1.a.affiliateId, {}, { before: cB + 1 })).rows.map((r) => r.commissionId)).toEqual([cA]);
+    expect(cells(await ownCommissionCsv(db, A1.a.affiliateId, { storeId: B1.s.storeId }, labels))).toHaveLength(1);
+    const text = JSON.stringify(mine) + (await ownCommissionCsv(db, A1.a.affiliateId, {}, labels));
+    expect(text).not.toMatch(/order/i);
+    for (const o of await admin.select().from(order)) for (const secret of [o.buyerName, o.buyerPhone, o.shippingAddress]) expect(text).not.toContain(secret);
+  });
+
+  it("pages by cursor: every commission once, newest first, and the last page has none older", async () => {
+    const { s, a, codeText } = await world();
+    for (let i = 0; i < 5; i++) await buy(s, { code: codeText });
+    expect(COMMISSION_LEDGER_PAGE).toBe(25);
+    const seen: number[] = [];
+    let before: number | undefined;
+    for (const size of [2, 2, 1]) {
+      const page = await ownCommissionLedger(db, a.affiliateId, {}, { before, limit: 2 });
+      expect(page.rows).toHaveLength(size);
+      expect(sumCommissions(page.figures).count).toBe(5); // counts describe the whole ledger, not the page
+      seen.push(...page.rows.map((r) => r.commissionId));
+      before = page.older ?? undefined;
+    }
+    expect(before).toBeUndefined();
+    expect(new Set(seen).size).toBe(5);
+    expect(seen).toEqual([...seen].sort((x, y) => y - x));
   });
 });
 

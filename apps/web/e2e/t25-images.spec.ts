@@ -3,7 +3,7 @@ import { readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import postgres from "postgres";
 import sharp from "sharp";
-import { evidence, login, test } from "./helpers";
+import { evidence, login, test, uploadPhoto } from "./helpers";
 
 // T-25 / D-54: a phone-size photo is stored at fixed widths at upload and served through srcset/sizes;
 // the uploaded original (EXIF with GPS) is neither stored nor sent to a buyer.
@@ -64,10 +64,7 @@ test("a 5 MB phone photo is stored at fixed widths without its metadata and serv
   await login(page, "owner-a@bukalaris.local");
   await page.goto("/seller/products");
   await page.getByRole("link", { name: "Totebag Kanvas" }).click();
-  await page.getByLabel("Berkas gambar").setInputFiles({ name: "IMG_20261215_101500.jpg", mimeType: "image/jpeg", buffer: photo });
-  await page.getByLabel("Teks alternatif", { exact: true }).fill(alt);
-  await page.getByRole("button", { name: "Unggah gambar" }).click();
-  await expect(page.getByRole("status")).toHaveText("Tersimpan.");
+  await uploadPhoto(page, { name: "IMG_20261215_101500.jpg", mimeType: "image/jpeg", buffer: photo }, alt);
   const thumb = page.getByTestId("product-images").getByRole("img", { name: alt });
   const thumbSrc = (await thumb.getAttribute("src")) ?? "";
   const id = /^\/seller\/products\/[0-9]+\/media\/([0-9]+)\?w=320$/.exec(thumbSrc)?.[1];
@@ -94,7 +91,7 @@ test("a 5 MB phone photo is stored at fixed widths without its metadata and serv
   const card = page.getByTestId("product-grid").getByRole("img", { name: alt });
   await expect(card).toHaveAttribute("src", src);
   await expect(card).toHaveAttribute("srcset", srcset);
-  await expect(card).toHaveAttribute("sizes", "(min-width: 1072px) 261px, (min-width: 704px) 33vw, 50vw");
+  await expect(card).toHaveAttribute("sizes", "(min-width: 1152px) 258px, (min-width: 704px) 25vw, 50vw");
   const grid = await picked(page, card);
   expect(grid.w, `grid slot ${grid.slot}px`).toBeGreaterThanOrEqual(grid.slot); // covers the card...
   expect(grid.w).toBeLessThanOrEqual(640); // ...without the large widths
@@ -144,10 +141,11 @@ test("a 5 MB phone photo is stored at fixed widths without its metadata and serv
   // Removing the image removes every stored width.
   await page.goto("/seller/products");
   await page.getByRole("link", { name: "Totebag Kanvas" }).click();
-  page.once("dialog", (d) => d.accept());
-  await page.getByTestId("product-images").getByRole("listitem").filter({ has: page.getByRole("img", { name: alt }) }).getByRole("button", { name: /Hapus gambar/ }).click();
+  await page.getByTestId("product-images").getByRole("listitem").filter({ has: page.getByRole("img", { name: alt }) }).getByRole("button", { name: /Aksi gambar/ }).click();
+  await page.getByRole("menuitem", { name: "Hapus gambar" }).click();
   await expect(page.getByTestId("product-images").getByRole("img", { name: alt })).toHaveCount(0);
-  expect(await own()).toEqual([]);
+  // The open confirmation hides the page behind it from role queries, so the image "disappears" before the action ran: wait for the files.
+  await expect.poll(own).toEqual([]);
   expect((await page.request.get(src)).status()).toBe(404);
 });
 

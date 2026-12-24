@@ -33,10 +33,12 @@ const DESC_2 = "Kurir menghubungi 081234567890 (Budi)";
 const trackAt = ["07-10-2026 10:00", "07-10-2026 15:30"];
 function scripted(history: TrackingEvent[], providerStatus = "ON DELIVERY"): BookingAdapter {
   return {
+    pickupTime: async () => "TIME-1",
     async createOrder(input) {
       return { providerOrderId: `MGT-${input.orderId}`, providerBatchId: `B-${input.orderId}`, trackingNumber: `RESI-${input.orderId}`, paid: true, providerStatus: "PENDING PICKUP" };
     },
     async payUnpaid() {},
+    async cancelOrder() {},
     async track(): Promise<TrackingResult> {
       return { trackingNumber: null, providerStatus, paid: null, history };
     },
@@ -64,7 +66,7 @@ const shipmentOf = async (orderId: number) => (await platform.select().from(ship
 const setError = (orderId: number, message: string) => admin.execute(sql`update shipment set last_error = ${message} where order_id = ${orderId}`);
 
 // The columns of `shipment` that are structural (ids, codes, amounts, state), never provider free text. Anything else of type text or jsonb must be in the inventory.
-const STRUCTURAL_SHIPMENT_COLUMNS: Record<string, true> = { requested_by: true, status: true, pickup_type: true, courier_code: true, origin_area_id: true, destination_area_id: true, provider_order_id: true, provider_batch_id: true, tracking_number: true, provider_figures: true }; // T-115: provider_figures holds only allow-listed numeric fields (figuresOf)
+const STRUCTURAL_SHIPMENT_COLUMNS: Record<string, true> = { requested_by: true, status: true, pickup_type: true, pickup_volume: true, courier_code: true, origin_area_id: true, destination_area_id: true, provider_order_id: true, provider_batch_id: true, tracking_number: true, provider_figures: true }; // T-115: provider_figures holds only allow-listed numeric fields (figuresOf)
 function missingFreeTextShipmentColumns(inventory: readonly { table: string; column: string }[]) {
   const listed = new Set(inventory.filter((e) => e.table === "shipment").map((e) => e.column));
   return Object.values(getTableColumns(shipment))
@@ -326,7 +328,7 @@ describe("demo seed (T-47)", () => {
   });
   it("gives every demo store one published landing page, one booked fake shipment with tracking and one active feed token; a re-run is idempotent", async () => {
     mediaDir = await mkdtemp(join(tmpdir(), "bukalaris-t47-"));
-    const first = await seedDemo(platform, { mediaDir, imageSize: 32, stores });
+    const first = await seedDemo(platform, { mediaDir, imageSize: 32, stores, appDb: db, ownerDb: admin });
     expect(first.skipped).toBe(false);
     expect(first.counts).toMatchObject({ stores: 2, landingPages: 2, shipments: 2, feedTokens: 2, jobsFailed: 0 });
     for (const s of stores) {
@@ -336,11 +338,11 @@ describe("demo seed (T-47)", () => {
       expect(await q("shipment", "and tracking_number is not null and booked_at is not null and status in ('booked', 'in_transit') and jsonb_array_length(tracking_history) >= 1")).toBe(1);
       expect(await q("feed_token", "and status = 'active'")).toBe(1);
     }
-    const second = await seedDemo(platform, { mediaDir, imageSize: 32, stores });
+    const second = await seedDemo(platform, { mediaDir, imageSize: 32, stores, appDb: db, ownerDb: admin });
     expect(second.skipped).toBe(true);
     expect(second.counts).toMatchObject({ landingPages: 2, shipments: 2, feedTokens: 2 });
     // --reset rebuilds with the same shape (the owner-side reset functions remove the evidence; the platform role is never given a delete)
-    const third = await seedDemo(platform, { mediaDir, imageSize: 32, stores, reset: true, ownerDb: admin });
+    const third = await seedDemo(platform, { mediaDir, imageSize: 32, stores, reset: true, appDb: db, ownerDb: admin });
     expect(third.counts).toMatchObject({ stores: 2, landingPages: 2, shipments: 2, feedTokens: 2, jobsFailed: 0 });
   }, 240_000);
 });

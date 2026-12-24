@@ -13,7 +13,7 @@ import { z } from "zod";
 export const PHONE_RAW_MAX_CHARS = 32;
 /** E.164 (ITU-T) allows at most 15 digits including the country code. */
 const E164_MAX_DIGITS = 15;
-/** Shortest key accepted: the checkout rule `^\+?[0-9]{8,15}$` (SF-07) already requires 8 digits. */
+/** Shortest key accepted: the checkout asks for at least 10 digits (SF-07), and orders older than T-162 may have 8. */
 const KEY_MIN_DIGITS = 8;
 /**
  * Canonical Indonesian mobile / WhatsApp number: `62` + `8` + 7..12 digits. The lower and upper bound are a

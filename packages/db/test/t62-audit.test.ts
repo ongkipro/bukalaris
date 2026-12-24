@@ -5,7 +5,7 @@ import { withPersonalDataAccess } from "../src/ops/console-access.ts";
 import { AUDIT_VIEW, assertSafeAllowlist, auditView, CREDENTIAL_LIKE_KEY, ISSUE_CONTEXT_FIELDS, redactIssueContext } from "../src/ops/console-redaction.ts";
 import { purgeClass, setRetentionPeriod } from "../src/ops/jobs/retention.ts";
 import { auditLog } from "../src/schema.ts";
-import { admin, db, makeOperator, platform } from "./helpers.ts";
+import { admin, db, makeOperator, makeStore, platform } from "./helpers.ts";
 
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string; cause?: { code?: string } }) => e.code ?? e.cause?.code);
 const CANARY = "CANARY-hunter2-9f8e7d6c";
@@ -101,6 +101,35 @@ describe("audit viewer (SA-37): per-action allowlist, canary values never reach 
     await admin.insert(auditLog).values({ actorUserId: "x2", action: "store.create", outcome: "allowed" });
     const denied = await consoleAudit(actor, { outcome: "denied", caseId: "CASE-9", subjectKind: "store", subjectId: "5", capability: "tenants.manage", actor: "x1" });
     expect(denied.items.map((i) => i.actorUserId)).toEqual(["x1"]);
+  });
+});
+
+describe("C-20: changes, readings and refusals apart, by name", () => {
+  it("the change list holds no reading and no refusal, the three together hold every row, and staff and stores have names", async () => {
+    const actor = await makeOperator(["audit.read"]);
+    const s = await makeStore("toko-a");
+    const row = (action: string, over: Partial<typeof auditLog.$inferInsert> = {}) => admin.insert(auditLog).values({ actorUserId: actor.userId, action, outcome: "allowed", ...over });
+    await row("store.suspend", { subjectKind: "store", subjectId: String(s.storeId), accessLevel: "write" });
+    await row("risk.ack", { outcome: null }); // older rows carry neither level nor outcome
+    await row("logs.list", { outcome: null });
+    await row("approval.read", { accessLevel: "masked" });
+    await row("issue.export", { accessLevel: "export" });
+    await row("console.denied", { outcome: "denied" });
+    await row("store.create", { outcome: "denied", accessLevel: "write", actorUserId: s.ownerId });
+    const actions = async (view: string) => (await consoleAudit(actor, { view })).items.map((i) => i.action).reverse();
+    const changes = await consoleAudit(actor, { view: "changes" });
+    expect(changes.items.map((i) => i.action)).toEqual(["risk.ack", "store.suspend", "store.create"]);
+    expect(changes.names.stores[String(s.storeId)]).toBe("Toko toko-a");
+    expect(changes.names.people).toHaveProperty([actor.userId]);
+    expect(changes.names.people).not.toHaveProperty([s.ownerId]);
+    expect((await actions("reads")).filter((a) => a !== "audit.read")).toEqual(["logs.list", "approval.read", "issue.export"]);
+    const denied = await consoleAudit(actor, { view: "denied" });
+    expect(denied.items.map((i) => i.action)).toEqual(["store.create", "console.denied"]);
+    expect(denied.names.people[s.ownerId]).toBeUndefined(); // a seller stays an id
+    const before = (await consoleAudit(actor)).items.length;
+    expect((await consoleAudit(actor, { view: "reads" })).items.length).toBe(before - 5 + 1); // and that reading was itself recorded
+    expect((await consoleAudit(actor, { q: "risk." })).items.map((i) => i.action)).toEqual(["risk.ack"]);
+    expect((await consoleAudit(actor, { q: "tanda", actions: ["risk.ack"] })).items.map((i) => i.action)).toEqual(["risk.ack"]);
   });
 });
 

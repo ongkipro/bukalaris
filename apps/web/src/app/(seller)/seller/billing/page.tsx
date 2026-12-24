@@ -1,14 +1,19 @@
+import { Pager } from "@/components/pager";
+import { pageOf, parsePage } from "@/lib/paging";
+import { ConsoleSection, Facts } from "@/components/console-section";
 import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { SupportContact } from "@/components/support-contact";
 import { StatusBadge } from "@/components/status-badge";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
-import { billingStateLabel, billingStateTone, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone } from "@/lib/billing";
+import { buttonVariants } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { billingStateLabel, billingStateTone, daysUntil, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
-import { can, defaultProviders, DomainError, effectivePlan, invoiceAttempts, jakartaMidnight, listInvoices, paymentView, subscriptionChannels, type Invoice } from "@bukalaris/db";
+import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invoiceAttempts, jakartaMidnight, listInvoices, paymentView, subscriptionChannels, type Invoice } from "@bukalaris/db";
+import { DownloadIcon } from "lucide-react";
 import Link from "next/link";
 import { Instruction, PayForm } from "./_payment";
 
@@ -17,7 +22,7 @@ export const metadata = { title: "Langganan — Bukalaris" };
 const FILTERS = [["", "Semua"], ["pending", "Menunggu pembayaran"], ["paid", "Lunas"], ["void", "Dibatalkan"]] as const;
 
 export default async function BillingPage({ searchParams }: PageProps<"/seller/billing">) {
-  const { error, saved, status: rawStatus } = await searchParams;
+  const { error, saved, status: rawStatus, page: rawPage } = await searchParams;
   const scope = await sellerScope();
   const b = scope.billing;
   const now = new Date();
@@ -25,10 +30,12 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
   const [plan, all, filtered] = await Promise.all([effectivePlan(scope.exec, now), listInvoices(scope.exec, scope.storeId), listInvoices(scope.exec, scope.storeId, status ? { status } : {})]);
   const open = all.filter((i) => i.kind === "subscription" && i.status === "pending" && jakartaMidnight(i.periodEnd) > now).sort((x, y) => x.periodIndex - y.periodIndex)[0] ?? null;
   const attempt = open ? ((await invoiceAttempts(scope.exec, scope.storeId, open.id)).find((a) => a.requestState !== "failed" && (a.status === "pending" || a.status === "unknown")) ?? null) : null;
+  const list = pageOf(filtered, parsePage(rawPage));
+  const hasGateway = gatewayEnabled();
   const pay = can(scope, "billing.pay");
   let channels: { code: string }[] = [];
   let channelError: string | undefined;
-  if (pay) {
+  if (hasGateway && pay) {
     try {
       channels = await subscriptionChannels(defaultProviders().payment);
     } catch (err) {
@@ -37,97 +44,136 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
     }
   }
   const covered = b.currentPeriodEnd && b.currentPeriodEnd > now;
+  const daysLeft = b.writable ? daysUntil(b.coveredUntil, now.getTime()) : null;
+  const counts: Record<string, number> = { "": all.length, pending: 0, paid: 0, void: 0 };
+  for (const inv of all) counts[inv.status] = (counts[inv.status] ?? 0) + 1;
+
   return (
-    <section className="grid max-w-3xl gap-6">
-      <PageHeader title="Langganan" description="Satu paket semua fitur untuk toko ini. Tagihan Bukalaris terpisah dari pesanan pembeli dan dari dana penjualan Anda." />
+    <section className="grid max-w-4xl gap-6">
+      <PageHeader
+        title="Langganan"
+        badge={<StatusBadge label={billingStateLabel[b.state]} tone={billingStateTone[b.state]} data-testid="billing-state" />}
+        description="Terpisah dari pesanan pembeli dan dana penjualanmu."
+      />
       <Notice error={error} saved={saved} />
 
-      <div className="grid gap-2 rounded-lg border p-4" data-testid="billing-status">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-medium text-muted-foreground">Status langganan</h2>
-          <StatusBadge label={billingStateLabel[b.state]} tone={billingStateTone[b.state]} data-testid="billing-state" />
+      <ConsoleSection id="langganan-status" title={`${rupiah(plan.monthlyDppIdr)} per bulan`} description="Semua fitur, per toko, belum termasuk PPN." data-testid="billing-status">
+        <div className="grid gap-1">
+          <p className="text-lg text-pretty" data-testid="billing-summary">
+            {b.state === "trial" && <>Masa coba sampai <strong>{tanggal(b.trialEndsAt)}</strong></>}
+            {b.state === "active" && <>Aktif sampai <strong>{tanggal(b.coveredUntil)}</strong></>}
+            {b.state === "past_due" && <>Belum dibayar sejak <strong>{tanggal(b.pastDueAt!)}</strong>; masa tenggang sampai <strong>{tanggal(b.graceEndsAt!)}</strong></>}
+            {b.state === "suspended" && <>Masa tenggang berakhir <strong>{tanggal(b.graceEndsAt!)}</strong></>}
+            {daysLeft !== null && <span className="text-muted-foreground">, {daysLeft} hari lagi</span>}
+          </p>
+          <p className="text-sm text-muted-foreground" data-testid={b.writable ? "billing-after" : "billing-readonly-note"}>
+            {b.writable
+              ? "Kalau belum dibayar setelah itu, Seller Admin hanya bisa dibaca. Toko tetap berjalan."
+              : "Seller Admin hanya bisa dibaca. Toko tetap berjalan; tagihan dan unduhan tetap bisa dipakai."}
+          </p>
         </div>
-        <p className="text-sm" data-testid="billing-summary">
-          {b.state === "trial" && <>Masa percobaan sampai <strong>{tanggal(b.trialEndsAt)}</strong>. Semua fitur Seller Admin aktif.</>}
-          {b.state === "active" && <>Aktif sampai <strong>{tanggal(b.coveredUntil)}</strong>. Semua fitur Seller Admin aktif.</>}
-          {b.state === "past_due" && <>Langganan belum dibayar sejak <strong>{tanggal(b.pastDueAt!)}</strong>. Seller Admin hanya bisa dibaca sampai pembayaran selesai; masa tenggang sampai <strong>{tanggal(b.graceEndsAt!)}</strong>.</>}
-          {b.state === "suspended" && <>Masa tenggang berakhir <strong>{tanggal(b.graceEndsAt!)}</strong>. Seller Admin hanya bisa dibaca sampai pembayaran selesai.</>}
-        </p>
-        {!b.writable && <p className="text-sm text-muted-foreground" data-testid="billing-readonly-note">Toko Anda dan checkout pembeli tetap berjalan, dan semua data Anda tersimpan. Tagihan, pembayaran dan ekspor data pembeli tetap bisa dipakai.</p>}
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted-foreground">Paket</dt>
-          <dd>Semua fitur · {rupiah(plan.monthlyDppIdr)} per toko per bulan (DPP, di luar PPN)</dd>
-          <dt className="text-muted-foreground">PPN</dt>
-          <dd>{plan.ppnEnabled ? "Dipungut sesuai kebijakan pajak yang berlaku saat tagihan dibuat; rinciannya ada di setiap tagihan." : "Belum dipungut (Rp0)."}</dd>
-          {covered && b.currentPeriodStart && (
+
+        <div className="grid min-w-0 gap-3 text-sm" data-testid="billing-pay">
+          {open && (
+            <p>
+              Tagihan <Link href={`/seller/billing/invoices/${open.id}`} className="font-mono font-medium break-all underline underline-offset-4">{open.number}</Link>, <strong className="tabular-nums">{rupiah(open.totalIdr)}</strong> untuk {tanggalIso(open.periodStart)} sampai {tanggalIso(open.periodEnd)}
+            </p>
+          )}
+          {attempt && <Instruction view={paymentView(attempt)} />}
+          {!hasGateway ? (
             <>
-              <dt className="text-muted-foreground">Periode terbayar</dt>
-              <dd data-testid="billing-period">{tanggalSaja(b.currentPeriodStart)} sampai {tanggalSaja(b.currentPeriodEnd!)} (berikutnya mulai {tanggalSaja(b.currentPeriodEnd!)})</dd>
+              <p data-testid="billing-team-note">Pembayaran langganan diatur langsung bersama tim Bukalaris.</p>
+              <SupportContact storeName={scope.storeName} />
+            </>
+          ) : !open && covered && b.state === "active" ? (
+            <p>Periode ini sudah lunas.</p>
+          ) : !pay ? (
+            <p role="note" className="text-muted-foreground">Hanya pemilik toko yang bisa membayar.</p>
+          ) : channelError ? (
+            <p role="alert" className="text-destructive">{channelError}</p>
+          ) : (
+            <>
+              <PayForm channels={channels} invoiceId={open?.id} label={attempt ? "Buat instruksi baru" : open ? "Bayar sekarang" : "Buat tagihan dan bayar"} />
+              <p className="text-xs text-muted-foreground">Lunas setelah Bukalaris memverifikasi pembayaranmu.</p>
             </>
           )}
-        </dl>
-      </div>
-
-      <div className="grid gap-3" data-testid="billing-pay">
-        <h2 className="text-base font-semibold">Bayar</h2>
-        {open ? (
-          <>
-            <p className="text-sm">
-              Tagihan <Link href={`/seller/billing/invoices/${open.id}`} className="font-mono font-medium underline underline-offset-4">{open.number}</Link> · periode {tanggalIso(open.periodStart)} sampai {tanggalIso(open.periodEnd)} (WIB) · <strong className="tabular-nums">{rupiah(open.totalIdr)}</strong>
-            </p>
-            {attempt && <Instruction view={paymentView(attempt)} />}
-            {!pay ? <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang dapat membayar.</p> : channelError ? <p role="alert" className="text-sm text-destructive">{channelError}</p> : <PayForm channels={channels} invoiceId={open.id} label={attempt ? "Buat instruksi baru" : "Bayar sekarang"} />}
-          </>
-        ) : covered && b.state === "active" ? (
-          <p className="text-sm text-muted-foreground">Periode berjalan sudah lunas. Tagihan periode berikutnya muncul beberapa hari sebelum masa aktif berakhir.</p>
-        ) : !pay ? (
-          <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang dapat membuat tagihan dan membayar.</p>
-        ) : channelError ? (
-          <p role="alert" className="text-sm text-destructive">{channelError}</p>
-        ) : (
-          <PayForm channels={channels} label="Buat tagihan dan bayar" />
-        )}
-        <p className="text-xs text-muted-foreground">Pembayaran baru dianggap lunas setelah Bukalaris memverifikasinya ke penyedia pembayaran. Kembali dari halaman bank atau e-wallet belum berarti lunas.</p>
-      </div>
-
-      <div className="grid gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">Riwayat tagihan</h2>
-          <Link href="/seller/billing/export" className={buttonVariants({ variant: "outline", size: "sm" })}>Ekspor CSV</Link>
         </div>
-        <form method="get" action="/seller/billing" className="grid gap-2 sm:flex sm:flex-wrap sm:items-end">
-          <div className="grid gap-1.5 sm:w-64">
-            <Label htmlFor="status">Status</Label>
-            <NativeSelect id="status" name="status" defaultValue={status ?? ""}>
-              {FILTERS.map(([v, l]) => (
-                <option key={v} value={v}>{l}</option>
-              ))}
-            </NativeSelect>
-          </div>
-          <Button type="submit" variant="outline">Terapkan</Button>
-        </form>
-        {all.length === 0 ? (
-          <EmptyState title="Belum ada tagihan">Tagihan pertama dibuat menjelang akhir masa percobaan, atau saat Anda menekan Bayar.</EmptyState>
-        ) : filtered.length === 0 ? (
-          <EmptyState title="Tidak ada tagihan dengan status ini" action={<Link href="/seller/billing" className={buttonVariants({ variant: "outline", size: "sm" })}>Tampilkan semua</Link>}>Ada {all.length} tagihan lain; ubah filter untuk melihatnya.</EmptyState>
-        ) : (
-          <ul className="divide-y rounded-lg border" aria-label="Daftar tagihan" data-testid="billing-invoices">
-            {filtered.map((i) => (
-              <li key={i.id} className="grid gap-1 p-3 text-sm sm:grid-cols-[1fr_auto] sm:items-center">
-                <div className="min-w-0 grid gap-0.5">
-                  <Link href={`/seller/billing/invoices/${i.id}${status ? `?status=${status}` : ""}`} className="break-all font-mono font-medium underline underline-offset-4">{i.number}</Link>
-                  <span className="text-muted-foreground">{invoiceKindLabel[i.kind]} · periode {tanggalIso(i.periodStart)} sampai {tanggalIso(i.periodEnd)} (WIB)</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                  <span className="font-medium tabular-nums">{rupiah(i.totalIdr)}</span>
-                  <StatusBadge label={invoiceStatusLabel[i.status]} tone={invoiceStatusTone[i.status]} />
-                </div>
-              </li>
-            ))}
-          </ul>
+
+        <Facts
+          columns={2}
+          items={[
+            covered && b.currentPeriodStart
+              ? ["Periode terbayar", <span key="p" data-testid="billing-period">{tanggalSaja(b.currentPeriodStart)} sampai {tanggalSaja(b.currentPeriodEnd!)} (berikutnya mulai {tanggalSaja(b.currentPeriodEnd!)})</span>]
+              : null,
+            ["PPN", plan.ppnEnabled ? "Dipungut; rinciannya ada di tiap tagihan." : "Belum dipungut (Rp0)."],
+          ]}
+        />
+      </ConsoleSection>
+
+      <ConsoleSection
+        id="langganan-riwayat"
+        title="Riwayat tagihan"
+        action={all.length > 0 && (
+          <Link href="/seller/billing/export" className={buttonVariants({ variant: "outline" })}>
+            <DownloadIcon data-icon="inline-start" aria-hidden />Unduh CSV
+          </Link>
         )}
-        <p className="text-xs text-muted-foreground">Ekspor CSV tagihan belum tersedia.</p>
-      </div>
+      >
+        {all.length > 0 && (
+          <FilterTabs
+            label="Filter tagihan"
+            current={status ?? ""}
+            items={FILTERS.map(([value, label]) => ({
+              value,
+              label,
+              href: value ? `/seller/billing?status=${value}` : "/seller/billing",
+              count: counts[value] ?? 0,
+            }))}
+          />
+        )}
+        {all.length === 0 ? (
+          <EmptyState pose="money" title="Belum ada tagihan">
+            Tagihan pertama dibuat menjelang akhir masa percobaan.
+          </EmptyState>
+        ) : filtered.length === 0 ? (
+          <EmptyState filtered title="Tidak ada tagihan dengan status ini" action={<Link href="/seller/billing" className={buttonVariants({ variant: "outline" })}>Tampilkan semua</Link>} />
+        ) : (
+          <Table stickyHeader className="max-md:block" data-testid="billing-invoices">
+            <caption className="sr-only">Daftar tagihan</caption>
+            <TableHeader className="max-md:sr-only">
+              <TableRow>
+                <TableHead>Nomor tagihan</TableHead>
+                <TableHead>Periode</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead numeric>Total</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody className="max-md:block">
+              {list.rows.map((i) => {
+                const target = `/seller/billing/invoices/${i.id}${status ? `?status=${status}` : ""}`;
+                return (
+                  <TableRow key={i.id} href={target} className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-1 max-md:py-3 max-md:*:px-3 max-md:*:py-0" data-testid="billing-invoice-row">
+                    <TableCell className="whitespace-normal max-md:col-start-1 max-md:row-start-1">
+                      <Link href={target} className="font-mono text-xs font-medium break-all underline-offset-4 hover:underline sm:text-sm">{i.number}</Link>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">{invoiceKindLabel[i.kind]}</span>
+                    </TableCell>
+                    <TableCell className="whitespace-normal text-xs text-muted-foreground max-md:col-span-2 max-md:row-start-2 sm:text-sm">
+                      {tanggalIso(i.periodStart)} sampai {tanggalIso(i.periodEnd)} (WIB)
+                    </TableCell>
+                    <TableCell className="max-md:col-span-2 max-md:row-start-3 max-md:mt-1">
+                      <StatusBadge label={invoiceStatusLabel[i.status]} tone={invoiceStatusTone[i.status]} />
+                    </TableCell>
+                    <TableCell numeric className="font-medium max-md:col-start-2 max-md:row-start-1">
+                      {rupiah(i.totalIdr)}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+        <Pager page={list.page} pages={list.pages} total={list.total} noun="tagihan" href={(n) => { const query = new URLSearchParams({ ...(status && { status }), ...(n > 1 && { page: String(n) }) }); return `/seller/billing${query.size ? `?${query}` : ""}`; }} />
+      </ConsoleSection>
     </section>
   );
 }

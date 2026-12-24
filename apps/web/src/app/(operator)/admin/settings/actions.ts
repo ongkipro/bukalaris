@@ -2,7 +2,7 @@
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { publishSellerTermsVersion, recordSellerTermsReview } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
@@ -20,7 +20,7 @@ export async function recordTermsReviewAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : `${PAGE}?saved=terms_review`);
+  redirect(error ? withError(PAGE, error) : savedAt(PAGE, "terms", "terms_review"));
 }
 
 export async function publishTermsVersionAction(f: FormData) {
@@ -33,5 +33,5 @@ export async function publishTermsVersionAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : `${PAGE}?saved=terms_published&version=${version}`);
+  redirect(error ? withError(PAGE, error) : `${PAGE}?saved=terms_published&version=${version}&t=${Date.now().toString(36)}#terms`);
 }

@@ -2,7 +2,8 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { mengantarFromEnv } from "./mengantar/adapter.ts";
-import { fakeAutoLaris, fakeMengantar, type ProviderQuote, type Providers, type ShippingAdapter } from "../payments/providers.ts";
+import { MengantarError } from "./mengantar/client.ts";
+import { platformProviders, type ProviderQuote, type Providers, type ShippingAdapter } from "../payments/providers.ts";
 import { auditLog, courierServicePolicy, shippingMarginRule, storePickupArea } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
@@ -161,7 +162,7 @@ export async function setPickupAddress(scope: SellerScope, raw: unknown): Promis
   let registered: { id: string; accountId: number; revision: number } | null = null;
   if (own?.status === "active") {
     const contact = pickupContact.parse({ contactName: input.contactName ?? "", contactPhone: input.contactPhone ?? "" });
-    if (own.lastResult !== "ready") throw new DomainError("check_failed", "Kunci akun kurir toko belum lolos pengecekan. Cek kunci di Akun penyedia, lalu simpan alamat lagi.");
+    if (own.lastResult !== "ready") throw new DomainError("check_failed", "Kunci akun kurir toko belum lolos pengecekan. Cek kunci di Akun & rekening, lalu simpan alamat lagi.");
     const { openProviderKey } = await import("../payments/provider-accounts.ts"); // loaded on use, as in rules.ts
     const client = await sellerMengantar(scope.exec, await openProviderKey(scope, "mengantar"), own.environment);
     let id: string;
@@ -169,7 +170,12 @@ export async function setPickupAddress(scope: SellerScope, raw: unknown): Promis
       id = await client.registerPickup({ areaId: pickup.areaId, addressText, storeName: scope.storeName, ...contact, existingId: own.pickupAddressId });
     } catch (err) {
       if (err instanceof DomainError) throw err;
-      const e = new DomainError("pickup_registration_failed", "Alamat pickup tidak bisa didaftarkan ke akun kurir toko Anda. Tidak ada yang diubah; periksa alamat dan nomor HP lalu coba lagi.");
+      const p = err instanceof MengantarError ? err : null;
+      const silent = p?.code === "network" || p?.code === "timeout" || (p?.status ?? 0) >= 500; // the address registered before may have been changed there
+      const e = new DomainError("pickup_registration_failed", p?.status === 401 || p?.status === 403
+        ? "Akun kurir menolak kunci toko ini, jadi tidak ada yang diubah. Pastikan kuncinya aktif, punya izin Create order, dan alamat IP server Bukalaris diizinkan di akun itu, lalu simpan alamat lagi."
+        : silent ? "Akun kurir belum menjawab, jadi belum pasti apakah alamat di sana sudah berubah. Simpan alamat sekali lagi."
+          : "Alamat pickup tidak bisa didaftarkan ke akun kurir tokomu. Tidak ada yang diubah; periksa alamat dan nomor HP lalu coba lagi.");
       e.cause = err;
       throw e;
     }
@@ -237,7 +243,7 @@ export async function shippingOptions(
   const weightKg = parcelWeightKg(cart.lines);
   if (account.kind === "seller_owned") {
     // T-105: the store's own account. The buyer pays the provider's public rate; no margin, no platform discount (ADR-0013 decision 15).
-    const own = await sellerShippingOptions(scope, { environment: account.environment! }, { originAreaId: origin.areaId, destinationAreaId: destination, weightKg }, clientIp);
+    const own = await sellerShippingOptions(scope, { environment: account.environment! }, { originAreaId: origin.areaId, destinationAreaId: destination, weightKg }, cart.subtotal, clientIp);
     const options = own.map((o): ShippingOption<PricedFee> => {
       const fee = { providerCost: o.fee, margin: 0, buyerFee: o.fee, platformDiscount: 0 };
       return { courier: o.courier, label: o.label, etd: o.etd, prepaid: fee, cod: o.cod ? fee : null };
@@ -279,13 +285,14 @@ export async function codAllowedCouriers(exec: Executor): Promise<CodPolicy> {
   return { has: (key) => services.get(key.toLowerCase()) ?? couriers.get(key.toLowerCase()) ?? false };
 }
 
-let adapterInstance: ShippingAdapter | undefined;
-/** Real Mengantar when the platform key is in the process env, else the fake (tests, e2e, local dev). */
+let envAdapter: ShippingAdapter | null | undefined;
+/** Real Mengantar when the platform key is in the process env, else the platform provider: the fake locally, none in production (T-160). */
 export function defaultShippingAdapter(): ShippingAdapter {
-  return (adapterInstance ??= mengantarFromEnv() ?? fakeMengantar);
+  if (envAdapter === undefined) envAdapter = mengantarFromEnv();
+  return envAdapter ?? platformProviders().shipping;
 }
 
-/** Runtime providers for checkout: shipping per `defaultShippingAdapter()`, payment still fake (T-6 gate). */
+/** Runtime providers for checkout: shipping per `defaultShippingAdapter()`; the platform payment account has no live transport (T-6 gate). */
 export function defaultProviders(): Providers {
-  return { shipping: defaultShippingAdapter(), payment: fakeAutoLaris };
+  return { shipping: defaultShippingAdapter(), payment: platformProviders().payment };
 }

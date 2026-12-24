@@ -1,0 +1,219 @@
+"use client";
+
+import { SubmitButton } from "@/components/submit-button";
+import { Button } from "@/components/ui/button";
+import { rupiah } from "@/lib/format";
+import type { CheckoutTotal, CheckoutTotals } from "@bukalaris/db";
+import { ChevronDownIcon, XIcon } from "lucide-react";
+import { createContext, use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { previewVoucher } from "./actions";
+import { Field } from "./field";
+import { ORDER_FORM } from "./forms";
+
+
+type Choice = { courier: string | null; courierLabel: string; cod: boolean };
+type State = {
+  needsShipping: boolean;
+  /** Goods before any discount, and the running flash prices' part: what is known before a courier is chosen. */
+  goods: { subtotal: number; flashOff: number; count: number };
+  choice: Choice;
+  shown: CheckoutTotal | null;
+  problem: string | null;
+  code: string;
+  hasVoucher: boolean;
+  note: { text: string; error: boolean } | null;
+  pending: boolean;
+  apply: () => void;
+  edit: (value: string) => void;
+};
+const Totals = createContext<State | null>(null);
+const useTotals = () => use(Totals)!;
+
+/**
+ * The one total of the page, shared by the summary and the end of the form. Every amount comes from the server's own calculation: `totals` holds
+ * each courier and payment choice before a voucher, a voucher replaces the chosen one. The browser never adds an order up. The first render is
+ * complete without JavaScript; the submit validates the code and recalculates again.
+ */
+export function OrderTotals({ needsShipping, goods, totals, totalsError, initial, children }: { needsShipping: boolean; goods: State["goods"]; totals: CheckoutTotals | null; totalsError?: string; initial: Choice; children: ReactNode }) {
+  const request = useRef(0);
+  const [choice, setChoice] = useState<Choice>(initial);
+  const [code, setCode] = useState("");
+  const [applied, setApplied] = useState<CheckoutTotal | null>(null);
+  const [note, setNote] = useState<State["note"]>(null);
+  const [pending, start] = useTransition();
+  const hasVoucher = applied !== null;
+
+  // Another area or cart brings new totals: a voucher total of the old ones is gone. Compared by content, because every server action of the
+  // page (the quiet capture of the contact fields too) renders it again with equal totals in a new object.
+  const now = JSON.stringify(totals);
+  const [seen, setSeen] = useState(now);
+  if (seen !== now) {
+    setSeen(now);
+    setChoice(initial);
+    setApplied(null);
+    if (applied) setNote({ text: "Pilihan Anda berubah. Terapkan voucher lagi untuk melihat total yang baru.", error: false });
+  }
+
+  useEffect(() => {
+    const form = document.getElementById(ORDER_FORM) as HTMLFormElement | null;
+    if (!form) return;
+    const sync = () => {
+      const pay = form.querySelector<HTMLInputElement>('input[name="paymentMethod"]:checked');
+      const c = form.querySelector<HTMLInputElement>('input[name="courier"]:checked');
+      setChoice({ courier: c?.value ?? null, courierLabel: c?.dataset.courierLabel ?? "", cod: pay ? pay.value === "cod" : initial.cod });
+    };
+    // A voucher total belongs to one courier, payment method and phone number: any change of those makes it stale.
+    const change = (e: Event) => {
+      sync();
+      if (!["courier", "paymentMethod", "buyerPhone"].includes((e.target as HTMLInputElement).name)) return;
+      request.current++;
+      if (hasVoucher) setNote({ text: "Pilihan Anda berubah. Terapkan voucher lagi untuk melihat total yang baru.", error: false });
+      setApplied(null);
+    };
+    sync();
+    form.addEventListener("change", change);
+    return () => form.removeEventListener("change", change);
+  }, [initial.cod, hasVoucher, now]);
+
+  const apply = () => {
+    const form = document.getElementById(ORDER_FORM) as HTMLFormElement | null;
+    if (!form || !code.trim()) return;
+    const data = new FormData(form);
+    const id = ++request.current;
+    start(async () => {
+      const r = await previewVoucher(data);
+      if (id !== request.current) return; // the choice or the code changed while the server was calculating
+      if ("error" in r) {
+        setApplied(null);
+        setNote({ text: r.error, error: true });
+      } else {
+        setApplied(r);
+        setNote({ text: "Voucher diterapkan.", error: false });
+      }
+    });
+  };
+  const edit = (value: string) => {
+    request.current++;
+    setCode(value);
+    setApplied(null);
+    setNote(null);
+  };
+
+  const option = choice.courier === null ? undefined : totals?.couriers[choice.courier];
+  const base = !totals ? null : !needsShipping ? totals.digital : option ? (choice.cod ? option.cod : option.prepaid) : null;
+  const problem = totalsError ?? (needsShipping && choice.cod && option && option.cod === null ? `${choice.courierLabel} tidak melayani COD. Pilih kurir lain atau ganti metode pembayaran.` : null);
+  return <Totals value={{ needsShipping, goods, choice, shown: problem ? null : (applied ?? base), problem, code, hasVoucher, note, pending, apply, edit }}>{children}</Totals>;
+}
+
+const payable = ({ shown, goods }: State) => shown?.total ?? goods.subtotal - goods.flashOff;
+
+function Amounts() {
+  const { shown, goods, needsShipping, choice } = useTotals();
+  const goodsDiscount = shown?.goodsDiscount ?? goods.flashOff;
+  return (
+    <>
+      <Row label="Subtotal" extra={`· ${goods.count} barang`} value={rupiah(goods.subtotal)} />
+      {goodsDiscount > 0 && <Row label="Diskon barang" value={`−${rupiah(goodsDiscount)}`} good />}
+      <Row label="Ongkir" extra={shown && needsShipping ? choice.courierLabel : ""} value={!needsShipping ? "Tanpa ongkir" : shown ? rupiah(shown.shipping + shown.shippingDiscount) : "Pilih area dulu"} />
+      {shown && shown.shippingDiscount > 0 && <Row label="Diskon ongkir" value={`−${rupiah(shown.shippingDiscount)}`} good />}
+      {shown && shown.codFee > 0 && <Row label="Biaya COD" value={rupiah(shown.codFee)} />}
+    </>
+  );
+}
+function Row({ label, extra, value, good }: { label: string; extra?: string; value: string; good?: boolean }) {
+  const testId = { Subtotal: "subtotal", "Diskon barang": "goods-discount", "Diskon ongkir": "shipping-discount", "Biaya COD": "promo-cod-fee" }[label];
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className="min-w-0 break-words text-muted-foreground">{label} {extra}</dt>
+      <dd data-testid={testId} className={`shrink-0 font-medium tabular-nums ${good ? "text-success" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
+/** The recessed column; on phones a bar with the total that opens it (a checkbox, so it works without JavaScript). `items` are the cart lines. */
+export function Summary({ items }: { items: ReactNode }) {
+  const t = useTotals();
+  const { choice, shown, code, hasVoucher, note, pending, apply, edit, needsShipping } = t;
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="group/summary">
+      <label className="-mx-4 flex min-h-14 cursor-pointer items-center gap-2 px-4 py-3 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring sm:-mx-6 sm:px-6 lg:hidden">
+        <input type="checkbox" className="sr-only" />
+        <span className="text-sm font-medium text-primary">Lihat ringkasan pesanan</span>
+        <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-primary transition-transform group-has-[label>input:checked]/summary:rotate-180" />
+        <span className="ml-auto text-lg font-semibold tabular-nums">{rupiah(payable(t))}</span>
+      </label>
+      <h2 className="text-base font-semibold max-lg:sr-only">Ringkasan pesanan</h2>
+      <div className="hidden pb-5 group-has-[label>input:checked]/summary:block lg:block lg:pb-0">
+        <div className="pt-4 lg:pt-6">{items}</div>
+        <div data-testid="checkout-estimate">
+          <dl className="mt-6 grid gap-2 border-t pt-4 text-sm"><Amounts /></dl>
+          <div className="mt-4 grid gap-4 border-t pt-4">
+            <div>
+              <div className="flex gap-2">
+                <Field
+                  ref={input}
+                  form={ORDER_FORM}
+                  id="voucherCode"
+                  name="voucherCode"
+                  label="Kode voucher"
+                  value={code}
+                  onChange={(e) => edit(e.currentTarget.value)}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  maxLength={64}
+                  className="min-w-0 flex-1"
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    apply();
+                  }}
+                />
+                {hasVoucher ? (
+                  <Button type="button" variant="outline" className="h-12 px-4" onClick={() => { edit(""); input.current?.focus(); }}><XIcon data-icon="inline-start" />Hapus<span className="sr-only"> voucher</span></Button>
+                ) : (
+                  <Button type="button" variant="outline" className="h-12 px-4" onClick={apply} disabled={pending || !code.trim()}>{pending ? "Memeriksa…" : <>Terapkan<span className="sr-only"> voucher</span></>}</Button>
+                )}
+              </div>
+              <div aria-live="polite" data-testid="voucher-result" className="text-xs">
+                {note ? <p role={note.error ? "alert" : undefined} className={`mt-1.5 ${note.error ? "text-destructive" : hasVoucher ? "text-success" : "text-muted-foreground"}`}>{note.text}</p>
+                  : code.trim() ? <p className="mt-1.5 text-muted-foreground">{needsShipping ? "Isi nomor HP dan pilih kurir, lalu tekan Terapkan." : "Isi nomor HP, lalu tekan Terapkan."}</p> : null}
+              </div>
+            </div>
+            <Field form={ORDER_FORM} id="affiliateCode" name="affiliateCode" label="Kode afiliasi" optional autoComplete="off" autoCapitalize="characters" maxLength={64} hint="Isi jika ada yang merekomendasikan toko ini. Tidak mengubah harga." />
+          </div>
+          <p className="mt-4 flex items-baseline justify-between gap-4 border-t pt-4">
+            <span className="font-medium">{shown && choice.cod ? "Bayar ke kurir (COD)" : "Total"}</span>
+            <span className="text-2xl font-semibold tabular-nums" data-testid="promo-total">{rupiah(payable(t))}</span>
+          </p>
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">{shown ? "" : needsShipping ? "Belum termasuk ongkir. " : ""}Harga dan stok diperiksa lagi saat pesanan dibuat.</p>
+      </div>
+    </div>
+  );
+}
+
+/** The end of the form: on phones the total once more (it opens to its parts), then the button. `submit`: false when no order can be placed; `form` sends an incomplete order to the area search instead. */
+export function OrderEnd({ thumb, submit, form, cart }: { thumb?: ReactNode; submit: boolean; form?: string; cart?: string }) {
+  const t = useTotals();
+  return (
+    <div>
+      <details className="group/end mb-4 border-t lg:hidden">
+        <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 py-3 [&::-webkit-details-marker]:hidden">
+          {thumb}
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">{t.shown && t.choice.cod ? "Bayar ke kurir (COD)" : "Total"}</span>
+            <span className="block text-xs tabular-nums text-muted-foreground">{t.goods.count} barang{t.shown || !t.needsShipping ? "" : " · belum termasuk ongkir"}</span>
+          </span>
+          <span className="text-lg font-semibold tabular-nums">{rupiah(payable(t))}</span>
+          <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open/end:rotate-180" />
+        </summary>
+        <dl className="grid gap-2 border-t py-3 text-sm"><Amounts /></dl>
+      </details>
+      <div aria-live="polite">{t.problem && <p role="alert" className="mb-3 text-sm text-destructive">{t.problem}</p>}</div>
+      {t.code.trim() && !t.hasVoucher && <p className="mb-3 text-sm text-muted-foreground">Kode voucher belum diterapkan, jadi potongannya belum masuk total ini.</p>}
+      <SubmitButton form={form} size="lg" pendingText="Membuat pesanan…" className="h-13 w-full text-base font-semibold" disabled={!submit}>Buat pesanan</SubmitButton>
+      {cart && <a href={cart} className="mx-auto mt-3 flex min-h-11 w-fit items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-primary">Kembali ke keranjang</a>}
+    </div>
+  );
+}

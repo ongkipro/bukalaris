@@ -22,6 +22,9 @@ const nav = (page: Page, name: "Seller" | "Owner console") => page.getByRole("na
 /** Narrow screens: reach the "Menu" button by Tab and open the drawer with Enter (UI-7, D-55); wide screens show the sidebar. */
 async function openMenuByKeyboard(page: Page) {
   const button = page.getByRole("button", { name: "Menu", exact: true });
+  // The shell stands before the content: start from the top of a fresh document instead of tabbing through every row of the page.
+  // Not `reload()`: after the skip link the address ends in #main, and the browser then starts at the content again.
+  await page.goto(new URL(page.url()).pathname);
   if (!(await button.isVisible())) return;
   await tabTo(page, button);
   await page.keyboard.press("Enter");
@@ -40,7 +43,7 @@ test.describe("Seller Admin shell and pages", () => {
     await inMenu(page, async () => {
       expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false);
       expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth)).toBe(true);
-      await expect(strip.getByRole("link", { name: "Katalog" })).toHaveAttribute("data-group-active", "true");
+      await expect(strip.getByRole("link", { name: "Produk", exact: true })).toHaveAttribute("data-group-active", "true");
     });
 
     // Keyboard: on a fresh document the first Tab lands on the skip link; Enter moves focus into <main>.
@@ -54,6 +57,8 @@ test.describe("Seller Admin shell and pages", () => {
     // Keyboard: (narrow: open the drawer,) reach the active nav item, step to the next one and activate it.
     await openMenuByKeyboard(page);
     await tabTo(page, strip.getByRole("link", { name: "Produk", exact: true }));
+    await page.keyboard.press("Tab"); // the section's own open/close button
+    await expect(strip.getByRole("button", { name: "Tutup menu Produk" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(strip.getByRole("link", { name: "Inventaris" })).toBeFocused();
     await page.keyboard.press("Enter");
@@ -75,27 +80,22 @@ test.describe("Seller Admin shell and pages", () => {
     await tabTo(page, page.getByLabel("Judul produk"));
     await page.keyboard.type(title);
     await page.keyboard.press("Tab");
-    await expect(page.getByLabel("Deskripsi")).toBeFocused();
-    await page.keyboard.type("Kanvas tebal, jahitan ganda.");
-    await page.keyboard.press("Tab"); // T-111 kind (keep Produk fisik)
-    await expect(page.getByLabel("Jenis produk")).toBeFocused();
-    await page.keyboard.press("Tab"); // status (keep Draf)
-    await expect(page.getByLabel("Status")).toBeFocused();
-    await page.keyboard.press("Tab"); // slug
-    await page.keyboard.press("Tab"); // variant title (prefilled "Default")
-    await expect(page.getByLabel("Nama varian")).toBeFocused();
-    await page.keyboard.press("Tab");
     await expect(page.getByLabel("Harga (Rp)")).toBeFocused();
     await page.keyboard.type("120000");
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Stok")).toBeFocused();
     await page.keyboard.press("Control+a");
     await page.keyboard.type("5");
-    await page.keyboard.press("Tab"); // T-111 digital stock-limit checkbox
-    await page.keyboard.press("Tab"); // sku
-    await page.keyboard.press("Tab"); // weight (required, no default)
+    await page.keyboard.press("Tab");
     await expect(page.getByLabel("Berat (gram)")).toBeFocused();
     await page.keyboard.type("300");
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Deskripsi")).toBeFocused();
+    await page.keyboard.type("Kanvas tebal, jahitan ganda.");
+    await page.keyboard.press("Tab"); // the folded rest: one stop
+    await expect(page.locator("summary", { hasText: /^Lainnya/ })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Batalkan" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Simpan produk" })).toBeFocused();
     await page.keyboard.press("Enter");
@@ -114,7 +114,7 @@ test.describe("Seller Admin shell and pages", () => {
       await evidence(page, info, "75-ui-seller-order-detail");
     }
     await page.goto("/seller/orders?status=on_hold");
-    await expect(page.getByText(/Tidak ada pesanan berstatus "Ditahan"|^#\d+$/).first()).toBeVisible();
+    await expect(page.getByText(/Tidak ada pesanan berstatus “Ditahan”|^#\d+$/).first()).toBeVisible();
     await evidence(page, info, "76-ui-seller-orders-filtered");
 
     for (const [path, step] of [
@@ -144,7 +144,7 @@ test.describe("Seller Admin shell and pages", () => {
     const cmsPage = page.getByRole("row").getByRole("link").first();
     if (await cmsPage.count()) {
       await cmsPage.click();
-      await expect(page.getByTestId("page-id")).toBeVisible();
+      await expect(page.getByTestId("page-id")).toHaveText(/^[0-9]+$/);
       await evidence(page, info, "86-ui-seller-page-detail");
     }
 
@@ -153,6 +153,12 @@ test.describe("Seller Admin shell and pages", () => {
     expect((await page.goto("/seller/orders/999999999"))?.status()).toBe(404);
     expect((await page.goto("/seller/collections/999999999"))?.status()).toBe(404);
     expect((await page.goto("/seller/pages/999999999"))?.status()).toBe(404);
+    // F-08: an unknown address keeps the console and its menu around the message.
+    for (const path of ["/seller/orders/999999999", "/seller/tidak-ada"]) {
+      expect((await page.goto(path))?.status(), path).toBe(404);
+      await expect(page.getByRole("heading", { name: "Halaman tidak ditemukan", level: 1 }), path).toBeVisible();
+      await inMenu(page, () => expect(nav(page, "Seller").getByRole("link", { name: "Pesanan", exact: false }).first()).toBeVisible());
+    }
   });
 
   test("staff sees read-only and denied states; a seller is denied in the Owner console", async ({ page }, info) => {
@@ -163,7 +169,7 @@ test.describe("Seller Admin shell and pages", () => {
     await evidence(page, info, "87-ui-seller-channels-denied");
     await page.goto("/seller/settings");
     await expect(page.getByLabel("Nama toko")).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Simpan pengaturan" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Simpan", exact: true })).toHaveCount(0);
     await evidence(page, info, "88-ui-seller-settings-readonly");
     await page.goto("/admin");
     await expect(page.getByRole("main").getByRole("alert")).toContainText("Akses ditolak.");
@@ -200,8 +206,8 @@ test.describe("Owner console shell and pages", () => {
     await expect(page.getByTestId("empty")).toContainText("cocok dengan filter");
     await evidence(page, info, "93-ui-admin-logs-empty");
 
-    await page.goto("/admin/stores");
-    await page.getByRole("listitem").filter({ hasText: "/toko-a" }).getByRole("link", { name: "Toko Ayu" }).click();
+    await page.goto("/admin/stores?q=toko-a");
+    await page.getByRole("row").filter({ hasText: "/toko-a" }).getByRole("link", { name: "Toko Ayu" }).click();
     await expect(page.getByRole("heading", { name: "Toko Ayu", level: 1 })).toBeVisible();
     await expect(page.locator("header p", { hasText: /tema (Responsif|Mobile)/ })).toBeVisible(); // theme is labelled, not the raw enum
     await evidence(page, info, "94-ui-admin-store-detail");
@@ -211,10 +217,14 @@ test.describe("Owner console shell and pages", () => {
     await evidence(page, info, "95-ui-admin-store-new");
 
     await page.goto("/admin/shipping");
-    await expect(page.getByRole("heading", { name: "Margin ongkir" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ongkir", level: 1 })).toBeVisible();
     await evidence(page, info, "96-ui-admin-shipping");
 
-    expect((await page.goto("/admin/stores/999999999"))?.status()).toBe(404);
+    for (const path of ["/admin/stores/999999999", "/admin/tidak-ada"]) {
+      expect((await page.goto(path))?.status(), path).toBe(404);
+      await expect(page.getByRole("heading", { name: "Halaman tidak ditemukan", level: 1 }), path).toBeVisible();
+      await inMenu(page, () => expect(nav(page, "Owner console").getByRole("link", { name: "Toko", exact: true })).toBeVisible());
+    }
   });
 
   test("unauthenticated seller/admin routes still redirect with a real 307", async ({ request }) => {

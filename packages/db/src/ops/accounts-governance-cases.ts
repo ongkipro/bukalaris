@@ -1,13 +1,16 @@
 // SA-20 cases and notes (DATA-14). A case is the container every account action, reveal and verification review cites.
 // Notes are append-only and scrubbed of contact, URL, token and number shapes; the title is scrubbed too, so a case never
 // carries personal data of its own (sensitive data is referenced by id).
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Tx } from "../client.ts";
+import { affiliate } from "../affiliate/schema-affiliate.ts";
+import type { Executor, Tx } from "../client.ts";
 import { accountStatusEvent, supportAction, supportCase, supportCaseNote, CASE_KINDS, CASE_PRIORITIES, CASE_STATUSES, CASE_TRANSITIONS, SUBJECT_KINDS } from "./schema-governance.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
+import { containing, searchText } from "../platform/page.ts";
+import { store, user } from "../schema.ts";
 import { requirePlatformCap } from "./capabilities.ts";
-import { governed, reasonCode, reasonText } from "./accounts-governance.ts";
+import { governed, maskName, OPEN_CASE_STATUSES, reasonCode, reasonText } from "./accounts-governance.ts";
 import { scrubText } from "./ops.ts";
 import { pgCode } from "./capabilities.ts";
 
@@ -17,7 +20,7 @@ const openInput = z.strictObject({
   subjectId: z.string().trim().regex(/^[A-Za-z0-9_.:-]{1,64}$/, "ID subjek tidak valid.").optional(),
   title: z.string().trim().min(3, "Judul minimal 3 karakter.").max(200),
   priority: z.enum(CASE_PRIORITIES).default("normal"),
-  dueAt: z.date().optional(),
+  dueAt: z.date("Tanggal jatuh tempo tidak valid.").optional(),
   reasonCode: reasonCode.default("case_opened"),
   reason: reasonText,
 });
@@ -45,24 +48,66 @@ export interface CaseListItem {
   subjectKind: string | null;
   subjectId: string | null;
   assigneeUserId: string | null;
+  assignee: string | null;
+  /** A store by name; a person masked. Null when there is no subject or it is gone. */
+  subject: string | null;
   dueAt: Date | null;
   overdue: boolean;
   createdAt: Date;
 }
-export async function listCases(op: OperatorScope, raw: unknown = {}): Promise<{ items: CaseListItem[]; nextCursor: number | null }> {
+/** The names behind the ids of a page of cases. */
+async function caseNames(exec: Executor, cases: readonly { subjectKind: string | null; subjectId: string | null; assigneeUserId: string | null }[]) {
+  const ids = (kind: string) => cases.flatMap((c) => (c.subjectKind === kind && c.subjectId ? [c.subjectId] : []));
+  const numbers = (kind: string) => ids(kind).filter((v) => /^[1-9]\d{0,14}$/.test(v)).map(Number);
+  const people = [...new Set([...ids("user"), ...cases.flatMap((c) => c.assigneeUserId ?? [])])];
+  const [stores, users, affiliates] = await Promise.all([
+    numbers("store").length ? exec.select({ id: store.id, name: store.name }).from(store).where(inArray(store.id, numbers("store"))) : [],
+    people.length ? exec.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, people)) : [],
+    numbers("affiliate").length ? exec.select({ id: affiliate.id, name: affiliate.displayName }).from(affiliate).where(inArray(affiliate.id, numbers("affiliate"))) : [],
+  ]);
+  const named = (rows: readonly { id: string | number; name: string }[], id: string | null) => rows.find((r) => String(r.id) === id)?.name;
+  return (c: (typeof cases)[number]) => {
+    const subject = c.subjectKind === "store" ? named(stores, c.subjectId) : c.subjectKind === "user" ? named(users, c.subjectId) : c.subjectKind === "affiliate" ? named(affiliates, c.subjectId) : undefined;
+    return { assignee: named(users, c.assigneeUserId) ?? null, subject: subject === undefined ? null : c.subjectKind === "store" ? subject : maskName(subject) };
+  };
+}
+
+// A finished case has no deadline left: it is neither late nor listed among the dated ones. Microseconds, so the cursor is exact.
+const DUE = sql`(case when ${supportCase.status} in ('open', 'in_progress', 'waiting') then (extract(epoch from ${supportCase.dueAt}) * 1000000)::bigint end)`;
+const isOverdue = (c: { dueAt: Date | null; status: string }) => c.dueAt !== null && c.dueAt.getTime() < Date.now() && (OPEN_CASE_STATUSES as readonly string[]).includes(c.status);
+
+/** Cases by deadline, the longest overdue first, then those without one by number. `status` may be `live`: everything not finished. */
+export async function listCases(op: OperatorScope, raw: unknown = {}): Promise<{ items: CaseListItem[]; nextCursor: string | null; counts: Record<"all" | "live" | (typeof CASE_STATUSES)[number], number> }> {
   await requirePlatformCap(op, "cases.read");
-  const f = z.object({ status: z.enum(CASE_STATUSES).optional(), subjectKind: z.string().max(32).optional(), subjectId: z.string().max(64).optional(), cursor: z.coerce.number().int().positive().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).parse(raw);
-  const rows = await op.exec
-    .select()
-    .from(supportCase)
-    .where(and(f.status ? eq(supportCase.status, f.status) : undefined, f.subjectKind ? eq(supportCase.subjectKind, f.subjectKind as never) : undefined, f.subjectId ? eq(supportCase.subjectId, f.subjectId) : undefined, f.cursor ? lt(supportCase.id, f.cursor) : undefined))
-    .orderBy(desc(supportCase.id))
-    .limit(f.limit + 1);
-  const now = Date.now();
+  const f = z.object({ status: z.enum([...CASE_STATUSES, "live"]).optional(), subjectKind: z.string().max(32).optional(), subjectId: z.string().max(64).optional(), q: z.string().optional(), kinds: z.array(z.enum(CASE_KINDS)).default([]), cursor: z.string().regex(/^(\d{1,18}|-)\.[1-9]\d{0,14}$/).nullish(), limit: z.coerce.number().int().min(1).max(100).default(25) }).parse(raw);
+  const text = searchText(f.q);
+  const pattern = containing(text);
+  // `kinds`: the kinds whose shown name matched the search (names live in the web app).
+  const found = and(
+    f.subjectKind ? eq(supportCase.subjectKind, f.subjectKind as never) : undefined,
+    f.subjectId ? eq(supportCase.subjectId, f.subjectId) : undefined,
+    text ? or(ilike(supportCase.caseNumber, pattern), ilike(supportCase.title, pattern), eq(supportCase.subjectId, text), f.kinds.length ? inArray(supportCase.kind, f.kinds) : undefined) : undefined,
+  );
+  const [due, id] = f.cursor?.split(".") ?? [];
+  const older = due === undefined ? undefined : due === "-" ? sql`${DUE} is null and ${supportCase.id} < ${id}::bigint` : sql`(${DUE} is null or ${DUE} > ${due}::bigint or (${DUE} = ${due}::bigint and ${supportCase.id} < ${id}::bigint))`;
+  const [rows, byStatus] = await Promise.all([
+    op.exec
+      .select({ c: supportCase, due: sql<string | null>`${DUE}::text` })
+      .from(supportCase)
+      .where(and(f.status === "live" ? inArray(supportCase.status, [...OPEN_CASE_STATUSES]) : f.status ? eq(supportCase.status, f.status) : undefined, found, older))
+      .orderBy(sql`${DUE} asc nulls last`, desc(supportCase.id))
+      .limit(f.limit + 1),
+    op.exec.select({ status: supportCase.status, n: sql<number>`count(*)::int` }).from(supportCase).where(found).groupBy(supportCase.status),
+  ]);
   const page = rows.slice(0, f.limit);
+  const last = page.at(-1);
+  const nameOf = await caseNames(op.exec, page.map(({ c }) => c));
+  const n = (s: string) => byStatus.find((b) => b.status === s)?.n ?? 0;
+  const statuses = Object.fromEntries(CASE_STATUSES.map((s) => [s, n(s)])) as Record<(typeof CASE_STATUSES)[number], number>;
   return {
-    items: page.map((c) => ({ id: c.id, caseNumber: c.caseNumber!, kind: c.kind, title: c.title, status: c.status, priority: c.priority, subjectKind: c.subjectKind, subjectId: c.subjectId, assigneeUserId: c.assigneeUserId, dueAt: c.dueAt, overdue: c.dueAt !== null && c.dueAt.getTime() < now && !["resolved", "closed"].includes(c.status), createdAt: c.createdAt })),
-    nextCursor: rows.length > f.limit ? page[page.length - 1]!.id : null,
+    items: page.map(({ c }) => ({ id: c.id, caseNumber: c.caseNumber!, kind: c.kind, title: c.title, status: c.status, priority: c.priority, subjectKind: c.subjectKind, subjectId: c.subjectId, assigneeUserId: c.assigneeUserId, ...nameOf(c), dueAt: c.dueAt, overdue: isOverdue(c), createdAt: c.createdAt })),
+    nextCursor: rows.length > f.limit && last ? `${last.due ?? "-"}.${last.c.id}` : null,
+    counts: { ...statuses, live: OPEN_CASE_STATUSES.reduce((sum, s) => sum + n(s), 0), all: byStatus.reduce((sum, b) => sum + b.n, 0) },
   };
 }
 
@@ -71,12 +116,12 @@ export async function getCase(op: OperatorScope, id: number) {
   const [c] = await op.exec.select().from(supportCase).where(eq(supportCase.id, id));
   if (!c) return null;
   const [notes, actions, events] = await Promise.all([
-    op.exec.select().from(supportCaseNote).where(eq(supportCaseNote.caseId, id)).orderBy(supportCaseNote.id),
+    op.exec.select({ id: supportCaseNote.id, kind: supportCaseNote.kind, body: supportCaseNote.body, createdAt: supportCaseNote.createdAt, author: user.name }).from(supportCaseNote).innerJoin(user, eq(user.id, supportCaseNote.authorUserId)).where(eq(supportCaseNote.caseId, id)).orderBy(supportCaseNote.id),
     op.exec.select({ id: supportAction.id, actionKind: supportAction.actionKind, status: supportAction.status, resultCode: supportAction.resultCode, createdAt: supportAction.createdAt }).from(supportAction).where(eq(supportAction.caseId, id)).orderBy(desc(supportAction.id)).limit(50),
     op.exec.select({ id: accountStatusEvent.id, subjectKind: accountStatusEvent.subjectKind, subjectId: accountStatusEvent.subjectId, fromStatus: accountStatusEvent.fromStatus, toStatus: accountStatusEvent.toStatus, reasonCode: accountStatusEvent.reasonCode, createdAt: accountStatusEvent.createdAt }).from(accountStatusEvent).where(eq(accountStatusEvent.caseId, id)).orderBy(desc(accountStatusEvent.id)).limit(50),
   ]);
   // Notes were scrubbed when written; they are scrubbed again on the way out so a row written by another path cannot leak a contact shape.
-  return { ...c, caseNumber: c.caseNumber!, overdue: c.dueAt !== null && c.dueAt.getTime() < Date.now() && !["resolved", "closed"].includes(c.status), notes: notes.map((n) => ({ ...n, body: scrubText(n.body, 2000) })), actions, events };
+  return { ...c, ...(await caseNames(op.exec, [c]))(c), caseNumber: c.caseNumber!, overdue: isOverdue(c), notes: notes.map((n) => ({ ...n, body: scrubText(n.body, 2000) })), actions, events };
 }
 
 /** Append a note (cases.write). Contact, URL, token and long-number shapes are removed before storage; a closed case takes no notes. */
@@ -120,7 +165,7 @@ export async function moveCase(op: OperatorScope, caseId: number, input: { from:
         const [c] = await tx.select({ id: supportCase.id }).from(supportCase).where(eq(supportCase.id, caseId));
         throw c ? new DomainError("conflict", "Status kasus sudah berubah. Muat ulang halaman.") : new DomainError("not_found", "Kasus tidak ditemukan.");
       }
-      await tx.insert(supportCaseNote).values({ caseId, authorUserId: op.userId, kind: "system", body: `status ${from} -> ${to}` });
+      await tx.insert(supportCaseNote).values({ caseId, authorUserId: op.userId, kind: "system", body: `status ${from} -> ${to}: ${scrubText(input.reason, 500)}` });
     } catch (err) {
       if (pgCode(err) === "23514") throw new DomainError("illegal_transition", "Perpindahan status kasus ini tidak diizinkan.");
       throw err;

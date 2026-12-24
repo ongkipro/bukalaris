@@ -4,13 +4,14 @@ import { z } from "zod";
 // "Observed contract evidence"). Every object is `loose`: unknown fields are
 // kept, only the fields this package reads are typed.
 
-/** Standard envelope. `data` is validated per operation. */
+/** Standard envelope. `data` is validated per operation. `errorsFront` (Indonesian) and `errors` (English) hold one entry per problem. */
 export const envelopeSchema = z.looseObject({
   success: z.boolean().optional(),
   data: z.unknown().optional(),
-  message: z.string().optional(),
-  errorsFront: z.string().optional(),
-  code: z.string().optional(),
+  message: z.unknown().optional(),
+  errorsFront: z.unknown().optional(),
+  code: z.unknown().optional(),
+  idempotentReplayed: z.unknown().optional(),
 });
 
 /** One row of `GET /address/search`. `_id` is the AREA id used as origin/destination. */
@@ -43,8 +44,11 @@ export const courierRateSchema = z.looseObject({
   unsupported: z.boolean().nullish(),
   unsupported_cod: z.boolean().nullish(),
   unsupportedOriginSpx: z.boolean().nullish(),
+  unsupportedOriginSicepat: z.boolean().nullish(),
   estimate_delivery: z.string().optional(),
   estimatedDate: z.string().optional(),
+  /** SPX only: read by `pickupWindowsOf`. Unchecked here, so an unexpected form never costs the checkout its rates. */
+  pickupSchedule: z.unknown().optional(),
 });
 export type CourierRate = z.infer<typeof courierRateSchema>;
 /** `courier=all` and the 3PL estimate return a map keyed by courier estimate key, not an array. */
@@ -54,9 +58,8 @@ export const rateMapSchema = z.record(z.string(), courierRateSchema);
 export const receiverScoreSchema = z.looseObject({}).nullable();
 
 /**
- * One created order of `POST /order` (`data[]`), per the partner spec (docs 01 §8, openapi
- * `CreateOrderResponse`). UNVERIFIED until an observed, sanitized write is recorded (T-39):
- * `cnote_no` is null and `isPaid` false when the account balance was insufficient.
+ * One created order of `POST /order` (`data[]`, official documentation 2.4.0). `cnote_no` is null or empty while the order is unpaid
+ * (`isPaid` false: the balance was short) or when the courier refused it (`status` "error" with its message in `error`).
  */
 export const createdOrderSchema = z.looseObject({
   ORDER_ID: z.string().optional(),
@@ -75,8 +78,24 @@ export const createOrderResponseSchema = z.looseObject({
   courier: z.string().optional(),
   errors: z.array(z.unknown()).optional(),
   data: z.array(createdOrderSchema).optional(),
+  /** Orders that were NOT created because the courier cannot ship them to their destination; they are never in `data`. */
+  ordersClosedDestination: z.array(z.unknown()).optional(),
 });
 export type CreatedOrder = z.infer<typeof createdOrderSchema>;
+
+/**
+ * `POST /order/pay-unpaid`, two documented shapes: JNE, SiCepat, Sap, iDexpress and JT answer the number of paid orders in `data`; lion,
+ * anteraja, pos and spx answer `{ cnote_no, count }` there. 0 means that nothing was left to pay.
+ */
+export const payUnpaidResponseSchema = z.looseObject({ data: z.union([z.number(), z.looseObject({ count: z.number() }).transform((d) => d.count)]) });
+
+/** One upcoming pickup time of `GET /time`: `date` is the Jakarta date and hour written as if it were UTC, in milliseconds. */
+export const pickupTimeListSchema = z.array(z.looseObject({ _id: z.string().min(1), date: z.number(), time: z.string() }));
+/** `POST /time` answers the new pickup time with its id. */
+export const pickupTimeSchema = z.looseObject({ _id: z.string().min(1) });
+
+/** `POST /label-generation` and `GET /label-generation/{id}`: `downloadUrl` only when `COMPLETED`, `errorMessage` only when `FAILED`. */
+export const labelSchema = z.looseObject({ labelGenerationId: z.string().min(1), status: z.string(), downloadUrl: z.string().nullish(), errorMessage: z.string().nullish() });
 
 /** One tracked order of `GET /order` (openapi `TrackingInfo`); only the fields read are typed. */
 export const trackingInfoSchema = z.looseObject({
@@ -90,8 +109,35 @@ export const trackingInfoSchema = z.looseObject({
   history: z.array(z.looseObject({ date: z.string().optional(), desc: z.string().optional() })).optional(),
 });
 export type TrackingInfo = z.infer<typeof trackingInfoSchema>;
-/** `GET /order` data: UNVERIFIED whether a list, a paginated object or one order; normalised by the adapter. */
+/** `GET /order` by order or tracking number: a list, empty when the account has no such order (a deleted order is never listed). `firstOrder` reads it. */
 export const orderLookupSchema = z.unknown();
+
+/** The answer of `DELETE /order`. A success may have deleted nothing: only the count says what happened. */
+export const deleteOrdersResponseSchema = z.looseObject({ deletedCount: z.number(), errorMessages: z.unknown().optional() });
+
+/** One ticket of `GET /ticket`; only the fields shown are typed. */
+export const ticketSchema = z.looseObject({
+  ticketId: z.string().min(1),
+  type: z.string().nullish(),
+  category: z.string().nullish(),
+  status: z.string().nullish(),
+  claimResult: z.string().nullish(),
+  claimAmount: z.number().nullish(),
+  createdAt: z.string().nullish(),
+  updatedAt: z.string().nullish(),
+});
+export const ticketListSchema = z.array(ticketSchema);
+/** `GET /ticket/detail`: the ticket with its conversation, oldest first. */
+export const ticketDetailSchema = ticketSchema.extend({
+  messages: z.array(z.looseObject({ from: z.string().nullish(), message: z.string().nullish(), attachments: z.array(z.unknown()).nullish(), createdAt: z.string().nullish() })),
+});
+export type ProviderTicket = z.infer<typeof ticketDetailSchema>;
+
+/** The proof of delivery of one order looked up by its number: most couriers fill `proofHistory`, JNE names the photo on the delivered entry of `history`. */
+export const orderProofSchema = z.looseObject({
+  history: z.array(z.looseObject({ date: z.string().nullish(), proofUrl: z.string().nullish() })).nullish(),
+  proofHistory: z.array(z.looseObject({ status: z.string().nullish(), date: z.string().nullish(), photo: z.string().nullish(), video: z.string().nullish() })).nullish(),
+});
 
 /** T-115: one page of `GET /order` (list form: no `history`), newest first, with the opaque `nextCursor` ("" on the last page). */
 export const orderListSchema = z.looseObject({

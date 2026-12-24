@@ -122,6 +122,10 @@ export const verification = pgTable("verification", {
 export const ACCENTS = ["ink", "teal", "emerald", "amber", "rose", "indigo"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
+/** Storefront visual themes (`store.template`); `store.theme` stays the layout (`responsive` | `mobile`). */
+export const TEMPLATES = ["etalase", "butik"] as const;
+export type Template = (typeof TEMPLATES)[number];
+
 export const store = pgTable(
   "store",
   {
@@ -136,6 +140,8 @@ export const store = pgTable(
     description: text("description").notNull().default(""),
     whatsapp: text("whatsapp"),
     theme: text("theme", { enum: ["responsive", "mobile"] }).notNull().default("responsive"),
+    /** Storefront theme (`etalase` dense product-first, `butik` larger portrait editorial). */
+    template: text("template", { enum: TEMPLATES }).notNull().default("etalase"),
     /** T-136 (D-69): the storefront's accent; checkout stays neutral (UI-10). */
     accent: text("accent", { enum: ACCENTS }).notNull().default("ink"),
     /**
@@ -145,6 +151,14 @@ export const store = pgTable(
     logoVersion: integer("logo_version").notNull().default(0),
     logoWidth: integer("logo_width"),
     logoHeight: integer("logo_height"),
+    /** T-182 (C55): what the store itself chooses to publish; every field optional and never copied from the pickup address or a login e-mail. The two networks hold the account name only, so a link can lead nowhere but to the network's own host. */
+    publicAddress: text("public_address"),
+    publicCity: text("public_city"),
+    publicEmail: text("public_email"),
+    instagram: text("instagram"),
+    tiktok: text("tiktok"),
+    /** T-170: new product reviews are shown at once; false (the default) keeps them waiting until the seller shows them. */
+    reviewsAutoShow: boolean("reviews_auto_show").notNull().default(false),
     /** Optional default expiry in days for newly issued digital grants (D-31 OPEN-G4: null = no default expiry). */
     digitalGrantExpiryDays: integer("digital_grant_expiry_days"),
     /** T-117 (D-37): stores that existed when migration 0027 ran keep shipping on the platform account until T-118; a new store ships only on its own Mengantar account. Set by the migration and the platform role only — never by the seller (not in `appColumns`). */
@@ -158,12 +172,18 @@ export const store = pgTable(
     // fails, naming the constraint, while any existing store still uses one.
     check("store_slug_not_reserved_chk", sql`${t.slug} not in (${sql.raw(RESERVED_HOST_LABEL_LIST.map((l) => `'${l}'`).join(", "))})`),
     check("store_theme_chk", sql`${t.theme} in ('responsive', 'mobile')`),
+    check("store_template_chk", sql`${t.template} in (${sql.raw(TEMPLATES.map((tpl) => `'${tpl}'`).join(", "))})`),
     check("store_accent_chk", sql`${t.accent} in (${sql.raw(ACCENTS.map((a) => `'${a}'`).join(", "))})`),
     check(
       "store_logo_chk",
       sql`${t.logoVersion} >= 0 and (${t.logoWidth} is null) = (${t.logoHeight} is null) and (${t.logoWidth} is null or (${t.logoVersion} > 0 and ${t.logoWidth} between 1 and 10000 and ${t.logoHeight} between 1 and 10000))`,
     ),
     check("store_whatsapp_chk", sql`${t.whatsapp} is null or ${t.whatsapp} ~ '^62[0-9]{8,13}$'`),
+    check(
+      "store_public_contact_chk",
+      sql`(${t.publicAddress} is null or char_length(btrim(${t.publicAddress})) between 1 and 300) and (${t.publicCity} is null or char_length(btrim(${t.publicCity})) between 1 and 100) and (${t.publicEmail} is null or (${t.publicEmail} ~ '^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$' and char_length(${t.publicEmail}) <= 254))`,
+    ),
+    check("store_social_chk", sql`(${t.instagram} is null or ${t.instagram} ~ '^[a-z0-9_][a-z0-9._]{0,29}$') and (${t.tiktok} is null or ${t.tiktok} ~ '^[a-z0-9._]{2,24}$')`),
     check("store_digital_expiry_chk", sql`${t.digitalGrantExpiryDays} is null or ${t.digitalGrantExpiryDays} between 1 and 3650`),
   ],
 );
@@ -299,9 +319,11 @@ export const cart = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     storeId: bigint("store_id", { mode: "number" }).notNull().references(() => store.id),
+    /** T-180: where the visit that made this cart came from (`TRAFFIC_SOURCES`); null = not known. */
+    source: text("source"),
     createdAt: createdAt(),
   },
-  (t) => [unique("cart_store_id_uq").on(t.storeId, t.id)],
+  (t) => [unique("cart_store_id_uq").on(t.storeId, t.id), check("cart_source_chk", sql`${t.source} in ('direct', 'search', 'social', 'whatsapp', 'meta_ads', 'google_ads', 'tiktok_ads', 'affiliate', 'other')`)],
 );
 
 export const cartLine = pgTable(
@@ -372,6 +394,8 @@ export const order = pgTable(
     shippingAccountKind: text("shipping_account_kind", { enum: ["partner_managed", "platform_master", "seller_owned"] }),
     /** T-105 (ADR-0013 decision 11, C-P10): created under a sandbox account; never counted in sales figures or affiliate commission. Set once at submit. */
     testOrder: boolean("test_order").notNull().default(false),
+    /** T-180: copied from the cart at submit, for "sales by source"; null = not known (older orders). `chat` (T-182) = entered by the seller; a cart cannot carry it, so no buyer's browser can claim it. Never used for money or commission. */
+    source: text("source"),
     courierCode: text("courier_code"),
     courier: text("courier"),
     originAreaId: text("origin_area_id"),
@@ -419,6 +443,7 @@ export const order = pgTable(
     // Physical/mixed orders need a tracking number when shipped or completed; digital-only orders complete on payment with no tracking number.
     check("order_shipped_chk", sql`(${t.status} <> 'shipped' or (${t.hasPhysical} and ${t.trackingNumber} is not null)) and (${t.status} <> 'completed' or not ${t.hasPhysical} or ${t.trackingNumber} is not null)`),
     check("order_payment_chk", sql`${t.paymentMethod} in ('cod', 'manual_transfer', 'bank_transfer')`),
+    check("order_source_chk", sql`${t.source} in ('direct', 'search', 'social', 'whatsapp', 'meta_ads', 'google_ads', 'tiktok_ads', 'affiliate', 'other', 'chat')`),
   ],
 );
 
@@ -493,6 +518,9 @@ export * from "./storefront/schema-signals.ts";
 export * from "./shipping/schema-fulfillment.ts";
 export * from "./storefront/schema-feeds.ts";
 export * from "./storefront/schema-landing.ts";
+export * from "./storefront/schema-menus.ts";
+export * from "./storefront/schema-reviews.ts";
+export * from "./storefront/schema-traffic.ts";
 export * from "./seller/commerce/schema-privacy.ts";
 export * from "./seller/commerce/schema-abandoned.ts";
 export * from "./payments/schema-payments.ts";

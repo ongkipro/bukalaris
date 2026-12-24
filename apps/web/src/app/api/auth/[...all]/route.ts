@@ -41,7 +41,11 @@ async function handle(request: Request) {
       if (!validCsrfToken(request.headers.get("x-bl-csrf"), context.binding, context.secret)) return invalidCsrf();
     } else if (!ANONYMOUS.has(path)) return invalidCsrf();
   }
-  return surface.auth.handler(request);
+  const res = await surface.auth.handler(request);
+  // Better Auth names its hint `X-Retry-After`; clients and proxies read the standard header (T-90).
+  const wait = res.headers.get("x-retry-after");
+  if (wait) res.headers.set("Retry-After", wait);
+  return res;
 }
 
 export const GET = handle;

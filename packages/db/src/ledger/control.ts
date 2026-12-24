@@ -13,7 +13,7 @@ import { PAYOUT_DESTINATION_HOLD_HOURS } from "./settings.ts";
 // check it first so the caller gets a plain message, and `frozenOr` maps the trigger's refusal if the switch flips between the check and the write.
 // Still possible while frozen: a seller reading the screen, a buyer submitting a refund destination, an operator noting that an outcome is unknown, ledger.release.
 
-export const PAYOUTS_FROZEN_MESSAGE = "Penarikan dana dan transfer sedang dibekukan sementara karena pemulihan data. Tidak ada dana yang diproses sampai pembekuan dicabut; dana Anda aman.";
+export const PAYOUTS_FROZEN_MESSAGE = "Penarikan dana dan transfer sedang dibekukan sementara karena pemulihan data. Tidak ada dana yang diproses sampai pembekuan dicabut; danamu aman.";
 
 export type PayoutFreeze = { frozen: boolean; reason: string | null; changedAt: Date | null; changedBy: string | null };
 

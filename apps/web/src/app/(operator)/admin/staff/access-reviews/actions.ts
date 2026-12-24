@@ -1,25 +1,29 @@
 "use server";
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
-
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
-import { reviewBreakGlass, reviewGrant } from "@bukalaris/db";
+import { refusedText } from "@/lib/console-labels";
+import { savedAt, userError, withError } from "@/lib/errors";
+import { reviewBreakGlass, reviewGrants } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 const PATH = "/admin/staff/access-reviews";
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 
-export async function reviewGrantAction(operatorUserId: string, capability: string, decision: "confirmed" | "revoked", f: FormData) {
+/** One decision and one reason for the ticked permissions of one staff member. */
+export async function reviewGrantsAction(operatorUserId: string, decision: "confirmed" | "revoked", f: FormData) {
   let error: string | undefined;
+  let n = 0;
   try {
     const { op } = await consoleActionOp("/admin/staff/access-reviews", "access.review");
     await requirePortalCsrf(f);
-    await reviewGrant(op, { operatorUserId, capability, decision, reason: text(f, "reason") });
+    const batch = await reviewGrants(op, { operatorUserId, capabilities: f.getAll("capabilities").map(String), decision, reason: text(f, "reason") });
+    n = batch.done.length;
+    error = refusedText(batch, decision === "revoked" ? "dicabut" : "ditinjau");
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PATH, error) : `${PATH}?saved=review_saved`);
+  redirect(error ? withError(PATH, error) : `${PATH}?saved=review_saved.${n}`);
 }
 
 export async function reviewBreakGlassAction(grantId: number, f: FormData) {
@@ -31,5 +35,5 @@ export async function reviewBreakGlassAction(grantId: number, f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PATH, error) : `${PATH}?saved=break_glass_ended`);
+  redirect(error ? withError(PATH, error) : savedAt(PATH, "darurat", "break_glass_ended"));
 }

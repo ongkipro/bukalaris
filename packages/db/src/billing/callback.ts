@@ -4,6 +4,7 @@ import type { Executor } from "../client.ts";
 import { enqueue } from "../ops/jobs/jobs.ts";
 import { callbackBodyShape, acceptPaymentCallback, type CallbackOutcome } from "../payments/callback.ts";
 import { PaymentContractError, safeIdr } from "../payments/contract.ts";
+import { gatewayEnabled } from "../payments/gateway.ts";
 import { CALLBACK_BODY_MAX_BYTES } from "../payments/settings.ts";
 import { verifyCallbackToken } from "../payments/signature.ts";
 import { resolvePaymentAttemptStore, resolveSubscriptionAttemptStore } from "../platform/resolvers.ts";
@@ -20,6 +21,7 @@ const idOf = (v: unknown): string => (typeof v === "string" || typeof v === "num
  * the body) and enqueues the verification job that calls the provider inquiry. It never changes an invoice, a subscription or money.
  */
 export async function acceptSubscriptionCallback(exec: Executor, input: { token: string | null; rawBody: string; secret?: string }): Promise<CallbackOutcome> {
+  if (!gatewayEnabled()) throw new PaymentContractError("not_found", "payment gateway disabled");
   const reffId = verifyCallbackToken(input.token, input.secret);
   if (Buffer.byteLength(input.rawBody) > CALLBACK_BODY_MAX_BYTES) throw new PaymentContractError("too_large", "callback body too large");
   let body: Record<string, unknown>;
@@ -61,6 +63,7 @@ export async function acceptSubscriptionCallback(exec: Executor, input: { token:
  * holds is `not_found`. The order attempt is looked up first.
  */
 export async function acceptAutoLarisCallback(exec: Executor, input: { token: string | null; rawBody: string; secret?: string }): Promise<CallbackOutcome> {
+  if (!gatewayEnabled()) throw new PaymentContractError("not_found", "payment gateway disabled");
   const reffId = verifyCallbackToken(input.token, input.secret);
   if ((await resolvePaymentAttemptStore(exec, reffId)) !== null) return acceptPaymentCallback(exec, input);
   return acceptSubscriptionCallback(exec, input);

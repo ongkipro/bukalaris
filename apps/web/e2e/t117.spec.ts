@@ -1,14 +1,14 @@
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { evidence, login, seedFixtureStore, test } from "./helpers";
+import { evidence, login, seedFixtureStore, test, openMore, showInStore } from "./helpers";
 
 // T-117 (PR-27, D-37): the owner checklist on /seller, at 320 px and desktop. A NEW store (legacy_platform_shipping = false,
 // the fail-closed default since migration 0027) sees every step open and cannot activate a physical product; after the owner
 // accepts the seller terms and one bank account is listed (written as the superuser in one transaction with a consumed step-up
 // proof, the shape the database guard accepts — see e2e/t113.spec.ts), digital becomes activatable and the first digital
-// product goes Aktif through the UI.
+// product goes Aktif through the UI. The whole journey to a complete checklist on COD alone is first-store.spec.ts (T-164).
 
 const DB_CWD = resolve(process.cwd(), "../../packages/db");
 function node<T>(body: string): T {
@@ -36,19 +36,6 @@ function addBankAccount(slug: string, email: string, accountNumber: string) {
   `);
 }
 
-// Hydration re-applies defaultValue on the uncontrolled status select once, wiping a pre-hydration selection: re-apply
-// until the choice survives a settle window before submitting.
-async function selectStatusActive(page: Page) {
-  const status = page.locator("#status");
-  for (let i = 0; i < 20; i++) {
-    await status.selectOption("active");
-    await expect(status).toHaveValue("active");
-    await page.waitForTimeout(300);
-    if ((await status.inputValue()) === "active") return;
-  }
-  throw new Error("#status did not keep the active selection");
-}
-
 test("setup checklist: an empty new store is gated, then terms + bank account unlock the first digital product", async ({ page }, info) => {
   test.setTimeout(180_000);
   const store = seedFixtureStore("t117", { legacy: false });
@@ -57,9 +44,12 @@ test("setup checklist: an empty new store is gated, then terms + bank account un
   await login(page, store.email, "/seller");
   await page.goto("/seller");
   await expect(page.getByTestId("setup-checklist")).toBeVisible();
-  for (const id of ["terms", "mengantar_account", "pickup", "autolaris", "bank_account"]) {
+  for (const id of ["terms", "mengantar_account", "pickup", "couriers", "bank_account"]) {
     await expect(page.getByTestId(`setup-step-${id}-status`)).toHaveText("Belum");
   }
+  // D-79: this deployment has no payment gateway, so the card neither asks for one nor calls its methods locked.
+  await expect(page.getByTestId("setup-step-autolaris")).toHaveCount(0);
+  await expect(page.getByTestId("setup-checklist")).not.toContainText(/AutoLaris|QRIS|virtual account/i);
   await expect(page.getByTestId("setup-step-webhook-status")).toHaveText("Disarankan");
   await expect(page.getByTestId("setup-unlocked")).toContainText("Belum ada yang bisa diaktifkan");
   await evidence(page, info, "t117-checklist-empty");
@@ -70,8 +60,7 @@ test("setup checklist: an empty new store is gated, then terms + bank account un
   await page.getByLabel("Harga (Rp)").fill("100000");
   await page.getByLabel("Berat (gram)").fill("500");
   await page.getByRole("button", { name: "Simpan produk" }).click();
-  await selectStatusActive(page);
-  await page.getByRole("button", { name: "Simpan produk" }).click();
+  await showInStore(page);
   await expect(page.getByRole("main")).toContainText("Produk fisik hanya bisa diaktifkan setelah pengiriman toko siap");
   await evidence(page, info, "t117-physical-activation-blocked");
 
@@ -89,16 +78,17 @@ test("setup checklist: an empty new store is gated, then terms + bank account un
   await page.goto("/seller");
   await expect(page.getByTestId("setup-step-terms-status")).toHaveText("Selesai");
   await expect(page.getByTestId("setup-step-bank_account-status")).toHaveText("Selesai");
-  await expect(page.getByTestId("setup-step-autolaris-status")).toHaveText("Belum");
   await expect(page.getByTestId("setup-unlocked")).toContainText("produk digital");
   await expect(page.getByTestId("setup-unlocked")).toContainText("transfer bank");
   // Review finding 1: an open step never calls locked what is already activatable.
-  await expect(page.getByTestId("setup-step-autolaris-locks")).toHaveText("Yang masih terkunci: QRIS/VA.");
+  await expect(page.getByTestId("setup-step-mengantar_account-locks")).toHaveText("Yang masih terkunci: produk fisik, COD.");
+  await expect(page.getByTestId("setup-checklist").getByText(/^Yang masih terkunci:.*(transfer bank|produk digital)/)).toHaveCount(0);
   await evidence(page, info, "t117-checklist-partial");
 
   // A digital product with an access link activates through the UI.
   await page.goto("/seller/products/new");
   await page.getByLabel("Judul produk").fill("E-Book T117");
+  await openMore(page);
   await page.getByLabel("Jenis produk").selectOption("digital");
   await page.getByLabel("Harga (Rp)").fill("65000");
   await page.getByRole("button", { name: "Simpan produk" }).click();
@@ -106,8 +96,7 @@ test("setup checklist: an empty new store is gated, then terms + bank account un
   await page.getByLabel("Tautan https://").fill("https://drive.google.com/file/d/t117-e2e-canary-112233/view");
   await page.getByRole("button", { name: "Tambah tautan" }).click();
   await expect(page.getByTestId("access-links-list")).toContainText("Unduh E-Book (PDF)");
-  await selectStatusActive(page);
-  await page.getByRole("button", { name: "Simpan produk" }).click();
+  await showInStore(page);
   await expect(page.getByRole("main")).toContainText("Aktif");
   await expect(page.getByTestId("product-url")).not.toContainText("belum aktif");
   await evidence(page, info, "t117-digital-activated");

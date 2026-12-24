@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { deflateSync } from "node:zlib";
 import postgres from "postgres";
-import { evidence, login, test } from "./helpers";
+import { evidence, login, test, uploadPhoto } from "./helpers";
 
 // T-3 SC-03 remainder: "Duplikat produk" and the revision-conflict refusal on the product editor.
 const url = process.env.E2E_DATABASE_URL;
@@ -42,12 +42,10 @@ test("a seller duplicates a product as a draft, and a stale edit from another ta
   await page.getByRole("link", { name: "Kopi Arabika 250g", exact: true }).click();
   // One image on the source, so the copy proves the file is copied too (not just the row).
   if ((await page.getByTestId("product-images").getByRole("img").count()) === 0) {
-    await page.getByLabel("Berkas gambar").setInputFiles({ name: "kopi.png", mimeType: "image/png", buffer: png(300, 300, [120, 70, 30]) });
-    await page.getByLabel("Teks alternatif", { exact: true }).fill("Kopi arabika dalam kemasan");
-    await page.getByRole("button", { name: "Unggah gambar" }).click();
-    await expect(page.getByRole("status")).toHaveText("Tersimpan.");
+    await uploadPhoto(page, { name: "kopi.png", mimeType: "image/png", buffer: png(300, 300, [120, 70, 30]) }, "Kopi arabika dalam kemasan");
   }
-  await page.getByRole("button", { name: "Duplikat produk" }).click();
+  await page.getByRole("button", { name: "Aksi untuk Kopi Arabika 250g" }).click();
+  await page.getByRole("menuitem", { name: "Duplikat produk" }).click();
   await page.waitForURL((u) => u.searchParams.get("saved") === "duplicate");
   await expect(page.getByRole("heading", { name: "Kopi Arabika 250g (salinan)" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Salinan dibuat sebagai draf");
@@ -71,4 +69,39 @@ test("a seller duplicates a product as a draft, and a stale edit from another ta
   await other.reload();
   await expect(other.getByRole("heading", { name: "Kopi Arabika 250g (salinan) tab satu" })).toBeVisible();
   await other.close();
+});
+
+test("F-15: an archived product comes back by \"Urungkan\", also without JavaScript; a changed token shows and does nothing", async ({ page, browser }, info) => {
+  const title = `Urungkan ${info.project.name} ${Date.now()}`;
+  const [p] = await sql<{ id: number }[]>`insert into product (store_id, title, slug, status) select id, ${title}, ${`urungkan-${info.project.name}-${Date.now()}`}, 'draft' from store where slug = 'toko-b' returning id`;
+  const status = async () => (await sql<{ status: string }[]>`select status from product where id = ${p!.id}`)[0]!.status;
+  await login(page, "owner-b@bukalaris.local");
+  await page.goto(`/seller/products/${p!.id}`);
+  await page.getByRole("button", { name: "Draf, ubah tampilan di toko" }).click();
+  await page.getByRole("menuitem", { name: "Arsipkan" }).click(); // the confirmation is accepted by the shared fixture
+  await expect(page.getByRole("status")).toHaveText(`${title} diarsipkan.`);
+  await expect(page.getByRole("button", { name: "Urungkan", exact: true })).toBeVisible();
+  expect(await status()).toBe("archived");
+  await evidence(page, info, "f15-undo");
+
+  const plain = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState(), viewport: page.viewportSize() });
+  try {
+    const still = await plain.newPage();
+    const changed = new URL(page.url());
+    const saved = changed.searchParams.get("saved")!;
+    changed.searchParams.set("saved", saved.slice(0, -1) + (saved.endsWith("A") ? "B" : "A"));
+    await still.goto(changed.href);
+    await expect(still.getByRole("button", { name: "Urungkan", exact: true })).toHaveCount(0);
+    await still.goto(page.url());
+    await still.getByRole("button", { name: "Urungkan", exact: true }).press("Enter");
+    await expect(still.getByRole("status")).toHaveText("Perubahan diurungkan.");
+    expect(await status()).toBe("draft");
+    // The status menu cannot open here; its items stand as plain buttons.
+    await still.getByRole("button", { name: "Arsipkan", exact: true }).press("Enter");
+    await expect(still.getByRole("status")).toHaveText(`${title} diarsipkan.`);
+    expect(await status()).toBe("archived");
+  } finally {
+    await plain.close();
+    await sql`update product set status = 'archived' where id = ${p!.id}`;
+  }
 });

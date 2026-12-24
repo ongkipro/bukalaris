@@ -18,6 +18,7 @@ import { BUYER_RESOLVE } from "../src/buyer/jobs.ts";
 import { MAIL_DELIVER } from "../src/ops/jobs/mail.ts";
 import { reconcileUnknownJobs } from "../src/ops/jobs/manage.ts";
 import { ORDER_NOTIFY } from "../src/ops/jobs/notify.ts";
+import { scrubText } from "../src/ops/ops.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
 import { PAYMENT_INSTRUCTION } from "../src/payments/attempts.ts";
 import { FakeAutoLaris } from "../src/payments/fake.ts";
@@ -148,10 +149,23 @@ describe("outbox (T-32, SEC-18, ARCH-6)", () => {
 
   it("sanitizes stored errors: message only, credentials redacted, truncated", () => {
     expect(sanitizeError(new Error("timeout token=abc123 (Authorization: Bearer xyz)\n  at stack"))).toBe(
-      "Error: timeout token=[redacted] (Authorization: [redacted] xyz) at stack",
+      "Error: timeout token=[redacted] (Authorization: Bearer [redacted] at stack",
     );
     expect(sanitizeError("x".repeat(1_000))).toHaveLength(500);
     expect(sanitizeError(42)).toBe("42");
+  });
+
+  it.each([
+    "/o/12.1790000000s.C52canary", "/r/C52canary", "/invite/C52canary", "/feeds/blfd_C52canary.csv", "/checkout/r/C52canary", "/checkout/h/C52canary",
+    "/account/support-recovery/C52canary", "/affiliate/apply/verify/C52canary", "/api/auth/reset-password/C52canary?callbackURL=%2Faccount",
+    "/account/recovery/reset?token=C52canary", "/login?callbackURL=%2Finvite%2FC52canary", "/x with Authorization: Bearer C52canary",
+  ])("C52: no log text keeps the one-time token of %s, with or without a host", (path) => {
+    for (const text of [`GET ${path} failed`, `fetch https://toko-a.stores.test${path} failed`]) {
+      for (const out of [sanitizeError(new Error(text)), scrubText(text)]) {
+        expect(out).not.toContain("C52canary");
+        expect(out).toContain("failed");
+      }
+    }
   });
 
   it("payment instruction end to end: COD enqueues nothing; a transfer attempt survives a provider outage as unknown and is recovered with the same reference", async () => {

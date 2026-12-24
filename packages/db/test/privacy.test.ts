@@ -22,7 +22,8 @@ import {
   retentionDays,
 } from "../src/seller/commerce/privacy.ts";
 import * as schema from "../src/schema.ts";
-import { auditLog, job, mailOutbox, membership, order, orderLine, orderNotification, orderRedaction, orderSignalContext, shipment, signalEvent } from "../src/schema.ts";
+import { auditLog, job, mailOutbox, membership, order, orderLine, orderNotification, orderRedaction, orderSignalContext, productReview, shipment, signalEvent } from "../src/schema.ts";
+import { answerReview, listReviews, submitReview } from "../src/storefront/reviews.ts";
 import { saveDestination } from "../src/storefront/signals.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { admin, buyer, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
@@ -54,6 +55,12 @@ async function completed(s: Store, over: Record<string, unknown> = {}, withConte
   await deliver(s.storeId, id); // DELIVERED comes from the courier writer; a seller cannot complete an order
   return id;
 }
+/** The buyer reviews the order and the seller's answer names the buyer (T-170). */
+async function reviewed(s: Store, orderId: number) {
+  await submitReview(db, { storeId: s.storeId, orderId }, { variantId: s.variantId, rating: 4, body: "Kaosnya adem, salam dari Budi." });
+  await answerReview(s.owner, (await listReviews(s.owner)).reviews[0]!.id, "Terima kasih, Kak Budi.");
+}
+const reviewRow = async (orderId: number) => (await platform.select().from(productReview).where(eq(productReview.orderId, orderId)))[0]!;
 const orderRow = async (id: number) => (await platform.select().from(order).where(eq(order.id, id)))[0]!;
 const audits = (storeId: number, action: string) =>
   platform
@@ -121,6 +128,7 @@ describe("export (PRIV-4 locate + hand over)", () => {
     const other = await placed(a, { buyerPhone: "089900001111", buyerName: "Orang Lain" });
     const foreign = await placed(b, {});
     await runOnce(platform, { workerId: "W" }); // notifications → mail_outbox + order_notification
+    await reviewed(a, withMail);
 
     const out = await exportBuyerData(a.owner, "+62 812 3456 7890");
     expect(out.store).toEqual({ id: a.storeId, slug: "priv-a", name: "Toko priv-a" });
@@ -140,8 +148,10 @@ describe("export (PRIV-4 locate + hand over)", () => {
     expect(first.notifications.filter((n) => n.recipient === "buyer").map((n) => n.toEmail)).toEqual([EMAIL, EMAIL, EMAIL]); // created, confirmed, shipped
     expect(first.mails.length).toBe(3);
     expect(first.mails.every((m) => m.toEmail === EMAIL && m.textBody.includes(`#${withMail}`))).toBe(true);
+    expect(first.reviews).toMatchObject([{ rating: 4, body: "Kaosnya adem, salam dari Budi.", buyerName: "Budi S.", reply: "Terima kasih, Kak Budi.", status: "waiting" }]);
     expect(out.orders[1]!.signalContext).toBeNull();
     expect(out.orders[1]!.mails).toEqual([]);
+    expect(out.orders[1]!.reviews).toEqual([]);
 
     const byMail = await exportBuyerData(a.owner, "Budi@Example.com");
     expect(byMail.orders.map((o) => o.id)).toEqual([withMail]);
@@ -174,13 +184,16 @@ describe("redaction (SEC-19)", () => {
     const id = await completed(s, { buyerEmail: EMAIL }, true);
     const keep = await completed(s, { buyerPhone: "089900001111", buyerEmail: "lain@example.com" });
     await runOnce(platform, { workerId: "W" });
+    await reviewed(s, id);
+    await reviewed(s, keep);
+    const [reviewBefore, reviewKept] = [await reviewRow(id), await reviewRow(keep)];
     const before = await orderRow(id);
     expect((await mailsFor(id)).length).toBeGreaterThanOrEqual(4); // 3 buyer mails + seller "created"
     const [ev] = await platform.select().from(signalEvent).where(eq(signalEvent.orderId, id));
     expect(ev!.payload).toHaveProperty("user");
 
     const counts = await redactOrders(s.owner, { orderIds: [String(id)] });
-    expect(counts).toEqual({ orders: 1, signalContexts: 1, signalEvents: 1, notifications: 3, mails: 4, shipments: 0, checkoutSessions: 0, grants: 0, skipped: 0 });
+    expect(counts).toEqual({ orders: 1, signalContexts: 1, signalEvents: 1, notifications: 3, mails: 4, shipments: 0, checkoutSessions: 0, grants: 0, reviews: 1, skipped: 0 });
 
     const after = await orderRow(id);
     expect(after).toMatchObject({ buyerName: REDACTED, buyerPhone: REDACTED, buyerEmail: null, shippingAddress: REDACTED });
@@ -201,8 +214,12 @@ describe("redaction (SEC-19)", () => {
     expect(notes.find((n) => n.recipient === "seller")!.toEmail).not.toBe(REDACTED);
     expect(JSON.stringify(await platform.execute(sql`select * from "order" o join order_notification n on n.order_id = o.id where o.id = ${id}`))).not.toContain(EMAIL);
 
+    // T-170: the name, the words and the answer that names the buyer go; the rating and its state stay.
+    expect(await reviewRow(id)).toEqual({ ...reviewBefore, buyerName: null, body: "", reply: null, repliedAt: null, updatedAt: expect.any(Date) });
+
     // The other buyer's order is untouched.
     expect((await orderRow(keep)).buyerEmail).toBe("lain@example.com");
+    expect(await reviewRow(keep)).toEqual(reviewKept);
     expect((await mailsFor(keep)).every((m) => m.text !== REDACTED)).toBe(true);
 
     // Per-order record + batch audit with counts.
@@ -210,7 +227,7 @@ describe("redaction (SEC-19)", () => {
       expect.objectContaining({ storeId: s.storeId, actorUserId: s.ownerId, source: "seller", override: false, reason: null }),
     ]);
     const [log] = await audits(s.storeId, "privacy.redact");
-    expect(JSON.parse(log!.reason!)).toEqual({ source: "seller", orderIds: [id], counts: { orders: 1, signalContexts: 1, signalEvents: 1, notifications: 3, mails: 4, shipments: 0, checkoutSessions: 0, grants: 0 }, override: false, reason: null });
+    expect(JSON.parse(log!.reason!)).toEqual({ source: "seller", orderIds: [id], counts: { orders: 1, signalContexts: 1, signalEvents: 1, notifications: 3, mails: 4, shipments: 0, checkoutSessions: 0, grants: 0, reviews: 1 }, override: false, reason: null });
     expect(log!.actorUserId).toBe(s.ownerId);
     expect((await findBuyerOrders(s.owner, PHONE)).orders).toEqual([]); // the phone is gone
   });
@@ -218,9 +235,10 @@ describe("redaction (SEC-19)", () => {
   it("is idempotent: a second run changes nothing and writes no audit row", async () => {
     const s = await makeStore("priv-i");
     const id = await completed(s);
-    expect((await redactOrders(s.owner, { orderIds: [id] })).orders).toBe(1);
+    await reviewed(s, id);
+    expect(await redactOrders(s.owner, { orderIds: [id] })).toMatchObject({ orders: 1, reviews: 1 });
     const snapshot = await orderRow(id);
-    expect(await redactOrders(s.owner, { orderIds: [id] })).toEqual({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0, skipped: 1 });
+    expect(await redactOrders(s.owner, { orderIds: [id] })).toEqual({ orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0, reviews: 0, skipped: 1 });
     expect(await orderRow(id)).toEqual(snapshot);
     expect((await audits(s.storeId, "privacy.redact")).length).toBe(1);
     expect((await platform.select().from(orderRedaction).where(eq(orderRedaction.orderId, id))).length).toBe(1);
@@ -320,14 +338,16 @@ describe("retention job (Q-11, disabled by default)", () => {
     const recentClosed = await completed(a, { buyerPhone: "089900002222" });
     const oldForeign = await completed(b);
     const age = (id: number, days: number) => platform.update(order).set({ updatedAt: sql`now() - ${days} * interval '1 day'`, createdAt: sql`now() - ${days} * interval '1 day'` }).where(eq(order.id, id));
+    await reviewed(a, oldClosed);
     await age(oldClosed, 40);
     await age(oldOpen, 40);
     await age(oldForeign, 31);
     await age(recentClosed, 29);
 
     const result = await redactStaleOrders(platform, { days: 30 });
-    expect(result).toEqual({ stores: 2, orders: 2, counts: { orders: 2, signalContexts: 1, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0 } });
+    expect(result).toEqual({ stores: 2, orders: 2, counts: { orders: 2, signalContexts: 1, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0, reviews: 1 } });
     expect((await orderRow(oldClosed)).buyerName).toBe(REDACTED);
+    expect(await reviewRow(oldClosed)).toMatchObject({ rating: 4, buyerName: null, body: "", reply: null });
     expect((await orderRow(oldForeign)).buyerName).toBe(REDACTED);
     expect((await orderRow(oldOpen)).buyerName).toBe("Budi Santoso");
     expect((await orderRow(recentClosed)).buyerName).toBe("Budi Santoso");
@@ -337,7 +357,7 @@ describe("retention job (Q-11, disabled by default)", () => {
     expect(JSON.parse(logA!.reason!)).toMatchObject({ source: "retention", orderIds: [oldClosed] });
     expect((await audits(b.storeId, "privacy.redact")).length).toBe(1);
 
-    expect(await redactStaleOrders(platform, { days: 30 })).toEqual({ stores: 0, orders: 0, counts: { orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0 } });
+    expect(await redactStaleOrders(platform, { days: 30 })).toEqual({ stores: 0, orders: 0, counts: { orders: 0, signalContexts: 0, signalEvents: 0, notifications: 0, mails: 0, shipments: 0, checkoutSessions: 0, grants: 0, reviews: 0 } });
     await expect(redactStaleOrders(platform, { days: 0 })).rejects.toThrow(">= 1");
   });
 

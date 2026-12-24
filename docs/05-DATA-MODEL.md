@@ -195,12 +195,12 @@ instants, and clients format locally. Exact SQL type/driver decisions depend
 on the selected database. Add compound ownership foreign keys and database
 policies where supported; an application convention alone is not proof.
 
-Accepted catalog stock boundary (T-80, D-24): product/variant creation accepts initial stock. Subsequent `updateVariant` writes only metadata (title, SKU, price and weight); a legacy stock field is validated but ignored, never copied over a checkout decrement. Manual inventory changes use the existing signed-delta `adjustStock` transaction with `inventory.write`, a reason, a non-negative guard and `stock_adjustment` audit. Catalog audit snapshots retain the stock observed under the row lock; they do not claim a manual adjustment. This does not settle reservation expiry or general metadata revision conflicts.
+Accepted catalog stock boundary (T-80, D-24): product/variant creation accepts initial stock. Subsequent `updateVariant` writes only metadata (title, SKU, price and weight); a legacy stock field is validated but ignored, never copied over a checkout decrement. Manual inventory changes use the existing signed-delta `adjustStock` transaction with `inventory.write`, a reason, a non-negative guard and `stock_adjustment` audit. Catalog audit snapshots retain the stock observed under the row lock; they do not claim a manual adjustment. Reservation expiry is D-84; general metadata revision conflicts are not settled here.
 
 Proposed stock flow: carts do not reserve stock. Checkout submission atomically
 checks/reserves available quantity and snapshots totals before scheduling a
 provider action. Fulfillment consumes, expiry/cancel releases exactly once.
-Reservation expiry, backorder policy, and late paid orders require Q-10. A late
+Expiry, backorder and late payment are decided in D-84 (T-88). A late
 payment must not silently recreate stock or mark an unavailable order fulfilled.
 Two concurrent last-unit checkouts must have one accepted reservation.
 
@@ -657,6 +657,7 @@ Table classes (ADR-0005 amendment, T-59): `approval_request`, `four_eyes_rule`, 
 |---|---|---|---|---|---|
 | `affiliate_click` | public link visits (T-52) | about 18 000 (900 attributed orders at 5 %) | finite, OPEN (PRIV-7); the expiry job anonymizes or deletes raw rows and leaves financial evidence | monthly by capture time | PK opaque id; `(affiliate_id, captured_at)`; `(target_store_id, captured_at)`; `(expires_at)` for the purge job |
 | `signal_event` | conversion-signal outbox, one row per destination per event | about 90 000 (10 events per order, up to 3 destinations) | OPEN (privacy owner) | monthly by `created_at` | `(store_id, created_at)`; `(status, next_attempt_at)` for delivery; the existing event/destination uniqueness |
+| `store_traffic_daily`, `product_traffic_daily` | the store's own visit counters (T-180, D-96): totals per store, Jakarta day, source and device, and per store, day and product; `POST /api/visits` adds one | at most 27 + the products viewed that day per store; about 5 000 at 100 stores | none decided; totals without a visitor | none | PK `(store_id, day, source, device)`; PK `(store_id, day, product_id)` |
 | `order_signal_context` | click ids per order | about 3 000 (one per order) | 30 days (existing cleanup behaviour) | none | `(store_id, created_at)`; `(created_at)` for the purge |
 | `system_log` (Log System) | request, job and provider logs | about 150 000 (50 per order) | OPEN (privacy owner; external sink OPEN) | monthly by `created_at` | `(created_at)`; `(store_id, created_at)`; `(request_id)`; partial `(created_at) WHERE level = 'error'` |
 | `audit_log` | every mutating action and denied attempt | about 60 000 (20 per order) | OPEN; never shorter than the financial evidence it explains | monthly by `created_at` | `(store_id, created_at)`; `(actor_user_id, created_at)`; `(subject_kind, subject_id, created_at)` |

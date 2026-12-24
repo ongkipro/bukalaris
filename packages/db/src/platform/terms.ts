@@ -67,7 +67,7 @@ export async function currentSellerTerms(exec: Executor): Promise<SellerTermsVie
 }
 
 /** Current terms and this store's acceptance history (store-scoped under FORCE RLS). */
-export async function sellerTermsStatus(scope: SellerScope): Promise<SellerTermsStatus> {
+export async function sellerTermsStatus(scope: Pick<SellerScope, "exec" | "storeId">): Promise<SellerTermsStatus> {
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const current = await currentSellerTerms(tx);
     const rows = await tx
@@ -141,7 +141,7 @@ export async function assertSellerTermsAccepted(tx: Executor, storeId: number): 
   if (!row) {
     throw new DomainError(
       "terms_not_accepted",
-      `Setujui syarat penjual versi ${current.version} terlebih dahulu di halaman Akun penyedia sebelum menyimpan kunci penyedia atau rekening bank.`,
+      `Setujui syarat penjual versi ${current.version} terlebih dahulu di halaman Akun & rekening sebelum menyimpan kunci penyedia atau rekening bank.`,
     );
   }
 }
@@ -190,7 +190,7 @@ export async function publishSellerTermsVersion(op: OperatorScope, raw: unknown)
         .orderBy(desc(sellerTermsVersion.version))
         .limit(1);
       if ((latest?.version ?? 0) !== input.baseVersion)
-        throw new DomainError("terms_version_stale", `Syarat penjual sudah diterbitkan sebagai versi ${latest?.version} sejak formulir dibuka. Muat ulang halaman, lalu ulangi perubahan Anda di atas versi terbaru.`);
+        throw new DomainError("terms_version_stale", `Syarat penjual sudah diterbitkan sebagai versi ${latest?.version} sejak formulir dibuka. Muat ulang halaman, lalu ulangi perubahanmu di atas versi terbaru.`);
       // A republished identical text would only ask every store to accept again (the console form starts from the current text).
       if (latest && latest.title === input.title && latest.body === input.body)
         throw new DomainError("terms_unchanged", `Judul dan isi sama dengan versi ${latest.version}. Ubah teksnya dulu sebelum menerbitkan versi baru.`);

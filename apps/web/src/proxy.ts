@@ -1,15 +1,15 @@
-import { dispatchHostPath, hostRootsFromEnv, resolveHostSurface, surfaceOriginsFromEnv } from "@bukalaris/db/host";
+import { dispatchHostPath, hostRootsFromEnv, hstsPolicyFromEnv, resolveHostSurface, surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { NextResponse, type NextRequest } from "next/server";
-import { DUPLICATE_COOKIES_HEADER, duplicateCookieList, HOST_STORE_HEADER, WWW_REDIRECT_HEADER } from "./lib/host-header";
+import { AFFILIATE_PATH_HEADER, DUPLICATE_COOKIES_HEADER, duplicateCookieList, HOST_STORE_HEADER, WWW_REDIRECT_HEADER } from "./lib/host-header";
 import { REQUEST_ID_COOKIE, REQUEST_ID_HEADER, validRequestId } from "./lib/request-id";
-import { CSP_HEADER, contentSecurityPolicy, HSTS_HEADER, HSTS_VALUE, newNonce, NONCE_HEADER } from "./lib/security-headers";
+import { CSP_HEADER, contentSecurityPolicy, HSTS_HEADER, hstsValue, newNonce, NONCE_HEADER } from "./lib/security-headers";
 
 /**
  * The image routes, which send their own sandboxing CSP (`imageResponse`, lib/media.ts): a product image and the store logo (T-136)
- * under `/s/<slug>` (the store host's paths are tested after its rewrite), and the two Seller Admin image routes. Matched against the
+ * under `/s/<slug>` (the store host's paths are tested after its rewrite), and the Seller Admin image routes. Matched against the
  * path the request is served at, and only when the host serves it (T-136 review finding 3): a 404 page, whatever its path, keeps the CSP.
  */
-const IMAGE_ROUTE = /^\/s\/[a-z0-9]+(?:-[a-z0-9]+)*\/(?:media|logo)\/[0-9]{1,15}$|^\/seller\/(?:products\/[0-9]{1,15}\/media|settings\/logo)\/[0-9]{1,15}$/;
+const IMAGE_ROUTE = /^\/s\/[a-z0-9]+(?:-[a-z0-9]+)*\/(?:media|logo)\/[0-9]{1,15}$|^\/seller\/(?:(?:products\/[0-9]{1,15}\/)?media|settings\/logo)\/[0-9]{1,15}$/;
 /** T-113: the two proof-of-transfer download routes (HTTP-34, HTTP-35) set their own sandboxing CSP; anchored, case-insensitive UUID. */
 const PROOF_DOWNLOAD = /^\/(?:o\/[^/]+|seller\/orders\/[0-9]{1,15})\/proof\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[1-3]$/i;
 
@@ -18,7 +18,7 @@ const PROOF_DOWNLOAD = /^\/(?:o\/[^/]+|seller\/orders\/[0-9]{1,15})\/proof\/[0-9
  * is rewritten to `/s/<slug>/...`; platform surfaces live on `PLATFORM_ROOT_DOMAIN` (ADR-0014, T-102; unset = the
  * store root). Hosted checkout and auth stay at their own paths. The internal header is always overwritten so a client cannot forge it.
  * Also stamps the per-request security headers (SEC-14): nonce CSP on HTML routes and
- * HSTS when `ENABLE_HSTS=1` and the request arrived over HTTPS (runtime env, so it cannot
+ * HSTS when `HSTS_MAX_AGE` is set and the request arrived over HTTPS (T-94; runtime env, so it cannot
  * live in next.config.ts, which is evaluated at build time).
  */
 export function proxy(request: NextRequest) {
@@ -35,6 +35,7 @@ export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.delete(HOST_STORE_HEADER);
   headers.delete(WWW_REDIRECT_HEADER);
+  headers.delete(AFFILIATE_PATH_HEADER);
   // T-130 (D-58): the T82 refusal of repeated session and cart cookies needs the raw header, which only the proxy still sees.
   const duplicates = duplicateCookieList(request.headers.get(DUPLICATE_COOKIES_HEADER), request.headers.get("cookie") ?? "");
   if (duplicates) headers.set(DUPLICATE_COOKIES_HEADER, duplicates);
@@ -47,11 +48,12 @@ export function proxy(request: NextRequest) {
   headers.set(REQUEST_ID_HEADER, requestId);
   const { pathname } = request.nextUrl;
   const https = (request.headers.get("x-forwarded-proto") ?? request.nextUrl.protocol.replace(":", "")) === "https";
-  const hsts = https && process.env.ENABLE_HSTS === "1";
+  const roots = hostRootsFromEnv(process.env);
+  const hsts = hstsValue(hstsPolicyFromEnv(process.env), { https, host: request.headers.get("host"), roots: [roots.platform, roots.store] });
   const proto = request.headers.get("x-forwarded-proto") ?? request.nextUrl.protocol.replace(":", "");
   const decision = dispatchHostPath({
     host: request.headers.get("host"),
-    rootDomain: hostRootsFromEnv(process.env),
+    rootDomain: roots,
     pathname,
     search: request.nextUrl.search,
     method: request.method,
@@ -64,6 +66,7 @@ export function proxy(request: NextRequest) {
   // Both are recognised on the path the host serves (after a store host's rewrite), so a refused or redirected path keeps the CSP.
   // Everything else gets a fresh nonce that Next reads from the request header and applies to its inline scripts.
   const served = decision.action === "rewrite" ? decision.pathname : decision.action === "pass" ? pathname : null;
+  if (served?.startsWith("/affiliate")) headers.set(AFFILIATE_PATH_HEADER, served + request.nextUrl.search);
   const ownCsp = served !== null && (IMAGE_ROUTE.test(served) || PROOF_DOWNLOAD.test(served));
   let csp: string | null = null;
   if (!pathname.startsWith("/api/") && !ownCsp) {
@@ -78,7 +81,7 @@ export function proxy(request: NextRequest) {
       res.cookies.set(REQUEST_ID_COOKIE, requestId, { path: "/", sameSite: "lax", maxAge: 300 });
     }
     if (csp) res.headers.set(CSP_HEADER, csp);
-    if (hsts) res.headers.set(HSTS_HEADER, HSTS_VALUE);
+    if (hsts) res.headers.set(HSTS_HEADER, hsts);
     return res;
   };
   if (decision.action === "not_found") {

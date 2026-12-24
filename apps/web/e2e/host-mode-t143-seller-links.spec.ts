@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import sharp from "sharp";
-import { login, seedFixtureStore, test } from "./helpers";
+import { login, seedFixtureStore, switchStore, test, uploadPhoto } from "./helpers";
 
 // T-143 (DOM-5, docs/08 link origins): the seller host serves Seller Admin only, so its links to the store's public pages carry the
 // store's configured address (`storeLinks`) and the images it draws come from Seller Admin routes. The product image route follows
@@ -41,12 +41,9 @@ const product = (title: string, slug: string, status: "active" | "draft") =>
 const photo = () => sharp({ create: { width: 640, height: 640, channels: 3, background: { r: 0, g: 121, b: 128 } } }).jpeg().toBuffer();
 
 /** Uploads a photo in the product editor and returns its thumbnail (the Seller Admin image route at the smallest width). */
-async function uploadPhoto(page: Page, productId: number, alt: string): Promise<Locator> {
+async function addPhoto(page: Page, productId: number, alt: string): Promise<Locator> {
   await page.goto(`/seller/products/${productId}`);
-  await page.getByLabel("Berkas gambar").setInputFiles({ name: "kaos.jpg", mimeType: "image/jpeg", buffer: await photo() });
-  await page.getByLabel("Teks alternatif", { exact: true }).fill(alt);
-  await page.getByRole("button", { name: "Unggah gambar" }).click();
-  await expect(page.getByRole("status")).toHaveText("Tersimpan.");
+  await uploadPhoto(page, { name: "kaos.jpg", mimeType: "image/jpeg", buffer: await photo() }, alt);
   return page.getByTestId("product-images").getByRole("img", { name: alt });
 }
 
@@ -62,9 +59,12 @@ test("Seller Admin links reach the store at its public address", async ({ page }
   await expect(visit).toHaveAttribute("href", storefront(slug));
   // The path the link used to carry is not served on the seller host.
   expect((await page.request.get(`${APP_ORIGIN}/s/${slug}`)).status()).toBe(404);
+  const opened = page.waitForEvent("popup"); // the seller keeps the admin page open
   await visit.click();
-  await expect(page).toHaveURL(storefront(slug));
-  await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+  const store = await opened;
+  await expect(store).toHaveURL(storefront(slug));
+  await expect(store.getByRole("link", { name, exact: true })).toBeVisible();
+  await store.close();
 
   // Settings shows and links the same address.
   await page.goto(`${APP_ORIGIN}/seller/settings`);
@@ -78,7 +78,7 @@ test("the theme preview draws product images through Seller Admin on the seller 
     return createProduct(ctx.scope, ${product("Kaos T143", "kaos-t143", "active")});
   `);
   await login(page, email);
-  await uploadPhoto(page, productId, "Kaos T143 tampak depan");
+  await addPhoto(page, productId, "Kaos T143 tampak depan");
 
   // The preview is inert (no accessible roles inside), so its image is found by CSS.
   await page.goto(`${APP_ORIGIN}/seller/settings/preview`);
@@ -103,11 +103,10 @@ test("after switching to a second store, its product images load in Seller Admin
   `);
 
   await login(page, email);
-  await page.getByLabel("Toko aktif").selectOption({ label: secondName });
-  await page.getByRole("button", { name: "Ganti" }).click();
+  await switchStore(page, secondName);
   await expect(page.getByText(`${secondName} · Pemilik`)).toBeVisible();
 
-  const thumb = await uploadPhoto(page, productId, "Kaos toko kedua tampak depan");
+  const thumb = await addPhoto(page, productId, "Kaos toko kedua tampak depan");
   const src = (await thumb.getAttribute("src")) ?? "";
   expect(src).toMatch(new RegExp(`^/seller/products/${productId}/media/[0-9]+\\?w=320$`));
   // The image route reads the same store preference as the page: before T-143 it took the first store and answered 404.

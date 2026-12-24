@@ -1,42 +1,45 @@
+import { Panel } from "@/components/console-section";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Textarea } from "@/components/ui/textarea";
+import { publishStatusLabel } from "@/lib/status";
+import type { ReactNode } from "react";
+import { MarkdownField } from "./markdown-field";
 
-type Defaults = { title?: string; slug?: string; body?: string; status?: string };
+type Defaults = { title?: string; slug?: string; body?: string };
 
-/** `withStatus` (new page only): the editor publishes with its own buttons instead (D-48). */
-export function PageFields({ d = {}, withStatus = true, slugNote }: { d?: Defaults; withStatus?: boolean; slugNote?: string }) {
+export const SlugField = ({ value, note }: { value?: string | undefined; note?: string | undefined }) => (
+  <div className="grid content-start gap-2">
+    <Label htmlFor="slug">Alamat link</Label>
+    <Input id="slug" name="slug" required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" title="Huruf kecil, angka, dan tanda hubung" placeholder="tentang-kami" defaultValue={value} aria-describedby={note ? "slug-help" : undefined} />
+    {note && <p id="slug-help" className="text-xs font-medium">{note}</p>}
+  </div>
+);
+
+/** `isNew`: a new page asks for its address and may go live at once; the editor has the address under "Lainnya" and its own buttons (D-48). `children` end the panel. */
+export function PageFields({ d = {}, isNew, withStatus = false, bodyNote, disabled, children }: { d?: Defaults | undefined; isNew: boolean; withStatus?: boolean; bodyNote?: string | undefined; disabled: boolean; children?: ReactNode }) {
   return (
-    <>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid gap-2">
-          <Label htmlFor="title">Judul halaman</Label>
-          <Input id="title" name="title" required maxLength={200} defaultValue={d.title} />
+    <Panel>
+      <fieldset disabled={disabled} className="grid min-w-0 gap-4">
+        <div className={isNew ? "grid items-start gap-4 sm:grid-cols-2" : "contents"}>
+          <div className="grid gap-2">
+            <Label htmlFor="title">Judul halaman</Label>
+            <Input id="title" name="title" required maxLength={200} defaultValue={d.title} />
+          </div>
+          {isNew && <SlugField value={d.slug} />}
         </div>
-        <div className="grid gap-2">
-          <Label htmlFor="slug">Slug URL</Label>
-          <Input id="slug" name="slug" required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={d.slug} aria-describedby="slug-help" />
-          <p id="slug-help" className="text-xs text-muted-foreground">
-            Alamat: /pages/&lt;slug&gt;. Nama rute toko (products, cart, search, …) tidak bisa dipakai.
-            {slugNote && <span className="mt-1 block font-medium text-foreground">{slugNote}</span>}
-          </p>
-        </div>
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="body">Isi</Label>
-        <Textarea id="body" name="body" rows={12} maxLength={50000} defaultValue={d.body} aria-describedby="body-help" className="font-mono text-sm" />
-        <p id="body-help" className="text-xs text-muted-foreground">
-          Teks biasa. Format ringan: <code># Judul</code>, <code>- daftar</code>, <code>**tebal**</code>, <code>[tautan](https://…)</code>. HTML tidak dijalankan.
-        </p>
-      </div>
-      {withStatus && <div className="grid gap-2 sm:max-w-xs">
-        <Label htmlFor="status">Status</Label>
-        <NativeSelect id="status" name="status" defaultValue={d.status ?? "draft"}>
-          <option value="draft">Draf (tersembunyi)</option>
-          <option value="published">Dipublikasikan</option>
-        </NativeSelect>
-      </div>}
-    </>
+        <MarkdownField name="body" defaultValue={d.body} note={bodyNote} />
+        {withStatus && (
+          <div className="grid gap-2 sm:max-w-xs">
+            <Label htmlFor="status">Status</Label>
+            <NativeSelect id="status" name="status" defaultValue="draft">
+              <option value="draft">{publishStatusLabel.draft}</option>
+              <option value="published">{publishStatusLabel.published}</option>
+            </NativeSelect>
+          </div>
+        )}
+        {children}
+      </fieldset>
+    </Panel>
   );
 }

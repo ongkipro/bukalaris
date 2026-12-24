@@ -1,43 +1,296 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { ORDER_STATUSES } from "../src/schema.ts";
+import { fileURLToPath } from "node:url";
+import { and, eq, like, sql } from "drizzle-orm";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { verifyLedger } from "../src/ledger/verify.ts";
+import { gatewayEnabled } from "../src/payments/gateway.ts";
+import { sellerSetupChecklist } from "../src/payments/setup-checklist.ts";
+import { sellerContext, storefrontScope } from "../src/platform/scoped.ts";
+import { storefrontPromotions } from "../src/promotions/storefront.ts";
+import { media, order, ORDER_STATUSES, product, productReview, store } from "../src/schema.ts";
+import { getStorefrontStore, publishedProductImages, sniffImage } from "../src/storefront/content.ts";
+import { publishedMenus } from "../src/storefront/menus.ts";
+import { productReviews } from "../src/storefront/reviews.ts";
 import { DEMO_STORES } from "../src/demo/data.ts";
+import { TRAFFIC_DAYS } from "../src/demo/history.ts";
 import { seedDemo } from "../src/demo/seed-demo.ts";
-import { admin, platform } from "./helpers.ts";
+import { admin, db, platform } from "./helpers.ts";
 
-const stores = DEMO_STORES.slice(0, 1);
+// Two stores cover both storefront themes (`responsive` and `mobile`) while keeping the test fast.
+const stores = DEMO_STORES.slice(0, 2);
+/** Past orders per store: enough for every past status, few enough to stay fast (the command line seeds `HISTORY_ORDERS`). */
+const HISTORY = 48;
+const IMAGES_DIR = fileURLToPath(new URL("../src/demo/images/", import.meta.url));
 const mediaDir = await mkdtemp(join(tmpdir(), "bukalaris-demo-"));
 afterAll(() => rm(mediaDir, { recursive: true, force: true }));
 
+describe("demo images on disk", () => {
+  it("provides a valid WebP for every active product (two angles for the first three), plus 3:1 banner and logo, within size budgets", async () => {
+    let totalBytes = 0;
+    const MAX_FILE = 120 * 1024;
+    const MAX_TOTAL = 6 * 1024 * 1024;
+    for (const s of DEMO_STORES) {
+      const dir = join(IMAGES_DIR, s.slug);
+      const active = s.products.filter((p) => !p.draft);
+      const drafts = s.products.filter((p) => p.draft);
+      for (const [i, p] of active.entries()) {
+        const names = i < 3 ? [`${p.slug}.webp`, `${p.slug}-2.webp`] : [`${p.slug}.webp`];
+        for (const name of names) {
+          const full = join(dir, name);
+          const bytes = await readFile(full);
+          expect(bytes.byteLength, `${s.slug}/${name}`).toBeLessThanOrEqual(MAX_FILE);
+          const info = sniffImage(bytes);
+          expect(info, `${s.slug}/${name}`).toEqual({ mime: "image/webp", width: 1000, height: 1000 });
+          totalBytes += bytes.byteLength;
+        }
+      }
+      for (const d of drafts) {
+        await expect(stat(join(dir, `${d.slug}.webp`))).rejects.toThrow();
+      }
+      const banner = await readFile(join(dir, "banner.webp"));
+      expect(banner.byteLength, `${s.slug}/banner.webp`).toBeLessThanOrEqual(MAX_FILE);
+      expect(sniffImage(banner), `${s.slug}/banner.webp`).toEqual({ mime: "image/webp", width: 1500, height: 500 });
+      totalBytes += banner.byteLength;
+
+      const logo = await readFile(join(dir, "logo.webp"));
+      expect(logo.byteLength, `${s.slug}/logo.webp`).toBeLessThanOrEqual(MAX_FILE);
+      const logoInfo = sniffImage(logo);
+      expect(logoInfo?.mime, `${s.slug}/logo.webp`).toBe("image/webp");
+      expect(logoInfo!.width).toBeGreaterThanOrEqual(128);
+      totalBytes += logo.byteLength;
+    }
+    expect(totalBytes).toBeLessThanOrEqual(MAX_TOTAL);
+  });
+});
+
 describe("demo seed", () => {
-  it("seeds every store, status and image once, skips a second run, and rebuilds on --reset", async () => {
-    const first = await seedDemo(platform, { mediaDir, imageSize: 32, stores });
+  it("runs without a payment gateway, seeds real images, logos, menus, promotions, reviews and orders, skips a second run, and cleans everything on --reset", async () => {
+    vi.stubEnv("PAYMENT_GATEWAY", "");
+    expect(gatewayEnabled()).toBe(false);
+
+    const first = await seedDemo(platform, { mediaDir, stores, history: HISTORY, appDb: db, ownerDb: admin });
     expect(first.skipped).toBe(false);
     const c = first.counts;
+    const activeCount = stores.reduce((n, s) => n + s.products.filter((p) => !p.draft).length, 0);
+    // Each store: active products + 3 second angles + 1 promo hub banner.
+    const expectedMedia = activeCount + 4 * stores.length;
     expect(c.stores).toBe(stores.length);
-    expect(c.users).toBe(1 + 2 * stores.length);
+    expect(c.users).toBe(2 + 2 * stores.length); // the operator and the affiliate
     expect(c.products).toBe(stores.reduce((n, s) => n + s.products.length, 0));
-    expect(c.orders).toBe(16 * stores.length);
-    expect([...c.statuses].sort()).toEqual(ORDER_STATUSES.filter((s) => s !== "returned").sort()); // the demo plan has no RTS order (returned is reached through the courier writer; ledger tests cover it)
+    expect(c.media).toBe(expectedMedia);
+    expect(c.orders).toBe((16 + HISTORY) * stores.length);
+    expect([...c.statuses].sort()).toEqual([...ORDER_STATUSES].sort());
     expect(c.jobsFailed).toBe(0);
-    // Every media row has its stored widths on disk (the seed writes through addProductMedia's persist hook): at
-    // imageSize 32 one WebP and one JPEG of 32 px (D-54); the generated PNG itself is never stored.
+    expect(c.logos).toBe(stores.length);
+    expect(c.vouchers).toBe(stores.length);
+    expect(c.flashSales).toBe(stores.length);
+    expect(c.promoHubs).toBe(stores.length);
+    expect(c.landingPages).toBe(stores.length);
+    expect(c.shipments).toBe(stores.length);
+    expect(c.feedTokens).toBe(stores.length);
+    expect(c.menus).toBe(2 * stores.length);
+    expect(c.reviews).toBeGreaterThanOrEqual(3 * stores.length);
+    expect(c.reviewReplies).toBeGreaterThanOrEqual(stores.length);
+
+    // Every seeded order is a real (non-test) COD or bank-transfer order.
+    const allOrders = await platform
+      .select({ method: order.paymentMethod, testOrder: order.testOrder })
+      .from(order)
+      .innerJoin(store, eq(store.id, order.storeId))
+      .where(like(store.slug, "demo-%"));
+    expect(allOrders).toHaveLength(c.orders);
+    expect(allOrders.every((o) => !o.testOrder)).toBe(true);
+    expect(new Set(allOrders.map((o) => o.method))).toEqual(new Set(["cod", "bank_transfer"]));
+
+    // T-180: visit totals that fit the orders, day by day and source by source; every order names its source.
+    expect(c.trafficDays).toBe(TRAFFIC_DAYS * stores.length);
+    const run = async (query: ReturnType<typeof sql>) => (await admin.execute(query)) as unknown as Record<string, unknown>[];
+    expect(await run(sql`select * from store_traffic_daily where visits < product_visits or product_visits < cart_visits or cart_visits < checkout_visits`)).toEqual([]);
+    expect(
+      await run(sql`select o.store_id, o.day, o.source, o.n, t.checkouts
+        from (select store_id, (created_at at time zone 'Asia/Jakarta')::date as day, source, count(*) as n from "order" group by 1, 2, 3) o
+        left join (select store_id, day, source, sum(checkout_visits) as checkouts from store_traffic_daily group by 1, 2, 3) t using (store_id, day, source)
+        where t.checkouts is null or t.checkouts < o.n`),
+    ).toEqual([]);
+    expect(
+      await run(sql`select o.*, t.views, t.cart_adds
+        from (select o.store_id, (o.created_at at time zone 'Asia/Jakarta')::date as day, v.product_id, count(distinct o.id) as n from "order" o join order_line l on l.order_id = o.id join variant v on v.id = l.variant_id group by 1, 2, 3) o
+        left join product_traffic_daily t using (store_id, day, product_id)
+        where t.views is null or t.cart_adds < o.n or t.views < t.cart_adds`),
+    ).toEqual([]);
+    // What the seller's pages need to have something to show: repeat buyers, both couriers, several cities, voucher and flash results, money dated when it came.
+    const [shape] = await run(sql`select
+      (select min(n) from (select count(*) as n from (select store_id from "order" group by store_id, buyer_phone having count(*) > 1) r group by store_id) x)::int as repeat_buyers,
+      (select count(distinct courier_code) from "order")::int as couriers, (select count(distinct destination_area_id) from "order")::int as areas,
+      (select count(distinct store_id) from discount_redemption)::int as voucher_stores,
+      (select count(*) from "order" where paid_at < created_at or (status = 'completed' and paid_at is null) or paid_at > now())::int as odd_payments,
+      (select count(*) from (select v.product_id from variant v join product p on p.id = v.product_id where p.status = 'active' group by v.product_id having max(v.stock) <= 3) l)::int as low_products,
+      (select max(extract(day from now() - created_at)) from "order")::int as oldest`);
+    expect(shape).toMatchObject({ couriers: 2, voucher_stores: stores.length, odd_payments: 0, low_products: 2 * stores.length });
+    expect(Number(shape!.repeat_buyers)).toBeGreaterThanOrEqual(5);
+    expect(Number(shape!.areas)).toBeGreaterThanOrEqual(4);
+    expect(Number(shape!.oldest)).toBeGreaterThan(85);
+
+    // Per-store assertions through the real storefront and seller read services.
+    const firstStoreIds: number[] = [];
+    for (const s of stores) {
+      const sf = (await storefrontScope(db, s.slug))!;
+      expect(sf).not.toBeNull();
+      firstStoreIds.push(sf.storeId);
+
+      // Store profile, accent, theme and logo.
+      const profile = await getStorefrontStore(sf);
+      expect(profile).toMatchObject({ theme: s.theme, template: s.template });
+      expect(profile.accent).toBe(s.accent);
+      expect(profile.logo).toEqual({ version: 1, width: 512, height: 512 });
+
+      // Every active product has its own real 1000x1000 cover image; drafts have none.
+      const storeProducts = await platform.select({ id: product.id, slug: product.slug, status: product.status }).from(product).where(eq(product.storeId, sf.storeId));
+      const activeProducts = storeProducts.filter((p) => p.status === "active");
+      const draftProducts = storeProducts.filter((p) => p.status === "draft");
+      for (const p of activeProducts) {
+        const imgs = await publishedProductImages(sf, p.id);
+        expect(imgs.length, `${s.slug}/${p.slug}`).toBeGreaterThanOrEqual(1);
+        expect(imgs[0]!.width).toBe(1000);
+        expect(imgs[0]!.height).toBe(1000);
+        expect(imgs.every((x) => x.width === x.height), "the promo banner stays out of the product's gallery").toBe(true);
+      }
+      for (const d of draftProducts) {
+        const rows = await platform.select({ id: media.id }).from(media).where(and(eq(media.storeId, sf.storeId), eq(media.productId, d.id)));
+        expect(rows).toHaveLength(0);
+      }
+
+      // Promotions: enabled hub with 1500x500 banner, live public voucher, live 7-day flash sale with stock cap.
+      const promo = await storefrontPromotions(sf);
+      expect(promo).not.toBeNull();
+      expect(promo!.hub.enabled).toBe(true);
+      expect(promo!.banner).toMatchObject({ width: 1500, height: 500 });
+      expect(promo!.vouchers).toHaveLength(1);
+      expect(promo!.flashes.length).toBeGreaterThanOrEqual(1);
+      for (const f of promo!.flashes) {
+        expect(f.salePrice).toBeLessThan(f.basePrice);
+        expect(f.stockCap).toBeGreaterThan(0);
+        expect(f.endsAt.getTime() - Date.now()).toBeGreaterThan(6 * 24 * 3_600_000);
+      }
+
+      // Reviews: flagship product has approved reviews with at least one seller answer, all backed by completed orders.
+      const flagship = activeProducts.find((p) => p.slug === s.products[0]!.slug)!;
+      const rev = await productReviews(sf, flagship.id);
+      expect(rev).not.toBeNull();
+      expect(rev!.count).toBeGreaterThanOrEqual(1);
+      expect(rev!.reviews.some((r) => Boolean(r.reply))).toBe(true);
+      const revRows = await platform
+        .select({ orderStatus: order.status })
+        .from(productReview)
+        .innerJoin(order, and(eq(order.storeId, productReview.storeId), eq(order.id, productReview.orderId)))
+        .where(eq(productReview.storeId, sf.storeId));
+      expect(revRows.length).toBeGreaterThanOrEqual(3);
+      expect(revRows.every((r) => r.orderStatus === "completed")).toBe(true);
+
+      // Menus: custom header (with submenu) and footer menus are live.
+      const menus = await publishedMenus(sf);
+      expect(menus.header?.length).toBeGreaterThanOrEqual(4);
+      expect(menus.header?.some((m) => m.children.length === s.collections.length)).toBe(true);
+      expect(menus.footer?.length).toBeGreaterThanOrEqual(3);
+
+      // Seller setup checklist is complete in the launch seller-owned model (COD + bank transfer).
+      const ownerRow = await platform.query.user.findFirst({ where: (u, { eq: eqCol }) => eqCol(u.email, s.owner.email) });
+      const ctx = await sellerContext(db, ownerRow!.id, sf.storeId);
+      expect(ctx.ok).toBe(true);
+      if (ctx.ok) {
+        const checklist = await sellerSetupChecklist(ctx.scope);
+        expect(checklist.complete).toBe(true);
+        expect(checklist.legacyPlatformModel).toBe(false);
+        expect(checklist.can).toMatchObject({ physical: true, cod: true, bankTransfer: true });
+      }
+    }
+
+    // Stored variants on disk include WebP/JPEG product variants and store logos.
     const files = (await readdir(mediaDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile());
-    expect(files.length).toBe(2 * c.media);
-    expect(files.filter((f) => /^[0-9]+-32\.webp$/.test(f.name))).toHaveLength(c.media);
-    expect(files.filter((f) => /^[0-9]+-32\.jpg$/.test(f.name))).toHaveLength(c.media);
+    expect(files.some((f) => f.name === "logo-1-512.webp")).toBe(true);
+    expect(files.some((f) => f.name.endsWith("-1500.webp"))).toBe(true);
+    expect(files.some((f) => f.name.endsWith("-1000.webp"))).toBe(true);
     const webp = files.find((f) => f.name.endsWith(".webp"))!;
     expect((await readFile(join(webp.parentPath, webp.name))).subarray(8, 12).toString()).toBe("WEBP");
 
-    const second = await seedDemo(platform, { mediaDir, imageSize: 32, stores });
+    // The demo affiliate: commissions at several steps, dated with their orders, one payment confirmed or waiting for an answer.
+    if (stores.some((x) => x.slug === "demo-mode-harian")) {
+      const steps = await run(sql`select c.status, count(*)::int as n, bool_and(c.created_at = o.created_at) as dated from affiliate_commission c join "order" o on o.id = c.order_id group by c.status`);
+      expect(steps.length).toBeGreaterThanOrEqual(2);
+      expect(steps.every((x) => x.dated)).toBe(true);
+      // T-182: named links, one to a product, with visits and orders of their own; every visit that bought came before its order.
+      const named = await run(sql`select l.label, l.product_id is not null as product, count(c.id)::int as clicks, count(a.id)::int as orders, coalesce(bool_and(c.captured_at < o.created_at) filter (where o.id is not null), true) as before
+        from affiliate_link l left join affiliate_click c on c.link_id = l.id left join affiliate_attribution a on a.click_id = c.id left join "order" o on o.id = a.order_id group by l.id order by l.id`);
+      expect(named.map((x) => [x.label, x.product])).toEqual([["Bio Instagram", false], ["Video haul TikTok", true]]);
+      expect(named.every((x) => Number(x.clicks) > Number(x.orders) && x.before)).toBe(true);
+      expect(named.some((x) => Number(x.orders) > 0)).toBe(true);
+    }
+
+    // Ledger invariants hold on the seeded database.
+    const ledger = await verifyLedger(platform);
+    expect(ledger.violations).toEqual([]);
+
+    // Second run is a no-op.
+    const second = await seedDemo(platform, { mediaDir, stores, history: HISTORY, appDb: db, ownerDb: admin });
     expect(second.skipped).toBe(true);
     expect(second.counts.orders).toBe(c.orders);
+    expect(second.counts.reviews).toBe(c.reviews);
+    expect(second.counts.jobsFailed).toBe(0);
 
-    const third = await seedDemo(platform, { mediaDir, imageSize: 32, stores, reset: true, ownerDb: admin });
+    // --reset deletes every row and media folder it made, then rebuilds cleanly.
+    const third = await seedDemo(platform, { mediaDir, stores, history: HISTORY, reset: true, appDb: db, ownerDb: admin });
     expect(third.skipped).toBe(false);
     expect(third.counts.stores).toBe(c.stores);
     expect(third.counts.orders).toBe(c.orders);
-  }, 180_000); // ~45 s on a loaded machine: three runs through the real services
+    expect(third.counts.vouchers).toBe(c.vouchers);
+    expect(third.counts.flashSales).toBe(c.flashSales);
+    expect(third.counts.promoHubs).toBe(c.promoHubs);
+    expect(third.counts.reviews).toBe(c.reviews);
+    expect(third.counts.reviewReplies).toBe(c.reviewReplies);
+    expect(third.counts.menus).toBe(c.menus);
+    expect(third.counts.trafficDays).toBe(c.trafficDays);
+    expect(third.counts.logos).toBe(c.logos);
+    expect(third.counts.jobsFailed).toBe(0);
+    for (const oldId of firstStoreIds) {
+      await expect(stat(join(mediaDir, String(oldId)))).rejects.toThrow();
+    }
+  }, 180_000);
+
+  it("falls back to png.ts placeholders when imageSize is set for fast tests", async () => {
+    vi.stubEnv("PAYMENT_GATEWAY", "");
+    const fastDir = await mkdtemp(join(tmpdir(), "bukalaris-demo-fast-"));
+    try {
+      const r = await seedDemo(platform, { mediaDir: fastDir, imageSize: 32, stores: DEMO_STORES.slice(0, 1), history: 0, appDb: db, ownerDb: admin });
+      expect(r.skipped).toBe(false);
+      expect(r.counts.jobsFailed).toBe(0);
+      const files = (await readdir(fastDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile());
+      // Product + banner media (2 files per row at 32px) + 2 logo files (logo-1-32.webp and logo-1-32.jpg).
+      expect(files.length).toBe(2 * r.counts.media + 2);
+      expect(files.filter((f) => /^[0-9]+-32\.webp$/.test(f.name))).toHaveLength(r.counts.media);
+      expect(files.filter((f) => f.name === "logo-1-32.webp")).toHaveLength(1);
+    } finally {
+      await rm(fastDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("refuses production, remote hosts, non-bukalaris databases, e2e databases and live Mengantar origins", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    await expect(seedDemo(platform, { mediaDir, stores: stores.slice(0, 1) })).rejects.toThrow(/NODE_ENV=production/);
+    vi.stubEnv("NODE_ENV", "test");
+
+    vi.stubEnv("MENGANTAR_PRODUCTION_ORIGIN", "https://api.mengantar.example");
+    await expect(seedDemo(platform, { mediaDir, stores: stores.slice(0, 1) })).rejects.toThrow(/MENGANTAR_PRODUCTION_ORIGIN/);
+    vi.stubEnv("MENGANTAR_PRODUCTION_ORIGIN", "");
+
+    const fakeRemote = { $client: { options: { host: ["db.prod.example.com"] } } } as unknown as typeof platform;
+    await expect(seedDemo(fakeRemote, { mediaDir, stores: stores.slice(0, 1) })).rejects.toThrow(/not local/);
+
+    const fakeOtherDb = { $client: { options: { host: ["127.0.0.1"] } }, execute: async () => [{ name: "production_app" }] } as unknown as typeof platform;
+    await expect(seedDemo(fakeOtherDb, { mediaDir, stores: stores.slice(0, 1) })).rejects.toThrow(/not a local bukalaris/);
+
+    const fakeE2eDb = { $client: { options: { host: ["127.0.0.1"] } }, execute: async () => [{ name: "bukalaris_e2e" }] } as unknown as typeof platform;
+    await expect(seedDemo(fakeE2eDb, { mediaDir, stores: stores.slice(0, 1) })).rejects.toThrow(/e2e database/);
+  });
 });

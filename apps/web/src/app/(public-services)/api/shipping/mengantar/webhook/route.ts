@@ -1,5 +1,5 @@
 import { log } from "@/lib/log";
-import { db, receiveMengantarWebhook, WEBHOOK_BODY_MAX_BYTES } from "@bukalaris/db";
+import { COUNTER_RETRY_SEC, db, receiveMengantarWebhook, WEBHOOK_BODY_MAX_BYTES } from "@bukalaris/db";
 import { NextResponse, type NextRequest } from "next/server";
 
 // HTTP-26 (T-115, ADR-0013 decision 43): the Mengantar webhook of a store's OWN account. The seller sets
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
   const answer = (code: string, status: number) => {
     // Every refusal is one log event, bounded per key by the sink throttle (T-153), so SA-36 counts all of them (T-154).
     if (status !== 200) void log("warn", "mengantar webhook refused", { module: "api.shipping", operation: "mengantar.webhook", code });
-    return NextResponse.json(status === 200 ? { ok: true, outcome: code } : { error: code }, { status, headers: { "cache-control": "no-store" } });
+    return NextResponse.json(status === 200 ? { ok: true, outcome: code } : { error: code }, { status, headers: { "cache-control": "no-store", ...(status === 503 && { "retry-after": String(COUNTER_RETRY_SEC) }) } });
   };
   if (Number(req.headers.get("content-length") ?? 0) > WEBHOOK_BODY_MAX_BYTES) return answer("too_large", 413);
   const rawBody = await readBounded(req, WEBHOOK_BODY_MAX_BYTES);

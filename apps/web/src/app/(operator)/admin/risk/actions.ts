@@ -4,20 +4,24 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import { userError, withError } from "@/lib/errors";
-import { acknowledgeRisk } from "@bukalaris/db";
+import { listReturn } from "@/lib/paging";
+import { acknowledgeRisk, DomainError } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
-/** Acknowledge a flag (tenants.manage): reason and expiry are required; the flag stays derived and returns when the acknowledgement ends. */
-export async function acknowledgeRiskAction(storeId: number, flagKey: string, f: FormData) {
+const DAYS = [1, 7, 30];
+
+/** Acknowledge a flag (tenants.manage) for 1, 7 or 30 days: the reason is required; the flag stays derived and returns when the acknowledgement ends. */
+export async function acknowledgeRiskAction(storeId: number, flagKey: string, from: string, f: FormData) {
+  const back = listReturn(from, "/admin/risk", ["ack", "q", "page"]);
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/risk", "tenants.manage");
     await requirePortalCsrf(f);
-    const hours = Number(f.get("hours"));
-    if (!Number.isFinite(hours) || hours < 1 || hours > 24 * 90) throw new Error("hours");
-    await acknowledgeRisk(op, storeId, { flagKey, reason: String(f.get("reason") ?? ""), expiresAt: new Date(Date.now() + hours * 3_600_000) });
+    const days = Number(f.get("days"));
+    if (!DAYS.includes(days)) throw new DomainError("invalid", "Pilih 1, 7 atau 30 hari.");
+    await acknowledgeRisk(op, storeId, { flagKey, reason: String(f.get("reason") ?? ""), expiresAt: new Date(Date.now() + days * 86_400_000) });
   } catch (err) {
-    error = err instanceof Error && err.message === "hours" ? "Lama pengakuan harus 1 sampai 2160 jam." : userError(err);
+    error = userError(err);
   }
-  redirect(error ? withError("/admin/risk", error) : "/admin/risk?saved=risk_ack");
+  redirect(error ? withError(back, error) : `${back}${back.includes("?") ? "&" : "?"}saved=risk_ack`);
 }

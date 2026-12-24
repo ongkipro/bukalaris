@@ -47,6 +47,8 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/r/[token]">) {
       path: "/",
       expires: outcome.expiresAt,
     });
+    // T-180: tells the landing page's visit counter "affiliate", one word, for a minute. Not a selector: attribution reads only the cookie above.
+    res.cookies.set("bl_from", "affiliate", { sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 });
   }
   return res;
 }

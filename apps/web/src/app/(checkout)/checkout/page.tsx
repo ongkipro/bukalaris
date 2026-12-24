@@ -2,24 +2,34 @@ import { BuyerFrame } from "@/components/buyer-frame";
 import { Notice } from "@/components/notice";
 import { cartCsrfToken } from "@/lib/auth-csrf";
 import { CsrfField } from "@/lib/auth-csrf-form";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { buttonVariants } from "@/components/ui/button";
 import { Pixels } from "@/components/pixels/pixels";
+import { StoreImage } from "@/app/(storefront)/s/[store]/(shop)/_components/store-image";
+import { addToCartSignal } from "@/components/pixels/add-to-cart";
 import { SignalEvent } from "@/components/pixels/runtime";
+import { VisitCounter } from "@/components/visit-counter";
 import { rupiah } from "@/lib/format";
 import { signalsFor } from "@/lib/signals";
-import { buyerLogo, checkoutCart, clientIp } from "@/lib/storefront";
-import { buyerCodFee, checkoutPaymentChannels, checkoutShippingOptions, checkoutSummary, codFeeLabel, db, DomainError, feeLabel, type CodFeeTerms, formatShippingQuote, searchDestinationAreas, type Area, type FeeSchedule, type PaymentChannel, type ShippingOption } from "@bukalaris/db";
+import { buyerMedia, buyerStore, checkoutCart, clientIp } from "@/lib/storefront";
+import { checkoutPaymentChannels, checkoutShippingOptions, checkoutSummary, checkoutTotals, type CheckoutTotals, codFeeLabel, coverImages, db, DomainError, feeLabel, flashPrices, gatewayEnabled, type CodFeeTerms, formatShippingQuote, searchDestinationAreas, type Area, type FeeSchedule, type PaymentChannel, type ShippingOption } from "@bukalaris/db";
+import { BanknoteIcon, ChevronDownIcon, LandmarkIcon, QrCodeIcon, ShoppingBagIcon, StoreIcon, TruckIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
+import type { ReactNode } from "react";
 import { submitCheckout } from "./actions";
 import { CaptureProgress } from "./capture-progress";
-import { VoucherField } from "./voucher-field";
+import { CheckoutFrame } from "./checkout-frame";
+import { Field } from "./field";
+import { OrderEnd, OrderTotals, Summary } from "./order-totals";
+import { AreaPicker } from "./area-picker";
+import { AREA_FORM, ORDER_FORM } from "./forms";
 
-const optionClass =
-  "flex cursor-pointer items-center gap-3 rounded-lg border p-3 has-checked:border-foreground has-checked:bg-muted/40";
+/** One frame around the choices of a step, a line between them; the chosen row carries the outline (D-89). */
+const optionList = "divide-y overflow-hidden rounded-lg border";
+const optionRow =
+  "group/row relative flex cursor-pointer items-center gap-3 px-4 py-3.5 text-sm transition-colors hover:bg-muted/60 has-checked:z-10 has-checked:bg-accent has-checked:outline-1 has-checked:-outline-offset-1 has-checked:outline-primary has-disabled:cursor-not-allowed has-disabled:opacity-60";
+const legend = "mb-4 text-base font-semibold";
+const tag = "rounded border bg-background px-1.5 py-px text-xs font-normal text-muted-foreground";
 const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 
 /** The tab names the store the buyer is buying from, not the platform (UI-1, D-65; the store pages do the same since PR #62). */
@@ -29,9 +39,9 @@ export async function generateMetadata({ searchParams }: PageProps<"/checkout">)
 }
 
 /**
- * Hosted checkout. Step 1 (GET, works without JS): search the destination area through
- * the provider adapter and pick one (`?q=…&area=<id>`). Step 2: courier options quoted
- * server-side for that route, recipient data, payment, submit. Money never comes from the client.
+ * Hosted checkout, one page (D-89): contact, address, courier, payment. The destination is a GET step (`?q=…&area=<id>`): the server searches the
+ * provider's areas and quotes the couriers of the chosen one. With JavaScript it happens in place while the buyer types (`AreaPicker`); without it
+ * the same links and form load the page. Money never comes from the client.
  */
 export default async function CheckoutPage({ searchParams }: PageProps<"/checkout">) {
   const sp = await searchParams;
@@ -40,21 +50,31 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   const ctx = await checkoutCart(sp.store);
   if (!ctx)
     return (
-      <BuyerFrame>
-        <p role="alert" className="rounded-lg border bg-background p-6">Toko tidak tersedia atau sedang tidak menerima pesanan.</p>
+      <BuyerFrame narrow>
+        <section role="alert" className="grid justify-items-center gap-3 py-10 text-center">
+          <span aria-hidden className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+            <StoreIcon className="size-6" />
+          </span>
+          <h1 className="text-xl font-semibold tracking-tight">Toko tidak tersedia</h1>
+          <p className="max-w-sm text-sm text-muted-foreground">Toko tidak tersedia atau sedang tidak menerima pesanan.</p>
+        </section>
       </BuyerFrame>
     );
   const { scope, cartId, home } = ctx;
-  const logo = await buyerLogo(scope.storeSlug);
+  const { logo } = await buyerStore(scope.storeSlug);
   const found = await checkoutSummary(db(), cartId);
   const summary = found?.storeId === scope.storeId ? found : null;
   if (!summary)
     return (
-      <BuyerFrame storeName={scope.storeName} home={home} logo={logo}>
-        <section className="grid gap-3 rounded-xl border bg-background p-6">
-          <p>Keranjang kosong atau sudah di-checkout.</p>
+      <BuyerFrame storeName={scope.storeName} home={home} logo={logo} narrow>
+        <section className="grid justify-items-center gap-3 py-10 text-center">
+          <span aria-hidden className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+            <ShoppingBagIcon className="size-6" />
+          </span>
+          <h1 className="text-xl font-semibold tracking-tight">Keranjang kosong</h1>
+          <p className="max-w-sm text-sm text-muted-foreground">Keranjang kosong atau sudah di-checkout.</p>
           {home && (
-            <a href={home} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm underline underline-offset-4">
+            <a href={home} className={buttonVariants({ className: "mt-1 h-11 px-5" })}>
               Kembali ke toko
             </a>
           )}
@@ -63,8 +83,14 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
     );
   if (summary.store.status !== "active")
     return (
-      <BuyerFrame storeName={summary.store.name} logo={logo}>
-        <p role="alert" className="rounded-lg border bg-background p-6">{summary.store.name} sedang tidak menerima pesanan.</p>
+      <BuyerFrame storeName={summary.store.name} logo={logo} narrow>
+        <section role="alert" className="grid justify-items-center gap-3 py-10 text-center">
+          <span aria-hidden className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+            <StoreIcon className="size-6" />
+          </span>
+          <h1 className="text-xl font-semibold tracking-tight">Toko sedang tutup</h1>
+          <p className="max-w-sm text-sm text-muted-foreground">{summary.store.name} sedang tidak menerima pesanan.</p>
+        </section>
       </BuyerFrame>
     );
 
@@ -94,6 +120,17 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
       quoteError = err.message;
     }
   }
+  // Every amount the page states comes from the submit's own calculation (flash prices, automatic free shipping, COD fee).
+  let totals: CheckoutTotals | null = null;
+  let totalsError: string | undefined;
+  if (!needsShipping || options.length > 0) {
+    try {
+      totals = await checkoutTotals(scope, summary.lines, options);
+    } catch (err) {
+      if (!(err instanceof DomainError)) throw err;
+      totalsError = err.message;
+    }
+  }
   let channels: PaymentChannel[] = [];
   let schedule: FeeSchedule | null = null;
   let sellerBearsFee = false;
@@ -115,91 +152,122 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
     }
   }
   // T-111 (ADR-0016 decision 7): any digital line removes COD from the method list (and the server refuses it at submit).
+  const hasGateway = gatewayEnabled();
   const codOffered = needsShipping && !hasDigital && options.some((o) => o.cod !== null);
+  const prepaidOffered = channels.length > 0 || bankTransfer;
+  // Where COD is the only way to pay, a courier without it is listed with the reason but cannot be chosen, and no transfer price is shown.
+  const codOnly = codOffered && !prepaidOffered;
   const defaultCourier = options.find((o) => codOffered && o.cod !== null) ?? options[0];
   const here = `/checkout?store=${encodeURIComponent(scope.storeSlug)}`;
   const signals = await signalsFor(scope.storeId);
-  const pick = (id: string) => `${here}&q=${encodeURIComponent(q)}&area=${id}`;
+  const ids = summary.lines.map((l) => l.productId);
+  const [media, covers, flash] = await Promise.all([buyerMedia(scope.storeSlug), coverImages(scope, ids), flashPrices(scope, ids)]);
+  const addedLine = summary.lines.find((l) => str(sp.added).startsWith(`${l.variantId}:`));
+  const priceOf = (l: { variantId: number; price: number }) => flash.get(l.variantId)?.salePrice ?? l.price;
+  // A cart with more units than the sale has left is refused, by the total below and by the order; no saving is claimed for it here.
+  const flashOff = totalsError ? 0 : summary.lines.reduce((n, l) => n + (l.price - priceOf(l)) * l.quantity, 0);
+  const cartHref = home === undefined || /^https?:/.test(home) ? undefined : `${home.replace(/\/$/, "")}/cart`;
+  const count = summary.lines.reduce((n, l) => n + l.quantity, 0);
+  const contact = (
+    <>
+      <Field id="buyerName" name="buyerName" label="Nama" autoComplete="name" required minLength={2} maxLength={120} />
+      <Field id="buyerPhone" name="buyerPhone" label="Nomor HP / WhatsApp" type="tel" autoComplete="tel" inputMode="tel" required pattern="\+?[0-9]{10,15}" title="Masukkan 10–15 digit angka, misalnya 081234567890" hint="Contoh: 081234567890" />
+    </>
+  );
+  // The preselected courier and the cheapest one lead; from the fourth courier on the others open on demand.
+  const fee = (o: ShippingOption) => (codOnly ? (o.cod?.buyerFee ?? Infinity) : o.prepaid.buyerFee);
+  const cheapest = options.length > 1 ? options.reduce((a, b) => (fee(b) < fee(a) ? b : a)) : undefined;
+  const lead = options.length <= 3 ? [...options] : options.filter((o) => o === defaultCourier || o === cheapest);
+  // A courier that cannot be chosen stands last.
+  if (codOnly) lead.sort((a, b) => Number(!a.cod) - Number(!b.cod));
+  const others = options.filter((o) => !lead.includes(o));
+  const courierRow = (o: ShippingOption) => {
+    const codTotal = totals?.couriers[o.courier]?.cod;
+    return (
+      <label key={o.courier} className={optionRow}>
+        <input type="radio" name="courier" value={o.courier} defaultChecked={o.courier === defaultCourier?.courier} disabled={codOnly && !o.cod} data-courier-label={o.label} required className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+            {o.label}
+            {o === cheapest && <span className={tag}>Termurah</span>}
+            {o.cod && !hasDigital && <span className={tag}>COD</span>}
+          </span>
+          {o.etd && <span className="block text-xs text-muted-foreground">Estimasi {o.etd.replace(/\bdays?\b/gi, "hari")}</span>}
+          {/* T-107 review minor 1: the exact COD fee and the total the courier collects, before the order exists (without a voucher). */}
+          {!hasDigital && codTotal && codTotal.codFee > 0 && <span className="block text-xs text-muted-foreground" data-testid={`cod-fee-${o.courier}`}>+ biaya COD {rupiah(codTotal.codFee)} · total COD {rupiah(codTotal.total)}</span>}
+        </span>
+        <span className="shrink-0 text-right tabular-nums">
+          {!codOnly && <span className="block font-medium">{rupiah(o.prepaid.buyerFee)}</span>}
+          {hasDigital ? null : !o.cod ? <span className="block max-w-28 text-xs text-muted-foreground">Tidak melayani COD</span>
+            : codOnly ? <span className="block font-medium">{rupiah(o.cod.buyerFee)}</span>
+            : o.cod.buyerFee !== o.prepaid.buyerFee ? <span className="block text-xs text-muted-foreground">COD {rupiah(o.cod.buyerFee)}</span> : null}
+        </span>
+      </label>
+    );
+  };
+  const payIcon = (icon: ReactNode) => <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted text-muted-foreground transition-colors group-has-checked/row:border-primary/30 group-has-checked/row:bg-accent group-has-checked/row:text-primary [&_svg]:size-4.5">{icon}</span>;
 
   return (
-    <BuyerFrame storeName={summary.store.name} home={home} logo={logo}>
-    <div className="grid gap-6">
-      <Pixels storeId={scope.storeId} />
-      {signals && (
-        <SignalEvent
-          config={signals}
-          store={scope.storeSlug}
-          name="InitiateCheckout"
-          eventId={`checkout:${cartId}`}
-          items={summary.lines.map((l) => ({ id: l.variantCatalogId, quantity: l.quantity, price: l.price }))}
-          value={summary.subtotal}
-        />
-      )}
-      <h1 className="text-2xl font-semibold tracking-tight">Checkout</h1>
-      <Notice error={str(sp.error) || undefined} />
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <section aria-labelledby="ringkasan" className="rounded-xl border bg-background p-4 lg:sticky lg:top-6 lg:order-2">
-          <h2 id="ringkasan" className="mb-2 font-medium">Ringkasan pesanan</h2>
-          <ul className="divide-y text-sm">
-            {summary.lines.map((l) => (
-              <li key={l.variantId} className="flex justify-between gap-4 py-2">
-                <span className="min-w-0">{l.productTitle} · {l.variantTitle} × {l.quantity}</span>
-                <span className="shrink-0 tabular-nums">{rupiah(l.price * l.quantity)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 flex justify-between border-t pt-2 font-medium">
-            <span>Subtotal</span>
-            <span data-testid="subtotal" className="tabular-nums">{rupiah(summary.subtotal)}</span>
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {needsShipping ? "Ongkir ditambahkan sesuai kurir yang dipilih." : "Pesanan digital tanpa pengiriman fisik dan tanpa ongkir."}
-          </p>
-        </section>
-
-        <div className="grid gap-6 lg:order-1">
-          {needsShipping && (
-            <section aria-labelledby="tujuan" className="grid gap-4 rounded-xl border bg-background p-4 sm:p-6">
-              <h2 id="tujuan" className="font-medium">1. Area tujuan</h2>
-              {!summary.canShip ? (
-                <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-                  Toko ini belum mengatur area pickup, jadi ongkir belum bisa dihitung dan pesanan belum bisa dibuat. Hubungi penjual.
-                </p>
-              ) : (
-                <>
-                  <form method="get" action="/checkout" className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-                    <input type="hidden" name="store" value={scope.storeSlug} />
-                    <div className="grid gap-2">
-                      <Label htmlFor="q">Cari kelurahan, kecamatan atau kota tujuan</Label>
-                      <Input id="q" name="q" type="search" defaultValue={q} minLength={3} required placeholder="mis. Menteng" autoComplete="off" />
-                    </div>
-                    <Button type="submit" variant="outline">Cari area</Button>
-                  </form>
-                  {searchError && <p role="alert" className="text-sm text-destructive">{searchError}</p>}
-                  {q && !searchError && !area && (
-                    <ul aria-label="Hasil pencarian area" className="grid gap-2">
-                      {results.length === 0 && <li className="text-sm text-muted-foreground">Area tidak ditemukan. Coba nama kecamatan atau kota.</li>}
-                      {results.map((a) => (
-                        <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
-                          <span>{a.label}</span>
-                          <a href={pick(a.id)} className={buttonVariants({ size: "sm" })} aria-label={`Pilih ${a.label}`}>Pilih</a>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {area && (
-                    <p className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="destination-area">
-                      <span><span className="text-muted-foreground">Dikirim ke:</span> {area.label}</span>
-                      <a href={`${here}&q=${encodeURIComponent(q)}`} className="inline-flex min-h-6 items-center rounded-sm px-1 underline underline-offset-4">Ubah</a>
-                    </p>
-                  )}
-                </>
-              )}
-            </section>
-          )}
-
-          {formReady && (
-            <form action={submitCheckout} className="grid gap-6 rounded-xl border bg-background p-4 sm:p-6">
+    <OrderTotals needsShipping={needsShipping} goods={{ subtotal: summary.subtotal, flashOff, count }} totals={totals} totalsError={totalsError} initial={{ courier: defaultCourier?.courier ?? null, courierLabel: defaultCourier?.label ?? "", cod: codOffered }}>
+      <CheckoutFrame
+        storeName={summary.store.name}
+        home={home}
+        cart={cartHref}
+        cartCount={count}
+        logo={logo}
+        summary={
+          <Summary
+            items={
+              <ul className="grid gap-4 text-sm">
+                {summary.lines.map((l) => (
+                  <li key={l.variantId} className="flex items-center gap-3.5">
+                    <span className="relative shrink-0">
+                      {media ? <StoreImage base={media.base} image={covers.get(l.productId)} sizes="56px" className="size-14 rounded-md [&_svg]:size-5" /> : <span className="block size-14 rounded-md border bg-background" />}
+                      <span aria-hidden className="absolute -top-1.5 -right-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground px-1 text-xs font-semibold tabular-nums text-background">{l.quantity}</span>
+                    </span>
+                    <span className="min-w-0 flex-1 break-words">
+                      <span className="line-clamp-2 leading-5">{l.productTitle}</span>
+                      <span className="block text-xs text-muted-foreground">{l.variantTitle}<span className="sr-only"> × {l.quantity}</span></span>
+                    </span>
+                    <span className="shrink-0 tabular-nums">{rupiah(l.price * l.quantity)}</span>
+                  </li>
+                ))}
+              </ul>
+            }
+          />
+        }
+      >
+        <Pixels storeId={scope.storeId} />
+        {addedLine && <VisitCounter store={scope.storeSlug} step="cart" product={addedLine.productCatalogId} cartSource={summary.source} />}
+        <VisitCounter store={scope.storeSlug} step="checkout" cartSource={summary.source} />
+        {signals && (
+          <SignalEvent
+            config={signals}
+            store={scope.storeSlug}
+            name="InitiateCheckout"
+            eventId={`checkout:${cartId}`}
+            items={summary.lines.map((l) => ({ id: l.variantCatalogId, quantity: l.quantity, price: priceOf(l) }))}
+            value={summary.subtotal - flashOff}
+          />
+        )}
+        {await addToCartSignal(scope, summary.lines.map((l) => ({ variantId: l.variantId, price: priceOf(l) })), str(sp.added))}
+        <h1 className="sr-only">Checkout</h1>
+        {str(sp.error) && <div className="mb-8"><Notice error={str(sp.error)} /></div>}
+        {needsShipping && !summary.canShip ? (
+          <div className="grid gap-3">
+            <p role="alert" className="rounded-lg bg-destructive/10 p-3.5 text-sm text-destructive">
+              Toko ini belum mengatur area pickup, jadi ongkir belum bisa dihitung dan pesanan belum bisa dibuat. Hubungi penjual.
+            </p>
+            {home && <a href={home} className={buttonVariants({ variant: "outline", className: "h-11 w-full sm:w-fit" })}>Kembali ke toko</a>}
+          </div>
+        ) : (
+          <>
+            {needsShipping && (
+              <form id={AREA_FORM} method="get" action="/checkout">
+                <input type="hidden" name="store" value={scope.storeSlug} />
+              </form>
+            )}
+            <form id={ORDER_FORM} action={submitCheckout} className="grid gap-10">
               <CsrfField token={await cartCsrfToken(scope)} />
               {/* Same key across double-clicks/resubmits of this render: the server returns the same order. */}
               <input type="hidden" name="idempotencyKey" value={randomUUID()} />
@@ -214,134 +282,145 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                 </>
               )}
               <CaptureProgress store={scope.storeSlug} />
+              <fieldset className="min-w-0">
+                <legend className={legend}>Kontak</legend>
+                <div className="grid gap-4">
+                  <Field
+                    id="buyerEmail"
+                    name="buyerEmail"
+                    label="Email"
+                    optional={!hasDigital}
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    required={hasDigital}
+                    maxLength={254}
+                    hint={hasDigital ? "Tautan status pesanan dan akses produk digital dikirim ke email ini." : "Untuk menerima status pesanan dan nomor resi."}
+                  />
+                  {!needsShipping && <div className="grid gap-4 sm:grid-cols-2">{contact}</div>}
+                </div>
+              </fieldset>
               {needsShipping && (
-                <fieldset className="grid gap-2">
-                  <legend className="mb-2 font-medium">2. Kurir</legend>
-                  {quoteError && <p role="alert" className="text-sm text-destructive">{quoteError}</p>}
-                  {!quoteError && options.length === 0 && (
-                    <p role="alert" className="text-sm text-destructive">Belum ada kurir yang melayani area ini. Coba area lain.</p>
-                  )}
-                  {options.map((o) => (
-                    <label key={o.courier} className={`${optionClass} flex-wrap sm:flex-nowrap`}>
-                      <input type="radio" name="courier" value={o.courier} defaultChecked={o.courier === defaultCourier?.courier} required />
-                      <span className="min-w-0 flex-1">
-                        {o.label}
-                        {o.etd && <span className="block text-xs text-muted-foreground">Estimasi {o.etd.replace(/\bdays?\b/gi, "hari")}</span>}
-                      </span>
-                      {/* Below 640 px the prices take their own row under the name (aligned with it), so a long courier name is not squeezed. */}
-                      <span className="w-full pl-7 text-sm tabular-nums sm:w-auto sm:pl-0 sm:text-right">
-                        <span className="block">Transfer {rupiah(o.prepaid.buyerFee)}</span>
-                        <span className="block text-xs text-muted-foreground">{hasDigital ? "COD tidak tersedia (produk digital)" : o.cod ? `COD ${rupiah(o.cod.buyerFee)}` : "Tidak melayani COD"}</span>
-                        {!hasDigital && o.cod && buyerCodFee(codFee, summary.subtotal, summary.subtotal + o.cod.buyerFee) > 0 && (
-                          // T-107 review minor 1: the exact COD fee and the total the courier collects, before the order exists (without a voucher; the preview below adds it).
-                          <span className="block text-xs text-muted-foreground" data-testid={`cod-fee-${o.courier}`}>
-                            + biaya COD {rupiah(buyerCodFee(codFee, summary.subtotal, summary.subtotal + o.cod.buyerFee))} · total COD {rupiah(summary.subtotal + o.cod.buyerFee + buyerCodFee(codFee, summary.subtotal, summary.subtotal + o.cod.buyerFee))}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                  ))}
+                <fieldset className="min-w-0">
+                  <legend className={legend}>Alamat pengiriman</legend>
+                  <div className="grid gap-4">
+                    <div className="grid gap-4 sm:grid-cols-2">{contact}</div>
+                    <Field id="shippingAddress" name="shippingAddress" label="Alamat lengkap" autoComplete="street-address" required minLength={10} maxLength={500} rows={3} hint="Nama jalan, nomor rumah, RT/RW, dan patokan terdekat." />
+                    <AreaPicker store={scope.storeSlug} here={here} q={q} area={area ? { id: area.id, label: area.label } : null} results={results.map(({ id, label }) => ({ id, label }))} error={searchError} />
+                  </div>
                 </fieldset>
               )}
-              <fieldset className="grid gap-4">
-                <legend className="mb-2 font-medium">{needsShipping ? "3. Data penerima" : "1. Data pembeli"}</legend>
-                <p id="capture-notice" data-testid="capture-notice" role="note" className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-                  Nama, nomor HP, email{needsShipping ? ", dan alamat" : ""} yang Anda ketik di sini disimpan sementara (paling lama 30 hari) agar {summary.store.name} dapat menghubungi Anda jika pesanan belum selesai. Data ini tidak dibagikan ke platform iklan.
-                </p>
-                <div className="grid gap-2">
-                  <Label htmlFor="buyerName">Nama</Label>
-                  <Input id="buyerName" name="buyerName" autoComplete="name" required minLength={2} maxLength={120} />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="buyerPhone">Nomor HP</Label>
-                  <Input id="buyerPhone" name="buyerPhone" type="tel" autoComplete="tel" inputMode="tel" required pattern="\+?[0-9]{8,15}" aria-describedby="phone-help" />
-                  <p id="phone-help" className="text-xs text-muted-foreground">Angka saja, 8–15 digit. Penjual menghubungi nomor ini untuk konfirmasi.</p>
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="buyerEmail">
-                    Email {!hasDigital && <span className="font-normal text-muted-foreground">(opsional)</span>}
-                  </Label>
-                  <Input id="buyerEmail" name="buyerEmail" type="email" autoComplete="email" inputMode="email" required={hasDigital} maxLength={254} aria-describedby="email-help" />
-                  <p id="email-help" className="text-xs text-muted-foreground">
-                    {hasDigital ? "Wajib untuk pesanan produk digital: tautan status pesanan dikirim ke email ini." : "Untuk menerima status pesanan dan nomor resi lewat email."}
+              <p id="capture-notice" data-testid="capture-notice" role="note" className="-mt-5 text-xs leading-relaxed text-muted-foreground">
+                Data yang Anda ketik di sini disimpan sementara (paling lama 30 hari) agar {summary.store.name} dapat menghubungi Anda jika pesanan belum selesai. Data ini tidak dibagikan ke platform iklan.
+              </p>
+              {needsShipping && (
+                <fieldset key={area?.id ?? "none"} className="min-w-0" data-testid="courier-step">
+                  <legend className={legend}>Pengiriman</legend>
+                  {!area ? (
+                    <p className="rounded-lg border border-dashed px-4 py-3.5 text-sm text-muted-foreground">Pilih area tujuan di atas untuk melihat ongkir.</p>
+                  ) : quoteError ? (
+                    <p role="alert" className="text-sm text-destructive">{quoteError}</p>
+                  ) : options.length === 0 ? (
+                    <p role="alert" className="text-sm text-destructive">Belum ada kurir yang melayani area ini. Coba area lain.</p>
+                  ) : (
+                    <div className={optionList}>
+                      {lead.map(courierRow)}
+                      {others.length > 0 && (
+                        <details className="group/more">
+                          <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 text-sm -outline-offset-2! transition-colors hover:bg-muted/60 [&::-webkit-details-marker]:hidden">
+                            <TruckIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block font-medium">Pilih ekspedisi lain ({others.length})</span>
+                              <span className="block text-xs text-muted-foreground">Bandingkan semua kurir untuk area ini</span>
+                            </span>
+                            <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open/more:rotate-180" />
+                          </summary>
+                          <div className="divide-y border-t">{others.map(courierRow)}</div>
+                        </details>
+                      )}
+                    </div>
+                  )}
+                </fieldset>
+              )}
+              {(!needsShipping || options.length > 0) && (
+                <fieldset key={`pay-${area?.id ?? ""}`} className="group/pay min-w-0">
+                  <legend className="text-base font-semibold">Pembayaran</legend>
+                  <p className="mt-1 mb-4 text-sm text-muted-foreground" data-testid="payee-notice">
+                    Pembayaran diterima langsung oleh {summary.store.name}; Bukalaris hanya menyediakan platform dan catatan transaksi.
                   </p>
-                </div>
-                {needsShipping && area && (
-                  <div className="grid gap-2">
-                    <Label htmlFor="shippingAddress">Alamat lengkap</Label>
-                    <Textarea id="shippingAddress" name="shippingAddress" autoComplete="street-address" required minLength={10} maxLength={500} rows={3} aria-describedby="address-help" />
-                    <p id="address-help" className="text-xs text-muted-foreground">Nama jalan, nomor rumah, RT/RW dan patokan di {area.label.split(",")[0]}.</p>
-                  </div>
-                )}
-              </fieldset>
-              <fieldset className="group/pay grid gap-2">
-                <legend className="mb-2 font-medium">{needsShipping ? "4. Pembayaran" : "2. Pembayaran"}</legend>
-                {codOffered && (
-                  <label className={optionClass}>
-                    <input type="radio" name="paymentMethod" value="cod" defaultChecked required />
-                    <span className="flex-1">
-                      Bayar di tempat (COD)
-                      <span className="block text-xs text-muted-foreground">Penjual mengonfirmasi pesanan lewat telepon/WA sebelum dikirim.</span>
-                      {codFee && <span className="block text-xs text-muted-foreground" data-testid="cod-fee-label">{codFeeLabel(codFee)}</span>}
-                    </span>
-                  </label>
-                )}
-                <label className={optionClass}>
-                  <input type="radio" name="paymentMethod" value="manual_transfer" defaultChecked={!codOffered && channels.length > 0} disabled={channels.length === 0} required />
-                  {/* Buyer screens name the payment channels themselves, never the platform or the provider (doc 11, ADR-0013 section 8). */}
-                  <span className="flex-1">
-                    Bayar online
-                    <span className="block text-xs text-muted-foreground">{channels.length > 0 ? "Pilih metodenya di bawah. Instruksi pembayaran tampil setelah pesanan dibuat." : (channelError ?? "Belum tersedia untuk toko ini.")}</span>
-                  </span>
-                </label>
-                {/* T-145: the online methods belong to "Bayar online": hidden while COD or bank transfer is chosen, so none of them reads as chosen
-                    beside it. Pure CSS (:has); a browser without :has shows them as before, and the server ignores the channel of another method.
-                    In a Tailwind arbitrary value "_" means a space, so the value's underscore is escaped. */}
-                {channels.length > 0 && (
-                  <fieldset className="ml-3 grid gap-2 border-l-2 pl-3 group-has-[input[name=paymentMethod]:not([value=manual\_transfer]):checked]/pay:hidden sm:ml-4 sm:pl-4" aria-label="Metode pembayaran online">
-                    <legend className="mb-1 text-sm text-muted-foreground">Pilih metode jika membayar online</legend>
-                    {channels.map((c, i) => (
-                      <label key={c.code} className={optionClass}>
-                        <input type="radio" name="paymentChannel" value={c.code} defaultChecked={i === 0} />
+                  <div className={`${optionList} empty:hidden`}>
+                    {codOffered && (
+                      <label className={optionRow}>
+                        <input type="radio" name="paymentMethod" value="cod" defaultChecked required className="size-4 shrink-0" />
+                        {payIcon(<BanknoteIcon />)}
                         <span className="min-w-0 flex-1">
-                          {c.name}
-                          <span className="block text-xs text-muted-foreground">{sellerBearsFee ? "Tanpa biaya layanan tambahan" : schedule ? feeLabel(schedule, c.code) : null}</span>
+                          <span className="block font-medium">Bayar di tempat (COD)</span>
+                          <span className="block text-xs text-muted-foreground">Bayar tunai ke kurir saat paket tiba. Penjual mengonfirmasi pesanan lewat telepon/WA sebelum dikirim.</span>
+                          {codFee && <span className="block text-xs text-muted-foreground" data-testid="cod-fee-label">{codFeeLabel(codFee)}</span>}
                         </span>
                       </label>
-                    ))}
-                  </fieldset>
-                )}
-                {bankTransfer && (
-                  <label className={optionClass}>
-                    <input type="radio" name="paymentMethod" value="bank_transfer" defaultChecked={!codOffered && channels.length === 0} required />
-                    <span className="flex-1">
-                      Transfer bank ke rekening penjual
-                      <span className="block text-xs text-muted-foreground">Nomor rekening dan total yang harus ditransfer tampil setelah pesanan dibuat. Pesanan diproses setelah penjual mengonfirmasi dana masuk.</span>
-                    </span>
-                  </label>
-                )}
-                {hasDigital && <p className="text-xs text-muted-foreground" data-testid="cod-disabled-digital">COD tidak tersedia karena keranjang berisi produk digital.</p>}
-                {!hasDigital && !codOffered && options.length > 0 && <p className="text-xs text-muted-foreground">COD tidak tersedia untuk area ini.</p>}
-                <p className="text-xs text-muted-foreground" data-testid="payee-notice">
-                  Pembayaran pesanan ini diterima langsung oleh {summary.store.name}; Bukalaris hanya menyediakan platform dan catatan transaksi.
-                </p>
-              </fieldset>
-              <VoucherField step={needsShipping ? 5 : 3} needsShipping={needsShipping} />
-              <fieldset className="grid gap-2">
-                <legend className="mb-2 font-medium">{needsShipping ? "6. Kode afiliasi" : "4. Kode afiliasi"}</legend>
-                <Label htmlFor="affiliateCode">Kode afiliasi (opsional)</Label>
-                <Input id="affiliateCode" name="affiliateCode" autoComplete="off" autoCapitalize="characters" maxLength={64} aria-describedby="affiliate-help" />
-                <p id="affiliate-help" className="text-xs text-muted-foreground">Kode yang tidak dikenal atau sudah tidak berlaku tidak menghalangi pesanan.</p>
-              </fieldset>
-              <p className="text-sm text-muted-foreground">{needsShipping ? "Harga, stok dan ongkir dihitung ulang saat pesanan dibuat." : "Harga dan stok dihitung ulang saat pesanan dibuat."}</p>
-              <Button type="submit" size="lg" className="h-11 text-base sm:justify-self-start sm:px-8" disabled={(needsShipping && options.length === 0) || (!codOffered && channels.length === 0 && !bankTransfer)}>
-                Buat pesanan
-              </Button>
+                    )}
+                    {hasGateway && (
+                      <label className={optionRow}>
+                        <input type="radio" name="paymentMethod" value="manual_transfer" defaultChecked={!codOffered && channels.length > 0} disabled={channels.length === 0} required className="size-4 shrink-0" />
+                        {payIcon(<QrCodeIcon />)}
+                        {/* Buyer screens name the payment channels themselves, never the platform or the provider (doc 11, ADR-0013 section 8). */}
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium">Bayar online</span>
+                          <span className="block text-xs text-muted-foreground">{channels.length > 0 ? "Pilih metodenya di bawah. Instruksi pembayaran tampil setelah pesanan dibuat." : (channelError ?? "Belum tersedia untuk toko ini.")}</span>
+                        </span>
+                      </label>
+                    )}
+                    {/* T-145: the online methods belong to "Bayar online": hidden while COD or bank transfer is chosen, so none of them reads as chosen
+                        beside it. Pure CSS (:has); a browser without :has shows them as before, and the server ignores the channel of another method.
+                        In a Tailwind arbitrary value "_" means a space, so the value's underscore is escaped. */}
+                    {hasGateway && channels.length > 0 && (
+                      <fieldset className="min-w-0 bg-muted/50 group-has-[input[name=paymentMethod]:not([value=manual\_transfer]):checked]/pay:hidden" aria-label="Metode pembayaran online">
+                        <legend className="sr-only">Pilih metode jika membayar online</legend>
+                        <div className="divide-y">
+                          {channels.map((c, i) => (
+                            <label key={c.code} className={`${optionRow} py-3 pl-11`}>
+                              <input type="radio" name="paymentChannel" value={c.code} defaultChecked={i === 0} className="size-4 shrink-0" />
+                              <span className="min-w-0 flex-1 font-medium">
+                                {c.name}
+                                <span className="block text-xs font-normal text-muted-foreground">{sellerBearsFee ? "Tanpa biaya layanan tambahan" : schedule ? feeLabel(schedule, c.code) : null}</span>
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    )}
+                    {bankTransfer && (
+                      <label className={optionRow}>
+                        <input type="radio" name="paymentMethod" value="bank_transfer" defaultChecked={!codOffered && channels.length === 0} required className="size-4 shrink-0" />
+                        {payIcon(<LandmarkIcon />)}
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium">Transfer bank ke rekening penjual</span>
+                          <span className="block text-xs text-muted-foreground">Nomor rekening dan total tampil setelah pesanan dibuat. Pesanan diproses setelah penjual mengonfirmasi dana masuk.</span>
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                  {!hasGateway && !codOffered && !prepaidOffered && (
+                    <p role="alert" className="text-sm text-destructive" data-testid="no-payment-method">
+                      Belum ada metode pembayaran yang tersedia untuk pesanan ini. Hubungi penjual.
+                    </p>
+                  )}
+                  {hasDigital && <p className="mt-2.5 text-xs text-muted-foreground" data-testid="cod-disabled-digital">COD tidak tersedia karena keranjang berisi produk digital.</p>}
+                  {!hasDigital && !codOffered && options.length > 0 && <p className="mt-2.5 text-xs text-muted-foreground">COD tidak tersedia untuk area ini.</p>}
+                </fieldset>
+              )}
+              {/* Without an area the button belongs to the search form: its empty field then asks for the destination, with or without JavaScript. */}
+              <OrderEnd
+                thumb={media && <StoreImage base={media.base} image={covers.get(summary.lines[0]!.productId)} sizes="40px" className="size-10 shrink-0 rounded-md [&_svg]:size-4" />}
+                form={needsShipping && !area ? AREA_FORM : undefined}
+                submit={needsShipping && !area ? true : (!needsShipping || options.length > 0) && (codOffered || prepaidOffered)}
+                cart={cartHref}
+              />
             </form>
-          )}
-        </div>
-      </div>
-    </div>
-    </BuyerFrame>
+          </>
+        )}
+      </CheckoutFrame>
+    </OrderTotals>
   );
 }

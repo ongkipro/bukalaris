@@ -7,6 +7,7 @@ import { auditLog, cart, cartLine, checkoutHandoff, store, storefrontChannel } f
 import { DomainError, requireCap, requireRead, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { resolveChannelStore, resolveHandoffStore } from "../platform/resolvers.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
+import { trafficSource } from "./traffic.ts";
 
 // Headless storefront channels (SC-21, PR-16, IAM-11) and the one-use checkout
 // handoff (ARCH-7, API-8). The private token is shown once at creation; only its
@@ -146,10 +147,10 @@ export async function authenticateChannel(exec: Executor, authorization: string 
   return { ok: true, scope, channel: { id: c.id, origin: c.origin, returnPath: c.returnPath } };
 }
 
-/** An empty cart for this store (an external backend usually creates the cart before the first item). */
-export async function createEmptyCart(scope: StorefrontScope): Promise<string> {
+/** An empty cart for this store (an external backend usually creates the cart before the first item). `source` (T-180): where that shop's visit came from. */
+export async function createEmptyCart(scope: StorefrontScope, source?: unknown): Promise<string> {
   return inStore(scope, async (scope) => {
-    const [c] = await scope.exec.insert(cart).values({ storeId: scope.storeId }).returning({ id: cart.id });
+    const [c] = await scope.exec.insert(cart).values({ storeId: scope.storeId, source: trafficSource(source) }).returning({ id: cart.id });
     return c!.id;
   });
 }

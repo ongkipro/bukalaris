@@ -1,13 +1,16 @@
-import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, max, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, max, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { accountStatusEvent, ACCENTS, auditLog, collection, collectionProduct, media, membership, order, page, product, store, user, variant } from "../schema.ts";
+import { accountStatusEvent, ACCENTS, auditLog, collection, collectionProduct, landingPage, landingPageRevision, media, membership, order, page, product, promoHub, store, TEMPLATES, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, validClaimableLabel } from "../platform/host.ts";
 import { inStore } from "../platform/tenant.ts";
-import { lockProduct } from "../seller/commerce/catalog.ts";
+import { canonicalSlug, lockProduct } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { maskEmail, maskName } from "../ops/accounts-governance.ts";
+import { firstBlank } from "./page-starters.ts";
+import { inviteFirstOwner } from "../platform/accounts.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
+import { shownPrice } from "../promotions/storefront.ts";
 import { MEDIA_MAX_PIXELS, MEDIA_PIXELS_MESSAGE, mediaFileKeys, renderedKeys, renderVariants } from "./media-variants.ts";
 
 // M2 content track: store settings/theme (SC-10/11), collections (SC-05/06, SF-02),
@@ -33,11 +36,11 @@ function constraint(err: unknown): string | undefined {
 // ---------------------------------------------------------------------------
 export type Theme = "responsive" | "mobile";
 
-/** Indonesian numbers only: "0812…", "+62812…", "62812…" → "62812…". */
+/** Indonesian numbers only: "0812…", "+62812…", "62812…", "+62 0812…" → "62812…". */
 const whatsapp = z
   .string()
   .trim()
-  .transform((s) => s.replace(/[\s().-]/g, "").replace(/^\+/, "").replace(/^0/, "62"))
+  .transform((s) => s.replace(/[\s().-]/g, "").replace(/^\+/, "").replace(/^(62)?0/, "62"))
   .refine((s) => s === "" || /^62[0-9]{8,13}$/.test(s), "Nomor WhatsApp harus nomor Indonesia, contoh 0812xxxxxxx.")
   .transform((s) => s || null);
 
@@ -46,8 +49,50 @@ export const storeSettingsInput = z.strictObject({
   description: z.string().trim().max(2000).default(""),
   whatsapp: whatsapp.prefault(""),
   theme: z.enum(["responsive", "mobile"]).default("responsive"),
+  template: z.enum(TEMPLATES).default("etalase"),
   accent: z.enum(ACCENTS).default("ink"),
 });
+
+const PUBLIC_EMAIL = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+/** One line of text; empty means the store publishes none. */
+const publicLine = (max: number, message: string) =>
+  z.string().transform((s) => s.trim().replace(/\s+/g, " ")).refine((s) => s.length <= max, message).transform((s) => s || null);
+
+/**
+ * T-182 (C55): the account name behind what a seller types: `@nama`, `nama`, or the profile's own https address. An address on any other host, over http,
+ * with a port or a login in it, or of something that is no profile (a post, a short link) is refused. Only the name is stored; `socialUrl` builds the link.
+ */
+const account = (network: { name: string; hosts: readonly string[]; path: RegExp; handle: RegExp }) =>
+  z
+    .string()
+    .trim()
+    .transform((s, ctx) => {
+      if (!s) return null;
+      let handle: string | undefined = s.replace(/^@/, "");
+      if (/[/:\\]/.test(s)) {
+        const url = URL.parse(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`);
+        const own = url && url.protocol === "https:" && network.hosts.includes(url.host) && !url.username && !url.password;
+        handle = own ? network.path.exec(url.pathname)?.[1] : undefined;
+      }
+      handle = handle?.toLowerCase();
+      if (handle && network.handle.test(handle) && !network.hosts.includes(handle)) return handle; // the bare host is an address without a profile
+      ctx.addIssue({ code: "custom", message: `Isi nama akun ${network.name}, misalnya @namatoko, atau alamat profil https di ${network.hosts[0]}.` });
+      return z.NEVER;
+    });
+
+/** T-182 (C55): what the store publishes about itself in its footer. Every field is optional and nothing is copied from the pickup address or a login. */
+export const storeContactInput = z.strictObject({
+  publicAddress: publicLine(300, "Alamat maksimal 300 karakter."),
+  publicCity: publicLine(100, "Kota maksimal 100 karakter."),
+  publicEmail: z.string().trim().max(254, "Email maksimal 254 karakter.").refine((s) => s === "" || PUBLIC_EMAIL.test(s), "Email publik tidak valid, contoh halo@namatoko.com.").transform((s) => s || null),
+  instagram: account({ name: "Instagram", hosts: ["www.instagram.com", "instagram.com"], path: /^\/([^/]+)\/?$/, handle: /^[a-z0-9_][a-z0-9._]{0,29}$/ }),
+  tiktok: account({ name: "TikTok", hosts: ["www.tiktok.com", "tiktok.com"], path: /^\/@([^/]+)\/?$/, handle: /^[a-z0-9._]{2,24}$/ }),
+});
+export type StoreContact = z.output<typeof storeContactInput>;
+const contactColumns = { publicAddress: store.publicAddress, publicCity: store.publicCity, publicEmail: store.publicEmail, instagram: store.instagram, tiktok: store.tiktok };
+/** The only place a stored account name becomes a link: always https on the network's own host. */
+export const socialUrl = (network: "instagram" | "tiktok", handle: string) =>
+  network === "instagram" ? `https://www.instagram.com/${encodeURIComponent(handle)}/` : `https://www.tiktok.com/@${encodeURIComponent(handle)}`;
 
 /** T-136 (D-69): a store's logo as the shell, the buyer frame and the logo route need it; null when the store has none. */
 export type StoreLogo = { version: number; width: number; height: number };
@@ -60,7 +105,7 @@ export const logoRef = (storeId: number, logo: StoreLogo) => ({ storeId, id: log
 export async function getStoreSettings(scope: SellerScope) {
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
-      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme, accent: store.accent, ...logoColumns })
+      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, accent: store.accent, ...contactColumns, ...logoColumns })
       .from(store)
       .where(eq(store.id, scope.storeId));
     const { version, width, height, ...settings } = row!;
@@ -75,12 +120,28 @@ export async function getStoreSettings(scope: SellerScope) {
  */
 export const STORE_BUSY = "Toko sedang menerima pesanan pembeli. Coba simpan lagi beberapa detik lagi.";
 
-export async function updateStoreSettings(scope: SellerScope, raw: unknown): Promise<void> {
+const LOOK = { theme: true, accent: true, template: true } as const;
+/** Both parts at once: the demo seed and tests. The two pages save only what they show, so one can never reset the other. */
+export const updateStoreSettings = (scope: SellerScope, raw: unknown) => saveSettings(scope, () => storeSettingsInput.parse(raw));
+/** SC-10 and C55, `/seller/settings`: name, description, WhatsApp number and the public contact, saved together or not at all. */
+export const updateStoreProfile = (scope: SellerScope, raw: unknown) => saveSettings(scope, () => storeSettingsInput.omit(LOOK).extend(storeContactInput.shape).parse(raw));
+/** `/seller/theme`: layout and accent colour. Both are required here: a form without them is a mistake, not a wish for the default. */
+export const updateStoreLook = (scope: SellerScope, raw: unknown) =>
+  saveSettings(scope, () => z.strictObject({ theme: storeSettingsInput.shape.theme.unwrap(), accent: storeSettingsInput.shape.accent.unwrap() }).parse(raw));
+/** `/seller/theme`: storefront visual template (`etalase` | `butik`), saved independently of layout and accent. */
+export const updateStoreTemplate = (scope: SellerScope, raw: unknown) =>
+  saveSettings(scope, () => z.strictObject({ template: storeSettingsInput.shape.template.unwrap() }).parse(raw));
+
+/** What `/seller/theme` saves in one go (P-16). All three are required: a form without them is a mistake, not a wish for the default. */
+const themeInput = z.strictObject({ template: storeSettingsInput.shape.template.unwrap(), theme: storeSettingsInput.shape.theme.unwrap(), accent: storeSettingsInput.shape.accent.unwrap() });
+
+async function saveSettings(scope: SellerScope, parse: () => Partial<z.output<typeof storeSettingsInput> & StoreContact>): Promise<void> {
   requireCap(scope, "settings.manage"); // owner only; refused while the subscription is past due (T-50), like every Seller Admin write
-  const input = storeSettingsInput.parse(raw);
+  const input = parse();
+  const action = input.theme ? `store.settings:${input.theme}` : input.template ? `store.template:${input.template}` : "store.settings";
   await inStore(scope, async ({ exec: tx }) => {
     await lockProduct(tx, () => tx.update(store).set(input).where(eq(store.id, scope.storeId)), STORE_BUSY);
-    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: `store.settings:${input.theme}` });
+    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action });
   });
 }
 
@@ -98,27 +159,52 @@ export async function updateStoreSettings(scope: SellerScope, raw: unknown): Pro
 export async function setStoreLogo(
   scope: SellerScope,
   bytes: Uint8Array,
-  persist: (files: { key: string; bytes: Uint8Array }[]) => Promise<void> = async () => {},
-  discard: (keys: string[]) => Promise<void> = async () => {},
+  persist: PersistLogo = async () => {},
+  discard: DiscardLogo = async () => {},
 ): Promise<{ logo: StoreLogo; stale: string[] }> {
+  const { logo, stale } = await saveBrand(scope, {}, bytes, (version) => `store.logo:${version}`, persist, discard);
+  return { logo: logo!, stale };
+}
+
+/**
+ * P-16: theme, layout, accent and logo in one transaction with one audit row, so buyers never meet half of a new look. `logo`: new bytes, "remove", or
+ * null to leave it. Files as in `setStoreLogo`; the caller removes `stale` after the commit.
+ */
+export async function saveStoreTheme(scope: SellerScope, raw: unknown, logo: Uint8Array | "remove" | null, persist: PersistLogo = async () => {}, discard: DiscardLogo = async () => {}): Promise<{ stale: string[] }> {
   requireCap(scope, "settings.manage");
-  const img = validateImage(bytes);
-  if (img.width * img.height > MEDIA_MAX_PIXELS) throw new DomainError("too_many_pixels", MEDIA_PIXELS_MESSAGE);
-  const out = await renderVariants(bytes, scope.storeId);
+  const look = themeInput.parse(raw);
+  const part = logo === null ? "" : logo === "remove" ? "/logo-removed" : "/logo";
+  return saveBrand(scope, look, logo, () => `store.theme:${look.template}/${look.theme}/${look.accent}${part}`, persist, discard);
+}
+
+type PersistLogo = (files: { key: string; bytes: Uint8Array }[]) => Promise<void>;
+type DiscardLogo = (keys: string[]) => Promise<void>;
+async function saveBrand(scope: SellerScope, look: Partial<z.output<typeof themeInput>>, change: Uint8Array | "remove" | null, action: (version: number) => string, persist: PersistLogo, discard: DiscardLogo): Promise<{ logo: StoreLogo | null; stale: string[] }> {
+  requireCap(scope, "settings.manage");
+  const bytes = change instanceof Uint8Array ? change : null;
+  if (bytes) {
+    const img = validateImage(bytes);
+    if (img.width * img.height > MEDIA_MAX_PIXELS) throw new DomainError("too_many_pixels", MEDIA_PIXELS_MESSAGE);
+  }
+  const out = bytes && (await renderVariants(bytes, scope.storeId));
   return inStore(scope, async ({ exec: tx }) => {
     const [before] = await lockProduct(tx, () => tx.select(logoColumns).from(store).where(eq(store.id, scope.storeId)).for("no key update"), STORE_BUSY);
-    const logo = { version: before!.version + 1, width: out.width, height: out.height };
-    await tx.update(store).set({ logoVersion: logo.version, logoWidth: logo.width, logoHeight: logo.height }).where(eq(store.id, scope.storeId));
-    const files = renderedKeys({ storeId: scope.storeId, id: logo.version, logo: true }, out);
+    const old = logoOf(before!);
+    // Without a new logo the version stays, so the next one never takes a key whose file may still be cached.
+    const logo = out ? { version: before!.version + 1, width: out.width, height: out.height } : change === "remove" ? null : old;
+    await tx
+      .update(store)
+      .set({ ...look, logoVersion: logo?.version ?? before!.version, logoWidth: logo?.width ?? null, logoHeight: logo?.height ?? null })
+      .where(eq(store.id, scope.storeId));
+    const files = out ? renderedKeys({ storeId: scope.storeId, id: logo!.version, logo: true }, out) : [];
     try {
-      await persist(files);
-      await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: `store.logo:${logo.version}` });
+      if (files.length) await persist(files);
+      await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: action(logo?.version ?? before!.version) });
     } catch (err) {
-      await discard(files.map((f) => f.key)).catch(() => undefined); // the failure itself is what the seller needs to see
+      if (files.length) await discard(files.map((f) => f.key)).catch(() => undefined); // the failure itself is what the seller needs to see
       throw err;
     }
-    const old = logoOf(before!);
-    return { logo, stale: old ? mediaFileKeys(logoRef(scope.storeId, old)) : [] };
+    return { logo, stale: old && change !== null ? mediaFileKeys(logoRef(scope.storeId, old)) : [] };
   });
 }
 
@@ -163,6 +249,8 @@ export async function listCollections(scope: SellerScope) {
         slug: collection.slug,
         status: collection.status,
         products: count(collectionProduct.productId),
+        /** Its picture in the list is the cover of its first product. */
+        firstProductId: sql<number | null>`(array_agg(${collectionProduct.productId} order by ${collectionProduct.position}) filter (where ${collectionProduct.productId} is not null))[1]::float8`,
       })
       .from(collection)
       .leftJoin(collectionProduct, eq(collectionProduct.collectionId, collection.id))
@@ -170,6 +258,19 @@ export async function listCollections(scope: SellerScope) {
       .groupBy(collection.id)
       .orderBy(desc(collection.id));
   });
+}
+
+/** The collections one product is in, for its own page. */
+export async function listProductCollections(scope: SellerScope, productId: number) {
+  requireCap(scope, "catalog.read");
+  return inStore(scope, ({ exec }) =>
+    exec
+      .select({ id: collection.id, title: collection.title })
+      .from(collectionProduct)
+      .innerJoin(collection, and(eq(collection.storeId, collectionProduct.storeId), eq(collection.id, collectionProduct.collectionId)))
+      .where(and(eq(collectionProduct.storeId, scope.storeId), eq(collectionProduct.productId, productId)))
+      .orderBy(asc(collection.title)),
+  );
 }
 
 export async function getCollection(scope: SellerScope, collectionId: number) {
@@ -242,6 +343,27 @@ export async function updateCollection(scope: SellerScope, collectionId: number,
   }
 }
 
+/** The most products one "Urungkan" puts back: they travel in its token. */
+export const COLLECTION_UNDO_MAX = 50;
+const removedInput = z.array(z.tuple([z.number().int().positive().safe(), z.number().int().min(0).max(500)])).min(1).max(COLLECTION_UNDO_MAX);
+/** "Urungkan" after products were taken out (P-09): each goes back to its place in the collection as it is now, so what others changed since stays. */
+export async function restoreToCollection(scope: SellerScope, collectionId: number, raw: unknown): Promise<void> {
+  requireCap(scope, "catalog.write");
+  const removed = removedInput.parse(raw).sort((a, b) => a[1] - b[1]);
+  try {
+    await inStore(scope, async ({ exec: tx }) => {
+      const [c] = await tx.update(collection).set({ updatedAt: new Date() }).where(and(eq(collection.storeId, scope.storeId), eq(collection.id, collectionId))).returning({ id: collection.id });
+      if (!c) throw notFound("Koleksi");
+      const now = await tx.select({ id: collectionProduct.productId }).from(collectionProduct).where(and(eq(collectionProduct.storeId, scope.storeId), eq(collectionProduct.collectionId, collectionId))).orderBy(asc(collectionProduct.position));
+      const ids = now.map((m) => m.id);
+      for (const [id, at] of removed) if (!ids.includes(id)) ids.splice(at, 0, id);
+      await setMembers(tx, scope, collectionId, productIds.parse(ids));
+    });
+  } catch (err) {
+    collectionError(err);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // CMS pages.
 // ---------------------------------------------------------------------------
@@ -262,11 +384,17 @@ export type PageInput = z.input<typeof pageInput>;
  * The slug is the page's address and applies on every save, like a product slug.
  */
 export const pageSave = pageInput.omit({ status: true }).extend({ intent: z.enum(["save", "publish"]).default("save") });
-export const PAGE_STALE_EDIT = "Halaman ini sudah diubah di tempat lain setelah Anda membukanya. Formulir sekarang menampilkan versi terbaru; ulangi perubahan Anda.";
+export const PAGE_STALE_EDIT = "Halaman ini sudah diubah di tempat lain setelah kamu membukanya. Formulir sekarang menampilkan versi terbaru; ulangi perubahanmu.";
 
 function pageError(err: unknown): never {
   if (constraint(err) === "page_store_slug_uq") throw new DomainError("slug_taken", "Slug sudah dipakai halaman lain di toko ini.");
   throw err;
+}
+
+/** A starter text (page-starters.ts) goes live only when the seller has answered every blank. */
+function assertNoBlank(p: { title: string; body: string }) {
+  const blank = firstBlank(`${p.title}\n${p.body}`);
+  if (blank) throw new DomainError("page_blank", `Belum bisa terbit. Isi atau hapus dulu bagian ini: ${blank}.`);
 }
 
 /** The working draft differs from the last published version (shown live while `status` is published). */
@@ -298,6 +426,7 @@ export async function createPage(scope: SellerScope, raw: unknown): Promise<numb
   requireCap(scope, "catalog.write");
   return inStore(scope, async (scope) => {
     const input = pageInput.parse(raw);
+    if (input.status === "published") assertNoBlank(input);
     const live = input.status === "published" ? { publishedTitle: input.title, publishedBody: input.body, publishedAt: new Date() } : {};
     try {
       const [p] = await scope.exec.insert(page).values({ ...input, ...live, storeId: scope.storeId }).returning({ id: page.id });
@@ -321,6 +450,7 @@ async function lockPage(exec: SellerScope["exec"], storeId: number, pageId: numb
 export async function updatePage(scope: SellerScope, pageId: number, raw: unknown, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
   requireCap(scope, "catalog.write");
   const { intent, ...draft } = pageSave.parse(raw);
+  if (intent === "publish") assertNoBlank(draft);
   return inStore(scope, async (scope) => {
     await lockPage(scope.exec, scope.storeId, pageId, opts.expectedUpdatedAt);
     const now = new Date();
@@ -444,13 +574,9 @@ export async function addProductMedia(
   productId: number,
   bytes: Uint8Array,
   rawAlt: unknown,
-  persist: (files: { key: string; bytes: Uint8Array }[]) => Promise<void> = async () => {},
+  persist: Persist = async () => {},
 ) {
-  requireCap(scope, "catalog.write");
-  const img = validateImage(bytes);
-  if (img.width * img.height > MEDIA_MAX_PIXELS) throw new DomainError("too_many_pixels", MEDIA_PIXELS_MESSAGE);
-  const altText = alt.parse(rawAlt ?? "");
-  const nextPosition = async (tx: SellerScope["exec"]) => {
+  return addMedia(scope, productId, bytes, rawAlt, persist, async (tx) => {
     const [owned] = await tx.select({ id: product.id }).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, productId)));
     if (!owned) throw notFound("Produk");
     const [{ n, last }] = (await tx
@@ -459,7 +585,16 @@ export async function addProductMedia(
       .where(and(eq(media.storeId, scope.storeId), eq(media.productId, productId)))) as [{ n: number; last: number | null }];
     if (n >= MEDIA_MAX_PER_PRODUCT) throw new DomainError("too_many", `Maksimal ${MEDIA_MAX_PER_PRODUCT} gambar per produk.`);
     return (last ?? -1) + 1;
-  };
+  });
+}
+
+type Persist = (files: { key: string; bytes: Uint8Array }[]) => Promise<void>;
+/** One upload, of a product or of the store itself. `nextPosition` also refuses what may not be added; it runs before the render and again before the insert. */
+async function addMedia(scope: SellerScope, productId: number | null, bytes: Uint8Array, rawAlt: unknown, persist: Persist, nextPosition: (tx: SellerScope["exec"]) => Promise<number>) {
+  requireCap(scope, "catalog.write");
+  const img = validateImage(bytes);
+  if (img.width * img.height > MEDIA_MAX_PIXELS) throw new DomainError("too_many_pixels", MEDIA_PIXELS_MESSAGE);
+  const altText = alt.parse(rawAlt ?? "");
   await inStore(scope, ({ exec }) => nextPosition(exec)); // refuse a foreign product or an 11th image before the render (SEC-8)
   const out = await renderVariants(bytes, scope.storeId);
   return inStore(scope, async ({ exec: tx }) => {
@@ -491,7 +626,7 @@ export async function moveMediaUp(scope: SellerScope, mediaId: number): Promise<
   requireCap(scope, "catalog.write");
   await inStore(scope, async ({ exec: tx }) => {
     const [m] = await tx.select().from(media).where(and(eq(media.storeId, scope.storeId), eq(media.id, mediaId)));
-    if (!m) throw notFound("Gambar");
+    if (!m || m.productId === null) throw notFound("Gambar"); // an image of the store itself has no order
     const siblings = await tx
       .select({ id: media.id, position: media.position })
       .from(media)
@@ -513,7 +648,7 @@ export async function removeProductMedia(scope: SellerScope, mediaId: number): P
   return inStore(scope, async (scope) => {
     const [m] = await scope.exec
       .delete(media)
-      .where(and(eq(media.storeId, scope.storeId), eq(media.id, mediaId)))
+      .where(and(eq(media.storeId, scope.storeId), eq(media.id, mediaId), isNotNull(media.productId))) // an image of the store itself goes through removeStoreImage
       .returning({ id: media.id, storeId: media.storeId, mime: media.mime, width: media.width })
       .catch((err: unknown) => {
         // T-46: the promo hub banner (`promo_hub_banner_fk`) still points at this image; refuse in words, not a raw FK error.
@@ -526,17 +661,98 @@ export async function removeProductMedia(scope: SellerScope, mediaId: number): P
 }
 
 // ---------------------------------------------------------------------------
+// Images of the store itself (T-182, C56): `product_id` is null. Uploaded for a banner or a landing page, with the same
+// checks and stored widths as a product photo; public only while something published shows them, deleted only when unused.
+// ---------------------------------------------------------------------------
+export const MEDIA_MAX_PER_STORE = 50;
+
+/** Revision `r` of a landing page shows image `media.id` in one of its blocks. */
+const showsImage = sql`r.document @> jsonb_build_object('blocks', jsonb_build_array(jsonb_build_object('mediaId', ${media.id})))`;
+/** Something a buyer can open now shows this image: the promo page that is switched on, or the published revision of a published landing page. */
+const shownPublicly = sql`(exists (select 1 from ${promoHub} h where h.store_id = ${media.storeId} and h.enabled and h.banner_media_id = ${media.id})
+  or exists (select 1 from ${landingPage} l join ${landingPageRevision} r on r.store_id = l.store_id and r.id = l.published_revision_id
+    where l.store_id = ${media.storeId} and l.status = 'published' and ${showsImage}))`;
+
+/** Upload for the store's library. The count is taken under a lock of the store's own library, so two uploads at once cannot pass the limit. */
+export async function addStoreImage(scope: SellerScope, bytes: Uint8Array, rawAlt: unknown, persist: Persist = async () => {}) {
+  return addMedia(scope, null, bytes, rawAlt, persist, async (tx) => {
+    await tx.execute(sql`select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('bukalaris.store_images'), pg_catalog.hashtext(${String(scope.storeId)}))`);
+    const n = await tx.$count(media, and(eq(media.storeId, scope.storeId), isNull(media.productId)));
+    if (n >= MEDIA_MAX_PER_STORE) throw new DomainError("too_many", `Maksimal ${MEDIA_MAX_PER_STORE} gambar toko. Hapus yang tidak dipakai dulu.`);
+    return 0; // the library is listed newest first
+  });
+}
+
+/** Where an image is used: the promo page's banner (also while the page is off), or a landing page's draft or published revision. Older revisions cannot come back, so they do not count. */
+export type ImageUse = { kind: "promo" } | { kind: "landing"; id: number; title: string };
+async function imageUses(tx: SellerScope["exec"], storeId: number, mediaId?: number): Promise<Map<number, ImageUse[]>> {
+  const own = and(eq(media.storeId, storeId), isNull(media.productId), mediaId === undefined ? undefined : eq(media.id, mediaId));
+  const banner = await tx.select({ id: media.id }).from(media).innerJoin(promoHub, and(eq(promoHub.storeId, media.storeId), eq(promoHub.bannerMediaId, media.id))).where(own);
+  const pages = await tx
+    .select({ id: media.id, pageId: landingPage.id, title: landingPage.title })
+    .from(media)
+    .innerJoin(landingPage, eq(landingPage.storeId, media.storeId))
+    .where(and(own, sql`exists (select 1 from ${landingPageRevision} r where r.store_id = ${landingPage.storeId} and r.id in (${landingPage.draftRevisionId}, ${landingPage.publishedRevisionId}) and ${showsImage})`))
+    .orderBy(asc(landingPage.id));
+  const uses = new Map<number, ImageUse[]>();
+  const add = (id: number, use: ImageUse) => uses.set(id, [...(uses.get(id) ?? []), use]);
+  for (const b of banner) add(b.id, { kind: "promo" });
+  for (const p of pages) add(p.id, { kind: "landing", id: p.pageId, title: p.title });
+  return uses;
+}
+
+/** The store's library, newest first, with where each image is used. */
+export async function listStoreImages(scope: SellerScope) {
+  requireCap(scope, "catalog.read");
+  return inStore(scope, async ({ exec: tx }) => {
+    const rows = await tx
+      .select({ id: media.id, alt: media.alt, width: media.width, height: media.height })
+      .from(media)
+      .where(and(eq(media.storeId, scope.storeId), isNull(media.productId)))
+      .orderBy(desc(media.id));
+    const uses = await imageUses(tx, scope.storeId);
+    return rows.map((r) => ({ ...r, uses: uses.get(r.id) ?? [] }));
+  });
+}
+
+/** Any image of this store for Seller Admin's own route (its file comes from `mediaFile`), drafts included; null for another store's. */
+export async function getSellerImage(scope: SellerScope, mediaId: number) {
+  requireCap(scope, "catalog.read");
+  return inStore(scope, async ({ exec: tx }) => {
+    const [m] = await tx.select({ id: media.id, storeId: media.storeId, width: media.width }).from(media).where(and(eq(media.storeId, scope.storeId), eq(media.id, mediaId)));
+    return m ?? null;
+  });
+}
+
+/**
+ * Delete an unused image of the store; returns its files, which the caller removes after the commit. The row is locked before the uses are read, and a
+ * landing page save locks the images it names (`assertReferences`), as the banner's foreign key does: a use saved meanwhile is seen here, or refused there.
+ */
+export async function removeStoreImage(scope: SellerScope, mediaId: number): Promise<string[]> {
+  requireCap(scope, "catalog.write");
+  return inStore(scope, async ({ exec: tx }) => {
+    const mine = and(eq(media.storeId, scope.storeId), eq(media.id, mediaId), isNull(media.productId));
+    const [m] = await tx.select({ id: media.id, storeId: media.storeId, width: media.width }).from(media).where(mine).for("update");
+    if (!m) throw notFound("Gambar");
+    const [use] = (await imageUses(tx, scope.storeId, mediaId)).get(mediaId) ?? [];
+    if (use) throw new DomainError("media_in_use", `Gambar ini masih dipakai di ${use.kind === "promo" ? "Halaman promo" : `landing page “${use.title}”`}. Ganti dulu gambarnya di sana.`);
+    await tx.delete(media).where(mine);
+    return mediaFileKeys(m);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Storefront reads: only this store's published content.
 // ---------------------------------------------------------------------------
 /** What a storefront `<img>` needs; the URL and its widths follow from id and width (media-variants.ts). */
 export type Cover = { id: number; alt: string; width: number; height: number };
 const coverOf = (m: Cover): Cover => ({ id: m.id, alt: m.alt, width: m.width, height: m.height });
 
-/** Store profile for the storefront shell (theme, description, WhatsApp) and its brand tokens (accent, logo; T-136). */
+/** Store profile for the storefront shell (theme, template, description, WhatsApp, public contact) and its brand tokens (accent, logo; T-136). */
 export async function getStorefrontStore(scope: StorefrontScope) {
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
-      .select({ description: store.description, whatsapp: store.whatsapp, theme: store.theme, accent: store.accent, ...logoColumns })
+      .select({ description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, accent: store.accent, ...contactColumns, ...logoColumns })
       .from(store)
       .where(eq(store.id, scope.storeId));
     const { version, width, height, ...profile } = row!;
@@ -544,14 +760,17 @@ export async function getStorefrontStore(scope: StorefrontScope) {
   });
 }
 
-/** Published metadata for the media route handler (its file comes from `mediaFile`); null when the image is not this store's. */
+/**
+ * Metadata for the public media route (its file comes from `mediaFile`); null when the image is not this store's, or is an image of the store itself that
+ * nothing published shows (C56). A product image comes with its product's status, which the route checks; `productStatus` null is a store image in use.
+ */
 export async function getPublicMedia(scope: StorefrontScope, mediaId: number) {
   return inStore(scope, async (scope) => {
     const [m] = await scope.exec
       .select({ id: media.id, storeId: media.storeId, width: media.width, productStatus: product.status })
       .from(media)
-      .innerJoin(product, and(eq(product.storeId, media.storeId), eq(product.id, media.productId)))
-      .where(and(eq(media.storeId, scope.storeId), eq(media.id, mediaId)));
+      .leftJoin(product, and(eq(product.storeId, media.storeId), eq(product.id, media.productId)))
+      .where(and(eq(media.storeId, scope.storeId), eq(media.id, mediaId), or(isNotNull(media.productId), shownPublicly)));
     return m ?? null;
   });
 }
@@ -566,25 +785,26 @@ export async function coverImages(scope: StorefrontScope | SellerScope, ids: num
       .from(media)
       .where(and(eq(media.storeId, scope.storeId), inArray(media.productId, ids)))
       .orderBy(asc(media.position), asc(media.id));
-    for (const r of rows) if (!out.has(r.productId)) out.set(r.productId, coverOf(r));
+    for (const r of rows) if (r.productId !== null && !out.has(r.productId)) out.set(r.productId, coverOf(r));
     return out;
   });
 }
 
-/** All images of one published product, in order. */
+/** All images of one published product, in order. A wide picture that serves as the promo banner lives on a product too, but is no picture of it. */
 export async function publishedProductImages(scope: StorefrontScope, productId: number): Promise<Cover[]> {
   return inStore(scope, async (scope) => {
     const rows = await scope.exec
       .select({ id: media.id, storeId: media.storeId, alt: media.alt, mime: media.mime, width: media.width, height: media.height })
       .from(media)
       .innerJoin(product, and(eq(product.storeId, media.storeId), eq(product.id, media.productId)))
-      .where(and(eq(media.storeId, scope.storeId), eq(media.productId, productId), eq(product.status, "active")))
+      .where(and(eq(media.storeId, scope.storeId), eq(media.productId, productId), eq(product.status, "active"),
+        sql`not (${media.width} >= 2 * ${media.height} and exists (select 1 from ${promoHub} h where h.store_id = ${media.storeId} and h.banner_media_id = ${media.id}))`))
       .orderBy(asc(media.position), asc(media.id));
     return rows.map(coverOf);
   });
 }
 
-export async function listPublishedCollections(scope: StorefrontScope) {
+export async function listPublishedCollections(scope: StorefrontScope | SellerScope) {
   return inStore(scope, async (scope) => {
     return scope.exec
       .select({ id: collection.id, title: collection.title, slug: collection.slug, description: collection.description })
@@ -595,12 +815,33 @@ export async function listPublishedCollections(scope: StorefrontScope) {
 }
 
 const sellable = (scope: StorefrontScope) => and(eq(product.storeId, scope.storeId), eq(product.status, "active"));
-const card = { id: product.id, catalogId: product.catalogId, title: product.title, slug: product.slug, minPrice: sql<number | null>`min(${variant.price})`.mapWith(Number) };
+const card = {
+  id: product.id,
+  catalogId: product.catalogId,
+  title: product.title,
+  slug: product.slug,
+  minPrice: sql<number | null>`min(${variant.price})`.mapWith(Number),
+  /** Every variant tracks stock and has none left: the product page's own rule, so untracked stock (the digital default) never counts as sold out. */
+  soldOut: sql<boolean>`bool_and(${variant.trackStock} and ${variant.stock} <= 0)`,
+};
 
 /** SF-03/SF-04 sort (`?sort=`): `default` keeps the collection order (or A–Z in search); anything unknown falls back to it. */
 export const PRODUCT_SORTS = ["default", "price_asc", "price_desc", "newest"] as const;
 export type ProductSort = (typeof PRODUCT_SORTS)[number];
 export const toProductSort = (v: unknown): ProductSort => ((PRODUCT_SORTS as readonly unknown[]).includes(v) ? (v as ProductSort) : "default");
+
+/** What a buyer narrows a collection or a search to. The prices are compared with the one the card shows now, a running flash price included. */
+export type ProductFilter = { min?: number; max?: number; available?: boolean };
+/** `?min=&maks=&tersedia=1`. "150.000" counts as 150000; anything that is no whole rupiah amount is ignored. */
+export function toProductFilter(q: { min?: unknown; maks?: unknown; tersedia?: unknown }): ProductFilter {
+  const rupiah = (v: unknown) => (typeof v === "string" && /^\s*(?:[0-9]{1,10}|[0-9]{1,3}(?:\.[0-9]{3}){1,3})\s*$/.test(v) && Number(v.replace(/\D/g, ""))) || undefined;
+  const min = rupiah(q.min), max = rupiah(q.maks);
+  return { ...(min && { min }), ...(max && { max }), ...(q.tersedia === "1" && { available: true }) };
+}
+export const isFiltered = (f: ProductFilter) => Object.keys(f).length > 0;
+const matchesFilter = (f: ProductFilter) =>
+  and(f.min ? sql`${shownPrice} >= ${f.min}::bigint` : undefined, f.max ? sql`${shownPrice} <= ${f.max}::bigint` : undefined, f.available ? sql`not ${card.soldOut}` : undefined);
+
 /**
  * A storefront list order: a sort key and its direction, then a tiebreak, so the order is stable between requests (D-46) and a
  * keyset page can resume after any row (D-51). Price is the lowest variant price; `newest` keys on `created_at` in whole
@@ -642,7 +883,7 @@ export async function getPublishedCollection(scope: StorefrontScope, slugValue: 
   });
 }
 
-export async function listPublishedPages(scope: StorefrontScope) {
+export async function listPublishedPages(scope: StorefrontScope | SellerScope) {
   return inStore(scope, async (scope) => {
     return scope.exec
       .select({ id: page.id, title: sql<string>`${page.publishedTitle}`, slug: page.slug })
@@ -663,7 +904,29 @@ export async function getPublishedPage(scope: StorefrontScope, slugValue: string
   });
 }
 
-export const SEARCH_LIMIT = 24;
+/** The sitemap protocol's own limit for one file. */
+export const SITEMAP_MAX = 50_000;
+/**
+ * C38: the public addresses of this store below its own base, with the day they last changed: the home, published collections and pages, then the
+ * newest products up to the limit.
+ */
+export async function storefrontSitemap(scope: StorefrontScope, max = SITEMAP_MAX): Promise<{ path: string; updatedAt?: Date }[]> {
+  return inStore(scope, async (scope) => {
+    const collections = await scope.exec.select({ slug: collection.slug, updatedAt: collection.updatedAt }).from(collection)
+      .where(and(eq(collection.storeId, scope.storeId), eq(collection.status, "published"))).orderBy(asc(collection.id)).limit(max);
+    const pages = await scope.exec.select({ slug: page.slug, publishedAt: page.publishedAt }).from(page)
+      .where(and(eq(page.storeId, scope.storeId), eq(page.status, "published"))).orderBy(asc(page.id)).limit(max);
+    const products = await scope.exec.select({ slug: product.slug, catalogId: product.catalogId, updatedAt: product.updatedAt }).from(product)
+      .where(sellable(scope)).orderBy(desc(product.id)).limit(max);
+    return [
+      { path: "" },
+      ...collections.map((c) => ({ path: `/collections/${c.slug}`, updatedAt: c.updatedAt })),
+      ...pages.map((p) => ({ path: `/pages/${p.slug}`, ...(p.publishedAt && { updatedAt: p.publishedAt }) })),
+      ...products.map((p) => ({ path: `/products/${canonicalSlug(p)}`, updatedAt: p.updatedAt })),
+    ].slice(0, max);
+  });
+}
+
 const searchQuery = z.string().trim().max(100);
 // lazy: ILIKE is enough for catalogs of hundreds of products; upgrade to tsvector + GIN when sellers exceed that.
 const matchesText = (q: string) => {
@@ -671,20 +934,21 @@ const matchesText = (q: string) => {
   return or(ilike(product.title, pattern), ilike(product.description, pattern));
 };
 
-/** Case-insensitive substring search over title/description of this store's active products; bounded. */
-export async function searchPublishedProducts(scope: StorefrontScope, rawQ: unknown, sort: ProductSort = "default") {
+/** Case-insensitive substring search over title/description of this store's active products; at most `limit`, and `more` says some were left out. */
+export async function searchPublishedProducts(scope: StorefrontScope, rawQ: unknown, sort: ProductSort = "default", limit = 24, filter: ProductFilter = {}) {
   return inStore(scope, async (scope) => {
     const q = searchQuery.parse(typeof rawQ === "string" ? rawQ : "");
-    if (q.length === 0) return { q, products: [] };
+    if (q.length === 0) return { q, products: [], more: false };
     const products = await scope.exec
       .select(card)
       .from(product)
       .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
       .where(and(sellable(scope), matchesText(q)))
       .groupBy(product.id)
+      .having(matchesFilter(filter))
       .orderBy(...orderOf(listOrder(sort, sql`${product.title}`)))
-      .limit(SEARCH_LIMIT);
-    return { q, products };
+      .limit(limit + 1);
+    return { q, products: products.slice(0, limit), more: products.length > limit };
   });
 }
 
@@ -702,29 +966,31 @@ export const productPageQuery = z.object({
   q: searchQuery.optional(),
   collection: slug.optional(),
 });
-const sortedPageQuery = productPageQuery.extend({ cursor: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/, "cursor tidak valid.").optional() });
+const sortedPageQuery = productPageQuery.extend({ cursor: z.string().regex(/^[A-Za-z0-9_-]{1,300}$/, "cursor tidak valid.").optional() });
 
 /**
  * D-51 cursor of a sorted page: base64url of `<sort>.<collection slug, empty store-wide>.<sort key>.<catalog id>` of the last
- * row. No database id (D-8); a slug never contains a dot. Unsigned: the store comes from the scope, so a forged value only picks
+ * row, and of a filtered list also `.<filter>`. No database id (D-8); a slug never contains a dot. Unsigned: the store comes from the scope, so a forged value only picks
  * a starting point in this store's list.
  */
-const sortCursor = (sort: ProductSort, collection: string, key: string, catalogId: string) => Buffer.from(`${sort}.${collection}.${key}.${catalogId}`).toString("base64url");
-/** The row a sorted cursor resumes after; null when it is malformed or was issued for another sort or collection. */
-function readSortCursor(raw: string, sort: ProductSort, collection: string) {
+const sortCursor = (sort: ProductSort, collection: string, key: string, catalogId: string, filter: ProductFilter) =>
+  Buffer.from(`${sort}.${collection}.${key}.${catalogId}${filterTag(filter)}`).toString("base64url");
+const filterTag = (f: ProductFilter) => (isFiltered(f) ? `.${f.min ?? ""}-${f.max ?? ""}-${f.available ? 1 : 0}` : "");
+/** The row a sorted cursor resumes after; null when it is malformed or was issued for another sort, collection or filter. */
+function readSortCursor(raw: string, sort: ProductSort, collection: string, filter: ProductFilter) {
   // Key: at most 18 digits, always inside bigint. Catalog id: the shape `isCatalogId` (catalog.ts) accepts.
-  const m = /^([a-z_]+)\.([a-z0-9-]*)\.(-?[0-9]{1,18})\.([1-9][0-9]{4,17})$/.exec(Buffer.from(raw, "base64url").toString());
-  return m && m[1] === sort && m[2] === collection ? { key: m[3]!, tie: m[4]! } : null;
+  const m = /^([a-z_]+)\.([a-z0-9-]*)\.(-?[0-9]{1,18})\.([1-9][0-9]{4,17})(\.[0-9]*-[0-9]*-[01])?$/.exec(Buffer.from(raw, "base64url").toString());
+  return m && m[1] === sort && m[2] === collection && (m[5] ?? "") === filterTag(filter) ? { key: m[3]!, tie: m[4]! } : null;
 }
 
-export async function listPublishedProductPage(scope: StorefrontScope, raw: unknown, sort?: ProductSort) {
+export async function listPublishedProductPage(scope: StorefrontScope, raw: unknown, sort?: ProductSort, filter: ProductFilter = {}) {
   const input = (sort ? sortedPageQuery : productPageQuery).parse(raw);
   return inStore(scope, async (scope) => {
     const c = input.collection ? await getPublishedCollection(scope, input.collection) : null;
     if (input.collection && !c) throw new DomainError("not_found", "Koleksi tidak ditemukan.");
     // Store-wide, the `default` sort falls back to the catalog id: the cursor key never carries a database id (D-8).
     const o = sort ? listOrder(sort, c ? sql`${collectionProduct.position}` : sql`${product.catalogId}`) : byId;
-    const from = !input.cursor ? undefined : sort ? readSortCursor(input.cursor, sort, c?.slug ?? "") : { key: input.cursor, tie: input.cursor };
+    const from = !input.cursor ? undefined : sort ? readSortCursor(input.cursor, sort, c?.slug ?? "", filter) : { key: input.cursor, tie: input.cursor };
     if (from === null) throw new z.ZodError([{ code: "custom", path: ["cursor"], message: "cursor tidak valid.", input: input.cursor }]);
     let rows = scope.exec
       .select({ ...card, sortKey: sql<string>`${o.key}`.mapWith(String) })
@@ -735,12 +1001,12 @@ export async function listPublishedProductPage(scope: StorefrontScope, raw: unkn
     const found = await rows
       .where(and(sellable(scope), input.q ? matchesText(input.q) : undefined))
       .groupBy(product.id, ...(c ? [collectionProduct.position] : []))
-      .having(from && afterRow(o, from.key, from.tie))
+      .having(and(from && afterRow(o, from.key, from.tie), matchesFilter(filter)))
       .orderBy(...orderOf(o))
       .limit(input.limit + 1);
     const products = found.slice(0, input.limit);
     const last = found.length > input.limit ? products.at(-1)! : null;
-    return { collection: c, products, nextCursor: last && (sort ? sortCursor(sort, c?.slug ?? "", last.sortKey, last.catalogId) : String(last.id)) };
+    return { collection: c, products, nextCursor: last && (sort ? sortCursor(sort, c?.slug ?? "", last.sortKey, last.catalogId, filter) : String(last.id)) };
   });
 }
 
@@ -755,16 +1021,20 @@ export const storeCreateInput = z.strictObject({
   ownerEmail: z.email("Email pemilik tidak valid.").trim().toLowerCase(),
 });
 
-/** Create a store whose first owner is an existing user chosen by email (invitations are another track). */
-export async function createStoreForOwnerEmail(op: OperatorScope, raw: unknown): Promise<number> {
+/**
+ * Create a store for its first owner's e-mail. An existing account becomes the owner at once; an address without an account gets an owner
+ * invitation (T-160), committed together with the store. Without `acceptUrl` an unknown address is refused.
+ */
+export async function createStoreForOwnerEmail(op: OperatorScope, raw: unknown, acceptUrl?: (token: string) => string): Promise<number> {
   await requirePlatformCap(op, "tenants.manage");
   const input = storeCreateInput.parse(raw);
   const [owner] = await op.exec.select({ id: user.id }).from(user).where(eq(user.email, input.ownerEmail));
-  if (!owner) throw new DomainError("owner_not_found", "Tidak ada pengguna dengan email itu.");
+  if (!owner && !acceptUrl) throw new DomainError("owner_not_found", "Tidak ada pengguna dengan email itu.");
   try {
     return await op.exec.transaction(async (tx) => {
       const [s] = await tx.insert(store).values({ slug: input.slug, name: input.name }).returning({ id: store.id });
-      await tx.insert(membership).values({ storeId: s!.id, userId: owner.id, role: "owner" });
+      if (owner) await tx.insert(membership).values({ storeId: s!.id, userId: owner.id, role: "owner" });
+      else await inviteFirstOwner(tx, { storeId: s!.id, storeName: input.name, email: input.ownerEmail, operatorId: op.userId }, acceptUrl!);
       await tx.insert(auditLog).values({ actorUserId: op.userId, storeId: s!.id, action: "store.create", reason: `owner ${maskEmail(input.ownerEmail)}` }); // PRIV-9: an audit reason never carries a raw contact
       await tx.insert(accountStatusEvent).values({ subjectKind: "store", subjectId: String(s!.id), fromStatus: null, toStatus: "active", reasonCode: "store_created", actorUserId: op.userId });
       return s!.id;
@@ -773,6 +1043,17 @@ export async function createStoreForOwnerEmail(op: OperatorScope, raw: unknown):
     if (constraint(err) === "store_slug_unique") throw new DomainError("slug_taken", "Slug toko sudah dipakai.");
     throw err;
   }
+}
+
+/** T-160: send the owner invitation of a store without members again (it expired, or the address was wrong). */
+export async function reinviteStoreOwner(op: OperatorScope, storeId: number, ownerEmail: string, acceptUrl: (token: string) => string): Promise<void> {
+  await requirePlatformCap(op, "tenants.manage");
+  await op.exec.transaction(async (tx) => {
+    // `no key update`: two operators take turns, while an acceptance in progress can still add its member (a full lock deadlocks with it).
+    const [s] = await tx.select({ name: store.name }).from(store).where(eq(store.id, storeId)).for("no key update");
+    if (!s) throw new DomainError("not_found", "Toko tidak ditemukan.");
+    await inviteFirstOwner(tx, { storeId, storeName: s.name, email: ownerEmail, operatorId: op.userId }, acceptUrl);
+  });
 }
 
 /** Needs `tenants.read`; the audit rows are included only for an operator who also holds `audit.read` (otherwise `audit` is null). */

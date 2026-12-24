@@ -79,6 +79,17 @@ describe("T-104 seller provider accounts: sealed keys, environment, connection c
     expect(check.calls).toEqual([{ provider: "mengantar", environment: "sandbox", origin: null }, { provider: "autolaris", environment: "production", origin: null }]);
   });
 
+  it("T-164: a production courier key before Bukalaris opens production calls is refused with that reason, before the provider is asked and without spending a check", async () => {
+    const me = await ownerOf(await makeStore("toko-a"));
+    vi.stubEnv("MENGANTAR_PRODUCTION_ORIGIN", "https://api.example.test");
+    const spent = async () => Number(((await admin.execute(sql`select coalesce(sum(count), 0)::int as n from rate_limit where key like 'provider-check:%'`)) as unknown as { n: number }[])[0]!.n);
+    const before = await spent();
+    await expect(connect(me, "mengantar", CANARY.mengantar, "production")).rejects.toMatchObject({ code: "provider_off", message: expect.stringContaining("belum dibuka oleh Bukalaris") });
+    expect(check.calls).toEqual([]);
+    expect(await spent()).toBe(before);
+    expect((await sellerProviderAccounts(me)).mengantar.connected).toBe(false);
+  });
+
   it("canary-key literal scan: no returned value, error, log line, audit row, mail, job, rate-limit key or check call carries the key", async () => {
     const s = await makeStore("toko-a");
     const me = await ownerOf(s);

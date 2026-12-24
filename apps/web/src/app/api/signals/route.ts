@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   if (!scope) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const ip = await clientIp();
   try {
-    await enforceLimits(db(), ip ? [{ key: `signal:ip:${ip}`, rule: LIMIT }] : []);
+    await enforceLimits(db(), ip ? [{ key: `signal:ip:${ip}`, rule: LIMIT }] : [], "open"); // T-90: a failing counter store never drops an ad signal
     const pick = (name: string) => req.cookies.get(name)?.value;
     await collectFunnelEvent(scope, event, {
       cookies: { _fbp: pick("_fbp"), _fbc: pick("_fbc"), _ttp: pick("_ttp"), [CLICK_COOKIE]: pick(CLICK_COOKIE) },

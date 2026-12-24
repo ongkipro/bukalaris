@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { enrolTotpViaApi, login, seedFixtureStore, totp, test } from "./helpers";
+import { enrolTotpViaApi, login, seedFixtureStore, totp, test, openStep } from "./helpers";
 
 // T-105 OPT-IN SANDBOX RUN (ADR-0013 decisions 33 and 34). SPECIFIED, NOT RUN: it calls the real Mengantar SANDBOX with a seller test key.
 // It is skipped unless ALL of these hold, and it is started only after the owner approved that run:
@@ -29,6 +29,7 @@ test("sandbox: connect a seller test key, register a Jakarta pickup, quote, orde
   await termsForm.getByRole("checkbox").check();
   await termsForm.getByRole("button", { name: "Setujui syarat penjual" }).click();
   await expect(page.getByRole("main").getByRole("status")).toContainText("Persetujuan syarat penjual tercatat");
+  await openStep(page, "mengantar");
   const form = page.getByRole("form", { name: "Simpan kunci Mengantar" });
   await form.getByLabel("Lingkungan").selectOption("sandbox");
   await form.getByLabel("Kunci API").fill(process.env.MENGANTAR_SANDBOX_TEST_KEY!);
@@ -55,7 +56,7 @@ test("sandbox: connect a seller test key, register a Jakarta pickup, quote, orde
   await expect(page.getByTestId("shipping-ready")).toHaveText("Siap kirim");
   const couriers = page.getByRole("form", { name: "Kurir dan COD" });
   await couriers.getByLabel("Aktifkan JNE Express").check();
-  await couriers.getByRole("button", { name: "Simpan kurir" }).click();
+  await couriers.getByRole("button", { name: "Simpan" }).click();
   await expect(page.getByRole("main").getByRole("status")).toHaveText("Tersimpan.");
   // The buyer order, payment and booking steps follow t105.spec.ts (a Jakarta destination, JNE, prepaid, drop-off), then the shipment
   // must show a resi from the sandbox; the run's request log is checked for the absence of the key and of COD_AMOUNT on estimates.

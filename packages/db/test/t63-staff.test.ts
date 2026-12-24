@@ -6,6 +6,7 @@ import { decideApproval, requestApproval } from "../src/ops/capabilities-approva
 import { requireAccountTarget } from "../src/ops/accounts-governance.ts";
 import { requirePlatformCap, GRANT_USE_RESOLUTION_SECONDS } from "../src/ops/capabilities.ts";
 import { authorizeConsole } from "../src/ops/console.ts";
+import { BOOTSTRAP_CAPABILITIES, bootstrapConsole } from "../src/ops/capabilities-bootstrap.ts";
 import { grantPayload } from "../src/ops/capabilities-grants.ts";
 import { accessReviewDecision } from "../src/ops/schema-governance.ts";
 import { approvalRequest, operatorGrant, operatorGrantEvent, type PlatformCapability } from "../src/ops/schema-ops.ts";
@@ -48,6 +49,50 @@ describe("SA-38 staff: list, last use, grant and revoke rules", () => {
     expect(rows.find((r) => r.userId === boss.userId)!.mfaEnrolled).toBe(false);
     await expect(code(staffList(await makeOperator(["tenants.read"])))).resolves.toBe("forbidden");
     expect((await staffDetail(boss, target.userId))?.events.map((e) => e.source)).toEqual(["system_bootstrap", "system_bootstrap"]);
+  });
+
+  it("T-164: the holders the console starts with see the staff screens and can give the first permission, without staff.read", async () => {
+    const [first, second] = [await makeOperator([...BOOTSTRAP_CAPABILITIES]), await makeOperator([...BOOTSTRAP_CAPABILITIES])];
+    expect(BOOTSTRAP_CAPABILITIES).not.toContain("staff.read");
+    expect((await staffList(first)).map((r) => r.userId)).toContain(second.userId);
+    expect((await staffDetail(first, second.userId))?.grants.map((g) => g.capability)).toEqual([...BOOTSTRAP_CAPABILITIES].sort());
+    await grantStaffCapability(first, { userId: second.userId, capability: "tenants.manage", reason: "membuat toko undangan" });
+    expect(await grantsOf(second.userId)).toContain("tenants.manage");
+    await expect(code(staffList(await makeOperator(["break_glass.approve"])))).resolves.toBe("forbidden");
+  });
+
+  it("T-164: two starting holders can never give each other what a launch needs; the way to a third holder works, and three can", async () => {
+    const [a, b] = [await makeOperator([...BOOTSTRAP_CAPABILITIES]), await makeOperator([...BOOTSTRAP_CAPABILITIES])];
+    // A free period for a store, and opening production courier calls (asked with shipping.manage, decided with providers.manage).
+    const launch = ["billing.manage", "providers.manage", "shipping.manage"] as const satisfies readonly PlatformCapability[];
+    const reason = "toko undangan";
+    const ask = (by: typeof a, to: typeof a, capability: PlatformCapability) =>
+      requestApproval(by, { actionKey: "grant.sensitive", targetKind: "operator", targetId: to.userId, payload: grantPayload({ userId: to.userId, capability }), reason });
+    const give = (by: typeof a, to: typeof a, capability: PlatformCapability, approvalRequestId?: number) => code(grantStaffCapability(by, { userId: to.userId, capability, reason, approvalRequestId }));
+    for (const capability of launch) {
+      await expect(give(a, b, capability)).resolves.toBe("approval_required");
+      const forB = await ask(a, b, capability);
+      await expect(code(decideApproval(a, forB.id, "approve"))).resolves.not.toBe("ok"); // the requester
+      await decideApproval(b, forB.id, "approve"); // the receiver
+      await expect(give(a, b, capability, forB.id)).resolves.toBe("self_approval");
+      const forSelf = await ask(a, a, capability);
+      await decideApproval(b, forSelf.id, "approve");
+      await expect(give(a, a, capability, forSelf.id)).resolves.toBe("self_change");
+    }
+    // The way out that bootstrap-console.ts prints: it refuses while two hold staff.manage, so one lets go and is named again with the third.
+    const third = await makeUser("third");
+    const emailOf = async (userId: string) => (await admin.select({ e: user.email }).from(user).where(eq(user.id, userId)))[0]!.e;
+    const run = async () => bootstrapConsole(platform, { emails: [await emailOf(b.userId), await emailOf(third)], runbook: "third holder" });
+    await expect(code(run())).resolves.toBe("refused");
+    await revokeStaffCapability(a, { userId: b.userId, capability: "staff.manage", reason });
+    await run();
+    const c = (await operatorScope(platform, third))!;
+    for (const capability of launch) {
+      const forC = await ask(a, c, capability);
+      await decideApproval(b, forC.id, "approve");
+      await expect(give(a, c, capability, forC.id)).resolves.toBe("ok");
+    }
+    expect(await grantsOf(third)).toEqual([...BOOTSTRAP_CAPABILITIES, ...launch].sort());
   });
 
   it("last use is a real source: a console operation passing the capability check stamps the grant, at most once per resolution window", async () => {

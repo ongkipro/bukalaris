@@ -3,6 +3,7 @@ import type { Db, Executor } from "../../client.ts";
 import type { OperatorScope } from "../../platform/scoped.ts";
 import { auditLog, job } from "../../schema.ts";
 import { requirePlatformCap } from "../capabilities.ts";
+import { deadLetterKey } from "./observability.ts";
 import { JOB_CHANNEL, type Job, kindPolicy } from "./jobs.ts";
 
 // Operator-side job management (JOB-22, OBS-7, D-21, T-74). Every service takes the Owner console scope and
@@ -46,6 +47,24 @@ export async function requeueDeadJob(op: OperatorScope, input: { jobId: number; 
     await audit(tx, op.userId, "jobs.requeue", j.storeId, `job:${j.id} kind:${j.kind} ${reason}`);
     await tx.execute(sql`select pg_notify(${JOB_CHANNEL}, ${j.kind})`);
   });
+}
+
+/** How many jobs one press runs again; the rest stays in the row. */
+export const REQUEUE_GROUP_MAX = 200;
+/** Run the dead jobs of one group (`deadLetterKey`) again, each through `requeueDeadJob`: its own check, transaction and audit row. A job that changed meanwhile is left alone. */
+export async function requeueDeadGroup(op: OperatorScope, input: { key: string; reason: string }): Promise<number> {
+  await requirePlatformCap(op, JOBS_MANAGE_CAPABILITY);
+  const rows = await op.exec.select({ id: job.id }).from(job).where(and(eq(job.status, "dead"), eq(deadLetterKey, input.key))).orderBy(asc(job.id)).limit(REQUEUE_GROUP_MAX);
+  let done = 0;
+  for (const { id } of rows) {
+    try {
+      await requeueDeadJob(op, { jobId: id, reason: input.reason });
+      done += 1;
+    } catch (err) {
+      if (!(err instanceof JobManageError && (err.code === "not_dead" || err.code === "not_found"))) throw err;
+    }
+  }
+  return done;
 }
 
 /**

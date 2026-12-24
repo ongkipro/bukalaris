@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { evidence, login, test } from "./helpers";
+import { evidence, login, test, openMore } from "./helpers";
 
 test("seller creates a product with a variant and it appears on the storefront", async ({ page }, info) => {
   const title = `Kemeja Linen ${info.project.name} ${Date.now()}`;
@@ -10,6 +10,7 @@ test("seller creates a product with a variant and it appears on the storefront",
   await page.getByRole("link", { name: "Tambah produk" }).click();
   await page.getByLabel("Judul produk").fill(title);
   await page.getByLabel("Deskripsi").fill("Linen adem untuk cuaca tropis.");
+  await openMore(page);
   await page.getByLabel("Status").selectOption("active");
   await page.getByLabel("Nama varian").fill("L");
   await page.getByLabel("Harga (Rp)").fill("175000");

@@ -1,5 +1,7 @@
 export const HOST_STORE_HEADER = "x-bl-host-store";
 export const WWW_REDIRECT_HEADER = "x-bl-www-redirect";
+/** Path and query of an affiliate portal request, for the sign-in that returns to it: a layout cannot read its own address. */
+export const AFFILIATE_PATH_HEADER = "x-bl-affiliate-path";
 
 /**
  * T-130 (D-58): names of cookies that the request carried more than once. The proxy computes this from the raw header (T82).

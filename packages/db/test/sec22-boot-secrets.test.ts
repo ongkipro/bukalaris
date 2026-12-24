@@ -3,13 +3,14 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryFingerprint } from "../src/ops/accounts-governance.ts";
-import { assertProductionSecrets, REQUIRED_SECRETS, type SecretRole, validatorCode } from "../src/platform/boot-secrets.ts";
+import { assertProductionSecrets, GATEWAY_SECRETS, REQUIRED_SECRETS, requiredSecrets, type SecretRole, validatorCode } from "../src/platform/boot-secrets.ts";
 
 /** Pinned here, not read from the code, so dropping a required secret from the guard fails this test. */
 const REQUIRED = {
-  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
-  worker: ["ORDER_LINK_SECRET", "AUTOLARIS_CALLBACK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_PAYMENT_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
+  web: ["BETTER_AUTH_SECRET", "ORDER_LINK_SECRET", "ACCOUNT_SEARCH_FINGERPRINT_KEY", "KEYRING_BUYER_FINGERPRINT", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
+  worker: ["ORDER_LINK_SECRET", "KEYRING_SHIPPING_CREDENTIALS", "KEYRING_INTEGRATION_TOKENS"],
 };
+const GATEWAY = ["AUTOLARIS_CALLBACK_SECRET", "KEYRING_PAYMENT_CREDENTIALS"];
 
 // T-131 (SEC-22, D-61): the production boot guard of the web server and the worker.
 const SECRETS = [
@@ -26,7 +27,7 @@ const complete = (): Record<string, string> => ({
   BETTER_AUTH_SECRET: text(), ORDER_LINK_SECRET: text(), AUTOLARIS_CALLBACK_SECRET: text(), ACCOUNT_SEARCH_FINGERPRINT_KEY: text(),
   KEYRING_BUYER_FINGERPRINT: ring(), KEYRING_SHIPPING_CREDENTIALS: ring(), KEYRING_PAYMENT_CREDENTIALS: ring(), KEYRING_INTEGRATION_TOKENS: ring(),
 });
-const CONTEXT = ["NODE_ENV", "BETTER_AUTH_URL", "PLATFORM_ROOT_DOMAIN", "STORE_ROOT_DOMAIN", ...ORIGINS];
+const CONTEXT = ["NODE_ENV", "BETTER_AUTH_URL", "PLATFORM_ROOT_DOMAIN", "STORE_ROOT_DOMAIN", "PAYMENT_GATEWAY", ...ORIGINS];
 /** Production behind a public origin with default roots, the given secrets and nothing else; `env` overrides that context. */
 function stub(vars: Record<string, string>, env: Record<string, string | undefined> = {}) {
   const context: Record<string, string | undefined> = { NODE_ENV: "production", BETTER_AUTH_URL: "https://app.bukalaris.test", ...env };
@@ -57,10 +58,23 @@ describe("SEC-22 production boot guard (T-131)", () => {
 
   it("names every required secret that is missing, and only those of the process", () => {
     expect(REQUIRED_SECRETS).toEqual(REQUIRED);
+    expect(GATEWAY_SECRETS).toEqual(GATEWAY);
+    expect(requiredSecrets("web", {})).toEqual(REQUIRED.web);
+    expect(requiredSecrets("worker", {})).toEqual(REQUIRED.worker);
+    expect(requiredSecrets("web", { PAYMENT_GATEWAY: "autolaris" })).toEqual([...REQUIRED.web, ...GATEWAY]);
+    expect(requiredSecrets("worker", { PAYMENT_GATEWAY: "autolaris" })).toEqual([...REQUIRED.worker, ...GATEWAY]);
     for (const role of ["web", "worker"] as const) {
       for (const name of REQUIRED[role]) {
         stub({ ...complete(), [name]: "" });
         expect(problems(role), `${role} without ${name}`).toContain(`${name} is not set`);
+      }
+      // Without a payment gateway, gateway secrets are not required (T-161, D-79).
+      stub({ ...complete(), AUTOLARIS_CALLBACK_SECRET: "", KEYRING_PAYMENT_CREDENTIALS: "" });
+      expect(problems(role), `${role} without gateway secrets when PAYMENT_GATEWAY is absent`).toBe("");
+      // When PAYMENT_GATEWAY=autolaris, both gateway secrets are required.
+      for (const name of GATEWAY) {
+        stub({ ...complete(), [name]: "" }, { PAYMENT_GATEWAY: "autolaris" });
+        expect(problems(role), `${role} with autolaris without ${name}`).toContain(`${name} is not set`);
       }
     }
     stub({ ...complete(), ACCOUNT_SEARCH_FINGERPRINT_KEY: "", BETTER_AUTH_SECRET: "", KEYRING_BUYER_FINGERPRINT: "" });
@@ -176,14 +190,14 @@ describe("SEC-22 production boot guard (T-131)", () => {
   it("the worker exits non-zero before claiming a job when a required secret is missing, and names it", () => {
     const worker = fileURLToPath(new URL("../src/worker.ts", import.meta.url));
     const set = complete();
-    delete set.KEYRING_PAYMENT_CREDENTIALS;
+    delete set.KEYRING_SHIPPING_CREDENTIALS;
     const r = spawnSync(process.execPath, [worker, "--once"], {
       encoding: "utf8",
       timeout: 30_000,
       env: { PATH: process.env.PATH, NODE_ENV: "production", MAIL_MODE: "local", BETTER_AUTH_URL: "http://localhost:3000", PLATFORM_DATABASE_URL: process.env.PLATFORM_DATABASE_URL, ...set },
     });
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/SEC-22: KEYRING_PAYMENT_CREDENTIALS is not set/);
+    expect(r.stderr).toMatch(/SEC-22: KEYRING_SHIPPING_CREDENTIALS is not set/);
     expect(r.stdout).not.toContain('"event":"started"');
   });
 });

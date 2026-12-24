@@ -1,40 +1,19 @@
 import { rupiah } from "@/lib/format";
+import type { MoneyRow } from "@/components/money-rows";
 import { COLLECTED_METHOD_LABEL, type Collected } from "@bukalaris/db";
 import { angka } from "./kpi";
 
 /**
- * T-107 (ADR-0013 section 8): money a store on its own accounts received, by method, from order and payment state. It went straight into the
- * seller's AutoLaris and Mengantar accounts; Bukalaris shows a record, never a balance it holds. Recorded refunds sit beside it, not netted.
+ * T-107 (ADR-0013 section 8): money a store on its own accounts received in the period, from order and payment state. It went straight into the
+ * seller's AutoLaris and Mengantar accounts; Bukalaris shows a record, never a balance it holds. The methods follow only when there are at least two. No links: the order list goes by the day of the order, this by the day of the payment.
  */
-export function CollectedByMethod({ c, title, testId }: { c: Collected; title: string; testId: string }) {
-  return (
-    <section aria-label={title} className="grid content-start gap-2 rounded-lg border p-4 text-sm" data-testid={testId}>
-      <h3 className="font-medium">{title}</h3>
-      {c.orders === 0 ? (
-        <p className="text-muted-foreground">Belum ada pesanan yang dibayar atau diterima pada periode ini.</p>
-      ) : (
-        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 tabular-nums">
-          {c.byMethod.map((m) => (
-            <div key={m.method} className="contents" data-testid={`${testId}-${m.method}`}>
-              <dt className="min-w-0">
-                {COLLECTED_METHOD_LABEL[m.method]} <span className="text-muted-foreground">· {angka(m.orders)} pesanan</span>
-              </dt>
-              <dd className="text-right">{rupiah(m.amountIdr)}</dd>
-            </div>
-          ))}
-          <dt className="font-semibold">Total dibayar pembeli</dt>
-          <dd className="text-right font-semibold" data-testid={`${testId}-total`}>{rupiah(c.totalIdr)}</dd>
-          {c.refunds > 0 && (
-            <>
-              <dt>Refund yang Anda catat · {angka(c.refunds)}</dt>
-              <dd className="text-right" data-testid={`${testId}-refunded`}>−{rupiah(c.refundedIdr)}</dd>
-            </>
-          )}
-        </dl>
-      )}
-    </section>
-  );
+export function collectedRows(c: Collected): MoneyRow[] {
+  const row = (m: Collected["byMethod"][number]) => ({ key: m.method, count: `${angka(m.orders)} pesanan`, testId: `collected-period-${m.method}` });
+  const total = <strong className="font-semibold" data-testid="collected-period-total">{rupiah(c.totalIdr)}</strong>;
+  const [only, ...more] = c.byMethod;
+  if (only && more.length === 0) return [{ ...row(only), label: "Uang masuk", value: total }];
+  return [
+    { key: "in", label: "Uang masuk", count: c.orders > 0 ? `${angka(c.orders)} pesanan` : undefined, value: total },
+    ...c.byMethod.map((m) => ({ ...row(m), label: COLLECTED_METHOD_LABEL[m.method], count: angka(m.orders), value: rupiah(m.amountIdr), part: true })),
+  ];
 }
-
-export const COLLECTED_NOTE =
-  "Dibayar langsung ke akun AutoLaris (QRIS dan virtual account) dan akun Mengantar (COD) milik toko Anda, dihitung dari pesanan yang dibayar atau paketnya diterima. Bukalaris tidak memegang uang ini; biaya penyedia dan pencairan COD ada di akun Mengantar dan AutoLaris Anda. Pesanan uji tidak dihitung.";

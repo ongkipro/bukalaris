@@ -1,127 +1,198 @@
 # Demo data (local only)
 
-`pnpm db:seed:demo` fills a **local** database with four fictional merchants, their
-owners and staff, a catalog with generated product images, collections, CMS pages,
-ad destinations, a month of orders in every order status and a few Log System
-events. It is for development and presentations. It is not the e2e fixture
-(`pnpm db:seed`, unchanged) and both can live in the same database.
+`pnpm db:seed:demo` fills a **local** database with four fictional Indonesian
+merchants configured in the launch seller-owned model (COD + seller bank
+transfer, no payment gateway required), complete with generated WebP product
+photos, store logos, promo banners, collections, CMS pages, custom navigation
+menus, published landing pages, live vouchers, running 7-day flash sales,
+approved product reviews with seller replies, ad destinations, real orders in
+every status, about four months of past orders and visit totals, booked fake
+shipments and Log System events. A full run takes about a minute and a half.
 
-> **Direction note (D-27 to D-39, updated 2026-12-01, ADR-0013 to ADR-0016):** all feature tasks (`T-102`..`T-117`) are now implemented on `main`, while `pnpm db:seed:demo` (`packages/db/src/demo/seed-demo.ts`) still seeds its four fictional stores as legacy physical stores (`legacyPlatformShipping = true`) on fake adapters so existing walkthroughs remain unchanged. It does not yet seed seller-owned Mengantar/AutoLaris keys, store bank accounts, digital products/access grants, or affiliate memberships/payments (each can be exercised through Seller Admin, `/affiliate`, and `/admin/affiliates/arrears` after seeding). In the seeded orders, "transfer" means the legacy provider channel (`manual_transfer`), not seller bank transfer (`bank_transfer`, T-113), and the "platform margin rule" under "Shipping" applies only to legacy platform-held stores (no platform margin on `seller_owned` stores, ADR-0013 decision 15). Local hosts (`<slug>.localhost`, `/s/<slug>`) keep one root for local development. No command changes.
+It is for local development and seller presentations. It does not touch the e2e
+fixture (`pnpm db:seed`), and both can live in the same database.
 
 ## Run
 
 ```bash
 docker compose up -d db
 pnpm db:migrate
-pnpm db:seed:demo            # no-op when the demo already exists (prints the row counts)
-pnpm db:seed:demo --reset    # delete every demo row and image, then seed again
-pnpm dev                     # storefront: /s/demo-batik-nusantara or http://demo-batik-nusantara.localhost:3000
+pnpm db:seed:demo            # works with no payment gateway configured; no-op when already seeded
+pnpm db:seed:demo --reset    # delete every demo row and media folder, then seed again
+pnpm dev                     # storefront: /s/demo-mode-harian or http://demo-mode-harian.localhost:3000
 ```
 
-Takes about 12 s. Code: `packages/db/src/demo/` (`data.ts` content, `png.ts`
-image generator, `seed-demo.ts` seed + CLI). Test: `packages/db/test/demo.test.ts`.
+Code: `packages/db/src/demo/` (`data.ts` content, `history.ts` past orders and visits, `images/` committed WebP
+assets, `png.ts` fast-test fallback, `seed-demo.ts` seed + CLI). Test:
+`packages/db/test/demo.test.ts`.
 
 The seed refuses to run when:
 
 - `NODE_ENV=production`;
+- `MENGANTAR_PRODUCTION_ORIGIN` is set (demo shipments must stay on the local fake adapter);
 - any configured database host is not loopback (`localhost`, `127.0.0.1`, `::1`) or a Unix socket;
 - the database name does not start with `bukalaris`;
 - the database name ends in `_e2e` (the Playwright database must hold exactly `seed.ts`).
 
-It connects with `PLATFORM_DATABASE_URL` (the platform role, as `seed.ts`; ADR-0005)
-and writes through the same services as the UI (`createStore`, `createProduct`,
-`addProductMedia`, `setCartLine`, `placeOrder`, `transitionOrder`, …), so RLS
-context, validation, audit rows and outbox jobs are real. Raw SQL is limited to
-what no service does: creating credential users, the staff membership row,
-back-dating order timestamps and the `--reset` deletion.
+It uses the real role split (ADR-0005): `PLATFORM_DATABASE_URL`
+(`bukalaris_platform`) for platform setup and outbox draining, `DATABASE_URL`
+(`bukalaris_app`) for store-scoped services (`updateStoreSettings`,
+`setStoreLogo`, `createProduct`, `addProductMedia`, `saveVoucher`,
+`saveFlashSale`, `savePromoHub`, `saveMenu`, `submitReview`, `setReviewStatus`,
+`answerReview`, `placeOrder`, `transitionOrder`, `confirmBankTransfer`,
+`bookShipment`, …), and `MIGRATION_DATABASE_URL` (`bukalaris_owner`) for
+owner-only reset erasures. Raw SQL is limited to what no service owns:
+credential users, staff memberships, temporary seed sessions, back-dating order
+timestamps and `--reset` cleanup.
 
-Idempotence: a complete demo (4 `demo-*` stores and its `demo: …` log events) is
-left alone; a partial one (an interrupted run) is deleted and rebuilt. Reset
-markers: store slug `demo-*`, e-mail `@demo.bukalaris.local`, log message `demo: …`.
+Idempotence: a complete demo (4 `demo-*` stores plus its `demo: …` log events)
+is skipped; an interrupted partial run is wiped and rebuilt automatically. Reset
+markers: store slug `demo-*`, e-mail `@demo.bukalaris.local`, log message
+`demo: …`.
 
 ## Logins
 
 Password for every demo login: `bukalaris-demo-123` (local-only placeholder).
 
-| E-mail | Role |
-|---|---|
-| `admin@demo.bukalaris.local` | Platform operator with `logs.read` — enrols TOTP on first login before `/admin` opens (same rule as `admin@bukalaris.local`) |
-| `owner-batik@demo.bukalaris.local` / `staff-batik@…` | Owner / staff, Batik Nusantara |
-| `owner-dapur@demo.bukalaris.local` / `staff-dapur@…` | Owner / staff, Dapur Bunda Frozen |
-| `owner-glow@demo.bukalaris.local` / `staff-glow@…` | Owner / staff, Glow Skin Lokal |
-| `owner-gadget@demo.bukalaris.local` / `staff-gadget@…` | Owner / staff, Gadget Hub Aksesoris |
+| E-mail | Role | Store |
+|---|---|---|
+| `admin@demo.bukalaris.local` | Platform operator (`logs.read` + local console caps; enrols TOTP on first login before `/admin` opens) | Platform |
+| `owner-mode@demo.bukalaris.local` / `staff-mode@demo.bukalaris.local` | Owner / staff | Mode Harian |
+| `owner-dapur@demo.bukalaris.local` / `staff-dapur@demo.bukalaris.local` | Owner / staff | Dapur Bunda Frozen |
+| `owner-glow@demo.bukalaris.local` / `staff-glow@demo.bukalaris.local` | Owner / staff | Glow Skin Lokal |
+| `owner-gadget@demo.bukalaris.local` / `staff-gadget@demo.bukalaris.local` | Owner / staff | Gadget Hub Aksesoris |
+| `afiliasi@demo.bukalaris.local` (signs in at `/affiliate/login`) | Affiliate with the code `NADIA10` | member of Mode Harian, application waiting at Glow Skin Lokal |
 
 Sign-in is rate limited (3 per 10 s per IP) on a production build.
 
 ## What exists
 
-| Store (slug) | Theme | Products (1 draft) | Images | Collections | Pages | Orders | Ad destinations |
-|---|---|---|---|---|---|---|---|
-| Batik Nusantara (`demo-batik-nusantara`) | responsive | 12 | 14 | 3 | 3 | 16 | Meta, TikTok, Google |
-| Dapur Bunda Frozen (`demo-dapur-bunda`) | mobile | 12 | 14 | 3 | 3 | 16 | — |
-| Glow Skin Lokal (`demo-glow-skin`) | responsive | 13 | 15 | 3 | 3 | 16 | — |
-| Gadget Hub Aksesoris (`demo-gadget-hub`) | mobile | 14 | 16 | 3 | 3 | 16 | Meta |
+| Store (slug) | Theme / Accent | Products (active + draft) | WebP assets (media + logo) | Voucher (public) | Free shipping | Ad destinations |
+|---|---|---|---|---|---|---|
+| Mode Harian (`demo-mode-harian`) | `responsive` / `rose` | 12 (11 + 1) | 15 + 1 | 10% (min Rp 150.000, max Rp 30.000) | ≥ Rp 250.000 | Meta, TikTok, Google |
+| Dapur Bunda Frozen (`demo-dapur-bunda`) | `mobile` / `emerald` | 12 (11 + 1) | 15 + 1 | Rp 10.000 (min Rp 75.000) | ≥ Rp 120.000 | — |
+| Glow Skin Lokal (`demo-glow-skin`) | `responsive` / `rose` | 13 (12 + 1) | 16 + 1 | 15% (min Rp 120.000, max Rp 25.000) | ≥ Rp 200.000 | — |
+| Gadget Hub Aksesoris (`demo-gadget-hub`) | `mobile` / `indigo` | 14 (13 + 1) | 17 + 1 | Rp 15.000 (min Rp 100.000) | ≥ Rp 200.000 | Meta |
 
-- **Catalog:** 84 variants, integer IDR prices, some SKUs; the first three products
-  of each store have two images, drafts none. Images are PNG gradients with the
-  product's initials, generated in-process (`png.ts`, Node built-ins only, no
-  downloads) and saved through `addProductMedia` into `MEDIA_DIR`
-  (default `apps/web/var/media`, git-ignored).
-- **Pages:** Tentang Kami, Cara Belanja, Kebijakan Pengembalian per store.
-- **Shipping:** each store has a pickup area from the fake provider's areas (Bandung,
-  Jakarta Pusat, Surabaya). The platform margin rule is left as it is.
-- **Orders:** 16 per store spread over the last 30 days (Asia/Jakarta), placed
-  through cart + checkout and moved by owner/staff transitions: completed, shipped
-  (`DEMO-…` tracking numbers), processing, placed, awaiting confirmation (COD),
-  on hold, cancelled (incl. COD rejected), awaiting payment (transfer). Covered COD
-  risk signals: a repeat buyer with an earlier rejected order, an incomplete
-  address, a no-COD area (Wamena) that pays by transfer.
-- **Outbox:** settled once like the worker would — payment references, order
-  e-mails into the dev mail outbox, simulated ad signals (only when
-  `KEYRING_INTEGRATION_TOKENS` is set; tokens are `demo-*-token-not-real`).
-- **Log System:** 8 warn/error events in the last hour, messages prefixed `demo:`.
-- **Wave 4 features (T-47):** per store one published landing page `promo-pekan-ini`
-  with hero, benefits and order blocks selling the first active product, one feed
-  token (its URLs show on `/seller/marketing`), and one booked fake shipment on the
-  paid transfer order in status `placed`, with the fake courier's first tracking
-  lines (`createLandingPage`, `createFeedToken`, `bookShipment`, `refreshTracking`
-  in `seed-demo.ts`).
+Totals across all 4 stores: **51 products** (47 active, 4 drafts), **86 variants**,
+**67 committed WebP files** (`1.63 MB` total in `packages/db/src/demo/images/`,
+all ≤ 120 KB; 63 `media` rows + 4 store logos uploaded into `MEDIA_DIR`, default
+`apps/web/var/media`), **12 collections**, **12 CMS pages**, **8 custom menus**
+(header with collection submenu + footer per store), **4 published landing pages**,
+**4 live vouchers**, **4 running 7-day flash sales** (plus an ended one with sales per store), **4 enabled promo hubs**,
+**16 product reviews** (12 shown with 4 seller answers, 4 waiting moderation),
+**624 real orders** across 9 statuses, **480 days of visit totals** (120 per store), **4 booked fake shipments**, **4 feed
+tokens**, and **8 Log System events**.
 
-All people, phone numbers (`0812-0000-xxxx`), addresses (`Jl. Contoh …`), store
-names and e-mails (`*.demo.bukalaris.local`) are fictional; courier names are the
-fake shipping adapter's own simulated labels.
+- **Pictures:** Square `1000 × 1000` product photos for every active product, a
+  second angle (`-2.webp`) for the first three active products per store, a
+  `1500 × 500` (3:1) promo hub banner, and a `512 × 512` store logo. Draft
+  products have no photos. All uploads pass through `addProductMedia` and
+  `setStoreLogo`. When an asset file is missing or `imageSize` is passed (for
+  fast tests), the seed falls back to `png.ts`.
+- **Seller-owned launch setup (no gateway required):** Each store has accepted
+  current seller terms, configured a local fake Mengantar account, pickup area
+  (Bandung, Jakarta Pusat, Surabaya), pickup address, courier rules (`JNE` with
+  COD, `SiCepat` prepaid), and a fictional store bank account (`BCA`, `BRI`,
+  `MANDIRI`, `BNI`). `sellerSetupChecklist` reports complete with `PAYMENT_GATEWAY`
+  unset.
+- **Promotions & reviews:** Every store has one active public voucher (auto-generated
+  code shown on `/s/<slug>/promo` and `/seller/promotions`), one running 7-day
+  flash sale on 3 variants (6 in Mode Harian) with stock caps, an enabled promo hub featuring its
+  3:1 banner and automatic free-shipping threshold, and 4 reviews submitted from
+  completed demo orders (3 approved including 1 seller reply, plus 1 waiting for
+  moderation in Seller Admin).
+- **Content & navigation:** 3 published CMS pages (`Tentang Kami`, `Cara Belanja`,
+  `Kebijakan Pengembalian`), 3 collections, custom header (with collection
+  submenu) and footer menus, and 1 published landing page (`promo-pekan-ini`)
+  tailored to each store's flagship product and accent colour.
+- **Orders & shipping:** 16 real (`testOrder = false`) COD and bank-transfer
+  orders per store in the last 30 days (WIB) for the work lists, covering `completed`,
+  `shipped`, `processing`, `placed`, `awaiting_confirmation`, `on_hold`,
+  `cancelled` (including COD rejected) and `awaiting_payment`. Covers COD risk
+  signals (repeat buyer with an earlier rejected order, incomplete address) and
+  a no-COD area (Wamena, transfer only). One paid `placed` bank-transfer order
+  per store has a booked fake shipment with initial tracking events.
+- **Past orders and visits (`history.ts`, T-180):** 140 more orders per store over
+  112 days, busier in the evening and at the weekend, with repeat buyers, both
+  couriers, returned and cancelled parcels, voucher orders and an ended flash
+  sale. Each order names its source. 120 days of `store_traffic_daily` and
+  `product_traffic_daily` fit them: visits ≥ product ≥ cart ≥ checkout ≥ orders
+  for every day, source and device. One product is viewed and never sold, two
+  are down to 3 or fewer per variant. These visits are invented, like the orders.
+- **Outbox & logs:** Outbox jobs settle once during seeding (dev mail outbox
+  entries, simulated ad signals when `KEYRING_INTEGRATION_TOKENS` is set, fake
+  shipment bookings). 8 `demo:` warn/error events populate `/admin/logs`.
 
-## Not seeded yet (wave 4 features, merged 2026-10-07)
+All people, phones (`0812-0000-xxxx`), addresses (`Jl. Contoh …`), bank numbers
+(`0000xxxxxx`), store names, e-mails (`@demo.bukalaris.local`) and provider keys
+are fictional.
 
-Landing pages, feed tokens and a booked shipment are seeded since T-47 (see
-"What exists"). Still to add, through the owning service:
+## Walkthrough for showing an invited seller
 
-- a buyer data export / redaction request (`privacy`).
+A 10-minute demo script using **Mode Harian** (`demo-mode-harian`) after
+running `pnpm db:seed:demo` and `pnpm dev`:
 
-The dashboard (`dashboard`) needs no extra rows: it reads the back-dated orders.
-`--reset` already deletes from every table with a `store_id` column, so new
-store-owned tables are covered without changes.
+### 1. Buyer side (no login)
+
+1. Open `/s/demo-mode-harian` to show the storefront: logo, custom header
+   menu with collection submenu, product grid with product pictures and flash-sale
+   badges. Open `/s/demo-dapur-bunda` in another tab (or narrow viewport) to
+   contrast the `mobile` theme and `emerald` accent.
+2. Open `/s/demo-mode-harian/products/kaos-oversize-heavy-cotton`
+   to show two product angles, variant selector, live flash-sale price with
+   remaining stock cap, and approved buyer reviews with the seller's reply.
+3. Open `/s/demo-mode-harian/promo` to show the 3:1 promo banner, live
+   7-day flash-sale countdown and stock bar, automatic free-shipping threshold,
+   and a public voucher ready to copy.
+4. Open `/s/demo-mode-harian/lp/promo-pekan-ini` to show a single-product
+   campaign landing page (hero, benefits, testimonials, FAQ, direct order block).
+5. Add a product to cart, open `/checkout`, choose a Bandung address (shows COD
+   and bank transfer; switch to Wamena to show transfer-only fallback), apply
+   the copied voucher, place the order, then show the buyer status link
+   (`/o/<token>`) and dev mail outbox (`/dev/outbox`).
+
+### 2. Seller side (`owner-mode@demo.bukalaris.local`)
+
+1. Sign in at `/login` with `owner-mode@demo.bukalaris.local` /
+   `bukalaris-demo-123` and open `/seller`. Show real 30-day figures, pending
+   COD actions, and the completed setup checklist (no payment gateway needed).
+2. Open `/seller/orders`: filter by status, open a pending COD order to point
+   out the risk indicators (repeat cancelled buyer, incomplete address), open a
+   bank-transfer order waiting for confirmation, and open the `placed` transfer
+   order with its booked fake shipment and tracking history.
+3. Walk through store management:
+   - `/seller/products` — 11 active products with photos plus 1 draft.
+   - `/seller/promotions`, `/seller/promotions/flash-sales`, and
+     `/seller/promotions/hub` — live voucher, 7-day flash sale with stock cap,
+     and banner/free-shipping settings.
+   - `/seller/customers/reviews` — 3 approved reviews (1 answered) plus 1
+     waiting review you can approve and reply to live.
+   - `/seller/navigation`, `/seller/landing-pages`, `/seller/theme`,
+     `/seller/shipping`, and `/seller/payments` (store BCA account).
+4. Optional: sign in as `staff-mode@demo.bukalaris.local` to show staff access
+   boundaries (operational work allowed; owner-only finance/settings blocked).
+
+### 3. Owner / Operator side (`admin@demo.bukalaris.local`)
+
+1. Sign in at `/login` with `admin@demo.bukalaris.local` / `bukalaris-demo-123`
+   and finish the one-time local TOTP setup.
+2. Open `/admin` and `/admin/stores` to show all four demo stores, then open a
+   store detail view (`/admin/stores/<id>`).
+3. Open `/admin/logs` (8 recent `demo:` warn/error events), `/admin/ops`
+   (worker/outbox health), and `/admin/audit` (real audit trail recorded by the
+   seed).
+
+## Not seeded
+
+Still exercised manually through the UI if needed:
+
+- digital products and access grants (T-105);
+- affiliate arrears past the limit, disputes and corrections (T-110, `/admin/affiliates/arrears`); memberships, commissions and two payments are seeded;
+- buyer data export / redaction requests (`/seller/privacy`).
 
 ## Mockups (static, archived history)
 
-> **Direction update (D-29, ADR-0015, T-110 merged 2026-12-01):** the static mockups in `docs/archive/mockups/` were drawn earlier for the superseded platform-funded affiliate programme (ADR-0009, payout deductions) and subscription screens. The real subscription screens (`SC-28`, `SC-29`, `SA-09`, `SA-10`, T-50) and the real seller-run affiliate screens (`SC-30` `/seller/affiliates`, Affiliate Portal `AF-01`/`AF-03`/`AF-06`/`AF-09`/`AF-11` `/affiliate`, and Owner console `SA-55` `/admin/affiliates/arrears`, T-110) are now implemented on `main`. The public affiliate storefront (`AF-08`, T-55) remains deferred. The HTML files in `docs/archive/mockups/` are kept only as history and are not the current design.
-
-Open `docs/archive/mockups/index.html` in a browser (`xdg-open docs/archive/mockups/index.html`
-on Linux) only if you want to inspect the historical mockups.
-
-| Surface | Status | Where |
-|---|---|---|
-| Seller Admin, Batik Nusantara | **Real** (seeded) | `http://localhost:3000/seller` |
-| Storefront, Batik Nusantara | **Real** (seeded) | `http://localhost:3000/s/demo-batik-nusantara` |
-| Affiliate portal (`AF-01`, `AF-03`, `AF-06`, `AF-09`, `AF-11`) | **Real** since T-110 (`/affiliate`, `/affiliate/apply`); mockup is history | `docs/archive/mockups/affiliate-portal.html` |
-| Public affiliate storefront (`AF-08`) | Deferred (T-55); historical mockup only | `docs/archive/mockups/affiliate-storefront.html` |
-| Seller Admin: Affiliate (`SC-30`) | **Real** since T-110 (`/seller/affiliates`); mockup is history | `docs/archive/mockups/seller-affiliate.html` |
-| Seller Admin: Subscription (`SC-28`) | **Real** since T-50 (`/seller/billing`); mockup is history | `docs/archive/mockups/seller-subscription.html` |
-| Owner console: Affiliate arrears (`SA-55`, replacing `SA-11` mockup) | **Real** since T-110 (`/admin/affiliates/arrears`); mockup is history | `docs/archive/mockups/admin-affiliate.html` |
-
-The demo store is **Batik Nusantara** (`demo-batik-nusantara`); the mockups reuse
-its product names and prices plus the other three demo stores. The route IDs are
-proposed ARCH-5 rows (see `docs/04-SYSTEM-ARCHITECTURE.md`, planned surfaces) and
-the mockups are not implementation evidence. Money is integer IDR; commission
-rates are shown as percent next to basis points; sample rates, bounds, hold
-periods and payout deductions are illustrative, not decided policy.
+Historical HTML mockups in `docs/archive/mockups/` predate the current
+subscription (T-50) and seller-run affiliate (T-110) implementations and are
+kept only as archived reference, not as current UI evidence.

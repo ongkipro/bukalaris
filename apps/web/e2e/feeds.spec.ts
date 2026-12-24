@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext } from "@playwright/test";
 import { deflateSync } from "node:zlib";
-import { evidence, login, test } from "./helpers";
+import { evidence, login, test, uploadPhoto } from "./helpers";
 
 // feeds track (T-40, PR-12). The owner issues the store's feed token on /seller/marketing and the
 // two URLs are fetched like Meta / Google would: unauthenticated, token in the path. Nothing is
@@ -46,19 +46,15 @@ async function fetchFeeds(request: APIRequestContext, urls: { meta: string; goog
 }
 
 test("owner issues the feed token; Meta CSV and Google RSS list sellable variants with catalog ids; regenerate and revoke cut access", async ({ page, request }, info) => {
-  page.on("dialog", (d) => d.accept());
   await login(page, "owner-a@bukalaris.local");
 
   // Both platforms require image_link: make sure the seeded product has a cover (idempotent across projects).
   // Wait for the product page before counting: `count()` does not wait, and a premature 0 would add a
   // third image that breaks content.spec's "two images" assumption on the next project.
-  await page.getByRole("link", { name: "Kaos Katun Basic" }).click();
-  await expect(page.getByLabel("Berkas gambar")).toBeVisible();
+  await page.getByRole("link", { name: "Kaos Katun Basic", exact: true }).click();
+  await expect(page.getByLabel("Tambah foto")).toBeAttached();
   if ((await page.getByTestId("product-images").getByRole("img").count()) === 0) {
-    await page.getByLabel("Berkas gambar").setInputFiles({ name: "kaos.png", mimeType: "image/png", buffer: png(600, 600, [40, 90, 160]) });
-    await page.getByLabel("Teks alternatif", { exact: true }).fill("Kaos katun tampak depan");
-    await page.getByRole("button", { name: "Unggah gambar" }).click();
-    await expect(page.getByRole("status")).toHaveText("Tersimpan.");
+    await uploadPhoto(page, { name: "kaos.png", mimeType: "image/png", buffer: png(600, 600, [40, 90, 160]) }, "Kaos katun tampak depan");
   }
 
   await page.goto("/seller/marketing");
@@ -81,7 +77,7 @@ test("owner issues the feed token; Meta CSV and Google RSS list sellable variant
   expect(meta.headers()["cache-control"]).toBe("private, max-age=300");
   expect(meta.headers()["x-robots-tag"]).toBe("noindex, nofollow");
   const csv = await meta.text();
-  expect(csv.split("\r\n")[0]).toBe("id,item_group_id,title,description,availability,condition,price,link,image_link,brand,google_product_category,gtin,mpn,identifier_exists,color,size,gender,age_group");
+  expect(csv.split("\r\n")[0]).toBe("id,item_group_id,title,description,availability,condition,price,link,image_link,brand,google_product_category,gtin,mpn,identifier_exists,color,size,gender,age_group,sale_price,sale_price_effective_date");
   const rows = parseCsv(csv);
   const kaos = rows.filter((r) => r.title!.startsWith("Kaos Katun Basic - "));
   expect(kaos.length).toBeGreaterThanOrEqual(2); // seeded variants

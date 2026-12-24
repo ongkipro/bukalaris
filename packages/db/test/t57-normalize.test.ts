@@ -102,7 +102,7 @@ describe("phone normalization (T-57 slice 1)", () => {
   });
 
   it("every phone the checkout accepts is classified without throwing: an identity, a lookup-only key or nothing (no second person invented)", () => {
-    const accepted = ["081234567890", "+6281234567890", "6281234567890", "0215551234", "+14155552671", "12345678", "+0812345678", "000000000000000"];
+    const accepted = ["081234567890", "+6281234567890", "6281234567890", "0215551234", "+14155552671", "1234567890", "+0812345678", "000000000000000"];
     for (const raw of accepted) {
       const parsed = checkoutInput.shape.buyerPhone.safeParse(raw);
       expect(parsed.success, raw).toBe(true);

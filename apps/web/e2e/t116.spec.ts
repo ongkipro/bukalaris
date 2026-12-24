@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
-import { chooseDestination, enrolTotpViaApi, evidence, login, seedFixtureStore, testPhone, totp, test } from "./helpers";
+import { chooseDestination, enrolTotpViaApi, evidence, login, seedFixtureStore, testPhone, totp, test, openStep } from "./helpers";
 
 // T-116 (PR-27, ADR-0013 section 8 & D-33, ADR-0015 decision 8, ADR-0016 decision 23):
 // Seller terms on SC-32 (draft badge, required disclosures, acceptance gate before saving a provider key or bank account),
@@ -42,6 +42,7 @@ test("seller terms gate provider keys and bank accounts, privacy shows provider-
   await expect(terms.getByTestId("terms-body")).toContainText("produk digital");
   await evidence(page, info, "t116-seller-terms-unaccepted");
 
+  await openStep(page, "rekening");
   const bankForm = page.getByRole("form", { name: "Tambah rekening" });
   await bankForm.getByLabel("Nomor rekening").fill("1234567890");
   await bankForm.getByLabel("Nama pemilik rekening").fill("Pemilik Toko");
@@ -51,6 +52,7 @@ test("seller terms gate provider keys and bank accounts, privacy shows provider-
   await expect(page.getByTestId("bank-accounts-empty")).toBeVisible();
 
   // Accept terms -> badge updates and saving a bank account now succeeds.
+  await openStep(page, "syarat-penjual");
   const acceptForm = page.getByRole("form", { name: "Setujui syarat penjual" });
   await acceptForm.getByRole("checkbox").check();
   await acceptForm.getByRole("button", { name: "Setujui syarat penjual" }).click();
@@ -58,6 +60,7 @@ test("seller terms gate provider keys and bank accounts, privacy shows provider-
   await expect(terms.getByTestId("terms-status-badge")).toContainText("Disetujui");
   await expect(terms.getByTestId("terms-accepted-info")).toBeVisible();
   await evidence(page, info, "t116-seller-terms-accepted");
+  await openStep(page, "rekening");
 
   await bankForm.getByLabel("Nomor rekening").fill("1234567890");
   await bankForm.getByLabel("Nama pemilik rekening").fill("Pemilik Toko");
@@ -68,9 +71,9 @@ test("seller terms gate provider keys and bank accounts, privacy shows provider-
 
   // 2. Settings and SC-24 privacy notice at 320 px and desktop.
   await page.goto("/seller/settings");
-  await expect(page.getByTestId("settings-terms-notice")).toContainText("sudah menyetujui syarat penjual versi 1");
+  await expect(page.getByTestId("settings-terms-notice")).toContainText("sudah menyetujui versi 1");
   await page.goto("/seller/privacy");
-  await expect(page.getByTestId("privacy-provider-notice")).toContainText("tidak menjangkau salinan data pembeli yang sudah terkirim ke akun Mengantar atau AutoLaris");
+  await expect(page.getByTestId("privacy-provider-notice")).toHaveCount(0); // it stands at the deletion (privacy.spec.ts)
   await evidence(page, info, "t116-seller-privacy-notice");
 
   // 3. Buyer checkout, confirmation and signed order-status page name the store as payee (and never name Mengantar/AutoLaris).

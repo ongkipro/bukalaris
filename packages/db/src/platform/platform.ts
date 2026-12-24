@@ -1,29 +1,91 @@
-import { and, asc, count, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { accountStatusEvent, auditLog, membership, product, store } from "../schema.ts";
+import { accountStatusEvent, auditLog, membership, order, product, store, storeSubscription } from "../schema.ts";
+import { containing, searchText } from "../seller/commerce/search.ts";
+import { pageAt } from "./page.ts";
 import { DomainError, type OperatorScope } from "./scoped.ts";
 import { isReservedHostLabel, validClaimableLabel } from "./host.ts";
-import { requirePlatformCap } from "../ops/capabilities.ts";
+import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
+import { DEMO_STORE_SLUGS, newStoresSince, wibWindow, type OrderDays } from "../ops/console-figures.ts";
+import { billingStateSql, coveredUntilSql } from "../billing/access.ts";
 import { governed, reasonCode } from "../ops/accounts-governance.ts";
 
 // Owner console tenant lifecycle (SA-02/SA-03, PR-1). Cross-store reads here are deliberate and require an OperatorScope
 // plus an explicit capability (T-60, IAM-15): `tenants.read` to list, `audit.read` for store audit rows, `tenants.manage` to change.
 
-export async function listStores(op: OperatorScope) {
+export const STORES_PAGE_SIZE = 25;
+export const STORE_BILLING_STATES = ["active", "trial", "past_due", "suspended"] as const;
+export type StoreBillingState = (typeof STORE_BILLING_STATES)[number];
+/**
+ * Groups the overview counts and the list shows: created in the last 30 WIB days, with an order in the window (demo stores left out, as in
+ * `consoleOrders`), and by what covers today, as in `subscriptionFigures`.
+ */
+export const STORE_GROUPS = ["new", "selling", "paying", "comp", "ending"] as const;
+export type StoreGroup = (typeof STORE_GROUPS)[number];
+const BILLING_GROUPS: readonly StoreGroup[] = ["paying", "comp", "ending"];
+const coveredBy = (kind: "subscription" | "comp") => sql`exists (select 1 from subscription_invoice i where i.store_id = ${store.id} and i.kind = ${kind} and i.status = 'paid'
+  and i.period_start <= (now() at time zone 'Asia/Jakarta')::date and i.period_end > (now() at time zone 'Asia/Jakarta')::date)`;
+export const STORE_SORTS = ["id", "orders", "last", "ends"] as const;
+export type StoreSort = (typeof STORE_SORTS)[number];
+/**
+ * One page of the stores for SA-02 with the count of every status under the same search (D-91). `q`: name, slug or the exact id. Order figures (C19)
+ * are the last `days` WIB days and the newest order, test and cancelled ones left out, as the seller counts them. The subscription (its filter and the
+ * `ends` sort too) needs `billing.read` as well: without it the column is absent and the two choices are ignored.
+ */
+export async function listStores(op: OperatorScope, { q = "", status, billing, group, days = 30, sort = "last", page = 1 }: { q?: string; status?: "active" | "suspended" | undefined; billing?: StoreBillingState | undefined; group?: StoreGroup | undefined; /** The window of the order column. */ days?: OrderDays; sort?: StoreSort; page?: number } = {}) {
   await requirePlatformCap(op, "tenants.read");
-  return op.exec
+  const withBilling = await hasPlatformCap(op, "billing.read");
+  const text = searchText(q);
+  const { from, to } = wibWindow(days);
+  const real = sql`o.store_id = ${store.id} and not o.test_order and o.status <> 'cancelled'`;
+  const inWindow = sql`${real} and o.created_at >= ${from.toISOString()}::timestamptz and o.created_at < ${to.toISOString()}::timestamptz`;
+  const groups: Record<StoreGroup, SQL> = {
+    new: sql`${store.createdAt} >= ${newStoresSince().toISOString()}::timestamptz`,
+    selling: sql`${store.slug} not like ${DEMO_STORE_SLUGS} and exists (select 1 from ${order} o where ${inWindow})`,
+    paying: coveredBy("subscription"),
+    comp: coveredBy("comp"),
+    ending: sql`${coveredUntilSql} > now() and ${coveredUntilSql} <= now() + interval '7 days'`,
+  };
+  const found = and(
+    text ? or(ilike(store.name, containing(text)), ilike(store.slug, containing(text)), /^[1-9]\d{0,14}$/.test(text) ? eq(store.id, Number(text)) : undefined) : undefined,
+    withBilling && billing ? sql`${storeSubscription.storeId} is not null and ${billingStateSql} = ${billing}` : undefined,
+    group && (withBilling || !BILLING_GROUPS.includes(group)) ? groups[group] : undefined,
+  );
+  const [counts] = await op.exec
+    .select({ all: sql<number>`count(*)::int`, active: sql<number>`count(*) filter (where ${store.status} = 'active')::int`, suspended: sql<number>`count(*) filter (where ${store.status} = 'suspended')::int` })
+    .from(store)
+    .leftJoin(storeSubscription, eq(storeSubscription.storeId, store.id))
+    .where(found);
+  const total = counts![status ?? "all"];
+  const at = pageAt(total, page, STORES_PAGE_SIZE);
+  // lazy: both figures are read per store; sorting by one reads every matching store, so keep a daily roll-up when the list has thousands of them.
+  const ordersIn = sql<number>`(select count(*)::int from ${order} o where ${inWindow})`;
+  const lastOrder = sql<Date | string | null>`(select max(o.created_at) from ${order} o where ${real})`;
+  const by = sort === "orders" ? [desc(ordersIn)] : sort === "last" ? [sql`${lastOrder} desc nulls last`] : sort === "ends" && withBilling ? [sql`${coveredUntilSql} < now()`, asc(coveredUntilSql)] : [];
+  const rows = await op.exec
     .select({
       id: store.id,
       slug: store.slug,
       name: store.name,
       status: store.status,
-      products: count(product.id),
+      products: sql<number>`(select count(*)::int from ${product} p where p.store_id = ${store.id})`,
       createdAt: store.createdAt,
+      orders: ordersIn,
+      lastOrderAt: lastOrder,
+      ...(withBilling ? { billingState: billingStateSql, coveredUntil: sql<Date | string>`${coveredUntilSql}` } : {}),
     })
     .from(store)
-    .leftJoin(product, eq(product.storeId, store.id))
-    .groupBy(store.id)
-    .orderBy(asc(store.id));
+    .leftJoin(storeSubscription, eq(storeSubscription.storeId, store.id))
+    .where(and(found, status && eq(store.status, status)))
+    .orderBy(...by, asc(store.id))
+    .limit(STORES_PAGE_SIZE)
+    .offset(at.offset);
+  const stores = rows.map(({ billingState, coveredUntil, lastOrderAt, ...r }) => ({
+    ...r,
+    lastOrderAt: lastOrderAt ? new Date(lastOrderAt) : null,
+    subscription: billingState && coveredUntil ? { state: billingState, until: new Date(coveredUntil) } : null,
+  }));
+  return { stores, counts: counts!, total, page: at.page, pages: at.pages, withBilling };
 }
 
 export async function storeAudit(op: OperatorScope, storeId: number) {
@@ -31,6 +93,8 @@ export async function storeAudit(op: OperatorScope, storeId: number) {
   return op.exec.select().from(auditLog).where(eq(auditLog.storeId, storeId)).orderBy(desc(auditLog.id)).limit(20);
 }
 
+/** A page shows a run of spaces as one, so that is what a person copies from it. */
+const oneSpace = (s: string) => s.trim().replace(/\s+/g, " ");
 const transition = z.strictObject({
   status: z.enum(["active", "suspended"]),
   reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500),
@@ -38,6 +102,8 @@ const transition = z.strictObject({
   reasonCode: reasonCode.default("operator_decision"),
   /** An open `support_case` (id or `C-000123`). Optional for a store lifecycle change; every identity action (T-63 slice 4) requires one. */
   caseId: z.union([z.number().int().positive(), z.string().regex(/^C-\d{6,}$/)]).optional(),
+  /** What the operator typed as the store's name before suspending it; the console always sends it. */
+  storeName: z.string().max(200).optional(),
 });
 
 /**
@@ -52,7 +118,8 @@ export async function setStoreStatus(op: OperatorScope, storeId: number, raw: un
     op,
     { capability: "tenants.manage", action: `store.${i.status}`, subjectKind: "store", subjectId: String(storeId), storeId, reasonCode: i.reasonCode, reason: i.reason, case: { ref: i.caseId, required: false, target: { kind: "store", id: String(storeId) } } },
     async (tx, cited) => {
-      const moved = await tx.update(store).set({ status: i.status }).where(and(eq(store.id, storeId), ne(store.status, i.status))).returning({ id: store.id });
+      const moved = await tx.update(store).set({ status: i.status }).where(and(eq(store.id, storeId), ne(store.status, i.status))).returning({ name: store.name });
+      if (moved[0] && i.status === "suspended" && i.storeName !== undefined && oneSpace(i.storeName) !== oneSpace(moved[0].name)) throw new DomainError("name_mismatch", "Nama toko tidak cocok. Tidak ada yang berubah.");
       if (moved.length === 0) {
         const [s] = await tx.select({ id: store.id }).from(store).where(eq(store.id, storeId));
         throw s ? new DomainError("conflict", "Toko sudah dalam status itu (mungkin diubah staf lain).") : new DomainError("not_found", "Toko tidak ditemukan.");

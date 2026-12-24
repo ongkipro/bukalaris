@@ -29,7 +29,7 @@ export async function acceptAsCurrentUser(token: string, f: FormData) {
   }
   if (error || !storeId) redirect(withError(`/invite/${encodeURIComponent(token)}`, error ?? "Gagal."));
   await rememberStore(storeId);
-  redirect("/seller/products?saved=1");
+  redirect("/seller"); // the overview: a new owner finds the setup checklist there
 }
 
 export type NewAccountResult = { ok: true; email: string } | { ok: false; error: string };

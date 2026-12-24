@@ -3,7 +3,7 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { setPayoutFreeze } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
@@ -18,5 +18,5 @@ export async function setFreezeAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError("/admin/payouts", error) : `/admin/payouts?saved=${frozen ? "frozen" : "unfrozen"}`);
+  redirect(error ? withError("/admin/payouts", error) : savedAt("/admin/payouts", "freeze-heading", frozen ? "frozen" : "unfrozen"));
 }

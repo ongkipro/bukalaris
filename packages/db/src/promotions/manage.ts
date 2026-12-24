@@ -1,17 +1,20 @@
 import { randomBytes, createHash } from "node:crypto";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { auditLog, collection, media, product, variant } from "../schema.ts";
+import { auditLog, collection, order, product, variant } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import type { Executor } from "../client.ts";
-import { discount, flashSale, flashSaleItem, promoHub, promoHubCollection, PROMOTION_KINDS, PROMOTION_SCOPES } from "./schema-promotions.ts";
+import { discount, discountRedemption, flashSale, flashSaleItem, promoHub, promoHubCollection, PROMOTION_KINDS, PROMOTION_SCOPES } from "./schema-promotions.ts";
 
 const amount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const ident = z.number().int().positive().safe();
 const nullableId = ident.nullable().default(null);
 const windowFields = { startsAt: z.coerce.date(), endsAt: z.coerce.date() };
+/** A code the seller chooses (T-181). `voucherDigest` ignores letter case, so HEMAT10 and hemat10 are one code. */
+const ownCode = z.string().trim().regex(/^[A-Za-z0-9]{4,20}$/, "Isi 4 sampai 20 huruf atau angka, tanpa spasi.").toUpperCase();
 export const voucherInput = z.strictObject({
+  code: ownCode.optional(),
   kind: z.enum(PROMOTION_KINDS), scope: z.enum(PROMOTION_SCOPES), productId: nullableId, collectionId: nullableId,
   value: amount, minPurchaseIdr: amount.default(0), maxDiscountIdr: amount.nullable().default(null),
   usageLimit: ident.nullable().default(null), buyerUsageLimit: ident.nullable().default(null), public: z.boolean().default(true),
@@ -19,7 +22,7 @@ export const voucherInput = z.strictObject({
 }).superRefine((v, c) => {
   if (v.endsAt <= v.startsAt) c.addIssue({ code: "custom", path: ["endsAt"], message: "Waktu selesai harus setelah waktu mulai (WIB)." });
   if ((v.scope === "all" && (v.productId !== null || v.collectionId !== null)) || (v.scope === "product" && (v.productId === null || v.collectionId !== null)) || (v.scope === "collection" && (v.collectionId === null || v.productId !== null))) c.addIssue({ code: "custom", path: ["scope"], message: "Pilih satu target sesuai cakupan voucher." });
-  if ((v.kind === "percent" && (v.value < 1 || v.value > 10000)) || (v.kind === "fixed" && v.value < 1) || (v.kind === "free_shipping" && v.value !== 0)) c.addIssue({ code: "custom", path: ["value"], message: "Persen memakai 1–10000 basis poin; potongan tetap positif; gratis ongkir bernilai 0." });
+  if ((v.kind === "percent" && (v.value < 1 || v.value > 10000)) || (v.kind === "fixed" && v.value < 1) || (v.kind === "free_shipping" && v.value !== 0)) c.addIssue({ code: "custom", path: ["value"], message: "Isi 0,01 sampai 100 untuk persen, minimal Rp 1 untuk potongan tetap, atau kosongkan untuk gratis ongkir." });
 });
 export const flashInput = z.strictObject({
   title: z.string().trim().min(2).max(120), ...windowFields, status: z.enum(["active", "disabled"]).default("active"),
@@ -34,7 +37,7 @@ export const hubInput = z.strictObject({
   freeShipEnabled: z.boolean(), freeShipThresholdIdr: amount, percentRounding: z.enum(["floor", "half_up", "ceil"]).default("floor"),
   featuredCollectionIds: z.array(ident).max(20).default([]),
 }).superRefine((v, c) => {
-  if (v.bannerCtaHref && !/^\/(?:products|collections)\/[a-z0-9-]+$/.test(v.bannerCtaHref)) c.addIssue({ code: "custom", path: ["bannerCtaHref"], message: "Gunakan alamat produk atau koleksi dalam toko, mis. /collections/promo." });
+  if (v.bannerCtaHref && !/^\/(?:products|collections|pages)\/[a-z0-9-]+$/.test(v.bannerCtaHref)) c.addIssue({ code: "custom", path: ["bannerCtaHref"], message: "Pilih produk, koleksi, atau halaman toko ini." });
   if (Boolean(v.bannerCtaHref) !== Boolean(v.bannerCtaLabel)) c.addIssue({ code: "custom", path: ["bannerCtaLabel"], message: "Label dan tujuan tombol harus diisi bersama." });
 });
 
@@ -56,19 +59,36 @@ const record = (tx: Executor, s: SellerScope, action: string, subjectId: number 
 
 export async function saveVoucher(scope: SellerScope, raw: unknown, id?: number) {
   requireCap(scope, "promotions.manage");
-  const input = voucherInput.parse(raw);
+  const { code: chosen, ...input } = voucherInput.parse(raw);
   return withStore(scope.exec, scope.storeId, async (tx) => {
     await lockPromotions(tx, scope.storeId);
     if (id) {
+      if (chosen) throw new DomainError("voucher_code_fixed", "Kode voucher tidak bisa diganti. Buat voucher baru untuk kode lain.");
       const [row] = await tx.update(discount).set(input).where(and(eq(discount.storeId, scope.storeId), eq(discount.id, id))).returning();
       if (!row) throw new DomainError("not_found", "Voucher tidak ditemukan.");
       await record(tx, scope, "promotion.voucher.update", id);
       return row;
     }
-    const code = randomBytes(12).toString("hex").toUpperCase();
-    const [row] = await tx.insert(discount).values({ ...input, storeId: scope.storeId, code, codeSha256: voucherDigest(code) }).returning();
-    await record(tx, scope, "promotion.voucher.create", row!.id);
-    return row!;
+    const code = chosen ?? randomBytes(12).toString("hex").toUpperCase();
+    const [row] = await tx.insert(discount).values({ ...input, storeId: scope.storeId, code, codeSha256: voucherDigest(code) }).onConflictDoNothing({ target: [discount.storeId, discount.codeSha256] }).returning();
+    if (!row) throw new DomainError("voucher_code_taken", "Kode ini sudah dipakai voucher lain di toko ini, termasuk yang sudah berakhir.");
+    await record(tx, scope, "promotion.voucher.create", row.id);
+    return row;
+  });
+}
+/** The quick switch of the list: only the seller's own on/off, never the window, the quota or the counters. `from`: only when it still stands there ("Urungkan"). */
+export async function setPromotionStatus(scope: SellerScope, kind: "voucher" | "flash", id: number, status: "active" | "disabled", from?: "active" | "disabled") {
+  requireCap(scope, "promotions.manage");
+  const table = kind === "voucher" ? discount : flashSale;
+  await withStore(scope.exec, scope.storeId, async (tx) => {
+    await lockPromotions(tx, scope.storeId);
+    const name = kind === "voucher" ? "Voucher" : "Flash sale";
+    const own = and(eq(table.storeId, scope.storeId), eq(table.id, id));
+    const [now] = await tx.select({ status: table.status }).from(table).where(own);
+    if (!now) throw new DomainError("not_found", `${name} tidak ditemukan.`);
+    if (from && now.status !== from) throw new DomainError("conflict", `${name} ini sudah diubah lagi. Cek dulu, lalu ubah langsung di daftarnya.`);
+    await tx.update(table).set({ status }).where(own);
+    await record(tx, scope, `promotion.${kind}.${status === "active" ? "enable" : "disable"}`, id);
   });
 }
 export async function saveFlashSale(scope: SellerScope, raw: unknown, id?: number) {
@@ -94,7 +114,11 @@ export async function savePromoHub(scope: SellerScope, raw: unknown) {
   const { featuredCollectionIds, ...input } = hubInput.parse(raw);
   return withStore(scope.exec, scope.storeId, async (tx) => {
     await lockPromotions(tx, scope.storeId);
-    await tx.insert(promoHub).values({ storeId: scope.storeId, ...input }).onConflictDoUpdate({ target: promoHub.storeId, set: input });
+    await tx.insert(promoHub).values({ storeId: scope.storeId, ...input }).onConflictDoUpdate({ target: promoHub.storeId, set: input }).catch((err: unknown) => {
+      // The image was deleted while this form was open, or was never this store's.
+      if ((err as { cause?: { constraint_name?: string } })?.cause?.constraint_name === "promo_hub_banner_fk") throw new DomainError("foreign_media", "Gambar banner sudah tidak ada. Pilih gambar lain.");
+      throw err;
+    });
     await tx.delete(promoHubCollection).where(eq(promoHubCollection.storeId, scope.storeId));
     if (featuredCollectionIds.length) await tx.insert(promoHubCollection).values([...new Set(featuredCollectionIds)].map((collectionId, position) => ({ storeId: scope.storeId, collectionId, position })));
     await record(tx, scope, "promotion.hub.save", scope.storeId);
@@ -104,16 +128,28 @@ export async function sellerPromotions(scope: SellerScope) {
   requireCap(scope, "promotions.read");
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const [hub] = await tx.select().from(promoHub).where(eq(promoHub.storeId, scope.storeId));
+    // `orders` are all orders the voucher was used in, the rows its order filter opens. `givenIdr` leaves out cancelled and returned orders, which cost the
+    // store no discount although the use stays counted (D-84 item 7). `salesIdr` is the goods value of the reports: no test order, none cancelled.
+    const used = new Map((await tx
+      .select({
+        id: discountRedemption.discountId,
+        orders: sql<number>`count(distinct ${order.id})::int`,
+        givenIdr: sql<string>`coalesce(sum(${discountRedemption.goodsDiscountIdr} + ${discountRedemption.shippingDiscountIdr}) filter (where not ${order.testOrder} and ${notInArray(order.status, ["cancelled", "returned"])}), 0)`,
+        salesIdr: sql<string>`coalesce(sum(${order.subtotal}) filter (where not ${order.testOrder} and ${ne(order.status, "cancelled")}), 0)`,
+      })
+      .from(discountRedemption)
+      .innerJoin(order, and(eq(order.storeId, discountRedemption.storeId), eq(order.id, discountRedemption.orderId)))
+      .where(eq(discountRedemption.storeId, scope.storeId))
+      .groupBy(discountRedemption.discountId)).map((r) => [r.id, r]));
     return {
       hub: hub ?? null,
-      vouchers: await tx.select().from(discount).where(eq(discount.storeId, scope.storeId)).orderBy(asc(discount.id)),
+      vouchers: (await tx.select().from(discount).where(eq(discount.storeId, scope.storeId)).orderBy(asc(discount.id))).map((v) => { const u = used.get(v.id); return { ...v, orders: u?.orders ?? 0, discountGivenIdr: Number(u?.givenIdr ?? 0), salesIdr: Number(u?.salesIdr ?? 0) }; }),
       sales: await tx.select().from(flashSale).where(eq(flashSale.storeId, scope.storeId)).orderBy(asc(flashSale.id)),
       items: await tx.select().from(flashSaleItem).where(eq(flashSaleItem.storeId, scope.storeId)).orderBy(asc(flashSaleItem.id)),
-      products: await tx.select({ id: product.id, title: product.title }).from(product).where(eq(product.storeId, scope.storeId)),
+      products: await tx.select({ id: product.id, title: product.title, slug: product.slug, catalogId: product.catalogId, status: product.status }).from(product).where(eq(product.storeId, scope.storeId)).orderBy(desc(product.id)),
       variants: await tx.select({ id: variant.id, productId: variant.productId, title: variant.title, price: variant.price }).from(variant).where(eq(variant.storeId, scope.storeId)),
-      collections: await tx.select({ id: collection.id, title: collection.title }).from(collection).where(eq(collection.storeId, scope.storeId)),
+      collections: await tx.select({ id: collection.id, title: collection.title, slug: collection.slug, status: collection.status }).from(collection).where(eq(collection.storeId, scope.storeId)).orderBy(desc(collection.id)),
       featured: await tx.select().from(promoHubCollection).where(eq(promoHubCollection.storeId, scope.storeId)).orderBy(asc(promoHubCollection.position)),
-      images: await tx.select({ id: media.id, alt: media.alt }).from(media).where(eq(media.storeId, scope.storeId)),
     };
   });
 }

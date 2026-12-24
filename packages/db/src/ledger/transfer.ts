@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
-import { consumeApproval, consumeStepUpProof, issueStepUpProof, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
+import { approvedRequest, consumeApproval, consumeStepUpProof, issueStepUpProof, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
 import { pgCode, requirePlatformCap } from "../ops/capabilities.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import type { FourEyesAction, PlatformCapability } from "../ops/schema-ops.ts";
@@ -313,11 +313,10 @@ export async function rejectTransfer(op: OperatorScope, kind: TransferKind, id: 
     let approvalId: number | null = null;
     if (rejectNeedsApproval(kind, r.status)) {
       if (!raw.approvalId) throw new DomainError("approval_invalid", "Keputusan ini butuh persetujuan orang kedua (persetujuan tidak disertakan).");
-      const [req] = await tx.select().from(approvalRequest).where(and(eq(approvalRequest.id, raw.approvalId), eq(approvalRequest.actionKey, REJECT_ACTION[kind]), eq(approvalRequest.targetKind, kind), eq(approvalRequest.targetId, String(id)), eq(approvalRequest.requestedBy, op.userId)));
-      if (!req) throw new DomainError("approval_invalid", "Persetujuan tidak ditemukan untuk transfer ini atau bukan permintaan Anda.");
-      const p = z.looseObject({ reason: z.string(), noTransferEvidenceRef: z.string(), noTransferEvidenceNorm: z.string(), amountIdr: z.number(), storeId: z.number() }).parse(JSON.parse(req.payloadCanonical));
+      const subject = { actionKey: REJECT_ACTION[kind], targetKind: kind, targetId: String(id) };
+      const { payload: p, payloadSha256 } = await approvedRequest(tx, op, raw.approvalId, subject, z.looseObject({ reason: z.string(), noTransferEvidenceRef: z.string(), noTransferEvidenceNorm: z.string(), amountIdr: z.number(), storeId: z.number() }));
       if (p.amountIdr !== r.amountIdr || p.storeId !== r.storeId) throw new DomainError("approval_invalid", "Jumlah atau toko berubah sejak persetujuan.");
-      await consumeApproval(tx, op, { approvalId: raw.approvalId, actionKey: REJECT_ACTION[kind], targetKind: kind, targetId: String(id), payloadSha256: req.payloadSha256 });
+      await consumeApproval(tx, op, { approvalId: raw.approvalId, ...subject, payloadSha256 });
       reason = p.reason;
       evidenceRef = p.noTransferEvidenceRef || null;
       approvalId = raw.approvalId;

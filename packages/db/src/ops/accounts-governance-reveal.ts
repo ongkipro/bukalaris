@@ -4,16 +4,18 @@
 // the value is valid for the reveal window only, and a repeat read after the window shows the masked value again.
 // Break-glass is a time-boxed elevation to the allowlisted read and reveal capabilities, approved by a different staff member who holds
 // `break_glass.approve`; it never satisfies a four-eyes approval (the approval code reads `operator_grant` only) and every use is an access event.
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { dbMailer } from "../platform/accounts.ts";
 import { auditLog, membership, platformOperator, user } from "../schema.ts";
+import { pageAt } from "../platform/page.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
-import { consumeApproval, canonicalPayload, payloadHash, requestApproval } from "./capabilities-approvals.ts";
+import { consumeApproval, canonicalPayload, liveApprovals, payloadHash, requestApproval, type LiveApproval } from "./capabilities-approvals.ts";
 import { BREAK_GLASS_ALLOWLIST, requirePlatformCap } from "./capabilities.ts";
 import { withPersonalDataAccess } from "./console-access.ts";
-import { requireAccountTarget, requireOpenCase, reasonText } from "./accounts-governance.ts";
+import { maskName, OPEN_CASE_STATUSES, requireAccountTarget, requireOpenCase, reasonText } from "./accounts-governance.ts";
+import { supportCase } from "./schema-governance.ts";
 import { scrubText } from "./ops.ts";
 import { approvalRequest, breakGlassGrant, operatorGrant } from "./schema-ops.ts";
 
@@ -131,7 +133,7 @@ export async function activateBreakGlass(op: OperatorScope, approvalId: number):
   await requirePlatformCap(op, "break_glass.approve");
   return op.exec.transaction(async (tx) => {
     const [a] = await tx.select().from(approvalRequest).where(and(eq(approvalRequest.id, approvalId), eq(approvalRequest.actionKey, "breakglass.approve"), eq(approvalRequest.requestedBy, op.userId)));
-    if (!a) throw new DomainError("approval_invalid", "Persetujuan tidak ditemukan atau bukan milik Anda.");
+    if (!a) throw new DomainError("approval_invalid", "Persetujuan tidak ditemukan atau bukan milikmu.");
     const p = JSON.parse(a.payloadCanonical) as BreakGlassPayload;
     // The stored text is what was approved; it must still be a break-glass payload that hashes to the approved value.
     if (p.kind !== "break_glass" || canonicalPayload(p) !== a.payloadCanonical || payloadHash(p) !== a.payloadSha256) throw new DomainError("approval_invalid", "Muatan persetujuan tidak cocok.");
@@ -171,6 +173,47 @@ export async function activateBreakGlass(op: OperatorScope, approvalId: number):
   });
 }
 
+export type BreakGlassRequest = Pick<LiveApproval, "id" | "step" | "status" | "reason"> & { caseNumber: string; userId: string; name: string; capabilities: string[]; durationSeconds: number };
+/** The live requests, the reader's own first. An account is shown masked. */
+export async function breakGlassRequests(op: OperatorScope): Promise<BreakGlassRequest[]> {
+  const live = await liveApprovals(op, { actionKey: "breakglass.approve", targetKind: "user" });
+  const asked = live.map((r) => ({ r, p: r.payload as BreakGlassPayload }));
+  const names = await maskedNames(op, asked.map(({ p }) => p.userId));
+  return asked.map(({ r, p }) => ({ id: r.id, step: r.step, status: r.status, reason: r.reason, caseNumber: p.caseNumber, userId: p.userId, name: names(p.userId), capabilities: p.capabilities, durationSeconds: p.durationSeconds }));
+}
+async function maskedNames(op: OperatorScope, ids: readonly string[]) {
+  const rows = ids.length ? await op.exec.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, [...new Set(ids)])) : [];
+  return (id: string) => maskName(rows.find((r) => r.id === id)?.name);
+}
+
+export type BreakGlassStart = { caseNumber: string; userId: string; name: string };
+/**
+ * What an emergency access can start from, so that nobody types a number: the open cases about an account, and the account and case the reader came
+ * from (`from`; a store's case may stand for its member) when that pair would be accepted. The request itself checks all of it again.
+ */
+export async function breakGlassStarts(op: OperatorScope, from?: { userId: string; caseNumber: string }): Promise<{ starts: BreakGlassStart[]; from: BreakGlassStart | null }> {
+  await requirePlatformCap(op, "break_glass.approve");
+  const open = await op.exec
+    .select({ caseNumber: supportCase.caseNumber, userId: supportCase.subjectId })
+    .from(supportCase)
+    .where(and(eq(supportCase.subjectKind, "user"), inArray(supportCase.status, [...OPEN_CASE_STATUSES]), sql`${supportCase.subjectId} not in (select user_id from platform_operator)`))
+    .orderBy(desc(supportCase.id))
+    .limit(50);
+  const accepted = from && (await op.exec.transaction(async (tx) => {
+    try {
+      await requireAccountTarget(op, from.userId, "break_glass.approve");
+      return { caseNumber: (await requireOpenCase(tx, from.caseNumber, { kind: "user", id: from.userId })).caseNumber, userId: from.userId };
+    } catch (err) {
+      if (err instanceof DomainError) return null;
+      throw err;
+    }
+  }));
+  const all = [...(accepted && !open.some((o) => o.caseNumber === accepted.caseNumber && o.userId === accepted.userId) ? [accepted] : []), ...open.map((o) => ({ caseNumber: o.caseNumber!, userId: o.userId! }))];
+  const names = await maskedNames(op, all.map((a) => a.userId));
+  const starts = all.map((a) => ({ ...a, name: names(a.userId) }));
+  return { starts, from: accepted ? (starts.find((s) => s.caseNumber === accepted.caseNumber && s.userId === accepted.userId) ?? null) : null };
+}
+
 export type BreakGlassState = "active" | "expired" | "revoked";
 export interface BreakGlassView {
   id: number;
@@ -179,6 +222,8 @@ export interface BreakGlassView {
   capabilities: string[];
   targetKind: string;
   targetId: string;
+  /** The account, masked; set by the list. */
+  targetName?: string;
   caseId: string;
   reason: string;
   startsAt: Date;
@@ -204,10 +249,13 @@ const view = (g: typeof breakGlassGrant.$inferSelect): BreakGlassView => ({
 });
 
 /** Grants the holder may see: their own requests and approvals (break_glass.approve). */
-export async function listBreakGlass(op: OperatorScope): Promise<BreakGlassView[]> {
+export async function listBreakGlass(op: OperatorScope, page = 1): Promise<{ grants: BreakGlassView[]; total: number; page: number; pages: number }> {
   await requirePlatformCap(op, "break_glass.approve");
-  const rows = await op.exec.select().from(breakGlassGrant).orderBy(desc(breakGlassGrant.id)).limit(50);
-  return rows.map(view);
+  const [n] = await op.exec.select({ total: sql<number>`count(*)::int` }).from(breakGlassGrant);
+  const at = pageAt(n!.total, page, 25);
+  const rows = await op.exec.select().from(breakGlassGrant).orderBy(desc(breakGlassGrant.id)).limit(25).offset(at.offset);
+  const names = await maskedNames(op, rows.map((g) => g.targetId));
+  return { grants: rows.map((g) => ({ ...view(g), targetName: names(g.targetId) })), total: n!.total, page: at.page, pages: at.pages };
 }
 
 /** Ended grants nobody has reviewed yet, for the access review (access.review). The review deadline is OPEN, so none is shown. */
@@ -236,7 +284,7 @@ export async function reviewBreakGlass(op: OperatorScope, grantId: number): Prom
       .set({ reviewedBy: op.userId, reviewedAt: sql`now()` as unknown as Date })
       .where(and(eq(breakGlassGrant.id, grantId), isNull(breakGlassGrant.reviewedAt), sql`${breakGlassGrant.requestedBy} <> ${op.userId}`, sql`(${breakGlassGrant.revokedAt} is not null or ${breakGlassGrant.expiresAt} <= now())`))
       .returning({ id: breakGlassGrant.id });
-    if (done.length === 0) throw new DomainError("conflict", "Akses darurat belum berakhir, sudah ditinjau, atau Anda peminta aslinya.");
+    if (done.length === 0) throw new DomainError("conflict", "Akses darurat belum berakhir, sudah ditinjau, atau kamu peminta aslinya.");
     await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "access.review", action: "break_glass.review", subjectKind: "break_glass", subjectId: String(grantId), accessLevel: "write", outcome: "allowed", reason: `grant:${grantId}` });
   });
 }

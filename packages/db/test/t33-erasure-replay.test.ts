@@ -16,7 +16,7 @@ import { fakeProviders } from "../src/payments/providers.ts";
 import { FakeMailTransport, setMailTransport } from "../src/platform/mail-transport.ts";
 import { bindSession } from "../src/platform/scoped.ts";
 import { acceptSellerTerms } from "../src/platform/terms.ts";
-import { auditLog, checkoutSession, digitalGrant, mailOutbox, order, orderNotification, orderRedaction, orderSignalContext, signalEvent, variant } from "../src/schema.ts";
+import { auditLog, checkoutSession, digitalGrant, mailOutbox, order, orderNotification, orderRedaction, orderSignalContext, productReview, signalEvent, variant } from "../src/schema.ts";
 import { captureCheckoutSession } from "../src/seller/commerce/abandoned.ts";
 import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
@@ -34,6 +34,7 @@ import {
   type Erasures,
   type RedactionRecord,
 } from "../src/seller/commerce/privacy.ts";
+import { answerReview, listReviews, submitReview } from "../src/storefront/reviews.ts";
 import { saveDestination } from "../src/storefront/signals.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { admin, buyer, db, makeStore, platform } from "./helpers.ts";
@@ -111,6 +112,8 @@ describe("restore replay of erasures (T-33, SEC-23, D-52)", () => {
     const inDump = await completed(s, { buyerEmail: "budi@example.com" });
     const afterDump = await completed(s, { buyerPhone: "089900001111", buyerEmail: "lain@example.com" });
     await runOnce(platform, { workerId: "W" }); // notifications -> order_notification + mail_outbox
+    await submitReview(db, { storeId: s.storeId, orderId: afterDump }, { variantId: s.variantId, rating: 2, body: "Kata pembeli." }); // T-170
+    await answerReview(s.owner, (await listReviews(s.owner)).reviews[0]!.id, "Maaf, Kak Budi.");
     await redactOrders(s.owner, { orderIds: [inDump] }); // in the dump: redacted and recorded before it was taken
     const applied = await orderRow(inDump);
     const source = await sourceAfter((tx) => redactOrders(inTx(s.owner, tx), { orderIds: [afterDump] }));
@@ -130,6 +133,7 @@ describe("restore replay of erasures (T-33, SEC-23, D-52)", () => {
     const mails = await platform.select().from(mailOutbox).where(eq(mailOutbox.orderId, afterDump));
     expect(mails.length).toBeGreaterThan(0);
     expect(mails.every((m) => m.textBody === REDACTED && m.htmlBody === null)).toBe(true);
+    expect(await platform.select().from(productReview)).toMatchObject([{ orderId: afterDump, rating: 2, buyerName: null, body: "", reply: null, repliedAt: null }]);
     expect(await orderRow(inDump)).toEqual(applied); // the record already in the dump: not rewritten, updated_at untouched
 
     // The source row is copied as it was (actor, source, timestamp to the microsecond); the replay's own writes carry the restore actor.
@@ -137,7 +141,7 @@ describe("restore replay of erasures (T-33, SEC-23, D-52)", () => {
     expect(own).toEqual(recordAfter);
     const [log] = await audits(s.storeId, "privacy.redact_replay");
     expect(log!.actorUserId).toBe(RESTORE_ACTOR);
-    expect(JSON.parse(log!.reason!)).toMatchObject({ source: "seller", orderIds: [afterDump], copied: 1, recordedAt: recordAfter.createdAt, counts: { orders: 1, signalContexts: 1, signalEvents: 1, grants: 0 } });
+    expect(JSON.parse(log!.reason!)).toMatchObject({ source: "seller", orderIds: [afterDump], copied: 1, recordedAt: recordAfter.createdAt, counts: { orders: 1, signalContexts: 1, signalEvents: 1, grants: 0, reviews: 1 } });
     expect((await audits(s.storeId, "privacy.redact")).length).toBe(1); // the original redaction's audit row only
     expect(verified).toEqual({ orders: 2, sessions: 0, failures: [] });
 

@@ -2,7 +2,7 @@
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { DomainError, freezeAffiliateProgramme, setAffiliateArrearsDays, unfreezeAffiliateProgramme } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
@@ -18,7 +18,7 @@ export async function freezeAffiliateProgrammeAction(storeId: number, f: FormDat
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : `${PAGE}?saved=frozen`);
+  redirect(error ? withError(PAGE, error) : savedAt(PAGE, "frozen-list-heading", "frozen"));
 }
 
 export async function unfreezeAffiliateProgrammeAction(storeId: number, f: FormData) {
@@ -30,7 +30,7 @@ export async function unfreezeAffiliateProgrammeAction(storeId: number, f: FormD
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : `${PAGE}?saved=unfrozen`);
+  redirect(error ? withError(PAGE, error) : savedAt(PAGE, "frozen-list-heading", "unfrozen"));
 }
 
 export async function setAffiliateArrearsDaysAction(f: FormData) {
@@ -46,5 +46,5 @@ export async function setAffiliateArrearsDaysAction(f: FormData) {
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PAGE, error) : `${PAGE}?saved=arrears_days`);
+  redirect(error ? withError(PAGE, error) : savedAt(PAGE, "policy-heading", "arrears_days"));
 }

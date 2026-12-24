@@ -44,3 +44,34 @@ export function openNotice(value: unknown, key: string, nowMs: number): string |
   const got = Buffer.from(m[3]!);
   return got.length === want.length && timingSafeEqual(got, want) ? text : null;
 }
+
+/**
+ * F-15: a result with "Urungkan". The sentence, what it was about and the state before it travel in one sealed `?saved=` value
+ * (`u1.<json>.<expiry>.<mac>`, its own label, so neither kind of token passes for the other). The form posts the token back unread by the browser;
+ * a token that was altered, has expired or belongs to another store opens as null, so nothing is shown and nothing happens.
+ */
+export type Undo = { message: string; /** Which handler of the surface takes it back. */ kind: string; target: number; former: string; /** The state the change left: when it is another by now, nothing is taken back. */ left: string; store: number; /** The page to return to. */ back: string };
+const UNDO_MESSAGE_MAX = 90;
+const undoTag = (key: string, body: string, exp: string) => createHmac("sha256", key).update(JSON.stringify(["bukalaris:undo", 1, body, exp])).digest("base64url");
+
+export function sealUndo(undo: Undo, key: string, nowMs: number): string {
+  const text = Array.from(undo.message);
+  const message = text.length > UNDO_MESSAGE_MAX ? `${text.slice(0, UNDO_MESSAGE_MAX - 1).join("")}…` : undo.message;
+  const body = Buffer.from(JSON.stringify({ ...undo, message }), "utf8").toString("base64url");
+  const exp = Math.floor((nowMs + NOTICE_TTL_MS) / 1000).toString(36);
+  return `u1.${body}.${exp}.${undoTag(key, body, exp)}`;
+}
+
+/** Whether a `?saved=` value claims to be one of these; only `openUndo` says whether it is. */
+export const isUndo = (value: unknown): value is string => typeof value === "string" && value.startsWith("u1.");
+
+export function openUndo(value: unknown, key: string, nowMs: number, store?: number): Undo | null {
+  if (typeof value !== "string" || value.length > MAX_VALUE) return null;
+  const m = /^u1\.([A-Za-z0-9_-]+)\.([0-9a-z]{1,8})\.([A-Za-z0-9_-]{43})$/.exec(value);
+  if (!m || parseInt(m[2]!, 36) * 1000 < nowMs) return null;
+  const want = Buffer.from(undoTag(key, m[1]!, m[2]!));
+  const got = Buffer.from(m[3]!);
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+  const undo = JSON.parse(Buffer.from(m[1]!, "base64url").toString("utf8")) as Undo;
+  return store === undefined || undo.store === store ? undo : null;
+}

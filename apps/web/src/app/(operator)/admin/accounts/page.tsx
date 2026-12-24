@@ -10,7 +10,10 @@ export default async function AccountsPage() {
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   return (
     <section className="grid gap-6">
-      <PageHeader title="Cari akun" description="Cari anggota tim seller dengan email, nomor ponsel atau ID akun. Hasilnya disamarkan; kueri Anda dikirim sebagai POST dan tidak disimpan di URL, log atau audit." />
+      <PageHeader
+        title="Cari akun"
+        description="Hasil disamarkan dan isi pencarian tidak disimpan."
+      />
       <SearchForm />
     </section>
   );

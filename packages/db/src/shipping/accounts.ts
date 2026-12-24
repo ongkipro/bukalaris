@@ -1,15 +1,16 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Executor } from "../client.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
+import { containing, pageAt, searchText } from "../platform/page.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { consoleMutation } from "../ops/console.ts";
 import { enqueue } from "../ops/jobs/jobs.ts";
 import { shippingControl, storeShippingAccount, type ProviderEnvironment, type ShippingAccountKind } from "./schema-accounts.ts";
 import { storeShippingSync } from "./schema-fulfillment.ts";
-import { courierServicePolicy, order } from "../schema.ts";
+import { courierServicePolicy, order, store } from "../schema.ts";
 import { keyFingerprint, resealSweep, sealShippingKey, shippingKeyring, unsealShippingKey } from "./credentials.ts";
 import { FakePartnerTransport, PartnerClient, PartnerError, PARTNER_CONFLICT_ROUNDS_MAX, PARTNER_EMAIL_ATTEMPTS, PARTNER_MAX_PAGES, PARTNER_PROVISION_LEASE_MS, partnerRetryDelayMs, PARTNER_SWEEP_BATCH, type PartnerCredentials } from "./mengantar/partner.ts";
 import { mengantarRotationRecorded } from "./mengantar/gate.ts";
@@ -142,10 +143,29 @@ export async function queueShippingAccountRecovery(op: OperatorScope, raw: unkno
   });
 }
 
-export async function shippingAccountHealth(op: OperatorScope, after = 0) {
+export const SHIPPING_ACCOUNTS_PAGE_SIZE = 10;
+/** Where the accounts of one store stand together: the worst of them. */
+export const ACCOUNT_STATES = ["attention", "pending", "active"] as const;
+export type AccountState = (typeof ACCOUNT_STATES)[number];
+const accountsInput = z.strictObject({ q: z.string().optional(), state: z.enum(ACCOUNT_STATES).optional(), page: z.number().int().positive().default(1) });
+
+/** SA-07: one row per store with its accounts, those that need a person first; found by store name, address or id, a numbered page at a time (D-91). */
+export async function shippingAccountHealth(op: OperatorScope, raw: unknown = {}) {
   await requirePlatformCap(op, "shipping.manage");
-  const accounts = await op.exec.select({ ...SHIPPING_ACCOUNT_OPERATOR_VIEW, autoRetryStopped: conflictRoundsExhausted.mapWith(Boolean) }).from(storeShippingAccount).where(sql`${storeShippingAccount.id} > ${after}`).orderBy(asc(storeShippingAccount.id)).limit(100);
-  return { accounts, rotationRecorded: mengantarRotationRecorded(), providerCalls: "disabled" as const, mode: "fake" as const };
+  const f = accountsInput.parse(raw);
+  const a = storeShippingAccount, text = searchText(f.q);
+  const found = text ? or(ilike(store.name, containing(text)), ilike(store.slug, containing(text)), sql`${store.id}::text = ${text}`) : undefined;
+  const state = sql<AccountState>`case when bool_or(${a.status} in ('needs_key', 'disabled') or ${conflictRoundsExhausted}) then 'attention' when bool_or(${a.status} = 'pending') then 'pending' else 'active' end`;
+  const states = op.exec.select({ storeId: store.id, storeName: store.name, state: state.as("state") }).from(a).innerJoin(store, eq(store.id, a.storeId)).where(found).groupBy(store.id).as("states");
+  const counts: Record<"all" | AccountState, number> = { all: 0, attention: 0, pending: 0, active: 0 };
+  for (const r of await op.exec.select({ state: states.state, n: sql<number>`count(*)::int` }).from(states).groupBy(states.state)) {
+    counts[r.state] = r.n;
+    counts.all += r.n;
+  }
+  const total = counts[f.state ?? "all"], at = pageAt(total, f.page, SHIPPING_ACCOUNTS_PAGE_SIZE);
+  const rows = await op.exec.select().from(states).where(f.state ? eq(states.state, f.state) : undefined).orderBy(sql`array_position(array['attention', 'pending', 'active'], ${states.state})`, asc(states.storeId)).limit(SHIPPING_ACCOUNTS_PAGE_SIZE).offset(at.offset);
+  const accounts = rows.length ? await op.exec.select({ ...SHIPPING_ACCOUNT_OPERATOR_VIEW, storeName: store.name, autoRetryStopped: conflictRoundsExhausted.mapWith(Boolean) }).from(a).innerJoin(store, eq(store.id, a.storeId)).where(inArray(a.storeId, rows.map((r) => r.storeId))).orderBy(asc(a.id)) : [];
+  return { stores: rows.map((r) => ({ ...r, accounts: accounts.filter((x) => x.storeId === r.storeId) })), accounts, counts, total, page: at.page, pages: at.pages, rotationRecorded: mengantarRotationRecorded(), providerCalls: "disabled" as const, mode: "fake" as const };
 }
 
 /** JOB-08: bounded list reconciliation. A foreign or mismatched remote seller can never disable another store's binding. */

@@ -23,9 +23,10 @@ test("mobile theme: storefront → cart → checkout → confirmation inside a 4
   expect(await noOverflow()).toBe(true);
 
   await page.getByRole("link", { name: /Kaos Katun Basic/ }).click();
-  await page.getByLabel("Jumlah").fill("1");
+  await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).press("Enter"); // keyboard activation
   await expect(page.getByRole("heading", { name: "Keranjang" })).toBeVisible();
+  await expect(page.locator("header").getByRole("link", { name: "Keranjang, 1 barang", exact: true })).toBeVisible();
   expect(await noOverflow()).toBe(true);
   await page.getByRole("link", { name: "Checkout" }).click();
 

@@ -36,6 +36,20 @@ export const AUTOLARIS_PAID = Object.freeze({
 /** Decision 23: the scheduled status check covers pending attempts and those expired in the last 24 hours, newest first, in bounded batches. */
 export const STATUS_CHECK_LOOKBACK_MS = 24 * 3_600_000;
 export const STATUS_CHECK_BATCH_SIZE = 50;
+/**
+ * T-88: an unpaid order on the store's own AutoLaris account is cancelled this long after its newest attempt expired (after the order was made when
+ * it has no attempt). An order whose "not paid" the provider does not confirm is asked again after 5, 10, 20 ... minutes (6 hours at most) and, after
+ * this many unanswered checks of its newest bill, left to the seller.
+ */
+export const UNPAID_EXPIRY_GRACE_MS = 24 * 3_600_000;
+export const UNPAID_EXPIRY_MAX_CHECKS = 12;
+export const UNPAID_EXPIRY_MAX_BACKOFF_MS = 6 * 3_600_000;
+export const UNPAID_EXPIRY_BATCH_SIZE = 20;
+/** T-88: a bill past the regular lookback is still checked while its order was cancelled less than `STATUS_CHECK_LOOKBACK_MS` ago, at this interval. */
+export const CLOSED_ORDER_CHECK_INTERVAL_MS = 3_600_000;
+/** Actors of the two expiry sweeps in the order history; the seller and buyer pages read the cancel reason from them (`orderPaymentOutcome`). */
+export const PAYMENT_EXPIRY_ACTOR = "system:payment-expiry";
+export const BANK_TRANSFER_SYSTEM_ACTOR = "system:bank-transfer";
 /** RL-AUTOLARIS-CB per signed reference (doc 16, D-33): 10 per 10 minutes; the per-IP value stays `AUTOLARIS_CALLBACK_LIMIT`. */
 export const AUTOLARIS_CALLBACK_REF_LIMIT = { name: "RL-AUTOLARIS-CB", limit: 10, windowSec: 600 } as const;
 /** RL-PAY-RECHECK (doc 16, D-33): a buyer or seller "check now" (and a buyer retry): 6 per minute per order, 30 per 10 minutes per IP. */

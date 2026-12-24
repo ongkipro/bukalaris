@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { NOTICE_TTL_MS, noticeHref, noticeKey, openNotice, sealNotice } from "../../../apps/web/src/lib/notice-token.mts";
+import { NOTICE_TTL_MS, noticeHref, noticeKey, openNotice, openUndo, sealNotice, sealUndo } from "../../../apps/web/src/lib/notice-token.mts";
 
 // Public test-only material, never a deployment credential.
 const key = noticeKey({ BETTER_AUTH_SECRET: "test-only-notice-base-0123456789abcdef0123" });
@@ -100,5 +100,32 @@ describe("sealed ?error= notices (D-53)", () => {
     expect(files, "the scan reads .ts and .mts sources").toEqual(expect.arrayContaining(["lib/errors.ts", SANCTIONED_WRITER]));
     const writers = files.filter((f) => writesRawError(readFileSync(join(web, f), "utf8"), f));
     expect(writers, "seal it with withError (apps/web/src/lib/errors.ts)").toEqual([]);
+  });
+});
+
+describe("sealed undo of a result (F-15)", () => {
+  const undo = { message: "Kaos Polos diarsipkan.", kind: "product.status", target: 42, former: "active", left: "archived", store: 7, back: "/seller/products/42" };
+  const token = sealUndo(undo, key, now);
+
+  it("opens what the server sealed, for its own store only, while it is fresh", () => {
+    expect(openUndo(token, key, now + 1_000, 7)).toEqual(undo);
+    expect(openUndo(token, key, now + 1_000, 8), "another store").toBeNull();
+    expect(openUndo(token, key, now + NOTICE_TTL_MS + 1_000, 7), "expired").toBeNull();
+  });
+
+  it("a changed token does nothing: another target, another former state, a moved expiry, another key", () => {
+    const [v, body, exp, mac] = token.split(".");
+    const forged = (change: Partial<typeof undo>) => [v, Buffer.from(JSON.stringify({ ...undo, ...change })).toString("base64url"), exp, mac].join(".");
+    expect(openUndo(forged({}), key, now, 7), "the same content is the same token").toEqual(undo);
+    for (const change of [{ target: 43 }, { former: "draft" }, { left: "draft" }, { store: 8 }, { back: "/admin" }]) expect(openUndo(forged(change), key, now)).toBeNull();
+    expect(openUndo([v, body, (parseInt(exp!, 36) + 86_400).toString(36), mac].join("."), key, now)).toBeNull();
+    expect(openUndo(token, noticeKey({ BETTER_AUTH_SECRET: "another-test-only-base-0123456789abcdef" }), now)).toBeNull();
+    for (const value of [undefined, null, 1, "", "1", "u1.", "u1.e30.zz.x"]) expect(openUndo(value, key, now)).toBeNull();
+  });
+
+  it("neither kind of token passes for the other, and the sentence is 90 characters at most", () => {
+    expect(openUndo(sealNotice("Gagal.", key, now).replace(/^v1/, "u1"), key, now)).toBeNull();
+    expect(openNotice(token.replace(/^u1/, "v1"), key, now)).toBeNull();
+    expect(Array.from(openUndo(sealUndo({ ...undo, message: "x".repeat(200) }, key, now), key, now)!.message)).toHaveLength(90);
   });
 });

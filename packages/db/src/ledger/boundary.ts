@@ -58,7 +58,7 @@ const CUTOVER_REASON: Record<string, string> = {
 export function cutoverError(err: unknown): unknown {
   if (sqlstate(err) !== CUTOVER_SQLSTATE) return err;
   const reason = /: (\w+)$/.exec(sqlMessage(err))?.[1] ?? "";
-  return new DomainError("platform_money_open", `Akun sendiri belum bisa dihubungkan: ${CUTOVER_REASON[reason] ?? "masih ada uang toko yang dipegang Bukalaris"}. Setelah itu toko dibayar langsung ke akun Anda.`);
+  return new DomainError("platform_money_open", `Akun sendiri belum bisa dihubungkan: ${CUTOVER_REASON[reason] ?? "masih ada uang toko yang dipegang Bukalaris"}. Setelah itu toko dibayar langsung ke akunmu.`);
 }
 
 export const SELLER_OWNED_MESSAGE = "Toko ini dibayar langsung ke akun pembayaran dan akun kurir milik toko sendiri. Bukalaris tidak memegang uangnya, jadi tidak ada saldo, penarikan dana, rekonsiliasi atau refund dari Bukalaris.";

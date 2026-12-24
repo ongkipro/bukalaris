@@ -21,9 +21,9 @@ export default async function LandingPreview({ params }: PageProps<"/seller/land
   if (!lp) notFound();
   return (
     <section className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3 text-sm" role="note">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-canvas px-4 py-3 text-sm" role="note">
         <p>
-          <strong>Pratinjau draf</strong> — {lp.title}. Hanya Anda yang bisa melihat halaman ini; pembeli melihat revisi yang dipublikasikan.
+          <strong>Pratinjau draf</strong> · {lp.title}. Pembeli tetap melihat versi yang dipublikasikan.
         </p>
         <Link href={`/seller/landing-pages/${lp.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Kembali ke editor</Link>
       </div>
@@ -33,7 +33,7 @@ export default async function LandingPreview({ params }: PageProps<"/seller/land
           lp={lp}
           storeName={scope.storeName}
           storeHome={storefrontUrl(scope.storeSlug)}
-          imageSrc={(m) => `/seller/products/${m.productId}/media/${m.id}`}
+          imageSrc={(m) => (m.productId === null ? `/seller/media/${m.id}` : `/seller/products/${m.productId}/media/${m.id}`)}
           order={{ store: scope.storeSlug, signals: null, preview: true }}
         />
       </div>

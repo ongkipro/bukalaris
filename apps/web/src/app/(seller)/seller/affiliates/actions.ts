@@ -1,9 +1,9 @@
 "use server";
 
-import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { parsePercentToBps, parseWibDateTime } from "@/lib/affiliate";
+import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { sellerScope } from "@/lib/context";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import {
   acceptAffiliateProgrammeTerms,
   DomainError,
@@ -16,9 +16,11 @@ import {
   setOfferRate,
   setOfferStatus,
 } from "@bukalaris/db";
+import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
 
 const PAGE = "/seller/affiliates";
+const PROGRAM = `${PAGE}?tab=program`;
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 const posInt = (raw: string, message: string) => {
   const n = Number(raw);
@@ -26,11 +28,13 @@ const posInt = (raw: string, message: string) => {
   return n;
 };
 const detailPath = (affiliateId: number) => `${PAGE}/${affiliateId}`;
+const tabSaved = (tab: "afiliator" | "program", section: string, saved: string) =>
+  `${PAGE}?tab=${tab}&saved=${saved}&t=${Date.now().toString(36)}#${section}`;
 
-async function run(targetPage: string, op: () => Promise<string>) {
+async function run(targetPage: string, done: (saved: string) => string, op: () => Promise<string>) {
   let target: string;
   try {
-    target = `${targetPage}?saved=${await op()}`;
+    target = done(await op());
   } catch (err) {
     target = withError(targetPage, userError(err));
   }
@@ -38,18 +42,18 @@ async function run(targetPage: string, op: () => Promise<string>) {
 }
 
 export async function acceptAffiliateTermsAction(f: FormData) {
-  await requirePortalCsrf(f, PAGE);
+  await requirePortalCsrf(f, PROGRAM);
   const scope = await sellerScope();
-  await run(PAGE, async () => {
+  await run(PROGRAM, (s) => tabSaved("program", "aff-terms-heading", s), async () => {
     await acceptAffiliateProgrammeTerms(scope, { version: text(f, "version"), agreed: f.get("agreed") === "on" });
     return "terms";
   });
 }
 
 export async function saveAffiliatePolicyAction(f: FormData) {
-  await requirePortalCsrf(f, PAGE);
+  await requirePortalCsrf(f, PROGRAM);
   const scope = await sellerScope();
-  await run(PAGE, async () => {
+  await run(PROGRAM, (s) => tabSaved("program", "aff-policy-heading", s), async () => {
     const participation = text(f, "participation") === "open" ? "open" : "closed";
     const bps = parsePercentToBps(text(f, "defaultRatePercent"));
     if (bps !== null && Number.isNaN(bps)) throw new DomainError("invalid", "Isi tarif komisi dalam persen (misal 10 atau 7,5).");
@@ -63,9 +67,9 @@ export async function saveAffiliatePolicyAction(f: FormData) {
 }
 
 export async function optInOfferAction(f: FormData) {
-  await requirePortalCsrf(f, PAGE);
+  await requirePortalCsrf(f, PROGRAM);
   const scope = await sellerScope();
-  await run(PAGE, async () => {
+  await run(PROGRAM, (s) => tabSaved("program", "aff-offers-heading", s), async () => {
     const productId = posInt(text(f, "productId"), "Pilih produk terlebih dahulu.");
     const bps = parsePercentToBps(text(f, "ratePercent"));
     if (bps !== null && Number.isNaN(bps)) throw new DomainError("invalid", "Isi tarif komisi dalam persen (misal 12 atau 7,5) atau kosongkan untuk tarif standar.");
@@ -75,9 +79,9 @@ export async function optInOfferAction(f: FormData) {
 }
 
 export async function setOfferRateAction(f: FormData) {
-  await requirePortalCsrf(f, PAGE);
+  await requirePortalCsrf(f, PROGRAM);
   const scope = await sellerScope();
-  await run(PAGE, async () => {
+  await run(PROGRAM, (s) => tabSaved("program", "aff-offers-heading", s), async () => {
     const offerId = posInt(text(f, "offerId"), "Penawaran tidak valid.");
     const bps = parsePercentToBps(text(f, "ratePercent"));
     if (bps !== null && Number.isNaN(bps)) throw new DomainError("invalid", "Isi tarif komisi dalam persen atau kosongkan untuk tarif standar.");
@@ -87,9 +91,9 @@ export async function setOfferRateAction(f: FormData) {
 }
 
 export async function setOfferStatusAction(f: FormData) {
-  await requirePortalCsrf(f, PAGE);
+  await requirePortalCsrf(f, PROGRAM);
   const scope = await sellerScope();
-  await run(PAGE, async () => {
+  await run(PROGRAM, (s) => tabSaved("program", "aff-offers-heading", s), async () => {
     const offerId = posInt(text(f, "offerId"), "Penawaran tidak valid.");
     const status = text(f, "status");
     if (status !== "active" && status !== "paused" && status !== "withdrawn") throw new DomainError("invalid", "Status penawaran tidak valid.");
@@ -98,12 +102,12 @@ export async function setOfferStatusAction(f: FormData) {
   });
 }
 
-export async function reviewMembershipAction(f: FormData) {
-  await requirePortalCsrf(f, PAGE);
+export async function decideMembershipAction(membershipId: number, to: "active" | "rejected" | "suspended", f: FormData) {
+  const back = `${PAGE}?tab=afiliator`;
+  await requirePortalCsrf(f, back);
   const scope = await sellerScope();
-  await run(PAGE, async () => {
-    const membershipId = posInt(text(f, "membershipId"), "Pengajuan tidak valid.");
-    const to = text(f, "to");
+  await run(back, (s) => tabSaved("afiliator", "aff-members-heading", s), async () => {
+    if (!Number.isSafeInteger(membershipId) || membershipId <= 0) throw new DomainError("invalid", "Pengajuan tidak valid.");
     if (to === "active") {
       await reviewMembership(scope, { membershipId, to });
       return "member_active";
@@ -116,11 +120,11 @@ export async function reviewMembershipAction(f: FormData) {
   });
 }
 
-export async function recordPaymentAction(affiliateId: number, f: FormData) {
+export async function recordPaymentAction(affiliateId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   const page = detailPath(affiliateId);
   await requirePortalCsrf(f, page);
   const scope = await sellerScope();
-  await run(page, async () => {
+  try {
     const rawIds = f.getAll("commissionId").map((v) => Number(String(v)));
     const commissionIds = rawIds.filter((n) => Number.isSafeInteger(n) && n > 0);
     if (commissionIds.length === 0) throw new DomainError("invalid", "Pilih minimal satu komisi yang siap dibayar.");
@@ -139,17 +143,21 @@ export async function recordPaymentAction(affiliateId: number, f: FormData) {
       bankReference: text(f, "bankReference"),
       transferredAt,
     });
-    return "payment_recorded";
-  });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(savedAt(page, "seller-payments-heading", "payment_recorded"));
 }
 
 export async function recordCorrectionAction(affiliateId: number, f: FormData) {
   const page = detailPath(affiliateId);
   await requirePortalCsrf(f, page);
   const scope = await sellerScope();
-  await run(page, async () => {
-    const amountIdr = Number(text(f, "amountIdr"));
-    if (!Number.isSafeInteger(amountIdr) || amountIdr === 0) throw new DomainError("invalid", "Isi nominal koreksi dalam Rupiah bulat (positif atau negatif, bukan nol).");
+  await run(page, (s) => savedAt(page, "record-correction-heading", s), async () => {
+    const rawAmount = Number(text(f, "amountIdr"));
+    if (!Number.isSafeInteger(rawAmount) || rawAmount === 0) throw new DomainError("invalid", "Isi nominal koreksi dalam Rupiah bulat (bukan nol).");
+    const direction = text(f, "direction");
+    const amountIdr = direction === "deduct" ? -Math.abs(rawAmount) : direction === "add" ? Math.abs(rawAmount) : rawAmount;
     const rawCommissionId = text(f, "commissionId").trim();
     const commissionId = rawCommissionId ? posInt(rawCommissionId, "Komisi rujukan tidak valid.") : undefined;
     await recordAffiliateCorrection(scope, {
@@ -162,12 +170,12 @@ export async function recordCorrectionAction(affiliateId: number, f: FormData) {
   });
 }
 
-export async function reversePaymentAction(affiliateId: number, f: FormData) {
+export async function reversePaymentByIdAction(affiliateId: number, paymentId: number, f: FormData) {
   const page = detailPath(affiliateId);
   await requirePortalCsrf(f, page);
   const scope = await sellerScope();
-  await run(page, async () => {
-    const paymentId = posInt(text(f, "paymentId"), "Pembayaran tidak valid.");
+  await run(page, (s) => savedAt(page, "seller-payments-heading", s), async () => {
+    if (!Number.isSafeInteger(paymentId) || paymentId <= 0) throw new DomainError("invalid", "Pembayaran tidak valid.");
     await reverseAffiliatePayment(scope, { paymentId, reason: text(f, "reason") });
     return "payment_reversed";
   });

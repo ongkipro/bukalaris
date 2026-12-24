@@ -1,19 +1,30 @@
+import { ConsoleSection } from "@/components/console-section";
 import { StatusBadge } from "@/components/status-badge";
 import type { SetupChecklist, SetupLock, SetupStepId } from "@bukalaris/db";
+import { cn } from "cn";
 import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 
 // T-117 (SC-01): the owner-only "Persiapan toko" card. Steps and unlocks come from `sellerSetupChecklist` — it never carries a
 // key, a hint or a secret, so this card only links to the screens that own the forms.
 
 const TITLE: Record<SetupStepId, string> = {
   terms: "Setujui Ketentuan Penjual",
-  mengantar_account: "Buka akun Mengantar baru khusus toko ini, lalu masukkan kuncinya",
-  pickup: "Daftarkan alamat pickup toko",
-  webhook: "Atur alamat webhook Bukalaris di Mengantar, lalu masukkan Webhook Secret",
-  autolaris: "Minta profil payment-only AutoLaris ke Bukalaris, lalu masukkan kunci yang diterima",
-  bank_account: "Daftarkan rekening bank untuk transfer bank",
+  mengantar_account: "Hubungkan akun Mengantar khusus toko ini",
+  pickup: "Isi alamat pickup",
+  couriers: "Nyalakan kurir dan COD",
+  webhook: "Pasang webhook Mengantar",
+  autolaris: "Hubungkan akun AutoLaris",
+  bank_account: "Isi rekening bank",
 };
-const WEBHOOK_NOTE = "Tanpa webhook, status paket hanya diperbarui lewat pembacaan terjadwal (lebih lambat).";
+const WEBHOOK_NOTE = "Tanpa webhook, status paket telat diperbarui.";
+/** What a seller needs to know about a step that is still open. */
+const NOTE: Partial<Record<SetupStepId, string>> = {
+  couriers: "COD dinyalakan per kurir.",
+  webhook: WEBHOOK_NOTE,
+  autolaris: "Boleh nanti kalau sudah pakai COD atau transfer bank.",
+  bank_account: "Boleh nanti kalau pakai COD.",
+};
 const LOCK_LABEL: Record<SetupLock, string> = {
   keys: "memasukkan kunci akun dan rekening bank",
   physical: "produk fisik",
@@ -23,65 +34,86 @@ const LOCK_LABEL: Record<SetupLock, string> = {
   digital: "produk digital",
 };
 const CAN_LABEL = { physical: "produk fisik", digital: "produk digital", cod: "COD", qrisVa: "QRIS/VA", bankTransfer: "transfer bank" } as const;
+const TEXT_LINK = "inline-flex min-h-6 items-center font-medium text-foreground underline underline-offset-4";
 
 export function SetupChecklistCard({ checklist }: { checklist: SetupChecklist }) {
   const webhookStep = checklist.steps.find((s) => s.id === "webhook")!;
   if (checklist.complete) {
-    // Everything required is done; the card leaves, but an open webhook still deserves one small note.
-    if (webhookStep.done) return null;
+    // Everything required is done; the steps leave, but a store with nothing on sale and an open webhook still deserve one line each.
+    if (webhookStep.done && checklist.productOnSale) return null;
     return (
-      <p role="note" className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground" data-testid="setup-webhook-note">
-        Disarankan: {WEBHOOK_NOTE.charAt(0).toLowerCase() + WEBHOOK_NOTE.slice(1)}{" "}
-        <Link href={webhookStep.href} className="inline-flex min-h-6 items-center font-medium text-foreground underline underline-offset-4">
-          Atur webhook
-        </Link>
-      </p>
+      <ConsoleSection
+        id="setup-heading"
+        title="Siapkan toko"
+        empty={
+          <span className="flex flex-wrap gap-x-6 gap-y-1">
+            {!checklist.productOnSale && <span data-testid="setup-product-note">Toko sudah siap, tinggal pasang produk. <Link href="/seller/products" className={TEXT_LINK}>Buka Produk</Link></span>}
+            {!webhookStep.done && <span data-testid="setup-webhook-note">{WEBHOOK_NOTE} <Link href={webhookStep.href} className={TEXT_LINK}>Pasang webhook</Link></span>}
+          </span>
+        }
+      />
     );
   }
-  const unlocked = (Object.keys(CAN_LABEL) as (keyof typeof CAN_LABEL)[]).filter((k) => checklist.can[k]).map((k) => CAN_LABEL[k]);
+  // D-79: a deployment without a payment gateway has no AutoLaris step, and then nothing here speaks of QRIS or virtual accounts.
+  const gateway = checklist.steps.some((s) => s.id === "autolaris");
+  const unlocked = (Object.keys(CAN_LABEL) as (keyof typeof CAN_LABEL)[]).filter((k) => checklist.can[k] && (k !== "qrisVa" || gateway)).map((k) => CAN_LABEL[k]);
+  const required = checklist.steps.filter((s) => !s.recommended);
+  const doneCount = required.filter((s) => s.done).length;
+  const next = checklist.steps.find((s) => !s.done && !s.recommended)?.id;
   return (
-    <section aria-labelledby="setup-checklist-heading" className="grid max-w-3xl gap-3 rounded-lg border bg-canvas p-4 text-sm" data-testid="setup-checklist">
-      <div className="grid gap-1">
-        <h3 id="setup-checklist-heading" className="text-base font-semibold">
-          Persiapan toko
-        </h3>
-        <p className="text-muted-foreground">Selesaikan langkah berikut agar semua jenis produk dan pembayaran bisa diaktifkan.</p>
-      </div>
+    <ConsoleSection id="setup-checklist-heading" title="Siapkan toko" className="text-sm" data-testid="setup-checklist">
+        <div className="flex items-center gap-3">
+          <progress max={required.length} value={doneCount} aria-label="Langkah wajib selesai" className="h-2 w-40 appearance-none overflow-hidden rounded-full bg-border [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-primary" />
+          <span className="text-xs text-muted-foreground tabular-nums">{doneCount} dari {required.length} langkah wajib beres</span>
+        </div>
       {checklist.legacyPlatformModel && (
-        <p role="note" className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm" data-testid="setup-legacy-warning">
-          Toko ini masih memakai pengiriman dan pembayaran Bukalaris. Begitu Anda menyimpan kunci akun Mengantar atau AutoLaris sendiri atau
-          mendaftarkan rekening bank, toko pindah ke akun sendiri dan perpindahan ini tidak bisa dibatalkan: produk fisik baru bisa diaktifkan
-          lagi setelah akun Mengantar toko sendiri siap.
+        <p role="note" className="rounded-lg bg-warning-soft px-4 py-3 text-sm" data-testid="setup-legacy-warning">
+          Begitu kamu simpan akun atau rekening sendiri, toko pindah ke sana dan tidak bisa balik. Produk fisik berhenti dijual sampai akun
+          Mengantar toko siap.
         </p>
       )}
-      <ul className="grid gap-3">
-        {checklist.steps.map((s) => (
-          <li key={s.id} className="grid gap-1 border-t pt-3 first:border-t-0 first:pt-0" data-testid={`setup-step-${s.id}`}>
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-              <span className="font-medium">{TITLE[s.id]}</span>
-              <StatusBadge
-                label={s.done ? "Selesai" : s.recommended ? "Disarankan" : "Belum"}
-                tone={s.done ? "success" : s.recommended ? "warning" : "secondary"}
-                data-testid={`setup-step-${s.id}-status`}
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
-              {s.id === "webhook" && <span>{WEBHOOK_NOTE}</span>}
-              <Link href={s.href} aria-label={`Buka pengaturan: ${TITLE[s.id]}`} className="inline-flex min-h-6 items-center font-medium text-foreground underline underline-offset-4" data-testid={`setup-step-${s.id}-link`}>
-                Buka pengaturan
-              </Link>
-            </div>
-            {s.blocks.length > 0 && (
-              <p className="text-xs text-muted-foreground" data-testid={`setup-step-${s.id}-locks`}>
-                Yang masih terkunci: {s.blocks.map((b) => LOCK_LABEL[b]).join(", ")}.
-              </p>
-            )}
+      {/* Only the next step stands open; the others answer with their status and open on a click. */}
+      <ol className="-mx-2 grid">
+        {checklist.steps.map((s, i) => (
+          <li key={s.id} data-testid={`setup-step-${s.id}`}>
+            <details open={s.id === next}>
+              <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg px-2 py-2 hover:bg-muted [&::-webkit-details-marker]:hidden">
+                <span className={cn("min-w-0 font-medium", s.done && "text-muted-foreground")}><span className="text-muted-foreground tabular-nums">{i + 1}.</span> {TITLE[s.id]}</span>
+                <StatusBadge
+                  label={s.done ? "Selesai" : s.recommended ? "Disarankan" : "Belum"}
+                  tone={s.done ? "success" : s.recommended ? "warning" : "secondary"}
+                  data-testid={`setup-step-${s.id}-status`}
+                />
+              </summary>
+              <div className="grid justify-items-start gap-2 px-2 pt-1 pb-4 text-muted-foreground">
+                {!s.done && NOTE[s.id] && <p>{NOTE[s.id]}</p>}
+                {s.blocks.length > 0 && (
+                  <p className="text-xs" data-testid={`setup-step-${s.id}-locks`}>
+                    Yang masih terkunci: {s.blocks.map((b) => LOCK_LABEL[b]).join(", ")}.
+                  </p>
+                )}
+                <Link href={s.href} aria-label={`Buka pengaturan: ${TITLE[s.id]}`} className={s.id === next ? buttonVariants({ size: "sm" }) : TEXT_LINK} data-testid={`setup-step-${s.id}-link`}>
+                  Buka pengaturan
+                </Link>
+              </div>
+            </details>
           </li>
         ))}
-      </ul>
-      <p className="border-t pt-3 text-muted-foreground" data-testid="setup-unlocked">
-        {unlocked.length > 0 ? `Bisa diaktifkan sekarang: ${unlocked.join(", ")}.` : "Belum ada yang bisa diaktifkan."}
-      </p>
-    </section>
+      </ol>
+      <div className="grid gap-1 text-muted-foreground">
+        <p data-testid="setup-unlocked">{unlocked.length > 0 ? `Bisa diaktifkan sekarang: ${unlocked.join(", ")}.` : "Belum ada yang bisa diaktifkan."}</p>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="setup-also">
+          Bisa disiapkan kapan saja:
+          <Link href="/seller/settings" className={TEXT_LINK}>
+            Profil toko
+          </Link>
+          {!checklist.productOnSale && (
+            <Link href="/seller/products/new" className={TEXT_LINK}>
+              Produk pertama
+            </Link>
+          )}
+        </p>
+      </div>
+    </ConsoleSection>
   );
 }

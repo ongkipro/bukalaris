@@ -1,17 +1,24 @@
-import { and, desc, eq, gte, inArray, lt, lte, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor, Tx } from "../client.ts";
-import { auditLog, store, storeSubscription } from "../schema.ts";
+import { auditLog, platformOperator, store, storeSubscription, user } from "../schema.ts";
+import { containing } from "../platform/page.ts";
 import { DomainError, operatorScope, type OperatorScope } from "../platform/scoped.ts";
-import { hasPlatformCap, holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
+import { gatewayEnabled } from "../payments/gateway.ts";
+import { holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
+import { billingStateSql } from "../billing/access.ts";
+import { consoleInvoices } from "../billing/console-invoices.ts";
+import { card } from "./console-card.ts";
+import { consoleNewStores, consoleOrders, subscriptionFigures, type OrderDays } from "./console-figures.ts";
 import { consoleRoute } from "./console-routes.ts";
 import { auditView, type AuditEntry } from "./console-redaction.ts";
 import { LOGGED_EVENTS, scrubText } from "./ops.ts";
 import { approvalRequest, fourEyesRule, FOUR_EYES_MATRIX, PLATFORM_CAPABILITIES, type PlatformCapability } from "./schema-ops.ts";
-import { issueReport } from "./schema-console.ts";
-import { supportCase } from "./schema-governance.ts";
+import { ISSUE_STATUSES, issueReport } from "./schema-console.ts";
+import { CASE_STATUSES, supportCase } from "./schema-governance.ts";
 import { RISK_RULES, riskQueue } from "./accounts-governance-stores.ts";
-import { deadLetters, jobLagByKind, replayAudit, type DeadLetter, type KindLag } from "./jobs/observability.ts";
+import { deadLetters, jobLagByKind, type DeadLetterFilter, type DeadLetterPage, type KindLag } from "./jobs/observability.ts";
+import { job } from "./jobs/schema-jobs.ts";
 import { schedulerHealth, type SchedulerHealth } from "./jobs/scheduler.ts";
 
 /** Raw driver rows and aggregates return timestamps as text; a Date is what every caller of this module expects. */
@@ -37,7 +44,8 @@ export async function authorizeConsole(exec: Executor, userId: string, template:
   const caps = await operatorCapabilities(exec, userId);
   // A page names its own capability when its routes accept several (approvals, ops); otherwise the first one the operator holds.
   const needed = capability ?? route.capabilities.find((c) => caps.includes(c)) ?? route.capabilities[0]!;
-  await requirePlatformCap(op, needed);
+  // A passive route stamps no use on the grant (SA-39); a refusal is written down like any other.
+  if (!route.passive || !caps.includes(needed)) await requirePlatformCap(op, needed);
   return { op, caps, route };
 }
 
@@ -80,16 +88,6 @@ export async function consoleMutation<T>(
 
 // ── Dashboard SA-14 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-type Card<T> = { state: "hidden" } | { state: "error" } | { state: "ok"; data: T };
-async function card<T>(visible: boolean, load: () => Promise<T>): Promise<Card<T>> {
-  if (!visible) return { state: "hidden" };
-  try {
-    return { state: "ok", data: await load() };
-  } catch {
-    return { state: "error" }; // a failing source is its own error, never an empty or zero value
-  }
-}
-
 /**
  * SA-14 subscription revenue (BILL-7) for the current month in WIB (D-73). Invoiced: subscription invoices created this month that
  * are not void. Paid: subscription invoices paid this month, whenever they were issued. Comp is not revenue: a comp grant is a `comp`
@@ -117,20 +115,64 @@ async function subscriptionRevenue(op: OperatorScope, withPpn: boolean) {
   };
 }
 
+/** Requests that still wait for a decision this operator holds the capability for. */
+async function pendingApprovals(op: OperatorScope, caps: readonly PlatformCapability[]) {
+  const [row] = await op.exec
+    .select({ pending: sql<number>`count(*)::int`, oldest: sql<Date | string | null>`min(${approvalRequest.createdAt})` })
+    .from(approvalRequest)
+    .innerJoin(fourEyesRule, eq(fourEyesRule.actionKey, approvalRequest.actionKey))
+    .where(and(eq(approvalRequest.status, "pending"), sql`${approvalRequest.expiresAt} > now()`, eq(fourEyesRule.active, true), ne(approvalRequest.requestedBy, op.userId), inArray(fourEyesRule.capability, [...caps])));
+  return { pending: row!.pending, oldest: toDate(row!.oldest) };
+}
+/** The operator's own requests that a second person approved and that they can still run: the "Siap dijalankan" tab of `approvalInbox`. */
+async function readyApprovals(op: OperatorScope, caps: readonly PlatformCapability[]) {
+  const [row] = await op.exec
+    .select({ count: sql<number>`count(*)::int`, oldest: sql<Date | string | null>`min(${approvalRequest.createdAt})` })
+    .from(approvalRequest)
+    .innerJoin(fourEyesRule, eq(fourEyesRule.actionKey, approvalRequest.actionKey))
+    .where(and(eq(approvalRequest.status, "approved"), sql`${approvalRequest.expiresAt} > now()`, eq(fourEyesRule.active, true), eq(approvalRequest.requestedBy, op.userId), inArray(fourEyesRule.capability, [...caps])));
+  return { count: row!.count, oldest: toDate(row!.oldest) };
+}
+const approvalCapsOf = (caps: readonly PlatformCapability[]) => [...new Set(FOUR_EYES_MATRIX.filter((r) => r.active).map((r) => r.capability))].filter((c) => caps.includes(c));
+
+// T-157: open cases (not resolved or closed) and the age of the oldest (SA-14 "open cases with age of the oldest").
+async function openCases(op: OperatorScope) {
+  const rows = await op.exec
+    .select({ status: supportCase.status, count: sql<number>`count(*)::int`, oldest: sql<Date | string>`min(${supportCase.createdAt})` })
+    .from(supportCase)
+    .where(notInArray(supportCase.status, ["resolved", "closed"]))
+    .groupBy(supportCase.status);
+  return byStatus(rows, CASE_STATUSES);
+}
+/** The open rows of a queue by status in the order of the work, each status being one tab of its list, with their sum and the oldest of all. */
+function byStatus<S extends string>(rows: { status: S; count: number; oldest: Date | string }[], order: readonly S[]) {
+  const statuses = rows.map((r) => ({ ...r, oldest: toDate(r.oldest)! })).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+  const oldest = statuses.reduce<Date | null>((min, r) => (!min || r.oldest < min ? r.oldest : min), null);
+  return { open: statuses.reduce((n, r) => n + r.count, 0), oldest, statuses };
+}
+
+/** The work waiting behind two rows of the menu, the same figures as on the dashboard; a row this operator may not open is left out. */
+export async function consoleWaiting(op: OperatorScope): Promise<{ approvals?: number; cases?: number }> {
+  const caps = await operatorCapabilities(op.exec, op.userId);
+  const approvalCaps = approvalCapsOf(caps);
+  const [approvals, cases] = await Promise.all([approvalCaps.length > 0 ? pendingApprovals(op, approvalCaps) : undefined, caps.includes("cases.read") ? openCases(op) : undefined]);
+  return { ...(approvals && { approvals: approvals.pending }), ...(cases && { cases: cases.open }) };
+}
+
 /** Cards whose sources exist today. Each is gated by its own capability and fails on its own; the planned ones are listed by the page as "belum tersedia". */
-export async function consoleDashboard(op: OperatorScope) {
+export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?: OrderDays } = {}) {
   await requirePlatformCap(op, "dashboard.read");
   const caps = await operatorCapabilities(op.exec, op.userId);
   const asOf = new Date();
-  const approvalCaps = [...new Set(FOUR_EYES_MATRIX.filter((r) => r.active).map((r) => r.capability))].filter((c) => caps.includes(c));
-  const [stores, approvals, issues, jobs, cases, risk, revenue] = await Promise.all([
-    // Operator status and billing state are two independent slicings of the same stores (PR-18); each one sums to the total.
+  const approvalCaps = approvalCapsOf(caps);
+  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices] = await Promise.all([
+    // Operator status and billing state (the derived one the store list filters by) are two independent slicings of the same stores (PR-18); each sums to the total.
     card(caps.includes("tenants.read"), async () => {
       const rows = await op.exec
-        .select({ status: store.status, billing: sql<string>`coalesce(${storeSubscription.status}, 'none')`, count: sql<number>`count(*)::int` })
+        .select({ status: store.status, billing: sql<string>`case when ${storeSubscription.storeId} is null then 'none' else ${billingStateSql} end`, count: sql<number>`count(*)::int` })
         .from(store)
         .leftJoin(storeSubscription, eq(storeSubscription.storeId, store.id))
-        .groupBy(store.status, storeSubscription.status);
+        .groupBy(store.status, sql`2`);
       const sum = (keep: (r: (typeof rows)[number]) => boolean) => rows.filter(keep).reduce((n, r) => n + r.count, 0);
       const billing = (s: string) => sum((r) => r.billing === s);
       return {
@@ -140,38 +182,25 @@ export async function consoleDashboard(op: OperatorScope) {
         billing: { trial: billing("trial"), active: billing("active"), pastDue: billing("past_due"), suspended: billing("suspended"), none: billing("none") },
       };
     }),
-    card(approvalCaps.length > 0, async () => {
-      const [row] = await op.exec
-        .select({ pending: sql<number>`count(*)::int`, oldest: sql<Date | string | null>`min(${approvalRequest.createdAt})` })
-        .from(approvalRequest)
-        .innerJoin(fourEyesRule, eq(fourEyesRule.actionKey, approvalRequest.actionKey))
-        .where(and(eq(approvalRequest.status, "pending"), sql`${approvalRequest.expiresAt} > now()`, inArray(fourEyesRule.capability, approvalCaps)));
-      return { pending: row!.pending, oldest: toDate(row!.oldest) };
+    card(approvalCaps.length > 0, () => pendingApprovals(op, approvalCaps)),
+    card(approvalCaps.length > 0, () => readyApprovals(op, approvalCaps)),
+    card(caps.includes("ops.issues.manage"), async () => {
+      const open = inArray(issueReport.status, ["new", "triaged", "in_progress"]);
+      const [pages, statuses] = await Promise.all([
+        op.exec.select({ pageId: issueReport.pageId, open: sql<number>`count(*)::int` }).from(issueReport).where(open).groupBy(issueReport.pageId).orderBy(desc(sql`count(*)`), issueReport.pageId).limit(5),
+        op.exec.select({ status: issueReport.status, count: sql<number>`count(*)::int`, oldest: sql<Date | string>`min(${issueReport.createdAt})` }).from(issueReport).where(open).groupBy(issueReport.status),
+      ]);
+      return { pages, ...byStatus(statuses, ISSUE_STATUSES) };
     }),
-    card(caps.includes("ops.issues.manage"), () =>
-      op.exec
-        .select({ pageId: issueReport.pageId, open: sql<number>`count(*)::int` })
-        .from(issueReport)
-        .where(inArray(issueReport.status, ["new", "triaged", "in_progress"]))
-        .groupBy(issueReport.pageId)
-        .orderBy(desc(sql`count(*)`), issueReport.pageId)
-        .limit(5),
-    ),
     // Failed jobs and the outbox backlog (pending jobs, and since when the oldest due one waits), from the SA-36 lag source.
     card(caps.includes("ops.read"), async () => {
       const lag = await jobLagByKind(op.exec, asOf);
       const sum = (k: "pending" | "dead" | "unknown") => lag.reduce((n, r) => n + r[k], 0);
       const waited = lag.reduce<number | null>((max, r) => (r.oldestDueAgeMs === null ? max : Math.max(max ?? 0, r.oldestDueAgeMs)), null);
-      return { dead: sum("dead"), unknown: sum("unknown"), pending: sum("pending"), oldestDueAt: waited === null ? null : new Date(asOf.getTime() - waited) };
+      const [failed] = await op.exec.select({ oldest: sql<Date | string | null>`min(${job.updatedAt})` }).from(job).where(inArray(job.status, ["dead", "unknown"]));
+      return { dead: sum("dead"), unknown: sum("unknown"), oldestFailedAt: toDate(failed!.oldest), pending: sum("pending"), oldestDueAt: waited === null ? null : new Date(asOf.getTime() - waited) };
     }),
-    // T-157: open cases (not resolved or closed) and the age of the oldest (SA-14 "open cases with age of the oldest").
-    card(caps.includes("cases.read"), async () => {
-      const [row] = await op.exec
-        .select({ open: sql<number>`count(*)::int`, oldest: sql<Date | string | null>`min(${supportCase.createdAt})` })
-        .from(supportCase)
-        .where(notInArray(supportCase.status, ["resolved", "closed"]));
-      return { open: row!.open, oldest: toDate(row!.oldest) };
-    }),
+    card(caps.includes("cases.read"), () => openCases(op)),
     // T-157: the SA-18 queue's open (unacknowledged) flags as counts and rule names; no store name, since the dashboard shows no seller data.
     card(caps.includes("tenants.read"), async () => {
       const { flags } = await riskQueue(op);
@@ -181,11 +210,16 @@ export async function consoleDashboard(op: OperatorScope) {
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
         .slice(0, 3)
         .map(([key, stores]) => ({ key, rule: RISK_RULES.find((r) => r.key === key)?.rule ?? key, stores }));
-      return { flags: flags.length, stores: new Set(flags.map((f) => f.storeId)).size, top };
+      return { flags: flags.length, stores: new Set(flags.map((f) => f.storeId)).size, oldest: flags.reduce<Date | null>((min, f) => (f.oldestAt && (!min || f.oldestAt < min) ? f.oldestAt : min), null), top };
     }),
     card(caps.includes("billing.read"), () => subscriptionRevenue(op, caps.some((c) => c.startsWith("tax.")))),
+    // C23: named stores may be shown here (D-73 item 2 is lifted for these cards); buyers never.
+    card(caps.includes("tenants.read"), () => consoleOrders(op, days, asOf)),
+    card(caps.includes("tenants.read"), () => consoleNewStores(op, asOf)),
+    card(caps.includes("billing.read"), () => subscriptionFigures(op)),
+    card(caps.includes("billing.read"), async () => (await consoleInvoices(op, { size: 5 })).invoices),
   ]);
-  return { asOf, caps, stores, approvals, issues, jobs, cases, risk, revenue };
+  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices };
 }
 
 // ── System health SA-36 ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -193,18 +227,14 @@ export async function consoleDashboard(op: OperatorScope) {
 export interface ConsoleJobHealth {
   asOf: Date;
   lag: KindLag[];
-  letters: { counts: { kind: string; status: "dead" | "unknown"; count: number }[]; jobs: DeadLetter[] };
+  letters: DeadLetterPage;
   scheduler: SchedulerHealth;
-  /** Replay history without free-text reasons; null unless the viewer also holds `audit.read`. */
-  replay: { id: number; actorUserId: string; action: string; storeId: number | null; createdAt: Date }[] | null;
 }
-export async function consoleJobHealth(op: OperatorScope): Promise<ConsoleJobHealth> {
+export async function consoleJobHealth(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<ConsoleJobHealth> {
   await requirePlatformCap(op, "ops.read");
   const now = new Date();
-  const [lag, letters, scheduler] = await Promise.all([jobLagByKind(op.exec, now), deadLetters(op.exec), schedulerHealth(op.exec, { now })]);
-  // Replay history is audit data: ops.read alone must not widen audit.read, and the free-text reason stays out of this view.
-  const replay = (await hasPlatformCap(op, "audit.read")) ? (await replayAudit(op.exec)).map(({ reason: _reason, ...row }) => row) : null;
-  return { asOf: now, lag, letters: { ...letters, jobs: letters.jobs.map((j) => ({ ...j, lastError: j.lastError ? scrubText(j.lastError) : null })) }, scheduler, replay };
+  const [lag, letters, scheduler] = await Promise.all([jobLagByKind(op.exec, now), deadLetters(op.exec, jobs), schedulerHealth(op.exec, { now })]);
+  return { asOf: now, lag, letters: { ...letters, groups: letters.groups.map((l) => ({ ...l, lastError: l.lastError ? scrubText(l.lastError) : null })) }, scheduler };
 }
 
 // ── Webhook health SA-36 (docs/17 "webhook receipt and signature-failure counts", T-154) ─────────────────────────────
@@ -248,7 +278,13 @@ export async function consoleWebhookHealth(op: OperatorScope): Promise<{ asOf: D
   const row = (source: WebhookSource, count: number, last: Date | string | null): WebhookHealthRow => ({
     source, received: count, lastReceivedAt: toDate(last), verificationFailures: refusals(source, true), otherRefusals: refusals(source, false),
   });
-  return { asOf: new Date(), rows: [row("autolaris.callback", received!.autolaris, received!.autolaris_last), row("mengantar.webhook", received!.mengantar, received!.mengantar_last)] };
+  return {
+    asOf: new Date(),
+    rows: [
+      ...(gatewayEnabled() ? [row("autolaris.callback", received!.autolaris, received!.autolaris_last)] : []),
+      row("mengantar.webhook", received!.mengantar, received!.mengantar_last),
+    ],
+  };
 }
 
 // ── Provider health SA-35 and platform settings SA-34 ─────────────────────────────────────────────────────────────
@@ -265,7 +301,9 @@ export async function consoleProviderHealth(op: OperatorScope) {
     select fields->>'provider' as provider, max(time) as last_event, max(time) filter (where level in ('warn','error','fatal')) as last_failure
     from system_log where fields ? 'provider' and time > now() - interval '30 days' group by 1`);
   const seen = new Map(rows.map((r) => [r.provider, r]));
-  const names = [...new Set<string>([...KNOWN_PROVIDERS, ...seen.keys()])].filter((n) => /^[a-z0-9_-]{1,32}$/.test(n));
+  const hasGateway = gatewayEnabled();
+  const known = hasGateway ? KNOWN_PROVIDERS : KNOWN_PROVIDERS.filter((p) => p !== "autolaris");
+  const names = [...new Set<string>([...known, ...seen.keys()])].filter((n) => (hasGateway || n !== "autolaris") && /^[a-z0-9_-]{1,32}$/.test(n));
   return {
     providers: names.map((provider) => ({ provider, lastEventAt: toDate(seen.get(provider)?.last_event), lastFailureAt: toDate(seen.get(provider)?.last_failure) })),
     liveGates: [
@@ -297,8 +335,16 @@ export const auditFilters = z.object({
   capability: optional(z.enum(PLATFORM_CAPABILITIES as unknown as [PlatformCapability, ...PlatformCapability[]])),
   subjectKind: optional(z.string().regex(/^[a-z_]{1,32}$/, "Jenis target tidak valid.")),
   subjectId: optional(z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, "ID target tidak valid.")),
+  /** Every entry of one store, whatever its subject is (an order, a member, a setting). */
+  storeId: optional(z.coerce.number().int().positive()),
   caseId: optional(z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, "ID kasus tidak valid.")),
   outcome: optional(z.enum(["allowed", "denied"])),
+  /** `changes` leaves out what was only read and what was refused; the three together are everything. */
+  view: optional(z.enum(["changes", "reads", "denied"])),
+  /** In the action's code, or a whole target id. */
+  q: optional(z.string().trim().max(100)),
+  /** The actions whose shown name matched `q` (names live in the web app). */
+  actions: z.array(z.string().max(100)).max(300).default([]),
   from: optional(z.coerce.date()),
   to: optional(z.coerce.date()),
   cursor: optional(z.string().regex(/^\d{1,16}$/, "Kursor tidak valid.")),
@@ -315,7 +361,19 @@ export interface AuditPage {
   to: Date;
   items: AuditEntry[];
   nextCursor: string | null;
+  names: AuditNames;
 }
+/** Names for the ids of a page: staff (`people`; a seller or buyer stays an id) and stores. */
+export type AuditNames = { people: Record<string, string>; stores: Record<string, string> };
+export async function auditNames(exec: Executor, people: readonly (string | null)[], stores: readonly (string | number | null)[]): Promise<AuditNames> {
+  const [ids, storeIds] = [[...new Set(people.filter((p): p is string => !!p))], [...new Set(stores.filter((s): s is string | number => s !== null && /^[1-9]\d{0,14}$/.test(String(s))).map(Number))]];
+  const staff = ids.length ? await exec.select({ id: user.id, name: user.name }).from(user).innerJoin(platformOperator, eq(platformOperator.userId, user.id)).where(inArray(user.id, ids)) : [];
+  const named = storeIds.length ? await exec.select({ id: store.id, name: store.name }).from(store).where(inArray(store.id, storeIds)) : [];
+  return { people: Object.fromEntries(staff.map((s) => [s.id, s.name])), stores: Object.fromEntries(named.map((s) => [s.id, s.name])) };
+}
+const namesOf = (exec: Executor, rows: readonly AuditEntry[]) => auditNames(exec, rows.flatMap((r) => [r.actorUserId, r.subjectKind === "operator" || r.subjectKind === "staff" ? r.subjectId : null]), rows.flatMap((r) => [r.storeId, r.subjectKind === "store" ? r.subjectId : null]));
+const REFUSED = sql`(coalesce(${auditLog.outcome} = 'denied', false) or ${auditLog.action} in ('console.denied', 'operator.denied'))`;
+const READING = sql`(coalesce(${auditLog.accessLevel} in ('masked', 'full', 'export'), false) or ${auditLog.action} ~ '\\.(read|list|search|health|export|reveal)(:|$)')`;
 export async function consoleAudit(op: OperatorScope, raw: unknown = {}, clock: () => Date = () => new Date()): Promise<AuditPage> {
   await requirePlatformCap(op, "audit.read");
   const f = auditFilters.parse(raw);
@@ -329,14 +387,18 @@ export async function consoleAudit(op: OperatorScope, raw: unknown = {}, clock: 
   if (f.capability) conds.push(eq(auditLog.actorCapability, f.capability));
   if (f.subjectKind) conds.push(eq(auditLog.subjectKind, f.subjectKind));
   if (f.subjectId) conds.push(eq(auditLog.subjectId, f.subjectId));
+  if (f.storeId) conds.push(eq(auditLog.storeId, f.storeId));
   if (f.caseId) conds.push(eq(auditLog.caseId, f.caseId));
   if (f.outcome) conds.push(eq(auditLog.outcome, f.outcome));
+  if (f.view) conds.push(f.view === "denied" ? REFUSED : f.view === "reads" ? sql`not ${REFUSED} and ${READING}` : sql`not ${REFUSED} and not ${READING}`);
+  if (f.q) conds.push(or(ilike(auditLog.action, containing(f.q)), eq(auditLog.subjectId, f.q), f.actions.length ? inArray(auditLog.action, f.actions) : undefined)!);
   if (f.cursor) conds.push(lt(auditLog.id, Number(f.cursor)));
   return op.exec.transaction(async (tx) => {
     const rows = await tx.select().from(auditLog).where(and(...conds)).orderBy(desc(auditLog.id)).limit(limit + 1);
     const page = rows.slice(0, limit);
     await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "audit.read", action: "audit.read", accessLevel: "masked", outcome: "allowed", reason: `count:${page.length}` });
-    return { from, to, items: page.map(auditView), nextCursor: rows.length > limit ? String(page[page.length - 1]!.id) : null };
+    const items = page.map(auditView);
+    return { names: await namesOf(tx, items), from, to, items, nextCursor: rows.length > limit ? String(page[page.length - 1]!.id) : null };
   });
 }
 
@@ -348,7 +410,10 @@ export async function consoleAudit(op: OperatorScope, raw: unknown = {}, clock: 
  */
 export interface AuditEntryDetail {
   entry: AuditEntry;
+  /** The view of `consoleAudit` that holds this entry. */
+  view: "changes" | "reads" | "denied";
   pivots: { subject: boolean; case: boolean };
+  names: AuditNames;
   readAt: Date;
 }
 export async function consoleAuditEntry(op: OperatorScope, rawId: string): Promise<AuditEntryDetail | null> {
@@ -356,13 +421,14 @@ export async function consoleAuditEntry(op: OperatorScope, rawId: string): Promi
   if (!/^[1-9]\d{0,15}$/.test(rawId) || !Number.isSafeInteger(Number(rawId))) return null; // the canonical id only ("7", never "07" or "7.0")
   const id = Number(rawId);
   return op.exec.transaction(async (tx) => {
-    const [row] = await tx.select().from(auditLog).where(eq(auditLog.id, id));
+    const [found] = await tx.select({ row: auditLog, view: sql<AuditEntryDetail["view"]>`case when ${REFUSED} then 'denied' when ${READING} then 'reads' else 'changes' end` }).from(auditLog).where(eq(auditLog.id, id));
+    const row = found?.row;
     const [read] = await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "audit.read", action: "audit.read", accessLevel: "masked", outcome: "allowed", subjectKind: "audit_log", subjectId: String(id), reason: `count:${row ? 1 : 0}` }).returning({ at: auditLog.createdAt });
     if (!row) return null;
     const entry = auditView(row);
     // The row's own time, one millisecond up: the column keeps microseconds and a Date does not, and a clock read before the insert falls before it.
     const readAt = new Date(read!.at.getTime() + 1);
-    return { entry, pivots: { subject: row.subjectId !== null && entry.subjectId === row.subjectId, case: row.caseId !== null && entry.caseId === row.caseId }, readAt };
+    return { entry, view: found.view, names: await namesOf(tx, [entry]), pivots: { subject: row.subjectId !== null && entry.subjectId === row.subjectId, case: row.caseId !== null && entry.caseId === row.caseId }, readAt };
   });
 }
 
@@ -370,6 +436,8 @@ export async function consoleAuditEntry(op: OperatorScope, rawId: string): Promi
 export interface AccessEventView {
   id: number;
   actorUserId: string;
+  /** Null for someone who is not staff. */
+  actorName: string | null;
   targetKind: string;
   targetId: string;
   fieldClass: string;
@@ -392,6 +460,7 @@ export async function consoleAccessEvents(op: OperatorScope, raw: unknown = {}):
     await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "audit.read", action: "access.read", accessLevel: "masked", outcome: "allowed", reason: `count:${rows.length}` });
     // A UUID or a keyed hex fingerprint (account search, 16 hex) is an id, not free text: the scrubber would read digit runs
     // inside it as numbers (T-99: a fingerprint with 8+ consecutive digits rendered as "e[digits]a7…").
-    return [...rows].map((r) => ({ id: Number(r.id), actorUserId: r.actor_user_id, targetKind: r.target_kind, targetId: isOpaqueId(r.target_id) ? r.target_id : scrubText(r.target_id, 80), fieldClass: r.field_class, purposeCode: r.purpose_code, caseId: r.case_id, accessLevel: r.access_level, expiresAt: toDate(r.expires_at), createdAt: toDate(r.created_at)! }));
+    const { people } = await auditNames(tx, rows.map((r) => r.actor_user_id), []);
+    return [...rows].map((r) => ({ id: Number(r.id), actorUserId: r.actor_user_id, actorName: people[r.actor_user_id] ?? null, targetKind: r.target_kind, targetId: isOpaqueId(r.target_id) ? r.target_id : scrubText(r.target_id, 80), fieldClass: r.field_class, purposeCode: r.purpose_code, caseId: r.case_id, accessLevel: r.access_level, expiresAt: toDate(r.expires_at), createdAt: toDate(r.created_at)! }));
   });
 }

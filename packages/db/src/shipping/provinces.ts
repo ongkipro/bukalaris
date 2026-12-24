@@ -1,7 +1,7 @@
 // T-105 (ADR-0013 section 4, OPEN-P4): the province codes a seller can block for COD, and the resolution of a provider area's province name.
-// The codes are this product's own slugs, not an official numbering. The provider's spelling of a province name is UNVERIFIED (the
-// documentation shows upper case, e.g. "PAPUA"); a name that does not match a known name or alias stays unresolved, and an unresolved
-// province refuses COD (fail closed), never falls into a guess.
+// The codes are this product's own slugs, not an official numbering. UNVERIFIED: the provider's spelling of every province name (its
+// documentation shows "JAWA BARAT" and "DKI JAKARTA" and gives no list). A name that does not match a known name or alias stays unresolved, and
+// an unresolved province refuses COD (fail closed), never falls into a guess.
 
 export const PROVINCES = [
   ["aceh", "Aceh", ["Nanggroe Aceh Darussalam", "NAD", "DI Aceh", "Daerah Istimewa Aceh"]],

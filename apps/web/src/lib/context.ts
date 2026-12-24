@@ -1,11 +1,13 @@
 import "server-only";
-import { affiliateContext, bindSession, hasStaffIdentity, completeAffiliateVerification, db, dbMailer, DomainError, listOpenAffiliateStores, listStoreAffiliateOffers, operatorCapabilities, operatorScope, platformDb, previewAffiliateVerification, sellerContext, sessionMfaVerified, startAffiliateSignup, type AffiliateAccount } from "@bukalaris/db";
+import { affiliateContext, bindSession, hasStaffIdentity, completeAffiliateVerification, db, dbMailer, DomainError, endOwnSignIns, hit, listOpenAffiliateStores, listOwnSignIns, listStoreAffiliateProducts, openAffiliateProgramme, operatorCapabilities, operatorScope, platformDb, previewAffiliateVerification, RL_SESSION_END, sellerContext, sessionMfaVerified, startAffiliateSignup, type AffiliateAccount } from "@bukalaris/db";
 import { surfaceCookieNames } from "@bukalaris/db/host";
 import { auditLog } from "@bukalaris/db/schema";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { authForHost } from "./auth";
+import { affiliateNext, withNext } from "./affiliate";
+import { authForHost, authSurfaceForHost } from "./auth";
+import { AFFILIATE_PATH_HEADER } from "./host-header";
 
 /** Store-switch preference cookie: `__Host-bl_store` in production (DOM-6), `bl_store` over local HTTP. */
 export const STORE_COOKIE = surfaceCookieNames().sellerStore;
@@ -19,6 +21,8 @@ const currentSession = cache(async () => {
 });
 
 export const currentUser = cache(async () => (await currentSession())?.user ?? null);
+/** Where signing in leads when no page was asked for. The Owner console's own host serves no Seller Admin (DOM-5): `/seller` is a 404 there. */
+export const signInHome = async () => (authSurfaceForHost((await headers()).get("host")) === "owner" ? "/admin" : "/seller");
 const currentSessionId = cache(async () => (await currentSession())?.session.id ?? null);
 
 /** The store the seller switched to: only a preference, which `sellerContext` honours for a member of that active store. */
@@ -48,6 +52,25 @@ export const isOperator = (userId: string) => operatorScope(platformDb(), userId
 export const isStaffIdentity = (userId: string) => hasStaffIdentity(platformDb(), userId);
 export async function auditAccountMfa(userId: string, action: "mfa.disable" | "mfa.backup_codes.regenerate"): Promise<void> {
   await platformDb().insert(auditLog).values({ actorUserId: userId, action });
+}
+
+/** C51: the signed-in user on this host's surface, for the account's own list of sign-ins; the ids come from the session, never from the form. */
+async function ownSignIns() {
+  const s = await currentSession();
+  const surface = authSurfaceForHost((await headers()).get("host"));
+  return s && surface ? { userId: s.user.id, surface, currentSessionId: s.session.id } : null;
+}
+export async function ownDevices() {
+  const own = await ownSignIns();
+  return own ? listOwnSignIns(db(), own) : [];
+}
+/** End one own sign-in (`only`) or all others on this surface; null when nobody is signed in. */
+export async function endOwnDevices(only?: string): Promise<number | null> {
+  const own = await ownSignIns();
+  if (!own) return null;
+  if ((await hit(db(), `session-end:${own.userId}`, RL_SESSION_END)).count > RL_SESSION_END.limit)
+    throw new DomainError("rate_limited", "Terlalu banyak permintaan. Tunggu beberapa menit lalu coba lagi.");
+  return endOwnSignIns(platformDb(), own, only);
 }
 
 export const operator = cache(async () => {
@@ -86,9 +109,14 @@ export const affiliateSession = cache(async () => {
   return { user: s.user, sessionId: s.session.id, ctx };
 });
 
+/** To the sign-in, which then returns to the page that was asked for. */
+export async function toAffiliateLogin(): Promise<never> {
+  redirect(withNext("/affiliate/login", affiliateNext((await headers()).get(AFFILIATE_PATH_HEADER))));
+}
+
 export async function requireAffiliate(): Promise<{ affiliate: AffiliateAccount; sessionId: string }> {
   const s = await affiliateSession();
-  if (!s) redirect("/affiliate/login");
+  if (!s) return toAffiliateLogin();
   if (!s.ctx.ok) throw new DomainError("forbidden", s.ctx.reason === "identity_suspended" ? "Akun ini sedang ditangguhkan." : "Halaman ini khusus akun afiliasi.");
   return { affiliate: s.ctx.affiliate, sessionId: s.sessionId };
 }
@@ -104,4 +132,6 @@ export function startAffiliateRegistration(
 export const previewAffiliateVerifyToken = (token: string) => previewAffiliateVerification(db(), token);
 export const completeAffiliateVerifyToken = (token: string) => completeAffiliateVerification(db(), platformDb(), token);
 export const listPublicAffiliateStores = () => listOpenAffiliateStores(platformDb());
-export const listPublicStoreOffers = (storeId: number) => listStoreAffiliateOffers(platformDb(), storeId);
+/** The programme a recruiting link names, or null (unknown, inactive, closed and frozen alike). */
+export const publicAffiliateProgramme = cache((slug: string) => openAffiliateProgramme(platformDb(), slug));
+export const listPublicStoreProducts = (storeId: number) => listStoreAffiliateProducts(platformDb(), storeId);

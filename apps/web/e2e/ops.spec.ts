@@ -41,16 +41,13 @@ test.describe("Log System (PR-11)", () => {
     await evidence(page, info, "30-admin-logs");
 
     // Filter by level: the error row disappears, the warning stays.
-    await page.getByLabel("Level").selectOption("warn");
-    await page.getByLabel("Request ID").fill(rid);
-    await page.getByRole("button", { name: "Terapkan" }).click();
-    await expect(page).toHaveURL(/level=warn/);
+    await page.goto(`/admin/logs?requestId=${rid}&level=warn`);
     await expect(page.getByRole("link", { name: /Stok berubah/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /Checkout gagal/ })).toHaveCount(0);
 
     // Correlation: same request id, all levels.
-    await page.getByLabel("Level").selectOption("");
-    await page.getByRole("button", { name: "Terapkan" }).click();
+    await page.goto(`/admin/logs?requestId=${rid}`);
+    await expect(page.getByTestId("log-strip").getByRole("link").first()).toBeVisible();
     await expect(page.getByRole("link", { name: /Checkout gagal/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /Stok berubah/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /tanpa pemetaan/ })).toHaveCount(0);
@@ -75,8 +72,7 @@ test.describe("Log System (PR-11)", () => {
     await expect(page.getByRole("link", { name: /Checkout gagal/ })).toBeVisible();
 
     // Unknown mapping is stated, not invented.
-    await page.getByLabel("Request ID").fill(`${rid}-x`);
-    await page.getByRole("button", { name: "Terapkan" }).click();
+    await page.goto(`/admin/logs?q=${rid}-x`);
     await page.getByRole("link", { name: /tanpa pemetaan/ }).click();
     await expect(page.getByText("Pemetaan tidak tersedia")).toBeVisible();
     await expect(page.getByText("Tidak ada kejadian lain dengan request ID ini.")).toBeVisible();

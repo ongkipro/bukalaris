@@ -1,9 +1,8 @@
 "use server";
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
-
 import { sellerScope } from "@/lib/context";
-import { userError } from "@/lib/errors";
+import { savedAt, userError } from "@/lib/errors";
 import { clearDestinationToken, createFeedToken, feedUrls, revokeFeedToken, saveDestination } from "@bukalaris/db";
 import { revalidatePath } from "next/cache";
 import { run, text } from "../_run";
@@ -32,18 +31,18 @@ export async function createFeedTokenAction(_previous: FeedTokenState, f: FormDa
 }
 
 export async function revokeFeedTokenAction(f: FormData) {
-  await requirePortalCsrf(f, "/seller/marketing");
+  await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(PAGE, () => `${PAGE}?saved=1`, () => revokeFeedToken(scope));
+  await run(PAGE, () => savedAt(PAGE, "feed"), () => revokeFeedToken(scope));
 }
 
 // ── Ad destinations (T-38) ───────────────────────────────────────────────────
 
 /** Save one destination; the token field is write-only (blank keeps the stored token). */
 export async function saveDestinationAction(provider: string, f: FormData) {
-  await requirePortalCsrf(f, "/seller/marketing");
+  await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(PAGE, () => `${PAGE}?saved=1`, () =>
+  await run(PAGE, () => savedAt(PAGE, `destination-${provider}`), () =>
     saveDestination(scope, provider, {
       pixelId: text(f, "pixelId"),
       conversionLabel: text(f, "conversionLabel") || undefined,
@@ -55,7 +54,7 @@ export async function saveDestinationAction(provider: string, f: FormData) {
 }
 
 export async function clearTokenAction(provider: string, f: FormData) {
-  await requirePortalCsrf(f, "/seller/marketing");
+  await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
-  await run(PAGE, () => `${PAGE}?saved=1`, () => clearDestinationToken(scope, provider));
+  await run(PAGE, () => savedAt(PAGE, `destination-${provider}`), () => clearDestinationToken(scope, provider));
 }

@@ -65,7 +65,7 @@ test("search: an affiliate's mobile number in 08, 62 and +62 forms reaches the s
   await inMenu(page, () => expect(menu(page).getByRole("link", { name: "Afiliasi", exact: true })).toHaveAttribute("href", "/admin/affiliates"));
   await page.goto("/admin/accounts");
   const field = page.getByLabel("Email, nomor ponsel atau ID akun");
-  const submit = page.getByRole("button", { name: "Cari" });
+  const submit = page.getByRole("button", { name: "Cari", exact: true });
   const searches = () => Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'account.search' and outcome = 'allowed'`)[0]!.n);
   let done = searches();
   for (const variant of [`${local.slice(0, 4)} ${local.slice(4, 8)} ${local.slice(8)}`, `62${digits}`, `+62 ${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`]) {
@@ -91,7 +91,7 @@ test("search: an affiliate's mobile number in 08, 62 and +62 forms reaches the s
   // The hit opens the SA-11 view, by keyboard.
   await page.getByRole("link", { name: "Buka rekam" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Akun afiliasi", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "D*** L***", level: 1 })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/admin/affiliates/${id}$`));
   await expect(page.getByTestId("ponsel")).toHaveText(`***${local.slice(-4)}`);
   const view = await page.content();
@@ -106,24 +106,30 @@ test("suspend and restore an affiliate with a case and a reason, by keyboard; th
   const id = seedAffiliate(target, "Bayu Saputra", testPhone());
   await login(page, staff, "/admin");
   await page.goto(`/admin/affiliates/${id}`);
-  await expect(page.getByRole("heading", { name: "Akun afiliasi", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "B*** S***", level: 1 })).toBeVisible();
   // The action needs an open case: the form refuses to send without one (native validation), so a case is opened first.
-  const box = page.getByRole("region", { name: "Tangguhkan akun afiliasi" });
+  const step = page.getByRole("region", { name: "Tangguhkan akun afiliator" }).getByRole("link", { name: "Tangguhkan akun" });
+  const box = page.getByRole("dialog", { name: "Tangguhkan akun afiliator" });
+  await step.click();
   await expect(box.getByLabel("Kasus terbuka")).toHaveAttribute("required", "");
+  await expect(box.getByRole("link", { name: "Buka kasus" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
   const openCase = page.getByRole("form", { name: "Buka kasus untuk akun ini" });
+  await page.getByRole("link", { name: "Buka kasus" }).click();
   await openCase.getByLabel("Judul kasus").fill("Spam tautan afiliasi");
   await openCase.getByLabel("Alasan", { exact: true }).fill("laporan seller toko");
   await openCase.getByLabel("Alasan", { exact: true }).press("Enter");
   await expect(page.getByRole("status")).toContainText("Kasus dibuka.");
 
+  await step.click();
   const reason = box.getByLabel("Alasan (ditampilkan ke afiliator)");
   await reason.fill("spam tautan di grup publik");
-  page.once("dialog", (d) => d.accept());
   await reason.press("Enter"); // implicit submission through the confirm button
-  await expect(page.getByRole("status")).toContainText("Akun afiliasi ditangguhkan di semua toko");
+  await expect(page.getByRole("status")).toContainText("Akun afiliator ditangguhkan di semua toko");
   await expect(page.getByTestId("alasan-status")).toHaveText("spam tautan di grup publik");
   // History rows read as words, not codes.
-  await expect(page.getByTestId("riwayat")).toContainText("Akun afiliasi: Aktif → Ditangguhkan · Keputusan operator");
+  await expect(page.getByTestId("riwayat")).toContainText("Akun afiliator: Aktif → Ditangguhkan · Keputusan operator");
   await expect(page.getByTestId("riwayat")).toContainText("Penangguhan · Dijalankan");
   expect(q(`select status, status_reason from affiliate where id = ${id}`)).toEqual([{ status: "suspended", status_reason: "spam tautan di grup publik" }]);
   expect(q<{ to_status: string }[]>(`select to_status from account_status_event where subject_kind = 'affiliate' and subject_id = '${id}'`).map((r) => r.to_status)).toEqual(["suspended"]);
@@ -135,10 +141,11 @@ test("suspend and restore an affiliate with a case and a reason, by keyboard; th
   await evidence(page, info, "t72-04-list");
 
   await page.goto(`/admin/affiliates/${id}`);
-  const restore = page.getByRole("region", { name: "Pulihkan akun afiliasi" }).getByLabel("Alasan", { exact: true });
+  await page.getByRole("region", { name: "Pulihkan akun afiliator" }).getByRole("link", { name: "Pulihkan akun" }).click();
+  const restore = page.getByRole("dialog", { name: "Pulihkan akun afiliator" }).getByLabel("Alasan", { exact: true });
   await restore.fill("terbukti bukan spam");
   await restore.press("Enter");
-  await expect(page.getByRole("status")).toContainText("Penangguhan akun afiliasi dicabut");
+  await expect(page.getByRole("status")).toContainText("Penangguhan akun afiliator dicabut");
   expect(q(`select status, status_reason from affiliate where id = ${id}`)).toEqual([{ status: "active", status_reason: null }]);
 });
 
@@ -157,11 +164,11 @@ test("denied direct URLs: SA-11 needs affiliate.accounts.read; without affiliate
   await page.context().clearCookies();
   await login(page, readOnly, "/admin");
   await page.goto(`/admin/affiliates/${id}`);
-  await expect(page.getByRole("heading", { name: "Akun afiliasi", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "S*** W***", level: 1 })).toBeVisible();
   await expect(page.getByTestId("nama")).toHaveText("S*** W***");
-  await expect(page.getByRole("region", { name: "Tangguhkan akun afiliasi" })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Akhiri semua sesi" })).toHaveCount(0);
-  await expect(page.getByRole("form", { name: "Buka kasus untuk akun ini" })).toHaveCount(0); // the same form test 2 opens a case with
+  await expect(page.getByRole("region", { name: "Tangguhkan akun afiliator" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Akhiri sesi" })).toHaveCount(0); // what t63 opens the sessions form with
+  await expect(page.getByRole("link", { name: "Buka kasus" })).toHaveCount(0); // the same link test 2 opens a case with
   await evidence(page, info, "t72-05-read-only");
   await page.context().clearCookies();
   await login(page, "owner-a@bukalaris.local");

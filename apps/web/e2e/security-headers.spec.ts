@@ -2,7 +2,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { deflateSync } from "node:zlib";
 import { THIRD_PARTY } from "../src/lib/security-headers";
-import { expectCheckout, login, test } from "./helpers";
+import { expectCheckout, login, test, uploadPhoto } from "./helpers";
 
 // T-29 / SEC-14: every HTML surface carries the same security headers; the CSP is nonce based
 // (fresh 128-bit nonce per response) and the pages still run without a single CSP violation.
@@ -24,7 +24,7 @@ function expectHtmlHeaders(h: Record<string, string>, label: string) {
   expect(h, label).toMatchObject(STATIC);
   expect(h["content-security-policy"], label).toMatch(CSP);
   expect(h["x-powered-by"], label).toBeUndefined();
-  // Plain http in e2e and ENABLE_HSTS unset: no HSTS leaks onto a non-TLS origin.
+  // Plain http in e2e and HSTS_MAX_AGE unset: no HSTS leaks onto a non-TLS origin.
   expect(h["strict-transport-security"], label).toBeUndefined();
   expect(h["x-request-id"], label).toMatch(/^[0-9a-f-]{36}$/);
 }
@@ -151,10 +151,7 @@ test("seller admin after login and a served product image", async ({ page }, inf
   // Upload a tiny image so the media route has something to serve, then read it from the storefront.
   // Totebag: content.spec owns the Kaos Katun Basic gallery (its cover logic assumes two images).
   await page.getByRole("link", { name: "Totebag Kanvas" }).click();
-  await page.getByLabel("Berkas gambar").setInputFiles({ name: "px.png", mimeType: "image/png", buffer: png1x1() });
-  await page.getByLabel("Teks alternatif", { exact: true }).fill(`Piksel ${info.project.name}`);
-  await page.getByRole("button", { name: "Unggah gambar" }).click();
-  await expect(page.getByRole("status")).toHaveText("Tersimpan.");
+  await uploadPhoto(page, { name: "px.png", mimeType: "image/png", buffer: png1x1() }, `Piksel ${info.project.name}`);
   const src = await page.getByTestId("product-images").getByRole("img", { name: `Piksel ${info.project.name}` }).getAttribute("src");
   const mediaId = /^\/seller\/products\/[0-9]+\/media\/([0-9]+)\?w=1$/.exec(src ?? "")?.[1]; // the seller preview asks for the smallest stored width
   expect(mediaId, `unexpected src ${src}`).toBeTruthy();
@@ -174,13 +171,13 @@ test("seller admin after login and a served product image", async ({ page }, inf
     expect(h["content-security-policy"], url).toBe("default-src 'none'; sandbox");
   }
   // Leave the product as found (other specs screenshot the storefront).
-  page.once("dialog", (d) => d.accept()); // T-28: deleting an image asks for confirmation first
-  await page.getByRole("button", { name: /Hapus gambar/ }).first().click();
-  await expect(page.getByTestId("product-images").getByRole("img")).toHaveCount(0);
+  await page.getByRole("button", { name: /Aksi gambar/ }).first().click();
+  await page.getByRole("menuitem", { name: "Hapus gambar" }).click();
+  await expect(page.getByTestId("product-images")).toContainText("Belum ada foto."); // by text: behind the open question no picture has a role either
   expect(await csp.all()).toEqual([]);
 });
 
-test("ENABLE_HSTS=1 and TRUST_PROXY_REQUEST_ID=1 behind a TLS-terminating proxy", async ({ request }, info) => {
+test("HSTS_MAX_AGE and TRUST_PROXY_REQUEST_ID=1 behind a TLS-terminating proxy", async ({ request }, info) => {
   test.skip(info.project.name !== "desktop", "server-level check; viewport-independent");
   const port = Number(process.env.E2E_PORT ?? 3100) + 2;
   const child = spawn("node", [".next/standalone/apps/web/server.js"], {
@@ -190,7 +187,8 @@ test("ENABLE_HSTS=1 and TRUST_PROXY_REQUEST_ID=1 behind a TLS-terminating proxy"
       HOSTNAME: "127.0.0.1",
       DATABASE_URL: process.env.E2E_APP_DATABASE_URL!,
       PLATFORM_DATABASE_URL: process.env.E2E_PLATFORM_DATABASE_URL!,
-      ENABLE_HSTS: "1",
+      HSTS_MAX_AGE: "300",
+      HSTS_INCLUDE_SUBDOMAINS: "1",
       TRUST_PROXY_REQUEST_ID: "1",
     },
     stdio: "ignore",
@@ -204,13 +202,16 @@ test("ENABLE_HSTS=1 and TRUST_PROXY_REQUEST_ID=1 behind a TLS-terminating proxy"
 });
 
 async function hstsAndTrustedId(request: APIRequestContext, origin: string) {
-  // Over plain http even with the flag on: no HSTS (the flag alone never poisons a non-TLS host).
+  // Over plain http even with the setting on: no HSTS (the setting alone never poisons a non-TLS host).
   const plain = await request.get(`${origin}/login`);
   expect(plain.headers()["strict-transport-security"]).toBeUndefined();
   expect(plain.headers()["content-security-policy"]).not.toContain("upgrade-insecure-requests");
   // What the reverse proxy forwards after TLS termination.
   const tls = await request.get(`${origin}/login`, { headers: { "x-forwarded-proto": "https", "x-request-id": "edge-0123456789" } });
-  expect(tls.headers()["strict-transport-security"]).toBe("max-age=31536000; includeSubDomains");
+  // T-94: a loopback host never gets the policy; a public one does, and one outside the two roots without includeSubDomains.
+  expect(tls.headers()["strict-transport-security"]).toBeUndefined();
+  const pub = await request.get(`${origin}/login`, { headers: { host: "toko-sendiri.test", "x-forwarded-proto": "https" } });
+  expect(pub.headers()["strict-transport-security"]).toBe("max-age=300");
   expect(tls.headers()["content-security-policy"]).toMatch(/; upgrade-insecure-requests$/);
   expect(tls.headers()["x-request-id"]).toBe("edge-0123456789");
   // Malformed ids are still replaced even when the proxy is trusted.

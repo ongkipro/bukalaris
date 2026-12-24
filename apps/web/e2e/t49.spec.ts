@@ -17,7 +17,7 @@ const sign = (reff: string) => `${reff}.${createHmac("sha256", process.env.AUTOL
 
 async function buyOnline(page: Page, channel: string) {
   await page.goto("/s/toko-a/products/kaos-katun-basic");
-  await page.getByLabel("Jumlah").fill("1");
+  await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);
@@ -119,7 +119,7 @@ test("buyer pays online: provider-listed channel, structured instruction, WIB ex
 
 test("checkout offers the provider's channels with their fee, and a virtual account order shows the flat fee and the account number", async ({ page }, info) => {
   await page.goto("/s/toko-a/products/kaos-katun-basic");
-  await page.getByLabel("Jumlah").fill("1");
+  await page.getByRole("spinbutton", { name: "Jumlah" }).fill("1");
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(page);

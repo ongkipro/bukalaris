@@ -2,7 +2,7 @@ import { expect, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import postgres from "postgres";
-import { chooseDestination, evidence, login, testPhone, totp, test } from "./helpers";
+import { answerDialog, chooseDestination, evidence, login, openSummary, testPhone, totp, test, withoutCounter } from "./helpers";
 
 // T-110 (ADR-0015 decisions 1, 2 and 5 to 8): seller affiliate screens (SC-30), affiliate portal (AF-01, AF-03, AF-06,
 // AF-09, AF-11) and Owner console arrears queue & freeze (SA-55), at mobile-320 and desktop. Inspects raw HTTP responses
@@ -78,7 +78,10 @@ async function buyOnTokoA(page: Page, o: { buyerName: string; phone: string; buy
   await page.getByLabel("Nomor HP").fill(o.phone);
   if (o.buyerEmail) await page.getByLabel(/Email/).fill(o.buyerEmail);
   await page.getByLabel("Alamat lengkap").fill("Jl. Melati No. 110, Jakarta Pusat 10310");
-  if (o.code !== undefined) await page.getByLabel("Kode afiliasi (opsional)").fill(o.code);
+  if (o.code !== undefined) {
+    await openSummary(page);
+    await page.getByLabel("Kode afiliasi (opsional)").fill(o.code);
+  }
   await page.getByRole("button", { name: "Buat pesanan" }).click();
   await expect(page.getByRole("heading", { name: "Pesanan diterima" })).toBeVisible({ timeout: 30_000 });
   return Number((await page.getByTestId("order-id").textContent())!.replace("#", ""));
@@ -134,9 +137,9 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   // Non-affiliate seller visiting /affiliate renders ShellNotice cleanly without an unhandled error (S-3).
   await page.goto("/affiliate");
   await expect(page.getByRole("heading", { name: /belum terdaftar sebagai akun afiliasi/ })).toBeVisible();
-  await page.goto("/seller/affiliates");
+  await page.goto("/seller/affiliates?tab=program");
   await expect(page.getByRole("heading", { name: "Program afiliasi toko", exact: true })).toBeVisible();
-  await expect(page.getByTestId("seller-pays-note")).toContainText("dibayarkan langsung oleh penjual toko");
+  await expect(page.getByTestId("seller-pays-note")).toContainText("Komisi kamu bayar langsung ke afiliator. Bukalaris tidak memegang uangnya.");
 
   // Accept programme terms if not already accepted in an earlier viewport project.
   const acceptBtn = page.getByRole("button", { name: "Setujui syarat program" });
@@ -184,10 +187,12 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   // ── 3. Affiliate logs in, applies to toko-a, enrols TOTP & saves bank details ────────────────────────────────
   await affiliateLogin(page, affEmail, affPassword);
   await expect(page.getByTestId("affiliate-seller-pays-notice")).toContainText("dibayarkan langsung oleh penjual toko");
+  await page.getByRole("region", { name: "Toko", exact: true }).getByRole("link", { name: "Ajukan ke toko" }).click();
   await expect(page.getByTestId("affiliate-notice-box")).toBeVisible();
 
   // Apply to toko-a.
-  await page.getByLabel("Atau ketik slug toko (opsional)").fill("toko-a");
+  const [target] = await sql`select id from store where slug = 'toko-a'`;
+  await page.getByLabel("Pilih toko yang membuka program").selectOption(String(target!.id));
   await page.getByLabel(/Kanal promosi/).fill("Instagram @afiliator, YouTube");
   await page.getByLabel(/Catatan pengajuan/).fill("Ulasan produk harian");
   await page.getByRole("checkbox", { name: /menyetujui pemberitahuan afiliator/ }).check();
@@ -196,7 +201,7 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
 
   // Enrol TOTP on /affiliate/profile and save bank details with fresh step-up.
   await page.goto("/affiliate/profile");
-  await page.getByLabel("Kata sandi").fill(affPassword);
+  await page.getByRole("textbox", { name: "Kata sandi", exact: true }).fill(affPassword);
   await page.getByRole("button", { name: "Mulai aktivasi" }).click();
   const totpSecret = (await page.getByTestId("totp-secret").textContent())!.trim();
   await page.getByLabel("Kode 6 digit dari aplikasi").fill(totp(totpSecret));
@@ -206,11 +211,20 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   // Clicking the completion link performs a full navigation so MFA status refreshes cleanly (S-5).
   await continueLink.click();
   await expect(page.getByTestId("affiliate-mfa-status")).toContainText("Aktif");
-  await page.getByLabel("Bank", { exact: true }).selectOption("BCA");
-  await page.getByLabel("Nomor rekening").fill(bankNumber);
-  await page.getByLabel("Nama pemilik rekening").fill(affName);
-  await page.getByLabel(/Kode verifikasi dua langkah/).fill(totp(totpSecret));
-  await page.getByRole("button", { name: "Simpan rekening" }).click();
+  const saveBank = async () => {
+    await page.getByLabel("Bank", { exact: true }).selectOption("BCA");
+    await page.getByLabel("Nomor rekening").fill(bankNumber);
+    await page.getByLabel("Nama pemilik rekening").fill(affName);
+    await page.getByLabel(/Kode verifikasi dua langkah/).fill(totp(totpSecret));
+    await page.getByRole("button", { name: "Simpan rekening" }).click();
+  };
+  // T-90: a step-up that cannot be counted is refused before the code is looked at, and nothing is saved.
+  await withoutCounter(sql, async () => {
+    await saveBank();
+    await expect(page.getByRole("alert").filter({ hasText: "Layanan sedang sibuk" })).toBeVisible();
+  });
+  await expect(page.getByTestId("own-bank-masked")).toHaveCount(0);
+  await saveBank();
   await expect(page.getByTestId("own-bank-masked")).toHaveText(bankMasked);
 
   // Raw HTML inspection on /affiliate/profile: masked only, NEVER unmasked bank number.
@@ -222,13 +236,13 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   // ── 4. Seller reviews applicant (no email/phone/bank in HTML) & approves ─────────────────────────────────────
   await page.context().clearCookies();
   await login(page, "owner-a@bukalaris.local", "/seller");
-  const sellerOverviewRaw = await rawHtml(page, "/seller/affiliates");
+  const sellerOverviewRaw = await rawHtml(page, "/seller/affiliates?tab=afiliator");
   expect(sellerOverviewRaw).toContain(affName);
   expect(sellerOverviewRaw).not.toContain(affEmail);
   expect(sellerOverviewRaw).not.toContain(affPhone);
   expect(sellerOverviewRaw).not.toContain(bankNumber);
 
-  await page.goto("/seller/affiliates");
+  await page.goto("/seller/affiliates?tab=afiliator");
   const [affRow] = await sql`select id from affiliate where display_name = ${affName}`;
   const affiliateId = Number(affRow!.id);
   const [memRow] = await sql`select id from affiliate_membership where affiliate_id = ${affiliateId} and store_id = (select id from store where slug = 'toko-a')`;
@@ -242,8 +256,8 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await page.goto("/affiliate/links");
   const [storeA] = await sql`select id from store where slug = 'toko-a'`;
   const storeAId = Number(storeA!.id);
-  await page.getByTestId(`create-link-form-${storeAId}`).getByRole("button", { name: "Buat tautan" }).click();
-  await expect(page.getByText("Tautan afiliasi berhasil dibuat.")).toBeVisible();
+  await page.getByTestId("create-link-form").getByRole("button", { name: "Buat tautan" }).click();
+  await expect(page.getByText("Tautan afiliasi dibuat.")).toBeVisible();
   const linkUrl = (await page.locator('[data-testid^="own-link-url-"]').first().textContent())!.trim();
   const linkPath = new URL(linkUrl, "http://localhost").pathname;
 
@@ -265,7 +279,6 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   const affRawBeforePay = await rawHtml(page, "/affiliate");
   expect(affRawBeforePay).toContain("Toko A");
   expect(affRawBeforePay).toContain("dibayarkan langsung oleh penjual toko");
-  expect(affRawBeforePay).toContain("Disengketakan");
   expect(affRawBeforePay).not.toContain(buyerName);
   expect(affRawBeforePay).not.toContain(buyerPhone);
   expect(affRawBeforePay).not.toContain(buyerPhoneCanonical);
@@ -295,17 +308,20 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await page.goto(`/seller/affiliates/${affiliateId}`);
   await expect(page.getByTestId("payee-bank-account")).toBeVisible();
   await expect(page.getByTestId("payee-bank-account")).toContainText(bankNumber);
-  await expect(page.getByTestId("affiliate-detail-summary")).toContainText("Koreksi terbuka");
+  await expect(page.getByTestId("affiliate-detail-summary")).toContainText("Harus dibayar");
   await expect(page.getByRole("button", { name: "Simpan catatan pembayaran" })).toBeVisible();
   await evidence(page, info, "t110-04-seller-detail");
 
   // Record a manual correction (+1.000) and verify it automatically applies to the next payment net amount.
-  const correctionSection = page.getByTestId("record-correction-section");
+  await page.getByTestId("record-correction-section").getByRole("link", { name: "Catat koreksi" }).click();
+  const correctionSection = page.getByRole("form", { name: "Catat koreksi komisi" });
+  await correctionSection.getByLabel("Jenis koreksi").selectOption("add");
   await correctionSection.getByLabel(/Nominal koreksi/).fill("1000");
   await correctionSection.getByLabel("Alasan koreksi").fill("Bonus kampanye bulanan");
   await correctionSection.getByRole("button", { name: "Simpan koreksi" }).click();
   await expect(page.getByText(/Koreksi manual dicatat/)).toBeVisible();
-  await expect(page.getByTestId("affiliate-detail-summary")).toContainText("Rp 1.000");
+  await expect(page.getByTestId("affiliate-detail-summary")).toContainText("koreksi terbuka Rp 1.000");
+  await expect(page.getByTestId("payment-total-amount")).toContainText("Rp");
 
   const payRef1 = `TRF-${tag}-01`;
   await page.getByLabel("Jumlah ditransfer (IDR)").fill(String(c1.commissionIdr + 1000));
@@ -315,14 +331,14 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await page.getByLabel("Nomor rekening penerima", { exact: true }).fill(bankNumber);
   await page.getByLabel("Nomor referensi transaksi bank").fill(payRef1);
   await page.getByRole("button", { name: "Simpan catatan pembayaran" }).click();
-  await expect(page.getByText(/Catatan pembayaran komisi berhasil disimpan/)).toBeVisible();
+  await expect(page.getByText(/Pembayaran dicatat\. Menunggu konfirmasi afiliator/)).toBeVisible();
 
   // After payment (no payable left), unmasked bank number is gone from raw HTML.
   const ownerDetailAfterPayRaw = await rawHtml(page, `/seller/affiliates/${affiliateId}`);
   expect(ownerDetailAfterPayRaw).toContain(bankMasked);
   expect(ownerDetailAfterPayRaw).not.toContain(bankNumber);
 
-  // ── 9. Affiliate confirms payment -> Dikonfirmasi diterima ───────────────────────────────────────────────────
+  // ── 9. Affiliate confirms payment ───────────────────────────────────────────────────
   await page.context().clearCookies();
   await affiliateLogin(page, affEmail, affPassword, totpSecret);
   // Raw HTML inspection AFTER payment is recorded: masked bank appears, NEVER unmasked bank, buyer PII, order id, or affiliate phone.
@@ -339,9 +355,8 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
 
   await page.goto("/affiliate");
   await expect(page.getByText(payRef1).first()).toBeVisible();
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Konfirmasi diterima" }).click();
-  await expect(page.getByText("Dikonfirmasi diterima").first()).toBeVisible();
+  await expect(page.getByText("Sudah kamu terima").first()).toBeVisible();
   await evidence(page, info, "t110-05-affiliate-statement");
 
   // ── 10. Second order: dispute by affiliate, then reversal by seller ──────────────────────────────────────────
@@ -365,10 +380,13 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   const [pay2Row] = await sql`select id from affiliate_payment where bank_reference = ${payRef2}`;
   const pay2Id = Number(pay2Row!.id);
   const pay2Card = page.getByTestId(`aff-payment-${pay2Id}`);
-  await pay2Card.getByLabel("Alasan sengketa").fill("Dana belum masuk rekening");
-  page.once("dialog", (d) => d.accept());
   await pay2Card.getByRole("button", { name: "Sengketakan" }).click();
+  await answerDialog(page, "Alasan sengketa", "Dana belum masuk rekening");
   await expect(page.getByTestId(`aff-payment-response-${pay2Id}`)).toHaveText("Disengketakan");
+  // The home never calls a payment the affiliate denies paid: the month names it as the ledger does.
+  await expect(page.getByTestId("affiliate-months-section")).toContainText("Disengketakan Rp");
+  await expect(page.getByTestId("affiliate-months-section")).toContainText("Sudah kamu terima Rp");
+  await expect(page.getByTestId("affiliate-months-section")).not.toContainText("Dibayar");
 
   // Seller reverses the disputed payment so the commission returns to payable.
   await page.context().clearCookies();
@@ -376,10 +394,9 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await page.goto(`/seller/affiliates/${affiliateId}`);
   const sellerPay2Card = page.getByTestId(`seller-payment-${pay2Id}`);
   await expect(sellerPay2Card).toContainText("Disengketakan");
-  await sellerPay2Card.getByLabel("Alasan pembatalan").fill("Transfer gagal, akan ditransfer ulang");
-  page.once("dialog", (d) => d.accept());
   await sellerPay2Card.getByRole("button", { name: "Batalkan catatan" }).click();
-  await expect(page.getByText(/Pembayaran dibatalkan melalui catatan pembalik/)).toBeVisible();
+  await answerDialog(page, "Alasan pembatalan", "Transfer gagal, akan ditransfer ulang");
+  await expect(page.getByText(/Catatan pembayaran dibatalkan/)).toBeVisible();
 
   // ── 11. Arrears after configured age -> Owner console queue -> freeze & unfreeze (SA-55) ────────────────────
   // Age c2's payable_at past 14 days so toko-a enters arrears.
@@ -393,6 +410,34 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await affiliateLogin(page, affEmail, affPassword, totpSecret);
   await page.goto("/affiliate");
   await expect(page.getByTestId(`aff-arrears-${storeAId}`)).toBeVisible();
+  // The home sums by state and month and links to the ledger (AF-12); the CSV (HTTP-43) holds the rows the filter shows, and nothing for anyone else.
+  await expect(page.getByTestId("affiliate-states-section").getByRole("link", { name: "Siap dibayar", exact: true })).toBeVisible();
+  await expect(page.getByTestId("aff-stores-total")).toContainText("Total 2 komisi");
+  await expect(page.getByTestId("affiliate-months-section").getByRole("listitem")).toHaveCount(1);
+  await page.getByTestId("affiliate-latest-section").getByRole("link", { name: "Semua komisi" }).click();
+  await expect(page).toHaveURL(/\/affiliate\/commissions$/);
+  await expect(page.locator('[data-testid^="commission-"]')).toHaveCount(2);
+  await page.getByRole("navigation", { name: "Filter status komisi" }).getByRole("link", { name: /^Siap dibayar/ }).click();
+  await expect(page).toHaveURL(/status=payable/);
+  await expect(page.locator('[data-testid^="commission-"]')).toHaveCount(1);
+  await expect(page.getByTestId(`commission-${c2.commissionId}`)).toContainText("Menunggak");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll").toBe(true);
+  await evidence(page, info, "t110-08-affiliate-ledger");
+  const csvPath = (await page.getByTestId("commissions-export").getAttribute("href"))!;
+  const csv = await page.request.get(csvPath);
+  expect(csv.headers()["cache-control"]).toBe("no-store");
+  expect(csv.headers()["content-disposition"]).toContain("attachment");
+  const csvText = await csv.text();
+  expect(csvText.trimEnd().split("\r\n")).toHaveLength(2);
+  expect(csvText).toContain(`"${c2.commissionId}","Toko Ayu"`);
+  expect(csvText).not.toContain(tag);
+  expect((await page.request.head(csvPath)).status()).toBe(405);
+  await page.goto("/affiliate/commissions?status=void");
+  await expect(page.getByText("Tidak ada komisi dengan filter ini")).toBeVisible();
+  await page.context().clearCookies();
+  const signedOut = await page.request.get(csvPath, { maxRedirects: 0 });
+  expect([303, 307]).toContain(signedOut.status());
+  expect(await signedOut.text()).not.toContain("Toko A");
 
   // Owner console opens SA-55, sees toko-a in arrears (no personal data in raw HTML!), freezes programme.
   await page.context().clearCookies();
@@ -411,9 +456,8 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await expect(arrearsItem).toBeVisible();
   await evidence(page, info, "t110-06-admin-arrears");
 
-  await arrearsItem.getByLabel(/Alasan pembekuan/).fill("Tunggakan komisi melewati 14 hari");
-  page.once("dialog", (d) => d.accept());
   await arrearsItem.getByRole("button", { name: "Bekukan program" }).click();
+  await answerDialog(page, "Alasan pembekuan", "Tunggakan komisi melewati 14 hari");
   await expect(page.getByTestId(`frozen-store-${storeAId}`)).toBeVisible();
 
   // Frozen store attributes nothing on a fresh checkout using the active member's code.
@@ -432,19 +476,21 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await login(page, "admin@bukalaris.local", "/admin");
   await page.goto("/admin/affiliates/arrears");
   const frozenCard = page.getByTestId(`frozen-store-${storeAId}`);
-  await frozenCard.getByLabel(/Alasan pencabutan pembekuan/).fill("Penjual berkomitmen menyelesaikan tunggakan");
-  page.once("dialog", (d) => d.accept());
   await frozenCard.getByRole("button", { name: "Cabut pembekuan" }).click();
+  await answerDialog(page, "Alasan pencabutan pembekuan", "Penjual berkomitmen menyelesaikan tunggakan");
   await expect(page.getByTestId(`frozen-store-${storeAId}`)).toHaveCount(0);
 
   // Changing arrears_days to 30 clears the 16-day arrears item; restoring to 14 brings it back.
-  const policySection = page.getByTestId("arrears-policy-section");
+  const openLimit = page.getByTestId("arrears-policy-section").getByRole("link", { name: "Ubah batas" });
+  const policySection = page.getByRole("dialog", { name: "Ubah batas tunggakan" });
+  await openLimit.click();
   await policySection.getByLabel(/Batas hari/).fill("30");
   await policySection.getByLabel(/Alasan perubahan/).fill("Uji batas tunggakan 30 hari");
   await policySection.getByRole("button", { name: "Simpan batas hari" }).click();
   await expect(page.getByTestId("policy-arrears-days")).toHaveText("30 hari");
   await expect(page.getByTestId(`arrears-store-${storeAId}`)).toHaveCount(0);
 
+  await openLimit.click();
   await policySection.getByLabel(/Batas hari/).fill("14");
   await policySection.getByLabel(/Alasan perubahan/).fill("Kembalikan batas tunggakan 14 hari");
   await policySection.getByRole("button", { name: "Simpan batas hari" }).click();
@@ -454,10 +500,10 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   // Seller suspends the member with a reason.
   await page.context().clearCookies();
   await login(page, "owner-a@bukalaris.local", "/seller");
-  await page.goto("/seller/affiliates");
+  await page.goto("/seller/affiliates?tab=afiliator");
   const memCard = page.getByTestId(`membership-${membershipId}`);
-  await memCard.getByLabel("Alasan penangguhan").fill("Evaluasi kanal promosi");
-  page.once("dialog", (d) => d.accept());
-  await memCard.getByRole("button", { name: "Tangguhkan" }).click();
+  await memCard.getByRole("button", { name: /^Ubah status .+: Aktif$/ }).click();
+  await page.getByRole("menuitem", { name: "Tangguhkan" }).click();
+  await answerDialog(page, "Alasan penangguhan", "Evaluasi kanal promosi");
   await expect(page.getByTestId(`membership-status-${membershipId}`)).toHaveText("Ditangguhkan");
 });

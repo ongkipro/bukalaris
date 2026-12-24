@@ -51,7 +51,7 @@ describe("capability catalogue (IAM-15, single source of truth)", () => {
 
   it("the four_eyes_rule table equals the IAM-15 matrix and the code constant (seeded by migration, ppn_toggle absent)", async () => {
     const rows = (await platform.execute(sql`select action_key as k, capability as c, phase as p, active as a, max_validity > interval '0' as v from four_eyes_rule order by 1`)) as unknown as { k: string; c: string; p: string; a: boolean; v: boolean }[];
-    expect(rows.map((r) => r.k)).toEqual(FOUR_EYES_MATRIX.map((r) => r.actionKey).sort());
+    expect(rows.map((r) => r.k).sort()).toEqual(FOUR_EYES_MATRIX.map((r) => r.actionKey).sort());
     expect(Object.fromEntries(rows.map((r) => [r.k, r.c]))).toEqual(Object.fromEntries(FOUR_EYES_MATRIX.map((r) => [r.actionKey, r.capability])));
     expect(rows.every((r) => r.v)).toBe(true);
     // Against the documented matrix itself.

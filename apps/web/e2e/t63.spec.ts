@@ -68,7 +68,7 @@ test("search: e-mail in any case or spacing and the internal id reach the same m
   await expect(page.getByRole("heading", { name: "Cari akun", level: 1 })).toBeVisible();
   // Keyboard only: focus the field, type, Enter.
   const field = page.getByLabel("Email, nomor ponsel atau ID akun");
-  const submit = page.getByRole("button", { name: "Cari" });
+  const submit = page.getByRole("button", { name: "Cari", exact: true });
   const masked = `s***@b***.local`;
   const searches = () => Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'account.search' and outcome = 'allowed'`)[0]!.n);
   let done = searches();
@@ -130,18 +130,23 @@ test("detail: open a case, queue a recovery link (nothing shown), redeem it once
   expect(await page.content()).not.toContain("Wulandari");
   expect(await page.content()).not.toContain(target);
   // Actions are refused without an open case: the field is required and the server refuses a closed or unknown one as well.
+  await page.getByRole("link", { name: "Kirim tautan" }).click();
   await page.getByRole("button", { name: "Kirim tautan" }).click();
-  await expect(page).toHaveURL(new RegExp(`/admin/accounts/seller/${userId}$`)); // native validation stopped it
+  await expect(page).toHaveURL(new RegExp(`/admin/accounts/seller/${userId}\\?panel=pulih$`)); // native validation stopped it
 
   // Open a case from the page, then the case select appears in every action form.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0); // the step offers "Buka kasus" too
+  await page.getByRole("link", { name: "Buka kasus" }).click();
   await page.getByLabel("Judul kasus").fill("Seller kehilangan akses");
-  await page.getByLabel("Alasan", { exact: true }).first().fill("pelapor menghubungi dukungan");
+  await page.locator("#case-reason").fill("pelapor menghubungi dukungan");
   await page.getByRole("button", { name: "Buka kasus" }).click();
   await expect(page.getByRole("status")).toContainText("Kasus dibuka.");
   await evidence(page, info, "t63-02-detail");
 
   // Recovery link: the outcome says "queued, delivery not confirmed"; the link is only in the mail.
-  const recovery = page.getByRole("region", { name: "Kirim tautan pemulihan" });
+  await page.getByRole("link", { name: "Kirim tautan" }).click();
+  const recovery = page.getByRole("dialog", { name: "Kirim tautan pemulihan" });
   await recovery.getByLabel("Alasan", { exact: true }).fill("seller tidak bisa masuk");
   await recovery.getByRole("button", { name: "Kirim tautan" }).click();
   await expect(page.getByRole("status")).toContainText("diantrekan ke kontak yang tercatat; pengiriman belum dikonfirmasi");
@@ -174,9 +179,9 @@ test("detail: open a case, queue a recovery link (nothing shown), redeem it once
   await expect(sellerPage).toHaveURL(/\/seller\/products/);
   await page.goto(`/admin/accounts/seller/${userId}`);
   await expect(page.getByTestId("sesi")).toHaveText("1");
-  const revoke = page.getByRole("region", { name: "Akhiri semua sesi" });
+  await page.getByRole("link", { name: "Akhiri sesi" }).click();
+  const revoke = page.getByRole("dialog", { name: "Akhiri semua sesi" });
   await revoke.getByLabel("Alasan", { exact: true }).fill("perangkat hilang");
-  page.once("dialog", (d) => d.accept());
   await revoke.getByRole("button", { name: "Akhiri sesi" }).click();
   await expect(page.getByRole("status")).toContainText("1 sesi diakhiri");
   await expect(page.getByTestId("sesi")).toHaveText("0");
@@ -200,13 +205,14 @@ test("suspend: sessions end, sign-in is refused, the history shows one event; re
 
   await login(page, staff, "/admin");
   await page.goto(`/admin/accounts/seller/${userId}`);
+  await page.getByRole("link", { name: "Buka kasus" }).click();
   await page.getByLabel("Judul kasus").fill("Dugaan penyalahgunaan");
-  await page.getByLabel("Alasan", { exact: true }).first().fill("laporan pembeli");
+  await page.locator("#case-reason").fill("laporan pembeli");
   await page.getByRole("button", { name: "Buka kasus" }).click();
   await expect(page.getByRole("status")).toContainText("Kasus dibuka.");
-  const box = page.getByRole("region", { name: "Tangguhkan akun" });
+  await page.getByRole("region", { name: "Tangguhkan akun" }).getByRole("link", { name: "Tangguhkan akun" }).click(); // the fields stand inside the step
+  const box = page.getByRole("dialog", { name: "Tangguhkan akun" });
   await box.getByLabel("Alasan", { exact: true }).fill("dugaan penyalahgunaan akun");
-  page.once("dialog", (d) => d.accept());
   await box.getByRole("button", { name: "Tangguhkan akun" }).click();
   await expect(page.getByRole("status")).toContainText("Akun ditangguhkan dan 1 sesi diakhiri");
   await expect(page.getByText("Ditangguhkan", { exact: true })).toBeVisible();
@@ -220,12 +226,15 @@ test("suspend: sessions end, sign-in is refused, the history shows one event; re
   await sellerPage.getByRole("button", { name: "Masuk" }).click();
   await expect(sellerPage.getByRole("main").getByRole("alert")).toBeVisible();
   await expect(sellerPage).toHaveURL(/\/login/);
+  // C03: no session, so the sign-in page is where the suspended seller finds the platform's contact.
+  await expect(sellerPage.getByTestId("support-contact").getByRole("link", { name: "WhatsApp Bukalaris" })).toHaveAttribute("href", "https://wa.me/6281100000000");
   expect(Number(q<{ n: string }[]>(`select count(*) as n from session where user_id = '${userId}'`)[0]!.n)).toBe(0);
   expect(q<{ to_status: string }[]>(`select to_status from account_status_event where subject_kind = 'user' and subject_id = '${userId}'`).map((r) => r.to_status)).toEqual(["suspended"]);
 
   // Restore.
   await page.goto(`/admin/accounts/seller/${userId}`);
-  const back = page.getByRole("region", { name: "Pulihkan akun" });
+  await page.getByRole("region", { name: "Pulihkan akun" }).getByRole("link", { name: "Pulihkan akun" }).click();
+  const back = page.getByRole("dialog", { name: "Pulihkan akun" });
   await back.getByLabel("Alasan", { exact: true }).fill("terbukti keliru");
   await back.getByRole("button", { name: "Pulihkan akun" }).click();
   await expect(page.getByRole("status")).toContainText("Penangguhan akun dicabut");
@@ -241,22 +250,28 @@ test("reveal: needs an open case and a purpose; the value shows inside the windo
   const userId = seedSeller(target, "Maya Anggraini");
   await login(page, staff, "/admin");
   await page.goto(`/admin/accounts/seller/${userId}`);
-  const reveal = page.getByRole("region", { name: "Ungkap nilai asli" });
-  // Without an open case the server refuses (the number is validated against open cases, not only by the pattern).
-  await reveal.getByLabel("Nomor kasus terbuka").fill("C-999999");
+  await page.getByRole("link", { name: "Ungkap" }).click();
+  const reveal = page.getByRole("dialog", { name: "Ungkap nilai asli" });
+  // Without an open case there is none to choose, so the form cannot be sent; a case number that is not open is refused by the server.
+  const cases = reveal.getByLabel("Kasus terbuka");
+  await expect(cases.locator("option")).toHaveText(["Belum ada"]);
+  await cases.locator("option").evaluate((o: HTMLOptionElement) => { o.value = "C-999999"; });
   await reveal.getByLabel("Alasan", { exact: true }).fill("memastikan alamat seller");
   await reveal.getByRole("button", { name: "Ungkap" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(/kasus/i);
+  await page.goto(`/admin/accounts/seller/${userId}`);
   await expect(page.getByTestId("email")).not.toContainText(target);
   expect(Number(q<{ n: string }[]>(`select count(*) as n from personal_data_access_event where access_level = 'full' and target_id = '${userId}'`)[0]!.n)).toBe(0);
 
+  await page.getByRole("link", { name: "Buka kasus" }).click();
   await page.getByLabel("Judul kasus").fill("Verifikasi alamat");
-  await page.getByLabel("Alasan", { exact: true }).first().fill("memastikan alamat seller");
+  await page.locator("#case-reason").fill("memastikan alamat seller");
   await page.getByRole("button", { name: "Buka kasus" }).click();
   await expect(page.getByRole("status")).toContainText("Kasus dibuka.");
   const caseNumber = q<{ case_number: string }[]>(`select case_number from support_case where subject_id = '${userId}' order by id desc limit 1`)[0]!.case_number;
-  const form = page.getByRole("region", { name: "Ungkap nilai asli" });
-  await form.getByLabel("Nomor kasus terbuka").fill(caseNumber);
+  await page.getByRole("link", { name: "Ungkap" }).click();
+  const form = page.getByRole("dialog", { name: "Ungkap nilai asli" });
+  await form.getByLabel("Kasus terbuka").selectOption(caseNumber);
   await form.getByLabel("Alasan", { exact: true }).fill("memastikan alamat seller");
   await form.getByRole("button", { name: "Ungkap" }).click();
   await expect(page.getByRole("status").first()).toContainText("jendela pengungkapan");
@@ -289,10 +304,11 @@ test("stores: create and suspend with and without a verification record; history
   await page.getByLabel("Nama toko").fill("Toko Uji Tata Kelola");
   await page.getByLabel("Email pemilik").fill(owner);
   await page.getByRole("button", { name: /Buat toko|Simpan|Tambah/ }).click();
-  await expect(page).toHaveURL(/\/admin\/stores\/\d+\?saved=1/);
+  await expect(page).toHaveURL(/\/admin\/stores\/\d+\?saved=created/);
   const storeId = page.url().match(/stores\/(\d+)/)![1]!;
   await expect(page.getByText("store_created")).toBeVisible(); // the first history event
   expect(await page.content()).not.toContain(owner); // the team summary is masked
+  await page.getByRole("link", { name: "Buka kasus" }).click();
   await page.getByLabel("Judul kasus").fill("Penangguhan uji");
   await page.locator("#case-reason").fill("kasus untuk penangguhan");
   await page.getByRole("button", { name: "Buka kasus" }).click();
@@ -300,49 +316,58 @@ test("stores: create and suspend with and without a verification record; history
   const caseNumber = q<{ case_number: string }[]>(`select case_number from support_case where subject_kind = 'store' and subject_id = '${storeId}'`)[0]!.case_number;
 
   // Suspend with reason code and case, then reactivate.
-  await page.getByLabel("Kode alasan").selectOption("risk_review");
-  await page.getByLabel(/Alasan penangguhan/).fill("tinjauan risiko berjalan");
-  await page.getByLabel("Nomor kasus (opsional)").fill(caseNumber);
-  page.once("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "Tangguhkan toko" }).click();
+  await page.getByRole("link", { name: "Tangguhkan toko" }).click();
+  const suspend = page.getByRole("dialog", { name: "Tangguhkan toko?" });
+  await suspend.getByLabel("Ketik nama toko").fill("Toko Uji Tata Kelola");
+  await suspend.getByLabel("Kode alasan").selectOption("risk_review");
+  await suspend.getByLabel("Alasan penangguhan").fill("tinjauan risiko berjalan");
+  await suspend.getByLabel("Kasus (opsional)").selectOption(caseNumber);
+  await suspend.getByRole("button", { name: "Tangguhkan toko" }).click();
   await expect(page.getByRole("status")).toContainText("Tersimpan");
   await expect(page.getByText("active → suspended").or(page.getByText("→ suspended").first())).toBeVisible();
-  await page.getByLabel(/Alasan pengaktifan kembali/).fill("tinjauan selesai");
-  await page.getByRole("button", { name: "Aktifkan kembali" }).click();
+  await page.getByRole("link", { name: "Aktifkan kembali" }).click();
+  const restore = page.getByRole("dialog", { name: "Aktifkan kembali toko?" });
+  await restore.getByLabel("Alasan pengaktifan kembali").fill("tinjauan selesai");
+  await restore.getByRole("button", { name: "Aktifkan kembali" }).click();
   await expect(page.getByRole("status")).toContainText("Tersimpan");
   expect(q<{ to_status: string }[]>(`select to_status from account_status_event where subject_kind = 'store' and subject_id = '${storeId}' order by id`).map((r) => r.to_status)).toEqual(["active", "suspended", "active"]);
 
   // The optional record: add a version, see it masked, reject it; the store stays open for business.
   await page.goto(`/admin/stores/${storeId}/verification`);
   await expect(page.getByText("Belum ada catatan verifikasi")).toBeVisible();
+  await expect(page).toHaveTitle(/^Verifikasi · Toko Uji Tata Kelola/);
+  await page.getByRole("link", { name: "Ajukan versi" }).click();
   await page.getByLabel("Nama (opsional)").fill("Budi Santoso");
   await page.getByLabel("Email kontak (opsional)").fill("budi.santoso@contoh.id");
   await page.getByLabel("Telepon kontak (opsional)").fill("081234567890");
-  await page.getByLabel("Alasan", { exact: true }).first().fill("pengajuan atas nama seller");
+  await page.getByRole("form", { name: "Ajukan versi baru" }).getByLabel("Alasan", { exact: true }).fill("pengajuan atas nama seller");
   await page.getByRole("button", { name: "Simpan versi" }).click();
-  await expect(page.getByRole("status")).toContainText("informasional");
+  await expect(page.getByRole("status")).toContainText("hanya informasi");
   const version = page.getByTestId(/versi-/);
   await expect(version).toContainText("B*** S***");
   await expect(version).toContainText("***7890");
   const verHtml = await page.content();
   for (const leak of ["Budi", "Santoso", "budi.santoso", "081234567890"]) expect(verHtml).not.toContain(leak);
   await evidence(page, info, "t63-05-verification");
-  await version.getByLabel(/Alasan keputusan/).fill("bukti belum lengkap");
-  await version.getByRole("button", { name: "Tolak" }).click();
+  await version.getByRole("link", { name: "Putuskan" }).click();
+  const verdict = page.getByRole("form", { name: "Keputusan versi 1" });
+  await verdict.getByLabel(/Alasan keputusan/).fill("bukti belum lengkap");
+  await verdict.getByRole("button", { name: "Tolak" }).click();
   await expect(version).toContainText("Ditolak");
   expect(Number(q<{ n: string }[]>(`select count(*) as n from store where id = ${storeId} and status = 'active'`)[0]!.n)).toBe(1);
   // Risk queue: reachable, honest about sources that do not exist yet.
   await page.goto("/admin/risk");
   await expect(page.getByRole("heading", { name: "Risiko toko", level: 1 })).toBeVisible();
-  await expect(page.getByText("belum tersedia (payout and refund queue (T-37)")).toBeVisible();
+  await page.getByText("Belum dipantau otomatis").click();
+  await expect(page.getByText("Pencairan atau pengembalian lebih tua dari batas yang diterima")).toBeVisible();
 });
 
 test("denied direct URLs: a staff member with one capability gets the denied state on every other governance page; sellers are denied everywhere", async ({ page }, info) => {
   const email = `cases-only-${tag(info)}-t63@bukalaris.local`;
   seedStaff(email, ["cases.read"]);
   await login(page, email, "/admin");
-  await inMenu(page, () => expect(menu(page).getByRole("link")).toHaveText(["Ringkasan"]));
-  await inMenu(page, () => menu(page).getByRole("link", { name: "Ringkasan" }).click());
+  await inMenu(page, () => expect(menu(page).getByRole("link")).toHaveText([/^Kasus/]));
+  await inMenu(page, () => menu(page).getByRole("link", { name: "Kasus" }).click());
   await expect(page).toHaveURL(/\/admin\/cases$/);
   for (const path of ["/admin/accounts", "/admin/accounts/seller/anything12345", "/admin/risk", "/admin/stores/1/verification", "/admin/staff", "/admin/staff/anything12345", "/admin/staff/access-reviews", "/admin/staff/break-glass"]) {
     await page.goto(path);
@@ -381,23 +406,27 @@ test("staff: list with last use, access review confirm, deactivation ends the ot
   await expect(page.getByRole("heading", { name: "Staf dan izin", level: 1 })).toBeVisible();
   await expect(page.getByTestId(`staf-${other}`)).toContainText("Aktif");
   await evidence(page, info, "t63-06-staff");
-  await page.goto("/admin/staff/access-reviews");
-  const row = page.getByTestId("izin-tenants.read").filter({ hasText: other });
+  await page.goto(`/admin/staff/access-reviews?q=${encodeURIComponent(other)}`); // the list shows 25 a page
+  const person = page.getByTestId(`review-${other}`);
+  const row = person.getByTestId("izin-tenants.read");
   await expect(row).toBeVisible();
-  await expect(row).not.toContainText("belum pernah"); // a real last-use stamp exists
-  await row.getByLabel("Alasan").fill("masih dibutuhkan untuk dukungan");
-  await row.getByRole("button", { name: "Tetap berlaku" }).click();
-  await expect(page.getByRole("status")).toContainText("Keputusan review akses disimpan");
+  await expect(row).not.toContainText("Belum pernah dipakai"); // a real last-use stamp exists
+  await row.getByRole("checkbox").check();
+  await person.getByLabel("Alasan").fill("masih dibutuhkan untuk dukungan");
+  await person.getByRole("button", { name: "Tetap berlaku" }).click();
+  await expect(page.getByRole("status")).toContainText("Keputusan untuk 1 izin disimpan");
   expect(Number(q<{ n: string }[]>(`select count(*) as n from access_review_decision where decision = 'confirmed'`)[0]!.n)).toBeGreaterThanOrEqual(1);
   // Own grants are reviewed by someone else.
-  await expect(page.getByTestId("izin-access.review").filter({ hasText: boss })).toContainText("ditinjau oleh orang lain");
+  await page.goto(`/admin/staff/access-reviews?q=${encodeURIComponent(boss)}`);
+  await expect(page.getByTestId(`review-${boss}`)).toContainText("ditinjau oleh orang lain");
 
   // Deactivate: the other session stops at once.
   const otherId = q<{ id: string }[]>(`select id from "user" where email = '${other}'`)[0]!.id;
   await page.goto(`/admin/staff/${otherId}`);
-  await page.getByLabel("Alasan", { exact: true }).nth(1).fill("pindah tugas");
-  page.once("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "Nonaktifkan", exact: true }).click();
+  await page.getByRole("link", { name: "Nonaktifkan", exact: true }).click();
+  const leaving = page.getByRole("form", { name: "Nonaktifkan staf" });
+  await leaving.getByLabel("Alasan", { exact: true }).fill("pindah tugas");
+  await leaving.getByRole("button", { name: "Nonaktifkan", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Perubahan staf disimpan");
   await otherPage.goto("/admin/stores");
   await expect(otherPage).toHaveURL(/\/login/);
@@ -405,6 +434,6 @@ test("staff: list with last use, access review confirm, deactivation ends the ot
   // Own row: no change controls for oneself.
   const bossId = q<{ id: string }[]>(`select id from "user" where email = '${boss}'`)[0]!.id;
   await page.goto(`/admin/staff/${bossId}`);
-  await expect(page.getByRole("button", { name: "Nonaktifkan", exact: true })).toHaveCount(0);
-  await expect(page.getByText("tidak bisa Anda ubah sendiri")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Nonaktifkan", exact: true })).toHaveCount(0);
+  await expect(page.getByText("tidak bisa kamu ubah sendiri")).toBeVisible();
 });

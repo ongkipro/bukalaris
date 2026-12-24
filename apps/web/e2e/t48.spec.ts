@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { evidence, login, test } from "./helpers";
+import { answerDialog, evidence, login, signOut, test } from "./helpers";
 
 // T-48 (unified Partner shipping accounts) end to end against the FAKE adapters. The worker (a Playwright web server) provisions the accounts through the
 // scheduler sweep with its own fake Partner transport; no provider is ever called and the entry gate stays locked (no rotation is recorded in this environment).
@@ -41,7 +41,10 @@ function seedStore(slug: string, ownerEmail: string): number {
     const id = randomUUID();
     await db.insert(user).values({ id, email: ${JSON.stringify(ownerEmail)}, name: "Pemilik ${slug}", emailVerified: true });
     await db.insert(account).values({ id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: await hashPassword("bukalaris-dev-123") });
-    return await createStore(op, { slug: ${JSON.stringify(slug)}, name: "Toko ${slug}", ownerUserId: id });
+    const storeId = await createStore(op, { slug: ${JSON.stringify(slug)}, name: "Toko ${slug}", ownerUserId: id });
+    // Only a store from before D-37 ships on an account Bukalaris manages; every newer one connects its own (T-164).
+    await db.$client.unsafe("update store set legacy_platform_shipping = true where id = $1", [storeId]);
+    return storeId;
   `);
 }
 function seedStaff(email: string, caps: string[]) {
@@ -79,13 +82,8 @@ function approveByDb(b: string, approvalId: number) {
   `);
 }
 
-const alert = (page: Page) => page.getByRole("main").getByRole("alert");
 const status = (page: Page) => page.getByRole("main").getByRole("status");
 const lastApproval = (action: string) => Number(q<{ id: string }[]>(`select id from approval_request where action_key = '${action}' order by id desc limit 1`)[0]!.id);
-async function signOut(page: Page) {
-  await page.getByRole("button", { name: "Keluar" }).click();
-  await page.waitForURL((u) => u.pathname === "/login");
-}
 
 test("Owner console SA-07: locked provider gate, four-eyes margin and discount, cashback stays a draft, courier policy, account health and recovery; the seller sees the account without any secret", async ({ page }, info) => {
   test.setTimeout(240_000);
@@ -100,28 +98,29 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
 
   await login(page, a, "/admin");
   await page.goto("/admin/shipping");
-  await expect(page.getByRole("heading", { name: /Margin ongkir/, level: 1 })).toBeVisible();
-  await expect(page.getByTestId("gate-state")).toContainText("Terkunci");
+  await expect(page.getByRole("heading", { name: "Ongkir", level: 1 })).toBeVisible();
   await expect(page.getByTestId("cashback-state")).toContainText("Cashback mati");
   await evidence(page, info, "t48-admin-shipping");
+  await page.goto("/admin/shipping?tab=akses");
+  await expect(page.getByTestId("gate-state")).toContainText("Terkunci");
+  await page.goto("/admin/shipping");
 
-  // The margin changes only after a second person approved exactly this payload: a plain Save without an approval is refused and the rule stays.
-  await page.getByLabel("Margin tetap (Rp)").fill("2600");
-  await page.getByLabel("Margin persen (%)").fill("0");
-  await page.getByRole("button", { name: "Simpan aturan" }).click();
-  await expect(alert(page)).toContainText("ID persetujuan");
+  // The margin changes only after a second person approved exactly this payload: asking alone leaves the rule as it is.
+  await page.getByRole("link", { name: "Ubah margin" }).click();
+  const margin = page.getByRole("form", { name: "Ubah margin" });
+  await margin.getByLabel("Margin tetap (Rp)").fill("2600");
+  await margin.getByLabel("Margin persen (%)").fill("0");
+  await margin.getByLabel("Pembulatan ke atas").selectOption("500");
+  await margin.getByRole("button", { name: "Ajukan perubahan" }).click();
+  await expect(status(page)).toContainText("Diajukan");
   await expect(page.getByTestId("margin-preview").filter({ hasText: "Rp 22.320" })).toContainText("Rp 24.500"); // still the default: 22.320 + 2.000 -> 24.500
-  await page.getByLabel("Margin tetap (Rp)").fill("2600"); // the refused Save reloaded the page with the stored values
-  await page.getByLabel("Margin persen (%)").fill("0");
-  await page.getByRole("button", { name: "Ajukan perubahan" }).first().click();
-  await expect(status(page)).toContainText("Perubahan margin diajukan");
+  await expect(page.getByRole("button", { name: "Terapkan margin" })).toHaveCount(0);
   const marginApproval = lastApproval("shipping.margin");
   await signOut(page);
 
   await login(page, b, "/admin");
   await page.goto("/admin/approvals");
   const item = page.getByTestId(`approval-${marginApproval}`);
-  await expect(item).toContainText("SHA-256");
   await item.getByLabel("Alasan keputusan").fill("angka dan cakupan sudah dicek");
   await item.getByRole("button", { name: "Setujui" }).click();
   await expect(status(page)).toContainText("Keputusan tersimpan");
@@ -129,40 +128,30 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
 
   await login(page, a, "/admin");
   await page.goto("/admin/shipping");
-  await page.getByLabel("Margin tetap (Rp)").fill("2600");
-  await page.getByLabel("Margin persen (%)").fill("0");
-  await page.getByLabel("Pembulatan ke atas").selectOption("500");
-  await page.getByLabel("ID persetujuan (untuk menerapkan)").first().fill(String(marginApproval));
-  await page.getByRole("button", { name: "Simpan aturan" }).click();
+  await page.getByRole("button", { name: "Terapkan margin" }).click(); // the confirmation is answered by itself (helpers)
   await expect(status(page)).toHaveText("Tersimpan.");
   await expect(page.getByTestId("margin-preview").filter({ hasText: "Rp 22.320" })).toContainText("Rp 25.000"); // 22.320 + 2.600 = 24.920 -> 25.000
-  await page.getByLabel("Margin tetap (Rp)").fill("2600");
-  await page.getByLabel("ID persetujuan (untuk menerapkan)").first().fill(String(marginApproval));
-  await page.getByRole("button", { name: "Simpan aturan" }).click(); // the approval is single use
-  await expect(alert(page)).toContainText("Persetujuan tidak berlaku");
+  await expect(page.getByRole("button", { name: "Terapkan margin" })).toHaveCount(0); // the approval is single use
 
   // Discount and routing: request in the UI, the second person approves, the requester applies.
-  const settings = page.getByRole("form", { name: "Kebijakan pengiriman" });
-  await settings.getByLabel("Diskon ongkir tetap (Rp)").fill("1000");
+  await page.getByRole("link", { name: "Ubah diskon" }).click();
+  const settings = page.getByRole("form", { name: "Ubah diskon dan rute" });
+  await settings.getByLabel("Diskon tetap (Rp)").fill("1000");
   await settings.getByLabel(/Pakai akun mitra toko/).check();
   await settings.getByLabel("Alasan").fill("diskon uji e2e");
   await settings.getByRole("button", { name: "Ajukan perubahan" }).click();
-  await expect(status(page)).toContainText("Perubahan kebijakan diajukan");
-  const settingsApproval = lastApproval("shipping.margin");
-  approveByDb(b, settingsApproval);
+  await expect(status(page)).toContainText("Diajukan");
+  approveByDb(b, lastApproval("shipping.margin"));
   await page.goto("/admin/shipping");
-  await settings.getByLabel("Diskon ongkir tetap (Rp)").fill("1000");
-  await settings.getByLabel(/Pakai akun mitra toko/).check();
-  await settings.getByLabel("Alasan").fill("diskon uji e2e");
-  await settings.getByLabel("ID persetujuan (untuk menerapkan)").fill(String(settingsApproval));
-  await settings.getByRole("button", { name: "Terapkan yang disetujui" }).click();
+  await page.getByRole("button", { name: "Terapkan diskon dan rute" }).click(); // the confirmation is answered by itself (helpers)
   await expect(status(page)).toHaveText("Tersimpan.");
-  await expect(settings.getByLabel("Diskon ongkir tetap (Rp)")).toHaveValue("1000");
+  await expect(page.getByTestId("shipping-settings")).toContainText("Rp 1.000");
 
   // Cashback: a draft only; it never becomes an effective rule.
+  await page.getByRole("link", { name: "Tulis draf" }).click();
   const cashback = page.getByRole("form", { name: "Draf aturan cashback" });
   await cashback.getByLabel("Kode kurir (kosong = semua)").fill("JNE");
-  await cashback.getByLabel("Bagian seller (%)").fill("50");
+  await cashback.getByLabel("Bagian penjual (%)").fill("50");
   await cashback.getByLabel("Alasan").fill("draf pembagian e2e");
   await cashback.getByRole("button", { name: "Simpan draf" }).click();
   await expect(status(page)).toContainText("Cashback tetap mati");
@@ -171,6 +160,8 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
 
   // Courier service policy is data: the new row shows up and the seeded SPX row stays.
   const code = `TX${tag.slice(-5).toUpperCase()}`;
+  await page.goto("/admin/shipping?tab=kurir");
+  await page.getByRole("link", { name: "Tambah layanan" }).click();
   const courier = page.getByRole("form", { name: "Kebijakan layanan kurir" });
   await courier.getByLabel("Kode kurir").fill(code);
   await courier.getByLabel("Alasan").fill("uji kebijakan layanan");
@@ -181,17 +172,16 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
 
   // Account health: statuses and results only. Wait for the worker's sweep to provision the store, then recover its key through the console.
   await expect.poll(() => q<{ status: string }[]>(`select status from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.status, { timeout: 120_000, intervals: [1000, 2000] }).toBe("active");
-  // SA-07 lists store_shipping_account 100 rows per page by id (`?after=<id>`, exclusive). Earlier specs can fill page 1, so open
-  // the page that starts at this store's account: following "Akun berikutnya" counted rows before the next page had rendered.
   const accountId = Number(q<{ id: string }[]>(`select id from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.id);
-  await page.goto(`/admin/shipping?after=${accountId - 1}`);
-  const row = page.getByRole("row").filter({ has: page.getByRole("cell", { name: String(storeId), exact: true }) }).filter({ hasText: "Akun mitra toko" });
+  await page.goto(`/admin/shipping?tab=kurir&q=${slug}`);
+  const row = page.getByRole("row").filter({ has: page.locator(`a[href="/admin/stores/${storeId}"]`) }).filter({ hasText: "Akun mitra toko" });
   await expect(row).toContainText("Aktif");
   const html = await page.content();
   expect(html).not.toMatch(/fake-[0-9a-f]{40}/);
   expect(html).not.toMatch(/sealed|api[-_ ]?key/i);
-  await row.getByLabel(/Alasan pemulihan akun/).fill("uji pemulihan kunci e2e");
-  await row.getByRole("button", { name: "Pulihkan" }).click();
+  await row.getByRole("button", { name: `Status akun ${accountId}` }).click();
+  await page.getByRole("menuitem", { name: "Pulihkan akun" }).click();
+  await answerDialog(page, `Alasan pemulihan akun ${accountId}`, "uji pemulihan kunci e2e");
   await expect(status(page)).toContainText("Pemulihan akun dijadwalkan");
   await expect.poll(() => q<{ status: string }[]>(`select status from store_shipping_account where store_id = ${storeId} and kind = 'partner_managed'`)[0]!.status, { timeout: 60_000, intervals: [1000, 2000] }).toBe("active");
   await evidence(page, info, "t48-admin-accounts");
@@ -204,8 +194,9 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
   // Seller: which account is used, no secret anywhere; staff and the other store's owner see only their own store.
   await login(page, owner, "/seller");
   await page.goto("/seller/shipping");
-  await expect(page.getByTestId("shipping-account-kind")).toHaveText("Akun khusus toko Anda");
-  await expect(page.locator("body")).not.toContainText(/mengantar/i);
+  await expect(page.getByTestId("shipping-account-kind")).toHaveText("Akun khusus tokomu");
+  // The seller may connect an own Mengantar account; the account in use is never named as one of the platform's at the provider.
+  await expect(page.getByTestId("shipping-account")).not.toContainText(/sealed|api key|kunci/i);
   expect(await page.content()).not.toMatch(/fake-[0-9a-f]{40}|sealed/i);
   await evidence(page, info, "t48-seller-shipping");
   restoreDefaults(a, b);
@@ -215,7 +206,7 @@ test("an owner without a provisioned partner account is shown the shared account
   await login(page, "owner-b@bukalaris.local");
   await page.goto("/seller/shipping");
   await expect(page.getByTestId("shipping-account")).toBeVisible();
-  await expect(page.getByTestId("shipping-account")).not.toContainText(/mengantar|sealed/i);
+  await expect(page.getByTestId("shipping-account")).not.toContainText(/sealed|api key|kunci/i);
 });
 
 test("a staff member can read the shipping account but not manage the pickup", async ({ page }) => {

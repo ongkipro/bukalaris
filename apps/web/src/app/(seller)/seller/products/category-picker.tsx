@@ -61,7 +61,7 @@ export function CategoryPicker({ initial, suggestion }: { initial: Category | nu
     <div className="grid gap-2" data-testid="category-picker">
       <span className="text-sm font-medium" id={`${statusId}-label`}>Kategori Google</span>
       <input type="hidden" name="googleCategoryId" value={selected?.id ?? ""} />
-      <p className="rounded-md border bg-muted/20 px-3 py-2 text-sm break-words" aria-labelledby={`${statusId}-label`} aria-live="polite" data-testid="category-selected">
+      <p className="text-sm break-words" aria-labelledby={`${statusId}-label`} aria-live="polite" data-testid="category-selected">
         {selected ? (
           <>
             {selected.path} <span className="font-mono text-xs text-muted-foreground tabular-nums">#{selected.id}</span>
@@ -81,7 +81,7 @@ export function CategoryPicker({ initial, suggestion }: { initial: Category | nu
           <DialogContent className="max-h-[85dvh] grid-rows-[auto_auto_minmax(0,1fr)] sm:max-w-lg">
             <DialogHeader>
               <DialogTitle>Pilih kategori Google</DialogTitle>
-              <DialogDescription>Ketik kata dalam bahasa Inggris (misalnya “shirts”, “coffee”) atau nomor kategori.</DialogDescription>
+              <DialogDescription>Cari dalam bahasa Inggris, misalnya “shirts”, atau nomor kategori.</DialogDescription>
             </DialogHeader>
             <Input
               type="search"

@@ -3,7 +3,7 @@ import { deflateSync } from "node:zlib";
 import postgres from "postgres";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { enrolTotpViaApi, login, seedFixtureStore, seedFixtureUser, totp, test } from "./helpers";
+import { enrolTotpViaApi, login, openReport, seedFixtureStore, seedFixtureUser, totp, test } from "./helpers";
 
 // T-82 refusal proof for the nonstandard original callers (R4 gap 5). Each case sends the caller's real
 // form/argument with a forged CSRF value, proves the persisted state is unchanged, then sends the same
@@ -29,8 +29,7 @@ function png(): Buffer {
 }
 
 /** Read a native form's current entries without exposing them. */
-async function formEntries(page: Page, buttonName: string) {
-  const form = page.locator("form").filter({ has: page.getByRole("button", { name: buttonName, exact: true }) }).first();
+async function formEntries(page: Page, button: string, form = page.locator("form").filter({ has: page.getByRole("button", { name: button, exact: true }) }).first()) {
   return { form, entries: await form.evaluate((el) => Array.from(new FormData(el as HTMLFormElement).entries()).map(([k, v]) => [k, typeof v === "string" ? v : ""] as [string, string])) };
 }
 
@@ -58,7 +57,6 @@ test("T82 upload, finance step-up and invitation callers refuse a forged token w
     // --- Multipart upload (uploadMediaAction).
     await page.goto("/seller/products/new");
     await page.getByLabel("Judul produk", { exact: true }).fill("T82 produk");
-    await page.getByLabel("Nama varian").fill("M");
     await page.getByLabel("Harga (Rp)").fill("10000");
     await page.getByLabel("Stok").fill("5");
     await page.getByLabel("Berat (gram)").fill("500");
@@ -68,7 +66,7 @@ test("T82 upload, finance step-up and invitation callers refuse a forged token w
     const productPath = `/seller/products/${productId}`;
     const mediaCount = async () => Number((await sql`select count(*)::int as n from media where product_id = ${productId}`)[0]!.n);
     await p.goto(productPath);
-    const upload = await formEntries(p, "Unggah gambar");
+    const upload = await formEntries(p, "Unggah foto", p.locator("#unggah-foto"));
     expect(upload.entries.filter(([k]) => k === "_csrf").length, "upload form carries one token").toBe(1);
     const current = upload.entries.find(([k]) => k === "_csrf")![1];
     const before = await mediaCount();
@@ -96,17 +94,23 @@ test("T82 upload, finance step-up and invitation callers refuse a forged token w
 
     stage("finance-done");
     // --- Invitation accepted by the signed-in invitee (acceptAsCurrentUser).
-    // /seller/members has loading.tsx: without JS its streamed content never replaces the fallback
-    // (bfbd36f4e: 0 invite buttons). Read the rendered form on the JS-enabled page of the same session;
-    // the mutation itself is still posted as the native multipart form below.
-    await page.goto("/seller/members");
+    // The invitation form lives in a side panel, which only a page with JavaScript renders: it is sent from that page.
+    await page.goto("/seller/members?panel=undang");
     await expect(page.getByRole("button", { name: "Kirim undangan", exact: true }), "members page offers invitations").toBeVisible({ timeout: 10_000 });
     const invitee = seedFixtureUser("t82inv");
-    const invite = await formEntries(page, "Kirim undangan");
-    const inv = invite.entries.map(([k, v]) => [k, k === "email" ? invitee : k === "role" ? "staff" : v] as [string, string]);
-    await postForm(native, "/seller/members", origin, inv, invite.entries.find(([k]) => k === "_csrf")![1]);
-    const [mail] = await sql<{ text_body: string }[]>`select text_body from mail_outbox where to_email = ${invitee} order by id desc limit 1`;
-    expect(Boolean(mail), "invitation mail queued").toBe(true);
+    const queued = () => sql<{ text_body: string }[]>`select text_body from mail_outbox where to_email = ${invitee} order by id desc limit 1`;
+    const invite = page.getByRole("form", { name: "Undang anggota" });
+    await invite.getByLabel("Email").fill(invitee);
+    await invite.locator("input[name=_csrf]").evaluate((el: HTMLInputElement, v) => { el.value = v; }, FORGED);
+    const refused = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/seller/members");
+    await invite.getByRole("button", { name: "Kirim undangan" }).click();
+    await refused;
+    expect(await queued(), "forged invitation queues no mail").toHaveLength(0);
+    await page.goto("/seller/members?panel=undang");
+    await invite.getByLabel("Email").fill(invitee);
+    await invite.getByRole("button", { name: "Kirim undangan" }).click();
+    await expect.poll(async () => (await queued()).length, "invitation mail queued").toBe(1);
+    const [mail] = await queued();
     const link = new URL(/https?:\/\/\S+/.exec(mail!.text_body)![0]);
     const memberOfA = async () => Number((await sql`select count(*)::int as n from membership m join store s on s.id = m.store_id join "user" u on u.id = m.user_id where s.slug = ${store.slug} and u.email = ${invitee}`)[0]!.n);
     const b = await browser.newContext({ baseURL });
@@ -226,8 +230,7 @@ test("T82 console formAction approval and argument-only issue report refuse a fo
     } finally { await other.close(); }
     await login(await page.context().newPage(), approver, "/admin"); // a new session in the same browser
     const fileReport = async (description: string) => {
-      await page.getByRole("button", { name: "Lapor masalah", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Lapor masalah" });
+      const { dialog } = await openReport(page);
       await dialog.getByRole("radio").first().check();
       await dialog.getByRole("radio").nth(5).check();
       await dialog.getByLabel("Deskripsi").fill(description);

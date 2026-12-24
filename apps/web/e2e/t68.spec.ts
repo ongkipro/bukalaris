@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { evidence, inMenu, login, test } from "./helpers";
+import { evidence, inMenu, login, openReport, test } from "./helpers";
 
 function runDb<T>(body: string): T {
   const stdout = execFileSync("node", ["--input-type=module", "-e", `
@@ -26,17 +26,15 @@ test("T68 two-page reports: correct ARCH ids and correlation, inert text, assign
   await login(page, email, "/admin");
   const tag = `t68-${info.project.name}-${Date.now().toString(36)}`;
   const seen: string[] = [];
-  page.on("response", (r) => { const id = r.headers()["x-request-id"]; if (id && r.request().resourceType() === "fetch") seen.push(id); });
+  page.on("response", (r) => { const id = r.headers()["x-request-id"]; if (id && r.request().resourceType() === "fetch" && !r.request().headers()["next-router-prefetch"]) seen.push(id); });
   const menu = page.getByRole("navigation", { name: "Owner console" });
   async function report(description: string) {
-    const trigger = page.getByRole("button", { name: "Lapor masalah", exact: true });
-    await trigger.focus(); await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Lapor masalah" });
+    const { account, dialog } = await openReport(page);
     await expect(dialog.getByRole("radio").first()).toBeFocused();
     await page.keyboard.press("Space"); await page.keyboard.press("Tab"); await page.keyboard.press("Space"); await page.keyboard.press("Tab");
     await expect(dialog.getByLabel("Deskripsi")).toBeFocused(); await page.keyboard.type(description);
     await dialog.getByRole("button", { name: "Kirim laporan" }).focus(); await page.keyboard.press("Enter");
-    await expect(page.getByText(/Laporan #\d+ terkirim/)).toBeVisible(); await expect(dialog).toBeHidden(); await expect(trigger).toBeFocused();
+    await expect(page.getByText(/Laporan #\d+ terkirim/)).toBeVisible(); await expect(dialog).toBeHidden(); await expect(account).toBeFocused();
   }
   await inMenu(page, () => menu.getByRole("link", { name: "Toko", exact: true }).click()); await expect(page).toHaveURL(/\/admin\/stores$/);
   const known = seen.at(-1)!; expect(known).toBeTruthy();
@@ -49,7 +47,11 @@ test("T68 two-page reports: correct ARCH ids and correlation, inert text, assign
   expect(rows[0]!.context.recentRequests.map((r) => r.requestId)).toContain(known); expect(rows[0]!.linked_log_event_ids.length).toBeGreaterThan(0);
   const a = Number(rows[0]!.id), b = Number(rows[1]!.id);
   await page.goto(`/admin/issues?q=${tag}`); await expect(page.getByTestId("issue-row")).toHaveCount(2);
-  await page.getByLabel("ARCH-5 halaman", { exact: true }).fill("SA-02"); await keyboardSubmit(page, "Terapkan filter");
+  // Any two dates can be given, and the last day counts whole (WIB).
+  const day = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+  await page.goto(`/admin/issues?q=${tag}&from=2026-01-01&to=2026-01-02`); await expect(page.getByTestId("issue-row")).toHaveCount(0);
+  await page.goto(`/admin/issues?q=${tag}&from=${day}&to=${day}`); await expect(page.getByTestId("issue-row").first()).toBeVisible();
+  await page.goto(`/admin/issues?q=${tag}&pageId=SA-02`);
   await expect(page.getByTestId("issue-row")).toHaveCount(1); await expect(page.getByTestId("issue-row")).toContainText("SA-02");
   await page.goto(`/admin/issues/${b}`); await expect(page.getByTestId("description")).toHaveText(`<script>window.t68Canary=true</script> ${tag}`);
   expect(await page.evaluate(() => (window as Window & { t68Canary?: boolean }).t68Canary)).toBeUndefined();
@@ -58,13 +60,18 @@ test("T68 two-page reports: correct ARCH ids and correlation, inert text, assign
   await page.getByRole("link", { name: /^Event #/ }).first().click(); await expect(page).toHaveURL(/\/admin\/logs\/\d+/);
   await page.goto(`/admin/issues/${a}`);
   const [actor] = query<{ id: string }[]>(`select id from "user" where email='${email}'`);
-  await page.getByLabel("ID penanggung jawab", { exact: true }).fill(actor!.id); await keyboardSubmit(page, "Simpan penugasan");
+  await page.getByLabel("Penanggung jawab", { exact: true }).selectOption(actor!.id); await keyboardSubmit(page, "Simpan penugasan");
   // T-123: the field already holds the typed value, so it cannot show that the action finished. Wait for the action's own
   // redirect: its re-render landing between focus() and Enter of the next form otherwise drops that submit (CI run 43752508707).
   await expect(page).toHaveURL(/[?&]saved=assignment/);
-  await expect(page.getByLabel("ID penanggung jawab", { exact: true })).toHaveValue(actor!.id);
+  await expect(page.getByLabel("Penanggung jawab", { exact: true })).toHaveValue(actor!.id);
   await page.getByLabel("Status berikut").selectOption("triaged"); await keyboardSubmit(page, "Simpan status");
   await expect(page.getByText("triaged", { exact: true }).first()).toBeVisible();
+  // The queue is filtered by the same names.
+  await page.goto(`/admin/issues?q=${tag}&assigneeId=${actor!.id}`); await expect(page.getByTestId("issue-row")).toHaveCount(1);
+  // The other report is taken from the list in one click.
+  await page.goto(`/admin/issues?q=${tag}&assigneeId=unassigned`); await expect(page.getByTestId("issue-row")).toHaveCount(1);
+  await page.getByRole("button", { name: "Ambil sendiri" }).click(); await expect(page).toHaveURL(/[?&]saved=assignment/); await expect(page.getByTestId("issue-row")).toHaveCount(0);
   await page.goto("/admin/ops"); const before = Number((await page.getByTestId("health-SA-02").getByRole("cell").nth(1).textContent())!);
   await page.goto(`/admin/issues/${a}`); await page.getByLabel("Status berikut").selectOption("duplicate");
   await page.getByLabel("Catatan penyelesaian", { exact: true }).fill("Masalah yang sama, lihat laporan tujuan"); await page.getByLabel("Nomor target duplikat").fill(String(b)); await keyboardSubmit(page, "Simpan status");
@@ -81,7 +88,9 @@ test("T68 report-only staff see Lapor masalah but no queue, direct queue/detail/
   const email = `reporter-${info.project.name}-t68@bukalaris.local`;
   runDb(`const id=randomUUID(); await db.insert(user).values({id,email:${JSON.stringify(email)},name:'T68 reporter',emailVerified:true}); await db.insert(account).values({id:randomUUID(),accountId:id,providerId:'credential',userId:id,password:await hashPassword('bukalaris-dev-123')}); await db.insert(platformOperator).values({userId:id}); await grantAsSystem(db,{userId:id,capabilities:['ops.issues.report','tenants.read'],source:'system_bootstrap',reason:'t68 fixture'});`);
   await login(page, email, "/admin"); await page.goto("/admin/stores");
-  await expect(page.getByRole("button", { name: "Lapor masalah", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Akun saya" }).click();
+  await expect(page.getByRole("menuitem", { name: "Lapor masalah" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("navigation", { name: "Owner console" }).getByRole("link", { name: "Laporan masalah", exact: true })).toHaveCount(0);
   for (const route of ["/admin/issues", "/admin/issues/1"]) { await page.goto(route); await expect(page.getByRole("heading", { name: "Akses ditolak." })).toBeVisible(); }
   const response = await page.request.get("/admin/issues/export?format=json"); expect(response.status()).toBe(403); expect(response.headers()["cache-control"]).toContain("no-store");

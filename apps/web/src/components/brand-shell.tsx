@@ -2,7 +2,7 @@ import { cn } from "cn";
 import type { ReactNode } from "react";
 
 /**
- * Frame of the public Bukalaris pages (D-57): the platform home `/` and the identity pages AU-01..AU-06 (`(identity)/layout.tsx`).
+ * Frame of the platform home `/` (D-57). The identity pages AU-01..AU-06 have their own split frame (`(identity)/layout.tsx`).
  * `.brand-ui` switches on the D-55 values (`:root:has(.brand-ui)` in globals.css). A storefront, landing page or checkout never
  * renders it, so the platform brand cannot reach a seller's surface (UI-1, UI-8). The page supplies its own `<main>`; `column` is
  * the width of the page's content column, so the wordmark and the brand line align with it.

@@ -146,7 +146,7 @@ export type CaptureResult = { saved: boolean };
  * Debounced progress from the hosted checkout. The cart is the buyer's capability (its cookie), the store is resolved from it, and the
  * subtotal is recomputed from the cart rows. A phone number or e-mail that is not valid yet (the buyer is still typing) is stored as
  * NULL; a form that is entirely empty creates nothing (only a field the buyer typed is ever stored). A recovered session is never touched,
- * an abandoned one returns to `active` (a returning buyer). Over the rate budget the capture is dropped, never raised.
+ * an abandoned one returns to `active` (a returning buyer). Over the rate budget, or while it cannot be counted (T-90), the capture is dropped, never raised.
  */
 export async function captureCheckoutSession(exec: Executor, cartId: string | undefined, raw: unknown, ctx: { clientIp?: string | undefined } = {}): Promise<CaptureResult> {
   const input = captureInput.parse(raw);
@@ -156,7 +156,7 @@ export async function captureCheckoutSession(exec: Executor, cartId: string | un
   try {
     await enforceLimits(exec, [{ key: `capture:cart:${cartId}`, rule: CAPTURE_LIMITS.cart }, ...(ctx.clientIp ? [{ key: `capture:ip:${ctx.clientIp}`, rule: CAPTURE_LIMITS.ip }] : [])]);
   } catch (err) {
-    if (err instanceof DomainError && err.code === "rate_limited") return { saved: false };
+    if (err instanceof DomainError && (err.code === "rate_limited" || err.code === "temporarily_unavailable")) return { saved: false };
     throw err;
   }
   const contact = {
@@ -288,11 +288,15 @@ export async function getAbandonedCarts(scope: SellerScope, now: Date = new Date
   });
 }
 
+/** The buyer's first name, or "Kak" when the typed text does not start with a plain name. */
+export function recoveryGreeting(buyerName: string | null): string {
+  const first = (buyerName ?? "").trim().split(/\s+/)[0] ?? "";
+  return /^\p{L}[\p{L}'-]{1,29}$/u.test(first) /* no dot: `bit.ly` would become a link in WhatsApp (wave 5 review) */ ? first : "Kak";
+}
+
 /** Seller-facing copy (Indonesian). No promise of delivery or of stock: the link only reopens the saved cart. */
 export function recoveryMessage(input: { storeName: string; buyerName: string | null; resumeUrl: string; days?: number }): string {
-  const first = (input.buyerName ?? "").trim().split(/\s+/)[0] ?? "";
-  const who = /^\p{L}[\p{L}'-]{1,29}$/u.test(first) /* no dot: `bit.ly` would become a link in WhatsApp (wave 5 review) */ ? first : "Kak";
-  return `Halo ${who}, kami dari ${input.storeName}. Keranjang belanja Anda masih tersimpan. Kalau masih berminat, lanjutkan checkout lewat tautan ini (berlaku ${input.days ?? RESUME_LINK_DAYS} hari): ${input.resumeUrl}`;
+  return `Halo ${recoveryGreeting(input.buyerName)}, kami dari ${input.storeName}. Keranjang belanja Anda masih tersimpan. Kalau masih berminat, lanjutkan checkout lewat tautan ini (berlaku ${input.days ?? RESUME_LINK_DAYS} hari): ${input.resumeUrl}`;
 }
 
 /**
@@ -331,7 +335,7 @@ export async function openWhatsAppRecovery(scope: SellerScope, sessionId: number
 
 // ── Resume (hosted checkout, buyer side) ───────────────────────────────────────────────
 
-export type ResumeOutcome = { ok: true; storeId: number; storeSlug: string; cartId: string } | { ok: false; reason: ResumeTokenFailure | "unknown_session" | "recovered" | "cart_gone" | "store_unavailable" | "rate_limited" };
+export type ResumeOutcome = { ok: true; storeId: number; storeSlug: string; cartId: string } | { ok: false; reason: ResumeTokenFailure | "unknown_session" | "recovered" | "cart_gone" | "store_unavailable" | "rate_limited" | "temporarily_unavailable" };
 
 /**
  * Redeem a resume link: verify it, find the one session it names inside ITS store (so a session of another store never matches, even with a valid
@@ -343,7 +347,7 @@ export async function resumeCheckout(exec: Executor, token: string, opts: { now?
     try {
       await enforceLimits(exec, [{ key: `resume:ip:${opts.clientIp}`, rule: RESUME_LIMIT }]);
     } catch (err) {
-      if (err instanceof DomainError && err.code === "rate_limited") return { ok: false, reason: "rate_limited" };
+      if (err instanceof DomainError && (err.code === "rate_limited" || err.code === "temporarily_unavailable")) return { ok: false, reason: err.code };
       throw err;
     }
   }

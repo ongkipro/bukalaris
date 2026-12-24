@@ -177,6 +177,8 @@ export async function activeVerificationReveals(op: OperatorScope, storeId: numb
 export const RISK_RULES = [
   { key: "shipment_awaiting_balance", source: "shipment.status = awaiting_balance", rule: "Pengiriman menunggu saldo ongkir", owner: "shipping.manage", available: true },
   { key: "shipment_problem", source: "shipment.status in (problem, failed)", rule: "Pengiriman bermasalah atau gagal dipesan", owner: "shipping.manage", available: true },
+  // The courier's answer never arrived: the parcel may exist twice. The seller decides on the order page (C15); the console only shows it.
+  { key: "shipment_unknown", source: "shipment.status = unknown", rule: "Booking kurir belum pasti", owner: "shipping.manage", available: true },
   { key: "payment_unknown", source: "payment_attempt.status = unknown", rule: "Pembayaran berstatus tidak pasti (menunggu verifikasi)", owner: "finance.read", available: true },
   { key: "late_payment_open", source: "late_payment_obligation.status = open", rule: "Pembayaran terlambat; pengembalian dana ke pembeli terutang", owner: "refunds.process", available: true },
   { key: "subscription_past_due", source: "store_subscription.status in (past_due, suspended)", rule: "Langganan lewat jatuh tempo atau masa tenggang habis", owner: "billing.read", available: true },
@@ -204,13 +206,14 @@ export interface RiskQueue {
 }
 export async function riskQueue(op: OperatorScope, raw: unknown = {}): Promise<RiskQueue> {
   await requirePlatformCap(op, "tenants.read");
-  const f = z.object({ showAcknowledged: z.boolean().default(false) }).parse(raw);
+  const f = z.object({ showAcknowledged: z.boolean().default(false), storeId: z.number().int().positive().optional() }).parse(raw);
   const rows = (await op.exec.execute(sql`
     select s.id as store_id, s.name as store_name, s.slug as store_slug, r.key, r.count::int as count, r.oldest as oldest
     from store s
     join (
       select store_id, 'shipment_awaiting_balance' as key, count(*) as count, min(created_at) as oldest from shipment where status = 'awaiting_balance' group by store_id
       union all select store_id, 'shipment_problem', count(*), min(created_at) from shipment where status in ('problem', 'failed') group by store_id
+      union all select store_id, 'shipment_unknown', count(*), min(created_at) from shipment where status = 'unknown' group by store_id
       union all select store_id, 'payment_unknown', count(*), min(created_at) from payment_attempt where status = 'unknown' group by store_id
       union all select store_id, 'late_payment_open', count(*), min(created_at) from late_payment_obligation where status = 'open' group by store_id
       union all select store_id, 'subscription_past_due', count(*), min(past_due_at) from store_subscription where status in ('past_due', 'suspended') group by store_id
@@ -220,6 +223,7 @@ export async function riskQueue(op: OperatorScope, raw: unknown = {}): Promise<R
         left join store_shipping_account a on a.store_id = o.store_id and a.id = o.shipping_account_id
         where sh.status = 'awaiting_account' and a.status is distinct from 'active' and f.money_mode is distinct from 'seller_owned' group by sh.store_id
     ) r on r.store_id = s.id
+    where ${f.storeId ? sql`s.id = ${f.storeId}` : sql`true`}
     order by s.id, r.key`)) as unknown as { store_id: string; store_name: string; store_slug: string; key: string; count: number; oldest: Date | string | null }[];
   const acks = (await op.exec.execute(sql`
     select distinct on (store_ref, flag_key) store_ref, flag_key, expires_at from store_risk_ack order by store_ref, flag_key, id desc`)) as unknown as { store_ref: string; flag_key: string; expires_at: Date | string }[];

@@ -2,6 +2,7 @@
 
 import { CopyButton } from "@/components/copy-button";
 import { NoticeMessage } from "@/components/notice-message";
+import { PasswordInput } from "@/components/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,11 +18,11 @@ function Proof({ id, error }: { id: string; error?: string }) {
       {error && <NoticeMessage tone="error" id={err}>{error}</NoticeMessage>}
       <div className="grid gap-2">
         <Label htmlFor={`${id}-password`}>Kata sandi</Label>
-        <Input id={`${id}-password`} name="password" type="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={err} />
+        <PasswordInput id={`${id}-password`} name="password" autoComplete="current-password" required aria-invalid={!!error} aria-describedby={err} />
       </div>
       <div className="grid gap-2">
         <Label htmlFor={`${id}-code`}>Kode dari aplikasi autentikator atau satu kode cadangan</Label>
-        <Input id={`${id}-code`} name="code" autoComplete="one-time-code" required aria-invalid={!!error} aria-describedby={err} />
+        <Input className="h-11" id={`${id}-code`} name="code" autoComplete="one-time-code" required aria-invalid={!!error} aria-describedby={err} />
       </div>
     </>
   );
@@ -53,7 +54,7 @@ export function MfaManage({ canDisable, csrf }: { canDisable: boolean; csrf: str
             <p className="text-sm text-muted-foreground">Kode cadangan lama langsung tidak berlaku.</p>
             <CsrfField token={csrf} />
             <Proof id="regen" error={regen.error} />
-            <Button type="submit" variant="outline" disabled={regenPending}>{regenPending ? "Memeriksa…" : "Buat kode cadangan baru"}</Button>
+            <Button type="submit" className="h-11 w-full" variant="outline" disabled={regenPending}>{regenPending ? "Memeriksa…" : "Buat kode cadangan baru"}</Button>
           </form>
         )}
       </section>
@@ -62,12 +63,12 @@ export function MfaManage({ canDisable, csrf }: { canDisable: boolean; csrf: str
         {canDisable ? (
           <form action={offAction} className="grid gap-3">
             <p className="text-sm text-muted-foreground">
-              Akun hanya dilindungi kata sandi setelah ini, dan perubahan rekening atau kunci integrasi meminta Anda mengaktifkannya lagi. Kami mengirim
+              Akun hanya dilindungi kata sandi setelah ini, dan perubahan rekening atau kunci integrasi meminta kamu mengaktifkannya lagi. Kami mengirim
               pemberitahuan ke email akun.
             </p>
             <CsrfField token={csrf} />
             <Proof id="off" error={off.error} />
-            <Button type="submit" variant="destructive" disabled={offPending}>{offPending ? "Memeriksa…" : "Nonaktifkan"}</Button>
+            <Button type="submit" className="h-11 w-full" variant="destructive" disabled={offPending}>{offPending ? "Memeriksa…" : "Nonaktifkan"}</Button>
           </form>
         ) : (
           <p className="text-sm text-muted-foreground">

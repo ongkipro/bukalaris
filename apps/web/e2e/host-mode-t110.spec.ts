@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { hashPassword } from "better-auth/crypto";
 import { randomUUID } from "node:crypto";
@@ -69,5 +69,73 @@ test("affiliate host serves /login, /affiliate and /affiliate/apply with its own
     }
   } finally {
     await ctx.close();
+  }
+});
+
+test("an affiliate recovers the password on the affiliate host, then ends other sign-ins of this portal only from the profile", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const email = `host-aff-rec-${Date.now().toString(36)}@example.com`;
+  const newPassword = `Sandi-afiliasi-${Date.now()}`;
+  const userId = randomUUID();
+  await sql`insert into "user" (id, name, email, email_verified) values (${userId}, 'Host Pemulihan', ${email}, true)`;
+  await sql`insert into account (id, account_id, provider_id, user_id, password) values (${randomUUID()}, ${userId}, 'credential', ${userId}, ${await hashPassword(DEV_PASSWORD)})`;
+  await sql`insert into affiliate (user_id, display_name, contact_phone, status) values (${userId}, 'Host Pemulihan', '6281234500998', 'active')`;
+  const signIn = async (page: Page, origin: string, password: string) => {
+    await page.goto(`${origin}/login`);
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Kata sandi").fill(password);
+    await page.getByRole("button", { name: "Masuk", exact: true }).click();
+  };
+  const ctx = await browser.newContext();
+  const other = await browser.newContext();
+  try {
+    const page = await ctx.newPage();
+    // C14: from the sign-in page to a mail whose link stays on this host.
+    await page.goto(`${AFF_ORIGIN}/login`);
+    await page.getByRole("link", { name: "Lupa kata sandi?" }).click();
+    await page.waitForURL(`${AFF_ORIGIN}/affiliate/recovery`);
+    await expect(async () => {
+      await page.goto(`${AFF_ORIGIN}/affiliate/recovery`);
+      await page.getByLabel("Email").fill(email);
+      await page.getByRole("button", { name: "Kirim tautan" }).click();
+      await expect(page.getByRole("status")).toContainText("Jika email tersebut terdaftar", { timeout: 5_000 });
+    }).toPass({ timeout: 130_000, intervals: [61_000] }); // 3 requests per minute per address
+    const [mail] = await sql<{ text_body: string }[]>`select text_body from mail_outbox where to_email = ${email} order by id desc limit 1`;
+    const link = /https?:\/\/\S+/.exec(mail!.text_body)![0];
+    expect(new URL(link).origin).toBe(AFF_ORIGIN);
+    await page.goto(link);
+    await page.waitForURL((u) => u.origin === AFF_ORIGIN && u.pathname === "/affiliate/recovery/reset" && u.searchParams.has("token"));
+    await page.getByLabel("Kata sandi baru", { exact: true }).fill(newPassword);
+    await page.getByLabel("Ulangi kata sandi baru").fill(newPassword);
+    await page.getByRole("button", { name: "Simpan kata sandi" }).click();
+    await expect(page.getByRole("status")).toContainText("berhasil diubah");
+    await page.goto(link);
+    await expect(page.getByText(/tidak valid atau sudah kedaluwarsa/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Minta tautan baru" })).toHaveAttribute("href", "/affiliate/recovery");
+
+    await signIn(page, AFF_ORIGIN, DEV_PASSWORD);
+    await expect(page.locator("#aff-login-error")).toContainText("Email atau kata sandi salah.");
+    await signIn(page, AFF_ORIGIN, newPassword);
+    await page.waitForURL(`${AFF_ORIGIN}/affiliate`);
+
+    // C51: a second sign-in on this portal and one on Seller Admin; the profile lists and ends only the first.
+    const phone = await other.newPage();
+    await phone.waitForTimeout(11_000); // 3 sign-ins per 10 s per address
+    await signIn(phone, AFF_ORIGIN, newPassword);
+    await phone.waitForURL(`${AFF_ORIGIN}/affiliate`);
+    await signIn(phone, APP_ORIGIN, newPassword);
+    await phone.waitForURL(`${APP_ORIGIN}/seller`);
+    await page.goto(`${AFF_ORIGIN}/affiliate/profile`);
+    const devices = page.getByRole("list", { name: "Perangkat yang masuk" }).getByRole("listitem");
+    await expect(devices).toHaveCount(2);
+    await devices.nth(1).getByRole("button", { name: /^Keluarkan/ }).click();
+    await expect(devices).toHaveCount(1);
+    await phone.goto(`${AFF_ORIGIN}/affiliate`);
+    await expect(phone).toHaveURL(new RegExp(`^${AFF_ORIGIN}/affiliate/login`));
+    await phone.goto(`${APP_ORIGIN}/seller`);
+    await expect(phone).toHaveURL(`${APP_ORIGIN}/seller`);
+  } finally {
+    await ctx.close();
+    await other.close();
   }
 });

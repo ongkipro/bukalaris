@@ -13,9 +13,10 @@ import { enqueuePlatform } from "./jobs.ts";
 export type SchedulePeriod = "minute" | "hour" | "day" | "month";
 /**
  * `catchUp`: how many missed periods before the current one are enqueued after downtime (older ones are skipped).
+ * `enabled` is asked on every tick: a kind that is switched off is skipped and keeps its cursor (T-161).
  * The kind must be registered in `platform_job_kind` (a migration) and have a platform handler.
  */
-export type Schedule = { kind: string; period: SchedulePeriod; catchUp: number };
+export type Schedule = { kind: string; period: SchedulePeriod; catchUp: number; enabled?: () => boolean };
 
 export const SCHEDULER_NAME = "periodic-enqueuer";
 const JAKARTA_OFFSET_MS = 7 * 3_600_000;
@@ -84,6 +85,7 @@ export async function schedulerTick(
     const cursors = new Map((await tx.select().from(schedulerCursor)).map((c) => [c.kind, c.lastPeriodStart]));
     const enqueued: TickResult["enqueued"] = [];
     for (const s of list) {
+      if (s.enabled && !s.enabled()) continue;
       const starts = dueStarts(s, cursors.get(s.kind) ?? null, opts.now);
       for (const start of starts) {
         const key = periodKey(s.period, start);

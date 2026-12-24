@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { ZodError } from "zod";
+import { freeSlug, PAGE_STARTERS } from "../src/storefront/page-starters.ts";
 import { maskEmail } from "../src/ops/accounts-governance.ts";
 import { addVariant, createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
 import type { SellerScope, StorefrontScope } from "../src/platform/scoped.ts";
@@ -38,7 +39,7 @@ import {
   validateImage,
 } from "../src/storefront/content.ts";
 import { mediaFileKeys } from "../src/storefront/media-variants.ts";
-import { collectionProduct, media, membership, page, user } from "../src/schema.ts";
+import { collectionProduct, media, membership, page, product, user } from "../src/schema.ts";
 import { admin, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { image } from "./images.ts";
 
@@ -87,7 +88,7 @@ describe("content: store settings and theme (SC-10/11, PR-8)", () => {
     await expect(updateStoreSettings(staff, { name: "X", theme: "mobile" })).rejects.toMatchObject({ code: "forbidden" });
 
     await updateStoreSettings(a.owner, { name: "Toko Ayu", description: "Kaos lokal.", whatsapp: "0812-3456-7890", theme: "mobile" });
-    expect(await getStorefrontStore(a.sf)).toEqual({ description: "Kaos lokal.", whatsapp: "6281234567890", theme: "mobile", accent: "ink", logo: null });
+    expect(await getStorefrontStore(a.sf)).toEqual({ publicAddress: null, publicCity: null, publicEmail: null, instagram: null, tiktok: null, description: "Kaos lokal.", whatsapp: "6281234567890", theme: "mobile", template: "etalase", accent: "ink", logo: null });
     await expect(updateStoreSettings(a.owner, { name: "Toko Ayu", whatsapp: "+1 555 0100", theme: "mobile" })).rejects.toThrow(/WhatsApp/);
     await expect(updateStoreSettings(a.owner, { name: "Toko Ayu", theme: "neon" })).rejects.toThrow();
   });
@@ -254,6 +255,31 @@ describe("content: storefront search (SF-03)", () => {
     expect((await searchPublishedProducts(a.sf, "")).products).toEqual([]);
     await updateProduct(a.owner, a.productId, { title: "Kaos toko-a", status: "archived" });
     expect((await searchPublishedProducts(a.sf, "kaos")).products).toEqual([]);
+  });
+});
+
+describe("content: sold out on a listing", () => {
+  it("is true only when every variant tracks stock and has none left, in every list", async () => {
+    const a = await makeStore("toko-a");
+    const mk = (title: string, stock: number) => createProduct(a.owner, { title, status: "active", variant: { title: "S", price: 50_000, stock, weightGrams: 100 } });
+    const gone = await mk("Kaos habis", 0);
+    await addVariant(a.owner, gone, { title: "M", price: 60_000, stock: 0, weightGrams: 100 });
+    const partly = await mk("Kaos sisa satu ukuran", 0);
+    await addVariant(a.owner, partly, { title: "M", price: 60_000, stock: 1, weightGrams: 100 });
+    // Digital: untracked stock is stored as 0 and is never sold out; a tracked quota of 0 is. Activated in the table: payment and delivery setup is not under test.
+    const digital = (title: string, trackStock: boolean) => createProduct(a.owner, { title, kind: "digital", status: "draft", variant: { title: "PDF", price: 20_000, stock: 0, trackStock } });
+    const file = await digital("Pola kaos", false);
+    const quota = await digital("Kelas kaos", true);
+    await admin.update(product).set({ status: "active" }).where(eq(product.storeId, a.storeId));
+
+    const expected = new Map([[a.productId, false], [gone, true], [partly, false], [file, false], [quota, true]]);
+    await createCollection(a.owner, { title: "Semua", slug: "semua", status: "published", productIds: [...expected.keys()] });
+    const lists = {
+      home: (await listPublishedProductPage(a.sf, {}, "newest")).products,
+      collection: (await listPublishedProductPage(a.sf, { collection: "semua" }, "price_asc")).products,
+      search: (await searchPublishedProducts(a.sf, "kaos")).products,
+    };
+    for (const [name, products] of Object.entries(lists)) expect(new Map(products.map((p) => [p.id, p.soldOut])), name).toEqual(expected);
   });
 });
 
@@ -455,5 +481,40 @@ describe("content: Super Admin store detail and creation (SA-03)", () => {
     expect(detail?.audit?.[0]).toMatchObject({ action: "store.create" });
     expect((await getStoreDetail(a.op, a.storeId))?.counts.products).toBe(1);
     expect(await getStoreDetail(a.op, 999_999)).toBeNull();
+  });
+});
+
+describe("starter pages (C08)", () => {
+  it.each(Object.entries(PAGE_STARTERS))("%s: saved as a draft, refused at publishing while one blank is left, published once all are answered", async (_key, starter) => {
+    const a = await makeStore("toko-a");
+    const raw = { title: starter.label, slug: starter.slug, body: starter.body("Toko A") };
+    await expect(createPage(a.owner, { ...raw, status: "published" })).rejects.toMatchObject({ code: "page_blank" });
+    const id = await createPage(a.owner, raw);
+    expect(await getPage(a.owner, id)).toMatchObject({ status: "draft", publishedBody: null });
+
+    const blanks = raw.body.match(/\[ISI: [^\]]+\]/g)!;
+    expect(blanks.length).toBeGreaterThan(1);
+    expect(raw.body.replace(/\[ISI: [^\]]+\]/g, ""), "no period, cost or promise of ours").not.toMatch(/[0-9]|gratis|garansi|pasti/i);
+    const almost = blanks.slice(1).reduce((body, b) => body.replace(b, "sudah diisi"), raw.body);
+    await expect(updatePage(a.owner, id, { ...raw, body: almost, intent: "publish" })).rejects.toThrow(blanks[0]!);
+    await expect(updatePage(a.owner, id, { ...raw, body: "Balas dalam [ ISI : jam", intent: "publish" }), "a blank half removed").rejects.toMatchObject({ code: "page_blank" });
+    expect(await getPage(a.owner, id)).toMatchObject({ status: "draft", publishedBody: null });
+    await updatePage(a.owner, id, { ...raw, body: almost, intent: "save" });
+    await updatePage(a.owner, id, { ...raw, body: almost.replace(blanks[0]!, "sudah diisi"), intent: "publish" });
+    expect((await getPublishedPage(a.sf, starter.slug))?.body).toContain("sudah diisi");
+  });
+
+  it("publishes a seller's own text about the contents of a package", async () => {
+    const a = await makeStore("toko-a");
+    const body = "Paket hemat [isi: 3 pcs] Rp 50.000\n\n[Isi: 250 ml](https://contoh.id)";
+    const id = await createPage(a.owner, { title: "Paket", slug: "paket", body, status: "published" });
+    await updatePage(a.owner, id, { title: "Paket hemat", slug: "paket", body, intent: "publish" });
+    expect(await getPublishedPage(a.sf, "paket")).toMatchObject({ title: "Paket hemat", body });
+  });
+
+  it("suggests an address the store does not use yet", () => {
+    expect(freeSlug("kontak", ["tentang-kami"])).toBe("kontak");
+    expect(freeSlug("kontak", ["kontak", "kontak-2"])).toBe("kontak-3");
+    expect(freeSlug("a".repeat(80), ["a".repeat(80)])).toBe(`${"a".repeat(74)}-2`);
   });
 });

@@ -1,22 +1,25 @@
 import { CsrfProvider } from "@/lib/auth-csrf-form";
 import { portalCsrfToken } from "@/lib/auth-csrf";
-import { AdminShell, ShellNotice, type NavItem } from "@/components/admin-shell";
+import { AdminShell, ShellNotice } from "@/components/admin-shell";
+import type { ConsoleNavGroup } from "@/components/console-nav";
+import { MotionIcon } from "@/components/motion-icon";
 import { affiliateAccountStatusLabel } from "@/lib/affiliate";
-import { affiliateSession } from "@/lib/context";
-import { redirect } from "next/navigation";
+import { affiliateSession, toAffiliateLogin } from "@/lib/context";
+import { LinkIcon } from "lucide-react";
 import { affiliateSignOut } from "../actions";
 
 export const metadata = { title: "Portal Afiliasi — Bukalaris" };
 
-const affiliateNav: NavItem[] = [
-  { href: "/affiliate", label: "Laporan & toko" },
-  { href: "/affiliate/links", label: "Tautan & kode" },
-  { href: "/affiliate/profile", label: "Profil & rekening" },
+const affiliateNav: ConsoleNavGroup[] = [
+  { label: "Laporan & toko", icon: <MotionIcon name="analytics" />, items: [{ href: "/affiliate", label: "Laporan & toko" }] },
+  { label: "Komisi", icon: <MotionIcon name="finance" />, items: [{ href: "/affiliate/commissions", label: "Komisi" }] },
+  { label: "Tautan & kode", icon: <MotionIcon name="affiliate" />, items: [{ href: "/affiliate/links", label: "Tautan & kode" }] },
+  { label: "Profil & rekening", icon: <MotionIcon name="customers" />, items: [{ href: "/affiliate/profile", label: "Profil & rekening" }] },
 ];
 
 export default async function AffiliatePortalLayout({ children }: { children: React.ReactNode }) {
   const s = await affiliateSession();
-  if (!s) redirect("/affiliate/login");
+  if (!s) return toAffiliateLogin();
   const csrfToken = await portalCsrfToken();
 
   return (
@@ -25,13 +28,22 @@ export default async function AffiliatePortalLayout({ children }: { children: Re
         tone="seller"
         brand="Afiliasi"
         home="/affiliate"
-        email={s.user.email}
-        signOut={affiliateSignOut.bind(null, csrfToken)}
         navLabel="Portal afiliasi"
-        nav={s.ctx.ok ? affiliateNav : []}
+        groups={s.ctx.ok ? affiliateNav : []}
+        search={s.ctx.ok ? {
+          placeholder: "Cari halaman portal",
+          actions: s.ctx.affiliate.status === "active" ? [{ href: "/affiliate/links#new-link-heading", label: "Buat tautan", create: "Tautan", icon: <LinkIcon /> }] : [],
+          settings: [
+            { href: "/affiliate/profile#profile-bank-heading", label: "Rekening bank", note: "Profil & rekening", words: "nomor pemilik ganti" },
+            { href: "/affiliate/profile?panel=sandi", label: "Ganti kata sandi", note: "Profil & rekening", words: "password" },
+            { href: "/affiliate/profile#profile-mfa-heading", label: "Verifikasi dua langkah", note: "Profil & rekening", words: "2fa totp" },
+            { href: "/affiliate/profile#devices-heading", label: "Perangkat yang masuk", note: "Profil & rekening", words: "sesi keluar" },
+          ],
+        } : undefined}
+        account={{ email: s.user.email, signOut: affiliateSignOut.bind(null, csrfToken) }}
         context={
           s.ctx.ok && (
-            <span className="truncate font-medium">
+            <span className="min-w-0 truncate font-medium max-lg:pl-1">
               {s.ctx.affiliate.displayName} · {affiliateAccountStatusLabel[s.ctx.affiliate.status] ?? s.ctx.affiliate.status}
             </span>
           )
@@ -41,11 +53,11 @@ export default async function AffiliatePortalLayout({ children }: { children: Re
           children
         ) : s.ctx.reason === "identity_suspended" ? (
           <ShellNotice title="Akun ini sedang ditangguhkan">
-            Akses ke Portal Afiliasi dinonaktifkan. Hubungi tim Bukalaris untuk informasi lebih lanjut.
+            Portal Afiliasi tidak bisa dibuka. Hubungi tim Bukalaris.
           </ShellNotice>
         ) : (
           <ShellNotice title="Akun ini belum terdaftar sebagai akun afiliasi">
-            Sesi penjual atau operator tidak otomatis memberi akses ke Portal Afiliasi. Daftar atau masuk dengan akun afiliasi Anda.
+            Akun penjual atau operator tidak bisa dipakai di sini. Masuk atau daftar dengan akun afiliasi.
           </ShellNotice>
         )}
       </AdminShell>

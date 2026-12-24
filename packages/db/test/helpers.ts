@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeEach, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createDb, platformDb } from "../src/client.ts";
 import { addVariant, createProduct } from "../src/seller/commerce/catalog.ts";
 import { localRoleUrl } from "../src/local-roles.ts";
@@ -32,7 +32,7 @@ export const admin = createDb(adminUrl);
 
 beforeEach(async () => {
   await admin.execute(
-    `truncate "user", store, membership, platform_operator, product, variant, cart, cart_line, "order", order_line, audit_log, session, account, verification, rate_limit, buyer, reconciliation_batch, transfer_evidence_artifact, transfer_evidence_registry, payout, payout_destination, store_step_up_proof restart identity cascade`,
+    `truncate "user", store, membership, platform_operator, product, variant, cart, cart_line, "order", order_line, audit_log, session, account, verification, rate_limit, buyer, reconciliation_batch, transfer_evidence_artifact, transfer_evidence_registry, payout, payout_destination, store_step_up_proof, mail_outbox restart identity cascade`,
   );
   // `payout_control` is a singleton that must keep its row: reset it instead of truncating (a test that froze payouts or changed the hold never leaks).
   await admin.execute(`update payout_control set frozen = false, reason = 'initial', changed_by = 'system:migration', destination_hold_hours = 72`);
@@ -114,4 +114,14 @@ export { addVariant };
 export function openMengantarGate() {
   vi.stubEnv("MENGANTAR_PARTNER_SECRET_ROTATED_AT", "2026-01-01T00:00:00Z");
   vi.stubEnv("MENGANTAR_PARTNER_OLD_SECRET_REVOKED", "1");
+}
+
+/** T-90: run `fn` while the application role cannot use the shared counter table (a real driver error inside whatever transaction is open), then give the access back. */
+export async function withoutCounter<T>(fn: () => Promise<T>): Promise<T> {
+  await admin.execute(sql`revoke select, insert, update on rate_limit from bukalaris_app`);
+  try {
+    return await fn();
+  } finally {
+    await admin.execute(sql`grant select, insert, update on rate_limit to bukalaris_app`);
+  }
 }

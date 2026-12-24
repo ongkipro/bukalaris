@@ -1,13 +1,19 @@
 # Bukalaris — status
 
-Updated: 2026-12-16 (afternoon, the 2026-12-16 batch). Current commit: `git log -1 origin/main` (no hash here: every Records commit would make it stale). Repository PUBLIC on GitHub, nothing deployed.
+Updated: 2026-12-24. `main` is at `git log -1 origin/main`; T-159 to T-184 are in one pull request (branch `task/launch-2026-12-24`) and wait for its checks and the owner's word to merge. Repository PUBLIC on GitHub, nothing deployed.
+
+**In the pull request, not on `main`:** interface of the consoles (D-88, D-92, D-94) and of the storefront themes (D-90, D-93, D-95), one-page checkout (D-89), Mengantar public API 2.4.0 on the store's own key (D-80), launch configuration (D-78), customers, analytics, income, shipping queue, reviews and demo stores, own visit counting with the seller home and analytics (T-180, D-96), voucher codes chosen by the seller (T-181, D-97), both rounds of gaps against the reference product (T-182, D-98 to D-102), and the three consoles on one contract (T-183, D-103, D-104), and the homes of the consoles (T-184, D-105). AutoLaris is paused and one gateway slot is reserved (D-79), so the first stores sell by COD and bank transfer. States per task: `docs/TASKS.md`; runs: the 2026-12-23 and 2026-12-24 entries of `BUILD-LOG.md`.
+
+**Waits for the owner:** the merge.
+
+**Before the first store:** server, DNS and sender domain, the console staff accounts, the adviser review of the seller terms, and a live proof of a Mengantar booking.
 
 `main` is protected by the repository ruleset `main` (id 29667816):
 - every change reaches it through a pull request with the required checks `verify` and `image` from GitHub Actions green;
 - nobody can bypass it, admins included;
 - no force push and no deletion.
 
-The classic protection recorded on 2026-11-23 was found missing on 2026-12-16. The owner approved replacing it with this ruleset the same day. The owner asked for commit and push of all work on 2026-11-16. No pull request is open after the batch (item 10).
+The classic protection recorded on 2026-11-23 was found missing on 2026-12-16. The owner approved replacing it with this ruleset the same day. The owner asked for commit and push of all work on 2026-11-16. After that batch (item 10) no pull request was open.
 
 This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `docs/TASKS.md` and the track reports in `docs/tracks/`. Earlier checkpoints: [`docs/archive/STATUS-history-2026-11-05.md`](docs/archive/STATUS-history-2026-11-05.md).
 
@@ -116,7 +122,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - Revisit both when Drizzle 1.0 is stable and typescript-eslint supports TS 7. `@types/node` stays on 24.x with the Node 24 runtime (`.nvmrc`, Dockerfile).
     - **Owner decisions first.**
       - Q-11 retention periods and the T-45 legal basis; every purge stays off until then.
-      - Q-16 mail provider and sender domain.
+      - Q-16: the Resend account and the sender domain (the provider itself is D-78).
       - Q-8 custom-domain provider.
       - The PRIV-9 break-glass cap.
       - The D-39 item 10 affiliate terms copy.

@@ -9,9 +9,9 @@ import { accessReviewDecision, supportAction } from "./schema-governance.ts";
 import { auditLog, platformOperator, session, user } from "../schema.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { dbMailer } from "../platform/accounts.ts";
-import { canonicalPayload, consumeApproval, payloadHash, requestApproval } from "./capabilities-approvals.ts";
+import { approvedRequest, consumeApproval, liveApprovals, requestApproval, type LiveApproval } from "./capabilities-approvals.ts";
 import { grantCapability, revokeCapability } from "./capabilities-grants.ts";
-import { holdsCapability, requirePlatformCap } from "./capabilities.ts";
+import { hasPlatformCap, holdsCapability, requirePlatformCap } from "./capabilities.ts";
 import { governed, idempotencyKey, reasonCode, reasonText } from "./accounts-governance.ts";
 import { withinTx } from "./accounts-governance-reveal.ts";
 import { resetNow } from "./accounts-governance-support.ts";
@@ -32,9 +32,12 @@ export interface StaffRow {
   grants: { capability: string; expiresAt: Date | null; lastUsedAt: Date | null }[];
 }
 
-/** Staff list (staff.read): status, MFA enrolled yes or no, newest session and the grants with their last use. */
+/**
+ * Staff list: status, MFA enrolled yes or no, newest session and the grants with their last use. Needs `staff.read`, or `staff.manage` like the
+ * route itself (T-164): the holders the console starts with have no `staff.read`, and without this screen they could never grant anything.
+ */
 export async function staffList(op: OperatorScope): Promise<StaffRow[]> {
-  await requirePlatformCap(op, "staff.read");
+  await requirePlatformCap(op, !(await hasPlatformCap(op, "staff.read")) && (await hasPlatformCap(op, "staff.manage")) ? "staff.manage" : "staff.read");
   const ops = await op.exec
     .select({ userId: platformOperator.userId, email: user.email, name: user.name, deactivatedAt: platformOperator.deactivatedAt, mfa: user.twoFactorEnabled })
     .from(platformOperator)
@@ -56,6 +59,17 @@ export async function staffList(op: OperatorScope): Promise<StaffRow[]> {
     })(),
     grants: grants.filter((g) => g.userId === o.userId).map(({ capability, expiresAt, lastUsedAt }) => ({ capability, expiresAt, lastUsedAt })),
   }));
+}
+
+/** Active staff by name for a select, only those who hold `holding` now. No contact: `capability` is the one of the form. */
+export async function staffChoices(op: OperatorScope, capability: PlatformCapability, holding?: PlatformCapability): Promise<{ userId: string; name: string }[]> {
+  await requirePlatformCap(op, capability);
+  return op.exec
+    .select({ userId: platformOperator.userId, name: user.name })
+    .from(platformOperator)
+    .innerJoin(user, eq(user.id, platformOperator.userId))
+    .where(and(isNull(platformOperator.deactivatedAt), holding && sql`exists (select 1 from ${operatorGrant} g where g.user_id = ${platformOperator.userId} and g.capability = ${holding} and (g.expires_at is null or g.expires_at > now()))`))
+    .orderBy(asc(sql`lower(${user.name})`), asc(platformOperator.userId));
 }
 
 export interface StaffDetail extends StaffRow {
@@ -80,6 +94,8 @@ export async function staffDetail(op: OperatorScope, userId: string): Promise<St
   return { ...row, events, openRequests, pendingMfaResets };
 }
 
+/** What a reason is about, in front of it, within the length the reason columns take. */
+const named = (what: string, reason: string) => `${what}: ${reason}`.slice(0, 500);
 const refuseSelf = (op: OperatorScope, target: string) => {
   if (op.userId === target) throw new DomainError("self_change", "Staf tidak dapat mengubah izin atau status dirinya sendiri.");
 };
@@ -96,7 +112,49 @@ export async function revokeStaffCapability(op: OperatorScope, raw: unknown): Pr
   const i = z.object({ userId: staffId, capability: capabilityName, reason: reasonText }).parse(raw);
   await requirePlatformCap(op, "staff.manage");
   refuseSelf(op, i.userId);
-  await revokeCapability(op, i);
+  await governed(op, { capability: "staff.manage", action: "revoke", subjectKind: "staff", subjectId: i.userId, reasonCode: "staff_change", reason: named(i.capability, i.reason) }, (tx) => revokeCapability(withinTx(op, tx), i));
+}
+
+/** What became of several permissions of ONE staff member: each is its own transaction with its own rows, so one refusal leaves the others done. */
+export type GrantBatch = { done: PlatformCapability[]; refused: { capability: PlatformCapability; message: string }[] };
+const ticked = z.array(capabilityName).min(1, "Centang dulu izinnya.").max(PLATFORM_CAPABILITIES.length).transform((c) => [...new Set(c)].sort());
+async function eachGrant(capabilities: readonly PlatformCapability[], run: (capability: PlatformCapability) => Promise<void>): Promise<GrantBatch> {
+  const out: GrantBatch = { done: [], refused: [] };
+  for (const capability of capabilities) {
+    try {
+      await run(capability);
+      out.done.push(capability);
+    } catch (err) {
+      if (!(err instanceof DomainError) || ["forbidden", "self_change"].includes(err.code)) throw err; // not about this one permission
+      out.refused.push({ capability, message: err.message });
+    }
+  }
+  return out;
+}
+/** Withdraw the ticked permissions of one staff member with one reason. */
+export async function revokeStaffCapabilities(op: OperatorScope, raw: unknown): Promise<GrantBatch> {
+  const { userId, capabilities, reason } = z.strictObject({ userId: staffId, capabilities: ticked, reason: reasonText }).parse(raw);
+  await requirePlatformCap(op, "staff.manage");
+  refuseSelf(op, userId);
+  return eachGrant(capabilities, (capability) => revokeStaffCapability(op, { userId, capability, reason }));
+}
+
+export type GrantRequest = Pick<LiveApproval, "id" | "step" | "status" | "reason"> & { capability: PlatformCapability; until: Date | null };
+const storedGrant = (userId: string) => z.strictObject({ userId: z.literal(userId), capability: capabilityName, expiresAt: z.string().nullable() });
+/** The live requests for a sensitive permission of one staff member, one per permission. */
+export async function staffGrantRequests(op: OperatorScope, userId: string): Promise<GrantRequest[]> {
+  const id = staffId.parse(userId);
+  return (await liveApprovals(op, { actionKey: "grant.sensitive", targetKind: "operator", targetId: id })).flatMap(({ payload, id: requestId, step, status, reason }) => {
+    const p = storedGrant(id).safeParse(payload).data;
+    return p ? [{ id: requestId, step, status, reason, capability: p.capability, until: p.expiresAt ? new Date(p.expiresAt) : null }] : [];
+  });
+}
+/** Give exactly the permission the actor asked for and a second person approved: permission, end and reason are the stored ones. */
+export async function runApprovedGrant(op: OperatorScope, userId: string, approvalId: number): Promise<void> {
+  const id = staffId.parse(userId);
+  await requirePlatformCap(op, "staff.manage");
+  const { payload, reason } = await approvedRequest(op.exec, op, approvalId, { actionKey: "grant.sensitive", targetKind: "operator", targetId: id }, storedGrant(id));
+  await grantStaffCapability(op, { userId: id, capability: payload.capability, reason, expiresAt: payload.expiresAt ? new Date(payload.expiresAt) : undefined, approvalRequestId: approvalId });
 }
 
 /**
@@ -199,14 +257,14 @@ export async function executeStaffMfaReset(op: OperatorScope, supportActionId: n
       return { supportActionId, outcome: "mfa_reset_cancelled" as const, approvalRequestId: a.approvalRequestId, replayed: false };
     }
     if (ap.status === "pending") throw new DomainError("awaiting_approval", "Menunggu penyetuju kedua.");
-    const payload = JSON.parse(ap.payloadCanonical) as StaffMfaPayload;
-    if (payload.kind !== "staff_mfa_reset" || payload.userId !== a.subjectId || canonicalPayload(payload) !== ap.payloadCanonical || payloadHash(payload) !== ap.payloadSha256) throw new DomainError("approval_invalid", "Muatan persetujuan tidak cocok.");
-    await consumeApproval(tx, op, { approvalId: ap.id, actionKey: "staff.mfa_reset", targetKind: "staff", targetId: a.subjectId, payloadSha256: ap.payloadSha256 });
+    const subject = { actionKey: "staff.mfa_reset", targetKind: "staff", targetId: a.subjectId } as const;
+    const { payloadSha256 } = await approvedRequest(tx, op, ap.id, subject, z.strictObject({ kind: z.literal("staff_mfa_reset"), userId: z.literal(a.subjectId) }));
+    await consumeApproval(tx, op, { approvalId: ap.id, ...subject, payloadSha256 });
     const [u] = await tx.select({ email: user.email, name: user.name }).from(user).where(eq(user.id, a.subjectId));
     await resetNow(tx, op, a.subjectId, "staff.manage");
     await tx.update(supportAction).set({ status: "approved", updatedAt: sql`now()` as unknown as Date }).where(and(eq(supportAction.id, supportActionId), eq(supportAction.status, "awaiting_approval")));
     await tx.update(supportAction).set({ status: "executed", executedAt: sql`now()` as unknown as Date, resultCode: "mfa_reset", updatedAt: sql`now()` as unknown as Date }).where(and(eq(supportAction.id, supportActionId), eq(supportAction.status, "approved")));
-    if (u) await dbMailer(tx).send({ to: u.email, subject: "Verifikasi dua langkah akun staf direset", text: `Halo ${u.name},\nVerifikasi dua langkah akun staf Anda direset. Daftarkan lagi saat masuk berikutnya.` });
+    if (u) await dbMailer(tx).send({ to: u.email, subject: "Verifikasi dua langkah akun staf direset", text: `Halo ${u.name},\nVerifikasi dua langkah akun staf kamu direset. Daftarkan lagi saat masuk berikutnya.` });
     await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "staff.manage", action: "staff.mfa_reset_execute", subjectKind: "staff", subjectId: a.subjectId, purposeCode: a.reasonCode, accessLevel: "write", outcome: "allowed", reason: `approval:${ap.id}` });
     return { supportActionId, outcome: "mfa_reset_done" as const, approvalRequestId: ap.id, replayed: false };
   });
@@ -215,6 +273,7 @@ export async function executeStaffMfaReset(op: OperatorScope, supportActionId: n
 // ── SA-39 access review ─────────────────────────────────────────────────────────────────────────────────────────────────
 export interface AccessReviewRow {
   operatorUserId: string;
+  name: string;
   email: string;
   capability: string;
   grantedAt: Date;
@@ -231,6 +290,7 @@ export async function accessReviewList(op: OperatorScope): Promise<AccessReviewR
   const rows = await op.exec
     .select({
       operatorUserId: operatorGrant.userId,
+      name: user.name,
       email: user.email,
       capability: operatorGrant.capability,
       grantedAt: operatorGrant.createdAt,
@@ -242,8 +302,9 @@ export async function accessReviewList(op: OperatorScope): Promise<AccessReviewR
     .innerJoin(platformOperator, eq(platformOperator.userId, operatorGrant.userId))
     .innerJoin(user, eq(user.id, operatorGrant.userId))
     .where(and(isNull(platformOperator.deactivatedAt), sql`(${operatorGrant.expiresAt} is null or ${operatorGrant.expiresAt} > now())`))
-    .orderBy(asc(user.email), asc(operatorGrant.capability));
-  const decisions = await op.exec.select().from(accessReviewDecision).orderBy(desc(accessReviewDecision.id)).limit(500);
+    .orderBy(asc(user.name), asc(user.email), asc(operatorGrant.capability));
+  // The latest decision of every grant, however old it is.
+  const decisions = await op.exec.selectDistinctOn([accessReviewDecision.operatorUserId, accessReviewDecision.capability]).from(accessReviewDecision).orderBy(accessReviewDecision.operatorUserId, accessReviewDecision.capability, desc(accessReviewDecision.id));
   return rows.map((r) => {
     const d = decisions.find((x) => x.operatorUserId === r.operatorUserId && x.capability === r.capability);
     return { ...r, lastDecision: d ? { decision: d.decision, at: d.createdAt, by: d.reviewerUserId } : null, own: r.operatorUserId === op.userId };
@@ -260,10 +321,18 @@ export async function reviewGrant(op: OperatorScope, raw: unknown): Promise<void
   await requirePlatformCap(op, "access.review");
   if (i.decision === "revoked") await requirePlatformCap(op, "staff.manage");
   refuseSelf(op, i.operatorUserId);
-  await governed(op, { capability: "access.review", action: `access_review.${i.decision}`, subjectKind: "staff", subjectId: i.operatorUserId, reasonCode: `grant_${i.decision}`, reason: `${i.capability}: ${i.reason}` }, async (tx) => {
+  await governed(op, { capability: "access.review", action: `access_review.${i.decision}`, subjectKind: "staff", subjectId: i.operatorUserId, reasonCode: `grant_${i.decision}`, reason: named(i.capability, i.reason) }, async (tx) => {
     const [g] = await tx.select().from(operatorGrant).where(and(eq(operatorGrant.userId, i.operatorUserId), eq(operatorGrant.capability, i.capability))).for("update");
     if (!g) throw new DomainError("not_found", "Izin tidak ditemukan (mungkin sudah dicabut).");
     await tx.insert(accessReviewDecision).values({ reviewerUserId: op.userId, operatorUserId: i.operatorUserId, capability: i.capability, decision: i.decision, lastUsedAt: g.lastUsedAt, grantCreatedAt: g.createdAt, reason: i.reason });
-    if (i.decision === "revoked") await revokeCapability(withinTx(op, tx), { userId: i.operatorUserId, capability: i.capability, reason: `review akses: ${i.reason}` });
+    if (i.decision === "revoked") await revokeCapability(withinTx(op, tx), { userId: i.operatorUserId, capability: i.capability, reason: named("review akses", i.reason) });
   });
+}
+/** The same decision on the ticked permissions of one staff member, one review and one audit row each. */
+export async function reviewGrants(op: OperatorScope, raw: unknown): Promise<GrantBatch> {
+  const { operatorUserId, capabilities, decision, reason } = z.strictObject({ operatorUserId: staffId, capabilities: ticked, decision: z.enum(["confirmed", "revoked"]), reason: reasonText }).parse(raw);
+  await requirePlatformCap(op, "access.review");
+  if (decision === "revoked") await requirePlatformCap(op, "staff.manage");
+  refuseSelf(op, operatorUserId);
+  return eachGrant(capabilities, (capability) => reviewGrant(op, { operatorUserId, capability, decision, reason }));
 }

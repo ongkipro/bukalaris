@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { moduleForRoute } from "../src/ops/ops.ts";
-import { updateProduct } from "../src/seller/commerce/catalog.ts";
+import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
 import { addProductMedia } from "../src/storefront/content.ts";
 import {
   appendBlock,
   createLandingPage,
+  createLandingPageFromProduct,
   defaultDocument,
   getDraftLandingPage,
   getLandingPage,
@@ -190,5 +191,36 @@ describe("landing: storefront route group keeps Log System modules", () => {
     expect(moduleForRoute("/app/(storefront)/s/[store]/(shop)/cart/page")).toBe(moduleForRoute("/app/s/[store]/cart/page"));
     expect(moduleForRoute("/app/(storefront)/s/[store]/(shop)/page")).toBe("storefront.catalog");
     expect(moduleForRoute("/app/(seller)/seller/products/page")).toBe("seller.products");
+  });
+});
+
+describe("landing: start from a product (C25)", () => {
+  it("makes a draft from the product's own title, photos, description and order block, ready to publish", async () => {
+    const a = await makeStore("toko-a");
+    const b = await makeStore("toko-b");
+    const productId = await createProduct(a.owner, { title: "Kemeja Linen", description: "Bahan adem.\nJahitan rapi.\n- S\n- M", status: "active", slug: "kemeja-linen", variant: { title: "S", price: 150_000, stock: 5, weightGrams: 1000 } });
+    const photos: number[] = [];
+    for (const alt of ["Depan", "Belakang"]) photos.push((await addProductMedia(a.owner, productId, await image(600, 600), alt)).id);
+
+    const id = await createLandingPageFromProduct(a.owner, String(productId));
+    const page = (await getLandingPage(a.owner, id))!;
+    expect(page).toMatchObject({ title: "Kemeja Linen", slug: "kemeja-linen", status: "draft", published: null });
+    expect(page.draft.document.blocks).toMatchObject([
+      { type: "hero", headline: "Kemeja Linen", subheadline: "", mediaId: photos[0] },
+      { type: "text", body: "Bahan adem.\n\nJahitan rapi.\n- S\n- M" },
+      { type: "image", mediaId: photos[1], caption: "" },
+      { type: "order", productId },
+    ]);
+    expect(await getPublishedLandingPage(a.sf, "kemeja-linen")).toBeNull();
+    await publishLandingPage(a.owner, id, page.draftRevisionId);
+    expect((await getPublishedLandingPage(a.sf, "kemeja-linen"))?.product?.id).toBe(productId);
+
+    // The same product again gets its own address; a bare product still gives a page.
+    expect((await getLandingPage(a.owner, await createLandingPageFromProduct(a.owner, productId)))!.slug).toBe("kemeja-linen-2");
+    const bare = (await getLandingPage(a.owner, await createLandingPageFromProduct(a.owner, a.productId)))!;
+    expect(bare.draft.document.blocks.map((x) => x.type)).toEqual(["hero", "order"]);
+
+    await expect(createLandingPageFromProduct(b.owner, productId), "another store's product").rejects.toMatchObject({ code: "not_found" });
+    await expect(createLandingPageFromProduct(a.owner, "")).rejects.toThrow("Pilih produk dulu.");
   });
 });

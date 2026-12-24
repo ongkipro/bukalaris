@@ -1,96 +1,180 @@
-import { LOGO_CLASS, type LogoImage } from "@/lib/media";
-import { MessageCircleIcon, ShoppingBagIcon } from "lucide-react";
+import { angka } from "@/lib/format";
+import { StoreLogo } from "@/components/store-logo";
+import type { LogoImage } from "@/lib/media";
+import { socialUrl, type MenuEntry, type MenuId, type StoreContact, type Template } from "@bukalaris/db";
+import { ChevronDownIcon, MenuIcon, MessageCircleIcon, SearchIcon, ShoppingBagIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { waLink } from "../_lib";
-import { SearchForm } from "./search-form";
+import { HeaderSearch } from "./header-search";
+import { MenuLink, SubmenuCloser } from "./submenu-closer";
 
 export type ShellData = {
   storeName: string;
   base: string;
+  template: Template;
+  /** The store's own words about itself, in Etalase's footer. */
+  description: string;
   whatsapp: string | null;
-  collections: { id: number; slug: string; title: string }[];
-  pages: { id: number; slug: string; title: string }[];
-  promo: unknown;
+  /** C55: what the store publishes about itself, in the footer; an empty field leaves nothing behind. */
+  contact: StoreContact;
+  menus: Record<MenuId, MenuEntry[]>;
   /** T-136: drawn in place of the name in the header, with the name as its text; the footer keeps the name. */
   logo: LogoImage | null;
 };
 
-/** Header (store name, search, cart, navigation) of the storefront shell; shared by the `(shop)` layout and the seller theme preview (D-56). */
-export function ShellHeader({ storeName, base, collections, pages, promo, logo }: ShellData) {
+const MENU_ID = "sf-menu";
+const NAV_ITEM = "sf-nav-item inline-flex min-h-9 items-center rounded-full px-3 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50";
+const SUB_ITEM = "flex min-h-11 items-center rounded-md px-3 py-2 break-words outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
+
+/**
+ * Whether the menu fits beside the name, a search field of 9rem and the cart at the width where Etalase's header becomes one line (67rem).
+ * An estimate from the letters, so the server decides and the header's height is known without a script; a longer menu keeps a line of its own.
+ */
+function fitsOneLine(storeName: string, logo: LogoImage | null, menu: MenuEntry[]) {
+  const brand = logo && logo.width >= logo.height * 1.6 ? 224 : Math.min(224, storeName.length * 10 + (logo ? 48 : 0));
+  return brand + menu.reduce((n, i) => n + i.label.length * 7.5 + 24 + (i.children.length > 0 ? 20 : 0), 0) <= 690;
+}
+
+/**
+ * Header (store name, search, cart, navigation) of the storefront shell; shared by the `(shop)` layout and the seller theme preview (D-56).
+ * Etalase has three shapes, chosen by its own width (globals.css). Narrow: menu button, name, search icon and cart, and the menu is a native
+ * popover drawer, which needs no script. From 48rem: two lines with a search field. From 67rem: one line.
+ * `cartCount`: pieces in the buyer's cart; the preview has no buyer and passes none. Butik draws the word "Keranjang" from a 24rem container on;
+ * elsewhere the icon stands alone and the word stays in the accessible name.
+ */
+export function ShellHeader({ storeName, base, template, menus: { header }, logo, cartCount = 0 }: ShellData & { cartCount?: number }) {
   const home = base || "/";
-  const nav = [
-    ...(promo ? [{ href: `${base}/promo`, label: "Promo" }] : []),
-    ...collections.map((c) => ({ href: `${base}/collections/${c.slug}`, label: c.title })),
-    ...pages.map((p) => ({ href: `${base}/pages/${p.slug}`, label: p.title })),
-  ];
   return (
-  <header className="sf-header sticky top-0 z-20 border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80">
-    <div className="sf-wrap flex items-center gap-3 py-3">
-      <Link href={home} className="min-w-0 truncate rounded-md text-lg font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-        {logo ? (
-          // eslint-disable-next-line @next/next/no-img-element -- widths are rendered at upload (D-54); the optimizer is off
-          <img {...logo} alt={storeName} className={LOGO_CLASS} decoding="async" fetchPriority="high" data-testid="store-logo" />
-        ) : (
-          storeName
-        )}
+  <header data-menu={header.length === 0 ? undefined : fitsOneLine(storeName, logo, header) ? "inline" : "line"} className="sf-header sticky top-0 z-20 border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/80">
+    <div className="sf-header-in">
+    <div className="sf-header-bar sf-wrap @container flex items-center gap-2 py-2">
+      {header.length > 0 && (
+        <button type="button" popoverTarget={MENU_ID} className="sf-menu-button size-11 items-center justify-center rounded-full outline-none hover:bg-muted">
+          <MenuIcon className="size-5" aria-hidden />
+          <span className="sr-only">Buka menu</span>
+        </button>
+      )}
+      <Link href={home} className="sf-brand inline-flex min-h-9 min-w-0 items-center truncate rounded-md py-1 text-lg font-semibold tracking-tight outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+        {logo ? <StoreLogo logo={logo} storeName={storeName} testId="store-logo" priority /> : <span className="truncate">{storeName}</span>}
       </Link>
-      <div className="flex flex-1 justify-end">
-        <SearchForm id="sf-search-header" base={base} className="sf-search-top w-full max-w-xs" />
+      <div className="sf-header-search flex flex-1 justify-end">
+        <HeaderSearch base={base} keepQuery={template === "etalase"} />
       </div>
       <Link
-        href={`${base}/cart`}
-        className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+        href={`${base}/search`}
+        aria-label="Cari produk"
+        className="sf-search-link inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <ShoppingBagIcon className="size-4" aria-hidden />
-        Keranjang
+        <SearchIcon className="size-5" aria-hidden />
+      </Link>
+      <Link
+        href={`${base}/cart`}
+        aria-label={cartCount > 0 ? `Keranjang, ${angka(cartCount)} barang` : undefined}
+        className="sf-cart-link relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 @sm:border @sm:border-input @sm:px-4"
+      >
+        <ShoppingBagIcon className="size-5 @sm:size-4" aria-hidden />
+        <span className="sf-cart-word sr-only @sm:not-sr-only">Keranjang</span>
+        {cartCount > 0 && (
+          <span aria-hidden data-testid="cart-count" className="sf-cart-count absolute -top-0.5 -right-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold tabular-nums text-primary-foreground ring-2 ring-background">
+            {cartCount > 99 ? "99+" : cartCount}
+          </span>
+        )}
       </Link>
     </div>
-    {nav.length > 0 && (
-      <nav aria-label="Navigasi toko" className="sf-wrap -mt-1 overflow-x-auto pt-1 pb-2 [scrollbar-width:none]">
-        <ul className="flex gap-1 text-sm">
-          {nav.map((item) => (
-            <li key={item.href} className="shrink-0">
-              <Link href={item.href} className="inline-block rounded-full px-3 py-1.5 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
-                {item.label}
-              </Link>
-            </li>
-          ))}
-        </ul>
+    {header.length > 0 && (
+      <nav id={MENU_ID} popover="auto" aria-label="Navigasi toko" className="sf-nav">
+        <div className="sf-nav-title items-center justify-between pl-3">
+          <span className="font-semibold">Menu</span>
+          <button type="button" popoverTarget={MENU_ID} popoverTargetAction="hide" className="inline-flex size-11 items-center justify-center rounded-full outline-none hover:bg-muted">
+            <XIcon className="size-5" aria-hidden />
+            <span className="sr-only">Tutup menu</span>
+          </button>
+        </div>
+        <div className="sf-nav-strip sf-wrap -mt-0.5 overflow-x-auto pb-1.5 [scrollbar-width:none]">
+          <ul className="sf-nav-list flex gap-1 text-sm">
+            {header.map((item, i) => (
+              <li key={i} className="shrink-0">
+                {item.children.length === 0 ? (
+                  <MenuLink base={base} href={item.href} className={NAV_ITEM}>{item.label}</MenuLink>
+                ) : (
+                  // T-170: native, so it opens by click, touch and keyboard without a script. The panel is placed against the <nav>, outside the scrolling strip.
+                  <details name="menu-toko" className="group">
+                    <summary className={`${NAV_ITEM} cursor-pointer list-none gap-1 group-open:bg-muted group-open:text-foreground [&::-webkit-details-marker]:hidden`}>
+                      {item.label}
+                      <ChevronDownIcon className="size-4 transition-transform group-open:rotate-180" aria-hidden />
+                    </summary>
+                    <div className="sf-sub @container absolute inset-x-0 top-full max-h-[calc(100dvh-8rem)] overflow-y-auto border-y bg-background shadow-lg">
+                      <ul className="sf-wrap grid gap-x-2 py-2 @lg:grid-cols-2 @3xl:grid-cols-4">
+                        <li><MenuLink base={base} href={item.href} className={`${SUB_ITEM} font-medium`}>Lihat {item.label}</MenuLink></li>
+                        {item.children.map((sub, j) => (
+                          <li key={j}><MenuLink base={base} href={sub.href} className={SUB_ITEM}>{sub.label}</MenuLink></li>
+                        ))}
+                      </ul>
+                    </div>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <SubmenuCloser />
       </nav>
     )}
+    </div>
   </header>
   );
 }
 
+const CONTACT_LINK = "inline-flex min-h-7 items-center rounded-sm py-1 underline-offset-4 outline-none wrap-anywhere hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50";
+
 /** Footer of the storefront shell; shared like {@link ShellHeader}. */
-export function ShellFooter({ storeName, base, whatsapp, pages }: ShellData) {
+export function ShellFooter({ storeName, base, description, whatsapp, contact, menus: { footer } }: ShellData) {
+  const place = [contact.publicAddress, contact.publicCity].filter(Boolean).join(", ");
+  const links = [
+    contact.publicEmail && { href: `mailto:${contact.publicEmail}`, label: contact.publicEmail },
+    contact.instagram && { href: socialUrl("instagram", contact.instagram), label: "Instagram", external: true },
+    contact.tiktok && { href: socialUrl("tiktok", contact.tiktok), label: "TikTok", external: true },
+  ].filter((l) => !!l);
   return (
   <footer className="border-t bg-muted/30">
     <div className="sf-wrap grid gap-4 py-6 text-sm text-muted-foreground">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="font-medium text-foreground">{storeName}</p>
+        <p className="font-semibold text-foreground">{storeName}</p>
         {whatsapp && (
           <a
             href={waLink(whatsapp, storeName)}
             rel="noopener noreferrer"
             target="_blank"
-            className="inline-flex items-center gap-2 rounded-full border bg-background px-3 py-1.5 text-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex min-h-11 items-center gap-2 rounded-sm font-medium underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <MessageCircleIcon className="size-4" aria-hidden />
             Tanya via WhatsApp
           </a>
         )}
       </div>
-      {pages.length > 0 && (
+      {description && <p className="max-w-prose text-pretty break-words in-data-[template=butik]:hidden">{description}</p>}
+      {(place || links.length > 0) && (
+        <address data-testid="store-contact" className="grid gap-1 not-italic">
+          {place && <p className="max-w-prose text-pretty wrap-anywhere">{place}</p>}
+          {links.length > 0 && (
+            <ul className="flex flex-wrap gap-x-4 gap-y-1">
+              {links.map((l) => (
+                <li key={l.href} className="min-w-0"><a href={l.href} {...("external" in l && { target: "_blank", rel: "noopener noreferrer" })} className={CONTACT_LINK}>{l.label}</a></li>
+              ))}
+            </ul>
+          )}
+        </address>
+      )}
+      {footer.length > 0 && (
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          {pages.map((p) => (
-            <li key={p.id}>
-              <Link href={`${base}/pages/${p.slug}`} className="inline-flex min-h-6 items-center rounded-sm py-1 underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">{p.title}</Link>
+          {footer.map((item, i) => (
+            <li key={i}>
+              <MenuLink base={base} href={item.href} className="inline-flex min-h-7 items-center rounded-sm py-1 underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">{item.label}</MenuLink>
             </li>
           ))}
         </ul>
       )}
-      <p className="text-xs">Ditenagai Bukalaris</p>
+      <p className="border-t border-border/60 pt-4 text-xs in-data-[template=etalase]:text-sm">Ditenagai Bukalaris</p>
     </div>
   </footer>
   );

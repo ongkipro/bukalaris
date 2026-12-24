@@ -93,7 +93,8 @@ test("repeated checkouts at two seller stores with the same phone create exactly
     const detail = await page.content();
     expect(detail).toContain(phone);
     expect(detail).not.toContain(`+62${phone.slice(1)}`); // store B's spelling of the same buyer
-    expect(detail).not.toContain(canonical(phone)); // the canonical key is never rendered to a seller
+    // The canonical key is never rendered to a seller; the WhatsApp link to the buyer of this very order (T-181) carries the number in that spelling.
+    expect(detail.replaceAll(`https://wa.me/${canonical(phone)}`, "")).not.toContain(canonical(phone));
     await page.goto("/seller/orders");
     expect(await page.content()).not.toContain(`/seller/orders/${inB}`);
     expect((await page.request.get(`/seller/orders/${inB}`)).status()).toBe(404); // another store's order id grants nothing

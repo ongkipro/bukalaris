@@ -597,7 +597,7 @@ describe("JOB-25 advice poll: bounded, observe-only, scheduled through T-74", ()
     const s = await makeStore("toko-a");
     const p = new FakeAutoLaris();
     const { orderId, a } = await openPayment(s, p);
-    expect(registeredSchedules().find((x) => x.kind === "payment.advice_poll")).toEqual({ kind: "payment.advice_poll", period: "minute", catchUp: 0 });
+    expect(registeredSchedules().find((x) => x.kind === "payment.advice_poll")).toMatchObject({ kind: "payment.advice_poll", period: "minute", catchUp: 0 });
     expect(registeredSchedules().find((x) => x.kind === "payment.callback_redact")).toMatchObject({ period: "day" });
     await due(a.id);
     const now = new Date();

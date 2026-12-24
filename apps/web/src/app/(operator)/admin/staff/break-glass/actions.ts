@@ -1,9 +1,8 @@
 "use server";
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
-
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { activateBreakGlass, requestBreakGlass, revokeBreakGlass } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
@@ -15,19 +14,20 @@ export async function requestBreakGlassAction(f: FormData) {
   try {
     const { op } = await consoleActionOp("/admin/staff/break-glass", "break_glass.approve");
     await requirePortalCsrf(f);
-    await requestBreakGlass(op, { userId: text(f, "userId").trim(), caseRef: text(f, "caseRef").trim(), capabilities: f.getAll("capabilities").map(String), durationSeconds: Math.round(Number(text(f, "minutes")) * 60), reason: text(f, "reason") });
+    const [caseRef = "", userId = ""] = text(f, "start").split(":"); // one of the offered pairs; the service checks the pair again
+    await requestBreakGlass(op, { userId, caseRef, capabilities: f.getAll("capabilities").map(String), durationSeconds: Math.round(Number(text(f, "minutes")) * 60), reason: text(f, "reason") });
   } catch (err) {
     error = userError(err);
   }
-  redirect(error ? withError(PATH, error) : `${PATH}?saved=break_glass_requested`);
+  redirect(error ? withError(PATH, error) : savedAt(PATH, "permintaan", "break_glass_requested"));
 }
 
-export async function activateBreakGlassAction(f: FormData) {
+export async function activateBreakGlassAction(approvalId: number, f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/staff/break-glass", "break_glass.approve");
     await requirePortalCsrf(f);
-    await activateBreakGlass(op, Number(text(f, "approvalId")));
+    await activateBreakGlass(op, approvalId);
   } catch (err) {
     error = userError(err);
   }

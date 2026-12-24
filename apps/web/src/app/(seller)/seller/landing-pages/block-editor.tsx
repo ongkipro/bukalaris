@@ -1,76 +1,109 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { BLOCK_TYPES, type BlockType, type LandingBlock, type StoreMedia } from "@bukalaris/db";
+import { CsrfField } from "@/lib/auth-csrf-form";
+import { BLOCK_TYPES, type BlockType, type LandingBlock } from "@bukalaris/db";
+import type { PickerImage } from "@/lib/media-thumb";
 import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
+import { ImagePicker } from "../media/image-picker";
 import { addBlockAction, moveBlockAction, removeBlockAction, saveBlockAction } from "./actions";
-import { blockHint, blockLabel } from "./labels";
+import { blockLabel } from "./labels";
+
+type Ctx = { pageId: number; expectedRevisionId: number; media: PickerImage[]; products: { id: number; title: string; status: string }[]; write: boolean };
+
+const Hidden = ({ block, ctx }: { block: LandingBlock; ctx: Ctx }) => (
+  <>
+    <input type="hidden" name="expectedRevisionId" value={ctx.expectedRevisionId} />
+    <input type="hidden" name="blockId" value={block.id} />
+  </>
+);
+
+/** What the seller typed in this block, in one line of the list. */
+function summary(b: LandingBlock, ctx: Ctx): string {
+  switch (b.type) {
+    case "hero": return b.headline;
+    case "text": return b.body;
+    case "image": return b.caption || ctx.media.find((m) => m.id === b.mediaId)?.label || "";
+    case "benefits":
+    case "testimonials":
+    case "faq": return [b.title, `${b.items.length} item`].filter(Boolean).join(" · ");
+    case "cta": return b.label;
+    case "order": return ctx.products.find((p) => p.id === b.productId)?.title ?? "";
+  }
+}
 
 /**
- * One card per block: move up/down/remove in the header (separate forms, button alternatives
- * to the drag-and-drop that T-11 adds later) and an edit form for the block's fields. Every
- * form carries the expected revision id so a stale tab is refused server-side.
+ * One line per block (D-92): what it is, what it says, its order and "Ubah", which opens `BlockForm` in the side panel. Up, down and remove are separate
+ * forms, so they work by keyboard. Every form carries the expected revision id, so a stale tab is refused.
  */
-type Ctx = { pageId: number; expectedRevisionId: number; media: StoreMedia[]; products: { id: number; title: string; status: string }[] };
-
-export function BlockCard({ block: b, index, count, ctx }: { block: LandingBlock; index: number; count: number; ctx: Ctx }) {
-  const hidden = (
-    <>
-      <input type="hidden" name="expectedRevisionId" value={ctx.expectedRevisionId} />
-      <input type="hidden" name="blockId" value={b.id} />
-    </>
-  );
-  const f = (name: string) => `${b.id}-${name}`;
+export function BlockRow({ block: b, index, count, ctx }: { block: LandingBlock; index: number; count: number; ctx: Ctx }) {
+  const text = summary(b, ctx);
   return (
-    <article id={`blok-${b.id}`} aria-labelledby={`blok-h-${b.id}`} className="grid gap-4 rounded-lg border bg-background p-4 sm:p-5" data-testid={`block-${b.type}`}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 id={`blok-h-${b.id}`} className="font-medium">
-            <span className="text-muted-foreground tabular-nums">{index + 1}.</span> {blockLabel[b.type]}
-          </h3>
-          <p className="text-xs text-muted-foreground">{blockHint[b.type]}</p>
-        </div>
-        <div className="flex gap-1">
-          <form action={moveBlockAction.bind(null, ctx.pageId)}>
-        <CsrfField />
-            {hidden}
-            <input type="hidden" name="dir" value="up" />
-            <Button type="submit" variant="outline" size="icon-sm" disabled={index === 0} aria-label={`Naikkan blok ${index + 1}`}><ArrowUpIcon aria-hidden /></Button>
-          </form>
-          <form action={moveBlockAction.bind(null, ctx.pageId)}>
-        <CsrfField />
-            {hidden}
-            <input type="hidden" name="dir" value="down" />
-            <Button type="submit" variant="outline" size="icon-sm" disabled={index === count - 1} aria-label={`Turunkan blok ${index + 1}`}><ArrowDownIcon aria-hidden /></Button>
-          </form>
-          <form action={removeBlockAction.bind(null, ctx.pageId)}>
-        <CsrfField />
-            {hidden}
-            <ConfirmSubmit variant="destructive" size="icon-sm" message={`Hapus blok ${index + 1} (${blockLabel[b.type]})?`} aria-label={`Hapus blok ${index + 1}`}><Trash2Icon aria-hidden /></ConfirmSubmit>
-          </form>
-        </div>
-      </header>
-      <form action={saveBlockAction.bind(null, ctx.pageId)} className="grid gap-4">
-        <CsrfField />
-        {hidden}
-        <Fields block={b} f={f} ctx={ctx} />
-        <div>
-          <SubmitButton variant="outline" size="sm">Simpan blok {index + 1}</SubmitButton>
-        </div>
-      </form>
+    <article id={`blok-${b.id}`} aria-labelledby={`blok-h-${b.id}`} className="flex min-w-0 scroll-mt-24 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3" data-testid={`block-${b.type}`}>
+      <div className="min-w-0 flex-1 basis-48">
+        <h3 id={`blok-h-${b.id}`} className="text-sm font-semibold">
+          <span className="text-muted-foreground tabular-nums">{index + 1}.</span>{" "}
+          <Link href={`/seller/landing-pages/${ctx.pageId}?panel=blok-${b.id}`} scroll={false} aria-label={`${ctx.write ? "Ubah" : "Buka"} blok ${index + 1}, ${blockLabel[b.type]}`} className="underline-offset-4 hover:underline">{blockLabel[b.type]}</Link>
+        </h3>
+        {text && <p className="truncate text-sm text-muted-foreground">{text}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {ctx.write && (
+          <>
+            <form action={moveBlockAction.bind(null, ctx.pageId)}>
+              <CsrfField />
+              <Hidden block={b} ctx={ctx} />
+              <input type="hidden" name="dir" value="up" />
+              <Button type="submit" variant="ghost" size="icon-sm" disabled={index === 0} aria-label={`Naikkan blok ${index + 1}`}><ArrowUpIcon aria-hidden /></Button>
+            </form>
+            <form action={moveBlockAction.bind(null, ctx.pageId)}>
+              <CsrfField />
+              <Hidden block={b} ctx={ctx} />
+              <input type="hidden" name="dir" value="down" />
+              <Button type="submit" variant="ghost" size="icon-sm" disabled={index === count - 1} aria-label={`Turunkan blok ${index + 1}`}><ArrowDownIcon aria-hidden /></Button>
+            </form>
+            <form action={removeBlockAction.bind(null, ctx.pageId)}>
+              <CsrfField />
+              <Hidden block={b} ctx={ctx} />
+              <ConfirmSubmit variant="ghost" size="icon-sm" message={`Hapus blok ${index + 1} (${blockLabel[b.type]})?`} aria-label={`Hapus blok ${index + 1}`}><Trash2Icon aria-hidden /></ConfirmSubmit>
+            </form>
+          </>
+        )}
+      </div>
     </article>
+  );
+}
+
+/** The fields of one block, inside its side panel. */
+export function BlockForm({ block: b, index, ctx }: { block: LandingBlock; index: number; ctx: Ctx }) {
+  return (
+    <form action={saveBlockAction.bind(null, ctx.pageId)} className={panelFormClass}>
+      <CsrfField />
+      <Hidden block={b} ctx={ctx} />
+      <PanelBody>
+        <fieldset disabled={!ctx.write} className="grid min-w-0 gap-4">
+          <Fields block={b} f={(name) => `${b.id}-${name}`} ctx={ctx} />
+        </fieldset>
+      </PanelBody>
+      {ctx.write && (
+        <PanelFooter>
+          <SubmitButton>Simpan blok {index + 1}</SubmitButton>
+        </PanelFooter>
+      )}
+    </form>
   );
 }
 
 function Field({ id, label, children, help }: { id: string; label: string; children: ReactNode; help?: string }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid content-start gap-2">
       <Label htmlFor={id}>{label}</Label>
       {children}
       {help && <p className="text-xs text-muted-foreground">{help}</p>}
@@ -78,25 +111,14 @@ function Field({ id, label, children, help }: { id: string; label: string; child
   );
 }
 
-function MediaSelect({ id, name, value, media }: { id: string; name: string; value: number | null; media: StoreMedia[] }) {
-  return (
-    <NativeSelect id={id} name={name} defaultValue={value ?? ""}>
-      <option value="">Tanpa gambar</option>
-      {media.map((m) => (
-        <option key={m.id} value={m.id}>{m.productTitle} — {m.alt || `gambar #${m.id}`}</option>
-      ))}
-    </NativeSelect>
-  );
-}
-
 /** Existing rows plus one blank row (up to `max`); a row is kept when its first field is filled. */
 function Rows<T extends Record<string, string>>({ items, max, f, render }: { items: T[]; max: number; f: (n: string) => string; render: (i: number, item: T | undefined, name: (k: string) => string, id: (k: string) => string) => ReactNode }) {
   const n = Math.min(items.length + 1, max);
   return (
-    <ol className="grid gap-3">
+    <ol className="grid gap-6">
       {Array.from({ length: n }, (_, i) => (
-        <li key={i} className="grid gap-2 rounded-lg border border-dashed p-3">
-          <p className="text-xs font-medium text-muted-foreground">Item {i + 1}{i >= items.length ? " (baru — isi untuk menambah)" : ""}</p>
+        <li key={i} className="grid gap-2">
+          <p className="text-sm font-semibold">Item {i + 1}{i >= items.length ? " (baru)" : ""}</p>
           {render(i, items[i], (k) => `items.${i}.${k}`, (k) => f(`items-${i}-${k}`))}
         </li>
       ))}
@@ -111,24 +133,22 @@ function Fields({ block: b, f, ctx }: { block: LandingBlock; f: (n: string) => s
         <>
           <Field id={f("headline")} label="Judul utama"><Input id={f("headline")} name="headline" required maxLength={160} defaultValue={b.headline} /></Field>
           <Field id={f("subheadline")} label="Kalimat pendukung"><Textarea id={f("subheadline")} name="subheadline" rows={2} maxLength={400} defaultValue={b.subheadline} /></Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id={f("mediaId")} label="Gambar utama" help="Dari foto produk toko."><MediaSelect id={f("mediaId")} name="mediaId" value={b.mediaId} media={ctx.media} /></Field>
-            <Field id={f("ctaLabel")} label="Label tombol pesan" help="Kosongkan untuk menyembunyikan tombol."><Input id={f("ctaLabel")} name="ctaLabel" maxLength={60} defaultValue={b.ctaLabel} /></Field>
-          </div>
+          <Field id={f("ctaLabel")} label="Label tombol pesan" help="Kosong: tombol tidak tampil."><Input id={f("ctaLabel")} name="ctaLabel" maxLength={60} defaultValue={b.ctaLabel} /></Field>
+          <ImagePicker id={f("mediaId")} name="mediaId" label="Gambar utama" value={String(b.mediaId ?? "")} images={ctx.media} upload={ctx.write} />
         </>
       );
     case "text":
       return (
-        <Field id={f("body")} label="Isi" help="Format ringan: # Judul, - daftar, **tebal**, [tautan](https://…). HTML tidak dijalankan.">
+        <Field id={f("body")} label="Isi" help="# Judul, - daftar, **tebal**, [tautan](https://…)">
           <Textarea id={f("body")} name="body" rows={8} maxLength={20000} defaultValue={b.body} className="font-mono text-sm" />
         </Field>
       );
     case "image":
       return (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field id={f("mediaId")} label="Gambar"><MediaSelect id={f("mediaId")} name="mediaId" value={b.mediaId} media={ctx.media} /></Field>
+        <>
           <Field id={f("caption")} label="Keterangan"><Input id={f("caption")} name="caption" maxLength={300} defaultValue={b.caption} /></Field>
-        </div>
+          <ImagePicker id={f("mediaId")} name="mediaId" label="Gambar" value={String(b.mediaId ?? "")} images={ctx.media} upload={ctx.write} />
+        </>
       );
     case "benefits":
       return (
@@ -179,7 +199,7 @@ function Fields({ block: b, f, ctx }: { block: LandingBlock; f: (n: string) => s
     case "order":
       return (
         <>
-          <Field id={f("productId")} label="Produk" help="Varian, harga dan stok selalu dibaca dari katalog saat halaman dibuka. Produk harus aktif saat publikasi.">
+          <Field id={f("productId")} label="Produk" help="Produk harus aktif saat halaman terbit.">
             <NativeSelect id={f("productId")} name="productId" required defaultValue={b.productId}>
               {ctx.products.map((p) => (
                 <option key={p.id} value={p.id}>{p.title}{p.status !== "active" ? " (draf)" : ""}</option>
@@ -197,8 +217,8 @@ function Fields({ block: b, f, ctx }: { block: LandingBlock; f: (n: string) => s
 
 export function AddBlockForm({ pageId, expectedRevisionId, hasOrder }: { pageId: number; expectedRevisionId: number; hasOrder: boolean }) {
   return (
-    <form action={addBlockAction.bind(null, pageId)} className="grid gap-3 rounded-lg border border-dashed p-4 sm:flex sm:items-end">
-        <CsrfField />
+    <form action={addBlockAction.bind(null, pageId)} className="grid gap-3 pt-2 sm:flex sm:items-end">
+      <CsrfField />
       <input type="hidden" name="expectedRevisionId" value={expectedRevisionId} />
       <div className="grid flex-1 gap-1.5">
         <Label htmlFor="add-type">Tambah blok</Label>

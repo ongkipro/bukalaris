@@ -1,58 +1,98 @@
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { auditLog } from "../schema.ts";
+import { subscriptionPlan } from "../billing/schema-billing.ts";
+import type { Executor } from "../client.ts";
+import { paymentProductionSwitch } from "../payments/schema-payments.ts";
+import { auditLog, shippingMarginRule, user } from "../schema.ts";
+import { shippingControl } from "../shipping/schema-accounts.ts";
+import { providerLiveSetting } from "../shipping/schema-shipping.ts";
+import { containing, pageAt, searchText } from "../platform/page.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
-import { consumeStepUpProof, decideApproval, expireApprovals, issueStepUpProof, STEP_UP_WINDOW_SECONDS } from "./capabilities-approvals.ts";
+import { consumeStepUpProof, decideApproval, expireApprovals, issueStepUpProof, STEP_UP_WINDOW_SECONDS, TRANSFER_ACTIONS } from "./capabilities-approvals.ts";
 import { approvalRequest, fourEyesRule, FOUR_EYES_MATRIX } from "./schema-ops.ts";
-import { consoleMutation } from "./console.ts";
+import { auditNames, consoleMutation, type AuditNames } from "./console.ts";
 import { registerPlatformHandler } from "./jobs/jobs.ts";
 import { registerSchedule } from "./jobs/scheduler.ts";
 import type { PlatformCapability } from "./schema-ops.ts";
-const TRANSFER_ACTIONS = /^(payout|refund|affiliate_payout)\.approve_transfer$/;
 async function inboxCap(op: OperatorScope) {
   const caps = await operatorCapabilities(op.exec, op.userId);
   return FOUR_EYES_MATRIX.find((r) => r.active && caps.includes(r.capability))?.capability ?? "staff.manage";
 }
-export type InboxTab = "waiting" | "mine" | "decided";
+export type InboxTab = "waiting" | "ready" | "mine" | "decided";
 /**
- * SA-28. `waiting`: pending requests the viewer could decide (they hold the rule's capability) and that have not expired;
- * `mine`: everything the viewer requested; `decided`: everything else visible to a holder, including expired ones (computed
+ * SA-28. `waiting`: pending requests of others the viewer can decide (they hold the rule's capability) and that have not expired;
+ * `ready`: the viewer's own approved requests that they can run now; `mine`: what the viewer requested, while they hold its capability; `decided`: everything else visible to a holder, including expired ones (computed
  * from `expires_at`, so a read never writes; the JOB-12 sweeper persists the state). Each row carries the exact canonical
  * payload the approver reads and its SHA-256. The immutable bank snapshot of a transfer approval is a disclosure of a bank
  * value: it is recorded as a `full` access event in the same transaction, before the rows are returned.
  */
-export type InboxItem = typeof approvalRequest.$inferSelect & { capability: PlatformCapability; own: boolean };
-export async function approvalInbox(op: OperatorScope, tab: InboxTab = "waiting"): Promise<InboxItem[]> {
+export type InboxItem = typeof approvalRequest.$inferSelect & { capability: PlatformCapability; own: boolean; requesterName: string | null; deciderName: string | null; /** What the changed values are now, by the payload's own field names; null when nothing is replaced. */ before: Record<string, unknown> | null };
+
+/** The live values an open request would replace. */
+async function currentValues(exec: Executor, r: Pick<typeof approvalRequest.$inferSelect, "actionKey" | "targetKind" | "targetId">): Promise<Record<string, unknown> | null> {
+  const one = async (rows: PromiseLike<Record<string, unknown>[]>) => (await rows)[0] ?? null;
+  if (r.actionKey === "shipping.margin" && r.targetKind === "shipping_margin_rule") return one(exec.select({ fixedIdr: shippingMarginRule.fixedIdr, percentBps: shippingMarginRule.percentBps, roundTo: shippingMarginRule.roundTo }).from(shippingMarginRule).where(eq(shippingMarginRule.key, "default")));
+  if (r.actionKey === "shipping.margin") return one(exec.select({ preferPartner: shippingControl.preferPartner, discountIdr: shippingControl.discountIdr, discountBps: shippingControl.discountBps }).from(shippingControl).where(eq(shippingControl.key, "default")));
+  if (r.actionKey === "billing.plan_price") return one(exec.select({ monthlyDppIdr: subscriptionPlan.monthlyDppIdr }).from(subscriptionPlan).orderBy(desc(subscriptionPlan.version)).limit(1));
+  if (r.actionKey === "providers.production_on") return r.targetId === "mengantar" ? one(exec.select({ enabled: providerLiveSetting.productionEnabled }).from(providerLiveSetting).where(eq(providerLiveSetting.provider, "mengantar"))) : one(exec.select({ enabled: paymentProductionSwitch.enabled }).from(paymentProductionSwitch).where(eq(paymentProductionSwitch.provider, "autolaris")));
+  return null;
+}
+const storeIdOf = (canonical: string) => z.object({ storeId: z.number() }).safeParse(JSON.parse(canonical)).data?.storeId ?? null;
+const userIdOf = (canonical: string) => z.object({ userId: z.string() }).safeParse(JSON.parse(canonical)).data?.userId ?? null;
+export const APPROVALS_PAGE_SIZE = 10; // every row shows its whole payload
+/** `q` looks in the id, action, target, reason and requester; `actionKeys` are the actions whose shown name matched it (names live in the web app). */
+export async function approvalInbox(op: OperatorScope, tab: InboxTab = "waiting", { q = "", actionKeys = [], page = 1 }: { q?: string; actionKeys?: string[]; page?: number } = {}): Promise<{ items: InboxItem[]; total: number; counts: Record<InboxTab, number>; page: number; pages: number; names: AuditNames }> {
   await requirePlatformCap(op, await inboxCap(op));
   const caps = await operatorCapabilities(op.exec, op.userId);
   const live = sql`${approvalRequest.expiresAt} > now()`;
-  const where =
-    tab === "mine"
-      ? eq(approvalRequest.requestedBy, op.userId)
-      : and(
-          inArray(fourEyesRule.capability, caps),
-          tab === "waiting" ? and(eq(approvalRequest.status, "pending"), live) : or(inArray(approvalRequest.status, ["approved", "executed", "rejected", "expired", "cancelled"]), and(inArray(approvalRequest.status, ["pending", "approved"]), sql`not (${live})`)),
-        );
+  const text = searchText(q);
+  const pattern = containing(text);
+  const found = text
+    ? or(sql`${approvalRequest.id}::text = ${text}`, ilike(approvalRequest.actionKey, pattern), ilike(approvalRequest.targetKind, pattern), ilike(approvalRequest.targetId, pattern), ilike(approvalRequest.reason, pattern), ilike(user.name, pattern), actionKeys.length ? inArray(approvalRequest.actionKey, actionKeys) : undefined)
+    : undefined;
+  const decidable = inArray(fourEyesRule.capability, caps), mine = and(eq(approvalRequest.requestedBy, op.userId), decidable)!, active = eq(fourEyesRule.active, true);
+  const tabs: Record<InboxTab, SQL> = {
+    waiting: and(decidable, active, ne(approvalRequest.requestedBy, op.userId), eq(approvalRequest.status, "pending"), live)!,
+    ready: and(mine, active, eq(approvalRequest.status, "approved"), live)!,
+    mine,
+    decided: and(decidable, or(inArray(approvalRequest.status, ["approved", "executed", "rejected", "expired", "cancelled"]), and(eq(approvalRequest.status, "pending"), sql`not (${live})`)))!,
+  };
+  const where = and(tabs[tab], found);
+  const countOf = (t: InboxTab) => sql<number>`(count(*) filter (where ${tabs[t]}))::int`;
+  const decider = alias(user, "decider");
   return op.exec.transaction(async (tx) => {
+    const [n] = await tx.select({ waiting: countOf("waiting"), ready: countOf("ready"), mine: countOf("mine"), decided: countOf("decided") }).from(approvalRequest).innerJoin(fourEyesRule, eq(fourEyesRule.actionKey, approvalRequest.actionKey)).leftJoin(user, eq(user.id, approvalRequest.requestedBy)).where(found);
+    const at = pageAt(n![tab], page, APPROVALS_PAGE_SIZE);
     const rows = await tx
-      .select({ request: approvalRequest, capability: fourEyesRule.capability, live: sql<boolean>`(${live})` })
+      .select({ request: approvalRequest, capability: fourEyesRule.capability, requesterName: user.name, deciderName: decider.name, live: sql<boolean>`(${live})` })
       .from(approvalRequest)
       .innerJoin(fourEyesRule, eq(fourEyesRule.actionKey, approvalRequest.actionKey))
+      .leftJoin(user, eq(user.id, approvalRequest.requestedBy))
+      .leftJoin(decider, eq(decider.id, approvalRequest.decidedBy))
       .where(where)
       .orderBy(desc(approvalRequest.id))
-      .limit(50);
+      .limit(APPROVALS_PAGE_SIZE)
+      .offset(at.offset);
     for (const { request, live: isLive } of rows) {
       if (!TRANSFER_ACTIONS.test(request.actionKey)) continue; // every transfer row whose snapshot is shown, whatever its status (wave 2 review)
       await tx.execute(sql`select public.console_record_access(${op.userId}, 'approval', ${String(request.id)}, 'bank', 'payout_review', ${`approval:${request.id}`}, 'bank snapshot of an approval request', 'full', ${new Date(Date.now() + STEP_UP_WINDOW_SECONDS * 1000).toISOString()}::timestamptz, null::bigint)`);
     }
     await tx.insert(auditLog).values({ actorUserId: op.userId, action: "approval.read", accessLevel: "masked", outcome: "allowed", reason: `count:${rows.length}` });
-    return rows.map(({ request, capability, live: isLive }) => ({
+    const before = new Map<number, Record<string, unknown> | null>();
+    for (const { request, live: isLive } of rows) if (isLive && ["pending", "approved"].includes(request.status)) before.set(request.id, await currentValues(tx, request));
+    const names = await auditNames(tx, rows.flatMap(({ request }) => [userIdOf(request.payloadCanonical), request.targetId]), rows.flatMap(({ request }) => [storeIdOf(request.payloadCanonical), request.targetKind === "store" ? request.targetId : null]));
+    const items = rows.map(({ request, capability, requesterName, deciderName, live: isLive }) => ({
       ...request,
+      requesterName,
+      deciderName,
+      before: before.get(request.id) ?? null,
       status: (request.status === "pending" || request.status === "approved") && !isLive ? ("expired" as const) : request.status,
       capability,
       own: request.requestedBy === op.userId,
     }));
+    return { items, names, total: n![tab], counts: n!, page: at.page, pages: at.pages };
   });
 }
 export async function decideConsoleApproval(op: OperatorScope, sessionId: string, raw: unknown) {

@@ -2,13 +2,15 @@ import { Pixels } from "@/components/pixels/pixels";
 import { cartCsrfToken } from "@/lib/auth-csrf";
 import { CsrfProvider } from "@/lib/auth-csrf-form";
 import { SignalEvent } from "@/components/pixels/runtime";
+import { VisitCounter } from "@/components/visit-counter";
 import { readNotice } from "@/lib/errors";
 import { mediaUrl } from "@/lib/media";
 import { signalsFor } from "@/lib/signals";
 import { storeOr404 } from "@/lib/storefront";
-import { getPublishedLandingPage } from "@bukalaris/db";
+import { getPublishedLandingPage, publishedProductImages } from "@bukalaris/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { shareMeta } from "../../(shop)/_lib";
 import { LandingRenderer } from "../_components/landing-renderer";
 import { orderFromLanding } from "../actions";
 
@@ -21,7 +23,9 @@ export async function generateMetadata({ params }: PageProps<"/s/[store]/lp/[slu
   const { store, slug } = await params;
   const { scope } = await storeOr404(store);
   const lp = await getPublishedLandingPage(scope, slug);
-  return { title: lp ? `${lp.title} — ${scope.storeName}` : scope.storeName };
+  if (!lp) return { title: scope.storeName };
+  const shown = lp.document.blocks.map((b) => ("mediaId" in b && b.mediaId ? lp.media.get(b.mediaId) : undefined)).find(Boolean);
+  return shareMeta(store, { title: `${lp.title} — ${scope.storeName}`, path: `/lp/${lp.slug}`, image: shown ?? (lp.product && (await publishedProductImages(scope, lp.product.id))[0]) });
 }
 
 export default async function LandingPage({ params, searchParams }: PageProps<"/s/[store]/lp/[slug]">) {
@@ -35,6 +39,8 @@ export default async function LandingPage({ params, searchParams }: PageProps<"/
   return (
     <CsrfProvider token={await cartCsrfToken(scope)}>
       <Pixels storeId={scope.storeId} />
+      {/* A page that sells one product shows that product: it counts as opened. */}
+      <VisitCounter store={scope.storeSlug} {...(viewed && { step: "product", product: lp.product!.catalogId })} />
       {signals && viewed && <SignalEvent config={signals} store={scope.storeSlug} name="ViewContent" items={[{ id: viewed.catalogId, quantity: 1, price: viewed.price }]} value={viewed.price} />}
       <LandingRenderer
         lp={lp}

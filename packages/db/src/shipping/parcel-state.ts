@@ -131,8 +131,8 @@ export const displayableCategory = (raw: string | null | undefined): string | nu
 };
 
 /**
- * Review minor 5: the forward order of the non-final states, the fallback when an answer carries no `lastStatusChange` (UNVERIFIED on a single
- * read). A read never moves a parcel back to a lower rank; final states are guarded separately (a final parcel never moves) and `error` or an
+ * Review minor 5: the forward order of the non-final states, the fallback for an answer without `lastStatusChange` (documented on the order list
+ * and on the read of one order). A read never moves a parcel back to a lower rank; final states are guarded separately (a final parcel never moves) and `error` or an
  * unknown category has no rank. UNDELIVERED is a failed attempt after the last mile started, so it ranks with out for delivery.
  */
 const RANK: Partial<Record<ParcelState, number>> = { created: 0, waiting_pickup: 1, pickup_failed: 1, picked_up: 2, in_transit: 3, out_for_delivery: 4, returning: 5 };

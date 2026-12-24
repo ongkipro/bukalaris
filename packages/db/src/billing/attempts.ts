@@ -4,6 +4,7 @@ import type { Executor, Tx } from "../client.ts";
 import { enqueue } from "../ops/jobs/jobs.ts";
 import { assertPaymentOwner, settlementEnabled, signedCallbackUrl } from "../payments/attempts.ts";
 import { classifyAdvice, PaymentContractError, type PaymentCreateInput, type PaymentCustomer, type PaymentInstruction } from "../payments/contract.ts";
+import { gatewayEnabled } from "../payments/gateway.ts";
 import type { PaymentAdapter, Providers } from "../payments/providers.ts";
 import { store } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
@@ -22,6 +23,7 @@ export const SUBSCRIPTION_SYSTEM_ACTOR = "system:subscription-inquiry";
 
 /** Channels the provider offers right now, narrowed to the ones a subscription may use (real codes only). Availability comes only from the provider's list. */
 export async function subscriptionChannels(adapter: PaymentAdapter) {
+  if (!gatewayEnabled()) return [];
   let channels;
   try {
     channels = await adapter.listChannels();

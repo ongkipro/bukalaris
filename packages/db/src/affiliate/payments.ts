@@ -6,6 +6,7 @@ import { can, DomainError, requireCap, type SellerScope } from "../platform/scop
 import { withAffiliate, withStore } from "../platform/tenant.ts";
 import { auditLog } from "../schema.ts";
 import { affiliateBankAccount, affiliateCommission, affiliateCorrection, affiliatePayment, affiliatePaymentItem, PAYMENT_METHODS, PAYMENT_RESPONSES, type COMMISSION_STATUSES } from "./schema-affiliate.ts";
+import { notifyAffiliate } from "./notify.ts";
 import { AFFILIATE_PAYMENT_MAX_COMMISSIONS } from "./settings.ts";
 
 // T-109 — affiliate payment records, corrections, the affiliate's answer, the shared statement and the affiliate's bank details (ADR-0015 decisions 4 to
@@ -68,6 +69,7 @@ export type AffiliatePaymentInput = z.input<typeof paymentInput>;
  * Record one payment the seller made to one affiliate (decision 5): the commissions it covers, the typed bank transaction data and the amount as
  * transferred. Every open correction of this affiliate is applied to it. The database refuses a commission that is not `payable` or already covered, and
  * at COMMIT an amount that is not the sum of the covered commissions and the applied corrections. The covered commissions become `paid`.
+ * One mail asks the affiliate to confirm or dispute it, in the same transaction (T-182, C61).
  * Call it with a top-level scope only: inside an outer transaction `withStore` opens a savepoint, and the item guard (same-transaction `xmin`) then refuses
  * every item, failing closed.
  */
@@ -106,6 +108,7 @@ export async function recordAffiliatePayment(scope: SellerScope, raw: AffiliateP
         ...open.map((o) => ({ storeId: scope.storeId, paymentId, correctionId: o.id, amountIdr: o.amount })),
       ]);
       await audit(tx, scope, "affiliate.payment.record", paymentId, `affiliate=${input.affiliateId}; amount=${input.amountIdr}; commissions=${owed.length}; corrections=${open.length}; ${input.payeeBankCode} ${maskAccountNumber(input.payeeAccountNumber)}`);
+      await notifyAffiliate(tx, scope, { kind: "payment", id: paymentId, amountIdr: input.amountIdr });
       return { paymentId };
     });
   } catch (err) {
@@ -187,10 +190,10 @@ const optDate = (v: unknown) => (v === null || v === undefined ? null : new Date
 const optStr = (v: unknown) => (v === null || v === undefined ? null : String(v));
 const DAY_MS = 86_400_000;
 
-/** Read the statement in the context the transaction already carries (a store's or an affiliate's). The same SQL serves both sides. */
-async function readStatement(tx: Executor): Promise<AffiliateStatement> {
+/** Read the statement in the context the transaction already carries (a store's or an affiliate's). The same SQL serves both sides. `lines`: the commission lines too. */
+async function readStatement(tx: Executor, lines = true): Promise<AffiliateStatement> {
   const q = async (fn: string) => (await tx.execute(sql.raw(`select * from public.${fn}()`))) as unknown as Row[];
-  const [s, l, p, k] = [await q("affiliate_statement"), await q("affiliate_statement_lines"), await q("affiliate_statement_payments"), await q("affiliate_statement_corrections")];
+  const [s, l, p, k] = [await q("affiliate_statement"), lines ? await q("affiliate_statement_lines") : [], await q("affiliate_statement_payments"), await q("affiliate_statement_corrections")];
   const now = Date.now();
   return {
     summary: s.map((r) => {
@@ -227,12 +230,18 @@ async function readStatement(tx: Executor): Promise<AffiliateStatement> {
 /** The seller's statement: every affiliate of this store (Seller Admin, both roles read). */
 export function sellerAffiliateStatement(scope: SellerScope): Promise<AffiliateStatement> {
   requireCap(scope, "affiliate.read");
-  return withStore(scope.exec, scope.storeId, readStatement);
+  return withStore(scope.exec, scope.storeId, (tx) => readStatement(tx));
 }
 
 /** The affiliate's statement: every store it is a member of. `affiliateId` comes from the verified affiliate session (T-110). */
 export function ownAffiliateStatement(exec: Executor, affiliateId: number): Promise<AffiliateStatement> {
-  return withAffiliate(exec, ident.parse(affiliateId), readStatement);
+  return withAffiliate(exec, ident.parse(affiliateId), (tx) => readStatement(tx));
+}
+
+/** The same without the commission lines, which the portal reads a page at a time (`ownCommissionLedger`, D-91). */
+export async function ownAffiliateOverview(exec: Executor, affiliateId: number): Promise<Omit<AffiliateStatement, "lines">> {
+  const { summary, payments, corrections } = await withAffiliate(exec, ident.parse(affiliateId), (tx) => readStatement(tx, false));
+  return { summary, payments, corrections };
 }
 
 // ── The affiliate: confirm or dispute a payment (decision 4; D-39: per payment, once) ────────────────────────────────────────────────────────────
@@ -246,7 +255,7 @@ export async function respondToAffiliatePayment(exec: Executor, affiliateId: num
     await withAffiliate(exec, ident.parse(affiliateId), (tx) => tx.execute(sql`select public.affiliate_respond_payment(${input.paymentId}::bigint, ${input.outcome}, ${input.reason ?? null}::text)`));
   } catch (err) {
     if (pgCode(err) === "P0002") throw new DomainError("not_found", "Pembayaran tidak ditemukan.");
-    if (pgCode(err) === "23505") throw new DomainError("already_answered", "Pembayaran ini sudah Anda jawab.");
+    if (pgCode(err) === "23505") throw new DomainError("already_answered", "Pembayaran ini sudah kamu jawab.");
     if (pgCode(err) === "23514") throw new DomainError("not_answerable", "Pembayaran ini sudah dibatalkan toko.");
     throw err;
   }

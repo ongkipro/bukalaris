@@ -1,16 +1,25 @@
-import { CsrfField } from "@/lib/auth-csrf-form";
+import { Pager } from "@/components/pager";
+import { parsePage } from "@/lib/paging";
+import { Code, Facts } from "@/components/console-section";
+import { Disclosure } from "@/components/disclosure";
 import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
+import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { approvalFacts, approvalPage, timeLeft } from "./shared";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
+import { APPROVAL_ACTION_LABEL, APPROVAL_STATUS, targetLabel } from "@/lib/console-labels";
 import { tanggal } from "@/lib/format";
 import { log } from "@/lib/log";
-import type { Tone } from "@/lib/status";
-import { approvalInbox, type InboxItem, type InboxTab } from "@bukalaris/db";
+import { inlineLinkClass } from "@/lib/ui";
+import { APPROVALS_PAGE_SIZE, approvalInbox, TRANSFER_ACTIONS, type InboxTab } from "@bukalaris/db";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
 import { decideApprovalAction } from "./actions";
@@ -19,130 +28,113 @@ export const metadata = { title: "Persetujuan" };
 
 const TABS: [InboxTab, string][] = [
   ["waiting", "Menunggu saya"],
+  ["ready", "Siap dijalankan"],
   ["mine", "Permintaan saya"],
   ["decided", "Sudah diputuskan"],
 ];
-const STATUS: Record<string, [string, Tone]> = {
-  pending: ["Menunggu orang kedua", "warning"],
-  approved: ["Disetujui, belum dijalankan", "default"],
-  executed: ["Sudah dijalankan", "success"],
-  rejected: ["Ditolak", "destructive"],
-  expired: ["Kedaluwarsa", "secondary"],
-  cancelled: ["Dibatalkan", "secondary"],
-};
-const ACTION_LABEL: Record<string, string> = {
-  "payout.approve_transfer": "Persetujuan transfer pencairan seller",
-  "payout.reject_processing": "Penolakan pencairan sedang diproses",
-  "refund.approve_transfer": "Persetujuan transfer refund pembeli",
-  "refund.fail": "Pernyataan refund gagal",
-  "cod.reconcile_release": "Pelepasan batch rekonsiliasi COD",
-  "cod.manual_complete": "Penyelesaian manual pesanan pengiriman",
-  "ledger.adjust": "Penyesuaian manual buku besar",
-  "shipping.margin": "Perubahan margin atau diskon ongkir",
-  "billing.comp": "Pemberian masa aktif gratis (comp)",
-  "billing.mark_paid": "Pencatatan tagihan lunas manual",
-  "billing.plan_price": "Perubahan harga paket langganan",
-  "grant.sensitive": "Pemberian izin sensitif staf",
-  "breakglass.approve": "Pemberian akses darurat (break-glass)",
-  "mfa.reset": "Reset verifikasi dua langkah pemilik toko atau afiliasi",
-  "staff.mfa_reset": "Reset verifikasi dua langkah staf",
-};
-const TRANSFER_ACTIONS: Record<string, true> = { "payout.approve_transfer": true, "refund.approve_transfer": true, "affiliate_payout.approve_transfer": true };
+
 export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/approvals">) {
   const g = await consoleGate("/admin/approvals");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const { error, saved, tab: rawTab } = await searchParams;
+  const { error, saved, tab: rawTab, q: rawQ, page: rawPage } = await searchParams;
   const tab: InboxTab = TABS.some(([t]) => t === rawTab) ? (rawTab as InboxTab) : "waiting";
-  let items: InboxItem[] | null = null;
+  const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
+  const actionKeys = q ? Object.entries(APPROVAL_ACTION_LABEL).filter(([, label]) => label.toLowerCase().includes(q.toLowerCase())).map(([key]) => key) : [];
+  let inbox: Awaited<ReturnType<typeof approvalInbox>> | null = null;
   try {
-    items = await approvalInbox(g.op, tab);
+    inbox = await approvalInbox(g.op, tab, { q, actionKeys, page: parsePage(rawPage) });
   } catch (err) {
     await log("error", "approval source unavailable", { module: "admin.approvals", operation: "approvalInbox", error_name: err instanceof Error ? err.name : "unknown" });
   }
+  const shown = inbox?.items ?? null;
+  const names = inbox?.names ?? { people: {}, stores: {} };
+  const tabHref = (t: InboxTab, page = 1, search = q) => {
+    const query = new URLSearchParams({ ...(t !== "waiting" && { tab: t }), ...(search && { q: search }), ...(page > 1 && { page: String(page) }) });
+    return `/admin/approvals${query.size ? `?${query}` : ""}`;
+  };
+
   return (
     <section className="grid gap-6">
-      <PageHeader title="Persetujuan" description="Tindakan sensitif butuh orang kedua. Anda menyetujui teks persis yang tampil di sini; jika isinya berubah, persetujuan tidak berlaku." />
-      <Notice error={error} saved={saved} savedText="Keputusan tersimpan. Tindakan dijalankan oleh pemohon." />
-      <nav aria-label="Daftar persetujuan" className="flex flex-wrap gap-x-4 border-b">
-        {TABS.map(([t, label]) => (
-          <Link key={t} href={t === "waiting" ? "/admin/approvals" : `/admin/approvals?tab=${t}`} aria-current={t === tab ? "page" : undefined} className={`inline-flex min-h-10 items-center border-b-2 px-1 text-sm ${t === tab ? "border-current font-medium" : "border-transparent opacity-70 hover:opacity-100"}`}>
-            {label}
-          </Link>
-        ))}
-      </nav>
-      {items === null ? (
-        <p role="alert" className="rounded-lg border border-destructive/40 p-6">
-          <strong className="block">Sumber persetujuan tidak tersedia.</strong>Ini bukan berarti tidak ada permintaan. Coba muat ulang beberapa saat lagi.
+      <PageHeader
+        title="Persetujuan"
+        description={tab === "waiting" && !!shown?.length && <span id="stepup">Keputusan butuh verifikasi dua langkah dalam 5 menit terakhir. <Link href="/login?next=/admin/approvals" className={inlineLinkClass}>Masuk lagi</Link></span>}
+      />
+      <Notice error={error} saved={saved} savedText="Keputusan tersimpan. Pemohon yang menjalankannya." />
+      <div className="grid gap-4">
+        <FilterTabs label="Daftar persetujuan" current={tab} items={TABS.map(([t, label]) => ({ value: t, label, href: tabHref(t), count: inbox?.counts[t] }))} />
+        {inbox && (inbox.total > 0 || q) && (
+          <ListToolbar
+            action="/admin/approvals"
+            keep={{ tab: tab === "waiting" ? undefined : tab }}
+            search={{ value: q, label: "Cari persetujuan", placeholder: "Cari ID, tindakan, target, atau alasan" }}
+          />
+        )}
+      </div>
+      {shown === null ? (
+        <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
+          <strong className="block font-semibold">Sumber persetujuan tidak tersedia.</strong>Mungkin ada permintaan yang menunggu. Coba muat ulang.
         </p>
-      ) : items.length === 0 ? (
-        <EmptyState title={tab === "waiting" ? "Tidak ada persetujuan yang menunggu Anda" : tab === "mine" ? "Anda belum membuat permintaan" : "Belum ada keputusan"}>
-          {tab === "waiting" ? "Permintaan dari staf lain yang memakai izin yang sama dengan Anda muncul di sini." : "Daftar ini terisi saat ada permintaan persetujuan."}
-        </EmptyState>
+      ) : shown.length === 0 ? (
+        q ? (
+          <EmptyState filtered title={`Tidak ada persetujuan yang cocok dengan “${q}”`} action={<Link href={tabHref(tab, 1, "")} className={buttonVariants({ variant: "outline" })}>Reset pencarian</Link>} />
+        ) : (
+          <EmptyState kind="done" title={tab === "waiting" ? "Tidak ada yang menunggu persetujuanmu" : tab === "ready" ? "Tidak ada yang siap kamu jalankan" : tab === "mine" ? "Belum ada permintaan darimu" : "Belum ada keputusan"} />
+        )
       ) : (
-        <ul className="grid gap-4">
-          {items.map((a) => {
-            const [label, tone] = STATUS[a.status] ?? [a.status, "secondary" as Tone];
+        <ul className="divide-y rounded-xl bg-card px-4 sm:px-6" data-panel>
+          {shown.map((a) => {
+            const [label, tone] = APPROVAL_STATUS[a.status] ?? [a.status, "secondary" as const];
+            const action = (APPROVAL_ACTION_LABEL[a.actionKey] ?? a.actionKey).toLowerCase();
+            const store = a.targetKind === "store" ? names.stores[a.targetId] : undefined;
+            const open = a.status === "pending" || a.status === "approved";
+            const facts = <div data-testid="approval-facts"><Facts columns={3} items={approvalFacts(a, names)} /></div>;
             return (
-              <li key={a.id} className="grid gap-3 rounded-lg border p-4" data-testid={`approval-${a.id}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="grid gap-0.5">
-                    <h2 className="text-base font-semibold">
-                      {ACTION_LABEL[a.actionKey] ? `${ACTION_LABEL[a.actionKey]} · ` : ""}
-                      <span className="font-mono text-sm">{a.actionKey}</span> · {a.targetKind} <span className="font-mono text-sm">{a.targetId}</span>
+              <li key={a.id} className="grid min-w-0 gap-4 py-5" data-testid={`approval-${a.id}`}>
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                  <div className="grid min-w-0 flex-1 basis-72 gap-0.5">
+                    <h2 className="font-semibold [overflow-wrap:anywhere]">
+                      {a.own ? "Kamu" : (a.requesterName ?? "Akun yang sudah dihapus")} meminta {action}{` untuk ${store ?? names.people[a.targetId] ?? `${targetLabel(a.targetKind).toLowerCase()} ${a.targetId}`}`}
                     </h2>
-                  </div>
-                  <StatusBadge label={label} tone={tone} />
-                </div>
-                <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
-                  <dt className="text-muted-foreground">Pemohon</dt>
-                  <dd className="font-mono break-all">{a.own ? "Anda (pemohon)" : a.requestedBy}</dd>
-                  <dt className="text-muted-foreground">Alasan pemohon</dt>
-                  <dd className="break-words">{a.reason}</dd>
-                  <dt className="text-muted-foreground">Diminta</dt>
-                  <dd><time dateTime={a.createdAt.toISOString()}>{tanggal(a.createdAt)}</time></dd>
-                  <dt className="text-muted-foreground">Berlaku sampai</dt>
-                  <dd><time dateTime={a.expiresAt.toISOString()}>{tanggal(a.expiresAt)}</time></dd>
-                  <dt className="text-muted-foreground">Izin yang dibutuhkan</dt>
-                  <dd className="font-mono">{a.capability}</dd>
-                </dl>
-                <div className="grid gap-1">
-                  <p className="text-sm font-medium">Isi yang disetujui (teks kanonis persis)</p>
-                  <pre data-testid="payload" className="max-h-56 overflow-auto rounded-md border bg-muted/40 p-2.5 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{a.payloadCanonical}</pre>
-                  <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                    SHA-256: <span className="font-mono">{a.payloadSha256}</span>
-                    {TRANSFER_ACTIONS[a.actionKey] && " · Pembacaan rincian rekening di atas tercatat sebagai akses data pribadi (PRIV-9)."}
-                  </p>
-                </div>
-                {a.status === "pending" && tab !== "mine" && (
-                  a.own ? (
-                    <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground" data-testid="own-note">
-                      Anda pemohon permintaan ini, jadi tidak bisa menyetujuinya sendiri. Orang kedua yang memegang izin <code>{a.capability}</code> harus memeriksa teks di atas dan memutuskan.
+                    <p className="text-sm [overflow-wrap:anywhere]">{a.reason}</p>
+                    <p className="text-xs text-muted-foreground">
+                      #<span data-testid="approval-id">{a.id}</span> · <time dateTime={a.createdAt.toISOString()}>{tanggal(a.createdAt)}</time>
+                      {open && <> · <time dateTime={a.expiresAt.toISOString()} className="font-medium text-foreground">{timeLeft(a.expiresAt)}</time></>}
+                      {a.deciderName && <> · diputuskan {a.deciderName}</>}
                     </p>
-                  ) : (
-                    <form className="grid gap-2 rounded-md border bg-muted/20 p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
-        <CsrfField />
-                      <div className="grid gap-1.5">
-                        <Label htmlFor={`reason-${a.id}`}>Alasan keputusan (wajib)</Label>
-                        <Input id={`reason-${a.id}`} name="reason" required minLength={5} maxLength={500} aria-describedby={`stepup-${a.id}`} />
-                      </div>
-                      <SubmitButton formAction={decideApprovalAction.bind(null, a.id, "approve")} pendingText="Menyimpan…">Setujui</SubmitButton>
-                      <SubmitButton formAction={decideApprovalAction.bind(null, a.id, "reject")} variant="outline" pendingText="Menyimpan…">Tolak</SubmitButton>
-                      <p id={`stepup-${a.id}`} className="text-xs text-muted-foreground sm:col-span-3">
-                        Keputusan ini membutuhkan verifikasi dua langkah yang segar di sesi ini (5 menit terakhir) dan mengikat hash SHA-256 di atas.
-                      </p>
-                    </form>
-                  )
+                  </div>
+                  <span className="flex flex-wrap items-center gap-2">
+                    {tab !== "waiting" && <StatusBadge label={label} tone={tone} />}
+                    {a.own && a.status === "approved" && <Link href={approvalPage(a)} className={buttonVariants({ size: "sm" })}>Buka untuk menjalankan</Link>}
+                  </span>
+                </div>
+                {open ? facts : <Disclosure title="Isi permintaan">{facts}</Disclosure>}
+                <details className="text-xs text-muted-foreground">
+                  <summary className="min-h-6 w-fit cursor-pointer py-1 underline-offset-4 hover:underline">Teks tersimpan dan sidiknya</summary>
+                  <div className="grid gap-2 py-2">
+                    <Code>{a.actionKey} · {a.targetKind} · {a.capability} · {a.requestedBy}</Code>
+                    <pre data-testid="payload" className="max-h-56 overflow-auto rounded-lg bg-canvas px-3.5 py-2.5 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{a.payloadCanonical}</pre>
+                    <p className="[overflow-wrap:anywhere]">SHA-256: <span className="font-mono">{a.payloadSha256}</span></p>
+                  </div>
+                </details>
+                {TRANSFER_ACTIONS.test(a.actionKey) && <p className="text-xs text-muted-foreground">Kamu melihat rekening ini. Itu tercatat.</p>}
+                {a.status === "pending" && tab === "waiting" && (
+                  <form className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+                    <CsrfField />
+                    <div className="grid gap-1.5">
+                      <Label htmlFor={`reason-${a.id}`}>Alasan keputusan</Label>
+                      <Input id={`reason-${a.id}`} name="reason" required minLength={5} maxLength={500} aria-describedby="stepup" />
+                    </div>
+                    <SubmitButton formAction={decideApprovalAction.bind(null, a.id, "approve")} pendingText="Menyimpan…" className="max-sm:h-11">Setujui</SubmitButton>
+                    <SubmitButton formAction={decideApprovalAction.bind(null, a.id, "reject")} variant="outline" pendingText="Menyimpan…" className="max-sm:h-11">Tolak</SubmitButton>
+                  </form>
                 )}
-                {a.status === "pending" && tab === "mine" && (
-                  <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-                    Menunggu orang kedua. Jangan dianggap berhasil sebelum disetujui dan dijalankan.
-                  </p>
-                )}
+                {a.status === "pending" && tab === "mine" && <p className="text-sm text-muted-foreground" data-testid="own-note">Menunggu orang kedua. Kamu tidak bisa menyetujui permintaanmu sendiri.</p>}
               </li>
             );
           })}
         </ul>
       )}
+      {inbox && <Pager page={inbox.page} pages={inbox.pages} total={inbox.total} size={APPROVALS_PAGE_SIZE} noun="persetujuan" href={(n) => tabHref(tab, n)} />}
     </section>
   );
 }

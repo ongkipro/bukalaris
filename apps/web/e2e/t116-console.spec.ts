@@ -42,6 +42,7 @@ test.describe("Owner console seller terms (SA-34, T-116)", () => {
     await expect(page.getByTestId("console-terms-draft")).toBeVisible();
 
     // Review: name, date (not in the future), note.
+    await page.getByRole("link", { name: "Catat tinjauan penasihat" }).click();
     const review = page.getByRole("form", { name: "Catat tinjauan penasihat untuk versi 1" });
     await review.getByLabel("Nama penasihat privasi/hukum").fill("Penasihat Hukum Uji");
     await review.getByLabel("Tanggal tinjauan").fill("2026-12-01");
@@ -56,19 +57,20 @@ test.describe("Owner console seller terms (SA-34, T-116)", () => {
     await expect(seller.getByTestId("terms-draft-badge")).toHaveCount(0);
 
     // Publishing the unchanged text is refused; nothing is inserted.
+    const openPublish = () => page.getByRole("link", { name: "Terbitkan versi baru" }).click();
+    await openPublish();
     const publish = page.getByRole("form", { name: "Terbitkan versi syarat penjual baru" });
     await publish.getByLabel("Alasan penerbitan").fill("Terbit ulang tanpa perubahan");
-    page.once("dialog", (d) => d.accept());
     await publish.getByRole("button", { name: "Terbitkan versi 2" }).click();
     await expect(page.locator("p[role=alert]")).toContainText("Judul dan isi sama dengan versi 1");
     await expect(page.getByTestId("console-terms")).toContainText("Versi 1");
 
     // A changed text becomes version 2, a draft again; the seller is asked to accept it.
+    await openPublish();
     await publish.getByLabel("Isi syarat (teks biasa)").fill(
       "Versi kedua syarat penjual untuk uji konsol: akun milik penjual, catatan platform, uang pengiriman, data pembeli, dan hak konten digital.",
     );
     await publish.getByLabel("Alasan penerbitan").fill("Pembaruan redaksi untuk uji");
-    page.once("dialog", (d) => d.accept());
     await publish.getByRole("button", { name: "Terbitkan versi 2" }).click();
     await expect(page.getByRole("status")).toContainText("Syarat penjual versi 2 terbit sebagai draf");
     await expect(page.getByTestId("console-terms")).toContainText("Versi 2");

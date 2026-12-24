@@ -1,15 +1,26 @@
 import type { ComponentProps, ReactNode } from "react";
+import { Mascot, type MascotPose } from "./mascot";
+import { RequestCode } from "./request-code";
+
+const TITLE = { new: undefined, none: undefined, done: "Beres. Tidak ada yang menunggu.", failed: "Gagal dibaca. Ini bukan berarti 0." } as const;
 
 /**
- * Empty list or no-result state: says why it is empty and what to do next. Rendered as paragraphs, not a
- * heading, so the page keeps exactly one h1 and role queries stay unambiguous.
+ * Why a list holds nothing, and what to do next (ADMIN-UI section 6). `new`: never used, the only form with the mascot, and only as a whole page or the
+ * main list (inside a panel the picture is left out, globals.css). `none`, the same as `filtered`: this search or filter matched nothing, so `action`
+ * widens it; also for a page the reader may not open. `done`: a queue that is empty because the work is finished, one line. `failed`: the source did
+ * not answer, which is never a zero. Paragraphs, not headings, so the page keeps exactly one h1.
  */
-export function EmptyState({ title, children, action, ...props }: { title: string; children?: ReactNode; action?: ReactNode } & ComponentProps<"div">) {
+export function EmptyState({ title, children, action, filtered = false, kind = filtered ? "none" : "new", pose = "empty", ...props }: { title?: string; children?: ReactNode; action?: ReactNode; filtered?: boolean; kind?: keyof typeof TITLE; pose?: MascotPose } & ComponentProps<"div">) {
+  const text = title ?? TITLE[kind];
+  if (kind === "done") return <div data-empty {...props} className="px-4 py-4 text-sm text-muted-foreground sm:px-6">{text}{children && <> {children}</>}{action && <div className="mt-2">{action}</div>}</div>;
   return (
-    <div {...props} className="grid justify-items-start gap-2 rounded-lg border border-dashed px-5 py-8 sm:justify-items-center sm:text-center">
-      <p className="font-medium">{title}</p>
-      {children && <p className="max-w-prose text-sm text-muted-foreground">{children}</p>}
-      {action && <div className="mt-1">{action}</div>}
+    <div data-empty role={kind === "failed" ? "alert" : undefined} {...props} className="grid justify-items-center gap-2 px-4 py-10 text-center">
+      {kind === "new" && <Mascot pose={pose} className="mb-2 size-30" />}
+      <p className="text-base font-semibold">{text}</p>
+      {children && <p className="max-w-prose text-sm text-muted-foreground text-pretty">{children}</p>}
+      {kind === "failed" && <RequestCode />}
+      {/* An empty address is this page with its own query: a plain reload, also without JavaScript. */}
+      {(action || kind === "failed") && <div className="mt-4 flex flex-wrap justify-center gap-2">{action ?? <a href="" className="inline-flex min-h-9 items-center font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11">Coba lagi</a>}</div>}
     </div>
   );
 }

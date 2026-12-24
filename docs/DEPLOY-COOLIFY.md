@@ -39,12 +39,64 @@ labels when executing.
 ## Pre-deploy hardening list (build locally first; each item gets a test)
 
 1. DONE locally: `CLIENT_IP_HEADER=cf-connecting-ip` makes `CF-Connecting-IP` the only trusted client-IP header (`packages/db/src/platform/client-ip.ts`, test `client-ip.test.ts`); it must be set in production together with the Cloudflare-only origin firewall.
-2. A real mail transport adapter and the SPF/DKIM/DMARC records (Q-16 provider choice) before any notification is promised; until then production refuses mail
-   (`MAIL_MODE`/`MAIL_PROVIDER` fail-closed start).
+2. DONE locally (T-160, D-78): the Resend transport. Still open: the Resend account, the sender domain and its SPF/DKIM/DMARC records. Without `MAIL_PROVIDER` and `MAIL_FROM` web and worker refuse to start; the worker also needs `RESEND_API_KEY`.
 3. The contract step of T-59 and the T-59b/T-59c follow-ups, so the platform login is no longer table-wide (D-22 item 4).
 4. Worker and cleanup as Coolify applications with a heartbeat alert (see "Worker and cleanup"); the cleanup schedule must run at least every 15 minutes (T-45).
 5. Off-host encrypted backups and a restore rehearsal on the target Postgres (DR-1), including the freeze of payouts (`payout_control.frozen`) before the app starts.
 6. Production values for every key ring below, generated on the server side of the secret store, with the offline key backup rehearsed.
+
+## Quick path: one Compose stack (T-160, D-78)
+
+`docker-compose.production.yml` holds migrate, web, worker and cleanup. The sections below stay the reference for each part.
+
+1. Create PostgreSQL 17 and the five roles ("Database roles").
+2. `scripts/production-env.sh <new file outside the repository>` generates every secret. Fill in the domains, sender, Resend key and database host. Keep an offline copy of the `KEYRING_` lines.
+3. Check the values: `docker compose -f docker-compose.production.yml --env-file <that file> --profile check run --rm check`. It lists everything web or worker would refuse to start on, without showing a value or opening a database; exit 0 means both would start.
+4. In Coolify: build pack Docker Compose, this file, the values as secrets, and the domains on service `web`, port 3000. Compose has no rolling update: expect a short interruption per deploy.
+5. First operators, three people in one run (D-85): run `node src/bootstrap-console.ts --holder <a> --holder <b> --holder <c> --runbook "<entry>" --create` in the `migrate` service. Each sets a password through "Lupa kata sandi" on the Owner host, then enrols the authenticator.
+6. Create each store in `/admin/stores/new`; a seller without an account receives an owner invitation.
+
+## HSTS (T-94, D-81)
+
+A browser that has seen the header refuses plain HTTP, and any certificate error, on that host until `max-age` ends. The server cannot take that back, so the value goes up in steps:
+
+1. Leave `HSTS_MAX_AGE` empty until every host in use answers over valid TLS: the platform hosts, the store hosts and each verified custom domain.
+2. Set `300` and check sign-in, checkout and one store page. Then `86400`, `2592000` and `31536000`, each after a quiet period of at least the previous value.
+3. `HSTS_INCLUDE_SUBDOMAINS=1` is a separate decision: it binds every name under both roots, also names nobody uses today and names other services will use later. Set it only when all of them serve TLS.
+4. No `preload`: leaving that list takes months and binds the whole domain.
+
+**Rollback.** Removing the setting or redeploying an older version does not clear what a browser stored. Serve `HSTS_MAX_AGE=0` over working HTTPS; a browser forgets the policy at its next visit. A host whose TLS is broken cannot be rolled back this way: repair the certificate.
+
+## Proxy access log (C52)
+
+One-time links carry their token in the address (list: `docs/RUNBOOK.md` "One-time links and access logs"), so no log in front of the app may keep a path, a query or a `Referer`. Nothing is deployed; the settings below were tried on local Traefik 3.7 and 3.8 containers on 2026-12-23.
+
+1. **Leave the access log off.** Traefik writes none unless it is asked to, and Coolify's default proxy configuration does not ask ([Coolify source](https://github.com/coollabsio/coolify/blob/v4.x/bootstrap/helpers/proxy.php), read 2026-12-23).
+2. **Keep Coolify's Traffic Analytics off** (Servers > the server > Analytics; [off by default](https://coolify.io/docs/core/observability/monitoring/traffic-analytics)). It replaces every `--accesslog` flag of yours with its own set, which keeps the path and the `Referer` in `/traefik/access.log` and in its rotated copies.
+3. **When a proxy log is needed for a while**, add exactly these flags under Servers > the server > Proxy > Configuration and restart the proxy. Everything not named is dropped, so a field a later Traefik version adds stays out too:
+
+```yaml
+- '--accesslog=true'
+- '--accesslog.format=json'
+- '--accesslog.fields.defaultmode=drop'
+- '--accesslog.fields.headers.defaultmode=drop'
+- '--accesslog.fields.queryparameters.defaultmode=drop'
+- '--accesslog.fields.names.StartUTC=keep'
+- '--accesslog.fields.names.Duration=keep'
+- '--accesslog.fields.names.RequestMethod=keep'
+- '--accesslog.fields.names.RequestHost=keep'
+- '--accesslog.fields.names.RouterName=keep'
+- '--accesslog.fields.names.DownstreamStatus=keep'
+- '--accesslog.fields.names.OriginStatus=keep'
+- '--accesslog.fields.names.OriginDuration=keep'
+- '--accesslog.fields.names.RetryAttempts=keep'
+```
+
+`--accesslog=true` alone writes the whole path: the default format is `common` and the default mode of a field is `keep` ([Traefik, Logs and access logs](https://doc.traefik.io/traefik/reference/install-configuration/observability/logs-and-accesslogs/)). `RequestPath` is the field that holds the path and query. Header fields are dropped by default; never keep `Referer`.
+
+4. **Cloudflare sees every address too.** Do not turn on Logpush or another log export with a request path, query or referer field.
+
+The check at the first deploy is in `docs/RUNBOOK.md` "One-time links and access logs"; it is a go-live gate.
 
 ## Required environment variables
 
@@ -66,7 +118,7 @@ Variables that only planned tasks will read are listed separately under
 > - `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`) are both read by the build (T-102).
 > - Buyer order-status links (`/o/…`), abandoned-checkout recovery links, affiliate referral links and feed item links use the store's primary host (`storeLinks`: `<slug>.<STORE_ROOT_DOMAIN>`, or a verified custom domain once T-15 exists), not `CHECKOUT_ORIGIN`; `CHECKOUT_ORIGIN` serves PR-16 independent-storefront hand-offs only (T-103). Feed downloads stay on `APP_ORIGIN`.
 > - `MENGANTAR_API_KEY`, `MENGANTAR_PICKUP_ADDRESS_ID`, `MENGANTAR_PICKUP_TIME_ID`, `MENGANTAR_BASE_URL`, `MENGANTAR_WRITE_ENABLED`, and `ALLOW_COD_BOOKING` apply **only to legacy `platform_held` stores** (T-39). `seller_owned` stores use their own sealed Mengantar and AutoLaris keys (`KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`), fixed environment origins (`MENGANTAR_{SANDBOX,PRODUCTION}_ORIGIN`, `AUTOLARIS_{SANDBOX,PRODUCTION}_ORIGIN`), and per-provider Owner console production switches (`SA-07` for Mengantar; AutoLaris switch implemented in `payments/seller.ts` T-106, Owner console screen follow-up; ADR-0013 decision 34).
-> - `ENABLE_HSTS`: `includeSubDomains` is scoped per registrable domain; custom domains get HSTS without it (ADR-0014 decision 6, T-94).
+> - HSTS is staged (T-94, D-81): `HSTS_MAX_AGE` and, separately, `HSTS_INCLUDE_SUBDOMAINS`; see "HSTS" below.
 
 | Variable | Web | Worker / Cleanup | Migrate | Notes |
 |---|---|---|---|---|
@@ -79,7 +131,7 @@ Variables that only planned tasks will read are listed separately under
 | `PLATFORM_ORIGIN`, `OWNER_ORIGIN`, `APP_ORIGIN`, `CHECKOUT_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN`, `LOGS_ORIGIN` | optional locally, **required in production per active surface** | required for e-mail links | — | Exact public origin of each surface without a trailing slash (08 DOM-5 "Base origin by link type"): `OWNER_ORIGIN` Owner console links and the Owner auth origin; `APP_ORIGIN` Seller Admin, member invitations (`seller/actions.ts`), catalog feed URLs and the Seller auth origin; `CHECKOUT_ORIGIN` the checkout handoff URL of independent storefronts (PR-16) and the target of the legacy `/o/…` redirect on the Seller host (buyer order-status and recovery links use the store's own host since T-103); `PLATFORM_ORIGIN` the apex and the local path-mode storefront base; `AFFILIATE_ORIGIN` the Affiliate Portal auth and signup-verification origin (T-110); `BUYER_ORIGIN` the future Buyer Portal auth origin; `LOGS_ORIGIN` the Update Log (not read yet, T-69). In production a missing `OWNER_ORIGIN`, `APP_ORIGIN`, `AFFILIATE_ORIGIN` or `BUYER_ORIGIN` makes that surface's auth instance refuse to start (fail closed); the other origins fall back to `PLATFORM_ORIGIN`, then `BETTER_AUTH_URL`. Storefront, feed-item, order-status, referral and recovery URLs come from the store's own host (`storeLinks` / `storeBaseUrl`, from `STORE_ROOT_DOMAIN` and, on a `*.localhost` root, the scheme and port of `PLATFORM_ORIGIN`), never from a request host |
 | `ORDER_LINK_SECRET` | required | required | — | HMAC-SHA256 key for buyer order-status links in e-mails (`/o/<id>.<expiry>.<hmac>`, 30-day expiry). Generate per environment (`openssl rand -base64 32`); rotating it invalidates every link already sent. **No fallback since T-126**: the worker exits before claiming and a production web server fails closed (`500`) when unset (see "Secrets in production") |
 | `STORE_ROOT_DOMAIN` | required | — | — | Root of the native storefronts: `<slug>.<STORE_ROOT_DOMAIN>` serves store `<slug>` (`apps/web/src/proxy.ts`); `cname.<STORE_ROOT_DOMAIN>` is the custom-domain target and never a store. Target `bukalaris.id` (D-28, ADR-0014). With `PLATFORM_ROOT_DOMAIN` set to another root, platform and reserved labels on this root answer 404 and its apex and `www` redirect `GET`/`HEAD` to the platform apex (T-102). Default `localhost`. The target needs a second zone and wildcard certificate (`*.bukalaris.id`) beside the platform ones. Reserved platform labels (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, `www`, `api`, `mail`, `status`, `docs`, `assets`, `cdn`, `cname`, `berkah`, `bos`) are refused as store slugs and never resolve as a store; exact platform hosts are matched before the store subtree and the host × path matrix of 08 DOM-5 decides what each host serves (T-70, T-102, `packages/db/src/platform/host.ts`, golden tables `packages/db/test/host.test.ts`). The CRSEC-01 blocker is closed in code; DNS, TLS and wildcard certificates for these hosts remain UNVERIFIED, and an existing store already using a reserved label must be migrated by the owner before activation (there is no automatic reassignment) |
-| `PLATFORM_ROOT_DOMAIN` | required for the two-root layout (ADR-0014) | — | — | Root of the platform surfaces (`owner.`, `app.`, `checkout.`, `affiliate.`, `buyer.`, `logs.` and the apex); target `bukalaris.com` (T-102, ADR-0014 decision 2). Unset: the platform uses `STORE_ROOT_DOMAIN` too (one root, local development and the pre-T-102 layout); a store slug on the platform root then still resolves as a store. The per-surface `*_ORIGIN` values must be hosts on this root. Neither root may be a platform-labelled host of the other (for example a store root `app.bukalaris.com` would shadow the Seller host); nothing checks this at start-up |
+| `PLATFORM_ROOT_DOMAIN` | required for the two-root layout (ADR-0014) | — | — | Root of the platform surfaces (`owner.`, `app.`, `checkout.`, `affiliate.`, `buyer.`, `logs.` and the apex); target `bukalaris.com` (T-102, ADR-0014 decision 2). Unset: the platform uses `STORE_ROOT_DOMAIN` too (one root, local development and the pre-T-102 layout); a store slug on the platform root then still resolves as a store. The per-surface `*_ORIGIN` values must be hosts on this root. Neither root may be a platform-labelled host of the other (for example a store root `app.bukalaris.com` would shadow the Seller host); since T-160 a root under the other one is refused at start-up |
 | `INTEGRATION_TOKEN_KEY` | optional (legacy) | optional (legacy) | — | 32 bytes, base64 (`openssl rand -base64 32`) or 64 hex chars. The single key that sealed the per-store Meta/TikTok server tokens before T-133 (`v1` envelopes, no key id). New tokens are sealed under `KEYRING_INTEGRATION_TOKENS`. While this key is set, `v1` envelopes still open and the hourly re-seal job (JOB-40) moves them to the ring. Remove it once no `v1` envelope is left ("Key ring and rotation"). Checked by the boot guard when set. Never reuse the `.env.example` placeholder |
 | `SIGNALS_LIVE` | optional | optional (worker) | — | `1` lets the outbox worker call Meta Conversions API / TikTok Events API for real; the web app reads it only to label delivery mode on `/seller/marketing`. Unset = simulation (events recorded as `simulated`, nothing leaves the host). Enable only after the owner approves a test-event call and the provider contract is verified (docs/tracks/signals.md) |
 | `PROVIDER_CHECK_FAKE` | never | never | — | E2E harness only (`apps/web/playwright.config.ts`): lets the provider-key connection check (T-104) use the fake adapter in a production build. It is ignored outside the loopback harness, so setting it on a real deployment does nothing; do not set it anyway. The harness needs `PLATFORM_ORIGIN` or `BETTER_AUTH_URL` set, every surface origin on a loopback host, and both host roots `localhost` or under it (T-131) |
@@ -90,8 +142,10 @@ Variables that only planned tasks will read are listed separately under
 | `MENGANTAR_PICKUP_TIME_ID` | — | optional (worker) | — | Optional pickup time slot id sent with bookings. In `.env.example` as a commented-out placeholder (T-47) |
 | `ALLOW_COD_BOOKING` | never until Q-17 is decided | never until Q-17 is decided | — | `1` allows Mengantar booking of COD orders; unset = refused in the seller action and re-checked by the worker, the UI shows the Q-17 notice. In `.env.example` as a commented-out placeholder (T-47) |
 | `MEDIA_DIR` | preset | — | — | Image default `/data/media`; mount a persistent volume there (see "Media volume") |
-| `PRIVATE_MEDIA_DIR` | required | required (worker and cleanup) | — | T-113: buyer proof-of-transfer images (personal data), never under `MEDIA_DIR` and never served by the public media route. One absolute path on a persistent volume shared by the web app and the cleanup command, which deletes the files 90 days after the order closes (retention class `payment_proof`, D-33). Unset in production = a proof upload fails closed (see "Media volume" in `docs/RUNBOOK.md`) |
-| `ENABLE_HSTS` | optional | — | — | `1` once TLS terminates at the reverse proxy and it forwards `x-forwarded-proto: https`. Adds `Strict-Transport-Security: max-age=31536000; includeSubDomains` (no `preload`) and `upgrade-insecure-requests`; both are sent only on requests that arrived as HTTPS, so a plain-http hit can never pin a host. Unset by default |
+| `PRIVATE_MEDIA_DIR` | preset | preset (cleanup) | — | Both images default to `/data/private-media` (T-160); mount one shared volume there. T-113: buyer proof-of-transfer images (personal data), never under `MEDIA_DIR` and never served by the public media route. One absolute path on a persistent volume shared by the web app and the cleanup command, which deletes the files 90 days after the order closes (retention class `payment_proof`, D-33). Unset in production = a proof upload fails closed (see "Media volume" in `docs/RUNBOOK.md`) |
+| `PAYMENT_GATEWAY` | optional | same value as web | — | Names the payment gateway of the deployment (D-79, ADR-0017). Unset or `none` = COD and bank transfer only, and none of the gateway settings is needed. A reserved or unknown name stops the start |
+| `HSTS_MAX_AGE` | optional | — | — | Whole seconds, 0 to 63072000. Unset or empty = no header. Sent only on requests that arrived as HTTPS, never for a loopback host and never with `preload`. Ramp and rollback: "HSTS" below |
+| `HSTS_INCLUDE_SUBDOMAINS` | optional | — | — | `1` adds `includeSubDomains` on the platform and store roots and the hosts under them; a custom domain gets the max-age only. Needs `HSTS_MAX_AGE`. A leftover `ENABLE_HSTS` is refused at the start |
 | `TRUST_PROXY_REQUEST_ID` | optional | — | — | `1` only when the reverse proxy sets or overwrites `x-request-id` on every forwarded request (Traefik/Coolify do not by default — verify before enabling). With it, a well-formed inbound id (`^[A-Za-z0-9_-]{8,64}$`) is kept for log correlation; without it the app always mints its own, so a client cannot choose the id its log lines carry. Unset by default |
 | `APP_ENV` | optional | — | — | Environment label in every log line and `system_log` row (`lib/log.ts`); default `production` when `NODE_ENV=production`, else `development` |
 | `RELEASE_REVISION` (or `SOURCE_COMMIT`) | recommended | — | — | Release revision recorded on every log event for the Log System's attribution (`lib/log.ts`); set it to the deployed commit in the build/deploy configuration (either name is read; unset → `null`) |
@@ -132,8 +186,10 @@ All of these fail closed in production when required and missing; values only in
 | `AUTH_SECRET_OWNER`, `AUTH_SECRET_SELLER`, `AUTH_SECRET_AFFILIATE`, `AUTH_SECRET_BUYER` | Web | Optional per-surface auth secrets (T-70). When unset each surface derives its secret from `BETTER_AUTH_SECRET` by HMAC domain separation (`bukalaris-auth-surface:<surface>`), so a cookie of one surface never verifies on another; set explicit values to rotate one surface independently and to keep its encrypted TOTP enrolments readable when `BETTER_AUTH_SECRET` rotates |
 | `ISSUE_REPORT_BURST_LIMIT`, `ISSUE_REPORT_HOURLY_LIMIT`, `ISSUE_EXPORT_MAX_ROWS` | Web (Owner console) | Optional "Lapor masalah" limits per staff member (defaults 3 per minute and 10 per hour, RL-ISSUE) and the issue export row cap (default 1000, at most 10000) (T-68) |
 | `REVEAL_WINDOW_SECONDS`, `SUPPORT_RECOVERY_TTL_SECONDS` | Web | Optional: how long a protected reveal stays open (default 300) and how long a support recovery link lives (default 3600, minimum 60) |
-| `MAIL_MODE`, `MAIL_PROVIDER`, `MAIL_FROM`, `MAIL_TRANSPORT_TIMEOUT_MS` | Web, Worker | Production requires `MAIL_PROVIDER` and `MAIL_FROM` and an installed matching transport; `MAIL_MODE=local` is refused in production outside the loopback harness (T-73). Since T-131 the harness also needs an explicit origin and loopback host roots; see `PROVIDER_CHECK_FAKE`. No transport adapter is installed yet (Q-16 OPEN) |
+| `MAIL_MODE`, `MAIL_PROVIDER`, `MAIL_FROM`, `MAIL_TRANSPORT_TIMEOUT_MS` | Web, Worker | Production requires `MAIL_PROVIDER` and `MAIL_FROM` and an installed matching transport; `MAIL_MODE=local` is refused in production outside the loopback harness (T-73). Since T-131 the harness also needs an explicit origin and loopback host roots; see `PROVIDER_CHECK_FAKE`. `MAIL_PROVIDER=resend` is the built-in transport (T-160) |
+| `RESEND_API_KEY` | Worker | Required with `MAIL_PROVIDER=resend` (T-160). A key with sending access only is enough. The web server never needs it |
 | `CLIENT_IP_HEADER` | Web | `x-forwarded-for` (default: last hop set by Traefik) or `cf-connecting-ip` (behind Cloudflare, only with the Cloudflare-only origin firewall of D-23). One header is trusted, never a mix; a typo refuses the request path loudly. Set `cf-connecting-ip` in production |
+| `SUPPORT_WHATSAPP`, `SUPPORT_EMAIL` | Web | How a seller reaches the platform: a number as digits starting with `62`, and one e-mail address. Shown on Bantuan, on the suspended notices and beside the subscription note. Either may be empty; with both empty no contact is shown and the start-up check reports it without refusing. A malformed value refuses to start |
 | `SCHEDULER_TICK_MS` | Worker | Periodic enqueuer tick (default 30000, 1000 to 300000); any replica may run it |
 | `MENGANTAR_PARTNER_SECRET_ROTATED_AT`, `MENGANTAR_PARTNER_OLD_SECRET_REVOKED` | Worker *(legacy T-48 only)* | Legacy Partner entry gate (unused for `seller_owned` stores; stays unset per D-31) |
 | `MENGANTAR_ROUTING_EMAIL_DOMAIN` | Worker *(legacy T-48 only)* | Legacy Partner routing e-mail domain (unused for `seller_owned` stores) |
@@ -157,7 +213,6 @@ then. Values live only in Coolify secrets.
 | `MENGANTAR_PARTNER_ID`, `MENGANTAR_PARTNER_SECRET`, `MENGANTAR_PARTNER_BASE_URL` | Worker only *(legacy)* | T-48 (unused for `seller_owned`) | Legacy Partner API credentials (ADR-0007). Unused for `seller_owned` stores (D-27, D-31) |
 | AutoLaris platform credentials (names fixed with the live adapter) | Web, Worker | T-50 (subscriptions only) | Platform AutoLaris credentials for subscription invoices only (`AUTOLARIS_CALLBACK_SECRET` is in the active table above). Buyer payments use each store's own sealed key (`T-106`). Live adapter gated on owner approval |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `BACKUP_ENCRYPTION_RECIPIENT` | Backup job only | T-18 follow-up (DR-1) | Offsite dump upload (14). The recipient is a public key (the private key stays offline); never present in the web or worker environment |
-| Mail provider credentials (names fixed with the adapter) | Web, Worker | T-73 (provider adapter deferred) | `MAIL_MODE`, `MAIL_PROVIDER`, `MAIL_FROM` and `MAIL_TRANSPORT_TIMEOUT_MS` are read today (table above); the chosen provider's own credentials come with its adapter. Provider OPEN under Q-16 |
 
 ### Secrets in production (fail closed)
 
@@ -179,11 +234,12 @@ throws one error that names every problem, never a value.
 - The worker then exits non-zero.
 - Next keeps the web server's failed `register()`. The server stays up and answers every request with
   500 (`/api/health` included), so its health check fails.
-- Required for the web server: `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`,
+- Required for the web server: `BETTER_AUTH_SECRET`, `ORDER_LINK_SECRET`,
   `ACCOUNT_SEARCH_FINGERPRINT_KEY`, `KEYRING_BUYER_FINGERPRINT`, `KEYRING_SHIPPING_CREDENTIALS`,
-  `KEYRING_PAYMENT_CREDENTIALS`, `KEYRING_INTEGRATION_TOKENS` (T-133).
-- Required for the worker: `ORDER_LINK_SECRET`, `AUTOLARIS_CALLBACK_SECRET`,
-  `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`, `KEYRING_INTEGRATION_TOKENS`.
+  `KEYRING_INTEGRATION_TOKENS` (T-133). The configuration check (T-160)
+  also requires `KEYRING_CHECKOUT_RESUME`: the seller's recovery link of an abandoned checkout is signed with it.
+- Required for the worker: `ORDER_LINK_SECRET`, `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_INTEGRATION_TOKENS`.
+- With `PAYMENT_GATEWAY=autolaris` (D-79) both also need `AUTOLARIS_CALLBACK_SECRET` and `KEYRING_PAYMENT_CREDENTIALS`.
 - The migrate process reads no application secret.
 - The secrets the guard lists are checked when set. These are the required ones, plus
   `AUTH_SECRET_<SURFACE>`, `KEYRING_CHECKOUT_RESUME`, `KEYRING_TAX_IDENTITY`,
@@ -439,9 +495,10 @@ failure does not fail the deploy. Plan instead:
 ## Pre-go-live gates (updated 2026-12-01 for D-27 to D-39)
 
 - **Providers (`seller_owned` stores, T-104..T-106, T-115):** production calls on seller keys are switched on per provider (`SA-07` `/admin/shipping` for Mengantar; `SA-35` `/admin/settings/providers` for AutoLaris) only after (a) a recorded sandbox pass with owner approval (ADR-0013 decision 34) and (b) recorded legal/privacy adviser review of seller terms (`T-116`). Each store's AutoLaris payment-only profile is requested by hand and confirmed per store (`D-31`, `RUNBOOK.md`). Per `D-33` item 1 (owner statement), AutoLaris needs no IP allow-list (confirm on first sandbox call).
+- **One-time links (C52):** the proxy log check of `docs/RUNBOOK.md` "One-time links and access logs" has passed on the real server.
 - **Legal/policy wording:** adviser review of seller terms and D-33 privacy position (`T-116`, currently DRAFT v1) before switching provider production calls on; owner-approved non-draft affiliate programme terms and affiliate notice (`D-39 E`, currently DRAFT v1) before live affiliate use.
 - **Repository visibility (`D-31`):** GitHub repository stays public for now; re-confirm with owner before adding any production secret, customer data or deployment configuration.
-- **Q-10 & recovery objectives:** checkout defaults decided (`D-5`, `T-35`); recovery objectives decided (`D-19`: RPO 1 h, RTO 4 h; retention durations stay `Q-11`); `scripts/db-restore-rehearsal.sh` must be repeated against the target Coolify Postgres, covering `MEDIA_DIR` and `PRIVATE_MEDIA_DIR` volumes as well.
+- **Q-10 & recovery objectives:** checkout defaults and unpaid-order expiry decided (`D-5`, `T-35`, `D-84`); recovery objectives decided (`D-19`: RPO 1 h, RTO 4 h; retention durations stay `Q-11`); `scripts/db-restore-rehearsal.sh` must be repeated against the target Coolify Postgres, covering `MEDIA_DIR` and `PRIVATE_MEDIA_DIR` volumes as well.
 - **Auth & host forwarding:** per-surface origins, secrets and `__Host-` cookies (`T-70`, `T-102`, `T-103`, `T-110`, `T-124`) and shared Postgres rate limits (`T-83`, `D-26`) are built locally; production needs `CLIENT_IP_HEADER=cf-connecting-ip` behind the Cloudflare-only origin firewall (`D-23`) and `GET /api/health` returning `200` (not `421`, `D-25`) on every surface host.
 - **Database roles & T-59 contract:** create the five roles by hand before first migration (see "Database roles"); apply `t59-contract.sql` after initial rollout with owner approval (`D-22`).
 - **Logging, worker, cleanup & e-mail:** external log sink/alerting (`16-OBSERVABILITY`), worker (`node src/worker.ts`) with JOB-21 heartbeat alert, cleanup (`node src/cleanup.ts`, ≥ every 15 min), and real mail transport with SPF/DKIM/DMARC (`Q-16`, `T-73`).

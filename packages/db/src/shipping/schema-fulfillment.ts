@@ -13,11 +13,14 @@ export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
 /** T-105: how the parcel reaches the courier (ADR-0013 decision 28): a scheduled pickup at the registered address, or the seller drops it off. */
 export const PICKUP_TYPES = ["scheduled_pickup", "drop_off"] as const;
 export type PickupType = (typeof PICKUP_TYPES)[number];
+/** T-162: the vehicle a scheduled pickup asks for (provider `pickup.volume`). */
+export const PICKUP_VOLUMES = ["motor", "mobil", "truck"] as const;
+export type PickupVolume = (typeof PICKUP_VOLUMES)[number];
 
 export const SHIPMENT_STATUS_LABEL: Record<ShipmentStatus, string> = {
   queued: "Menunggu booking",
   booking: "Sedang booking",
-  unknown: "Hasil booking tidak pasti",
+  unknown: "Hasil di kurir belum pasti",
   awaiting_account: "Menunggu pemulihan akun Bukalaris Kirim",
   awaiting_balance: "Menunggu saldo Bukalaris Kirim",
   booked: "Resi terbit, menunggu pickup",
@@ -55,6 +58,9 @@ export const shipment = pgTable(
     codAmount: bigint("cod_amount", { mode: "number" }).notNull().default(0),
     /** T-105: chosen by the seller on each booking request; a platform-account booking always uses the platform's scheduled pickup. */
     pickupType: text("pickup_type", { enum: PICKUP_TYPES }).notNull().default("scheduled_pickup"),
+    /** T-162: the time and vehicle the seller chose for a scheduled pickup on the store's own account; both null otherwise, and on a request older than this rule. */
+    pickupAt: timestamp("pickup_at", { withTimezone: true }),
+    pickupVolume: text("pickup_volume", { enum: PICKUP_VOLUMES }),
     // Provider references.
     providerOrderId: text("provider_order_id"),
     providerBatchId: text("provider_batch_id"),
@@ -90,6 +96,7 @@ export const shipment = pgTable(
     check("shipment_status_chk", sql`${t.status} in ('queued', 'booking', 'unknown', 'awaiting_account', 'awaiting_balance', 'booked', 'in_transit', 'delivered', 'returned', 'problem', 'cancelled', 'failed')`),
     check("shipment_amounts_chk", sql`${t.codAmount} >= 0 and ${t.weightKg} >= 1 and ${t.bookingAttempts} >= 0 and ${t.manualPolls} >= 0`),
     check("shipment_pickup_type_chk", sql`${t.pickupType} in ('scheduled_pickup', 'drop_off')`),
+    check("shipment_pickup_slot_chk", sql`(${t.pickupAt} is null) = (${t.pickupVolume} is null) and (${t.pickupAt} is null or (${t.pickupType} = 'scheduled_pickup' and ${t.pickupVolume} in ('motor', 'mobil', 'truck') and extract(minute from ${t.pickupAt} at time zone 'Asia/Jakarta') = 0 and extract(hour from ${t.pickupAt} at time zone 'Asia/Jakarta') between 9 and 20))`),
     // A shipment past booking carries its provider reference; a resi implies a paid order. `unknown` (T-105): the provider may or may not hold an order.
     check("shipment_booked_chk", sql`${t.status} in ('queued', 'booking', 'unknown', 'awaiting_account', 'failed') or ${t.providerOrderId} is not null`),
     check("shipment_resi_chk", sql`${t.trackingNumber} is null or ${t.paid}`),

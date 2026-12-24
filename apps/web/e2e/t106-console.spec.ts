@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { evidence, login, test } from "./helpers";
+import { answerDialog, evidence, login, test } from "./helpers";
 
 // Owner console AutoLaris controls UI on SA-35 (/admin/settings/providers, T-106 follow-up):
 // - providers.read-only operator sees health, locks, fee schedule and production status read-only (zero mutation forms)
@@ -86,6 +86,7 @@ test.describe("Owner console AutoLaris controls (SA-35, T-106)", () => {
     await expect(page.getByTestId("providers-readonly-note")).toBeVisible();
     await expect(page.getByRole("main").locator("form")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Kunci kanal|Terbitkan versi|Catat uji sandbox|Ajukan pembukaan/ })).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("link", { name: /Kunci kanal|Ubah tarif/ })).toHaveCount(0); // the panels that hold two of those forms
     const html = await page.getByRole("main").innerHTML();
     expect(html).not.toMatch(/api[_-]?key|secret|token|password/i);
     await evidence(page, info, "t106-console-readonly");
@@ -97,14 +98,16 @@ test.describe("Owner console AutoLaris controls (SA-35, T-106)", () => {
     const tag = randomBytes(3).toString("hex");
     const approverEmail = `prov-approver-${tag}@bukalaris.local`;
     seedStaff(approverEmail, ["dashboard.read", "providers.read", "providers.manage"]);
+    // Not admin@: a host-mode spec of the same run may have enrolled that account on the owner host, whose key the gateway server does not have.
+    const managerEmail = `prov-manager-${tag}@bukalaris.local`;
+    seedStaff(managerEmail, ["dashboard.read", "providers.read", "providers.manage"]);
 
-    page.on("dialog", (d) => d.accept()); // ConfirmSubmit on closing production switch
-
-    await login(page, "admin@bukalaris.local", "/admin");
+    await login(page, managerEmail, "/admin");
     await page.goto("/admin/settings/providers");
     await expect(page.getByTestId("autolaris-production-state")).toHaveText("Tertutup");
 
     // 1. Lock and unlock channel OVO.
+    await page.getByRole("link", { name: "Kunci kanal", exact: true }).click();
     const lockForm = page.getByRole("form", { name: "Kunci kanal pembayaran" });
     await lockForm.getByLabel("Kode kanal").fill("ovo");
     await lockForm.getByLabel("Alasan penguncian").fill("Pemeliharaan kanal OVO sementara");
@@ -112,13 +115,14 @@ test.describe("Owner console AutoLaris controls (SA-35, T-106)", () => {
     await expect(page.getByTestId("locked-channel-OVO")).toBeVisible();
     await expect(page.getByTestId("locked-channel-OVO")).toContainText("Pemeliharaan kanal OVO sementara");
 
-    const unlockForm = page.getByRole("form", { name: "Buka kunci kanal OVO" });
-    await unlockForm.getByLabel("Alasan buka kunci OVO").fill("Kanal OVO kembali normal");
-    await unlockForm.getByRole("button", { name: "Buka kunci" }).click();
+    await page.getByRole("button", { name: "Aksi untuk kanal OVO" }).click();
+    await page.getByRole("menuitem", { name: "Buka kunci" }).click();
+    await answerDialog(page, "Alasan buka kunci OVO", "Kanal OVO kembali normal");
     await expect(page.getByTestId("locked-channel-OVO")).toHaveCount(0);
 
     // 2. Publish a new append-only fee-rate version for VABNI while preserving other channels.
     const beforeVer = Number(((await page.getByTestId("fee-schedule-version").textContent()) ?? "").replace(/\D/g, ""));
+    await page.getByRole("link", { name: "Ubah tarif" }).click();
     const feeForm = page.getByRole("form", { name: "Terbitkan versi tarif biaya pembayaran" });
     await feeForm.getByLabel("Kode kanal").fill("VABNI");
     await feeForm.getByLabel("Dasar perhitungan").selectOption("flat");

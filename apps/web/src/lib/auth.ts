@@ -1,6 +1,6 @@
 import "server-only";
-import { createHmac } from "node:crypto";
-import { authRateLimitStorage, clientIpHeader, db, dbMailer, endOtherSessions, hit, platformDb, recordSessionMfa, refundHit, resolveUserSuspended, RL_MFA_VERIFY, sanitizeError } from "@bukalaris/db";
+import { createHmac, randomUUID } from "node:crypto";
+import { authRateLimitStorage, clientIpHeader, CounterUnavailableError, db, dbMailer, endOtherSessions, hit, platformDb, recordSessionMfa, refundHit, resolveUserSuspended, RL_MFA_VERIFY, RL_PASSWORD_CHANGE, sanitizeError } from "@bukalaris/db";
 import { hostRootsFromEnv, resolveHostSurface, surfaceCookieNames, surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { account, auditLog, session, twoFactor, user, verification } from "@bukalaris/db/schema";
 import { betterAuth } from "better-auth";
@@ -8,15 +8,59 @@ import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "b
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { twoFactor as twoFactorPlugin } from "better-auth/plugins/two-factor";
+import { tanggal } from "./format";
 
 export const RESET_TOKEN_TTL_SEC = 60 * 60;
 
 /** Second-factor verification endpoints; a success on one of them marks the session as MFA-verified (D-21). */
 // `get-totp-uri` returns the TOTP secret for the password alone: closed too, or a stolen password + session would mint codes forever
 // (T-17 review P1). Enrolment reads the URI from the `/two-factor/enable` answer instead.
-const CLOSED_OVER_HTTP = new Set(["/two-factor/disable", "/two-factor/generate-backup-codes", "/two-factor/get-totp-uri"]);
+// C51: a password change and ending single sessions go through the account actions only; `/list-sessions` would hand every session token to the browser.
+const CLOSED_OVER_HTTP = new Set(["/two-factor/disable", "/two-factor/generate-backup-codes", "/two-factor/get-totp-uri", "/change-password", "/list-sessions", "/revoke-session", "/revoke-sessions"]);
 const MFA_METHOD = { "/two-factor/verify-totp": "totp", "/two-factor/verify-backup-code": "backup_code", "/two-factor/verify-otp": "otp" } as const;
 const mfaVerifyKey = (userId: string) => `mfa-verify:${userId}`;
+const passwordChangeKey = (userId: string) => `password-change:${userId}`;
+/** T-90: while the attempt cannot be counted the code or password is not looked at: a temporary 503, never a free guess. */
+async function countAttempt(key: string, rule: { limit: number; windowSec: number }): Promise<number> {
+  try {
+    return (await hit(db(), key, rule)).count;
+  } catch (err) {
+    if (!(err instanceof CounterUnavailableError)) throw err;
+    throw new APIError("SERVICE_UNAVAILABLE", { code: "TEMPORARILY_UNAVAILABLE", message: err.message }, { "Retry-After": String(err.retryAfterSec) });
+  }
+}
+
+/** One step after the password is already changed: a failure is logged and answered with false, never thrown, so the other steps still run. */
+async function afterPasswordChange(event: string, step: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await step();
+    return true;
+  } catch (err) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event, error: sanitizeError(err) }));
+    return false;
+  }
+}
+
+/** Account-level audit row (no store): only the platform pool may write audit_log outside a store context. */
+const auditPassword = (actorUserId: string, action: "password.reset" | "password.change") =>
+  afterPasswordChange("password_change_audit_failed", () => platformDb().insert(auditLog).values({ actorUserId, action }));
+
+/**
+ * C12: tell the account holder that the password changed (recovery link, support link, or changed while signed in). No link: a mail that
+ * asks for a click is what a phishing copy would look like.
+ */
+const sendPasswordChangedNotice = (to: string, othersEnded = true) =>
+  afterPasswordChange("password_change_notice_failed", () =>
+    dbMailer(db()).send({
+      to,
+      subject: "Kata sandi Bukalaris kamu diganti",
+      text: [
+        `Kata sandi akun Bukalaris kamu diganti pada ${tanggal(new Date())}. ${othersEnded ? "Perangkat lain sudah dikeluarkan." : "Perangkat lain mungkin masih masuk."}`,
+        "Kalau ini kamu, abaikan email ini.",
+        "Kalau bukan kamu, buka halaman masuk Bukalaris, pilih Lupa kata sandi, dan buat kata sandi baru sekarang. Setelah itu hubungi tim Bukalaris.",
+      ].join("\n"),
+    }),
+  );
 
 /**
  * One Better Auth instance per surface (T-70 slice 3, ADR-0008 §1, DOM-6): the Owner console, Seller Admin,
@@ -92,7 +136,8 @@ function createAuth(surface: AuthSurface) {
   // per-surface separation above. Refuse it instead of silently sharing one secret.
   if (env.BETTER_AUTH_SECRETS) throw new Error("BETTER_AUTH_SECRETS is not supported: it would replace the per-surface auth secrets");
   const origin = authOrigin(surface, env);
-  return betterAuth({
+  const paths = new Set<string>(); // this instance's endpoints, for the sign-in limiter
+  const instance = betterAuth({
     appName: "Bukalaris",
     baseURL: origin,
     secret: surfaceSecret(surface, env),
@@ -114,26 +159,22 @@ function createAuth(surface: AuthSurface) {
           oneTime: { purpose: "recovery", expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_SEC * 1000) },
           text: [
             `Halo ${u.name},`,
-            `Buka tautan berikut untuk mengatur ulang kata sandi Anda (berlaku ${RESET_TOKEN_TTL_SEC / 60} menit, sekali pakai):`,
+            `Buka tautan berikut untuk mengatur ulang kata sandimu (berlaku ${RESET_TOKEN_TTL_SEC / 60} menit, sekali pakai):`,
             url,
-            "Abaikan email ini jika Anda tidak memintanya.",
+            "Abaikan email ini jika kamu tidak memintanya.",
           ].join("\n"),
         });
       },
       onPasswordReset: async ({ user: u }) => {
-        // Account-level audit row (no store): only the platform pool may write audit_log outside a store context.
-        await platformDb().insert(auditLog).values({ actorUserId: u.id, action: "password.reset" });
+        await sendPasswordChangedNotice(u.email);
+        await auditPassword(u.id, "password.reset");
       },
     },
     telemetry: { enabled: false },
     // T-83 RL-LOGIN: Better Auth's own rules (sign-in 3/10 s, reset 3/60 s, two-factor 3/10 s, default 100/10 s) are kept;
     // only the counter moves from per-process memory to the shared Postgres counter, so every instance and restart
-    // enforces one budget per surface and client IP. A failing counter refuses (429), never bypasses.
-    rateLimit: {
-      customStorage: authRateLimitStorage(db, surface, (err) =>
-        console.error(JSON.stringify({ ts: new Date().toISOString(), level: "error", event: "auth_rate_limit_store_failed", surface, error: sanitizeError(err) })),
-      ),
-    },
+    // enforces one budget per surface and client IP. A failing counter refuses (429), never bypasses; it logs one bounded signal (T-90).
+    rateLimit: { customStorage: authRateLimitStorage(db, surface, (path) => paths.has(path)) },
     // The client IP for that key comes from the ONE header the hosting topology trusts (CLIENT_IP_HEADER, D-23), the same
     // choice as the checkout counters; without it Better Auth would trust a single client-supplied x-forwarded-for value.
     advanced: {
@@ -141,6 +182,8 @@ function createAuth(surface: AuthSurface) {
       // written into each explicit cookie name instead (production only; plain names over local HTTP).
       ...(surface === "local" ? {} : { useSecureCookies: false, cookies: surfaceCookies(surface, prod) }),
       ipAddress: { ipAddressHeaders: [clientIpHeader(env)] },
+      // C51: a session id names its surface, so a portal can list and end its own sign-ins (`listOwnSignIns`). The id is no credential; the token is.
+      database: { generateId: ({ model }) => (model === "session" ? `${surface}.${randomUUID()}` : randomUUID()) },
     },
     // T-63: an identity the Owner console suspended gets no new session on any surface (existing sessions are deleted at suspension).
     databaseHooks: { session: { create: { before: async (s) => ((await resolveUserSuspended(db(), s.userId)) ? false : undefined) } } },
@@ -164,13 +207,32 @@ function createAuth(surface: AuthSurface) {
           // security page (AU-05), so the code is refused and the action shows its own "not active yet" message.
           if (!ctx.request && signedIn && (signedIn.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled !== true)
             throw new APIError("FORBIDDEN", { code: "MFA_NOT_ENABLED", message: "Verifikasi dua langkah belum aktif." });
-          if (ctx.request && signedIn && (await hit(db(), mfaVerifyKey(signedIn.user.id), RL_MFA_VERIFY)).count > RL_MFA_VERIFY.limit)
+          if (ctx.request && signedIn && (await countAttempt(mfaVerifyKey(signedIn.user.id), RL_MFA_VERIFY)) > RL_MFA_VERIFY.limit)
             throw new APIError("TOO_MANY_REQUESTS", { code: "MFA_ATTEMPTS_EXCEEDED", message: "Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi." });
+        }
+        // C51: every try at the current password counts, on one budget per user from any session or address.
+        if (ctx.path === "/change-password") {
+          const signedIn = await getSessionFromCtx(ctx, { disableRefresh: true });
+          if (signedIn && (await countAttempt(passwordChangeKey(signedIn.user.id), RL_PASSWORD_CHANGE)) > RL_PASSWORD_CHANGE.limit)
+            throw new APIError("TOO_MANY_REQUESTS", { code: "PASSWORD_ATTEMPTS_EXCEEDED", message: "Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi." });
         }
       }),
       // D-21: MFA is bound to the session, not to `user.two_factor_enabled`. A verified code creates the session (sign-in)
       // or re-confirms it (enrolment, step-up); the Owner console accepts only sessions with this record (lib/context.ts).
       after: createAuthMiddleware(async (ctx) => {
+        // C51: a changed password ends every other session of the account, on all surfaces. Better Auth's own `revokeOtherSessions` would
+        // also replace this session and lose its second-factor record (D-21), so the current one is kept.
+        if (ctx.path === "/change-password" && !isAPIError(ctx.context.returned)) {
+          const s = ctx.context.session;
+          if (!s) throw new Error("password changed without a session");
+          const othersEnded = await afterPasswordChange("password_change_sessions_not_ended", () => endOtherSessions(db(), s.user.id, s.session.id));
+          await sendPasswordChangedNotice(s.user.email, othersEnded);
+          await auditPassword(s.user.id, "password.change");
+          await refundHit(db(), passwordChangeKey(s.user.id), RL_PASSWORD_CHANGE);
+          // The password did change; the code makes the caller say that a lost phone may still be signed in.
+          if (!othersEnded) throw new APIError("INTERNAL_SERVER_ERROR", { code: "PASSWORD_CHANGED_SESSIONS_KEPT", message: "Kata sandi sudah diganti, tetapi perangkat lain mungkin masih masuk." });
+          return;
+        }
         const method = (MFA_METHOD as Record<string, "totp" | "backup_code" | "otp">)[ctx.path];
         if (!method || isAPIError(ctx.context.returned)) return;
         const s = ctx.context.newSession ?? ctx.context.session;
@@ -192,6 +254,8 @@ function createAuth(surface: AuthSurface) {
       nextCookies(), // must stay last
     ],
   });
+  for (const endpoint of Object.values(instance.api) as { path?: string }[]) if (endpoint.path) paths.add(endpoint.path);
+  return instance;
 }
 
 const instances: Partial<Record<AuthSurface, ReturnType<typeof createAuth>>> = {};

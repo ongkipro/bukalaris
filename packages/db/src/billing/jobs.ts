@@ -4,6 +4,7 @@ import { type JobContext, markDispatched, registerHandler, registerPlatformHandl
 import { registerReconciler } from "../ops/jobs/manage.ts";
 import { registerSchedule } from "../ops/jobs/scheduler.ts";
 import { PaymentContractError } from "../payments/contract.ts";
+import { gatewayEnabled } from "../payments/gateway.ts";
 import { activePaymentAdapter } from "../payments/jobs.ts";
 import { withStore } from "../platform/tenant.ts";
 import { getAttempt, markSubscriptionCreationOutcome, recordSubscriptionInquiry, storeSubscriptionInstruction, SUBSCRIPTION_INSTRUCTION, SUBSCRIPTION_VERIFY, subscriptionCreateInput, type SubscriptionScope } from "./attempts.ts";
@@ -26,6 +27,7 @@ const attemptPayload = z.object({ attemptId: z.uuid() });
  * (`rc` not `00`) ends the attempt as `failed`, which frees the invoice for a new controlled attempt.
  */
 registerHandler(SUBSCRIPTION_INSTRUCTION, async ({ db, providers }, j) => {
+  if (!gatewayEnabled()) return;
   const { attemptId } = attemptPayload.parse(j.payload);
   const scope: SubscriptionScope = { exec: db, storeId: j.storeId };
   const a = await getAttempt(scope, attemptId);
@@ -55,6 +57,7 @@ registerHandler(SUBSCRIPTION_INSTRUCTION, async ({ db, providers }, j) => {
 
 /** `unknown` subscription.instruction: ask the adapter whether it holds the bill for the same `reff_id`; an adapter that cannot tell stays `unknown` for the Owner console. */
 registerReconciler(SUBSCRIPTION_INSTRUCTION, async (db, j) => {
+  if (!gatewayEnabled()) return "unknown";
   if (j.storeId === null) return "done";
   const { attemptId } = attemptPayload.parse(j.payload);
   const scope: SubscriptionScope = { exec: db, storeId: j.storeId };
@@ -74,6 +77,7 @@ registerReconciler(SUBSCRIPTION_INSTRUCTION, async (db, j) => {
 
 /** Verification by pull (D-21 K): the callback only enqueued this; the provider inquiry decides. */
 registerHandler(SUBSCRIPTION_VERIFY, async ({ db, providers }, j) => {
+  if (!gatewayEnabled()) return;
   const { attemptId } = attemptPayload.parse(j.payload);
   const a = await getAttempt({ exec: db, storeId: j.storeId }, attemptId);
   if (!a || a.status === "paid") return;
@@ -84,6 +88,7 @@ registerHandler(SUBSCRIPTION_VERIFY, async ({ db, providers }, j) => {
 
 /** An inquiry that crashed after dispatch is reconciled by pulling again, never by re-dispatching the job blindly. */
 registerReconciler(SUBSCRIPTION_VERIFY, async (db, j) => {
+  if (!gatewayEnabled()) return "unknown";
   if (j.storeId === null) return "done";
   const { attemptId } = attemptPayload.parse(j.payload);
   const [a] = await withStore(db, j.storeId, (tx) => tx.select().from(subscriptionPaymentAttempt).where(and(eq(subscriptionPaymentAttempt.storeId, j.storeId!), eq(subscriptionPaymentAttempt.id, attemptId))));

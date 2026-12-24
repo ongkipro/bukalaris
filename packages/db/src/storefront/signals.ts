@@ -17,7 +17,8 @@ import {
   type SignalProvider,
   type SignalStatus,
 } from "../schema.ts";
-import { DomainError, requireCap, requireRead, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
+import { DomainError, requireCap, requireRead, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
+import { requirePlatformCap } from "../ops/capabilities.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
 export { SIGNAL_PROVIDERS, SIGNAL_STATUSES, type SignalProvider, type SignalStatus } from "../schema.ts";
 
@@ -499,6 +500,9 @@ export async function recordOrderSignals(
 
 /** Server Purchase for an order (COD at creation, prepaid at settlement). Idempotent per destination. */
 export async function enqueuePurchase(tx: Executor, storeId: number, orderId: number): Promise<number> {
+  // C49: an order the seller entered came from a chat, not from an ad visit.
+  const [o] = await tx.select({ source: order.source }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
+  if (o?.source === "chat") return 0;
   const payload = await purchasePayload(tx, storeId, orderId);
   if (!payload) return 0;
   return enqueueSignal(tx, { storeId, eventId: purchaseEventId(orderId), eventName: "Purchase", orderId, payload });
@@ -765,6 +769,29 @@ export async function destinationHealth(scope: SellerScope, days = 7): Promise<D
     }
     return out;
   });
+}
+
+export type StoreSignalHealth = Omit<DestinationHealth, "lastError"> & { storeId: number; storeName: string };
+/**
+ * SA-36 (C20): the seller's own seven-day figures for every store, failing destinations first. Only counts and times: never a payload, a pixel id, a
+ * token or an error text. A store without a server-side destination and without events is left out; a simulated event is counted as simulated.
+ */
+export async function operatorSignalHealth(op: OperatorScope, days = 7): Promise<StoreSignalHealth[]> {
+  await requirePlatformCap(op, "ops.read");
+  // lazy: the first 100 rows, failing ones first; add numbered pages when more than 100 destinations are connected.
+  const rows = await op.exec.execute<{ store_id: string; name: string; provider: SignalProvider; pending: number; sent: number; simulated: number; failed: number; last_sent_at: Date | string | null }>(sql`
+    with e as (
+      select store_id, provider,
+        count(*) filter (where status = 'pending')::int as pending, count(*) filter (where status = 'sent')::int as sent,
+        count(*) filter (where status = 'simulated')::int as simulated, count(*) filter (where status = 'failed')::int as failed, max(sent_at) as last_sent_at
+      from signal_event where created_at >= now() - ${days} * interval '1 day' group by store_id, provider
+    ), d as (
+      select store_id, provider from signal_destination where enabled and token_ciphertext is not null and provider <> 'google'
+    )
+    select s.id as store_id, s.name, provider, coalesce(e.pending, 0) as pending, coalesce(e.sent, 0) as sent, coalesce(e.simulated, 0) as simulated, coalesce(e.failed, 0) as failed, e.last_sent_at
+    from d full join e using (store_id, provider) join store s on s.id = store_id
+    order by coalesce(e.failed, 0) desc, coalesce(e.pending, 0) desc, s.id, provider limit 100`);
+  return rows.map((r) => ({ storeId: Number(r.store_id), storeName: r.name, provider: r.provider, pending: r.pending, sent: r.sent, simulated: r.simulated, failed: r.failed, lastSentAt: r.last_sent_at ? new Date(r.last_sent_at) : null }));
 }
 
 /**

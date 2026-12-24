@@ -9,6 +9,9 @@ export function CsrfProvider({ token, children }: { token: string | null; childr
   return createElement(CsrfContext.Provider, { value: token }, children);
 }
 
+/** For an action called from a menu or dialog, where there is no form to carry `CsrfField`: put it in the FormData as `_csrf`. */
+export const useCsrfToken = () => useContext(CsrfContext);
+
 export function CsrfField({ token }: { token?: string | null } = {}) {
   const current = useContext(CsrfContext);
   const value = token ?? current;

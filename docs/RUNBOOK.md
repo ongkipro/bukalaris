@@ -86,9 +86,8 @@ docker run -d --name web-smoke --network bukalaris_default -p 127.0.0.1:3170:300
   -e DATABASE_URL=postgres://bukalaris_app:bukalaris_app@db:5432/bukalaris \
   -e PLATFORM_DATABASE_URL=postgres://bukalaris_platform:bukalaris_platform@db:5432/bukalaris \
   -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" -e ORDER_LINK_SECRET="$(openssl rand -base64 32)" \
-  -e AUTOLARIS_CALLBACK_SECRET="$(openssl rand -base64 32)" -e ACCOUNT_SEARCH_FINGERPRINT_KEY="$(openssl rand -base64 32)" \
-  -e KEYRING_BUYER_FINGERPRINT="k1:$(openssl rand -base64 32)" -e KEYRING_SHIPPING_CREDENTIALS="k1:$(openssl rand -base64 32)" \
-  -e KEYRING_PAYMENT_CREDENTIALS="k1:$(openssl rand -base64 32)" -e KEYRING_INTEGRATION_TOKENS="k1:$(openssl rand -base64 32)" \
+  -e ACCOUNT_SEARCH_FINGERPRINT_KEY="$(openssl rand -base64 32)" -e KEYRING_BUYER_FINGERPRINT="k1:$(openssl rand -base64 32)" \
+  -e KEYRING_SHIPPING_CREDENTIALS="k1:$(openssl rand -base64 32)" -e KEYRING_INTEGRATION_TOKENS="k1:$(openssl rand -base64 32)" \
   -e BETTER_AUTH_URL=http://localhost:3170 -e STORE_ROOT_DOMAIN=localhost bukalaris-web
 curl -i http://localhost:3170/api/health          # 200 {"ok":true}
 docker inspect -f '{{.State.Health.Status}}' web-smoke   # healthy after ~30 s
@@ -96,7 +95,9 @@ docker rm -f web-smoke
 ```
 
 Containers must join `bukalaris_default` and use host `db:5432`; `localhost:5442`
-does not exist inside a container.
+does not exist inside a container. `AUTOLARIS_CALLBACK_SECRET` and
+`KEYRING_PAYMENT_CREDENTIALS` are needed only together with
+`PAYMENT_GATEWAY=autolaris` (D-79).
 
 > **Direction note (D-28, ADR-0014, implemented in T-102/T-103):** the local smoke test above sets one root (`STORE_ROOT_DOMAIN=localhost`), which stays valid for local development. Production sets two separate roots: `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`).
 
@@ -331,6 +332,14 @@ hashed separately and are not affected, but stored data does depend on it:
 Rotate immediately if the value was ever printed, committed or pasted into a
 prompt. Never write a secret into docs, memory or the repository.
 
+Compose stack (T-160): `AUTH_SECRET_OWNER`, `AUTH_SECRET_SELLER`, `AUTH_SECRET_AFFILIATE` and `AUTH_SECRET_BUYER` are passed to `web` when they
+are set. To keep authenticators readable, set them to the old derived values **in the same deploy** that changes the base secret.
+
+## Withdrawing HSTS (T-94)
+
+Removing `HSTS_MAX_AGE` does not clear a policy a browser already stored; it lasts until its max-age ends. Serve `HSTS_MAX_AGE=0` over working HTTPS
+instead: each browser forgets the host at its next visit. Steps and the ramp: `docs/DEPLOY-COOLIFY.md` "HSTS".
+
 ## Rotating the Mengantar Partner Secret (legacy T-48 only — unused for `seller_owned` stores)
 
 > **Superseded for `seller_owned` stores (D-27, D-31, ADR-0013; implemented in T-104..T-107):** the owner chose on 2026-11-14 not to rotate this secret and accepts the exposure (D-31, owner answer 1). No `seller_owned` store uses the Partner Secret, and calls on a seller's own key are not gated by it. The T-48 entry gate keeps the dormant Partner path closed without rotation evidence. This procedure is not a launch gate for `seller_owned` stores and is kept only if a legacy platform-held Partner path ever returns.
@@ -376,17 +385,20 @@ neither the requester nor the grantee, so the first holders of `staff.manage` an
 cannot recover when the last holder leaves or loses their TOTP device. This
 procedure is out of band by design.
 
-- **People.** Two named people take part in every run: the operator who runs the
-  script and a witness. Names: **not assigned yet (owner action before the
+- **People.** Three people receive a console account in the first run (D-85: two holders can never give each other a
+  sensitive capability, and no screen adds a third). Two named people take part in every run: the operator who runs the
+  script and a witness; they may be two of the three. Names: **not assigned yet (owner action before the
   pilot)**; record them here as name and role, never with credentials.
-- **Tool.** `pnpm --filter @bukalaris/db bootstrap:console -- --holder <email> --runbook "<entry>" [--recovery]` (T-60) runs on the server
+- **Tool.** `pnpm --filter @bukalaris/db bootstrap:console -- --holder <a> --holder <b> --holder <c> --runbook "<entry>" [--create] [--recovery]` (T-60) runs on the server
   with `MIGRATION_DATABASE_URL`, never from the web application and never with the platform login. It refuses to run
-  while two or more active `staff.manage` holders exist (bootstrap); for
-  recovery it refuses unless both people confirm that no active holder can sign in.
+  while two or more active `staff.manage` holders exist, also with `--recovery`, which only changes the source it records. It cannot
+  see whether a holder can still sign in: the two people establish that before a recovery run.
   It selects exactly one existing sign-in identity by verified e-mail, creates the
   `platform_operator` row, grants `staff.manage` and `break_glass.approve` and
   writes one `operator_grant_event` per grant with source `system_bootstrap`
   (recovery: `system_recovery`) and no approval request.
+- **`--create`** (T-160) makes the account of a holder who has none, without a password. The holder sets one through "Lupa kata sandi" on the
+  Owner host, so mail must work first. On a first deployment pass all three holders in one run.
 - **Procedure.** (1) Both people present; the target identity is confirmed out of
   band. (2) Dry run, output read aloud. (3) Real run. (4) The new holder signs in
   and enrols TOTP. (5) The event rows are counted against the plan and a log entry
@@ -400,6 +412,34 @@ procedure is out of band by design.
   (`mfa.reset`), never through `accounts.support`. If no holder can sign in, this
   same script is the only path, again by two named people and recorded as
   `system_recovery`.
+
+## Opening the first store (T-160, T-164)
+
+Each step needs the one before it. `e2e/first-store.spec.ts` walks the console
+people and steps 5 to 7 in a browser.
+
+1. **Check the settings.** Run the `check` service of
+   `docker-compose.production.yml`. It names every setting on which web or worker
+   would refuse to start, and shows no value. `PAYMENT_GATEWAY` stays unset.
+2. **Three console people.** Create all three in one run of
+   `bootstrap:console --create` (section above). Each sets a password through
+   "Lupa kata sandi" on the Owner host and enrols an authenticator. On
+   `/admin/staff` one of them asks for `billing.manage` for another and the third
+   approves. Two holders cannot do this for each other and no screen adds a third
+   (D-85), so with two nobody can give a free period or record a paid subscription.
+3. **Seller terms.** Version 1 names AutoLaris and cannot be edited. Publish
+   version 2 without it on `/admin/settings` and record the adviser review there.
+   Production shipping stays closed until the current version has a review.
+4. **Mengantar production.** Set `MENGANTAR_PRODUCTION_ORIGIN`, then on
+   `/admin/shipping` record the sandbox pass and open the switch (four-eyes).
+5. **Create the store** on `/admin/stores/new` with the owner's e-mail. The owner
+   gets an invitation. When it is lost or expired, send it again from the store's
+   page; the earlier link then stops working.
+6. **The owner sets the store up** from the checklist on `/seller`: terms, own
+   Mengantar key, pickup point, couriers with COD. A bank account is optional.
+7. **Subscription.** The store starts in its trial. After it, `/admin/billing`
+   gives one free month at a time or records a payment made outside Bukalaris.
+   Both need a second person.
 
 ## COD reconciliation batch (legacy `platform_held` stores only — unused for `seller_owned` stores)
 
@@ -451,6 +491,8 @@ reads from the provider statement, and JOB-33 stays off.
 
 ## AutoLaris payment-only profile request (T-117)
 
+> Paused with the gateway (D-79, 2026-12-23): nothing below applies while `PAYMENT_GATEWAY` is unset.
+
 A store that wants QRIS/VA needs an AutoLaris account limited to payments (the
 payment-only profile, ADR-0013 decision 13 and D-31 owner answer 4). It is not
 required to open a store: one ready prepaid method is enough (decision 14), and
@@ -476,6 +518,39 @@ There is no self-serve form: the profile is requested by hand per seller.
 - **Recording.** The console issue is the record: date, store slug, requesting
   user, AutoLaris reference number and outcome go in its text and transitions.
   It carries no key and no buyer data.
+
+## One-time links and access logs (C52)
+
+These addresses carry a secret. Whoever reads one in a log can use it until it is spent or expires:
+
+| Address | Host | Opens |
+|---|---|---|
+| `/account/recovery/reset?token=…` and `/api/auth/reset-password/<token>` | each sign-in host | a password reset |
+| `/account/support-recovery/<token>` | `app` | a reset sent by support |
+| `/invite/<token>` | `app` | membership of a store |
+| `/affiliate/apply/verify/<token>` | `affiliate` | a new affiliate account |
+| `/o/<token>`, also `/o/<token>/proof/…` | store | an order, its payment and its transfer photos, for 30 days |
+| `/checkout/r/<token>` | store | an abandoned checkout |
+| `/checkout/h/<code>` | `checkout` | a hand-off from an own storefront, once, 10 minutes |
+| `/feeds/<token>` | `app` | a store's product feed, until it is replaced |
+
+`/r/<token>` is the affiliate's public link and no secret; it is treated the same. A new route of this kind needs a row here and its prefix in `TOKEN_PATH` (`packages/db/src/ops/ops.ts`).
+
+**In the proxy:** keep no path, query or `Referer`. Settings: `docs/DEPLOY-COOLIFY.md` "Proxy access log".
+**In our own logs:** web and worker log route templates, never the address. Texts of errors are cleaned of token paths, and a failed query prints without
+its bound values (`packages/db/src/client.ts`), also in the lines Next and Better Auth write themselves.
+
+**Check at the first deploy**, and again after every change of the proxy configuration or of Coolify's version:
+
+1. Read the flags in use. Nothing printed means no access log; otherwise they must be the list in `docs/DEPLOY-COOLIFY.md` and nothing more:
+   `docker inspect coolify-proxy --format '{{range .Args}}{{println .}}{{end}}' | grep -i accesslog`
+2. Make a marker, `M=C52check$(date +%s)`, and open each address with it. The pages answer "invalid", which is enough: the proxy logs a request whatever the answer.
+   `for u in app.<platform>/account/support-recovery/$M "app.<platform>/account/recovery/reset?token=$M" app.<platform>/invite/$M affiliate.<platform>/affiliate/apply/verify/$M <store>.<store root>/o/$M <store>.<store root>/checkout/r/$M; do curl -s -o /dev/null -w '%{http_code}\n' -e "https://<store>.<store root>/o/$M" "https://$u"; done`
+3. Look for it in every container log and in the proxy's folder. Both must print nothing:
+   `for c in $(docker ps -aq); do docker logs "$c" 2>&1 | grep -q "$M" && docker inspect -f '{{.Name}}' "$c"; done`
+   `sudo grep -rl "$M" /data/coolify/proxy`
+4. Do one full password reset with a test account, then search the same places for the token of its mail. Type the token at a prompt (`read -rs M`), so that it stays out of the shell history.
+5. Record the date and the result. If a token is found, turn the access log off, delete the log with its rotated copies, and have every open link replaced: send invitations again, start recoveries again.
 
 ## Reading logs
 
@@ -525,14 +600,16 @@ with a recorded command and result before the first live deploy.
       O13 (`docs/13-COMPLIANCE-PRIVACY.md`).
 - [ ] Secrets and environment set in Coolify only (`BETTER_AUTH_SECRET`,
       `ORDER_LINK_SECRET` — no fallback since T-126, `KEYRING_INTEGRATION_TOKENS`,
-      `KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`,
+      `KEYRING_SHIPPING_CREDENTIALS`,
       `KEYRING_BUYER_FINGERPRINT`, `KEYRING_CHECKOUT_RESUME`,
-      `AUTOLARIS_CALLBACK_SECRET`, `PLATFORM_ROOT_DOMAIN`, `STORE_ROOT_DOMAIN`,
+      `KEYRING_TAX_IDENTITY`, `IDENTITY_FINGERPRINT_KEY`,
+      `ACCOUNT_SEARCH_FINGERPRINT_KEY`, `MAIL_FROM`, `RESEND_API_KEY`, `PLATFORM_ROOT_DOMAIN`, `STORE_ROOT_DOMAIN`,
       per-surface origins `OWNER_ORIGIN`, `APP_ORIGIN`, `CHECKOUT_ORIGIN`,
       `PLATFORM_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN`, `LOGS_ORIGIN`, and
-      configured provider origins `MENGANTAR_SANDBOX_ORIGIN`,
-      `MENGANTAR_PRODUCTION_ORIGIN`, `AUTOLARIS_SANDBOX_ORIGIN`,
-      `AUTOLARIS_PRODUCTION_ORIGIN`; full table in `docs/DEPLOY-COOLIFY.md`).
+      the provider origins `MENGANTAR_SANDBOX_ORIGIN` and
+      `MENGANTAR_PRODUCTION_ORIGIN`; full table in `docs/DEPLOY-COOLIFY.md`).
+      The AutoLaris origins, `AUTOLARIS_CALLBACK_SECRET` and
+      `KEYRING_PAYMENT_CREDENTIALS` only with `PAYMENT_GATEWAY=autolaris` (D-79).
 - [ ] Worker process deployed from the `migrate` image stage (`node src/worker.ts`)
       and cleanup (`node src/cleanup.ts`) scheduled (`docs/DEPLOY-COOLIFY.md` "Worker and cleanup").
 - [ ] Database roles created by hand with generated passwords and the database
@@ -550,8 +627,11 @@ with a recorded command and result before the first live deploy.
       `payment_credentials`, `integration_tokens`, `buyer_fingerprint`,
       `checkout_resume`, `tax_identity`) and its restore rehearsed (14, secrets
       and keys backup).
-- [ ] Console bootstrap done by two named people and the names recorded (section
-      "Console bootstrap and recovery").
+- [ ] Console bootstrap run by two named people for three holders,
+      `billing.manage` given to one of them, and the names recorded (sections
+      "Console bootstrap and recovery" and "Opening the first store").
+- [ ] No access log keeps a one-time link: the check in "One-time links and access
+      logs" done on the server and recorded.
 - [ ] Restore rehearsal covers grants per role and erasure replay (T-59), and
       the post-restore billing freeze (`billing_control.jobs_frozen`; plus
       `payout_control.frozen` only if legacy `platform_held` funds exist) has

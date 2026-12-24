@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref, type RefObject, type SyntheticEvent } from "react";
 
 // "Lapor masalah" (UX-22 "Issue reporting", T-62 slice 5). Everything this component sends is listed in the dialog before it
 // is sent. The server (reportConsoleIssue) validates against a versioned schema, drops unknown keys, resolves the page id from
@@ -49,7 +49,8 @@ function diagnostics(): Diagnostics {
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     const actionId = headers.get("next-action");
-    const track = url.origin === location.origin;
+    // Not the router's background prefetches: a list with twenty links would push the page's own request out of the buffer.
+    const track = url.origin === location.origin && !headers.has("next-router-prefetch");
     try {
       const res = await original(input, init);
       if (track) {
@@ -89,9 +90,9 @@ function collectControls(): Pickable[] {
   return out;
 }
 
-export function ReportIssue({ submit, surface }: { submit: ReportIssueSubmit; surface: "owner" }) {
+/** Mounted with the page, so its buffer is filled before anybody reports; `ref` receives the function that opens it, `back` takes the focus afterwards. */
+export function ReportIssue({ submit, surface, ref, back }: { submit: ReportIssueSubmit; surface: "owner"; ref: Ref<() => void>; back: RefObject<HTMLElement | null> }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
   const requestId = useRef<string>("");
   const [description, setDescription] = useState("");
   const [include, setInclude] = useState(true);
@@ -115,8 +116,9 @@ export function ReportIssue({ submit, surface }: { submit: ReportIssueSubmit; su
   }
   function close() {
     dialog.current?.close();
-    trigger.current?.focus();
   }
+
+  useImperativeHandle(ref, () => open);
 
   async function onSubmit(e: SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -143,7 +145,7 @@ export function ReportIssue({ submit, surface }: { submit: ReportIssueSubmit; su
     try {
       result = await submit(payload);
     } catch {
-      result = { ok: false, message: "Laporan belum terkirim. Teks Anda tetap tersimpan; coba lagi." };
+      result = { ok: false, message: "Laporan belum terkirim. Teksnya masih ada, coba lagi." };
     }
     if (result.ok) {
       setState({ kind: "done", id: result.id });
@@ -157,20 +159,12 @@ export function ReportIssue({ submit, surface }: { submit: ReportIssueSubmit; su
 
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        onClick={open}
-        data-control-id="shell.report-issue"
-        className="inline-flex h-8 items-center rounded-md border border-current/50 px-2.5 text-sm font-medium outline-none hover:bg-current/10 focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
-        Lapor masalah
-      </button>
       <span aria-live="polite" className="text-xs">
         {state.kind === "done" ? `Laporan #${state.id} terkirim` : ""}
       </span>
       <dialog
         ref={dialog}
+        onClose={() => back.current?.focus()}
         aria-labelledby={`${uid}-title`}
         data-report-skip
         className="m-auto w-[calc(100vw-1rem)] max-w-lg rounded-lg border bg-background p-0 text-foreground backdrop:bg-black/50 max-h-[calc(100dvh-1rem)] overflow-y-auto"
@@ -230,7 +224,7 @@ export function ReportIssue({ submit, surface }: { submit: ReportIssueSubmit; su
           <details className="rounded-lg border p-3 text-sm">
             <summary className="cursor-pointer font-medium">Data teknis yang akan dikirim</summary>
             <label className="mt-2 flex items-center gap-2">
-              <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} /> Sertakan permintaan terakhir dan error terakhir
+              <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} /> Sertakan permintaan dan error terakhir
             </label>
             <pre className="mt-2 max-h-40 overflow-auto text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
               {JSON.stringify(include ? { halaman: "dipetakan oleh server dari rute", viewport: "lebar dan tinggi jendela", permintaan: tech.requests, aksi_gagal: tech.actions, error_klien: tech.errors } : { halaman: "dipetakan oleh server dari rute", viewport: "lebar dan tinggi jendela" }, null, 1)}

@@ -5,6 +5,7 @@ import { isCatalogId } from "../seller/commerce/catalog.ts";
 import { cart, cartLine, product, productSlugAlias, variant } from "../schema.ts";
 import { DomainError, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
+import { trafficSource } from "./traffic.ts";
 
 // Public storefront reads and the server cart (SF-04, SF-06; the SF-01/SF-02 product grids page through
 // `listPublishedProductPage` in content.ts, D-51).
@@ -13,7 +14,7 @@ import { inStore } from "../platform/tenant.ts";
 
 const published = (scope: StorefrontScope) => and(eq(product.storeId, scope.storeId), eq(product.status, "active"));
 
-const productCard = { id: product.id, catalogId: product.catalogId, title: product.title, slug: product.slug, kind: product.kind, description: product.description };
+const productCard = { id: product.id, catalogId: product.catalogId, title: product.title, slug: product.slug, kind: product.kind, description: product.description, brand: product.brand, gender: product.gender, ageGroup: product.ageGroup };
 
 /**
  * Look up a published product by URL segment: an all-digit segment ≥ 10000 is the catalog id,
@@ -42,7 +43,7 @@ export async function getPublishedProduct(scope: StorefrontScope, segment: strin
     }
     if (!p) return null;
     const variants = await scope.exec
-      .select({ id: variant.id, catalogId: variant.catalogId, title: variant.title, price: variant.price, stock: variant.stock, trackStock: variant.trackStock })
+      .select({ id: variant.id, catalogId: variant.catalogId, title: variant.title, price: variant.price, stock: variant.stock, trackStock: variant.trackStock, weightGrams: variant.weightGrams, color: variant.color, size: variant.size })
       .from(variant)
       .where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, p.id)))
       .orderBy(asc(variant.id));
@@ -63,10 +64,22 @@ async function ownCart(scope: StorefrontScope, cartId: string | undefined): Prom
 /**
  * Set a variant's quantity in the buyer's cart (0 removes it). A missing or
  * foreign-store cart id starts a new cart for this store. Returns the cart id.
+ * A line that is in the cart can always be removed, also after its product was archived or set to draft;
+ * every other change needs a published product.
+ * `source` (T-180) is where the visit that starts a new cart came from; an existing cart keeps its own.
  */
-export async function setCartLine(scope: StorefrontScope, cartId: string | undefined, raw: unknown, mode: "add" | "set") {
+export async function setCartLine(scope: StorefrontScope, cartId: string | undefined, raw: unknown, mode: "add" | "set", source?: unknown) {
   const { variantId, quantity } = lineInput.parse(raw);
   return inStore(scope, async (scope) => {
+    let id = await ownCart(scope, cartId);
+    if (quantity === 0 && id) {
+      const removed = await scope.exec
+        .delete(cartLine)
+        .where(and(eq(cartLine.storeId, scope.storeId), eq(cartLine.cartId, id), eq(cartLine.variantId, variantId)))
+        .returning({ variantId: cartLine.variantId });
+      if (removed.length > 0) return id;
+    }
+
     const [sellable] = await scope.exec
       .select({ id: variant.id })
       .from(variant)
@@ -74,16 +87,11 @@ export async function setCartLine(scope: StorefrontScope, cartId: string | undef
       .where(and(published(scope), eq(variant.id, variantId)));
     if (!sellable) throw new DomainError("not_found", "Produk tidak tersedia.");
 
-    let id = await ownCart(scope, cartId);
     if (!id) {
       if (quantity === 0) throw new DomainError("empty", "Keranjang kosong.");
-      [{ id }] = (await scope.exec.insert(cart).values({ storeId: scope.storeId }).returning({ id: cart.id })) as [{ id: string }];
+      [{ id }] = (await scope.exec.insert(cart).values({ storeId: scope.storeId, source: trafficSource(source) }).returning({ id: cart.id })) as [{ id: string }];
     }
-    if (quantity === 0) {
-      await scope.exec
-        .delete(cartLine)
-        .where(and(eq(cartLine.storeId, scope.storeId), eq(cartLine.cartId, id), eq(cartLine.variantId, variantId)));
-    } else {
+    if (quantity > 0) {
       await assertCartHasRoom(scope.exec, scope.storeId, id, variantId); // T-30 line cap
       await scope.exec
         .insert(cartLine)
@@ -115,6 +123,8 @@ export async function getCart(scope: StorefrontScope, cartId: string | undefined
         stock: variant.stock,
         trackStock: variant.trackStock,
         quantity: cartLine.quantity,
+        /** False once the product is archived or a draft: the line can only be removed, and checkout refuses it. */
+        available: sql<boolean>`${product.status} = 'active'`,
       })
       .from(cartLine)
       .innerJoin(variant, and(eq(variant.storeId, cartLine.storeId), eq(variant.id, cartLine.variantId)))

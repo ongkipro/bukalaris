@@ -47,6 +47,16 @@ const PAIRS = [
   ["success", "success-soft", 4.5, "success text on its tint"],
   ["warning", "warning-soft", 4.5, "warning text on its tint"],
   ["muted-foreground", "warning-soft", 4.5, "muted text in a warning tile"],
+  ["primary-foreground", "primary-hover", 4.5, "primary action label on hover (D-75)"],
+  ["accent-foreground", "accent", 4.5, "text on accent"],
+  ["muted-foreground", "muted", 4.5, "muted text on --muted"],
+  ["secondary-foreground", "secondary", 4.5, "neutral status label"],
+  ["transit", "transit-soft", 4.5, "on-its-way status label (D-92)"],
+  ["foreground", "muted", 4.5, "current tab beside --muted"],
+  ["success", "background", 4.5, "a figure that went up, on a panel (D-92)"],
+  ["primary", "accent", 4.5, "icon and link on the accent tint (D-92)"],
+  ["muted-foreground", "accent", 4.5, "muted text in a pointed, focused or ticked row"],
+  ...["unpaid", "confirm", "hold", "new", "process", "ship", "done", "stop", "return"].map((s) => [`hue-${s}-ink`, `hue-${s}-soft`, 4.5, "order status label on its tint"]),
   ["shell-foreground", "shell", 4.5, "top bar text (focus uses it too)"],
   ["shell-muted", "shell", 4.5, "top bar secondary text"],
 ];
@@ -85,8 +95,12 @@ const ACCENTS = [...css.matchAll(/\[data-store-accent="([a-z]+)"\] \{/g)].map((m
 if (ACCENTS.length === 0) throw new Error("no store accent block in globals.css");
 const accentSets = ACCENTS.map((a) => [`Store accent ${a} (T-136, D-69)`, { ...buyer, ...block(`[data-store-accent="${a}"]`) }, ACCENT_PAIRS]);
 
+// Etalase's sale price (`--sale`) on the page and on the flash sale's band, which is 3 % of the same colour (`.sf-band`). A rose store takes its accent.
+const SALE_PAIRS = [["sale", "background", 4.5, "sale price on surface"], ["sale", "band", 4.5, "sale price on the flash band"], ["muted-foreground", "band", 4.5, "muted text on the flash band"]];
+const saleSets = [["error red", buyer.destructive], ["rose accent", block('[data-store-accent="rose"]').primary]].map(([n, sale]) => [`Etalase sale price, ${n}`, { ...buyer, sale, band: over(sale, 0.03, buyer.background) }, SALE_PAIRS]);
+
 let failed = 0;
-for (const [name, tokens, pairs] of [["Seller Admin and public pages (D-57)", seller, PAIRS], ["Owner console", platform, PAIRS], ["Buyer surfaces: storefront, checkout, order status (D-65)", buyer, BUYER_PAIRS], ...accentSets]) {
+for (const [name, tokens, pairs] of [["Seller Admin and public pages (D-57)", seller, PAIRS], ["Owner console", platform, PAIRS], ["Buyer surfaces: storefront, checkout, order status (D-65)", buyer, BUYER_PAIRS], ...accentSets, ...saleSets]) {
   console.log(`\n${name}`);
   for (const [fg, bg, min, what] of pairs) {
     const r = ratio(tokens[fg], tokens[bg]);

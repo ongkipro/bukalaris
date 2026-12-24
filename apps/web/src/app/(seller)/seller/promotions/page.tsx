@@ -1,77 +1,132 @@
+import { Pager } from "@/components/pager";
+import { pageOf, parsePage } from "@/lib/paging";
 import { CopyButton } from "@/components/copy-button";
 import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { StatusBadge } from "@/components/status-badge";
+import { SidePanel } from "@/components/side-panel";
+import { buttonVariants } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { bpsPercent } from "@/lib/billing";
-import { sellerScope } from "@/lib/context";
-import { rupiah, tanggal } from "@/lib/format";
-import { can, sellerPromotions } from "@bukalaris/db";
+import { undoAction } from "../undo";
+import { angka, rupiah, tanggal } from "@/lib/format";
+import { CopyPlusIcon, PlusIcon } from "lucide-react";
+import Link from "next/link";
 import { PromotionEditor } from "./editor";
+import { byRunState, listHref, promotionPage, ReadOnly, RunBadge, runState, SwitchMenu, wib, Window } from "./shared";
 
-export const metadata = { title: "Promosi — Bukalaris" };
-const wib = (d: Date) => new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 16);
-const kindLabel = { percent: "Persen", fixed: "Potongan tetap", free_shipping: "Gratis ongkir kurir" } as const;
-const scopeLabel = { all: "Semua barang", collection: "Koleksi", product: "Produk" } as const;
-export default async function PromotionsPage() {
-  const scope = await sellerScope();
-  const data = await sellerPromotions(scope);
-  const writable = can(scope, "promotions.manage") && scope.billing.writable;
-  const products = data.products.map((p) => ({ value: String(p.id), label: p.title }));
-  const collections = data.collections.map((c) => ({ value: String(c.id), label: c.title }));
-  const variants = data.variants.map((v) => ({ value: String(v.id), label: `${data.products.find((p) => p.id === v.productId)?.title ?? "Produk"} · ${v.title} · ${rupiah(v.price)}` }));
-  const images = data.images.map((i) => ({ value: String(i.id), label: i.alt || `Gambar ${i.id}` }));
-  const common = { products, collections, variants, images };
-  const hub = data.hub;
+export const metadata = { title: "Voucher — Bukalaris" };
+const PATH = "/seller/promotions";
+const scopeLabel = { collection: "koleksi tertentu", product: "produk tertentu" } as const;
+
+const fieldsOf = (v: Awaited<ReturnType<typeof promotionPage>>["data"]["vouchers"][number]) => ({
+  kind: v.kind,
+  value: String(v.kind === "percent" ? v.value / 100 : v.value),
+  scope: v.scope,
+  productId: String(v.productId ?? ""),
+  collectionId: String(v.collectionId ?? ""),
+  minPurchaseIdr: String(v.minPurchaseIdr),
+  maxDiscountIdr: String(v.maxDiscountIdr ?? ""),
+  usageLimit: String(v.usageLimit ?? ""),
+  buyerUsageLimit: String(v.buyerUsageLimit ?? ""),
+  public: String(v.public),
+  startsAt: wib(v.startsAt),
+  endsAt: wib(v.endsAt),
+  status: v.status,
+});
+
+export default async function VouchersPage({ searchParams }: PageProps<"/seller/promotions">) {
+  const sp = await searchParams;
+  const { data, writable, readOnly, choices } = await promotionPage();
+  const tabs = byRunState(data.vouchers, sp.tab, PATH);
+  const list = pageOf(tabs.shown, parsePage(sp.page));
+  const toPage = (n: number) => listHref(PATH, tabs.current.value, n);
+  const panel = (name: string) => listHref(PATH, tabs.current.value, list.page, name);
+  const [, what, id] = (writable && typeof sp.panel === "string" && /^(edit|salin)-(\d+)$/.exec(sp.panel)) || [];
+  const chosen = data.vouchers.find((v) => String(v.id) === id);
+  const editing = what === "edit" ? chosen : undefined;
+  const copied = what === "salin" ? chosen : undefined;
   return (
-    <section className="grid max-w-4xl gap-8">
-      <PageHeader title="Promosi" description="Voucher, flash sale, gratis ongkir otomatis, dan halaman /promo toko. Semua aturan dicek ulang server saat pesanan dibuat." />
-      {!writable && <p role="note" className="rounded-lg border bg-muted/30 p-3 text-sm">{can(scope, "promotions.manage") ? "Langganan belum aktif: promosi hanya bisa dibaca." : "Hanya pemilik toko yang dapat mengubah promosi."}</p>}
-
-      <section aria-labelledby="hub" className="grid gap-3">
-        <h2 id="hub" className="text-base font-semibold">Hub promo dan gratis ongkir</h2>
-        <div className="rounded-lg border p-4">
-          {writable ? <PromotionEditor type="hub" {...common} initial={{ enabled: String(hub?.enabled ?? false), title: hub?.title ?? "Promo toko", subtitle: hub?.subtitle ?? "", bannerMediaId: String(hub?.bannerMediaId ?? ""), bannerCtaLabel: hub?.bannerCtaLabel ?? "", bannerCtaHref: hub?.bannerCtaHref ?? "", freeShipEnabled: String(hub?.freeShipEnabled ?? false), freeShipThresholdIdr: String(hub?.freeShipThresholdIdr ?? 0), percentRounding: hub?.percentRounding ?? "floor" }} featured={data.featured.map((f) => f.collectionId)} />
-            : <p className="text-sm text-muted-foreground">{hub?.enabled ? "Hub aktif" : "Hub belum aktif"} · pembulatan persen {hub?.percentRounding ?? "floor"} · gratis ongkir otomatis {hub?.freeShipEnabled ? `mulai ${rupiah(hub.freeShipThresholdIdr)}` : "nonaktif"}.</p>}
-        </div>
-      </section>
-
-      <section aria-labelledby="vouchers" className="grid gap-3">
-        <h2 id="vouchers" className="text-base font-semibold">Voucher</h2>
-        {data.vouchers.length === 0 ? <EmptyState title="Belum ada voucher">Buat voucher dengan cakupan, batas pakai, dan jadwal WIB.</EmptyState> : (
-          <ul className="divide-y rounded-lg border">
-            {data.vouchers.map((v) => (
-              <li key={v.id} className="grid gap-2 p-3 text-sm" data-testid="voucher-row">
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <strong className="break-all font-mono">{v.code}</strong>
-                  <CopyButton value={v.code} label={`kode voucher ${v.code}`} />
-                  <StatusBadge label={v.status === "active" ? "Aktif" : "Nonaktif"} tone={v.status === "active" ? "success" : "secondary"} />
-                  {v.public && <StatusBadge label="Tampil di /promo" tone="outline" />}
-                </div>
-                <p className="text-muted-foreground tabular-nums">{v.kind === "percent" ? `Diskon ${bpsPercent(v.value)} (${kindLabel.percent})${v.maxDiscountIdr ? ` maks. ${rupiah(v.maxDiscountIdr)}` : ""}` : v.kind === "fixed" ? `Potongan ${rupiah(v.value)} (${kindLabel.fixed})` : kindLabel.free_shipping} · {scopeLabel[v.scope]} · terpakai {v.usedCount}{v.usageLimit ? `/${v.usageLimit}` : ""} · <time dateTime={v.startsAt.toISOString()}>{tanggal(v.startsAt)}</time> sampai <time dateTime={v.endsAt.toISOString()}>{tanggal(v.endsAt)}</time> · minimum {rupiah(v.minPurchaseIdr)}</p>
-                {writable && <details><summary className="cursor-pointer font-medium underline underline-offset-4">Ubah aturan</summary><div className="mt-3 border-t pt-3"><PromotionEditor type="voucher" id={v.id} {...common} initial={{ kind: v.kind, value: String(v.value), scope: v.scope, productId: String(v.productId ?? ""), collectionId: String(v.collectionId ?? ""), minPurchaseIdr: String(v.minPurchaseIdr), maxDiscountIdr: String(v.maxDiscountIdr ?? ""), usageLimit: String(v.usageLimit ?? ""), buyerUsageLimit: String(v.buyerUsageLimit ?? ""), public: String(v.public), startsAt: wib(v.startsAt), endsAt: wib(v.endsAt), status: v.status }} /></div></details>}
-              </li>
-            ))}
-          </ul>
+    <section className="grid gap-6">
+      <PageHeader
+        title="Voucher"
+        action={writable && (
+          <SidePanel name="baru" title="Voucher baru" wide trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Tambah voucher</>}>
+            <PromotionEditor type="voucher" {...choices} initial={{ kind: "percent", value: "10", scope: "all", minPurchaseIdr: "0", public: "true", status: "active" }} />
+          </SidePanel>
         )}
-        {writable && <details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">Tambah voucher</summary><div className="mt-4"><PromotionEditor type="voucher" {...common} initial={{ kind: "percent", value: "1000", scope: "all", minPurchaseIdr: "0", public: "true", status: "active" }} /></div></details>}
-      </section>
-
-      <section aria-labelledby="flash" className="grid gap-4">
-        <h2 id="flash" className="text-base font-semibold">Flash sale</h2>
-        {data.sales.length === 0 ? <EmptyState title="Belum ada flash sale">Pilih varian, harga sementara, dan batas unit. Harga dasar produk tidak berubah.</EmptyState> : (
-          <ul className="divide-y rounded-lg border">
-            {data.sales.map((s) => {
-              const items = data.items.filter((i) => i.flashSaleId === s.id);
-              return <li key={s.id} className="grid gap-3 p-3 text-sm" data-testid="flash-row">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><strong>{s.title}</strong><StatusBadge label={s.status === "active" ? "Aktif sesuai jadwal" : "Nonaktif"} tone={s.status === "active" ? "success" : "secondary"} /></div>
-                <p className="text-muted-foreground">{tanggal(s.startsAt)} sampai {tanggal(s.endsAt)} · {items.map((i) => `${variants.find((v) => v.value === String(i.variantId))?.label ?? i.variantId}: ${rupiah(i.salePriceIdr)}, terjual ${i.soldCount}${i.stockCap ? `/${i.stockCap}` : ""}`).join("; ")}</p>
-                {writable && <details><summary className="cursor-pointer underline underline-offset-4">Ubah flash sale</summary><div className="mt-3"><PromotionEditor type="flash" id={s.id} {...common} items={items.map((i) => ({ variantId: i.variantId, salePriceIdr: i.salePriceIdr, stockCap: i.stockCap }))} initial={{ title: s.title, startsAt: wib(s.startsAt), endsAt: wib(s.endsAt), status: s.status }} /></div></details>}
-              </li>;
+      />
+      <Notice error={sp.error} saved={sp.saved} savedText={sp.saved === "urung" ? "Perubahan diurungkan." : undefined} undo={undoAction} />
+      {readOnly && <ReadOnly>{readOnly}</ReadOnly>}
+      {data.vouchers.length > 0 && <FilterTabs label="Filter status voucher" current={tabs.current.value} items={tabs.items} />}
+      {data.vouchers.length === 0 ? (
+        <EmptyState title="Belum ada voucher">Beri potongan saat checkout, lengkap dengan kuota dan jadwal.</EmptyState>
+      ) : tabs.shown.length === 0 ? (
+        <EmptyState filtered title={`Tidak ada voucher berstatus “${tabs.current.label}”`} action={<Link href={PATH} className={buttonVariants({ variant: "outline" })}>Lihat semua</Link>}>Coba tab lain.</EmptyState>
+      ) : (
+        <Table stickyHeader cards>
+          <caption className="sr-only">Daftar voucher</caption>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Voucher</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead numeric>Dipakai</TableHead>
+              <TableHead numeric>Penjualan</TableHead>
+              <TableHead numeric>Total diskon</TableHead>
+              <TableHead>Jadwal</TableHead>
+              <TableHead><span className="sr-only">Tindakan</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {list.rows.map((v) => {
+              const edit = panel(`edit-${v.id}`);
+              const uses = (
+                <>
+                  {v.orders ? <Link href={`/seller/orders?voucher=${v.id}`} aria-label={`Buka ${angka(v.orders)} pesanan dengan voucher ${v.code}`} className="font-medium text-foreground underline underline-offset-4">{angka(v.orders)}</Link> : 0}
+                  {v.usageLimit ? ` dari ${angka(v.usageLimit)}` : ""}
+                </>
+              );
+              return (
+                <TableRow key={v.id} {...(writable && { href: edit })} current={v.id === editing?.id} data-testid="voucher-row">
+                  <TableCell place="name" className="w-full max-w-0 sm:min-w-56">
+                    {writable ? <Link href={edit} scroll={false} aria-label={`Ubah ${v.code}`} className="block truncate font-semibold underline-offset-4 hover:underline">{v.code}</Link> : <strong className="block truncate font-semibold">{v.code}</strong>}
+                    <span className="block truncate text-xs text-muted-foreground">
+                      <span>{v.kind === "percent" ? `Diskon ${bpsPercent(v.value)}` : v.kind === "fixed" ? `Potongan ${rupiah(v.value)}` : "Gratis ongkir kurir"}</span>
+                      {[v.scope !== "all" && scopeLabel[v.scope], v.minPurchaseIdr > 0 && `min. ${rupiah(v.minPurchaseIdr)}`, v.kind === "percent" && v.maxDiscountIdr && `maks. ${rupiah(v.maxDiscountIdr)}`, v.public && "tampil di halaman promo"].filter(Boolean).map((t) => ` · ${t}`)}
+                    </span>
+                  </TableCell>
+                  <TableCell place="state"><RunBadge rule={v} /></TableCell>
+                  <TableCell numeric>{uses}</TableCell>
+                  <TableCell place="amount" numeric data-testid="voucher-sales"><span className="text-xs text-muted-foreground sm:hidden">Penjualan </span>{rupiah(v.salesIdr)}</TableCell>
+                  <TableCell numeric className="text-muted-foreground" data-testid="voucher-given">{rupiah(v.discountGivenIdr)}</TableCell>
+                  <TableCell className="text-xs"><Window from={v.startsAt} to={v.endsAt} /></TableCell>
+                  <TableCell place="step" className="text-xs whitespace-normal text-muted-foreground tabular-nums sm:hidden">Dipakai {uses} · diskon {rupiah(v.discountGivenIdr)} · sampai {tanggal(v.endsAt)}</TableCell>
+                  <TableCell place="menu" className="text-right">
+                    <span className="inline-flex items-center">
+                      <CopyButton value={v.code} label={`kode voucher ${v.code}`} />
+                      {writable && <SwitchMenu kind="voucher" rule={v} name={`voucher ${v.code}`} back={toPage(list.page)} more={[{ label: "Duplikat", icon: <CopyPlusIcon />, href: panel(`salin-${v.id}`) }]} />}
+                    </span>
+                  </TableCell>
+                </TableRow>
+              );
             })}
-          </ul>
-        )}
-        {writable && <details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">Tambah flash sale</summary><div className="mt-4"><PromotionEditor type="flash" {...common} initial={{ status: "active" }} /></div></details>}
-      </section>
+          </TableBody>
+        </Table>
+      )}
+      <Pager page={list.page} pages={list.pages} total={list.total} noun="voucher" href={toPage} />
+      <p className="max-w-prose text-xs text-muted-foreground">Pesanan batal tidak masuk penjualan dan total diskon. <Link href="/seller/promotions/hub#ongkir" className="underline underline-offset-4">Gratis ongkir dan pembulatan</Link></p>
+      {editing && (
+        <SidePanel name={`edit-${editing.id}`} title={`Ubah voucher ${editing.code}`} wide>
+          <PromotionEditor key={editing.id} type="voucher" id={editing.id} {...choices} initial={fieldsOf(editing)} />
+        </SidePanel>
+      )}
+      {copied && (
+        <SidePanel name={`salin-${copied.id}`} title={`Salinan ${copied.code}`} wide>
+          {/* Nothing is stored until it is saved; the code and a window that is over have to be chosen anew. */}
+          <PromotionEditor key={`salin-${copied.id}`} type="voucher" {...choices} initial={{ ...fieldsOf(copied), status: "active", ...(runState(copied) === "ended" && { startsAt: "", endsAt: "" }) }} />
+        </SidePanel>
+      )}
     </section>
   );
 }
