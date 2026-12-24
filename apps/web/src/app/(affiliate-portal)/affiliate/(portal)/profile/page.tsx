@@ -1,9 +1,10 @@
 import { ACCOUNT_SAVED, DeviceList } from "@/app/(identity)/account/security/device-list";
 import { PasswordForm } from "@/app/(identity)/account/security/password-form";
 import { SecurityEnrol } from "@/app/(identity)/account/security/security-enrol";
-import { Disclosure } from "@/components/disclosure";
 import { ConsoleSection, Facts } from "@/components/console-section";
-import { PanelBody } from "@/components/panel-form";
+import { FormGuard } from "@/components/form-guard";
+import { KeepForm } from "@/components/keep-form";
+import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -13,13 +14,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { affiliateAccountStatusLabel, affiliateAccountStatusTone } from "@/lib/affiliate";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { affiliateSession, toAffiliateLogin } from "@/lib/context";
 import { BANKS } from "@/lib/finance";
 import { tanggal } from "@/lib/format";
 import { db, ownBankDetails } from "@bukalaris/db";
+import { cn } from "cn";
 import { redirect } from "next/navigation";
 import { saveBankDetailsAction } from "../../actions";
+import { keepPanelClass } from "../_panel";
 
 export const metadata = { title: "Profil & Rekening — Portal Afiliasi" };
 
@@ -37,10 +39,10 @@ export default async function AffiliateProfilePage({ searchParams }: PageProps<"
   const savedKey = typeof saved === "string" ? saved : undefined;
   const bank = await ownBankDetails(db(), affiliate.id);
 
-  const bankForm = (
-    <form action={saveBankDetailsAction} className="grid gap-4" aria-label="Simpan rekening penerima komisi">
-      <CsrfField />
-      <div className="grid gap-4 sm:grid-cols-[7rem_minmax(0,14rem)_minmax(0,1fr)]">
+  // Beside each other on the page for the first account, one under the other in the panel that changes it.
+  const bankFields = (
+    <>
+      <div className={cn("grid gap-4", !bank && "sm:grid-cols-[7rem_minmax(0,14rem)_minmax(0,1fr)]")}>
         <div className="grid content-start gap-2">
           <Label htmlFor="aff-bank-code">Bank</Label>
           <NativeSelect id="aff-bank-code" name="bankCode" defaultValue={bank?.bankCode ?? "BCA"}>
@@ -70,10 +72,7 @@ export default async function AffiliateProfilePage({ searchParams }: PageProps<"
           className="sm:max-w-48"
         />
       </div>
-      <SubmitButton className="sm:justify-self-start" pendingText="Menyimpan…">
-        {bank ? "Ganti rekening" : "Simpan rekening"}
-      </SubmitButton>
-    </form>
+    </>
   );
 
   return (
@@ -100,7 +99,22 @@ export default async function AffiliateProfilePage({ searchParams }: PageProps<"
             <h3 id="profile-mfa-heading" className="scroll-mt-24 font-semibold">Aktifkan verifikasi dua langkah dulu</h3>
             <SecurityEnrol email={affiliate.email} next="/affiliate/profile" />
           </div>
-        ) : bank ? <Disclosure title="Ganti rekening" open={!!error}>{bankForm}</Disclosure> : bankForm}
+        ) : bank ? (
+          <div>
+            <SidePanel name="rekening" title="Ganti rekening" triggerVariant="outline" trigger="Ganti rekening">
+              <KeepForm action={saveBankDetailsAction} className={keepPanelClass} aria-label="Ganti rekening penerima komisi">
+                <PanelBody>{bankFields}</PanelBody>
+                <PanelFooter><SubmitButton>Simpan rekening</SubmitButton></PanelFooter>
+              </KeepForm>
+            </SidePanel>
+          </div>
+        ) : (
+          <KeepForm action={saveBankDetailsAction} className="grid gap-4" aria-label="Simpan rekening penerima komisi">
+            {bankFields}
+            <SubmitButton className="sm:justify-self-start">Simpan rekening</SubmitButton>
+            <FormGuard />
+          </KeepForm>
+        )}
       </ConsoleSection>
 
       <ConsoleSection

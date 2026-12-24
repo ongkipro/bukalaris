@@ -32,7 +32,7 @@ export default async function AffiliatePortalLayout({ children }: { children: Re
         groups={s.ctx.ok ? affiliateNav : []}
         search={s.ctx.ok ? {
           placeholder: "Cari halaman portal",
-          actions: s.ctx.affiliate.status === "active" ? [{ href: "/affiliate/links#new-link-heading", label: "Buat tautan", create: "Tautan", icon: <LinkIcon /> }] : [],
+          actions: s.ctx.affiliate.status === "active" ? [{ href: "/affiliate/links?panel=baru", label: "Buat tautan", create: "Tautan", icon: <LinkIcon /> }] : [],
           settings: [
             { href: "/affiliate/profile#profile-bank-heading", label: "Rekening bank", note: "Profil & rekening", words: "nomor pemilik ganti" },
             { href: "/affiliate/profile?panel=sandi", label: "Ganti kata sandi", note: "Profil & rekening", words: "password" },

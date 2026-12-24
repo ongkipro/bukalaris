@@ -15,7 +15,7 @@ import { db, ownCommissionLedger, sumCommissions } from "@bukalaris/db";
 import { CalendarIcon, DownloadIcon, StoreIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
-import { CommissionAmount, CommissionPanel } from "../_commission";
+import { ANSWERED, CommissionAmount, CommissionPanel } from "../_commission";
 
 export const metadata = { title: "Komisi — Portal Afiliasi" };
 
@@ -26,6 +26,7 @@ export default async function AffiliateCommissionsPage({ searchParams }: PagePro
   if (!s.ctx.ok) return null; // the layout renders the denial notice
   const sp = await searchParams;
   const filter = ledgerFilter((k) => sp[k]);
+  const answered = sp.saved === "payment_confirmed" || sp.saved === "payment_disputed" ? ANSWERED[sp.saved] : undefined;
   const before = typeof sp.sebelum === "string" && /^[1-9][0-9]{0,14}$/.test(sp.sebelum) ? Number(sp.sebelum) : undefined;
 
   return (
@@ -39,7 +40,7 @@ export default async function AffiliateCommissionsPage({ searchParams }: PagePro
           </a>
         )}
       />
-      <Notice error={sp.error} />
+      <Notice error={sp.error} saved={answered && "1"} savedText={answered} />
       <Streamed shape="list">{ledger(s.ctx.affiliate.id, filter, before, sp.panel)}</Streamed>
     </section>
   );
@@ -135,7 +136,7 @@ async function ledger(affiliateId: number, filter: ReturnType<typeof ledgerFilte
           )}
         </>
       )}
-      <CommissionPanel affiliateId={affiliateId} panel={panel} rows={rows} />
+      <CommissionPanel affiliateId={affiliateId} panel={panel} rows={rows} back={ledgerHref(filter, before ? { sebelum: String(before) } : {})} />
     </>
   );
 }
