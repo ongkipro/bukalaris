@@ -9,7 +9,7 @@ import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { sellerWork } from "../src/seller/commerce/insights.ts";
 import { checkReturn, endOwnWaybill } from "../src/seller/commerce/order-endings.ts";
 import { applyProviderTransition, getOrder, listOrders, orderTotals, transitionOrder, wibDay, wibToday } from "../src/seller/commerce/orders.ts";
-import { cancelBooking, setBookingAdapter } from "../src/shipping/fulfillment.ts";
+import { cancelBooking, CANCELLED_OWN_WAYBILL_MESSAGE, refreshTracking, setBookingAdapter } from "../src/shipping/fulfillment.ts";
 import type { BookingAdapter } from "../src/shipping/mengantar/booking.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { admin, addVariant, buyer, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
@@ -169,6 +169,28 @@ describe("T-193 the owner ends an order shipped with an own waybill", () => {
       expect({ status, service: await code(endOwnWaybill(s.owner, id, end("completed"))), database: await raw(s, id, {}, "completed") }).toEqual({ status, service: "courier_decides", database: "42501" });
     }
     await admin.update(shipment).set({ status: "cancelled" }).where(eq(shipment.orderId, id));
+    await endOwnWaybill(s.owner, id, end("completed"));
+    expect((await orderOf(id)).status).toBe("completed");
+  });
+
+  it("an unpaid booking left behind: once the courier account says it is cancelled, the parcel sent with an own waybill stays sent and the owner can end it", async () => {
+    const s = await ownStore("end-leftover");
+    let gone = false;
+    setBookingAdapter({
+      ...adapter,
+      createOrder: async (input) => ({ providerOrderId: `ORD-${input.orderId}`, providerBatchId: null, trackingNumber: null, paid: false, providerStatus: null }),
+      track: async () => ({ trackingNumber: null, providerStatus: gone ? "CANCELLED" : null, paid: false, history: [] }),
+    });
+    const id = await booked(s);
+    await transitionOrder(s.owner, id, "process");
+    await transitionOrder(s.owner, id, "ship", { trackingNumber: `HAND-${id}` });
+    expect(await code(endOwnWaybill(s.owner, id, end("completed")))).toBe("courier_decides"); // it may still be paid and sent
+    gone = true;
+    await refreshTracking(s.owner, id);
+    await run();
+    const [left] = await admin.select().from(shipment).where(eq(shipment.orderId, id));
+    expect(left).toMatchObject({ status: "cancelled", lastError: CANCELLED_OWN_WAYBILL_MESSAGE });
+    expect(await orderOf(id)).toMatchObject({ status: "shipped", trackingNumber: `HAND-${id}` });
     await endOwnWaybill(s.owner, id, end("completed"));
     expect((await orderOf(id)).status).toBe("completed");
   });

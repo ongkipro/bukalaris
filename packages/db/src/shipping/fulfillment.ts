@@ -1043,8 +1043,10 @@ async function applyTracking(db: Db, s0: ShipmentView, t: TrackingResult, nextPo
     // `processing` and may be booked again). A move the writer refuses is recorded on the shipment (and the audit log), never dropped.
     const target = status === "delivered" ? "completed" : status === "returned" ? "returned" : status === "cancelled" ? (own ? "released" : "cancelled") : null;
     if (target) {
-      const r = await applyProviderTransition(tx, s.storeId, s.orderId, target, { source: "provider", note: providerStatusLabel(t.providerStatus) ?? undefined });
-      if (r.outcome === "rejected") await setShipment(tx, s.id, { lastError: `Pembaruan status dari kurir ditolak penulis status pesanan; pesanan tetap "${ORDER_STATUS_LABEL[r.status]}". Hubungi Bukalaris bila status ini tidak sesuai.` });
+      const note = providerStatusLabel(t.providerStatus) ?? undefined;
+      const r = target === "released" ? await releaseOrder(tx, { ...s, trackingNumber: resi }, note) : await applyProviderTransition(tx, s.storeId, s.orderId, target, { source: "provider", note });
+      if (!r) await setShipment(tx, s.id, { lastError: CANCELLED_OWN_WAYBILL_MESSAGE });
+      else if (r.outcome === "rejected") await setShipment(tx, s.id, { lastError: `Pembaruan status dari kurir ditolak penulis status pesanan; pesanan tetap "${ORDER_STATUS_LABEL[r.status]}". Hubungi Bukalaris bila status ini tidak sesuai.` });
       else if (target === "released" && r.outcome === "applied") await setShipment(tx, s.id, { lastError: RELEASED_BY_PROVIDER_MESSAGE });
     }
     await chain(status);
