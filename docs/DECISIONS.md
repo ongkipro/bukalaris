@@ -1786,3 +1786,7 @@ The owner asked to finish the consoles locally before Cloudflare, from research.
 3. The four-eyes steps stay, also for a team of one to three. A review proposed to drop them.
 4. A mark in the order list never carries a phone number or a proof file; it only says that something waits.
 5. What needs a decision on money or a write to a courier account is a question in section 8 of that page, not code.
+6. Margin is what stays with the store minus the cost at the sale. It is shown only for a paid order that was not cancelled or returned and whose lines all have a cost; other orders are counted beside the sum, never treated as zero. The cost is copied at the sale, so filling it in later does not change earlier orders.
+7. A note about a customer hangs on one order and goes when that order is erased. The buyer's data export holds the text without its author.
+8. A published notice cannot be reworded, only ended, so every seller read the same words.
+9. Ceiling: which stores cannot sell yet is read from the setup rows of every active store on each load, not stored; keep a flag when there are thousands of stores.
