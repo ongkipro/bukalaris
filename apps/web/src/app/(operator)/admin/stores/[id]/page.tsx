@@ -29,7 +29,7 @@ import { besideOn, LIST_PARAMS, openedFrom } from "../../opened-from";
 import { reinviteOwnerAction } from "../actions";
 import { storeListFilter } from "../list-filter";
 import { StoreIdentity } from "./identity";
-import { StoreNotes } from "./notes";
+import { TeamNotes } from "./notes";
 import { StoreReadiness } from "./readiness";
 import { StoreStatusStep } from "./status-step";
 import { SubscriptionHistory } from "./subscription-history";
@@ -182,7 +182,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
             )}
           </ConsoleSection>
 
-          <StoreNotes storeId={s.id} notes={panel.notes} canWrite={g.caps.includes("tenants.manage")} />
+          <TeamNotes storeId={s.id} notes={panel.notes} canWrite={g.caps.includes("tenants.manage")} />
 
           <ConsoleSection id="kasus" title="Kasus untuk toko ini" action={canCase && <OpenCasePanel label="Buka kasus untuk toko ini" subjectKind="store" subjectId={String(s.id)} back={`/admin/stores/${s.id}`} kind="risk" />}>
             {cases && cases.length > 0 ? (

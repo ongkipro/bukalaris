@@ -10,7 +10,7 @@ import type { ConsoleStorePanel } from "@bukalaris/db";
 import { addStoreNoteAction } from "../actions";
 
 /** What the team keeps about a store for itself (T-199): added, never changed, never shown to the seller. */
-export function StoreNotes({ storeId, notes, canWrite }: { storeId: number; notes: ConsoleStorePanel["notes"]; canWrite: boolean }) {
+export function TeamNotes({ storeId, notes, canWrite }: { storeId: number; notes: ConsoleStorePanel["notes"]; canWrite: boolean }) {
   const total = notes.state === "ok" ? notes.data.total : 0;
   return (
     <ConsoleSection id="catatan" title="Catatan tim" description={total > 0 ? `${angka(total)} catatan · Hanya untuk tim. Penjual tidak melihatnya.` : "Hanya untuk tim. Penjual tidak melihatnya."} data-testid="store-notes">
