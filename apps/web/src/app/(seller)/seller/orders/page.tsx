@@ -58,7 +58,7 @@ function savedText(saved: unknown): string | undefined {
   return action && action in SAVED ? `Pesanan #${id} ${SAVED[action as ListOrderAction]}.` : undefined;
 }
 
-const ChatOrderLink = () => <Link href="/seller/orders/new" aria-label="Catat pesanan chat" className={buttonVariants({ variant: "outline" })}>Catat pesanan<span className="max-sm:hidden"> chat</span></Link>;
+const ChatOrderLink = () => <Link href="/seller/orders/new" aria-label="Catat pesanan chat" className={buttonVariants({ variant: "outline", className: "max-sm:h-11" })}>Catat pesanan<span className="max-sm:hidden"> chat</span></Link>;
 
 export default async function OrdersPage({ searchParams }: PageProps<"/seller/orders">) {
   const sp = await searchParams;
@@ -86,7 +86,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
   const picks = orders.some((o) => jobs(o).length > 0);
   const handOver = [...new Set(orders.flatMap((o) => (parcel(o.id) && fulfilment.get(o.id)!.handOverCourier) || []))];
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  const lead = leading(orders);
+  const leadId = leadOrderId(orders, fulfil, pay);
   const filtered = Object.values(narrowing).some(Boolean);
   const narrowed = !!(filtered || tab.value || status);
 
@@ -181,12 +181,12 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                       const actions = allowedActions(o.status, o.hasPhysical);
                       const resi = f?.trackingNumber ?? o.trackingNumber;
                       const own = jobs(o);
-                      const next = fulfil && nextStep({ id: o.id, status: o.status, actions, back: here, lead, transfer: pay && o.paymentMethod === "bank_transfer" });
+                      const next = fulfil && nextStep({ id: o.id, status: o.status, actions, back: here, leadId, transfer: pay && o.paymentMethod === "bank_transfer" });
                       return (
                         <TableRow key={o.id} href={orderHref(o.id, here)} data-testid="order-row">
                           {picks && (
                             <TableCell place="tick" className="pr-0">
-                              {own.length > 0 && <label className="-m-2 inline-flex p-2 align-middle"><Checkbox data-row-pick="" data-step={own.join(" ")} value={o.id} aria-label={`Pilih pesanan #${o.id}`} /></label>}
+                              {own.length > 0 && <label className="-m-2 inline-flex p-2 align-middle max-sm:-m-3 max-sm:p-3"><Checkbox data-row-pick="" data-step={own.join(" ")} value={o.id} aria-label={`Pilih pesanan #${o.id}`} /></label>}
                             </TableCell>
                           )}
                           <TableCell place="name">
@@ -270,8 +270,15 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
   );
 }
 
-/** The first kind of work in the list: only its buttons are in the action colour, so a page never has a column of them. */
-const leading = (orders: readonly { status: OrderStatus }[]) => (["awaiting_confirmation", "placed", "processing"] as const).find((s) => orders.some((o) => o.status === s));
+/** The single first actionable order in the list or board: only its button takes the action colour, so a page never shows a column of filled buttons (ADMIN-UI §1.5). */
+function leadOrderId(orders: readonly { id: number; status: OrderStatus; paymentMethod: string; proofWaiting: boolean }[], fulfil: boolean, pay: boolean): number | undefined {
+  if (!fulfil) return undefined;
+  for (const s of ["awaiting_confirmation", "placed", "processing"] as const) {
+    const first = orders.find((o) => o.status === s);
+    if (first) return first.id;
+  }
+  return pay ? orders.find((o) => o.status === "awaiting_payment" && o.paymentMethod === "bank_transfer" && o.proofWaiting)?.id : undefined;
+}
 
 /** The step an order takes without anything to fill in, as a button in its row and for several ticked rows at once. A held order is looked at first. */
 const quickStep = (status: OrderStatus, actions: readonly string[]): BulkStep | undefined => (status === "awaiting_confirmation" ? "confirm" : actions.includes("process") ? "process" : undefined);
@@ -283,8 +290,8 @@ const slipsItem = (ids: readonly number[]) =>
   ids.length > 0 && ids.length <= BATCH_MAX && { label: `Cetak ${ids.length} slip`, icon: <PrinterIcon />, href: `${LIST}/print?ids=${ids.join(",")}`, note: "Paket di halaman ini" };
 
 /** The one most likely step. Confirming and starting to process need nothing else, so they happen here; the rest opens the order at its actions. */
-function nextStep({ id, status, actions, back, lead, transfer = false }: { id: number; status: OrderStatus; actions: readonly string[]; back: string; lead: OrderStatus | undefined; /** A bank transfer that this member may confirm. */ transfer?: boolean }) {
-  const variant = status === lead ? "default" : "outline";
+function nextStep({ id, status, actions, back, leadId, transfer = false }: { id: number; status: OrderStatus; actions: readonly string[]; back: string; leadId: number | undefined; /** A bank transfer that this member may confirm. */ transfer?: boolean }) {
+  const variant = id === leadId ? "default" : "outline";
   const sr = <span className="sr-only"> pesanan #{id}</span>;
   const step = quickStep(status, actions);
   if (step)
@@ -382,7 +389,7 @@ async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<Retur
   const cards = lists.flatMap((l) => l.orders);
   const [risks, chats, covers] = await Promise.all([codRisks(scope, waitingCod(cards)), buyerChats(scope, cards.map((o) => o.id)), coverImages(scope, cards.flatMap((o) => o.firstItem?.productId ?? []))]);
   const fulfil = can(scope, "orders.fulfill");
-  const lead = leading(cards);
+  const leadId = leadOrderId(cards, fulfil, false);
   const total = ORDER_STATUSES.reduce((n, s) => n + counts[s], 0);
   const here = `${LIST}?${queryOf({ view: "board", ...narrowing })}`;
   const count = (c: { statuses: readonly OrderStatus[] }) => c.statuses.reduce((n, s) => n + counts[s], 0);
@@ -432,7 +439,7 @@ async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<Retur
                         <span className="font-semibold tabular-nums">{rupiah(o.billIdr)}</span>
                         <span className="truncate text-xs text-muted-foreground">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: false }) ?? paymentShortLabel[o.paymentMethod]}{ageOf(o) && " · "}<Age of={o} /></span>
                       </span>
-                      {fulfil && <span data-next-step className="relative z-10 shrink-0">{nextStep({ id: o.id, status: o.status, actions: allowedActions(o.status, o.hasPhysical), back: here, lead })}</span>}
+                      {fulfil && <span data-next-step className="relative z-10 shrink-0">{nextStep({ id: o.id, status: o.status, actions: allowedActions(o.status, o.hasPhysical), back: here, leadId })}</span>}
                     </div>
                   </article>
                 ))}

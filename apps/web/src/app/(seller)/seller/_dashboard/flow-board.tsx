@@ -99,7 +99,7 @@ export function FlowBoard({ stages, start, empty }: { stages: readonly BoardStag
         )}
         {stage.count > 1 && (
           <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm font-medium text-(--hue-ink)">
-            {stage.lists.map((l) => <Link key={l.href} href={l.href} className="underline-offset-4 hover:underline max-lg:min-h-6">Lihat {angka(l.count)} {l.label}</Link>)}
+            {stage.lists.map((l) => <Link key={l.href} href={l.href} className="inline-flex min-h-6 items-center underline-offset-4 hover:underline max-sm:min-h-11">Lihat {angka(l.count)} {l.label}</Link>)}
           </p>
         )}
       </div>

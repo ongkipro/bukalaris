@@ -74,7 +74,7 @@ export function OrderPicks({ max, handOver, labelFormats, toBook = [], children 
       }}
       className="[&_tr[data-href]]:scroll-mt-28 [&_tr[data-href]]:scroll-mb-24 [&_tr[data-href]]:hover:bg-accent/70 [&_tr[data-href]:has(a:focus-visible)]:bg-accent"
     >
-      {toBook.length > 0 && <Button variant="outline" className="mb-3 noscript:hidden max-sm:w-full" onClick={() => keep(toBook.slice(0, max).map(String))}><CheckIcon data-icon="inline-start" aria-hidden />Pilih semua yang perlu booking</Button>}
+      {toBook.length > 0 && <Button variant="outline" className="mb-3 noscript:hidden max-sm:h-11 max-sm:w-full" onClick={() => keep(toBook.slice(0, max).map(String))}><CheckIcon data-icon="inline-start" aria-hidden />Pilih semua yang perlu booking</Button>}
       {children}
       <BulkBar noun="pesanan" count={ids.length} max={max} every={every} onAll={() => setAll(true)} onClear={() => setAll(false)}>
         {offers.map(({ job, title, icon: Icon, ids }) => (
@@ -137,7 +137,9 @@ function BulkForm({ job, ids, action: act, onAnswer, onDone, children }: { job: 
   useEffect(() => { sending.current = false; }, [state]);
   const text = JOBS[job];
   const good = state.results.filter((r) => taken(r.outcome)).length;
+  const failedCount = state.results.length - good;
   const done = state.results.length > 0;
+  const shownResults = [...state.results].sort((a, b) => Number(taken(a.outcome)) - Number(taken(b.outcome)));
   return (
     <form
       action={action}
@@ -153,14 +155,18 @@ function BulkForm({ job, ids, action: act, onAnswer, onDone, children }: { job: 
         {done ? (
           <>
             <NoticeMessage tone={good === state.results.length ? "success" : good > 0 ? "warning" : "error"}>
-              {good} dari {state.results.length} pesanan {text.result}. {good > 0 && text.next ? text.next : good < state.results.length && "Alasannya ada di bawah."}
+              {good === state.results.length
+                ? `${good} dari ${state.results.length} pesanan ${text.result}.${text.next ? ` ${text.next}` : ""}`
+                : good > 0
+                  ? `${good} dari ${state.results.length} pesanan ${text.result}. ${failedCount} lainnya tetap terpilih setelah ditutup; cek alasannya di bawah.${text.next ? ` ${text.next}` : ""}`
+                  : `0 dari ${state.results.length} pesanan ${text.result}. Semuanya tetap terpilih setelah ditutup; cek alasannya di bawah.`}
             </NoticeMessage>
             <ul className="divide-y" aria-label="Hasil per pesanan" data-testid="bulk-results">
-              {state.results.map((r) => (
+              {shownResults.map((r) => (
                 <li key={r.orderId} className="grid gap-0.5 py-3">
                   <span className="flex flex-wrap items-baseline gap-x-2">
                     <Link href={`/seller/orders/${r.orderId}`} className="font-medium tabular-nums underline underline-offset-4">#{r.orderId}</Link>
-                    <span className="font-medium">{r.outcome === "refused" ? text.refused : OUTCOME[r.outcome]}</span>
+                    <span className={taken(r.outcome) ? "font-medium text-success" : "font-medium text-destructive"}>{r.outcome === "refused" ? text.refused : OUTCOME[r.outcome]}</span>
                   </span>
                   <span className="break-words text-muted-foreground">{r.message}</span>
                 </li>
@@ -172,7 +178,7 @@ function BulkForm({ job, ids, action: act, onAnswer, onDone, children }: { job: 
         )}
       </PanelBody>
       <PanelFooter>
-        {done ? <Button type="button" onClick={onDone}>Selesai</Button> : <SubmitButton variant={job === "reject" || job === "cancel" ? "destructive" : "default"} pendingText={text.pending}>{text.submit}</SubmitButton>}
+        {done ? <Button type="button" onClick={onDone} className="max-sm:h-11 max-sm:w-full">Selesai</Button> : <SubmitButton variant={job === "reject" || job === "cancel" ? "destructive" : "default"} pendingText={text.pending} className="max-sm:h-11 max-sm:w-full">{text.submit}</SubmitButton>}
       </PanelFooter>
     </form>
   );

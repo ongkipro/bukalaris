@@ -39,7 +39,7 @@ function savedText(saved: unknown): string | undefined {
   const [, step, id] = /^([a-z]+)-(\d{1,15})$/.exec(typeof saved === "string" ? saved : "") ?? [];
   return step && step in SAVED ? `Pesanan #${id} ${SAVED[step]}.` : undefined;
 }
-const More = ({ href, children }: { href: string; children: string }) => <Link href={href} className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" })}>{children}</Link>;
+const More = ({ href, children }: { href: string; children: string }) => <Link href={href} className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0 max-sm:min-h-11" })}>{children}</Link>;
 const DAY = new Intl.DateTimeFormat("id-ID", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Jakarta" });
 
 /** Seller overview (SC-01, T-41): store-scoped performance for a Jakarta-time period. Owner and staff. */
@@ -106,7 +106,7 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
     <section className="grid gap-6">
       <HomeBand
         title={`Ringkasan ${ctx.scope.storeName}`}
-        note={<>{DAY.format(now)}{waiting > 0 ? <> · <strong className="font-semibold text-foreground">{angka(waiting)} pesanan nunggu diproses</strong></> : newest && " · semua pesanan sudah beres"}</>}
+        note={<>{DAY.format(now)}{waiting === 0 && newest && " · semua pesanan sudah beres"}</>}
         shortcuts={shortcuts}
       />
 
@@ -131,11 +131,11 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
             title="Penjualan"
             empty={<>
               {period === "custom" ? "Belum ada pesanan di rentang ini" : `Belum ada pesanan ${period === "today" ? "hari ini" : `dalam ${PERIOD_LABEL[period]} terakhir`}`}.{" "}
-              {period !== "30d" && <Link href="/seller?period=30d" className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-4 hover:underline">Lihat 30 hari</Link>}
+              {period !== "30d" && <Link href="/seller?period=30d" className="inline-flex min-h-6 items-center font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11">Lihat 30 hari</Link>}
             </>}
           />
         ) : (
-          <ConsoleSection id="kpi-heading" title="Penjualan" description={`Termasuk yang belum dibayar.${trend.since && !hourly ? ` Kunjungan dihitung sejak ${dayShort(trend.since)}.` : ""}`} className="grid-rows-[auto_1fr]" action={<div className="flex flex-wrap gap-x-4 gap-y-1"><ShowNumbers /><a href={`/seller/analytics/export?${query || "period=today"}`} data-testid="home-export" className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" })}>Unduh CSV</a><More href={analytics()}>Lihat analitik</More></div>}>
+          <ConsoleSection id="kpi-heading" title="Penjualan" description={`Termasuk yang belum dibayar.${trend.since && !hourly ? ` Kunjungan dihitung sejak ${dayShort(trend.since)}.` : ""}`} className="grid-rows-[auto_1fr]" action={<div className="flex flex-wrap gap-x-4 gap-y-1"><ShowNumbers /><a href={`/seller/analytics/export?${query || "period=today"}`} data-testid="home-export" className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0 max-sm:min-h-11" })}>Unduh CSV</a><More href={analytics()}>Lihat analitik</More></div>}>
             {/* A day opens this page for that day, hour by hour; its orders open from the amounts beside it. */}
             <TrendChart key={trend.granularity} trend={trend} now={now} metrics={hourly ? DAY_METRICS : METRICS} hrefFor={`/seller?${dayQuery(days)}`} />
           </ConsoleSection>
