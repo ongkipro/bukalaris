@@ -1,4 +1,4 @@
-import type { InvitationStatus, LogLevel, OrderAction, OrderStatus } from "@bukalaris/db";
+import type { DomainState, InvitationStatus, LogLevel, OrderAction, OrderStatus } from "@bukalaris/db";
 import { ORDER_STATUS_LABEL } from "@bukalaris/db/schema"; // not the package root: client components draw these labels, and the root needs Node
 
 /** Mirrors `JOB_STATUSES` in packages/db/src/ops/jobs/schema-jobs.ts (not exported from the package root). */
@@ -73,6 +73,19 @@ export const roleLabel: Record<Role, string> = { owner: "Pemilik", staff: "Staf"
 export const invitationStatusLabel: Record<InvitationStatus, string> = { pending: "Menunggu", accepted: "Diterima", revoked: "Dibatalkan", expired: "Kedaluwarsa" };
 export const invitationStatusTone: Record<InvitationStatus, Tone> = { pending: "warning", accepted: "success", revoked: "outline", expired: "destructive" };
 
+/** T-15: what one domain of a store needs, in one word; the primary one says so instead of "Aktif". */
+const DOMAIN_STATE: Record<DomainState, [string, Tone]> = { waiting: ["Menunggu", "warning"], active: ["Aktif", "success"], lost: ["Terputus", "destructive"], removing: ["Dihapus", "outline"] };
+export const domainStatus = (d: { state: DomainState; primary: boolean }) => (d.primary ? { label: "Utama", tone: "default" as const } : { label: DOMAIN_STATE[d.state][0], tone: DOMAIN_STATE[d.state][1] });
+/** Why it is not served, by the code of `domains.ts`. */
+export const domainReason: Record<string, string> = {
+  dns: "Record DNS belum terbaca.",
+  certificate: "DNS sudah benar, sertifikat sedang dibuat.",
+  proof: "Record TXT belum terbaca.",
+  caa: "Record CAA di domain ini menolak sertifikat. Hapus record itu.",
+  blocked: "Penyedia sertifikat menolak domain ini. Pakai domain lain.",
+  rejected: "Domain ini ditolak. Cek ejaannya, lalu tambahkan lagi.",
+};
+
 export type ChannelState = "active" | "expired" | "revoked";
 export const channelStateLabel: Record<ChannelState, string> = { active: "Aktif", expired: "Kedaluwarsa", revoked: "Dicabut" };
 export const channelStateTone: Record<ChannelState, Tone> = { active: "success", expired: "warning", revoked: "outline" };
@@ -107,6 +120,12 @@ const AUDIT_VERB: Record<string, (id?: string, arg?: string) => string> = {
     return `Tema, tata letak, warna${logo ? ", dan logo" : ""} disimpan (${templateName(template)}, ${themeName(theme)})${logo === "logo-removed" ? ", logo dihapus" : ""}`;
   },
   "store.logo": (id) => (id === "removed" ? "Logo toko dihapus" : "Logo toko diunggah"),
+  "domain.add": (host) => `Domain ${host} ditambahkan`,
+  "domain.active": (host) => `Domain ${host} aktif`,
+  "domain.lost": (host) => `Domain ${host} terputus`,
+  "domain.primary": (id) => (id === "default" ? "Alamat utama toko kembali ke alamat Bukalaris" : "Domain utama toko diganti"),
+  "domain.remove": (host) => `Domain ${host} dihapus`,
+  "domain.expire": (host) => `Domain ${host} dilepas karena tidak pernah tersambung`,
   "member.role": (_id, role) => `Peran anggota diubah${role ? ` menjadi ${roleLabel[role as Role] ?? role}` : ""}`,
   "member.remove": () => "Anggota dikeluarkan",
   "session.end": () => "Satu sesi sendiri diakhiri",

@@ -487,7 +487,14 @@ nothing is deployed). Where an ADR and this section differ, the ADR is the sourc
      as store slugs on `bukalaris.id`.
   4. **CNAME target.** `cname.bukalaris.id` is the only target a seller is told
      to use; a request for that host itself is not a store and fails closed.
-     Custom domains are subdomains only until T-15 verifies apex support (D-31).
+     Custom domains are subdomains only (D-31, T-15). The lookup of a custom host
+     answers with a store slug or nothing, through a definer function; a failed
+     lookup is a `503` without store data. The web role cannot mark a domain
+     served, and a host another store was served on needs a fresh TXT proof,
+     because its CNAME still points here. Residual: a host whose CNAME already
+     points at us but that no store was ever served on goes to whoever claims it
+     first. The Cloudflare token is the worker's alone and must differ from the
+     mail token.
   5. **No session surface on the store domain.** The apex and `www` of
      `bukalaris.id` redirect to `https://bukalaris.com` for `GET`/`HEAD`.
   6. **Cookies and HSTS.** No cookie is set on `.bukalaris.id` or
@@ -536,7 +543,7 @@ the control that closes it.
 | THR-16 | Provider origin (D-27) | Tampering (server-side request forgery): a seller-supplied provider URL points server requests at another host | SEC-26 item 7: fixed origin per `environment`, no URL from stored or submitted text |
 | THR-17 | Seller bank transfer and manual confirmation (D-31) | Tampering/repudiation: destination list changed after a takeover; an order marked paid with no record | SEC-26 items 9 and 11: step-up and audit on the account list, one append-only confirmation record per attempt |
 | THR-18 | Digital access links (D-30) | Information disclosure/tampering: link on a public surface or before payment, signed order token leaked by `Referer`, request forgery through a link check, markup in the access note | SEC-27 |
-| THR-19 | Storefront domain (D-28) | Spoofing/tampering: a store slug that imitates a platform label, a cookie tossed toward a platform host, a claimed CNAME target | SEC-28: two roots, reserved labels on the store root, host-only `__Host-` cookies, `cname` never a store |
+| THR-19 | Storefront domain (D-28) | Spoofing/tampering: a store slug that imitates a platform label, a cookie tossed toward a platform host, a claimed CNAME target, a seller domain taken over through a CNAME left behind (T-15) | SEC-28: two roots, reserved labels on the store root, host-only `__Host-` cookies, `cname` never a store, one live claim per host, fresh TXT proof after another store |
 
 ### SEC-29 — Result notices cannot carry a link's own text
 

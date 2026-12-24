@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { dbMailer, type Mail, type Mailer } from "../../platform/accounts.ts";
+import { primaryStoreLinks } from "../../platform/custom-host.ts";
 import { storeLinks, surfaceOriginsFromEnv } from "../../platform/host.ts";
 import type { Executor } from "../../client.ts";
 import { orderPaymentOutcome } from "../../payments/view.ts";
@@ -289,13 +290,13 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
   }
 }
 
-/** Plain text + simple inline-styled HTML (no external assets); every value is escaped in the HTML. */
-export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, to: string, refund?: RefundForMail): Mail {
+/** Plain text + simple inline-styled HTML (no external assets); every value is escaped in the HTML. `buyerOrigin`: the store's primary address (T-15). */
+export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, to: string, refund?: RefundForMail, buyerOrigin = storeLinks(o.storeSlug).origin): Mail {
   const { subject, lead } = copy(event, recipient, o, refund);
   // A cancelled order is not collected, so its mails leave out what the courier would have collected (T-137).
   const cod = event === "cancelled" ? null : o.cod;
   // The buyer's signed status page lives on the store's own host (ADR-0014 decisions 5 and 7, T-103); the seller's link on Seller Admin.
-  const link = recipient === "buyer" ? `${storeLinks(o.storeSlug).origin}/o/${signOrderLink(o.id)}` : `${origins().appOrigin}/seller/orders/${o.id}`;
+  const link = recipient === "buyer" ? `${buyerOrigin}/o/${signOrderLink(o.id)}` : `${origins().appOrigin}/seller/orders/${o.id}`;
   const linkLabel = recipient === "buyer" ? "Lihat status pesanan" : "Buka pesanan di Seller Admin";
   const route = o.hasPhysical && o.courier && o.destinationAreaLabel ? `${o.courier} ke ${o.destinationAreaLabel}` : null;
   const text = [
@@ -393,7 +394,7 @@ registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
         .returning({ id: orderNotification.id });
       if (!fresh) continue; // already notified (re-run after a lost lease)
       // Durable mail intent commits with the unique notification. No external I/O in this transaction.
-      await mailer.send(renderMail(event, recipient, o, to, refund));
+      await mailer.send(renderMail(event, recipient, o, to, refund, (await primaryStoreLinks(tx, o.storeSlug)).origin));
     }
   });
 });

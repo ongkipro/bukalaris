@@ -297,6 +297,8 @@ const JOB_KIND_LABEL: Record<string, string> = {
   "billing.cycle": "Siklus penagihan langganan",
   "buyer.resolve": "Pengenalan pembeli",
   "cod.reconciliation.poll": "Cek rekonsiliasi COD",
+  "domain.sweep": "Cek berkala domain toko",
+  "domain.sync": "Cek domain toko",
   "integration.tokens.reseal": "Penyegelan ulang token iklan",
   "ledger.release": "Pelepasan dana penjual",
   "mail.deliver": "Pengiriman email",

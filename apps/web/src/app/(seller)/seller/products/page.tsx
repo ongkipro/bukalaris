@@ -20,7 +20,7 @@ import { angka, rupiah } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { isUndo } from "@/lib/notice-token.mts";
 import { productStatusLabel, productStatusTone } from "@/lib/status";
-import { storefrontUrl } from "@/lib/storefront";
+import { storefrontHome } from "@/lib/storefront";
 import { can, CATALOG_SORTS, coverImages, getProduct, IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATE, mediaWidths, PRODUCT_GAPS, productPage, type CatalogSort } from "@bukalaris/db";
 import { ArchiveIcon, BoxIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, ImagePlusIcon, ListTodoIcon, PencilIcon, PlusIcon, UploadIcon } from "lucide-react";
 import Link from "next/link";
@@ -64,6 +64,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
   const any = counts.all > 0 || !!q || !!kind || !!gap; // an empty catalogue shows no toolbar
   const write = can(scope, "catalog.write");
   const covers = await coverImages(scope, products.map((p) => p.id));
+  const home = await storefrontHome(scope.storeSlug);
   const href = (t: string, to = 1, view = grid ? "grid" : "", by: CatalogSort = sort, way: "asc" | "desc" = by === sort ? dir : usual(by)) => {
     const query = new URLSearchParams(Object.entries({ view, tab: t, q, kind: kind ?? "", kelengkapan: gap ?? "", sort: by === "newest" ? "" : by, dir: by === "newest" || way === usual(by) ? "" : way, page: to > 1 ? String(to) : "" }).filter(([, v]) => v));
     return query.size ? `/seller/products?${query}` : "/seller/products";
@@ -107,7 +108,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
       label={`Aksi untuk ${p.title}`}
       items={[
         { label: write ? "Ubah produk" : "Buka produk", icon: write ? <PencilIcon /> : <EyeIcon />, href: `/seller/products/${p.id}` },
-        p.status === "active" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: storefrontUrl(scope.storeSlug, `/products/${p.slug ?? p.catalogId}`), external: true },
+        p.status === "active" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: `${home}/products/${p.slug ?? p.catalogId}`, external: true },
         write && !covers.get(p.id) && { label: "Tambah foto", icon: <ImagePlusIcon />, href: `/seller/products/${p.id}#gambar` },
         write && { label: "Duplikat", icon: <CopyPlusIcon />, action: duplicateProductAction.bind(null, p.id) },
         ...(write ? statusItems(p) : []),

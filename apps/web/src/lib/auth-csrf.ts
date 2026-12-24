@@ -1,5 +1,5 @@
 import "server-only";
-import { DomainError, orderForIdempotentReplay, ownsOpenCart, type StorefrontScope } from "@bukalaris/db";
+import { customHostCandidate, DomainError, orderForIdempotentReplay, ownsOpenCart, type StorefrontScope } from "@bukalaris/db";
 import { hostRootsFromEnv, resolveHostSurface, surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { createCookieGetter, getCookies, parseCookies } from "better-auth/cookies";
 import { cookies, headers } from "next/headers";
@@ -9,7 +9,7 @@ import { cache } from "react";
 import { authForHost, surfaceSecret } from "./auth";
 import { createCsrfToken, csrfFormToken, validCsrfOrigin, validCsrfToken, type CsrfBinding } from "./auth-csrf-token.mts";
 import { STORE_COOKIE } from "./context";
-import { DUPLICATE_COOKIES_HEADER, duplicateCookieNames } from "./host-header";
+import { DUPLICATE_COOKIES_HEADER, duplicateCookieNames, HOST_STORE_HEADER } from "./host-header";
 import { cartCookie } from "./storefront";
 
 const refuse = () => new DomainError("csrf", "Sesi formulir berubah. Muat ulang halaman, lalu coba lagi.");
@@ -63,7 +63,9 @@ async function cartCsrfContext(scope: StorefrontScope) {
   const h = await headers();
   const host = h.get("host");
   const roots = hostRootsFromEnv(process.env);
-  const surface = resolveHostSurface(host, roots);
+  // T-15: a store's own domain is a store host too. The proxy resolved it and names the store in a header that no client can set.
+  const served = h.get(HOST_STORE_HEADER);
+  const surface = resolveHostSurface(host, roots, () => served);
   const origins = surfaceOriginsFromEnv();
   let origin: string;
   if (surface.kind === "local_path") origin = origins.platformOrigin;
@@ -71,7 +73,7 @@ async function cartCsrfContext(scope: StorefrontScope) {
   else if (surface.kind === "store" && surface.slug === scope.storeSlug) {
     const configured = new URL(origins.platformOrigin);
     // The store host lives on the store root (ADR-0014); scheme and port come from the configured platform origin.
-    configured.hostname = `${scope.storeSlug}.${roots.store}`;
+    configured.hostname = customHostCandidate(host, roots) ?? `${scope.storeSlug}.${roots.store}`;
     origin = configured.origin;
   } else throw refuse();
   // Configuration, never Origin/forwarded headers, selects the MAC audience. Next may render a redirect through its internal loopback host.

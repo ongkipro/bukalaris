@@ -29,6 +29,7 @@ const PARTS: Record<string, readonly string[]> = {
   "provider.key.${change}": ["connect", "replace", "environment", "remove"],
   "store.${i.status}": ["active", "suspended"],
   "review.${status}": ["shown", "hidden"],
+  "domain.${to}": ["active", "lost"],
   'promotion.${kind}.${status === "active" ? "enable" : "disable"}': ["voucher.enable", "voucher.disable", "flash.enable", "flash.disable"],
   "${kind}.approve_transfer": ["payout", "refund"], "${kind}.claim": ["payout", "refund"], "${kind}.transfer_unknown": ["payout", "refund"],
 };
@@ -41,6 +42,7 @@ const HELPERS: Record<string, RegExp> = {
   "shipping/fulfillment.ts": /\bauditShipment\(/g,
   "ops/jobs/manage.ts": /\baudit\(/g,
   "seller/commerce/notes.ts": /\baudit\(/g,
+  "platform/domains.ts": /\baudit\(/g,
   "storefront/content.ts": /const action = /g,
 };
 const CODE = /^[a-z][a-z_]*(\.[a-z_]+)*(:.*)?$/;

@@ -37,7 +37,7 @@ import { SELLER_PAYS_DISCLOSURE,
 import { affiliateSession, listPublicAffiliateStores, listPublicStoreContacts, listPublicStoreProducts, toAffiliateLogin } from "@/lib/context";
 import { angka, rupiah, tanggal } from "@/lib/format";
 import { affiliateProgrammeLimits, currentAffiliateTerms, db, listOwnMemberships, ownAffiliateOverview, ownBankDetails, ownCommissionDays, ownCommissionLedger, sumCommissions, type StatementPayment, type CommissionStatus } from "@bukalaris/db";
-import { storeLinks } from "@bukalaris/db/host";
+import { storefrontHome } from "@/lib/storefront";
 import { LandmarkIcon, LinkIcon, PlusIcon, StoreIcon, TicketIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -58,12 +58,15 @@ const SAVED_LABEL: Record<string, string> = {
 };
 
 /** The store's own public addresses: its storefront and, when it published a number, WhatsApp. */
-const StoreAddresses = ({ of: s, name }: { of: { slug: string; whatsapp: string | null }; name: string }) => (
-  <span className="flex flex-wrap gap-x-4 text-xs font-normal">
-    <a href={storeLinks(s.slug).storefront} target="_blank" rel="noopener noreferrer" aria-label={`Buka toko ${name}`} className={inlineLinkClass}>Buka toko</a>
-    {s.whatsapp && <a href={`https://wa.me/${s.whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${name}`} className={inlineLinkClass}>WhatsApp</a>}
-  </span>
-);
+const StoreAddresses = async ({ of: s, name }: { of: { slug: string; whatsapp: string | null }; name: string }) => {
+  const home = await storefrontHome(s.slug);
+  return (
+    <span className="flex flex-wrap gap-x-4 text-xs font-normal">
+      <a href={home} target="_blank" rel="noopener noreferrer" aria-label={`Buka toko ${name}`} className={inlineLinkClass}>Buka toko</a>
+      {s.whatsapp && <a href={`https://wa.me/${s.whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${name}`} className={inlineLinkClass}>WhatsApp</a>}
+    </span>
+  );
+};
 
 /** One transfer a seller recorded, or its reversal; the two answers stand under it while it waits for one. */
 const Payment = ({ p, store }: { p: StatementPayment; store: string }) => (

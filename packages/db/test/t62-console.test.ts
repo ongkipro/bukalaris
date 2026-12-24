@@ -52,7 +52,7 @@ describe("console gate (authorizeConsole): the database decides on every request
   it("an unlisted route and a dormant (P2, P1.5) route fail closed even for an operator who holds every related capability", async () => {
     const op = await makeOperator(["tenants.manage", "tenants.read", "updates.write", "dashboard.read"]);
     expect(await code(authorizeConsole(platform, op.userId, "/admin/not-listed"))).toBe("not_found");
-    expect(await code(authorizeConsole(platform, op.userId, "/admin/domains"))).toBe("not_found"); // P2
+    expect(await code(authorizeConsole(platform, op.userId, "/admin/updates"))).toBe("not_found"); // P1.5
     expect(await code(authorizeConsole(platform, op.userId, "/admin/updates"))).toBe("not_found"); // P1.5
     expect((await denials(op.userId)).map((r) => r.reason)).toEqual(["unlisted_or_dormant_route", "unlisted_or_dormant_route", "unlisted_or_dormant_route"]);
   });

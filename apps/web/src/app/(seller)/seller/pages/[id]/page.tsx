@@ -34,7 +34,7 @@ export default async function PageEditor({ params, searchParams }: PageProps<"/s
   const [p, { template }] = await Promise.all([Number.isSafeInteger(pageId) ? getPage(scope, pageId) : null, getStoreSettings(scope)]);
   if (!p) notFound();
   const write = can(scope, "catalog.write");
-  const url = storefrontUrl(scope.storeSlug, `/pages/${p.slug}`);
+  const url = await storefrontUrl(scope.storeSlug, `/pages/${p.slug}`);
   const live = p.status === "published";
   const savedKey = typeof saved === "string" ? saved : undefined;
   const savedText =

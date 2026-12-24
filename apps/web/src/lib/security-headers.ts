@@ -37,8 +37,8 @@ export const NONCE_HEADER = "x-nonce";
 export const HSTS_HEADER = "Strict-Transport-Security";
 /**
  * T-94: the HSTS value for one request, or null for none. Never over plain HTTP and never for a loopback host, whatever the settings say.
- * `includeSubDomains` only on the platform and store roots and the hosts under them; any other host, such as a verified custom domain
- * (T-15, not built), gets the bare max-age (ADR-0014 §6). Never `preload`: it needs an owner decision and outlives any rollback.
+ * `includeSubDomains` only on the platform and store roots and the hosts under them; any other host, such as a store's own domain
+ * (T-15), gets the bare max-age (ADR-0014 §6). Never `preload`: it needs an owner decision and outlives any rollback.
  */
 export function hstsValue(policy: { maxAge: number; includeSubDomains: boolean } | null, req: { https: boolean; host: string | null; roots: readonly string[] }): string | null {
   const host = (req.host ?? "").trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");

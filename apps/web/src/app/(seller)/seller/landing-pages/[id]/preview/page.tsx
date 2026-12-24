@@ -32,7 +32,7 @@ export default async function LandingPreview({ params }: PageProps<"/seller/land
         <LandingRenderer
           lp={lp}
           storeName={scope.storeName}
-          storeHome={storefrontUrl(scope.storeSlug)}
+          storeHome={await storefrontUrl(scope.storeSlug)}
           imageSrc={(m) => (m.productId === null ? `/seller/media/${m.id}` : `/seller/products/${m.productId}/media/${m.id}`)}
           order={{ store: scope.storeSlug, signals: null, preview: true }}
         />

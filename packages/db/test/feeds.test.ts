@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
-import { createFeedToken, escapeXml, feedItems, type FeedItem, feedSettings, feedUrls, FEED_FETCH_LIMIT, limitFeedFetch, renderGoogleRss, renderMetaCsv, resolveFeedToken, revokeFeedToken, storeBaseUrl } from "../src/storefront/feeds.ts";
+import { createFeedToken, escapeXml, feedItems, type FeedItem, feedSettings, feedUrls, FEED_FETCH_LIMIT, limitFeedFetch, renderGoogleRss, renderMetaCsv, resolveFeedToken, revokeFeedToken } from "../src/storefront/feeds.ts";
+import { storeLinks } from "../src/platform/host.ts";
 import { feedToken, media, product } from "../src/schema.ts";
 import { addVariant, db, makeStore, makeUser, platform, seller } from "./helpers.ts";
 
@@ -80,7 +81,7 @@ describe("feed items", () => {
       const [i] = (await feedItems(a.sf)).items;
       expect(i!.link).toMatch(/^https:\/\/toko-a\.bukalaris\.id\/products\/[0-9]+$/);
       expect(i!.imageLink).toMatch(/^https:\/\/toko-a\.bukalaris\.id\/media\/[0-9]+$/);
-      expect(tag(renderGoogleRss([i!], { storeName: "Toko A", storeSlug: "toko-a" }), "link")).toBe("https://toko-a.bukalaris.id");
+      expect(tag(renderGoogleRss([i!], { storeName: "Toko A", link: "https://toko-a.example" }), "link")).toBe("https://toko-a.example");
     } finally {
       for (const k of ["PLATFORM_ROOT_DOMAIN", "STORE_ROOT_DOMAIN", "PLATFORM_ORIGIN", "APP_ORIGIN"]) if (!(k in saved)) delete process.env[k];
       Object.assign(process.env, saved);
@@ -88,9 +89,9 @@ describe("feed items", () => {
   });
 
   it("production base: https host mode on STORE_ROOT_DOMAIN; dev: path mode on the app origin", () => {
-    expect(storeBaseUrl("toko-a", { STORE_ROOT_DOMAIN: "bukalaris.com", BETTER_AUTH_URL: "https://app.bukalaris.com" })).toBe("https://toko-a.bukalaris.com");
-    expect(storeBaseUrl("toko-a", { STORE_ROOT_DOMAIN: "localhost", BETTER_AUTH_URL: "http://localhost:3280/" })).toBe("http://localhost:3280/s/toko-a");
-    expect(storeBaseUrl("toko-a", {})).toBe("http://localhost:3000/s/toko-a");
+    expect(storeLinks("toko-a", { env: { STORE_ROOT_DOMAIN: "bukalaris.com", BETTER_AUTH_URL: "https://app.bukalaris.com" } as NodeJS.ProcessEnv }).storefront).toBe("https://toko-a.bukalaris.com");
+    expect(storeLinks("toko-a", { env: { STORE_ROOT_DOMAIN: "localhost", BETTER_AUTH_URL: "http://localhost:3280/" } as NodeJS.ProcessEnv }).storefront).toBe("http://localhost:3280/s/toko-a");
+    expect(storeLinks("toko-a", { env: {} as NodeJS.ProcessEnv }).storefront).toBe("http://localhost:3000/s/toko-a");
     expect(feedUrls("blfd_x_y", { BETTER_AUTH_URL: "https://app.bukalaris.com" })).toEqual({
       meta: "https://app.bukalaris.com/feeds/blfd_x_y/meta.csv",
       google: "https://app.bukalaris.com/feeds/blfd_x_y/google.xml",
@@ -156,15 +157,15 @@ describe("renderers", () => {
   it("a running flash price is sent beside the normal price with its window, in each platform's own offset form", () => {
     const sale = { ...item, sale: { price: 99_000, startsAt: new Date("2026-12-23T02:00:00Z"), endsAt: new Date("2026-12-24T16:59:30Z") } };
     expect(parseCsv(renderMetaCsv([sale]))[0]).toMatchObject({ price: "125000 IDR", sale_price: "99000 IDR", sale_price_effective_date: "2026-12-23T02:00+00:00/2026-12-24T16:59+00:00" });
-    const [i] = xmlItems(renderGoogleRss([sale], { storeName: "Toko A", storeSlug: "toko-a" }));
+    const [i] = xmlItems(renderGoogleRss([sale], { storeName: "Toko A", link: "https://toko-a.example" }));
     expect([tag(i!, "g:price"), tag(i!, "g:sale_price"), tag(i!, "g:sale_price_effective_date")]).toEqual(["125000 IDR", "99000 IDR", "2026-12-23T02:00+0000/2026-12-24T16:59+0000"]);
   });
 
   it("Google RSS 2.0: g namespace, channel title/link/description, g: attributes, escaped text, unicode intact", () => {
-    const xml = renderGoogleRss([item], { storeName: "Toko A & B", storeSlug: "toko-a" });
+    const xml = renderGoogleRss([item], { storeName: "Toko A & B", link: "https://toko-a.example" });
     expect(xml.startsWith(`<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">\n<channel>`)).toBe(true);
     expect(tag(xml, "title")).toBe("Toko A &amp; B");
-    expect(tag(xml, "link")).toBe("http://localhost:3280/s/toko-a");
+    expect(tag(xml, "link")).toBe("https://toko-a.example");
     expect(tag(xml, "description")).toBe("Katalog produk Toko A &amp; B");
     const [i] = xmlItems(xml);
     expect(tag(i!, "g:id")).toBe("10001");

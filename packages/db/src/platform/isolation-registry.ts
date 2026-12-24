@@ -109,6 +109,8 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   landing_page: tenant("SELECT,INSERT,UPDATE", ""),
   landing_page_revision: tenant("SELECT,INSERT", ""), // immutable snapshots
   // T-170 (SC-09): the store's own header and footer menu. A save replaces the items, a reset deletes the menu; only the storefront and Seller Admin read it.
+  // T-15: the seller claims a host, asks for its removal and picks the primary; the provider's answers are the worker's (guard trigger, checks).
+  store_domain: { ...tenant("SELECT", "SELECT,UPDATE"), appColumns: columnGrants({ INSERT: ["created_by", "host", "store_id"], UPDATE: ["is_primary", "removal_requested_at"] }) },
   store_menu: tenant("SELECT,INSERT,UPDATE,DELETE", ""),
   store_menu_item: tenant("SELECT,INSERT,DELETE", ""),
   store_traffic_daily: tenant("SELECT,INSERT,UPDATE", ""), // T-180: daily counters without a visitor
@@ -374,6 +376,9 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "reset_demo_promotions(bigint[])": { owner: "bukalaris_owner", kind: "retention", execute: [] }, // owner connection only (local demo seed), 'demo-%' stores only
   // The scope constructors and the cart lookup also run in the local seeds (`placeOrder`) on the platform pool.
   "resolve_store_by_slug(text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app", "bukalaris_platform"], reads: ["store"] },
+  "resolve_store_by_host(text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app"], reads: ["store_domain", "store"] }, // T-15: the proxy's lookup, served hosts of active stores only
+  "resolve_primary_host(text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app", "bukalaris_platform"], reads: ["store_domain", "store"] }, // T-15: store links, in the web app and in the worker's mails
+  "store_domain_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "resolve_member_stores(text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app", "bukalaris_platform"], reads: ["membership", "store"] },
   "resolve_cart_store(uuid)": { owner: "bukalaris_resolver", execute: ["bukalaris_app", "bukalaris_platform"], reads: ["cart"] },
   "resolve_channel_store(text,text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app"], reads: ["storefront_channel"] },

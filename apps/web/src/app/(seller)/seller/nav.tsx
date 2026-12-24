@@ -55,6 +55,7 @@ const SECTIONS: Section[] = [
     { href: "/seller/settings", label: "Pengaturan" },
     { href: "/seller/shipping", label: "Pengiriman" },
     { href: "/seller/payments", label: "Akun & rekening", cap: "integrations.manage" }, // T-104 (SC-32); owner only
+    { href: "/seller/settings/domains", label: "Domain", cap: "domains.manage" }, // T-15 (SC-18); owner only
     { href: "/seller/members", label: "Anggota" },
     { href: "/seller/billing", label: "Langganan" }, // T-50 (UX-18)
     { href: "/seller/privacy", label: "Data pembeli" }, // T-43
@@ -101,6 +102,7 @@ const SETTINGS: (PaletteSetting & { cap?: Capability; gateway?: true })[] = [
   { href: "/seller/settings#profile", label: "Nama dan WhatsApp toko", note: "Pengaturan", words: "profil alamat deskripsi" },
   { href: "/seller/settings#contact", label: "Kontak publik", note: "Pengaturan", words: "email alamat instagram tiktok" },
   { href: "/seller/settings#terms", label: "Syarat penjual", note: "Pengaturan" },
+  { href: "/seller/settings/domains?panel=baru", label: "Pakai domain sendiri", note: "Domain", words: "alamat toko www dns cname utama", cap: "domains.manage" },
   { href: "/seller/theme#template", label: "Pilih tema", note: "Tema", words: "template tampilan" },
   { href: "/seller/theme#logo", label: "Logo toko", note: "Tema", words: "gambar" },
   { href: "/seller/theme#accent", label: "Warna aksen", note: "Tema" },

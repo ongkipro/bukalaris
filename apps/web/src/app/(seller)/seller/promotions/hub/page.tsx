@@ -31,13 +31,14 @@ export default async function PromoHubPage() {
   // A target whose address has changed since stays chosen: it still leads there by the old address.
   if (href && !targets.some((g) => g.options.some((o) => o.value === href))) targets.unshift({ label: "Sekarang", options: [{ value: href, label: href }] });
   const shown = data.vouchers.filter((v) => v.public && runState(v) === "active").length;
+  const promoUrl = await storefrontUrl(scope.storeSlug, "/promo");
   return (
     <section className="grid gap-6">
       <PageHeader
         width="form"
         title="Halaman promo"
         badge={<StatusBadge label={hub?.enabled ? "Tampil" : "Mati"} tone={hub?.enabled ? "success" : "secondary"} />}
-        action={hub?.enabled && <a href={storefrontUrl(scope.storeSlug, "/promo")} target="_blank" rel="noopener" className={buttonVariants({ variant: "outline" })}><ExternalLinkIcon data-icon="inline-start" aria-hidden />Lihat halaman promo</a>}
+        action={hub?.enabled && <a href={promoUrl} target="_blank" rel="noopener" className={buttonVariants({ variant: "outline" })}><ExternalLinkIcon data-icon="inline-start" aria-hidden />Lihat halaman promo</a>}
       />
       {readOnly && <ReadOnly>{readOnly}</ReadOnly>}
       {writable ? (

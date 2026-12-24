@@ -148,6 +148,7 @@ GRANT SELECT, INSERT, UPDATE ON "store" TO bukalaris_platform;--> statement-brea
 GRANT SELECT ON "store_bank_account" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "store_bank_transfer" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "store_courier_rule" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, UPDATE ON "store_domain" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "store_invitation" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "store_payment_account" TO bukalaris_platform;--> statement-breakpoint
 GRANT UPDATE ("key_fingerprint", "key_id", "sealed_at", "sealed_key") ON "store_payment_account" TO bukalaris_platform;--> statement-breakpoint

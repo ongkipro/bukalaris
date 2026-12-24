@@ -57,7 +57,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
           </>
         )
       }
-      visit={scope ? storefrontUrl(scope.storeSlug) : undefined}
+      visit={scope ? await storefrontUrl(scope.storeSlug) : undefined}
       status={
         billing && (
           <Link href="/seller/billing" className="flex min-h-8 items-center justify-between gap-2 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground max-lg:min-h-11">
@@ -72,7 +72,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
         signOut: signOut.bind(null, csrfToken),
         links: [
           { href: "/account/security", label: "Keamanan akun", icon: <ShieldCheckIcon /> },
-          ...(scope && billing ? [{ href: "/seller/billing", label: "Langganan", icon: <CreditCardIcon />, note: billingStateLabel[billing.state] }, { href: storefrontUrl(scope.storeSlug), label: "Lihat toko", icon: <ExternalLinkIcon /> }] : []),
+          ...(scope && billing ? [{ href: "/seller/billing", label: "Langganan", icon: <CreditCardIcon />, note: billingStateLabel[billing.state] }, { href: await storefrontUrl(scope.storeSlug), label: "Lihat toko", icon: <ExternalLinkIcon /> }] : []),
         ],
       }}
     >

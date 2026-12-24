@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { canonicalSlug, productGapSql } from "../seller/commerce/catalog.ts";
-import { storeLinks, surfaceOriginsFromEnv } from "../platform/host.ts";
+import { primaryStoreLinks } from "../platform/custom-host.ts";
+import { surfaceOriginsFromEnv } from "../platform/host.ts";
 import { hit, type LimitRule } from "../seller/commerce/checkout.ts";
 import type { Executor } from "../client.ts";
 import { flashPrices, type FlashPrice } from "../promotions/storefront.ts";
@@ -49,16 +50,6 @@ export const CURRENCY_IDR = "IDR";
 export const FEED_TITLE_MAX = 150;
 /** Google description limit (5 000) is the tighter of the two. */
 export const FEED_DESCRIPTION_MAX = 5000;
-
-// ── Public URLs ─────────────────────────────────────────────────────────────
-
-/**
- * Absolute base URL of a store's public storefront (feed `link`/`image_link`, referral redirects, Seller Admin product preview):
- * the storefront base of the one link-origin function `storeLinks` (ADR-0014 decision 7), never a request host.
- */
-export function storeBaseUrl(slug: string, env: NodeJS.ProcessEnv = process.env): string {
-  return storeLinks(slug, { env }).storefront;
-}
 
 /** Where a fetcher downloads the feeds: the Seller Admin (`APP_ORIGIN`) host, not a store host (DOM-5). */
 export const feedUrls = (token: string, env: NodeJS.ProcessEnv = process.env) => {
@@ -235,7 +226,7 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
     const productIds = [...new Set(rows.map((r) => r.productId))];
     const covers = await coverImages(scope, productIds);
     const flash = await flashPrices(scope);
-    const base = storeBaseUrl(scope.storeSlug);
+    const base = (await primaryStoreLinks(scope.exec, scope.storeSlug)).storefront;
     const items: FeedItem[] = [];
     for (const r of rows) {
       const cover = covers.get(r.productId);
@@ -299,14 +290,14 @@ export const escapeXml = (v: string) =>
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, "")
     .replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 
-export function renderGoogleRss(items: FeedItem[], channel: { storeName: string; storeSlug: string }): string {
+export function renderGoogleRss(items: FeedItem[], channel: { storeName: string; link: string }): string {
   const el = (name: string, value: string) => `<${name}>${escapeXml(value)}</${name}>`;
   const out = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">`,
     `<channel>`,
     el("title", channel.storeName),
-    el("link", storeBaseUrl(channel.storeSlug)),
+    el("link", channel.link),
     el("description", `Katalog produk ${channel.storeName}`),
   ];
   for (const i of items) {

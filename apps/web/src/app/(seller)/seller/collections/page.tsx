@@ -14,7 +14,7 @@ import { sellerScope } from "@/lib/context";
 import { coverThumb } from "@/lib/media-thumb";
 import { angka } from "@/lib/format";
 import { publishStatusLabel, publishStatusTone } from "@/lib/status";
-import { storefrontUrl } from "@/lib/storefront";
+import { storefrontHome } from "@/lib/storefront";
 import { can, coverImages, listCollections } from "@bukalaris/db";
 import { CopyIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
@@ -38,6 +38,7 @@ export default async function CollectionsPage({ searchParams }: PageProps<"/sell
   const sp = await searchParams;
   const scope = await sellerScope();
   const all = await listCollections(scope);
+  const home = await storefrontHome(scope.storeSlug);
   const tab = TABS.find((t) => t.value === sp.tab) ?? TABS[0];
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   const needle = q.toLowerCase();
@@ -137,8 +138,8 @@ export default async function CollectionsPage({ searchParams }: PageProps<"/sell
                   <RowMenu
                     label={`Aksi untuk ${c.title}`}
                     items={[
-                      c.status === "published" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: storefrontUrl(scope.storeSlug, `/collections/${c.slug}`), external: true },
-                      { label: "Salin alamat", icon: <CopyIcon />, copy: storefrontUrl(scope.storeSlug, `/collections/${c.slug}`) },
+                      c.status === "published" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: `${home}/collections/${c.slug}`, external: true },
+                      { label: "Salin alamat", icon: <CopyIcon />, copy: `${home}/collections/${c.slug}` },
                       write && statusItem(c),
                     ]}
                   />

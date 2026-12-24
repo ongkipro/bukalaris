@@ -32,12 +32,13 @@ export default async function NavigationPage({ searchParams }: PageProps<"/selle
   const targets: Targets = { collection: collections.map(option), page: pages.map(option), landing: landings.map(option), promo: promo !== null };
   const write = can(scope, "catalog.write");
   const saved = typeof sp.saved === "string" ? SAVED[sp.saved] : undefined;
+  const home = await storefrontUrl(scope.storeSlug);
   return (
     <section className="grid gap-6">
       <PageHeader
         width="form"
         title="Navigasi"
-        action={<a href={storefrontUrl(scope.storeSlug)} target="_blank" rel="noopener" className={buttonVariants({ variant: "outline" })}><ExternalLinkIcon data-icon="inline-start" aria-hidden />Lihat toko</a>}
+        action={<a href={home} target="_blank" rel="noopener" className={buttonVariants({ variant: "outline" })}><ExternalLinkIcon data-icon="inline-start" aria-hidden />Lihat toko</a>}
       />
       <Notice error={sp.error} saved={saved && "1"} savedText={saved} />
       <KeepForm key={`${menus.header.updatedAt} ${menus.footer.updatedAt}`} action={saveMenusAction.bind(null, { header: menus.header.updatedAt, footer: menus.footer.updatedAt })} aria-label="Menu toko" className="flex flex-col gap-6">

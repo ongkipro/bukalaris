@@ -10,14 +10,14 @@ import { db, feedItems, limitFeedFetch, resolveFeedToken, type FeedItem, type St
 export async function feedResponse(
   token: string,
   contentType: string,
-  render: (items: FeedItem[], scope: StorefrontScope) => string,
+  render: (items: FeedItem[], scope: StorefrontScope) => string | Promise<string>,
 ): Promise<Response> {
   const scope = await resolveFeedToken(db(), token);
   if (!scope) return new Response(null, { status: 404 });
   const retryAfter = await limitFeedFetch(db(), scope);
   if (retryAfter !== null) return new Response(null, { status: 429, headers: { "Retry-After": String(retryAfter) } });
   const { items } = await feedItems(scope);
-  return new Response(render(items, scope), {
+  return new Response(await render(items, scope), {
     headers: {
       "Content-Type": contentType,
       "Cache-Control": "private, max-age=300",

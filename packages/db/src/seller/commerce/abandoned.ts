@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Executor } from "../../client.ts";
 import { normalizeEmail, normalizePhone, phoneLookupKey } from "../../buyer/normalize.ts";
 import { cartLine, checkoutSession, order, product, store, variant } from "../../schema.ts";
-import { storeLinks } from "../../platform/host.ts";
+import { primaryStoreLinks } from "../../platform/custom-host.ts";
 import { resolveCartStore } from "../../platform/resolvers.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore, withStore } from "../../platform/tenant.ts";
@@ -328,7 +328,7 @@ export async function openWhatsAppRecovery(scope: SellerScope, sessionId: number
     const days = Math.max(1, Math.floor((expiresAt.getTime() - now.getTime() + 1000) / 86_400_000)); // +1 s: the token expiry is whole seconds
     await tx.update(checkoutSession).set({ waOpenedAt: sql`clock_timestamp()` }).where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.id, sessionId), eq(checkoutSession.status, "abandoned")));
     // The resume link opens checkout on the store's own host (ADR-0014 decision 7, T-103), from configuration only.
-    const resumeUrl = `${storeLinks(storeSlug, { env: opts.env }).origin}/checkout/r/${token}`;
+    const resumeUrl = `${(await primaryStoreLinks(tx, storeSlug, opts.env)).origin}/checkout/r/${token}`;
     return { url: `https://wa.me/${phone}?text=${encodeURIComponent(recoveryMessage({ storeName, buyerName: row.buyerName, resumeUrl, days }))}`, resumeUrl, expiresAt };
   });
 }

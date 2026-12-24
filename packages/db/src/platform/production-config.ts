@@ -2,6 +2,7 @@ import { accessSync, constants } from "node:fs";
 import { isAbsolute } from "node:path";
 import { paymentGateway } from "../payments/gateway.ts";
 import { clientIpHeader } from "./client-ip.ts";
+import { customDomainMode, domainProvider } from "./domain-provider.ts";
 import { hostRootsFromEnv, hstsPolicyFromEnv } from "./host.ts";
 import { builtInMailTransport, configuredMailTransport, loopbackHarness, requireMailConfiguration } from "./mail-transport.ts";
 import type { SecretRole } from "./boot-secrets.ts";
@@ -42,6 +43,10 @@ export function productionConfigProblems(role: SecretRole, env: NodeJS.ProcessEn
       if (!OPTIONAL_ORIGINS.includes(name)) problems.push(`${name} is not set`);
     } else if (env[name] !== `https://${label && `${label}.`}${roots.platform}`) problems.push(`${name} must be https://${label && `${label}.`}<platform root>, without a path or a trailing slash`);
   }
+
+  // T-15: only the worker asks the provider, so only it needs the zone and the token; a half set worker does not start.
+  attempt(() => (role === "worker" ? domainProvider(env) : customDomainMode(env)));
+  if (env.CUSTOM_DOMAIN_CNAME_TARGET && !DOMAIN.test(env.CUSTOM_DOMAIN_CNAME_TARGET)) problems.push("CUSTOM_DOMAIN_CNAME_TARGET is not a domain name");
 
   attempt(() => {
     const mail = requireMailConfiguration(env);

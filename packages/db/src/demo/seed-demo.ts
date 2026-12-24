@@ -230,8 +230,8 @@ async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: str
   // Affiliate attributions reference the frozen order financials and are never deleted by a login role (T-52): an owner-side reset removes the demo stores' rows first.
   const AFFILIATE_TABLES = ["affiliate_payment_response", "affiliate_payment_item", "affiliate_correction", "affiliate_payment", "affiliate_programme_freeze", "affiliate_terms_acceptance", "affiliate_commission", "affiliate_membership", "affiliate_attribution", "affiliate_click", "affiliate_link", "affiliate_catalog", "affiliate_block", "affiliate_offer", "affiliate_seller_policy"];
   // T-170, T-191: product_review and the costs grant no DELETE to any login role and store_menu and the T-180 visit totals grant none to bukalaris_platform; clear them through the owner connection, guarded to demo-* stores only.
-  const OWNER_CLEARED_TABLES = ["order_note", "order_line_cost", "variant_cost", "product_review", "store_menu_item", "store_menu", "store_traffic_daily", "product_traffic_daily"];
-  for (const t of ["order_note", "order_line_cost", "variant_cost"]) await ownerDb.execute(sql`delete from public.${sql.identifier(t)} where store_id in (${demoStoreGuard})`);
+  const OWNER_CLEARED_TABLES = ["store_domain", "order_note", "order_line_cost", "variant_cost", "product_review", "store_menu_item", "store_menu", "store_traffic_daily", "product_traffic_daily"];
+  for (const t of ["store_domain", "order_note", "order_line_cost", "variant_cost"]) await ownerDb.execute(sql`delete from public.${sql.identifier(t)} where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.store_traffic_daily where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.product_traffic_daily where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.product_review where store_id in (${demoStoreGuard})`);
