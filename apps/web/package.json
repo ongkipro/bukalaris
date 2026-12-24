@@ -9,7 +9,7 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "e2e": "playwright test",
-    "start:standalone": "rm -rf .next/standalone/apps/web/.next/static && cp -r .next/static .next/standalone/apps/web/.next/static && node .next/standalone/apps/web/server.js"
+    "start:standalone": "rm -rf .next/standalone/apps/web/.next/static .next/standalone/apps/web/public && cp -r .next/static .next/standalone/apps/web/.next/static && cp -r public .next/standalone/apps/web/public && node .next/standalone/apps/web/server.js"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

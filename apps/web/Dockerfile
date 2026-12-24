@@ -45,6 +45,7 @@ WORKDIR /app
 RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app && mkdir -p /data/media /data/private-media && chown app:app /data/media /data/private-media
 COPY --from=build --chown=app:app /repo/apps/web/.next/standalone ./
 COPY --from=build --chown=app:app /repo/apps/web/.next/static ./apps/web/.next/static
+COPY --from=build --chown=app:app /repo/apps/web/public ./apps/web/public
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1

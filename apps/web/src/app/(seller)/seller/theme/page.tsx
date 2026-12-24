@@ -97,7 +97,7 @@ export default async function ThemePage({ searchParams }: PageProps<"/seller/the
       <PageHeader
         title="Tema"
         description={owner ? undefined : "Hanya pemilik toko yang bisa mengubah tema."}
-        action={<a href={storefrontUrl(s.slug)} className={buttonVariants({ variant: "outline" })}><ExternalLinkIcon data-icon="inline-start" aria-hidden />Lihat toko</a>}
+        action={<a href={storefrontUrl(s.slug)} target="_blank" rel="noopener" className={buttonVariants({ variant: "outline" })}><ExternalLinkIcon data-icon="inline-start" aria-hidden />Lihat toko</a>}
       />
       <Notice error={error} saved={saved} />
       <div className={cn("grid items-start gap-6", owner && "lg:grid-cols-[minmax(0,1fr)_24rem]")}>

@@ -1,4 +1,4 @@
-import { ConsoleSection } from "@/components/console-section";
+import { ConsoleSection, SettingRow } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Streamed } from "@/components/route-loading";
@@ -25,8 +25,8 @@ export const metadata = { title: "Pengiriman — Bukalaris" };
 
 /** T-105: what still stops a store on its own courier account from shipping (ADR-0013 decision 12). */
 const gapText: Partial<Record<ReadinessGap, { text: string; href: string }>> = {
-  key: { text: "Kunci Akun Mengantar belum terhubung", href: "/seller/payments" },
-  check: { text: "Pengecekan kunci terakhir gagal", href: "/seller/payments" },
+  key: { text: "Kunci Akun Mengantar belum terhubung", href: "/seller/payments#mengantar" },
+  check: { text: "Pengecekan kunci terakhir gagal", href: "/seller/payments#mengantar" },
   dedicated: { text: "Akun Mengantar belum dikonfirmasi khusus untuk toko ini", href: "/seller/shipping/account" },
   pickup_area: { text: "Area pickup belum dipilih", href: "#pickup" },
   pickup_registered: { text: "Alamat pickup belum terdaftar di Akun Mengantar", href: "#pickup" },
@@ -148,7 +148,13 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
     <>
       <ConsoleSection
         id="account"
-        title={own || unconnected ? "Akun Mengantar" : "Akun Bukalaris Kirim"}
+        title={
+          <>
+            {/* Couriers and COD have no part of their own yet: a link to them (the search, a bookmark) lands on what comes first. */}
+            {!own && <><span id="couriers" className="scroll-mt-24" /><span id="cod" className="scroll-mt-24" /></>}
+            {own || unconnected ? "Akun Mengantar" : "Akun Bukalaris Kirim"}
+          </>
+        }
         split
         data-testid="shipping-account"
         action={
@@ -175,16 +181,16 @@ async function setup(scope: SellerScope, rules: Awaited<ReturnType<typeof seller
             <p className="text-xs text-muted-foreground" data-testid="shipping-money-notice">
               Ongkir, saldo, dan uang COD diurus langsung dengan Mengantar, bukan lewat Bukalaris.
             </p>
-            {manage && (
-              <p className="text-muted-foreground" data-testid="own-account-link">
-                Kunci akun diatur di <Link href="/seller/payments" className="font-medium text-foreground underline underline-offset-4">Akun & rekening</Link>.
-              </p>
-            )}
+            <div data-testid="own-account-key">
+              <SettingRow title="Kunci akun" note={ready?.missing.includes("key") ? "Belum terhubung" : ready?.missing.includes("check") ? "Pengecekan terakhir gagal" : "Terhubung"}>
+                {manage && <Link href="/seller/payments#mengantar" className={buttonVariants({ variant: "outline" })}>Atur kunci</Link>}
+              </SettingRow>
+            </div>
           </div>
         ) : unconnected ? (
           <div className="grid justify-items-start gap-3 text-sm">
             <p className="font-medium" data-testid="shipping-account-kind">Akun Mengantar belum terhubung</p>
-            {manage && <Link href="/seller/payments" className={buttonVariants()}>Hubungkan Akun Mengantar</Link>}
+            {manage && <Link href="/seller/payments#mengantar" className={buttonVariants()}>Hubungkan Akun Mengantar</Link>}
           </div>
         ) : (
           <div className="grid gap-2 text-sm">

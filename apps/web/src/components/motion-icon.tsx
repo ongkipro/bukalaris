@@ -87,6 +87,13 @@ const DRAWINGS = {
       <path className="micon-draw micon-2" pathLength={100} d="M4 5v12a2 2 0 0 0 2 2h2.5M13 19h7" />
     </>
   ),
+  images: (
+    <>
+      <rect {...TONE} x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <circle {...DOT} cx="8.6" cy="9.4" r="1.15" />
+      <path className="micon-draw" pathLength={100} d="m4 17 4.8-4.4 3.2 2.9 3.6-4 4.6 4.8" />
+    </>
+  ),
   plugin: (
     <>
       <path className="micon-pins" d="M9 8V3.5M15 8V3.5" />

@@ -171,7 +171,7 @@ test("a product opened right after typing in the search stays open", async ({ pa
     await new Promise((done) => setTimeout(done, 700));
     await route.continue();
   });
-  await page.getByLabel("Cari nama atau ID produk").fill(title);
+  await page.getByLabel("Cari nama, SKU, atau ID produk").fill(title);
   await link.evaluate((a: HTMLAnchorElement) => a.click());
   await expect(page.getByLabel("Judul produk")).toHaveValue(title);
   await expect(page).toHaveURL(/\/seller\/products\/\d+$/);

@@ -7,8 +7,7 @@ import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
-import { SubmitButton } from "@/components/submit-button";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { allowed, sellerScope } from "@/lib/context";
@@ -16,7 +15,7 @@ import { angka, rupiah, tanggal } from "@/lib/format";
 import { can, getAbandonedCarts, REDACTED, type AbandonedCart } from "@bukalaris/db";
 import { MessageCircleIcon, PhoneIcon } from "lucide-react";
 import Link from "next/link";
-import { openWhatsApp } from "./actions";
+import { ContactForm } from "./contact-form";
 
 export const metadata = { title: "Keranjang tertinggal — Bukalaris" };
 
@@ -172,20 +171,21 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
                       )}
                     </TableCell>
                     <TableCell place="step" className="text-right">
-                      <form action={openWhatsApp} className="grid gap-1 sm:justify-items-end">
+                      <ContactForm className="grid gap-1 sm:justify-items-end">
                         <CsrfField />
                         <input type="hidden" name="id" value={c.id} />
-                        <SubmitButton
+                        <input type="hidden" name="back" value={href({ page: list.page > 1 ? String(list.page) : undefined })} />
+                        <Button
+                          type="submit"
                           size="sm"
                           variant={c.waOpenedAt ? "outline" : "default"}
                           className="max-sm:h-11"
-                          pendingText="Membuka WA…"
                           disabled={!c.hasPhone || !canRecover}
                         >
                           <MessageCircleIcon data-icon="inline-start" aria-hidden />
                           {c.waOpenedAt ? "Hubungi lagi" : "Hubungi lewat WhatsApp"}
-                        </SubmitButton>
-                      </form>
+                        </Button>
+                      </ContactForm>
                     </TableCell>
                   </TableRow>
                 );

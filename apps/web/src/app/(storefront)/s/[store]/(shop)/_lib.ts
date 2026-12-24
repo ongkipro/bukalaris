@@ -37,6 +37,12 @@ export const storeAccentAttr = (accent: string) => (accent === "ink" ? undefined
 export const waLink = (number: string, storeName: string, product?: { title: string; url: string }) =>
   `https://wa.me/${number}?text=${encodeURIComponent(`Halo ${storeName}, saya mau tanya ${product ? `${product.title}\n${product.url}` : "produk."}`)}`;
 
+/** The browser tab's icon: the store's logo. Without one the browser asks for `/favicon.ico` (`public/`), as on every other page. */
+export async function storeIcon(store: string): Promise<Pick<Metadata, "icons">> {
+  const [{ base }, { logo }] = await Promise.all([storeOr404(store), storeProfile(store)]);
+  return logo ? { icons: { icon: logoUrl(base, logo) } } : {};
+}
+
 /**
  * Title, description, canonical and share preview of a public store page (C09). `path` is the page below the store's base. Every address comes from the
  * store's configured origin (`storeBaseUrl`), never from the request host. Without a picture of its own a page shows the logo, and without a logo none.

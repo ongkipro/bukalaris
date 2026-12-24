@@ -652,9 +652,12 @@ export const INVENTORY_PAGE_SIZE = 25;
 export const INVENTORY_SORTS = ["name", "price", "stock", "sold", "cover"] as const;
 export type InventorySort = (typeof INVENTORY_SORTS)[number];
 export type SortDir = "asc" | "desc";
+/** An order holds its stock from the moment it is made; these are not sent yet. Sending takes it off the shelf, cancelling puts it back into `stock`. */
+const UNSENT = ["awaiting_payment", "awaiting_confirmation", "on_hold", "placed", "processing"] as const satisfies readonly OrderStatus[];
 /**
  * One page of the stock list (SC-04), with the counts of the tabs under the same search (D-91); all of them count variants. `level`: habis or menipis, by the
  * rules of low-stock.ts. `sold30` / `coverDays`: pieces sold in 30 days and how long the stock lasts at that pace (null = no sales or unlimited).
+ * `reserved`: pieces of orders not sent yet, test orders too: already off `stock`, still on the shelf.
  * Sorted by product name, "menipis" by the smallest cover; a variant without the figure stands last in either direction.
  */
 export async function inventoryPage(scope: SellerScope, { q = "", status, level, sort = level === "low" ? "cover" : "name", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { q?: string; status?: "draft" | "active" | "archived" | undefined; level?: "out" | "low" | undefined; sort?: InventorySort | undefined; dir?: SortDir | undefined; page?: number } = {}, now: Date = new Date()) {
@@ -672,6 +675,8 @@ export async function inventoryPage(scope: SellerScope, { q = "", status, level,
   const empty = soldOutSql(shelf), low = runningLowSql({ ...shelf, cover });
   const joined = and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId));
   const sold = sql`${soldSql(scope.storeId, now)} sold`, soldJoin = sql`sold.variant_id = ${variant.id}`;
+  const held = sql`(select l.variant_id, sum(l.quantity)::int as units from ${order} o join ${orderLine} l on l.store_id = o.store_id and l.order_id = o.id
+    where o.store_id = ${scope.storeId} and o.status in ${UNSENT} and l.track_stock group by l.variant_id) held`;
   const by: Record<InventorySort, SQL> = { name: sql`${product.title}`, price: sql`${variant.price}`, stock: sql`(case when ${variant.trackStock} then ${variant.stock} end)`, sold: units, cover };
   return inStore(scope, async ({ exec }) => {
     const [n] = await exec.select({ all: sql<number>`count(*)::int`, soldOut: sql<number>`count(*) filter (where ${empty})::int`, low: sql<number>`count(*) filter (where ${low})::int` }).from(variant).innerJoin(product, joined).leftJoin(sold, soldJoin).where(base);
@@ -690,10 +695,12 @@ export async function inventoryPage(scope: SellerScope, { q = "", status, level,
         trackStock: variant.trackStock,
         sold30: sql<number>`${units}::int`,
         coverDays: sql<number | null>`${cover}::int`,
+        reserved: sql<number>`coalesce(held.units, 0)::int`,
       })
       .from(variant)
       .innerJoin(product, joined)
       .leftJoin(sold, soldJoin)
+      .leftJoin(held, sql`held.variant_id = ${variant.id}`)
       .where(and(base, level === "out" ? empty : level === "low" ? low : undefined))
       .orderBy(sql`${by[sort]} ${sql.raw(dir === "desc" ? "desc" : "asc")} nulls last`, ...(sort === "cover" ? [asc(variant.stock)] : []), asc(product.title), asc(product.id), asc(variant.id))
       .limit(INVENTORY_PAGE_SIZE)

@@ -12,7 +12,7 @@ import { SortHead } from "@/components/sort-head";
 import { SubmitButton } from "@/components/submit-button";
 import { Thumb } from "@/components/thumb";
 import { buttonVariants } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal } from "@/lib/format";
@@ -137,7 +137,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
         // The key is the address, not the rows: a save may empty this tab, and the form keeps its result and the rows it refused.
         <StockCountForm
           key={[current, q, statusFilter, sort, dir, sp.page].join("|")}
-          rows={counted.map((v) => ({ variantId: v.variantId, productId: v.productId, name: v.productTitle, detail: `${v.variantTitle}${v.sku ? ` · SKU ${v.sku}` : ""}`, stock: v.stock, cover: coverThumb(v.productId, covers.get(v.productId)) }))}
+          rows={counted.map((v) => ({ variantId: v.variantId, productId: v.productId, name: v.productTitle, detail: `${v.variantTitle}${v.sku ? ` · SKU ${v.sku}` : ""}${v.reserved ? ` · ${angka(v.reserved)} dipesan` : ""}`, stock: v.stock, cover: coverThumb(v.productId, covers.get(v.productId)) }))}
         />
       ) : !any ? (
         <EmptyState
@@ -163,6 +163,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
               <SortHead numeric {...head("price")}>Harga</SortHead>
               <SortHead numeric {...head("sold")}>Terjual 30 hari</SortHead>
               <SortHead numeric {...head("cover")}>Cukup untuk</SortHead>
+              <TableHead numeric>Dipesan</TableHead>
               <SortHead numeric {...head("stock")}>Stok</SortHead>
             </TableRow>
           </TableHeader>
@@ -186,7 +187,8 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
                   <TableCell numeric>{priced ? <CellEdit field="price" name={named(v)} productId={v.productId} variantId={v.variantId} value={v.price} /> : rupiah(v.price)}</TableCell>
                   <TableCell numeric className="text-muted-foreground">{v.sold30 ? angka(v.sold30) : "–"}</TableCell>
                   <TableCell numeric className={v.coverDays !== null && v.coverDays <= LOW_STOCK_DAYS ? "text-warning" : "text-muted-foreground"} data-testid="cover">{cover(v)}</TableCell>
-                  <TableCell place="state" className="text-xs text-muted-foreground tabular-nums sm:hidden">{v.sold30 ? `${angka(v.sold30)} terjual 30 hari${v.coverDays === null ? "" : `, cukup ${cover(v)}`}` : "Tidak terjual 30 hari"}</TableCell>
+                  <TableCell numeric className="text-muted-foreground" data-testid="reserved">{v.reserved ? angka(v.reserved) : "–"}</TableCell>
+                  <TableCell place="state" className="text-xs text-muted-foreground tabular-nums sm:hidden">{v.sold30 ? `${angka(v.sold30)} terjual 30 hari${v.coverDays === null ? "" : `, cukup ${cover(v)}`}` : "Tidak terjual 30 hari"}{v.reserved > 0 && ` · ${angka(v.reserved)} dipesan`}</TableCell>
                   <TableCell place="amount" numeric>
                     {out ? <StatusBadge label="Habis" tone="destructive" className="mr-2" /> : <span className="text-xs text-muted-foreground sm:hidden">Stok </span>}
                     {!v.trackStock ? <span className="text-muted-foreground" data-testid="stock">Tak terbatas</span>

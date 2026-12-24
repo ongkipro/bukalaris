@@ -14,9 +14,9 @@ import { tanggalSaja } from "@/lib/format";
 import { publishStatusLabel, publishStatusTone } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
 import { can, listLandingPages } from "@bukalaris/db";
-import { CopyIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { CopyIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, PencilIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
-import { listUnpublishLandingPageAction } from "./actions";
+import { duplicateLandingPageAction, listUnpublishLandingPageAction } from "./actions";
 
 export const metadata = { title: "Landing page — Bukalaris" };
 
@@ -152,6 +152,7 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
                       items={[
                         { label: write ? "Ubah landing page" : "Buka landing page", icon: write ? <PencilIcon /> : <EyeIcon />, href: `/seller/landing-pages/${p.id}` },
                         { label: "Pratinjau draf", icon: <EyeIcon />, href: `/seller/landing-pages/${p.id}/preview` },
+                        write && { label: "Duplikat", icon: <CopyPlusIcon />, action: duplicateLandingPageAction.bind(null, p.id) },
                         p.status === "published" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: storefrontUrl(scope.storeSlug, `/lp/${p.slug}`), external: true },
                         p.status === "published" && { label: "Salin tautan", icon: <CopyIcon />, copy: storefrontUrl(scope.storeSlug, `/lp/${p.slug}`) },
                         write && p.status === "published" && takeDown(p),

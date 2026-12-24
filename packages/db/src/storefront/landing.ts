@@ -257,6 +257,25 @@ export async function createLandingPageFromProduct(scope: SellerScope, productId
   }
 }
 
+/** "Duplikat": a new draft with the title, blocks and design of the page's draft and an address of its own. The original stays as it is. Returns the page id. */
+export async function duplicateLandingPage(scope: SellerScope, pageId: number): Promise<number> {
+  requireCap(scope, "catalog.write");
+  try {
+    return await inStore(scope, async ({ exec: tx, storeId }) => {
+      const [src] = await tx.select({ title: landingPage.title, slug: landingPage.slug, draftRevisionId: landingPage.draftRevisionId }).from(landingPage).where(and(eq(landingPage.storeId, storeId), eq(landingPage.id, pageId)));
+      if (!src) throw notFound();
+      const { document } = (await readRevision(tx, storeId, src.draftRevisionId))!;
+      await assertReferences(tx, storeId, document, false);
+      const taken = await tx.select({ slug: landingPage.slug }).from(landingPage).where(and(eq(landingPage.storeId, storeId), like(landingPage.slug, `${src.slug.slice(0, 70)}%`)));
+      const suffix = " (salinan)";
+      const input = landingPageInput.parse({ title: src.title.slice(0, 200 - suffix.length) + suffix, slug: freeSlug(src.slug, taken.map((t) => t.slug)) });
+      return insertPage(tx, scope, input, document);
+    });
+  } catch (err) {
+    pageError(err);
+  }
+}
+
 export async function updateLandingPageMeta(scope: SellerScope, pageId: number, raw: unknown): Promise<void> {
   requireCap(scope, "catalog.write");
   const input = landingPageInput.parse(raw);

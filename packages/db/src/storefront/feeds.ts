@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, count, eq, notExists, sql } from "drizzle-orm";
-import { canonicalSlug } from "../seller/commerce/catalog.ts";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { canonicalSlug, productGapSql } from "../seller/commerce/catalog.ts";
 import { storeLinks, surfaceOriginsFromEnv } from "../platform/host.ts";
 import { hit, type LimitRule } from "../seller/commerce/checkout.ts";
 import type { Executor } from "../client.ts";
 import { flashPrices, type FlashPrice } from "../promotions/storefront.ts";
 import { coverImages } from "./content.ts";
-import { auditLog, feedToken, media, product, store, variant } from "../schema.ts";
+import { auditLog, feedToken, product, store, variant } from "../schema.ts";
 import { DomainError, requireCap, requireRead, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { resolveFeedStore } from "../platform/resolvers.ts";
 import { inStore, withStore } from "../platform/tenant.ts";
@@ -73,6 +73,8 @@ export type FeedSettings = {
   /** Active products (what the feed covers) and how many of them have no image, so they are left out. */
   activeProducts: number;
   withoutImage: number;
+  /** Active products without a photo or a category: what the product list shows as "Perlu dilengkapi". */
+  incomplete: number;
 };
 
 export async function feedSettings(scope: SellerScope): Promise<FeedSettings> {
@@ -83,13 +85,12 @@ export async function feedSettings(scope: SellerScope): Promise<FeedSettings> {
       .from(feedToken)
       .where(and(eq(feedToken.storeId, scope.storeId), eq(feedToken.status, "active")));
     // T-111 (ADR-0016 decision 22): catalog feeds cover physical products only (digital products are excluded).
-    const active = and(eq(product.storeId, scope.storeId), eq(product.status, "active"), eq(product.kind, "physical"));
-    const noImage = notExists(
-      scope.exec.select({ one: sql`1` }).from(media).where(and(eq(media.storeId, product.storeId), eq(media.productId, product.id))),
-    );
-    const [all] = await scope.exec.select({ n: count() }).from(product).where(active);
-    const [missing] = await scope.exec.select({ n: count() }).from(product).where(and(active, noImage));
-    return { token: t ?? null, activeProducts: all!.n, withoutImage: missing!.n };
+    const lacking = (gap: "foto" | "perlu") => sql<number>`count(*) filter (where ${productGapSql(gap)})::int`;
+    const [n] = await scope.exec
+      .select({ activeProducts: sql<number>`count(*)::int`, withoutImage: lacking("foto"), incomplete: lacking("perlu") })
+      .from(product)
+      .where(and(eq(product.storeId, scope.storeId), eq(product.status, "active"), eq(product.kind, "physical")));
+    return { token: t ?? null, ...n! };
   });
 }
 
