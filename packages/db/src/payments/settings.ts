@@ -47,7 +47,7 @@ export const UNPAID_EXPIRY_MAX_BACKOFF_MS = 6 * 3_600_000;
 export const UNPAID_EXPIRY_BATCH_SIZE = 20;
 /** T-88: a bill past the regular lookback is still checked while its order was cancelled less than `STATUS_CHECK_LOOKBACK_MS` ago, at this interval. */
 export const CLOSED_ORDER_CHECK_INTERVAL_MS = 3_600_000;
-/** Actors of the two expiry sweeps in the order history; the seller and buyer pages read the cancel reason from them (`orderPaymentOutcome`). */
+/** Actors of the two expiry sweeps in the order history; the seller and buyer pages read the cancel reason from them (`orderPaymentOutcome`). The bank-transfer one also settles a bill of Rp0 (`settleZeroBill`). */
 export const PAYMENT_EXPIRY_ACTOR = "system:payment-expiry";
 export const BANK_TRANSFER_SYSTEM_ACTOR = "system:bank-transfer";
 /** RL-AUTOLARIS-CB per signed reference (doc 16, D-33): 10 per 10 minutes; the per-IP value stays `AUTOLARIS_CALLBACK_LIMIT`. */

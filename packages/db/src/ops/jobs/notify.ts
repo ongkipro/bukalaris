@@ -224,6 +224,7 @@ async function loadRefund(exec: Executor, storeId: number, orderId: number, refu
 /** The transfer instruction of a bank-transfer order: the exact total (no unique code) and every frozen destination account. */
 function bankLines(o: OrderForMail): string[] {
   if (!o.bank) return [];
+  if (o.total === 0) return ["Voucher menutup seluruh tagihan, jadi tidak ada yang perlu ditransfer."];
   return [
     `Transfer tepat ${rupiah(o.total)} ke salah satu rekening ${o.storeName} berikut sebelum ${wib.format(o.bank.expiresAt)} WIB:`,
     ...o.bank.accounts.map((a) => `- ${a.bankCode} ${a.accountNumber} a.n. ${a.holderName}`),
@@ -279,6 +280,8 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
             subject: `[${o.storeName}] Pesanan COD ${n} menunggu konfirmasi`,
             lead: [`Pesanan COD baru dari ${o.buyerName}.`, "Hubungi pembeli untuk konfirmasi, lalu tandai pesanan sebagai dikonfirmasi di Seller Admin sebelum diproses."],
           }
+        : o.bank && o.total === 0
+          ? { subject: `[${o.storeName}] Pesanan baru ${n} sudah lunas`, lead: [`Pesanan baru dari ${o.buyerName}. Voucher menutup seluruh tagihan, jadi tidak ada transfer yang perlu dicek.`] }
         : o.bank
           ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Pesanan transfer bank baru dari ${o.buyerName}, total ${rupiah(o.total)}.`, "Cek mutasi rekening Anda; setelah dana masuk, konfirmasi transfer pada pesanan di Seller Admin (dengan alasan). Bukti dari pembeli saja tidak mengubah status pesanan."] }
           : { subject: `[${o.storeName}] Pesanan baru ${n} menunggu pembayaran`, lead: [`Pesanan transfer baru dari ${o.buyerName}.`, "Tandai sudah dibayar di Seller Admin setelah pembayaran masuk."] };

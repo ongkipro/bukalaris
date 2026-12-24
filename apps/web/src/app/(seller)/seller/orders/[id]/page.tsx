@@ -208,14 +208,18 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
 
   const bankSection = bank && (
         <ConsoleSection id="bank-transfer" title={<>Transfer bank</>} className="text-sm" data-testid="bank-transfer">
-          <p className="text-muted-foreground">
-            Pembeli harus transfer tepat <strong className="tabular-nums text-foreground">{rupiah(o.total)}</strong> sebelum {tanggal(bank.expiresAt)}.
-          </p>
-          <ul className="grid gap-1" aria-label="Rekening tujuan pesanan ini">
-            {bank.accounts.map((a) => <li key={`${a.bankCode}-${a.accountNumber}`} className="font-mono">{a.bankCode} {a.accountNumber} · <span className="font-sans">a.n. {a.holderName}</span></li>)}
-          </ul>
+          {o.total === 0 ? <p className="text-muted-foreground">Tidak ada yang perlu ditransfer.</p> : (
+            <>
+              <p className="text-muted-foreground">
+                Pembeli harus transfer tepat <strong className="tabular-nums text-foreground">{rupiah(o.total)}</strong> sebelum {tanggal(bank.expiresAt)}.
+              </p>
+              <ul className="grid gap-1" aria-label="Rekening tujuan pesanan ini">
+                {bank.accounts.map((a) => <li key={`${a.bankCode}-${a.accountNumber}`} className="font-mono">{a.bankCode} {a.accountNumber} · <span className="font-sans">a.n. {a.holderName}</span></li>)}
+              </ul>
+            </>
+          )}
           {bank.confirmation ? (
-            <p data-testid="bank-transfer-confirmation">Dikonfirmasi {tanggal(bank.confirmation.createdAt)}: {bank.confirmation.reason}{bank.confirmation.proofId ? " (dengan bukti dari pembeli)" : " (tanpa bukti)"}</p>
+            <p data-testid="bank-transfer-confirmation">Dikonfirmasi {tanggal(bank.confirmation.createdAt)}: {bank.confirmation.reason}{bank.confirmation.proofId ? " (dengan bukti dari pembeli)" : o.total > 0 && " (tanpa bukti)"}</p>
           ) : bank.proofs === null ? (
             <p className="text-muted-foreground">Bukti transfer dan konfirmasi hanya untuk pemilik toko.</p>
           ) : null}
