@@ -404,7 +404,7 @@ describe("T-168 sellerIncome", () => {
       orders: 0, collectedOrders: 0, buyerPaysIdr: 0, collectedIdr: 0, goodsIdr: 0,
       goodsDiscountIdr: 0, shippingDiscountIdr: 0, discountIdr: 0, shippingIdr: 0,
       codFeeIdr: 0, storeFeeIdr: 0, refundedIdr: 0, netIdr: 0, expectedNetIdr: 0,
-      courierShippingIdr: 0, lostIdr: 0, otherIdr: 0,
+      courierShippingIdr: 0, lostIdr: 0, otherIdr: 0, costedOrders: 0, costIdr: 0, marginIdr: 0,
     });
     const emptyCsv = await sellerIncomeCsv(a.owner, "today", now);
     expect(emptyCsv.rows).toBe(0);

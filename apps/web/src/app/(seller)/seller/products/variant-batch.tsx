@@ -18,11 +18,12 @@ const words = (text: string) => {
 };
 
 /** Every colour in every size, with one price, weight and stock that each row may change. The service checks the rows again and saves all or none. */
-export function VariantBatch({ action, existing, max, minPrice }: { action: (prev: { error?: string }, f: FormData) => Promise<{ error?: string }>; existing: { color: string | null; size: string | null }[]; max: number; minPrice: 0 | 1 }) {
+export function VariantBatch({ action, existing, max, minPrice, cost: withCost = false }: { action: (prev: { error?: string }, f: FormData) => Promise<{ error?: string }>; existing: { color: string | null; size: string | null }[]; max: number; minPrice: 0 | 1; /** One cost for all of them; the owner only. */ cost?: boolean }) {
   const [state, send] = useActionState(action, {});
   const [colors, setColors] = useState("");
   const [sizes, setSizes] = useState("");
   const [all, setAll] = useState({ price: "", weightGrams: "", stock: "0" });
+  const [cost, setCost] = useState("");
   const [own, setOwn] = useState<Record<string, Partial<Row>>>({}); // what was typed in a row itself
   const have = new Set(existing.map((v) => same(v.color ?? "", v.size ?? "")));
   const pairs = colors.trim() || sizes.trim() ? words(colors).flatMap((color) => words(sizes).map((size) => ({ color, size, key: same(color, size) }))).filter((p) => p.color || p.size) : [];
@@ -49,13 +50,19 @@ export function VariantBatch({ action, existing, max, minPrice }: { action: (pre
             <Input id="batch-sizes" value={sizes} onChange={(e) => setSizes(e.target.value)} placeholder="S, M, L, XL" />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        <div className={`grid grid-cols-2 gap-4 ${withCost ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
           {NUMBERS.map(([field, label]) => (
             <div key={field} className="grid content-start gap-2">
               <Label htmlFor={`batch-${field}`}>{label}</Label>
               {input(`batch-${field}`, field, all[field], (v) => setAll((a) => ({ ...a, [field]: v })))}
             </div>
           ))}
+          {withCost && (
+            <div className="grid content-start gap-2">
+              <Label htmlFor="batch-cost">Harga modal (Rp)</Label>
+              <Input id="batch-cost" name="cost" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="Opsional" inputMode="numeric" autoComplete="off" maxLength={17} className="tabular-nums" />
+            </div>
+          )}
         </div>
         <p aria-live="polite" className={tooMany ? "text-destructive" : "text-muted-foreground"}>
           {tooMany ? `${fresh.length} varian terlalu banyak. Maksimal ${max} sekali simpan.` : pairs.length ? `${fresh.length} varian baru${skipped ? `, ${skipped} sudah ada dan dilewati` : ""}.` : "Pisahkan dengan koma."}

@@ -35,6 +35,7 @@ import {
   storeBaseUrl,
   suggestGoogleCategory,
   VARIANT_BATCH_MAX,
+  variantCosts,
 } from "@bukalaris/db";
 import { ArchiveIcon, ChevronDownIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
@@ -43,6 +44,7 @@ import { addVariantAction, duplicateProductAction, productDetailStatusAction, up
 import { addVariantsAction } from "../batch-actions";
 import { CategoryPicker } from "../category-picker";
 import { CellEdit } from "../cell-edit";
+import { CostField } from "../cost-field";
 import { addAccessLinkAction, removeAccessLinkAction, reorderAccessLinkAction } from "../digital-actions";
 import { updateMediaAltAction } from "../media-actions";
 import { VariantFields } from "../product-fields";
@@ -68,7 +70,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const p = Number.isSafeInteger(productId) ? await getProduct(scope, productId) : null;
   if (!p) notFound();
   const write = can(scope, "catalog.write");
-  const [images, history, access, suggestion, category, collections] = await Promise.all([
+  const [images, history, access, suggestion, category, collections, costs] = await Promise.all([
     listProductMedia(scope, p.id),
     listCatalogHistory(scope, p.id),
     p.kind === "digital" ? getProductAccessContent(scope, p.id) : Promise.resolve(null),
@@ -76,6 +78,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     // The current taxonomy path (a refresh may rename it; the product keeps the id and the path it was saved with).
     p.kind === "physical" && p.googleCategoryId ? getTaxonomy(scope, p.googleCategoryId) : Promise.resolve(null),
     listProductCollections(scope, p.id),
+    can(scope, "finance.read") ? variantCosts(scope, p.id) : Promise.resolve(null),
   ]);
   const url = `${storeBaseUrl(scope.storeSlug)}/products/${canonicalSlug(p)}`;
   // Shown as a path; the link and the copy button carry the absolute URL (host mode or path mode, DOM-3).
@@ -170,8 +173,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                   <TableRow>
                     <TableHead>Varian</TableHead>
                     <TableHead numeric>Harga</TableHead>
+                    {costs && <TableHead numeric>Harga modal (Rp)</TableHead>}
                     <TableHead numeric>Stok</TableHead>
-                    {p.kind === "physical" && <TableHead numeric>Berat</TableHead>}
+                    {p.kind === "physical" && <TableHead numeric className={costs ? "max-xl:hidden" : undefined}>Berat</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -180,7 +184,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                     const name = p.variants.length > 1 ? `${p.title} ${v.title}` : p.title;
                     return (
                       <TableRow key={v.id} current={v.id === editingVariant?.id} data-testid="variant-row">
-                        <TableCell place="name" className="w-full max-w-0">
+                        <TableCell place="name" className="w-full max-w-0 sm:min-w-32">
                           {write ? <Link href={`${here}?panel=varian-${v.id}`} scroll={false} aria-label={`Ubah varian ${v.title}`} title={v.title} className="block truncate font-medium underline-offset-4 hover:underline">{v.title}</Link> : <span className="block truncate font-medium">{v.title}</span>}
                           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                             <span className="min-w-0 truncate">{[v.color, v.size, v.sku && `SKU ${v.sku}`].filter(Boolean).map((t) => `${t} · `)}<span className="tabular-nums" data-testid="variant-catalog-id">{v.catalogId}</span></span>
@@ -188,12 +192,13 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                           </span>
                         </TableCell>
                         <TableCell place="amount" numeric>{write ? <CellEdit field="price" name={name} productId={p.id} variantId={v.id} value={v.price} /> : rupiah(v.price)}</TableCell>
+                        {costs && <TableCell place="step" numeric><CostField key={costs.get(v.id) ?? "none"} variantId={v.id} name={name} price={v.price} cost={costs.get(v.id) ?? null} disabled={!write} /></TableCell>}
                         <TableCell place="state" numeric className={soldOut ? "text-destructive" : undefined}>
                           <span className="text-xs text-muted-foreground sm:hidden">Stok </span>
                           <span data-testid="variant-stock">{!v.trackStock ? "Tak terbatas" : write && stockWrite ? <CellEdit field="stock" name={name} productId={p.id} variantId={v.id} value={v.stock} /> : angka(v.stock)}</span>
                           {soldOut && <StatusBadge label="Habis" tone="destructive" className="ml-1.5" />}
                         </TableCell>
-                        {p.kind === "physical" && <TableCell numeric className="text-muted-foreground">{v.weightGrams ? `${angka(v.weightGrams)} g` : "–"}</TableCell>}
+                        {p.kind === "physical" && <TableCell numeric className={`text-muted-foreground${costs ? " max-xl:hidden" : ""}`}>{v.weightGrams ? `${angka(v.weightGrams)} g` : "–"}</TableCell>}
                       </TableRow>
                     );
                   })}
@@ -382,7 +387,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
 
       {write && panel === "varian-banyak" && p.kind === "physical" && (
         <SidePanel name="varian-banyak" title="Tambah banyak varian" wide>
-          <VariantBatch action={addVariantsAction.bind(null, p.id)} existing={p.variants.map((v) => ({ color: v.color, size: v.size }))} max={VARIANT_BATCH_MAX} minPrice={minPrice} />
+          <VariantBatch action={addVariantsAction.bind(null, p.id)} existing={p.variants.map((v) => ({ color: v.color, size: v.size }))} max={VARIANT_BATCH_MAX} minPrice={minPrice} cost={!!costs} />
         </SidePanel>
       )}
       {write && panel === "varian-baru" && (
@@ -390,7 +395,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           <form action={addVariantAction.bind(null, p.id)} className={panelFormClass}>
             <CsrfField />
             <PanelBody>
-              <VariantFields prefix="new_" productKind={p.kind} minPrice={minPrice} />
+              <VariantFields prefix="new_" productKind={p.kind} minPrice={minPrice} cost={!!costs} />
             </PanelBody>
             <PanelFooter>
               <SubmitButton pendingText="Menambahkan…">Tambah varian</SubmitButton>

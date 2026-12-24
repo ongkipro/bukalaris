@@ -4,11 +4,11 @@ import type { Executor } from "../../client.ts";
 import { enqueueOrderNotifications, enqueueRefundNotification, verifyOrderLink } from "../../ops/jobs/notify.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { withStore } from "../../platform/tenant.ts";
-import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderRedaction, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, type OrderStatus } from "../../schema.ts";
+import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderRedaction, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, variantCost, type OrderStatus } from "../../schema.ts";
 import { bookCodSale, settleTerminalOrder } from "../../ledger/ledger.ts";
 import { orderPaymentOutcome, orderPaymentView } from "../../payments/view.ts";
 import { paymentAttempt, paymentProof } from "../../payments/schema-payments.ts";
-import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
+import { can, DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { enqueuePurchase } from "../../storefront/signals.ts";
 import { pageAt } from "../../platform/page.ts";
@@ -685,6 +685,7 @@ const UNSENT = ["awaiting_payment", "awaiting_confirmation", "on_hold", "placed"
  * One page of the stock list (SC-04), with the counts of the tabs under the same search (D-91); all of them count variants. `level`: habis or menipis, by the
  * rules of low-stock.ts. `sold30` / `coverDays`: pieces sold in 30 days and how long the stock lasts at that pace (null = no sales or unlimited).
  * `reserved`: pieces of orders not sent yet, test orders too: already off `stock`, still on the shelf.
+ * `value`: what the counted stock of the whole filter cost, for the owner only; `missing` = variants in stock without a cost.
  * Sorted by product name, "menipis" by the smallest cover; a variant without the figure stands last in either direction.
  */
 export async function inventoryPage(scope: SellerScope, { q = "", status, level, sort = level === "low" ? "cover" : "name", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { q?: string; status?: "draft" | "active" | "archived" | undefined; level?: "out" | "low" | undefined; sort?: InventorySort | undefined; dir?: SortDir | undefined; page?: number } = {}, now: Date = new Date()) {
@@ -709,6 +710,21 @@ export async function inventoryPage(scope: SellerScope, { q = "", status, level,
     const [n] = await exec.select({ all: sql<number>`count(*)::int`, soldOut: sql<number>`count(*) filter (where ${empty})::int`, low: sql<number>`count(*) filter (where ${low})::int` }).from(variant).innerJoin(product, joined).leftJoin(sold, soldJoin).where(base);
     const total = level === "out" ? n!.soldOut : level === "low" ? n!.low : n!.all;
     const at = pageAt(total, page, INVENTORY_PAGE_SIZE);
+    const only = and(base, level === "out" ? empty : level === "low" ? low : undefined);
+    const inStock = sql`${variant.trackStock} and ${variant.stock} > 0`;
+    const [value] = can(scope, "finance.read")
+      ? await exec
+          .select({
+            idr: sql<number>`coalesce(sum(${variant.stock} * ${variantCost.costIdr}) filter (where ${inStock}), 0)::bigint`.mapWith(Number),
+            known: sql<number>`count(*) filter (where ${inStock} and ${variantCost.costIdr} is not null)::int`,
+            missing: sql<number>`count(*) filter (where ${inStock} and ${variantCost.costIdr} is null)::int`,
+          })
+          .from(variant)
+          .innerJoin(product, joined)
+          .leftJoin(sold, soldJoin)
+          .leftJoin(variantCost, and(eq(variantCost.storeId, variant.storeId), eq(variantCost.variantId, variant.id)))
+          .where(only)
+      : [];
     const rows = await exec
       .select({
         variantId: variant.id,
@@ -728,11 +744,11 @@ export async function inventoryPage(scope: SellerScope, { q = "", status, level,
       .innerJoin(product, joined)
       .leftJoin(sold, soldJoin)
       .leftJoin(held, sql`held.variant_id = ${variant.id}`)
-      .where(and(base, level === "out" ? empty : level === "low" ? low : undefined))
+      .where(only)
       .orderBy(sql`${by[sort]} ${sql.raw(dir === "desc" ? "desc" : "asc")} nulls last`, ...(sort === "cover" ? [asc(variant.stock)] : []), asc(product.title), asc(product.id), asc(variant.id))
       .limit(INVENTORY_PAGE_SIZE)
       .offset(at.offset);
-    return { rows, counts: n!, total, page: at.page, pages: at.pages };
+    return { rows, counts: n!, total, page: at.page, pages: at.pages, ...(value && { value }) };
   });
 }
 

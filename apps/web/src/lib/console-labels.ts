@@ -94,6 +94,7 @@ const TARGET_LABEL: Record<string, string> = {
   staff: "Staf",
   store: "Toko",
   user: "Akun penjual",
+  variant: "Varian produk",
   verification: "Catatan verifikasi",
 };
 export const targetLabel = (kind: string) => TARGET_LABEL[kind] ?? kind;
@@ -150,6 +151,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "break_glass.request": "Akses darurat diminta",
   "break_glass.review": "Akses darurat ditinjau",
   "break_glass.revoke": "Akses darurat dicabut",
+  "catalog.cost.save": "Harga modal varian diubah",
   "case.assign": "Petugas kasus diubah",
   "case.move": "Status kasus diubah",
   "case.note": "Catatan kasus ditambahkan",
