@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggalSaja } from "@/lib/format";
 import {
+  can,
   CUSTOMER_SEGMENT_INFO,
   CUSTOMER_SEGMENTS,
   CUSTOMER_SORTS,
@@ -22,7 +23,7 @@ import {
   type CustomerSegment,
   type CustomerSort,
 } from "@bukalaris/db";
-import { MessageCircleIcon, PhoneIcon } from "lucide-react";
+import { MessageCircleIcon, PhoneIcon, ShoppingBagIcon } from "lucide-react";
 import Link from "next/link";
 import { cityOf, shortArea } from "../orders/status";
 import { SEGMENT_TONE, telHref } from "./segments";
@@ -204,6 +205,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/seller
                   <RowMenu
                     label={`Aksi lain untuk ${c.name}`}
                     items={[
+                      can(scope, "orders.fulfill") && { label: "Buat pesanan", icon: <ShoppingBagIcon />, href: `/seller/orders/new?from=${c.lastOrderId}` },
                       !!chat && { label: "WhatsApp", icon: <MessageCircleIcon />, href: chat, external: true },
                       { label: "Telepon", icon: <PhoneIcon />, href: telHref(c.phone), external: true },
                     ]}

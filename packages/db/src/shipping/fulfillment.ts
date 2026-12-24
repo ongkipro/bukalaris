@@ -598,9 +598,9 @@ export const PAY_NOTHING_DUE_MESSAGE = "Akun kurir menyatakan tidak ada lagi yan
 export const ORDER_GONE_MESSAGE = "Order yang belum dibayar tidak ditemukan di akun kurir toko: sudah dihapus di sana, atau kunci toko sekarang milik akun lain. Periksa dulu akun kurir tempat order ini dibuat, supaya paketnya tidak terbit dua kali.";
 export const COURIER_REFUSED_MESSAGE = "Kurir menolak order ini, jadi belum ada resi dan tidak ada biaya.";
 export const CLOSED_DESTINATION_MESSAGE = "Kurir ini tidak melayani alamat tujuan pesanan ini, jadi tidak ada order yang terbit. Kirim paketnya dengan kurir lain, lalu isi resinya di pesanan ini.";
-/** The advice after a refusal is one the seller can follow: the data of an order cannot be changed in Bukalaris. */
-export const REFUSED_NEXT_STEP = "Data pesanan tidak bisa diubah di sini. Kirim paketnya dengan kurir pilihanmu, lalu isi resinya di pesanan ini.";
-export const OWN_REFUSED_NEXT_STEP = "Data pesanan tidak bisa diubah di sini. Bila datanya yang salah, buat order di akun kurir dengan data yang benar, lalu isi resinya di pesanan ini.";
+/** The advice after a refusal is one the seller can follow: of an order only the recipient can be changed in Bukalaris (`correctRecipient`). */
+export const REFUSED_NEXT_STEP = "Bila nama, nomor HP, atau alamatnya yang salah, ubah data penerima di pesanan ini, lalu klik Coba lagi. Selain itu, kirim paketnya dengan kurir pilihanmu, lalu isi resinya di pesanan ini.";
+export const OWN_REFUSED_NEXT_STEP = "Bila nama, nomor HP, atau alamatnya yang salah, ubah data penerima di pesanan ini, lalu klik Coba lagi. Bila data lain yang salah, buat order di akun kurir dengan data yang benar, lalu isi resinya di pesanan ini.";
 export const REBOOK_CLOSED_MESSAGE = "Potongan ongkir pesanan ini sudah dikembalikan ke saldo toko, dan pesanan ini tidak bisa dibooking lagi di sini. Kirim dengan resi manual, atau hubungi Bukalaris.";
 export const COD_COURIER_MESSAGE = "Layanan kurir ini tidak masuk daftar COD Bukalaris Kirim (COD hanya untuk layanan dengan retur gratis). Pilih kurir lain atau bayar transfer.";
 export const RESERVE_MESSAGES = {

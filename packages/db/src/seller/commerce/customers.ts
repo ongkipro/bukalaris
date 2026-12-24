@@ -87,6 +87,8 @@ export type CustomerRow = {
   cancelled: number;
   /** Integer IDR: money the store really received across paid orders, minus recorded refunds. */
   paidIdr: number;
+  /** The newest order, the one a repeat order starts from. */
+  lastOrderId: number;
   /** Integer IDR: the bills of this customer's open orders that are not paid yet. */
   openIdr: number;
   firstOrderAt: Date;
@@ -143,6 +145,7 @@ export const customerPhoneKeySql = (column: SQLWrapper): SQL<string | null> =>
 
 type RawCustomerRow = {
   id: string | number;
+  last_id: string | number;
   name: string;
   phone: string;
   email: string | null;
@@ -169,6 +172,7 @@ function mapCustomerRow(r: RawCustomerRow): CustomerRow {
   if (r.is_dormant) segments.push("dormant");
   return {
     id: Number(r.id),
+    lastOrderId: Number(r.last_id),
     name: r.name,
     phone: r.phone,
     email: r.email,
@@ -252,6 +256,7 @@ function customersCte(storeId: number, now: Date, phoneKeyFilter?: string): SQL 
     customers as (
       select
         max(id) filter (where seq_asc = 1)::bigint as id,
+        max(id) filter (where seq_desc = 1)::bigint as last_id,
         phone_key,
         max(buyer_name) filter (where seq_desc = 1) as name,
         max(buyer_phone) filter (where seq_desc = 1) as phone,
@@ -350,7 +355,7 @@ export async function listCustomers(
       )
       select
         (select count(*)::int from filtered) as total,
-        p.id, p.name, p.phone, p.email, p.area,
+        p.id, p.last_id, p.name, p.phone, p.email, p.area,
         p.orders, p.completed, p.returned, p.cancelled,
         p.paid_idr, p.open_idr, p.first_order_at, p.last_order_at,
         p.is_new, p.is_repeat, p.is_risky, p.is_dormant
@@ -440,7 +445,7 @@ export async function getCustomer(
       exec.execute(sql`
         ${customersCte(storeId, now, phoneKey)}
         select
-          id, name, phone, email, area,
+          id, last_id, name, phone, email, area,
           orders, completed, returned, cancelled,
           paid_idr, open_idr, first_order_at, last_order_at,
           is_new, is_repeat, is_risky, is_dormant

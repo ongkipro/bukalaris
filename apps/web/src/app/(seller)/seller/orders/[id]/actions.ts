@@ -4,7 +4,8 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
 import { savedAt, userError } from "@/lib/errors";
-import { bookShipment, buyerStatusLink, cancelBooking, confirmBankTransfer, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
+import { bookShipment, buyerStatusLink, cancelBooking, confirmBankTransfer, correctRecipient, correctWaybill, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
+import { redirect } from "next/navigation";
 import { handOver, orderPage, run, saved } from "../run";
 
 /** "Kirim lewat Mengantar" / "Coba lagi": enqueue the booking (T-39); the worker does the provider call. */
@@ -124,4 +125,23 @@ export async function revokeDigitalGrantAction(orderId: number, grantId: number,
   await run(back, () => savedAt(back, "akses-digital", "grant_revoked"), () =>
     revokeDigitalGrant(scope, grantId, { reason: String(f.get("reason") ?? "") }),
   );
+}
+
+/** `typed`: for a browser without JavaScript, where the page comes back with the stored values. */
+export type CorrectionState = { error?: string; typed?: Record<string, string> };
+async function correct(orderId: number, f: FormData, names: readonly string[], what: string, op: (typed: Record<string, string>) => Promise<void>): Promise<CorrectionState> {
+  const typed = Object.fromEntries(names.map((k) => [k, String(f.get(k) ?? "")]));
+  try {
+    await requirePortalCsrf(f);
+    await op(typed);
+  } catch (err) {
+    return { error: userError(err), typed };
+  }
+  redirect(saved(await orderPage(orderId), what));
+}
+export async function correctRecipientAction(orderId: number, _prev: CorrectionState, f: FormData): Promise<CorrectionState> {
+  return correct(orderId, f, ["buyerName", "buyerPhone", "shippingAddress"], "recipient", async (typed) => correctRecipient(await sellerScope(), orderId, typed));
+}
+export async function correctWaybillAction(orderId: number, _prev: CorrectionState, f: FormData): Promise<CorrectionState> {
+  return correct(orderId, f, ["trackingNumber"], "waybill", async (typed) => correctWaybill(await sellerScope(), orderId, typed));
 }

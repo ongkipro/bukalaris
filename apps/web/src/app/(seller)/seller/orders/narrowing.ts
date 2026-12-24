@@ -1,10 +1,10 @@
 import { listReturn } from "@/lib/paging";
 import { paymentShortLabel } from "@/lib/status";
-import { ORDER_SOURCES, ORDER_STATUSES, orderDays, type OrderSort, type OrderStatus } from "@bukalaris/db";
+import { ORDER_SEARCH_MAX, ORDER_SOURCES, ORDER_STATUSES, orderDays, type OrderSort, type OrderStatus } from "@bukalaris/db";
 import { BOARD_WORK, ORDER_TABS, tabOf } from "./tabs";
 
 /** What narrows the list and the board besides the tab; `""` for a part that is not set. It lives in the address. */
-export type Narrowing = { q: string; payment: string; courier: string; period: string; source: string; voucher?: number; /** What a report counted: `counted` = no test order and none cancelled, `real` = no test order. */ counted?: boolean; real?: boolean };
+export type Narrowing = { q: string; payment: string; courier: string; period: string; source: string; voucher?: number; /** What a report counted: `counted` = no test order and none cancelled, `real` = no test order. */ counted?: boolean; real?: boolean; /** Unpaid transfers with a proof to check. */ bukti?: boolean; /** The other orders with the phone number of this order. */ sameBuyer?: number };
 const isStatus = (s: unknown): s is OrderStatus => typeof s === "string" && (ORDER_STATUSES as readonly string[]).includes(s);
 
 /** The filter in an address of the order list; the list and its CSV read it the same way. A part that is not a known value counts as not set. */
@@ -14,7 +14,7 @@ export function narrowingOf(sp: Record<string, unknown>) {
   const own = typeof sp.from === "string" && typeof sp.to === "string" ? `${sp.from}..${sp.to}` : undefined; // the two date fields
   const period = own ?? sp.period;
   const narrowing: Narrowing = {
-    q: typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "",
+    q: typeof sp.q === "string" ? sp.q.trim().slice(0, ORDER_SEARCH_MAX) : "",
     payment: typeof sp.payment === "string" && Object.hasOwn(paymentShortLabel, sp.payment) ? sp.payment : "",
     courier: typeof sp.courier === "string" ? sp.courier.trim().slice(0, 40) : "",
     period: typeof period === "string" && orderDays(period) ? period : "",
@@ -22,6 +22,8 @@ export function narrowingOf(sp: Record<string, unknown>) {
     ...(typeof sp.voucher === "string" && /^[1-9]\d{0,14}$/.test(sp.voucher) && { voucher: Number(sp.voucher) }),
     ...(sp.counted === "1" && { counted: true }),
     ...(sp.real === "1" && { real: true }),
+    ...(sp.bukti === "1" && { bukti: true }),
+    ...(typeof sp.sameBuyer === "string" && /^[1-9]\d{0,14}$/.test(sp.sameBuyer) && { sameBuyer: Number(sp.sameBuyer) }),
   };
   const sort: OrderSort | undefined = sp.sort === "oldest" ? "oldest" : undefined;
   return { status, tab, narrowing, sort, /** "Pilih tanggal" was chosen, or the days typed cannot be used. */ pickDays: (sp.period === PICK_DAYS || own !== undefined) && !narrowing.period, badDays: own !== undefined && !narrowing.period };
@@ -34,7 +36,7 @@ export const viewOf = ({ status, tab, narrowing, sort }: Pick<ReturnType<typeof 
 export const LIST = "/seller/orders";
 /** One order, opened from `here`: the detail reads the list's filter back from the address (`listReturn`). */
 export const orderHref = (id: number, here: string, anchor?: string) => `${LIST}/${id}${here === LIST ? "" : `?back=${encodeURIComponent(here)}`}${anchor ? `#${anchor}` : ""}`;
-const KNOWN = ["tab", "status", "q", "payment", "courier", "period", "source", "voucher", "counted", "real", "sort", "cursor", "view", "kolom"];
+const KNOWN = ["tab", "status", "q", "payment", "courier", "period", "source", "voucher", "counted", "real", "bukti", "sameBuyer", "sort", "cursor", "view", "kolom"];
 /** The list an order was opened from (`?back=` of `orderHref`), and that list's filter when its neighbours can be read; nothing else in the value is followed. */
 export function openedFrom(back: unknown) {
   const path = typeof back === "string" ? back.split("?")[0] : "";
