@@ -5,7 +5,7 @@ import { approvedRequest, consumeApproval, liveApproval, payloadHash, requestApp
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { consoleMutation } from "../ops/console.ts";
 import { approvalRequest, type FourEyesAction } from "../ops/schema-ops.ts";
-import { normaliseEvidenceRef } from "../ledger/transfer.ts";
+import { normaliseEvidenceRef, normalisedEvidenceRef } from "../ledger/transfer.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { store } from "../schema.ts";
 import { withStore } from "../platform/tenant.ts";
@@ -126,7 +126,7 @@ async function refuseUsedTransfer(exec: Executor, i: Pick<MarkPaidInput, "invoic
   const ref = normaliseEvidenceRef(i.evidence);
   if (lock) await exec.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`billing.transfer:${ref}`}, 0))`);
   const [used] = await exec.select({ number: subscriptionInvoice.number }).from(subscriptionInvoice)
-    .where(and(eq(subscriptionInvoice.settlementSource, "bookkeeping"), ne(subscriptionInvoice.id, i.invoiceId), sql`regexp_replace(lower(${subscriptionInvoice.settlementRef}), '[^a-z0-9]', '', 'g') = ${ref}`)).limit(1);
+    .where(and(eq(subscriptionInvoice.settlementSource, "bookkeeping"), ne(subscriptionInvoice.id, i.invoiceId), eq(normalisedEvidenceRef(subscriptionInvoice.settlementRef), ref))).limit(1);
   if (used) throw new DomainError("transfer_used", `Rujukan transfer ini sudah dipakai untuk tagihan ${used.number}. Bila satu transfer memang untuk dua periode, tambahkan keterangan seperti "bagian 2".`);
 }
 

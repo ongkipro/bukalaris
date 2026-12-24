@@ -48,6 +48,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
   const covered = b.currentPeriodEnd && b.currentPeriodEnd > now;
   const until = b.vip ? b.vip.until : b.graceEndsAt ?? b.coveredUntil;
   const daysLeft = b.writable && until ? daysUntil(until, now.getTime()) : null;
+  // The transfer steps and the "no offers" line below carry the team's contact themselves; it stands on the page once.
+  const teamShown = next.kind === "open" && ((open && !hasGateway) || (pay && next.offers.length === 0));
   const counts: Record<string, number> = { "": all.length, pending: 0, paid: 0, void: 0 };
   for (const inv of all) counts[inv.status] = (counts[inv.status] ?? 0) + 1;
 
@@ -81,6 +83,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
           {next.kind === "covered" && (
             <p className="text-sm text-muted-foreground" data-testid="billing-next">Tagihan berikutnya, untuk {termLabel(next.term)}, dibuat otomatis mulai {tanggalSaja(next.opensAt)}. Lamanya bisa kamu ganti saat itu.</p>
           )}
+          {!teamShown && <SupportContact storeName={scope.storeName} />}
         </div>
 
         {covered && b.currentPeriodStart && !b.vip && !b.afterVip && (
