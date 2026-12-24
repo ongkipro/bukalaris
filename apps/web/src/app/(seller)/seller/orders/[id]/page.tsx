@@ -4,6 +4,7 @@ import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsoleSection } from "@/components/console-section";
 import { Disclosure } from "@/components/disclosure";
 import { HashTarget } from "@/components/hash-target";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
@@ -21,7 +22,7 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
 import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PhoneIcon, PlusIcon, PrinterIcon, RepeatIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -39,7 +40,7 @@ import { CourierLabel } from "./courier-label";
 import { ParcelHelp } from "./parcel-help";
 import { StatusLink } from "./status-link";
 import { OrderSteps } from "./steps";
-import { bookShipmentAction, cancelBookingAction, confirmBankTransferAction, correctRecipientAction, correctWaybillAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
+import { bookShipmentAction, cancelBookingAction, checkReturnAction, confirmBankTransferAction, correctRecipientAction, correctWaybillAction, endOwnWaybillAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
 import { PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 
 const label = (s: string) => orderStatusLabel[s as OrderStatus] ?? s;
@@ -52,6 +53,8 @@ const savedText: Record<string, string> = {
   linked: "Order dari akun Mengantar ditautkan. Statusnya diperbarui otomatis.",
   recipient: "Data penerima diperbarui.",
   waybill: "Resi diperbarui dan tampil di halaman pembeli. Email baru tidak dikirim.",
+  ended: "Hasil pengiriman dicatat.",
+  checked: "Barang retur dicek. Yang layak jual kembali ke stok.",
   refund: "Refund tercatat pada pesanan ini. Bukalaris tidak mengirim uangnya.",
   bank_confirmed: "Transfer bank dikonfirmasi. Pesanan sudah dibayar dan bisa diproses.",
   proof_rejected: "Bukti ditolak. Pembeli melihat alasannya dan bisa mengirim bukti baru.",
@@ -155,12 +158,19 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
       text: <>{h.parcelState ? PARCEL_STATE_LABEL[h.parcelState as keyof typeof PARCEL_STATE_LABEL] : "Status kurir belum dikenal"} <span className="font-mono text-xs text-muted-foreground">{displayableCategory(h.category) ?? ""}</span></>,
     })),
   ];
+  const booked = courierReports(o.trackingNumber, shipmentRow);
   const payWord = cod
-    ? o.status === "completed" ? "COD diterima kurir" : o.status === "cancelled" || o.status === "returned" ? "COD tidak tertagih" : "Belum dibayar"
+    ? o.status === "completed" ? (booked ? "COD diterima kurir" : "COD sudah dibayar") : o.status === "cancelled" || o.status === "returned" ? "COD tidak tertagih" : "Belum dibayar"
     : o.paidAt || o.payment?.status === "paid" ? "Sudah dibayar" : o.status === "cancelled" ? "Dibatalkan" : "Belum dibayar";
   // What the parcel panel offers: the booking first, a waybill of one's own folded under it, or alone where no booking is possible.
   const canBook = fulfil && bookable && !platformBookingClosed && !codLocked;
-  const resi = shipmentRow ? shipmentRow.trackingNumber : o.trackingNumber;
+  const resi = o.trackingNumber ?? shipmentRow?.trackingNumber;
+  // T-193: no courier account reports on this parcel, and its money never touches Bukalaris: the owner ends the order.
+  const endable = o.status === "shipped" && o.hasPhysical && !!money && !booked;
+  const sent = o.history.findLast((h) => h.toStatus === "shipped" && h.fromStatus !== "shipped");
+  // T-194: what came back and nobody looked at yet.
+  const unchecked = o.lines.flatMap((l) => (l.returned?.sellable === null ? [{ ...l, back: l.returned.quantity }] : []));
+  const oneUnit = unchecked.length === 1 && unchecked[0]!.back === 1 ? unchecked[0] : undefined;
   const ownWaybill = fulfil && o.actions.includes("ship");
   const parcel = o.hasPhysical && !!(shipmentRow || o.trackingNumber || (fulfil && bookable));
   /** The one filled button of the page: the order's own step in the header, else the parcel's. */
@@ -183,8 +193,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   const manual = (
     <form action={orderAction.bind(null, o.id, "ship")} className="grid gap-2" aria-label="Resi sendiri">
       <CsrfField />
-      {/* Only the courier's own tracking can finish an order that is paid or shipped on the store's own accounts. */}
-      {(ownAccount || money) && <p className="text-sm text-muted-foreground" data-testid="own-waybill-stays">Dengan resi sendiri, pesanan ini akan tetap di “Dikirim”.</p>}
+      {/* No courier account reports on such a parcel. */}
+      {money && <p className="text-sm text-muted-foreground" data-testid="own-waybill-end-note">Statusnya tidak diperbarui otomatis. Setelah paket sampai, {finance ? "kamu" : "pemilik toko"} yang menyelesaikan pesanan ini.</p>}
       <Label htmlFor="trackingNumber">Nomor resi kurir</Label>
       <div className="flex flex-wrap gap-2">
         <Input id="trackingNumber" name="trackingNumber" required minLength={3} maxLength={80} placeholder={`Resi ${o.courier}`} className="w-0 min-w-40 grow" />
@@ -340,6 +350,40 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
       {!fulfil && <p className="text-sm text-muted-foreground">Akun ini hanya bisa melihat. Pemilik atau staf toko yang memproses pesanan.</p>}
       {bankOpen && bankSection}
 
+      {unchecked.length > 0 && (
+        <ConsoleSection id="retur" title="Cek barang retur" className="text-sm" data-testid="return-check">
+          {!can(scope, "inventory.write") ? <p className="text-muted-foreground">Pemilik atau staf toko yang mengecek barangnya.</p> : (
+            <KeepForm action={checkReturnAction.bind(null, o.id, unchecked.map((l) => l.variantId))} className="grid gap-4" aria-label="Cek barang retur">
+              {oneUnit ? (
+                <>
+                  <p className="[overflow-wrap:anywhere]">{oneUnit.productTitle} · {oneUnit.variantTitle}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <SubmitButton name={`layak-${oneUnit.variantId}`} value="1" className="max-sm:h-11">Layak jual</SubmitButton>
+                    <SubmitButton name={`layak-${oneUnit.variantId}`} value="0" variant="outline" className="max-sm:h-11">Rusak</SubmitButton>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-muted-foreground">Isi jumlah yang layak jual. Sisanya dicatat rusak.</p>
+                  <ul className="grid gap-3">
+                    {unchecked.map((l) => (
+                      <li key={l.variantId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                        <Label htmlFor={`layak-${l.variantId}`} className="min-w-0 flex-1 basis-40 leading-normal [overflow-wrap:anywhere]">{l.productTitle} · {l.variantTitle}</Label>
+                        <span className="flex items-center gap-2 tabular-nums">
+                          <Input id={`layak-${l.variantId}`} name={`layak-${l.variantId}`} type="number" inputMode="numeric" min={0} max={l.back} step={1} required defaultValue={l.back} className="w-20 text-right" />
+                          dari {angka(l.back)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <SubmitButton className="justify-self-start max-sm:h-11">Simpan</SubmitButton>
+                </>
+              )}
+            </KeepForm>
+          )}
+        </ConsoleSection>
+      )}
+
       {parcel && (
         <ConsoleSection
           id="shipment"
@@ -385,6 +429,37 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
             </dl>
           )}
 
+          {endable && (finance ? (
+            <div>
+              <SidePanel name="selesai" title="Selesaikan pesanan" trigger="Selesaikan pesanan">
+                <KeepForm action={endOwnWaybillAction.bind(null, o.id)} className={panelFormClass} aria-label="Selesaikan pesanan">
+                  <PanelBody>
+                    <fieldset className="grid gap-2">
+                      <legend className="mb-2 text-sm font-medium">Hasil pengiriman</legend>
+                      {([["completed", "Sudah diterima", cod ? "Pesanan selesai dan COD dicatat sudah dibayar." : "Pesanan selesai."], ["returned", "Kembali ke toko", "Pesanan ditutup sebagai retur."]] as const).map(([value, name, effect]) => (
+                        <label key={value} className="flex min-h-6 items-start gap-2 text-sm">
+                          <input type="radio" name="outcome" value={value} required className="mt-0.5 size-4 accent-primary" />
+                          <span>{name}<span className="block text-muted-foreground">{effect}</span></span>
+                        </label>
+                      ))}
+                    </fieldset>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="happenedOn">Tanggal diterima atau kembali</Label>
+                      <Input id="happenedOn" name="happenedOn" type="date" required min={wibDay(sent?.createdAt ?? o.createdAt)} max={todayWib} defaultValue={todayWib} />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="endReason">Alasan</Label>
+                      <Input id="endReason" name="reason" required minLength={5} maxLength={300} autoComplete="off" placeholder="mis. Pembeli konfirmasi lewat WhatsApp" />
+                    </div>
+                    <p className="text-sm text-muted-foreground">Tidak bisa diubah lagi.</p>
+                  </PanelBody>
+                  <PanelFooter><SubmitButton className="max-sm:h-11">Simpan</SubmitButton></PanelFooter>
+                </KeepForm>
+              </SidePanel>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground" data-testid="own-waybill-owner">Pemilik toko yang menyelesaikan pesanan ini.</p>
+          ))}
           {!shipmentRow && platformBookingClosed && fulfil && bookable && (
             <p role="note" className="text-sm text-muted-foreground" data-testid="platform-booking-closed">
               Booking otomatis butuh Akun Mengantar.{" "}
@@ -481,6 +556,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <Link href={`/seller/products/${l.productId}`} className="font-medium underline-offset-4 [overflow-wrap:anywhere] hover:underline">{l.productTitle} · {l.variantTitle}</Link>
                 <span className="text-muted-foreground tabular-nums">{l.quantity} × {rupiah(l.unitPrice)}</span>
+                {typeof l.returned?.sellable === "number" && <span className="text-muted-foreground tabular-nums" data-testid="return-result">Retur: {angka(l.returned.sellable)} layak jual, {angka(l.returned.quantity - l.returned.sellable)} rusak</span>}
               </span>
               <span className="shrink-0 font-medium tabular-nums">{rupiah(l.lineTotal)}</span>
             </li>
@@ -521,7 +597,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                 </SidePanel>
               </div>
             )}
-            {o.status === "returned" && <p className="text-destructive">Paket kembali ke toko dan stoknya sudah kembali.</p>}
+            {o.status === "returned" && <p className="text-destructive">Paket kembali ke toko.</p>}
           </ConsoleSection>
         )}
         <ConsoleSection id="payment" title="Pembayaran" className="gap-1.5 text-sm">

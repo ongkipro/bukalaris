@@ -28,10 +28,11 @@ const UNPAID_TRANSFERS = "/seller/orders?status=awaiting_payment&payment=bank_tr
 /** Two words under a photo; the opened order has the full status. */
 const STATE: Partial<Record<OrderStatus, string>> = { awaiting_confirmation: "Cek COD", on_hold: "Ditahan", awaiting_payment: "Transfer", placed: "Baru", processing: "Siap kirim", shipped: "Di jalan", completed: "Sampai" };
 /** Work that is not a step of an order, each number the length of the list it opens (D-55). */
-const OTHER: readonly { key: "shipProblems" | "parcelsReturning" | "parcelsStuck" | "lowStock" | "reviewsWaiting" | "abandonedCarts"; label: string; href: string; /** Minutes the oldest one waits. */ oldest?: "returningOldestMin" | "stuckOldestMin" }[] = [
+const OTHER: readonly { key: "shipProblems" | "returnsOpen" | "parcelsReturning" | "parcelsStuck" | "lowStock" | "reviewsWaiting" | "abandonedCarts"; label: string; href: string; /** Minutes the oldest one waits. */ oldest?: "returningOldestMin" | "stuckOldestMin" }[] = [
   { key: "shipProblems", label: "Paket bermasalah", href: "/seller/orders/ship?state=problem" },
   { key: "parcelsReturning", label: "Balik ke toko", href: "/seller/orders/ship?state=returning", oldest: "returningOldestMin" },
   { key: "parcelsStuck", label: "Tidak bergerak", href: "/seller/orders/ship?state=stuck", oldest: "stuckOldestMin" },
+  { key: "returnsOpen", label: "Retur perlu dicek", href: "/seller/orders?status=returned&retur=1" },
   { key: "lowStock", label: "Stok habis", href: "/seller/inventory?tab=habis&status=active" },
   { key: "reviewsWaiting", label: "Ulasan menunggu", href: "/seller/customers/reviews?status=waiting" },
   { key: "abandonedCarts", label: "Keranjang ditinggal", href: "/seller/customers/carts?tab=belum" },

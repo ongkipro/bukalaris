@@ -19,7 +19,7 @@ import { angka, hariLabel, jam, rupiah, tanggal } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderStatusLabel, paymentShortLabel } from "@/lib/status";
 import { allowedActions, BATCH_MAX, buyerChats, can, codRisks, coverImages, listOrders, ORDER_STATUSES, ORDER_LIST_MAX, ORDER_SEARCH_MAX, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, orderTotals, pastedNumbers, SHIPMENT_STATUS_LABEL, type BulkStep, type OrderFulfilment, type OrderStatus, type RiskReason } from "@bukalaris/db";
-import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, FileTextIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, ReceiptIcon, StickyNoteIcon, TicketPercentIcon, TruckIcon, UserIcon } from "lucide-react";
+import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, FileTextIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, ReceiptIcon, Undo2Icon, StickyNoteIcon, TicketPercentIcon, TruckIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { SOURCE_LABEL } from "../analytics/labels";
@@ -337,6 +337,7 @@ const filtersOf = (n: Narrowing, pickDays: boolean, couriers: readonly { code: s
   periodFilter(n.period, pickDays),
   ...(n.voucher ? [{ name: "voucher", label: "Voucher", icon: <TicketPercentIcon />, value: String(n.voucher), options: [{ value: String(n.voucher), label: "Voucher ini" }] }] : []),
   ...(unpaid || n.bukti ? [{ name: "bukti", label: "Bukti", icon: <ReceiptIcon />, value: n.bukti ? "1" : "", options: [{ value: "1", label: "Masuk" }] }] : []),
+  ...(n.retur ? [{ name: "retur", label: "Retur", icon: <Undo2Icon />, value: "1", options: [{ value: "1", label: "Perlu dicek" }] }] : []),
   ...(n.sameBuyer ? [{ name: "sameBuyer", label: "Nomor HP", icon: <UserIcon />, value: String(n.sameBuyer), options: [{ value: String(n.sameBuyer), label: `Sama dengan #${n.sameBuyer}` }] }] : []),
   // Set by a link of a report; here they can only be taken off again.
   ...(n.source ? [{ name: "source", label: "Asal", icon: <ListFilterIcon />, value: n.source, options: Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label })) }] : []),

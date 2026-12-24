@@ -7,6 +7,7 @@ import { releaseAll, releaseStore } from "../src/ledger/release.ts";
 import { ledgerBalance } from "../src/ledger/ledger.ts";
 import { ledgerStatement, sellerFinance } from "../src/ledger/payouts.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
+import { checkReturn } from "../src/seller/commerce/order-endings.ts";
 import { applyProviderTransition, claimDelivery, transitionOrder } from "../src/seller/commerce/orders.ts";
 import { auditLog, ledgerEntry, order, orderFinancials, orderLineFinancials, orderStatusHistory, reconciliationBatch, reconciliationBatchItem, refund, variant } from "../src/schema.ts";
 import { withStore } from "../src/platform/tenant.ts";
@@ -196,14 +197,16 @@ describe("release only for delivered AND reconciled parcels (D-14)", () => {
 });
 
 describe("returns and cancellations never make `available` negative (ADR-0006 decision 4)", () => {
-  it("a COD parcel returned in transit never earned a credit: stock back once, no ledger entry, nothing negative", async () => {
+  it("a COD parcel returned in transit never earned a credit: goods back after their check, no ledger entry, nothing negative", async () => {
     const s = await makeStore("toko-a", { stock: 10, price: 70_000 });
     const id = await place(s, { paymentMethod: "cod" }, 2);
     await toShipped(s, id, true);
     expect(await stockOf(s.variantId)).toBe(8);
     expect(await applied(s.storeId, id, "returned")).toMatchObject({ outcome: "applied", status: "returned" });
     expect(await applied(s.storeId, id, "returned")).toMatchObject({ outcome: "noop" });
-    expect(await stockOf(s.variantId)).toBe(10); // restored once
+    expect(await stockOf(s.variantId)).toBe(8); // T-194: the goods wait for a check; the stock moves only then
+    expect(await checkReturn(s.owner, id, { lines: [{ variantId: s.variantId, sellable: 2 }] })).toEqual({ sellable: 2, damaged: 0 });
+    expect(await stockOf(s.variantId)).toBe(10);
     expect(await entries(s.storeId)).toHaveLength(0);
     expect(await balance(s.storeId)).toEqual({ availableIdr: 0, pendingIdr: 0 });
     expect(await platform.select().from(refund).where(eq(refund.orderId, id))).toHaveLength(0); // a COD parcel collected no cash

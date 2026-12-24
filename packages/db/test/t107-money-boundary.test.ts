@@ -267,7 +267,7 @@ describe("T-107 no ledger for a seller_owned store", () => {
     await transitionOrder(s.owner, shipped, "confirm");
     await transitionOrder(s.owner, shipped, "process");
     await transitionOrder(s.owner, shipped, "ship", { trackingNumber: `T107-${shipped}` });
-    await claimDelivery(s.owner, shipped);
+    expect(await code(claimDelivery(s.owner, shipped))).toBe("seller_owned_order"); // T-193: a claim would wait for a completion Bukalaris never makes
     expect(await code(requestManualCompletion(op, { orderId: shipped, evidenceRef: "POD-1", reason: "bukti kurir" }))).toBe("seller_owned_order");
     expect((await manualCompletionCandidates(op)).map((c) => c.orderId)).not.toContain(shipped); // the Owner console lists platform-held money only
     expect(await admin.select().from(payout).where(eq(payout.storeId, s.storeId))).toEqual([]);

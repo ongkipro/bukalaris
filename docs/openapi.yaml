@@ -6012,8 +6012,9 @@ components:
       x-implemented: 'ORDER_STATUSES in packages/db/src/schema.ts; seller actions TRANSITIONS
         and applyTransition, courier and four-eyes moves applyProviderTransition in packages/db/src/seller/commerce/orders.ts;
         the database refuses every other move (order_status_guard, last redefined in migration
-        0025_t111_digital_kind.sql; completed and returned only for the platform/owner roles).
-        Tests: packages/db/test/orders.test.ts, test/t37b-review.test.ts.'
+        0051_t193_t194_own_waybill_returns.sql; completed and returned only for the platform/owner
+        roles, or with the store owner''s record of the same transaction, T-193).
+        Tests: packages/db/test/orders.test.ts, test/t37b-review.test.ts, test/t193-order-endings.test.ts.'
       x-state-machine:
         terminal:
         - completed
@@ -6029,7 +6030,9 @@ components:
         - {by: 'seller action ship (physical orders)', from: [processing], to: shipped}
         - {by: 'seller action cancel (reason required, restocks)', from: [awaiting_payment, placed, processing], to: cancelled}
         - {by: 'courier DELIVERED or four-eyes manual completion; needs a tracking number', from: [placed, processing, shipped], to: completed}
-        - {by: 'courier RTS (restocks)', from: [shipped], to: returned}
+        - {by: 'courier RTS (the goods wait for a check, order_return_line, T-194)', from: [shipped], to: returned}
+        - {by: 'store owner, parcel shipped with an own waybill on a seller_owned order (endOwnWaybill, T-193)', from: [shipped], to: completed}
+        - {by: 'store owner, the same parcel came back (endOwnWaybill, T-193; the goods wait for a check)', from: [shipped], to: returned}
         - {by: 'courier cancellation (restocks)', from: [awaiting_confirmation, on_hold, awaiting_payment, placed, processing, shipped], to: cancelled}
         - {by: 'courier release of a parcel cancelled before pickup on the seller-owned account; clears the tracking number', from: [shipped], to: processing}
     PaymentAttemptRequestState:

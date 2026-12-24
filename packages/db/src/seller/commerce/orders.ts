@@ -4,8 +4,9 @@ import type { Executor } from "../../client.ts";
 import { enqueueOrderNotifications, enqueueRefundNotification, verifyOrderLink } from "../../ops/jobs/notify.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { withStore } from "../../platform/tenant.ts";
-import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderNote, orderRedaction, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, variantCost, type OrderStatus } from "../../schema.ts";
+import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderNote, orderRedaction, orderReturnLine, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, variantCost, type OrderStatus } from "../../schema.ts";
 import { bookCodSale, settleTerminalOrder } from "../../ledger/ledger.ts";
+import { orderMoneyMode } from "../../ledger/boundary.ts";
 import { orderPaymentOutcome, orderPaymentView } from "../../payments/view.ts";
 import { paymentAttempt, paymentProof } from "../../payments/schema-payments.ts";
 import { can, DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
@@ -15,7 +16,7 @@ import { pageAt } from "../../platform/page.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { customRange, PERIODS, periodRange } from "./dashboard.ts";
 import { coverSql, runningLowSql, soldOutSql, soldSql } from "./low-stock.ts";
-import { TRANSFER_TO_CHECK } from "./waiting.ts";
+import { RETURN_TO_CHECK, TRANSFER_TO_CHECK } from "./waiting.ts";
 import { BILL_IDR, containing, hasBill, orderMatching, searchText } from "./search.ts";
 import { grantDigitalAccessInTx, revokeOrderDigitalGrantsInTx } from "./digital.ts";
 export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderStatus } from "../../schema.ts";
@@ -28,11 +29,12 @@ export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderSt
 //            transfer  awaiting_payment --(mark paid)--> placed
 //            placed --> processing --> shipped --> completed | returned (RTS, in transit only)
 //            awaiting_payment | placed | processing --> cancelled   (awaiting_payment also by the expiry sweeps: T-113 bank transfer, T-88 AutoLaris)
-// `completed` and `returned` are reached only through `applyProviderTransition` (the courier's DELIVERED / RTS, or the four-eyes
-// manual completion): a seller can never complete an order for credit (ADR-0006 decision 4), so there is no seller `complete` action;
-// `claimDelivery` records the seller's claim and changes nothing else. `completed`, `cancelled` and `returned` are terminal, and the database
-// refuses every other move too (`order_status_guard`, migration 0013). Every cancellation or return restocks every line exactly once and
-// settles the ledger in the same transaction (reverses the still-pending sale, opens the buyer refund of a verified gateway payment).
+// `completed` and `returned` are reached only through `applyProviderTransition` (the courier's DELIVERED / RTS, the four-eyes manual completion, or
+// the store owner's record for a parcel no courier account reports on, T-193, `order-endings.ts`): a seller can never complete an order for credit
+// (ADR-0006 decision 4), so that record exists only for an order whose money never touches Bukalaris; `claimDelivery` records the seller's claim on
+// any other and changes nothing else. `completed`, `cancelled` and `returned` are terminal, and the database refuses every other move too
+// (`order_status_guard`, migrations 0013 and 0051). Every cancellation restocks every line exactly once; the goods of a return wait for a check
+// (T-194, `order_return_line`). Both settle the ledger in the same transaction (reverses the still-pending sale, opens the buyer refund of a verified gateway payment).
 // Every transition locks the order row (`FOR UPDATE`), re-checks the current status and
 // writes a history row in the same transaction, so a double cancel or a cancel
 // racing another transition is rejected instead of restocking twice.
@@ -59,10 +61,10 @@ const PAGE = 20;
  * How a list can be narrowed: one status or several, the buyer's payment method, the courier, the day it was placed (`period`: today, 7 or 30
  * days in WIB, today included, or two days `2026-12-01..2026-12-07`, both included), and typed text (`orderMatching`). `source`: where the buyer came from
  * (`unknown` = not stored); `voucher`: the id of the discount it used; `counted`: only what the sales figures count (no test order, none cancelled);
- * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `sameBuyer`: the id of an order; the
+ * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `sameBuyer`: the id of an order; the
  * other orders with its phone number, so the number itself is never part of an address.
  */
-export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; sameBuyer?: number };
+export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; retur?: boolean; sameBuyer?: number };
 /** By the day the order was made; both read the same cursor (D-91). */
 export type OrderSort = "newest" | "oldest";
 const sourceInput = z.enum([...ORDER_SOURCES, "unknown"]);
@@ -93,6 +95,7 @@ export const narrowedBy = (f: Omit<OrderFilter, "status">) => {
     f.counted ? and(eq(order.testOrder, false), ne(order.status, "cancelled")) : undefined,
     f.real ? eq(order.testOrder, false) : undefined,
     f.bukti ? PROOF_WAITING : undefined,
+    f.retur ? RETURN_TO_CHECK : undefined,
     f.sameBuyer === undefined ? undefined : and(ne(order.id, idInput.parse(f.sameBuyer)), sql`public.buyer_phone_key(${order.buyerPhone}) = (select public.buyer_phone_key(me.buyer_phone) from ${order} me where me.store_id = ${order.storeId} and me.id = ${f.sameBuyer})`),
   );
 };
@@ -264,9 +267,10 @@ export async function getOrder(scope: SellerScope, orderId: number) {
       .where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
     if (!o) return null;
     const lines = await scope.exec
-      .select({ ...getTableColumns(orderLine), productId: variant.productId })
+      .select({ ...getTableColumns(orderLine), productId: variant.productId, /** T-194: the goods of a returned order; `sellable` null = not looked at yet. */ returned: { quantity: orderReturnLine.quantity, sellable: orderReturnLine.sellable } })
       .from(orderLine)
       .innerJoin(variant, and(eq(variant.storeId, orderLine.storeId), eq(variant.id, orderLine.variantId)))
+      .leftJoin(orderReturnLine, and(eq(orderReturnLine.storeId, orderLine.storeId), eq(orderReturnLine.orderId, orderLine.orderId), eq(orderReturnLine.variantId, orderLine.variantId)))
       .where(and(eq(orderLine.storeId, scope.storeId), eq(orderLine.orderId, orderId)))
       .orderBy(asc(orderLine.variantId));
     const history = await scope.exec
@@ -374,7 +378,7 @@ export async function buyerOrderMoneyForLink(exec: Executor, token: string, now 
 }
 
 const WIB_MS = 7 * 60 * 60 * 1000;
-const wibDay = (d: Date) => new Date(d.getTime() + WIB_MS).toISOString().slice(0, 10);
+export const wibDay = (d: Date) => new Date(d.getTime() + WIB_MS).toISOString().slice(0, 10);
 /** Today as a WIB calendar day (`YYYY-MM-DD`): the latest refund date the form accepts. */
 export const wibToday = (): string => wibDay(new Date());
 const refundInput = z.strictObject({
@@ -598,15 +602,16 @@ export const PROVIDER_ACTOR = "system:provider-status";
  * Effects, all in the caller's transaction (the order row is locked first):
  *  - `completed`: a COD order books its `sale` as pending (the courier's DELIVERED is the only COD credit, or `source = manual_approved` after the
  *    four-eyes `cod.manual_complete`); a prepaid order's sale already exists and is released by `ledger.release`.
- *  - `returned` / `cancelled` (before delivery): stock returns once, a still-pending prepaid sale is reversed pending-against-pending, the buyer
- *    refund of a verified gateway payment is opened.
+ *  - `cancelled` (before delivery): stock returns once. `returned`: the goods wait for a check (T-194; the database trigger `order_return_lines`
+ *    writes the lines). Both: a still-pending prepaid sale is reversed pending-against-pending, the buyer refund of a verified gateway payment is opened.
+ * `source = own_waybill` (T-193) is `endOwnWaybill`, which wrote the owner's record first; without it the database refuses the seller login.
  */
 export async function applyProviderTransition(
   tx: Executor,
   storeId: number,
   orderId: number,
   target: ProviderTransition,
-  ctx: { source: "provider" | "manual_approved"; note?: string; actorUserId?: string },
+  ctx: { source: "provider" | "manual_approved" | "own_waybill"; note?: string; actorUserId?: string },
 ): Promise<ProviderTransitionOutcome> {
   const actor = ctx.actorUserId ?? PROVIDER_ACTOR;
   const [o] = await tx
@@ -646,10 +651,10 @@ export async function applyProviderTransition(
   // `money_mode`; `bookSale` and `settleTerminalOrder` skip a `seller_owned` order (`ledger/boundary.ts`).
   if (target === "completed" && o.paymentMethod === "cod") await bookCodSale(tx, storeId, orderId);
   if (target === "returned" || target === "cancelled") {
-    await restockOrder(tx, storeId, orderId, target === "returned" ? "Pesanan dikembalikan (RTS)" : "Pembatalan oleh kurir", ctx.note ?? null, actor);
+    if (target === "cancelled") await restockOrder(tx, storeId, orderId, "Pembatalan oleh kurir", ctx.note ?? null, actor);
     await settleTerminalOrder(tx, storeId, orderId, target === "returned" ? "order_returned" : "order_cancelled");
   }
-  const label = ctx.source === "manual_approved" ? "disetujui dua orang (manual)" : "status kurir";
+  const label = { provider: "status kurir", manual_approved: "disetujui dua orang (manual)", own_waybill: "resi sendiri" }[ctx.source];
   await tx.insert(orderStatusHistory).values({ storeId, orderId, fromStatus: o.status, toStatus: target, actorUserId: actor, note: `${ctx.note ?? ORDER_STATUS_LABEL[target]} (${label})`.slice(0, 500) });
   if (target === "cancelled") await enqueueOrderNotifications(tx, storeId, orderId, "cancel");
   return { outcome: "applied", status: target };
@@ -657,7 +662,8 @@ export async function applyProviderTransition(
 
 /**
  * "Laporkan sudah diterima" (seller). Records the claim in the status history and changes nothing else: no status move, no credit.
- * Delivery is the courier's fact (or a four-eyes manual completion in the Owner console); a seller can never complete for credit.
+ * Delivery is the courier's fact (or a four-eyes manual completion in the Owner console); a seller can never complete for credit. Bukalaris completes
+ * only orders whose money it holds, so for any other a claim would wait for nobody and is refused: the courier or the store's owner ends it (T-193).
  */
 export async function claimDelivery(scope: SellerScope, orderId: number): Promise<void> {
   requireCap(scope, "orders.fulfill");
@@ -665,6 +671,7 @@ export async function claimDelivery(scope: SellerScope, orderId: number): Promis
     const [o] = await tx.select({ status: order.status }).from(order).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId))).for("update");
     if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
     if (o.status !== "shipped") throw new DomainError("invalid_transition", "Klaim diterima hanya untuk pesanan yang sedang dikirim.");
+    if ((await orderMoneyMode(tx, scope.storeId, orderId)) === "seller_owned") throw new DomainError("seller_owned_order", "Pesanan ini selesai dari status kurir, atau oleh pemilik toko kalau dikirim dengan resi sendiri.");
     const [prior] = await tx.select({ id: orderStatusHistory.id }).from(orderStatusHistory).where(and(eq(orderStatusHistory.storeId, scope.storeId), eq(orderStatusHistory.orderId, orderId), eq(orderStatusHistory.note, CLAIM_NOTE)));
     if (prior) return;
     await tx.insert(orderStatusHistory).values({ storeId: scope.storeId, orderId, fromStatus: "shipped", toStatus: "shipped", actorUserId: scope.userId, note: CLAIM_NOTE });
