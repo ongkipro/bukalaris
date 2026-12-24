@@ -6,7 +6,7 @@ import { order, orderFinancials, orderLine, orderRedaction, shipment, type Order
 import { BATCH_MAX, orderFulfilment, SLIP_STATUSES, type OrderFulfilment } from "../../shipping/batch.ts";
 import { BOOKABLE } from "../../shipping/fulfillment.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
-import { categoryLabel, displayableCategory } from "../../shipping/parcel-state.ts";
+import { categoryLabel, displayableCategory, RETURNING_CATEGORIES } from "../../shipping/parcel-state.ts";
 import { REDACTED } from "./privacy.ts";
 import { orderMatching } from "./search.ts";
 
@@ -16,14 +16,17 @@ import { orderMatching } from "./search.ts";
 //   eligible orders = physical orders (`has_physical = true`), not redacted (`buyer_name <> REDACTED` and
 //                     no `order_redaction` row). Sandbox test orders stay in the work queue (flagged via
 //                     `testOrder: true`, matching ADR-0013 decision 11, `listOrders`, and `packingSlips`).
-//   queue states    = mutually exclusive work states for parcels that still need booking or pickup action:
+//   queue states    = mutually exclusive work states for parcels that still need booking, pickup action or rescue:
 //                       - needs_booking:   order status in `BOOKABLE` (`placed`, `processing`) and either no
 //                                          shipment row yet or a seller-owned booking released (`cancelled`).
 //                       - booking:         order status in `SLIP_STATUSES` and `shipment.status in ('queued', 'booking')`.
 //                       - awaiting_pickup: order status in `SLIP_STATUSES` and `shipment.status = 'booked'`.
 //                       - problem:         order status in `SLIP_STATUSES` and `shipment.status in
 //                                          ('failed', 'unknown', 'awaiting_account', 'awaiting_balance', 'problem')`.
-//                     Orders already `in_transit`, `delivered`, `returned`, `completed`, `cancelled`,
+//                       - returning:       `shipment.status = 'in_transit'` and the courier reports the way back (`RETURNING_CATEGORIES`).
+//                       - stuck:           any other parcel `in_transit` whose last courier update is `STUCK_DAYS` old or older; the time of booking
+//                                          stands in when the courier gave no time.
+//                     Every other parcel `in_transit`, and orders already `delivered`, `returned`, `completed`, `cancelled`,
 //                     manually shipped without a shipment row, or awaiting payment/COD confirmation are outside the queue.
 //   fulfilment info = `selectable`, `ownAccount`, and `shipmentStatus` come directly from `orderFulfilment`
 //                     (`shipping/batch.ts`), never duplicated here.
@@ -33,19 +36,24 @@ import { orderMatching } from "./search.ts";
 //                     when it may be shown) and since when (`provider_status_at`; null when the courier gave no time). A booking that failed or
 //                     waits has its own words (`SHIPMENT_STATUS_LABEL`).
 //   order           = FIFO (`created_at ASC, id ASC`) so oldest parcels waiting to ship are handled first; the problem tab by the time of the
-//                     courier problem, the oldest first and an unknown time last.
+//                     courier problem and the two tabs on the way by the last courier update, the oldest first and an unknown time last.
 //   page size       = `BATCH_MAX` (20), matching the bulk booking and packing-slip limit.
 
 export const SHIP_QUEUE_PAGE_SIZE = BATCH_MAX;
 
-export const SHIP_QUEUE_STATES = ["needs_booking", "booking", "awaiting_pickup", "problem"] as const;
+export const SHIP_QUEUE_STATES = ["needs_booking", "booking", "awaiting_pickup", "problem", "returning", "stuck"] as const;
 export type ShipQueueState = (typeof SHIP_QUEUE_STATES)[number];
+
+/** A parcel on its way without a courier update for this many days does not move. */
+export const STUCK_DAYS = 3;
 
 export const SHIP_QUEUE_STATE_LABEL: Record<ShipQueueState, string> = {
   needs_booking: "Perlu booking",
   booking: "Sedang dibooking",
   awaiting_pickup: "Menunggu pickup",
   problem: "Perlu perhatian",
+  returning: "Balik ke toko",
+  stuck: "Tidak bergerak",
 };
 
 export type ShipQueueQuery = {
@@ -56,13 +64,7 @@ export type ShipQueueQuery = {
   page?: number | undefined;
 };
 
-export type ShipQueueCounts = {
-  all: number;
-  needs_booking: number;
-  booking: number;
-  awaiting_pickup: number;
-  problem: number;
-};
+export type ShipQueueCounts = Record<"all" | ShipQueueState, number>;
 
 export type ShipQueueCourierOption = {
   code: string;
@@ -94,6 +96,8 @@ export type ShipQueueRow = {
   /** What the courier reported on a parcel in trouble; null for every other row and for a report that cannot be shown. */
   courierProblem: string | null;
   courierProblemAt: Date | null;
+  /** The courier's last update of a parcel that comes back or does not move; null for every other row and when the courier gave no time (`bookedAt` counts then). */
+  lastUpdateAt: Date | null;
   /** From `orderFulfilment`: why a booking waits or ended, and the courier whose hand-over still has to be chosen. */
   reason: OrderFulfilment["reason"];
   handOverCourier: OrderFulfilment["handOverCourier"];
@@ -104,6 +108,8 @@ export type ShipQueueRow = {
 export type ShipQueueResult = {
   rows: ShipQueueRow[];
   counts: ShipQueueCounts;
+  /** Since when the longest waiting parcel of each of the two tabs on the way is without a courier update; the first row of that tab. */
+  oldest: Record<"returning" | "stuck", Date | null>;
   /** Couriers present in the store's active queue (for the filter dropdown). */
   couriers: ShipQueueCourierOption[];
   total: number;
@@ -115,7 +121,7 @@ export type ShipQueueResult = {
 const stateSchema = z.enum(SHIP_QUEUE_STATES);
 const sqlStringList = (values: readonly string[]) => sql.join(values.map((v) => sql`${v}`), sql`, `);
 
-function queueCte(storeId: number, q?: string): SQL {
+function queueCte(storeId: number, now: Date, q?: string): SQL {
   const match = orderMatching(q);
   const slipList = sqlStringList(SLIP_STATUSES);
   const bookableList = sqlStringList(BOOKABLE);
@@ -128,6 +134,8 @@ function queueCte(storeId: number, q?: string): SQL {
           when s.status in ('queued', 'booking') then 'booking'
           when s.status = 'booked' then 'awaiting_pickup'
           when s.status in ('failed', 'unknown', 'awaiting_account', 'awaiting_balance', 'problem') then 'problem'
+          when s.status = 'in_transit' and upper(btrim(s.provider_status)) in (${sqlStringList(RETURNING_CATEGORIES)}) then 'returning'
+          when s.status = 'in_transit' and coalesce(s.provider_status_at, s.booked_at) <= ${now.toISOString()}::timestamptz - ${STUCK_DAYS}::int * interval '1 day' then 'stuck'
           when o.status in (${bookableList})
                and (s.id is null or (o.shipping_account_kind = 'seller_owned' and s.status = 'cancelled'))
             then 'needs_booking'
@@ -148,6 +156,8 @@ function queueCte(storeId: number, q?: string): SQL {
         s.last_error,
         case when s.status = 'problem' then s.provider_status end as problem_status,
         case when s.status = 'problem' then s.provider_status_at end as problem_at,
+        s.provider_status_at as update_at,
+        coalesce(s.provider_status_at, s.booked_at) as moved_at,
         s.booked_at,
         o.created_at
       from ${order} o
@@ -185,6 +195,7 @@ type RawQueueRow = {
   last_error: string | null;
   problem_status: string | null;
   problem_at: Date | string | null;
+  update_at: Date | string | null;
   booked_at: Date | string | null;
   created_at: Date | string;
 };
@@ -194,6 +205,7 @@ const toDate = (v: Date | string) => (v instanceof Date ? v : new Date(v));
 export async function shipQueue(
   scope: SellerScope,
   opts: ShipQueueQuery = {},
+  now: Date = new Date(),
 ): Promise<ShipQueueResult> {
   requireCap(scope, "orders.read");
   const state = opts.state !== undefined ? stateSchema.parse(opts.state) : undefined;
@@ -211,18 +223,22 @@ export async function shipQueue(
     const { exec, storeId } = scoped;
     const [countRows, courierRows, pageRows] = await Promise.all([
       exec.execute(sql`
-        ${queueCte(storeId, opts.q)}
+        ${queueCte(storeId, now, opts.q)}
         select
           count(*)::int as all,
           count(*) filter (where queue_state = 'needs_booking')::int as needs_booking,
           count(*) filter (where queue_state = 'booking')::int as booking,
           count(*) filter (where queue_state = 'awaiting_pickup')::int as awaiting_pickup,
-          count(*) filter (where queue_state = 'problem')::int as problem
+          count(*) filter (where queue_state = 'problem')::int as problem,
+          count(*) filter (where queue_state = 'returning')::int as "returning",
+          count(*) filter (where queue_state = 'stuck')::int as stuck,
+          min(moved_at) filter (where queue_state = 'returning') as returning_since,
+          min(moved_at) filter (where queue_state = 'stuck') as stuck_since
         from queue
         ${courierWhere}
-      `) as unknown as Promise<ShipQueueCounts[]>,
+      `) as unknown as Promise<(ShipQueueCounts & Record<"returning_since" | "stuck_since", Date | string | null>)[]>,
       exec.execute(sql`
-        ${queueCte(storeId)}
+        ${queueCte(storeId, now)}
         select
           courier_code as code,
           max(courier) as courier,
@@ -233,10 +249,10 @@ export async function shipQueue(
         order by count(*) desc, courier_code asc
       `) as unknown as Promise<{ code: string; courier: string | null; count: number }[]>,
       exec.execute(sql`
-        ${queueCte(storeId, opts.q)}
+        ${queueCte(storeId, now, opts.q)}
         select * from queue
         where ${rowsWhere}
-        order by ${state === "problem" ? sql`problem_at asc nulls last, ` : sql``}created_at asc, order_id asc
+        order by ${state === "problem" ? sql`problem_at asc nulls last, ` : state === "returning" || state === "stuck" ? sql`moved_at asc nulls last, ` : sql``}created_at asc, order_id asc
         limit ${SHIP_QUEUE_PAGE_SIZE} offset ${offset}
       `) as unknown as Promise<RawQueueRow[]>,
     ]);
@@ -248,7 +264,10 @@ export async function shipQueue(
       booking: Number(rawCounts?.booking ?? 0),
       awaiting_pickup: Number(rawCounts?.awaiting_pickup ?? 0),
       problem: Number(rawCounts?.problem ?? 0),
+      returning: Number(rawCounts?.returning ?? 0),
+      stuck: Number(rawCounts?.stuck ?? 0),
     };
+    const since = (v: Date | string | null | undefined) => (v ? toDate(v) : null);
     const total = state ? counts[state] : counts.all;
 
     const pageIds = pageRows.map((r) => Number(r.order_id));
@@ -293,6 +312,7 @@ export async function shipQueue(
           lastError: r.last_error,
           courierProblem: categoryLabel(r.problem_status) ?? displayableCategory(r.problem_status),
           courierProblemAt: r.problem_at === null ? null : toDate(r.problem_at),
+          lastUpdateAt: r.queue_state === "returning" || r.queue_state === "stuck" ? since(r.update_at) : null,
           reason: f?.reason ?? null,
           handOverCourier: f?.handOverCourier ?? null,
           bookedAt: r.booked_at === null ? null : toDate(r.booked_at),
@@ -300,6 +320,7 @@ export async function shipQueue(
         };
       }),
       counts,
+      oldest: { returning: since(rawCounts?.returning_since), stuck: since(rawCounts?.stuck_since) },
       couriers: courierRows.map((c) => ({
         code: c.code,
         label: COURIER_LABELS[c.code] ?? c.courier ?? c.code,

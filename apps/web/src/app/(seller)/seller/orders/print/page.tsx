@@ -2,8 +2,8 @@ import { NoticeMessage } from "@/components/notice-message";
 import { PageHeader } from "@/components/page-header";
 import { sellerScope } from "@/lib/context";
 import { userError } from "@/lib/errors";
-import { rupiah, tanggalSaja } from "@/lib/format";
-import { packingSlips } from "@bukalaris/db";
+import { angka, rupiah, tanggalSaja } from "@/lib/format";
+import { packingSlips, type PickItem } from "@bukalaris/db";
 import { parseId } from "../status";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -11,18 +11,18 @@ import { PrintButton } from "./print-button";
 
 export const metadata = { title: "Slip pengemasan — Bukalaris" };
 
-/** Packing slips of the picked orders, one per sheet. The store's own paper: never a courier label, and no waybill number is made up. */
+/** The pick list of a run of several orders, then their packing slips, one per sheet. The store's own paper: never a courier label, and no waybill number is made up. */
 export default async function PackingSlipsPage({ searchParams }: PageProps<"/seller/orders/print">) {
   const { ids } = await searchParams;
   const scope = await sellerScope();
-  let result: Awaited<ReturnType<typeof packingSlips>> = { slips: [], skipped: [] };
+  let result: Awaited<ReturnType<typeof packingSlips>> = { slips: [], picks: [], skipped: [] };
   let problem: string | undefined;
   try {
     result = await packingSlips(scope, (typeof ids === "string" ? ids : "").split(",").filter(Boolean).map(parseId));
   } catch (err) {
     problem = userError(err);
   }
-  const { slips, skipped } = result;
+  const { slips, picks, skipped } = result;
   const noWaybill = slips.filter((s) => !s.trackingNumber);
 
   return (
@@ -48,6 +48,16 @@ export default async function PackingSlipsPage({ searchParams }: PageProps<"/sel
           </p>
         )}
       </div>
+      {/* One order is its own list. */}
+      {slips.length > 1 && (
+        <article aria-labelledby="pick-heading" data-testid="pick-list" className="grid w-full max-w-xl gap-3 rounded-lg border bg-white p-4 text-sm text-black print:block print:max-w-none print:break-after-page print:rounded-none">
+          <header className="flex flex-wrap items-baseline justify-between gap-2 print:pb-3">
+            <h2 id="pick-heading" className="text-base font-semibold">Daftar ambil barang</h2>
+            <p className="text-xs tabular-nums">{angka(slips.length)} pesanan, {angka(picks.reduce((n, p) => n + p.quantity, 0))} barang</p>
+          </header>
+          <Items caption="Barang yang diambil untuk semua pesanan" items={picks} />
+        </article>
+      )}
       {slips.map((s) => (
         <article key={s.orderId} aria-label={`Slip pesanan #${s.orderId}`} data-testid="packing-slip" className="grid w-full max-w-xl gap-3 rounded-lg border bg-white p-4 text-sm text-black print:max-w-none print:break-inside-avoid print:rounded-none print:not-last:break-after-page">
           <header className="flex flex-wrap items-start justify-between gap-2 border-b border-black/30 pb-2">
@@ -76,19 +86,27 @@ export default async function PackingSlipsPage({ searchParams }: PageProps<"/sel
             <dt>Tagihan COD</dt>
             <dd className="text-base font-semibold tabular-nums" data-testid="slip-cod">{s.codAmountIdr > 0 ? rupiah(s.codAmountIdr) : "Tidak ada (sudah dibayar)"}</dd>
           </dl>
-          <table className="w-full text-left">
-            <caption className="sr-only">Isi paket pesanan #{s.orderId}</caption>
-            <thead>
-              <tr className="border-b border-black/30"><th scope="col" className="py-1 font-medium">Barang</th><th scope="col" className="py-1 pl-3 text-right font-medium">Jumlah</th></tr>
-            </thead>
-            <tbody>
-              {s.items.map((i, n) => (
-                <tr key={n}><td className="py-1 break-words">{i.title} · {i.variantTitle}</td><td className="py-1 pl-3 text-right tabular-nums">{i.quantity}</td></tr>
-              ))}
-            </tbody>
-          </table>
+          <Items caption={`Isi paket pesanan #${s.orderId}`} items={s.items} />
         </article>
       ))}
     </section>
   );
 }
+
+/** Goods and how many; a row is never cut by the end of a sheet, and the head repeats on the next one. */
+const Items = ({ caption, items }: { caption: string; items: readonly PickItem[] }) => (
+  <table className="w-full text-left">
+    <caption className="sr-only">{caption}</caption>
+    <thead>
+      <tr className="border-b border-black/30"><th scope="col" className="py-1 font-medium">Barang</th><th scope="col" className="py-1 pl-3 text-right font-medium">Jumlah</th></tr>
+    </thead>
+    <tbody>
+      {items.map((i) => (
+        <tr key={i.variantId} className="print:break-inside-avoid">
+          <td className="py-1 [overflow-wrap:anywhere]">{i.title} · {i.variantTitle}{i.sku && <span className="block font-mono text-xs">SKU {i.sku}</span>}</td>
+          <td className="py-1 pl-3 text-right align-top tabular-nums">{angka(i.quantity)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+);

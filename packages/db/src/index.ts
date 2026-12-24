@@ -32,7 +32,7 @@ export * from "./platform/terms.ts";
 export * from "./seller/commerce/orders.ts";
 export * from "./seller/commerce/orders-export.ts";
 export * from "./seller/commerce/low-stock.ts";
-export { sellerWaiting, type SellerWaiting } from "./seller/commerce/waiting.ts";
+export { sellerWaiting, TRANSFER_TO_CHECK, type SellerWaiting } from "./seller/commerce/waiting.ts";
 export { orderMatching, sellerSearch, type SellerSearch } from "./seller/commerce/search.ts";
 export * from "./seller/commerce/digital.ts";
 export * from "./member-area/index.ts";

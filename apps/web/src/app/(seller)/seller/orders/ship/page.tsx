@@ -1,3 +1,4 @@
+import { duration } from "@/components/charts/geometry.mts";
 import { Pager } from "@/components/pager";
 import { parsePage } from "@/lib/paging";
 import { EmptyState } from "@/components/empty-state";
@@ -42,10 +43,12 @@ const QUEUE_TONE: Record<ShipQueueState, Tone> = {
   booking: "warning",
   awaiting_pickup: "transit",
   problem: "destructive",
+  returning: "warning",
+  stuck: "warning",
 };
 
 /**
- * Bulk shipping queue (T-169): physical parcels waiting for booking, pickup, or attention, oldest first.
+ * Bulk shipping queue (T-169): physical parcels waiting for booking, pickup, or attention, coming back or standing still, oldest first.
  * Reuses `OrderPicks` and `PickupChoice` from the order list; every count and row comes from `shipQueue`.
  */
 export default async function ShipQueuePage({ searchParams }: PageProps<"/seller/orders/ship">) {
@@ -67,7 +70,8 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   const page = parsePage(sp.page);
 
-  const result = await shipQueue(scope, { state, courier, q, page });
+  const now = new Date();
+  const result = await shipQueue(scope, { state, courier, q, page }, now);
   const { rows, counts, couriers, totalPages } = result;
   const chats = await buyerChats(scope, rows.map((r) => r.orderId));
   const picks = rows.filter((r) => r.selectable);
@@ -170,7 +174,7 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
             </TableHeader>
             <TableBody>
               {rows.map((r) => (
-                <ShipRow key={r.orderId} row={r} here={here} chat={chats.get(r.orderId)} hasPicks={picks.length > 0} />
+                <ShipRow key={r.orderId} row={r} now={now} here={here} chat={chats.get(r.orderId)} hasPicks={picks.length > 0} />
               ))}
             </TableBody>
           </Table>
@@ -182,8 +186,9 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
   );
 }
 
-function ShipRow({ row: r, here, chat, hasPicks }: { row: ShipQueueRow; here: string; chat: string | undefined; hasPicks: boolean }) {
+function ShipRow({ row: r, now, here, chat, hasPicks }: { row: ShipQueueRow; now: Date; here: string; chat: string | undefined; hasPicks: boolean }) {
   const brand = (t: string) => (r.ownAccount ? t.replaceAll("Bukalaris Kirim", "Mengantar") : t);
+  const since = r.queueState === "returning" || r.queueState === "stuck" ? (r.lastUpdateAt ?? r.bookedAt) : null;
   const quiet = "block text-xs text-muted-foreground";
   const step = (label: string, book?: number) => (
     <Link href={orderHref(r.orderId, here, "shipment")} data-row-book={book} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>
@@ -220,6 +225,7 @@ function ShipRow({ row: r, here, chat, hasPicks }: { row: ShipQueueRow; here: st
           <span className="flex flex-wrap items-center gap-x-2">
             <StatusBadge label={SHIP_QUEUE_STATE_LABEL[r.queueState]} tone={QUEUE_TONE[r.queueState]} data-testid="ship-queue-state" />
             {r.courierProblemAt && <time dateTime={r.courierProblemAt.toISOString()} title={tanggal(r.courierProblemAt)} data-testid="ship-problem-at">sejak {tanggalSaja(r.courierProblemAt)}</time>}
+            {since && <time dateTime={since.toISOString()} title={tanggal(since)} data-testid="ship-last-update">{r.lastUpdateAt ? "kabar terakhir" : "dibooking"} {duration((now.getTime() - since.getTime()) / 60_000)} lalu</time>}
           </span>
           {r.queueState === "problem" && r.shipmentStatus ? (
             <Link href={orderHref(r.orderId, here, "shipment")} className="block max-w-56 py-1 text-destructive underline-offset-4 hover:underline max-sm:whitespace-normal sm:truncate" data-testid="ship-reason">
@@ -233,7 +239,7 @@ function ShipRow({ row: r, here, chat, hasPicks }: { row: ShipQueueRow; here: st
         </span>
       </TableCell>
       <TableCell place="step" className="text-right">
-        {r.queueState === "problem" ? step("Periksa") : r.queueState === "needs_booking" && r.selectable && step("Booking", r.orderId)}
+        {r.queueState === "problem" || r.queueState === "returning" || r.queueState === "stuck" ? step("Periksa") : r.queueState === "needs_booking" && r.selectable && step("Booking", r.orderId)}
       </TableCell>
       <TableCell place="menu" className="pl-0 text-right">
         <RowMenu

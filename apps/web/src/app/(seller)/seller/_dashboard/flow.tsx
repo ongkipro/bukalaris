@@ -23,12 +23,15 @@ const STAGE: Record<FlowStage, { label: string; hue: Hue; href: string }> = {
   road: { label: "Di jalan", hue: "ship", href: "/seller/orders?status=shipped" },
   done: { label: "Selesai", hue: "done", href: "/seller/orders?status=completed" },
 };
-const TRANSFERS = "/seller/orders?status=awaiting_payment&payment=bank_transfer";
+const TRANSFERS = "/seller/orders?tab=belum-bayar&bukti=1";
+const UNPAID_TRANSFERS = "/seller/orders?status=awaiting_payment&payment=bank_transfer";
 /** Two words under a photo; the opened order has the full status. */
 const STATE: Partial<Record<OrderStatus, string>> = { awaiting_confirmation: "Cek COD", on_hold: "Ditahan", awaiting_payment: "Transfer", placed: "Baru", processing: "Siap kirim", shipped: "Di jalan", completed: "Sampai" };
 /** Work that is not a step of an order, each number the length of the list it opens (D-55). */
-const OTHER: readonly { key: "shipProblems" | "lowStock" | "reviewsWaiting" | "abandonedCarts"; label: string; href: string }[] = [
+const OTHER: readonly { key: "shipProblems" | "parcelsReturning" | "parcelsStuck" | "lowStock" | "reviewsWaiting" | "abandonedCarts"; label: string; href: string; /** Minutes the oldest one waits. */ oldest?: "returningOldestMin" | "stuckOldestMin" }[] = [
   { key: "shipProblems", label: "Paket bermasalah", href: "/seller/orders/ship?state=problem" },
+  { key: "parcelsReturning", label: "Balik ke toko", href: "/seller/orders/ship?state=returning", oldest: "returningOldestMin" },
+  { key: "parcelsStuck", label: "Tidak bergerak", href: "/seller/orders/ship?state=stuck", oldest: "stuckOldestMin" },
   { key: "lowStock", label: "Stok habis", href: "/seller/inventory?tab=habis&status=active" },
   { key: "reviewsWaiting", label: "Ulasan menunggu", href: "/seller/customers/reviews?status=waiting" },
   { key: "abandonedCarts", label: "Keranjang ditinggal", href: "/seller/customers/carts?tab=belum" },
@@ -65,7 +68,11 @@ export function OrderFlow({ flow, counts, work, chats, fulfil, query }: Props) {
     done: <p className="font-medium">Belum ada pesanan yang selesai.</p>,
   };
   const other = OTHER.filter((q) => work[q.key] > 0);
-  const exits = EXITS.filter((e) => counts[e.status] > 0);
+  // Nothing to do here but wait. The list of unpaid transfers holds the ones with a proof too, so the number opens it only when there are none.
+  const quiet: CountRow[] = [
+    ...(work.transferWaiting > 0 ? [{ key: "transferWaiting", label: "Menunggu transfer", n: work.transferWaiting, ...(work.transferToCheck === 0 && { href: UNPAID_TRANSFERS }) }] : []),
+    ...EXITS.filter((e) => counts[e.status] > 0).map((e) => ({ key: e.status, label: e.label, n: counts[e.status], href: `/seller/orders?status=${e.status}` })),
+  ];
   return (
     <section aria-labelledby="flow-heading" data-panel className="overflow-hidden rounded-xl bg-card">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 pt-4 pb-3 lg:px-5">
@@ -73,23 +80,24 @@ export function OrderFlow({ flow, counts, work, chats, fulfil, query }: Props) {
         {work.oldestWaitingMin !== null && <Link href={`/seller/orders?status=${work.oldestWaitingStatus}&sort=oldest`} className="text-sm text-muted-foreground tabular-nums underline-offset-4 hover:text-foreground hover:underline" data-testid="oldest-waiting">Terlama menunggu {duration(work.oldestWaitingMin)}</Link>}
       </div>
       <FlowBoard stages={stages} start={waiting ?? "confirm"} empty={empty} />
-      {(other.length > 0 || exits.length > 0) && (
+      {(other.length > 0 || quiet.length > 0) && (
         <div className="flex flex-wrap justify-between gap-x-8 px-3 py-2 text-sm lg:px-5">
-          {other.length > 0 && <Counts label="Perlu dicek" rows={other.map((q) => ({ ...q, n: work[q.key] }))} strong />}
-          {exits.length > 0 && <Counts label="Tidak jadi" rows={exits.map((e) => ({ key: e.status, label: e.label, n: counts[e.status], href: `/seller/orders?status=${e.status}` }))} />}
+          {other.length > 0 && <Counts label="Perlu dicek" rows={other.map(({ oldest, ...q }) => ({ ...q, n: work[q.key], oldestMin: oldest && work[oldest] }))} strong />}
+          {quiet.length > 0 && <Counts label="Lainnya" rows={quiet} />}
         </div>
       )}
     </section>
   );
 }
 
-const Counts = ({ label, rows, strong = false }: { label: string; rows: readonly { key: string; label: string; n: number; href: string }[]; strong?: boolean }) => (
+type CountRow = { key: string; label: string; n: number; /** Left out when no list holds exactly these. */ href?: string; oldestMin?: number | null | undefined };
+const Counts = ({ label, rows, strong = false }: { label: string; rows: readonly CountRow[]; strong?: boolean }) => (
   <ul aria-label={label} className="flex flex-wrap gap-x-5">
-    {rows.map((r) => (
-      <li key={r.key}>
-        <Link href={r.href} className={cn("inline-flex min-h-9 items-center gap-1.5 underline-offset-4 hover:underline", !strong && "text-muted-foreground")}>{r.label} <span className={cn("font-semibold tabular-nums", strong && "text-warning")}>{angka(r.n)}</span></Link>
-      </li>
-    ))}
+    {rows.map((r) => {
+      const look = cn("inline-flex min-h-9 items-center gap-1.5", !strong && "text-muted-foreground");
+      const text = <>{r.label} <span className={cn("font-semibold tabular-nums", strong && "text-warning")}>{angka(r.n)}</span>{typeof r.oldestMin === "number" && <span className="text-xs text-muted-foreground tabular-nums">terlama {age(r.oldestMin)}</span>}</>;
+      return <li key={r.key} data-testid={`count-${r.key}`}>{r.href ? <Link href={r.href} className={cn(look, "underline-offset-4 hover:underline")}>{text}</Link> : <span className={look}>{text}</span>}</li>;
+    })}
   </ul>
 );
 
