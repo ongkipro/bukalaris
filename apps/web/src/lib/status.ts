@@ -125,7 +125,7 @@ const AUDIT_VERB: Record<string, (id?: string, arg?: string) => string> = {
   "domain.lost": (host) => `Domain ${host} terputus`,
   "domain.primary": (id) => (id === "default" ? "Alamat utama toko kembali ke alamat Bukalaris" : "Domain utama toko diganti"),
   "domain.remove": (host) => `Domain ${host} dihapus`,
-  "domain.expire": (host) => `Domain ${host} dilepas karena tidak pernah tersambung`,
+  "domain.expire": (host) => `Domain ${host} dilepas karena tidak tersambung`,
   "member.role": (_id, role) => `Peran anggota diubah${role ? ` menjadi ${roleLabel[role as Role] ?? role}` : ""}`,
   "member.remove": () => "Anggota dikeluarkan",
   "session.end": () => "Satu sesi sendiri diakhiri",

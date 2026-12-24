@@ -54,7 +54,7 @@ export default async function DomainsPage({ searchParams }: PageProps<"/admin/do
           <TableBody>
             {list.rows.map((d) => (
               <TableRow key={d.id} href={`/admin/stores/${d.storeId}`} data-testid={`domain-${d.host}`}>
-                <TableCell place="name" className="font-medium whitespace-normal [overflow-wrap:anywhere]">{d.host}</TableCell>
+                <TableCell place="name" className="font-medium whitespace-normal"><span className="[overflow-wrap:anywhere]">{d.host}</span></TableCell>
                 <TableCell place="amount" className="whitespace-normal"><Link href={`/admin/stores/${d.storeId}`} className="underline-offset-4 hover:underline">{d.storeName}</Link></TableCell>
                 <TableCell place="state" className="whitespace-normal">
                   <StatusBadge {...domainStatus(d)} />

@@ -68,7 +68,7 @@ test("staff neither see the page in the menu nor open it", async ({ page }) => {
 test("SA-19 lists a store's domain with its state", async ({ page }, info) => {
   if (!/_e2e\b/.test(process.env.E2E_DATABASE_URL ?? "")) throw new Error("E2E_DATABASE_URL must point at a *_e2e database");
   const { slug, name } = seedFixtureStore("t15a");
-  const host = `www.${slug}.com`;
+  const host = `www.${slug}-dengan-nama-yang-panjang.com`; // long enough to push a 320 px page if it did not wrap
   const sql = postgres(process.env.E2E_DATABASE_URL!, { max: 1, onnotice: () => {} });
   try {
     await sql`insert into store_domain (store_id, host, created_by) select id, ${host}, 't15-e2e' from store where slug = ${slug}`;
@@ -80,6 +80,7 @@ test("SA-19 lists a store's domain with its state", async ({ page }, info) => {
   await expect(page.getByRole("heading", { name: "Domain toko", level: 1 })).toBeVisible();
   await expect(page.getByTestId(`domain-${host}`)).toContainText(name);
   await expect(page.getByTestId(`domain-${host}`)).toContainText("Menunggu");
+  await page.setViewportSize({ width: 320, height: 900 });
   expect(await reflow(page)).toBeLessThanOrEqual(0);
   await evidence(page, info, "t15-03-console");
 });

@@ -103,7 +103,9 @@ stands in locally. A domain is served when hostname and certificate are both
 active. A host that once served another store also needs a TXT record made for the
 new claim. A claim without DNS is given back after 7 days. A served domain is
 checked every hour; a renewal under way keeps it, a lost host or certificate
-returns the store to its own subdomain. An unreachable provider changes nothing.
+returns the store to its own subdomain. An unreachable provider changes nothing. A host the
+provider answers it does not have is lost, also when it cannot be made again. A host
+whose check failed goes behind the others in the next sweep.
 Removal stops serving at once and frees the host only after the provider let it go.
 
 | Local desired/observed condition | Seller message | Allowed transition |

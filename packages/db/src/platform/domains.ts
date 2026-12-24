@@ -7,7 +7,7 @@ import { auditLog, store, storeDomain } from "../schema.ts";
 import { containing, searchText } from "../seller/commerce/search.ts";
 import { forgetCustomHosts } from "./custom-host.ts";
 import { customHostCandidate, parseCustomHost, recordName } from "./domain-name.ts";
-import { customDomainMode, customDomainTarget, DomainProviderError, proofRecordName, type DomainProvider } from "./domain-provider.ts";
+import { customDomainMode, customDomainTarget, DomainProviderError, proofRecordName, type DomainObservation, type DomainProvider } from "./domain-provider.ts";
 import { hit } from "./rate-limit.ts";
 import { DomainError, inStore, requireCap, requireRead, type OperatorScope, type SellerScope } from "./scoped.ts";
 
@@ -160,7 +160,11 @@ export async function syncDomain(db: Db, provider: DomainProvider, id: number, o
     // `addDomain` refuses these; a row written past it must not make the provider serve a host of ours.
     if (!customHostCandidate(d.host)) throw new DomainProviderError("rejected", "platform_host");
     const known = d.providerRef ? await (opts.refresh ? provider.refresh(d.providerRef) : provider.get(d.providerRef)) : null;
-    const seen = known ?? (await provider.find(d.host)) ?? (await provider.create(d.host));
+    const seen = known ?? (await provider.find(d.host)) ?? (await provider.create(d.host).catch((err: unknown): DomainObservation => {
+      // The provider just said twice that it does not have this host: a served one is gone, also when it cannot be made again now.
+      if (d.status !== "active" || !(err instanceof DomainProviderError)) throw err;
+      return { ref: d.providerRef!, host: d.host, hostnameState: "deleted", certificateState: "deleted", reason: err.kind === "rejected" ? "rejected" : null };
+    }));
     if (seen.host !== d.host) throw new DomainProviderError("unavailable", "other_host");
     const ready = seen.hostnameState === "active" && seen.certificateState === "active";
     const proved = !d.proofToken || d.provedAt !== null || (ready && (await provider.proofs(d.host)).includes(d.proofToken));
@@ -188,7 +192,8 @@ export async function syncDomain(db: Db, provider: DomainProvider, id: number, o
   } catch (err) {
     // An unreachable provider says nothing about the domain: it stays what it was. A refusal of this host is an answer.
     const refused = err instanceof DomainProviderError && err.kind === "rejected";
-    await db.update(storeDomain).set(refused ? { ...done, ...(d.status === "pending" && { failureReason: "rejected" }) } : { syncUntil: null }).where(mine);
+    // `sync_until` in the past frees the lease and marks the attempt, so the sweep asks for the other hosts before this one.
+    await db.update(storeDomain).set(refused ? { ...done, ...(d.status === "pending" && { failureReason: "rejected" }) } : { syncUntil: sql`now()` }).where(mine);
     if (!refused || d.removalRequestedAt) throw err;
   } finally {
     forgetCustomHosts();
@@ -207,7 +212,7 @@ export async function sweepDomains(db: Db, provider: DomainProvider): Promise<nu
     .select({ id: storeDomain.id })
     .from(storeDomain)
     .where(and(live, or(isNull(storeDomain.syncUntil), sql`${storeDomain.syncUntil} < now()`), sql`coalesce(${storeDomain.checkedAt}, '-infinity') < now() - case when ${storeDomain.status} = 'active' and ${storeDomain.removalRequestedAt} is null then interval '1 hour' else interval '5 minutes' end`))
-    .orderBy(sql`${storeDomain.checkedAt} asc nulls first`, asc(storeDomain.id))
+    .orderBy(sql`greatest(${storeDomain.checkedAt}, ${storeDomain.syncUntil}) asc nulls first`, asc(storeDomain.id))
     .limit(DOMAIN_SWEEP_BATCH);
   let failed: unknown;
   for (const { id } of due) {

@@ -98,7 +98,7 @@ export default async function DomainsPage({ searchParams }: PageProps<"/seller/s
           </TableHeader>
           <TableBody>
             <TableRow data-testid="domain-default">
-              <TableCell place="name" className="font-medium whitespace-normal [overflow-wrap:anywhere]">{address}</TableCell>
+              <TableCell place="name" className="font-medium whitespace-normal"><span className="[overflow-wrap:anywhere]">{address}</span></TableCell>
               <TableCell place="state"><StatusBadge {...domainStatus({ state: "active", primary: !primary })} /></TableCell>
               <TableCell />
               <TableCell place="menu" className="text-right">

@@ -199,11 +199,54 @@ describe("the worker's half: activation, loss, removal", () => {
     const before = await row(id);
     fake.failure = new DomainProviderError("unavailable", "network");
     await expect(syncDomain(platform, fake, id)).rejects.toThrow("unavailable");
-    expect(await row(id)).toEqual({ ...before, syncUntil: null });
+    expect(await row(id)).toEqual({ ...before, syncUntil: expect.any(Date) }); // the lease is over, the attempt is marked
     const waiting = await addDomain(a.owner, "shop.toko-a.com");
     fake.failure = new DomainProviderError("rejected", "http_409:1406");
     await syncDomain(platform, fake, waiting.id);
     expect(await one(a.owner, waiting.id)).toMatchObject({ state: "waiting", reason: "rejected" });
+  });
+
+  it("a served domain the provider no longer has and will not take back stops being served", async () => {
+    const a = await makeStore("dom-a");
+    const id = await served(a.owner, "www.toko-a.com");
+    await setPrimaryDomain(a.owner, id);
+    fake.hosts.clear();
+    vi.spyOn(fake, "create").mockRejectedValue(new DomainProviderError("rejected", "http_400:unrecognised"));
+    await syncDomain(platform, fake, id);
+    expect(await one(a.owner, id)).toMatchObject({ state: "lost", primary: false, reason: "rejected" });
+    expect(await hostStore("www.toko-a.com")).toBeNull();
+  });
+
+  it("a served domain the provider says it does not have stops being served also when making it again fails, and comes back later", async () => {
+    const a = await makeStore("dom-a");
+    const id = await served(a.owner, "www.toko-a.com");
+    fake.hosts.clear();
+    const failing = vi.spyOn(fake, "create").mockRejectedValue(new DomainProviderError("unavailable", "network"));
+    await syncDomain(platform, fake, id);
+    expect(await one(a.owner, id)).toMatchObject({ state: "lost" });
+    failing.mockRestore();
+    await syncDomain(platform, fake, id);
+    fake.say("www.toko-a.com", { hostnameState: "active", certificateState: "active", reason: null });
+    await syncDomain(platform, fake, id);
+    expect(await one(a.owner, id)).toMatchObject({ state: "active" });
+  });
+
+  it("one host the provider cannot answer for goes to the back and does not stop the checks of the others", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const [a, b] = [await makeStore("dom-a"), await makeStore("dom-b")];
+    const stuck = await served(a.owner, "www.toko-a.com");
+    const victim = await served(b.owner, "www.toko-b.com");
+    await platform.execute(sql`update store_domain set checked_at = now() - case when id = ${stuck} then interval '70 minutes' else interval '61 minutes' end`);
+    fake.say("www.toko-b.com", { hostnameState: "moved" });
+    const get = fake.get.bind(fake);
+    vi.spyOn(fake, "get").mockImplementation(async (ref) => {
+      if (ref.endsWith("www.toko-a.com")) throw new DomainProviderError("unavailable", "unreadable");
+      return get(ref);
+    });
+    await sweepDomains(platform, fake); // stops at the first failure: the provider may be away
+    await sweepDomains(platform, fake);
+    expect(await one(b.owner, victim)).toMatchObject({ state: "lost" });
+    expect(await one(a.owner, stuck)).toMatchObject({ state: "active" });
   });
 
   it("removal stops serving at once and frees the host only after the provider let it go", async () => {
