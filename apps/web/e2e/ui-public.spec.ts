@@ -162,7 +162,8 @@ test("buyer pages: the store leads checkout and its tab; fields have a 3:1 bound
   await expectCheckout(page, "Toko Ayu");
   await expect(page).toHaveTitle("Checkout — Toko Ayu");
   await expect(page.getByText("Bukalaris Checkout")).toHaveCount(0);
-  await expect(page.getByRole("contentinfo")).toHaveText("Ditenagai Bukalaris");
+  await expect(page.getByRole("contentinfo")).toContainText("Ditenagai Bukalaris");
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Kebijakan Privasi" })).toHaveAttribute("href", /\/kebijakan-privasi$/);
   expect(await page.locator("#q").evaluate((el) => getComputedStyle(el).borderTopColor), "control boundary (--input)").toBe("rgb(133, 133, 133)");
   await page.getByTestId("buyer-store").focus();
   await page.keyboard.press("Tab");
