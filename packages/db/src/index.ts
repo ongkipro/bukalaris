@@ -79,6 +79,7 @@ export { displayableCategory, PARCEL_STATE_LABEL, parcelStateOf, type ParcelStat
 export * from "./storefront/feeds.ts";
 export * from "./seller/commerce/dashboard.ts";
 export * from "./seller/commerce/customers.ts";
+export * from "./seller/commerce/customers-export.ts"; // T-196
 export { addCustomerNote, addOrderNote, deleteNote, listCustomerNotes, listOrderNotes, type StoreNote } from "./seller/commerce/notes.ts"; // T-191
 export { NOTE_MAX, type NoteSubject } from "./schema.ts";
 export * from "./seller/commerce/analytics.ts";

@@ -160,6 +160,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "case.reopen": "Kasus dibuka kembali",
   "case.reschedule": "Prioritas atau tenggat kasus diubah",
   "console.denied": "Akses halaman ditolak",
+  "customer.export": "Daftar pelanggan diunduh",
   "digital.access_link.add": "Link akses produk digital ditambahkan",
   "digital.access_link.remove": "Link akses produk digital dihapus",
   "digital.access_link.reorder": "Urutan link akses diubah",

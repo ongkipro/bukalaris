@@ -3,14 +3,17 @@ import { parsePage } from "@/lib/paging";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
 import { ListToolbar } from "@/components/list-toolbar";
+import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { PanelBody } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
+import { SidePanel } from "@/components/side-panel";
 import { SortHead } from "@/components/sort-head";
 import { SortMenu } from "@/components/sort-menu";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { sellerScope } from "@/lib/context";
+import { currentUser, sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggalSaja } from "@/lib/format";
 import {
   can,
@@ -18,14 +21,16 @@ import {
   CUSTOMER_SEGMENTS,
   CUSTOMER_SORTS,
   customerCounts,
+  CUSTOMERS_CSV_MAX_ROWS,
   listCustomers,
   waUrl,
   type CustomerSegment,
   type CustomerSort,
 } from "@bukalaris/db";
-import { MessageCircleIcon, PhoneIcon, ShoppingBagIcon } from "lucide-react";
+import { DownloadIcon, MessageCircleIcon, PhoneIcon, ShoppingBagIcon } from "lucide-react";
 import Link from "next/link";
 import { cityOf, shortArea } from "../orders/status";
+import { ExportForm } from "./export-form";
 import { customerFilterOf, SEGMENT_TONE, telHref } from "./segments";
 
 export const metadata = { title: "Pelanggan — Bukalaris" };
@@ -47,9 +52,10 @@ export default async function CustomersPage({ searchParams }: PageProps<"/seller
   const page = parsePage(sp.page);
 
   const scope = await sellerScope();
-  const [list, counts] = await Promise.all([
+  const [list, counts, user] = await Promise.all([
     listCustomers(scope, { q, segment, sort, dir, page }),
     customerCounts(scope),
+    currentUser(),
   ]);
 
   const { customers, totalPages } = list;
@@ -71,6 +77,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/seller
   };
 
   const here = href();
+  const canExport = can(scope, "privacy.manage") && list.total > 0;
   const customerHref = (id: number) => `/seller/customers/${id}${here === "/seller/customers" ? "" : `?back=${encodeURIComponent(here)}`}`;
 
   /** A column head: the largest or newest first, the other way round when it is pressed again. */
@@ -81,7 +88,25 @@ export default async function CustomersPage({ searchParams }: PageProps<"/seller
 
   return (
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
-      <PageHeader title="Pelanggan" />
+      <PageHeader
+        title="Pelanggan"
+        more={[canExport && { label: "Unduh CSV", icon: <DownloadIcon />, href: `${here}${here.includes("?") ? "&" : "?"}panel=unduh`, note: list.total > CUSTOMERS_CSV_MAX_ROWS && `Hanya ${angka(CUSTOMERS_CSV_MAX_ROWS)} pelanggan teratas` }]}
+      />
+      <Notice error={sp.error} />
+      {canExport && (
+        <SidePanel name="unduh" title="Unduh CSV pelanggan">
+          {user?.twoFactorEnabled ? (
+            <ExportForm back={here} total={list.total} max={CUSTOMERS_CSV_MAX_ROWS} />
+          ) : (
+            <PanelBody>
+              <p role="note" data-testid="mfa-needed">
+                Daftar pelanggan bisa diunduh setelah verifikasi dua langkah aktif.{" "}
+                <Link href="/account/security?next=/seller/customers" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Aktifkan di Keamanan akun</Link>
+              </p>
+            </PanelBody>
+          )}
+        </SidePanel>
+      )}
 
       {counts.all > 0 && (
         <div className="grid grid-cols-1 gap-4">
