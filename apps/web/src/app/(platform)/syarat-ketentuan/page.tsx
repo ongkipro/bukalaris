@@ -123,7 +123,7 @@ export default function SyaratKetentuanPage() {
 
       <LegalSection id="tenggang" heading="5. Masa tenggang, berhenti berlangganan, dan data Anda">
         <p>
-          Apabila masa coba atau periode berbayar berakhir dan tagihan belum dibayar, toko memasuki masa tenggang 3 hari. Jika tetap belum dibayar, Seller Admin berubah menjadi mode <span className="font-medium">baca-saja</span>.
+          Apabila masa coba atau periode berbayar berakhir dan tagihan belum dibayar, Seller Admin langsung berubah menjadi mode <span className="font-medium">baca-saja</span> dan masa tenggang 3 hari mulai dihitung. Setelah masa tenggang lewat, status langganan menjadi ditangguhkan; Seller Admin tetap baca-saja sampai langganan dibayar.
         </p>
         <LegalList
           items={[
@@ -131,13 +131,13 @@ export default function SyaratKetentuanPage() {
               <span className="font-medium">Toko tidak dimatikan karena tunggakan langganan.</span> Etalase toko dan checkout pembeli tetap berjalan. Data toko tidak dihapus otomatis karena keterlambatan bayar.
             </>,
             <>
-              <span className="font-medium">Fitur yang tetap bisa digunakan saat belum bayar:</span> membaca katalog, pesanan, pengiriman, laporan keuangan, promosi, keranjang tertinggal, dan afiliasi. Anda juga tetap dapat melihat tagihan, membayar langganan, mengunduh atau menghapus data pembeli di menu Data Pembeli, mencatat pembayaran komisi afiliator, serta mencabut akses staf, rekening bank, atau token integrasi demi keamanan.
+              <span className="font-medium">Fitur yang tetap bisa digunakan saat belum bayar:</span> membaca katalog, pesanan, pengiriman, laporan keuangan, promosi, keranjang tertinggal, dan afiliasi. Anda juga tetap dapat melihat tagihan, membayar langganan, mengunduh atau menghapus data pembeli di menu Data pembeli, mencatat pembayaran komisi afiliator, serta mencabut akses staf, rekening bank, atau token integrasi demi keamanan.
             </>,
             <>
-              <span className="font-medium">Tanpa tagihan mundur.</span> Periode terlewat yang tidak dibayar dibatalkan (hangus); saat Anda melanjutkan langganan, periode baru berjalan dari periode aktif berikutnya.
+              <span className="font-medium">Tanpa tagihan mundur.</span> Periode terlewat yang tidak dibayar dibatalkan (hangus); saat Anda melanjutkan langganan, yang dibayar adalah periode yang sedang berjalan menurut tanggal tagihan toko, bukan periode baru sejak tanggal pembayaran.
             </>,
             <>
-              <span className="font-medium">Ekspor data yang tersedia.</span> Pemilik toko dapat mengunduh data sendiri dari Seller Admin dalam bentuk CSV (pesanan, daftar pelanggan, pemasukan, analitik, dan riwayat tagihan langganan) serta JSON per pembeli di menu Data Pembeli.
+              <span className="font-medium">Ekspor data yang tersedia.</span> Pemilik toko dapat mengunduh data sendiri dari Seller Admin dalam bentuk CSV (pesanan, daftar pelanggan, penghasilan, analitik, dan riwayat tagihan langganan) serta JSON per pembeli di menu Data pembeli.
             </>,
             <>
               <span className="font-medium">Berhenti dan penutupan toko.</span> Saat ini belum tersedia tombol hapus toko mandiri di Seller Admin. Untuk menghentikan langganan, menutup toko, atau meminta penghapusan data setelah berhenti, unduh terlebih dahulu data yang Anda perlukan lalu kirim permintaan tertulis ke{" "}
@@ -161,10 +161,10 @@ export default function SyaratKetentuanPage() {
         <LegalList
           items={[
             <>
-              <span className="font-medium">Metode pembayaran yang tersedia saat ini:</span> transfer bank langsung ke rekening milik penjual, atau bayar di tempat (COD) untuk produk fisik pada kurir yang diaktifkan penjual. Untuk transfer bank, Anda dapat mengunggah maksimal 3 foto bukti transfer (masing-masing maksimal 3 MB) di halaman status pesanan. Pesanan berubah lunas setelah penjual memeriksa mutasi rekeningnya dan mengonfirmasi secara manual. Pesanan transfer bank yang melewati batas waktu pembayaran toko tanpa pembayaran akan dibatalkan otomatis.
+              <span className="font-medium">Metode pembayaran yang tersedia saat ini:</span> transfer bank langsung ke rekening milik penjual, atau bayar di tempat (COD) untuk produk fisik pada kurir yang diaktifkan penjual. Untuk transfer bank, Anda dapat mengunggah maksimal 3 foto bukti transfer per kiriman (masing-masing maksimal 3 MB) di halaman status pesanan selama batas waktu pembayaran belum lewat. Pesanan berubah lunas setelah penjual memeriksa mutasi rekeningnya dan mengonfirmasi secara manual. Pesanan transfer bank yang melewati batas waktu pembayaran toko tanpa pembayaran akan dibatalkan otomatis, kecuali ada bukti transfer yang masih menunggu pemeriksaan penjual.
             </>,
             <>
-              <span className="font-medium">Pengiriman produk fisik:</span> ongkos kirim dihitung dari tarif kurir melalui akun Mengantar milik penjual. Pengemasan, penjadwalan kirim, dan penanganan paket menjadi tanggung jawab penjual bersama kurir.
+              <span className="font-medium">Pengiriman produk fisik:</span> ongkos kirim dihitung dari tarif kurir melalui akun Mengantar milik penjual. Untuk COD, biaya COD dapat ditambahkan sesuai pengaturan toko dan ditampilkan saat checkout. Pengemasan, penjadwalan kirim, dan penanganan paket menjadi tanggung jawab penjual bersama kurir.
             </>,
             <>
               <span className="font-medium">Produk digital:</span> hanya dapat dibeli secara prabayar (tidak mendukung COD), tidak dikenakan ongkos kirim, dan memerlukan alamat email pembeli. Setelah penjual mengonfirmasi pembayaran, tautan akses atau catatan akses dari penjual muncul pada halaman status pesanan bertanda tangan (<span className="font-mono text-sm">/o/...</span>, berlaku 30 hari). Bukalaris tidak menyimpan, menyalin, atau memindai file produk digital milik penjual.
@@ -207,7 +207,7 @@ export default function SyaratKetentuanPage() {
               <span className="font-medium">Selalu disertai alasan.</span> Setiap penangguhan dicatat bersama alasannya dan disampaikan kepada pemilik akun atau toko. Laporan dari pihak luar tidak memicu penutupan otomatis tanpa peninjauan tim kami.
             </>,
             <>
-              <span className="font-medium">Dampak penangguhan toko oleh pengelola.</span> Etalase toko, tautan produk digital, dan checkout baru dihentikan sementara. Pembeli yang sudah memiliki tautan status pesanan tetap dapat melihat status pesanannya.
+              <span className="font-medium">Dampak penangguhan toko oleh pengelola.</span> Etalase toko, tautan produk digital, dan checkout baru dihentikan sementara. Seller Admin toko tersebut juga ditutup, termasuk ekspor data dan menu Data pembeli. Pembeli yang sudah memiliki tautan status pesanan tetap dapat melihat status pesanannya.
             </>,
             <>
               <span className="font-medium">Hak mengajukan keberatan.</span> Jika Anda menilai penangguhan terjadi karena kekeliruan atau masalah telah diperbaiki, kirim keberatan beserta bukti pendukung ke{" "}

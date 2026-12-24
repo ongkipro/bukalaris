@@ -72,27 +72,27 @@ export default function KebijakanPrivasiPage() {
             {
               label: "Penjual dan staf toko",
               value:
-                "Email akun, status verifikasi, kata sandi yang disimpan dalam bentuk hash, pengaturan autentikasi dua langkah (TOTP), serta IP dan info peramban sesi masuk. Untuk toko, kami juga menyimpan profil publik toko (nama, WhatsApp, alamat/kota/email publik bila diisi), alamat penjemputan kurir, rekening bank tujuan transfer yang didaftarkan pemilik toko, serta kunci API Mengantar atau token iklan yang disimpan terenkripsi.",
+                "Nama dan email akun, status verifikasi, kata sandi yang disimpan dalam bentuk hash, pengaturan autentikasi dua langkah (TOTP), serta IP dan info peramban sesi masuk. Untuk toko, kami juga menyimpan profil publik toko (nama, WhatsApp, alamat/kota/email publik bila diisi), alamat penjemputan kurir, rekening bank tujuan transfer yang didaftarkan pemilik toko, email staf yang diundang, serta kunci API dan rahasia webhook Mengantar atau token iklan yang disimpan terenkripsi.",
             },
             {
               label: "Pembeli di toko penjual",
               value:
-                "Nama penerima, nomor HP/WhatsApp, alamat pengiriman (untuk barang fisik), serta alamat email (wajib untuk produk digital, opsional untuk barang fisik). Kami juga memproses rincian pesanan, status pengiriman, foto bukti transfer hingga 3 gambar (bila memilih transfer bank), ulasan produk, catatan toko terkait pesanan, serta kontak yang Anda ketik di formulir checkout sebelum pesanan selesai (keranjang tertinggal).",
+                "Nama penerima, nomor HP/WhatsApp, alamat pengiriman (untuk barang fisik), serta alamat email (wajib untuk produk digital, opsional untuk barang fisik). Kami juga memproses rincian pesanan, status pengiriman, foto bukti transfer hingga 3 gambar per kiriman (bila memilih transfer bank), ulasan produk (dapat tampil di halaman produk dengan nama singkat Anda), catatan toko terkait pesanan, serta kontak yang Anda ketik di formulir checkout sebelum pesanan selesai (keranjang tertinggal). Bila Anda memesan lewat chat, penjual dapat mengetik data yang sama ke pesanan. Bila Anda memakai voucher, kami menyimpan sidik kode dari nomor HP, bukan nomornya, untuk membatasi pemakaian voucher.",
             },
             {
               label: "Identitas pembeli tingkat platform",
               value:
-                "Saat Anda memesan di toko Bukalaris tanpa perlu membuat akun terlebih dahulu, sistem mencocokkan nomor HP (atau email jika nomor HP tidak tersedia) di tingkat platform untuk mengaitkan catatan pesanan secara internal. Pencocokan ini tidak menampilkan profil atau riwayat belanja Anda kepada penjual lain dan tidak membuka akses masuk otomatis.",
+                "Saat Anda memesan di toko Bukalaris tanpa perlu membuat akun terlebih dahulu, sistem mencocokkan nomor HP dan email pesanan di tingkat platform untuk mengaitkan catatan pesanan secara internal. Pencocokan ini tidak menampilkan profil atau riwayat belanja Anda kepada penjual lain dan tidak membuka akses masuk otomatis.",
             },
             {
               label: "Afiliator",
               value:
-                "Email akun, nama tampilan, kanal promosi yang Anda cantumkan saat melamar ke toko, riwayat komisi dan catatan pembayaran per toko, serta detail rekening bank untuk keperluan transfer komisi oleh penjual (hanya ditampilkan penuh kepada pemilik toko saat ada komisi siap dibayar).",
+                "Nama dan email akun, nama tampilan, nomor HP/WhatsApp (juga dipakai untuk mengenali pembelian sendiri), kata sandi dalam bentuk hash, pengaturan TOTP, serta IP dan info peramban sesi masuk. Kami juga menyimpan kanal promosi dan catatan yang Anda cantumkan saat melamar ke toko, catatan klik tautan (tanpa IP atau info peramban pengunjung), riwayat komisi dan catatan pembayaran per toko, serta detail rekening bank untuk keperluan transfer komisi oleh penjual (hanya ditampilkan penuh kepada pemilik toko saat ada komisi siap dibayar).",
             },
             {
               label: "Pengunjung dan keamanan",
               value:
-                "Alamat IP dan informasi peramban diproses sementara untuk pembatasan laju (rate limit), pencegahan pesanan palsu, dan keamanan. Penghitung kunjungan toko hanya menyimpan angka agregat harian per toko dan jenis perangkat tanpa menyimpan ID pengunjung atau alamat IP secara permanen.",
+                "Alamat IP dan informasi peramban diproses untuk pembatasan laju (rate limit), pencegahan pesanan palsu, dan keamanan. Bila toko mengaktifkan sinyal iklan, keduanya disimpan bersama pesanan paling lama sekitar 30 hari. Penghitung kunjungan toko hanya menyimpan angka agregat harian per toko, sumber kunjungan, jenis perangkat, dan produk, tanpa ID pengunjung atau alamat IP.",
             },
           ]}
         />
@@ -120,7 +120,7 @@ export default function KebijakanPrivasiPage() {
 
       <LegalSection id="kuki" heading="5. Kuki dan penyimpanan peramban">
         <p>
-          Bukalaris menggunakan kuki pihak pertama (dipasang per domain layanan, tidak lintas domain) dan penyimpanan sesi tab (<span className="font-mono text-xs">sessionStorage</span>) agar situs berjalan aman dan sesuai fungsi:
+          Kuki yang dipasang Bukalaris adalah kuki pihak pertama (per domain layanan, tidak lintas domain). Bukalaris menggunakan kuki tersebut dan penyimpanan sesi tab (<span className="font-mono text-xs">sessionStorage</span>) agar situs berjalan aman dan sesuai fungsi:
         </p>
         <LegalRows
           rows={[
@@ -129,7 +129,7 @@ export default function KebijakanPrivasiPage() {
               value: (
                 <span>
                   <span className="font-mono text-xs">__Host-bl_owner</span>, <span className="font-mono text-xs">__Host-bl_seller</span>,{" "}
-                  <span className="font-mono text-xs">__Host-bl_aff</span>, dan <span className="font-mono text-xs">__Host-bl_buyer</span> (HttpOnly, khusus HTTPS) untuk menjaga sesi masuk pada layanan yang aktif, serta{" "}
+                  <span className="font-mono text-xs">__Host-bl_aff</span>, dan <span className="font-mono text-xs">__Host-bl_buyer</span> (HttpOnly, khusus HTTPS) untuk menjaga sesi masuk pada layanan yang aktif, <span className="font-mono text-xs">__Host-bl_&lt;layanan&gt;_2fa</span> untuk langkah kode TOTP saat masuk, serta{" "}
                   <span className="font-mono text-xs">__Host-bl_store</span> untuk mengingat toko aktif di Seller Admin.
                 </span>
               ),
@@ -165,7 +165,7 @@ export default function KebijakanPrivasiPage() {
               label: "Penyimpanan tab (sessionStorage)",
               value: (
                 <span>
-                  Kunci <span className="font-mono text-xs">bl_visit:&lt;toko&gt;</span> hanya hidup di tab peramban Anda untuk mencegah hitungan kunjungan ganda saat muat ulang, dan hilang saat tab ditutup.
+                  Kunci <span className="font-mono text-xs">bl_visit:&lt;toko&gt;</span> hanya hidup di tab peramban Anda untuk mencegah hitungan kunjungan ganda saat muat ulang. Seller Admin dan konsol pengelola juga menyimpan daftar catatan yang baru dibuka (jenis, nomor, dan alamat halaman). Keduanya hilang saat tab ditutup.
                 </span>
               ),
             },
@@ -175,7 +175,7 @@ export default function KebijakanPrivasiPage() {
                 <span>
                   Hanya aktif apabila penjual menghubungkan piksel Meta, TikTok, atau Google di tokonya: dapat melibatkan{" "}
                   <span className="font-mono text-xs">_fbp</span>, <span className="font-mono text-xs">_fbc</span>,{" "}
-                  <span className="font-mono text-xs">_ttp</span>, serta <span className="font-mono text-xs">bl_click</span> (30 hari) untuk pencocokan konversi iklan toko tersebut.
+                  <span className="font-mono text-xs">_ttp</span>, serta <span className="font-mono text-xs">bl_click</span> (30 hari) untuk pencocokan konversi iklan toko tersebut. Skrip dari platform iklan itu dapat memasang kuki lain miliknya sendiri.
                 </span>
               ),
             },
@@ -197,13 +197,13 @@ export default function KebijakanPrivasiPage() {
               <span className="font-medium">Penyedia server dan basis data di Singapura:</span> aplikasi dan basis data Bukalaris dijalankan pada penyedia infrastruktur server dengan pusat data di <span className="font-medium">Singapura</span>. Artinya, data pribadi Anda diproses dan disimpan di luar wilayah hukum Indonesia. Kami menerapkan enkripsi transit (HTTPS), isolasi data antar-toko, pembatasan akses staf, serta langkah pengamanan teknis guna memenuhi kewajiban transfer lintas batas.
             </>,
             <>
-              <span className="font-medium">Layanan pengiriman email:</span> penyedia pengiriman email transaksional untuk mengirim notifikasi pesanan, verifikasi akun, undangan staf, dan tautan pengaturan ulang kata sandi.
+              <span className="font-medium">Layanan pengiriman email (Cloudflare):</span> untuk mengirim notifikasi pesanan, verifikasi akun, undangan, tautan pengaturan ulang kata sandi, serta pemberitahuan langganan dan afiliasi.
             </>,
             <>
-              <span className="font-medium">Agregator kurir yang dihubungkan penjual (Mengantar):</span> untuk estimasi ongkir, pemesanan pengiriman, dan pelacakan paket barang fisik menggunakan akun Mengantar milik penjual.
+              <span className="font-medium">Agregator kurir yang dihubungkan penjual (Mengantar):</span> untuk estimasi ongkir, pemesanan pengiriman, dan pelacakan paket barang fisik menggunakan akun Mengantar milik penjual. Saat pengiriman dipesan, yang dikirim adalah nama, nomor HP, dan alamat penerima, isi dan berat paket, serta nilai barang atau nilai COD.
             </>,
             <>
-              <span className="font-medium">Platform periklanan (hanya jika diaktifkan penjual):</span> Meta, TikTok, atau Google hanya menerima sinyal kunjungan atau pembelian apabila penjual mengaktifkan integrasi tersebut di tokonya. Pada sinyal server ke Meta atau TikTok, data dapat mencakup nomor HP dan nama yang di-hash SHA-256, serta pengenal klik iklan, alamat IP, dan info peramban.
+              <span className="font-medium">Platform periklanan (hanya jika diaktifkan penjual):</span> Meta, TikTok, atau Google hanya menerima sinyal kunjungan, produk, checkout, atau pembelian apabila penjual mengaktifkan integrasi tersebut di tokonya. Skrip platform tersebut dimuat di peramban Anda. Saat pembelian, ketiganya dapat menerima nomor HP yang di-hash SHA-256 (Meta juga nama yang di-hash) beserta nomor dan nilai pesanan. Sinyal server ke Meta atau TikTok juga dapat mencakup pengenal klik iklan, alamat IP, dan info peramban.
             </>,
             <>
               <span className="font-medium">Penegakan hukum:</span> instansi berwenang apabila diwajibkan oleh perintah hukum yang sah di Indonesia.
@@ -222,8 +222,8 @@ export default function KebijakanPrivasiPage() {
         <LegalRows
           rows={[
             {
-              label: "Keranjang terbuka tidak aktif",
-              value: "Dihapus otomatis setelah 7 hari (168 jam) tidak digunakan.",
+              label: "Keranjang yang belum menjadi pesanan",
+              value: "Dihapus otomatis 7 hari (168 jam) setelah dibuat. Keranjang yang sudah masuk checkout dihapus setelah data checkout-nya dihapus (30 hari).",
             },
             {
               label: "Keranjang tertinggal (checkout)",
@@ -235,7 +235,7 @@ export default function KebijakanPrivasiPage() {
             },
             {
               label: "Foto bukti transfer pembeli",
-              value: "Disimpan di penyimpanan privat dan file gambarnya dihapus otomatis 90 hari setelah pesanan selesai, dibatalkan, atau kedaluwarsa.",
+              value: "Disimpan di penyimpanan privat dan file gambarnya dihapus otomatis 90 hari setelah perubahan terakhir pada pesanan yang selesai, dibatalkan (termasuk karena kedaluwarsa), atau diretur.",
             },
             {
               label: "Pembatas laju & catatan idempotensi",
@@ -248,7 +248,12 @@ export default function KebijakanPrivasiPage() {
             {
               label: "Data pesanan di toko",
               value:
-                "Disimpan selama toko aktif atau hingga pemilik toko menghapus data kontak pembeli melalui menu Data Pembeli (penghapusan otomatis berbasis usia pesanan tidak aktif secara bawaan). Saat dihapus oleh penjual, nama, nomor HP, alamat, email, isi email pesanan, catatan toko, teks ulasan, dan konteks iklan diganti menjadi “[dihapus]” atau dikosongkan, dan tautan produk digital dicabut. Nominal, daftar item, status, dan resi tetap disimpan sebagai arsip keuangan. File foto bukti transfer tetap mengikuti penghapusan otomatis 90 hari setelah pesanan selesai (atau dapat diminta dihapus lebih awal melalui kontak kami).",
+                "Disimpan sampai pemilik toko menghapus data kontak pembeli melalui menu Data pembeli (penghapusan otomatis berdasarkan usia pesanan tidak aktif secara bawaan). Saat dihapus oleh penjual, nama, nomor HP, alamat, email, isi email pesanan, catatan toko, teks ulasan, dan konteks iklan diganti menjadi “[dihapus]” atau dikosongkan, dan tautan produk digital dicabut. Nominal, daftar item, status, resi, nilai bintang ulasan, dan alasan yang diketik penjual pada riwayat pesanan tetap disimpan. File foto bukti transfer tetap mengikuti penghapusan otomatis di atas. Penghapusan oleh penjual tidak menghapus identitas pembeli tingkat platform.",
+            },
+            {
+              label: "Data tanpa penghapusan otomatis",
+              value:
+                "Saat ini belum ada masa hapus otomatis untuk data akun, identitas pembeli tingkat platform, catatan klik afiliasi, catatan komisi dan pembayaran, faktur langganan, serta log sistem dan audit.",
             },
             {
               label: "Batas penghapusan pihak ketiga",
@@ -258,7 +263,7 @@ export default function KebijakanPrivasiPage() {
             {
               label: "Cadangan basis data (backup)",
               value:
-                "Salinan cadangan untuk pemulihan disimpan paling lama 30 hari, jadi data yang baru dihapus masih dapat berada di dalamnya sampai masa itu habis. Prosedur pemulihan kami menerapkan ulang catatan penghapusan data pembeli yang sudah tercatat agar data yang telah dihapus tidak muncul kembali.",
+                "Data yang baru dihapus masih dapat berada di salinan cadangan untuk pemulihan sampai salinan itu dihapus. Prosedur pemulihan kami menerapkan ulang penghapusan data pembeli sejauh catatan penghapusannya masih tersedia.",
             },
           ]}
         />
@@ -284,7 +289,7 @@ export default function KebijakanPrivasiPage() {
         <LegalList
           items={[
             <>
-              <span className="font-medium">Jika Anda adalah Pembeli terkait pesanan di satu toko:</span> hubungi terlebih dahulu penjual toko tempat Anda berbelanja. Pemilik toko memiliki menu <span className="font-medium">Data Pembeli</span> di Seller Admin untuk mengunduh salinan data (JSON) atau menghapus data kontak pesanan Anda. Anda juga dapat menghubungi kami bila kesulitan menjangkau penjual agar kami membantu berkoordinasi.
+              <span className="font-medium">Jika Anda adalah Pembeli terkait pesanan di satu toko:</span> hubungi terlebih dahulu penjual toko tempat Anda berbelanja. Pemilik toko memiliki menu <span className="font-medium">Data pembeli</span> di Seller Admin untuk mengunduh salinan data (JSON) atau menghapus data kontak pesanan Anda. Anda juga dapat menghubungi kami bila kesulitan menjangkau penjual agar kami membantu berkoordinasi.
             </>,
             <>
               <span className="font-medium">Jika permintaan menyangkut data yang dikendalikan TEMAN</span> (akun penjual, staf, afiliator, atau catatan identitas pembeli di tingkat platform): kirim permintaan tertulis ke{" "}
@@ -303,7 +308,7 @@ export default function KebijakanPrivasiPage() {
 
       <LegalSection id="keamanan" heading="9. Keamanan data dan pemberitahuan insiden">
         <p>
-          Kami melindungi data pribadi melalui langkah teknis dan operasional yang terukur. Langkah tersebut meliputi pemisahan data antar-toko di tingkat basis data (<span className="italic">Row-Level Security</span>), enkripsi kredensial integrasi penjual (AES-256-GCM), penyimpanan privat terpisah untuk bukti transfer pembeli, kuki sesi <span className="font-mono text-xs">__Host-</span> HttpOnly, autentikasi dua langkah (TOTP), serta akses operator berbasis kasus yang tercatat dalam log audit.
+          Kami melindungi data pribadi melalui langkah teknis dan operasional yang terukur. Langkah tersebut meliputi pemisahan data antar-toko di tingkat basis data (<span className="italic">Row-Level Security</span>), enkripsi kredensial integrasi penjual (AES-256-GCM), penyimpanan privat terpisah untuk bukti transfer pembeli, kuki sesi <span className="font-mono text-xs">__Host-</span> HttpOnly, autentikasi dua langkah (TOTP), serta penyamaran nama dan email anggota toko di konsol operator, yang hanya dapat dibuka dengan kasus dan alasan yang tercatat.
         </p>
         <p>
           Apabila terjadi kegagalan pelindungan data pribadi pada data yang kami kendalikan, TEMAN akan menyampaikan pemberitahuan tertulis paling lambat{" "}

@@ -25,7 +25,7 @@ const FLOW = [
     step: "01",
     icon: CodTruckIcon,
     title: "Cek ongkir otomatis di checkout",
-    body: "Saat pembeli memilih kecamatan tujuan, checkout menghitung ongkir langsung dari kurir yang kamu aktifkan di akun Mengantar milikmu.",
+    body: "Saat pembeli memilih kecamatan tujuan, checkout menghitung ongkir dari kurir yang kamu aktifkan, lewat akun Mengantar milikmu.",
   },
   {
     step: "02",
@@ -51,7 +51,7 @@ const CONTROLS = [
   "Atur kurir mana saja yang tampil di checkout dan kurir mana yang boleh dipakai untuk COD.",
   "Batasi layanan COD berdasarkan provinsi tujuan bila wilayah tertentu rawan paket kembali.",
   "Kunci akun Mengantar milikmu disimpan terenkripsi di server dan hanya dipakai untuk tokomu.",
-  "Catat paket kembali (retur) dan ongkir retur agar perhitungan bersih toko tetap rapi.",
+  "Catat paket kembali (retur) agar pesanan yang tidak jadi dibayar terpisah dari penghasilan toko.",
   "Jika pesanan berisi produk digital saja, ongkir dan opsi COD otomatis dilewati.",
   "Bukalaris tidak menambahkan margin ongkir dan tidak menahan pencairan dana COD.",
 ] as const;

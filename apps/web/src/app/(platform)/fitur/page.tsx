@@ -34,8 +34,8 @@ const SHOP_GROUPS = [
     title: "Toko online & tema",
     points: [
       `Alamat toko siap pakai di ${SITE.storeDomainPattern}.`,
-      "Dua tema bawaan: tampilan responsif untuk desktop dan HP, atau tema ringkas fokus HP (lebar 480 px).",
-      "Pratinjau tema, menu navigasi, dan halaman informasi sebelum terbit.",
+      "Dua tema bawaan, dengan tata letak responsif untuk desktop dan HP atau satu kolom fokus HP (lebar 480 px).",
+      "Pratinjau tema dan halaman informasi sebelum terbit, serta menu navigasi yang bisa kamu atur.",
     ],
   },
   {
@@ -65,7 +65,7 @@ const GROWTH_GROUPS = [
     points: [
       "Atur voucher, diskon, flash sale, syarat gratis ongkir, dan halaman promo toko.",
       "Buat landing page khusus iklan yang tampil mandiri dari tema toko dan terhubung ke checkout.",
-      "Pengingat keranjang tertinggal via WhatsApp, piksel iklan (Meta, TikTok, Google), dan feed katalog.",
+      "Pengingat keranjang tertinggal yang kamu kirim sendiri via WhatsApp, piksel iklan (Meta, TikTok, Google), dan feed katalog.",
     ],
   },
   {

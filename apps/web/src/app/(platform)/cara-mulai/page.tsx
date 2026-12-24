@@ -54,7 +54,7 @@ export default function CaraMulaiPage() {
             Dari undangan sampai pesanan pertama
           </h1>
           <p className="max-w-xl text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
-            Pada tahap awal, pembukaan toko baru dilakukan lewat undangan. Begitu tokomu aktif, masa coba{" "}
+            Pada tahap awal, pembukaan toko baru dilakukan lewat undangan. Begitu tokomu dibuat, masa coba{" "}
             {PLAN_TRIAL_DAYS} hari langsung berjalan dengan semua fitur terbuka.
           </p>
         </div>

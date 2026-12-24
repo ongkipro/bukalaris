@@ -76,7 +76,7 @@ export default function SyaratAfiliasiPage() {
               <span className="font-medium">Satu atribusi per pesanan.</span> Setiap pesanan hanya menghasilkan maksimal satu atribusi yang dikunci saat pesanan dibuat, hanya untuk afiliator dengan keanggotaan aktif pada saat itu.
             </>,
             <>
-              <span className="font-medium">Tanpa komisi untuk pembelian sendiri (self-referral).</span> Apabila nomor HP pembeli cocok dengan nomor HP afiliator, pesanan tetap berjalan normal namun komisi otomatis tidak diberikan.
+              <span className="font-medium">Tanpa komisi untuk pembelian sendiri (self-referral).</span> Apabila nomor HP pembeli cocok dengan nomor HP afiliator, atau tidak dapat dikenali sebagai nomor HP Indonesia, pesanan tetap berjalan normal namun komisi otomatis tidak diberikan.
             </>,
           ]}
         />
@@ -93,7 +93,7 @@ export default function SyaratAfiliasiPage() {
           rows={[
             {
               label: "Belum siap dibayar",
-              value: "Pesanan sudah dibuat, namun paket belum diterima pembeli (atau akses produk digital belum diberikan).",
+              value: "Pesanan sudah dibuat, namun paket belum diterima pembeli (atau akses produk digital belum diberikan), atau masa tunggu belum selesai.",
             },
             {
               label: "Batal",
@@ -109,7 +109,7 @@ export default function SyaratAfiliasiPage() {
             },
             {
               label: "Dikonfirmasi (Sudah Anda terima)",
-              value: "Anda mengonfirmasi di Portal Afiliasi bahwa dana komisi telah diterima dengan sesuai.",
+              value: "Anda mengonfirmasi di Portal Afiliasi bahwa dana komisi telah diterima dengan sesuai. Jawaban hanya dapat diberikan satu kali untuk setiap catatan pembayaran.",
             },
             {
               label: "Disengketakan",
@@ -118,7 +118,7 @@ export default function SyaratAfiliasiPage() {
           ]}
         />
         <p className="text-sm text-muted-foreground">
-          Apabila barang diretur setelah komisi berstatus Siap dibayar atau Sudah dibayar toko, sistem tidak memotong otomatis; penjual dapat mencatat koreksi terbuka pada laporan bersama untuk diperhitungkan pada pembayaran berikutnya.
+          Apabila barang diretur setelah diterima pembeli, termasuk selama masa tunggu, sistem tidak membatalkan atau memotong komisi secara otomatis; penjual dapat mencatat koreksi terbuka pada laporan bersama untuk diperhitungkan pada pembayaran berikutnya.
         </p>
       </LegalSection>
 
@@ -130,7 +130,7 @@ export default function SyaratAfiliasiPage() {
           items={[
             "Tidak ada dompet afiliasi atau pencairan dana dari rekening Bukalaris. Penjual mentransfer komisi secara langsung ke rekening bank Anda di luar Bukalaris.",
             "Setelah mentransfer, penjual mencatat pembayaran di Bukalaris beserta data transaksi bank (bank pengirim, nama pengirim, bank dan rekening tujuan yang disamarkan saat ditampilkan, referensi transaksi, serta tanggal dan waktu transfer). Pencatatan ini hanya arsip bersama dan tidak memindahkan dana.",
-            "Penjual dan Anda melihat angka laporan yang sama per toko. Catatan pembayaran tidak dapat diubah sepihak; kesalahan pencatatan hanya diperbaiki melalui catatan pembalikan yang terlihat kedua pihak.",
+            "Penjual dan Anda melihat angka laporan yang sama per toko. Catatan pembayaran tidak dapat diubah sepihak; kesalahan pencatatan hanya diperbaiki melalui catatan pembalikan yang terlihat kedua pihak. Pembayaran yang sudah Anda konfirmasi tidak dapat dibalik; selisihnya hanya dapat dicatat sebagai koreksi pada pembayaran berikutnya.",
             "Anda dapat mengunduh riwayat komisi Anda dalam format CSV melalui Portal Afiliasi.",
           ]}
         />
@@ -139,7 +139,7 @@ export default function SyaratAfiliasiPage() {
       <LegalSection id="tunggakan" heading="6. Tunggakan pembayaran dan pembekuan program">
         <p>
           Komisi berstatus <span className="font-medium">Siap dibayar</span> yang belum dibayar penjual melampaui batas waktu tunggakan (bawaan{" "}
-          <span className="font-medium">14 hari</span> sejak siap dibayar) akan ditandai sebagai tunggakan pada laporan bersama dan masuk ke daftar pemantauan tim Bukalaris.
+          <span className="font-medium">14 hari</span> sejak siap dibayar) akan ditandai, selama masih ada sisa yang harus dibayar setelah koreksi, sebagai tunggakan pada laporan bersama dan masuk ke daftar pemantauan tim Bukalaris.
         </p>
         <p>
           Pengelola Bukalaris dapat membekukan program afiliasi toko yang menunggak sehingga toko tersebut tidak dapat menerima afiliator baru maupun mencatat atribusi baru. Seluruh kewajiban komisi yang sudah tercatat tetap menjadi utang penjual kepada Anda. Pembekuan program merupakan langkah penertiban platform dan tidak mengalihkan kewajiban pembayaran penjual kepada Bukalaris.

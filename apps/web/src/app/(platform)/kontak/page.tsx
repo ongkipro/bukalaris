@@ -35,7 +35,7 @@ export default function KontakPage() {
             </div>
             <h2 className="text-xl font-bold tracking-tight">WhatsApp</h2>
             <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-              Cara paling cepat untuk meminta undangan buka toko atau menanyakan kesiapan pengiriman dan pembayaran.
+              Untuk meminta undangan buka toko atau menanyakan kesiapan pengiriman dan pembayaran.
             </p>
             <p className="text-lg font-semibold text-foreground tabular-nums">{SITE.contact.whatsappDisplay}</p>
           </div>

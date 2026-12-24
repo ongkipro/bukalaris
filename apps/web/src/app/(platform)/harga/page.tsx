@@ -24,7 +24,7 @@ const INCLUDED = [
   "Katalog produk fisik dan digital, varian, stok, koleksi, serta halaman informasi",
   "Checkout satu toko tanpa pembeli wajib daftar akun terlebih dahulu",
   "Transfer bank langsung ke rekening kamu dan COD lewat akun Mengantar milik sendiri",
-  "Antrean konfirmasi COD, aturan kurir per provinsi, booking, dan pelacakan paket",
+  "Antrean konfirmasi COD, pilihan kurir, batas COD per provinsi, booking, dan pelacakan paket",
   "Halaman promo, voucher, flash sale, dan landing page siap pakai",
   "Program afiliasi toko yang kamu kelola sendiri tanpa potongan platform",
   "Analitik penjualan, ringkasan keuangan, manajemen staf, piksel iklan, dan feed katalog",
@@ -37,7 +37,7 @@ const FAQ = [
   },
   {
     q: "Bagaimana cara kerja masa coba 14 hari dan masa tenggang 3 hari?",
-    a: `Setelah undangan aktif, kamu punya ${PLAN_TRIAL_DAYS} hari untuk menyusun produk, mengatur rekening, dan mencoba alur toko. Jika tagihan belum dibayar setelah masa aktif berakhir, masih ada ${PLAN_GRACE_DAYS} hari masa tenggang sebelum akses admin dibatasi.`,
+    a: `Sejak tokomu dibuat, kamu punya ${PLAN_TRIAL_DAYS} hari untuk menyusun produk, mengatur rekening, dan mencoba alur toko. Jika tagihan belum dibayar saat masa aktif berakhir, Seller Admin langsung hanya bisa dibaca sampai kamu membayar. Setelah ${PLAN_GRACE_DAYS} hari masa tenggang, status langganan menjadi ditangguhkan. Toko dan checkout tetap berjalan.`,
   },
   {
     q: "Bagaimana cara bayar langganan saat ini?",
@@ -143,14 +143,14 @@ export default function HargaPage() {
             <div className="grid gap-1 border-b border-border pb-4">
               <dt className="font-semibold text-foreground">Metode pembayaran langganan</dt>
               <dd className="text-muted-foreground">
-                Transfer bank. Rincian tagihan dan instruksi transfer tersedia langsung di halaman tagihan tokomu.
+                Transfer bank. Rincian tagihan dan instruksi transfer tersedia di halaman Langganan tokomu.
               </dd>
             </div>
             <div className="grid gap-1 border-b border-border pb-4">
               <dt className="font-semibold text-foreground">Masa coba dan masa tenggang</dt>
               <dd className="text-muted-foreground">
-                Masa coba {PLAN_TRIAL_DAYS} hari sejak toko aktif, ditambah {PLAN_GRACE_DAYS} hari masa tenggang bila
-                pembayaran belum selesai saat jatuh tempo.
+                Masa coba {PLAN_TRIAL_DAYS} hari sejak toko dibuat. Bila belum dibayar saat jatuh tempo, Seller Admin hanya
+                bisa dibaca dan masa tenggang {PLAN_GRACE_DAYS} hari mulai dihitung. Toko tetap berjalan.
               </dd>
             </div>
             <div className="grid gap-1">
@@ -186,7 +186,7 @@ export default function HargaPage() {
 
       <InviteCta
         title="Ingin coba dulu selama 14 hari?"
-        body="Kirim pesan ke tim kami lewat WhatsApp atau email. Setelah undangan aktif, kamu bisa menata toko dan mencoba semua fiturnya."
+        body="Kirim pesan ke tim kami lewat WhatsApp atau email. Setelah menerima undangan, kamu bisa menata toko dan mencoba semua fiturnya."
         showHowLink
       />
     </div>
