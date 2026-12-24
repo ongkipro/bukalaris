@@ -10,7 +10,7 @@ import { fakturStateLabel, fakturStateTone, termLabel } from "@/lib/billing";
 import { consoleGate } from "@/lib/console-gate";
 import { angka, rupiah, tanggalIso } from "@/lib/format";
 import { parsePage } from "@/lib/paging";
-import { DAY_MS, FAKTUR_VIEWS, fakturRegister, jakartaDate } from "@bukalaris/db";
+import { DAY_MS, FAKTUR_VIEWS, fakturRegister, INVOICE_EXPORT_MAX_DAYS, jakartaDate } from "@bukalaris/db";
 import { DownloadIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../../access-denied";
@@ -34,7 +34,9 @@ export default async function AdminFakturPage({ searchParams }: PageProps<"/admi
     return `${PAGE}${p.size ? `?${p}` : ""}`;
   };
   const from = invoiceFrom(href(view, r.page));
+  // From the oldest money still without a faktur: a late one is always in the file. A download holds at most 366 days.
   const now = new Date();
+  const yearAgo = jakartaDate(new Date(now.getTime() - (INVOICE_EXPORT_MAX_DAYS - 1) * DAY_MS));
   return (
     <section className="grid gap-6">
       <PageHeader
@@ -42,7 +44,7 @@ export default async function AdminFakturPage({ searchParams }: PageProps<"/admi
         description="Tagihan langganan lunas yang memuat PPN. Fakturnya dibuat tim di Coretax, lalu nomornya dicatat di tagihannya."
         action={g.caps.includes("tax.manage") && (
           <SidePanel name="unduh" title="Unduh daftar untuk Coretax" description="Tagihan yang fakturnya belum dibuat, lengkap dengan data pajak pembeli." trigger={<><DownloadIcon data-icon="inline-start" aria-hidden />Unduh daftar</>}>
-            <FakturExportForm from={jakartaDate(new Date(now.getTime() - 31 * DAY_MS))} to={jakartaDate(now)} />
+            <FakturExportForm from={r.oldest === null ? jakartaDate(now) : r.oldest > yearAgo ? r.oldest : yearAgo} to={jakartaDate(now)} />
           </SidePanel>
         )}
       />

@@ -60,12 +60,12 @@ const inView = { todo: sql`r.state <> 'issued'`, done: sql`r.state = 'issued'`, 
 
 export async function fakturRegister(op: OperatorScope, o: { view: FakturView; page: number }) {
   await requirePlatformCap(op, "billing.read");
-  const [c] = (await op.exec.execute(sql`select count(*) filter (where ${inView.todo})::int as todo, count(*) filter (where ${inView.done})::int as done, count(*)::int as all, count(*) filter (where r.late)::int as late from ${register}`)) as unknown as (Record<FakturView, number> & { late: number })[];
-  const { late, ...counts } = c!;
+  const [c] = (await op.exec.execute(sql`select count(*) filter (where ${inView.todo})::int as todo, count(*) filter (where ${inView.done})::int as done, count(*)::int as all, count(*) filter (where r.late)::int as late, (min(r.paid_on) filter (where ${inView.todo}))::text as oldest from ${register}`)) as unknown as (Record<FakturView, number> & { late: number; oldest: string | null })[];
+  const { late, oldest, ...counts } = c!;
   const pages = Math.max(1, Math.ceil(counts[o.view] / PER_PAGE));
   const page = Math.min(Math.max(1, o.page), pages);
   // Late first, then what is due soonest; a recorded one has nothing due, so newest money first.
-  return { rows: await rows(op.exec, sql`where ${inView[o.view]} order by r.late desc, (r.state = 'issued'), case when r.state <> 'issued' then r.due_on end, r.paid_on desc, r.number limit ${PER_PAGE} offset ${(page - 1) * PER_PAGE}`), counts, late, page, pages, total: counts[o.view] };
+  return { rows: await rows(op.exec, sql`where ${inView[o.view]} order by r.late desc, (r.state = 'issued'), case when r.state <> 'issued' then r.due_on end, r.paid_on desc, r.number limit ${PER_PAGE} offset ${(page - 1) * PER_PAGE}`), counts, late, /** The day the oldest money without a faktur arrived. */ oldest, page, pages, total: counts[o.view] };
 }
 
 const uuid = z.uuid();
@@ -99,7 +99,7 @@ const conflict = (err: unknown) => {
 export async function recordFaktur(op: OperatorScope, raw: unknown): Promise<void> {
   const i = parse(recordInput, raw);
   try {
-    await consoleMutation(op, { capability: "tax.manage", action: "billing.faktur.record", targetKind: "invoice", targetId: i.invoiceId, reason: `Tanggal faktur ${i.fakturDate}`, reasonCode: "faktur_recorded" }, async (tx) => {
+    await consoleMutation(op, { capability: "tax.manage", action: "billing.faktur.record", targetKind: "invoice", targetId: i.invoiceId, reason: "Nomor dan tanggal dari Coretax", reasonCode: "faktur_recorded" }, async (tx) => {
       await tx.select({ id: subscriptionInvoice.id }).from(subscriptionInvoice).where(eq(subscriptionInvoice.id, i.invoiceId)).for("update");
       const [row] = await rows(tx, sql`where r.id = ${i.invoiceId}::uuid`);
       if (!row) throw new DomainError("not_found", "Tagihan lunas dengan PPN tidak ditemukan.");
@@ -167,7 +167,11 @@ export async function exportFakturCsv(op: OperatorScope, raw: unknown): Promise<
         r.number, r.paidOn, r.dueOn, b.legal ? digits(TRANSACTION_CODE) : "", r.storeName, t ? (t.payeeClass === "entity" ? "badan usaha" : "perorangan") : "", t ? t.idKind.toUpperCase() : "",
         t ? digits(open("identifier", t.idSealed)) : "", t ? open("registered_name", t.registeredNameSealed) : "", t ? open("registered_address", t.registeredAddressSealed) : "",
         `Langganan Bukalaris ${r.termMonths} bulan, ${r.periodStart} sampai sebelum ${r.periodEnd}`, b.priceIdr, b.legal ? b.baseIdr : "", percent, b.ppnIdr, b.totalIdr,
-        t ? "" : "Penjual belum mengisi data pajak",
+        [
+          r.state === "replaced" && `Faktur ${r.fakturNumber} diganti: catat nomor penggantinya, jangan buat lagi`,
+          r.state === "cancelled" && `Faktur ${r.fakturNumber} dibatalkan`,
+          !t && "Penjual belum mengisi data pajak",
+        ].filter(Boolean).join("; "),
       ].map(issueCsvCell).join(",");
     });
     await tx.insert(auditLog).values({ actorUserId: op.userId, actorCapability: "tax.manage", action: "billing.faktur.export", subjectKind: "subscription_faktur", purposeCode: evidence.purposeCode, accessLevel: "export", outcome: "allowed", reason: JSON.stringify({ from, to, rows: found.length }) });

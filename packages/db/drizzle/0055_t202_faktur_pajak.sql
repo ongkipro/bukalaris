@@ -122,8 +122,10 @@ BEGIN
   IF NEW.faktur_date > (pg_catalog.now() AT TIME ZONE 'Asia/Jakarta')::date THEN
     RAISE EXCEPTION 'a faktur date is not in the future' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.tax_identity_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.tax_identity t WHERE t.id = NEW.tax_identity_id AND t.subject_kind = 'store' AND t.store_id = NEW.store_id) THEN
-    RAISE EXCEPTION 'the tax data belongs to another store' USING ERRCODE = 'check_violation';
+  -- The row lock makes an erasure of this version wait, and tax_identity_guard then sees the faktur; the foreign key alone locks only the key.
+  IF NEW.tax_identity_id IS NOT NULL THEN
+    PERFORM 1 FROM public.tax_identity t WHERE t.id = NEW.tax_identity_id AND t.subject_kind = 'store' AND t.store_id = NEW.store_id AND t.status <> 'withdrawn' FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'the tax data belongs to another store or was erased' USING ERRCODE = 'check_violation'; END IF;
   END IF;
   RETURN NEW;
 END $$;--> statement-breakpoint

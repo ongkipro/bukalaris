@@ -26,7 +26,7 @@ const input = z
     requestKey: z.uuid(),
     payeeClass: z.enum(["individual", "entity"], "Pilih perorangan atau badan usaha."),
     idKind: z.enum(["npwp", "nik"], "Pilih NPWP atau NIK."),
-    identifier: z.string().transform((s) => s.replace(/[\s.-]/g, "")).pipe(z.string().regex(/^\d{16}$/, "Nomornya harus 16 digit. NPWP lama 15 digit belum bisa dipakai; lihat NPWP 16 digit di akun Coretax-mu.")),
+    identifier: z.string().transform((s) => s.replace(/[\s.-]/g, "")).pipe(z.string().regex(/^\d{16}$/, "Nomornya harus 16 digit. NPWP lama 15 digit belum bisa dipakai.")),
     registeredName: line(3, 150, "Nama terdaftar"),
     registeredAddress: line(10, 300, "Alamat terdaftar"),
   })
@@ -46,7 +46,12 @@ export async function submitStoreTaxData(scope: SellerScope, raw: unknown): Prom
     const seal = (field: TaxIdentityBinding["field"], value: string) => sealTaxValue(value, { subjectKind: "store", subjectId: scope.storeId, version, idKind: i.idKind, field });
     const id = seal("identifier", i.identifier);
     const print = taxIdentityFingerprint(i.idKind, i.identifier);
-    await tx.execute(sql`select public.store_tax_identity_submit(${version}, ${i.payeeClass}, ${i.idKind}, ${id.envelope}, ${id.keyId}, ${i.identifier.slice(-4)}, ${print.fingerprint}, ${print.keyId}, ${seal("registered_name", i.registeredName).envelope}, ${seal("registered_address", i.registeredAddress).envelope}, ${i.requestKey}, ${scope.userId})`);
+    const done = tx.execute(sql`select public.store_tax_identity_submit(${version}, ${i.payeeClass}, ${i.idKind}, ${id.envelope}, ${id.keyId}, ${i.identifier.slice(-4)}, ${print.fingerprint}, ${print.keyId}, ${seal("registered_name", i.registeredName).envelope}, ${seal("registered_address", i.registeredAddress).envelope}, ${i.requestKey}, ${scope.userId})`);
+    // The driver's wrapper prints every parameter, the sealed values and the fingerprint among them, so only the database's own error goes on.
+    await done.catch((err: { cause?: { constraint_name?: string } }) => {
+      if (err.cause?.constraint_name === "tax_identity_store_request") throw new DomainError("conflict", "Form ini sudah pernah dikirim, dan datanya sudah diganti setelah itu. Muat ulang halaman, lalu isi lagi.");
+      throw err.cause ?? err;
+    });
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "billing.pay", action: "billing.tax_data.submit", subjectKind: "store", subjectId: String(scope.storeId), accessLevel: "write", outcome: "allowed" });
     return view((await latest(tx))!);
   });

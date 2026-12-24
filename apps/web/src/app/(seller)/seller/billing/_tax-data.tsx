@@ -20,7 +20,7 @@ export async function TaxData({ scope }: { scope: SellerScope }) {
     <ConsoleSection
       id="data-pajak"
       title="Data pajak"
-      description="Dipakai untuk faktur pajak langgananmu. Toko lain dan afiliator tidak bisa melihatnya."
+      description="Dipakai untuk faktur pajak langgananmu, tidak wajib untuk membayar. Toko lain dan afiliator tidak bisa melihatnya."
       data-testid="billing-tax-data"
       action={
         <SidePanel name="pajak" title="Data pajak" description="Dipakai untuk faktur pajak langgananmu." triggerVariant="outline" trigger={data ? "Ganti data" : "Isi data pajak"}>

@@ -17,7 +17,7 @@ import { CONSOLE_ROUTES } from "../src/ops/console-routes.ts";
 import { withAffiliate, withStore } from "../src/platform/tenant.ts";
 import { auditLog, membership } from "../src/schema.ts";
 import { companyTaxProfile, setCompanyTaxProfile } from "../src/tax/entity-profile.ts";
-import { ownTaxIdentities } from "../src/tax/identity.ts";
+import { listTaxIdentities, ownTaxIdentities } from "../src/tax/identity.ts";
 import { resealTaxIdentity } from "../src/tax/reseal.ts";
 import { taxEntityProfile, taxIdentity, taxPolicyVersion } from "../src/tax/schema-tax.ts";
 import { unsealTaxValue } from "../src/tax/seal.ts";
@@ -141,6 +141,22 @@ describe("the store's tax data", () => {
     expect((await admin.select().from(taxIdentity).orderBy(taxIdentity.version)).map((t) => [t.version, t.status])).toEqual([[1, "superseded"], [2, "superseded"], [3, "submitted"]]);
     expect(await storeTaxData(seller)).toMatchObject({ payeeClass: "entity", idLast4: "6666" });
   });
+  it("an old form sent again after newer data is refused in words, and an error of the database never carries the sealed values", async () => {
+    const seller = await (await billingStore("toko-a")).sellerAt();
+    const old = person();
+    await submitStoreTaxData(seller, old);
+    await submitStoreTaxData(seller, company());
+    expect(await code(submitStoreTaxData(seller, old))).toBe("conflict");
+    expect(await storeTaxData(seller)).toMatchObject({ idLast4: "6666" });
+    await admin.execute(sql`alter table tax_identity add constraint t202_refuses check (version < 3)`);
+    try {
+      const err = await submitStoreTaxData(seller, person()).then(() => null, (e: Error) => e);
+      expect(err).toMatchObject({ code: "23514" });
+      expect(err!.message).not.toMatch(/params|3333/);
+    } finally {
+      await admin.execute(sql`alter table tax_identity drop constraint t202_refuses`);
+    }
+  });
   it("a store that can only be read still gives it", async () => {
     const s = await billingStore("toko-a");
     const past = (n: number) => new Date(Date.now() - n * DAY_MS);
@@ -168,6 +184,7 @@ describe("the store's tax data", () => {
     expect(await withStore(db, a.storeId, (tx) => tx.execute(sql`select id from tax_identity`))).toHaveLength(0); // the table itself, even in the own store
     expect(await withAffiliate(db, a.storeId, (tx) => tx.execute(sql`select id from tax_identity`))).toHaveLength(0);
     expect(await ownTaxIdentities({ affiliateId: a.storeId, userId: "x", exec: db })).toEqual([]);
+    expect(await listTaxIdentities(await operatorWith("tax.read"))).toEqual([]); // the operators' list of affiliates
     expect(await code(withStore(db, a.storeId, (tx) => tx.execute(sql`select registered_address_sealed from tax_identity`)))).toBe("42501");
     expect(await code(db.insert(taxIdentity).values({ subjectKind: "store", storeId: b.storeId, version: 1, payeeClass: "individual", idKind: "nik", idLast4: "0000", clientRequestKey: "x" }))).toBe("42501");
   });
@@ -192,7 +209,7 @@ describe("the faktur register", () => {
     await submitStoreTaxData(await fresh.sellerAt(), person());
     const r = await fakturRegister(await operatorWith("billing.read"), all("todo"));
     expect(r.rows.map((x) => [x.storeId, x.late, x.state, x.identityId === null])).toEqual([[old.storeId, true, "none", true], [fresh.storeId, false, "none", false]]);
-    expect(r).toMatchObject({ late: 1, counts: { todo: 2, done: 0, all: 2 } });
+    expect(r).toMatchObject({ late: 1, oldest: daysAgo(75), counts: { todo: 2, done: 0, all: 2 } });
     const [y, m] = daysAgo(75).split("-").map(Number) as [number, number];
     expect(r.rows[0]).toMatchObject({ paidOn: daysAgo(75), dueOn: `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, "0")}-20` });
     expect(await fakturOf(await operatorWith("billing.read"), plain.invoice.id)).toBeNull();
@@ -281,6 +298,23 @@ describe("the faktur register", () => {
     await submitStoreTaxData(await s.sellerAt(), company());
     expect(await erase()).toBe("23514");
   });
+  it("an erasure during the recording waits and is refused; erased data is not recorded", async () => {
+    await vatOn();
+    const s = await paid("toko-a");
+    const { id } = await submitStoreTaxData(await s.sellerAt(), person());
+    const row = { storeId: s.storeId, invoiceId: s.invoice.id, fakturNumber: number(1), fakturDate: today(), taxIdentityId: id, recordedBy: "x" };
+    const erase = () => code(platform.execute(sql`update tax_identity set status = 'withdrawn', id_sealed = null, registered_name_sealed = null, registered_address_sealed = null, id_key_version = null, id_fingerprint = null, fingerprint_key_id = null where id = ${id}`));
+    let erased: Promise<unknown>;
+    await platform.transaction(async (tx) => {
+      await tx.insert(subscriptionFaktur).values(row);
+      erased = erase();
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(await erased!).toBe("23514");
+    await admin.execute(sql`truncate subscription_faktur`);
+    expect(await erase()).toBe("allowed");
+    expect(await code(platform.insert(subscriptionFaktur).values(row))).toBe("23514");
+  });
 
   it("writing needs tax.manage; reading and managing bills is not enough", async () => {
     await vatOn();
@@ -319,6 +353,19 @@ describe("the list to type from", () => {
     expect(lines[3]).toContain("Penjual belum mengisi data pajak");
     expect(await events(op.userId)).toMatchObject([{ actor_user_id: op.userId, purpose_code: "tax_filing_export", access_level: "export", field_class: "tax_identity", target_id: `${daysAgo(3)}..${today()}`, reason: "faktur masa ini" }]);
     expect(await admin.select().from(auditLog).where(and(eq(auditLog.action, "billing.faktur.export"), eq(auditLog.actorUserId, op.userId)))).toMatchObject([{ accessLevel: "export", reason: expect.stringContaining('"rows":3') }]);
+  });
+
+  it("says when an earlier faktur was cancelled, or replaced and only its new number is missing", async () => {
+    await vatOn();
+    const op = await clerk();
+    for (const [i, outcome] of (["cancelled", "replaced"] as const).entries()) {
+      const s = await paid(`toko-${i}`, { transferDate: daysAgo(2 - i) });
+      await recordFaktur(op, { invoiceId: s.invoice.id, fakturNumber: number(i + 1), fakturDate: today(), identityId: null });
+      await closeFaktur(op, { fakturId: (await fakturOf(op, s.invoice.id))!.history[0]!.id, outcome, reason: "alasan contoh" });
+    }
+    const lines = (await exportFakturCsv(op, { from: daysAgo(3), to: today(), reason: "faktur masa ini" })).csv.trimEnd().split("\r\n");
+    expect(lines[1]).toContain(`"Faktur ${number(1)} dibatalkan; Penjual belum mengisi data pajak"`);
+    expect(lines[2]).toContain(`"Faktur ${number(2)} diganti: catat nomor penggantinya, jangan buat lagi; Penjual`);
   });
 
   it("no reason, no range, no capability or another purpose: no value and no access event", async () => {
