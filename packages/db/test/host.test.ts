@@ -1,6 +1,7 @@
 import { inArray } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import {
+  APEX_PUBLIC_PATHS,
   dispatchHostPath,
   hostRootsFromEnv,
   isReservedHostLabel,
@@ -143,6 +144,24 @@ describe("T-70 host × path × method golden table (DOM-5)", () => {
     expect(dispatchHostPath({ host: "app.localhost:3000", rootDomain: "localhost", pathname: "/" })).toMatchObject({ action: "rewrite", pathname: "/seller" });
     expect(dispatchHostPath({ host: "owner.localhost:3000", rootDomain: "localhost", pathname: "/admin" }).action).toBe("pass");
     expect(dispatchHostPath({ host: "toko-a.localhost:3000", rootDomain: "localhost", pathname: "/admin" }).action).toBe("not_found");
+  });
+
+  it("serves only the exact public and legal pages on apex for GET and HEAD; other methods and unknown paths stay 404", () => {
+    for (const path of APEX_PUBLIC_PATHS) {
+      expect(decide("apex", path, "GET"), `GET ${path}`).toBe("pass");
+      expect(decide("apex", path, "HEAD"), `HEAD ${path}`).toBe("pass");
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+        expect(decide("apex", path, method), `${method} ${path}`).toBe("404");
+      }
+    }
+    for (const unknown of ["/fitur/lain", "/harga/detail", "/tentang/tim", "/syarat-ketentuan/lama", "/blog", "/pricing", "/FITUR"]) {
+      expect(decide("apex", unknown, "GET"), unknown).toBe("404");
+    }
+    // Non-apex platform surfaces do not serve the marketing site paths.
+    for (const surface of ["owner", "seller", "checkout", "aff", "buyer", "logs"] as const) {
+      expect(decide(surface, "/harga", "GET"), `${surface} /harga`).toBe("404");
+      expect(decide(surface, "/fitur", "GET"), `${surface} /fitur`).toBe("404");
+    }
   });
 
   it("a custom domain resolves through the narrow resolver and fails closed on error or no match", () => {

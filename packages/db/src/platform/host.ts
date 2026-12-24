@@ -333,6 +333,25 @@ const EXPLICIT_SURFACE_PREFIXES = ["/admin", "/seller", "/affiliate", "/buyer", 
 const isAnyExplicitSurfacePrefix = (pathname: string) => EXPLICIT_SURFACE_PREFIXES.some((p) => matchesPrefix(pathname, p));
 
 /**
+ * Exact public pages served on the platform apex host (`bukalaris.com`), GET and HEAD only.
+ * Includes the three legal pages owned by the legal route tree. Everything else on apex stays 404.
+ */
+export const APEX_PUBLIC_PATHS = [
+  "/",
+  "/fitur",
+  "/fitur/pengiriman-cod",
+  "/harga",
+  "/cara-mulai",
+  "/tentang",
+  "/kontak",
+  "/syarat-ketentuan",
+  "/kebijakan-privasi",
+  "/syarat-afiliasi",
+] as const;
+
+const APEX_PUBLIC_PATH_SET: ReadonlySet<string> = new Set(APEX_PUBLIC_PATHS);
+
+/**
  * Pure DOM-5 host × path × method decision engine (ADR-0008 §3, 08-DOMAIN-ROUTING DOM-5).
  */
 export function dispatchHostPath(input: {
@@ -392,7 +411,9 @@ export function dispatchHostPath(input: {
       return { action: "not_found", status: 404, surface: surface.kind };
 
     case "apex": {
-      if (pathname === "/") return { action: "pass", surface: "apex" };
+      if (APEX_PUBLIC_PATH_SET.has(pathname)) {
+        return isSafeMethod(method) ? { action: "pass", surface: "apex" } : { action: "not_found", status: 404, surface: "apex" };
+      }
       if (matchesPrefix(pathname, "/r")) {
         return method === "GET" ? { action: "pass", surface: "apex" } : { action: "not_found", status: 404, surface: "apex" };
       }
