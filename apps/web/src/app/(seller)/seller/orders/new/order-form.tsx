@@ -46,6 +46,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
   const chosen = couriers.find((c) => c.courier === (picked.courier ?? typed.courier)) ?? couriers.find((c) => c.cod) ?? couriers[0];
   const noCod = !cod || (!!chosen && !chosen.cod);
   const method = noCod || (picked.method ?? typed.paymentMethod) === "bank_transfer" ? "bank_transfer" : "cod";
+  const [voucher, setVoucher] = useState(typed.voucherCode ?? "");
   const total = chosen ? (method === "cod" ? chosen.cod : chosen.transfer)?.total : digitalTotal;
   return (
     <form
@@ -133,9 +134,13 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
             </label>
           )}
         </div>
+        <div className="grid max-w-80 gap-2">
+          <Label htmlFor="voucherCode">Kode voucher (opsional)</Label>
+          <Input id="voucherCode" name="voucherCode" maxLength={64} autoComplete="off" autoCapitalize="characters" spellCheck={false} defaultValue={typed.voucherCode} onChange={(e) => setVoucher(e.target.value.trim())} />
+        </div>
       </ConsoleSection>
       {late ? <NoticeMessage tone="error">Jumlah barang berubah. Cek totalnya, lalu catat lagi.</NoticeMessage> : state.error && <NoticeMessage tone="error">{state.error}</NoticeMessage>}
-      {total != null && <p role="status" className="flex items-baseline justify-between gap-3 text-sm noscript:hidden">{method === "cod" ? "Total COD" : "Total transfer"} <strong className="text-base font-semibold tabular-nums" data-testid="chat-order-total">{rupiah(total)}</strong></p>}
+      {total != null && <p role="status" className="flex items-baseline justify-between gap-3 text-sm noscript:hidden">{/* What the voucher takes off is worked out when the order is made, by the checkout. */}{method === "cod" ? "Total COD" : "Total transfer"}{voucher && " sebelum voucher"} <strong className="text-base font-semibold tabular-nums" data-testid="chat-order-total">{rupiah(total)}</strong></p>}
       <Button type="submit" disabled={pending} aria-busy={pending || undefined} className="w-full sm:w-fit">{pending ? "Mencatat…" : "Catat pesanan"}</Button>
     </form>
   );

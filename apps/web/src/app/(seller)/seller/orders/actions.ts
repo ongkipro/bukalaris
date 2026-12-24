@@ -4,7 +4,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
 import { userError } from "@/lib/errors";
-import { advanceOrders, bookShipments, DomainError, labelStep, openPickupTimes, transitionOrder, type LabelStep, type PickupTimes, type BulkBookResult, type BulkStepResult, type OrderAction } from "@bukalaris/db";
+import { advanceOrders, bookShipments, DomainError, labelStep, openPickupTimes, stopOrders, transitionOrder, type LabelStep, type PickupTimes, type BulkBookResult, type BulkStepResult, type OrderAction } from "@bukalaris/db";
 import { revalidatePath } from "next/cache";
 import { handOver, orderPage, run, saved } from "./run";
 
@@ -52,6 +52,16 @@ export async function bulkStepAction(_prev: BulkStepState, f: FormData): Promise
   try {
     await requirePortalCsrf(f);
     return { results: await advanceOrders(await sellerScope(), { orderIds: f.getAll("orderId"), step: text(f, "step") }) };
+  } catch (err) {
+    return { results: [], error: userError(err) };
+  }
+}
+
+/** Reject or cancel the orders ticked in the list with one reason; answered per order like `bulkStepAction`. */
+export async function bulkStopAction(_prev: BulkStepState, f: FormData): Promise<BulkStepState> {
+  try {
+    await requirePortalCsrf(f);
+    return { results: await stopOrders(await sellerScope(), { orderIds: f.getAll("orderId"), step: text(f, "step"), reason: text(f, "reason") }) };
   } catch (err) {
     return { results: [], error: userError(err) };
   }

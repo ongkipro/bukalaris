@@ -1,35 +1,43 @@
 "use client";
 
+import { ReadyAnswers } from "@/components/confirm-dialog";
 import { BulkAction, BulkBar, useListSelection } from "@/components/list-selection";
 import { NoticeMessage } from "@/components/notice-message";
 import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
 import { CsrfField } from "@/lib/auth-csrf-form";
-import { CheckIcon, FileTextIcon, PrinterIcon, TruckIcon, XIcon } from "lucide-react";
+import { BanIcon, CheckIcon, FileTextIcon, PrinterIcon, TruckIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useRef, useState, type ReactNode } from "react";
 import { LabelRun, type LabelFormats } from "./label-run";
-import { bulkBookAction, bulkStepAction, type BulkBookState, type BulkStepState } from "./actions";
+import { bulkBookAction, bulkStepAction, bulkStopAction, type BulkBookState, type BulkStepState } from "./actions";
 import type { BulkJob } from "./jobs";
+import { CANCEL_REASONS, REJECT_REASONS } from "./reasons";
 
 type BulkState = BulkBookState | BulkStepState;
-/** What can be done with the ticked orders: how it is offered and how the answer reads. The steps are the ones of `BULK_STEPS`. */
+/** What can be done with the ticked orders: how it is offered and how the answer reads. The steps are the ones of `BULK_STEPS` and `BULK_STOPS`. */
 const JOBS = {
   book: { title: "Booking", about: "Resi terbit otomatis, lalu pesanan pindah ke Dikirim.", submit: "Booking sekarang", pending: "Mengantre…", form: "Booking pesanan terpilih", result: "masuk antrean booking", next: "Cek hasilnya di status pesanan sebentar lagi.", refused: "Tidak dibooking" },
   confirm: { title: "Konfirmasi", about: "Pastikan semua pembelinya jadi pesan.", submit: "Konfirmasi sekarang", pending: "Menyimpan…", form: "Konfirmasi pesanan terpilih", result: "dikonfirmasi", next: "", refused: "Tidak dikonfirmasi" },
   process: { title: "Proses", about: "Pesanan pindah ke Diproses.", submit: "Proses sekarang", pending: "Menyimpan…", form: "Proses pesanan terpilih", result: "mulai diproses", next: "", refused: "Tidak diproses" },
+  reject: { title: "Tolak", about: "Stok kembali, pesanan ditutup. Tidak bisa dibuka lagi.", submit: "Tolak sekarang", pending: "Menyimpan…", form: "Tolak pesanan terpilih", result: "ditolak", next: "", refused: "Tidak ditolak" },
+  cancel: { title: "Batalkan", about: "Stok kembali, pesanan ditutup. Tidak bisa dibuka lagi.", submit: "Batalkan sekarang", pending: "Menyimpan…", form: "Batalkan pesanan terpilih", result: "dibatalkan", next: "", refused: "Tidak dibatalkan" },
 } as const;
 type Job = keyof typeof JOBS;
-/** The bar, in the order of the work. */
+/** The bar, in the order of the work; what ends an order stands last. */
 const BAR = [
   { job: "confirm", title: "Konfirmasi", icon: CheckIcon },
   { job: "process", title: "Proses", icon: CheckIcon },
   { job: "book", title: "Booking", icon: TruckIcon },
   { job: "labels", title: "Label kurir", icon: FileTextIcon },
   { job: "slips", title: "Cetak slip", icon: PrinterIcon },
+  { job: "reject", title: "Tolak", icon: BanIcon },
+  { job: "cancel", title: "Batalkan", icon: BanIcon },
 ] as const satisfies readonly { job: BulkJob; title: string; icon: unknown }[];
 type BulkAct = (prev: BulkState, f: FormData) => Promise<BulkState>;
 /** The run took this order. */
@@ -49,7 +57,7 @@ export function OrderPicks({ max, handOver, labelFormats, toBook = [], children 
   const failed = useRef<string[] | null>(null);
   const router = useRouter();
   const ids = picks.map((p) => p.id);
-  // Four buttons at most: only a choice of every kind of order at once loses its last one, the slips.
+  // Four buttons at most: a choice of many kinds of order at once loses the last ones, which end an order.
   const offers = BAR.map((b) => ({ ...b, ids: picks.filter((p) => p.data.step?.split(" ").includes(b.job)).map((p) => p.id) })).filter((b) => b.ids.length > 0).slice(0, 4);
   const job = panel.job === "labels" ? { title: "Label kurir", about: "Satu PDF per paket, langsung dari akun Mengantar toko." } : JOBS[panel.job];
   const close = () => setPanel((p) => ({ ...p, open: false }));
@@ -97,9 +105,23 @@ export function OrderPicks({ max, handOver, labelFormats, toBook = [], children 
             ? <LabelRun ids={panel.ids} formats={labelFormats} onDone={close} />
             : panel.job === "book"
             ? <BulkForm key="book" job="book" ids={panel.ids} action={bulkBookAction as BulkAct} onAnswer={answered} onDone={close}>{handOver}</BulkForm>
+            : panel.job === "reject" || panel.job === "cancel"
+            ? <BulkForm key={panel.job} job={panel.job} ids={panel.ids} action={bulkStopAction as BulkAct} onAnswer={answered} onDone={close}><input type="hidden" name="step" value={panel.job} /><StopReason choices={panel.job === "reject" ? REJECT_REASONS : CANCEL_REASONS} /></BulkForm>
             : <BulkForm key={panel.job} job={panel.job} ids={panel.ids} action={bulkStepAction as BulkAct} onAnswer={answered} onDone={close}><input type="hidden" name="step" value={panel.job} /></BulkForm>}
         </SheetContent>
       </Sheet>
+    </div>
+  );
+}
+
+/** One reason for all of them, kept in the history of each order. */
+function StopReason({ choices }: { choices: readonly string[] }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor="bulk-reason">Alasan untuk semuanya</Label>
+      <ReadyAnswers choices={choices} field={field} />
+      <Textarea ref={field} id="bulk-reason" name="reason" rows={3} required minLength={5} maxLength={500} placeholder="Tercatat di riwayat pesanan" />
     </div>
   );
 }
@@ -142,7 +164,7 @@ function BulkForm({ job, ids, action: act, onAnswer, onDone, children }: { job: 
         )}
       </PanelBody>
       <PanelFooter>
-        {done ? <Button type="button" onClick={onDone}>Selesai</Button> : <SubmitButton pendingText={text.pending}>{text.submit}</SubmitButton>}
+        {done ? <Button type="button" onClick={onDone}>Selesai</Button> : <SubmitButton variant={job === "reject" || job === "cancel" ? "destructive" : "default"} pendingText={text.pending}>{text.submit}</SubmitButton>}
       </PanelFooter>
     </form>
   );

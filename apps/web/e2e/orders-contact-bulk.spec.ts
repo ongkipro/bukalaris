@@ -153,6 +153,54 @@ test("several orders are confirmed together, a refused one is named, and a mixed
   await expect(bar).toHaveCount(0);
 });
 
+test("several new orders are rejected with one reason, and an open order has a receipt that is no tax invoice", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const [first, second, kept] = [await buyCod(page, "Tolak Satu"), await buyCod(page, "Tolak Dua"), await buyCod(page, "Tolak Tiga")];
+  await page.context().clearCookies();
+  await login(page, "owner-a@bukalaris.local");
+  await page.goto("/seller/orders?q=Tolak");
+  for (const id of [first, second]) await page.getByLabel(`Pilih pesanan #${id}`, { exact: true }).check();
+  await page.getByTestId("bulk-bar").getByRole("button", { name: "Tolak (2)", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Tolak 2 pesanan" });
+  await panel.getByRole("button", { name: "Tidak bisa dihubungi" }).click();
+  await expect(panel.getByLabel("Alasan untuk semuanya")).toHaveValue("Tidak bisa dihubungi");
+  await evidence(page, info, "t200-bulk-reject");
+  await panel.getByRole("button", { name: "Tolak sekarang" }).click();
+  await expect(page.getByTestId("bulk-results").getByRole("listitem").filter({ hasText: "Ditolak." })).toHaveCount(2);
+  await panel.getByRole("button", { name: "Selesai" }).click();
+  for (const id of [first, second]) await expect(row(page, id).getByText("Dibatalkan", { exact: true })).toBeVisible();
+
+  await page.goto(`/seller/orders/${kept}`);
+  await headerMenu(page, "Cetak nota");
+  const receipt = page.getByTestId("receipt");
+  await expect(receipt).toContainText("Tolak Tiga");
+  await expect(receipt).toContainText("Kaos Katun Basic");
+  await expect(receipt).toContainText("bukan faktur pajak");
+  await expect(receipt).not.toContainText(/PPN|NPWP/);
+  await expect(page.getByTestId("receipt-paid")).toContainText("Bayar ke kurir saat barang tiba.");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await evidence(page, info, "t200-receipt");
+  await page.goto(`/seller/orders/${first}/receipt`);
+  await expect(page.getByText("jadi tidak ada notanya")).toBeVisible();
+  await expect(receipt).toHaveCount(0);
+});
+
+test("the stock list is downloaded with the filter of the page; a request from another site is sent back", async ({ page }) => {
+  await login(page, "owner-a@bukalaris.local");
+  await page.goto("/seller/inventory?q=kaos");
+  const href = "/seller/inventory/export?q=kaos";
+  await page.getByRole("button", { name: "Lainnya", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Unduh CSV" })).toHaveAttribute("href", href);
+  const res = await page.request.get(href);
+  expect(res.headers()["content-type"]).toBe("text/csv; charset=utf-8");
+  expect(res.headers()["content-disposition"]).toMatch(/^attachment; filename="stok-toko-a-\d{4}-\d{2}-\d{2}\.csv"$/);
+  const text = await res.text();
+  expect(text).toContain('"product","variant","sku","product_status","price_idr","cost_idr","stock"');
+  expect(text).toContain("Kaos Katun Basic");
+  expect((await page.request.get(href, { headers: { "Sec-Fetch-Site": "cross-site" }, maxRedirects: 0 })).status()).toBe(307);
+  expect((await page.request.head(href)).status()).toBe(405);
+});
+
 test("orders are found by product, courier and date, tab counts follow, and Ctrl K finds the customer and the full lists", async ({ page }, info) => {
   const phone = testPhone();
   const id = await buyCod(page, "Cari Pelanggan", phone);

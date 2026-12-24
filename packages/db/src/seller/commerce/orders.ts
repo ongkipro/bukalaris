@@ -484,14 +484,17 @@ export const allowedActions = (status: OrderStatus, hasPhysical = true): OrderAc
   );
 
 export const shipInput = z.strictObject({ trackingNumber: z.string().trim().min(3, "Nomor resi minimal 3 karakter.").max(80) });
-const reasonInput = z.strictObject({ reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500) });
+export const reasonInput = z.strictObject({ reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500) });
+
+/** For a caller that did not look at the order. `skipHeld`: refuse one on hold. `unpaidOnly`: refuse one that no longer waits for its payment, or whose buyer sent a transfer proof nobody decided on yet. */
+type StepGuards = { skipHeld?: boolean; unpaidOnly?: boolean };
 
 /**
  * Apply one seller action. `raw` carries the action's input (tracking number for
  * `ship`, reason for `hold`/`reject`/`cancel`; ignored otherwise). Invalid transitions
- * throw `invalid_transition`; a foreign or unknown order throws `not_found`. `skipHeld`: refuse an order on hold, for a caller that did not look at it.
+ * throw `invalid_transition`; a foreign or unknown order throws `not_found`. `opts`: see `StepGuards`.
  */
-export async function transitionOrder(scope: SellerScope, orderId: number, action: OrderAction, raw: unknown = {}, opts: { skipHeld?: boolean } = {}): Promise<OrderStatus> {
+export async function transitionOrder(scope: SellerScope, orderId: number, action: OrderAction, raw: unknown = {}, opts: StepGuards = {}): Promise<OrderStatus> {
   requireCap(scope, "orders.fulfill");
   if (!Object.hasOwn(TRANSITIONS, action)) throw new DomainError("invalid_action", "Aksi tidak dikenal.");
   const note = action === "ship" ? shipInput.parse(raw).trackingNumber : REASONED.includes(action) ? reasonInput.parse(raw).reason : null;
@@ -512,7 +515,7 @@ export async function transitionOrder(scope: SellerScope, orderId: number, actio
  * worker, T-39). `tx` must already carry the store context (`inStore`/`withStore`): it locks the
  * order row, re-checks the status, writes the history row and enqueues the notification.
  */
-export async function applyTransition(tx: Executor, storeId: number, orderId: number, action: OrderAction, note: string | null, actorUserId: string, opts: { skipHeld?: boolean } = {}): Promise<OrderStatus> {
+export async function applyTransition(tx: Executor, storeId: number, orderId: number, action: OrderAction, note: string | null, actorUserId: string, opts: StepGuards = {}): Promise<OrderStatus> {
   const t = TRANSITIONS[action];
   const [o] = await tx
     .select({ id: order.id, status: order.status, paymentMethod: order.paymentMethod, hasPhysical: order.hasPhysical })
@@ -521,6 +524,12 @@ export async function applyTransition(tx: Executor, storeId: number, orderId: nu
     .for("update");
   if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
   if (opts.skipHeld && o.status === "on_hold") throw new DomainError("invalid_transition", "Pesanan sedang ditahan. Buka pesanannya dulu.");
+  if (opts.unpaidOnly) {
+    if (o.status !== "awaiting_payment") throw new DomainError("invalid_transition", `Pesanan berstatus "${ORDER_STATUS_LABEL[o.status]}", bukan menunggu pembayaran.`);
+    // An upload locks the order row first (`uploadPaymentProof`), so no proof can arrive between this look and the cancellation.
+    const [sent] = await tx.select({ id: paymentProof.id }).from(paymentProof).where(and(eq(paymentProof.storeId, storeId), eq(paymentProof.orderId, orderId), eq(paymentProof.status, "sent"))).limit(1);
+    if (sent) throw new DomainError("proof_waiting", "Pembeli sudah kirim bukti transfer. Buka pesanannya dan cek dulu.");
+  }
   if (!o.hasPhysical && (action === "process" || action === "ship")) {
     throw new DomainError("invalid_transition", "Pesanan digital tidak memiliki proses pengiriman fisik.");
   }
@@ -689,15 +698,9 @@ export type InventorySort = (typeof INVENTORY_SORTS)[number];
 export type SortDir = "asc" | "desc";
 /** An order holds its stock from the moment it is made; these are not sent yet. Sending takes it off the shelf, cancelling puts it back into `stock`. */
 const UNSENT = ["awaiting_payment", "awaiting_confirmation", "on_hold", "placed", "processing"] as const satisfies readonly OrderStatus[];
-/**
- * One page of the stock list (SC-04), with the counts of the tabs under the same search (D-91); all of them count variants. `level`: habis or menipis, by the
- * rules of low-stock.ts. `sold30` / `coverDays`: pieces sold in 30 days and how long the stock lasts at that pace (null = no sales or unlimited).
- * `reserved`: pieces of orders not sent yet, test orders too: already off `stock`, still on the shelf.
- * `value`: what the counted stock of the whole filter cost, for the owner only; `missing` = variants in stock without a cost.
- * Sorted by product name, "menipis" by the smallest cover; a variant without the figure stands last in either direction.
- */
-export async function inventoryPage(scope: SellerScope, { q = "", status, level, sort = level === "low" ? "cover" : "name", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { q?: string; status?: "draft" | "active" | "archived" | undefined; level?: "out" | "low" | undefined; sort?: InventorySort | undefined; dir?: SortDir | undefined; page?: number } = {}, now: Date = new Date()) {
-  requireCap(scope, "catalog.read");
+export type InventoryFilter = { q?: string; status?: "draft" | "active" | "archived" | undefined; level?: "out" | "low" | undefined; sort?: InventorySort | undefined; dir?: SortDir | undefined };
+/** The stock list of a store as the page and its CSV read it: `level` is habis or menipis, by the rules of low-stock.ts. */
+export function stockList(scope: SellerScope, { q = "", status, level, sort = level === "low" ? "cover" : "name", dir = sort === "sold" ? "desc" : "asc" }: InventoryFilter, now: Date) {
   const text = searchText(q);
   const pattern = containing(text);
   const base = and(
@@ -714,26 +717,9 @@ export async function inventoryPage(scope: SellerScope, { q = "", status, level,
   const held = sql`(select l.variant_id, sum(l.quantity)::int as units from ${order} o join ${orderLine} l on l.store_id = o.store_id and l.order_id = o.id
     where o.store_id = ${scope.storeId} and o.status in ${UNSENT} and l.track_stock group by l.variant_id) held`;
   const by: Record<InventorySort, SQL> = { name: sql`${product.title}`, price: sql`${variant.price}`, stock: sql`(case when ${variant.trackStock} then ${variant.stock} end)`, sold: units, cover };
-  return inStore(scope, async ({ exec }) => {
-    const [n] = await exec.select({ all: sql<number>`count(*)::int`, soldOut: sql<number>`count(*) filter (where ${empty})::int`, low: sql<number>`count(*) filter (where ${low})::int` }).from(variant).innerJoin(product, joined).leftJoin(sold, soldJoin).where(base);
-    const total = level === "out" ? n!.soldOut : level === "low" ? n!.low : n!.all;
-    const at = pageAt(total, page, INVENTORY_PAGE_SIZE);
-    const only = and(base, level === "out" ? empty : level === "low" ? low : undefined);
-    const inStock = sql`${variant.trackStock} and ${variant.stock} > 0`;
-    const [value] = can(scope, "finance.read")
-      ? await exec
-          .select({
-            idr: sql<number>`coalesce(sum(${variant.stock} * ${variantCost.costIdr}) filter (where ${inStock}), 0)::bigint`.mapWith(Number),
-            known: sql<number>`count(*) filter (where ${inStock} and ${variantCost.costIdr} is not null)::int`,
-            missing: sql<number>`count(*) filter (where ${inStock} and ${variantCost.costIdr} is null)::int`,
-          })
-          .from(variant)
-          .innerJoin(product, joined)
-          .leftJoin(sold, soldJoin)
-          .leftJoin(variantCost, and(eq(variantCost.storeId, variant.storeId), eq(variantCost.variantId, variant.id)))
-          .where(only)
-      : [];
-    const rows = await exec
+  const only = and(base, level === "out" ? empty : level === "low" ? low : undefined);
+  const rows = (exec: Executor, limit: number, offset = 0) =>
+    exec
       .select({
         variantId: variant.id,
         productId: product.id,
@@ -754,9 +740,40 @@ export async function inventoryPage(scope: SellerScope, { q = "", status, level,
       .leftJoin(held, sql`held.variant_id = ${variant.id}`)
       .where(only)
       .orderBy(sql`${by[sort]} ${sql.raw(dir === "desc" ? "desc" : "asc")} nulls last`, ...(sort === "cover" ? [asc(variant.stock)] : []), asc(product.title), asc(product.id), asc(variant.id))
-      .limit(INVENTORY_PAGE_SIZE)
-      .offset(at.offset);
-    return { rows, counts: n!, total, page: at.page, pages: at.pages, ...(value && { value }) };
+      .limit(limit)
+      .offset(offset);
+  return { base, only, joined, sold, soldJoin, empty, low, rows };
+}
+
+/**
+ * One page of the stock list (SC-04), with the counts of the tabs under the same search (D-91); all of them count variants.
+ * `sold30` / `coverDays`: pieces sold in 30 days and how long the stock lasts at that pace (null = no sales or unlimited).
+ * `reserved`: pieces of orders not sent yet, test orders too: already off `stock`, still on the shelf.
+ * `value`: what the counted stock of the whole filter cost, for the owner only; `missing` = variants in stock without a cost.
+ * Sorted by product name, "menipis" by the smallest cover; a variant without the figure stands last in either direction.
+ */
+export async function inventoryPage(scope: SellerScope, { page = 1, ...filter }: InventoryFilter & { page?: number } = {}, now: Date = new Date()) {
+  requireCap(scope, "catalog.read");
+  const { base, only, joined, sold, soldJoin, empty, low, rows } = stockList(scope, filter, now);
+  return inStore(scope, async ({ exec }) => {
+    const [n] = await exec.select({ all: sql<number>`count(*)::int`, soldOut: sql<number>`count(*) filter (where ${empty})::int`, low: sql<number>`count(*) filter (where ${low})::int` }).from(variant).innerJoin(product, joined).leftJoin(sold, soldJoin).where(base);
+    const total = filter.level === "out" ? n!.soldOut : filter.level === "low" ? n!.low : n!.all;
+    const at = pageAt(total, page, INVENTORY_PAGE_SIZE);
+    const inStock = sql`${variant.trackStock} and ${variant.stock} > 0`;
+    const [value] = can(scope, "finance.read")
+      ? await exec
+          .select({
+            idr: sql<number>`coalesce(sum(${variant.stock} * ${variantCost.costIdr}) filter (where ${inStock}), 0)::bigint`.mapWith(Number),
+            known: sql<number>`count(*) filter (where ${inStock} and ${variantCost.costIdr} is not null)::int`,
+            missing: sql<number>`count(*) filter (where ${inStock} and ${variantCost.costIdr} is null)::int`,
+          })
+          .from(variant)
+          .innerJoin(product, joined)
+          .leftJoin(sold, soldJoin)
+          .leftJoin(variantCost, and(eq(variantCost.storeId, variant.storeId), eq(variantCost.variantId, variant.id)))
+          .where(only)
+      : [];
+    return { rows: await rows(exec, INVENTORY_PAGE_SIZE, at.offset), counts: n!, total, page: at.page, pages: at.pages, ...(value && { value }) };
   });
 }
 

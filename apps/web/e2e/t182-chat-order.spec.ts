@@ -54,6 +54,15 @@ test("a member enters a chat order: items, destination, courier and total; what 
   await quantity.fill("2");
   await quantity.blur();
   await expect(total).toHaveText(shown);
+  // A voucher is judged when the order is made; a refused code stays in its field with everything else.
+  const voucher = page.getByLabel("Kode voucher (opsional)");
+  await voucher.fill("TIDAKADA1");
+  await expect(page.getByText("Total COD sebelum voucher")).toBeVisible();
+  await page.getByRole("button", { name: "Catat pesanan" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: /voucher/i })).toBeVisible();
+  await expect(voucher).toHaveValue("TIDAKADA1");
+  await expect(page.getByLabel("Nama", { exact: true })).toHaveValue("Pembeli Chat");
+  await voucher.fill("");
   await page.getByRole("button", { name: "Catat pesanan" }).click();
 
   await expect(page).toHaveURL(/\/seller\/orders\/\d+\?saved=chat$/);

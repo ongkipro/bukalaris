@@ -19,12 +19,13 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { productStatusLabel, productStatusTone } from "@/lib/status";
-import { can, coverImages, INVENTORY_SORTS, inventoryPage, listStockAdjustments, LOW_STOCK_DAYS, LOW_STOCK_LIMIT, type InventorySort } from "@bukalaris/db";
-import { BoxIcon, ClipboardListIcon } from "lucide-react";
+import { can, coverImages, INVENTORY_CSV_MAX_ROWS, INVENTORY_SORTS, inventoryPage, listStockAdjustments, LOW_STOCK_DAYS, LOW_STOCK_LIMIT, type InventorySort } from "@bukalaris/db";
+import { BoxIcon, ClipboardListIcon, DownloadIcon } from "lucide-react";
 import Link from "next/link";
 import { CellEdit } from "../products/cell-edit";
 import { adjustStockAction } from "./actions";
 import { StockCountForm } from "./count-form";
+import { inventoryFilterOf, usual } from "./filter";
 import { StockEdit } from "./stock-edit";
 import { StockFields } from "./stock-fields";
 
@@ -41,8 +42,6 @@ function Reason({ text, orderId }: { text: string; orderId: number | null }) {
 /** How far "Muat lagi" opens the history under the list; older entries stand on the page of their order. */
 const LOG_STEPS = [10, 50, 100, 200] as const;
 const SORT_LABEL: Record<InventorySort, string> = { name: "Nama A–Z", price: "Harga terendah", stock: "Stok paling sedikit", sold: "Paling laku", cover: "Paling cepat habis" };
-/** Which way a sort runs when the address does not say. */
-const usual = (sort: InventorySort) => (sort === "sold" ? "desc" : "asc");
 const PRODUCT_STATUSES = [
   { value: "active", label: productStatusLabel.active },
   { value: "draft", label: productStatusLabel.draft },
@@ -52,17 +51,13 @@ const PRODUCT_STATUSES = [
 export default async function InventoryPage({ searchParams }: PageProps<"/seller/inventory">) {
   const sp = await searchParams;
   const scope = await sellerScope();
-  const current = sp.tab === "habis" || sp.tab === "menipis" ? sp.tab : "";
-  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  const status = PRODUCT_STATUSES.find((s) => s.value === sp.status)?.value;
+  const { tab: current, first, filter } = inventoryFilterOf(sp);
+  const { q, status, sort, dir } = filter;
   const statusFilter = status ?? "";
-  const first: InventorySort = current === "menipis" ? "cover" : "name";
-  const sort = INVENTORY_SORTS.find((s) => s === sp.sort) ?? first;
-  const dir = sp.dir === "asc" || sp.dir === "desc" ? sp.dir : usual(sort);
   const older = LOG_STEPS.find((n) => String(n) === sp.riwayat) ?? LOG_STEPS[0];
   const write = can(scope, "inventory.write");
   const counting = write && sp.mode === "hitung";
-  const reading = inventoryPage(scope, { q, status, level: current === "habis" ? "out" : current === "menipis" ? "low" : undefined, sort, dir, page: parsePage(sp.page) });
+  const reading = inventoryPage(scope, { ...filter, page: parsePage(sp.page) });
 
   const href = (over: Record<string, string | undefined> = {}) => {
     const query = new URLSearchParams(Object.entries({ tab: current || undefined, q: q || undefined, status: statusFilter || undefined, sort: sort === first ? undefined : sort, dir: dir === usual(sort) ? undefined : dir, mode: counting ? "hitung" : undefined, ...over }).flatMap(([k, v]) => (v ? [[k, v]] : [])));
@@ -245,6 +240,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
         title={counting ? "Hitung stok" : "Inventaris"}
         description={counting && "Isi jumlah di rak. Barang untuk pesanan yang belum dikirim jangan ikut dihitung."}
         action={write && <Streamed>{mode()}</Streamed>}
+        more={[!counting && { label: "Unduh CSV", icon: <DownloadIcon />, href: href().replace(LIST, `${LIST}/export`), external: true, note: `Maksimal ${angka(INVENTORY_CSV_MAX_ROWS)} varian` }]}
       />
       <Notice error={sp.error} saved={sp.saved} savedText={changed ? `Stok ${changed[1]} jadi ${changed[2]}.` : undefined} />
       <Streamed shape="list">{stock()}</Streamed>

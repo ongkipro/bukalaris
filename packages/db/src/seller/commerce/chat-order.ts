@@ -20,7 +20,7 @@ const itemsInput = z
 export type ChatOrderItems = z.input<typeof itemsInput>;
 
 const f = checkoutInput.shape;
-/** The checkout's own fields without voucher, affiliate code and online payment channel. */
+/** The checkout's own fields without affiliate code and online payment channel. A voucher crosses as its code only; the checkout decides what it is worth. */
 const chatOrderInput = z.strictObject({
   items: itemsInput,
   idempotencyKey: f.idempotencyKey,
@@ -32,6 +32,7 @@ const chatOrderInput = z.strictObject({
   destinationAreaLabel: f.destinationAreaLabel,
   courier: f.courier,
   shippingQuote: f.shippingQuote,
+  voucherCode: f.voucherCode,
   paymentMethod: z.enum(["cod", "bank_transfer"], { error: "Pilih cara bayar." }),
 });
 
@@ -120,7 +121,7 @@ export const chatOrderRefusal = (err: unknown): unknown => (err instanceof Domai
 
 /**
  * Enter an order taken by chat. The cart's id is derived from the store, the member, the form's key and the items: a double submit meets the same cart and
- * gets the same order, and other items under a used key are refused as a conflict. No voucher, affiliate, click or ad context goes with it.
+ * gets the same order, and other items under a used key are refused as a conflict. No affiliate, click or ad context goes with it.
  */
 export async function placeChatOrder(scope: SellerScope, raw: unknown, providers: Providers = defaultProviders(), ctx: { clientIp?: string | undefined } = {}): Promise<{ orderId: number; replayed: boolean }> {
   requireCap(scope, "orders.fulfill");
