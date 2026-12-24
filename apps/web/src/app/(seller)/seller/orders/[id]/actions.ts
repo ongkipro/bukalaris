@@ -32,13 +32,16 @@ export async function linkUnknownBookingAction(orderId: number, f: FormData) {
   await run(back, () => saved(back, "linked"), () => linkUnknownBooking(scope, orderId, { providerOrderId: String(f.get("providerOrderId") ?? "") }));
 }
 
-/** T-162: "Cetak label" and "Buka label": the browser goes straight to the courier's file; a label that needs more time keeps its id for the next click. */
-export async function courierLabelAction(orderId: number, f: FormData) {
-  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
-  const scope = await sellerScope();
-  const back = await orderPage(orderId);
-  const wanted = f.has("generationId") ? { generationId: f.get("generationId") } : { format: f.get("format") };
-  await run(back, (label) => ("url" in label ? label.url : saved(back, `label&label=${label.generationId}`)), () => printCourierLabel(scope, orderId, wanted));
+export type CourierLabelState = { url?: string; /** A label asked for that needs more time: the next press reads it, never makes a second one. */ waiting?: string; error?: string } | null;
+/** T-162: "Cetak label". The file opens beside the console, and its address travels only in this answer. */
+export async function courierLabelAction(orderId: number, _previous: CourierLabelState, f: FormData): Promise<CourierLabelState> {
+  try {
+    await requirePortalCsrf(f);
+    const label = await printCourierLabel(await sellerScope(), orderId, f.has("generationId") ? { generationId: f.get("generationId") } : { format: f.get("format") });
+    return "url" in label ? { url: label.url } : { waiting: label.generationId };
+  } catch (err) {
+    return { error: userError(err) };
+  }
 }
 
 /** "Batalkan booking": the worker asks the courier account; the page says what came of it. A second press changes nothing. */

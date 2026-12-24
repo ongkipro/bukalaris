@@ -21,12 +21,14 @@ import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, SLIP_STATUSES, TERMINAL, whiteLabel, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
-import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PlusIcon, PrinterIcon, RepeatIcon } from "lucide-react";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PhoneIcon, PlusIcon, PrinterIcon, RepeatIcon } from "lucide-react";
+import { cn } from "cn";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { orderAction } from "../actions";
 import { Age } from "../age";
+import { LABEL_SIZES } from "../jobs";
 import { openedFrom, orderHref } from "../narrowing";
 import { PickupChoice } from "../pickup-choice";
 import { CANCEL_REASONS, REJECT_REASONS } from "../reasons";
@@ -45,7 +47,6 @@ const savedText: Record<string, string> = {
   booking: "Booking diminta. Resi dan status terisi otomatis; muat ulang halaman ini sebentar lagi.",
   cancel: "Pembatalan diminta. Hasilnya terisi otomatis; muat ulang halaman ini sebentar lagi.",
   tracking: "Pembaruan status diminta; muat ulang halaman ini sebentar lagi.",
-  label: "Label masih disiapkan akun Mengantar toko. Tunggu sebentar, lalu klik Buka label.",
   released: "Booking dilepas. Pesanan ini bisa dibooking lagi.",
   linked: "Order dari akun Mengantar ditautkan. Statusnya diperbarui otomatis.",
   recipient: "Data penerima diperbarui.",
@@ -74,7 +75,7 @@ const FIGURE_LABEL: Record<string, string> = {
 
 export default async function OrderPage({ params, searchParams }: PageProps<"/seller/orders/[id]">) {
   const { id } = await params;
-  const { error, saved, label: labelId, panel, back } = await searchParams;
+  const { error, saved, panel, back } = await searchParams;
   const scope = await sellerScope();
   const orderId = parseId(id);
   const o = Number.isSafeInteger(orderId) ? await getOrder(scope, orderId) : null;
@@ -126,7 +127,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   const passedOnLabel = passedOn === shippingOut ? "Ongkir untuk kurir" : `${shippingOut > 0 ? "Ongkir dan biaya" : "Biaya"} ${cod ? "COD" : "layanan"}`;
   const from = openedFrom(back);
   const self = orderHref(o.id, from.href);
-  const [covers, beside] = await Promise.all([coverImages(scope, o.lines.map((l) => l.productId)), from.list && orderNeighbours(scope, o.id, from.list)]);
+  const [covers, beside] = await Promise.all([coverImages(scope, o.lines.map((l) => l.productId)), from.queue ? shipQueueNeighbours(scope, o.id, from.queue) : orderNeighbours(scope, o.id, from.list)]);
   // C49: the first history row of a chat order names the member who entered it.
   const [entry, moves] = o.source === "chat" ? [o.history[0], o.history.slice(1)] : [undefined, o.history];
   // One story of the order, its parcel and the buyer's mails. The courier's own status list, when there is one, tells the parcel's part instead of the raw events.
@@ -162,6 +163,13 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   const parcel = o.hasPhysical && !!(shipmentRow || o.trackingNumber || (fulfil && bookable));
   /** The one filled button of the page: the order's own step in the header, else the parcel's. */
   const step = fulfil ? o.actions.find((a) => a === "confirm" || a === "pay" || a === "process") : undefined;
+  /** In the header; on a phone in the bar at the bottom, beside the call and the chat that come before it. */
+  const stepForm = (className: string) => step && (
+    <form action={orderAction.bind(null, o.id, step)} className={className}>
+      <CsrfField />
+      <SubmitButton pendingText="Memproses…" className="max-sm:h-11 max-sm:w-full">{orderActionLabel[step]}</SubmitButton>
+    </form>
+  );
   const bookingVariant = step ? "outline" : "default";
   const bankOpen = !!bank && !bank.confirmation && o.status === "awaiting_payment";
   const closing = (word: string) => [
@@ -253,18 +261,14 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   );
 
   return (
-    <section className="grid gap-4 sm:gap-6">
+    <>
+    <section className={cn("grid gap-4 sm:gap-6", step && "max-sm:[&_:is(a,button,input,select,summary)]:scroll-mb-24")}>
       <HashTarget />
       <PageHeader
         back={{ href: from.href, label: from.label }}
-        {...(beside && { neighbours: { previous: beside.previous ? orderHref(beside.previous, from.href) : undefined, next: beside.next ? orderHref(beside.next, from.href) : undefined } })}
+        neighbours={{ previous: beside.previous ? orderHref(beside.previous, from.href) : undefined, next: beside.next ? orderHref(beside.next, from.href) : undefined }}
         title={`Pesanan #${o.id}`}
-        action={step && (
-          <form action={orderAction.bind(null, o.id, step)}>
-            <CsrfField />
-            <SubmitButton pendingText="Memproses…">{orderActionLabel[step]}</SubmitButton>
-          </form>
-        )}
+        action={stepForm("max-sm:hidden")}
         more={[
           o.hasPhysical && SLIP_STATUSES.includes(o.status) && { label: "Cetak slip", icon: <PrinterIcon />, href: `/seller/orders/print?ids=${o.id}` },
           fulfil && !o.redacted && { label: "Pesan lagi", icon: <RepeatIcon />, href: `/seller/orders/new?from=${o.id}` },
@@ -428,7 +432,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                 </div>
               )}
               {ownAccount && shipmentRow.providerOrderId && shipmentRow.trackingNumber && !cancelling && !(TERMINAL as readonly string[]).includes(shipmentRow.status) && (
-                <CourierLabel orderId={o.id} waiting={typeof labelId === "string" && !error ? labelId : undefined} />
+                <CourierLabel orderId={o.id} formats={LABEL_SIZES} />
               )}
               {fulfil && (rebookable || helpable || (shipmentRow.providerOrderId && !(TERMINAL as readonly string[]).includes(shipmentRow.status))) && (
                 <div className="flex flex-wrap items-end gap-2">
@@ -743,5 +747,13 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
         </SidePanel>
       )}
     </section>
+    {step && (
+      <div role="region" aria-label="Langkah berikutnya" data-testid="order-step-bar" className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mt-4 flex gap-2 rounded-xl bg-popover p-2 shadow-xl ring-1 ring-foreground/10 sm:hidden print:hidden">
+        <a href={`tel:${o.buyerPhone}`} aria-label="Telepon pembeli" className={buttonVariants({ variant: "outline", size: "icon", className: "size-11" })}><PhoneIcon aria-hidden /></a>
+        {chat && <a href={chat} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp pembeli" className={buttonVariants({ variant: "outline", size: "icon", className: "size-11" })}><MessageCircleIcon aria-hidden /></a>}
+        {stepForm("min-w-0 flex-1")}
+      </div>
+    )}
+    </>
   );
 }

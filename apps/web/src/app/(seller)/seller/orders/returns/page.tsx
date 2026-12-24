@@ -3,6 +3,8 @@ import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
 import { ListToolbar } from "@/components/list-toolbar";
 import { PageHeader } from "@/components/page-header";
+import { RowMenu } from "@/components/row-menu";
+import { SortMenu } from "@/components/sort-menu";
 import { OrderStatusBadge } from "@/components/status-badge";
 import { Thumb } from "@/components/thumb";
 import { buttonVariants } from "@/components/ui/button";
@@ -11,20 +13,15 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { paymentShortLabel } from "@/lib/status";
-import { coverImages, listOrders, orderCouriers, orderDays, orderOutcomeReasons, orderPaymentMethods, orderStatusCounts, orderTotals, type OrderStatus } from "@bukalaris/db";
-import { CreditCardIcon } from "lucide-react";
+import { buyerChats, coverImages, listOrders, orderCouriers, orderDays, orderOutcomeReasons, orderPaymentMethods, orderStatusCounts, orderTotals } from "@bukalaris/db";
+import { CreditCardIcon, MessageCircleIcon } from "lucide-react";
 import Link from "next/link";
 import { courierFilter, OwnDays, periodFilter } from "../filters";
 import { LIST as ORDERS, narrowingOf, orderHref, queryOf } from "../narrowing";
 import { parseId, shortArea } from "../status";
+import { RETURN_TABS, returnTab } from "../tabs";
 
 export const metadata = { title: "Pembatalan & retur — Bukalaris" };
-
-const RETURN_TABS = [
-  { value: "", label: "Semua", statuses: ["cancelled", "returned"] as const satisfies readonly OrderStatus[] },
-  { value: "cancelled", label: "Dibatalkan", statuses: ["cancelled"] as const satisfies readonly OrderStatus[] },
-  { value: "returned", label: "Diretur", statuses: ["returned"] as const satisfies readonly OrderStatus[] },
-] as const;
 
 const LIST = `${ORDERS}/returns`;
 /** The days a period covers, both ends included. */
@@ -37,8 +34,8 @@ function daysOf(period: string): string {
 /** Cancelled and returned orders with their latest transition reason from `order_status_history`. */
 export default async function OrderReturnsPage({ searchParams }: PageProps<"/seller/orders/returns">) {
   const sp = await searchParams;
-  const tab = RETURN_TABS.find((t) => t.value === sp.tab) ?? RETURN_TABS[0];
-  const { narrowing, pickDays, badDays } = narrowingOf(sp);
+  const tab = returnTab(sp.tab);
+  const { narrowing, sort, pickDays, badDays } = narrowingOf(sp);
   const { q, payment, period } = narrowing;
   const cursor = typeof sp.cursor === "string" ? parseId(sp.cursor) : NaN;
   const paged = Number.isSafeInteger(cursor);
@@ -47,21 +44,22 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
   // A sum needs a period (D-91): without one the line speaks of the last 30 days and the list stays whole.
   const summed = period || "30d";
   const [{ orders, nextCursor }, counts, sum, couriers, methods] = await Promise.all([
-    listOrders(scope, { status: tab.statuses, ...narrowing, cursor: paged ? cursor : undefined }),
+    listOrders(scope, { status: tab.statuses, ...narrowing, sort, cursor: paged ? cursor : undefined }),
     orderStatusCounts(scope, narrowing),
     orderTotals(scope, { ...narrowing, status: tab.statuses, period: summed }),
     orderCouriers(scope),
     orderPaymentMethods(scope),
   ]);
-  const [reasons, covers] = await Promise.all([
+  const [reasons, chats, covers] = await Promise.all([
     orderOutcomeReasons(scope, orders.map((o) => o.id)),
+    buyerChats(scope, orders.map((o) => o.id)),
     coverImages(scope, orders.flatMap((o) => o.firstItem?.productId ?? [])),
   ]);
 
   const total = counts.cancelled + counts.returned;
   const narrowed = !!(tab.value || Object.values(narrowing).some(Boolean));
 
-  const view = { tab: tab.value, ...narrowing };
+  const view = { tab: tab.value, ...narrowing, sort };
   const href = (over: Record<string, string | number | undefined> = {}) => {
     const query = queryOf({ ...view, ...over });
     return query.size ? `${LIST}?${query}` : LIST;
@@ -88,7 +86,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
           <ListToolbar
             key={tab.value}
             action={LIST}
-            keep={{ tab: view.tab }}
+            keep={{ tab: view.tab, sort }}
             search={{ value: q, label: "Cari pesanan batal atau retur", placeholder: "Cari nomor, nama, HP, resi, atau produk" }}
             found={{ count: tab.statuses.reduce((n, s) => n + counts[s], 0), noun: "pesanan" }}
             filters={[
@@ -98,6 +96,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
             ]}
           >
             <OwnDays action={LIST} period={period} pickDays={pickDays} bad={badDays} keep={{ ...view, period: undefined }} />
+            <SortMenu value={sort ?? ""} options={[{ value: "", label: "Terbaru dulu", href: href({ sort: undefined }) }, { value: "oldest", label: "Terlama dulu", href: href({ sort: "oldest" }) }]} />
           </ListToolbar>
           <p className="text-sm text-muted-foreground" data-testid="returns-sum">
             {period ? <>{amount} · dipesan {daysOf(period)}</> : <Link href={href({ period: summed })} className="underline-offset-4 hover:underline">{amount} · dipesan {daysOf(summed)}</Link>}
@@ -135,9 +134,11 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
             <TableRow>
               <TableHead className="w-1/2 min-w-40">Pesanan</TableHead>
               <TableHead className="max-lg:hidden">Pembeli</TableHead>
+              <TableHead className="max-xl:hidden">Kurir</TableHead>
               <TableHead numeric>Tagihan</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="w-1/2 min-w-40">Alasan</TableHead>
+              <TableHead><span className="sr-only">Tindakan lain</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -155,6 +156,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
                           <span className="lg:hidden">{o.buyerName} · </span>
                           {item && <span className="max-lg:hidden">{item.variant} × {item.quantity}{o.lineCount > 1 && ` +${o.lineCount - 1} lagi`} · </span>}
                           <time dateTime={o.createdAt.toISOString()}>{tanggalSaja(o.createdAt)}</time>
+                          {o.courier && <span className="xl:hidden"> · {o.courier}</span>}
                           {o.testOrder && " · Pesanan uji"}
                         </span>
                       </div>
@@ -163,6 +165,10 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
                   <TableCell className="max-lg:hidden">
                     <span className="block max-w-40 truncate" title={o.buyerName}>{o.buyerName}</span>
                     {o.destination && <span className="block max-w-40 truncate text-xs text-muted-foreground" title={o.destination}>{shortArea(o.destination)}</span>}
+                  </TableCell>
+                  <TableCell className="max-xl:hidden" data-testid="return-courier">
+                    <span className="block max-w-36 truncate">{o.courier}</span>
+                    {o.trackingNumber && <span className="block max-w-36 truncate font-mono text-xs text-muted-foreground" title={o.trackingNumber}>{o.trackingNumber}</span>}
                   </TableCell>
                   <TableCell numeric place="amount">
                     <span className="block font-medium">{rupiah(o.billIdr)}</span>
@@ -175,6 +181,9 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
                       {reason && <time dateTime={reason.at.toISOString()} className="text-xs text-muted-foreground max-sm:hidden">{tanggal(reason.at)}</time>}
                     </div>
                   </TableCell>
+                  <TableCell place="menu" className="pl-0 text-right">
+                    <RowMenu label={`Aksi lain untuk pesanan #${o.id}`} items={[chats.has(o.id) && { label: "WhatsApp", icon: <MessageCircleIcon />, href: chats.get(o.id)!, external: true }]} />
+                  </TableCell>
                 </TableRow>
               );
             })}
@@ -182,7 +191,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
         </Table>
       )}
 
-      <OlderPager newest={paged ? href({ cursor: undefined }) : undefined} older={nextCursor ? href({ cursor: nextCursor }) : undefined} noun="pesanan" />
+      <OlderPager newest={paged ? href({ cursor: undefined }) : undefined} older={nextCursor ? href({ cursor: nextCursor }) : undefined} noun="pesanan" {...(sort && { labels: ["Kembali ke terlama", "Pesanan lebih baru"] as const })} />
     </section>
   );
 }

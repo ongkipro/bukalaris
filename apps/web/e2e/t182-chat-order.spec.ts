@@ -22,22 +22,38 @@ test("a member enters a chat order: items, destination, courier and total; what 
   const total = page.getByTestId("total-cod-JNE");
   const one = await total.textContent();
   await page.getByLabel("Nama", { exact: true }).fill("Pembeli Chat");
-  await page.getByRole("spinbutton", { name: /^Jumlah Kaos Katun Basic/ }).fill("2");
-  await page.getByRole("button", { name: "Perbarui jumlah" }).click();
+  const quantity = page.getByRole("spinbutton", { name: /^Jumlah Kaos Katun Basic/ });
+  await quantity.fill("2");
+  await expect(page.getByRole("button", { name: "Perbarui jumlah" })).toBeHidden();
+  await quantity.blur(); // leaving the field is enough
   await expect(total).not.toHaveText(one!);
   await expect(page.getByLabel("Nama", { exact: true })).toHaveValue("Pembeli Chat");
-  await page.getByLabel("Nomor HP").fill(testPhone());
+  // A number as a chat app copies it.
+  const phone = testPhone();
+  await page.getByLabel("Nomor HP").fill(`\u202a+62 ${phone.slice(1, 4)}-${phone.slice(4, 8)}-${phone.slice(8)}\u202c`);
+  await page.getByLabel("Nomor HP").blur();
+  await expect(page.getByLabel("Nomor HP")).toHaveValue(`+62${phone.slice(1)}`);
   await page.getByLabel("Alamat lengkap").fill("Jl. Merdeka No. 12 RT 01 RW 02, Jakarta 10310");
   await page.getByLabel("Email (opsional)").fill("pembeli-chat@example.test");
+  // A courier that takes no COD switches it off; the total above the button follows the choice.
+  const noCod = page.getByRole("radio", { name: /Tidak melayani COD/ }).first();
+  if (await noCod.count()) {
+    await noCod.check();
+    await expect(page.getByRole("radio", { name: "Bayar di tempat (COD)" })).toBeDisabled();
+  }
   await page.getByRole("radio", { name: /JNE/ }).check();
+  await page.getByRole("radio", { name: "Bayar di tempat (COD)" }).check();
+  await expect(page.getByTestId("chat-order-total")).toHaveText((await total.textContent())!);
   await evidence(page, info, "t182-chat-order");
   const shown = (await total.textContent())!;
   // A quantity typed but not updated is never dropped silently.
-  const quantity = page.getByRole("spinbutton", { name: /^Jumlah Kaos Katun Basic/ });
   await quantity.fill("3");
   await page.getByRole("button", { name: "Catat pesanan" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Klik Perbarui jumlah dulu" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Jumlah barang berubah" })).toBeVisible();
+  await expect(total).not.toHaveText(shown);
   await quantity.fill("2");
+  await quantity.blur();
+  await expect(total).toHaveText(shown);
   await page.getByRole("button", { name: "Catat pesanan" }).click();
 
   await expect(page).toHaveURL(/\/seller\/orders\/\d+\?saved=chat$/);

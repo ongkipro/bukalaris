@@ -1,7 +1,7 @@
 import { listReturn } from "@/lib/paging";
 import { paymentShortLabel } from "@/lib/status";
-import { ORDER_SEARCH_MAX, ORDER_SOURCES, ORDER_STATUSES, orderDays, type OrderSort, type OrderStatus } from "@bukalaris/db";
-import { BOARD_WORK, ORDER_TABS, tabOf } from "./tabs";
+import { ORDER_SEARCH_MAX, ORDER_SOURCES, ORDER_STATUSES, orderDays, SHIP_QUEUE_STATES, type OrderSort, type OrderStatus, type ShipQueueState } from "@bukalaris/db";
+import { BOARD_WORK, ORDER_TABS, returnTab, tabOf } from "./tabs";
 
 /** What narrows the list and the board besides the tab; `""` for a part that is not set. It lives in the address. */
 export type Narrowing = { q: string; payment: string; courier: string; period: string; source: string; voucher?: number; /** What a report counted: `counted` = no test order and none cancelled, `real` = no test order. */ counted?: boolean; real?: boolean; /** Unpaid transfers with a proof to check. */ bukti?: boolean; /** The other orders with the phone number of this order. */ sameBuyer?: number };
@@ -37,13 +37,28 @@ export const LIST = "/seller/orders";
 /** One order, opened from `here`: the detail reads the list's filter back from the address (`listReturn`). */
 export const orderHref = (id: number, here: string, anchor?: string) => `${LIST}/${id}${here === LIST ? "" : `?back=${encodeURIComponent(here)}`}${anchor ? `#${anchor}` : ""}`;
 const KNOWN = ["tab", "status", "q", "payment", "courier", "period", "source", "voucher", "counted", "real", "bukti", "sameBuyer", "sort", "cursor", "view", "kolom"];
+/** The filter in an address of the shipping queue. No `state` is every parcel. */
+export const shipView = (sp: Record<string, unknown>) => ({
+  state: (SHIP_QUEUE_STATES as readonly unknown[]).includes(sp.state) ? (sp.state as ShipQueueState) : undefined,
+  courier: typeof sp.courier === "string" && sp.courier.trim() ? sp.courier.trim().slice(0, 40) : undefined,
+  q: typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "",
+});
 /** The list an order was opened from (`?back=` of `orderHref`), and that list's filter when its neighbours can be read; nothing else in the value is followed. */
 export function openedFrom(back: unknown) {
   const path = typeof back === "string" ? back.split("?")[0] : "";
-  if (path === `${LIST}/ship`) return { href: listReturn(back, path), label: "Pengiriman massal", list: undefined };
-  if (path === `${LIST}/returns`) return { href: listReturn(back, path), label: "Retur", list: undefined };
+  const queryAt = (href: string) => Object.fromEntries(new URLSearchParams(href.split("?")[1]));
+  if (path === `${LIST}/ship`) {
+    const href = listReturn(back, path);
+    return { href, label: "Pengiriman massal", queue: shipView(queryAt(href)) };
+  }
+  if (path === `${LIST}/returns`) {
+    const href = listReturn(back, path);
+    const asked = queryAt(href);
+    const { narrowing, sort } = narrowingOf(asked);
+    return { href, label: "Retur", list: { ...narrowing, status: returnTab(asked.tab).statuses, sort } };
+  }
   const href = listReturn(back, LIST, KNOWN);
-  const sp = Object.fromEntries(new URLSearchParams(href.split("?")[1]));
+  const sp = queryAt(href);
   const { status, tab, narrowing, sort } = narrowingOf(sp);
   const column = sp.view === "board" ? BOARD_WORK.find((c) => c.id === sp.kolom) : undefined;
   return { href, label: sp.view === "board" ? "Papan pesanan" : "Semua pesanan", list: { ...narrowing, status: column?.statuses ?? status ?? tab.statuses, sort: column ? ("oldest" as const) : sort } };

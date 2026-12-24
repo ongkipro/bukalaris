@@ -74,6 +74,14 @@ test("the buyer confirms by WhatsApp, the seller answers and sends the status li
   await expect(buyer.getByTestId("order-id")).toHaveText(`#${id}`);
   await expect(buyer.getByTestId("order-contact")).toHaveText("Konfirmasi lewat WhatsApp");
 
+  if ((page.viewportSize()?.width ?? 0) < 640) {
+    // On a phone the call, the chat and the next step stand together within reach.
+    const bar = page.getByTestId("order-step-bar");
+    await expect(bar).toBeInViewport({ ratio: 1 });
+    await expect(bar.getByRole("link", { name: "Telepon pembeli" })).toHaveAttribute("href", `tel:${phone}`);
+    await expect(bar.getByRole("link", { name: "WhatsApp pembeli" })).toHaveAttribute("href", /^https:\/\/wa\.me\//);
+    await evidence(page, info, "t192-order-step-bar");
+  }
   await page.getByRole("button", { name: "Konfirmasi pesanan" }).click();
   await expect(page.getByTestId("order-status")).toHaveText("Baru");
   await buyer.reload();
@@ -84,6 +92,7 @@ test("the buyer confirms by WhatsApp, the seller answers and sends the status li
   await expect(page.getByTestId("order-status")).toHaveText("Diproses");
   await shipByHand(page, "RESI-CHAT-1");
   await expect(page.getByTestId("order-status")).toHaveText("Dikirim");
+  await expect(page.getByTestId("order-step-bar")).toHaveCount(0); // no next step, no bar
   await page.getByRole("button", { name: "Buat tautan status" }).click(); // the earlier one told the earlier status
   expect((await chatOf(page, "send-status-link")).text).toContain("RESI-CHAT-1.");
   await buyer.reload();
@@ -105,7 +114,7 @@ test("the buyer confirms by WhatsApp, the seller answers and sends the status li
   await expect(page.getByRole("menuitem", { name: "WhatsApp" })).toHaveAttribute("href", `https://wa.me/62${phone.slice(1)}`);
 });
 
-test("several orders are confirmed together, a refused one is named, and a mixed choice offers no step", async ({ page }, info) => {
+test("several orders are confirmed together, a refused one is named, and a mixed choice has a button with its own count per step", async ({ page }, info) => {
   test.setTimeout(120_000);
   const ids = [await buyCod(page, "Bareng Satu"), await buyCod(page, "Bareng Dua"), await buyCod(page, "Bareng Tiga")] as const;
   const [first, second, placed] = ids;
@@ -120,8 +129,7 @@ test("several orders are confirmed together, a refused one is named, and a mixed
   await tick(first).check();
   await tick(placed).check();
   await expect(bar).toContainText("2 dipilih");
-  await expect(bar.getByRole("button", { name: "Konfirmasi" })).toHaveCount(0);
-  await expect(bar.getByRole("button", { name: "Proses" })).toHaveCount(0);
+  for (const name of ["Konfirmasi (1)", "Proses (1)", "Booking (1)"]) await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
   await tick(placed).uncheck();
   await tick(second).check();
   await expect(bar.getByRole("button", { name: "Booking" })).toHaveCount(0); // nothing to book before the confirmation
@@ -179,6 +187,7 @@ test("orders are found by product, courier and date, tab counts follow, and Ctrl
   const rows = await page.getByTestId("order-row").count();
   await expect(page.getByRole("navigation", { name: "Filter status" }).getByRole("link", { name: /^Semua/ })).toContainText(String(rows));
   await evidence(page, info, "orders-filtered");
+  await expect(page.getByTestId("orders-sum")).toContainText(`${rows} pesanan`);
   await page.goto("/seller/orders?q=kaos+katun&period=today");
   await expect(row(page, id)).toBeVisible();
   await page.goto("/seller/orders?q=tidak-ada-barang-ini");

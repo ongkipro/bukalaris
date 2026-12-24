@@ -71,8 +71,14 @@ test("owner and staff use bulk shipping queue: FIFO order, state tabs, courier f
     values (${storeId}, ${secondId}, ${ownerId}, 'JNE', 'a1a1a1a1a1a1a1a1a1a1a1a1', 'a2a2a2a2a2a2a2a2a2a2a2a2', 1, 106500, 'failed', 'Saldo akun kurir tidak mencukupi untuk booking')
   `;
 
+  // The queue opens on what waits for a booking; everything is one tab away.
   await openShipFromMenu(page);
   const rows = page.getByTestId("ship-row");
+  const tabs = page.getByRole("navigation", { name: "Filter status pengiriman" });
+  await expect(tabs.getByRole("link", { name: /Perlu booking/ })).toHaveAttribute("aria-current", /page|true/);
+  await expect(rows.filter({ has: page.getByRole("link", { name: new RegExp(`^#${secondId} `) }) })).toHaveCount(0);
+  await tabs.getByRole("link", { name: /^Semua/ }).click();
+  await expect(page).toHaveURL(/state=all/);
   await expect(rows.filter({ has: page.getByRole("link", { name: new RegExp(`^#${firstId} `) }) })).toBeVisible();
   await expect(rows.filter({ has: page.getByRole("link", { name: new RegExp(`^#${secondId} `) }) })).toBeVisible();
 
@@ -99,7 +105,6 @@ test("owner and staff use bulk shipping queue: FIFO order, state tabs, courier f
   await page.goto("/seller/orders/ship");
 
   // State tabs filter rows cleanly.
-  const tabs = page.getByRole("navigation", { name: "Filter status pengiriman" });
   await tabs.getByRole("link", { name: /Perlu perhatian/ }).click();
   await expect(page).toHaveURL(/state=problem/);
   await expect(rows.filter({ has: page.getByRole("link", { name: new RegExp(`^#${secondId} `) }) })).toBeVisible();
