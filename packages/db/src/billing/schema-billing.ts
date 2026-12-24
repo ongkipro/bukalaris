@@ -59,7 +59,7 @@ export const subscriptionInvoice = pgTable("subscription_invoice", {
   dueAt: instant("due_at").notNull(), createdAt: instant("created_at").notNull().defaultNow(), paidAt: instant("paid_at"), voidedAt: instant("voided_at"), voidReason: text("void_reason"),
   /** `cron`, `seller`, `operator` or `comp`, and the actor that asked (`system:billing`, a seller user id or an operator user id). */
   source: text("source", { enum: ["cron", "seller", "operator", "comp"] }).notNull(), createdBy: text("created_by").notNull(), reason: text("reason"),
-  /** `provider` (verified settlement), `comp` (explicit grant) or `bookkeeping` (manual mark-paid: no entitlement). */
+  /** `provider` (verified settlement), `comp` (explicit grant) or `bookkeeping` (a bank transfer recorded by two operators). */
   settlementSource: text("settlement_source", { enum: ["provider", "comp", "bookkeeping"] }), settlementRef: text("settlement_ref"), settledBy: text("settled_by"),
   /** Set once, with the coverage extension and the `coverage_applied` event: the exactly-once entitlement marker. */
   coverageAppliedAt: instant("coverage_applied_at"),

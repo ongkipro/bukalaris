@@ -1,21 +1,25 @@
 import { eq, sql } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { paySubscription, recordSubscriptionInquiry } from "../src/billing/attempts.ts";
-import { billablePeriods, billingInvoiceDetail, billingOverview, billingStores, changeApprovedPlanPrice, markApprovedInvoicePaid, markPaidRequest, planPriceRequest, changePlanDays, changePlanPrice, createInvoiceAsOperator, grantComp, markInvoicePaidBookkeeping, requestCompApproval, requestMarkPaidApproval, requestPlanPriceApproval, setBillingControls, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
+import { billablePeriods, billingInvoiceDetail, billingOverview, billingStores, changeApprovedPlanPrice, markApprovedInvoicePaid, markPaidRequest, planPriceRequest, changePlanDays, changePlanPrice, createInvoiceAsOperator, grantComp, markInvoicePaidByTransfer, requestCompApproval, requestMarkPaidApproval, requestPlanPriceApproval, setBillingControls, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
+import { exportSellerInvoices, invoiceExportDefaults } from "../src/billing/export.ts";
 import { ensureSubscriptionInvoice, newReference } from "../src/billing/invoices.ts";
+import { jakartaDate } from "../src/billing/period.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
 import { subscriptionInvoice } from "../src/billing/schema-billing.ts";
 import { effectivePlan } from "../src/billing/plan.ts";
+import { setStoreStatus } from "../src/platform/platform.ts";
 import { FakeAutoLaris } from "../src/payments/fake.ts";
 import { setPaymentAdapter } from "../src/payments/jobs.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { PLATFORM_CAPABILITIES } from "../src/ops/capabilities.ts";
+import { subscriptionFigures } from "../src/ops/console-figures.ts";
 import { TaxRefusal } from "../src/tax/compute.ts";
 import { taxPolicyVersion } from "../src/tax/schema-tax.ts";
 import { paymentAttempt } from "../src/payments/schema-payments.ts";
 import { job } from "../src/schema.ts";
 import { admin, platform } from "./helpers.ts";
-import { attemptsOf, billingStore, billingTestSetup, confirmedVat, resetBilling, drain, eventsOf, invoicesOf, operatorWith, providersOf, setSubscription, subscriptionOf } from "./t50-fixtures.ts";
+import { approved, attemptsOf, billingStore, billingTestSetup, confirmedVat, resetBilling, drain, eventsOf, invoicesOf, operatorWith, providersOf, setSubscription, subscriptionOf, today } from "./t50-fixtures.ts";
 
 // T-50 Owner console services (SA-09, SA-10): capability checks, four-eyes for comp / mark-paid / price, the PPN switch and its refusals, controls.
 
@@ -104,7 +108,7 @@ describe("comp: an audited Rp0 grant with explicit coverage (four-eyes), never r
     const rows = await invoicesOf(s.storeId);
     expect(rows.map((r) => [r.kind, r.status, r.voidReason])).toEqual([["subscription", "void", "comp_replaced"], ["comp", "paid", null]]);
     expect(rows.find((r) => r.id === pending.id)!.status).toBe("void");
-    // the comp'd period is now paid history: a second comp, or a bookkeeping invoice, cannot rewrite it
+    // the comp'd period is now paid history: a second comp, or a transfer, cannot rewrite it
     const again = { ...input, requestKey: "comp-twice-0000" };
     const req2 = await requestCompApproval(requester, again);
     await decideApproval(approver, req2.id, "approve");
@@ -147,59 +151,185 @@ describe("T-50 review P3: one live invoice per (store, period) across kinds, and
   });
 });
 
-describe("manual mark-paid is bookkeeping only: no coverage, no entitlement, no money, and it is not a comp", () => {
-  it("records who/why/evidence, sets the invoice paid with source bookkeeping and leaves the subscription untouched; a later verified provider payment still grants coverage once", async () => {
+describe("T-195: a subscription invoice paid by bank transfer extends coverage by exactly its own period, once, with a second person", () => {
+  const DAY = 86_400_000;
+  const paidUntil = (invoice: { periodEnd: string }) => new Date(`${invoice.periodEnd}T00:00:00+07:00`);
+  const transfer = (storeId: number, invoiceId: string) => ({ invoiceId, storeId, evidence: "transfer BCA ref 123", transferDate: today(), reason: "dibayar lewat transfer" });
+  /** Ask, have a second person approve, and return what the requester runs. */
+  async function approvedTransfer(m: Awaited<ReturnType<typeof manager>>, storeId: number, invoiceId: string, over: Partial<ReturnType<typeof transfer>> = {}) {
+    const input = { ...transfer(storeId, invoiceId), ...over };
+    const req = await requestMarkPaidApproval(m.requester, input);
+    await decideApproval(m.approver, req.id, "approve");
+    return { ...input, approvalId: req.id };
+  }
+
+  it("a suspended store becomes active until the invoice's stored end; the approval names the amount and the period; money received, never a comp; the operator lock stays", async () => {
+    const s = await billingStore("toko-a");
+    await setSubscription(s.storeId, { trialEndsAt: new Date(Date.now() - 10 * DAY), status: "trial" });
+    const locker = await operatorWith("tenants.manage");
+    await setStoreStatus(locker, s.storeId, { status: "suspended", reason: "uji penangguhan" });
+    await runBillingCycle(platform, {});
+    expect((await subscriptionOf(s.storeId)).status).toBe("suspended");
+    const [invoice] = await invoicesOf(s.storeId);
+    const { requester, approver } = await manager();
+    const input = transfer(s.storeId, invoice!.id);
+    const req = await requestMarkPaidApproval(requester, input);
+    expect((await markPaidRequest(requester, invoice!.id))!.payload).toEqual({
+      invoiceId: invoice!.id, storeId: s.storeId, evidence: input.evidence, transferDate: input.transferDate, amountIdr: 175_000, coverageStart: invoice!.periodStart, coverageEnd: invoice!.periodEnd,
+    });
+    expect(await code(markInvoicePaidByTransfer(requester, { ...input, approvalId: req.id }))).toBe("approval_invalid"); // not decided yet
+    expect(await code(decideApproval(requester, req.id, "approve"))).toBe("self_approval");
+    await decideApproval(approver, req.id, "approve");
+    expect(await code(markInvoicePaidByTransfer(approver, { ...input, approvalId: req.id }))).toBe("approval_invalid"); // only the requester runs it
+    const row = await markInvoicePaidByTransfer(requester, { ...input, approvalId: req.id });
+    expect(row).toMatchObject({ kind: "subscription", status: "paid", settlementSource: "bookkeeping", settlementRef: input.evidence, settledBy: requester.userId, totalIdr: 175_000 });
+    expect(row.coverageAppliedAt).not.toBeNull();
+    expect(await subscriptionOf(s.storeId)).toMatchObject({ status: "active", currentPeriodStart: new Date(`${invoice!.periodStart}T00:00:00+07:00`), currentPeriodEnd: paidUntil(invoice!), pastDueAt: null, graceEndsAt: null });
+    expect((await platform.execute(sql`select suspended_at from store where id = ${s.storeId}`))[0]!.suspended_at).not.toBeNull();
+    expect((await eventsOf(s.storeId, "invoice_marked_paid")).map((e) => e.detail)).toEqual([{ source: "bookkeeping", entitlement: true, transferDate: input.transferDate }]);
+    expect((await eventsOf(s.storeId, "coverage_applied")).map((e) => (e.detail as { source: string }).source)).toEqual(["bookkeeping"]);
+    expect(await code(markInvoicePaidByTransfer(requester, { ...input, approvalId: req.id }))).toBe("not_found"); // paid: nothing to run again
+    await setStoreStatus(locker, s.storeId, { status: "active", reason: "uji penangguhan selesai" });
+    // Readers: a paying store with money received, not a comp; the seller's file says the same.
+    expect(await subscriptionFigures(requester)).toMatchObject({ recurringIdr: 175_000, paying: 1, comped: 0, pending: { count: 0 }, received: { count: 1, dppIdr: 175_000 } });
+    const { csv } = await exportSellerInvoices(await s.sellerAt(), invoiceExportDefaults());
+    expect(csv).toMatch(/"subscription","paid",.*"bookkeeping"/);
+    expect(csv).not.toContain('"comp"');
+  });
+
+  it("dunning stops for the store that paid by transfer and goes on for the one that did not", async () => {
+    const [paid, unpaid] = [await billingStore("toko-a"), await billingStore("toko-b")];
+    const m = await manager();
+    await setBillingControls(m.requester, { dunningEnabled: true, reason: "uji pengingat" });
+    for (const s of [paid, unpaid]) await setSubscription(s.storeId, { trialEndsAt: new Date(Date.now() - DAY), status: "trial" });
+    await runBillingCycle(platform, {});
+    const notices = async (storeId: number) => (await platform.execute(sql`select kind from subscription_notice where store_id = ${storeId} order by kind`)).map((n) => n.kind);
+    expect(await notices(paid.storeId)).toEqual(await notices(unpaid.storeId));
+    const before = await notices(paid.storeId);
+    expect(before).toContain("past_due");
+    await markInvoicePaidByTransfer(m.requester, await approvedTransfer(m, paid.storeId, (await invoicesOf(paid.storeId))[0]!.id));
+    await runBillingCycle(platform, { now: new Date(Date.now() + 5 * DAY) });
+    expect(await notices(paid.storeId)).toEqual(before);
+    expect(await notices(unpaid.storeId)).toContain("suspended");
+  });
+
+  it("a request that does not name this invoice's amount and period cannot run: the bookkeeping-only text of before, another amount, a longer period", async () => {
     const s = await billingStore("toko-a");
     const { requester, approver } = await manager();
     const invoice = await pendingInvoice(s.storeId);
     const before = await subscriptionOf(s.storeId);
-    const input = { invoiceId: invoice.id, storeId: s.storeId, evidence: "transfer BCA 2026-10-28 ref 123", reason: "dibayar di luar sistem" };
-    const req = await requestMarkPaidApproval(requester, input);
-    expect(await code(markInvoicePaidBookkeeping(requester, { ...input, approvalId: req.id }))).toBe("approval_invalid");
-    await decideApproval(approver, req.id, "approve");
-    const row = await markInvoicePaidBookkeeping(requester, { ...input, approvalId: req.id });
-    expect(row).toMatchObject({ status: "paid", settlementSource: "bookkeeping", settlementRef: input.evidence, settledBy: requester.userId });
-    expect(row.coverageAppliedAt).toBeNull();
-    expect(await subscriptionOf(s.storeId)).toEqual(before); // no entitlement
-    expect(await eventsOf(s.storeId, "coverage_applied")).toHaveLength(0);
-    expect((await eventsOf(s.storeId, "invoice_marked_paid"))[0]!.detail).toMatchObject({ source: "bookkeeping", entitlement: false });
-    expect(await code(markInvoicePaidBookkeeping(requester, { ...input, approvalId: req.id }))).toBe("approval_invalid"); // single use
-    // a verified provider payment of that invoice (it was in flight) still extends coverage exactly once
+    const input = transfer(s.storeId, invoice.id);
+    const { reason: _reason, ...said } = input;
+    const { transferDate: _date, ...old } = said;
+    const right = { ...said, amountIdr: invoice.totalIdr, coverageStart: invoice.periodStart, coverageEnd: invoice.periodEnd };
+    for (const payload of [old, said, { ...right, amountIdr: 1 }, { ...right, coverageEnd: "2099-01-01" }]) {
+      const approvalId = await approved(requester, approver, { actionKey: "billing.mark_paid", targetKind: "invoice", targetId: invoice.id, payload });
+      expect(await code(markInvoicePaidByTransfer(requester, { ...input, approvalId }))).toBe("approval_invalid");
+      expect(await code(markApprovedInvoicePaid(requester, { invoiceId: invoice.id, approvalId }))).toBe("approval_invalid");
+      if (payload === old) expect(await markPaidRequest(requester, invoice.id)).toBeNull(); // the page offers to ask again
+    }
+    expect(await subscriptionOf(s.storeId)).toEqual(before);
+    expect((await invoicesOf(s.storeId))[0]!.status).toBe("pending");
+  });
+
+  it("refuses while an online payment of the invoice is live or its outcome unknown, without using up the approval; a late provider payment then extends nothing more", async () => {
+    const s = await billingStore("toko-a");
+    const m = await manager();
     const p = new FakeAutoLaris();
     setPaymentAdapter(p);
-    const pending = await ensureSubscriptionInvoice(platform, { storeId: s.storeId, source: "operator", actor: "op", periodIndex: 1, now: new Date(Date.now() + 31 * 86_400_000) });
-    if (pending.kind !== "invoice") throw new Error("expected invoice");
-    const r = await paySubscription(await s.sellerAt(), { channel: "VABCA", invoiceId: pending.invoice.id }, providersOf(p));
+    const { invoice, attempt } = await paySubscription(await s.sellerAt(), { channel: "VABCA" }, providersOf(p));
+    const run = await approvedTransfer(m, s.storeId, invoice.id);
+    expect(await code(markInvoicePaidByTransfer(m.requester, run))).toBe("attempt_live"); // instruction being made
+    const patch = async (set: ReturnType<typeof sql>) => {
+      await admin.execute(sql`alter table subscription_payment_attempt disable trigger subscription_attempt_guard`);
+      try { await admin.execute(sql`update subscription_payment_attempt set ${set} where id = ${attempt.id}`); }
+      finally { await admin.execute(sql`alter table subscription_payment_attempt enable trigger subscription_attempt_guard`); }
+    };
+    await patch(sql`request_state = 'unknown'`);
+    expect(await code(markInvoicePaidByTransfer(m.requester, run))).toBe("attempt_live"); // outcome unknown
+    await patch(sql`request_state = 'in_progress'`);
     await drain(p);
-    const a = (await attemptsOf(r.invoice.id))[0]!;
-    await recordSubscriptionInquiry({ exec: platform, storeId: s.storeId }, a.id, { rc: "00", data: { status: "PAID", amount: a.totalIdr } }, { source: "callback", mode: "fake" });
+    expect((await attemptsOf(invoice.id))[0]!.requestState).toBe("accepted");
+    expect(await code(markInvoicePaidByTransfer(m.requester, run))).toBe("attempt_live"); // instruction live
+    expect((await invoicesOf(s.storeId))[0]!.status).toBe("pending");
+    await patch(sql`expires_at = now() - interval '1 minute'`);
+    await markInvoicePaidByTransfer(m.requester, run);
+    const covered = await subscriptionOf(s.storeId);
+    await recordSubscriptionInquiry({ exec: platform, storeId: s.storeId }, attempt.id, { rc: "00", data: { status: "PAID", amount: attempt.totalIdr } }, { source: "callback", mode: "fake" });
+    expect(await eventsOf(s.storeId, "payment_on_covered_invoice")).toHaveLength(1); // money for a refund decision
     expect(await eventsOf(s.storeId, "coverage_applied")).toHaveLength(1);
+    expect((await subscriptionOf(s.storeId)).currentPeriodEnd).toEqual(covered.currentPeriodEnd);
+  });
+
+  it("never for a void, comp, lapsed or foreign invoice, nor for a transfer dated in the future", async () => {
+    const [a, b] = [await billingStore("toko-a"), await billingStore("toko-b")];
+    const m = await manager();
+    const invoice = await pendingInvoice(a.storeId);
+    const ask = (storeId: number, invoiceId: string, over = {}) => code(requestMarkPaidApproval(m.requester, { ...transfer(storeId, invoiceId), ...over }));
+    expect(await ask(b.storeId, invoice.id)).toBe("not_found"); // another store's invoice
+    await expect(requestMarkPaidApproval(m.requester, { ...transfer(a.storeId, invoice.id), transferDate: jakartaDate(new Date(Date.now() + DAY)) })).rejects.toThrow("masa depan");
+    await expect(requestMarkPaidApproval(m.requester, { ...transfer(a.storeId, invoice.id), evidence: " " })).rejects.toThrow("Bukti transfer");
+    const run = await approvedTransfer(m, a.storeId, invoice.id);
+    await voidInvoiceAsOperator(m.requester, { invoiceId: invoice.id, storeId: a.storeId, reason: "nominal salah" });
+    expect(await code(markInvoicePaidByTransfer(m.requester, run))).toBe("not_found"); // voided after the approval
+    expect(await ask(a.storeId, invoice.id)).toBe("not_found");
+    const compReq = await requestCompApproval(m.requester, { storeId: a.storeId, periodIndex: 0, requestKey: "comp-t195-a", reason: "kompensasi gangguan" });
+    await decideApproval(m.approver, compReq.id, "approve");
+    const comp = await grantComp(m.requester, { storeId: a.storeId, periodIndex: 0, requestKey: "comp-t195-a", reason: "kompensasi gangguan", approvalId: compReq.id });
+    expect(await ask(a.storeId, comp.id)).toBe("not_found");
+    // Approved while the period ran, run after it ended and before the cycle voided it.
+    const late = await pendingInvoice(b.storeId);
+    const lateRun = await approvedTransfer(m, b.storeId, late.id);
+    const before = await subscriptionOf(b.storeId);
+    vi.useFakeTimers({ toFake: ["Date"], now: paidUntil(late) });
+    try { expect(await code(markInvoicePaidByTransfer(m.requester, lateRun))).toBe("period_lapsed"); }
+    finally { vi.useRealTimers(); }
+    expect(await subscriptionOf(b.storeId)).toEqual(before);
+  });
+
+  it("two approved requests run at once pay once and extend once; paying an older period never shortens a longer cover", async () => {
+    const s = await billingStore("toko-a");
+    const m = await manager();
+    const invoice = await pendingInvoice(s.storeId);
+    const runs = [await approvedTransfer(m, s.storeId, invoice.id), await approvedTransfer(m, s.storeId, invoice.id, { evidence: "transfer BCA ref 456" })];
+    expect((await Promise.all(runs.map((r) => code(markInvoicePaidByTransfer(m.requester, r))))).sort()).toEqual(["allowed", "not_found"]);
+    expect(await eventsOf(s.storeId, "coverage_applied")).toHaveLength(1);
+    expect((await subscriptionOf(s.storeId)).currentPeriodEnd).toEqual(paidUntil(invoice));
+
+    const other = await billingStore("toko-b");
+    const older = await pendingInvoice(other.storeId);
+    const input = { storeId: other.storeId, periodIndex: 1, requestKey: "comp-t195-next", reason: "kompensasi gangguan" };
+    const compReq = await requestCompApproval(m.requester, input);
+    await decideApproval(m.approver, compReq.id, "approve");
+    const comp = await grantComp(m.requester, { ...input, approvalId: compReq.id });
+    await markInvoicePaidByTransfer(m.requester, await approvedTransfer(m, other.storeId, older.id));
+    expect((await subscriptionOf(other.storeId)).currentPeriodEnd).toEqual(paidUntil(comp));
   });
 
   it("C-11: an invoice is marked paid only from its own approved request, with the approved evidence and reason", async () => {
     const { requester, approver } = await manager();
     const [a, b] = [await billingStore("toko-a"), await billingStore("toko-b")];
     const [mine, other] = [await pendingInvoice(a.storeId), await pendingInvoice(b.storeId)];
-    const r = await requestMarkPaidApproval(requester, { invoiceId: mine.id, storeId: a.storeId, evidence: "mutasi bank 28 Okt", reason: "dibayar lewat transfer" });
+    const r = await requestMarkPaidApproval(requester, { invoiceId: mine.id, storeId: a.storeId, evidence: "mutasi bank 28 Okt", transferDate: "2026-10-28", reason: "dibayar lewat transfer" });
     expect(await code(markApprovedInvoicePaid(requester, { invoiceId: mine.id, approvalId: r.id }))).toBe("approval_invalid"); // not approved yet
     await decideApproval(approver, r.id, "approve");
-    expect(await markPaidRequest(requester, mine.id)).toMatchObject({ id: r.id, step: "ready", payload: { evidence: "mutasi bank 28 Okt" } });
+    expect(await markPaidRequest(requester, mine.id)).toMatchObject({ id: r.id, step: "ready", payload: { evidence: "mutasi bank 28 Okt", transferDate: "2026-10-28" } });
     expect(await code(markApprovedInvoicePaid(requester, { invoiceId: other.id, approvalId: r.id }))).toBe("approval_invalid");
     expect(await code(markApprovedInvoicePaid(approver, { invoiceId: mine.id, approvalId: r.id }))).toBe("approval_invalid");
     // A payload that differs from the approved one is refused.
-    expect(await code(markInvoicePaidBookkeeping(requester, { invoiceId: mine.id, storeId: a.storeId, evidence: "mutasi bank lain", reason: "dibayar lewat transfer", approvalId: r.id }))).toBe("approval_invalid");
+    expect(await code(markInvoicePaidByTransfer(requester, { invoiceId: mine.id, storeId: a.storeId, evidence: "mutasi bank lain", transferDate: "2026-10-28", reason: "dibayar lewat transfer", approvalId: r.id }))).toBe("approval_invalid");
     expect((await invoicesOf(b.storeId))[0]!.status).toBe("pending");
     expect(await markApprovedInvoicePaid(requester, { invoiceId: mine.id, approvalId: r.id })).toMatchObject({ status: "paid", settlementSource: "bookkeeping" });
   });
 
-  it("T-164: a period recorded that way can no longer get a comp; a comp for the next period makes the store active at once", async () => {
+  it("T-164: a period paid by transfer can no longer get a comp; the store is active at once and a comp for the next period extends it", async () => {
     const s = await billingStore("toko-a");
     await setSubscription(s.storeId, { trialEndsAt: new Date(Date.now() - 86_400_000), status: "trial" });
     const { requester, approver } = await manager();
-    const paid = { invoiceId: (await pendingInvoice(s.storeId)).id, storeId: s.storeId, evidence: "transfer bank ref 123", reason: "dibayar di luar sistem" };
+    const paid = { invoiceId: (await pendingInvoice(s.storeId)).id, storeId: s.storeId, evidence: "transfer bank ref 123", transferDate: today(), reason: "dibayar di luar sistem" };
     const req = await requestMarkPaidApproval(requester, paid);
     await decideApproval(approver, req.id, "approve");
-    await markInvoicePaidBookkeeping(requester, { ...paid, approvalId: req.id });
+    await markInvoicePaidByTransfer(requester, { ...paid, approvalId: req.id });
     const comp = async (periodIndex: number) => {
       const input = { storeId: s.storeId, periodIndex, requestKey: `comp-after-paid-${periodIndex}`, reason: "toko tetap berjualan" };
       const asked = await requestCompApproval(requester, input);
@@ -207,7 +337,7 @@ describe("manual mark-paid is bookkeeping only: no coverage, no entitlement, no 
       return code(grantComp(requester, { ...input, approvalId: asked.id }));
     };
     const state = async () => (await s.sellerAt()).billing.state;
-    expect([await comp(0), await state()]).toEqual(["already_paid", "past_due"]);
+    expect([await comp(0), await state()]).toEqual(["already_paid", "active"]);
     expect([await comp(1), await state()]).toEqual(["allowed", "active"]);
   });
 

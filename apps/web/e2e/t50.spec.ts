@@ -263,7 +263,7 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
 
   await taken.click();
   await expect(page.getByTestId("admin-invoice-coverage")).toHaveText("Belum diberikan");
-  await expect(page.getByRole("heading", { name: "Catat lunas manual" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Catat pembayaran transfer" })).toBeVisible();
   await evidence(page, info, "t50-admin-invoice");
 
   // D-53 review: ?requested= and ?invoice= are echoed only in the shape the actions write (a numeric approval id, a UUID); a crafted text shows nothing.
@@ -301,6 +301,68 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   await page.goto(`/admin/billing/invoices/${first.id}`);
   await expect(page.getByRole("button", { name: "Batalkan" })).toHaveCount(0);
   await evidence(page, info, "t50-admin-viewer");
+});
+
+test("T-195: a bank transfer is asked for, approved by another person who sees the amount and the period, and makes the store active", async ({ page, browser }, info) => {
+  test.setTimeout(120_000);
+  const tag = unique(info);
+  const slug = `trf-${tag}`;
+  const email = `${slug}@bukalaris.local`;
+  const storeId = seedStore(slug, email);
+  endTrial(storeId, 1);
+  const invoice = runDb<{ id: string }>(`
+    const { ensureSubscriptionInvoice } = await import("./src/billing/invoices.ts");
+    return (await ensureSubscriptionInvoice(db, { storeId: ${storeId}, source: "operator", actor: "e2e" })).invoice;
+  `);
+  const [asker, approver] = [`trf-ask-${tag}@bukalaris.local`, `trf-ok-${tag}@bukalaris.local`];
+  for (const who of [asker, approver]) seedOperator(who, ["dashboard.read", "billing.read", "billing.manage"]);
+
+  await login(page, asker, "/admin");
+  await page.goto(`/admin/billing/invoices/${invoice.id}`);
+  const ask = page.getByRole("form", { name: "Ajukan pelunasan transfer" });
+  await ask.getByLabel("Bukti (rujukan transfer)").fill("BCA ref 778899");
+  await ask.getByLabel("Tanggal transfer").fill("2026-10-28");
+  await ask.getByLabel("Alasan").fill("Penjual membayar lewat transfer");
+  await evidence(page, info, "t195-transfer-ask");
+  await ask.getByRole("button", { name: "Ajukan pelunasan" }).click();
+  const step = page.getByTestId("approval-step");
+  await expect(step).toContainText("Menunggu orang kedua");
+  await expect(step).toContainText(/Rp\s?175\.000/);
+  await expect(step).toContainText("28 Okt 2026");
+  await expect(step.getByRole("button", { name: "Tandai lunas" })).toHaveCount(0);
+  const approval = /#(\d+)/.exec(await step.innerText())![1]!;
+
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL });
+  const second = await ctx.newPage();
+  await login(second, approver, "/admin");
+  await second.goto("/admin/approvals");
+  const request = second.getByTestId(`approval-${approval}`);
+  await expect(request).toContainText("pelunasan lewat transfer yang menambah masa aktif");
+  const facts = request.getByTestId("approval-facts");
+  await expect(facts).toContainText(/Rp\s?175\.000/);
+  await expect(facts).toContainText("Masa aktif sampai sebelum");
+  await expect(facts).toContainText("28 Okt 2026");
+  await evidence(second, info, "t195-transfer-approve");
+  await request.getByLabel("Alasan keputusan").fill("Cocok dengan mutasi bank");
+  await request.getByRole("button", { name: "Setujui" }).click();
+  await expect(second.getByRole("status")).toContainText("Keputusan tersimpan");
+  await ctx.close();
+
+  await page.goto(`/admin/billing/invoices/${invoice.id}`);
+  await step.getByRole("button", { name: "Tandai lunas" }).click();
+  await expect(page.getByTestId("admin-invoice-coverage")).toContainText("Diberikan");
+  await expect(page.getByTestId("admin-invoice-source")).toContainText("Transfer bank");
+  await expect(page.getByTestId("admin-invoice-source")).toContainText("BCA ref 778899");
+  await evidence(page, info, "t195-transfer-paid");
+
+  await page.context().clearCookies();
+  await loginOwner(page, email);
+  await expect(page.getByTestId("billing-state")).toHaveText("Aktif");
+  await expect(page.getByTestId("billing-banner")).toHaveCount(0);
+  await page.goto(`/seller/billing/invoices/${invoice.id}`);
+  await expect(page.getByTestId("invoice-status")).toHaveText("Lunas");
+  await expect(page.getByTestId("invoice-source")).toHaveText("Transfer bank, dicatat tim Bukalaris");
+  await evidence(page, info, "t195-seller-invoice");
 });
 
 test("invoice CSV export (SC-31, HTTP-29): the own store's invoices as stored, never another store's, a refused range back on the form, audited", async ({ page, request }, info) => {

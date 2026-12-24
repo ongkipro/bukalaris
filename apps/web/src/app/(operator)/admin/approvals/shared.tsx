@@ -1,16 +1,16 @@
 import { Code } from "@/components/console-section";
 import { capabilityLabel } from "@/lib/console-labels";
-import { angka, rupiah, tanggal } from "@/lib/format";
+import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
 import type { AuditNames, InboxItem } from "@bukalaris/db";
 import type { ReactNode } from "react";
 
 /** The fields of an approval payload in words. A field without a name here is shown under its stored name, never left out. */
 const FIELD: Record<string, string> = {
-  amountIdr: "Jumlah", bank: "Bank", bankAccountHolder: "Atas nama", bankAccountNumber: "Nomor rekening", bankCode: "Bank", batchId: "Batch", businessRef: "Referensi", capabilities: "Izin", capability: "Izin", caseNumber: "Kasus",
+  amountIdr: "Jumlah", bank: "Bank", bankAccountHolder: "Atas nama", bankAccountNumber: "Nomor rekening", bankCode: "Bank", batchId: "Batch", businessRef: "Referensi", capabilities: "Izin", capability: "Izin", caseNumber: "Kasus", coverageEnd: "Masa aktif sampai sebelum", coverageStart: "Masa aktif mulai",
   destination: "Rekening tujuan", destinationAccount: "Nomor rekening", destinationBank: "Bank", destinationHolder: "Atas nama", discountBps: "Diskon persen", discountIdr: "Diskon tetap", durationSeconds: "Lama akses", enabled: "Produksi menyala",
   evidence: "Bukti", evidenceRef: "Nomor bukti", expiresAt: "Izin berakhir", fixedIdr: "Margin tetap", holder: "Atas nama", holderMatchesRecipient: "Nama rekening sama dengan penerima", holderNameCheck: "Cek nama rekening", invoiceId: "Tagihan", itemCount: "Jumlah baris",
   kind: "Jenis", monthlyDppIdr: "Harga per bulan", noTransferEvidenceNorm: "Nomor bukti yang dicocokkan", noTransferEvidenceRef: "Bukti tidak ada transfer", orderId: "Pesanan", payloadSha256: "Sidik isi batch", payoutId: "Pencairan", percentBps: "Margin persen",
-  periodIndex: "Urutan periode", preferPartner: "Pakai akun mitra toko", provider: "Penyedia", reason: "Alasan", refundId: "Refund", requestKey: "Kunci permintaan", revision: "Revisi", roundTo: "Dibulatkan ke", sandboxPassAt: "Lulus uji sandbox", shippingAccountId: "Akun pengiriman", storeId: "Toko", userId: "Akun",
+  periodIndex: "Urutan periode", preferPartner: "Pakai akun mitra toko", provider: "Penyedia", reason: "Alasan", refundId: "Refund", requestKey: "Kunci permintaan", revision: "Revisi", roundTo: "Dibulatkan ke", sandboxPassAt: "Lulus uji sandbox", shippingAccountId: "Akun pengiriman", storeId: "Toko", transferDate: "Tanggal transfer", userId: "Akun",
 };
 const EMPTY = "Tidak diisi";
 
@@ -27,7 +27,7 @@ function value(key: string, v: unknown, names: AuditNames): ReactNode {
   if (typeof v === "string") {
     if (key === "capability") return <>{capabilityLabel(v)} <Code>{v}</Code></>;
     if (key === "userId") return names.people[v] ? <>{names.people[v]} <Code>{v}</Code></> : <Code>{v}</Code>;
-    return /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? tanggal(new Date(v)) : v;
+    return /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? tanggal(new Date(v)) : tanggalIso(v);
   }
   return JSON.stringify(v);
 }

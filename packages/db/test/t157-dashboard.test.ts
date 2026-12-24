@@ -2,9 +2,10 @@ import { consoleInvoices } from "../src/billing/console-invoices.ts";
 import { sql, type SQL } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { ensureSubscriptionInvoice } from "../src/billing/invoices.ts";
-import { grantComp, markInvoicePaidBookkeeping, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
+import { grantComp, markInvoicePaidByTransfer, requestMarkPaidApproval, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
 import { moveCase, openCase } from "../src/ops/accounts-governance-cases.ts";
 import { acknowledgeRisk } from "../src/ops/accounts-governance-stores.ts";
+import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { consoleDashboard } from "../src/ops/console.ts";
 import { JOB_PRIORITIES, job } from "../src/ops/jobs/schema-jobs.ts";
 import { setStoreStatus } from "../src/platform/platform.ts";
@@ -44,8 +45,10 @@ describe("dashboard (SA-14): subscription revenue of the month, open cases, open
     const approver = await operatorWith("billing.manage");
     const markPaid = async (storeId: number, invoiceId: string) => {
       const evidence = "transfer bank uji";
-      const approvalId = await approved(requester, approver, { actionKey: "billing.mark_paid", targetKind: "invoice", targetId: invoiceId, payload: { invoiceId, storeId, evidence } });
-      await markInvoicePaidBookkeeping(requester, { approvalId, invoiceId, storeId, evidence, reason: "dibayar lewat transfer" });
+      const input = { invoiceId, storeId, evidence, transferDate: "2026-10-28", reason: "dibayar lewat transfer" };
+      const { id: approvalId } = await requestMarkPaidApproval(requester, input);
+      await decideApproval(approver, approvalId, "approve");
+      await markInvoicePaidByTransfer(requester, { ...input, approvalId });
     };
     const [a, b, c, d, e, f] = await stores("toko-a", "toko-b", "toko-c", "toko-d", "toko-e", "toko-f");
 
