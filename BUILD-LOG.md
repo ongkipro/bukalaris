@@ -3165,3 +3165,11 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Browser suite**, whole, on the build of `1a111459`: 581 passed, 0 failed, 10 skipped (three parallel parts, 25 minutes).
 - **CI in parallel parts.** The last run on `main` needed 61 of 80 minutes with 422 browser tests; there are 591 now. `part` runs the same gates in six independent jobs (static, two database shards, three browser groups split by project) and `verify`, still the required check, passes only when all of them do. No test was removed.
 - **The gateway slot names no next provider** (D-79, ADR-0017): any name but `none` and `autolaris` is refused with one message.
+
+## 2026-12-24 — T-185: mail through Cloudflare Email Sending instead of Resend (D-106)
+
+- **Built.** `platform/mail-cloudflare.ts` replaces the Resend transport. New settings for the worker: `CLOUDFLARE_EMAIL_ACCOUNT_ID` and `CLOUDFLARE_EMAIL_API_TOKEN`. The API has no idempotency key, so only answers that prove nothing was sent are tried again.
+- **Checks.** Type check, lint, system map and code map pass. `t160`, `t161` and `t73` test files: 81 passed. The `check` service of the production stack passes with a complete set of throwaway values, and the stack refuses to start without the token.
+- **Mutation check.** Trying again after any 5xx, and trying again after a lost connection, each made "never repeats a send that may have gone out" fail.
+- **Independent review** (Gemini Neon High through the AGY CLI, on code written by Claude): approved, no findings.
+- **Open.** No real message has been sent yet. A bounce that comes after the answer is not received.

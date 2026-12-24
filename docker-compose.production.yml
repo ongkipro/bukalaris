@@ -17,7 +17,7 @@ x-hosts: &hosts
 x-shared: &shared
   <<: *hosts
   PLATFORM_DATABASE_URL: ${PLATFORM_DATABASE_URL:?}
-  MAIL_PROVIDER: ${MAIL_PROVIDER:-resend}
+  MAIL_PROVIDER: ${MAIL_PROVIDER:-cloudflare}
   MAIL_FROM: ${MAIL_FROM:?}
   ORDER_LINK_SECRET: ${ORDER_LINK_SECRET:?}
   KEYRING_BUYER_FINGERPRINT: ${KEYRING_BUYER_FINGERPRINT:?}
@@ -99,7 +99,8 @@ services:
     command: ["node", "src/check-config.ts", "web", "worker"]
     environment:
       <<: *web-environment
-      RESEND_API_KEY: ${RESEND_API_KEY:?}
+      CLOUDFLARE_EMAIL_ACCOUNT_ID: ${CLOUDFLARE_EMAIL_ACCOUNT_ID:?}
+      CLOUDFLARE_EMAIL_API_TOKEN: ${CLOUDFLARE_EMAIL_API_TOKEN:?}
 
   worker:
     <<: *jobs-image
@@ -110,7 +111,8 @@ services:
       migrate: { condition: service_completed_successfully }
     environment:
       <<: *shared
-      RESEND_API_KEY: ${RESEND_API_KEY:?}
+      CLOUDFLARE_EMAIL_ACCOUNT_ID: ${CLOUDFLARE_EMAIL_ACCOUNT_ID:?}
+      CLOUDFLARE_EMAIL_API_TOKEN: ${CLOUDFLARE_EMAIL_API_TOKEN:?}
       KEYRING_TAX_IDENTITY: ${KEYRING_TAX_IDENTITY:?}
       IDENTITY_FINGERPRINT_KEY: ${IDENTITY_FINGERPRINT_KEY:?}
     logging: *logging
