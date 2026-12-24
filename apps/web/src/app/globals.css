@@ -296,13 +296,13 @@
     --motion-panel: 0ms;
   }
 }
-/* A grey shape of the coming page: nothing for 200 ms, so a quick answer never flashes it. */
+/* The grey shape of the coming page, its panels included: nothing for 200 ms, so a quick answer never flashes it. */
 .loading-late {
   animation: loading-late var(--motion-fast) 200ms backwards;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .loading-late {
-    animation: loading-late var(--motion-fast) 200ms backwards, loading-breathe 2s ease-in-out 300ms infinite;
+  .loading-breathe {
+    animation: loading-breathe 2s ease-in-out 300ms infinite;
   }
 }
 @keyframes loading-late {
@@ -423,9 +423,14 @@ main:has(.awning) {
     min-height: 2.75rem;
   }
 }
-/* A field that gets the focus stops above the save bar, not under it. */
-.admin-ui form:has(> [data-save-bar]) :is(input, select, textarea, button, a) {
-  scroll-margin-bottom: 6rem;
+/* What gets the focus stops clear of the sticky bars: the save or bulk bar below, the top bar and a pinned table head above. */
+.admin-ui main :is(input, select, textarea, button, a, summary, tr[data-href]) {
+  scroll-margin-bottom: 7rem;
+}
+@media (width >= 64rem) {
+  .admin-ui main :is(input, select, textarea, button, a, summary, tr[data-href]) {
+    scroll-margin-top: 7rem;
+  }
 }
 /* The day (or month) over its rows, `<th data-day-head>`: it stays under the pinned table head while its rows pass. */
 @media (width >= 64rem) {
@@ -607,12 +612,22 @@ main:has(.awning) {
   }
 }
 
+/* A floating message stands above the save bar or the bulk bar, which has two lines on a phone. */
+.admin-ui:has([data-save-bar].sticky, [data-bulk-bar]) {
+  --above-bar: 4.5rem;
+}
+@media (width < 40rem) {
+  .admin-ui:has([data-bulk-bar]) {
+    --above-bar: 7rem;
+  }
+}
+
 /* D-88: the result of a save (`?saved=1`) as a toast over the page. Rendered by the server, so it needs no script; it fades by opacity alone, stays in
    the document as the page's `role="status"`, and never takes a click. */
 .admin-ui [data-notice="toast"] {
   position: fixed;
   inset-inline: 1rem;
-  bottom: 1.5rem;
+  bottom: calc(max(1.5rem, env(safe-area-inset-bottom) + 0.75rem) + var(--above-bar, 0rem));
   z-index: 40;
   width: fit-content;
   max-width: min(32rem, calc(100vw - 2rem));
@@ -1407,7 +1422,7 @@ main:has(.awning) {
 .admin-ui [data-notice="undo"] {
   position: fixed;
   inset-inline: 1rem;
-  bottom: 1.5rem;
+  bottom: calc(max(1.5rem, env(safe-area-inset-bottom) + 0.75rem) + var(--above-bar, 0rem));
   z-index: 40;
   display: flex;
   flex-wrap: wrap;

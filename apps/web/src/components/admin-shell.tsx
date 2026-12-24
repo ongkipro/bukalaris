@@ -108,7 +108,7 @@ export function AdminShell({
         </main>
       </div>
       <RowLinks />
-      {search && hasNav && <CommandPalette groups={groups} actions={search.actions} settings={search.settings} recentKey={`${tone}-${live?.store ?? 0}`} searchHref={search.href} placeholder={search.placeholder} hint={search.hint} tip={search.tip} />}
+      {search && hasNav && <CommandPalette groups={groups} actions={search.actions} settings={search.settings} recentKey={`${home}-${live?.store ?? 0}`} searchHref={search.href} placeholder={search.placeholder} hint={search.hint} tip={search.tip} />}
     </div>
   );
 }

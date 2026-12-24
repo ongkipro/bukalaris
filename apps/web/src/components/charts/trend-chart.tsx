@@ -205,7 +205,7 @@ function SeriesChart({ series: { granularity, keys: places, day: firstDay = "", 
         <div aria-hidden className="-my-2 flex flex-col justify-between text-right text-xs leading-4 text-muted-foreground tabular-nums">
           {[top, top / 2, 0].map((t) => <span key={t}>{max > 0 || t === 0 ? compact(t, shown.unit) : "\u00a0"}</span>)}
         </div>
-        <div ref={plot} className="relative min-w-0">
+        <div ref={plot} className="relative min-w-0" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setAt(null); } /* the link in the reading is part of it */}>
           <svg
             role="img"
             aria-label={`${shown.label} per ${WORD[granularity]}. Panah kiri dan kanan membaca tiap ${WORD[granularity]}${template ? `, Enter membuka ${WORD[granularity]} itu` : ""}.`}
@@ -215,7 +215,6 @@ function SeriesChart({ series: { granularity, keys: places, day: firstDay = "", 
             onPointerDown={read}
             onPointerLeave={(e) => { if (e.pointerType === "mouse") setAt(null); }}
             onClick={() => { if (href && at?.by === "mouse") router.push(href); }}
-            onBlur={() => setAt(null)}
             onKeyDown={keys}
           >
             {/* Nothing painted reaches the empty parts of the plot, so this takes the pointer there. */}

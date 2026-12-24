@@ -8,6 +8,7 @@ import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
 import { PanelBody, panelFormClass, PanelFooter } from "@/components/panel-form";
+import { Streamed } from "@/components/route-loading";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -389,7 +390,9 @@ export default async function AdminShippingPage({ searchParams }: PageProps<"/ad
       <PageHeader title="Kurir dan ongkir" description={tab === "tarif" && <span data-testid="platform-held-only">Untuk pengiriman lewat akun Bukalaris, bukan akun Mengantar milik toko.</span>} />
       <Notice error={error} saved={saved} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
       <FilterTabs label="Bagian ongkir" current={tab} items={TABS.map(([value, label]) => ({ value, label, href: value === "tarif" ? "/admin/shipping" : `/admin/shipping?tab=${value}` }))} />
-      {tab === "tarif" ? <Rates op={g.op} /> : tab === "kurir" ? <Couriers op={g.op} q={q} state={ACCOUNT_STATES.find((s) => s === rawState)} page={parsePage(page)} /> : <ProviderAccess op={g.op} />}
+      <Streamed shape={tab === "kurir" ? "list" : "form"}>
+        {tab === "tarif" ? Rates({ op: g.op }) : tab === "kurir" ? Couriers({ op: g.op, q, state: ACCOUNT_STATES.find((s) => s === rawState), page: parsePage(page) }) : ProviderAccess({ op: g.op })}
+      </Streamed>
     </section>
   );
 }

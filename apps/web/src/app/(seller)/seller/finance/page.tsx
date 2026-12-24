@@ -8,6 +8,7 @@ import { Disclosure } from "@/components/disclosure";
 import { EmptyState } from "@/components/empty-state";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { Streamed } from "@/components/route-loading";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
@@ -22,7 +23,7 @@ import { inlineLinkClass } from "@/lib/ui";
 import { can, COLLECTED_METHOD_LABEL, gatewayEnabled, jakartaDate, ledgerStatement, SELLER_KIND_LABEL, sellerCollected, sellerFinance, sellerIncome, sellerMoneyIn, COD_STAGES, type CodStage, type Collected, type SellerScope } from "@bukalaris/db";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { PeriodPicker, periodWords, resolveReportRange } from "../_lib/period";
+import { PeriodPicker, periodWords, resolveReportRange, type ResolvedReportRange } from "../_lib/period";
 import { METHOD_LABEL } from "../analytics/labels";
 import { requestPayoutAction, setDestinationAction } from "./actions";
 
@@ -227,23 +228,37 @@ export default async function FinancePage({ searchParams }: PageProps<"/seller/f
 const COD_STAGE_LABEL: Record<CodStage, string> = { unsent: "Belum dikirim", road: "Di jalan", trouble: "Bermasalah atau balik" };
 const inlineMore = "inline-flex min-h-6 items-center text-sm font-medium text-primary underline-offset-4 hover:underline";
 
+type Own = { last30: Collected; allTime: Collected };
 /** What came in and what is still to come (M-01). Every figure, day and row opens the orders it is the total of, on the income page. */
-async function OwnAccounts({ scope, own, sp }: { scope: SellerScope; own: { last30: Collected; allTime: Collected }; sp: Record<string, string | string[] | undefined> }) {
+function OwnAccounts({ scope, own, sp }: { scope: SellerScope; own: Own; sp: Record<string, string | string[] | undefined> }) {
   const now = new Date();
   const period = resolveReportRange(sp, now, "30d");
-  const [money, open] = await Promise.all([sellerMoneyIn(scope, period.input, now), sellerIncome(scope, { range: period.input, state: "open" }, now)]);
+  return (
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6" data-testid="finance-own-accounts">
+      <PageHeader title="Keuangan" action={<Link href={incomeOf(period)()} className={buttonVariants({ variant: "outline" })}>Penghasilan per pesanan</Link>} />
+      <Notice error={sp.error} alert={period.rangeError} />
+      <PeriodPicker action="/seller/finance" period={period.period} today={period.todayWib} range={period.range} />
+      <Streamed shape="dashboard">{moneyIn(scope, own, period, now)}</Streamed>
+    </section>
+  );
+}
+
+/** The income page for the same period. */
+function incomeOf(period: ResolvedReportRange) {
   const days: Record<string, string> = period.period === "custom" ? { from: period.fromDay, to: period.toDay } : { period: period.period };
-  const income = (filter: Record<string, string> = {}) => `/seller/finance/income?${new URLSearchParams({ ...days, ...filter })}`;
+  return (filter: Record<string, string> = {}) => `/seller/finance/income?${new URLSearchParams({ ...days, ...filter })}`;
+}
+
+async function moneyIn(scope: SellerScope, own: Own, period: ResolvedReportRange, now: Date) {
+  const [money, open] = await Promise.all([sellerMoneyIn(scope, period.input, now), sellerIncome(scope, { range: period.input, state: "open" }, now)]);
+  const income = incomeOf(period);
   const waiting = (cod: boolean) => open.byMethod.filter((m) => (m.method === "cod") === cod).reduce((a, m) => ({ orders: a.orders + m.orders, idr: a.idr + m.buyerPaysIdr }), { orders: 0, idr: 0 });
   const [cod, unpaid] = [waiting(true), waiting(false)];
   const when = periodWords(period);
   const { total, previous } = money;
   const nothing = total.orders + previous.orders === 0;
   return (
-    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6" data-testid="finance-own-accounts">
-      <PageHeader title="Keuangan" action={<Link href={income()} className={buttonVariants({ variant: "outline" })}>Penghasilan per pesanan</Link>} />
-      <Notice error={sp.error} alert={period.rangeError} />
-      <PeriodPicker action="/seller/finance" period={period.period} today={period.todayWib} range={period.range} />
+    <>
       <ConsoleSection
         id="uang-masuk"
         title="Uang masuk"
@@ -302,7 +317,7 @@ async function OwnAccounts({ scope, own, sp }: { scope: SellerScope; own: { last
           <Disclosure title="Sejak awal" meta={<span className="tabular-nums">{rupiah(own.allTime.totalIdr)}</span>}><CollectedTable all={own.allTime} recent={own.last30} /></Disclosure>
         </Panel>
       )}
-    </section>
+    </>
   );
 }
 

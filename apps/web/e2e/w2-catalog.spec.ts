@@ -104,6 +104,11 @@ test("leaving a product with unsaved text asks first; not when nothing changed o
   await expect(question(page)).toBeHidden();
   expect(page.url()).toBe(address);
   await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
+  await page.evaluate(() => history.back()); // the back button of a phone asks the same
+  await question(page).getByRole("button", { name: "Batal" }).click();
+  await expect(question(page)).toBeHidden();
+  expect(page.url()).toBe(address);
+  await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
 
   await page.getByRole("button", { name: "Simpan produk" }).click();
   await expect(page.getByText("Tersimpan.")).toBeVisible();
@@ -111,6 +116,12 @@ test("leaving a product with unsaved text asks first; not when nothing changed o
   await back.click(); // just saved
   await expect(page.getByRole("heading", { name: "Produk", level: 1 })).toBeVisible();
 
+  await page.getByRole("link", { name: title, exact: true }).click();
+  await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
+  await text.fill("Belum disimpan");
+  await page.evaluate(() => history.back());
+  await question(page).getByRole("button", { name: "Tinggalkan" }).click();
+  await expect(page.getByRole("heading", { name: "Produk", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: title, exact: true }).click();
   await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
   await back.click(); // nothing changed
@@ -143,6 +154,13 @@ test("a panel with typed text asks before Escape, X and back; an untouched one c
   await expect(panel).toBeHidden();
   await expect(asks).toHaveCount(0);
   await expect(opener).toBeFocused();
+
+  await opener.click();
+  await panel.getByLabel("Warna").fill("Hitam");
+  await panel.getByLabel("Warna").fill(""); // taken away again: nothing to lose
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(asks).toHaveCount(0);
 
   await opener.click();
   await panel.getByLabel("Warna").fill("Hitam");
