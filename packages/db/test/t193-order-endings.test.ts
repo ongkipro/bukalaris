@@ -74,7 +74,7 @@ describe("T-193 the owner ends an order shipped with an own waybill", () => {
     const last = (await getOrder(s.owner, id))!.history.at(-1)!;
     expect(last).toMatchObject({ fromStatus: "shipped", toStatus: "completed", actorName: "end-ok-owner" });
     expect(last.note).toContain("Pembeli kabari lewat WhatsApp");
-    expect(await auditOf(id, "order.own_waybill.end")).toMatchObject([{ storeId: s.storeId, actorUserId: s.ownerId, actorCapability: "finance.confirm_payment" }]);
+    expect(await auditOf(id, "order.own_waybill.end")).toMatchObject([{ storeId: s.storeId, actorUserId: s.ownerId, actorCapability: "finance.confirm_payment", reason: `completed on:${typed}` }]); // what the owner typed stays out of the audit
     expect(await admin.select().from(ledgerEntry).where(eq(ledgerEntry.storeId, s.storeId))).toEqual([]);
     expect(await returnOf(id)).toEqual([]);
     expect(await code(endOwnWaybill(s.owner, id, end("completed")))).toBe("ok");

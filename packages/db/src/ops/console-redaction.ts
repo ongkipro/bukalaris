@@ -24,6 +24,8 @@ export const AUDIT_VIEW: Readonly<Record<string, { fields: readonly string[]; re
   "store.create": { fields: [], reason: true },
   "store.active": { fields: [], reason: true },
   "store.suspended": { fields: [], reason: true },
+  "store.identity": { fields: [], reason: true },
+  "store.note.add": { fields: [], reason: true },
   "operator.denied": { fields: [], reason: false },
   "console.denied": { fields: [], reason: false },
   "approval.decide": { fields: [], reason: true },

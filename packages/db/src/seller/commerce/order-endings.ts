@@ -47,7 +47,7 @@ export async function endOwnWaybill(scope: SellerScope, orderId: number, raw: un
     const what = `${input.outcome === "completed" ? "Diterima pembeli" : "Kembali ke toko"} ${day(input.happenedOn)}`;
     const r = await applyProviderTransition(tx, storeId, orderId, input.outcome, { source: "own_waybill", note: `${what}: ${input.reason}`, actorUserId: scope.userId });
     if (r.outcome !== "applied") throw new DomainError("invalid_transition", "Pesanan ini tidak bisa diselesaikan dari status sekarang."); // takes the record back
-    await tx.insert(auditLog).values({ storeId, actorUserId: scope.userId, actorCapability: "finance.confirm_payment", action: "order.own_waybill.end", subjectKind: "order", subjectId: String(orderId), accessLevel: "write", outcome: "allowed", reason: `${input.outcome} on:${input.happenedOn}; ${input.reason}` });
+    await tx.insert(auditLog).values({ storeId, actorUserId: scope.userId, actorCapability: "finance.confirm_payment", action: "order.own_waybill.end", subjectKind: "order", subjectId: String(orderId), accessLevel: "write", outcome: "allowed", reason: `${input.outcome} on:${input.happenedOn}` }); // the typed text may name the buyer
   });
 }
 
