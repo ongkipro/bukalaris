@@ -21,20 +21,22 @@ import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, SLIP_STATUSES, TERMINAL, whiteLabel, wibToday, type OrderStatus } from "@bukalaris/db";
-import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PlusIcon, PrinterIcon } from "lucide-react";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, SLIP_STATUSES, TERMINAL, whiteLabel, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PlusIcon, PrinterIcon, RepeatIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { orderAction } from "../actions";
 import { Age } from "../age";
 import { openedFrom, orderHref } from "../narrowing";
 import { PickupChoice } from "../pickup-choice";
+import { CANCEL_REASONS, REJECT_REASONS } from "../reasons";
 import { parseId, shipmentTone } from "../status";
+import { CorrectionForm } from "./correction-form";
 import { CourierLabel } from "./courier-label";
 import { ParcelHelp } from "./parcel-help";
 import { StatusLink } from "./status-link";
 import { OrderSteps } from "./steps";
-import { bookShipmentAction, cancelBookingAction, confirmBankTransferAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
+import { bookShipmentAction, cancelBookingAction, confirmBankTransferAction, correctRecipientAction, correctWaybillAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
 import { PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 
 const label = (s: string) => orderStatusLabel[s as OrderStatus] ?? s;
@@ -46,6 +48,8 @@ const savedText: Record<string, string> = {
   label: "Label masih disiapkan akun Mengantar toko. Tunggu sebentar, lalu klik Buka label.",
   released: "Booking dilepas. Pesanan ini bisa dibooking lagi.",
   linked: "Order dari akun Mengantar ditautkan. Statusnya diperbarui otomatis.",
+  recipient: "Data penerima diperbarui.",
+  waybill: "Resi diperbarui dan tampil di halaman pembeli. Email baru tidak dikirim.",
   refund: "Refund tercatat pada pesanan ini. Bukalaris tidak mengirim uangnya.",
   bank_confirmed: "Transfer bank dikonfirmasi. Pesanan sudah dibayar dan bisa diproses.",
   proof_rejected: "Bukti ditolak. Pembeli melihat alasannya dan bisa mengirim bukti baru.",
@@ -169,6 +173,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   const manual = (
     <form action={orderAction.bind(null, o.id, "ship")} className="grid gap-2" aria-label="Resi sendiri">
       <CsrfField />
+      {/* Only the courier's own tracking can finish an order that is paid or shipped on the store's own accounts. */}
+      {(ownAccount || money) && <p className="text-sm text-muted-foreground" data-testid="own-waybill-stays">Dengan resi sendiri, pesanan ini akan tetap di “Dikirim”.</p>}
       <Label htmlFor="trackingNumber">Nomor resi kurir</Label>
       <div className="flex flex-wrap gap-2">
         <Input id="trackingNumber" name="trackingNumber" required minLength={3} maxLength={80} placeholder={`Resi ${o.courier}`} className="w-0 min-w-40 grow" />
@@ -176,6 +182,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
       </div>
     </form>
   );
+  const riskText = (r: RiskReason) => (r.code === "repeat_unconfirmed" ? <Link href={`/seller/orders?tab=konfirmasi&sameBuyer=${o.id}`} className="font-medium underline underline-offset-4">{r.message}</Link> : r.message);
   const hasGateway = gatewayEnabled();
   const extending = fulfil && typeof panel === "string" ? digitalGrants.find((g) => g.state === "active" && `akses-${g.id}` === panel) : undefined;
 
@@ -260,9 +267,10 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
         )}
         more={[
           o.hasPhysical && SLIP_STATUSES.includes(o.status) && { label: "Cetak slip", icon: <PrinterIcon />, href: `/seller/orders/print?ids=${o.id}` },
+          fulfil && !o.redacted && { label: "Pesan lagi", icon: <RepeatIcon />, href: `/seller/orders/new?from=${o.id}` },
           fulfil && o.actions.includes("hold") && { label: orderActionLabel.hold, icon: <PauseIcon />, action: orderAction.bind(null, o.id, "hold"), confirm: { title: `Tahan pesanan #${o.id}?`, message: "Pesanan tidak dikirim dulu dan stoknya tetap disimpan. Bisa dikonfirmasi atau ditolak nanti.", label: orderActionLabel.hold, ask: { name: "reason", label: "Alasan penahanan", placeholder: "mis. Nomor HP belum bisa dihubungi" } } },
-          fulfil && o.actions.includes("reject") && { label: orderActionLabel.reject, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "reject"), confirm: { title: `Tolak pesanan COD #${o.id}?`, message: closing("ditolak"), label: orderActionLabel.reject, ask: { name: "reason", label: "Alasan penolakan", placeholder: "Tercatat di riwayat pesanan" } } },
-          fulfil && o.actions.includes("cancel") && { label: orderActionLabel.cancel, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "cancel"), confirm: { title: `Batalkan pesanan #${o.id}?`, message: closing("dibatalkan"), label: orderActionLabel.cancel, ask: { name: "reason", label: "Alasan pembatalan", placeholder: "Tercatat di riwayat pesanan" } } },
+          fulfil && o.actions.includes("reject") && { label: orderActionLabel.reject, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "reject"), confirm: { title: `Tolak pesanan COD #${o.id}?`, message: closing("ditolak"), label: orderActionLabel.reject, ask: { name: "reason", label: "Alasan penolakan", placeholder: "Tercatat di riwayat pesanan", choices: REJECT_REASONS } } },
+          fulfil && o.actions.includes("cancel") && { label: orderActionLabel.cancel, icon: <BanIcon />, danger: true, action: orderAction.bind(null, o.id, "cancel"), confirm: { title: `Batalkan pesanan #${o.id}?`, message: closing("dibatalkan"), label: orderActionLabel.cancel, ask: { name: "reason", label: "Alasan pembatalan", placeholder: "Tercatat di riwayat pesanan", choices: CANCEL_REASONS } } },
         ]}
         badge={
           <span className="flex flex-wrap items-center gap-2">
@@ -302,13 +310,13 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
       ) : (
         <ConsoleSection id="risk" title={<><span aria-hidden className="mr-2 inline-block size-2 rounded-full bg-status-warning align-middle" />Sinyal risiko COD</>} className="gap-2 text-sm" data-testid="cod-risk">
           {o.risk.length === 1 ? (
-            <p>{o.risk[0]!.message} Telepon pembeli dulu.</p>
+            <p>{riskText(o.risk[0]!)} Telepon pembeli dulu.</p>
           ) : (
             <>
               <p>Telepon pembeli dulu.</p>
               <ul className="list-disc space-y-1 pl-5">
                 {o.risk.map((r) => (
-                  <li key={r.code}>{r.message}</li>
+                  <li key={r.code}>{riskText(r)}</li>
                 ))}
               </ul>
             </>
@@ -339,6 +347,11 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <dd className="flex flex-wrap items-center gap-x-2">
                 <span className={resi ? "font-mono break-all" : "text-muted-foreground"} data-testid={shipmentRow ? "shipment-resi" : "tracking"}>{resi ?? "Resi belum ada"}</span>
                 {resi && <CopyButton value={resi} label="resi" />}
+                {fulfil && o.status === "shipped" && !shipmentRow && !o.redacted && (
+                  <SidePanel name="resi" title="Ubah resi" triggerVariant="outline" triggerSize="sm" trigger="Ubah resi">
+                    <CorrectionForm action={correctWaybillAction.bind(null, o.id)} label="Ubah resi" fields={[{ name: "trackingNumber", label: "Nomor resi kurir", value: o.trackingNumber ?? "", minLength: 3, maxLength: 80 }]} />
+                  </SidePanel>
+                )}
               </dd>
               {shipmentRow?.providerStatus && (
                 <>
@@ -486,6 +499,21 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           <ConsoleSection id="address" title="Alamat" className="gap-2 text-sm" action={<CopyButton value={[o.buyerName, o.buyerPhone, o.shippingAddress, o.destinationAreaLabel].filter(Boolean).join("\n")} label="alamat" />}>
             <p className="whitespace-pre-line [overflow-wrap:anywhere]">{o.shippingAddress}</p>
             <p className="text-muted-foreground">{o.destinationAreaLabel}</p>
+            {fulfil && recipientOpen(o, shipmentRow) && (
+              <div>
+                <SidePanel name="penerima" title="Ubah data penerima" description={o.destinationAreaLabel} triggerVariant="outline" triggerSize="sm" trigger="Ubah data penerima">
+                  <CorrectionForm
+                    action={correctRecipientAction.bind(null, o.id)}
+                    label="Ubah data penerima"
+                    fields={[
+                      { name: "buyerName", label: "Nama", value: o.buyerName, minLength: 2, maxLength: 120 },
+                      { name: "buyerPhone", label: "Nomor HP", value: o.buyerPhone, type: "tel", inputMode: "tel", pattern: "\\+?[0-9]{10,15}", title: "10 sampai 15 digit, misalnya 081234567890" },
+                      { name: "shippingAddress", label: "Alamat lengkap", value: o.shippingAddress ?? "", rows: 3, minLength: 10, maxLength: 500 },
+                    ]}
+                  />
+                </SidePanel>
+              </div>
+            )}
             {o.status === "returned" && <p className="text-destructive">Paket kembali ke toko dan stoknya sudah kembali.</p>}
           </ConsoleSection>
         )}

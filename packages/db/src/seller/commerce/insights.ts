@@ -686,13 +686,9 @@ export async function sellerWork(scope: SellerScope, now: Date = new Date()): Pr
 export async function sellerFlow(scope: SellerScope, now: Date = new Date()): Promise<Record<FlowStage, FlowOrder[]>> {
   requireCap(scope, "orders.read");
   return inStore(scope, async (scoped) => {
-    const list = async (status: OrderStatus | OrderStatus[], more: { sort?: "newest" } = {}) => (await listOrders(scoped, { status, sort: "oldest", limit: FLOW_MAX, ...more })).orders;
-    // Only the transfers that can be checked now, each read by the list itself: the cursor stops right before it.
-    const proven = await scoped.exec.select({ id: order.id }).from(order).where(and(eq(order.storeId, scoped.storeId), TRANSFER_TO_CHECK)).orderBy(asc(order.id)).limit(FLOW_MAX);
-    const transfer: Awaited<ReturnType<typeof list>> = [];
-    for (const { id } of proven) transfer.push(...(await listOrders(scoped, { status: "awaiting_payment", sort: "oldest", cursor: id - 1, limit: 1 })).orders);
-    const [confirm, process, ship, road, done] = [
-      await list(["awaiting_confirmation", "on_hold"]), await list("placed"), await list("processing"), await list("shipped"), await list("completed", { sort: "newest" }),
+    const list = async (status: OrderStatus | OrderStatus[], more: { sort?: "newest"; bukti?: true } = {}) => (await listOrders(scoped, { status, sort: "oldest", limit: FLOW_MAX, ...more })).orders;
+    const [confirm, transfer, process, ship, road, done] = [
+      await list(["awaiting_confirmation", "on_hold"]), await list("awaiting_payment", { bukti: true }), await list("placed"), await list("processing"), await list("shipped"), await list("completed", { sort: "newest" }),
     ];
     const stages = { confirm: [...confirm, ...transfer].sort((a, b) => a.id - b.id).slice(0, FLOW_MAX), process, ship, road, done };
     const ids = Object.values(stages).flat().map((o) => o.id);

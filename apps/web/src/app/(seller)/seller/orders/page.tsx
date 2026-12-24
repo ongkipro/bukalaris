@@ -18,8 +18,8 @@ import { sellerScope } from "@/lib/context";
 import { angka, hariLabel, jam, rupiah, tanggal } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderStatusLabel, paymentShortLabel } from "@/lib/status";
-import { allowedActions, BATCH_MAX, buyerChats, can, coverImages, listOrders, ORDER_STATUSES, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, SHIPMENT_STATUS_LABEL, type BulkStep, type OrderFulfilment, type OrderStatus } from "@bukalaris/db";
-import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, TicketPercentIcon, TruckIcon } from "lucide-react";
+import { allowedActions, BATCH_MAX, buyerChats, can, codRisks, coverImages, listOrders, ORDER_STATUSES, ORDER_LIST_MAX, ORDER_SEARCH_MAX, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, pastedNumbers, SHIPMENT_STATUS_LABEL, type BulkStep, type OrderFulfilment, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, ReceiptIcon, TicketPercentIcon, TruckIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { SOURCE_LABEL } from "../analytics/labels";
@@ -31,6 +31,7 @@ import { OrderPicks } from "./order-picks";
 import { PickupChoice } from "./pickup-choice";
 import { cityOf, parseId, shipmentTone, shortArea } from "./status";
 import { LIST, narrowingOf, orderHref, queryOf, viewOf, type Narrowing } from "./narrowing";
+import { CANCEL_REASONS, REJECT_REASONS } from "./reasons";
 import { BOARD_ENDS, BOARD_WORK, ORDER_TABS } from "./tabs";
 
 export const metadata = { title: "Pesanan — Bukalaris" };
@@ -42,6 +43,13 @@ function paymentNote(method: keyof typeof paymentShortLabel, status: OrderStatus
     : status === "awaiting_payment" ? "belum dibayar" : status === "cancelled" ? "" : "sudah dibayar";
   return [paymentShortLabel[method], at].filter(Boolean).join(" · ");
 }
+/** The one thing to know before the next step: a COD risk in two words (all reasons stand on the order), or that a transfer can be checked now. */
+function Mark({ method, risks, proof }: { method: keyof typeof paymentShortLabel; risks: readonly RiskReason[] | undefined; proof: boolean }) {
+  if (risks?.length) return <span className="font-medium text-warning" title={risks.map((r) => r.message).join(" ")} data-testid="order-risk">{paymentShortLabel[method]} · <span className="sr-only">risiko: </span>{risks[0]!.short}{risks.length > 1 && ` +${risks.length - 1}`}</span>;
+  return proof ? <span className="font-medium text-success" data-testid="order-proof">Bukti masuk</span> : null;
+}
+/** The orders of a page that can have a risk mark. */
+const waitingCod = (orders: readonly { id: number; status: OrderStatus; paymentMethod: string }[]) => orders.filter((o) => o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold")).map((o) => o.id);
 /** The result of a step taken in this list. */
 const SAVED: Record<ListOrderAction, string> = { confirm: "dikonfirmasi", process: "mulai diproses", hold: "ditahan", reject: "ditolak", cancel: "dibatalkan" };
 function savedText(saved: unknown): string | undefined {
@@ -61,7 +69,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
   const scope = await sellerScope();
   if (sp.view === "board") return <OrderBoard scope={scope} asked={asked} error={sp.error} saved={sp.saved} />;
   const [{ orders, nextCursor }, counts, couriers, methods] = await Promise.all([listOrders(scope, { status: status ?? tab.statuses, ...narrowing, sort, cursor: paged ? cursor : undefined }), orderStatusCounts(scope, narrowing), orderCouriers(scope), orderPaymentMethods(scope)]);
-  const [fulfilment, chats, covers] = await Promise.all([orderFulfilment(scope, orders.map((o) => o.id)), buyerChats(scope, orders.map((o) => o.id)), coverImages(scope, orders.flatMap((o) => o.firstItem?.productId ?? []))]);
+  const [risks, fulfilment, chats, covers] = await Promise.all([codRisks(scope, waitingCod(orders)), orderFulfilment(scope, orders.map((o) => o.id)), buyerChats(scope, orders.map((o) => o.id)), coverImages(scope, orders.flatMap((o) => o.firstItem?.productId ?? []))]);
   const fulfil = can(scope, "orders.fulfill");
   const canExport = can(scope, "privacy.manage");
   /** A row is ticked for a parcel (booking, slip) or for a step several orders can take at once. */
@@ -83,8 +91,10 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
   const listed = (status ? [status] : tab.statuses.length ? tab.statuses : ORDER_STATUSES).reduce((n, s) => n + counts[s], 0);
   const slips = orders.filter((o) => parcel(o.id)).map((o) => o.id);
   const days: { label: string; orders: typeof orders }[] = [];
+  // Transfers that can be checked come first in the unpaid tab, whatever their day.
+  const proofsApart = tab.value === "belum-bayar" && !narrowing.bukti;
   for (const o of orders) {
-    const label = hariLabel(o.createdAt);
+    const label = proofsApart && o.proofWaiting ? "Bukti masuk" : hariLabel(o.createdAt);
     if (days.at(-1)?.label === label) days.at(-1)!.orders.push(o);
     else days.push({ label, orders: [o] });
   }
@@ -112,19 +122,20 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
             found={{ count: listed, noun: "pesanan" }}
             filters={[
               ...(tab.statuses.length > 1 ? [{ name: "status", label: "Tahap", icon: <ListChecksIcon />, value: status ?? "", options: tab.statuses.map((s) => ({ value: s, label: orderStatusLabel[s], count: counts[s] })) }] : []),
-              ...filtersOf(narrowing, pickDays, couriers, methods),
+              ...filtersOf(narrowing, pickDays, couriers, methods, tab.value === "belum-bayar"),
             ]}
           >
             <OwnDays action={LIST} period={narrowing.period} pickDays={pickDays} bad={asked.badDays} keep={{ ...view, period: undefined }} />
             <SortMenu value={sort ?? ""} options={[{ value: "", label: "Terbaru dulu", href: href({ sort: undefined }) }, { value: "oldest", label: "Terlama dulu", href: href({ sort: "oldest" }) }]} />
             <Views current="list" narrowing={narrowing} />
           </ListToolbar>
+          <TooMany q={q} />
         </div>
       )}
       {orders.length === 0 ? (
         narrowed ? (
-          <EmptyState filtered title={q ? `Tidak ada pesanan yang cocok dengan “${q}”` : filtered ? "Tidak ada pesanan dengan filter ini" : `Tidak ada pesanan berstatus “${status ? orderStatusLabel[status] : tab.label}”`} action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua pesanan</Link>}>
-            {q ? "Coba nomor pesanan, nama, nomor HP, resi, atau nama produk." : undefined}
+          <EmptyState filtered title={q ? `Tidak ada pesanan yang cocok dengan “${q.length > 60 ? `${q.slice(0, 60)}…` : q}”` : filtered ? "Tidak ada pesanan dengan filter ini" : `Tidak ada pesanan berstatus “${status ? orderStatusLabel[status] : tab.label}”`} action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua pesanan</Link>}>
+            {q ? "Coba nomor pesanan, nama, nomor HP, resi, SKU, atau nama produk." : undefined}
           </EmptyState>
         ) : (
           <EmptyState pose="packing" title="Belum ada pesanan">Bagikan link tokomu, pesanan pertama langsung muncul di sini.</EmptyState>
@@ -177,7 +188,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                                   <span className="xl:hidden">{o.buyerName}{o.destination && ` · ${cityOf(o.destination)}`}</span>
                                   <span className="max-xl:hidden">
                                     {item && <>{item.variant} × {item.quantity}{o.lineCount > 1 && ` +${o.lineCount - 1} lagi`} · </>}
-                                    <time dateTime={o.createdAt.toISOString()} title={tanggal(o.createdAt)}>{jam(o.createdAt)}</time>
+                                    <time dateTime={o.createdAt.toISOString()} title={tanggal(o.createdAt)}>{proofsApart && o.proofWaiting ? tanggal(o.createdAt) : jam(o.createdAt)}</time>
                                   </span>
                                   {o.testOrder && " · Pesanan uji"}
                                 </span>
@@ -194,7 +205,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                           </TableCell>
                           <TableCell numeric place="amount">
                             <span className="block font-medium">{rupiah(o.billIdr)}</span>
-                            <span className="block text-xs text-muted-foreground">{paymentNote(o.paymentMethod, o.status)}</span>
+                            <span className="block text-xs text-muted-foreground">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting }) ?? paymentNote(o.paymentMethod, o.status)}</span>
                           </TableCell>
                           <TableCell place="state">
                             <span className="grid justify-items-start gap-0.5">
@@ -261,12 +272,12 @@ function nextStep({ id, status, actions, back, lead }: { id: number; status: Ord
 /** Stopping an order asks why, in the same place; the reason is kept in the order's history. */
 function refusals(id: number, status: OrderStatus, back: string, hasPhysical: boolean) {
   const closed = hasPhysical ? "Stok kembali, pesanan ditutup" : "Pesanan ditutup";
-  const step = (action: ListOrderAction, label: string, icon: React.ReactNode, note: string, title: string, message: string, ask: string, placeholder: string) =>
-    ({ label, icon, note, action: listOrderAction.bind(null, id, action, back), danger: action !== "hold", separated: action !== "reject", confirm: { title, message, label, ask: { name: "reason", label: ask, placeholder } } });
+  const step = (action: ListOrderAction, label: string, icon: React.ReactNode, note: string, title: string, message: string, ask: string, placeholder: string, choices?: readonly string[]) =>
+    ({ label, icon, note, action: listOrderAction.bind(null, id, action, back), danger: action !== "hold", separated: action !== "reject", confirm: { title, message, label, ask: { name: "reason", label: ask, placeholder, choices } } });
   return allowedActions(status).flatMap((a) =>
     a === "hold" ? [step(a, "Tahan pesanan", <PauseIcon key="i" />, "Belum dikirim, stok tetap disimpan", `Tahan pesanan #${id}?`, "Pesanan tidak dikirim dulu. Bisa dikonfirmasi atau ditolak nanti.", "Alasan penahanan", "mis. Nomor HP belum bisa dihubungi")]
-    : a === "reject" ? [step(a, "Tolak pesanan", <BanIcon key="i" />, closed, `Tolak pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan penolakan", "Tercatat di riwayat pesanan")]
-    : a === "cancel" ? [step(a, "Batalkan pesanan", <BanIcon key="i" />, closed, `Batalkan pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan pembatalan", "Tercatat di riwayat pesanan")]
+    : a === "reject" ? [step(a, "Tolak pesanan", <BanIcon key="i" />, closed, `Tolak pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan penolakan", "Tercatat di riwayat pesanan", REJECT_REASONS)]
+    : a === "cancel" ? [step(a, "Batalkan pesanan", <BanIcon key="i" />, closed, `Batalkan pesanan #${id}?`, `${closed}. Tidak bisa dibuka lagi.`, "Alasan pembatalan", "Tercatat di riwayat pesanan", CANCEL_REASONS)]
     : []);
 }
 
@@ -282,12 +293,15 @@ function Standing({ id, status, since, f, back }: { id: number; status: OrderSta
   );
 }
 
-const SEARCH = { label: "Cari pesanan", placeholder: "Cari nomor, nama, HP, resi, atau produk" };
-const filtersOf = (n: Narrowing, pickDays: boolean, couriers: readonly { code: string; label: string }[], methods: readonly string[]) => [
+const SEARCH = { label: "Cari pesanan", placeholder: "Cari nomor, nama, HP, resi, SKU, atau produk", maxLength: ORDER_SEARCH_MAX };
+const TooMany = ({ q }: { q: string }) => (pastedNumbers(q)?.total ?? 0) > ORDER_LIST_MAX && <p role="status" className="text-sm text-warning">Hanya {ORDER_LIST_MAX} nomor pertama yang dicari.</p>;
+const filtersOf = (n: Narrowing, pickDays: boolean, couriers: readonly { code: string; label: string }[], methods: readonly string[], unpaid = false) => [
   ...(methods.length > 1 || n.payment ? [{ name: "payment", label: "Pembayaran", icon: <CreditCardIcon />, value: n.payment, options: Object.entries(paymentShortLabel).filter(([m]) => methods.includes(m) || m === n.payment).map(([value, label]) => ({ value, label })) }] : []),
   ...courierFilter(n.courier, couriers),
   periodFilter(n.period, pickDays),
   ...(n.voucher ? [{ name: "voucher", label: "Voucher", icon: <TicketPercentIcon />, value: String(n.voucher), options: [{ value: String(n.voucher), label: "Voucher ini" }] }] : []),
+  ...(unpaid || n.bukti ? [{ name: "bukti", label: "Bukti", icon: <ReceiptIcon />, value: n.bukti ? "1" : "", options: [{ value: "1", label: "Masuk" }] }] : []),
+  ...(n.sameBuyer ? [{ name: "sameBuyer", label: "Nomor HP", icon: <UserIcon />, value: String(n.sameBuyer), options: [{ value: String(n.sameBuyer), label: `Sama dengan #${n.sameBuyer}` }] }] : []),
   // Set by a link of a report; here they can only be taken off again.
   ...(n.source ? [{ name: "source", label: "Asal", icon: <ListFilterIcon />, value: n.source, options: Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label })) }] : []),
   ...(n.counted ? [{ name: "counted", label: "Isi", icon: <ListFilterIcon />, value: "1", options: [{ value: "1", label: "Tanpa batal & uji" }] }] : []),
@@ -323,7 +337,7 @@ const BOARD_MAX = 10;
 async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<ReturnType<typeof sellerScope>>; asked: ReturnType<typeof narrowingOf>; error: unknown; saved: unknown }) {
   const { narrowing, pickDays } = asked;
   const [counts, couriers, methods, ...lists] = await Promise.all([orderStatusCounts(scope, narrowing), orderCouriers(scope), orderPaymentMethods(scope), ...BOARD_WORK.map((c) => listOrders(scope, { status: c.statuses, ...narrowing, sort: "oldest", limit: BOARD_MAX }))]);
-  const covers = await coverImages(scope, lists.flatMap((l) => l.orders.flatMap((o) => o.firstItem?.productId ?? [])));
+  const [risks, covers] = await Promise.all([codRisks(scope, waitingCod(lists.flatMap((l) => l.orders))), coverImages(scope, lists.flatMap((l) => l.orders.flatMap((o) => o.firstItem?.productId ?? [])))]);
   const fulfil = can(scope, "orders.fulfill");
   const lead = leading(lists.flatMap((l) => l.orders));
   const here = `${LIST}?${queryOf({ view: "board", ...narrowing })}`;
@@ -339,6 +353,7 @@ async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<Retur
         <OwnDays action={LIST} period={narrowing.period} pickDays={pickDays} bad={asked.badDays} keep={{ view: "board", ...narrowing, period: undefined }} />
         <Views current="board" narrowing={narrowing} />
       </ListToolbar>
+      <TooMany q={narrowing.q} />
       <nav aria-label="Kolom papan" className="flex flex-wrap items-center gap-x-5 text-sm">
         {BOARD_WORK.map((c) => count(c) > 0 && <a key={c.id} href={`#kolom-${c.id}`} className={`${jump} lg:hidden`}>{c.label} {number(count(c))}</a>)}
         {BOARD_ENDS.map((c) => <Link key={c.id} href={listOf(c.list)} data-hue={c.hue} className={`${jump} lg:last:ml-auto`}><span aria-hidden data-dot className="size-2 rounded-full" />{c.label} {number(count(c))}<ChevronRightIcon aria-hidden className="size-4" /></Link>)}
@@ -366,7 +381,7 @@ async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<Retur
                     <div className="flex items-end justify-between gap-2">
                       <span className="grid min-w-0">
                         <span className="font-semibold tabular-nums">{rupiah(o.billIdr)}</span>
-                        <span className="truncate text-xs text-muted-foreground">{paymentShortLabel[o.paymentMethod]}{ageOf(o.status, o.statusSince) && " · "}<Age status={o.status} since={o.statusSince} /></span>
+                        <span className="truncate text-xs text-muted-foreground">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: false }) ?? paymentShortLabel[o.paymentMethod]}{ageOf(o.status, o.statusSince) && " · "}<Age status={o.status} since={o.statusSince} /></span>
                       </span>
                       {fulfil && <span data-next-step className="relative z-10 shrink-0">{nextStep({ id: o.id, status: o.status, actions: allowedActions(o.status, o.hasPhysical), back: here, lead })}</span>}
                     </div>

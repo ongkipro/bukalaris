@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Providers } from "../../payments/providers.ts";
 import { DomainError, requireCap, requireRead, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { cart, cartLine, product, variant } from "../../schema.ts";
+import { cart, cartLine, order, orderLine, orderRedaction, product, variant } from "../../schema.ts";
 import { defaultProviders } from "../../shipping/shipping.ts";
 import { CART_MAX_LINES, checkoutInput, lineColumns, placeOrder } from "./checkout.ts";
 import { productMatching } from "./search.ts";
@@ -74,6 +74,37 @@ export async function chatOrderDraft(scope: SellerScope, items: ChatOrderItems) 
     hasPhysical: lines.some((l) => l.productKind === "physical"),
     hasDigital: lines.some((l) => l.productKind === "digital"),
   };
+}
+
+/**
+ * What an earlier order of this store gives to a new one: its items that are still on sale and in stock, and its recipient unless that was erased.
+ * Prices and stock are read again by the draft. `missing`: the items left out. Null for an unknown or another store's order.
+ */
+export async function chatOrderFrom(scope: SellerScope, orderId: number) {
+  requireRead(scope, "orders.fulfill");
+  return inStore(scope, async ({ exec, storeId }) => {
+    const [o] = await exec
+      .select({ buyerName: order.buyerName, buyerPhone: order.buyerPhone, buyerEmail: order.buyerEmail, shippingAddress: order.shippingAddress, areaId: order.destinationAreaId, areaLabel: order.destinationAreaLabel, erased: orderRedaction.orderId })
+      .from(order)
+      .leftJoin(orderRedaction, and(eq(orderRedaction.storeId, order.storeId), eq(orderRedaction.orderId, order.id)))
+      .where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
+    if (!o) return null;
+    const lines = await exec
+      .select({ variantId: orderLine.variantId, quantity: orderLine.quantity, title: orderLine.productTitle, variant: orderLine.variantTitle, status: product.status, trackStock: variant.trackStock, stock: variant.stock })
+      .from(orderLine)
+      .innerJoin(variant, and(eq(variant.storeId, orderLine.storeId), eq(variant.id, orderLine.variantId)))
+      .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
+      .where(and(eq(orderLine.storeId, storeId), eq(orderLine.orderId, orderId)))
+      .orderBy(asc(orderLine.variantId));
+    const [left, gone] = [lines.filter((l) => l.status === "active" && (!l.trackStock || l.stock > 0)), lines.filter((l) => l.status !== "active" || (l.trackStock && l.stock <= 0))];
+    const { erased, areaId, areaLabel, ...recipient } = o;
+    return {
+      recipient: erased ? null : recipient,
+      area: areaId && areaLabel ? { id: areaId, label: areaLabel } : null,
+      items: left.map(({ variantId, quantity }) => ({ variantId, quantity })),
+      missing: gone.map((l) => `${l.title} · ${l.variant}`),
+    };
+  });
 }
 
 /** The checkout speaks to a buyer with a cart; here a member reads it. */

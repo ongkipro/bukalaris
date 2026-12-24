@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggalSaja } from "@/lib/format";
 import { paymentShortLabel } from "@/lib/status";
-import { CUSTOMER_SEGMENT_INFO, getCustomer, waUrl } from "@bukalaris/db";
+import { can, CUSTOMER_SEGMENT_INFO, getCustomer, waUrl } from "@bukalaris/db";
 import { MessageCircleIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -46,11 +46,16 @@ export default async function CustomerDetailPage({ params }: PageProps<"/seller/
           )
         }
         description={<>Pelanggan sejak <time dateTime={customer.firstOrderAt.toISOString()}>{tanggalSaja(customer.firstOrderAt)}</time></>}
-        action={chat && (
-          <a href={chat} target="_blank" rel="noopener noreferrer" className={buttonVariants()} data-testid="buyer-whatsapp">
-            <MessageCircleIcon data-icon="inline-start" aria-hidden />WhatsApp
-          </a>
-        )}
+        action={
+          <>
+            {can(scope, "orders.fulfill") && <Link href={`/seller/orders/new?from=${customer.lastOrderId}`} className={buttonVariants({ variant: "outline" })}>Buat pesanan</Link>}
+            {chat && (
+              <a href={chat} target="_blank" rel="noopener noreferrer" className={buttonVariants()} data-testid="buyer-whatsapp">
+                <MessageCircleIcon data-icon="inline-start" aria-hidden />WhatsApp
+              </a>
+            )}
+          </>
+        }
       />
 
       {customer.segments.includes("risky") && (

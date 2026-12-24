@@ -21,7 +21,7 @@ const radio = "mt-0.5 size-4 shrink-0 accent-foreground";
  * The buyer, the courier and the payment of a chat order. What is typed stays while the items and the area change beside it (those are steps of the
  * address) and after a refusal. Every amount shown comes from the server and none is sent back.
  */
-export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQuote, digitalTotal, cod, bankTransfer, emailRequired }: {
+export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQuote, digitalTotal, cod, bankTransfer, emailRequired, recipient }: {
   idempotencyKey: string;
   items: { variantId: number; quantity: number }[];
   /** Null for an order without a parcel. */
@@ -32,11 +32,13 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
   cod: boolean;
   bankTransfer: boolean;
   emailRequired: boolean;
+  /** From an earlier order of this buyer; it can be changed. */
+  recipient: ChatOrderState["typed"];
 }) {
   const [state, action, pending] = useActionState<ChatOrderState, FormData>(createChatOrderAction, {});
   // The form's key while a quantity typed above is not in this order yet; the updated items come with a new key.
   const [unsaved, setUnsaved] = useState<string>();
-  const typed = state.typed ?? {};
+  const typed = state.typed ?? recipient ?? {};
   const first = couriers.find((c) => c.cod) ?? couriers[0];
   return (
     <form

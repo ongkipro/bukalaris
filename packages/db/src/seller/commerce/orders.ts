@@ -4,11 +4,10 @@ import type { Executor } from "../../client.ts";
 import { enqueueOrderNotifications, enqueueRefundNotification, verifyOrderLink } from "../../ops/jobs/notify.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { withStore } from "../../platform/tenant.ts";
-import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, type OrderStatus } from "../../schema.ts";
+import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderRedaction, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, type OrderStatus } from "../../schema.ts";
 import { bookCodSale, settleTerminalOrder } from "../../ledger/ledger.ts";
-import { phoneMatches } from "../../buyer/normalize-sql.ts";
 import { orderPaymentOutcome, orderPaymentView } from "../../payments/view.ts";
-import { paymentAttempt } from "../../payments/schema-payments.ts";
+import { paymentAttempt, paymentProof } from "../../payments/schema-payments.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { enqueuePurchase } from "../../storefront/signals.ts";
@@ -16,6 +15,7 @@ import { pageAt } from "../../platform/page.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { customRange, PERIODS, periodRange } from "./dashboard.ts";
 import { coverSql, runningLowSql, soldOutSql, soldSql } from "./low-stock.ts";
+import { TRANSFER_TO_CHECK } from "./waiting.ts";
 import { BILL_IDR, containing, hasBill, orderMatching, searchText } from "./search.ts";
 import { grantDigitalAccessInTx, revokeOrderDigitalGrantsInTx } from "./digital.ts";
 export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderStatus } from "../../schema.ts";
@@ -59,13 +59,14 @@ const PAGE = 20;
  * How a list can be narrowed: one status or several, the buyer's payment method, the courier, the day it was placed (`period`: today, 7 or 30
  * days in WIB, today included, or two days `2026-12-01..2026-12-07`, both included), and typed text (`orderMatching`). `source`: where the buyer came from
  * (`unknown` = not stored); `voucher`: the id of the discount it used; `counted`: only what the sales figures count (no test order, none cancelled);
- * `real`: no test order, cancelled ones stay.
+ * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `sameBuyer`: the id of an order; the
+ * other orders with its phone number, so the number itself is never part of an address.
  */
-export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean };
+export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; sameBuyer?: number };
 /** By the day the order was made; both read the same cursor (D-91). */
 export type OrderSort = "newest" | "oldest";
 const sourceInput = z.enum([...ORDER_SOURCES, "unknown"]);
-const voucherInput = z.number().int().positive().safe();
+const idInput = z.number().int().positive().safe();
 const paymentInput = z.enum(["cod", "manual_transfer", "bank_transfer"]);
 /** The time a `period` of `OrderFilter` covers; null when it is not one. */
 export function orderDays(period: string): { from: Date; to?: Date } | null {
@@ -74,6 +75,9 @@ export function orderDays(period: string): { from: Date; to?: Date } | null {
   const named = z.enum(PERIODS).safeParse(period);
   return named.success ? { from: periodRange(named.data).from } : null;
 }
+const hasProof = (...status: ("sent" | "accepted")[]) => sql<boolean>`exists (select 1 from ${paymentProof} where ${paymentProof.storeId} = ${order.storeId} and ${paymentProof.orderId} = ${order.id} and ${inArray(paymentProof.status, status)})`;
+/** "Bukti masuk": a transfer that is not paid yet and whose buyer sent a proof the store has not decided on. */
+export const PROOF_WAITING = sql<boolean>`(${TRANSFER_TO_CHECK})`;
 /** Everything of the filter but the status: the list and the counts on its tabs use the same conditions, so a count is the number of rows behind it. */
 export const narrowedBy = (f: Omit<OrderFilter, "status">) => {
   const days = f.period ? orderDays(f.period) : undefined;
@@ -85,15 +89,33 @@ export const narrowedBy = (f: Omit<OrderFilter, "status">) => {
     days?.to && lt(order.createdAt, days.to),
     orderMatching(f.q),
     f.source ? (sourceInput.parse(f.source) === "unknown" ? isNull(order.source) : eq(order.source, f.source)) : undefined,
-    f.voucher === undefined ? undefined : sql`exists (select 1 from ${discountRedemption} where ${discountRedemption.storeId} = ${order.storeId} and ${discountRedemption.orderId} = ${order.id} and ${discountRedemption.discountId} = ${voucherInput.parse(f.voucher)})`,
+    f.voucher === undefined ? undefined : sql`exists (select 1 from ${discountRedemption} where ${discountRedemption.storeId} = ${order.storeId} and ${discountRedemption.orderId} = ${order.id} and ${discountRedemption.discountId} = ${idInput.parse(f.voucher)})`,
     f.counted ? and(eq(order.testOrder, false), ne(order.status, "cancelled")) : undefined,
     f.real ? eq(order.testOrder, false) : undefined,
+    f.bukti ? PROOF_WAITING : undefined,
+    f.sameBuyer === undefined ? undefined : and(ne(order.id, idInput.parse(f.sameBuyer)), sql`public.buyer_phone_key(${order.buyerPhone}) = (select public.buyer_phone_key(me.buyer_phone) from ${order} me where me.store_id = ${order.storeId} and me.id = ${f.sameBuyer})`),
   );
 };
 const inStatus = (status: OrderFilter["status"]) => {
   const statuses = status ? z.array(orderStatusInput).parse([status].flat()) : [];
   return statuses.length ? inArray(order.status, statuses) : undefined;
 };
+
+/** The list of unpaid orders alone starts with the transfers that can be checked now. */
+const proofsFirst = (status: OrderFilter["status"]) => [status ?? []].flat().join() === "awaiting_payment";
+/** The order of a list, or its reverse. */
+const inOrder = (opts: Pick<OrderFilter, "status"> & { sort?: OrderSort }, reverse = false) => {
+  const byId = ((opts.sort === "oldest") !== reverse ? asc : desc)(order.id);
+  return proofsFirst(opts.status) ? [(reverse ? asc : desc)(PROOF_WAITING), byId] : [byId];
+};
+/** What stands after one order in that order (or before it). An order that was paid a moment ago keeps the place its proof gave it. */
+async function beyond(exec: Executor, storeId: number, id: number, opts: Pick<OrderFilter, "status"> & { sort?: OrderSort }, before = false): Promise<SQL | undefined> {
+  const byId = ((opts.sort === "oldest") !== before ? gt : lt)(order.id, id);
+  if (!proofsFirst(opts.status)) return byId;
+  const proof = (await exec.select({ id: order.id }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, id), eq(order.paymentMethod, "bank_transfer"), hasProof("sent", "accepted")))).length > 0;
+  const beside = and(proof ? PROOF_WAITING : sql`not ${PROOF_WAITING}`, byId);
+  return proof === before ? beside : or(beside, before ? PROOF_WAITING : sql`not ${PROOF_WAITING}`);
+}
 
 /** Orders per status, every status present. Counts what `listOrders` lists with the same filter, so test orders are included (the dashboard figures leave them out). */
 export async function orderStatusCounts(scope: SellerScope, filter: Omit<OrderFilter, "status"> = {}): Promise<Record<OrderStatus, number>> {
@@ -122,12 +144,11 @@ export async function orderPaymentMethods(scope: SellerScope): Promise<("cod" | 
 const STATUS_SINCE = sql`coalesce((select max(${orderStatusHistory.createdAt}) from ${orderStatusHistory} where ${orderStatusHistory.storeId} = ${order.storeId} and ${orderStatusHistory.orderId} = ${order.id} and ${orderStatusHistory.fromStatus} <> ${orderStatusHistory.toStatus}), ${order.createdAt})`.mapWith(order.createdAt);
 
 /**
- * Newest first (or `sort: "oldest"`), keyset pagination on the identity id (monotonic, unique). `firstItem` / `lineCount` say what was bought; `destination`,
+ * Newest first (or `sort: "oldest"`), keyset pagination on the identity id (monotonic, unique); in the list of unpaid orders those with `proofWaiting` come first. `firstItem` / `lineCount` say what was bought; `destination`,
  * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `billIdr`: what the buyer pays in total.
  */
 export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?: OrderSort; cursor?: number; limit?: number } = {}) {
   requireCap(scope, "orders.read");
-  const oldest = opts.sort === "oldest";
   const limit = Math.min(Math.max(opts.limit ?? PAGE, 1), 100);
   return inStore(scope, async (scope) => {
     const rows = await scope.exec
@@ -145,11 +166,12 @@ export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?
         destination: order.destinationAreaLabel,
         courier: order.courier,
         trackingNumber: order.trackingNumber,
+        proofWaiting: PROOF_WAITING,
       })
       .from(order)
       .leftJoin(orderFinancials, hasBill)
-      .where(and(eq(order.storeId, scope.storeId), inStatus(opts.status), narrowedBy(opts), opts.cursor ? (oldest ? gt : lt)(order.id, opts.cursor) : undefined))
-      .orderBy((oldest ? asc : desc)(order.id))
+      .where(and(eq(order.storeId, scope.storeId), inStatus(opts.status), narrowedBy(opts), opts.cursor ? await beyond(scope.exec, scope.storeId, opts.cursor, opts) : undefined))
+      .orderBy(...inOrder(opts))
       .limit(limit + 1);
     const page = rows.slice(0, limit);
     const lines = page.length
@@ -174,12 +196,11 @@ export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?
 export async function orderNeighbours(scope: SellerScope, orderId: number, opts: OrderFilter & { sort?: OrderSort } = {}): Promise<{ previous: number | null; next: number | null }> {
   requireCap(scope, "orders.read");
   return inStore(scope, async ({ exec, storeId }) => {
-    const nearest = async (newer: boolean) => {
-      const [r] = await exec.select({ id: order.id }).from(order).where(and(eq(order.storeId, storeId), inStatus(opts.status), narrowedBy(opts), (newer ? gt : lt)(order.id, orderId))).orderBy((newer ? asc : desc)(order.id)).limit(1);
+    const nearest = async (before: boolean) => {
+      const [r] = await exec.select({ id: order.id }).from(order).where(and(eq(order.storeId, storeId), inStatus(opts.status), narrowedBy(opts), await beyond(exec, storeId, orderId, opts, before))).orderBy(...inOrder(opts, before)).limit(1);
       return r?.id ?? null;
     };
-    const [newer, older] = [await nearest(true), await nearest(false)];
-    return opts.sort === "oldest" ? { previous: older, next: newer } : { previous: newer, next: older };
+    return { previous: await nearest(true), next: await nearest(false) };
   });
 }
 
@@ -263,14 +284,15 @@ export async function getOrder(scope: SellerScope, orderId: number) {
     // The checkout row carries no actor, so the history shows transitions only; the
     // order's own created_at is the "placed by buyer" moment.
     const { requestHash: _hash, idempotencyKey: _key, ...safe } = o;
-    const risk = o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? await codRiskReasons(scope, o) : [];
+    const risk = o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? ((await codRisks(scope, [o.id])).get(o.id) ?? []) : [];
     const payment = await orderPaymentView(scope.exec, scope.storeId, orderId);
     // T-106: an order on the store's own AutoLaris account is confirmed on the payments screen (reason and evidence), never by the bare "pay" action.
     // T-113: a bank-transfer order is paid only through the transfer confirmation form (reason, the proof looked at).
     const actions = allowedActions(o.status, o.hasPhysical).filter((a) => a !== "pay" || (!payment?.sellerAccount && o.paymentMethod !== "bank_transfer"));
     const money = await orderMoney(scope.exec, scope.storeId, orderId);
+    const redacted = (await scope.exec.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, scope.storeId), eq(orderRedaction.orderId, orderId)))).length > 0;
     const statusSince = history.filter((h) => h.fromStatus !== h.toStatus).at(-1)?.createdAt ?? o.createdAt;
-    return { ...safe, lines, history, statusSince, payment, actions, risk, money, billIdr: money?.billIdr ?? o.total, ...(await orderPaymentOutcome(scope.exec, scope.storeId, orderId)) };
+    return { ...safe, lines, history, statusSince, payment, actions, risk, redacted, money, billIdr: money?.billIdr ?? o.total, ...(await orderPaymentOutcome(scope.exec, scope.storeId, orderId)) };
   });
 }
 
@@ -399,7 +421,7 @@ export async function recordSellerRefund(scope: SellerScope, orderId: number, ra
 // another store's orders. The provider receiver score is not used (403 for this account).
 // ---------------------------------------------------------------------------
 
-export type RiskReason = { code: "repeat_cancelled" | "repeat_unconfirmed" | "address_incomplete" | "high_amount"; message: string };
+export type RiskReason = { code: "repeat_returned" | "repeat_cancelled" | "repeat_unconfirmed" | "address_incomplete" | "high_amount"; message: string; /** Two words for a row of a list. */ short: string };
 
 /** Address needs a house/street number and some length to be deliverable by a courier. */
 export const addressIncomplete = (address: string) => {
@@ -410,40 +432,45 @@ const HIGH_AMOUNT_MIN_ORDERS = 3;
 const HIGH_AMOUNT_FACTOR = 2;
 const idr = new Intl.NumberFormat("id-ID");
 
-export async function codRiskReasons(
-  scope: SellerScope,
-  o: { id: number; buyerPhone: string; shippingAddress: string | null; total: number },
-): Promise<RiskReason[]> {
-  const samePhone = and(eq(order.storeId, scope.storeId), sql`${order.id} <> ${o.id}`, phoneMatches(order.buyerPhone, o.buyerPhone));
-  const [[phone], [amount]] = await inStore(scope, (scope) => Promise.all([
-    scope.exec
-      .select({
-        cancelled: sql<number>`count(*) filter (where ${order.status} = 'cancelled')`.mapWith(Number),
-        unconfirmed: sql<number>`count(*) filter (where ${order.status} in ('awaiting_confirmation', 'on_hold'))`.mapWith(Number),
-      })
-      .from(order)
-      .where(samePhone),
-    scope.exec
-      .select({
-        n: sql<number>`count(*)`.mapWith(Number),
-        median: sql<number>`coalesce(percentile_cont(0.5) within group (order by ${order.total}), 0)`.mapWith(Number),
-      })
-      .from(order)
-      .where(and(eq(order.storeId, scope.storeId), eq(order.paymentMethod, "cod"), sql`${order.id} <> ${o.id}`)),
-  ]));
-  const reasons: RiskReason[] = [];
-  if (phone!.cancelled > 0)
-    reasons.push({ code: "repeat_cancelled", message: `${phone!.cancelled} pesanan sebelumnya dengan nomor HP ini dibatalkan atau ditolak di toko ini.` });
-  if (phone!.unconfirmed > 0)
-    reasons.push({ code: "repeat_unconfirmed", message: `${phone!.unconfirmed} pesanan lain dengan nomor HP ini masih menunggu konfirmasi.` });
-  if (o.shippingAddress && addressIncomplete(o.shippingAddress))
-    reasons.push({ code: "address_incomplete", message: "Alamat terlalu pendek atau tanpa nomor rumah/jalan." });
-  if (amount!.n >= HIGH_AMOUNT_MIN_ORDERS && o.total > HIGH_AMOUNT_FACTOR * amount!.median)
-    reasons.push({
-      code: "high_amount",
-      message: `Nilai COD Rp ${idr.format(o.total)} lebih dari ${HIGH_AMOUNT_FACTOR}× median pesanan COD toko ini (Rp ${idr.format(Math.round(amount!.median))}).`,
-    });
-  return reasons;
+const RISK_STATUSES = ["awaiting_confirmation", "on_hold"] as const satisfies readonly OrderStatus[];
+/**
+ * The risk signals of every COD order among `orderIds` that waits for confirmation, in one query for a whole page; other orders are not in the answer.
+ * The other waiting orders of the same phone are the list with `sameBuyer` and these two statuses.
+ */
+export async function codRisks(scope: SellerScope, orderIds: readonly number[]): Promise<Map<number, RiskReason[]>> {
+  requireCap(scope, "orders.read");
+  if (orderIds.length === 0) return new Map();
+  // lazy: reads the phone and the COD totals of every order of the store, like the customer list; see `customersCte` for the way up.
+  const rows = await inStore(scope, async ({ exec, storeId }) => (await exec.execute(sql`
+    with page as materialized (
+      select o.id, o.total, o.shipping_address, public.buyer_phone_key(o.buyer_phone) as phone_key from ${order} o
+      where o.store_id = ${storeId} and o.id in (${sql.join(orderIds.map((id) => sql`${id}`), sql`, `)}) and o.payment_method = 'cod' and o.status in (${sql.join(RISK_STATUSES.map((s) => sql`${s}`), sql`, `)})
+    ),
+    phones as materialized (select o.id, o.status, public.buyer_phone_key(o.buyer_phone) as phone_key from ${order} o where o.store_id = ${storeId}),
+    seen as (
+      select p.id,
+        count(*) filter (where o.status = 'returned') as returned,
+        count(*) filter (where o.status = 'cancelled') as cancelled,
+        count(*) filter (where o.status in (${sql.join(RISK_STATUSES.map((s) => sql`${s}`), sql`, `)})) as unconfirmed
+      from page p join phones o on o.phone_key = p.phone_key and o.id <> p.id group by p.id
+    ),
+    amounts as (
+      select p.id, count(*) as n, percentile_cont(0.5) within group (order by o.total) as median
+      from page p join ${order} o on o.store_id = ${storeId} and o.payment_method = 'cod' and o.id <> p.id group by p.id
+    )
+    select p.id, p.total, p.shipping_address, coalesce(s.returned, 0) as returned, coalesce(s.cancelled, 0) as cancelled, coalesce(s.unconfirmed, 0) as unconfirmed, coalesce(a.n, 0) as n, coalesce(a.median, 0) as median
+    from page p left join seen s on s.id = p.id left join amounts a on a.id = p.id`)) as unknown as (Record<"id" | "total" | "returned" | "cancelled" | "unconfirmed" | "n" | "median", string | number> & { shipping_address: string | null })[]);
+  return new Map(rows.map((r) => {
+    const [total, returned, cancelled, unconfirmed, median] = [r.total, r.returned, r.cancelled, r.unconfirmed, r.median].map(Number) as [number, number, number, number, number];
+    const reasons: RiskReason[] = [];
+    if (returned > 0) reasons.push({ code: "repeat_returned", short: "pernah retur", message: `${returned} pesanan sebelumnya dengan nomor HP ini diretur ke toko ini.` });
+    if (cancelled > 0) reasons.push({ code: "repeat_cancelled", short: "pernah batal", message: `${cancelled} pesanan sebelumnya dengan nomor HP ini dibatalkan atau ditolak di toko ini.` });
+    if (unconfirmed > 0) reasons.push({ code: "repeat_unconfirmed", short: "pesanan ganda", message: `${unconfirmed} pesanan lain dengan nomor HP ini masih menunggu konfirmasi.` });
+    if (r.shipping_address && addressIncomplete(r.shipping_address)) reasons.push({ code: "address_incomplete", short: "alamat kurang", message: "Alamat terlalu pendek atau tanpa nomor rumah/jalan." });
+    if (Number(r.n) >= HIGH_AMOUNT_MIN_ORDERS && total > HIGH_AMOUNT_FACTOR * median)
+      reasons.push({ code: "high_amount", short: "nilai tinggi", message: `Nilai COD Rp ${idr.format(total)} lebih dari ${HIGH_AMOUNT_FACTOR}× median pesanan COD toko ini (Rp ${idr.format(Math.round(median))}).` });
+    return [Number(r.id), reasons];
+  }));
 }
 
 export const allowedActions = (status: OrderStatus, hasPhysical = true): OrderAction[] =>
@@ -451,7 +478,7 @@ export const allowedActions = (status: OrderStatus, hasPhysical = true): OrderAc
     (a) => (TRANSITIONS[a].from as readonly OrderStatus[]).includes(status) && (hasPhysical || (a !== "process" && a !== "ship")),
   );
 
-const shipInput = z.strictObject({ trackingNumber: z.string().trim().min(3, "Nomor resi minimal 3 karakter.").max(80) });
+export const shipInput = z.strictObject({ trackingNumber: z.string().trim().min(3, "Nomor resi minimal 3 karakter.").max(80) });
 const reasonInput = z.strictObject({ reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500) });
 
 /**
