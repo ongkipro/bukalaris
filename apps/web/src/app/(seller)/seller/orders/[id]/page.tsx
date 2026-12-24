@@ -296,7 +296,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
         badge={
           <span className="flex flex-wrap items-center gap-2">
             <OrderStatusBadge status={o.status} data-testid="order-status" />
-            <Age status={o.status} since={o.statusSince} />
+            <Age of={o} />
             {o.testOrder && <span className="text-sm text-muted-foreground" data-testid="test-order">Pesanan uji</span>}
           </span>
         }

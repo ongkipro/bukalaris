@@ -123,7 +123,7 @@ test("C24: the Pesanan row and the page title follow new orders while the tab is
   expect(answer.headers()["cache-control"]).toContain("no-store");
   const { store, ...rest } = (await answer.json()) as { store: number };
   expect(store).toBeGreaterThan(0);
-  expect(rest).toEqual({ counts: { "/seller/orders": 0, "/seller/affiliates": 0 } });
+  expect(rest).toEqual({ counts: { "/seller/orders": 0, "/seller/affiliates": 0 }, late: { late: 0, veryLate: 0 } });
 
   let asked = 0;
   let orders = 2;
@@ -230,4 +230,35 @@ test("C25: a landing page starts from a product and its public link is copied fr
   const link = await page.evaluate(() => navigator.clipboard.readText());
   expect(link).toMatch(/\/lp\/kaos-katun-basic/);
   expect((await page.request.get(link)).status()).toBe(200);
+});
+
+test("T-201: one bar for orders that wait too long, red from 72 hours, on every page until they are handled", async ({ page }) => {
+  const shop = seedFixtureStore("t201-bar");
+  await login(page, shop.email);
+  const { store } = (await (await page.request.get("/seller/waiting")).json()) as { store: number };
+  let late: { late: number; veryLate: number } = { late: 2, veryLate: 0 };
+  await page.route("**/seller/waiting", (route) => route.fulfill({ json: { store, counts: { "/seller/orders": late.late, "/seller/affiliates": 0 }, late } }));
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/seller/settings", { waitUntil: "networkidle" });
+  const bar = page.getByTestId("late-orders");
+  await expect(bar).toHaveCount(0);
+  await page.clock.runFor(61_000);
+  await expect(bar).toHaveAttribute("data-level", "48");
+  await expect(bar).toContainText("2 pesanan menunggu lebih dari 2 hari");
+  await expect(bar.getByRole("link", { name: "Lihat pesanan" })).toHaveAttribute("href", "/seller/orders?telat=48&sort=oldest");
+  late = { late: 5, veryLate: 3 };
+  await page.clock.runFor(61_000);
+  await expect(bar).toHaveCount(1);
+  await expect(bar).toHaveAttribute("data-level", "72");
+  await expect(bar).toContainText("3 pesanan menunggu lebih dari 3 hari");
+  await expect(bar.getByRole("link", { name: "5 lebih dari 2 hari" })).toHaveAttribute("href", "/seller/orders?telat=48&sort=oldest");
+  await expect(bar.getByRole("link", { name: "Proses sekarang" })).toHaveAttribute("href", "/seller/orders?telat=72&sort=oldest");
+  await bar.getByRole("link", { name: "5 lebih dari 2 hari" }).focus();
+  await page.keyboard.press("Tab"); // the outline of the keyboard focus is white: the usual blue cannot be seen on red
+  await expect(bar.getByRole("link", { name: "Proses sekarang" })).toHaveCSS("outline-color", "rgb(255, 255, 255)");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  late = { late: 0, veryLate: 0 };
+  await page.clock.runFor(61_000);
+  await expect(bar).toHaveCount(0);
 });

@@ -18,8 +18,8 @@ import { sellerScope } from "@/lib/context";
 import { angka, hariLabel, jam, rupiah, tanggal } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderStatusLabel, paymentShortLabel } from "@/lib/status";
-import { allowedActions, BATCH_MAX, buyerChats, can, codRisks, coverImages, listOrders, ORDER_STATUSES, ORDER_LIST_MAX, ORDER_SEARCH_MAX, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, orderTotals, pastedNumbers, SHIPMENT_STATUS_LABEL, type BulkStep, type OrderFulfilment, type OrderStatus, type RiskReason } from "@bukalaris/db";
-import { BanIcon, CheckIcon, ChevronRightIcon, CreditCardIcon, DownloadIcon, FileTextIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, ReceiptIcon, Undo2Icon, StickyNoteIcon, TicketPercentIcon, TruckIcon, UserIcon } from "lucide-react";
+import { allowedActions, BATCH_MAX, buyerChats, can, codRisks, coverImages, LATE_HOURS, listOrders, ORDER_STATUSES, ORDER_LIST_MAX, ORDER_SEARCH_MAX, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, orderTotals, pastedNumbers, SHIPMENT_STATUS_LABEL, VERY_LATE_HOURS, type BulkStep, type OrderFulfilment, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BanIcon, CheckIcon, ChevronRightIcon, ClockAlertIcon, CreditCardIcon, DownloadIcon, FileTextIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, ReceiptIcon, Undo2Icon, StickyNoteIcon, TicketPercentIcon, TruckIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { SOURCE_LABEL } from "../analytics/labels";
@@ -226,7 +226,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                           <TableCell place="state">
                             <span className="grid justify-items-start gap-0.5">
                               {fulfil ? <StatusMenu id={o.id} status={o.status} hasPhysical={o.hasPhysical} back={here} /> : <OrderStatusBadge status={o.status} />}
-                              <Standing id={o.id} status={o.status} since={o.statusSince} f={f} back={here} />
+                              <Standing order={o} f={f} back={here} />
                             </span>
                           </TableCell>
                           <TableCell place="step" className="text-right">
@@ -317,20 +317,24 @@ function refusals(id: number, status: OrderStatus, back: string, hasPhysical: bo
     : []);
 }
 
-/** Under the status: a booking that runs or failed, as a link to the parcel (why is told there), else how long the order stands at this step. */
-function Standing({ id, status, since, f, back }: { id: number; status: OrderStatus; since: Date; f: OrderFulfilment | undefined; back: string }) {
+/** Under the status: a booking that runs or failed, as a link to the parcel (why is told there), and how long the order waits; beside a booking only when that is too long. */
+function Standing({ order, f, back }: { order: { id: number } & Parameters<typeof ageOf>[0]; f: OrderFulfilment | undefined; back: string }) {
   const open = f?.selectable && f.shipmentStatus && f.shipmentStatus !== "booked" && f.shipmentStatus !== "in_transit" ? f.shipmentStatus : null;
-  if (!open) return <Age status={status} since={since} />;
+  if (!open) return <Age of={order} />;
   const label = SHIPMENT_STATUS_LABEL[open];
   return (
-    <Link href={orderHref(id, back, "shipment")} data-testid="booking-state" className={`inline-flex min-h-6 items-center text-xs underline-offset-4 hover:underline ${shipmentTone[open] === "destructive" ? "text-destructive" : "text-warning"}`}>
-      {f!.ownAccount ? label.replaceAll("Bukalaris Kirim", "Mengantar") : label}
-    </Link>
+    <>
+      <Link href={orderHref(order.id, back, "shipment")} data-testid="booking-state" className={`inline-flex min-h-6 items-center text-xs underline-offset-4 hover:underline ${shipmentTone[open] === "destructive" ? "text-destructive" : "text-warning"}`}>
+        {f!.ownAccount ? label.replaceAll("Bukalaris Kirim", "Mengantar") : label}
+      </Link>
+      {!!ageOf(order)?.late && <Age of={order} />}
+    </>
   );
 }
 
 const SEARCH = { label: "Cari pesanan", placeholder: "Cari nomor, nama, HP, resi, SKU, atau produk", maxLength: ORDER_SEARCH_MAX };
 const TooMany = ({ q }: { q: string }) => (pastedNumbers(q)?.total ?? 0) > ORDER_LIST_MAX && <p role="status" className="text-sm text-warning">Hanya {ORDER_LIST_MAX} nomor pertama yang dicari.</p>;
+const LATE_LEVELS = [LATE_HOURS, VERY_LATE_HOURS];
 const filtersOf = (n: Narrowing, pickDays: boolean, couriers: readonly { code: string; label: string }[], methods: readonly string[], unpaid = false) => [
   ...(methods.length > 1 || n.payment ? [{ name: "payment", label: "Pembayaran", icon: <CreditCardIcon />, value: n.payment, options: Object.entries(paymentShortLabel).filter(([m]) => methods.includes(m) || m === n.payment).map(([value, label]) => ({ value, label })) }] : []),
   ...courierFilter(n.courier, couriers),
@@ -338,6 +342,7 @@ const filtersOf = (n: Narrowing, pickDays: boolean, couriers: readonly { code: s
   ...(n.voucher ? [{ name: "voucher", label: "Voucher", icon: <TicketPercentIcon />, value: String(n.voucher), options: [{ value: String(n.voucher), label: "Voucher ini" }] }] : []),
   ...(unpaid || n.bukti ? [{ name: "bukti", label: "Bukti", icon: <ReceiptIcon />, value: n.bukti ? "1" : "", options: [{ value: "1", label: "Masuk" }] }] : []),
   ...(n.retur ? [{ name: "retur", label: "Retur", icon: <Undo2Icon />, value: "1", options: [{ value: "1", label: "Perlu dicek" }] }] : []),
+  ...(n.telat ? [{ name: "telat", label: "Menunggu", icon: <ClockAlertIcon />, value: String(n.telat), options: LATE_LEVELS.map((h) => ({ value: String(h), label: `Lebih dari ${h / 24} hari` })) }] : []),
   ...(n.sameBuyer ? [{ name: "sameBuyer", label: "Nomor HP", icon: <UserIcon />, value: String(n.sameBuyer), options: [{ value: String(n.sameBuyer), label: `Sama dengan #${n.sameBuyer}` }] }] : []),
   // Set by a link of a report; here they can only be taken off again.
   ...(n.source ? [{ name: "source", label: "Asal", icon: <ListFilterIcon />, value: n.source, options: Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label })) }] : []),
@@ -425,7 +430,7 @@ async function OrderBoard({ scope, asked, error, saved }: { scope: Awaited<Retur
                     <div className="flex items-end justify-between gap-2">
                       <span className="grid min-w-0">
                         <span className="font-semibold tabular-nums">{rupiah(o.billIdr)}</span>
-                        <span className="truncate text-xs text-muted-foreground">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: false }) ?? paymentShortLabel[o.paymentMethod]}{ageOf(o.status, o.statusSince) && " · "}<Age status={o.status} since={o.statusSince} /></span>
+                        <span className="truncate text-xs text-muted-foreground">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: false }) ?? paymentShortLabel[o.paymentMethod]}{ageOf(o) && " · "}<Age of={o} /></span>
                       </span>
                       {fulfil && <span data-next-step className="relative z-10 shrink-0">{nextStep({ id: o.id, status: o.status, actions: allowedActions(o.status, o.hasPhysical), back: here, lead })}</span>}
                     </div>

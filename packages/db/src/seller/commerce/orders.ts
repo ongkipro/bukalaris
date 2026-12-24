@@ -16,7 +16,7 @@ import { pageAt } from "../../platform/page.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { customRange, PERIODS, periodRange } from "./dashboard.ts";
 import { coverSql, runningLowSql, soldOutSql, soldSql } from "./low-stock.ts";
-import { RETURN_TO_CHECK, TRANSFER_TO_CHECK } from "./waiting.ts";
+import { LATE_HOURS, lateBy, RETURN_TO_CHECK, TRANSFER_TO_CHECK, VERY_LATE_HOURS, WAITING_SINCE, type LateHours } from "./waiting.ts";
 import { BILL_IDR, containing, hasBill, orderMatching, searchText } from "./search.ts";
 import { grantDigitalAccessInTx, revokeOrderDigitalGrantsInTx } from "./digital.ts";
 export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderStatus } from "../../schema.ts";
@@ -61,14 +61,15 @@ const PAGE = 20;
  * How a list can be narrowed: one status or several, the buyer's payment method, the courier, the day it was placed (`period`: today, 7 or 30
  * days in WIB, today included, or two days `2026-12-01..2026-12-07`, both included), and typed text (`orderMatching`). `source`: where the buyer came from
  * (`unknown` = not stored); `voucher`: the id of the discount it used; `counted`: only what the sales figures count (no test order, none cancelled);
- * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `sameBuyer`: the id of an order; the
+ * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `telat`: waits for the store for at least 48 or 72 hours (T-201). `sameBuyer`: the id of an order; the
  * other orders with its phone number, so the number itself is never part of an address.
  */
-export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; retur?: boolean; sameBuyer?: number };
+export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; retur?: boolean; telat?: LateHours; sameBuyer?: number };
 /** By the day the order was made; both read the same cursor (D-91). */
 export type OrderSort = "newest" | "oldest";
 const sourceInput = z.enum([...ORDER_SOURCES, "unknown"]);
 const idInput = z.number().int().positive().safe();
+const lateInput = z.union([z.literal(LATE_HOURS), z.literal(VERY_LATE_HOURS)]);
 const paymentInput = z.enum(["cod", "manual_transfer", "bank_transfer"]);
 /** The time a `period` of `OrderFilter` covers; null when it is not one. */
 export function orderDays(period: string): { from: Date; to?: Date } | null {
@@ -96,6 +97,7 @@ export const narrowedBy = (f: Omit<OrderFilter, "status">) => {
     f.real ? eq(order.testOrder, false) : undefined,
     f.bukti ? PROOF_WAITING : undefined,
     f.retur ? RETURN_TO_CHECK : undefined,
+    f.telat === undefined ? undefined : lateBy(lateInput.parse(f.telat)),
     f.sameBuyer === undefined ? undefined : and(ne(order.id, idInput.parse(f.sameBuyer)), sql`public.buyer_phone_key(${order.buyerPhone}) = (select public.buyer_phone_key(me.buyer_phone) from ${order} me where me.store_id = ${order.storeId} and me.id = ${f.sameBuyer})`),
   );
 };
@@ -148,7 +150,7 @@ const STATUS_SINCE = sql`coalesce((select max(${orderStatusHistory.createdAt}) f
 
 /**
  * Newest first (or `sort: "oldest"`), keyset pagination on the identity id (monotonic, unique); in the list of unpaid orders those with `proofWaiting` come first. `firstItem` / `lineCount` say what was bought; `destination`,
- * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `hasNote`: a colleague wrote on this order (T-191). `billIdr`: what the buyer pays in total.
+ * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `hasNote`: a colleague wrote on this order (T-191). `billIdr`: what the buyer pays in total. `waitingSince`: since when it waits for the store, null when it does not (T-201).
  */
 export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?: OrderSort; cursor?: number; limit?: number } = {}) {
   requireCap(scope, "orders.read");
@@ -164,6 +166,7 @@ export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?
         billIdr: BILL_IDR,
         createdAt: order.createdAt,
         statusSince: STATUS_SINCE,
+        waitingSince: WAITING_SINCE,
         testOrder: order.testOrder,
         hasPhysical: order.hasPhysical,
         destination: order.destinationAreaLabel,
@@ -296,8 +299,10 @@ export async function getOrder(scope: SellerScope, orderId: number) {
     const actions = allowedActions(o.status, o.hasPhysical).filter((a) => a !== "pay" || (!payment?.sellerAccount && o.paymentMethod !== "bank_transfer"));
     const money = await orderMoney(scope.exec, scope.storeId, orderId);
     const redacted = (await scope.exec.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, scope.storeId), eq(orderRedaction.orderId, orderId)))).length > 0;
+    // With the join, as in `listOrders`: drizzle drops the table names of a select from one table, and the rule reads three.
+    const [turn] = await scope.exec.select({ since: WAITING_SINCE }).from(order).leftJoin(orderFinancials, hasBill).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
     const statusSince = history.filter((h) => h.fromStatus !== h.toStatus).at(-1)?.createdAt ?? o.createdAt;
-    return { ...safe, lines, history, statusSince, payment, actions, risk, redacted, money, billIdr: money?.billIdr ?? o.total, ...(await orderPaymentOutcome(scope.exec, scope.storeId, orderId)) };
+    return { ...safe, lines, history, statusSince, waitingSince: turn?.since ?? null, payment, actions, risk, redacted, money, billIdr: money?.billIdr ?? o.total, ...(await orderPaymentOutcome(scope.exec, scope.storeId, orderId)) };
   });
 }
 

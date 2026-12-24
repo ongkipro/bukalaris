@@ -15,7 +15,7 @@ import { coverSql, runningLowSql, soldSql } from "./low-stock.ts";
 import { inventoryPage, listOrders, orderStatusCounts } from "./orders.ts";
 import { REDACTED } from "./privacy.ts";
 import { shipQueue } from "./ship-queue.ts";
-import { RETURN_TO_CHECK, TRANSFER_TO_CHECK, TRANSFER_UNPAID } from "./waiting.ts";
+import { LATE_HOURS, RETURN_TO_CHECK, TRANSFER_TO_CHECK, TRANSFER_UNPAID } from "./waiting.ts";
 
 // Seller home and analytics read service (T-180, D-96). Read-only, store-scoped, one bounded aggregate per figure.
 //
@@ -241,8 +241,8 @@ export type SellerPulse = { newOrders: number; latestId: number };
 export const PULSE_MAX = 99;
 
 export const PRODUCT_INSIGHTS_PAGE_SIZE = 20;
-/** A parcel that waits longer than this is late, here and on the order list. */
-export const LATE_DAYS = 2;
+/** A parcel to pack that waits longer than this is late. */
+export const LATE_DAYS = LATE_HOURS / 24;
 const LIST_MAX = 5;
 const TOP_BUYERS = 10;
 

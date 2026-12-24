@@ -38,7 +38,7 @@ export * from "./seller/commerce/inventory-export.ts";
 export { checkReturn, courierReports, endOwnWaybill } from "./seller/commerce/order-endings.ts";
 export { correctRecipient, correctWaybill, recipientOpen } from "./seller/commerce/order-corrections.ts";
 export * from "./seller/commerce/low-stock.ts";
-export { sellerWaiting, TRANSFER_TO_CHECK, type SellerWaiting } from "./seller/commerce/waiting.ts";
+export { LATE_HOURS, sellerWaiting, TRANSFER_TO_CHECK, VERY_LATE_HOURS, type LateHours, type LateOrders, type SellerWaiting } from "./seller/commerce/waiting.ts";
 export { ORDER_LIST_MAX, ORDER_SEARCH_MAX, orderMatching, pastedNumbers, sellerSearch, type SellerSearch } from "./seller/commerce/search.ts";
 export * from "./seller/commerce/digital.ts";
 export { saveProduct } from "./seller/commerce/product-form.ts";

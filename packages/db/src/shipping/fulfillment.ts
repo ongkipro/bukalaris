@@ -15,7 +15,8 @@ import { shipmentStatusEvent, shippingForeignParcel, type ProviderFigures } from
 import { PICKUP_TYPES, PICKUP_VOLUMES } from "./schema-fulfillment.ts";
 import { answering, CREATE_ERRORS, PAY_ERRORS } from "./mengantar/fake.ts";
 import { dropOffRefusal, dropOffSupport, parcelRefusal, parsePickupAt, pickupHasSlots, pickupNeedsPin, pickupRefusal } from "./courier-rules.ts";
-import { categoryKey, categoryLabel, forwardRank, isKnownCategory, PARCEL_STATE_MAP, parcelStateOf, shipmentStatusOf } from "./parcel-state.ts";
+import { categoryKey, categoryLabel, forwardRank, isKnownCategory, PAID_WAITING_MESSAGE, PARCEL_STATE_MAP, parcelStateOf, PAY_NOTHING_DUE_MESSAGE, RESI_PENDING_MESSAGE, shipmentStatusOf } from "./parcel-state.ts";
+export { PAID_WAITING_MESSAGE, PAY_NOTHING_DUE_MESSAGE, RESI_PENDING_MESSAGE } from "./parcel-state.ts";
 import { storeCourierRule } from "./schema-shipping.ts";
 import { openSellerKeyAsWorker, sellerMengantar } from "./seller.ts";
 import { sellerAccount } from "./rules.ts";
@@ -574,9 +575,7 @@ export const CANCELLED_OWN_WAYBILL_MESSAGE = "Booking sudah dibatalkan di akun k
 export const RELEASED_MESSAGE = "Booking dilepas penjual setelah memeriksa akun kurir: tidak ada order yang terbit. Booking boleh diulang.";
 export const COD_REFUSED_MESSAGE = "Penyedia menolak COD untuk akunmu pada kurir ini. COD kurir ini sudah dimatikan di pengaturan pengiriman toko; hanya kamu yang bisa menyalakannya lagi. Kirim pesanan ini dengan resi manual atau hubungi pembeli.";
 export const NO_PICKUP_MESSAGE = "Alamat pickup toko belum terdaftar di akun kurir toko. Simpan alamat pickup di halaman Pengiriman, lalu coba lagi.";
-export const PAID_WAITING_MESSAGE = "Pembayaran order Bukalaris Kirim terkirim; resi diambil otomatis saat terbit.";
 export const PLATFORM_BOOKING_CLOSED_MESSAGE = "Pesanan ini dibayar ke akun milik toko, jadi tidak dibooking lewat akun Bukalaris. Hubungkan akun kurir toko di Akun & rekening, atau kirim dengan resimu sendiri.";
-export const RESI_PENDING_MESSAGE = "Order sudah terbit di akun kurir, tetapi resinya belum ada. Resi diambil otomatis saat terbit.";
 export const REFUSED_MESSAGE = "Penyedia kurir menolak booking ini, jadi tidak ada order yang terbit.";
 /** Documented for 403 `Not allowed`: an unknown or inactive key, a key without the `Create order` permission, or a server address that is not allowed. */
 const KEY_REFUSED_CAUSE = "Biasanya karena kunci sudah tidak aktif, kunci belum punya izin Create order, atau alamat IP server Bukalaris belum diizinkan di akun kurir. Pemilik toko perlu memeriksanya di akun kurir dan di halaman Akun & rekening";
@@ -595,7 +594,6 @@ export const DROP_OFF_NOTE = "Antar sendiri untuk kurir ini hanya diterima bila 
 const handOverNote = (s: ShipmentView): string =>
   s.pickupType === "drop_off" ? (dropOffSupport(s.courierCode) === "account" ? `${DROP_OFF_NOTE} ` : "") : `${pickupNeedsPin(s.courierCode) ? `${PICKUP_PIN_NOTE} ` : ""}${PICKUP_SLOT_NOTE} `;
 export const PAY_DOUBT_MESSAGE = "Pembayaran order kurir mungkin sudah masuk, tetapi belum pasti. Status dan resinya dibaca ulang otomatis; hubungi Bukalaris bila resi tidak juga terbit.";
-export const PAY_NOTHING_DUE_MESSAGE = "Akun kurir menyatakan tidak ada lagi yang harus dibayar untuk order ini, jadi pembayarannya kemungkinan sudah masuk. Status dan resinya dibaca ulang otomatis.";
 export const ORDER_GONE_MESSAGE = "Order yang belum dibayar tidak ditemukan di akun kurir toko: sudah dihapus di sana, atau kunci toko sekarang milik akun lain. Periksa dulu akun kurir tempat order ini dibuat, supaya paketnya tidak terbit dua kali.";
 export const COURIER_REFUSED_MESSAGE = "Kurir menolak order ini, jadi belum ada resi dan tidak ada biaya.";
 export const CLOSED_DESTINATION_MESSAGE = "Kurir ini tidak melayani alamat tujuan pesanan ini, jadi tidak ada order yang terbit. Kirim paketnya dengan kurir lain, lalu isi resinya di pesanan ini.";
