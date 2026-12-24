@@ -5,7 +5,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { savedKey } from "@/lib/governance";
-import { DomainError, executeMfaReset, requestMfaReset, revealAccountField, revokeUserSessions, searchAccounts, setIdentitySuspension, startSupportRecovery, type AccountSearchResult } from "@bukalaris/db";
+import { DomainError, executeMfaReset, hasPlatformCap, ownRevealGrants, requestMfaReset, revealAccountField, revokeUserSessions, searchAccounts, setIdentitySuspension, startSupportRecovery, type AccountSearchResult } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -86,8 +86,10 @@ export async function revealAction(userId: string, f: FormData) {
     // The page capability gates the entry; the service itself requires accounts.reveal or a valid break-glass grant for this exact target and case.
     const { op } = await consoleActionOp("/admin/accounts/[kind]/[id]", "accounts.read");
     await requirePortalCsrf(f);
-    const grant = Number(text(f, "breakGlassGrantId"));
-    await revealAccountField(op, "seller", userId, { field: text(f, "field"), purposeCode: text(f, "purposeCode"), caseRef: text(f, "caseRef").trim(), reason: text(f, "reason"), breakGlassGrantId: Number.isSafeInteger(grant) && grant > 0 ? grant : undefined });
+    // Without the standing capability: the reader's own live emergency access for this account and case, found here and never taken from the form.
+    const caseRef = text(f, "caseRef").trim();
+    const grant = (await hasPlatformCap(op, "accounts.reveal")) ? undefined : (await ownRevealGrants(op, userId)).find((g) => g.caseNumber === caseRef);
+    await revealAccountField(op, "seller", userId, { field: text(f, "field"), purposeCode: text(f, "purposeCode"), caseRef, reason: text(f, "reason"), breakGlassGrantId: grant?.grantId });
   } catch (err) {
     error = userError(err);
   }

@@ -6,7 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { consoleGate } from "@/lib/console-gate";
 import { log } from "@/lib/log";
-import { DomainError, getSystemLog } from "@bukalaris/db";
+import { DomainError, getSystemLog, logWindowAround } from "@bukalaris/db";
 import Link from "next/link";
 import { AccessDenied } from "../../access-denied";
 import { fmtTime, LevelBadge, safeBack } from "../shared";
@@ -129,7 +129,7 @@ export default async function LogDetailPage({ params, searchParams }: PageProps<
             title="Kejadian dengan request ID yang sama"
             action={
               detail.event.requestId && (
-                <Link href={`/admin/logs?requestId=${encodeURIComponent(detail.event.requestId)}&range=24h`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Link href={`/admin/logs?${new URLSearchParams({ requestId: detail.event.requestId, ...logWindowAround(detail.event.time) })}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
                   Lihat di daftar
                 </Link>
               )

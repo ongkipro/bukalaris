@@ -50,6 +50,8 @@ export const OUTCOME_TEXT: Record<string, (n: number | null) => string> = {
   affiliate_reinstated: () => "Penangguhan akun afiliator dicabut. Tautan dan kode berlaku lagi di toko yang keanggotaannya aktif.",
   case_opened: () => "Kasus dibuka.",
   case_moved: () => "Status kasus diperbarui.",
+  case_assigned: () => "Petugas kasus diperbarui.",
+  case_rescheduled: () => "Prioritas dan tenggat diperbarui.",
   note_added: () => "Catatan ditambahkan.",
   reveal: () => "Nilai ditampilkan selama jendela pengungkapan; pengungkapan ini tercatat.",
   verification_saved: () => "Versi verifikasi disimpan. Catatan ini hanya informasi dan tidak memblokir apa pun.",

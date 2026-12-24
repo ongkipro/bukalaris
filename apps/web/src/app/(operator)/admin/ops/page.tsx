@@ -18,7 +18,7 @@ import { angka, tanggal } from "@/lib/format";
 import { inlineLinkClass } from "@/lib/ui";
 import { log } from "@/lib/log";
 import { jobStatusLabel, jobStatusTone } from "@/lib/status";
-import { consoleFunctionHealth, consoleJobHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, type ConsoleJobHealth, type FunctionHealthRow, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
+import { consoleFailedJobs, consoleFunctionHealth, consoleJobHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, type ConsoleJobHealth, type DeadLetterPage, type FunctionHealthRow, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
 import { CircleCheckIcon, CircleXIcon, RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
@@ -46,28 +46,34 @@ const FUNCTION_COLUMNS: readonly (readonly [string, (r: FunctionHealthRow) => nu
 const age = (ms: number | null) => (ms === null ? "—" : ms < 60_000 ? `${Math.round(ms / 1000)} dtk` : `${Math.round(ms / 60_000)} mnt`);
 
 export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">) {
-  const g = await consoleGate("/admin/ops", "ops.read");
+  const g = await consoleGate("/admin/ops");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
   const { error, saved, jobStatus: rawJobStatus, q: rawQ, page: rawPage } = await searchParams;
   const jobStatus = rawJobStatus === "dead" || rawJobStatus === "unknown" ? rawJobStatus : "";
   const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
   const kinds = q ? jobKindsNamed(q) : [];
   const canManage = g.caps.includes("ops.jobs.manage");
+  // Staff who only run jobs again see the failed jobs, not the figures of `ops.read`.
+  const canRead = g.caps.includes("ops.read");
+  const canStores = g.caps.includes("tenants.read");
 
   let h: ConsoleJobHealth | null = null;
+  let letters: DeadLetterPage | null = null;
   try {
-    h = await consoleJobHealth(g.op, { status: jobStatus || undefined, q, kinds, page: parsePage(rawPage) });
+    const wanted = { status: jobStatus || undefined, q, kinds, page: parsePage(rawPage) } as const;
+    if (canRead) h = await consoleJobHealth(g.op, wanted);
+    letters = h ? h.letters : await consoleFailedJobs(g.op, wanted);
   } catch (err) {
     await log("error", "job health source unavailable", { module: "admin.ops", operation: "consoleJobHealth", error_name: err instanceof Error ? err.name : "unknown" });
   }
   let webhooks: Awaited<ReturnType<typeof consoleWebhookHealth>> | null = null;
-  try {
+  if (canRead) try {
     webhooks = await consoleWebhookHealth(g.op);
   } catch (err) {
     await log("error", "webhook health source unavailable", { module: "admin.ops", operation: "consoleWebhookHealth", error_name: err instanceof Error ? err.name : "unknown" });
   }
   let signals: StoreSignalHealth[] | null = null;
-  try {
+  if (canRead) try {
     signals = await operatorSignalHealth(g.op);
   } catch (err) {
     await log("error", "signal health source unavailable", { module: "admin.ops", operation: "operatorSignalHealth", error_name: err instanceof Error ? err.name : "unknown" });
@@ -81,8 +87,8 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
     }
   }
 
-  const jobTotal = (st?: "dead" | "unknown") => (h?.letters.counts ?? []).reduce((sum, c) => (!st || c.status === st ? sum + c.count : sum), 0);
-  const groups = h?.letters.groups ?? [];
+  const jobTotal = (st?: "dead" | "unknown") => (letters?.counts ?? []).reduce((sum, c) => (!st || c.status === st ? sum + c.count : sum), 0);
+  const groups = letters?.groups ?? [];
   const sum = <T,>(rows: readonly T[], of: (r: T) => number) => rows.reduce((n, r) => n + of(r), 0);
   const jobsHref = (n: number) => {
     const query = new URLSearchParams({ ...(jobStatus && { jobStatus }), ...(q && { q }), ...(n > 1 && { page: String(n) }) });
@@ -102,13 +108,13 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
         action={g.caps.includes("audit.read") && <Link href="/admin/audit?q=jobs." className={buttonVariants({ variant: "outline" })}>Riwayat tindakan</Link>}
       />
       <Notice error={error} saved={saved} savedText="Tersimpan dan tercatat di audit." />
-      {h === null ? (
+      {letters === null ? (
         <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
           <strong className="block font-semibold">Kesehatan sistem gagal dibaca.</strong>Ini bukan berarti sistem sehat. Coba muat ulang.
         </p>
       ) : (
         <>
-          <Panel>
+          {h && <Panel>
             <KpiStrip
               label="Kesehatan sistem"
               items={[
@@ -119,7 +125,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 { label: "Sinyal iklan gagal, 7 hari", value: signals ? angka(sum(signals, (r) => r.failed)) : "Gagal dibaca", href: "#signals" },
               ]}
             />
-          </Panel>
+          </Panel>}
           <ConsoleSection id="dead" title="Job gagal">
             {(jobTotal() > 0 || narrowedJobs) && (
               <div className="grid gap-3">
@@ -171,7 +177,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                               {l.jobs.map((j) => (
                                 <li key={j.id} data-testid={`job-${j.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
                                   <span>#{j.id}</span>
-                                  {j.storeId && <Link href={`/admin/stores/${j.storeId}`} className={inlineLinkClass}>{j.storeName ?? `Toko ${j.storeId}`}</Link>}
+                                  {j.storeId && (canStores ? <Link href={`/admin/stores/${j.storeId}`} className={inlineLinkClass}>{j.storeName ?? `Toko ${j.storeId}`}</Link> : <span>{j.storeName ?? `Toko ${j.storeId}`}</span>)}
                                   <span className="text-muted-foreground"><time dateTime={j.updatedAt.toISOString()}>{tanggal(j.updatedAt)}</time>, {j.attempts} kali dicoba</span>
                                   {canManage && l.requeueable && l.count > 1 && (
                                     <RowMenu label={`Aksi lain untuk job #${j.id}`} items={[{ label: "Jalankan ulang", icon: <RotateCcwIcon />, action: requeueJobAction.bind(null, j.id), confirm: { title: `Jalankan ulang job #${j.id}?`, ask: RERUN } }]} />
@@ -207,10 +213,10 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 </TableBody>
               </Table>
             )}
-            <Pager page={h.letters.page} pages={h.letters.pages} total={h.letters.total} noun="kelompok" href={jobsHref} />
+            <Pager page={letters.page} pages={letters.pages} total={letters.total} noun="kelompok" href={jobsHref} />
           </ConsoleSection>
 
-          <ConsoleSection id="lag" title="Antrean per jenis">
+          {h && <ConsoleSection id="lag" title="Antrean per jenis">
             {h.lag.length === 0 ? (
               <Nothing>Antrean kosong.</Nothing>
             ) : (
@@ -242,11 +248,11 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 </TableBody>
               </Table>
             )}
-          </ConsoleSection>
+          </ConsoleSection>}
         </>
       )}
 
-      <ConsoleSection id="webhooks" title="Webhook penyedia, 24 jam terakhir">
+      {canRead && <ConsoleSection id="webhooks" title="Webhook penyedia, 24 jam terakhir">
         {webhooks === null ? (
           <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
             <strong className="block font-semibold">Data webhook gagal dibaca.</strong>Ini bukan berarti tidak ada penolakan.
@@ -282,9 +288,9 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
             </details>
           </>
         )}
-      </ConsoleSection>
+      </ConsoleSection>}
 
-      <ConsoleSection id="signals" title="Sinyal iklan, 7 hari">
+      {canRead && <ConsoleSection id="signals" title="Sinyal iklan, 7 hari">
         {signals === null ? (
           <p role="alert" className="rounded-lg bg-danger-soft px-4 py-3 text-sm text-destructive">
             <strong className="block font-semibold">Data sinyal iklan gagal dibaca.</strong>Ini bukan berarti tidak ada yang gagal.
@@ -321,7 +327,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
           </Table>
         )}
         {signals?.length === 100 && <p className="text-xs text-muted-foreground">Hanya 100 baris, yang gagal lebih dulu.</p>}
-      </ConsoleSection>
+      </ConsoleSection>}
 
       {g.caps.includes("ops.issues.manage") && (
         <ConsoleSection id="function-health" title="Kesehatan fungsi per halaman">
@@ -347,7 +353,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
         </ConsoleSection>
       )}
 
-      <p className="text-sm text-muted-foreground" data-testid="backup-note">Backup belum terpantau di sini. Cek di server: <code>pnpm db:backup</code>, <code>pnpm db:restore-rehearsal</code>.</p>
+      {canRead && <p className="text-sm text-muted-foreground" data-testid="backup-note">Backup belum terpantau di sini. Cek di server: <code>pnpm db:backup</code>, <code>pnpm db:restore-rehearsal</code>.</p>}
     </section>
   );
 }

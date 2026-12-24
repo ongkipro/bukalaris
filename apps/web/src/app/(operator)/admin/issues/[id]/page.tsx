@@ -13,7 +13,7 @@ import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { tanggal } from "@/lib/format";
 import { ISSUE_CATEGORY_LABEL, ISSUE_SEVERITY_LABEL, ISSUE_SEVERITY_TONE, ISSUE_STATUS_LABEL, ISSUE_STATUS_TONE } from "@/lib/governance";
-import { consoleIssues, ISSUE_TRANSITIONS, type IssueStatus } from "@bukalaris/db";
+import { consoleIssues, ISSUE_TRANSITIONS, logWindowAround, type IssueStatus } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
@@ -122,7 +122,7 @@ export default async function IssueDetailPage({ params, searchParams }: PageProp
                 {c.recentRequests.map((q, i) => (
                   <li key={i} className="py-2.5 font-mono text-xs [overflow-wrap:anywhere]" data-testid="request-entry">
                     {q.method} {q.route} → {q.status} ·{" "}
-                    {g.caps.includes("logs.read") ? <Link className="underline underline-offset-4" href={`/admin/logs?requestId=${encodeURIComponent(q.requestId)}`}>{q.requestId}</Link> : q.requestId}
+                    {g.caps.includes("logs.read") ? <Link className="underline underline-offset-4" href={`/admin/logs?${new URLSearchParams({ requestId: q.requestId, ...logWindowAround(r.createdAt) })}`}>{q.requestId}</Link> : q.requestId}
                   </li>
                 ))}
               </ul>

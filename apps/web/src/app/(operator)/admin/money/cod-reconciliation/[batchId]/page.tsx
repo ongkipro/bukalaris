@@ -14,7 +14,7 @@ import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { BATCH_STATUS_LABEL, BATCH_STATUS_TONE } from "@/lib/finance";
 import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
-import { liveApproval, reconciliationBatchDetail } from "@bukalaris/db";
+import { auditNames, liveApproval, reconciliationBatchDetail } from "@bukalaris/db";
 import { cn } from "cn";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../../access-denied";
@@ -44,6 +44,8 @@ export default async function BatchPage({ params, searchParams }: PageProps<"/ad
   const live = items.filter((i) => !i.voided);
   const breaks = live.filter((i) => i.brk);
   const mine = batch.preparedBy === g.userId;
+  const { people } = await auditNames(g.op.exec, [batch.preparedBy, batch.approvedBy], []);
+  const who = (id: string | null) => (id === g.userId ? "kamu" : (people[id ?? ""] ?? "staf yang sudah pergi"));
   const editable = batch.status === "draft" && mine;
   const sum = (rows: typeof items) => rows.reduce((n, i) => n + i.evidenceAmountIdr, 0);
   const expected = live.reduce((n, i) => n + i.codAmountIdr, 0);
@@ -70,7 +72,7 @@ export default async function BatchPage({ params, searchParams }: PageProps<"/ad
             </form>
           </SidePanel>
         )}
-        description={<>Referensi <span className="font-mono">{batch.evidenceRef}</span> · disiapkan {mine ? "kamu" : batch.preparedBy} · {tanggal(new Date(batch.createdAt))}{batch.approvedBy ? <> · disetujui {batch.approvedBy}</> : null}</>}
+        description={<>Referensi <span className="font-mono">{batch.evidenceRef}</span> · disiapkan {who(batch.preparedBy)} · {tanggal(new Date(batch.createdAt))}{batch.approvedBy ? <> · disetujui {who(batch.approvedBy)}</> : null}</>}
       />
       <Notice error={error} saved={typeof saved === "string" ? saved : undefined} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
       {stale && <p role="note" className="text-sm font-medium text-destructive">{stale === "no_account" ? "Batch ini tidak mencatat akun pengiriman" : "Isi batch beda dari yang disetujui"}. Batalkan, lalu siapkan ulang.</p>}

@@ -1,9 +1,12 @@
+import { AskButton } from "@/components/ask-button";
+import { KeepForm } from "@/components/keep-form";
 import { Capped } from "@/components/pager";
 import { Code, ConsoleSection, Facts, Panel } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
+import { StaffPicker } from "@/components/staff-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { Timeline } from "@/components/timeline";
@@ -18,17 +21,25 @@ import { allowed } from "@/lib/context";
 import { tanggal } from "@/lib/format";
 import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, savedText, statusLabel } from "@/lib/governance";
 import { checkRowClass, inlineLinkClass } from "@/lib/ui";
-import { CASE_TRANSITIONS, getCase, hasPlatformCap, type CaseStatus } from "@bukalaris/db";
+import { CASE_TRANSITIONS, getCase, hasPlatformCap, jakartaDate, type CaseStatus } from "@bukalaris/db";
 import { ChevronDownIcon, ShieldAlertIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
-import { addNoteAction, moveCaseAction } from "../actions";
+import { addNoteAction, assignCaseAction, handOverCaseAction, moveCaseAction, rescheduleCaseAction } from "../actions";
+import { keepPanelClass } from "../open-case-panel";
 
 const MOVE_LABEL: Record<string, string> = { in_progress: "Kerjakan", waiting: "Tandai menunggu", resolved: "Selesaikan", closed: "Tutup kasus", open: "Buka kembali" };
 
-/** A stored system note `status open -> in_progress: why` in words. */
-const moved = (body: string) => body.replace(/^status (\w+) -> (\w+)/, (_, a: string, b: string) => `Status: ${CASE_STATUS_LABEL[a] ?? a} → ${CASE_STATUS_LABEL[b] ?? b}`);
+const REASON = { name: "reason", label: "Alasan", minLength: 5, maxLength: 500 };
+const or = (v: string, none: string) => (v === "-" ? none : v);
+
+/** A stored system note (`status open -> in_progress: why`) in words. */
+const moved = (body: string) => body
+  .replace(/^status (\w+) -> (\w+)/, (_, a: string, b: string) => `Status: ${CASE_STATUS_LABEL[a] ?? a} → ${CASE_STATUS_LABEL[b] ?? b}`)
+  .replace(/^assignee (.+?) -> (.+?): /, (_, a: string, b: string) => `Petugas: ${or(a, "belum ada")} → ${or(b, "belum ada")}: `)
+  .replace(/^(priority \w+ -> \w+, )?due (\S+) -> ([\d/]+|-): /, (_, first: string | undefined, a: string, b: string) => `${first ?? ""}Tenggat: ${or(a, "tanpa")} → ${or(b, "tanpa")}: `)
+  .replace(/^priority (\w+) -> (\w+)/, (_, a: string, b: string) => `Prioritas: ${CASE_PRIORITY[a]?.label ?? a} → ${CASE_PRIORITY[b]?.label ?? b}`);
 
 const SUBJECT_PAGE: Record<string, string> = { store: "/admin/stores/", user: "/admin/accounts/seller/", affiliate: "/admin/affiliates/" };
 function Subject({ kind, id, name }: { kind: string; id: string; name: string | null }) {
@@ -117,6 +128,32 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
               !!c.resolutionCode && ["Penyelesaian", CASE_RESOLUTION[c.resolutionCode] ?? <Code key="r">{c.resolutionCode}</Code>],
             ]}
           />
+          {canWrite && c.status !== "closed" && (
+            <div className="flex flex-wrap items-center gap-2">
+              {c.assigneeUserId
+                ? <AskButton action={assignCaseAction.bind(null, c.id, c.assigneeUserId, false)} label="Lepas" title="Lepas kasus ini?" message="Kasus kembali ke antrean tanpa petugas." ask={REASON} />
+                : <AskButton action={assignCaseAction.bind(null, c.id, null, true)} label="Ambil" title="Ambil kasus ini?" ask={REASON} />}
+              <SidePanel name="oper" title="Oper kasus" triggerVariant="outline" trigger="Oper">
+                <KeepForm action={handOverCaseAction.bind(null, c.id, c.assigneeUserId)} className={keepPanelClass} aria-label="Oper kasus">
+                  <PanelBody>
+                    <div className="grid gap-1.5"><Label htmlFor="assigneeId">Petugas baru</Label><StaffPicker id="assigneeId" name="assigneeId" defaultValue="" required op={g.op} capability="cases.write" holding="cases.write" /></div>
+                    <div className="grid gap-1.5"><Label htmlFor="oper-reason">Alasan</Label><Input id="oper-reason" name="reason" required minLength={5} maxLength={500} /></div>
+                  </PanelBody>
+                  <PanelFooter><SubmitButton pendingText="Mengoper…">Oper kasus</SubmitButton></PanelFooter>
+                </KeepForm>
+              </SidePanel>
+              <SidePanel name="tenggat" title="Prioritas dan tenggat" triggerVariant="outline" trigger="Ubah tenggat">
+                <KeepForm action={rescheduleCaseAction.bind(null, c.id, { priority: c.priority, dueAt: c.dueAt })} className={keepPanelClass} aria-label="Prioritas dan tenggat">
+                  <PanelBody>
+                    <div className="grid gap-1.5"><Label htmlFor="case-priority">Prioritas</Label><NativeSelect id="case-priority" name="priority" defaultValue={c.priority}>{Object.entries(CASE_PRIORITY).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</NativeSelect></div>
+                    <div className="grid gap-1.5"><Label htmlFor="case-due">Tenggat (opsional)</Label><Input id="case-due" name="due" type="date" defaultValue={c.dueAt ? jakartaDate(c.dueAt) : ""} /></div>
+                    <div className="grid gap-1.5"><Label htmlFor="due-reason">Alasan</Label><Input id="due-reason" name="reason" required minLength={5} maxLength={500} /></div>
+                  </PanelBody>
+                  <PanelFooter><SubmitButton pendingText="Menyimpan…">Simpan</SubmitButton></PanelFooter>
+                </KeepForm>
+              </SidePanel>
+            </div>
+          )}
         </Panel>
       </div>
     </section>

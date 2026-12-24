@@ -70,7 +70,7 @@ export default async function TransferDetailPage({ params, searchParams }: PageP
         back={{ href: `/admin/payouts?kind=${kind}`, label: "Antrean" }}
         title={`${kind === "payout" ? "Penarikan" : "Refund"} #${d.id}`}
         badge={<StatusBadge label={label[d.status] ?? d.status} tone={tone[d.status] ?? "secondary"} data-testid="transfer-status" />}
-        description={<>Toko <Link href={`/admin/stores/${d.storeId}/ledger`} className="underline underline-offset-4">{d.storeName}</Link> · {rupiah(d.amountIdr)}{d.orderId ? <> · pesanan #{d.orderId}</> : null}</>}
+        description={<>Toko {g.caps.includes("finance.read") ? <Link href={`/admin/stores/${d.storeId}/ledger`} className="underline underline-offset-4">{d.storeName}</Link> : d.storeName} · {rupiah(d.amountIdr)}{d.orderId ? <> · pesanan #{d.orderId}</> : null}</>}
       />
       <Notice error={error} saved={typeof saved === "string" ? saved : undefined} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
       <p className="text-sm text-warning">Data pribadi. Aksesmu tercatat (kasus <span className="font-mono">{kind}:{d.id}</span>) dan berlaku 10 menit.</p>
