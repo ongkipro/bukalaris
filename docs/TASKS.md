@@ -3315,7 +3315,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Visual: `docs/evidence/m1/{desktop,mobile-320}-t62-03b-audit-entry.png`; no overflow at 320 px, protected values redacted.
 
 ### T-159 — Interface pass: Tokophi's patterns with Bukalaris content, palette benchmarked on monday.com (D-74, D-75, D-76)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: UI-7, UI-8
 - Constraints: D-74; WCAG AA; 320 px reflow; capability gates and server actions unchanged; a screen shows only data the services return
 - Risk Level: R1 per slice; the shipping and payments setup slice touches secret and payment settings screens (R3)
@@ -3330,7 +3330,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not done: promotions, marketing, members, affiliates, finance and the Owner console screens got only the shared navigation, tabs, colours and control sizes.
 
 ### T-160 — Launch configuration: mail transport, start-up check, first accounts, production stack (Q-16, SEC-22, D-78)
-- Status: In progress (2026-12-23, branch `task/t160-launch-config`)
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; the mail provider changed in T-185
 - Primary requirement: SEC-22; PR-21 (mail), IAM-9 and IAM-15 (first accounts)
 - Constraints: nothing deployed, no live provider call, no real secret; error text names variables, never values
 - Risk Level: R4 (payments fallback, authentication accounts, deployment configuration)
@@ -3352,14 +3352,14 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Tests: `test/t160-launch-config.test.ts`; `e2e/accounts.spec.ts`, `e2e/purchase.spec.ts`
 
 ### T-161 — Payment gateway on hold: pause AutoLaris, one gateway slot (D-79)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-4
 - Constraints: ADR-0013; SEC-22; nothing deleted, no fact invented about a provider
 - Risk Level: R4 (payment methods, start-up secrets)
 - Done when: with no gateway set, no page, job, callback, checklist step or start-up check offers, asks for or needs one, proven in the browser and by DB tests; the paused AutoLaris suites still pass with the gateway named.
 
 ### T-162 — Shipping on the store's own Mengantar account, brought to public API 2.4.0 (D-80)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-4
 - Constraints: ADR-0013; one key per store; no order is created on production by a check
 - Risk Level: R4 (bookings, provider credentials)
@@ -3395,84 +3395,84 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Known gap: no "order completed" e-mail, so a buyer reaches the form through the order link they already have.
 
 ### T-171 — One interface for the consoles, on Tokophi's patterns and shadcn (UI-7, UI-8, D-88)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: UI-7, UI-8
 - Risk Level: R2
 - Done when: every row of the Seller Admin menu opens a page; no page of the consoles draws a box inside a box; lists filter while typing and offer their next step in the row; the shared components, the route map and the browser specs follow.
 
 ### T-166 — Customers of a store, from its own orders (SC-39)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-3
 - Risk Level: R2 (buyer contact data, own store only)
 - Done when: owner and staff list, search, segment and sort the buyers of real orders; addresses carry the numeric id, never a phone number or e-mail; an erased order leaves the list; another store's customer reads as not found.
 - Evidence: `e2e/t166-customers.spec.ts` and the service tests in `packages/db/test`.
 
 ### T-167 — Analytics of a store (SC-40)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-3
 - Risk Level: R1
 - Done when: orders, goods value, COD rates, products, couriers and areas are shown for 7, 30, 90 days or a chosen range against the period before; a rate without a denominator says so instead of 0%.
 - Evidence: `e2e/t167-analytics.spec.ts` and the service tests.
 
 ### T-168 — Income per order, with a CSV download (SC-41, HTTP-39)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-3
 - Risk Level: R2 (finance figures, owner only)
 - Done when: an unpaid order counts as Rp 0 net; staff are refused on the page and the download; the download refuses a request from another site.
 - Evidence: `e2e/t168-income.spec.ts` and the service tests.
 
 ### T-169 — Shipping queue, cancellations and returns (SC-37, SC-38)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-4
 - Risk Level: R2 (reuses the booking of T-163)
 - Done when: parcels wait oldest first and are booked or printed in a selection; a closed order shows the reason of the step that closed it, not a later note.
 - Evidence: `e2e/t169-ship-queue.spec.ts`, `e2e/t169-returns.spec.ts`, `test/order-outcome-reasons.test.ts`.
 
 ### T-172 — Checkout on one page (D-89)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-4, UI-10
 - Risk Level: R3 (order placement; the server calculation is unchanged)
 - Done when: the page works from 320 px and without JavaScript; the total shown is the total ordered; typed text survives a chosen area and a refused order.
 - Evidence: `e2e/checkout2.spec.ts`, `t46`, `t52`, `t110`, `t111`.
 
 ### T-173 — Two storefront themes and the Plugin page (D-90, SC-47)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-3, UI-10
 - Risk Level: R2 (migration 0046, additive)
 - Evidence: `test/store-template.test.ts` (staff refused, audit, mutation-checked), upgrade of a filled database, `e2e/theme-plugins.spec.ts`.
 
 ### T-174 — Demo stores with real content and pictures (`docs/DEMO.md`)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-14
 - Risk Level: R1 (local only; generated pictures, no brands, no real people)
 - Done when: the seed runs with no payment gateway set, runs again without a change, and rebuilds with `--reset`.
 
 ### T-175 — Flash-sale prices from the product card to the checkout
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-4
 - Risk Level: R3 (prices)
 - Done when: card, product page, cart and checkout show the price the order charges; a sold-out or finished sale returns to the normal price before the order.
 
 ### T-176 — Every list bounded, with page numbers, a cursor or load more (D-91)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-14
 - Risk Level: R2 (reads only; Owner console queues included)
 - Done when: no list reads all rows or stops without saying so; search, counts and pages agree and stay inside the store; each kind of list continues as D-91 says, also without JavaScript.
 
 ### T-177 — The console look: tinted page, clickable figures, order board, less text (D-92)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-14
 - Risk Level: R2 (presentation; every status change runs the existing server actions)
 - Done when: every seller, Owner console and affiliate page follows D-92 with no panel inside a panel; `e2e/t177-console-look.spec.ts` passes at 320, 480 and 1440 px; no page scrolls sideways at 320 px; `node scripts/token-contrast.mjs` exits 0; warnings about money, privacy and irreversible steps keep their meaning.
 
 ### T-178 — Etalase on TikTok Shop's patterns, phone and desktop (D-93)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: PR-3, UI-10
 - Risk Level: R2 (presentation; prices, forms and the order calculation are unchanged)
 - Done when: home, product, promo, collection, search and cart follow D-93 at 320, 390, 768 and 1440 px without sideways scroll; every number shown comes from the database; Butik looks as before; the pages work without JavaScript.
 
 ### T-179 — Consoles after Linear, Vercel and Shopify, calm version, and the plain ground of Etalase (D-94, D-95)
-- Status: Implemented locally (2026-12-23), not pushed; evidence in `BUILD-LOG.md`
+- Status: Implemented, on `main` since 2026-12-24 (#87), not deployed; evidence in `BUILD-LOG.md`
 - Primary requirement: UI-7, UI-8
 - Risk Level: R2 (presentation; server actions and capability gates are unchanged)
 - Done when: seller, Owner and affiliate homes have no empty halves at 1024 to 1920 px; statuses pass contrast; "Buat" offers only permitted pages; list keys are covered by `e2e/t177-console-look.spec.ts`; no console page scrolls sideways at 320 px.
@@ -3511,7 +3511,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Left on purpose: bulk booking needs a third click when the hand-over must be chosen; row menus need JavaScript (the detail page has the same actions); the two menus on Navigasi are saved separately; service messages keep "Akun kurir toko" and "Slug".
 
 ### T-185 — Send mail through Cloudflare Email Sending instead of Resend (D-106)
-- Status: Implemented locally (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-24
+- Status: Implemented, on `main` since 2026-12-24 (#88), not deployed; evidence in `BUILD-LOG.md`, 2026-12-24
 - Primary requirement: Q-16
 - Risk Level: R3 (sign-in and recovery mail, deployment configuration; no migration)
 - Done when: the worker refuses to start without the account id and token, a message is never sent twice after an unclear answer, no log carries an address or the token, and one real message arrives from the deployed worker.

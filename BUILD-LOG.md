@@ -3173,3 +3173,10 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Mutation check.** Trying again after any 5xx, and trying again after a lost connection, each made "never repeats a send that may have gone out" fail.
 - **Independent review** (Gemini Neon High through the AGY CLI, on code written by Claude): approved, no findings.
 - **Open.** No real message has been sent yet. A bounce that comes after the answer is not received.
+
+## 2026-12-24 — Production prepared, site not deployed
+
+- **Database.** PostgreSQL 17.11 in Coolify without a public port, five roles, 50 migrations, no data. The three logins connect; the app login cannot create a table.
+- **Backup.** Hourly on the server, 14 days. Restored into a throwaway container in 8 seconds: migrations, owners, grants, row-level security, policies and functions are identical. No copy leaves the server yet.
+- **Routing.** `docker-compose.production.yml` names the web service for the proxy; one rule in the proxy file serves both roots. On a local Traefik 3.7 six Bukalaris hosts reached the service with their own certificate, and four others (two labels deep, two look-alike domains, another project) got 404.
+- **Open.** Certificates, DNS, first deploy, first real mail.
