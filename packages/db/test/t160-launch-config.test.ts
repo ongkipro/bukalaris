@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { activePaymentAdapter } from "../src/payments/jobs.ts";
 import { fakeProviders, platformProviders } from "../src/payments/providers.ts";
 import { acceptInvitation, previewInvitation } from "../src/platform/accounts.ts";
-import { ResendTransport } from "../src/platform/mail-resend.ts";
+import { CloudflareMailTransport } from "../src/platform/mail-cloudflare.ts";
 import { configuredMailTransport, setMailTransport } from "../src/platform/mail-transport.ts";
 import { productionConfigNotes, productionConfigProblems } from "../src/platform/production-config.ts";
 import { supportContact } from "../src/platform/support.ts";
@@ -28,10 +28,11 @@ const PUBLIC: NodeJS.ProcessEnv = {
   PLATFORM_ROOT_DOMAIN: "platform.test", STORE_ROOT_DOMAIN: "stores.test",
   PLATFORM_ORIGIN: "https://platform.test", OWNER_ORIGIN: "https://owner.platform.test", APP_ORIGIN: "https://app.platform.test",
   CHECKOUT_ORIGIN: "https://checkout.platform.test", AFFILIATE_ORIGIN: "https://affiliate.platform.test",
-  MAIL_PROVIDER: "resend", MAIL_FROM: "no-reply@platform.test", CLIENT_IP_HEADER: "cf-connecting-ip",
+  MAIL_PROVIDER: "cloudflare", MAIL_FROM: "no-reply@platform.test", CLIENT_IP_HEADER: "cf-connecting-ip",
   KEYRING_CHECKOUT_RESUME: "x", // its format is boot-secrets.ts's check
   MEDIA_DIR: mkdtempSync(join(tmpdir(), "t160-media-")), PRIVATE_MEDIA_DIR: mkdtempSync(join(tmpdir(), "t160-private-")),
 };
+const MAIL_KEYS = { CLOUDFLARE_EMAIL_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", CLOUDFLARE_EMAIL_API_TOKEN: "cf-test-token-0123456789" };
 const stubProduction = (env: NodeJS.ProcessEnv) => {
   for (const name of ["NODE_ENV", "BETTER_AUTH_URL", "PLATFORM_ORIGIN", "OWNER_ORIGIN", "APP_ORIGIN", "CHECKOUT_ORIGIN", "AFFILIATE_ORIGIN", "BUYER_ORIGIN", "LOGS_ORIGIN", "PLATFORM_ROOT_DOMAIN", "STORE_ROOT_DOMAIN"]) vi.stubEnv(name, env[name]);
 };
@@ -55,9 +56,14 @@ describe("simulated providers", () => {
   });
 });
 
-describe("Resend transport", () => {
+describe("Cloudflare mail transport (T-185)", () => {
+  const ACCOUNT = "0123456789abcdef0123456789abcdef";
+  const TOKEN = "cf-test-token-0123456789";
   const mail = { idempotencyKey: "mail:7", from: "no-reply@platform.test", to: "budi@buyer.test", subject: "S", text: "T" };
   const answer = (status: number, body: unknown, headers?: Record<string, string>) => new Response(JSON.stringify(body), { status, headers });
+  const refusal = (status: number, code: number, message = "") => answer(status, { success: false, errors: [{ code, message }], result: null });
+  const sent = (over: object = {}) =>
+    answer(200, { success: true, errors: [], result: { message_id: "<abc-1@platform.test>", delivered: [mail.to], queued: [], permanent_bounces: [], suppressed_recipients: [], ...over } });
   const make = (answers: (Response | Error)[]) => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fetch = (async (url: string, init: RequestInit) => {
@@ -66,59 +72,79 @@ describe("Resend transport", () => {
       if (next instanceof Error) throw next;
       return next;
     }) as unknown as typeof globalThis.fetch;
-    return { calls, transport: new ResendTransport("re_0123456789abcdef", { fetch, backoffMs: 1 }) };
+    return { calls, transport: new CloudflareMailTransport(ACCOUNT, TOKEN, { fetch, backoffMs: 1 }) };
   };
   const signal = () => AbortSignal.timeout(5_000);
 
-  it("sends one message with the job's idempotency key", async () => {
-    const { calls, transport } = make([answer(200, { id: "49a3999c-0ce1" })]);
-    expect(await transport.send(mail, { signal: signal() })).toEqual({ status: "accepted", messageId: "49a3999c-0ce1" });
-    expect(calls[0]!.url).toBe("https://api.resend.com/emails");
-    expect(calls[0]!.init.headers).toMatchObject({ "Idempotency-Key": "mail:7", Authorization: "Bearer re_0123456789abcdef" });
-    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ from: mail.from, to: [mail.to], subject: "S", text: "T" });
+  it("sends one message; its id fits the outcome record", async () => {
+    const { calls, transport } = make([sent()]);
+    expect(await transport.send(mail, { signal: signal() })).toEqual({ status: "accepted", messageId: "abc-1@platform.test" });
+    expect(calls[0]!.url).toBe(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/email/sending/send`);
+    expect(calls[0]!.init.headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` });
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ from: mail.from, to: mail.to, subject: "S", text: "T" });
   });
 
-  it("tries again with the same key after a rate limit, a server error or a lost connection", async () => {
-    const { calls, transport } = make([answer(429, { name: "rate_limit_exceeded" }), answer(503, {}), new Error("ECONNRESET"), answer(200, { id: "ok" })]);
-    expect((await transport.send(mail, { signal: signal() })).messageId).toBe("ok");
-    expect(new Set(calls.map((c) => (c.init.headers as Record<string, string>)["Idempotency-Key"]))).toEqual(new Set(["mail:7"]));
+  it("reads the outcome from the recipient lists: queued is accepted, a bounce or a suppressed address is not", async () => {
+    const outcome = (over: object) => make([sent({ delivered: [], ...over })]).transport.send(mail, { signal: signal() });
+    expect((await outcome({ queued: [mail.to] })).status).toBe("accepted");
+    expect((await outcome({ permanent_bounces: [mail.to] })).status).toBe("bounced");
+    expect((await outcome({ suppressed_recipients: [mail.to] })).status).toBe("bounced");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(outcome({}), "nobody named").rejects.toThrow("http_200:unrecognised");
+    log.mockRestore();
+  });
+
+  it("tries again only when nothing was sent", async () => {
+    const { calls, transport } = make([refusal(429, 10004), refusal(409, 10206), refusal(503, 10100), sent()]);
+    expect((await transport.send(mail, { signal: signal() })).status).toBe("accepted");
     expect(calls).toHaveLength(4);
   });
 
-  it("gives up at once on a refusal and after four tries on an outage; the log carries no address and no key", async () => {
+  it("never repeats a send that may have gone out, and gives up at once on a refusal; the log carries no address and no token", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const refused = make([answer(422, { name: "validation_error", message: "Invalid `to`: budi@buyer.test" })]);
-    await expect(refused.transport.send(mail, { signal: signal() })).rejects.toThrow("http_422:validation_error");
-    expect(refused.calls).toHaveLength(1);
-    const down = make(Array.from({ length: 5 }, () => answer(500, {})));
-    await expect(down.transport.send(mail, { signal: signal() })).rejects.toThrow("http_500");
-    expect(down.calls).toHaveLength(4);
+    for (const [first, reason] of [
+      [new Error("ECONNRESET"), "network"], [refusal(500, 10002), "http_500:10002"], [answer(502, {}), "http_502:unrecognised"], [answer(503, {}), "http_503:unrecognised"],
+      [refusal(403, 10208, "budi@buyer.test is not verified"), "http_403:10208"], [refusal(400, 10205), "http_400:10205"],
+    ] as const) {
+      const { calls, transport } = make([first, sent()]);
+      await expect(transport.send(mail, { signal: signal() }), reason).rejects.toThrow(reason);
+      expect(calls, reason).toHaveLength(1);
+    }
+    const busy = make(Array.from({ length: 5 }, () => refusal(429, 10004)));
+    await expect(busy.transport.send(mail, { signal: signal() })).rejects.toThrow("http_429:10004");
+    expect(busy.calls).toHaveLength(4);
     const lines = log.mock.calls.flat().join("\n");
-    expect(lines).toContain("validation_error");
-    expect(lines).not.toMatch(/budi@|re_0123/);
+    expect(lines).toContain("10208");
+    expect(lines).not.toMatch(/budi@|cf-test-token/);
     log.mockRestore();
   });
 
   it("does not wait for a long or absurd Retry-After, nor after the job gave up", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     for (const after of ["3600", "9999999", "Infinity"]) {
-      const { calls, transport } = make([new Response("{}", { status: 429, headers: { "retry-after": after } }), answer(200, { id: "late" })]);
+      const { calls, transport } = make([new Response("{}", { status: 429, headers: { "retry-after": after } }), sent()]);
       await expect(transport.send(mail, { signal: signal() }), after).rejects.toThrow("mail provider refused: http_429");
       expect(calls, after).toHaveLength(1);
     }
+    log.mockRestore();
     const stop = new AbortController();
-    const slow = new ResendTransport("re_0123456789abcdef", { backoffMs: 5_000, fetch: (async () => (stop.abort(new Error("lease")), answer(503, {}))) as unknown as typeof fetch });
+    const slow = new CloudflareMailTransport(ACCOUNT, TOKEN, { backoffMs: 5_000, fetch: (async () => (stop.abort(new Error("lease")), refusal(429, 10004))) as unknown as typeof fetch });
     const started = Date.now();
     await expect(slow.send(mail, { signal: stop.signal })).rejects.toThrow("lease");
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
-  it("is chosen by MAIL_PROVIDER only, and needs its key", () => {
-    const config = { mode: "provider", provider: "resend", from: mail.from, timeoutMs: 1000 } as const;
-    vi.stubEnv("RESEND_API_KEY", "");
-    expect(() => configuredMailTransport(config)).toThrow("RESEND_API_KEY is missing or malformed");
-    vi.stubEnv("RESEND_API_KEY", "re_0123456789abcdef");
+  it("is chosen by MAIL_PROVIDER only, and needs its account and token", () => {
+    const config = { mode: "provider", provider: "cloudflare", from: mail.from, timeoutMs: 1000 } as const;
+    vi.stubEnv("CLOUDFLARE_EMAIL_ACCOUNT_ID", "");
+    vi.stubEnv("CLOUDFLARE_EMAIL_API_TOKEN", TOKEN);
+    expect(() => configuredMailTransport(config)).toThrow("CLOUDFLARE_EMAIL_ACCOUNT_ID is missing or malformed");
+    vi.stubEnv("CLOUDFLARE_EMAIL_ACCOUNT_ID", ACCOUNT);
+    vi.stubEnv("CLOUDFLARE_EMAIL_API_TOKEN", "");
+    expect(() => configuredMailTransport(config)).toThrow("CLOUDFLARE_EMAIL_API_TOKEN is missing or malformed");
+    vi.stubEnv("CLOUDFLARE_EMAIL_API_TOKEN", TOKEN);
     expect(() => configuredMailTransport({ ...config, provider: "other" })).toThrow("no installed transport");
-    expect(configuredMailTransport(config)?.provider).toBe("resend");
+    expect(configuredMailTransport(config)?.provider).toBe("cloudflare");
   });
 });
 
@@ -132,16 +158,17 @@ describe("start-up configuration check", () => {
   });
 
   it("checks the environment it is given, not a transport made earlier", () => {
-    vi.stubEnv("RESEND_API_KEY", "re_0123456789abcdef");
-    configuredMailTransport({ mode: "provider", provider: "resend", from: "a@platform.test", timeoutMs: 1000 });
-    expect(productionConfigProblems("worker", { ...PUBLIC, RESEND_API_KEY: "" })).toContain("RESEND_API_KEY is missing or malformed");
+    vi.stubEnv("CLOUDFLARE_EMAIL_ACCOUNT_ID", MAIL_KEYS.CLOUDFLARE_EMAIL_ACCOUNT_ID);
+    vi.stubEnv("CLOUDFLARE_EMAIL_API_TOKEN", MAIL_KEYS.CLOUDFLARE_EMAIL_API_TOKEN);
+    configuredMailTransport({ mode: "provider", provider: "cloudflare", from: "a@platform.test", timeoutMs: 1000 });
+    expect(productionConfigProblems("worker", { ...PUBLIC, ...MAIL_KEYS, CLOUDFLARE_EMAIL_API_TOKEN: "" })).toContain("CLOUDFLARE_EMAIL_API_TOKEN is missing or malformed");
   });
 
   it("the worker needs the mail key and no upload folder or web database", () => {
     const env = { ...PUBLIC, DATABASE_URL: "", MEDIA_DIR: "", PRIVATE_MEDIA_DIR: "", CLIENT_IP_HEADER: "" };
-    vi.stubEnv("RESEND_API_KEY", "");
-    expect(productionConfigProblems("worker", env)).toEqual(["RESEND_API_KEY is missing or malformed"]);
-    expect(productionConfigProblems("worker", { ...env, RESEND_API_KEY: "re_0123456789abcdef" })).toEqual([]);
+    vi.stubEnv("CLOUDFLARE_EMAIL_ACCOUNT_ID", "");
+    expect(productionConfigProblems("worker", env)).toEqual(["CLOUDFLARE_EMAIL_ACCOUNT_ID is missing or malformed"]);
+    expect(productionConfigProblems("worker", { ...env, ...MAIL_KEYS })).toEqual([]);
   });
 
   it.each([

@@ -3341,14 +3341,14 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - `check-config.ts web` could never pass in the `migrate` image, which had no `MEDIA_DIR`.
 - Done:
   - simulated payment and courier providers refuse outside development, tests and the loopback harness;
-  - `ResendTransport` (`platform/mail-resend.ts`) with bounded retries on one idempotency key;
+  - a Resend transport with bounded retries on one idempotency key (replaced in T-185);
   - `productionConfigProblems` (`platform/production-config.ts`) at the start of web and worker, and `src/check-config.ts`;
   - `bootstrap:console --create`; owner invitation on store creation and `reinviteStoreOwner` (SA-03);
   - `PRIVATE_MEDIA_DIR` prepared in both images; `docker-compose.production.yml`; `scripts/production-env.sh`;
   - the order-status link on every confirmation.
 - One command checks a set of values: the `check` service of `docker-compose.production.yml` (web and worker, no value shown).
-- Not done: bounce webhook; `.env.example` does not list `RESEND_API_KEY`.
-- Owner actions before a deploy: Resend account and sender domain, server, DNS, two console holders, adviser review of the seller terms, a Mengantar sandbox pass.
+- Not done: bounce webhook.
+- Owner actions before a deploy: sender domain (T-185), server, DNS, two console holders, adviser review of the seller terms, a Mengantar sandbox pass.
 - Tests: `test/t160-launch-config.test.ts`; `e2e/accounts.spec.ts`, `e2e/purchase.spec.ts`
 
 ### T-161 — Payment gateway on hold: pause AutoLaris, one gateway slot (D-79)
@@ -3509,3 +3509,10 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Risk Level: R3 (four-eyes steps, payout freeze, staff permissions; no migration)
 - Done when: every item of `docs/design/ADMIN-UI.md` that does not wait for the owner is built, the full database and browser suites pass on one build, and no console page scrolls sideways at 320 px.
 - Left on purpose: bulk booking needs a third click when the hand-over must be chosen; row menus need JavaScript (the detail page has the same actions); the two menus on Navigasi are saved separately; service messages keep "Akun kurir toko" and "Slug".
+
+### T-185 — Send mail through Cloudflare Email Sending instead of Resend (D-106)
+- Status: Implemented locally (2026-12-24); evidence in `BUILD-LOG.md`, 2026-12-24
+- Primary requirement: Q-16
+- Risk Level: R3 (sign-in and recovery mail, deployment configuration; no migration)
+- Done when: the worker refuses to start without the account id and token, a message is never sent twice after an unclear answer, no log carries an address or the token, and one real message arrives from the deployed worker.
+- Left: the last condition needs the deployment; later bounces are not received.

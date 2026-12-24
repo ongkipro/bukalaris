@@ -114,7 +114,7 @@ docs/*
 - Request, approve, and consume a four-eyes approval: [packages/db/src/ops/capabilities-approvals.ts](packages/db/src/ops/capabilities-approvals.ts) — binds second-person approval (`/admin/approvals`) to canonical payload SHA-256 and fresh MFA verification.
 - Mask customer phone and other personal data, and log who may see it: [packages/db/src/ops/accounts-governance.ts](packages/db/src/ops/accounts-governance.ts) — masks PII in the data layer; time-bounded reveals (`ops/accounts-governance-reveal.ts`, `ops/console-access.ts`) require an open case, purpose, and audit row.
 - Enqueue, claim, schedule, or recover outbox background jobs: [packages/db/src/ops/jobs/jobs.ts](packages/db/src/ops/jobs/jobs.ts) — priority-ordered `FOR UPDATE SKIP LOCKED` claims with leases and dispatch fencing run by `packages/db/src/worker.ts` and `ops/jobs/scheduler.ts`.
-- Send transactional email or inspect the local mail outbox: [packages/db/src/ops/jobs/mail.ts](packages/db/src/ops/jobs/mail.ts) — writes durable mail intent in-transaction; worker delivers via Resend (`platform/mail-resend.ts`) or local `/dev/outbox`.
+- Send transactional email or inspect the local mail outbox: [packages/db/src/ops/jobs/mail.ts](packages/db/src/ops/jobs/mail.ts) — writes durable mail intent in-transaction; worker delivers via Cloudflare Email Sending (`platform/mail-cloudflare.ts`) or local `/dev/outbox`.
 - Upload, resize, strip metadata, and serve product media or logos: [packages/db/src/storefront/media-variants.ts](packages/db/src/storefront/media-variants.ts) — libvips re-encodes fixed sRGB widths without EXIF; stored and served with sandboxing CSP by `apps/web/src/lib/media.ts`.
 - Configure storefront theme, brand accent, and mobile layout: [packages/db/src/storefront/content.ts](packages/db/src/storefront/content.ts) — switches default or 480 px mobile presentation (`(seller)/seller/settings`) without altering commerce rules.
 - Build, version, preview, and publish a store landing page: [packages/db/src/storefront/landing.ts](packages/db/src/storefront/landing.ts) — stores immutable block-document revisions (`(seller)/seller/landing-pages`) and routes order forms through hosted checkout.
@@ -208,7 +208,7 @@ docs/*
 - [packages/db/src/platform/production-config.ts](packages/db/src/platform/production-config.ts): production startup validator checking public origins, mail config, client-IP header, and writable upload folders for `web` and `worker`.
 - [packages/db/src/platform/db-identity.ts](packages/db/src/platform/db-identity.ts): runtime PostgreSQL role identity guard proving `bukalaris_app` has `NOBYPASSRLS` and neither pool masquerades as superuser or owner.
 - [packages/db/src/platform/mail-transport.ts](packages/db/src/platform/mail-transport.ts): provider-agnostic mail transport interface, timeout defaults, idempotency contract, and loopback harness rules for worker email delivery.
-- [packages/db/src/platform/mail-resend.ts](packages/db/src/platform/mail-resend.ts): Resend HTTP API mail transport used only by the worker process (`RESEND_API_KEY`) with bounded retry-after handling.
+- [packages/db/src/platform/mail-cloudflare.ts](packages/db/src/platform/mail-cloudflare.ts): Cloudflare Email Sending transport used only by the worker process; tries again only when nothing was sent (D-106).
 - [packages/db/src/platform/terms.ts](packages/db/src/platform/terms.ts): versioned seller-terms lifecycle, adviser-review gate for live provider switches, and append-only store owner acceptance checks.
 
 ### Seller commerce

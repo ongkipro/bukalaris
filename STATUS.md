@@ -122,7 +122,7 @@ This file owns the current state and the next task. Evidence: `BUILD-LOG.md`, `d
       - Revisit both when Drizzle 1.0 is stable and typescript-eslint supports TS 7. `@types/node` stays on 24.x with the Node 24 runtime (`.nvmrc`, Dockerfile).
     - **Owner decisions first.**
       - Q-11 retention periods and the T-45 legal basis; every purge stays off until then.
-      - Q-16: the Resend account and the sender domain (the provider itself is D-78).
+      - Q-16: a proven live delivery from the sender domain (the provider is Cloudflare, D-106).
       - Q-8 custom-domain provider.
       - The PRIV-9 break-glass cap.
       - The D-39 item 10 affiliate terms copy.

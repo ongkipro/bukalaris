@@ -1476,7 +1476,7 @@ Revisit when Bukalaris gets its own brand colours.
 
 The owner asked to have the recommended configuration checked, completed and built. Nothing is deployed.
 
-1. **Mail provider: Resend**, over its HTTP API, without an SDK. It honours an idempotency key for 24 hours, so a retry cannot send twice. `MAIL_PROVIDER` selects it and only the worker holds `RESEND_API_KEY`. The account, the sender domain and its SPF/DKIM/DMARC records are owner actions. Bounce webhooks are not built: a bounced address still shows as accepted.
+1. **Mail provider: Resend** (replaced by Cloudflare Email Sending, D-106), over its HTTP API, without an SDK. It honours an idempotency key for 24 hours, so a retry cannot send twice. `MAIL_PROVIDER` selects it and only the worker holds `RESEND_API_KEY`. The account, the sender domain and its SPF/DKIM/DMARC records are owner actions. Bounce webhooks are not built: a bounced address still shows as accepted.
 2. **A simulation never serves a real deployment.** Outside development, tests and the loopback harness the platform's own payment and courier providers offer nothing and refuse every write. Before, a production store without its own keys, and every subscription payment, would have shown simulated channels, bills and quotes.
    - Consequence: no subscription can be paid online until the platform AutoLaris transport exists. Until then an operator grants the period (comp invoice).
 3. **A wrong setting stops the start.** Web and worker check the public hosts, databases and mail settings; the web server also checks the client-IP header and both upload folders. The two root domains may not be under one another. `node src/check-config.ts web|worker` prints the same list beforehand.
@@ -1769,3 +1769,10 @@ The owner chose the direction from mockups: the way of an order plus the goods o
 4. A route opened without anybody using a right (the badge counts, an unknown address) is `passive`: it leaves no last use for the access review.
 5. Withdrawing a permission writes its own audit row with the reason; one reason may cover several permissions of one person.
 6. The form token is bound to the session and to the chosen store. A form opened for one store cannot save into another after switching.
+
+## D-106 — Mail goes through Cloudflare Email Sending (2026-12-24, owner; replaces D-78 item 1, T-185)
+
+1. **One provider.** The owner chose Cloudflare over Resend. The Resend code is gone. The worker makes one REST request per message, without an SDK, and is the only process with the account id and the token ("Email Sending Write").
+2. **No blind second try.** The API documents no idempotency key. Only answers that prove nothing was sent are tried again (429, 409 `10206`, 503 `10100`). After any other server error or a lost connection the job turns `unknown` and an operator decides, so nobody gets a message twice.
+3. **Bounces.** An address the provider bounces or suppresses in its answer is recorded as bounced. A bounce that comes later is not received yet.
+4. **Needs.** The sender domain is enabled for Email Sending in the account that holds its zone. Sending to any address needs the Workers Paid plan; the free plan reaches verified addresses only. New accounts start with a daily quota Cloudflare does not publish. The product is in beta.

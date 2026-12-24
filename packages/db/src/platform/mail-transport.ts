@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ResendTransport } from "./mail-resend.ts";
+import { CloudflareMailTransport } from "./mail-cloudflare.ts";
 import { hostRootsFromEnv, surfaceOriginsFromEnv } from "./host.ts";
 
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
@@ -9,7 +9,7 @@ export type MailDeliveryResult = { status: "accepted" | "bounced" | "failed"; me
 export type MailEnvelope = { idempotencyKey: string; from: string; to: string; subject: string; text: string; html?: string };
 export interface MailTransport {
   readonly provider: string;
-  /** Must honour signal. Retries use the SAME idempotencyKey; ambiguous outcomes must throw, never report failed. */
+  /** Must honour signal. A send whose outcome is not known must throw, never be repeated blindly or reported failed. */
   send(envelope: MailEnvelope, options: { signal: AbortSignal }): Promise<MailDeliveryResult>;
 }
 
@@ -60,7 +60,7 @@ let installed: MailTransport | null = null;
 export function setMailTransport(transport: MailTransport | null): void { installed = transport; }
 /** Throws when the built-in transport `MAIL_PROVIDER` names cannot be made from `env`; installs nothing. */
 export function builtInMailTransport(config: MailConfiguration, env: Environment = process.env): MailTransport | null {
-  return config.mode === "provider" && config.provider === "resend" ? new ResendTransport(env.RESEND_API_KEY ?? "") : null;
+  return config.mode === "provider" && config.provider === "cloudflare" ? new CloudflareMailTransport(env.CLOUDFLARE_EMAIL_ACCOUNT_ID ?? "", env.CLOUDFLARE_EMAIL_API_TOKEN ?? "") : null;
 }
 export function configuredMailTransport(config: MailConfiguration): MailTransport | null {
   if (config.mode === "local") return null;

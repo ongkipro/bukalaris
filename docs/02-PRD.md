@@ -623,7 +623,7 @@ docs and a test-event code before claiming it works.
 | Q-13 | Decided: COD sellers across Indonesia; store-scoped COD controls are P0 | Product owner | PR-19; provider coverage and live COD gates remain |
 | Q-14 | Whether COD risk signals may be shared across stores, and on which legal basis | Privacy + product owner | Before cross-store PR-19 features |
 | Q-15 | TokoΦ/AdsBookCMS direction and PR-20 event definitions accepted; provider receipts and consent/legal review remain open | Integration + privacy owner | T-38 simulation does not establish live event acceptance |
-| Q-16 | Email-first accepted; provider Resend (D-78, T-160), its account and sender domain remain open; WhatsApp integration deferred | Product owner | T-73 before real delivery |
+| Q-16 | Email-first accepted; provider Cloudflare Email Sending (D-106, T-185); a proven live delivery remains open; WhatsApp integration deferred | Product owner | T-73 before real delivery |
 
 ### Owner decisions — 2026-10-06 (Paduka Ongki)
 
