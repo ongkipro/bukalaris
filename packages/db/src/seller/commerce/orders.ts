@@ -4,7 +4,7 @@ import type { Executor } from "../../client.ts";
 import { enqueueOrderNotifications, enqueueRefundNotification, verifyOrderLink } from "../../ops/jobs/notify.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { withStore } from "../../platform/tenant.ts";
-import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderRedaction, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, type OrderStatus } from "../../schema.ts";
+import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderNote, orderRedaction, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, type OrderStatus } from "../../schema.ts";
 import { bookCodSale, settleTerminalOrder } from "../../ledger/ledger.ts";
 import { orderPaymentOutcome, orderPaymentView } from "../../payments/view.ts";
 import { paymentAttempt, paymentProof } from "../../payments/schema-payments.ts";
@@ -145,7 +145,7 @@ const STATUS_SINCE = sql`coalesce((select max(${orderStatusHistory.createdAt}) f
 
 /**
  * Newest first (or `sort: "oldest"`), keyset pagination on the identity id (monotonic, unique); in the list of unpaid orders those with `proofWaiting` come first. `firstItem` / `lineCount` say what was bought; `destination`,
- * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `billIdr`: what the buyer pays in total.
+ * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `hasNote`: a colleague wrote on this order (T-191). `billIdr`: what the buyer pays in total.
  */
 export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?: OrderSort; cursor?: number; limit?: number } = {}) {
   requireCap(scope, "orders.read");
@@ -167,6 +167,7 @@ export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?
         courier: order.courier,
         trackingNumber: order.trackingNumber,
         proofWaiting: PROOF_WAITING,
+        hasNote: sql<boolean>`exists (select 1 from ${orderNote} where ${orderNote.storeId} = ${order.storeId} and ${orderNote.orderId} = ${order.id} and ${orderNote.subject} = 'order')`,
       })
       .from(order)
       .leftJoin(orderFinancials, hasBill)

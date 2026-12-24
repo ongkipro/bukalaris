@@ -176,6 +176,8 @@ const AUDIT_LABEL: Record<string, string> = {
   "operator.denied": "Tindakan staf ditolak",
   "order.export": "Daftar pesanan diunduh",
   "order.manual_complete": "Pesanan diselesaikan manual",
+  "order.note.add": "Catatan toko ditambah",
+  "order.note.delete": "Catatan toko dihapus",
   "order.recipient.correct": "Data penerima pesanan diubah penjual",
   "order.waybill.correct": "Resi pesanan diubah penjual",
   "order.seller_refund.record": "Refund penjual dicatat",
