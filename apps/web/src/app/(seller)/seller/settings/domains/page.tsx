@@ -76,7 +76,7 @@ export default async function DomainsPage({ searchParams }: PageProps<"/seller/s
                   </div>
                 </PanelBody>
                 <PanelFooter>
-                  <SubmitButton pendingText="Menambahkan…">Tambah domain</SubmitButton>
+                  <SubmitButton className="max-sm:h-11" pendingText="Menambahkan…">Tambah domain</SubmitButton>
                 </PanelFooter>
               </form>
             </SidePanel>
@@ -99,7 +99,10 @@ export default async function DomainsPage({ searchParams }: PageProps<"/seller/s
           <TableBody>
             <TableRow data-testid="domain-default">
               <TableCell place="name" className="font-medium whitespace-normal"><span className="[overflow-wrap:anywhere]">{address}</span></TableCell>
-              <TableCell place="state"><StatusBadge {...domainStatus({ state: "active", primary: !primary })} /></TableCell>
+              <TableCell place="state" className="whitespace-normal">
+                <StatusBadge {...domainStatus({ state: "active", primary: !primary })} />
+                {!primary && <span className="mt-1 block text-xs text-muted-foreground">Dipakai sebagai alamat utama toko.</span>}
+              </TableCell>
               <TableCell />
               <TableCell place="menu" className="text-right">
                 <RowMenu
@@ -115,11 +118,20 @@ export default async function DomainsPage({ searchParams }: PageProps<"/seller/s
               <TableRow key={d.id} data-testid={`domain-${d.host}`}>
                 <TableCell place="name" className="whitespace-normal">
                   <span className="block font-medium [overflow-wrap:anywhere]">{d.host}</span>
-                  {d.state !== "active" && d.state !== "removing" && d.reason && <span className="block text-xs text-muted-foreground">{domainReason[d.reason]}</span>}
+                  {d.state !== "active" && d.state !== "removing" && d.reason && <span className={`block text-xs ${d.state === "lost" ? "font-medium text-destructive" : "text-muted-foreground"}`}>{domainReason[d.reason]}</span>}
                 </TableCell>
                 <TableCell place="state" className="whitespace-normal">
                   <StatusBadge {...domainStatus(d)} />
-                  {d.checkedAt && d.state !== "removing" && <span className="mt-1 block text-xs text-muted-foreground">Dicek <time dateTime={d.checkedAt.toISOString()}>{tanggal(d.checkedAt)}</time></span>}
+                  {d.state === "active" && (
+                    <span className="mt-1 block text-xs text-muted-foreground">
+                      {d.primary ? "Dipakai sebagai alamat utama toko." : "Sudah aktif. Pilih Jadikan utama di menu aksi untuk memakainya sebagai alamat utama toko."}
+                    </span>
+                  )}
+                  {d.state !== "removing" && (
+                    <span className="mt-1 block text-xs text-muted-foreground">
+                      {d.checkedAt ? <>Dicek <time dateTime={d.checkedAt.toISOString()}>{tanggal(d.checkedAt)}</time></> : "Belum dicek."}
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell place="step" className="text-right">
                   {target && (d.state === "waiting" || d.state === "lost") && (
@@ -154,12 +166,43 @@ export default async function DomainsPage({ searchParams }: PageProps<"/seller/s
         </Table>
       </div>
 
+      {target && domains.length === 0 && (
+        <ConsoleSection id="panduan" title="Cara menyambungkan domain sendiri">
+          <ol className="grid list-decimal gap-2 pl-5 text-sm">
+            <li>Tekan <strong>Tambah domain</strong>, lalu masukkan alamat dengan awalan seperti <code>www.tokomu.com</code>.</li>
+            <li>Salin record DNS yang muncul ke pengaturan DNS di tempat kamu membeli domain.</li>
+            <li>Kembali ke halaman ini, lalu tekan <strong>Cek sekarang</strong> sampai status berubah menjadi <strong>Aktif</strong>.</li>
+          </ol>
+        </ConsoleSection>
+      )}
+
       {waiting.map((d) => (
-        <ConsoleSection key={d.id} id={`dns-${d.id}`} title={`Record DNS untuk ${d.host}`} description="Buat di tempat kamu membeli domain." data-testid={`dns-${d.host}`}>
+        <ConsoleSection
+          key={d.id}
+          id={`dns-${d.id}`}
+          title={`Record DNS untuk ${d.host}`}
+          description={
+            d.state === "lost"
+              ? `Sambungan domain terputus.${d.reason ? ` ${domainReason[d.reason]}.` : ""} Periksa lagi record DNS di bawah di tempat kamu membeli domain, lalu tekan Cek sekarang.`
+              : d.reason
+                ? `Belum terhubung: ${domainReason[d.reason]}.`
+                : "Ikuti dua langkah ini agar domain tersambung."
+          }
+          data-testid={`dns-${d.host}`}
+        >
+          {d.state === "waiting" && (
+            <ol className="grid list-decimal gap-1.5 pl-5 text-sm text-muted-foreground">
+              <li>Masuk ke pengaturan DNS di tempat kamu membeli domain, lalu buat record di bawah ini.</li>
+              <li>Setelah disimpan di sana, kembali ke halaman ini lalu tekan <strong>Cek sekarang</strong>.</li>
+            </ol>
+          )}
           <div className="grid gap-4 divide-y [&>*+*]:pt-4">
             <Record type="CNAME" name={d.record} value={target!} />
             {d.proof && <Record type="TXT" name={d.proof.record} value={d.proof.value} />}
           </div>
+          <p className="text-xs text-muted-foreground">
+            {d.checkedAt ? <>Terakhir dicek <time dateTime={d.checkedAt.toISOString()}>{tanggal(d.checkedAt)}</time>.</> : "Belum dicek."}
+          </p>
         </ConsoleSection>
       ))}
     </section>
