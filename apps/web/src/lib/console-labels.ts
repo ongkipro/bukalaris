@@ -305,6 +305,8 @@ const JOB_KIND_LABEL: Record<string, string> = {
   "ledger.release": "Pelepasan dana penjual",
   "mail.deliver": "Pengiriman email",
   "mail.purge": "Pembersihan isi email",
+  "order.late": "Email pesanan telat",
+  "order.late_sweep": "Cek pesanan telat",
   "order.notify": "Notifikasi pesanan",
   "payment.advice_poll": "Cek status pembayaran",
   "payment.callback_redact": "Pembersihan callback pembayaran",

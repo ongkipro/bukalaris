@@ -1,0 +1,52 @@
+"use client";
+
+import { LIVE_ANSWER } from "@/components/console-nav";
+import type { LateOrders } from "@bukalaris/db";
+import { ClockIcon, TriangleAlertIcon } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+const link = "inline-flex min-h-6 items-center underline underline-offset-4 max-sm:min-h-11";
+
+/**
+ * T-201: orders that wait for the store for 2 days (calm) or 3 (red), over every page of Seller Admin. It cannot be put away; it leaves when the orders are
+ * handled, within the minute of the menu's own question (`LIVE_ANSWER`). Every number is the length of the list its link opens.
+ */
+export function LateOrdersBar({ late: rendered, hrefs }: { late: LateOrders; hrefs: { late: string; veryLate: string } }) {
+  const [answer, setAnswer] = useState<{ rendered: LateOrders; late: LateOrders }>();
+  useEffect(() => {
+    const take = (e: Event) => {
+      const { late } = (e as CustomEvent<{ late?: LateOrders }>).detail;
+      if (late) setAnswer({ rendered, late });
+    };
+    window.addEventListener(LIVE_ANSWER, take);
+    return () => window.removeEventListener(LIVE_ANSWER, take);
+  }, [rendered]);
+  const { late, veryLate } = answer?.rendered === rendered ? answer.late : rendered; // a page the server renders again brings its own numbers
+  const [shownLate, shownVery] = [late.toLocaleString("id-ID"), veryLate.toLocaleString("id-ID")];
+  // Always there, so that a bar that appears or changes is read out once; the same numbers a minute later change nothing. No role="status": each page keeps its one.
+  return (
+    <div aria-live="polite" aria-atomic="true" className="print:hidden">
+      {veryLate > 0 ? (
+        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="72" className="mb-6 flex items-start gap-2.5 rounded-lg bg-destructive px-4 py-3 text-sm text-white">
+          <TriangleAlertIcon aria-hidden className="mt-0.5 size-5 shrink-0" />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <p className="text-base font-bold">{shownVery} pesanan menunggu lebih dari 3 hari</p>
+            <p className="flex flex-wrap items-center gap-x-4">
+              {late > veryLate && <Link href={hrefs.late} className={link}>{shownLate} lebih dari 2 hari</Link>}
+              <Link href={hrefs.veryLate} className={`${link} font-bold`}>Proses sekarang</Link>
+            </p>
+          </div>
+        </aside>
+      ) : late > 0 ? (
+        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="48" className="mb-6 flex items-start gap-2.5 rounded-lg bg-warning-soft px-4 py-3 text-sm">
+          <ClockIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <p>{shownLate} pesanan menunggu lebih dari 2 hari</p>
+            <Link href={hrefs.late} className={`${link} font-medium`}>Lihat pesanan</Link>
+          </div>
+        </aside>
+      ) : null}
+    </div>
+  );
+}

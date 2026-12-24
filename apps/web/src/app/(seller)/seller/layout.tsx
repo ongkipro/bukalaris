@@ -11,12 +11,14 @@ import { tanggal } from "@/lib/format";
 import { sellerNotices } from "@/lib/seller-notices";
 import { roleLabel } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
-import { gatewayEnabled } from "@bukalaris/db";
+import { gatewayEnabled, sellerWaiting } from "@bukalaris/db";
 import { CreditCardIcon, ExternalLinkIcon, ShieldCheckIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { switchStore } from "./actions";
+import { LateOrdersBar } from "./late-orders-bar";
 import { sellerActions, sellerNav, sellerSettings } from "./nav";
+import { lateHref } from "./orders/narrowing";
 
 export const metadata = { title: "Seller Admin — Bukalaris" };
 
@@ -31,7 +33,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
   const csrfToken = await portalCsrfToken();
   const scope = ctx.ok ? ctx.scope : null;
   const billing = scope?.billing;
-  const [groups, notices] = scope ? await Promise.all([sellerNav(scope), sellerNotices(scope)]) : [[], []];
+  const [waiting, notices] = scope ? await Promise.all([sellerWaiting(scope), sellerNotices(scope)]) : [{}, []];
   // While covered: how long it still lasts. The banner below says what a lapsed subscription means.
   const daysLeft = billing?.writable ? daysUntil(billing.coveredUntil) : null;
   const label = ctx.ok && <StoreLabel name={ctx.scope.storeName} role={roleLabel[ctx.scope.role]} />;
@@ -42,7 +44,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
       brand="Seller"
       home="/seller"
       navLabel="Seller"
-      groups={groups}
+      groups={scope ? sellerNav(scope, waiting) : []}
       live={scope ? { from: "/seller/waiting", title: "/seller/orders", store: scope.storeId } : undefined}
       search={scope ? { placeholder: "Cari halaman, pesanan, pelanggan, produk", href: "/seller/search", tip: "Coba nomor pesanan, nama atau nomor HP pembeli, atau nama produk.", actions: sellerActions(scope), settings: sellerSettings(scope), hint: "Di daftar: ↑ ↓ pindah, Enter buka, X centang, Esc lepas" } : undefined}
       context={
@@ -78,6 +80,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
     >
       {ctx.ok ? (
         <>
+          {waiting.late && <LateOrdersBar late={waiting.late} hrefs={{ late: lateHref(48), veryLate: lateHref(72) }} />}
           <PlatformNotices notices={notices} />
           {/* T-50 (UX-18): the same restriction the server enforces on every write. No role="status": each page keeps its one live region. */}
           {!ctx.scope.billing.writable && (
