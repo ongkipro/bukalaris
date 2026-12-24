@@ -120,7 +120,7 @@ Each stage ends with its own tests, a look at 390 and 1440 px, and one review.
 
 | # | Where | Defect |
 |---|---|---|
-| 1 | Seller, order | An order shipped with an own waybill cannot reach "Selesai" in a store with its own courier account; section 8, decision 1 |
+| 1 | Seller, order | Fixed (T-193): an order shipped with an own waybill could not reach "Selesai" in a store with its own courier account; section 8, decision 1 |
 | 2 | Seller, order | A mistyped own waybill cannot be corrected |
 | 3 | Seller, search | "Transaksi pembayaran" and "Kunci AutoLaris" are offered while the gateway is off; the first is a 404 |
 | 4 | Seller, search | "Kurir yang dipakai" and "Bayar di tempat" lead nowhere before the courier account is connected |
@@ -164,8 +164,8 @@ Each stage ends with its own tests, a look at 390 and 1440 px, and one review.
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Who may finish an order sent with an own waybill? It marks COD as paid and starts the affiliate's waiting time | The store owner, with date and reason, written to the audit. Until decided, the form says before sending that such an order stays in "Dikirim" |
-| 2 | Do returned goods go back on sale by themselves? Today yes, damaged ones too | Ask "Layak jual" or "Rusak" when the parcel arrives |
+| 1 | Who may finish an order sent with an own waybill? It marks COD as paid and starts the affiliate's waiting time | The store owner, with date and reason, written to the audit. Approved and built (T-193) |
+| 2 | Do returned goods go back on sale by themselves? Before T-194 yes, damaged ones too | Ask "Layak jual" or "Rusak" when the parcel arrives. Approved and built (T-194) |
 | 3 | May a subscription paid by bank transfer extend the period? Today the console records the money or gives the period, not both | Yes, with a second person. While no gateway is set it is the only way a store can pay |
 | 4 | May a seller download customers with phone numbers? | Owner of the store only, with 2FA and an audit row |
 

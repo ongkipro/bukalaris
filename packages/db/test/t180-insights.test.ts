@@ -413,7 +413,7 @@ describe("T-180 work, recent orders and pulse", () => {
     await raw(sql`insert into shipment (store_id, order_id, requested_by, status, courier_code, origin_area_id, destination_area_id, weight_kg) values (${s.storeId}, ${parcel!.id}, 't', 'failed', 'JNE', 'a', 'b', 1)`);
 
     const w = await sellerWork(s.owner, NOW);
-    expect(w).toEqual({ confirmCod: 2, onHold: 1, toProcess: 3, toShip: 1, transferToCheck: 1, transferWaiting: 1, returnsOpen: null, shipProblems: 1, parcelsReturning: 0, returningOldestMin: null, parcelsStuck: 0, stuckOldestMin: null, lowStock: 1, reviewsWaiting: 1, abandonedCarts: 1, oldestWaitingMin: 60 * 60, oldestWaitingStatus: "awaiting_confirmation" });
+    expect(w).toEqual({ confirmCod: 2, onHold: 1, toProcess: 3, toShip: 1, transferToCheck: 1, transferWaiting: 1, returnsOpen: 0, shipProblems: 1, parcelsReturning: 0, returningOldestMin: null, parcelsStuck: 0, stuckOldestMin: null, lowStock: 1, reviewsWaiting: 1, abandonedCarts: 1, oldestWaitingMin: 60 * 60, oldestWaitingStatus: "awaiting_confirmation" });
     const [first] = (await listOrders(s.owner, { status: w.oldestWaitingStatus!, sort: "oldest", limit: 1 })).orders;
     expect(first!.createdAt).toEqual(wib("2026-12-14", "00:00:00")); // the list behind the line opens with the order it names
     expect((await sellerWaiting(s.owner)).orders).toBe(w.confirmCod + w.onHold + w.toProcess + w.toShip + w.transferToCheck); // the badge is the sum of the order tiles

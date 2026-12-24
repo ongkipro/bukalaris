@@ -69,7 +69,11 @@ test("owner and staff see cancelled and returned orders with history reasons and
   await shipByHand(page, `RTS-${returnedId}`);
   await expect(page.getByTestId("order-status")).toHaveText("Dikirim");
   const [{ store_id: storeId }] = await sql<{ store_id: number }[]>`select store_id from "order" where id = ${returnedId}`;
-  await sql`update "order" set status = 'returned', updated_at = now() where id = ${returnedId}`;
+  // The move writes the goods to check (T-194), so it needs the store's context like every writer.
+  await sql.begin(async (tx) => {
+    await tx`select set_config('app.store_id', ${String(storeId)}, true)`;
+    await tx`update "order" set status = 'returned', updated_at = now() where id = ${returnedId}`;
+  });
   await sql`
     insert into order_status_history (store_id, order_id, from_status, to_status, actor_user_id, note)
     values (${storeId}, ${returnedId}, 'shipped', 'returned', 'system:provider-status', 'Penerima menolak paket saat kurir datang (status kurir)')
@@ -107,4 +111,19 @@ test("owner and staff see cancelled and returned orders with history reasons and
   await openReturnsFromMenu(page);
   await expect(page.getByTestId("return-row").filter({ has: page.getByRole("link", { name: new RegExp(`^#${returnedId} `) }) })).toBeVisible();
   await evidence(page, info, "t169-returns-staff");
+
+  // T-194: the goods wait for a check, found from the overview; damaged ones never go back to stock.
+  const stock = async () => (await sql<{ stock: number }[]>`select v.stock from variant v join order_line l on l.variant_id = v.id where l.order_id = ${returnedId}`)[0]!.stock;
+  const before = await stock();
+  await page.goto("/seller");
+  await page.getByRole("link", { name: /Retur perlu dicek/ }).click();
+  await expect(page).toHaveURL(/status=returned&retur=1/);
+  await page.goto(`/seller/orders/${returnedId}`);
+  const check = page.getByRole("form", { name: "Cek barang retur" });
+  await expect(check.getByRole("button", { name: "Layak jual" })).toBeVisible();
+  await evidenceAllWidths(page, info, "t194-return-check");
+  await check.getByRole("button", { name: "Rusak" }).click();
+  await expect(page.getByTestId("return-result")).toHaveText("Retur: 0 layak jual, 1 rusak");
+  await expect(check).toHaveCount(0);
+  expect(await stock()).toBe(before);
 });

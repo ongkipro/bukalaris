@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { resolve } from "node:path";
-import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
+import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test, shipByHand } from "./helpers";
 
 // T-107 (ADR-0013 section 8, C-P9): the money boundary on the seller's screens. A disposable store per project on its OWN (sandbox, fake) AutoLaris
 // account with two paid QRIS orders made through the real services: the order page shows the money record and records a refund made by the seller,
@@ -191,6 +191,25 @@ test("seller-owned store: the order records the money and a refund made by the s
   await expect(bp.getByTestId("seller-refunds")).not.toContainText("cacat");
   await evidence(bp, info, "t107-buyer-refund");
   await buyerCtx.close();
+
+  // T-193: shipped with an own waybill, so no courier account reports on it and the owner ends the order. T-194: the goods are checked before they are sold again.
+  await page.goto(`/seller/orders/${codOrder}`);
+  await page.getByRole("button", { name: "Konfirmasi pesanan" }).click();
+  await page.getByRole("button", { name: "Proses pesanan" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Diproses");
+  await shipByHand(page, `T193-${codOrder}`);
+  await expect(page.getByTestId("order-status")).toHaveText("Dikirim");
+  await page.getByRole("link", { name: "Selesaikan pesanan" }).click();
+  const ending = page.getByRole("form", { name: "Selesaikan pesanan" });
+  await ending.getByRole("radio", { name: /^Kembali ke toko/ }).check();
+  await ending.getByLabel("Alasan").fill("Pembeli tidak di rumah tiga kali");
+  await evidence(page, info, "t193-end-own-waybill");
+  await ending.getByRole("button", { name: "Simpan" }).click();
+  await expect(status(page)).toContainText("Hasil pengiriman dicatat.");
+  await expect(page.getByTestId("order-timeline")).toContainText("Pembeli tidak di rumah tiga kali");
+  await page.getByRole("form", { name: "Cek barang retur" }).getByRole("button", { name: "Layak jual" }).click();
+  await expect(page.getByTestId("return-result")).toHaveText("Retur: 1 layak jual, 0 rusak");
+  await evidence(page, info, "t194-return-checked");
 });
 
 /** A platform operator holding only `finance.read` (the money screen's capability), created through the system grant path like the other specs. */

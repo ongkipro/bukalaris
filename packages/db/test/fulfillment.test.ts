@@ -882,7 +882,7 @@ describe("tracking (read-only polls)", () => {
     await refreshTracking(s.owner, orderId);
     expect(await run()).toMatchObject([{ status: "done" }]);
     expect(await row(orderId)).toMatchObject({ status: "returned", providerStatus: "RTS" });
-    expect(await orderRow(orderId)).toMatchObject({ status: "returned" }); // RTS from in transit returns the order (stock restored once, ADR-0006 decision 4); it never completes it
+    expect(await orderRow(orderId)).toMatchObject({ status: "returned" }); // RTS from in transit returns the order (its goods wait for a check, T-194); it never completes it
 
     // Transient read error on another shipment: the job retries; the row is untouched.
     const failing = scripted({

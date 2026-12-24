@@ -2,12 +2,15 @@ import { and, count, eq, inArray, or, sql } from "drizzle-orm";
 import { affiliateMembership } from "../../affiliate/schema-affiliate.ts";
 import { can, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { order, paymentProof, type OrderStatus } from "../../schema.ts";
+import { order, orderReturnLine, paymentProof, type OrderStatus } from "../../schema.ts";
 
 /** Orders that wait for a bank transfer, whether the buyer sent a proof or not. */
 export const TRANSFER_UNPAID = and(eq(order.status, "awaiting_payment"), eq(order.paymentMethod, "bank_transfer"))!;
 /** The ones the seller can check now: a proof was sent and not decided yet. The one rule for the count on the overview, the menu badge and the list behind `?bukti=1`. */
 export const TRANSFER_TO_CHECK = and(TRANSFER_UNPAID, sql`exists (select 1 from ${paymentProof} where ${paymentProof.storeId} = ${order.storeId} and ${paymentProof.orderId} = ${order.id} and ${paymentProof.status} = 'sent')`)!;
+
+/** T-194: a returned order whose goods still wait for "Layak jual" or "Rusak". The one rule for the count on the overview and the list behind `?retur=1`. */
+export const RETURN_TO_CHECK = sql<boolean>`exists (select 1 from ${orderReturnLine} where ${orderReturnLine.storeId} = ${order.storeId} and ${orderReturnLine.orderId} = ${order.id} and ${orderReturnLine.sellable} is null)`;
 
 /** Orders whose next step is the seller's: confirm, pack, ship. A bank transfer with a proof to check is one too (`TRANSFER_TO_CHECK`). */
 export const ORDERS_TO_ACT = ["awaiting_confirmation", "on_hold", "placed", "processing"] as const satisfies readonly OrderStatus[];

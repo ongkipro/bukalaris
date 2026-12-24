@@ -501,7 +501,7 @@ describe("T-115 decision 42: the whole parcel life through one mapping table", (
     await read(a, failed);
     expect(await shipmentOf(failed)).toMatchObject({ status: "problem", providerStatus: "PICKUP FAILED" });
     expect(await orderOf(failed)).toMatchObject({ status: "shipped" });
-    // RTS (returned): the order is returned (stock back as built).
+    // RTS (returned): the order is returned (its goods wait for a check, T-194).
     const b = scripted([{ providerStatus: "RTS" }]);
     const rts = await booked(s, b);
     await read(b, rts);

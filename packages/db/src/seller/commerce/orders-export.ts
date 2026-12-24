@@ -53,7 +53,7 @@ export async function ordersCsv(scope: SellerScope, filter: OrderFilter): Promis
       ].map(csvCell).join(",");
     });
     const q = searchText(filter.q);
-    const used = { status: statuses.join("|"), payment: filter.payment, courier: filter.courier, period: filter.period, source: filter.source, voucher: filter.voucher, counted: filter.counted, bukti: filter.bukti, sameBuyer: filter.sameBuyer, q: q && `sha256-${createHash("sha256").update(q).digest("hex").slice(0, 16)}` };
+    const used = { status: statuses.join("|"), payment: filter.payment, courier: filter.courier, period: filter.period, source: filter.source, voucher: filter.voucher, counted: filter.counted, bukti: filter.bukti, retur: filter.retur, sameBuyer: filter.sameBuyer, q: q && `sha256-${createHash("sha256").update(q).digest("hex").slice(0, 16)}` };
     const said = Object.entries(used).flatMap(([k, v]) => (v ? [`${k}:${v}`] : [])).join(" ") || "semua";
     await exec.insert(auditLog).values({ storeId, actorUserId: scope.userId, actorCapability: "privacy.manage", action: "order.export", subjectKind: "order", accessLevel: "export", outcome: "allowed", reason: `rows:${rows.length} ${said}`.slice(0, 400) });
     return { csv: "\uFEFF" + [ORDERS_CSV_COLUMNS.map(csvCell).join(","), ...body].join("\r\n") + "\r\n", rows: rows.length, truncated: found.length > ORDERS_CSV_MAX_ROWS };

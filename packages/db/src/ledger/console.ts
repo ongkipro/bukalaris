@@ -95,7 +95,7 @@ export async function manualCompletionCandidates(op: OperatorScope): Promise<Man
     select o.id, o.store_id, s.name as store_name, o.payment_method, h.created_at
       from "order" o join store s on s.id = o.store_id join order_status_history h on h.store_id = o.store_id and h.order_id = o.id and h.note = ${CLAIM_NOTE}
       join order_financials f on f.store_id = o.store_id and f.order_id = o.id and f.money_mode = 'platform_held'
-     where o.status = 'shipped' order by h.id limit ${CONSOLE_QUEUE_LIMIT}`); // T-107: only platform-held money (a seller-owned order completes from the store's own tracking read)
+     where o.status = 'shipped' order by h.id limit ${CONSOLE_QUEUE_LIMIT}`); // T-107: only platform-held money (a seller-owned order completes from the store's own tracking read, or from its owner's record, T-193)
   return rows.map((r) => ({ orderId: Number(r.id), storeId: Number(r.store_id), storeName: r.store_name!, method: r.payment_method!, claimedAt: r.created_at! }));
 }
 

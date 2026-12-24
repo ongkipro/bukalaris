@@ -4,7 +4,8 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
 import { savedAt, userError } from "@/lib/errors";
-import { bookShipment, buyerStatusLink, cancelBooking, confirmBankTransfer, correctRecipient, correctWaybill, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
+import { bookShipment, buyerStatusLink, cancelBooking, checkReturn, confirmBankTransfer, correctRecipient, correctWaybill, endOwnWaybill, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
+import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
 import { handOver, orderPage, run, saved } from "../run";
 
@@ -147,4 +148,28 @@ export async function correctRecipientAction(orderId: number, _prev: CorrectionS
 }
 export async function correctWaybillAction(orderId: number, _prev: CorrectionState, f: FormData): Promise<CorrectionState> {
   return correct(orderId, f, ["trackingNumber"], "waybill", async (typed) => correctWaybill(await sellerScope(), orderId, typed));
+}
+
+/** T-193, T-194: a refusal stays beside what was typed; the saved page says what happened. */
+async function keep(orderId: number, f: FormData, what: string, op: () => Promise<unknown>): Promise<KeepFormState> {
+  try {
+    await requirePortalCsrf(f);
+    await op();
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(saved(await orderPage(orderId), what));
+}
+/** T-193: the owner ends an order shipped with an own waybill. */
+export async function endOwnWaybillAction(orderId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  return keep(orderId, f, "ended", async () => endOwnWaybill(await sellerScope(), orderId, { outcome: f.get("outcome"), happenedOn: f.get("happenedOn"), reason: String(f.get("reason") ?? "") }));
+}
+/** T-194: how many of the returned goods can be sold again. One field `layak-<variant>` per line; a line nobody filled in is refused by the service. */
+export async function checkReturnAction(orderId: number, variantIds: number[], _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  return keep(orderId, f, "checked", async () => checkReturn(await sellerScope(), orderId, {
+    lines: variantIds.map((variantId) => {
+      const typed = f.get(`layak-${variantId}`);
+      return { variantId, sellable: typeof typed === "string" && typed.trim() ? Number(typed) : undefined };
+    }),
+  }));
 }

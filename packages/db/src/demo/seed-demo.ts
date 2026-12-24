@@ -29,6 +29,7 @@ import { createDb, platformDb, type Db } from "../client.ts";
 import { addProductMedia, createCollection, createPage, setStoreLogo, updateStoreSettings } from "../storefront/content.ts";
 import { runOnce } from "../ops/jobs/jobs.ts";
 import "../ops/jobs/notify.ts"; // registers the order e-mail handler
+import { checkReturn } from "../seller/commerce/order-endings.ts";
 import { adjustStock, applyProviderTransition, transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
 import { withStore } from "../platform/tenant.ts";
 import { seedFakeCourierPolicy } from "../ledger/fixtures.ts";
@@ -229,9 +230,9 @@ async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: str
   const LEDGER_TABLES = ["order_financials", "order_line_financials", "shipment_cost", "ledger_entry", "reconciliation_batch_item", "payout_destination", "payout", "refund", "store_step_up_proof"];
   // Affiliate attributions reference the frozen order financials and are never deleted by a login role (T-52): an owner-side reset removes the demo stores' rows first.
   const AFFILIATE_TABLES = ["affiliate_payment_response", "affiliate_payment_item", "affiliate_correction", "affiliate_payment", "affiliate_programme_freeze", "affiliate_terms_acceptance", "affiliate_commission", "affiliate_membership", "affiliate_attribution", "affiliate_click", "affiliate_link", "affiliate_catalog", "affiliate_block", "affiliate_offer", "affiliate_seller_policy"];
-  // T-170, T-191: product_review and the costs grant no DELETE to any login role and store_menu and the T-180 visit totals grant none to bukalaris_platform; clear them through the owner connection, guarded to demo-* stores only.
-  const OWNER_CLEARED_TABLES = ["order_note", "order_line_cost", "variant_cost", "product_review", "store_menu_item", "store_menu", "store_traffic_daily", "product_traffic_daily"];
-  for (const t of ["order_note", "order_line_cost", "variant_cost"]) await ownerDb.execute(sql`delete from public.${sql.identifier(t)} where store_id in (${demoStoreGuard})`);
+  // T-170, T-191, T-193, T-194: product_review, the costs and the order endings grant no DELETE to any login role and store_menu and the T-180 visit totals grant none to bukalaris_platform; clear them through the owner connection, guarded to demo-* stores only.
+  const OWNER_CLEARED_TABLES = ["order_own_waybill_end", "order_return_line", "order_note", "order_line_cost", "variant_cost", "product_review", "store_menu_item", "store_menu", "store_traffic_daily", "product_traffic_daily"];
+  for (const t of ["order_own_waybill_end", "order_return_line", "order_note", "order_line_cost", "variant_cost"]) await ownerDb.execute(sql`delete from public.${sql.identifier(t)} where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.store_traffic_daily where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.product_traffic_daily where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.product_review where store_id in (${demoStoreGuard})`);
@@ -564,6 +565,11 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
           // The parcel travels for a day to three; what the seller does takes hours.
           at = plusHours(at, (action === "complete" || action === "return" ? between(rng, 24, 72) : between(rng, 1, 18)) + rng());
           stepTimes.push({ action, at });
+        }
+        // T-194: the goods of older returns were looked at, all still fit to sell; the youngest ones wait on the overview.
+        if (o.target === "returned" && createdAt.getTime() < Date.now() - 45 * DAY_MS) {
+          const goods = await db.select({ variantId: orderLine.variantId, sellable: orderLine.quantity }).from(orderLine).where(and(eq(orderLine.orderId, orderId), eq(orderLine.trackStock, true)));
+          if (goods.length > 0) await checkReturn(owner, orderId, { lines: goods });
         }
         await backdate(db, orderId, cartId!, createdAt, stepTimes, isCod);
         placed.push({ orderId, createdAt, origin: o.origin, productIds: [...new Set(o.lines.map((l) => l.p.productId))] });
