@@ -91,7 +91,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
             key={status || "all"}
             action="/admin/stores"
             keep={{ status: status || undefined, sort: sort === "last" ? undefined : sort, days: days === 7 ? "7" : undefined }}
-            search={{ value: q, label: "Cari toko", placeholder: "Cari nama, slug, atau ID toko" }}
+            search={{ value: q, label: "Cari toko", placeholder: "Cari nama, alamat link, atau ID toko" }}
             filters={[
               ...(canBilling ? [{ name: "billing", label: "Langganan", icon: <CreditCardIcon />, value: billing ?? "", options: STORE_BILLING_STATES.map((b) => ({ value: b, label: storeBillingLabel[b] })) }] : []),
               { name: "group", label: "Kelompok", icon: <StoreIcon />, value: group ?? "", options: groups.map((x) => ({ value: x, label: GROUP_LABEL[x] })) },
