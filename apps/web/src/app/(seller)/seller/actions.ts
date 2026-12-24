@@ -14,10 +14,11 @@ import {
   revokeInvitation,
   setProductStatus,
   setProductStatuses,
-  updateProduct,
+  saveProduct,
   updateVariant,
   type ProductStatusResult,
 } from "@bukalaris/db";
+import type { KeepFormState } from "@/components/keep-form";
 import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { sellerScope, STORE_COOKIE } from "@/lib/context";
 import { listPath } from "@/lib/list-path.mts";
@@ -85,11 +86,26 @@ export async function createProductAction(_prev: NewProductState, f: FormData): 
   redirect(`/seller/products/${id}?saved=1#gambar`);
 }
 
-export async function updateProductAction(productId: number, f: FormData) {
-  await requirePortalCsrf(f, `/seller/products/${productId}`);
-  const scope = await sellerScope();
+/** The whole editor at once; a refusal is answered in place, so nothing typed is lost. */
+export async function updateProductAction(productId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
   const back = `/seller/products/${productId}`;
-  await run(back, () => `${back}?saved=1`, () => updateProduct(scope, productId, productFields(f), { expectedUpdatedAt: text(f, "expectedUpdatedAt") || undefined }));
+  await requirePortalCsrf(f, back);
+  const scope = await sellerScope();
+  try {
+    await saveProduct(
+      scope,
+      productId,
+      {
+        product: productFields(f),
+        ...(f.has("brand") && { attributes: Object.fromEntries(["googleCategoryId", "brand", "gtin", "mpn", "gender", "ageGroup"].map((k) => [k, text(f, k)])) }),
+        ...(f.has("note") && { note: text(f, "note") }),
+      },
+      { expectedUpdatedAt: text(f, "expectedUpdatedAt") || undefined },
+    );
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(`${back}?saved=1`);
 }
 
 async function changeProductStatus(productId: number, status: "active" | "draft" | "archived", back: string, f: FormData) {

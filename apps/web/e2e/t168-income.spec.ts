@@ -102,6 +102,14 @@ test("owner reads per-order income, filters by period and money state, downloads
   await page.getByRole("link", { name: "Semua metode" }).click();
   await expect(page).not.toHaveURL(/method=/);
 
+  // T-192: the search narrows the rows and the totals together.
+  await page.goto("/seller/finance/income");
+  await page.getByRole("textbox", { name: "Cari pesanan" }).fill(`#${paidCodId}`);
+  await expect(page).toHaveURL(/q=/);
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByTestId("income-foot")).toContainText("Total 1 pesanan");
+  await expect(paidRow.getByRole("link", { name: `#${paidCodId}`, exact: true })).toHaveAttribute("href", /\?back=.*q%3D/);
+
   // CSV export route: headers, BOM + content, HEAD 405, cross-site redirect, invalid range redirect, anonymous redirect.
   const exportUrl = "/seller/finance/income/export?period=30d";
   const csvRes = await page.request.get(exportUrl);
@@ -140,7 +148,7 @@ test("owner reads per-order income, filters by period and money state, downloads
   await expect(page.getByRole("heading", { name: "Penghasilan", level: 1 })).toBeVisible();
   await expect(page.getByTestId("income-denied")).toBeVisible();
   await expect(page.getByTestId("income-row")).toHaveCount(0);
-  await expect(page.getByTestId("income-export-link")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Lainnya", exact: true })).toHaveCount(0);
   await evidenceAllWidths(page, info, "t168-income-staff-denied");
 
   const staffCsv = await page.request.get(exportUrl);

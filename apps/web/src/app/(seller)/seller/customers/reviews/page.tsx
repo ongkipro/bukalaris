@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { ReviewText, Stars } from "@/components/review";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
+import { SortMenu } from "@/components/sort-menu";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
@@ -48,15 +49,17 @@ export default async function ReviewsPage({ searchParams }: PageProps<"/seller/c
   const rating = RATINGS.some((x) => x.value === sp.rating) ? String(sp.rating) : "";
   const cursor = typeof sp.cursor === "string" ? parseId(sp.cursor) : NaN;
   const before = Number.isSafeInteger(cursor) ? cursor : undefined;
+  const sort = sp.sort === "oldest" ? "oldest" : undefined;
   const scope = await sellerScope();
-  const { reviews, nextCursor, counts, autoShow, found, average } = await listReviews(scope, { status, q, rating: rating ? Number(rating) : undefined, before });
+  const { reviews, nextCursor, counts, autoShow, found, average } = await listReviews(scope, { status, q, rating: rating ? Number(rating) : undefined, before, oldest: !!sort });
   const write = can(scope, "catalog.write");
   const total = counts.waiting + counts.shown + counts.hidden;
   const href = (over: Record<string, string | number | undefined> = {}) => {
-    const query = new URLSearchParams(Object.entries({ status, q, rating, ...over }).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])));
+    const query = new URLSearchParams(Object.entries({ status, q, rating, sort, ...over }).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])));
     return query.size ? `${LIST}?${query}` : LIST;
   };
   const narrowed = !!(status || q || rating);
+  const firstWaiting = reviews.find((r) => r.status === "waiting");
   const here = href({ cursor: before });
   const answering = write ? reviews.find((r) => sp.panel === `balas-${r.id}`) : undefined;
   const saved = typeof sp.saved === "string" ? SAVED[sp.saved] : undefined;
@@ -83,7 +86,9 @@ export default async function ReviewsPage({ searchParams }: PageProps<"/seller/c
             current={status ?? ""}
             items={[{ value: "", label: "Semua", href: href({ status: undefined }), count: total }, ...REVIEW_STATUSES.map((s) => ({ value: s, label: STATUS[s].label, href: href({ status: s }), count: counts[s] }))]}
           />
-          <ListToolbar key={status} action={LIST} keep={{ status }} found={{ count: found, noun: "ulasan" }} search={{ value: q, label: "Cari ulasan", placeholder: "Cari isi, produk, nama, atau nomor pesanan" }} filters={[{ name: "rating", label: "Bintang", icon: <StarIcon />, value: rating, options: RATINGS }]} />
+          <ListToolbar key={status} action={LIST} keep={{ status, sort }} found={{ count: found, noun: "ulasan" }} search={{ value: q, label: "Cari ulasan", placeholder: "Cari isi, produk, nama, atau nomor pesanan" }} filters={[{ name: "rating", label: "Bintang", icon: <StarIcon />, value: rating, options: RATINGS }]}>
+            <SortMenu value={sort ?? ""} options={[{ value: "", label: "Terbaru dulu", href: href({ sort: undefined }) }, { value: "oldest", label: "Terlama dulu", href: href({ sort: "oldest" }) }]} />
+          </ListToolbar>
           {average !== null && <p className="text-sm text-muted-foreground" data-testid="review-average">Rata-rata <strong className="font-semibold text-foreground tabular-nums">{nilai(average)}</strong> dari {angka(found)} ulasan</p>}
         </div>
       )}
@@ -131,7 +136,7 @@ export default async function ReviewsPage({ searchParams }: PageProps<"/seller/c
                     {r.status === "waiting" && (
                       <form action={decide("shown")}>
                         <CsrfField />
-                        <SubmitButton size="sm" className="max-sm:h-11 max-sm:w-full">Tampilkan<span className="sr-only"> ulasan pesanan #{r.orderId}</span></SubmitButton>
+                        <SubmitButton size="sm" variant={r === firstWaiting ? "default" : "outline"} className="max-sm:h-11 max-sm:w-full">Tampilkan<span className="sr-only"> ulasan pesanan #{r.orderId}</span></SubmitButton>
                       </form>
                     )}
                     <Link href={href({ cursor: before, panel: `balas-${r.id}` })} scroll={false} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>{r.reply ? "Ubah balasan" : "Balas"}<span className="sr-only"> ulasan pesanan #{r.orderId}</span></Link>
@@ -165,7 +170,7 @@ export default async function ReviewsPage({ searchParams }: PageProps<"/seller/c
           </ReplyForm>
         </SidePanel>
       )}
-      <OlderPager newest={before ? href() : undefined} older={nextCursor ? href({ cursor: nextCursor }) : undefined} noun="ulasan" />
+      <OlderPager newest={before ? href() : undefined} older={nextCursor ? href({ cursor: nextCursor }) : undefined} noun="ulasan" {...(sort && { labels: ["Kembali ke terlama", "Ulasan lebih baru"] as const })} />
     </section>
   );
 }

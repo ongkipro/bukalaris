@@ -23,6 +23,10 @@ const UNDO: Record<string, (scope: SellerScope, undo: Undo) => Promise<unknown>>
     await setPromotionStatus(scope, "voucher", u.target, "active", "disabled");
     revalidatePath(`/s/${scope.storeSlug}/promo`);
   },
+  "flash.stop": async (scope, u) => {
+    await setPromotionStatus(scope, "flash", u.target, "active", "disabled");
+    revalidatePath(`/s/${scope.storeSlug}/promo`);
+  },
   "collection.products": (scope, u) => restoreToCollection(scope, u.target, JSON.parse(u.former)),
   "review.status": (scope, u) => setReviewStatus(scope, u.target, u.former as ReviewStatus, { from: u.left as ReviewStatus }),
 };

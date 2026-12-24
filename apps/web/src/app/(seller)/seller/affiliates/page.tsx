@@ -141,6 +141,7 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
   const memberships = [...rawMemberships].sort((a, b) => (MEMBER_ORDER[a.status] ?? 9) - (MEMBER_ORDER[b.status] ?? 9) || a.membershipId - b.membershipId);
   const members = pageOf(memberships, parsePage(rawPage));
   const bills = pageOf(statement.summary, parsePage(rawPage));
+  const firstToPay = bills.rows.find((s) => s.payable.count > 0);
   const rules = pageOf(offers, parsePage(rawPage));
   const toPage = (n: number) => { const query = new URLSearchParams({ ...(tab !== "afiliator" && { tab }), ...(n > 1 && { page: String(n) }) }); return `/seller/affiliates${query.size ? `?${query}` : ""}`; };
   const activeProducts = products.filter((p) => p.status === "active");
@@ -400,14 +401,9 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
             <ul className="divide-y">
               {members.rows.map((m) => (
                 <li key={m.membershipId} className="grid gap-3 py-4 text-sm first:pt-0 last:pb-0" data-testid={`membership-${m.membershipId}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{m.displayName}</span>
-                      <MemberStatus m={m} write={canMembers} />
-                    </div>
-                    <Link href={`/seller/affiliates/${m.affiliateId}`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>
-                      Lihat komisi
-                    </Link>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Link href={`/seller/affiliates/${m.affiliateId}`} className="inline-flex min-h-6 min-w-0 items-center font-semibold underline-offset-4 [overflow-wrap:anywhere] hover:underline max-sm:min-h-11">{m.displayName}</Link>
+                    <MemberStatus m={m} write={canMembers} />
                   </div>
                   <Facts
                     columns={2}
@@ -422,7 +418,7 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
                     <div className="flex flex-wrap items-center gap-2">
                       <form action={decideMembershipAction.bind(null, m.membershipId, "active")} aria-label={`Setujui ${m.displayName}`}>
                         <CsrfField />
-                        <SubmitButton size="sm" className="max-sm:h-11" pendingText="Memproses…">
+                        <SubmitButton size="sm" variant={m === members.rows[0] ? "default" : "outline"} className="max-sm:h-11" pendingText="Memproses…">
                           <UserCheckIcon data-icon="inline-start" aria-hidden />
                           Setujui
                         </SubmitButton>
@@ -501,14 +497,16 @@ async function programme(scope: SellerScope, settings: Awaited<ReturnType<typeof
                         {s.openCorrectionsIdr !== 0 && <span className="block text-xs font-normal text-muted-foreground">koreksi {rupiah(s.openCorrectionsIdr)}</span>}
                       </TableCell>
                       <TableCell place="step" className="text-right">
-                        <Link
-                          href={`/seller/affiliates/${s.affiliateId}${pay ? "#record-payment-heading" : ""}`}
-                          className={buttonVariants({ variant: pay ? "default" : "outline", size: "sm", className: "max-sm:h-11" })}
-                          aria-label={`${pay ? "Bayar komisi" : "Rincian"} ${s.affiliateName}`}
-                          data-testid={`open-affiliate-${s.affiliateId}`}
-                        >
-                          {pay ? "Bayar komisi" : "Rincian"}
-                        </Link>
+                        {pay && (
+                          <Link
+                            href={`/seller/affiliates/${s.affiliateId}#record-payment-heading`}
+                            className={buttonVariants({ variant: s === firstToPay ? "default" : "outline", size: "sm", className: "max-sm:h-11" })}
+                            aria-label={`Bayar komisi ${s.affiliateName}`}
+                            data-testid={`open-affiliate-${s.affiliateId}`}
+                          >
+                            Bayar komisi
+                          </Link>
+                        )}
                       </TableCell>
                     </TableRow>
                   );

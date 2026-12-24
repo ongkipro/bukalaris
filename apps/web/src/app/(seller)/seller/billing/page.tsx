@@ -138,9 +138,9 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
         ) : filtered.length === 0 ? (
           <EmptyState filtered title="Tidak ada tagihan dengan status ini" action={<Link href="/seller/billing" className={buttonVariants({ variant: "outline" })}>Tampilkan semua</Link>} />
         ) : (
-          <Table stickyHeader className="max-md:block" data-testid="billing-invoices">
+          <Table cards stickyHeader data-testid="billing-invoices">
             <caption className="sr-only">Daftar tagihan</caption>
-            <TableHeader className="max-md:sr-only">
+            <TableHeader>
               <TableRow>
                 <TableHead>Nomor tagihan</TableHead>
                 <TableHead>Periode</TableHead>
@@ -148,22 +148,22 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
                 <TableHead numeric>Total</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody className="max-md:block">
+            <TableBody>
               {list.rows.map((i) => {
                 const target = `/seller/billing/invoices/${i.id}${status ? `?status=${status}` : ""}`;
                 return (
-                  <TableRow key={i.id} href={target} className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-1 max-md:py-3 max-md:*:px-3 max-md:*:py-0" data-testid="billing-invoice-row">
-                    <TableCell className="whitespace-normal max-md:col-start-1 max-md:row-start-1">
+                  <TableRow key={i.id} href={target} data-testid="billing-invoice-row">
+                    <TableCell place="name" className="whitespace-normal">
                       <Link href={target} className="font-mono text-xs font-medium break-all underline-offset-4 hover:underline sm:text-sm">{i.number}</Link>
                       <span className="mt-0.5 block text-xs text-muted-foreground">{invoiceKindLabel[i.kind]}</span>
                     </TableCell>
-                    <TableCell className="whitespace-normal text-xs text-muted-foreground max-md:col-span-2 max-md:row-start-2 sm:text-sm">
+                    <TableCell place="fact" className="whitespace-normal text-xs text-muted-foreground sm:text-sm">
                       {tanggalIso(i.periodStart)} sampai {tanggalIso(i.periodEnd)} (WIB)
                     </TableCell>
-                    <TableCell className="max-md:col-span-2 max-md:row-start-3 max-md:mt-1">
+                    <TableCell place="state">
                       <StatusBadge label={invoiceStatusLabel[i.status]} tone={invoiceStatusTone[i.status]} />
                     </TableCell>
-                    <TableCell numeric className="font-medium max-md:col-start-2 max-md:row-start-1">
+                    <TableCell place="amount" numeric className="font-medium">
                       {rupiah(i.totalIdr)}
                     </TableCell>
                   </TableRow>

@@ -338,7 +338,7 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await page.getByLabel("Bank pengirim").selectOption("BCA");
   await page.getByLabel("Nama pemilik rekening pengirim").fill("Pemilik Toko A");
   await page.getByLabel("Bank penerima").selectOption("BCA");
-  await page.getByLabel("Nomor rekening penerima", { exact: true }).fill(bankNumber);
+  await expect(page.getByLabel("Nomor rekening penerima", { exact: true })).toHaveValue(bankNumber);
   await page.getByLabel("Nomor referensi transaksi bank").fill(payRef1);
   await page.getByRole("button", { name: "Simpan catatan pembayaran" }).click();
   await expect(page.getByText(/Pembayaran dicatat\. Menunggu konfirmasi afiliator/)).toBeVisible();

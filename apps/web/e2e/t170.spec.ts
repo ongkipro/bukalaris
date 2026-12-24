@@ -82,8 +82,8 @@ test("the seller edits the header menu in one save, buyers see it, and a reset r
   await panel.getByRole("button", { name: "Tambahkan" }).click();
   await expect(items.filter({ hasText: "Rahasia" })).toContainText("Tidak tampil");
   await look(page, info, "t170-nav-editor");
-  await header.getByRole("button", { name: "Simpan menu header" }).click();
-  await expect(page.getByRole("status")).toContainText("Menu header tersimpan.");
+  await page.getByRole("button", { name: "Simpan menu", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Menu tersimpan.");
   await expect(header).toContainText("Diatur sendiri.");
   await expect(items).toHaveCount(4);
   await expect(page.getByTestId("menu-footer")).toContainText("Otomatis berisi");

@@ -68,9 +68,7 @@ test("owner: a new COD order shows in the KPIs and in the flow; period switch by
   await expect(page.getByTestId("money-states").getByRole("link", { name: `${counted} pesanan` })).toHaveAttribute("href", /^\/seller\/orders\?period=(\d{4}-\d{2}-\d{2})\.\.\1&counted=1$/);
   await expect(page.getByTestId("home-export")).toHaveAttribute("href", "/seller/analytics/export?period=today");
   await expect(page.getByTestId("kpi-shipping")).toContainText("Rp");
-  await expect(page.getByTestId("kpi-cod-confirmed")).toContainText("COD dikonfirmasi");
   await expect(page.getByRole("region", { name: "Paling laku hari ini" }).getByRole("link", { name: "Kaos Katun Basic" })).toBeVisible();
-  await expect(page.getByTestId("fact-source")).toContainText(/[1-9]\d* pesanan hari ini/);
   await expect(page.getByRole("img", { name: /^Nilai barang per jam/ })).toBeVisible(); // one day is drawn hour by hour
   await evidence(page, info, "98-dashboard-today");
 

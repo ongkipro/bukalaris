@@ -167,6 +167,13 @@ test("the owner configures the hub, vouchers and a flash sale; staff can only re
   await expect(edit.getByRole("button", { name: /^Keluarkan/ }).first()).toBeVisible();
   await evidence(page, info, "t181-flash-editor");
   await closePanel(page);
+  // T-192: a stopped sale is taken back from the notice.
+  await page.getByTestId("flash-row").getByRole("button", { name: "Aksi lain untuk Kilat Kaos" }).click();
+  await page.getByRole("menuitem", { name: "Nonaktifkan" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Flash sale dinonaktifkan." })).toBeVisible();
+  await page.getByRole("button", { name: "Urungkan", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Perubahan diurungkan." })).toBeVisible();
+  await expect.poll(async () => (await sql`select status from flash_sale`)[0]!.status).toBe("active");
 
   // Staff: read-only, no forms, and the write path itself is refused.
   const staff = await browser.newContext();

@@ -1,21 +1,18 @@
 "use client";
 
 import { EmptyState } from "@/components/empty-state";
-import { NoticeMessage } from "@/components/notice-message";
 import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
-import { SaveBar } from "@/components/save-bar";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import type { MenuId, MenuItem, MenuTarget } from "@bukalaris/db";
 import { ArrowDownIcon, ArrowUpIcon, CornerDownRightIcon, CornerLeftUpIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { cn } from "cn";
-import { useActionState, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Option = { id: number; title: string; live: boolean };
 export type Targets = { collection: Option[]; page: Option[]; landing: Option[]; promo: boolean };
@@ -40,17 +37,26 @@ const all = (list: Item[]): Item[] => list.flatMap((i) => [i, ...i.children]);
 type Sent = Pick<Item, "label" | "target" | "targetId" | "url"> & { children?: Sent[] };
 const sent = (list: Item[], sub = false): Sent[] => list.map(({ label, target, targetId, url, children }) => ({ label, target, targetId, url, ...(!sub && { children: sent(children, true) }) }));
 
-/** One menu, changed on the page and saved as a whole: a menu over its limit can be brought under it in several steps. The service checks everything again. */
-export function MenuEditor({ menu, title, initial, targets, limits, write, save }: { menu: MenuId; title: string; initial: MenuItem[]; targets: Targets; limits: { items: number; children: number; label: number }; write: boolean; save: (prev: { error?: string }, f: FormData) => Promise<{ error?: string }> }) {
+/** One menu, changed on the page and saved as a whole by the form around it: a menu over its limit can be brought under it in several steps. The service checks everything again. */
+export function MenuEditor({ menu, title, initial, targets, limits, write }: { menu: MenuId; title: string; initial: MenuItem[]; targets: Targets; limits: { items: number; children: number; label: number }; write: boolean }) {
   const [items, setItems] = useState(() => keyed(initial));
   const [changed, setChanged] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [said, setSaid] = useState("");
-  const [state, action] = useActionState(save, {});
   const field = useRef<HTMLInputElement>(null);
-  const sending = useRef(false);
   const [dragged, setDragged] = useState<{ key: string; list: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  // "Batalkan" of the form; the field itself goes back on its own.
+  useEffect(() => {
+    const form = field.current?.form;
+    const back = (e: Event) => {
+      if (e.defaultPrevented) return;
+      setItems(keyed(initial));
+      setChanged(false);
+    };
+    form?.addEventListener("reset", back);
+    return () => form?.removeEventListener("reset", back);
+  }, [initial]);
   const change = (next: Item[], message: string) => {
     setItems(next);
     setChanged(true);
@@ -156,31 +162,13 @@ export function MenuEditor({ menu, title, initial, targets, limits, write, save 
         </ol>
       )}
       <p className="sr-only" aria-live="polite">{said}</p>
-      {state.error && <NoticeMessage tone="error">{state.error}</NoticeMessage>}
       {items.length > limits.items && <p className="text-muted-foreground">Maksimal {limits.items} item utama; sekarang ada {items.length}.</p>}
       {write && (
-        <form
-          action={action}
-          onSubmit={() => { sending.current = true; }}
-          onReset={() => {
-            if (sending.current) {
-              // React empties a form after its action. A refused menu stays on the page, and so does its field.
-              sending.current = false;
-              setTimeout(() => change(items, ""));
-            } else if (changed) {
-              setItems(keyed(initial));
-              setChanged(false);
-              setSaid("Perubahan dibatalkan.");
-            }
-          }}
-          className="flex flex-col gap-3"
-        >
-          <CsrfField />
-          <input ref={field} type="text" hidden readOnly name="items" defaultValue={JSON.stringify(sent(keyed(initial)))} />
-          <Button variant="outline" onClick={() => setEditing({})} disabled={items.length >= limits.items} className="self-start max-md:h-11"><PlusIcon data-icon="inline-start" aria-hidden />Tambah item</Button>
-          {/* Two menus stand on this page; only one with changes has something to save. */}
-          <div className={changed ? "contents" : "hidden"}><SaveBar>Simpan {title.toLowerCase()}</SaveBar></div>
-        </form>
+        <>
+          {/* Without a name while nothing changed: an automatic menu stays automatic when only the other one is saved. */}
+          <input ref={field} type="text" hidden readOnly name={changed ? `items-${menu}` : undefined} defaultValue={JSON.stringify(sent(keyed(initial)))} />
+          <Button variant="outline" onClick={() => setEditing({})} disabled={items.length >= limits.items} className="justify-self-start max-md:h-11"><PlusIcon data-icon="inline-start" aria-hidden />Tambah item</Button>
+        </>
       )}
       <Sheet open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
         <SheetContent showCloseButton={false} className="w-full gap-0 sm:max-w-md">
@@ -206,6 +194,7 @@ function ItemForm({ item, targets, labelMax, onDone }: { item?: Item | undefined
       className={panelFormClass}
       onSubmit={(e) => {
         e.preventDefault();
+        e.stopPropagation(); // the panel stands inside the menu form for React
         if (!target || !label.trim()) return;
         const url = target === "url" ? String(new FormData(e.currentTarget).get("url") ?? "").trim() : null;
         onDone({ label: label.trim(), target, targetId: chosen?.id ?? null, url, title: chosen?.title ?? null, live: chosen ? chosen.live : target !== "promo" || targets.promo });

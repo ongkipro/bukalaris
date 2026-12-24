@@ -75,6 +75,8 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
   const head = (by: CatalogSort) => ({ href: href(tab.value, 1, undefined, by, by === sort ? (dir === "asc" ? "desc" : "asc") : usual(by)), active: by === sort && (dir === "asc" ? "ascending" as const : "descending" as const) });
   const stockText = (p: Product) => (p.hasUnlimitedStock ? "Tak terbatas" : angka(p.stock ?? 0));
   const out = (p: Product) => !p.hasUnlimitedStock && !p.stock;
+  /** Under the stock while the list is sorted by it. */
+  const lasts = (p: Product) => sort === "cover" && p.coverDays !== null && `cukup ${angka(p.coverDays)} hari`;
   const count = (p: Product) => `${angka(p.variants)} varian`;
   /** One variant is edited in the cell, several in the panel beside the list. */
   const cell = (p: Product, field: "price" | "stock") => {
@@ -94,7 +96,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
   const statusItems = (p: Product) => [
     p.status !== "active" && { label: "Tampilkan di toko", icon: <EyeIcon />, action: productStatusAction.bind(null, p.id, "active", here), separated: true },
     p.status === "active" && { label: "Sembunyikan (draf)", icon: <EyeOffIcon />, action: productStatusAction.bind(null, p.id, "draft", here), separated: true },
-    p.status !== "archived" && { label: "Arsipkan", icon: <ArchiveIcon />, action: productStatusAction.bind(null, p.id, "archived", here), danger: true, confirm: { title: `Arsipkan ${p.title}?`, message: "Produk hilang dari toko. Pesanan lama tetap utuh, dan produk bisa ditampilkan lagi kapan saja." } },
+    p.status !== "archived" && { label: "Arsipkan", icon: <ArchiveIcon />, action: productStatusAction.bind(null, p.id, "archived", here), danger: true },
   ];
   const statusOf = (p: Product) => {
     const badge = <StatusBadge label={productStatusLabel[p.status]} tone={productStatusTone[p.status]} />;
@@ -175,7 +177,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
                   </div>
                   <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-2 tabular-nums">
                     <span className="font-semibold"><span className="sr-only">Harga mulai </span>{rupiah(p.minPrice)}</span>
-                    <span className={out(p) ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>Stok {stockText(p).toLowerCase()}</span>
+                    <span className={out(p) ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>Stok {stockText(p).toLowerCase()}{lasts(p) && `, ${lasts(p)}`}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="relative z-10 inline-flex">{statusOf(p)}</span>
@@ -221,10 +223,10 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
                   </TableCell>
                   <TableCell place="state">{statusOf(p)}</TableCell>
                   <TableCell place="amount" numeric>
-                    <span className={out(p) ? "text-xs text-destructive sm:hidden" : "text-xs text-muted-foreground sm:hidden"}>Stok {stockText(p).toLowerCase()} · </span>
+                    <span className={out(p) ? "text-xs text-destructive sm:hidden" : "text-xs text-muted-foreground sm:hidden"}>Stok {stockText(p).toLowerCase()}{lasts(p) && `, ${lasts(p)}`} · </span>
                     {cell(p, "price")}
                   </TableCell>
-                  <TableCell numeric className={out(p) ? "text-destructive" : undefined}>{cell(p, "stock")}</TableCell>
+                  <TableCell numeric className={out(p) ? "text-destructive" : undefined}>{cell(p, "stock")}{lasts(p) && <span className="block text-xs text-muted-foreground" data-testid="cover">{lasts(p)}</span>}</TableCell>
                   <TableCell numeric className="text-muted-foreground">{p.sold30 ? angka(p.sold30) : "–"}</TableCell>
                   <TableCell place="menu" className="pl-0 text-right sm:w-0">{menuOf(p)}</TableCell>
                 </TableRow>
