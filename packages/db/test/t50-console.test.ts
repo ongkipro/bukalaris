@@ -197,6 +197,28 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     expect(csv).not.toContain('"comp"');
   });
 
+  it("one transfer reference pays one invoice, of any store and however it is spelled; both the request and the run refuse, and the approval is kept", async () => {
+    const [a, b] = [await billingStore("toko-a"), await billingStore("toko-b")];
+    const m = await manager();
+    const [first, next, other] = [await pendingInvoice(a.storeId), await pendingInvoice(a.storeId, 1), await pendingInvoice(b.storeId)];
+    const early = await approvedTransfer(m, b.storeId, other.id, { evidence: "TRANSFER bca-ref 123" }); // approved before the first one was paid
+    await markInvoicePaidByTransfer(m.requester, await approvedTransfer(m, a.storeId, first.id));
+    expect(await code(requestMarkPaidApproval(m.requester, transfer(a.storeId, next.id)))).toBe("transfer_used");
+    await expect(requestMarkPaidApproval(m.requester, { ...transfer(b.storeId, other.id), evidence: "transfer  BCA ref. 123" })).rejects.toThrow(first.number);
+    expect(await code(markInvoicePaidByTransfer(m.requester, early))).toBe("transfer_used");
+    expect((await invoicesOf(b.storeId))[0]!.status).toBe("pending");
+    expect((await platform.execute(sql`select status from approval_request where id = ${early.approvalId}`))[0]!.status).toBe("approved");
+    expect((await markInvoicePaidByTransfer(m.requester, await approvedTransfer(m, a.storeId, next.id, { evidence: "transfer BCA ref 123 bagian 2" }))).status).toBe("paid");
+  });
+
+  it("two invoices run at once with the same reference: one is paid", async () => {
+    const [a, b] = [await billingStore("toko-a"), await billingStore("toko-b")];
+    const m = await manager();
+    const runs = [];
+    for (const s of [a, b]) runs.push(await approvedTransfer(m, s.storeId, (await pendingInvoice(s.storeId)).id));
+    expect((await Promise.all(runs.map((r) => code(markInvoicePaidByTransfer(m.requester, r))))).sort()).toEqual(["allowed", "transfer_used"]);
+  });
+
   it("dunning stops for the store that paid by transfer and goes on for the one that did not", async () => {
     const [paid, unpaid] = [await billingStore("toko-a"), await billingStore("toko-b")];
     const m = await manager();
@@ -302,7 +324,7 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     const compReq = await requestCompApproval(m.requester, input);
     await decideApproval(m.approver, compReq.id, "approve");
     const comp = await grantComp(m.requester, { ...input, approvalId: compReq.id });
-    await markInvoicePaidByTransfer(m.requester, await approvedTransfer(m, other.storeId, older.id));
+    await markInvoicePaidByTransfer(m.requester, await approvedTransfer(m, other.storeId, older.id, { evidence: "transfer BCA ref 789" }));
     expect((await subscriptionOf(other.storeId)).currentPeriodEnd).toEqual(paidUntil(comp));
   });
 
@@ -337,7 +359,7 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     const [older, later] = [await pendingInvoice(s.storeId), await pendingInvoice(s.storeId, 1)];
     const before = await subscriptionOf(s.storeId);
     expect(await code(requestMarkPaidApproval(m.requester, transfer(s.storeId, later.id)))).toBe("older_unpaid");
-    const { reason: _reason, ...said } = transfer(s.storeId, later.id);
+    const { reason: _reason, ...said } = { ...transfer(s.storeId, later.id), evidence: "transfer BCA ref 456" };
     const approvalId = await approved(m.requester, m.approver, { actionKey: "billing.mark_paid", targetKind: "invoice", targetId: later.id, payload: { ...said, amountIdr: later.totalIdr, coverageStart: later.periodStart, coverageEnd: later.periodEnd } });
     expect(await code(markApprovedInvoicePaid(m.requester, { invoiceId: later.id, approvalId }))).toBe("older_unpaid");
     expect(await subscriptionOf(s.storeId)).toEqual(before);
