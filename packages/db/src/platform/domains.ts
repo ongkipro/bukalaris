@@ -6,7 +6,7 @@ import { enqueue } from "../ops/jobs/jobs.ts";
 import { auditLog, store, storeDomain } from "../schema.ts";
 import { containing, searchText } from "../seller/commerce/search.ts";
 import { forgetCustomHosts } from "./custom-host.ts";
-import { parseCustomHost, recordName } from "./domain-name.ts";
+import { customHostCandidate, parseCustomHost, recordName } from "./domain-name.ts";
 import { customDomainMode, customDomainTarget, DomainProviderError, proofRecordName, type DomainProvider } from "./domain-provider.ts";
 import { hit } from "./rate-limit.ts";
 import { DomainError, inStore, requireCap, requireRead, type OperatorScope, type SellerScope } from "./scoped.ts";
@@ -151,11 +151,14 @@ export async function syncDomain(db: Db, provider: DomainProvider, id: number, o
   const done = { syncUntil: null, checkedAt: sql`now()` };
   try {
     if (d.removalRequestedAt) {
-      const ref = d.providerRef ?? (await provider.find(d.host))?.ref;
+      // The record the provider holds now: the reference kept here is an old one when removal was asked for while a new record was being made.
+      const ref = (await provider.find(d.host))?.ref ?? d.providerRef;
       if (ref) await provider.remove(ref);
       await db.update(storeDomain).set({ ...done, status: "removed", removedAt: sql`now()` }).where(mine);
       return;
     }
+    // `addDomain` refuses these; a row written past it must not make the provider serve a host of ours.
+    if (!customHostCandidate(d.host)) throw new DomainProviderError("rejected", "platform_host");
     const known = d.providerRef ? await (opts.refresh ? provider.refresh(d.providerRef) : provider.get(d.providerRef)) : null;
     const seen = known ?? (await provider.find(d.host)) ?? (await provider.create(d.host));
     if (seen.host !== d.host) throw new DomainProviderError("unavailable", "other_host");

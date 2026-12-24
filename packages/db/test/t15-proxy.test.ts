@@ -68,3 +68,24 @@ it("an internal render that reached the server under another name is still refus
   expect((await ask("localhost", "/", { headers: { "x-forwarded-host": "www.toko-a.com" } })).status).toBe(421);
   expect((await ask("www.toko-a.com", "/", { headers: { "x-forwarded-host": "www.toko-a.com" } })).status).toBe(200);
 });
+
+it("every spelling of a Host header names the same store or none", async () => {
+  await makeStore("dom-b");
+  // A proxy hands the header over as sent; the URL of the request is built apart from it.
+  const raw = (host: string, headers: Record<string, string> = {}) => proxy(new NextRequest("http://127.0.0.1:3000/checkout", { method: "GET", headers: { host, "x-forwarded-proto": "https", ...headers } }));
+  for (const host of ["WWW.Toko-A.com", "www.toko-a.com:443", "www.toko-a.com.", "www.toko-a.com.:8443"]) expect([host, ...told(await raw(host))]).toEqual([host, 200, null, "dom-a"]);
+  for (const host of ["www.toko-a.com..", "www.toko-a.com:80:80", "www.toko-a.com:x", "www.toko-a.com@dom-b.stores.test", "www.toko-a.com, dom-b.stores.test", "www.toko-a.com/", "xn--www-x.toko-a.com", "www.tok\u00f6-a.com", "x.www.toko-a.com", "toko-a.com", "www.toko-a.com.stores.test", "dom-b.platform.test", "owner.stores.test"]) {
+    const res = await raw(host);
+    expect([host, res.status, res.headers.get("x-middleware-request-x-bl-host-store")]).toEqual([host, 404, null]);
+  }
+  // The forwarded name only refuses: it never picks the store.
+  expect((await raw("www.toko-a.com", { "x-forwarded-host": "dom-b.stores.test" })).status).toBe(421);
+  expect((await raw("www.toko-lain.com", { "x-forwarded-host": "www.toko-a.com" })).status).toBe(421);
+});
+
+it("no path turns the redirect to the primary host into one to another site", async () => {
+  for (const path of ["//evil.com/x", "/\\evil.com", "/%2f%2fevil.com", "/@evil.com", "/r//evil.com"]) {
+    const res = await ask("shop.toko-a.com", path);
+    expect([path, res.status, new URL(res.headers.get("location")!).host]).toEqual([path, 308, "www.toko-a.com"]);
+  }
+});

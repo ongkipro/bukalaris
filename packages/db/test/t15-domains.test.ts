@@ -1,10 +1,11 @@
+import { Resolver } from "node:dns/promises";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { schedulerTick } from "../src/ops/jobs/scheduler.ts";
 import { cachedPrimaryHost, customHostStore, forgetCustomHosts, HOST_CACHE_MAX, HOST_CACHE_MS, primaryHost, primaryStoreLinks } from "../src/platform/custom-host.ts";
 import { customHostCandidate, isApexHost, parseCustomHost, recordName } from "../src/platform/domain-name.ts";
-import { DomainProviderError, domainProvider, FakeDomainProvider } from "../src/platform/domain-provider.ts";
+import { CloudflareDomainProvider, DomainProviderError, domainProvider, FakeDomainProvider } from "../src/platform/domain-provider.ts";
 import { addDomain, checkDomain, consoleDomains, DOMAIN_CLAIM_DAYS, removeDomain, RL_DOMAIN, sellerDomains, setPrimaryDomain, STORE_DOMAIN_LIMIT, sweepDomains, syncDomain } from "../src/platform/domains.ts";
 import "../src/platform/domain-jobs.ts";
 import { DomainError, inStore, type SellerScope } from "../src/platform/scoped.ts";
@@ -270,6 +271,61 @@ describe("the worker's half: activation, loss, removal", () => {
     await removeDomain(own.owner, first);
     await syncDomain(platform, fake, first);
     expect((await one(own.owner, (await addDomain(own.owner, "www.toko-c.com")).id))!.proof).toBeNull();
+  });
+
+  it("a proof record that cannot be read blocks its own claim, never the checks of other stores", async () => {
+    const [a, b] = [await makeStore("dom-a"), await makeStore("dom-b")];
+    const first = await served(a.owner, "www.toko-a.com");
+    await removeDomain(a.owner, first);
+    await syncDomain(platform, fake, first);
+    const { id } = await addDomain(b.owner, "www.toko-a.com");
+    fake.say("www.toko-a.com", { hostnameState: "active", certificateState: "active", reason: null });
+    const victim = await served(a.owner, "shop.toko-a.com");
+    await platform.execute(sql`update store_domain set checked_at = now() - interval '61 minutes' where id = ${victim}`);
+    fake.say("shop.toko-a.com", { hostnameState: "moved" });
+    // The claimant runs the name server that answers this question.
+    vi.spyOn(Resolver.prototype, "resolveTxt").mockRejectedValue(Object.assign(new Error("queryTxt"), { code: "ESERVFAIL" }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fake.proofs = (host) => CloudflareDomainProvider.prototype.proofs(host);
+    await sweepDomains(platform, fake);
+    expect(await one(b.owner, id)).toMatchObject({ state: "waiting", reason: "proof" });
+    expect(await one(a.owner, victim)).toMatchObject({ state: "lost" });
+  });
+
+  it("a removal also takes away the provider record made while the removal was asked for", async () => {
+    const a = await makeStore("dom-a");
+    const id = await served(a.owner, "www.toko-a.com");
+    fake.hosts.clear(); // the provider lost its record: the next look makes a new one, with a new reference
+    const create = fake.create.bind(fake);
+    vi.spyOn(fake, "create").mockImplementation(async (host) => {
+      await removeDomain(a.owner, id);
+      return create(host);
+    });
+    await syncDomain(platform, fake, id);
+    await syncDomain(platform, fake, id);
+    expect((await row(id)).status).toBe("removed");
+    expect([...fake.hosts.keys()]).toEqual([]);
+  });
+
+  it("a platform host written past the service never reaches the provider", async () => {
+    vi.stubEnv("PLATFORM_ROOT_DOMAIN", ROOTS.platform);
+    vi.stubEnv("STORE_ROOT_DOMAIN", ROOTS.store);
+    try {
+      const a = await makeStore("dom-a");
+      for (const host of ["owner.platform.test", "cname.stores.test"]) {
+        const [made] = (await inStore(a.owner, ({ exec }) => exec.execute(sql`insert into store_domain (store_id, host, created_by) values (${a.storeId}, ${host}, 'x') returning id`))) as unknown as { id: string }[];
+        await syncDomain(platform, fake, Number(made!.id));
+        expect(await one(a.owner, Number(made!.id))).toMatchObject({ state: "waiting", reason: "rejected" });
+      }
+      expect(fake.calls).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("two stores that add one host at the same moment: one gets it", async () => {
+    const [a, b] = [await makeStore("dom-a"), await makeStore("dom-b")];
+    for (let i = 0; i < 5; i++) expect((await Promise.all([a, b].map((s) => code(addDomain(s.owner, `r${i}.toko-a.com`))))).sort()).toEqual(["domain_taken", "ok"]);
   });
 
   it("a claim that waits too long gives the host back to whoever owns it", async () => {

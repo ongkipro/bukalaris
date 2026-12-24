@@ -118,9 +118,8 @@ export class CloudflareDomainProvider implements DomainProvider {
   async proofs(host: string) {
     try {
       return (await new Resolver({ timeout: 3_000, tries: 2 }).resolveTxt(proofRecordName(host))).map((parts) => parts.join(""));
-    } catch (err) {
-      if (["ENOTFOUND", "ENODATA"].includes((err as { code?: string }).code ?? "")) return [];
-      throw new DomainProviderError("unavailable", "dns");
+    } catch {
+      return []; // the claimant's own name server answers here: its failure is a missing proof, never "provider away", which would end the sweep for every store
     }
   }
 }
