@@ -23,6 +23,8 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = [
   { path: "/admin/accounts/[kind]/[id]", pageId: "SA-24", capabilities: ["accounts.read"], phase: "P1", group: "Akun pengguna" },
   { path: "/admin/billing", pageId: "SA-09", capabilities: ["billing.read"], phase: "P1", group: "Keuangan", label: "Langganan" },
   { path: "/admin/billing/invoices/[id]", pageId: "SA-10", capabilities: ["billing.read"], phase: "P1", group: "Keuangan" },
+  { path: "/admin/billing/faktur", pageId: "SA-58", capabilities: ["billing.read"], phase: "P1", group: "Keuangan", label: "Faktur pajak" },
+  { path: "/admin/billing/faktur/export", pageId: "HTTP-57", capabilities: ["tax.manage"], phase: "P1", group: "Keuangan" },
   { path: "/admin/payouts", pageId: "SA-08", capabilities: ["payouts.process", "refunds.process"], phase: "P1", group: "Keuangan", label: "Pencairan dan refund", gateway: true },
   { path: "/admin/payouts/[kind]/[id]", pageId: "SA-08", capabilities: ["payouts.process", "refunds.process"], phase: "P1", group: "Keuangan" },
   { path: "/admin/money", pageId: "SA-26", capabilities: ["finance.read"], phase: "P1", group: "Keuangan", label: "Ringkasan keuangan" },

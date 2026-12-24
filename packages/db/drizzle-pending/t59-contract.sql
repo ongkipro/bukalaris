@@ -165,6 +165,8 @@ GRANT SELECT, INSERT ON "store_vip" TO bukalaris_platform;--> statement-breakpoi
 GRANT UPDATE ("end_reason", "ended_at", "ended_by", "resume_until") ON "store_vip" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, DELETE ON "storefront_idempotency" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "subscription_event" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, INSERT ON "subscription_faktur" TO bukalaris_platform;--> statement-breakpoint
+GRANT UPDATE ("end_reason", "ended_at", "ended_by", "status") ON "subscription_faktur" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "subscription_invoice" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "subscription_notice" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "subscription_payment_attempt" TO bukalaris_platform;--> statement-breakpoint

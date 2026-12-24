@@ -9,6 +9,7 @@ import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { store } from "../schema.ts";
 import { withStore } from "../platform/tenant.ts";
 import { resolveTaxPolicy, TaxRefusal } from "../tax/compute.ts";
+import { PRICE_STEP_IDR } from "./breakdown.ts";
 import { failUnknownAttempt, type SubscriptionAttempt } from "./attempts.ts";
 import { billingControls } from "./cycle.ts";
 import { ensureSubscriptionInvoice, getInvoice, lapsedInvoice, newReference, nextInvoice, openInvoices, type Invoice, type NextInvoice } from "./invoices.ts";
@@ -91,7 +92,8 @@ const markPaidInput = z.strictObject({
   invoiceId: z.uuid(), storeId: z.number().int().positive(), evidence: z.string().trim().min(5, "Bukti transfer minimal 5 karakter.").max(200),
   transferDate: z.iso.date("Tanggal transfer tidak valid.").refine((d) => d <= jakartaDate(new Date()), "Tanggal transfer tidak boleh di masa depan."), reason: note,
 });
-const price = z.number().int().min(1).max(100_000_000);
+/** T-202: whole hundreds only, or the written 12% x 11/12 could differ by a rupiah from the stored 11% of the price. */
+const price = z.number().int().min(1).max(100_000_000).multipleOf(PRICE_STEP_IDR, `Harga harus kelipatan Rp${PRICE_STEP_IDR}.`);
 const prices = z.strictObject({ monthlyDppIdr: price, dpp3mIdr: price, dpp6mIdr: price, dpp12mIdr: price });
 const priceInput = prices.extend({ reason: note });
 /** T-197: a longer term never costs more per month than the shorter one before it (also a CHECK of `subscription_plan`). */

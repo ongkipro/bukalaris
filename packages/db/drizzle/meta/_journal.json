@@ -386,6 +386,13 @@
       "when": 1798141218406,
       "tag": "0054_t197_t198_terms_vip",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798142378320,
+      "tag": "0055_t202_faktur_pajak",
+      "breakpoints": true
     }
   ]
 }
