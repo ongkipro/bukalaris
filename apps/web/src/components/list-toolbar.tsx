@@ -100,7 +100,7 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
         <form
           action={action}
           role="search"
-          className="relative min-w-0 flex-[1_1_9rem] sm:max-w-80 sm:flex-[1_1_11rem]"
+          className="relative min-w-0 flex-[1_1_11rem] sm:max-w-80"
           onSubmit={(e) => {
             e.preventDefault();
             go(text.trim());
@@ -115,9 +115,9 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
             e.preventDefault();
             const { selectionStart, selectionEnd } = e.currentTarget;
             setText((text.slice(0, selectionStart ?? text.length) + lines.replace(/\s*\n\s*/g, ", ") + text.slice(selectionEnd ?? text.length)).slice(0, max));
-          }} enterKeyHint="search" autoComplete="off" {...(refuse && { pattern: `(?!(?:${refuse.pattern})$).*`, title: refuse.title })} className="border-(--button-border) pr-9 pl-8.5 text-ellipsis" />
+          }} enterKeyHint="search" autoComplete="off" {...(refuse && { pattern: `(?!(?:${refuse.pattern})$).*`, title: refuse.title })} className="border-(--button-border) pr-9 pl-8.5 text-ellipsis max-sm:pr-11" />
           {text && (
-            <button type="button" onClick={clear} className="absolute top-1/2 right-1.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+            <button type="button" onClick={clear} className="absolute top-1/2 right-1.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground max-sm:right-0 max-sm:size-11">
               <XIcon aria-hidden className="size-4" />
               <span className="sr-only">Hapus pencarian</span>
             </button>

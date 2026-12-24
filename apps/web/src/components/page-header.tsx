@@ -41,7 +41,7 @@ export function PageHeader({
       {(back || beside) && (
         <div className="flex items-center justify-between gap-3">
           {back && (
-            <Link href={back.href} className="group/back inline-flex min-h-6 w-fit min-w-0 items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <Link href={back.href} className="group/back inline-flex min-h-6 w-fit min-w-0 items-center gap-1 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11">
               <ArrowLeftIcon className="size-3.5 shrink-0 transition-transform group-hover/back:-translate-x-0.5 motion-reduce:transition-none" aria-hidden />
               <span className="truncate">{back.label}</span>
             </Link>

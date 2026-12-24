@@ -73,7 +73,7 @@ export function DateRange({ action, presets, current, from, to, today, maxDays, 
 
 /** From one day of a chart back to the period it was opened from. */
 export const BackTo = ({ href, label }: { href: string; label: string }) => (
-  <Link href={href} data-testid="period-back" className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline sm:mr-auto">
+  <Link href={href} data-testid="period-back" className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11 sm:mr-auto">
     <ArrowLeftIcon aria-hidden className="size-4" />Kembali ke {label}
   </Link>
 );

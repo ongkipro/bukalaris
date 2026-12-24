@@ -32,7 +32,7 @@ export function FilterTabs<T extends string>({ label, items, current }: { label:
           key={t.value}
           href={t.href}
           aria-current={t.value === current ? "page" : undefined}
-          className="group/tab inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 font-medium whitespace-nowrap text-muted-foreground transition-colors -outline-offset-2! hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-xs max-sm:min-h-9 max-sm:px-2"
+          className="group/tab inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 font-medium whitespace-nowrap text-muted-foreground transition-colors -outline-offset-2! hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-xs max-sm:min-h-11 max-sm:px-3"
         >
           {t.label}
           {counted && <span className="text-xs font-normal tabular-nums group-aria-[current=page]/tab:text-primary">{angka(t.count!)}</span>}

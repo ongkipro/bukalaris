@@ -191,7 +191,7 @@ function SeriesChart({ series: { granularity, keys: places, day: firstDay = "", 
         <div className="col-span-2 mb-4 flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {past ? (
             <span className="flex flex-wrap gap-x-4 gap-y-1">
-              <span className="hidden items-center gap-2 @sm:flex"><Key />{hourly ? dayShort(firstDay) : "Periode ini"}</span>
+              <span className="flex items-center gap-2"><Key />{hourly ? dayShort(firstDay) : "Periode ini"}</span>
               <span className="flex items-center gap-2"><Key past />{hourly || monthly || n === 1 ? beforeDay(0) : `${beforeDay(0)} – ${beforeDay(n - 1)}`}</span>
             </span>
           ) : <span />}
