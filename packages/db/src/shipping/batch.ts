@@ -3,7 +3,7 @@ import { z } from "zod";
 import { sanitizeError } from "../ops/jobs/jobs.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
-import { order, orderLine, orderRedaction, ORDER_STATUS_LABEL, shipment, type OrderStatus, type ShipmentStatus } from "../schema.ts";
+import { order, orderLine, orderRedaction, ORDER_STATUS_LABEL, shipment, variant, type OrderStatus, type ShipmentStatus } from "../schema.ts";
 import { transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
 import { REDACTED } from "../seller/commerce/privacy.ts";
 import { whiteLabel } from "./copy.ts";
@@ -120,14 +120,28 @@ export type PackingSlip = {
   trackingNumber: string | null;
   /** What the courier collects from the buyer; 0 when nothing is due at the door. */
   codAmountIdr: number;
-  items: { title: string; variantTitle: string; quantity: number }[];
+  /** `sku` is the variant's present one: an order keeps no copy of it. */
+  items: { variantId: number; title: string; variantTitle: string; sku: string | null; quantity: number }[];
 };
+/** One variant to take from the shelf: the sum over all slips of a run. */
+export type PickItem = PackingSlip["items"][number];
+
+/** What the slips together need from the shelf, by name. */
+function pickList(slips: readonly PackingSlip[]): PickItem[] {
+  const by = new Map<number, PickItem>();
+  for (const i of slips.flatMap((s) => s.items)) {
+    const seen = by.get(i.variantId);
+    if (seen) seen.quantity += i.quantity;
+    else by.set(i.variantId, { ...i });
+  }
+  return [...by.values()].sort((a, b) => a.title.localeCompare(b.title, "id") || a.variantTitle.localeCompare(b.variantTitle, "id") || a.variantId - b.variantId);
+}
 
 /**
  * Packing slips of the store's own orders, in the order asked. Same access as the order detail page (`orders.read`, store scope) and less data:
  * no e-mail, no prices. An order that gets no slip is named with the reason; another store's order reads exactly like one that does not exist.
  */
-export async function packingSlips(scope: SellerScope, raw: unknown): Promise<{ slips: PackingSlip[]; skipped: { orderId: number; reason: string }[] }> {
+export async function packingSlips(scope: SellerScope, raw: unknown): Promise<{ slips: PackingSlip[]; picks: PickItem[]; skipped: { orderId: number; reason: string }[] }> {
   requireCap(scope, "orders.read");
   const ids = orderIds.parse(raw);
   return inStore(scope, async ({ exec: tx }) => {
@@ -138,8 +152,9 @@ export async function packingSlips(scope: SellerScope, raw: unknown): Promise<{ 
       .leftJoin(orderRedaction, and(eq(orderRedaction.storeId, order.storeId), eq(orderRedaction.orderId, order.id)))
       .where(and(eq(order.storeId, scope.storeId), inArray(order.id, ids)));
     const lines = await tx
-      .select({ orderId: orderLine.orderId, title: orderLine.productTitle, variantTitle: orderLine.variantTitle, quantity: orderLine.quantity })
+      .select({ orderId: orderLine.orderId, title: orderLine.productTitle, variantId: orderLine.variantId, variantTitle: orderLine.variantTitle, sku: variant.sku, quantity: orderLine.quantity })
       .from(orderLine)
+      .innerJoin(variant, and(eq(variant.storeId, orderLine.storeId), eq(variant.id, orderLine.variantId)))
       .where(and(eq(orderLine.storeId, scope.storeId), inArray(orderLine.orderId, ids), eq(orderLine.productKind, "physical")))
       .orderBy(asc(orderLine.orderId), asc(orderLine.variantId));
     const slips: PackingSlip[] = [];
@@ -165,9 +180,9 @@ export async function packingSlips(scope: SellerScope, raw: unknown): Promise<{ 
       slips.push({
         orderId, createdAt: o.createdAt, testOrder: o.testOrder, buyerName: o.buyerName, buyerPhone: o.buyerPhone, shippingAddress: o.shippingAddress,
         destinationAreaLabel: o.destinationAreaLabel, courier: o.courier, weightKg: o.weightKg, trackingNumber: o.trackingNumber, codAmountIdr: due,
-        items: lines.filter((l) => l.orderId === orderId).map(({ title, variantTitle, quantity }) => ({ title, variantTitle, quantity })),
+        items: lines.filter((l) => l.orderId === orderId).map(({ orderId: _, ...item }) => item),
       });
     }
-    return { slips, skipped };
+    return { slips, picks: pickList(slips), skipped };
   });
 }

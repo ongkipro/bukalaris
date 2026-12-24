@@ -119,6 +119,16 @@ test("owner and staff use bulk shipping queue: FIFO order, state tabs, courier f
   await expect(secondRow.getByTestId("ship-reason")).toHaveText("Pickup gagal");
   await expect(secondRow.getByTestId("ship-problem-at")).toHaveCount(0);
 
+  // A parcel that comes back and one that stands still have a tab each, with the age of the last courier update.
+  for (const [status, tab] of [["RETURN IN PROGRESS", "Balik ke toko"], ["ON TRANSIT", "Tidak bergerak"]] as const) {
+    await sql`update shipment set status = 'in_transit', provider_status = ${status}, provider_status_at = now() - interval '5 days 1 hour' where order_id = ${secondId}`;
+    await page.reload();
+    await tabs.getByRole("link", { name: new RegExp(tab) }).click();
+    await expect(secondRow.getByTestId("ship-queue-state")).toHaveText(tab);
+    await expect(secondRow.getByTestId("ship-last-update")).toHaveText("kabar terakhir 5 hari 1 jam lalu");
+    await evidence(page, info, `t187-ship-${status === "ON TRANSIT" ? "stuck" : "returning"}`);
+  }
+
   await tabs.getByRole("link", { name: /Perlu booking/ }).click();
   await expect(page).toHaveURL(/state=needs_booking/);
   await expect(rows.filter({ has: page.getByRole("link", { name: new RegExp(`^#${firstId} `) }) })).toBeVisible();

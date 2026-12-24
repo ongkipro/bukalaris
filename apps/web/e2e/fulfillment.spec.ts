@@ -126,6 +126,8 @@ test("seller books two orders at once with a result per order, then prints their
   await page.getByRole("button", { name: "Cetak slip" }).click();
   await expect(page.getByRole("heading", { name: "Slip pengemasan" })).toBeVisible();
   const slip = (id: string) => page.getByRole("article", { name: `Slip pesanan #${id}`, exact: true });
+  const pick = page.getByRole("article", { name: "Daftar ambil barang" });
+  await expect(pick).toContainText("2 pesanan");
   await expect(slip(paid).getByTestId("slip-waybill")).toHaveText(`FAKE-JNE-${paid}`);
   await expect(slip(paid).getByTestId("slip-cod")).toHaveText("Tidak ada (sudah dibayar)");
   await expect(slip(cod).getByTestId("slip-waybill")).toHaveText("Resi belum ada");
@@ -137,6 +139,7 @@ test("seller books two orders at once with a result per order, then prints their
   await expect(page.getByRole("button", { name: "Cetak", exact: true })).toBeHidden();
   await expect(page.locator("[data-shell-bar]")).toBeHidden();
   await expect(slip(paid)).toBeVisible();
+  await expect(pick).toHaveCSS("break-after", "page");
   await page.emulateMedia({ media: null });
 });
 

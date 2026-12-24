@@ -284,7 +284,7 @@ describe("packing slips", () => {
     const [o] = await platform.select({ total: order.total }).from(order).where(eq(order.id, booked));
     expect(cod).toBeGreaterThan(o!.total); // the buyer bears the COD fee
     expect(slips.map((x) => x.codAmountIdr)).toEqual([cod, cod]); // before the booking the slip already names the sum the booking sends
-    expect(slips[1]).toMatchObject({ buyerName: "Budi Santoso", buyerPhone: "081234567890", shippingAddress: "Jl. Merdeka No. 1, Bandung 40111", items: [{ title: "Kaos t163-slip", variantTitle: "M", quantity: 1 }] });
+    expect(slips[1]).toMatchObject({ buyerName: "Budi Santoso", buyerPhone: "081234567890", shippingAddress: "Jl. Merdeka No. 1, Bandung 40111", items: [{ variantId: s.variantId, title: "Kaos t163-slip", variantTitle: "M", sku: null, quantity: 1 }] });
     expect(JSON.stringify(slips)).not.toMatch(/budi@example\.com|unitPrice|lineTotal/);
   });
 

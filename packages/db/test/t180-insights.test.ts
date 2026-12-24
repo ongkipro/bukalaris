@@ -56,6 +56,7 @@ async function put(s: Store, at: Date, o: Over = {}): Promise<number> {
     if (when) await raw(sql`insert into order_status_history (store_id, order_id, from_status, to_status, actor_user_id, created_at) values (${s.storeId}, ${id}, ${from}, ${to}, 't', ${t(when)})`);
   return id;
 }
+const proof = (s: Store, orderId: number) => raw(sql`insert into payment_proof (store_id, order_id, files) values (${s.storeId}, ${orderId}, '[{}]'::jsonb)`);
 const visits = (s: Store, day: string, source: string, device: string, n: [number, number, number, number]) =>
   raw(sql`insert into store_traffic_daily (store_id, day, source, device, visits, product_visits, cart_visits, checkout_visits) values (${s.storeId}, ${day}, ${source}, ${device}, ${n[0]}, ${n[1]}, ${n[2]}, ${n[3]})`);
 const views = (s: Store, day: string, productId: number, n: [number, number]) =>
@@ -400,7 +401,8 @@ describe("T-180 work, recent orders and pulse", () => {
     await raw(sql`update product set status = 'draft' where id = ${draft.productId}`);
     const statuses: OrderStatus[] = ["awaiting_confirmation", "awaiting_confirmation", "on_hold", "placed", "placed", "placed", "processing", "completed"];
     for (const [i, status] of statuses.entries()) await put(s, wib("2026-12-14", `0${i}:00:00`), { status, test: i === 1 });
-    await put(s, wib("2026-12-01"), { status: "awaiting_payment", method: "bank_transfer" });
+    await proof(s, await put(s, wib("2026-12-01"), { status: "awaiting_payment", method: "bank_transfer" }));
+    await put(s, wib("2026-12-01"), { status: "awaiting_payment", method: "bank_transfer" }); // the buyer has not paid yet
     await put(s, wib("2026-12-01"), { status: "awaiting_payment", method: "manual_transfer" });
     await put(other, wib("2026-01-01"), { status: "placed" });
     const done = await put(s, wib("2026-12-02"), { status: "completed" });
@@ -411,12 +413,12 @@ describe("T-180 work, recent orders and pulse", () => {
     await raw(sql`insert into shipment (store_id, order_id, requested_by, status, courier_code, origin_area_id, destination_area_id, weight_kg) values (${s.storeId}, ${parcel!.id}, 't', 'failed', 'JNE', 'a', 'b', 1)`);
 
     const w = await sellerWork(s.owner, NOW);
-    expect(w).toEqual({ confirmCod: 2, onHold: 1, toProcess: 3, toShip: 1, transferToCheck: 1, returnsOpen: null, shipProblems: 1, lowStock: 1, reviewsWaiting: 1, abandonedCarts: 1, oldestWaitingMin: 60 * 60, oldestWaitingStatus: "awaiting_confirmation" });
+    expect(w).toEqual({ confirmCod: 2, onHold: 1, toProcess: 3, toShip: 1, transferToCheck: 1, transferWaiting: 1, returnsOpen: null, shipProblems: 1, parcelsReturning: 0, returningOldestMin: null, parcelsStuck: 0, stuckOldestMin: null, lowStock: 1, reviewsWaiting: 1, abandonedCarts: 1, oldestWaitingMin: 60 * 60, oldestWaitingStatus: "awaiting_confirmation" });
     const [first] = (await listOrders(s.owner, { status: w.oldestWaitingStatus!, sort: "oldest", limit: 1 })).orders;
     expect(first!.createdAt).toEqual(wib("2026-12-14", "00:00:00")); // the list behind the line opens with the order it names
     expect((await sellerWaiting(s.owner)).orders).toBe(w.confirmCod + w.onHold + w.toProcess + w.toShip + w.transferToCheck); // the badge is the sum of the order tiles
     const length = async (status: string, payment?: string) => (await listOrders(s.owner, { status, ...(payment ? { payment } : {}), limit: 100 })).orders.length;
-    expect([w.confirmCod, w.onHold, w.toProcess, w.toShip, w.transferToCheck]).toEqual([await length("awaiting_confirmation"), await length("on_hold"), await length("placed"), await length("processing"), await length("awaiting_payment", "bank_transfer")]);
+    expect([w.confirmCod, w.onHold, w.toProcess, w.toShip, w.transferToCheck + w.transferWaiting]).toEqual([await length("awaiting_confirmation"), await length("on_hold"), await length("placed"), await length("processing"), await length("awaiting_payment", "bank_transfer")]);
     expect(w.lowStock).toBe((await inventoryPage(s.owner, { status: "active", level: "out" })).rows.length);
     const empty = await makeStore("t180-work0");
     expect(await sellerWork(empty.owner, NOW)).toMatchObject({ confirmCod: 0, transferToCheck: 0, lowStock: 0, oldestWaitingMin: null });
@@ -429,6 +431,8 @@ describe("T-180 work, recent orders and pulse", () => {
     await put(other, wib("2026-01-01"), { status: "awaiting_confirmation" });
     await put(s, wib("2026-12-13"), { status: "awaiting_payment", method: "manual_transfer" }); // nothing to check yet
     const transfer = await put(s, wib("2026-12-14"), { status: "awaiting_payment", method: "bank_transfer", name: "Hendra" });
+    await proof(s, transfer);
+    await put(s, wib("2026-12-13"), { status: "awaiting_payment", method: "bank_transfer" }); // no proof: waits for the buyer
     const held = await put(s, wib("2026-12-15"), { status: "on_hold", name: REDACTED });
     const cod: number[] = [];
     for (let i = 0; i < FLOW_MAX; i++) cod.push(await put(s, wib("2026-12-16", `0${i}:00:00`), { status: "awaiting_confirmation", name: " Sari Dewi" }));
