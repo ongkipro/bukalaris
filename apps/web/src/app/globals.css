@@ -433,7 +433,7 @@ main:has(.awning) {
   }
 }
 /* The day (or month) over its rows, `<th data-day-head>`: it stays under the pinned table head while its rows pass. */
-@media (width >= 64rem) {
+@media (width >= 85rem) { /* the width from which the table head is pinned: components/ui/table.tsx */
   .admin-ui [data-day-head] {
     position: sticky;
     top: 6.5rem;

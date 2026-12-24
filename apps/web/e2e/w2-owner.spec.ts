@@ -81,7 +81,7 @@ test("a store's invoice is found by clicks, and its page says what is open", asy
   await expect(bill).toHaveCount(1);
   await evidence(page, info, "w2-owner-invoices");
   await bill.getByRole("link", { name: number }).click();
-  await expect(page).toHaveURL(/\/admin\/billing\/invoices\/[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(/\/admin\/billing\/invoices\/[0-9a-f-]{36}(\?back=|$)/);
 });
 
 test("a free period is asked for, approved by another person and run without typing a number", async ({ page, browser }, info) => {

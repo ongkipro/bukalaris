@@ -104,10 +104,15 @@ test("leaving a product with unsaved text asks first; not when nothing changed o
   await expect(question(page)).toBeHidden();
   expect(page.url()).toBe(address);
   await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
-  await page.evaluate(() => history.back()); // the back button of a phone asks the same
+  // The back button of a phone: a step within this product (before its status changed) keeps the text and asks nothing; the step that leaves it asks the same.
+  await page.evaluate(() => history.back());
+  await expect(page).not.toHaveURL(address);
+  await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
+  const earlier = page.url();
+  await page.evaluate(() => history.back());
   await question(page).getByRole("button", { name: "Batal" }).click();
   await expect(question(page)).toBeHidden();
-  expect(page.url()).toBe(address);
+  expect(page.url()).toBe(earlier);
   await expect(text).toHaveValue("Deskripsi panjang\ndua baris");
 
   await page.getByRole("button", { name: "Simpan produk" }).click();
