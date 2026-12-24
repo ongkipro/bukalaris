@@ -65,7 +65,7 @@ describe("idempotent cron replay and no back-billing", () => {
     const anchor = (await subscriptionOf(s.storeId)).billingAnchorDate;
     // an invoice the store never paid for period 0, created while it was current
     await platform.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, plan_id, dpp_idr, total_idr, due_at, source, created_by)
-      select ${s.storeId}, 'SUB-000000000AAB', 0, ${anchor}::date, (${anchor}::date + interval '1 month')::date, id, 175000, 175000, now(), 'cron', 'raw' from subscription_plan limit 1`);
+      select ${s.storeId}, 'SUB-000000000AAB', 0, ${anchor}::date, (${anchor}::date + interval '1 month')::date, id, 125000, 125000, now(), 'cron', 'raw' from subscription_plan limit 1`);
     const summary = await runBillingCycle(platform);
     expect(summary).toMatchObject({ lapsed: 1, invoicesCreated: 1, errors: [] });
     const rows = await invoicesOf(s.storeId);
@@ -182,9 +182,9 @@ describe("dunning: the schedule and the message intents over the durable mail ou
   });
 
   it("message intents state the amount, the period (end exclusive) and never promise delivery or deletion", () => {
-    const base = { storeName: "Toko A", trialEndsAt: new Date("2026-10-29T03:00:00Z"), pastDueAt: new Date("2026-10-29T03:00:00Z"), graceEndsAt: new Date("2026-11-01T03:00:00Z"), invoice: { number: "SUB-000000000AAA", totalIdr: 196_595, periodStart: "2026-10-29", periodEnd: "2026-11-29" } };
+    const base = { storeName: "Toko A", trialEndsAt: new Date("2026-10-29T03:00:00Z"), pastDueAt: new Date("2026-10-29T03:00:00Z"), graceEndsAt: new Date("2026-11-01T03:00:00Z"), invoice: { number: "SUB-000000000AAA", totalIdr: 140_425, periodStart: "2026-10-29", periodEnd: "2026-11-29" } };
     const ready = dunningMessage("invoice_ready", base);
-    expect(ready.text).toContain("Rp196.595");
+    expect(ready.text).toContain("Rp140.425");
     expect(ready.text).toContain("2026-10-29");
     expect(ready.text).toContain("2026-11-29");
     expect(ready.subject).toContain("SUB-000000000AAA");

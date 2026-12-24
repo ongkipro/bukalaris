@@ -402,7 +402,7 @@ describe("T-161 1f: subscription billing without a gateway", () => {
     expect(compInv.status).toBe("paid");
 
     const b2 = await billingStore("t161-bill-mp");
-    const created = await createInvoiceAsOperator(op1, { storeId: b2.storeId, periodIndex: 0, reason: "Manual invoice for transfer" });
+    const created = await createInvoiceAsOperator(op1, { storeId: b2.storeId, reason: "Manual invoice for transfer" });
     if (created.kind !== "invoice") throw new Error(`expected invoice, got ${created.kind}`);
     const mpReq = await requestMarkPaidApproval(op1, { invoiceId: created.invoice.id, storeId: b2.storeId, evidence: "Transfer bank BCA ref 12345", transferDate: "2026-10-28", reason: "Settled with team" });
     await decideApproval(op2, mpReq.id, "approve");

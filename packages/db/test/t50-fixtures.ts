@@ -18,11 +18,11 @@ import "../src/billing/jobs.ts";
 
 // Shared fixtures of the T-50 tests. Everything is a fixture: a rate below is an arbitrary test value, never a statutory one.
 
-/** The plan table is append-only, so tests reset it by truncation (which bypasses row triggers) and re-seed version 1 exactly as the migration does. */
+/** The plan table is append-only, so tests reset it by truncation (which bypasses row triggers) and re-seed one version: the prices of migration 0052, with PPN off and a trial as long as the invoice lead, so the first invoice is due at once. */
 export async function resetBilling() {
   await admin.execute(sql`truncate subscription_plan, subscription_notice, tax_policy_version, mail_outbox, job restart identity cascade`);
   await admin.execute(sql`update billing_control set jobs_frozen = false, dunning_enabled = false`);
-  await admin.execute(sql`insert into subscription_plan (plan_code, version, effective_from, monthly_dpp_idr, trial_days, grace_days, ppn_enabled, reason, created_by) values ('all_feature', 1, '2000-01-01 00:00:00+07', 175000, 3, 3, false, 'fixture seed', 'system:test')`);
+  await admin.execute(sql`insert into subscription_plan (plan_code, version, effective_from, monthly_dpp_idr, dpp_3m_idr, dpp_6m_idr, dpp_12m_idr, trial_days, grace_days, ppn_enabled, reason, created_by) values ('all_feature', 1, '2000-01-01 00:00:00+07', 125000, 360000, 690000, 1250000, 3, 3, false, 'fixture seed', 'system:test')`);
 }
 /** Registers the reset for every test of the calling file. */
 export function billingTestSetup() {

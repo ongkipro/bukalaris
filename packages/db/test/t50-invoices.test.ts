@@ -63,7 +63,7 @@ describe("one invoice per store and period, from the cron, seller Pay and the Ow
     const planId = (await platform.execute(sql`select id from subscription_plan limit 1`))[0]!.id as number;
     const attempt = (i: number) =>
       platform.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, kind, status, plan_id, dpp_idr, total_idr, due_at, source, created_by)
-        values (${s.storeId}, ${newReference(new Date(Date.now() + i))}, 0, ${sub.billingAnchorDate}::date, (${sub.billingAnchorDate}::date + interval '1 month')::date, 'subscription', 'pending', ${planId}, 175000, 175000, now(), 'cron', 'raw')`);
+        values (${s.storeId}, ${newReference(new Date(Date.now() + i))}, 0, ${sub.billingAnchorDate}::date, (${sub.billingAnchorDate}::date + interval '1 month')::date, 'subscription', 'pending', ${planId}, 125000, 125000, now(), 'cron', 'raw')`);
     const outcomes = await Promise.all(Array.from({ length: 12 }, (_, i) => code(attempt(i))));
     expect(outcomes.filter((o) => o === "allowed")).toHaveLength(1);
     expect(new Set(outcomes.filter((o) => o !== "allowed"))).toEqual(new Set(["23505"]));
@@ -101,7 +101,7 @@ describe("one invoice per store and period, from the cron, seller Pay and the Ow
     expect(a.created).toBe(true);
     expect(b.created).toBe(false);
     expect(b.invoice.id).toBe(a.invoice.id);
-    expect([a.invoice.dppIdr, a.invoice.ppnIdr, a.invoice.totalIdr]).toEqual([175000, 0, 175000]);
+    expect([a.invoice.dppIdr, a.invoice.ppnIdr, a.invoice.totalIdr]).toEqual([125000, 0, 125000]);
     expect(a.invoice.ppnEnabled).toBe(false);
   });
 });
@@ -156,10 +156,13 @@ describe("invoice creation rules: not due, covered, lapsed, the clamped anchor",
     const s = await billingStore("toko-a");
     await setSubscription(s.storeId, { trialEndsAt: new Date("2026-10-31T03:00:00Z") }); // anchor 31 Oct 2026 (Jakarta)
     const dates: string[][] = [];
+    // T-197: the period before is covered first, as a paid invoice does; an unpaid one is never followed by the next
     for (let k = 0; k < 5; k++) {
       const r = await ensureSubscriptionInvoice(platform, { storeId: s.storeId, source: "operator", actor: "op", periodIndex: k, now: new Date(Date.UTC(2026, 9 + k, 28)) }); // each period is due (inside the lead window) at its own clock
       if (r.kind !== "invoice") throw new Error("expected invoice");
       dates.push([r.invoice.periodStart, r.invoice.periodEnd]);
+      await admin.update(subscriptionInvoice).set({ status: "paid", paidAt: new Date(), settlementSource: "bookkeeping", settlementRef: "uji" }).where(eq(subscriptionInvoice.id, r.invoice.id));
+      await setSubscription(s.storeId, { currentPeriodStart: jakartaMidnight(r.invoice.periodStart), currentPeriodEnd: jakartaMidnight(r.invoice.periodEnd) });
     }
     expect(dates).toEqual([["2026-10-31", "2026-11-30"], ["2026-11-30", "2026-12-31"], ["2026-12-31", "2027-01-31"], ["2027-01-31", "2027-02-28"], ["2027-02-28", "2027-03-31"]]);
   });
@@ -169,7 +172,7 @@ describe("invoice creation rules: not due, covered, lapsed, the clamped anchor",
     const sub = await subscriptionOf(s.storeId);
     const planId = (await platform.execute(sql`select id from subscription_plan limit 1`))[0]!.id as number;
     const raw = (over: Record<string, unknown>) => {
-      const v = { store_id: s.storeId, number: newReference(new Date(Date.now() + Math.floor(Math.random() * 1e6))), period_index: 0, period_start: sub.billingAnchorDate, period_end: sql`(${sub.billingAnchorDate}::date + interval '1 month')::date`, kind: "subscription", status: "pending", plan_id: planId, dpp_idr: 175000, total_idr: 175000, due_at: sql`now()`, source: "cron", created_by: "raw", ...over };
+      const v = { store_id: s.storeId, number: newReference(new Date(Date.now() + Math.floor(Math.random() * 1e6))), period_index: 0, period_start: sub.billingAnchorDate, period_end: sql`(${sub.billingAnchorDate}::date + interval '1 month')::date`, kind: "subscription", status: "pending", plan_id: planId, dpp_idr: 125000, total_idr: 125000, due_at: sql`now()`, source: "cron", created_by: "raw", ...over };
       return code(platform.execute(sql`insert into subscription_invoice (${sql.raw(Object.keys(v).join(","))}) values (${sql.join(Object.values(v).map((x) => (typeof x === "object" && x !== null ? x : sql`${x}`)) as never[], sql`, `)})`));
     };
     expect(await raw({ period_end: "2099-01-01" })).toBe("23514"); // wrong period end
@@ -196,7 +199,7 @@ describe("an invoice belongs to its store only; wrong roles are refused by the s
     expect(seen).toBe(0);
     const forge = withStore(db, a.storeId, (tx) =>
       tx.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, plan_id, dpp_idr, total_idr, due_at, source, created_by)
-        select ${b.storeId}, ${newReference()}, 1, (anchor + interval '1 month')::date, (anchor + interval '2 month')::date, plan_id, 175000, 175000, now(), 'seller', 'x' from (select billing_anchor_date as anchor, plan_id from store_subscription where store_id = ${a.storeId}) q`),
+        select ${b.storeId}, ${newReference()}, 1, (anchor + interval '1 month')::date, (anchor + interval '2 month')::date, plan_id, 125000, 125000, now(), 'seller', 'x' from (select billing_anchor_date as anchor, plan_id from store_subscription where store_id = ${a.storeId}) q`),
     );
     await expect(code(forge)).resolves.toBeTypeOf("string");
     expect(await code(forge)).not.toBe("allowed");
@@ -223,7 +226,7 @@ describe("an invoice belongs to its store only; wrong roles are refused by the s
     const asApp = (over: Record<string, unknown>) =>
       code(
         withStore(db, a.storeId, (tx) => {
-          const v = { store_id: a.storeId, number: newReference(new Date(Date.now() + Math.floor(Math.random() * 1e6))), period_index: 0, period_start: sub.billingAnchorDate, kind: "subscription", status: "pending", plan_id: planId, dpp_idr: 175000, total_idr: 175000, source: "seller", created_by: "x", ...over };
+          const v = { store_id: a.storeId, number: newReference(new Date(Date.now() + Math.floor(Math.random() * 1e6))), period_index: 0, period_start: sub.billingAnchorDate, kind: "subscription", status: "pending", plan_id: planId, dpp_idr: 125000, total_idr: 125000, source: "seller", created_by: "x", ...over };
           return tx.execute(sql`insert into subscription_invoice (${sql.raw(Object.keys(v).join(","))}, period_end, due_at) values (${sql.join(Object.values(v).map((x) => sql`${x}`), sql`, `)}, (${sub.billingAnchorDate}::date + interval '1 month')::date, now())`);
         }),
       );

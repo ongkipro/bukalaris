@@ -1,10 +1,10 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { paySubscription, recordSubscriptionInquiry } from "../src/billing/attempts.ts";
-import { billablePeriods, billingInvoiceDetail, billingOverview, billingStores, changeApprovedPlanPrice, markApprovedInvoicePaid, markPaidRequest, planPriceRequest, changePlanDays, changePlanPrice, createInvoiceAsOperator, grantComp, markInvoicePaidByTransfer, requestCompApproval, requestMarkPaidApproval, requestPlanPriceApproval, setBillingControls, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
+import { billingInvoiceDetail, billingOverview, billingStores, changeApprovedPlanPrice, markApprovedInvoicePaid, markPaidRequest, operatorNextInvoice, planPriceRequest, changePlanDays, changePlanPrice, createInvoiceAsOperator, grantComp, markInvoicePaidByTransfer, requestCompApproval, requestMarkPaidApproval, requestPlanPriceApproval, setBillingControls, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
 import { exportSellerInvoices, invoiceExportDefaults } from "../src/billing/export.ts";
 import { ensureSubscriptionInvoice, newReference } from "../src/billing/invoices.ts";
-import { jakartaDate } from "../src/billing/period.ts";
+import { jakartaDate, jakartaMidnight } from "../src/billing/period.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
 import { subscriptionInvoice } from "../src/billing/schema-billing.ts";
 import { effectivePlan } from "../src/billing/plan.ts";
@@ -23,6 +23,8 @@ import { approved, attemptsOf, billingStore, billingTestSetup, confirmedVat, res
 
 // T-50 Owner console services (SA-09, SA-10): capability checks, four-eyes for comp / mark-paid / price, the PPN switch and its refusals, controls.
 
+/** The four prices of a request, without a discount. */
+const priced = (month: number) => ({ monthlyDppIdr: month, dpp3mIdr: 3 * month, dpp6mIdr: 6 * month, dpp12mIdr: 12 * month });
 billingTestSetup();
 const code = (p: Promise<unknown>) => p.then(() => "allowed", (e: { code?: string; cause?: { code?: string }; message?: string }) => e.code ?? e.cause?.code ?? e.message);
 
@@ -146,7 +148,7 @@ describe("T-50 review P3: one live invoice per (store, period) across kinds, and
     const comp = await grantComp(requester, { ...input, approvalId: req.id });
     const planId = (await platform.execute(sql`select id from subscription_plan limit 1`))[0]!.id as number;
     const err = await admin.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, kind, status, plan_id, dpp_idr, total_idr, due_at, source, created_by)
-      values (${s.storeId}, ${newReference(new Date())}, 0, ${comp.periodStart}, ${comp.periodEnd}, 'subscription', 'pending', ${planId}, 175000, 175000, now(), 'cron', 'raw')`).then(() => "allowed", (e: { cause?: { code?: string; constraint_name?: string } }) => `${e.cause?.code}:${e.cause?.constraint_name}`);
+      values (${s.storeId}, ${newReference(new Date())}, 0, ${comp.periodStart}, ${comp.periodEnd}, 'subscription', 'pending', ${planId}, 125000, 125000, now(), 'cron', 'raw')`).then(() => "allowed", (e: { cause?: { code?: string; constraint_name?: string } }) => `${e.cause?.code}:${e.cause?.constraint_name}`);
     expect(err).toBe("23505:subscription_invoice_period_uq");
   });
 });
@@ -175,14 +177,14 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     const input = transfer(s.storeId, invoice!.id);
     const req = await requestMarkPaidApproval(requester, input);
     expect((await markPaidRequest(requester, invoice!.id))!.payload).toEqual({
-      invoiceId: invoice!.id, storeId: s.storeId, evidence: input.evidence, transferDate: input.transferDate, amountIdr: 175_000, coverageStart: invoice!.periodStart, coverageEnd: invoice!.periodEnd,
+      invoiceId: invoice!.id, storeId: s.storeId, evidence: input.evidence, transferDate: input.transferDate, amountIdr: 125_000, coverageStart: invoice!.periodStart, coverageEnd: invoice!.periodEnd,
     });
     expect(await code(markInvoicePaidByTransfer(requester, { ...input, approvalId: req.id }))).toBe("approval_invalid"); // not decided yet
     expect(await code(decideApproval(requester, req.id, "approve"))).toBe("self_approval");
     await decideApproval(approver, req.id, "approve");
     expect(await code(markInvoicePaidByTransfer(approver, { ...input, approvalId: req.id }))).toBe("approval_invalid"); // only the requester runs it
     const row = await markInvoicePaidByTransfer(requester, { ...input, approvalId: req.id });
-    expect(row).toMatchObject({ kind: "subscription", status: "paid", settlementSource: "bookkeeping", settlementRef: input.evidence, settledBy: requester.userId, totalIdr: 175_000 });
+    expect(row).toMatchObject({ kind: "subscription", status: "paid", settlementSource: "bookkeeping", settlementRef: input.evidence, settledBy: requester.userId, totalIdr: 125_000 });
     expect(row.coverageAppliedAt).not.toBeNull();
     expect(await subscriptionOf(s.storeId)).toMatchObject({ status: "active", currentPeriodStart: new Date(`${invoice!.periodStart}T00:00:00+07:00`), currentPeriodEnd: paidUntil(invoice!), pastDueAt: null, graceEndsAt: null });
     expect((await platform.execute(sql`select suspended_at from store where id = ${s.storeId}`))[0]!.suspended_at).not.toBeNull();
@@ -191,7 +193,7 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     expect(await code(markInvoicePaidByTransfer(requester, { ...input, approvalId: req.id }))).toBe("not_found"); // paid: nothing to run again
     await setStoreStatus(locker, s.storeId, { status: "active", reason: "uji penangguhan selesai" });
     // Readers: a paying store with money received, not a comp; the seller's file says the same.
-    expect(await subscriptionFigures(requester)).toMatchObject({ recurringIdr: 175_000, paying: 1, comped: 0, pending: { count: 0 }, received: { count: 1, dppIdr: 175_000 } });
+    expect(await subscriptionFigures(requester)).toMatchObject({ recurringIdr: 125_000, paying: 1, comped: 0, pending: { count: 0 }, received: { count: 1, dppIdr: 125_000 } });
     const { csv } = await exportSellerInvoices(await s.sellerAt(), invoiceExportDefaults());
     expect(csv).toMatch(/"subscription","paid",.*"bookkeeping"/);
     expect(csv).not.toContain('"comp"');
@@ -334,8 +336,12 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
   it("never for a later period while an older one is unpaid: that would cover the older one for free", async () => {
     const s = await billingStore("toko-a");
     const m = await manager();
-    const [older, later] = [await pendingInvoice(s.storeId), await pendingInvoice(s.storeId, 1)];
     const before = await subscriptionOf(s.storeId);
+    const older = await pendingInvoice(s.storeId);
+    // T-197: the creator no longer puts a later invoice beside an unpaid one, so this one is made while the store counts as covered
+    await setSubscription(s.storeId, { currentPeriodStart: new Date(), currentPeriodEnd: jakartaMidnight(older.periodEnd) });
+    const later = await pendingInvoice(s.storeId, 1);
+    await setSubscription(s.storeId, { currentPeriodStart: before.currentPeriodStart, currentPeriodEnd: before.currentPeriodEnd });
     expect(await code(requestMarkPaidApproval(m.requester, transfer(s.storeId, later.id)))).toBe("older_unpaid");
     const { reason: _reason, ...said } = transfer(s.storeId, later.id);
     const approvalId = await approved(m.requester, m.approver, { actionKey: "billing.mark_paid", targetKind: "invoice", targetId: later.id, payload: { ...said, amountIdr: later.totalIdr, coverageStart: later.periodStart, coverageEnd: later.periodEnd } });
@@ -402,13 +408,13 @@ describe("plan configuration versions: prospective, append-only, snapshots survi
     const s = await billingStore("toko-a");
     const { requester, approver } = await manager();
     const first = await pendingInvoice(s.storeId);
-    const req = await requestPlanPriceApproval(requester, { monthlyDppIdr: 200_000, reason: "penyesuaian harga paket" });
-    expect(await code(changePlanPrice(requester, { monthlyDppIdr: 200_000, reason: "penyesuaian harga paket", approvalId: req.id }))).toBe("approval_invalid");
+    const req = await requestPlanPriceApproval(requester, { ...priced(200_000), reason: "penyesuaian harga paket" });
+    expect(await code(changePlanPrice(requester, { ...priced(200_000), reason: "penyesuaian harga paket", approvalId: req.id }))).toBe("approval_invalid");
     await decideApproval(approver, req.id, "approve");
-    expect(await code(changePlanPrice(requester, { monthlyDppIdr: 300_000, reason: "penyesuaian harga paket", approvalId: req.id }))).toBe("approval_invalid"); // another payload
-    const v2 = await changePlanPrice(requester, { monthlyDppIdr: 200_000, reason: "penyesuaian harga paket", approvalId: req.id });
+    expect(await code(changePlanPrice(requester, { ...priced(300_000), reason: "penyesuaian harga paket", approvalId: req.id }))).toBe("approval_invalid"); // another payload
+    const v2 = await changePlanPrice(requester, { ...priced(200_000), reason: "penyesuaian harga paket", approvalId: req.id });
     expect(v2).toMatchObject({ version: 2, monthlyDppIdr: 200_000, trialDays: 3, graceDays: 3, ppnEnabled: false });
-    expect((await platform.select().from(subscriptionInvoice).where(eq(subscriptionInvoice.id, first.id)))[0]).toMatchObject({ dppIdr: 175_000, totalIdr: 175_000, planId: first.planId }); // snapshot survives
+    expect((await platform.select().from(subscriptionInvoice).where(eq(subscriptionInvoice.id, first.id)))[0]).toMatchObject({ dppIdr: 125_000, totalIdr: 125_000, planId: first.planId }); // snapshot survives
     await voidInvoiceAsOperator(requester, { invoiceId: first.id, storeId: s.storeId, reason: "terbit ulang dengan harga baru" });
     const second = await pendingInvoice(s.storeId);
     expect([second.dppIdr, second.totalIdr, second.planId]).toEqual([200_000, 200_000, v2.id]);
@@ -419,8 +425,8 @@ describe("plan configuration versions: prospective, append-only, snapshots survi
 
   it("C-10: the page names only the request: the approved price runs, and nobody but the requester, before approval, or twice", async () => {
     const { requester, approver } = await manager();
-    const r = await requestPlanPriceApproval(requester, { monthlyDppIdr: 87_000, reason: "penyesuaian harga uji" });
-    expect(await planPriceRequest(requester)).toMatchObject({ id: r.id, step: "waiting", payload: { monthlyDppIdr: 87_000 } });
+    const r = await requestPlanPriceApproval(requester, { ...priced(87_000), reason: "penyesuaian harga uji" });
+    expect(await planPriceRequest(requester)).toMatchObject({ id: r.id, step: "waiting", payload: priced(87_000) });
     expect(await code(changeApprovedPlanPrice(requester, { approvalId: r.id }))).toBe("approval_invalid");
     await decideApproval(approver, r.id, "approve");
     expect(await code(changeApprovedPlanPrice(approver, { approvalId: r.id }))).toBe("approval_invalid");
@@ -433,9 +439,9 @@ describe("plan configuration versions: prospective, append-only, snapshots survi
     const s = await billingStore("toko-a");
     const { requester, approver } = await manager();
     const old = await effectivePlan(platform, new Date());
-    const req = await requestPlanPriceApproval(requester, { monthlyDppIdr: 190_000, reason: "penyesuaian harga paket" });
+    const req = await requestPlanPriceApproval(requester, { ...priced(190_000), reason: "penyesuaian harga paket" });
     await decideApproval(approver, req.id, "approve");
-    await changePlanPrice(requester, { monthlyDppIdr: 190_000, reason: "penyesuaian harga paket", approvalId: req.id });
+    await changePlanPrice(requester, { ...priced(190_000), reason: "penyesuaian harga paket", approvalId: req.id });
     const sub = await subscriptionOf(s.storeId);
     const stale = platform.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, plan_id, dpp_idr, total_idr, due_at, source, created_by)
       values (${s.storeId}, 'SUB-000000000ABC', 0, ${sub.billingAnchorDate}::date, (${sub.billingAnchorDate}::date + interval '1 month')::date, ${old.id}, ${old.monthlyDppIdr}, ${old.monthlyDppIdr}, now(), 'cron', 'raw')`);
@@ -447,7 +453,7 @@ describe("plan configuration versions: prospective, append-only, snapshots survi
     expect(await code(changePlanDays(op, { trialDays: 61, graceDays: 3, reason: "terlalu panjang" }))).toBeTypeOf("string");
     expect(await code(changePlanDays(op, { trialDays: -1, graceDays: 3, reason: "terlalu pendek" }))).toBeTypeOf("string");
     const v2 = await changePlanDays(op, { trialDays: 7, graceDays: 5, reason: "kebijakan baru" });
-    expect([v2.trialDays, v2.graceDays, v2.monthlyDppIdr]).toEqual([7, 5, 175_000]);
+    expect([v2.trialDays, v2.graceDays, v2.monthlyDppIdr]).toEqual([7, 5, 125_000]);
     const s = await billingStore("toko-a");
     const sub = await subscriptionOf(s.storeId);
     expect(Math.round((sub.trialEndsAt.getTime() - sub.createdAt.getTime()) / 86_400_000)).toBe(7);
@@ -460,9 +466,9 @@ describe("PPN: off by default, the switch needs an effective vat_output policy, 
     const op = await operatorWith("tax.manage");
     expect((await effectivePlan(platform, new Date())).ppnEnabled).toBe(false); // default OFF
     expect(await code(setPpnSwitch(op, { enabled: true, confirmed: true, reason: "tarif belum ada" }))).toBe("ppn_no_policy");
-    expect(await code(platform.execute(sql`insert into subscription_plan (plan_code, version, effective_from, monthly_dpp_idr, trial_days, grace_days, ppn_enabled, reason, created_by) values ('all_feature', 2, now(), 175000, 3, 3, true, 'x', 'raw')`))).toBe("23514");
+    expect(await code(platform.execute(sql`insert into subscription_plan (plan_code, version, effective_from, monthly_dpp_idr, dpp_3m_idr, dpp_6m_idr, dpp_12m_idr, trial_days, grace_days, ppn_enabled, reason, created_by) values ('all_feature', 2, now(), 125000, 360000, 690000, 1250000, 3, 3, true, 'x', 'raw')`))).toBe("23514");
     const inv = await pendingInvoice(s.storeId);
-    expect([inv.ppnEnabled, inv.ppnIdr, inv.ppnRateBps, inv.taxPolicyVersionId, inv.totalIdr]).toEqual([false, 0, null, null, 175_000]);
+    expect([inv.ppnEnabled, inv.ppnIdr, inv.ppnRateBps, inv.taxPolicyVersionId, inv.totalIdr]).toEqual([false, 0, null, null, 125_000]);
   });
 
   it("the switch needs the confirmation and a reason; a retired or future policy does not count; ON then shows DPP, PPN and total separately from the policy's rate; OFF is prospective", async () => {
@@ -482,10 +488,10 @@ describe("PPN: off by default, the switch needs an effective vat_output policy, 
     expect(taxed.ppnRateBps).toBe(1234);
     expect(taxed.taxTypeCode).toBe("vat_output");
     expect(taxed.taxCategoryCode).toBe("subscription");
-    expect([taxed.dppIdr, taxed.ppnIdr, taxed.totalIdr]).toEqual([175_000, 21_595, 196_595]); // 175000 * 1234 / 10000 = 21595 exactly
+    expect([taxed.dppIdr, taxed.ppnIdr, taxed.totalIdr]).toEqual([125_000, 15_425, 140_425]); // 125000 * 1234 / 10000 = 15425 exactly
     const off = await setPpnSwitch(op, { enabled: false, confirmed: true, reason: "pemilik berhenti memungut PPN" });
     expect(off.ppnEnabled).toBe(false);
-    expect((await platform.select().from(subscriptionInvoice).where(eq(subscriptionInvoice.id, taxed.id)))[0]).toMatchObject({ ppnEnabled: true, ppnIdr: 21_595, totalIdr: 196_595 }); // issued invoices are never rewritten
+    expect((await platform.select().from(subscriptionInvoice).where(eq(subscriptionInvoice.id, taxed.id)))[0]).toMatchObject({ ppnEnabled: true, ppnIdr: 15_425, totalIdr: 140_425 }); // issued invoices are never rewritten
     expect(await code(platform.execute(sql`update subscription_invoice set ppn_idr = 0, total_idr = dpp_idr where id = ${taxed.id}`))).toBe("23514");
     expect(await code(setPpnSwitch(op, { enabled: false, confirmed: true, reason: "sudah mati" }))).toBe("unchanged");
   });
@@ -496,39 +502,41 @@ describe("PPN: off by default, the switch needs an effective vat_output policy, 
     const p1 = await confirmedVat({ version: 1, rateBps: 700, effectiveTo: "2999-01-01" });
     await setPpnSwitch(op, { enabled: true, confirmed: true, reason: "pemilik memilih memungut PPN" });
     const first = await pendingInvoice(s.storeId, 0);
-    expect([first.ppnRateBps, first.ppnIdr, first.taxPolicyVersionId]).toEqual([700, 12_250, p1.id]);
+    expect([first.ppnRateBps, first.ppnIdr, first.taxPolicyVersionId]).toEqual([700, 8_750, p1.id]);
     await platform.update(taxPolicyVersion).set({ status: "retired" }).where(eq(taxPolicyVersion.id, p1.id));
-    await expect(ensureSubscriptionInvoice(platform, { storeId: s.storeId, source: "operator", actor: "op", periodIndex: 1, now: new Date(Date.now() + 31 * 86_400_000) })).rejects.toBeInstanceOf(TaxRefusal);
+    // T-197: the next period is invoiced once this one is covered, never beside an unpaid one
+    await setSubscription(s.storeId, { currentPeriodStart: new Date(), currentPeriodEnd: jakartaMidnight(first.periodEnd) });
+    await expect(ensureSubscriptionInvoice(platform, { storeId: s.storeId, source: "operator", actor: "op", periodIndex: 1, now: new Date(Date.now() + 32 * 86_400_000) })).rejects.toBeInstanceOf(TaxRefusal);
     expect(await invoicesOf(s.storeId)).toHaveLength(1); // nothing untaxed or guessed was created
-    const cycle = await runBillingCycle(platform);
+    const cycle = await runBillingCycle(platform, { now: new Date(Date.now() + 32 * 86_400_000) });
     expect(cycle.errors.some((e) => e.error.startsWith("tax:"))).toBe(true); // surfaced, not swallowed
     const p2 = await confirmedVat({ version: 2, rateBps: 900 });
     const second = await pendingInvoice(s.storeId, 1);
-    expect([second.ppnRateBps, second.ppnIdr, second.taxPolicyVersionId]).toEqual([900, 15_750, p2.id]);
+    expect([second.ppnRateBps, second.ppnIdr, second.taxPolicyVersionId]).toEqual([900, 11_250, p2.id]);
     expect((await platform.select().from(subscriptionInvoice).where(eq(subscriptionInvoice.id, first.id)))[0]!.ppnRateBps).toBe(700);
   });
 
   it("the TypeScript tax engine and the database guard agree for every rounding and a fractional base (a mismatch would refuse the insert)", async () => {
     const cases: { rounding: "floor" | "half_up" | "ceil"; baseFractionBps: number; rateBps: number; ppn: number }[] = [
-      // dpp 175000: base = 175000 * 9001 / 10000 = 157517.5 ; tax = base * 1234 / 10000
-      { rounding: "floor", baseFractionBps: 9001, rateBps: 1234, ppn: Math.floor((157_517 * 1234) / 10_000) },
-      { rounding: "half_up", baseFractionBps: 9001, rateBps: 1234, ppn: Math.floor((157_518 * 1234) / 10_000 + 0.5) },
-      { rounding: "ceil", baseFractionBps: 9001, rateBps: 1234, ppn: Math.ceil((157_518 * 1234) / 10_000) },
-      { rounding: "half_up", baseFractionBps: 10_000, rateBps: 1, ppn: 18 }, // 17.5 rounds half up
-      { rounding: "floor", baseFractionBps: 10_000, rateBps: 1, ppn: 17 },
+      // dpp 125000: base = 125000 * 9001 / 10000 = 112512.5 ; tax = base * 1234 / 10000
+      { rounding: "floor", baseFractionBps: 9001, rateBps: 1234, ppn: Math.floor((112_512 * 1234) / 10_000) },
+      { rounding: "half_up", baseFractionBps: 9001, rateBps: 1234, ppn: Math.floor((112_513 * 1234) / 10_000 + 0.5) },
+      { rounding: "ceil", baseFractionBps: 9001, rateBps: 1234, ppn: Math.ceil((112_513 * 1234) / 10_000) },
+      { rounding: "half_up", baseFractionBps: 10_000, rateBps: 1, ppn: 13 }, // 12.5 rounds half up
+      { rounding: "floor", baseFractionBps: 10_000, rateBps: 1, ppn: 12 },
     ];
     for (const [i, c] of cases.entries()) {
       await resetBilling(); // plan v1 (PPN off) and no policies
       await confirmedVat({ version: 1, rateBps: c.rateBps, baseFractionBps: c.baseFractionBps, rounding: c.rounding });
-      await admin.execute(sql`insert into subscription_plan (plan_code, version, effective_from, monthly_dpp_idr, trial_days, grace_days, ppn_enabled, reason, created_by) values ('all_feature', 2, now(), 175000, 3, 3, true, 'fixture', 'system:test')`);
+      await admin.execute(sql`insert into subscription_plan (plan_code, version, effective_from, monthly_dpp_idr, dpp_3m_idr, dpp_6m_idr, dpp_12m_idr, trial_days, grace_days, ppn_enabled, reason, created_by) values ('all_feature', 2, now(), 125000, 360000, 690000, 1250000, 3, 3, true, 'fixture', 'system:test')`);
       const s = await billingStore(`toko-${i}`);
       const inv = await pendingInvoice(s.storeId);
       expect([c.rounding, c.baseFractionBps, c.rateBps, inv.ppnIdr]).toEqual([c.rounding, c.baseFractionBps, c.rateBps, c.ppn]);
-      expect(inv.totalIdr).toBe(175_000 + c.ppn);
+      expect(inv.totalIdr).toBe(125_000 + c.ppn);
       // and the database refuses an amount that is one rupiah off
       const sub = await subscriptionOf(s.storeId);
       const off = platform.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, plan_id, dpp_idr, ppn_enabled, ppn_rate_bps, tax_policy_version_id, tax_type_code, tax_category_code, ppn_idr, total_idr, due_at, source, created_by)
-        values (${s.storeId}, 'SUB-000000000ABD', 1, (${sub.billingAnchorDate}::date + interval '1 month')::date, (${sub.billingAnchorDate}::date + interval '2 month')::date, ${inv.planId}, 175000, true, ${c.rateBps}, ${inv.taxPolicyVersionId}, 'vat_output', 'subscription', ${c.ppn + 1}, ${175_000 + c.ppn + 1}, now(), 'cron', 'raw')`);
+        values (${s.storeId}, 'SUB-000000000ABD', 1, (${sub.billingAnchorDate}::date + interval '1 month')::date, (${sub.billingAnchorDate}::date + interval '2 month')::date, ${inv.planId}, 125000, true, ${c.rateBps}, ${inv.taxPolicyVersionId}, 'vat_output', 'subscription', ${c.ppn + 1}, ${125_000 + c.ppn + 1}, now(), 'cron', 'raw')`);
       expect(await code(off)).toBe("23514");
     }
   });
@@ -548,7 +556,7 @@ describe("controls and the overview", () => {
     expect((await platform.execute(sql`select count(*)::int as n from audit_log where action = 'billing.controls'`))[0]!.n).toBe(2);
   });
 
-  it("C-09, C-10: one search finds a store, the counts follow it; the periods on offer are those the creator accepts, with their price", async () => {
+  it("C-09, C-10: one search finds a store, the counts follow it; the terms on offer are those the creator accepts, with their price and end", async () => {
     const [a, b] = [await billingStore("toko-a"), await billingStore("toko-b")];
     await setSubscription(b.storeId, { trialEndsAt: new Date(Date.now() - 86_400_000) });
     const op = await operatorWith("billing.read", "billing.manage");
@@ -557,11 +565,14 @@ describe("controls and the overview", () => {
     expect((await billingStores(op, { state: "trial" })).stores.map((s) => s.storeId)).toEqual([a.storeId]);
     const pages = await Promise.all([1, 2].map((page) => billingStores(op, { sort: "id", page, size: 1 })));
     expect(pages.flatMap((p) => p.stores.map((s) => s.storeId))).toEqual([a.storeId, b.storeId]);
-    const free = (await billablePeriods(op, b.storeId)).filter((p) => p.state === "free");
-    expect(free.length).toBeGreaterThan(0);
-    const made = await createInvoiceAsOperator(op, { storeId: b.storeId, periodIndex: free[0]!.periodIndex, reason: "tagihan uji manual" });
-    expect(made).toMatchObject({ kind: "invoice", invoice: { totalIdr: free[0]!.state === "free" && free[0]!.totalIdr } });
-    expect((await billablePeriods(op, b.storeId)).find((p) => p.periodIndex === free[0]!.periodIndex)).toMatchObject({ state: "billed" });
+    const next = await operatorNextInvoice(op, b.storeId);
+    if (next.kind !== "open") throw new Error("expected an open period");
+    expect([next.pending, next.term]).toEqual([null, 1]);
+    for (const offer of next.offers) {
+      const made = await createInvoiceAsOperator(op, { storeId: b.storeId, termMonths: offer.termMonths, reason: "tagihan uji manual" });
+      expect(made).toMatchObject({ kind: "invoice", invoice: { totalIdr: offer.totalIdr, periodStart: next.start, periodEnd: offer.end } });
+      expect(await operatorNextInvoice(op, b.storeId)).toMatchObject({ kind: "open", term: offer.termMonths, pending: { termMonths: offer.termMonths } });
+    }
   });
 
   it("the overview lists each store's derived state, plan versions and controls for a billing.read operator", async () => {
@@ -571,7 +582,7 @@ describe("controls and the overview", () => {
     const o = await billingOverview(reader);
     const list = await billingStores(reader, { sort: "id" });
     expect(list.stores.map((r) => [r.slug, r.state])).toEqual([["toko-a", "trial"], ["toko-b", "trial"]]);
-    expect(o.plan).toMatchObject({ monthlyDppIdr: 175_000, trialDays: 3, graceDays: 3, ppnEnabled: false });
+    expect(o.plan).toMatchObject({ monthlyDppIdr: 125_000, trialDays: 3, graceDays: 3, ppnEnabled: false });
     expect(o.controls).toMatchObject({ jobsFrozen: false, dunningEnabled: false });
   });
 });

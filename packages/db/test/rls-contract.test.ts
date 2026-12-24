@@ -297,7 +297,7 @@ describe("contract step: the production access paths still work through the narr
     expect((await runBillingCycle(platform)).errors).toEqual([]);
     await setBillingControls(op, { dunningEnabled: false, reason: "contract probe" });
     const created = await createInvoiceAsOperator(op, { storeId, reason: "contract probe" });
-    expect(created.kind === "invoice" && created.created).toBe(false); // the cycle's invoice, returned
+    expect(created.kind === "invoice" && created.created).toBe(true); // T-197: with a trial of 14 days the cycle makes none on the first day
     // seller Pay on the app pool, then the worker settles on the platform pool through the verify-by-pull path
     const ctx = await sellerContext(app, ownerId, storeId);
     if (!ctx.ok) throw new Error("no seller context");

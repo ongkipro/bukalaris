@@ -180,7 +180,7 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
         total: sum(() => true),
         active: sum((r) => r.status === "active"),
         suspended: sum((r) => r.status === "suspended"),
-        billing: { trial: billing("trial"), active: billing("active"), pastDue: billing("past_due"), suspended: billing("suspended"), none: billing("none") },
+        billing: { trial: billing("trial"), active: billing("active"), pastDue: billing("past_due"), suspended: billing("suspended"), vip: billing("vip"), none: billing("none") },
       };
     }),
     card(approvalCaps.length > 0, () => pendingApprovals(op, approvalCaps)),

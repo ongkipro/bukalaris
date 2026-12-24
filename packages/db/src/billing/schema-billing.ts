@@ -19,25 +19,32 @@ const idr = (name: string) => bigint(name, { mode: "number" });
 export const subscriptionPlan = pgTable("subscription_plan", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
   planCode: text("plan_code").notNull(), version: integer("version").notNull(), effectiveFrom: instant("effective_from").notNull(),
-  monthlyDppIdr: idr("monthly_dpp_idr").notNull(), trialDays: integer("trial_days").notNull(), graceDays: integer("grace_days").notNull(),
+  monthlyDppIdr: idr("monthly_dpp_idr").notNull(),
+  /** T-197: the DPP of a whole term of 3, 6 and 12 months (`planPrice` reads the four). */
+  dpp3mIdr: idr("dpp_3m_idr").notNull(), dpp6mIdr: idr("dpp_6m_idr").notNull(), dpp12mIdr: idr("dpp_12m_idr").notNull(), trialDays: integer("trial_days").notNull(), graceDays: integer("grace_days").notNull(),
   ppnEnabled: boolean("ppn_enabled").notNull().default(false), entitlements: jsonb("entitlements").$type<{ allFeatures: true }>().notNull().default(sql`'{"allFeatures": true}'::jsonb`),
   reason: text("reason").notNull(), createdBy: text("created_by").notNull(), createdAt: instant("created_at").notNull().defaultNow(),
 }, (t) => [
   unique("subscription_plan_version_uq").on(t.planCode, t.version), unique("subscription_plan_effective_uq").on(t.planCode, t.effectiveFrom),
   check("subscription_plan_values_chk", sql`${t.monthlyDppIdr} > 0 and ${t.monthlyDppIdr} <= 9007199254740991 and ${t.trialDays} between 0 and 60 and ${t.graceDays} between 0 and 60 and ${t.version} > 0 and ${t.planCode} ~ '^[a-z][a-z0-9_]{1,31}$'`),
+  // T-197: a longer term never costs more per month than a shorter one.
+  check("subscription_plan_terms_chk", sql`${t.dpp3mIdr} > 0 and ${t.dpp6mIdr} > 0 and ${t.dpp12mIdr} > 0 and ${t.dpp3mIdr} <= 3 * ${t.monthlyDppIdr} and ${t.dpp6mIdr} <= 2 * ${t.dpp3mIdr} and ${t.dpp12mIdr} <= 2 * ${t.dpp6mIdr}`),
 ]);
 
-/** One per store (primary key). `billing_anchor_date` is the Jakarta date of `trial_ends_at` and never changes. Platform writes; the store reads. */
+/**
+ * One per store (primary key). `billing_anchor_date` is the Jakarta date of `trial_ends_at`; both move only with a trial extension before the first
+ * invoice (T-198). `vip` is the state of a store with an open `store_vip` row: covered, free. Platform writes; the store reads.
+ */
 export const storeSubscription = pgTable("store_subscription", {
   storeId: bigint("store_id", { mode: "number" }).primaryKey().references(() => store.id),
   planId: bigint("plan_id", { mode: "number" }).notNull().references(() => subscriptionPlan.id),
-  status: text("status", { enum: ["trial", "active", "past_due", "suspended"] }).notNull().default("trial"),
+  status: text("status", { enum: ["trial", "active", "past_due", "suspended", "vip"] }).notNull().default("trial"),
   trialEndsAt: instant("trial_ends_at").notNull(), billingAnchorDate: date("billing_anchor_date").notNull(),
   currentPeriodStart: instant("current_period_start"), currentPeriodEnd: instant("current_period_end"),
   pastDueAt: instant("past_due_at"), graceEndsAt: instant("grace_ends_at"),
   createdAt: instant("created_at").notNull().defaultNow(), updatedAt: instant("updated_at").notNull().defaultNow(),
 }, (t) => [
-  check("store_subscription_status_chk", sql`${t.status} in ('trial','active','past_due','suspended')`),
+  check("store_subscription_status_chk", sql`${t.status} in ('trial','active','past_due','suspended','vip')`),
   check("store_subscription_period_chk", sql`(${t.currentPeriodStart} is null) = (${t.currentPeriodEnd} is null) and (${t.currentPeriodStart} is null or ${t.currentPeriodStart} < ${t.currentPeriodEnd})`),
   check("store_subscription_anchor_chk", sql`${t.billingAnchorDate} = (${t.trialEndsAt} at time zone 'Asia/Jakarta')::date`),
   check("store_subscription_grace_chk", sql`(${t.status} in ('past_due','suspended')) = (${t.pastDueAt} is not null) and (${t.pastDueAt} is null) = (${t.graceEndsAt} is null) and (${t.graceEndsAt} is null or ${t.graceEndsAt} >= ${t.pastDueAt})`),
@@ -49,6 +56,8 @@ export const subscriptionInvoice = pgTable("subscription_invoice", {
   id: uuid("id").primaryKey().defaultRandom(), storeId: bigint("store_id", { mode: "number" }).notNull().references(() => store.id),
   /** The unique local payment reference of the invoice (`SUB-<ts9><hex3>`), stable for every entry point and every attempt. */
   number: text("number").notNull().unique(),
+  /** T-197: the invoice covers the anchor periods `period_index` to `period_index + term_months - 1`. */
+  termMonths: integer("term_months").notNull().default(1),
   periodIndex: integer("period_index").notNull(), periodStart: date("period_start").notNull(), periodEnd: date("period_end").notNull(),
   kind: text("kind", { enum: ["subscription", "comp"] }).notNull().default("subscription"),
   status: text("status", { enum: ["pending", "paid", "void"] }).notNull().default("pending"),
@@ -67,6 +76,7 @@ export const subscriptionInvoice = pgTable("subscription_invoice", {
 }, (t) => [
   unique("subscription_invoice_store_id_uq").on(t.storeId, t.id),
   // T-50 review: one live invoice per (store, period) whatever its kind, so a comp and a subscription invoice can never both stand for one period.
+  // T-197: over several months the same rule is the exclusion constraint `subscription_invoice_overlap_excl` (migration 0052, hand-written: Drizzle models none).
   uniqueIndex("subscription_invoice_period_uq").on(t.storeId, t.periodIndex).where(sql`${t.status} <> 'void'`),
   uniqueIndex("subscription_invoice_period_dates_uq").on(t.storeId, t.periodStart, t.periodEnd).where(sql`${t.kind} = 'subscription' and ${t.status} <> 'void'`),
   uniqueIndex("subscription_invoice_pending_uq").on(t.storeId, t.periodStart, t.periodEnd).where(sql`${t.status} = 'pending'`),
@@ -75,6 +85,7 @@ export const subscriptionInvoice = pgTable("subscription_invoice", {
   foreignKey({ name: "subscription_invoice_policy_fk", columns: [t.taxPolicyVersionId, t.taxTypeCode, t.taxCategoryCode], foreignColumns: [taxPolicyVersion.id, taxPolicyVersion.taxTypeCode, taxPolicyVersion.categoryCode] }),
   check("subscription_invoice_number_chk", sql`${t.number} ~ '^SUB-[0-9A-Z]{9}[0-9A-F]{3}$'`),
   check("subscription_invoice_period_chk", sql`${t.periodIndex} >= 0 and ${t.periodEnd} > ${t.periodStart}`),
+  check("subscription_invoice_term_chk", sql`${t.termMonths} in (1, 3, 6, 12) and (${t.kind} <> 'comp' or ${t.termMonths} = 1) and ${t.periodIndex} <= 4000`),
   check("subscription_invoice_amount_chk", sql`${t.dppIdr} >= 0 and ${t.ppnIdr} >= 0 and ${t.totalIdr} = ${t.dppIdr} + ${t.ppnIdr} and ${t.totalIdr} <= 9007199254740991`),
   check("subscription_invoice_comp_chk", sql`(${t.kind} = 'comp') = (${t.compRequestKey} is not null) and (${t.kind} <> 'comp' or (${t.dppIdr} = 0 and ${t.ppnIdr} = 0 and ${t.totalIdr} = 0 and ${t.source} = 'comp' and ${t.status} = 'paid' and ${t.settlementSource} = 'comp'))`),
   check("subscription_invoice_subscription_chk", sql`${t.kind} <> 'subscription' or (${t.dppIdr} > 0 and ${t.source} in ('cron','seller','operator') and ${t.settlementSource} is distinct from 'comp')`),
@@ -148,3 +159,29 @@ export const billingControl = pgTable("billing_control", {
   id: integer("id").primaryKey().default(1), jobsFrozen: boolean("jobs_frozen").notNull().default(false), dunningEnabled: boolean("dunning_enabled").notNull().default(false),
   reason: text("reason"), changedBy: text("changed_by"), changedAt: instant("changed_at").notNull().defaultNow(),
 }, (t) => [check("billing_control_singleton_chk", sql`${t.id} = 1`)]);
+
+
+/**
+ * T-198: a store that uses Bukalaris free of charge ("VIP"). Append-only history: a grant is a row, its end is written once on that row. At most one
+ * open row per store (partial unique index). While it runs the billing state is `vip` and `subscription_invoice_guard` refuses every invoice.
+ * `resume_until` is how long the store stays covered after the VIP time; for a VIP with an end date it is known from the start, so nothing waits for the cron.
+ */
+export const storeVip = pgTable("store_vip", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(), storeId: bigint("store_id", { mode: "number" }).notNull().references(() => store.id),
+  reason: text("reason").notNull(), grantedBy: text("granted_by").notNull(), grantedAt: instant("granted_at").notNull().defaultNow(),
+  endsAt: instant("ends_at"), resumeUntil: instant("resume_until"),
+  endedAt: instant("ended_at"), endedBy: text("ended_by"), endReason: text("end_reason"),
+}, (t) => [
+  uniqueIndex("store_vip_open_uq").on(t.storeId).where(sql`${t.endedAt} is null`),
+  index("store_vip_store_idx").on(t.storeId, t.id),
+  check("store_vip_reason_chk", sql`length(btrim(${t.reason})) between 5 and 500`),
+  check("store_vip_end_chk", sql`(${t.endedAt} is null) = (${t.endedBy} is null) and (${t.endedAt} is null) = (${t.endReason} is null) and (${t.endsAt} is null or ${t.endsAt} > ${t.grantedAt})`),
+  check("store_vip_resume_chk", sql`(${t.resumeUntil} is null) = (${t.endsAt} is null and ${t.endedAt} is null) and (${t.resumeUntil} is null or ${t.resumeUntil} >= coalesce(${t.endedAt}, ${t.endsAt}))`),
+]);
+
+/** T-197: the bank account that receives subscription payments, as the seller sees it. Append-only versions, the newest one counts; ships empty. */
+export const billingTransferAccount = pgTable("billing_transfer_account", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  bank: text("bank").notNull(), accountNumber: text("account_number").notNull(), holder: text("holder").notNull(),
+  reason: text("reason").notNull(), createdBy: text("created_by").notNull(), createdAt: instant("created_at").notNull().defaultNow(),
+}, (t) => [check("billing_transfer_account_chk", sql`length(btrim(${t.bank})) between 2 and 60 and ${t.accountNumber} ~ '^[0-9]{5,30}$' and length(btrim(${t.holder})) between 2 and 120`)]);

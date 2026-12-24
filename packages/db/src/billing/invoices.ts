@@ -3,10 +3,11 @@ import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import type { Executor, Tx } from "../client.ts";
 import { DomainError } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
-import { jakartaDate, jakartaMidnight, periodBounds, targetPeriodIndex } from "./period.ts";
-import { effectivePlan } from "./plan.ts";
+import { latestVip } from "./access.ts";
+import { coveredThrough, invoiceLapsed, jakartaDate, jakartaMidnight, nextPeriod, periodBounds, vipRuns } from "./period.ts";
+import { effectivePlan, planPrice, termOffers, type TermOffer } from "./plan.ts";
 import { storeSubscription, subscriptionInvoice } from "./schema-billing.ts";
-import { INVOICE_LEAD_MS } from "./settings.ts";
+import { INVOICE_LEAD_MS, type SubscriptionTerm } from "./settings.ts";
 import { vatSnapshot } from "./vat.ts";
 
 export type Invoice = typeof subscriptionInvoice.$inferSelect;
@@ -22,19 +23,61 @@ export type EnsureInvoiceInput = {
   source: InvoiceSource;
   /** `system:billing` for the cron, the seller's user id or the operator's user id: stored on the invoice and its creation event. */
   actor: string;
-  /** Explicit period (Owner console manual-create); default is the period due at `now` (cron, seller Pay). */
+  /** Explicit period; it must be the next one to invoice. Default: that one, when it is due. */
   periodIndex?: number;
+  /** Months to pay for. Another term than the unpaid invoice has replaces that invoice. Default: the unpaid invoice as it is, or the term of the last paid one. */
+  termMonths?: SubscriptionTerm;
+  /** A person asks: the first period may be invoiced before the trial ends (BILL-7), the cron waits for the lead. */
+  early?: boolean;
   now?: Date;
 };
-export type EnsureInvoiceResult = { kind: "invoice"; invoice: Invoice; created: boolean } | { kind: "covered" } | { kind: "not_due" };
+export type EnsureInvoiceResult = { kind: "invoice"; invoice: Invoice; created: boolean } | { kind: "covered" } | { kind: "not_due" } | { kind: "vip" };
 
 const MAX_REFERENCE_TRIES = 5;
 
 /**
- * THE invoice creator. The cron, the seller Pay action and the Owner console manual-create all come through here for one
- * billing period, and concurrent calls (any mix of the three, any number) return the same invoice id and the same payment
+ * Void the unpaid invoices of the store (T-197: another term; T-198: VIP, longer trial), except those that already have `keepTerm`. The database function takes
+ * the subscription lock and refuses while money may be on its way: an online payment that still runs, or a recorded transfer that waits for its second person.
+ */
+export async function voidPendingInvoices(tx: Executor, reason: "term_changed" | "vip" | "trial_extended" | "lapsed", actor: string, keepTerm: SubscriptionTerm | null = null): Promise<void> {
+  const [row] = (await tx.execute(sql`select subscription_void_pending(${reason}, ${actor}, ${keepTerm}::integer) as result`)) as unknown as { result: string }[];
+  if (row!.result === "attempt_live") throw new DomainError("attempt_live", "Instruksi pembayaran masih berlaku. Tunggu kedaluwarsa atau selesaikan percobaannya dulu.");
+  if (row!.result === "approval_open") throw new DomainError("approval_open", "Transfer untuk tagihan ini sedang dicatat dan menunggu persetujuan. Tunggu sampai selesai.");
+}
+
+/** The term of the last paid subscription invoice: what the cron renews with, 1 month for a first invoice. */
+async function lastPaidTerm(tx: Executor, storeId: number): Promise<SubscriptionTerm> {
+  const [row] = await tx.select({ term: subscriptionInvoice.termMonths }).from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, storeId), eq(subscriptionInvoice.kind, "subscription"), eq(subscriptionInvoice.status, "paid"))).orderBy(desc(subscriptionInvoice.periodIndex)).limit(1);
+  return (row?.term ?? 1) as SubscriptionTerm;
+}
+
+/** What the next invoice of a store would be, for the page that offers it. The creator below decides again. */
+export type NextInvoice =
+  | { kind: "vip" }
+  | { kind: "covered"; opensAt: Date; start: string; term: SubscriptionTerm }
+  | { kind: "open"; start: string; term: SubscriptionTerm; pending: Invoice | null; offers: (TermOffer & { end: string })[] };
+export async function nextInvoice(exec: Executor, storeId: number, now: Date = new Date()): Promise<NextInvoice> {
+  return withStore(exec, storeId, async (tx) => {
+    const [sub] = await tx.select().from(storeSubscription).where(eq(storeSubscription.storeId, storeId));
+    if (!sub) throw new DomainError("not_found", "Toko tidak ditemukan.");
+    const { open: vip } = await latestVip(tx, storeId);
+    if (vipRuns(vip, now)) return { kind: "vip" as const };
+    const anchor = sub.billingAnchorDate;
+    const next = nextPeriod(anchor, coveredThrough(sub.currentPeriodEnd, vip, now), now, INVOICE_LEAD_MS);
+    const { start } = periodBounds(anchor, next.index);
+    const [pending] = await openInvoices(tx, storeId, now);
+    const term = (pending?.termMonths ?? (await lastPaidTerm(tx, storeId))) as SubscriptionTerm;
+    if (!pending && !next.due && next.index > 0) return { kind: "covered" as const, opensAt: next.opensAt, start, term };
+    const offers = (await termOffers(tx, now)).map((o) => ({ ...o, end: periodBounds(anchor, next.index, o.termMonths).end }));
+    return { kind: "open" as const, start: pending?.periodStart ?? start, term, pending: pending ?? null, offers };
+  });
+}
+
+/**
+ * THE invoice creator. The cron, the seller Pay action and the Owner console manual-create all come through here for the
+ * first period that is not covered yet, for `termMonths` periods from there, and concurrent calls (any mix of the three, any number) return the same invoice id and the same payment
  * reference: the insert is one `INSERT ... ON CONFLICT DO NOTHING` whose uniqueness is the partial unique indexes of
- * `subscription_invoice` (one non-void invoice per `(store, period_index)`, per `(store, period dates)`, one pending per period), so
+ * `subscription_invoice` (one non-void invoice per `(store, period_index)`, per `(store, period dates)`, one pending per period) and the exclusion constraint that keeps every period on one invoice whatever the terms, so
  * there is no check-then-insert and no application lock to get wrong. A call that loses the race reads the winner's committed row.
  * A collision of the reference alone (12 bits of entropy per millisecond) leaves no row to read and retries with a new reference.
  *
@@ -45,40 +88,52 @@ const MAX_REFERENCE_TRIES = 5;
 export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInvoiceInput): Promise<EnsureInvoiceResult> {
   const now = input.now ?? new Date();
   return withStore(exec, input.storeId, async (tx) => {
+    if (input.termMonths) await voidPendingInvoices(tx, "term_changed", input.actor, input.termMonths); // first: it takes the lock everything below reads under
     const [sub] = await tx.select().from(storeSubscription).where(eq(storeSubscription.storeId, input.storeId));
     if (!sub) throw new DomainError("not_found", "Langganan toko tidak ditemukan.");
-    const due = targetPeriodIndex(sub.billingAnchorDate, now, INVOICE_LEAD_MS);
-    const index = input.periodIndex ?? due;
-    if (index === null) return { kind: "not_due" as const };
+    const { open: vip } = await latestVip(tx, input.storeId);
+    if (vipRuns(vip, now)) return { kind: "vip" as const };
+    const anchor = sub.billingAnchorDate;
+    const next = nextPeriod(anchor, coveredThrough(sub.currentPeriodEnd, vip, now), now, INVOICE_LEAD_MS);
+    const index = input.periodIndex ?? next.index;
     if (!Number.isInteger(index) || index < 0) throw new DomainError("invalid_period", "Periode tidak valid.");
-    // Wave 3 review: an explicit period is bounded by what is due now (plus the invoice lead). Period 0 may be paid early. Without this
-    // bound one operator-created invoice for period 24 paid at the normal monthly price moved coverage two years ahead (a comp without four-eyes).
-    if (input.periodIndex !== undefined && index > 0 && (due === null || index > due)) throw new DomainError("period_not_due", "Periode ini belum waktunya ditagih.");
-    const { start, end } = periodBounds(sub.billingAnchorDate, index);
-    if (jakartaMidnight(end) <= now) throw new DomainError("period_lapsed", "Periode ini sudah lewat dan tidak ditagih mundur.");
-    // Coverage already reaches the end of this period: nothing to bill (paid early, comp, or a later period was paid).
-    if (sub.currentPeriodEnd && sub.currentPeriodEnd >= jakartaMidnight(end)) return { kind: "covered" as const };
+    if (invoiceLapsed(anchor, index, now)) throw new DomainError("period_lapsed", "Periode ini sudah lewat dan tidak ditagih mundur.");
+    if (index < next.index) return { kind: "covered" as const };
+    // Wave 3 review: a later period than the next one is never invoiced (it bought years of coverage at the monthly price, a comp without four-eyes).
+    if (index > next.index || (input.periodIndex !== undefined && index > 0 && !next.due)) throw new DomainError("period_not_due", "Periode ini belum waktunya ditagih.");
+    if (!next.due && index > 0) return { kind: "covered" as const };
+    if (!next.due && !input.early && input.periodIndex === undefined) return { kind: "not_due" as const };
+    const term = input.termMonths ?? (await lastPaidTerm(tx, input.storeId));
+    const { start, end } = periodBounds(anchor, index, term);
     const [{ now: dbNowText }] = (await tx.execute(sql`select now()::text as now`)) as unknown as { now: string }[];
     const dbNow = new Date(dbNowText!);
     const plan = await effectivePlan(tx, dbNow);
-    const vat = plan.ppnEnabled ? await vatSnapshot(tx, plan.monthlyDppIdr, dbNow) : null; // throws TaxRefusal without an effective policy: never an untaxed or guessed invoice
+    const dppIdr = planPrice(plan, term);
+    const vat = plan.ppnEnabled ? await vatSnapshot(tx, dppIdr, dbNow) : null; // throws TaxRefusal without an effective policy: never an untaxed or guessed invoice
     for (let tries = 0; tries < MAX_REFERENCE_TRIES; tries++) {
       const [row] = await tx
         .insert(subscriptionInvoice)
         .values({
-          storeId: input.storeId, number: newReference(now), periodIndex: index, periodStart: start, periodEnd: end, kind: "subscription", status: "pending", planId: plan.id,
-          dppIdr: plan.monthlyDppIdr, ppnEnabled: vat !== null, ppnRateBps: vat?.rateBps ?? null, taxPolicyVersionId: vat?.taxPolicyVersionId ?? null,
-          taxTypeCode: vat ? "vat_output" : null, taxCategoryCode: vat ? "subscription" : null, ppnIdr: vat?.ppnIdr ?? 0, totalIdr: plan.monthlyDppIdr + (vat?.ppnIdr ?? 0),
+          storeId: input.storeId, number: newReference(now), periodIndex: index, termMonths: term, periodStart: start, periodEnd: end, kind: "subscription", status: "pending", planId: plan.id,
+          dppIdr, ppnEnabled: vat !== null, ppnRateBps: vat?.rateBps ?? null, taxPolicyVersionId: vat?.taxPolicyVersionId ?? null,
+          taxTypeCode: vat ? "vat_output" : null, taxCategoryCode: vat ? "subscription" : null, ppnIdr: vat?.ppnIdr ?? 0, totalIdr: dppIdr + (vat?.ppnIdr ?? 0),
           dueAt: jakartaMidnight(start), source: input.source, createdBy: input.actor,
         })
         .onConflictDoNothing()
         .returning();
       if (row) return { kind: "invoice" as const, invoice: row, created: true };
-      // Conflict: the period already has its invoice (committed by the winner). A conflict on `number` alone finds no row and loops with a new reference.
+      // Conflict: one of the periods already has its invoice (committed by the winner). A conflict on `number` alone finds no row and loops with a new reference.
       const [existing] = await tx
         .select()
         .from(subscriptionInvoice)
-        .where(and(eq(subscriptionInvoice.storeId, input.storeId), eq(subscriptionInvoice.periodIndex, index), ne(subscriptionInvoice.status, "void")));
+        .where(and(eq(subscriptionInvoice.storeId, input.storeId), ne(subscriptionInvoice.status, "void"), sql`${subscriptionInvoice.periodIndex} < ${index + term} and ${subscriptionInvoice.periodIndex} + ${subscriptionInvoice.termMonths} > ${index}`))
+        .orderBy(asc(subscriptionInvoice.periodIndex))
+        .limit(1);
+      if (existing && existing.periodIndex > index) throw new DomainError("conflict", `Tagihan ${existing.number} sudah memuat periode sesudahnya. Batalkan yang itu dulu.`);
+      if (existing?.status === "pending" && invoiceLapsed(anchor, existing.periodIndex, now)) {
+        await voidPendingInvoices(tx, "lapsed", input.actor); // a longer invoice nobody paid still stands on this period until the cron closes it
+        continue;
+      }
       // One live invoice per (store, period) across kinds (`subscription_invoice_period_uq`): a comp'd period is never billed again.
       if (existing?.kind === "comp") return { kind: "covered" as const };
       if (existing) return { kind: "invoice" as const, invoice: existing, created: false };
@@ -87,25 +142,31 @@ export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInv
   });
 }
 
+const firstPeriodEnd = sql`((select s.billing_anchor_date from store_subscription s where s.store_id = ${subscriptionInvoice.storeId}) + (${subscriptionInvoice.periodIndex} + 1) * interval '1 month')::date`;
+/** Whether one invoice lapsed: its own store's anchor decides. */
+export async function lapsedInvoice(tx: Executor, invoice: Pick<Invoice, "storeId" | "periodIndex">, now: Date): Promise<boolean> {
+  const [sub] = await tx.select({ anchor: storeSubscription.billingAnchorDate }).from(storeSubscription).where(eq(storeSubscription.storeId, invoice.storeId));
+  return !sub || invoiceLapsed(sub.anchor, invoice.periodIndex, now);
+}
+
 /** Pending, not-yet-lapsed subscription invoices of a store, oldest period first (periods are paid oldest first). */
 export async function openInvoices(tx: Executor, storeId: number, now: Date): Promise<Invoice[]> {
-  const rows = await tx
+  return tx
     .select()
     .from(subscriptionInvoice)
-    .where(and(eq(subscriptionInvoice.storeId, storeId), eq(subscriptionInvoice.kind, "subscription"), eq(subscriptionInvoice.status, "pending")))
+    .where(and(eq(subscriptionInvoice.storeId, storeId), eq(subscriptionInvoice.kind, "subscription"), eq(subscriptionInvoice.status, "pending"), sql`${firstPeriodEnd} > ${jakartaDate(now)}::date`))
     .orderBy(asc(subscriptionInvoice.periodIndex));
-  return rows.filter((i) => jakartaMidnight(i.periodEnd) > now);
 }
 
 /**
  * Close every unpaid invoice whose period already ended: `void`, reason `lapsed`. Nothing is back-billed; billing resumes at the first period
- * whose end is in the future and the anchor is kept (OPEN-B1, D-20).
+ * whose end is in the future and the anchor is kept (OPEN-B1, D-20). An invoice of several months ends here with its first one (`invoiceLapsed`).
  */
 export async function closeLapsedInvoices(tx: Tx, storeId: number, now: Date): Promise<Invoice[]> {
   const rows = await tx
     .update(subscriptionInvoice)
     .set({ status: "void", voidedAt: now, voidReason: "lapsed" })
-    .where(and(eq(subscriptionInvoice.storeId, storeId), eq(subscriptionInvoice.kind, "subscription"), eq(subscriptionInvoice.status, "pending"), sql`${subscriptionInvoice.periodEnd} <= ${jakartaDate(now)}::date`))
+    .where(and(eq(subscriptionInvoice.storeId, storeId), eq(subscriptionInvoice.kind, "subscription"), eq(subscriptionInvoice.status, "pending"), sql`${firstPeriodEnd} <= ${jakartaDate(now)}::date`))
     .returning();
   return rows;
 }

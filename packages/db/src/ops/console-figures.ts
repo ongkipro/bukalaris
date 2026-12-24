@@ -1,5 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
+import { coveredUntilSql, vipNowSql } from "../billing/access.ts";
 import { DAY_MS, jakartaDate, jakartaMidnight } from "../billing/period.ts";
+import { storeSubscription } from "../billing/schema-billing.ts";
 import type { OperatorScope } from "../platform/scoped.ts";
 import { requirePlatformCap } from "./capabilities.ts";
 
@@ -114,10 +116,12 @@ export async function consoleNewStores(op: OperatorScope, now = new Date()): Pro
 }
 
 export interface SubscriptionFigures {
-  /** DPP of the paid subscription invoices whose period covers today: what the running subscriptions bring in a month. */
+  /** What the running subscriptions bring in a month: of every paid invoice whose periods cover today, one month's share of its DPP. */
   recurringIdr: number;
   paying: number;
   comped: number;
+  /** T-198: stores that are free of charge now. In none of the other store figures here, and never in a money figure. */
+  vip: number;
   /** Stores still covered whose cover (trial or period) ends within seven days. */
   endingSoon: number;
   /** Stores whose trial is over, and how many of them ever paid an invoice. */
@@ -130,22 +134,25 @@ export interface SubscriptionFigures {
   /** DPP of subscription invoices paid per WIB month: the last six, oldest first, this month included. */
   months: { month: string; paidIdr: number }[];
 }
-/** `billing.read`. Comp never enters a money figure. */
+/** `billing.read`. Comp and VIP never enter a money figure; an invoice paid before a VIP counts as received, not as running. */
 export async function subscriptionFigures(op: OperatorScope): Promise<SubscriptionFigures> {
   await requirePlatformCap(op, "billing.read");
   const [[r], months] = await Promise.all([
-    op.exec.execute<{ recurring: string; paying: number; comped: number; ending: number; ended: number; paid: number; pending: number; pending_total: string; received: number; received_dpp: string }>(sql`
-      with cover as (
-        select store_id, kind, dpp_idr from subscription_invoice
-        where status = 'paid' and period_start <= (now() at time zone 'Asia/Jakarta')::date and period_end > (now() at time zone 'Asia/Jakarta')::date
+    op.exec.execute<{ recurring: string; paying: number; comped: number; vip: number; ending: number; ended: number; paid: number; pending: number; pending_total: string; received: number; received_dpp: string }>(sql`
+      with free as (
+        select store_id from ${storeSubscription} where ${vipNowSql}
+      ), cover as (
+        select store_id, kind, dpp_idr, term_months from subscription_invoice
+        where store_id not in (select store_id from free) and status = 'paid' and period_start <= (now() at time zone 'Asia/Jakarta')::date and period_end > (now() at time zone 'Asia/Jakarta')::date
       ), sub as (
-        select ss.store_id, ss.trial_ends_at, greatest(ss.trial_ends_at, ss.current_period_end) as until
-        from store_subscription ss
+        select ss.store_id, ss.trial_ends_at, ss.until from (select store_id, trial_ends_at, ${coveredUntilSql} as until from ${storeSubscription}) ss
+        where ss.store_id not in (select store_id from free)
       )
       select
-        (select coalesce(sum(dpp_idr), 0)::text from cover where kind = 'subscription') as recurring,
+        (select coalesce(round(sum(dpp_idr::numeric / term_months)), 0)::text from cover where kind = 'subscription') as recurring,
         (select count(distinct store_id)::int from cover where kind = 'subscription') as paying,
         (select count(distinct store_id)::int from cover where kind = 'comp') as comped,
+        (select count(*)::int from free) as vip,
         (select count(*)::int from sub where until > now() and until <= now() + interval '7 days') as ending,
         (select count(*)::int from sub where trial_ends_at <= now()) as ended,
         (select count(*)::int from sub where trial_ends_at <= now() and exists (select 1 from subscription_invoice i where i.store_id = sub.store_id and i.kind = 'subscription' and i.status = 'paid')) as paid,
@@ -166,6 +173,7 @@ export async function subscriptionFigures(op: OperatorScope): Promise<Subscripti
     recurringIdr: Number(r!.recurring),
     paying: r!.paying,
     comped: r!.comped,
+    vip: r!.vip,
     endingSoon: r!.ending,
     trialEnded: r!.ended,
     trialPaid: r!.paid,

@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { subscriptionPlan } from "../billing/schema-billing.ts";
+import { billingTransferAccount, subscriptionPlan } from "../billing/schema-billing.ts";
 import type { Executor } from "../client.ts";
 import { paymentProductionSwitch } from "../payments/schema-payments.ts";
 import { affiliate, auditLog, membership, shippingMarginRule, user } from "../schema.ts";
@@ -35,7 +35,8 @@ async function currentValues(exec: Executor, r: Pick<typeof approvalRequest.$inf
   const one = async (rows: PromiseLike<Record<string, unknown>[]>) => (await rows)[0] ?? null;
   if (r.actionKey === "shipping.margin" && r.targetKind === "shipping_margin_rule") return one(exec.select({ fixedIdr: shippingMarginRule.fixedIdr, percentBps: shippingMarginRule.percentBps, roundTo: shippingMarginRule.roundTo }).from(shippingMarginRule).where(eq(shippingMarginRule.key, "default")));
   if (r.actionKey === "shipping.margin") return one(exec.select({ preferPartner: shippingControl.preferPartner, discountIdr: shippingControl.discountIdr, discountBps: shippingControl.discountBps }).from(shippingControl).where(eq(shippingControl.key, "default")));
-  if (r.actionKey === "billing.plan_price") return one(exec.select({ monthlyDppIdr: subscriptionPlan.monthlyDppIdr }).from(subscriptionPlan).orderBy(desc(subscriptionPlan.version)).limit(1));
+  if (r.actionKey === "billing.plan_price") return one(exec.select({ monthlyDppIdr: subscriptionPlan.monthlyDppIdr, dpp3mIdr: subscriptionPlan.dpp3mIdr, dpp6mIdr: subscriptionPlan.dpp6mIdr, dpp12mIdr: subscriptionPlan.dpp12mIdr }).from(subscriptionPlan).orderBy(desc(subscriptionPlan.version)).limit(1));
+  if (r.actionKey === "billing.transfer_account") return one(exec.select({ bank: billingTransferAccount.bank, bankAccountNumber: billingTransferAccount.accountNumber, bankAccountHolder: billingTransferAccount.holder }).from(billingTransferAccount).orderBy(desc(billingTransferAccount.id)).limit(1));
   if (r.actionKey === "providers.production_on") return r.targetId === "mengantar" ? one(exec.select({ enabled: providerLiveSetting.productionEnabled }).from(providerLiveSetting).where(eq(providerLiveSetting.provider, "mengantar"))) : one(exec.select({ enabled: paymentProductionSwitch.enabled }).from(paymentProductionSwitch).where(eq(paymentProductionSwitch.provider, "autolaris")));
   return null;
 }

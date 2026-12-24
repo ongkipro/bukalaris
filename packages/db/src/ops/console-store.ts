@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { billingAccess } from "../billing/access.ts";
 import { compState } from "../billing/console.ts";
+import { vipState } from "../billing/vip.ts";
 import { operatorSetupChecklist } from "../payments/setup-checklist.ts";
 import type { OperatorScope } from "../platform/scoped.ts";
 import { shippingAccountHealth } from "../shipping/accounts.ts";
@@ -18,10 +19,10 @@ import type { PlatformCapability } from "./schema-ops.ts";
 export async function consoleStorePanel(op: OperatorScope, storeId: number) {
   await requirePlatformCap(op, "tenants.read");
   const caps = await operatorCapabilities(op.exec, op.userId);
-  const [subscription, setup, lastOrder, risk, comp, courier] = await Promise.all([
+  const [subscription, setup, lastOrder, risk, comp, courier, vip] = await Promise.all([
     card(caps.includes("billing.read"), async () => {
-      const { state, coveredUntil } = await billingAccess({ exec: op.exec, storeId });
-      return { state, coveredUntil };
+      const { state, coveredUntil, vip } = await billingAccess({ exec: op.exec, storeId });
+      return { state, coveredUntil: vip ? vip.until : coveredUntil };
     }),
     card(true, () => operatorSetupChecklist(op, storeId)),
     // The same orders as the last-order column of the store list: no test order, no cancelled one.
@@ -40,8 +41,9 @@ export async function consoleStorePanel(op: OperatorScope, storeId: number) {
     }),
     card(caps.includes("billing.manage"), () => compState(op, storeId)),
     card(caps.includes("shipping.manage"), async () => (await shippingAccountHealth(op, { storeId })).stores[0] ?? null),
+    card(caps.includes("billing.manage"), () => vipState(op, storeId)),
   ]);
-  return { subscription, setup, lastOrder, risk, comp, courier };
+  return { subscription, setup, lastOrder, risk, comp, courier, vip };
 }
 export type ConsoleStorePanel = Awaited<ReturnType<typeof consoleStorePanel>>;
 

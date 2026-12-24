@@ -166,6 +166,8 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   subscription_payment_attempt: tenant("SELECT,INSERT", "SELECT,INSERT,UPDATE"), // one live/uncertain attempt per invoice (partial unique index); identity and amounts immutable
   subscription_payment_callback: tenant("SELECT,INSERT", "SELECT"), // digest and shape only, never the body
   subscription_event: tenant("", "SELECT,INSERT"), // append-only; creation events come from the database triggers, the rest from the platform services
+  // T-198: VIP history. The store reads the fact, its end and how long it stays covered after it; never who gave it or why. The platform writes a grant and its end only.
+  store_vip: { ...tenant("", "SELECT,INSERT"), appColumns: columnGrants({ SELECT: ["ended_at", "ends_at", "resume_until", "store_id"] }), platformColumns: columnGrants({ UPDATE: ["end_reason", "ended_at", "ended_by", "resume_until"] }) },
   // T-46: seller-owned configuration and atomic checkout reservations. Redemption evidence is append-only.
   discount: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
   discount_buyer_usage: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
@@ -258,6 +260,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // T-62: DATA-14 access evidence. Restricted: no login role holds a privilege; the two definer functions below are the only paths.
   personal_data_access_event: { class: "restricted", app: "", platform: "" },
   subscription_notice: { class: "platform", app: "", platform: "SELECT,INSERT" }, // T-50 dunning message intents, unique per store, kind and reference (append-only)
+  billing_transfer_account: { class: "platform", app: "", appColumns: columnGrants({ SELECT: ["account_number", "bank", "holder", "id"] }), platform: "SELECT,INSERT" }, // T-197: where a seller transfers the subscription; append-only versions
   billing_control: { class: "platform", app: "", platform: "SELECT,UPDATE" }, // T-50 singleton: billing-job freeze and dunning switch
   // system_log has a store_id column but deliberately no RLS: it is written before a store context
   // exists and the app role can log under any store id (accepted ceiling, ADR-0005 amendment 5).
@@ -423,6 +426,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "subscription_invoice_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "subscription_event_writer()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "subscription_expire_attempt(uuid,integer)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] }, // bound to app_store_id(), expires one accepted attempt of the caller's store after its expiry
+  "subscription_void_pending(text,text,integer)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] }, // T-197: bound to app_store_id(), voids the store's unpaid invoices before another term replaces them; refuses while a payment is under way
   "reset_demo_billing(bigint[])": { owner: "bukalaris_owner", kind: "retention", execute: [] }, // owner connection only (local demo seed)
   "resolve_order_store(bigint)": { owner: "bukalaris_resolver", execute: ["bukalaris_app"], reads: ["order"] },
   // T-74: the generic purge is not executable by anyone but its owner; each class has a wrapper the platform role may call.

@@ -147,6 +147,8 @@ export * from "./billing/dunning.ts";
 export * from "./billing/console.ts";
 export * from "./billing/console-invoices.ts";
 export * from "./billing/jobs.ts";
+export * from "./billing/vip.ts";
+export * from "./billing/transfer-account.ts";
 export * from "./promotions/manage.ts";
 export * from "./promotions/checkout.ts";
 export * from "./promotions/storefront.ts";
