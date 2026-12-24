@@ -54,7 +54,7 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
   await expect(page.locator("header").getByText("Owner console")).toHaveCount(0); // the brand says it once
   await expect(page).toHaveTitle("Ringkasan — Bukalaris Owner");
   await expect(page.getByRole("heading", { name: "Ringkasan", level: 1 })).toBeVisible();
-  await inMenu(page, () => expect(menu(page).locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Persetujuan", "Kasus", "Toko", "Afiliasi", "Akun pengguna", "Keuangan", "Platform", "Operasional", "Staf dan akses"])); // T-63 adds account/staff; T-110 adds Afiliasi
+  await inMenu(page, () => expect(menu(page).locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Persetujuan", "Kasus", "Toko", "Pengiriman", "Afiliasi", "Akun pengguna", "Keuangan", "Platform", "Operasional", "Staf dan akses"])); // T-63 adds account/staff; T-110 adds Afiliasi
   await inMenu(page, () => expect(menu(page).getByRole("link", { name: "Ringkasan" })).toHaveAttribute("aria-current", "page"));
 
   // Store slices sum to the total; cards without a source say so instead of showing 0.
