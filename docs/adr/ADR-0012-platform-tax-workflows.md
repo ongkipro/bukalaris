@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (owner, 2026-10-28, D-21; accepted as a decision, not implementation evidence). Earlier text: Proposed (owner direction 2026-10-27, revised the same day: startup phase relaxed; not implementation evidence)
 - **Date:** 2026-10-27
+- **Amended:** 2026-12-25 (owner decision, T-197): PPN on subscription invoices is ON from migration 0054, at 11% on top of the price, paid by the subscribing seller. The migration records it as a confirmed `vat_output` version with owner-decision basis, not advisor-confirmed; section 9's "OFF by default" and "never in seeds" no longer hold for this one version. The switch in the Owner console still works both ways for new invoices. PPN may be collected only by a PKP; no e-Faktur is issued or claimed (T-75). The text below is kept as decided in 2026-10.
 - **Author:** Architecture + finance planning
 - **Deciders:** Paduka Ongki (product + finance owner)
 - **Owner:** Bukalaris finance owner with qualified tax/privacy advisors (advisors not yet named, OPEN)

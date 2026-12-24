@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { attemptStatusLabel, bpsPercent, channelName, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, voidReasonLabel } from "@/lib/billing";
+import { attemptStatusLabel, bpsPercent, channelName, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, termLabel, voidReasonLabel } from "@/lib/billing";
 import { consoleGate } from "@/lib/console-gate";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { billingInvoiceDetail, consoleInvoices, DomainError, jakartaDate, markPaidRequest, type InvoiceDetail } from "@bukalaris/db";
@@ -67,7 +67,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
       <PageHeader
         title={<span className="break-all font-mono text-lg sm:text-xl">{i.number}</span>}
         badge={<StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} />}
-        description={`${d.store.name} · ${invoiceKindLabel[i.kind]} · periode ${tanggalIso(i.periodStart)} sampai sebelum ${tanggalIso(i.periodEnd)} · dibuat oleh ${SOURCE_LABEL[i.source] ?? i.source}`}
+        description={`${d.store.name} · ${invoiceKindLabel[i.kind]} ${termLabel(i.termMonths)} · periode ${tanggalIso(i.periodStart)} sampai sebelum ${tanggalIso(i.periodEnd)} · dibuat oleh ${SOURCE_LABEL[i.source] ?? i.source}`}
         back={{ href: from.href, label: "Semua tagihan" }}
         neighbours={from.beside(besideOn(list.invoices, i.id), (x) => `/admin/billing/invoices/${x}`)}
       />

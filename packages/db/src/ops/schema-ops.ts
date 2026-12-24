@@ -142,6 +142,8 @@ export const FOUR_EYES_MATRIX = [
   { actionKey: "billing.comp", capability: "billing.manage", phase: "P1", active: true },
   { actionKey: "billing.mark_paid", capability: "billing.manage", phase: "P1", active: true },
   { actionKey: "billing.plan_price", capability: "billing.manage", phase: "P1", active: true },
+  { actionKey: "billing.transfer_account", capability: "billing.manage", phase: "P1", active: true }, // T-197: where the subscription money goes
+  { actionKey: "billing.vip", capability: "billing.manage", phase: "P1", active: true }, // T-198: a store free of charge
   { actionKey: "shipping.margin", capability: "shipping.manage", phase: "P1", active: true },
   { actionKey: "affiliate.rate_bounds", capability: "affiliate.policy.manage", phase: "P1", active: true },
   { actionKey: "providers.rotate", capability: "providers.manage", phase: "P1", active: true },

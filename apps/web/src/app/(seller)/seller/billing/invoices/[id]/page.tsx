@@ -1,14 +1,14 @@
 import { ConsoleSection, Facts } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { SupportContact } from "@/components/support-contact";
 import { StatusBadge } from "@/components/status-badge";
-import { bpsPercent, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, voidReasonLabel } from "@/lib/billing";
+import { bpsPercent, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, termLabel, voidReasonLabel } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
-import { can, defaultProviders, DomainError, gatewayEnabled, getInvoice, invoiceAttempts, paymentView, subscriptionChannels } from "@bukalaris/db";
+import { can, defaultProviders, DomainError, gatewayEnabled, getInvoice, invoiceAttempts, paymentView, subscriptionChannels, transferAccount } from "@bukalaris/db";
 import { notFound } from "next/navigation";
 import { Instruction, PayForm } from "../../_payment";
+import { TransferSteps } from "../../_terms";
 
 export const metadata = { title: "Tagihan — Bukalaris" };
 
@@ -22,6 +22,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   const attempts = invoice.status === "pending" ? await invoiceAttempts(scope.exec, scope.storeId, invoice.id) : [];
   const attempt = attempts.find((a) => a.requestState !== "failed" && (a.status === "pending" || a.status === "unknown")) ?? null;
   const hasGateway = gatewayEnabled();
+  const account = hasGateway ? null : await transferAccount(scope.exec);
   const pay = can(scope, "billing.pay") && invoice.kind === "subscription" && invoice.status === "pending";
   let channels: { code: string }[] = [];
   let channelError: string | undefined;
@@ -39,7 +40,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
       <PageHeader
         title={<span className="break-all font-mono text-lg sm:text-xl">{invoice.number}</span>}
         badge={<StatusBadge label={invoiceStatusLabel[invoice.status]} tone={invoiceStatusTone[invoice.status]} data-testid="invoice-status" />}
-        description={`${invoiceKindLabel[invoice.kind]} · periode ${tanggalIso(invoice.periodStart)} sampai sebelum ${tanggalIso(invoice.periodEnd)} WIB`}
+        description={`${invoiceKindLabel[invoice.kind]}${invoice.kind === "subscription" ? ` ${termLabel(invoice.termMonths)}` : ""} · periode ${tanggalIso(invoice.periodStart)} sampai sebelum ${tanggalIso(invoice.periodEnd)} WIB`}
         back={{ href: back, label: "Kembali ke langganan" }}
       />
       <Notice error={error} saved={saved} />
@@ -64,10 +65,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
         <ConsoleSection id="tagihan-bayar" title={hasGateway ? "Bayar tagihan" : "Pembayaran tagihan"} split>
           {attempt && <Instruction view={paymentView(attempt)} />}
           {!hasGateway ? (
-            <div className="grid gap-1">
-              <p className="text-sm text-muted-foreground" data-testid="billing-team-note">Pembayaran langganan diatur langsung bersama tim Bukalaris.</p>
-              <SupportContact storeName={scope.storeName} />
-            </div>
+            <TransferSteps invoice={invoice} account={account} storeName={scope.storeName} />
           ) : !pay ? (
             <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa membayar.</p>
           ) : channelError ? (

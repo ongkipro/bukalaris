@@ -87,7 +87,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           data-testid="stores-billing"
           action={d.subscriptions.state !== "hidden" && <Link href="/admin/billing?tab=toko" className={seeAll}>Semua langganan</Link>}
           stages={[
-            ...([["trial", d.stores.data.billing.trial, "new"], ["active", d.stores.data.billing.active, "done"], ["past_due", d.stores.data.billing.pastDue, "confirm"], ["suspended", d.stores.data.billing.suspended, "stop"]] as const)
+            ...([["trial", d.stores.data.billing.trial, "new"], ["active", d.stores.data.billing.active, "done"], ["past_due", d.stores.data.billing.pastDue, "confirm"], ["suspended", d.stores.data.billing.suspended, "stop"], ["vip", d.stores.data.billing.vip, "hold"]] as const)
               .map(([key, n, hue]) => ({ key, label: storeBillingLabel[key], value: angka(n), quiet: n === 0, hue, href: `/admin/stores?billing=${key}` })),
             ...(d.stores.data.billing.none > 0 ? [{ key: "none", label: "Tanpa langganan", value: angka(d.stores.data.billing.none), hue: "hold" as const }] : []),
           ]}
@@ -205,6 +205,7 @@ function SubscriptionsSection({ d }: { d: Dashboard }) {
               rows={[
                 { key: "paying", label: "Toko membayar", value: angka(d.subscriptions.data.paying), ...(stores && { href: "/admin/stores?group=paying" }) },
                 { key: "comped", label: "Toko masa gratis", value: angka(d.subscriptions.data.comped), ...(stores && { href: "/admin/stores?group=comp" }) },
+                { key: "vip", label: "Toko VIP, tanpa tagihan", value: angka(d.subscriptions.data.vip), ...(stores && { href: "/admin/stores?billing=vip" }) },
                 { key: "ending", label: "Habis dalam 7 hari", value: angka(d.subscriptions.data.endingSoon), ...(stores && { href: "/admin/stores?group=ending&sort=ends" }) },
                 { key: "converted", label: "Membayar setelah masa coba", value: d.subscriptions.data.trialEnded ? `${angka(d.subscriptions.data.trialPaid)} dari ${angka(d.subscriptions.data.trialEnded)}` : "–" },
               ]}

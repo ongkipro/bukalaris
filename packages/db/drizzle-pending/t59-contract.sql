@@ -53,6 +53,7 @@ GRANT SELECT, INSERT, UPDATE ON "approval_request" TO bukalaris_platform;--> sta
 GRANT SELECT, INSERT ON "audit_log" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "bank_transfer_confirmation" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "billing_control" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, INSERT ON "billing_transfer_account" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "break_glass_grant" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, DELETE ON "cart" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "cashback_rule" TO bukalaris_platform;--> statement-breakpoint
@@ -160,6 +161,8 @@ GRANT SELECT, INSERT, UPDATE ON "store_shipping_sync" TO bukalaris_platform;--> 
 GRANT SELECT ON "store_step_up_proof" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "store_subscription" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "store_terms_acceptance" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, INSERT ON "store_vip" TO bukalaris_platform;--> statement-breakpoint
+GRANT UPDATE ("end_reason", "ended_at", "ended_by", "resume_until") ON "store_vip" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, DELETE ON "storefront_idempotency" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "subscription_event" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "subscription_invoice" TO bukalaris_platform;--> statement-breakpoint

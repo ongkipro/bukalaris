@@ -1,7 +1,7 @@
 import { KeepForm } from "@/components/keep-form";
 import { ApprovalStep } from "@/components/approval-step";
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { ConsoleSection, Facts } from "@/components/console-section";
+import { ConsoleSection } from "@/components/console-section";
 import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { SubmitButton } from "@/components/submit-button";
@@ -10,38 +10,43 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { rupiah, tanggal } from "@/lib/format";
 import { checkRowClass } from "@/lib/ui";
-import { billingOverview, planPriceRequest, type OperatorScope } from "@bukalaris/db";
-import { changeDaysAction, changePriceAction, requestPriceAction, setControlsAction, setPpnAction } from "./actions";
+import { termLabel } from "@/lib/billing";
+import { billingOverview, planPriceRequest, SUBSCRIPTION_TERMS, TERM_PRICE, transferAccount, transferAccountRequest, type OperatorScope, type PlanPriceInput } from "@bukalaris/db";
+import { changeDaysAction, changePriceAction, requestAccountAction, requestPriceAction, setAccountAction, setControlsAction, setPpnAction } from "./actions";
 import { keepPanelClass } from "../cases/open-case-panel";
 
 const field = "grid min-w-0 content-start gap-1.5";
 const planRow = "grid gap-x-6 gap-y-2 py-3 first:pt-0 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-center";
 const reason = (id: string) => <div className={field}><Label htmlFor={id}>Alasan</Label><Input id={id} name="reason" required minLength={5} maxLength={500} /></div>;
 
+/** The four prices before PPN, a longer term with its price per month. */
+const prices = (p: PlanPriceInput) => SUBSCRIPTION_TERMS.map((t) => [termLabel(t), `${rupiah(p[TERM_PRICE[t]])}${t > 1 ? ` (${rupiah(Math.round(p[TERM_PRICE[t]] / t))} per bulan)` : ""}`] as const);
+
 /** SA-09, tab Paket: the plan every new invoice is made from, and the switches of the billing jobs. */
 export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: boolean; tax: boolean }) {
-  const [o, price] = await Promise.all([billingOverview(op), manage ? planPriceRequest(op) : null]);
+  const [o, price, account, asked] = await Promise.all([billingOverview(op), manage ? planPriceRequest(op) : null, transferAccount(op.exec), manage ? transferAccountRequest(op) : null]);
   return (
     <ConsoleSection id="paket" title="Paket saat ini">
       <dl className="divide-y text-sm" data-testid="billing-plan">
         <div className={planRow}><dt className="text-muted-foreground">Versi</dt><dd>{o.plan.version} (berlaku sejak {tanggal(o.plan.effectiveFrom)})</dd></div>
         <div id="harga" className={planRow}>
           <dt className="text-muted-foreground">Harga DPP</dt>
-          <dd className="font-medium tabular-nums">{rupiah(o.plan.monthlyDppIdr)} per toko per bulan</dd>
+          <dd className="grid gap-0.5 tabular-nums" data-testid="plan-prices">{prices(o.plan).map(([term, amount]) => <span key={term}>{term}: <span className="font-medium">{amount}</span></span>)}</dd>
           {manage && (
             <dd className={price ? "sm:col-start-2" : undefined}>
               <ApprovalStep
                 request={price}
-                facts={price ? [["Harga baru", `${rupiah(price.payload.monthlyDppIdr)} per toko per bulan`], ["Alasan", price.reason]] : []}
+                facts={price ? [...prices(price.payload), ["Alasan", price.reason]] : []}
                 run={changePriceAction}
                 runLabel="Jalankan harga baru"
-                confirm={{ title: "Jalankan harga baru?", message: `Dari ${rupiah(o.plan.monthlyDppIdr)} menjadi ${price ? rupiah(price.payload.monthlyDppIdr) : ""} untuk semua tagihan yang dibuat setelah ini.` }}
+                confirm={{ title: "Jalankan harga baru?", message: `Harga 1 bulan dari ${rupiah(o.plan.monthlyDppIdr)} menjadi ${price ? rupiah(price.payload.monthlyDppIdr) : ""}, dan harga 3, 6 dan 12 bulan seperti yang disetujui. Berlaku untuk semua tagihan yang dibuat setelah ini.` }}
                 ask={
-                  <SidePanel name="harga" title="Ubah harga paket" description="Hanya untuk tagihan baru, dan butuh persetujuan orang kedua." triggerVariant="outline" triggerSize="sm" trigger="Ubah harga">
+                  <SidePanel name="harga" title="Ubah harga paket" description="Sebelum PPN, hanya untuk tagihan baru, dan butuh persetujuan orang kedua. Lama yang lebih panjang tidak boleh lebih mahal per bulannya." triggerVariant="outline" triggerSize="sm" trigger="Ubah harga">
                     <KeepForm action={requestPriceAction} className={keepPanelClass} aria-label="Ajukan harga baru">
                       <PanelBody>
-                        <Facts items={[["Harga sekarang", `${rupiah(o.plan.monthlyDppIdr)} per toko per bulan`]]} />
-                        <div className={field}><Label htmlFor="p-price">Harga DPP baru (Rp)</Label><Input id="p-price" name="monthlyDppIdr" type="number" min={1} step={1} required /></div>
+                        {SUBSCRIPTION_TERMS.map((t) => (
+                          <div key={t} className={field}><Label htmlFor={`p-${t}`}>Harga {termLabel(t)} (Rp)</Label><Input id={`p-${t}`} name={TERM_PRICE[t]} type="number" min={1} step={1} defaultValue={o.plan[TERM_PRICE[t]]} required /></div>
+                        ))}
                         {reason("p-reason")}
                       </PanelBody>
                       <PanelFooter><SubmitButton>Ajukan harga</SubmitButton></PanelFooter>
@@ -80,7 +85,10 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
         </div>
         <div id="ppn" className={planRow}>
           <dt className="text-muted-foreground">PPN</dt>
-          <dd data-testid="billing-ppn-state">{o.plan.ppnEnabled ? "Menyala" : "Mati"}</dd>
+          <dd className="grid gap-0.5">
+            <span data-testid="billing-ppn-state">{o.plan.ppnEnabled ? "Menyala" : "Mati"}</span>
+            <span className="text-xs text-muted-foreground" data-testid="billing-ppn-pkp">PPN hanya boleh dipungut oleh PKP. Bukalaris belum menerbitkan faktur pajak.</span>
+          </dd>
           {tax && (
             <dd>
               <SidePanel name="ppn" title="Saklar PPN" description="Hanya untuk tagihan baru. Menyalakan butuh kebijakan PPN keluaran yang berlaku." triggerVariant="outline" triggerSize="sm" trigger="Ubah PPN">
@@ -100,6 +108,34 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
                   </PanelFooter>
                 </KeepForm>
               </SidePanel>
+            </dd>
+          )}
+        </div>
+        <div id="rekening" className={planRow}>
+          <dt className="text-muted-foreground">Rekening tujuan</dt>
+          <dd className="[overflow-wrap:anywhere]" data-testid="billing-account">{account ? <>{account.bank} <span className="tabular-nums">{account.accountNumber}</span>, atas nama {account.holder}</> : "Belum diisi. Penjual diminta menghubungi tim."}</dd>
+          {manage && (
+            <dd className={asked ? "sm:col-start-2" : undefined}>
+              <ApprovalStep
+                request={asked}
+                facts={asked ? [["Bank", asked.payload.bank], ["Nomor rekening", asked.payload.bankAccountNumber], ["Atas nama", asked.payload.bankAccountHolder], ["Alasan", asked.reason]] : []}
+                run={setAccountAction}
+                runLabel="Pakai rekening ini"
+                confirm={{ title: "Pakai rekening ini?", message: asked ? `${asked.payload.bank} ${asked.payload.bankAccountNumber}, atas nama ${asked.payload.bankAccountHolder}. Semua penjual akan mentransfer langganan ke sini.` : "" }}
+                ask={
+                  <SidePanel name="rekening" title="Rekening tujuan langganan" description="Penjual mentransfer langganan ke rekening ini. Butuh persetujuan orang kedua." triggerVariant="outline" triggerSize="sm" trigger={account ? "Ubah rekening" : "Isi rekening"}>
+                    <KeepForm action={requestAccountAction} className={keepPanelClass} aria-label="Ajukan rekening tujuan">
+                      <PanelBody>
+                        <div className={field}><Label htmlFor="a-bank">Bank</Label><Input id="a-bank" name="bank" required minLength={2} maxLength={60} defaultValue={account?.bank} /></div>
+                        <div className={field}><Label htmlFor="a-number">Nomor rekening</Label><Input id="a-number" name="bankAccountNumber" required inputMode="numeric" maxLength={40} autoComplete="off" /></div>
+                        <div className={field}><Label htmlFor="a-holder">Atas nama</Label><Input id="a-holder" name="bankAccountHolder" required minLength={2} maxLength={120} defaultValue={account?.holder} /></div>
+                        {reason("a-reason")}
+                      </PanelBody>
+                      <PanelFooter><SubmitButton>Ajukan rekening</SubmitButton></PanelFooter>
+                    </KeepForm>
+                  </SidePanel>
+                }
+              />
             </dd>
           )}
         </div>
@@ -134,7 +170,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
           {o.plans.map((p) => (
             <li key={p.id} className="grid gap-0.5 py-2 sm:grid-cols-[3rem_1fr]">
               <span className="font-mono text-muted-foreground">v{p.version}</span>
-              <span>{rupiah(p.monthlyDppIdr)} · percobaan {p.trialDays} · tenggang {p.graceDays} · PPN {p.ppnEnabled ? "menyala" : "mati"} · {tanggal(p.effectiveFrom)} · {p.reason}</span>
+              <span>{SUBSCRIPTION_TERMS.map((t) => rupiah(p[TERM_PRICE[t]])).join(" / ")} · percobaan {p.trialDays} · tenggang {p.graceDays} · PPN {p.ppnEnabled ? "menyala" : "mati"} · {tanggal(p.effectiveFrom)} · {p.reason}</span>
             </li>
           ))}
         </ol>

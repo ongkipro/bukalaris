@@ -8,14 +8,14 @@ import { isReservedHostLabel, validClaimableLabel } from "./host.ts";
 import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
 import { DEMO_STORE_SLUGS, newStoresSince, wibWindow, type OrderDays } from "../ops/console-figures.ts";
-import { billingStateSql, coveredUntilSql } from "../billing/access.ts";
+import { billingStateSql, coveredUntilSql, vipNowSql } from "../billing/access.ts";
 import { governed, reasonCode } from "../ops/accounts-governance.ts";
 
 // Owner console tenant lifecycle (SA-02/SA-03, PR-1). Cross-store reads here are deliberate and require an OperatorScope
 // plus an explicit capability (T-60, IAM-15): `tenants.read` to list, `audit.read` for store audit rows, `tenants.manage` to change.
 
 export const STORES_PAGE_SIZE = 25;
-export const STORE_BILLING_STATES = ["active", "trial", "past_due", "suspended"] as const;
+export const STORE_BILLING_STATES = ["active", "trial", "past_due", "suspended", "vip"] as const;
 export type StoreBillingState = (typeof STORE_BILLING_STATES)[number];
 /**
  * Groups the overview counts and the list shows: created in the last 30 WIB days, with an order in the window (demo stores left out, as in
@@ -45,9 +45,9 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
   const groups: Record<StoreGroup, SQL> = {
     new: sql`${store.createdAt} >= ${newStoresSince().toISOString()}::timestamptz`,
     selling: sql`${store.slug} not like ${DEMO_STORE_SLUGS} and exists (select 1 from ${order} o where ${inWindow})`,
-    paying: coveredBy("subscription"),
-    comp: coveredBy("comp"),
-    ending: sql`${coveredUntilSql} > now() and ${coveredUntilSql} <= now() + interval '7 days'`,
+    paying: sql`${coveredBy("subscription")} and not ${vipNowSql}`,
+    comp: sql`${coveredBy("comp")} and not ${vipNowSql}`,
+    ending: sql`${coveredUntilSql} > now() and ${coveredUntilSql} <= now() + interval '7 days' and not ${vipNowSql}`,
     unready: inArray(store.id, [...(unready?.keys() ?? [])]),
     quiet: sql`${store.status} = 'active' and exists (select 1 from ${order} o where ${real}) and not exists (select 1 from ${order} o where ${real} and o.created_at >= ${wibWindow(14).from.toISOString()}::timestamptz)`,
   };
@@ -66,7 +66,7 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
   // lazy: both figures are read per store; sorting by one reads every matching store, so keep a daily roll-up when the list has thousands of them.
   const ordersIn = sql<number>`(select count(*)::int from ${order} o where ${inWindow})`;
   const lastOrder = sql<Date | string | null>`(select max(o.created_at) from ${order} o where ${real})`;
-  const by = sort === "orders" ? [desc(ordersIn)] : sort === "last" ? [sql`${lastOrder} desc nulls last`] : sort === "ends" && withBilling ? [sql`${coveredUntilSql} < now()`, asc(coveredUntilSql)] : [];
+  const by = sort === "orders" ? [desc(ordersIn)] : sort === "last" ? [sql`${lastOrder} desc nulls last`] : sort === "ends" && withBilling ? [sql`${coveredUntilSql} < now()`, sql`${coveredUntilSql} asc nulls last`] : [];
   const rows = await op.exec
     .select({
       id: store.id,
@@ -77,7 +77,7 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
       createdAt: store.createdAt,
       orders: ordersIn,
       lastOrderAt: lastOrder,
-      ...(withBilling ? { billingState: billingStateSql, coveredUntil: sql<Date | string>`${coveredUntilSql}` } : {}),
+      ...(withBilling ? { billingState: billingStateSql, coveredUntil: sql<Date | string | null>`${coveredUntilSql}` } : {}),
     })
     .from(store)
     .leftJoin(storeSubscription, eq(storeSubscription.storeId, store.id))
@@ -91,7 +91,8 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
     /** The first thing that keeps an active store from selling; null when nothing does. */
     blocker: blockers.get(r.id) ?? null,
     lastOrderAt: lastOrderAt ? new Date(lastOrderAt) : null,
-    subscription: billingState && coveredUntil ? { state: billingState, until: new Date(coveredUntil) } : null,
+    /** `until` null: VIP without an end. */
+    subscription: billingState && (coveredUntil || billingState === "vip") ? { state: billingState, until: coveredUntil ? new Date(coveredUntil) : null } : null,
   }));
   return { stores, counts: counts!, total, page: at.page, pages: at.pages, withBilling };
 }

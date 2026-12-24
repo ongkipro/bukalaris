@@ -202,6 +202,8 @@ test("no-gateway launch: buyer completes COD and bank transfer, all screens hide
 
   await page.goto("/seller/billing");
   await expect(page.getByTestId("billing-pay-form")).toHaveCount(0);
+  // T-197: without a gateway and without an account to transfer to, the unpaid invoice sends the seller to the team
+  if (await page.getByRole("button", { name: "Buat tagihan" }).count()) await page.getByRole("button", { name: "Buat tagihan" }).click();
   await expect(page.getByTestId("billing-team-note")).toContainText("Pembayaran langganan diatur langsung bersama tim Bukalaris.");
   await assertNoGatewayVisible(page, "/seller/billing");
   await evidence(page, info, "t161-seller-billing");

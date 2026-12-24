@@ -635,12 +635,13 @@ provider retry or tenant mutation is available from this diagnostic surface.
   changes, not duplicate route IDs.
 - Contract: Seller Admin shows the active store's `trial`, `active`, `past_due`
   or billing `suspended` banner, trial/paid/grace end instants, all-feature plan
-  at Rp175.000/store/month DPP, PPN and total, and a Pay action. Subscription
+  with the four terms (1, 3, 6, 12 months; price per month, PPN, total, saving), the
+  account to transfer to on an unpaid invoice, or "VIP, gratis" without any pay action. Subscription
   detail lists invoices by period with kind (`subscription`/`comp`), amount,
   pending/paid/void status, receipt/detail and truthful payment-source labels.
   Pending VA/QRIS instructions are reused; payment return shows awaiting
   reconciliation, never "paid" solely because the browser returned.
-- Contract: billing periods follow the BILL-7 billing period formula: the anchor is the date the trial ends and each period is one calendar month from it. Example: a store created on 26 Oct 2026 with the 3-day trial has its trial end on 29 Oct and its first period is 29 Oct to 29 Nov 2026; the screen shows period dates and the next renewal from the stored `period_start` and `period_end`, never recomputed in the browser.
+- Contract: billing periods follow the BILL-7 billing period formula: the anchor is the date the trial ends and each period is one calendar month from it. Example: a store created on 26 Oct 2026 with a trial of 3 days has its trial end on 29 Oct and its first period is 29 Oct to 29 Nov 2026; the screen shows period dates and the next renewal from the stored `period_start` and `period_end`, never recomputed in the browser.
 - Contract: From `past_due`, catalog/order/settings edits become read-only with
   an explanation and billing link; invoice viewing and authorized payment stay
   available. Existing data and storefront remain intact. Show operator

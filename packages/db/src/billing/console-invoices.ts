@@ -37,6 +37,7 @@ export async function consoleInvoices(op: OperatorScope, { q = "", status, store
       storeName: store.name,
       periodStart: subscriptionInvoice.periodStart,
       periodEnd: subscriptionInvoice.periodEnd,
+      termMonths: subscriptionInvoice.termMonths,
       kind: subscriptionInvoice.kind,
       status: subscriptionInvoice.status,
       totalIdr: subscriptionInvoice.totalIdr,

@@ -499,7 +499,7 @@ marketplace bring new sellers.
 Revenue decisions as of 2026-10-27 (historical; superseded on 2026-11-14 by D-27 / ADR-0013 and D-29 / ADR-0015 — Bukalaris now earns the store subscription only, with no payment-fee margin, shipping margin, cashback split, or affiliate platform fee):
 | Stream | Mechanism | Dependency |
 |---|---|---|
-| Subscription | One all-feature plan, Rp175.000 per store per month DPP (ex-tax) — **active model (D-27)** | PR-18, BILL-7 (implemented locally T-50) |
+| Subscription | One all-feature plan, Rp125.000 per store per month DPP (ex-tax), cheaper per month for 3, 6 and 12 months — **active model (D-27)** | PR-18, BILL-7 (implemented locally T-50) |
 | Payment margin | *(Superseded by D-27)* Earlier platform-managed AutoLaris account with disclosed payment-fee margin | Legacy `platform_held` only (Q-1, BILL-1) |
 | Shipping margin | *(Superseded by D-27)* Earlier Owner console-controlled margin rules on Bukalaris-managed shipments (`partner_managed`/`platform_master`) | Legacy `platform_held` only (Q-2, BILL-6) |
 | Cashback share | *(Superseded by D-27)* Earlier owner direction to split Partner cashback | Legacy `platform_held` only (ADR-0007, OPEN-F9) |
@@ -510,11 +510,11 @@ Revenue decisions as of 2026-10-27 (historical; superseded on 2026-11-14 by D-27
 - Status: Proposed (revised by owner direction 2026-10-27; replaces deferral)
 - Owner: Bukalaris product owner
 - Source: Owner decisions 2026-10-27; BILL-7, DATA-10.
-- Statement: Each store shall have one all-feature subscription at Rp175.000
-  per month DPP (ex-tax), with server-enforced entitlements and separate
+- Statement: Each store shall have one all-feature subscription at Rp125.000
+  per month DPP (ex-tax), or Rp360.000 / Rp690.000 / Rp1.250.000 for 3 / 6 / 12 months (T-197, 2026-12-25), with server-enforced entitlements and separate
   platform invoices, never buyer orders or deductions from seller proceeds.
-  Global PPN defaults OFF; trial and grace default to 3 days each and are
-  adjustable by Owner console staff. Annual billing and first-month promotions are OPEN. PPN is switchable in the Owner console but its rate is always an effective confirmed `vat_output` policy value; no 11% is computed in startup mode and no PPN invoice or e-Faktur is issued until the company (PT) documents, PKP status and an accountant exist (D-17, T-75).
+  Global PPN is ON at 11% (T-197); the trial is 14 days and the grace 3 days, both
+  adjustable by Owner console staff. A store can be VIP, free of charge (T-198). First-month promotions are OPEN. PPN is switchable in the Owner console but its rate is always an effective confirmed `vat_output` policy value; no e-Faktur is issued until the company (PT) documents, PKP status and an accountant exist (D-17, T-75).
   Seller goods sales tax settings (`price_mode`, `sales_tax_rate_bps`, DATA-8) belong to the store and are separate from the platform PPN toggle on subscription invoices.
 - Acceptance: Time-controlled cases exercise `trial → active` on payment,
   `trial/active → past_due` on unpaid expiry, `past_due → suspended` after
@@ -619,7 +619,7 @@ docs and a test-event code before claiming it works.
 
 | ID | Decision | Owner | Gate |
 |---|---|---|---|
-| Q-12 | Decided 2026-10-27 and amended 2026-11-14 (D-27, D-31): one all-feature Rp175.000/store/month DPP plan paid via the platform AutoLaris account is Bukalaris's sole revenue stream (T-50 implemented locally). Earlier shipping-margin, payment-fee-margin, cashback-share and affiliate-fee ideas are superseded by D-27/D-29/D-31 | Product + finance owner | PR-18/BILL-7; annual plan and first-month promo OPEN; live AutoLaris billing gated on T-49 evidence |
+| Q-12 | Decided 2026-10-27 and amended 2026-11-14 (D-27, D-31): one all-feature plan (Rp175.000/store/month DPP then, Rp125.000 since T-197, 2026-12-25) paid via the platform AutoLaris account is Bukalaris's sole revenue stream (T-50 implemented locally). Earlier shipping-margin, payment-fee-margin, cashback-share and affiliate-fee ideas are superseded by D-27/D-29/D-31 | Product + finance owner | PR-18/BILL-7; first-month promo OPEN; live AutoLaris billing gated on T-49 evidence |
 | Q-13 | Decided: COD sellers across Indonesia; store-scoped COD controls are P0 | Product owner | PR-19; provider coverage and live COD gates remain |
 | Q-14 | Whether COD risk signals may be shared across stores, and on which legal basis | Privacy + product owner | Before cross-store PR-19 features |
 | Q-15 | TokoΦ/AdsBookCMS direction and PR-20 event definitions accepted; provider receipts and consent/legal review remain open | Integration + privacy owner | T-38 simulation does not establish live event acceptance |
@@ -647,7 +647,7 @@ implementation. The PR-18 deferral recorded then is superseded by the
 | Topic | Decision | Consequence recorded in this pack |
 |---|---|---|
 | Shipping & COD aggregator | Mengantar remains the aggregator; ownership is unified in Bukalaris (D-15; the 2026-10-27 hybrid extension was superseded) | ADR-0007/PR-27 provision a Partner Mengantar account per store alongside ADR-0006. Buyer surfaces stay white-label; the named-provider exception for seller account-status consent is retained. |
-| Subscription billing (`PR-18`, `Q-12`) | Earlier deferral superseded 2026-10-27; now Proposed | One all-feature Rp175.000/store/month DPP plan, PPN toggle OFF, 3-day trial and grace defaults; BILL-7/DATA-10/UX-18 and T-50 own the proposed implementation. |
+| Subscription billing (`PR-18`, `Q-12`) | Earlier deferral superseded 2026-10-27; now Proposed | One all-feature Rp125.000/store/month DPP plan with terms of 1, 3, 6 and 12 months, PPN 11% ON, 14-day trial and 3-day grace (T-197); BILL-7/DATA-10/UX-18 and T-50 own the proposed implementation. |
 | Etalashop pattern adoption | Adopt proven specification modules that accelerate Bukalaris development | Added canonical specifications for net seller proceeds & append-only ledger (`PR-23`, `ADR-0006`, `BILL-4`, `BILL-5`, `T-37`), standard Google Product Category taxonomy (`PR-24`, `T-44`), abandoned checkout capture & 1-click WhatsApp recovery (`PR-25`, `T-45`), store promotions/vouchers/flash sales (`PR-26`, `T-46`), Cloudflare for SaaS custom domains (`DOM-2`, `DOM-3`, `T-15`), Puck custom image/link pickers (`TD-4`, `T-11`), and Coolify zero-downtime + R2 offsite backups (`DEPLOY-COOLIFY.md`, `DR-1`). |
 
 ### PR-23 — Seller ledger, COD remittance, and payouts
@@ -697,7 +697,7 @@ implementation. The PR-18 deferral recorded then is superseded by the
 | Topic | Decision | Consequence recorded in this pack |
 |---|---|---|
 | Unified Partner Mengantar shipping & cashback (`Q-2`, D-15) | Bukalaris generates a new Partner-managed Mengantar seller account (`POST /api/partner/v1/sellers`) for every store — even sellers who previously had an external Mengantar account must use the new Bukalaris-generated account — with the platform master account as fallback; no `own_key` and no System A/B split; all shipping management, discounts, margin, and cashback rules are controlled in the Owner console (`SA-07`) | ADR-0007, PR-27, BILL-6, DATA-7, DATA-9, UX-17, T-37, T-48. Partner settlement/cashback sweep is gated on `OPEN-F9`. |
-| Subscription (`Q-12`) | One all-feature plan, Rp175.000 per store per month DPP; PPN default OFF; adjustable trial/grace defaults 3 days each | PR-18, BILL-7, DATA-10, UX-18 and T-50 replace the deferral. Non-payment restricts Seller Admin, not storefront checkout; operator suspension is independent. Annual plan and first-month promo OPEN. |
+| Subscription (`Q-12`) | One all-feature plan, Rp125.000 per store per month DPP (terms of 1, 3, 6 and 12 months); PPN ON at 11%; adjustable trial 14 days and grace 3 days (T-197) | PR-18, BILL-7, DATA-10, UX-18 and T-50 replace the deferral. Non-payment restricts Seller Admin, not storefront checkout; operator suspension is independent. First-month promo OPEN. |
 | Affiliate programme | Platform-owned, one approved affiliate may promote many sellers; products require seller opt-in; all opted-in prepaid and COD orders are eligible | ADR-0009, PR-28/PR-29, BILL-8, DATA-11, UX-19/UX-20; separate affiliate account/portal, seller-checkout handoff, source `bukalaris` only. `affiliate_hold_days` decided at 3 days default (Owner-configurable). Window and commission platform fee OPEN. |
 | Architecture and build order | Keep one Next.js app (D-2), route groups and host rewrites; reorganise DB modules by bounded context | ADR-0008, TD-7; the build order is maintained once, in [TASKS.md](TASKS.md) (section "M3 chains A and B"). Split apps only when deploy isolation is needed; external connectors T-56 deferred. |
 | Production hosts | Owner console `owner.bukalaris.com`; Seller Admin `app.bukalaris.com`; Affiliate `affiliate.bukalaris.com`; Buyer `buyer.bukalaris.com`; public Update Log `logs.bukalaris.com` | ADR-0008/TD-7 and Domain Routing own host rewrites; the interim operator host labels `berkah` and `bos` were never deployed and are retired. Host selection grants no role/session authority and is not deployment evidence. |

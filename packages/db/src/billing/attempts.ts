@@ -10,10 +10,9 @@ import { store } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { defaultProviders } from "../shipping/shipping.ts";
-import { jakartaMidnight } from "./period.ts";
-import { ensureSubscriptionInvoice, getInvoice, newReference, openInvoices, type Invoice } from "./invoices.ts";
+import { ensureSubscriptionInvoice, getInvoice, lapsedInvoice, newReference, openInvoices, type Invoice } from "./invoices.ts";
 import { subscriptionInvoice, subscriptionPaymentAttempt } from "./schema-billing.ts";
-import { ATTEMPT_REPLACE_AFTER_EXPIRY_MS, SUBSCRIPTION_CHANNELS, SUBSCRIPTION_INSTRUCTION_LIFETIME_MS } from "./settings.ts";
+import { ATTEMPT_REPLACE_AFTER_EXPIRY_MS, SUBSCRIPTION_CHANNELS, SUBSCRIPTION_INSTRUCTION_LIFETIME_MS, SUBSCRIPTION_TERMS, type SubscriptionTerm } from "./settings.ts";
 import { applyCoverage, lockSubscription, recordEvent } from "./state.ts";
 
 export type SubscriptionAttempt = typeof subscriptionPaymentAttempt.$inferSelect;
@@ -69,7 +68,10 @@ async function ensureLiveAttempt(tx: Tx, a: { storeId: number; invoice: Invoice;
       .returning();
     if (row) {
       // The insert's foreign key waits for an operator who is recording a transfer of this invoice (T-195, `for update`): read it again, so a paid invoice gets no instruction.
-      if ((await getInvoice(tx, a.storeId, a.invoice.id))?.status !== "pending") throw new DomainError("already_paid", "Tagihan ini sudah dibayar.");
+      // The same wait covers a replaced invoice (T-197: another term was chosen).
+      const now = await getInvoice(tx, a.storeId, a.invoice.id);
+      if (now?.status === "void") throw new DomainError("invoice_void", "Tagihan ini sudah dibatalkan.");
+      if (now?.status !== "pending") throw new DomainError("already_paid", "Tagihan ini sudah dibayar.");
       await enqueue(tx, { kind: SUBSCRIPTION_INSTRUCTION, storeId: a.storeId, key: `attempt:${row.id}`, payload: { attemptId: row.id } });
       return { attempt: row, created: true };
     }
@@ -77,6 +79,25 @@ async function ensureLiveAttempt(tx: Tx, a: { storeId: number; invoice: Invoice;
     if (winner) return { attempt: winner, created: false };
   }
   throw new Error("could not allocate a payment attempt");
+}
+
+/** The invoice a seller asks for. The first one may come before the trial ends (BILL-7): a seller who pays early is not told "not due". */
+async function sellerInvoice(tx: Tx, scope: SellerScope, now: Date, termMonths?: SubscriptionTerm) {
+  const r = await ensureSubscriptionInvoice(tx, { storeId: scope.storeId, source: "seller", actor: scope.userId, now, early: true, ...(termMonths ? { termMonths } : {}) });
+  if (r.kind === "vip") throw new DomainError("vip", "Tokomu VIP: gratis, tidak ada tagihan.");
+  if (r.kind !== "invoice") throw new DomainError("already_covered", "Periode berjalan sudah lunas.");
+  return r;
+}
+
+/**
+ * T-197: the seller chooses how many months to pay for. Returns the unpaid invoice with that term: the one that stands, a new one, or one that replaces the
+ * invoice of another term (void and new in this one transaction). Refused while a payment of the old one is under way.
+ */
+export async function chooseTerm(scope: SellerScope, input: { termMonths: number; now?: Date }): Promise<Invoice> {
+  requireCap(scope, "billing.pay");
+  const term = SUBSCRIPTION_TERMS.find((t) => t === input.termMonths);
+  if (!term) throw new DomainError("term_invalid", "Pilih salah satu lama langganan.");
+  return withStore(scope.exec, scope.storeId, async (tx) => (await sellerInvoice(tx, scope, input.now ?? new Date(), term)).invoice);
 }
 
 /**
@@ -98,11 +119,7 @@ export async function paySubscription(scope: SellerScope, input: { channel: stri
     } else {
       invoice = (await openInvoices(tx, scope.storeId, now))[0] ?? null;
       if (!invoice) {
-        let r = await ensureSubscriptionInvoice(tx, { storeId: scope.storeId, source: "seller", actor: scope.userId, now });
-        // Period 0 may be invoiced and paid before the trial ends (BILL-7): a seller who pays early is not told "not due".
-        if (r.kind === "not_due") r = await ensureSubscriptionInvoice(tx, { storeId: scope.storeId, source: "seller", actor: scope.userId, now, periodIndex: 0 });
-        if (r.kind === "covered") throw new DomainError("already_covered", "Periode berjalan sudah lunas.");
-        if (r.kind === "not_due") throw new DomainError("not_due", "Belum ada tagihan yang perlu dibayar.");
+        const r = await sellerInvoice(tx, scope, now);
         invoice = r.invoice;
         invoiceCreated = r.created;
       }
@@ -111,7 +128,7 @@ export async function paySubscription(scope: SellerScope, input: { channel: stri
     if (invoice.status === "paid") throw new DomainError("already_paid", "Tagihan ini sudah dibayar.");
     if (invoice.status === "void") throw new DomainError("invoice_void", "Tagihan ini sudah dibatalkan.");
     // Wave 3 review: the same "not lapsed" rule openInvoices applies; a period whose end has passed is never paid by id either (no back-billing, OPEN-B1).
-    if (jakartaMidnight(invoice.periodEnd) <= now) throw new DomainError("period_lapsed", "Periode ini sudah lewat dan tidak ditagih mundur.");
+    if (await lapsedInvoice(tx, invoice, now)) throw new DomainError("period_lapsed", "Periode ini sudah lewat dan tidak ditagih mundur.");
     const { attempt, created } = await ensureLiveAttempt(tx, { storeId: scope.storeId, invoice, channel: channel.code, actor: scope.userId, now });
     return { invoice, attempt, invoiceCreated, attemptCreated: created };
   });

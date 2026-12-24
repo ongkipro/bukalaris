@@ -39,6 +39,10 @@ export const ACTION_STATUS_LABEL: Record<string, string> = { requested: "Diminta
 export const OUTCOME_TEXT: Record<string, (n: number | null) => string> = {
   comp_asked: () => "Permintaan masa gratis dikirim. Orang kedua memutuskannya di Persetujuan.",
   comp_granted: () => "Masa gratis berjalan.",
+  vip_asked: () => "Permintaan VIP dikirim. Orang kedua memutuskannya di Persetujuan.",
+  vip_granted: () => "Toko ini sekarang VIP. Tidak ada tagihan selama VIP.",
+  vip_ended: () => "VIP diakhiri. Toko tetap aktif sampai tanggal yang tertulis di Langganan.",
+  trial_extended: (n) => `Masa coba ditambah ${n ?? 0} hari.`,
   sessions_revoked: (n) => `${n ?? 0} sesi diakhiri. Tab yang masih terbuka tidak bisa lagi mengubah data.`,
   recovery_link_queued: () => "Tautan pemulihan diantrekan ke kontak yang tercatat; pengiriman belum dikonfirmasi. Tautan tidak ditampilkan kepada siapa pun.",
   identity_suspended: (n) => `Akun ditangguhkan dan ${n ?? 0} sesi diakhiri.`,

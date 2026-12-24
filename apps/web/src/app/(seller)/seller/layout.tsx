@@ -21,7 +21,7 @@ import { sellerActions, sellerNav, sellerSettings } from "./nav";
 export const metadata = { title: "Seller Admin — Bukalaris" };
 
 /** Only a state that needs the owner has a colour. */
-const billingTone = { trial: "", active: "", past_due: "text-warning", suspended: "text-destructive" } as const;
+const billingTone = { trial: "", active: "", past_due: "text-warning", suspended: "text-destructive", vip: "" } as const;
 
 /** From this many days on, the end of the trial is said on every page; before that it stands at the foot of the menu. */
 const TRIAL_NOTICE_DAYS = 7;
@@ -33,7 +33,8 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
   const billing = scope?.billing;
   const [groups, notices] = scope ? await Promise.all([sellerNav(scope), sellerNotices(scope)]) : [[], []];
   // While covered: how long it still lasts. The banner below says what a lapsed subscription means.
-  const daysLeft = billing?.writable ? daysUntil(billing.coveredUntil) : null;
+  const until = billing?.vip ? billing.vip.until : billing?.coveredUntil;
+  const daysLeft = billing?.writable && until ? daysUntil(until) : null;
   const label = ctx.ok && <StoreLabel name={ctx.scope.storeName} role={roleLabel[ctx.scope.role]} />;
   return (
     <CsrfProvider token={csrfToken}>

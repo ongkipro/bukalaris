@@ -2,7 +2,8 @@
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
-import { paySubscription } from "@bukalaris/db";
+import type { KeepFormState } from "@/components/keep-form";
+import { chooseTerm, paySubscription } from "@bukalaris/db";
 import { sellerScope } from "@/lib/context";
 import { userError, withError } from "@/lib/errors";
 import { redirect } from "next/navigation";
@@ -28,4 +29,16 @@ export async function payAction(f: FormData) {
     error = userError(err);
   }
   redirect(error ? withError(back, error) : to!);
+}
+
+/** T-197: the seller chooses how many months to pay for; an unpaid invoice of another term is replaced. Same owner check as Pay, in the service. */
+export async function chooseTermAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  await requirePortalCsrf(f, "/seller/billing");
+  const scope = await sellerScope();
+  try {
+    await chooseTerm(scope, { termMonths: Number(text(f, "termMonths")) });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(`/seller/billing?saved=1&t=${Date.now().toString(36)}#langganan-status`);
 }

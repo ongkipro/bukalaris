@@ -9,7 +9,7 @@ import { subscriptionInvoice } from "./schema-billing.ts";
 
 /** HTTP-29 / SC-31 (T-71 slice 2, TX-P3): the columns a seller sees on the invoice page, as stored (amounts in IDR, the period end exclusive, times in WIB). */
 export const INVOICE_EXPORT_COLUMNS = [
-  "number", "kind", "status", "period_start", "period_end_exclusive", "dpp_idr", "ppn_enabled", "ppn_rate_bps", "ppn_idr", "total_idr",
+  "number", "kind", "status", "period_start", "period_end_exclusive", "term_months", "dpp_idr", "ppn_enabled", "ppn_rate_bps", "ppn_idr", "total_idr",
   "created_at", "due_at", "paid_at", "settlement_source", "voided_at", "void_reason",
 ] as const;
 /** One year (a leap year included) per download. */
@@ -56,7 +56,7 @@ export async function exportSellerInvoices(scope: SellerScope, raw: unknown): Pr
     });
     const lines = rows.map((i) =>
       [
-        i.number, i.kind, i.status, i.periodStart, i.periodEnd, i.dppIdr, i.ppnEnabled, i.ppnRateBps, i.ppnIdr, i.totalIdr,
+        i.number, i.kind, i.status, i.periodStart, i.periodEnd, i.termMonths, i.dppIdr, i.ppnEnabled, i.ppnRateBps, i.ppnIdr, i.totalIdr,
         wib(i.createdAt), wib(i.dueAt), wib(i.paidAt), i.settlementSource, wib(i.voidedAt), i.voidReason,
       ].map(csvCell).join(","),
     );

@@ -379,6 +379,13 @@
       "when": 1798140497900,
       "tag": "0053_t200_invitation_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798141218406,
+      "tag": "0054_t197_t198_terms_vip",
+      "breakpoints": true
     }
   ]
 }

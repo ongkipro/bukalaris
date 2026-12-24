@@ -9,13 +9,14 @@ import { SupportContact } from "@/components/support-contact";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { billingStateLabel, billingStateTone, daysUntil, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone } from "@/lib/billing";
+import { billingStateLabel, billingStateTone, daysUntil, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, termLabel } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
-import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invoiceAttempts, jakartaMidnight, listInvoices, paymentView, subscriptionChannels, type Invoice } from "@bukalaris/db";
+import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invoiceAttempts, listInvoices, nextInvoice, paymentView, subscriptionChannels, transferAccount, type Invoice } from "@bukalaris/db";
 import { DownloadIcon } from "lucide-react";
 import Link from "next/link";
 import { Instruction, PayForm } from "./_payment";
+import { TermForm, TransferSteps } from "./_terms";
 
 export const metadata = { title: "Langganan — Bukalaris" };
 
@@ -27,15 +28,15 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
   const b = scope.billing;
   const now = new Date();
   const status = FILTERS.some(([v]) => v && v === rawStatus) ? (rawStatus as Invoice["status"]) : undefined;
-  const [plan, all, filtered] = await Promise.all([effectivePlan(scope.exec, now), listInvoices(scope.exec, scope.storeId), listInvoices(scope.exec, scope.storeId, status ? { status } : {})]);
-  const open = all.filter((i) => i.kind === "subscription" && i.status === "pending" && jakartaMidnight(i.periodEnd) > now).sort((x, y) => x.periodIndex - y.periodIndex)[0] ?? null;
+  const [plan, next, account, all, filtered] = await Promise.all([effectivePlan(scope.exec, now), nextInvoice(scope.exec, scope.storeId, now), transferAccount(scope.exec), listInvoices(scope.exec, scope.storeId), listInvoices(scope.exec, scope.storeId, status ? { status } : {})]);
+  const open = next.kind === "open" ? next.pending : null;
   const attempt = open ? ((await invoiceAttempts(scope.exec, scope.storeId, open.id)).find((a) => a.requestState !== "failed" && (a.status === "pending" || a.status === "unknown")) ?? null) : null;
   const list = pageOf(filtered, parsePage(rawPage));
   const hasGateway = gatewayEnabled();
   const pay = can(scope, "billing.pay");
   let channels: { code: string }[] = [];
   let channelError: string | undefined;
-  if (hasGateway && pay) {
+  if (hasGateway && pay && next.kind === "open") {
     try {
       channels = await subscriptionChannels(defaultProviders().payment);
     } catch (err) {
@@ -44,7 +45,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
     }
   }
   const covered = b.currentPeriodEnd && b.currentPeriodEnd > now;
-  const daysLeft = b.writable ? daysUntil(b.coveredUntil, now.getTime()) : null;
+  const until = b.vip ? b.vip.until : b.coveredUntil;
+  const daysLeft = b.writable && until ? daysUntil(until, now.getTime()) : null;
   const counts: Record<string, number> = { "": all.length, pending: 0, paid: 0, void: 0 };
   for (const inv of all) counts[inv.status] = (counts[inv.status] ?? 0) + 1;
 
@@ -57,58 +59,70 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
       />
       <Notice error={error} saved={saved} />
 
-      <ConsoleSection id="langganan-status" title={`${rupiah(plan.monthlyDppIdr)} per bulan`} description="Semua fitur, per toko, belum termasuk PPN." data-testid="billing-status">
+      <ConsoleSection id="langganan-status" title={b.vip ? "VIP, gratis" : `${rupiah(plan.monthlyDppIdr)} per bulan`} description={b.vip ? "Semua fitur, tanpa biaya langganan." : plan.ppnEnabled ? "Semua fitur, per toko. Belum termasuk PPN." : "Semua fitur, per toko."} data-testid="billing-status">
         <div className="grid gap-1">
           <p className="text-lg text-pretty" data-testid="billing-summary">
+            {b.vip && (b.vip.until ? <>VIP sampai <strong>{tanggal(b.vip.until)}</strong></> : "Tanpa batas waktu")}
             {b.state === "trial" && <>Masa coba sampai <strong>{tanggal(b.trialEndsAt)}</strong></>}
             {b.state === "active" && <>Aktif sampai <strong>{tanggal(b.coveredUntil)}</strong></>}
             {b.state === "past_due" && <>Belum dibayar sejak <strong>{tanggal(b.pastDueAt!)}</strong>; masa tenggang sampai <strong>{tanggal(b.graceEndsAt!)}</strong></>}
             {b.state === "suspended" && <>Masa tenggang berakhir <strong>{tanggal(b.graceEndsAt!)}</strong></>}
             {daysLeft !== null && <span className="text-muted-foreground">, {daysLeft} hari lagi</span>}
           </p>
+          {b.afterVip && <p className="text-sm" data-testid="billing-after-vip">Masa VIP tokomu sudah selesai dan tidak ditagih. Langganan biasa mulai {tanggal(b.coveredUntil)}.</p>}
           <p className="text-sm text-muted-foreground" data-testid={b.writable ? "billing-after" : "billing-readonly-note"}>
-            {b.writable
-              ? "Kalau belum dibayar setelah itu, Seller Admin hanya bisa dibaca. Toko tetap berjalan."
-              : "Seller Admin hanya bisa dibaca. Toko tetap berjalan; tagihan dan unduhan tetap bisa dipakai."}
+            {b.vip
+              ? b.vip.until ? "Setelah itu kamu masih punya waktu sebelum tagihan pertama. Masa VIP tidak ditagih." : "Tidak ada tagihan selama tokomu VIP."
+              : b.writable
+                ? "Kalau belum dibayar setelah itu, Seller Admin hanya bisa dibaca. Toko tetap berjalan."
+                : "Seller Admin hanya bisa dibaca. Toko tetap berjalan; tagihan dan unduhan tetap bisa dipakai."}
           </p>
+          {next.kind === "covered" && (
+            <p className="text-sm text-muted-foreground" data-testid="billing-next">Tagihan berikutnya, untuk {termLabel(next.term)}, dibuat otomatis mulai {tanggalSaja(next.opensAt)}. Lamanya bisa kamu ganti saat itu.</p>
+          )}
         </div>
 
-        <div className="grid min-w-0 gap-3 text-sm" data-testid="billing-pay">
-          {open && (
-            <p>
-              Tagihan <Link href={`/seller/billing/invoices/${open.id}`} className="font-mono font-medium break-all underline underline-offset-4">{open.number}</Link>, <strong className="tabular-nums">{rupiah(open.totalIdr)}</strong> untuk {tanggalIso(open.periodStart)} sampai {tanggalIso(open.periodEnd)}
-            </p>
-          )}
+        {covered && b.currentPeriodStart && !b.vip && !b.afterVip && (
+          <Facts items={[["Periode terbayar", <span key="p" data-testid="billing-period">{tanggalSaja(b.currentPeriodStart)} sampai {tanggalSaja(b.currentPeriodEnd!)} (berikutnya mulai {tanggalSaja(b.currentPeriodEnd!)})</span>]]} />
+        )}
+      </ConsoleSection>
+
+      {next.kind === "open" && open && (
+        <ConsoleSection id="langganan-bayar" title="Tagihan yang menunggu" data-testid="billing-pay">
+          <p className="text-sm">
+            <Link href={`/seller/billing/invoices/${open.id}`} className="font-mono font-medium break-all underline underline-offset-4">{open.number}</Link>, <strong className="tabular-nums">{rupiah(open.totalIdr)}</strong> untuk {termLabel(open.termMonths)}, {tanggalIso(open.periodStart)} sampai sebelum {tanggalIso(open.periodEnd)}
+          </p>
           {attempt && <Instruction view={paymentView(attempt)} />}
-          {!hasGateway ? (
-            <>
-              <p data-testid="billing-team-note">Pembayaran langganan diatur langsung bersama tim Bukalaris.</p>
-              <SupportContact storeName={scope.storeName} />
-            </>
-          ) : !open && covered && b.state === "active" ? (
-            <p>Periode ini sudah lunas.</p>
-          ) : !pay ? (
-            <p role="note" className="text-muted-foreground">Hanya pemilik toko yang bisa membayar.</p>
-          ) : channelError ? (
-            <p role="alert" className="text-destructive">{channelError}</p>
+          {!hasGateway ? <TransferSteps invoice={open} account={account} storeName={scope.storeName} /> : !pay ? null : channelError ? (
+            <p role="alert" className="text-sm text-destructive">{channelError}</p>
+          ) : (
+            <div className="grid gap-3 text-sm">
+              <PayForm channels={channels} invoiceId={open.id} label={attempt ? "Buat instruksi baru" : "Bayar sekarang"} />
+              <p className="text-xs text-muted-foreground">Lunas setelah Bukalaris memverifikasi pembayaranmu.</p>
+            </div>
+          )}
+        </ConsoleSection>
+      )}
+
+      {next.kind === "open" && (
+        <ConsoleSection
+          id="langganan-lama"
+          title={open ? "Ganti lama langganan" : "Pilih lama langganan"}
+          description={open ? "Tagihan yang menunggu diganti dengan pilihan barumu." : `Mulai ${tanggalIso(next.start)}. Setelah tagihan dibuat, kamu dapat cara bayarnya.`}
+          data-testid="billing-terms"
+        >
+          {!pay ? (
+            <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa memilih dan membayar.</p>
+          ) : next.offers.length === 0 ? (
+            <div className="grid gap-1 text-sm"><p>Tagihan belum bisa dibuat. Hubungi tim Bukalaris.</p><SupportContact storeName={scope.storeName} /></div>
           ) : (
             <>
-              <PayForm channels={channels} invoiceId={open?.id} label={attempt ? "Buat instruksi baru" : open ? "Bayar sekarang" : "Buat tagihan dan bayar"} />
-              <p className="text-xs text-muted-foreground">Lunas setelah Bukalaris memverifikasi pembayaranmu.</p>
+              <TermForm next={next} />
+              <p className="text-sm text-muted-foreground" data-testid="billing-renewal">Tagihan berikutnya dibuat otomatis dengan lama yang terakhir kamu bayar.</p>
             </>
           )}
-        </div>
-
-        <Facts
-          columns={2}
-          items={[
-            covered && b.currentPeriodStart
-              ? ["Periode terbayar", <span key="p" data-testid="billing-period">{tanggalSaja(b.currentPeriodStart)} sampai {tanggalSaja(b.currentPeriodEnd!)} (berikutnya mulai {tanggalSaja(b.currentPeriodEnd!)})</span>]
-              : null,
-            ["PPN", plan.ppnEnabled ? "Dipungut; rinciannya ada di tiap tagihan." : "Belum dipungut (Rp0)."],
-          ]}
-        />
-      </ConsoleSection>
+        </ConsoleSection>
+      )}
 
       <ConsoleSection
         id="langganan-riwayat"
@@ -133,7 +147,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
         )}
         {all.length === 0 ? (
           <EmptyState pose="money" title="Belum ada tagihan">
-            Tagihan pertama dibuat menjelang akhir masa percobaan.
+            {b.vip ? "Tokomu VIP, jadi tidak ditagih." : b.state === "trial" ? "Tagihan pertama untuk 1 bulan dibuat menjelang akhir masa coba, kecuali kamu memilih lama lain lebih dulu." : "Tagihan langgananmu nanti muncul di sini."}
           </EmptyState>
         ) : filtered.length === 0 ? (
           <EmptyState filtered title="Tidak ada tagihan dengan status ini" action={<Link href="/seller/billing" className={buttonVariants({ variant: "outline" })}>Tampilkan semua</Link>} />
@@ -155,7 +169,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
                   <TableRow key={i.id} href={target} data-testid="billing-invoice-row">
                     <TableCell place="name" className="whitespace-normal">
                       <Link href={target} className="font-mono text-xs font-medium break-all underline-offset-4 hover:underline sm:text-sm">{i.number}</Link>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">{invoiceKindLabel[i.kind]}</span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">{invoiceKindLabel[i.kind]}{i.kind === "subscription" && ` ${termLabel(i.termMonths)}`}</span>
                     </TableCell>
                     <TableCell place="fact" className="whitespace-normal text-xs text-muted-foreground sm:text-sm">
                       {tanggalIso(i.periodStart)} sampai {tanggalIso(i.periodEnd)} (WIB)

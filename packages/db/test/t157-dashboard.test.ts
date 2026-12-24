@@ -132,7 +132,7 @@ describe("dashboard (SA-14): subscription revenue of the month, open cases, open
       { ...bulk, key: "t157-dead", status: "dead" },
     ]);
     const d = await consoleDashboard(await operatorWith("dashboard.read", "tenants.read", "ops.read"));
-    expect(d.stores).toEqual({ state: "ok", data: { total: 3, active: 2, suspended: 1, billing: { trial: 1, active: 0, pastDue: 1, suspended: 0, none: 1 } } });
+    expect(d.stores).toEqual({ state: "ok", data: { total: 3, active: 2, suspended: 1, billing: { trial: 1, active: 0, pastDue: 1, suspended: 0, vip: 0, none: 1 } } });
     expect(d.jobs).toMatchObject({ state: "ok", data: { dead: 1, unknown: 1, pending: 3 } });
     const due = d.jobs.state === "ok" ? d.jobs.data.oldestDueAt : null;
     expect(Math.abs(due!.getTime() - (now - 10 * 60_000))).toBeLessThan(5_000); // the oldest due job, not the newest or a future one

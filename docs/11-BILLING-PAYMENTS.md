@@ -307,9 +307,11 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 - Status: Proposed (2026-10-27)
 - Owner: Bukalaris finance owner
 - Source: PR-18, DATA-10, UX-18; owner decisions 2026-10-27.
-- Statement: Charge one all-feature plan at Rp175.000 per store per month DPP
-  (ex-tax). The Owner console configures trial/grace days (each defaults to 3), plan
-  versions/entitlements and global PPN (default OFF). The scheduler (JOB-09,
+- Statement: Charge one all-feature plan at Rp125.000 per store per month DPP
+  (ex-tax), or Rp360.000 / Rp690.000 / Rp1.250.000 for 3 / 6 / 12 months (T-197,
+  2026-12-25). An invoice of N months covers N billing periods; the cron renews with
+  the term last paid. The Owner console configures trial days (14) and grace days (3),
+  plan versions/entitlements and global PPN (ON at 11% since 2026-12-25). The scheduler (JOB-09,
   proposed), seller Pay and Owner console
   manual-create shall invoke ONE invoice creator using the same billing
   period formula (below), amount snapshots and AutoLaris `/submit` VA/QRIS adapter.
@@ -325,6 +327,7 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 
 | Event / condition | Subscription result | Access result |
 |---|---|---|
+| VIP running (T-198; four-eyes grant, one person ends it) | `vip`; no invoice, reminder or past due. Afterwards the covered time that was left, at least the grace, runs to the end of that billing period | All-feature; only an operator suspension closes the store |
 | New store in configured trial | `trial` until `trial_ends_at` | All-feature Seller Admin and storefront |
 | Accepted invoice settlement (provider, or a bank transfer approved by a second person) or explicit comp covering the required period | `active`, covered end recorded once | Restore seller writes only if no independent operator restriction |
 | Trial/paid period expires unpaid | `past_due`, grace deadline recorded | Seller Admin read-only immediately except billing/payment; storefront and checkout stay online |
@@ -604,7 +607,7 @@ gross 130.000.000 gives base 65.000.000, cumulative base 65.500.000,
 - Phase: S for the PPN toggle and invoice register; D for VAT documents and credit notes (e-Faktur readiness is the future task T-75).
 - Actors: owner/finance (`tax.manage`), invoice creator (BILL-7, one creator), seller, accountant.
 - Trigger: invoice creation; PPN toggle change.
-- Steps: PPN is OFF by default. Switching it ON (`tax.manage`; confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility; reason and audit; no hard PKP gate) requires entering an effective-dated `vat_output` version for the `subscription` revenue line (owner-decision basis, rate entered at that moment, never a constant or code default); no VAT computation exists in startup mode while PPN is OFF. The single invoice creator computes `ppn_idr` from the consideration base (the DPP, the already-decided Rp175.000 per store per month) with the contract above (flat bracket, `base_fraction_bps = 10000` unless the advisor says otherwise), snapshots rate and `tax_policy_version_id`, and never re-derives a stored PPN. The switch affects only NEW invoices. The COD handling fee's VAT (ADR-0006 decision 2) uses the same contract from a `vat_output` version for the `cod_fee` revenue line and is `0` while PPN is OFF or no effective version exists. D (deferred T-75 "PPN activation readiness"): each taxed invoice issues a `vat_invoice` document: e-Faktur data export fields for PKP counterparties (store tax identity via W1 seller extension) and a "document equivalent to a tax invoice" for non-PKP counterparties (UNVERIFIED format); recognition event follows the policy (`invoice_created` or `payment_confirmed`, OPEN-T13). Comp invoices (Rp0, `kind=comp`) issue no tax document. A refunded or voided paid taxed invoice issues a `credit_note` with negative amounts and a `correction` entry; the subscription refund policy itself is OPEN-T17.
+- Steps: PPN is ON at 11% since 2026-12-25 (T-197, migration 0054, owner-decision basis); it was OFF by default before. Switching it ON (`tax.manage`; confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility; reason and audit; no hard PKP gate) requires entering an effective-dated `vat_output` version for the `subscription` revenue line (owner-decision basis, rate entered at that moment, never a constant or code default); no VAT is computed while PPN is OFF. The single invoice creator computes `ppn_idr` from the consideration base (the DPP of the chosen term, BILL-7) with the contract above (flat bracket, `base_fraction_bps = 10000` unless the advisor says otherwise), snapshots rate and `tax_policy_version_id`, and never re-derives a stored PPN. The switch affects only NEW invoices. The COD handling fee's VAT (ADR-0006 decision 2) uses the same contract from a `vat_output` version for the `cod_fee` revenue line and is `0` while PPN is OFF or no effective version exists. D (deferred T-75 "PPN activation readiness"): each taxed invoice issues a `vat_invoice` document: e-Faktur data export fields for PKP counterparties (store tax identity via W1 seller extension) and a "document equivalent to a tax invoice" for non-PKP counterparties (UNVERIFIED format); recognition event follows the policy (`invoice_created` or `payment_confirmed`, OPEN-T13). Comp invoices (Rp0, `kind=comp`) issue no tax document. A refunded or voided paid taxed invoice issues a `credit_note` with negative amounts and a `correction` entry; the subscription refund policy itself is OPEN-T17.
 - Data written: invoice snapshot columns (DATA-10), `tax_document` (D), `tax_ledger_entry` accrual (D).
 - Failure/replay: invoice uniqueness (DATA-10) and one document per invoice by partial unique index; toggling PPN never rewrites an issued invoice.
 - Audit: toggle, policy confirmation basis and each export audited.

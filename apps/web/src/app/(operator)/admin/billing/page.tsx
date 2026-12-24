@@ -16,11 +16,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { invoiceStatusLabel, invoiceStatusTone, periode } from "@/lib/billing";
+import { invoiceStatusLabel, invoiceStatusTone, termLabel } from "@/lib/billing";
 import { consoleGate } from "@/lib/console-gate";
 import { rupiah, tanggalIso, tanggalSaja } from "@/lib/format";
 import { parsePage } from "@/lib/paging";
-import { billablePeriods, compState, consoleInvoices, type OperatorScope, type StoreChoice } from "@bukalaris/db";
+import { compState, consoleInvoices, operatorNextInvoice, type OperatorScope, type StoreChoice } from "@bukalaris/db";
 import { GiftIcon, PlusIcon, ReceiptIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
@@ -35,36 +35,33 @@ import { StoresTab } from "./stores-tab";
 export const metadata = { title: "Langganan" };
 
 const TABS = [["tagihan", "Tagihan"], ["toko", "Toko"], ["paket", "Paket"]] as const;
-const PLAN_PANELS = ["harga", "hari", "ppn", "cron"];
+const PLAN_PANELS = ["harga", "hari", "ppn", "rekening", "cron"];
 const SAVED: Record<string, string> = { comp_asked: "Masa gratis diajukan. Orang kedua memutuskannya di Persetujuan.", comp_granted: "Masa gratis berjalan." };
 
 async function CompFor({ op, store }: { op: OperatorScope; store: StoreChoice }) {
+  if ((await operatorNextInvoice(op, store.id)).kind === "vip") return <p data-testid="comp-vip" className="text-sm">Toko ini VIP, sudah gratis.</p>;
   return <FreePeriod from="billing" storeId={store.id} storeName={store.name} comp={await compState(op, store.id)} />;
 }
 
 async function InvoiceFor({ op, store }: { op: OperatorScope; store: StoreChoice }) {
-  const periods = await billablePeriods(op, store.id);
-  const free = periods.filter((p) => p.state === "free");
+  const next = await operatorNextInvoice(op, store.id);
+  if (next.kind === "vip") return <p data-testid="period-taken">Toko ini VIP, jadi tidak ditagih.</p>;
+  if (next.kind === "covered") return <p data-testid="period-taken">Masa aktif toko ini masih berjalan. Tagihan berikutnya mulai {tanggalIso(next.start)} dan bisa dibuat sejak {tanggalSaja(next.opensAt)}.</p>;
+  const { pending } = next;
   return (
     <>
-      {periods.map((p) => p.state !== "free" && (
-        <p key={p.periodIndex} data-testid="period-taken">
-          {periode(p)}: {p.state === "covered" ? "sudah aktif." : <Link href={`/admin/billing/invoices/${p.invoiceId}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">sudah ada tagihan {rupiah(p.totalIdr)}</Link>}
+      {pending && (
+        <p data-testid="period-taken">
+          <Link href={`/admin/billing/invoices/${pending.id}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Sudah ada tagihan {termLabel(pending.termMonths)}, {rupiah(pending.totalIdr)}</Link>. Pilihan lain menggantikannya.
         </p>
-      ))}
-      {free.length > 0 && (
+      )}
+      {next.offers.length === 0 ? <p>PPN menyala tanpa kebijakan yang berlaku, jadi tagihan belum bisa dibuat.</p> : (
         <KeepForm action={createInvoiceAction.bind(null, store.id)} className="grid gap-5" aria-label="Buat tagihan manual">
-          {free.length === 1 ? (
-            <>
-              <input type="hidden" name="periodIndex" value={free[0]!.periodIndex} />
-              <Facts items={[["Periode", periode(free[0]!)], ["Total", rupiah(free[0]!.totalIdr)]]} />
-            </>
-          ) : (
-            <div className="grid gap-1.5">
-              <Label htmlFor="periodIndex">Periode</Label>
-              <NativeSelect id="periodIndex" name="periodIndex">{free.map((p) => <option key={p.periodIndex} value={p.periodIndex}>{periode(p)} · {rupiah(p.totalIdr)}</option>)}</NativeSelect>
-            </div>
-          )}
+          <div className="grid gap-1.5">
+            <Label htmlFor="termMonths">Lama langganan</Label>
+            <NativeSelect id="termMonths" name="termMonths" defaultValue={next.term}>{next.offers.map((o) => <option key={o.termMonths} value={o.termMonths}>{termLabel(o.termMonths)} · {rupiah(o.totalIdr)}</option>)}</NativeSelect>
+          </div>
+          <Facts items={[["Mulai", tanggalIso(next.start)]]} />
           <div className="grid gap-1.5"><Label htmlFor="reason">Alasan</Label><Input id="reason" name="reason" required minLength={5} maxLength={500} /></div>
           <div><SubmitButton>Buat tagihan</SubmitButton></div>
         </KeepForm>
@@ -149,7 +146,7 @@ async function InvoicesTab({ op, params }: { op: OperatorScope; params: Record<s
             <TableRow>
               <TableHead>Nomor</TableHead>
               <TableHead>Toko</TableHead>
-              <TableHead>Periode mulai</TableHead>
+              <TableHead>Mulai dan lama</TableHead>
               <TableHead numeric>Total</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Dibuat</TableHead>
@@ -160,7 +157,7 @@ async function InvoicesTab({ op, params }: { op: OperatorScope; params: Record<s
               <TableRow key={i.id} href={openedAt(`/admin/billing/invoices/${i.id}`, href(bills.page))} data-testid="invoice-row">
                 <TableCell place="name"><Link href={openedAt(`/admin/billing/invoices/${i.id}`, href(bills.page))} className="inline-flex min-h-6 items-center font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline">{i.number}</Link></TableCell>
                 <TableCell place="fact" className="whitespace-normal [overflow-wrap:anywhere]">{i.storeName}</TableCell>
-                <TableCell>{tanggalIso(i.periodStart)}</TableCell>
+                <TableCell>{tanggalIso(i.periodStart)} · {termLabel(i.termMonths)}</TableCell>
                 <TableCell numeric place="amount">{rupiah(i.totalIdr)}</TableCell>
                 <TableCell place="state"><StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} /></TableCell>
                 <TableCell><time dateTime={i.createdAt.toISOString()}>{tanggalSaja(i.createdAt)}</time></TableCell>
