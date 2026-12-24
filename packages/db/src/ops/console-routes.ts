@@ -30,6 +30,7 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = [
   { path: "/admin/money/cod-reconciliation/[batchId]", pageId: "SA-53", capabilities: ["payouts.reconcile"], phase: "P1", group: "Keuangan" },
   { path: "/admin/money/anomalies", pageId: "SA-56", capabilities: ["finance.read"], phase: "P1", group: "Keuangan", label: "Anomali pembayaran", gateway: true },
   { path: "/admin/settings", pageId: "SA-34", capabilities: ["settings.manage"], phase: "P1", group: "Platform", label: "Pengaturan platform" },
+  { path: "/admin/notices", pageId: "SA-57", capabilities: ["settings.manage"], phase: "P1", group: "Platform", label: "Pengumuman" },
   { path: "/admin/settings/providers", pageId: "SA-35", capabilities: ["providers.read"], phase: "P1", group: "Platform", label: "Kesehatan provider" },
   { path: "/admin/logs", pageId: "SA-05", capabilities: ["logs.read"], phase: "P1", group: "Operasional", label: "Log System" },
   { path: "/admin/logs/[id]", pageId: "SA-06", capabilities: ["logs.read"], phase: "P1", group: "Operasional" },

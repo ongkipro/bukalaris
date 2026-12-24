@@ -46,6 +46,7 @@ export * from "./platform/boot-secrets.ts";
 export * from "./platform/production-config.ts";
 export { supportContact, type SupportContact } from "./platform/support.ts";
 export * from "./ops/ops.ts";
+export * from "./ops/notices.ts"; // T-191
 export * from "./ops/capabilities.ts";
 export * from "./ops/capabilities-approvals.ts";
 export * from "./ops/capabilities-grants.ts";

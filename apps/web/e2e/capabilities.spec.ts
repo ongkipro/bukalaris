@@ -66,6 +66,7 @@ test("an operator with only logs.read sees only the Operasional group with Log S
     ["/admin/audit", "audit.read"],
     ["/admin/issues", "ops.issues.manage"],
     ["/admin/settings", "settings.manage"],
+    ["/admin/notices", "settings.manage"],
     ["/admin/settings/providers", "providers.read"],
   ] as const) {
     await page.goto(path);
