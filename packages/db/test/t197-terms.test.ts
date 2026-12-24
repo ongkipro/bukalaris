@@ -75,7 +75,7 @@ describe("the prices of the owner's decision", () => {
     const next = { monthlyDppIdr: 150_000, dpp3mIdr: 430_000, dpp6mIdr: 800_000, dpp12mIdr: 1_500_000 };
     const s = await billingStore("toko-a");
     const issued = await chooseTerm(await s.sellerAt(), { termMonths: 12 });
-    for (const bad of [{ dpp3mIdr: 450_001 }, { dpp6mIdr: 860_001 }, { dpp12mIdr: 1_600_001 }]) expect([bad, await code(requestPlanPriceApproval(op, { ...next, ...bad, reason: "harga baru" }))]).toEqual([bad, "term_dearer"]);
+    for (const bad of [{ dpp3mIdr: 450_100 }, { dpp6mIdr: 860_100 }, { dpp12mIdr: 1_600_100 }]) expect([bad, await code(requestPlanPriceApproval(op, { ...next, ...bad, reason: "harga baru" }))]).toEqual([bad, "term_dearer"]);
     const { id } = await requestPlanPriceApproval(op, { ...next, reason: "harga baru" });
     expect(await code(changeApprovedPlanPrice(op, { approvalId: id }))).toBe("approval_invalid");
     await decideApproval(second, id, "approve");

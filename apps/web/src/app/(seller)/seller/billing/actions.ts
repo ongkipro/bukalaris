@@ -3,7 +3,7 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import type { KeepFormState } from "@/components/keep-form";
-import { chooseTerm, paySubscription } from "@bukalaris/db";
+import { chooseTerm, paySubscription, submitStoreTaxData } from "@bukalaris/db";
 import { sellerScope } from "@/lib/context";
 import { userError, withError } from "@/lib/errors";
 import { redirect } from "next/navigation";
@@ -41,4 +41,17 @@ export async function chooseTermAction(_: KeepFormState, f: FormData): Promise<K
     return { error: userError(err) };
   }
   redirect(`/seller/billing?saved=1&t=${Date.now().toString(36)}#langganan-status`);
+}
+
+/** T-202: the store's data for its faktur pajak. The service takes the owner only, also while Seller Admin is read-only. */
+export async function submitTaxDataAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  await requirePortalCsrf(f, "/seller/billing");
+  const scope = await sellerScope();
+  const [payeeClass, idKind] = text(f, "kind").split(":");
+  try {
+    await submitStoreTaxData(scope, { requestKey: text(f, "requestKey"), payeeClass, idKind, identifier: text(f, "identifier"), registeredName: text(f, "registeredName"), registeredAddress: text(f, "registeredAddress") });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(`/seller/billing?saved=1&t=${Date.now().toString(36)}#data-pajak`);
 }

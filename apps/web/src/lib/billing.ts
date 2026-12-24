@@ -55,3 +55,7 @@ export const daysUntil = (until: Date, now = Date.now()) => Math.max(0, Math.cei
 
 /** A billing period in words. Its stored end is the first day after it. */
 export const periode = (p: { start: string; end: string }) => `${tanggalIso(p.start)} sampai ${tanggalIso(new Date(Date.parse(`${p.end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))}`;
+
+/** The state of the faktur pajak of one paid invoice (T-202). */
+export const fakturStateLabel = { none: "Belum dibuat", issued: "Sudah dibuat", cancelled: "Dibatalkan", replaced: "Diganti" } as const;
+export const fakturStateTone = { none: "warning", issued: "success", cancelled: "warning", replaced: "warning" } as const;

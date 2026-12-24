@@ -16,6 +16,7 @@ import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invo
 import { DownloadIcon } from "lucide-react";
 import Link from "next/link";
 import { Instruction, PayForm } from "./_payment";
+import { TaxData } from "./_tax-data";
 import { TermForm, TransferSteps } from "./_terms";
 
 export const metadata = { title: "Langganan — Bukalaris" };
@@ -126,6 +127,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
           )}
         </ConsoleSection>
       )}
+
+      {pay && <TaxData scope={scope} />}
 
       <ConsoleSection
         id="langganan-riwayat"

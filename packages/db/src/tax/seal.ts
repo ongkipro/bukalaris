@@ -16,7 +16,7 @@ function parseTaxKey(entry: string): TaxKey {
   return { keyId, key };
 }
 export function fingerprintKey(): TaxKey { return parseTaxKey(process.env.IDENTITY_FINGERPRINT_KEY ?? ""); }
-export interface TaxIdentityBinding { subjectKind: "affiliate" | "store"; subjectId: number; version: number; idKind: string; field: "identifier" | "registered_name" }
+export interface TaxIdentityBinding { subjectKind: "affiliate" | "store" | "platform"; subjectId: number; version: number; idKind: string; field: "identifier" | "registered_name" | "registered_address" }
 const aad = (binding: TaxIdentityBinding) => Buffer.from(JSON.stringify(["tax_identity", binding.subjectKind, binding.subjectId, binding.version, binding.idKind, binding.field]));
 export function sealTaxValue(value: string, binding: TaxIdentityBinding, key = taxKeyring()[0]!) {
   const iv = randomBytes(12); const cipher = createCipheriv("aes-256-gcm", key.key, iv); cipher.setAAD(aad(binding));

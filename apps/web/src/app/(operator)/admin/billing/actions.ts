@@ -5,7 +5,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import { userError, withError } from "@/lib/errors";
-import { changeApprovedPlanPrice, changePlanDays, createInvoiceAsOperator, DomainError, requestPlanPriceApproval, requestTransferAccount, setApprovedTransferAccount, setBillingControls, setPpnSwitch } from "@bukalaris/db";
+import { changeApprovedPlanPrice, changePlanDays, createInvoiceAsOperator, DomainError, requestPlanPriceApproval, requestTransferAccount, setApprovedTransferAccount, setBillingControls, setCompanyTaxProfile, setPpnSwitch } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 // SA-09 actions (T-50). Every action runs the console gate first with the capability its service needs (billing.manage; tax.manage for the PPN
@@ -50,6 +50,20 @@ export async function setPpnAction(_: KeepFormState, f: FormData): Promise<KeepF
   }
   if (error) return { error };
   return leave(error, "ppn");
+}
+
+/** T-202: the company as the seller side of the faktur; an empty field stays unknown. */
+export async function setCompanyTaxAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(BACK, "tax.manage");
+    await requirePortalCsrf(f);
+    await setCompanyTaxProfile(op, Object.fromEntries(["legalName", "npwp", "pkpSince", "registeredAddress", "reason"].map((k) => [k, text(f, k)])));
+  } catch (err) {
+    error = userError(err);
+  }
+  if (error) return { error };
+  return leave(error, "perusahaan");
 }
 
 export async function changeDaysAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {

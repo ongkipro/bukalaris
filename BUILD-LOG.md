@@ -3191,3 +3191,26 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Independent review** (Gemini Neon High through the AGY CLI, on code written by Claude; five packets). Cost, margin and notices: approved. Repaired: the right to read notes was asked after the number was checked; affiliate forms kept nothing when the form protection refused them; the sign-in message now follows the refusal's own code. Not changed: a tampered record number in one's own request can only redirect that same person within the site; two one-line reason fields still empty on a refusal. A repair of the seller forms was taken back, because after a switch of store its message vanished with the page (F-11).
 - **Checks.** Database suite, whole: 2,668 passed. Browser suite, whole, on `c994860b` plus spec repairs: 603 passed, 0 failed, 12 skipped. After it only the sign-in message, the affiliate forms and test helpers changed; the specs that touch them were run again on the last build at both widths. `pnpm verify:docker` passed on `91b63d56` (180 tables, 112 policies, 0 registry differences).
 - **Open.** The four decisions in section 8 of the needs page. Nothing is deployed.
+
+## 2026-12-25 — T-202: faktur pajak for subscription invoices, made by hand in Coretax (D-108)
+
+- **Built.** The legal PPN breakdown on invoices, tax data of a store (sealed, last four digits shown), a register of fakturs with its due date and a list to type into Coretax (SA-58, HTTP-57), number and date for the seller, the company's own tax data ("belum diisi" until the owner gives it), and migration 0055.
+- **Checks.** Type check of both packages, lint of the touched pages and the system map pass. `t202`, `t50*`, `t65*`, `rls*`, `demo` and `t48-copy-guard`: 15 files, 306 tests passed and 1 failed (the last one, see below).
+- **Mutation checks.** 28 breaks (rounding, legal form at another rate, price step, rights, store isolation, due date, faktur dates, closed records, one faktur in force, erasure, the content, rights and purpose of the list, the policy correction) each made a named `t202` test fail. Two of them first got no run because the test server was nearly full; both were caught when run again.
+- **Migration 0055** applied on a copy with 66 stores, brought to 0054 first and given one affiliate tax row by hand: the policy of 0054 became retired, version 2 confirmed, the tax row unchanged; a second run did nothing. The copy held no subscription invoices.
+- **Known failure, not from this task.** `t48-copy-guard` names 27 texts with "Mengantar" on the public pages; none was added here.
+- **Open.** No browser run and no screenshots of the new screens, no independent review, no whole suite or build. No accountant has confirmed the reading of the rules (`docs/legal/README.md` section 5). NPWP, PKP date and address of the company.
+
+### T-202, second pass: trying to break it
+
+- **Fixed.** (1) Erasing a seller's tax data at the same moment as a faktur was recorded with it could go through; the faktur guard in 0055 now locks that version and refuses erased data. (2) An old tax data form sent again gave a server error whose text carried the sealed values and the fingerprint; it is now a sentence, and other database errors go on without the parameters. (3) The affiliate tax list of the console also held store rows. (4) The Coretax list started too late for the oldest open invoice; it now starts there, at most a year back, and its last column names a replaced or cancelled faktur. (5) On a paid invoice without a faktur, the seller now reads that tax data is missing and gets a link to the form. (6) One sentence about where to find the 16-digit NPWP had no source and is gone.
+- **A test of T-197 was red and the first pass did not run it.** Its prices ended in Rp1, which the Rp100 price step of T-202 refuses first; it now uses whole hundreds.
+- **Checks.** `t202`, `t197`, `t198`, `demo`: 4 files, 68 passed. `t202` and `t50-*`: 8 files, 148 passed. `rls*`, `t65*`, `t71*`: 6 files, 158 passed. Type check of both packages, lint of the billing pages and the system map pass. The new `t202` tests failed on the old code; the erasure test also failed with only the row lock taken out.
+- **Migration 0055 again**, on two scratch databases taken to 0054 with one store and one unpaid invoice (before the guard change above): one policy per date in both. A policy that a person confirmed is left as it is, so there it still says "invoice created" and NPWP only.
+- **Not covered.** The two page changes (start date of the list, the seller's hint) have no test and no browser run.
+
+### T-202 joined with the custom domains and late-order work
+
+- **Migration renumbered 0055 to 0057** (0055 and 0056 were taken); the SQL is the same byte for byte, the snapshot was generated again and the schema shows no drift. The entries above keep the old number.
+- **Applied on a copy of the preview database** (4 stores, 624 orders, 376 audit rows): counts unchanged, the policy of 0054 retired, version 2 in force; a second run did nothing.
+- **Tests.** The one-invoice-per-transfer rule refused the test helper, which used one reference for all; it now names the invoice. The privacy inventory test names the sealed address of a store as the store's own data. `t48-copy-guard` stays red on the public pages.

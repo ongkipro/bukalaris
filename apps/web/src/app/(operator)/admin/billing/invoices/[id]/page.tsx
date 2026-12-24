@@ -11,12 +11,13 @@ import { Label } from "@/components/ui/label";
 import { attemptStatusLabel, bpsPercent, channelName, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, termLabel, voidReasonLabel } from "@/lib/billing";
 import { consoleGate } from "@/lib/console-gate";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
-import { billingInvoiceDetail, consoleInvoices, DomainError, jakartaDate, markPaidRequest, type InvoiceDetail } from "@bukalaris/db";
+import { billingInvoiceDetail, consoleInvoices, DomainError, invoiceBreakdown, jakartaDate, markPaidRequest, type InvoiceDetail } from "@bukalaris/db";
 import { notFound } from "next/navigation";
 import { parsePage } from "@/lib/paging";
 import { AccessDenied } from "../../../access-denied";
-import { besideOn, LIST_PARAMS, openedFrom } from "../../../opened-from";
-import { invoiceListFilter } from "../../list-filter";
+import { besideOn } from "../../../opened-from";
+import { invoiceFrom, invoiceListFilter } from "../../list-filter";
+import { FakturSection } from "./faktur-section";
 import { failUnknownAttemptAction, markPaidAction, requestMarkPaidAction, voidInvoiceAction } from "./actions";
 
 export const metadata = { title: "Tagihan" };
@@ -55,8 +56,9 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
     throw err;
   }
   const { invoice: i } = d;
-  const from = openedFrom(back, "/admin/billing", LIST_PARAMS.invoices);
-  const list = await consoleInvoices(g.op, { ...invoiceListFilter(from.sp), page: parsePage(from.sp.page) });
+  const from = invoiceFrom(back);
+  const b = invoiceBreakdown(i);
+  const list = from.faktur ? null : await consoleInvoices(g.op, { ...invoiceListFilter(from.sp), page: parsePage(from.sp.page) });
   const open = g.caps.includes("billing.manage") && i.kind === "subscription" && i.status === "pending";
   const manage = g.caps.includes("billing.manage");
   const request = open ? await markPaidRequest(g.op, i.id) : null;
@@ -68,14 +70,15 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
         title={<span className="break-all font-mono text-lg sm:text-xl">{i.number}</span>}
         badge={<StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} />}
         description={`${d.store.name} · ${invoiceKindLabel[i.kind]} ${termLabel(i.termMonths)} · periode ${tanggalIso(i.periodStart)} sampai sebelum ${tanggalIso(i.periodEnd)} · dibuat oleh ${SOURCE_LABEL[i.source] ?? i.source}`}
-        back={{ href: from.href, label: "Semua tagihan" }}
-        neighbours={from.beside(besideOn(list.invoices, i.id), (x) => `/admin/billing/invoices/${x}`)}
+        back={{ href: from.href, label: from.faktur ? "Faktur pajak" : "Semua tagihan" }}
+        {...(list && { neighbours: from.beside(besideOn(list.invoices, i.id), (x) => `/admin/billing/invoices/${x}`) })}
       />
       <Notice error={error} saved={saved} savedText={saved === "asked" ? "Diajukan. Orang kedua memutuskannya di Persetujuan." : undefined} />
       <Panel className="gap-6">
         <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-sm tabular-nums" data-testid="admin-invoice-amounts">
-          <dt className="text-muted-foreground">DPP</dt><dd className="text-right">{rupiah(i.dppIdr)}</dd>
-          <dt className="text-muted-foreground">PPN{i.ppnRateBps !== null ? ` (${bpsPercent(i.ppnRateBps)}, kebijakan pajak #${i.taxPolicyVersionId})` : ""}</dt>
+          {b.legal && <><dt className="text-muted-foreground">Harga</dt><dd className="text-right">{rupiah(b.priceIdr)}</dd></>}
+          <dt className="text-muted-foreground">{b.legal ? "DPP nilai lain (11/12 dari harga)" : "DPP"}</dt><dd className="text-right">{rupiah(b.baseIdr)}</dd>
+          <dt className="text-muted-foreground">PPN{b.rateBps !== null ? ` (${bpsPercent(b.rateBps)}${b.legal ? " dari DPP nilai lain" : ""}, kebijakan pajak #${i.taxPolicyVersionId})` : ""}</dt>
           <dd className="text-right">{i.ppnEnabled ? rupiah(i.ppnIdr) : "Rp0 (PPN mati saat tagihan dibuat)"}</dd>
           <dt className="font-semibold">Total</dt><dd className="text-right font-semibold">{rupiah(i.totalIdr)}</dd>
         </dl>
@@ -94,6 +97,8 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
           {i.status === "void" && <div className="grid gap-0.5"><dt className="text-xs text-muted-foreground">Dibatalkan</dt><dd>{voidReasonLabel(i.voidReason)}</dd></div>}
         </dl>
       </Panel>
+
+      <FakturSection op={g.op} invoiceId={i.id} from={from.href} manage={g.caps.includes("tax.manage")} />
 
       <ConsoleSection id="percobaan" title="Percobaan pembayaran">
         {d.attempts.length === 0 ? (

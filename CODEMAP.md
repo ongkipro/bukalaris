@@ -84,7 +84,7 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 195 |
+| `packages/db/src/*/*` | 199 |
 | `packages/db/src/*/*/*.ts` | 53 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
@@ -120,6 +120,7 @@ docs/*
 - Change the billed subscription price (harga langganan), its 3, 6 or 12 month terms (bulan) or PPN: [packages/db/src/billing/console.ts](packages/db/src/billing/console.ts) — each change is a new `subscription_plan` version for later invoices only; the public pages show their own constants (`components/site/plan.ts`).
 - Change the price shown on the public site (harga paket di halaman depan): [apps/web/src/components/site/plan.ts](apps/web/src/components/site/plan.ts) — constants for the public pages only; the billed price is the `subscription_plan` version, and both must be changed.
 - Set the bank account for subscription transfers (nomor rekening transfer langganan): [packages/db/src/billing/transfer-account.ts](packages/db/src/billing/transfer-account.ts) — four-eyes, append-only versions, empty until the owner sets one.
+- Record a faktur pajak from Coretax for a paid subscription invoice (nomor faktur, daftar faktur, unduh CSV): [packages/db/src/billing/faktur.ts](packages/db/src/billing/faktur.ts) — made by hand, never sent by the platform; the seller's NPWP or NIK is in `billing/tax-data.ts`, the company's own NPWP, PKP date and address in `tax/entity-profile.ts` (Billing in the Owner console).
 - When Seller Admin turns read-only: past due, grace, suspended (masa tenggang): [packages/db/src/billing/access.ts](packages/db/src/billing/access.ts) — writes stop when the grace ends, storefront and checkout keep running; the guard is `requireCap` in `platform/scoped.ts`.
 - Invite a store owner or team member: [packages/db/src/platform/accounts.ts](packages/db/src/platform/accounts.ts) — commits expiring invitation and mail intent atomically; acceptance route `apps/web/src/app/(identity)/invite` checks the invited email.
 - Handle login, password recovery, TOTP MFA, and step-up: [apps/web/src/lib/auth.ts](apps/web/src/lib/auth.ts) — browser auth screens (`(identity)/login`, `(identity)/account/security`) post through `/api/auth/*` with origin, CSRF, and rate checks.
@@ -362,6 +363,9 @@ docs/*
 - [packages/db/src/billing/cycle.ts](packages/db/src/billing/cycle.ts): hourly platform-pool `billing.cycle` evaluator lapsing unpaid invoices, syncing store billing states, and scheduling upcoming invoices/dunning.
 - [packages/db/src/billing/dunning.ts](packages/db/src/billing/dunning.ts): the five subscription reminder mails to store owners (trial ending, invoice ready, past due, grace ending, suspended), each queued once per store and reference in the mail outbox. `cycle.ts` decides when; off until `billing_control.dunning_enabled` is switched on.
 - [packages/db/src/billing/vat.ts](packages/db/src/billing/vat.ts): reads confirmed subscription PPN rate strictly through `billing_effective_vat(date)` resolver with zero hardcoded tax rates.
+- [packages/db/src/billing/breakdown.ts](packages/db/src/billing/breakdown.ts): pure `invoiceBreakdown`: the stored amount in the legal form (12% of 11/12 of the price) when it fits exactly, else as stored. `PRICE_STEP_IDR` keeps new plan prices in whole hundreds so it always fits.
+- [packages/db/src/billing/faktur.ts](packages/db/src/billing/faktur.ts): register of fakturs made by hand in Coretax: open and late list, `recordFaktur` (one in force per invoice, a number once), `closeFaktur` (cancelled or replaced, the record stays), the seller's view, and the CSV to type from. The CSV opens sealed tax data, so it needs `tax.manage` and a reason and is logged.
+- [packages/db/src/billing/tax-data.ts](packages/db/src/billing/tax-data.ts): who a store's faktur is made out to, given by the store owner (`billing.pay`) in versions; sealed, only the last four digits come back, reached through functions bound to the store.
 - [packages/db/src/billing/export.ts](packages/db/src/billing/export.ts): bounded one-year seller subscription invoice CSV export preserving stored integer IDR amounts and WIB timestamps.
 - [packages/db/src/billing/console.ts](packages/db/src/billing/console.ts): Owner console billing actions: mark an invoice paid by bank transfer (extends coverage; one transfer reference per invoice, oldest invoice first), comp one month, void, prices of the four terms, trial and grace days, PPN switch, billing controls. Mark-paid, comp and prices are four-eyes; the PPN switch needs `tax.manage`, one person and an effective VAT policy.
 - [packages/db/src/billing/console-invoices.ts](packages/db/src/billing/console-invoices.ts): the invoice list of all stores for the Owner console.
@@ -410,6 +414,7 @@ docs/*
 - [packages/db/src/tax/settings.ts](packages/db/src/tax/settings.ts): versioned prospective `tax_setting` reader and writer refusing phase-2 withholding/PKP activation outside test runtimes.
 - [packages/db/src/tax/identity.ts](packages/db/src/tax/identity.ts): voluntary NPWP/NIK tax identity submission, masked listing, and withdrawal for authenticated affiliate scopes (dormant until enabled).
 - [packages/db/src/tax/seal.ts](packages/db/src/tax/seal.ts): internal AES-256-GCM encryption and keyed fingerprinting for sealed tax identities; plaintext never crosses API or DTO boundaries.
+- [packages/db/src/tax/entity-profile.ts](packages/db/src/tax/entity-profile.ts): the operator company's own legal name, NPWP (sealed), PKP date and address, in versions set with `tax.manage`; an empty field is unknown and shown as such.
 - [packages/db/src/tax/reseal.ts](packages/db/src/tax/reseal.ts): key-rotation helper re-sealing one tax identity under the current keyring version without exposing plaintext.
 - [packages/db/src/tax/payout.ts](packages/db/src/tax/payout.ts): dormant payout tax computation hook running inside payout transactions with advisory locking once tax activation occurs.
 - [packages/db/src/member-area](packages/db/src/member-area): reserved non-public member-area module placeholder (deferred); contains no tables, pages, or live handlers.

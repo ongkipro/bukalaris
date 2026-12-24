@@ -5,9 +5,9 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import { userError, withError, withSaved } from "@/lib/errors";
-import { failUnknownAttemptAsOperator, markApprovedInvoicePaid, requestMarkPaidApproval, voidInvoiceAsOperator } from "@bukalaris/db";
+import { closeFaktur, failUnknownAttemptAsOperator, markApprovedInvoicePaid, recordFaktur, requestMarkPaidApproval, voidInvoiceAsOperator } from "@bukalaris/db";
 import { redirect } from "next/navigation";
-import { LIST_PARAMS, openedFrom } from "../../../opened-from";
+import { invoiceFrom } from "../../list-filter";
 
 // SA-10 actions (T-50). Gate first, capability re-checked by the service. Mark-paid is four-eyes and extends the period (T-195); the store id comes
 // from the invoice row the operator is looking at, passed as a bound argument, never typed into the form.
@@ -15,7 +15,7 @@ import { LIST_PARAMS, openedFrom } from "../../../opened-from";
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 const TEMPLATE = "/admin/billing/invoices/[id]";
 const leave = (id: string, from: string, error: string | undefined, saved = "1"): never => {
-  const here = openedFrom(from, "/admin/billing", LIST_PARAMS.invoices).to(`/admin/billing/invoices/${id}`);
+  const here = invoiceFrom(from).to(`/admin/billing/invoices/${id}`);
   redirect(error ? withError(here, error) : withSaved(here, saved));
 };
 
@@ -64,6 +64,33 @@ export async function failUnknownAttemptAction(invoiceId: string, from: string, 
     const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
     await requirePortalCsrf(f);
     await failUnknownAttemptAsOperator(op, { attemptId, storeId, reason: text(f, "reason") });
+  } catch (err) {
+    error = userError(err);
+  }
+  if (error) return { error };
+  return leave(invoiceId, from, error);
+}
+
+/** T-202: the number and date Coretax gave. `identityId` is the store's tax data the page showed; other data sent since is refused by the service. */
+export async function recordFakturAction(invoiceId: string, from: string, identityId: number | null, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(TEMPLATE, "tax.manage");
+    await requirePortalCsrf(f);
+    await recordFaktur(op, { invoiceId, fakturNumber: text(f, "fakturNumber"), fakturDate: text(f, "fakturDate"), identityId });
+  } catch (err) {
+    error = userError(err);
+  }
+  if (error) return { error };
+  return leave(invoiceId, from, error);
+}
+
+export async function closeFakturAction(invoiceId: string, from: string, fakturId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(TEMPLATE, "tax.manage");
+    await requirePortalCsrf(f);
+    await closeFaktur(op, { fakturId, outcome: text(f, "outcome"), reason: text(f, "reason") });
   } catch (err) {
     error = userError(err);
   }
