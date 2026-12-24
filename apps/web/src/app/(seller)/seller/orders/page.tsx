@@ -220,7 +220,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                           </TableCell>
                           <TableCell numeric place="amount">
                             <span className="block font-medium">{rupiah(o.billIdr)}</span>
-                            <span className="block text-xs text-muted-foreground">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting }) ?? paymentNote(o.paymentMethod, o.status)}</span>
+                            <span className="block text-xs text-muted-foreground max-sm:whitespace-normal">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting }) ?? paymentNote(o.paymentMethod, o.status)}</span>
                           </TableCell>
                           <TableCell place="state">
                             <span className="grid justify-items-start gap-0.5">
