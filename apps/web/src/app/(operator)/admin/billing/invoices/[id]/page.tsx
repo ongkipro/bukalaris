@@ -60,7 +60,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
     <section className="grid max-w-4xl gap-6">
       <PageHeader
         title={<span className="break-all font-mono text-lg sm:text-xl">{i.number}</span>}
-        badge={<StatusBadge label={invoiceStatusLabel[i.status]} tone={invoiceStatusTone[i.status]} />}
+        badge={<StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} />}
         description={`${d.store.name} · ${invoiceKindLabel[i.kind]} · periode ${tanggalIso(i.periodStart)} sampai sebelum ${tanggalIso(i.periodEnd)} · dibuat oleh ${SOURCE_LABEL[i.source] ?? i.source}`}
         back={{ href: "/admin/billing", label: "Kembali ke langganan" }}
       />

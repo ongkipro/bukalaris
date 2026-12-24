@@ -65,10 +65,11 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
     ...tile(d.ready, { key: "ready", label: "Siap dijalankan", action: "Jalankan", href: "/admin/approvals?tab=ready", testId: "card-ready" }, (x) => ({ count: x.count, note: age(x.oldest) })),
     ...perStatus(d.cases, { key: "cases", noun: "Kasus", action: "Tangani", href: "/admin/cases" }, CASE_STATUS_LABEL),
     ...tile(d.risk, { key: "risk", label: "Risiko toko", action: "Tinjau", href: "/admin/risk", testId: "card-risk" }, (x) => ({ count: x.flags, note: age(x.oldest) })),
+    ...tile(d.unready, { key: "unready", label: "Belum siap jualan", action: "Bantu", href: "/admin/stores?group=unready", testId: "card-unready" }, (x) => ({ count: x.count })),
     ...tile(d.jobs, { key: "jobs", label: "Job gagal", action: "Perbaiki", href: "/admin/ops", testId: "card-jobs" }, (x) => ({ count: x.dead + x.unknown, note: age(x.oldestFailedAt) })),
     ...perStatus(d.issues, { key: "issues", noun: "Laporan", action: "Baca", href: "/admin/issues" }, ISSUE_STATUS_LABEL),
   ];
-  const queues = [d.approvals, d.ready, d.cases, d.risk, d.jobs, d.issues].some((c) => c.state !== "hidden");
+  const queues = [d.approvals, d.ready, d.cases, d.risk, d.unready, d.jobs, d.issues].some((c) => c.state !== "hidden");
   const reports = (d.issues.state === "ok" && d.issues.data.pages.length > 0) || (d.risk.state === "ok" && d.risk.data.top.length > 0);
   const platform = d.stores.state !== "hidden" || d.subscriptions.state !== "hidden";
 

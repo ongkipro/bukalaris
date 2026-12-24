@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Executor, Tx } from "../client.ts";
 import { enqueue, registerHandler } from "../ops/jobs/jobs.ts";
@@ -493,16 +493,13 @@ async function openForeignParcels(exec: Executor, storeId: number): Promise<Fore
   return rows.filter((r) => !known.has(r.providerOrderId));
 }
 
-/** Whether the store's Webhook Secret is set for the account it uses now (the setup checklist of the seller and of the Owner console). */
-export async function webhookSecretSet(scope: Pick<SellerScope, "exec" | "storeId">): Promise<boolean> {
-  return inStore(scope, async ({ exec }) => {
-    const acct = await ownAccount(exec, scope.storeId);
-    const [s] = await exec
-      .select({ sealedAt: storeShippingSync.webhookSealedAt, fingerprint: storeShippingSync.webhookFingerprint, environment: storeShippingSync.webhookEnvironment })
-      .from(storeShippingSync)
-      .where(eq(storeShippingSync.storeId, scope.storeId));
-    return !!acct && !!s?.sealedAt && s.fingerprint === acct.keyFingerprint && s.environment === acct.environment;
-  });
+/** The stores whose Webhook Secret is set for the account they use now (the setup checklist of the seller and of the Owner console). */
+export async function webhookSecretStores(exec: Executor, storeIds: number[]): Promise<Set<number>> {
+  const [a, s] = [storeShippingAccount, storeShippingSync];
+  const rows = await exec.select({ storeId: s.storeId }).from(s)
+    .innerJoin(a, and(eq(a.storeId, s.storeId), eq(a.kind, "seller_owned"), eq(a.status, "active"), eq(a.keyFingerprint, s.webhookFingerprint), eq(a.environment, s.webhookEnvironment)))
+    .where(and(inArray(s.storeId, storeIds), isNotNull(s.webhookSealedAt)));
+  return new Set(rows.map((r) => r.storeId));
 }
 
 /** SC-34 "Akun Mengantar": the link with the store's own account. No secret, no envelope, no fingerprint leaves this function. */

@@ -5,6 +5,7 @@ import { auditLog, platformOperator, store, storeSubscription, user } from "../s
 import { containing } from "../platform/page.ts";
 import { DomainError, operatorScope, type OperatorScope } from "../platform/scoped.ts";
 import { gatewayEnabled } from "../payments/gateway.ts";
+import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { billingStateSql } from "../billing/access.ts";
 import { consoleInvoices } from "../billing/console-invoices.ts";
@@ -165,7 +166,7 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
   const caps = await operatorCapabilities(op.exec, op.userId);
   const asOf = new Date();
   const approvalCaps = approvalCapsOf(caps);
-  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices] = await Promise.all([
+  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready] = await Promise.all([
     // Operator status and billing state (the derived one the store list filters by) are two independent slicings of the same stores (PR-18); each sums to the total.
     card(caps.includes("tenants.read"), async () => {
       const rows = await op.exec
@@ -218,8 +219,9 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
     card(caps.includes("tenants.read"), () => consoleNewStores(op, asOf)),
     card(caps.includes("billing.read"), () => subscriptionFigures(op)),
     card(caps.includes("billing.read"), async () => (await consoleInvoices(op, { size: 5 })).invoices),
+    card(caps.includes("tenants.read"), async () => ({ count: (await sellingBlockers(op)).size })),
   ]);
-  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices };
+  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready };
 }
 
 // ── System health SA-36 ─────────────────────────────────────────────────────────────────────────────────────────────

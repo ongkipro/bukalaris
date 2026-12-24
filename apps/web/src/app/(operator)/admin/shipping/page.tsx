@@ -1,6 +1,6 @@
 import { ApprovalStep } from "@/components/approval-step";
 import { AskButton } from "@/components/ask-button";
-import { Code, ConsoleSection, Facts, Nothing } from "@/components/console-section";
+import { ConsoleSection, Facts, Nothing } from "@/components/console-section";
 import { Disclosure } from "@/components/disclosure";
 import { FilterTabs } from "@/components/filter-tabs";
 import { ListToolbar } from "@/components/list-toolbar";
@@ -29,8 +29,9 @@ import { RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
 import { closeProductionAction, recordSandboxPassAction, recoverAccountAction, requestMarginAction, requestProductionAction, requestSettingsAction, runMarginAction, runProductionAction, runSettingsAction, saveCashbackRuleAction, setCourierPolicyAction } from "./actions";
+import { AccountBadge, AccountReads, KIND_LABEL, STATUS_LABEL } from "./courier-health";
 
-export const metadata = { title: "Ongkir" };
+export const metadata = { title: "Kurir dan ongkir" };
 
 const TABS = [["tarif", "Tarif"], ["kurir", "Kurir"], ["akses", "Akses penyedia"]] as const;
 type Tab = (typeof TABS)[number][0];
@@ -48,11 +49,7 @@ const SAVED: Record<string, string> = {
   sandbox_pass: "Uji sandbox tercatat.",
   production_switch: "Tersimpan.",
 };
-const STATUS_LABEL: Record<string, string> = { pending: "Menunggu pembuatan", active: "Aktif", needs_key: "Perlu pemulihan kunci", disabled: "Dinonaktifkan" };
-const STATUS_TONE: Record<string, "success" | "warning" | "destructive" | "secondary"> = { pending: "warning", active: "success", needs_key: "warning", disabled: "destructive" };
-const STATE_LABEL = { attention: "Perlu tindakan", pending: "Menunggu pembuatan", active: "Aktif" } as const;
-const RESULT_LABEL: Record<string, string> = { ready: "Siap dipakai", EMAIL_ALREADY_REGISTERED: "Email sudah terdaftar di penyedia" };
-const KIND_LABEL: Record<string, string> = { partner_managed: "Akun mitra toko", platform_master: "Akun induk", seller_owned: "Akun milik penjual" };
+const STATE_LABEL = { attention: "Perlu perhatian", pending: "Menunggu pembuatan", active: "Aktif" } as const;
 
 type Rule = { fixedIdr: number; percentBps: number; roundTo: number };
 const persen = (bps: number) => `${(bps / 100).toLocaleString("id-ID")}%`;
@@ -260,6 +257,7 @@ async function Couriers({ op, q, state, page }: { op: OperatorScope; q: string; 
 
       <section aria-labelledby="akun" className="grid gap-4" data-testid="shipping-accounts">
         <h2 id="akun" className="scroll-mt-24 text-base font-semibold">Akun pengiriman toko</h2>
+        {!q && health.counts.all > 0 && <p className="-mt-3 text-sm text-muted-foreground" data-testid="courier-attention">{angka(health.counts.attention)} dari {angka(health.counts.all)} toko perlu perhatian</p>}
         <FilterTabs
           label="Filter keadaan akun pengiriman"
           current={state ?? ""}
@@ -281,7 +279,7 @@ async function Couriers({ op, q, state, page }: { op: OperatorScope; q: string; 
                           {a.kind === "partner_managed" && a.status !== "disabled" ? (
                             <RowMenu
                               label={`Status akun ${a.id}: ${STATUS_LABEL[a.status] ?? a.status}`}
-                              status={<StatusBadge label={STATUS_LABEL[a.status] ?? a.status} tone={STATUS_TONE[a.status] ?? "secondary"} />}
+                              status={<AccountBadge account={a} />}
                               items={[{
                                 label: "Pulihkan akun",
                                 icon: <RotateCcwIcon />,
@@ -291,13 +289,9 @@ async function Couriers({ op, q, state, page }: { op: OperatorScope; q: string; 
                               }]}
                             />
                           ) : (
-                            <StatusBadge label={STATUS_LABEL[a.status] ?? a.status} tone={STATUS_TONE[a.status] ?? "secondary"} />
+                            <AccountBadge account={a} />
                           )}
-                          <span className="text-xs text-muted-foreground">
-                            {a.lastResult && (RESULT_LABEL[a.lastResult] ?? <Code>{a.lastResult}</Code>)}
-                            {a.registrationAttempts > 0 && ` · gagal ${angka(a.registrationAttempts)} kali`}
-                            {a.lastCheckedAt && ` · ${tanggal(new Date(a.lastCheckedAt))}`}
-                          </span>
+                          <AccountReads account={a} />
                           {a.autoRetryStopped && <span className="basis-full text-xs text-destructive">Percobaan otomatis berhenti. Pulihkan lewat menu status.</span>}
                         </li>
                       ))}
@@ -392,7 +386,7 @@ export default async function AdminShippingPage({ searchParams }: PageProps<"/ad
   if ((await allowed(shippingPolicyOverview(g.op))) === undefined) return <AccessDenied capability="shipping.manage" />;
   return (
     <section className="grid max-w-5xl gap-6">
-      <PageHeader title="Ongkir" description={<span data-testid="platform-held-only">Untuk pengiriman lewat akun Bukalaris, bukan akun Mengantar milik toko.</span>} />
+      <PageHeader title="Kurir dan ongkir" description={tab === "tarif" && <span data-testid="platform-held-only">Untuk pengiriman lewat akun Bukalaris, bukan akun Mengantar milik toko.</span>} />
       <Notice error={error} saved={saved} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
       <FilterTabs label="Bagian ongkir" current={tab} items={TABS.map(([value, label]) => ({ value, label, href: value === "tarif" ? "/admin/shipping" : `/admin/shipping?tab=${value}` }))} />
       {tab === "tarif" ? <Rates op={g.op} /> : tab === "kurir" ? <Couriers op={g.op} q={q} state={ACCOUNT_STATES.find((s) => s === rawState)} page={parsePage(page)} /> : <ProviderAccess op={g.op} />}

@@ -123,8 +123,9 @@ describe("credentials never leave the sealed column (canary tests)", () => {
     // T-105: `environment` (sandbox or production of a store's own account; null for the T-48 kinds) joined the allow-list; never a key.
     const allowed = ["environment", "id", "kind", "lastCheckedAt", "lastResult", "revision", "status", "storeId"];
     for (const a of owner.accounts) expect(Object.keys(a).sort()).toEqual(allowed);
-    // The operator-only health view adds the store name (C15) and exactly two non-secret retry counters (T-48 fix 8); every sealed or identity column stays out.
-    for (const a of health.accounts) expect(Object.keys(a).sort()).toEqual([...allowed, "autoRetryStopped", "storeName", "registrationAttempts"].sort());
+    // The operator-only health view adds the store name (C15) and exactly two non-secret retry counters (T-48 fix 8), and whether the last check or read failed with its times and error (T-188); every sealed or identity column stays out.
+    for (const a of health.accounts) expect(Object.keys(a).sort()).toEqual([...allowed, "autoRetryStopped", "failing", "reads", "storeName", "registrationAttempts"].sort());
+    for (const a of health.accounts) expect(Object.keys(a.reads ?? {}).filter((k) => !["lastReadAt", "lastScanAt", "lastWebhookAt", "scanError"].includes(k))).toEqual([]);
     expect(JSON.stringify(transport.calls)).not.toContain(KNOWN_SECRET_CANARY);
     expect(logs.join("\n")).not.toContain(KNOWN_SECRET_CANARY);
 

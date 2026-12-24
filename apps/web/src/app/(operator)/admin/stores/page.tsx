@@ -24,6 +24,7 @@ import Link from "next/link";
 import { SortMenu } from "@/components/sort-menu";
 import { AccessDenied } from "../access-denied";
 import { reactivateStoreAction } from "./actions";
+import { SETUP_STEP_LABEL } from "./setup-steps";
 
 export const metadata = { title: "Toko" };
 
@@ -34,7 +35,7 @@ const TABS = [
 ] as const;
 
 const SORT_LABEL = { last: "Pesanan terbaru", orders: "Pesanan terbanyak", ends: "Langganan segera habis", id: "Terlama terdaftar" } as const;
-const GROUP_LABEL = { new: "Baru, 30 hari", selling: "Ada pesanan", paying: "Membayar", comp: "Masa gratis", ending: "Habis dalam 7 hari" } as const;
+const GROUP_LABEL = { new: "Baru, 30 hari", selling: "Ada pesanan", paying: "Membayar", comp: "Masa gratis", ending: "Habis dalam 7 hari", unready: "Belum siap jualan", quiet: "Sepi 14 hari" } as const;
 
 export default async function AdminStoresPage({ searchParams }: PageProps<"/admin/stores">) {
   const g = await consoleGate("/admin/stores");
@@ -45,7 +46,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
   const canBilling = g.caps.includes("billing.read");
   const billing = canBilling ? STORE_BILLING_STATES.find((b) => b === rawBilling) : undefined;
   const sort = STORE_SORTS.find((s) => s === rawSort && (s !== "ends" || canBilling)) ?? "last";
-  const groups = STORE_GROUPS.filter((x) => canBilling || x === "new" || x === "selling");
+  const groups = STORE_GROUPS.filter((x) => canBilling || !["paying", "comp", "ending"].includes(x));
   const group = groups.find((x) => x === rawGroup);
   const days = rawDays === "7" ? 7 : 30;
   const list = await allowed(listStores(g.op, { q, status: status || undefined, billing, group, days, sort, page: parsePage(rawPage) }));
@@ -147,6 +148,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                   <TableCell place="name" className="whitespace-normal">
                     <Link href={detail(s.id)} title={s.name} className="font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">{s.name}</Link>
                     <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere] max-sm:hidden">/{s.slug} · ID {s.id}</span>
+                    {s.blocker && <span className="mt-0.5 block text-xs text-warning" data-testid="store-blocker">Belum: {SETUP_STEP_LABEL[s.blocker]}</span>}
                   </TableCell>
                   {canBilling && (
                     <TableCell place="state" className="whitespace-normal" data-testid="store-subscription">

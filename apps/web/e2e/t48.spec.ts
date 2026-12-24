@@ -98,7 +98,7 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
 
   await login(page, a, "/admin");
   await page.goto("/admin/shipping");
-  await expect(page.getByRole("heading", { name: "Ongkir", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Kurir dan ongkir", level: 1 })).toBeVisible();
   await expect(page.getByTestId("cashback-state")).toContainText("Cashback mati");
   await evidence(page, info, "t48-admin-shipping");
   await page.goto("/admin/shipping?tab=akses");

@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor, Tx } from "../client.ts";
 import { consumeSellerStepUp } from "../ledger/stepup.ts";
@@ -196,8 +196,9 @@ function shippingGaps(a: AccountRow | undefined, pickupArea: boolean, dedicated:
   return readiness([!keyed && "key", keyed && a!.lastResult !== "ready" && "check", keyed && !isDedicated && "dedicated", !pickupArea && "pickup_area", !a?.pickupRegisteredAt && "pickup_registered"]);
 }
 type DedicatedRow = { confirmedAt: Date | null; fingerprint: string | null; environment: string | null };
+const DEDICATED_COLUMNS = { confirmedAt: storeShippingSync.dedicatedConfirmedAt, fingerprint: storeShippingSync.dedicatedFingerprint, environment: storeShippingSync.dedicatedEnvironment };
 const readDedicated = async (exec: Executor, storeId: number): Promise<DedicatedRow | undefined> =>
-  (await exec.select({ confirmedAt: storeShippingSync.dedicatedConfirmedAt, fingerprint: storeShippingSync.dedicatedFingerprint, environment: storeShippingSync.dedicatedEnvironment }).from(storeShippingSync).where(eq(storeShippingSync.storeId, storeId)))[0];
+  (await exec.select(DEDICATED_COLUMNS).from(storeShippingSync).where(eq(storeShippingSync.storeId, storeId)))[0];
 function paymentGaps(a: AccountRow | undefined, productionOn: boolean): Readiness {
   const keyed = a?.status === "active";
   return readiness([
@@ -236,6 +237,25 @@ export async function storeReadiness(scope: ReadScope) {
   const [shipping, qrisVa, bankTransfer] = await Promise.all([shippingReadiness(scope), paymentReadiness(scope), import("./bank-transfer.ts").then((m) => m.bankTransferReady(scope.exec, scope.storeId))]);
   // T-113 (decision 36): bank transfer with one listed account counts as a ready prepaid method.
   return { shipping, qrisVa, bankTransfer, canOpen: qrisVa.ready || bankTransfer || shipping.ready, physicalProducts: shipping.ready };
+}
+
+/** `storeReadiness` of several stores in one read (T-188: the setup checklist of one store, and of every store in the Owner console). Same gap rules, no query per store. */
+export async function storesReadiness(exec: Executor, storeIds: number[]) {
+  const [ship, pickup, dedicated, pay, productionOn, bank] = await Promise.all([
+    exec.select({ ...SHIP_COLUMNS, storeId: SHIP.storeId }).from(SHIP).where(and(inArray(SHIP.storeId, storeIds), eq(SHIP.kind, "seller_owned"))),
+    exec.select({ storeId: storePickupArea.storeId }).from(storePickupArea).where(inArray(storePickupArea.storeId, storeIds)),
+    exec.select({ ...DEDICATED_COLUMNS, storeId: storeShippingSync.storeId }).from(storeShippingSync).where(inArray(storeShippingSync.storeId, storeIds)),
+    gatewayEnabled() ? exec.select({ ...PAY_COLUMNS, storeId: PAY.storeId }).from(PAY).where(inArray(PAY.storeId, storeIds)) : null,
+    gatewayEnabled() && autolarisProductionOn(exec),
+    import("./bank-transfer.ts").then((m) => m.bankTransferReadyStores(exec, storeIds)),
+  ]);
+  const byStore = <T extends { storeId: number }>(rows: T[]) => new Map(rows.map((r) => [r.storeId, r]));
+  const [ships, areas, dedications, pays] = [byStore(ship), byStore(pickup), byStore(dedicated), pay && byStore(pay)];
+  return new Map(storeIds.map((id) => [id, {
+    shipping: shippingGaps(ships.get(id), areas.has(id), dedications.get(id)),
+    qrisVa: pays ? paymentGaps(pays.get(id), productionOn) : { ready: false, missing: [] as ReadinessGap[] },
+    bankTransfer: bank.has(id),
+  }]));
 }
 
 /** The seller screen (owner only): both accounts, the AutoLaris readiness inputs and readiness. Never a key, an envelope or a fingerprint. */

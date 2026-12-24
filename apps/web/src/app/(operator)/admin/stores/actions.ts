@@ -2,6 +2,7 @@
 
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { listReturn } from "@/lib/paging";
@@ -13,26 +14,25 @@ const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 /** A store member signs in on the Seller host, so the invitation opens there. */
 const acceptUrl = (token: string) => `${surfaceOriginsFromEnv(process.env).appOrigin}/invite/${token}`;
 
-export async function createStoreAction(f: FormData) {
-  let id: number | undefined;
-  let error: string | undefined;
+export async function createStoreAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let id: number;
   try {
     const { op } = await consoleActionOp("/admin/stores/new", "tenants.manage");
     await requirePortalCsrf(f);
     id = await createStoreForOwnerEmail(op, { slug: text(f, "slug"), name: text(f, "name"), ownerEmail: text(f, "ownerEmail") }, acceptUrl);
   } catch (err) {
-    error = userError(err);
+    return { error: userError(err) };
   }
-  redirect(error ? withError("/admin/stores/new", error) : `/admin/stores/${id}?saved=created`);
+  redirect(`/admin/stores/${id}?saved=created`);
 }
 
-/** T-160: the owner invitation of a store without members, sent again. */
-export async function reinviteOwnerAction(storeId: number, f: FormData) {
+/** T-160: the owner invitation of a store without members, sent again: to the address of the open one, which stays on the server, or to a typed one. */
+export async function reinviteOwnerAction(storeId: number, to: "last" | "typed", f: FormData) {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp("/admin/stores/[id]", "tenants.manage");
     await requirePortalCsrf(f);
-    await reinviteStoreOwner(op, storeId, text(f, "ownerEmail"), acceptUrl);
+    await reinviteStoreOwner(op, storeId, to === "last" ? null : text(f, "ownerEmail"), acceptUrl);
   } catch (err) {
     error = userError(err);
   }

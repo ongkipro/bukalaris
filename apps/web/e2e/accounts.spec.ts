@@ -94,7 +94,10 @@ test("the operator creates a store for a new seller, corrects the address, and t
   await page.getByLabel("Slug").fill(`undangan-${stamp}`);
   await page.getByLabel("Email pemilik").fill(wrong);
   await page.getByRole("button", { name: "Buat toko" }).click();
-  await expect(page.getByText("Toko ini belum punya anggota.")).toBeVisible();
+  await expect(page.getByTestId("owner-invitation")).toContainText("Toko ini belum punya anggota.");
+  await expect(page.getByTestId("owner-invitation")).toContainText("menunggu sampai");
+  await expect(page.getByTestId("owner-invitation").getByRole("button", { name: "Kirim ulang" })).toBeVisible();
+  await page.getByText("Kirim ke email lain").click();
   await page.getByLabel("Email pemilik").fill(seller);
   await evidence(page, info, "t160-reinvite-owner");
   await page.getByRole("button", { name: "Kirim undangan pemilik" }).click();

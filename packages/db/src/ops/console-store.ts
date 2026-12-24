@@ -3,6 +3,7 @@ import { billingAccess } from "../billing/access.ts";
 import { compState } from "../billing/console.ts";
 import { operatorSetupChecklist } from "../payments/setup-checklist.ts";
 import type { OperatorScope } from "../platform/scoped.ts";
+import { shippingAccountHealth } from "../shipping/accounts.ts";
 import { order, store } from "../schema.ts";
 import { containing, searchText } from "../seller/commerce/search.ts";
 import { riskQueue } from "./accounts-governance-stores.ts";
@@ -17,7 +18,7 @@ import type { PlatformCapability } from "./schema-ops.ts";
 export async function consoleStorePanel(op: OperatorScope, storeId: number) {
   await requirePlatformCap(op, "tenants.read");
   const caps = await operatorCapabilities(op.exec, op.userId);
-  const [subscription, setup, lastOrder, risk, comp] = await Promise.all([
+  const [subscription, setup, lastOrder, risk, comp, courier] = await Promise.all([
     card(caps.includes("billing.read"), async () => {
       const { state, coveredUntil } = await billingAccess({ exec: op.exec, storeId });
       return { state, coveredUntil };
@@ -38,8 +39,9 @@ export async function consoleStorePanel(op: OperatorScope, storeId: number) {
       return flags.map((f) => ({ key: f.key, count: f.count, rule: rules.find((r) => r.key === f.key)?.rule ?? f.key }));
     }),
     card(caps.includes("billing.manage"), () => compState(op, storeId)),
+    card(caps.includes("shipping.manage"), async () => (await shippingAccountHealth(op, { storeId })).stores[0] ?? null),
   ]);
-  return { subscription, setup, lastOrder, risk, comp };
+  return { subscription, setup, lastOrder, risk, comp, courier };
 }
 export type ConsoleStorePanel = Awaited<ReturnType<typeof consoleStorePanel>>;
 
