@@ -254,6 +254,9 @@ test("T-201: one bar for orders that wait too long, red from 72 hours, on every 
   await expect(bar).toContainText("3 pesanan menunggu lebih dari 3 hari");
   await expect(bar.getByRole("link", { name: "5 lebih dari 2 hari" })).toHaveAttribute("href", "/seller/orders?telat=48&sort=oldest");
   await expect(bar.getByRole("link", { name: "Proses sekarang" })).toHaveAttribute("href", "/seller/orders?telat=72&sort=oldest");
+  await bar.getByRole("link", { name: "5 lebih dari 2 hari" }).focus();
+  await page.keyboard.press("Tab"); // the outline of the keyboard focus is white: the usual blue cannot be seen on red
+  await expect(bar.getByRole("link", { name: "Proses sekarang" })).toHaveCSS("outline-color", "rgb(255, 255, 255)");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   late = { late: 0, veryLate: 0 };
   await page.clock.runFor(61_000);

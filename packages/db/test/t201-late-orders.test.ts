@@ -8,9 +8,9 @@ import { registeredSchedules, schedulerTick } from "../src/ops/jobs/scheduler.ts
 import { fakeProviders } from "../src/payments/providers.ts";
 import { ordersCsv } from "../src/seller/commerce/orders-export.ts";
 import { getOrder, listOrders, transitionOrder } from "../src/seller/commerce/orders.ts";
-import { sellerWaiting } from "../src/seller/commerce/waiting.ts";
-import { PAID_WAITING_MESSAGE, RESI_PENDING_MESSAGE } from "../src/shipping/fulfillment.ts";
-import { job, mailOutbox, membership, store, type OrderStatus } from "../src/schema.ts";
+import { lateBy, sellerWaiting } from "../src/seller/commerce/waiting.ts";
+import { PAID_WAITING_MESSAGE, PAY_NOTHING_DUE_MESSAGE, RESI_PENDING_MESSAGE } from "../src/shipping/fulfillment.ts";
+import { job, mailOutbox, membership, order, store, type OrderStatus } from "../src/schema.ts";
 import { admin, DESTINATION, makeStore, makeUser, platform, seller } from "./helpers.ts";
 
 // T-201: orders that wait 48 and 72 hours for the store: the counts of the bar, the list behind them and the mails to the owners.
@@ -37,9 +37,12 @@ async function put(s: Store, created: number, o: { status?: OrderStatus; method?
   await raw(sql`insert into order_line (order_id, store_id, variant_id, variant_catalog_id, product_title, variant_title, unit_price, quantity, line_total) values (${id}, ${s.storeId}, ${s.variantId}, '10001', 'Kaos', 'M', 100000, 1, 100000)`);
   return id;
 }
-const proof = (s: Store, orderId: number, sent: number, status: "sent" | "accepted" | "rejected" = "sent") =>
-  raw(sql`insert into payment_proof (store_id, order_id, files, status, created_at, decided_by, decided_at, reject_reason) values (${s.storeId}, ${orderId}, '[{}]'::jsonb, ${status}, ${hoursAgo(sent)},
-    ${status === "sent" ? null : "t"}, ${status === "sent" ? null : sql`now()`}, ${status === "rejected" ? "foto buram" : null})`);
+/** An accepted one is the proof its confirmation names, as `confirmBankTransfer` writes it. */
+const proof = async (s: Store, orderId: number, sent: number, status: "sent" | "accepted" | "rejected" = "sent") => {
+  const [row] = await raw(sql`insert into payment_proof (store_id, order_id, files, status, created_at, decided_by, decided_at, reject_reason) values (${s.storeId}, ${orderId}, '[{}]'::jsonb, ${status}, ${hoursAgo(sent)},
+    ${status === "sent" ? null : "t"}, ${status === "sent" ? null : sql`now()`}, ${status === "rejected" ? "foto buram" : null}) returning id`);
+  if (status === "accepted") await raw(sql`insert into bank_transfer_confirmation (store_id, order_id, proof_id, confirmed_by, reason) values (${s.storeId}, ${orderId}, ${row!.id}, 't', 'cocok di mutasi')`);
+};
 const parcel = (s: Store, orderId: number, status: string, o: { error?: string; paid?: boolean } = {}) =>
   raw(sql`insert into shipment (store_id, order_id, requested_by, status, courier_code, origin_area_id, destination_area_id, weight_kg, provider_order_id, paid, last_error)
     values (${s.storeId}, ${orderId}, 't', ${status}, 'JNE', 'a', 'b', 1, ${`ORD-${orderId}`}, ${o.paid ?? false}, ${o.error ?? null})`);
@@ -108,7 +111,7 @@ describe("the rule", () => {
     for (const status of ["shipped", "completed", "cancelled", "returned"] as const) await put(s, 100, { status });
     await put(s, 100, { status: "placed", physical: false, method: "bank_transfer", paid: 100 }); // a file: delivered by itself
     for (const status of ["queued", "booking", "booked", "in_transit"]) await parcel(s, await put(s, 100, { status: "processing" }), status);
-    for (const error of [PAID_WAITING_MESSAGE, RESI_PENDING_MESSAGE]) await parcel(s, await put(s, 100, { status: "processing" }), "awaiting_balance", { error });
+    for (const error of [PAID_WAITING_MESSAGE, PAY_NOTHING_DUE_MESSAGE, RESI_PENDING_MESSAGE]) await parcel(s, await put(s, 100, { status: "processing" }), "awaiting_balance", { error });
     await parcel(s, await put(s, 100, { status: "processing" }), "awaiting_balance", { paid: true });
     await parcel(s, await put(s, 100, { status: "processing", account: "platform_master" }), "awaiting_account");
     expect(await late(s)).toEqual([[], []]);
@@ -119,6 +122,16 @@ describe("the rule", () => {
       theirs.push(id);
     }
     expect(await late(s)).toEqual([theirs, theirs]);
+  });
+
+  it("finds the proof of an order without reading the store's other proofs", async () => {
+    const s = await makeStore("t201-cost");
+    await proof(s, await put(s, 100, { status: "processing", method: "bank_transfer", paid: 60 }), 70, "accepted");
+    await raw(sql`insert into payment_proof (store_id, order_id, files, status, created_at, decided_by, decided_at) select ${s.storeId}, 1000000 + n, '[{}]'::jsonb, 'accepted', now(), 't', now() from generate_series(1, 5000) n`);
+    await admin.execute(sql`analyze payment_proof`);
+    const plan = (await admin.execute(sql`explain analyze select count(*) from ${order} where ${order.storeId} = ${s.storeId} and ${order.status} = 'processing' and ${lateBy(48)}`)).map((r) => String(r["QUERY PLAN"])).join("\n");
+    expect(plan).toContain("payment_proof");
+    expect(Math.max(0, ...[...plan.matchAll(/Rows Removed by Filter: (\d+)/g)].map((m) => Number(m[1])))).toBeLessThan(100);
   });
 
   it("refuses another number of hours", async () => {
@@ -165,7 +178,23 @@ describe("the mails to the owners", () => {
     expect(await sweepLateOrders(platform, now)).toBe(1);
     const next = await put(s, 49);
     expect(await sweepLateOrders(platform, now)).toBe(0);
+    await work();
     expect(await sweepLateOrders(platform, new Date(now.getTime() + DAY))).toBe(1);
+    expect((await lateJobs()).at(-1)!.payload).toEqual({ level: 48, orders: [next] });
+  });
+
+  it("a mail that a stopped worker sends a day late is the one of that day, and an order that crosses the line meanwhile keeps its own", async () => {
+    const s = await makeStore("t201-stopped");
+    await put(s, 50);
+    const yesterday = later(-1);
+    expect(await sweepLateOrders(platform, yesterday)).toBe(1); // the worker stops before the mail
+    const next = await put(s, 49);
+    expect(await sweepLateOrders(platform)).toBe(0); // it is still to be sent
+    await work();
+    expect(await sweepLateOrders(platform)).toBe(0); // it was sent today
+    await work();
+    expect(await mails()).toHaveLength(1);
+    expect(await sweepLateOrders(platform, later(1))).toBe(1);
     expect((await lateJobs()).at(-1)!.payload).toEqual({ level: 48, orders: [next] });
   });
 

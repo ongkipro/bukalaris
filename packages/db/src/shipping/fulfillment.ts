@@ -15,8 +15,8 @@ import { shipmentStatusEvent, shippingForeignParcel, type ProviderFigures } from
 import { PICKUP_TYPES, PICKUP_VOLUMES } from "./schema-fulfillment.ts";
 import { answering, CREATE_ERRORS, PAY_ERRORS } from "./mengantar/fake.ts";
 import { dropOffRefusal, dropOffSupport, parcelRefusal, parsePickupAt, pickupHasSlots, pickupNeedsPin, pickupRefusal } from "./courier-rules.ts";
-import { categoryKey, categoryLabel, forwardRank, isKnownCategory, PAID_WAITING_MESSAGE, PARCEL_STATE_MAP, parcelStateOf, RESI_PENDING_MESSAGE, shipmentStatusOf } from "./parcel-state.ts";
-export { PAID_WAITING_MESSAGE, RESI_PENDING_MESSAGE } from "./parcel-state.ts";
+import { categoryKey, categoryLabel, forwardRank, isKnownCategory, PAID_WAITING_MESSAGE, PARCEL_STATE_MAP, parcelStateOf, PAY_NOTHING_DUE_MESSAGE, RESI_PENDING_MESSAGE, shipmentStatusOf } from "./parcel-state.ts";
+export { PAID_WAITING_MESSAGE, PAY_NOTHING_DUE_MESSAGE, RESI_PENDING_MESSAGE } from "./parcel-state.ts";
 import { storeCourierRule } from "./schema-shipping.ts";
 import { openSellerKeyAsWorker, sellerMengantar } from "./seller.ts";
 import { sellerAccount } from "./rules.ts";
@@ -593,7 +593,6 @@ export const DROP_OFF_NOTE = "Antar sendiri untuk kurir ini hanya diterima bila 
 const handOverNote = (s: ShipmentView): string =>
   s.pickupType === "drop_off" ? (dropOffSupport(s.courierCode) === "account" ? `${DROP_OFF_NOTE} ` : "") : `${pickupNeedsPin(s.courierCode) ? `${PICKUP_PIN_NOTE} ` : ""}${PICKUP_SLOT_NOTE} `;
 export const PAY_DOUBT_MESSAGE = "Pembayaran order kurir mungkin sudah masuk, tetapi belum pasti. Status dan resinya dibaca ulang otomatis; hubungi Bukalaris bila resi tidak juga terbit.";
-export const PAY_NOTHING_DUE_MESSAGE = "Akun kurir menyatakan tidak ada lagi yang harus dibayar untuk order ini, jadi pembayarannya kemungkinan sudah masuk. Status dan resinya dibaca ulang otomatis.";
 export const ORDER_GONE_MESSAGE = "Order yang belum dibayar tidak ditemukan di akun kurir toko: sudah dihapus di sana, atau kunci toko sekarang milik akun lain. Periksa dulu akun kurir tempat order ini dibuat, supaya paketnya tidak terbit dua kali.";
 export const COURIER_REFUSED_MESSAGE = "Kurir menolak order ini, jadi belum ada resi dan tidak ada biaya.";
 export const CLOSED_DESTINATION_MESSAGE = "Kurir ini tidak melayani alamat tujuan pesanan ini, jadi tidak ada order yang terbit. Kirim paketnya dengan kurir lain, lalu isi resinya di pesanan ini.";
