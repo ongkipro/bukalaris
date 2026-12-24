@@ -44,7 +44,7 @@ describe("dashboard (SA-14): subscription revenue of the month, open cases, open
     const requester = await operatorWith("billing.read", "billing.manage");
     const approver = await operatorWith("billing.manage");
     const markPaid = async (storeId: number, invoiceId: string) => {
-      const evidence = "transfer bank uji";
+      const evidence = `transfer bank uji ${invoiceId}`;
       const input = { invoiceId, storeId, evidence, transferDate: "2026-10-28", reason: "dibayar lewat transfer" };
       const { id: approvalId } = await requestMarkPaidApproval(requester, input);
       await decideApproval(approver, approvalId, "approve");

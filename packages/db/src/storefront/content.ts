@@ -6,6 +6,7 @@ import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, validClaimableLabel } from "
 import { inStore } from "../platform/tenant.ts";
 import { canonicalSlug, lockProduct } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
+import { auditView } from "../ops/console-redaction.ts";
 import { governed, maskEmail, maskName } from "../ops/accounts-governance.ts";
 import { DEMO_STORE_SLUGS } from "../ops/console-figures.ts";
 import { projectOffers } from "../affiliate/catalog.ts";
@@ -1122,6 +1123,6 @@ export async function getStoreDetail(op: OperatorScope, storeId: number) {
     const open = rows.length === 0 ? await openOwnerInvitation(tx, storeId) : null;
     return { members: rows.map((r) => ({ userId: r.userId, email: maskEmail(r.email), name: maskName(r.name), role: r.role })), invitation: open && { ...open, email: maskEmail(open.email) } };
   });
-  const audit = (await hasPlatformCap(op, "audit.read")) ? await op.exec.select().from(auditLog).where(eq(auditLog.storeId, storeId)).orderBy(desc(auditLog.id)).limit(20) : null;
+  const audit = (await hasPlatformCap(op, "audit.read")) ? (await op.exec.select().from(auditLog).where(eq(auditLog.storeId, storeId)).orderBy(desc(auditLog.id)).limit(20)).map(auditView) : null; // the same allowlist as /admin/audit
   return { ...s, counts: { products, orders, members, collections, pages, images }, members: team, invitation, audit };
 }

@@ -187,13 +187,17 @@ export async function changeMemberAction(userId: string, f: FormData) {
   );
 }
 
-export async function inviteMemberAction(f: FormData) {
+/** A refusal stays in the panel with what was typed. */
+export async function inviteMemberAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   await requirePortalCsrf(f, "/seller/members");
   const scope = await sellerScope();
   const base = surfaceOriginsFromEnv(process.env).appOrigin;
-  await run("/seller/members", () => savedAt("/seller/members", "undangan"), () =>
-    createInvitation(scope, dbMailer(db()), { email: text(f, "email"), role: text(f, "role") }, (token) => `${base}/invite/${token}`),
-  );
+  try {
+    await createInvitation(scope, dbMailer(db()), { email: text(f, "email"), role: text(f, "role") }, (token) => `${base}/invite/${token}`);
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(savedAt("/seller/members", "undangan"));
 }
 
 export async function resendInvitationAction(invitationId: number, f: FormData) {

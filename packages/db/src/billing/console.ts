@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import type { Executor } from "../client.ts";
 import { z } from "zod";
 import { approvedRequest, consumeApproval, liveApproval, payloadHash, requestApproval, type LiveApproval } from "../ops/capabilities-approvals.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { consoleMutation } from "../ops/console.ts";
 import { approvalRequest, type FourEyesAction } from "../ops/schema-ops.ts";
+import { normaliseEvidenceRef } from "../ledger/transfer.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { store } from "../schema.ts";
 import { withStore } from "../platform/tenant.ts";
@@ -115,6 +116,18 @@ async function refuseOlderUnpaid(exec: Executor, invoice: Invoice, now: Date) {
   if (oldest && oldest.periodIndex < invoice.periodIndex) throw new DomainError("older_unpaid", `Tagihan ${oldest.number} untuk periode sebelumnya belum dibayar. Catat atau batalkan yang itu dulu.`);
 }
 
+/**
+ * One bank transfer settles one invoice: the reference may not stand on another paid one, of any store, however it is spelled. Runs outside a store's
+ * context. In the paying transaction the lock makes a second invoice with the same reference wait for the first.
+ */
+async function refuseUsedTransfer(exec: Executor, i: Pick<MarkPaidInput, "invoiceId" | "evidence">, lock = false) {
+  const ref = normaliseEvidenceRef(i.evidence);
+  if (lock) await exec.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`billing.transfer:${ref}`}, 0))`);
+  const [used] = await exec.select({ number: subscriptionInvoice.number }).from(subscriptionInvoice)
+    .where(and(eq(subscriptionInvoice.settlementSource, "bookkeeping"), ne(subscriptionInvoice.id, i.invoiceId), sql`regexp_replace(lower(${subscriptionInvoice.settlementRef}), '[^a-z0-9]', '', 'g') = ${ref}`)).limit(1);
+  if (used) throw new DomainError("transfer_used", `Rujukan transfer ini sudah dipakai untuk tagihan ${used.number}. Bila satu transfer memang untuk dua periode, tambahkan keterangan seperti "bagian 2".`);
+}
+
 async function request(op: OperatorScope, actionKey: FourEyesAction, targetKind: string, targetId: string, payload: unknown, reason: string) {
   await requirePlatformCap(op, "billing.manage");
   return requestApproval(op, { actionKey, targetKind, targetId, payload, reason });
@@ -130,6 +143,7 @@ export async function requestMarkPaidApproval(op: OperatorScope, raw: unknown) {
   const now = new Date();
   const payable = await payableByTransfer(op.exec, invoice, now);
   await refuseOlderUnpaid(op.exec, payable, now);
+  await refuseUsedTransfer(op.exec, i);
   return request(op, "billing.mark_paid", "invoice", i.invoiceId, markPaidPayload(i, payable), i.reason);
 }
 export async function requestPlanPriceApproval(op: OperatorScope, raw: unknown) {
@@ -304,15 +318,16 @@ export async function grantApprovedComp(op: OperatorScope, raw: unknown): Promis
 /**
  * A subscription invoice paid by bank transfer (four-eyes `billing.mark_paid`, T-195): records who, why, the transfer reference and its date, and extends
  * coverage by exactly the invoice's stored period, once, through `applyCoverage` with settlement source `bookkeeping`. The approved text must match the
- * amount and the period of the invoice as it stands now. Refused while an older period is unpaid or an online payment of the invoice could still take money. No provider evidence is made up
+ * amount and the period of the invoice as it stands now. Refused while the reference stands on another paid invoice, an older period is unpaid or an online payment of the invoice could still take money. No provider evidence is made up
  * and `store.suspended_at` is untouched.
  */
 export async function markInvoicePaidByTransfer(op: OperatorScope, raw: unknown): Promise<Invoice> {
   const { approvalId, ...rest } = z.looseObject({ approvalId: z.number().int().positive() }).parse(raw);
   const i = markPaidInput.parse(rest);
   const now = new Date();
-  return consoleMutation(op, { capability: "billing.manage", action: "billing.invoice.mark_paid", targetKind: "invoice", targetId: i.invoiceId, reason: i.reason, reasonCode: "bookkeeping_paid" }, (tx) =>
-    withStore(tx, i.storeId, async (stx) => {
+  return consoleMutation(op, { capability: "billing.manage", action: "billing.invoice.mark_paid", targetKind: "invoice", targetId: i.invoiceId, reason: i.reason, reasonCode: "bookkeeping_paid" }, async (tx) => {
+    await refuseUsedTransfer(tx, i, true);
+    return withStore(tx, i.storeId, async (stx) => {
       await lockSubscription(stx, i.storeId);
       // The row lock also waits for a payment attempt that is being inserted, so the check below sees it, and a later one is refused (`ensureLiveAttempt`).
       const [row] = await stx.select().from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, i.storeId), eq(subscriptionInvoice.id, i.invoiceId))).for("update");
@@ -323,8 +338,8 @@ export async function markInvoicePaidByTransfer(op: OperatorScope, raw: unknown)
       await recordEvent(stx, { storeId: i.storeId, kind: "invoice_marked_paid", actor: op.userId, invoiceId: invoice.id, fromStatus: "pending", toStatus: "paid", detail: { source: "bookkeeping", entitlement: true, transferDate: i.transferDate } });
       await applyCoverage(stx, { storeId: i.storeId, invoice, source: "bookkeeping", ref: i.evidence, actor: op.userId, now });
       return (await getInvoice(stx, i.storeId, invoice.id))!;
-    }),
-  );
+    });
+  });
 }
 
 /**

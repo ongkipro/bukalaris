@@ -332,7 +332,7 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
   await login(page, asker, "/admin");
   await page.goto(`/admin/billing/invoices/${invoice.id}`);
   const ask = page.getByRole("form", { name: "Ajukan pelunasan transfer" });
-  await ask.getByLabel("Bukti (rujukan transfer)").fill("BCA ref 778899");
+  await ask.getByLabel("Nomor referensi transfer dari bank").fill("BCA ref 778899");
   await ask.getByLabel("Tanggal transfer").fill("2026-10-28");
   await ask.getByLabel("Alasan").fill("Penjual membayar lewat transfer");
   await evidence(page, info, "t195-transfer-ask");

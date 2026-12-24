@@ -52,7 +52,7 @@ export function approvalPage({ actionKey, targetKind, targetId, affiliateId }: P
   switch (actionKey) {
     case "shipping.margin": return `/admin/shipping#${targetKind === "shipping_policy" ? "kebijakan" : "margin"}`;
     case "providers.production_on": return targetId === "mengantar" ? "/admin/shipping?tab=akses#produksi" : "/admin/settings/providers";
-    case "billing.comp":
+    case "billing.comp": return `/admin/billing?panel=comp&toko=${id}`; // the store page also needs tenants.read
     case "billing.vip": return `/admin/stores/${id}#kesiapan`;
     case "billing.mark_paid": return `/admin/billing/invoices/${id}#aksi`;
     case "billing.plan_price": return "/admin/billing?tab=paket#harga";

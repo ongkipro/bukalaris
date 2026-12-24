@@ -131,7 +131,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
             confirm={{ title: "Tandai lunas?", message: `${i.number}, ${d.store.name}, ${rupiah(i.totalIdr)}. Masa aktif bertambah sampai sebelum ${tanggalIso(i.periodEnd)}. Tidak bisa dibatalkan.` }}
             ask={
               <KeepForm action={requestMarkPaidAction.bind(null, i.id, from.href, i.storeId)} className="grid gap-3 md:grid-cols-2 [&>[role=alert]]:col-span-full" aria-label="Ajukan pelunasan transfer">
-                <div className="grid gap-1.5"><Label htmlFor="mp-evidence">Bukti (rujukan transfer)</Label><Input id="mp-evidence" name="evidence" required minLength={5} maxLength={200} /></div>
+                <div className="grid gap-1.5"><Label htmlFor="mp-evidence">Nomor referensi transfer dari bank</Label><Input id="mp-evidence" name="evidence" required minLength={5} maxLength={200} aria-describedby="mp-evidence-help" /><p id="mp-evidence-help" className="text-xs text-muted-foreground">Satu nomor untuk satu tagihan. Bila satu transfer untuk dua periode, tambahkan “bagian 2”.</p></div>
                 <div className="grid gap-1.5"><Label htmlFor="mp-date">Tanggal transfer</Label><Input id="mp-date" name="transferDate" type="date" required max={jakartaDate(new Date())} /></div>
                 <div className="grid gap-1.5 md:col-span-2"><Label htmlFor="mp-reason">Alasan</Label><Input id="mp-reason" name="reason" required minLength={5} maxLength={500} /></div>
                 <div className="md:col-span-2"><SubmitButton>Ajukan pelunasan</SubmitButton></div>

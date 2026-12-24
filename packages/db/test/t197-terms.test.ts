@@ -22,7 +22,7 @@ billingTestSetup();
 const code = (p: Promise<unknown>) => p.then(() => "allowed", (e: { code?: string; cause?: { code?: string }; message?: string }) => e.code ?? e.cause?.code ?? e.message);
 const team = async () => ({ op: await operatorWith("billing.read", "billing.manage", "dashboard.read", "tax.manage"), second: await operatorWith("billing.manage") });
 const pay = async (t: Awaited<ReturnType<typeof team>>, storeId: number, invoiceId: string) => {
-  const r = await requestMarkPaidApproval(t.op, { invoiceId, storeId, evidence: "mutasi bank", transferDate: "2026-10-28", reason: "dibayar lewat transfer" });
+  const r = await requestMarkPaidApproval(t.op, { invoiceId, storeId, evidence: `mutasi bank ${invoiceId}`, transferDate: "2026-10-28", reason: "dibayar lewat transfer" });
   await decideApproval(t.second, r.id, "approve");
   return markApprovedInvoicePaid(t.op, { invoiceId, approvalId: r.id });
 };

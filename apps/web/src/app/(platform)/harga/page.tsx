@@ -143,7 +143,7 @@ export default function HargaPage() {
             <div className="grid gap-1 border-b border-border pb-4">
               <dt className="font-semibold text-foreground">Metode pembayaran langganan</dt>
               <dd className="text-muted-foreground">
-                Transfer bank. Rincian tagihan dan instruksi transfer tersedia di halaman Langganan tokomu.
+                Transfer bank. Tagihan dan cara bayarnya ada di halaman Langganan tokomu.
               </dd>
             </div>
             <div className="grid gap-1 border-b border-border pb-4">
