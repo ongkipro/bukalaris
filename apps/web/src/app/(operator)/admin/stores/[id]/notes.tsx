@@ -18,7 +18,7 @@ export function StoreNotes({ storeId, notes, canWrite }: { storeId: number; note
         <KeepForm key={notes.state === "ok" ? (notes.data.notes[0]?.id ?? 0) : 0} action={addStoreNoteAction.bind(null, storeId)} className="grid gap-2">
           <Label htmlFor="note-body">Tambah catatan</Label>
           <Textarea id="note-body" name="body" required maxLength={2000} rows={2} aria-describedby="note-help" />
-          <p id="note-help" className="text-xs text-muted-foreground">Tidak bisa diubah. Kontak, tautan dan nomor panjang dibuang saat disimpan.</p>
+          <p id="note-help" className="text-xs text-muted-foreground">Tidak bisa diubah. Kontak, tautan dan nomor panjang dibuang saat disimpan, termasuk tanggal seperti 28-12-2026 dan jumlah mulai Rp 1.000.000. Tulis 28/12/2026 atau Rp 1,25 juta.</p>
           <div><SubmitButton size="sm" variant="outline" pendingText="Menyimpan…">Simpan catatan</SubmitButton></div>
         </KeepForm>
       )}
