@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Browser } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { chooseFilter, DEV_PASSWORD, evidence, inFilters, login, test, testPhone } from "./helpers";
@@ -248,4 +248,153 @@ test("T-192: a refused form keeps its text, Back and next stay in the filtered l
   await expect(page.getByTestId(`risk-${a}-subscription_past_due`)).toHaveCount(0);
   await expect(panel).toHaveCount(0);
   expect(Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'risk.ack' and subject_id in ('${a}', '${b}')`)[0]!.n)).toBe(2);
+});
+
+/** A second person decides an open request in Persetujuan. */
+async function approveAs(browser: Browser, baseURL: string | undefined, email: string, approval: string) {
+  const ctx = await browser.newContext({ baseURL });
+  const second = await ctx.newPage();
+  await login(second, email, "/admin");
+  await second.goto("/admin/approvals");
+  const request = second.getByTestId(`approval-${approval}`);
+  await request.getByLabel("Alasan keputusan").fill("Disepakati bersama");
+  await request.getByRole("button", { name: "Setujui" }).click();
+  await expect(second.getByRole("status")).toContainText("Keputusan tersimpan");
+  await ctx.close();
+}
+
+test("T-198: a trial is made longer, the store becomes VIP with a second person, the seller sees it is free, and one person ends it", async ({ page, browser }, info) => {
+  test.setTimeout(150_000);
+  const u = unique(info);
+  const [slug, name] = [`w2v-${u}`, `Toko VIP ${u}`];
+  const id = seedStore(slug, name);
+  const approverEmail = `w2-vip-ok-${u}@bukalaris.local`;
+  seedStaff(approverEmail, ["dashboard.read", "billing.manage", "billing.read"]);
+  await login(page, "admin@bukalaris.local", "/admin");
+  await page.goto(`/admin/stores/${id}`);
+  const vip = page.getByTestId("store-vip");
+
+  // One person and a reason; the trial of 14 days becomes 24.
+  await vip.getByRole("link", { name: "Perpanjang masa coba" }).click();
+  const longer = page.getByRole("form", { name: "Perpanjang masa coba" });
+  await longer.getByLabel("Tambahan hari").fill("10");
+  await longer.getByLabel("Alasan").fill("Penjual minta waktu menata produk");
+  await longer.getByRole("button", { name: "Perpanjang" }).click();
+  await expect(page.getByRole("status")).toContainText("Masa coba ditambah 10 hari.");
+  expect(q<{ days: number }[]>(`select extract(day from trial_ends_at - created_at)::int as days from store_subscription where store_id = ${id}`)[0]!.days).toBe(24);
+
+  // An unpaid invoice stands; asking for VIP says what happens to the time that is left.
+  runDb(`await ensureSubscriptionInvoice(db, { storeId: ${id}, source: "operator", actor: "e2e", periodIndex: 0 });`);
+  await page.goto(`/admin/stores/${id}`);
+  await vip.getByRole("link", { name: "Jadikan VIP" }).click();
+  const ask = page.getByRole("form", { name: "Ajukan VIP" });
+  await expect(ask).toContainText("disimpan dan berjalan lagi setelah VIP selesai");
+  await ask.getByLabel("Alasan").fill("Toko teman yang menguji Bukalaris");
+  await evidence(page, info, "t198-vip-ask");
+  await ask.getByRole("button", { name: "Ajukan VIP" }).click();
+  const step = vip.getByTestId("approval-step");
+  await expect(step).toContainText("Menunggu orang kedua");
+  await expect(step).toContainText("Tanpa batas");
+  await expect(step.getByRole("button", { name: "Jadikan VIP" })).toHaveCount(0);
+  await approveAs(browser, info.project.use.baseURL, approverEmail, /#(\d+)/.exec(await step.innerText())![1]!);
+
+  await page.goto(`/admin/stores/${id}`);
+  await step.getByRole("button", { name: "Jadikan VIP" }).click();
+  await expect(page.getByRole("status")).toContainText("Toko ini sekarang VIP.");
+  await expect(vip).toContainText("Toko teman yang menguji Bukalaris");
+  await expect(page.getByTestId("store-comp")).toHaveCount(0); // a VIP store is free already
+  await evidence(page, info, "t198-vip-store");
+  expect(q<{ status: string; void_reason: string }[]>(`select status, void_reason from subscription_invoice where store_id = ${id}`)).toEqual([{ status: "void", void_reason: "vip" }]);
+
+  await page.goto(`/admin/stores?q=${slug}&billing=vip`);
+  await expect(page.getByRole("row").filter({ hasText: `/${slug}` }).getByTestId("store-subscription")).toContainText("VIP");
+
+  const ctx = await browser.newContext({ baseURL: info.project.use.baseURL, viewport: page.viewportSize() });
+  const seller = await ctx.newPage();
+  await login(seller, `${slug}@bukalaris.local`, "/seller");
+  await seller.goto("/seller/billing");
+  await expect(seller.getByTestId("billing-state")).toHaveText("VIP, gratis");
+  await expect(seller.getByTestId("billing-summary")).toContainText("Tanpa batas waktu");
+  await expect(seller.getByTestId("billing-terms")).toHaveCount(0); // nothing to choose or to pay
+  await expect(seller.getByTestId("billing-pay")).toHaveCount(0);
+  await expect(seller.getByText("Toko teman yang menguji Bukalaris")).toHaveCount(0); // the reason is the team's
+  await evidence(seller, info, "t198-seller-vip");
+
+  await page.goto(`/admin/stores/${id}`);
+  await vip.getByRole("link", { name: "Akhiri VIP" }).click();
+  const end = page.getByRole("form", { name: "Akhiri VIP" });
+  await expect(end).toContainText("Masa VIP tidak ditagih.");
+  await end.getByLabel("Alasan").fill("Uji coba selesai");
+  await end.getByRole("button", { name: "Akhiri VIP" }).click();
+  await expect(page.getByRole("status")).toContainText("VIP diakhiri.");
+
+  await seller.goto("/seller/billing");
+  await expect(seller.getByTestId("billing-state")).toHaveText("Aktif");
+  await expect(seller.getByTestId("billing-after-vip")).toContainText("tidak ditagih");
+  await expect(seller.getByTestId("billing-banner")).toHaveCount(0);
+  await evidence(seller, info, "t198-seller-after-vip");
+  await ctx.close();
+});
+
+test("T-198: a store is created with a VIP request, and a request without a reason creates nothing", async ({ page }, info) => {
+  const u = unique(info);
+  await login(page, "admin@bukalaris.local", "/admin");
+  await page.goto("/admin/stores/new");
+  await page.getByLabel("Nama toko").fill(`Toko Baru VIP ${u}`);
+  await page.getByLabel("Slug").fill(`w2n-${u}`);
+  await page.getByLabel("Email pemilik").fill(`w2n-${u}@example.com`);
+  await page.locator("summary", { hasText: "Toko VIP, gratis" }).click();
+  const fields = page.getByTestId("new-store-vip");
+  await fields.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Buat toko" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Alasan minimal 5 karakter.");
+  expect(q(`select id from store where slug = 'w2n-${u}'`)).toEqual([]);
+  await fields.getByLabel("Alasan").fill("Toko milik tim sendiri");
+  await evidence(page, info, "t198-new-store-vip");
+  await page.getByRole("button", { name: "Buat toko" }).click();
+  await expect(page.getByTestId("store-vip").getByTestId("approval-step")).toContainText("Menunggu orang kedua");
+});
+
+test("T-197: the account sellers transfer to is set by two people, and the unpaid invoice then says where, how much and what to write", async ({ page, browser }, info) => {
+  test.setTimeout(120_000);
+  const u = unique(info);
+  const slug = `w2a-${u}`;
+  seedStore(slug, `Toko Transfer ${u}`);
+  const approverEmail = `w2-acc-ok-${u}@bukalaris.local`;
+  seedStaff(approverEmail, ["dashboard.read", "billing.manage", "billing.read"]);
+  try {
+    await login(page, "admin@bukalaris.local", "/admin");
+    await page.goto("/admin/billing?tab=paket");
+    await expect(page.getByTestId("billing-account")).toContainText("Belum diisi");
+    await page.getByRole("link", { name: "Isi rekening" }).click();
+    const ask = page.getByRole("form", { name: "Ajukan rekening tujuan" });
+    await ask.getByLabel("Bank").fill("Bank Contoh");
+    await ask.getByLabel("Nomor rekening").fill("123 456 7890");
+    await ask.getByLabel("Atas nama").fill("PT Contoh Fiktif");
+    await ask.getByLabel("Alasan").fill("Rekening pertama");
+    await ask.getByRole("button", { name: "Ajukan rekening" }).click();
+    const step = page.getByTestId("approval-step");
+    await expect(step).toContainText("1234567890");
+    await expect(page.getByTestId("billing-account")).toContainText("Belum diisi"); // not on one person's word
+    await approveAs(browser, info.project.use.baseURL, approverEmail, /#(\d+)/.exec(await step.innerText())![1]!);
+    await page.goto("/admin/billing?tab=paket");
+    await step.getByRole("button", { name: "Pakai rekening ini" }).click();
+    await expect(page.getByTestId("billing-account")).toContainText("Bank Contoh 1234567890, atas nama PT Contoh Fiktif");
+    await evidence(page, info, "t197-admin-plan");
+
+    await page.context().clearCookies();
+    await login(page, `${slug}@bukalaris.local`, "/seller");
+    await page.goto("/seller/billing");
+    await evidence(page, info, "t197-seller-terms");
+    await page.getByTestId("term-12").click();
+    await page.getByRole("button", { name: "Buat tagihan" }).click();
+    const transfer = page.getByTestId("billing-transfer");
+    await expect(transfer).toContainText("1234567890");
+    await expect(transfer).toContainText(/Rp\s?1\.387\.500/);
+    await expect(transfer).toContainText(/SUB-[0-9A-Z]{12}/);
+    await expect(page.getByTestId("billing-team-note")).toHaveCount(0);
+    await evidence(page, info, "t197-seller-transfer");
+  } finally {
+    q(`truncate billing_transfer_account`); // one setting for the whole platform: other specs expect it unset
+  }
 });

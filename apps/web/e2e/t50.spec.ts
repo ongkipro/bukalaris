@@ -62,7 +62,7 @@ function endTrial(storeId: number, days: number) {
   q(`alter table store_subscription enable trigger store_subscription_guard`);
 }
 const unique = (info: { project: { name: string } }) => `${info.project.name === "mobile-320" ? "m" : "d"}${Date.now().toString(36)}`;
-// The hourly cron creates a new store's period-0 invoice at once (the invoice window opens one trial length before the anchor), which would race the
+// The hourly cron creates the period-0 invoice of a store whose trial nears its end, which would race the
 // "no invoice yet" assertions below: freeze it for this file (the post-restore switch) and release it afterwards. The cycle itself is proven in t50-cycle.test.ts.
 test.beforeAll(() => { q(`update billing_control set jobs_frozen = true`); });
 test.afterAll(() => { q(`update billing_control set jobs_frozen = false`); });
@@ -82,30 +82,43 @@ test("seller billing: trial status and plan, a double Pay gives one invoice and 
   await expect(page.getByRole("heading", { name: "Langganan", level: 1 })).toBeVisible();
   await expect(page.getByTestId("billing-state")).toHaveText("Masa coba");
   await expect(page.getByTestId("billing-summary")).toContainText("Masa coba sampai");
-  await expect(page.getByTestId("billing-status")).toContainText(/Rp\s?175\.000 per bulan/);
-  await expect(page.getByText("Belum dipungut (Rp0).")).toBeVisible(); // PPN off by default
+  await expect(page.getByTestId("billing-status")).toContainText(/Rp\s?125\.000 per bulan/);
+  await expect(page.getByTestId("billing-status")).toContainText("Belum termasuk PPN");
+  // T-197: four terms, each with its price per month, PPN, total and what it saves; one month is the first choice
+  for (const [term, total] of [["1", "138.750"], ["3", "399.600"], ["6", "765.900"], ["12", "1.387.500"]] as const) await expect(page.getByTestId(`term-${term}`)).toContainText(total);
+  await expect(page.getByTestId("term-12")).toContainText(/hemat Rp\s?250\.000/);
+  await expect(page.getByTestId("term-1").getByRole("radio")).toBeChecked();
   await expect(page.getByTestId("billing-banner")).toHaveCount(0); // writable: no restriction banner
   await inMenu(page, () => expect(page.getByRole("link", { name: "Langganan", exact: true })).toBeVisible());
   await expect(page.getByText("Belum ada tagihan")).toBeVisible(); // an empty history differs from no filter matches
   await evidence(page, info, "t50-billing-trial");
 
+  // Another term replaces the unpaid invoice; coming back to one month makes a new one, and only one stays open.
+  await page.getByTestId("term-3").click();
+  await page.getByRole("button", { name: "Buat tagihan" }).click();
+  await expect(page.getByTestId("billing-pay")).toContainText(/Rp\s?399\.600 untuk 3 bulan/);
+  await page.getByTestId("term-1").click();
+  await page.getByRole("button", { name: "Ganti tagihan" }).click();
+  await expect(page.getByTestId("billing-pay")).toContainText(/Rp\s?138\.750 untuk 1 bulan/);
+  expect(q<{ status: string; void_reason: string | null; term_months: number }[]>(`select status, void_reason, term_months from subscription_invoice where store_id = ${storeId} order by created_at`)).toEqual([{ status: "void", void_reason: "term_changed", term_months: 3 }, { status: "pending", void_reason: null, term_months: 1 }]);
+
   // Keyboard-only: focus the channel select, Tab to the button, Enter. Then a second click of the same action from a stale form (double submit).
   await page.getByLabel("Metode pembayaran").selectOption("QRIS");
   await page.getByLabel("Metode pembayaran").focus();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Buat tagihan dan bayar" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Bayar sekarang" })).toBeFocused();
   await page.keyboard.press("Enter");
   await page.waitForURL(/\/seller\/billing\/invoices\/[0-9a-f-]{36}\?returned=1/);
   const invoiceUrl = page.url();
   await expect(page.getByTestId("billing-returned")).toContainText("Menunggu verifikasi pembayaran"); // returning from Pay is not settlement
   await expect(page.getByTestId("invoice-status")).toHaveText("Menunggu pembayaran");
-  await expect(page.getByTestId("invoice-total")).toHaveText(/Rp\s?175\.000/);
-  await expect(page.getByTestId("invoice-ppn")).toContainText("Rp0");
+  await expect(page.getByTestId("invoice-total")).toHaveText(/Rp\s?138\.750/);
+  await expect(page.getByTestId("invoice-ppn")).toHaveText(/Rp\s?13\.750/);
   const pay = page.getByRole("button", { name: /Buat instruksi baru|Bayar sekarang/ });
   await Promise.all([pay.click(), page.waitForURL(/returned=1/)]); // second submit of the same period
 
   // One invoice, one reference, one live attempt, one instruction job, even after two submits.
-  expect(count(`select count(*) as n from subscription_invoice where store_id = ${storeId}`)).toBe(1);
+  expect(count(`select count(*) as n from subscription_invoice where store_id = ${storeId} and status <> 'void'`)).toBe(1);
   expect(count(`select count(*) as n from subscription_payment_attempt where store_id = ${storeId}`)).toBe(1);
   expect(count(`select count(*) as n from job where kind = 'subscription.instruction' and store_id = ${storeId}`)).toBe(1);
 
@@ -113,10 +126,10 @@ test("seller billing: trial status and plan, a double Pay gives one invoice and 
   await expect.poll(async () => { await page.goto(invoiceUrl); return page.getByTestId("billing-instruction").count(); }, { timeout: 20_000, intervals: [500, 1000] }).toBe(1);
   await expect(page.getByTestId("billing-qr")).toHaveValue("000201010212\n  QRIS-BYTES-UNCHANGED-6304ABCD ");
   expect(await decodeQr(page.getByTestId("billing-qr-image"))).toBe("000201010212\n  QRIS-BYTES-UNCHANGED-6304ABCD "); // T-78: scannable, same bytes
-  await expect(page.getByTestId("billing-qr-image")).toHaveAccessibleName(/Kode QRIS untuk membayar Rp\s?175\.000/);
+  await expect(page.getByTestId("billing-qr-image")).toHaveAccessibleName(/Kode QRIS untuk membayar Rp\s?138\.750/);
   await expect(page.getByTestId("billing-attempt-status")).toHaveText("Menunggu pembayaran");
   const a = q<{ channel_code: string; owner_kind: string; request_state: string; status: string; total_idr: string }[]>(`select * from subscription_payment_attempt where store_id = ${storeId}`)[0]!;
-  expect(a).toMatchObject({ channel_code: "QRIS", owner_kind: "subscription_invoice", request_state: "accepted", status: "pending", total_idr: "175000" });
+  expect(a).toMatchObject({ channel_code: "QRIS", owner_kind: "subscription_invoice", request_state: "accepted", status: "pending", total_idr: "138750" });
   await expect(page.getByText(/autolaris/i)).toHaveCount(0); // white label
   await evidence(page, info, "t50-invoice-instruction");
 
@@ -157,8 +170,8 @@ test("past due: a banner, Seller Admin writes denied by the server, billing and 
   await page.goto("/seller/billing");
   await expect(page.getByTestId("billing-state")).toHaveText("Ditangguhkan (tagihan)");
   await expect(page.getByTestId("billing-readonly-note")).toContainText("tetap berjalan");
-  await expect(page.getByRole("button", { name: "Buat tagihan dan bayar" })).toBeVisible();
-  await page.getByRole("button", { name: "Buat tagihan dan bayar" }).click();
+  await page.getByRole("button", { name: "Buat tagihan" }).click();
+  await page.getByRole("button", { name: "Bayar sekarang" }).click();
   await page.waitForURL(/\/seller\/billing\/invoices\/[0-9a-f-]{36}/);
   await expect(page.getByTestId("invoice-status")).toHaveText("Menunggu pembayaran");
   await evidence(page, info, "t50-readonly-pay");
@@ -225,7 +238,7 @@ test("store A cannot open store B's invoice (not found)", async ({ page }, info)
   await expect(page.getByText(number)).toHaveCount(0); // B's own history does not list A's invoice
 });
 
-test("Owner console: manual create returns the seller's invoice (never a duplicate), the PPN switch refuses without a policy, a viewer cannot change anything", async ({ page }, info) => {
+test("Owner console: manual create returns the seller's invoice (never a duplicate), PPN is on with its switch at hand, a viewer cannot change anything", async ({ page }, info) => {
   const tag = unique(info);
   const slug = `own-${tag}`;
   const email = `${slug}@bukalaris.local`;
@@ -237,14 +250,17 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   // The seller's invoice exists first (the creator the seller Pay path uses).
   const first = runDb<{ id: string }>(`
     const { ensureSubscriptionInvoice } = await import("./src/billing/invoices.ts");
-    return (await ensureSubscriptionInvoice(db, { storeId: ${storeId}, source: "seller", actor: "e2e" })).invoice;
+    return (await ensureSubscriptionInvoice(db, { storeId: ${storeId}, source: "seller", actor: "e2e", periodIndex: 0 })).invoice;
   `);
 
   await login(page, manager, "/admin");
   await page.goto("/admin/billing?tab=paket");
   await expect(page.getByRole("heading", { name: "Langganan dan tagihan", level: 1 })).toBeVisible();
-  await expect(page.getByTestId("billing-plan")).toContainText(/Rp\s175\.000/);
-  await expect(page.getByTestId("billing-ppn-state")).toContainText("Mati");
+  await expect(page.getByTestId("billing-plan")).toContainText(/1 bulan: Rp\s125\.000/);
+  await expect(page.getByTestId("plan-prices")).toContainText(/1 tahun: Rp\s1\.250\.000/);
+  await expect(page.getByTestId("billing-ppn-state")).toHaveText("Menyala");
+  await expect(page.getByTestId("billing-ppn-pkp")).toContainText("hanya boleh dipungut oleh PKP");
+  await expect(page.getByTestId("billing-account")).toContainText("Belum diisi");
   await page.goto(`/admin/billing?after=${storeId - 1}`); // an address from before the tabs opens the store list
   await page.getByLabel("Cari toko").fill(slug);
   await page.getByLabel("Cari toko").press("Enter");
@@ -257,7 +273,7 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   await make.getByLabel("Cari toko").fill(slug);
   await make.getByLabel("Cari toko").press("Enter");
   await make.getByRole("link", { name: `Toko ${slug}` }).click();
-  const taken = make.getByTestId("period-taken").getByRole("link", { name: /sudah ada tagihan/ });
+  const taken = make.getByTestId("period-taken").getByRole("link", { name: /Sudah ada tagihan 1 bulan/ });
   await expect(taken).toHaveAttribute("href", `/admin/billing/invoices/${first.id}`);
   expect(count(`select count(*) as n from subscription_invoice where store_id = ${storeId}`)).toBe(1);
 
@@ -276,15 +292,11 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   await expect(page.getByTestId("billing-created")).toHaveCount(0);
   await expect(page.getByText(crafted)).toHaveCount(0);
 
-  // PPN switch: refused with no effective vat_output policy (the page says why); the rate is never typed here.
+  // PPN is on (T-197); the switch asks for a reason and the tick. Its refusals and both ways are proven in t50-console.test.ts: the switch is platform-wide.
   await page.goto("/admin/billing?tab=paket");
   await page.getByRole("link", { name: "Ubah PPN" }).click();
-  await page.locator("#ppn-reason").fill("uji tanpa kebijakan pajak");
-  await page.getByLabel(/Saya paham/).check();
-  await page.getByRole("button", { name: "Nyalakan PPN" }).click();
-  await expect(page.locator("p[role=alert]")).toContainText("belum ada kebijakan PPN keluaran");
-  await expect(page.getByTestId("billing-ppn-state")).toContainText("Mati");
-  expect(count(`select count(*) as n from subscription_plan`)).toBe(1);
+  await expect(page.getByLabel(/Saya paham/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Matikan PPN" })).toBeVisible();
 
   // A viewer sees the page but none of the change forms, and the server refuses a forged call (the gate names the missing capability).
   await page.context().clearCookies();
@@ -327,7 +339,7 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
   await ask.getByRole("button", { name: "Ajukan pelunasan" }).click();
   const step = page.getByTestId("approval-step");
   await expect(step).toContainText("Menunggu orang kedua");
-  await expect(step).toContainText(/Rp\s?175\.000/);
+  await expect(step).toContainText(/Rp\s?138\.750/);
   await expect(step).toContainText("28 Okt 2026");
   await expect(step.getByRole("button", { name: "Tandai lunas" })).toHaveCount(0);
   const approval = /#(\d+)/.exec(await step.innerText())![1]!;
@@ -339,7 +351,7 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
   const request = second.getByTestId(`approval-${approval}`);
   await expect(request).toContainText("pelunasan lewat transfer yang menambah masa aktif");
   const facts = request.getByTestId("approval-facts");
-  await expect(facts).toContainText(/Rp\s?175\.000/);
+  await expect(facts).toContainText(/Rp\s?138\.750/);
   await expect(facts).toContainText("Masa aktif sampai sebelum");
   await expect(facts).toContainText("28 Okt 2026");
   await evidence(second, info, "t195-transfer-approve");
@@ -373,7 +385,7 @@ test("invoice CSV export (SC-31, HTTP-29): the own store's invoices as stored, n
   const invoiceOf = (id: number) =>
     runDb<{ number: string; periodStart: string; periodEnd: string; totalIdr: number }>(`
       const { ensureSubscriptionInvoice } = await import("./src/billing/invoices.ts");
-      return (await ensureSubscriptionInvoice(db, { storeId: ${id}, source: "seller", actor: "e2e" })).invoice;
+      return (await ensureSubscriptionInvoice(db, { storeId: ${id}, source: "seller", actor: "e2e", periodIndex: 0 })).invoice;
     `);
   const mine = invoiceOf(storeId);
   const theirs = invoiceOf(otherId);
@@ -387,7 +399,7 @@ test("invoice CSV export (SC-31, HTTP-29): the own store's invoices as stored, n
   const file = readFileSync(await download.path(), "utf8");
   expect(file.startsWith("\uFEFF")).toBe(true); // UTF-8 byte order mark for Excel
   const lines = file.slice(1).trimEnd().split("\r\n");
-  expect(lines[0]).toBe('"number","kind","status","period_start","period_end_exclusive","dpp_idr","ppn_enabled","ppn_rate_bps","ppn_idr","total_idr","created_at","due_at","paid_at","settlement_source","voided_at","void_reason"');
+  expect(lines[0]).toBe('"number","kind","status","period_start","period_end_exclusive","term_months","dpp_idr","ppn_enabled","ppn_rate_bps","ppn_idr","total_idr","created_at","due_at","paid_at","settlement_source","voided_at","void_reason"');
   expect(lines).toHaveLength(2);
   expect(lines[1]).toContain(`"${mine.number}","subscription","pending","${mine.periodStart}","${mine.periodEnd}"`);
   expect(lines[1]).toContain(`"${mine.totalIdr}"`);
