@@ -74,14 +74,14 @@ test("digital delivery end-to-end: access links, plain-text note, mixed order, s
   await linkForm.getByLabel("Tautan https://").fill(ACCESS_URL);
   await linkForm.getByRole("button", { name: "Tambah tautan" }).click();
   await expect(page.getByTestId("access-links-list")).toContainText("Unduh E-Book PDF");
-  const noteForm = page.getByRole("form", { name: "Catatan akses produk digital" });
-  await noteForm.getByLabel(/Catatan akses/).fill(ACCESS_NOTE);
+  const note = page.getByLabel(/Catatan akses/);
+  await note.fill(ACCESS_NOTE);
   await Promise.all([
     page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(`/seller/products/${digId}`)),
-    noteForm.getByRole("button", { name: "Simpan catatan akses" }).click(),
+    page.getByRole("button", { name: "Simpan produk" }).click(),
   ]);
   await page.goto(`/seller/products/${digId}`);
-  await expect(noteForm.getByLabel(/Catatan akses/)).toHaveValue(ACCESS_NOTE);
+  await expect(note).toHaveValue(ACCESS_NOTE);
   await showInStore(page);
   await expect(page.locator("[data-slot=badge]", { hasText: "Aktif" })).toBeVisible();
 

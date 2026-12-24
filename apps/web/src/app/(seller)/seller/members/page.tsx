@@ -70,22 +70,22 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
       <Notice error={error} saved={saved} />
 
       <div id="anggota" className="grid min-w-0 gap-3">
-        <Table className="max-md:block">
+        <Table cards>
           <caption className="sr-only">Anggota toko</caption>
-          <TableHeader className="max-md:sr-only">
+          <TableHeader>
             <TableRow>
               <TableHead>Anggota</TableHead>
               <TableHead>Peran</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody className="max-md:block">
+          <TableBody>
             {members.map((m) => (
-              <TableRow key={m.userId} className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-y-1 max-md:py-3 max-md:*:px-3 max-md:*:py-0">
-                <TableCell className="whitespace-normal max-md:col-start-1 max-md:row-start-1">
+              <TableRow key={m.userId}>
+                <TableCell place="name" className="whitespace-normal">
                   <span className="block font-medium">{m.name}</span>
                   <span className="block break-all text-xs text-muted-foreground">{m.email}</span>
                 </TableCell>
-                <TableCell className="max-md:col-start-1 max-md:row-start-2">
+                <TableCell place="state">
                   {manage ? (
                     <RowMenu
                       label={`Ubah peran ${m.name}: ${roleLabel[m.role]}`}
@@ -141,20 +141,20 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
 
       {invitations.length > 0 && (
         <ConsoleSection id="undangan" title="Undangan tertunda">
-            <Table className="max-md:block">
+            <Table cards>
               <caption className="sr-only">Undangan tertunda</caption>
-              <TableHeader className="max-md:sr-only">
+              <TableHeader>
                 <TableRow>
                   <TableHead>Email</TableHead>
                   <TableHead>Peran &amp; status</TableHead>
                   <TableHead><span className="sr-only">Tindakan</span></TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody className="max-md:block">
+              <TableBody>
                 {invitations.map((i) => (
-                  <TableRow key={i.id} className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-start max-md:gap-y-1 max-md:py-3 max-md:*:px-3 max-md:*:py-0">
-                    <TableCell className="whitespace-normal break-all font-medium max-md:col-start-1 max-md:row-start-1">{i.email}</TableCell>
-                    <TableCell className="whitespace-normal max-md:col-start-1 max-md:row-start-2">
+                  <TableRow key={i.id}>
+                    <TableCell place="name" className="font-medium whitespace-normal"><span className="break-all">{i.email}</span></TableCell>
+                    <TableCell place="state" className="whitespace-normal">
                       <span className="flex flex-wrap items-center gap-2">
                         <span>{roleLabel[i.role]}</span>
                         <StatusBadge label={invitationStatusLabel[i.status]} tone={invitationStatusTone[i.status]} />
@@ -163,13 +163,13 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
                         Berlaku sampai <time dateTime={i.expiresAt.toISOString()}>{tanggal(i.expiresAt)}</time>
                       </span>
                     </TableCell>
-                    <TableCell className="text-right max-md:col-start-2 max-md:row-span-2 max-md:row-start-1">
+                    <TableCell place="step" className="text-right">
                       <form action={revokeInvitationAction.bind(null, i.id)}>
                         <CsrfField />
                         <ConfirmSubmit
                           size="sm"
                           variant="outline"
-                          className="max-md:h-11"
+                          className="max-sm:h-11"
                           aria-label={`Batalkan undangan ${i.email}`}
                           title={`Batalkan undangan untuk ${i.email}?`}
                           message="Tautan undangan langsung tidak berlaku."

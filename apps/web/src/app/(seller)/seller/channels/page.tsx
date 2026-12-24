@@ -49,36 +49,36 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/seller/
         {channels.length === 0 ? (
           <EmptyState title="Belum ada channel">Satu channel untuk satu website.</EmptyState>
         ) : (
-          <Table className="max-md:block">
+          <Table cards>
             <caption className="sr-only">Daftar channel</caption>
-            <TableHeader className="max-md:sr-only">
+            <TableHeader>
               <TableRow>
                 <TableHead>Channel</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead><span className="sr-only">Tindakan</span></TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody className="max-md:block">
+            <TableBody>
               {channels.map((c) => (
-                <TableRow key={c.id} className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-start max-md:gap-y-1.5 max-md:py-3 max-md:*:px-3 max-md:*:py-0" data-testid={`channel-${c.id}`}>
-                  <TableCell className="align-top whitespace-normal max-md:col-start-1 max-md:row-start-1">
+                <TableRow key={c.id} data-testid={`channel-${c.id}`}>
+                  <TableCell place="name" className="align-top whitespace-normal">
                     <span className="block font-medium [overflow-wrap:anywhere]">{c.name}</span>
                     <span className="mt-0.5 block font-mono text-xs break-all">{c.origin}{c.returnPath}</span>
                     <span className="mt-0.5 block font-mono text-xs break-all text-muted-foreground">blsk_{c.tokenPrefix}_…</span>
                   </TableCell>
-                  <TableCell className="align-top whitespace-normal max-md:col-start-1 max-md:row-start-2">
+                  <TableCell place="state" className="align-top whitespace-normal">
                     <StatusBadge label={channelStateLabel[c.state]} tone={channelStateTone[c.state]} />
                     {c.state !== "revoked" && c.expiresAt && <span className="mt-1 block text-xs text-muted-foreground">sampai {tanggal(c.expiresAt)}</span>}
                     {c.revokedAt && <span className="mt-1 block text-xs text-muted-foreground">{tanggal(c.revokedAt)}</span>}
                   </TableCell>
-                  <TableCell className="text-right align-top max-md:col-start-2 max-md:row-span-2 max-md:row-start-1">
+                  <TableCell place="step" className="text-right align-top">
                     {c.state !== "revoked" && (
                       <form action={revokeChannelAction.bind(null, c.id)}>
                         <CsrfField />
                         <ConfirmSubmit
                           size="sm"
                           variant="outline"
-                          className="max-md:h-11"
+                          className="max-sm:h-11"
                           aria-label={`Cabut ${c.name}`}
                           message={`Cabut channel "${c.name}"? Website yang memakainya langsung berhenti, dan token tidak bisa dipulihkan.`}
                         >

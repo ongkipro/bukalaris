@@ -11,7 +11,7 @@ async function openProduct(page: Page, name: string) {
 }
 const section = (page: Page) => page.getByTestId("feed-attributes-section");
 const save = async (page: Page) => {
-  await section(page).getByRole("button", { name: "Simpan atribut katalog" }).click();
+  await page.getByRole("button", { name: "Simpan produk" }).click();
 };
 
 test("one-click suggestion and the search dialog set the Google category; GTIN is checked; the feeds carry the attributes", async ({ page, request }, info) => {

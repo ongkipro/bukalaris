@@ -15,13 +15,13 @@ export async function Promotions({ scope, shown, now }: PartProps) {
   const against = (n: number, was: number) => !running(shown) && <Delta now={n} before={was} />;
   return (
     <>
-      <ConsoleSection id="hasil" title="Hasil promosi" data-testid="analytics-promotions">
+      <ConsoleSection id="hasil" title="Hasil promosi" action={affiliates.orders > 0 && <More href="/seller/affiliates?tab=tagihan">Komisi afiliator</More>} data-testid="analytics-promotions">
         <KpiStrip
           label="Hasil promosi periode ini"
           items={[
             { label: "Pesanan dengan promo", value: share.total ? persen(Math.round((share.withPromo * 10_000) / share.total)) : "—", note: <>{angka(share.withPromo)} dari {angka(share.total)} pesanan {against(share.withPromo, past.share.withPromo)}</> },
             { label: "Potongan diberikan", value: rupiah(given), note: <>voucher dan flash sale {against(given, discounts(past))}</> },
-            { label: "Penjualan afiliasi", value: rupiah(affiliates.valueIdr), note: <>{angka(affiliates.orders)} pesanan {against(affiliates.valueIdr, past.affiliates.valueIdr)}</>, href: "/seller/affiliates" },
+            { label: "Penjualan afiliasi", value: rupiah(affiliates.valueIdr), note: <>{angka(affiliates.orders)} pesanan {against(affiliates.valueIdr, past.affiliates.valueIdr)}</> },
             { label: "Komisi afiliasi", value: rupiah(affiliates.commissionIdr), note: against(affiliates.commissionIdr, past.affiliates.commissionIdr) },
           ]}
         />

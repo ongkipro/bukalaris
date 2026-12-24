@@ -26,15 +26,9 @@ import {
 import { MessageCircleIcon, PhoneIcon, ShoppingBagIcon } from "lucide-react";
 import Link from "next/link";
 import { cityOf, shortArea } from "../orders/status";
-import { SEGMENT_TONE, telHref } from "./segments";
+import { customerFilterOf, SEGMENT_TONE, telHref } from "./segments";
 
 export const metadata = { title: "Pelanggan — Bukalaris" };
-
-const isSegment = (v: unknown): v is CustomerSegment =>
-  typeof v === "string" && (CUSTOMER_SEGMENTS as readonly string[]).includes(v);
-
-const isSort = (v: unknown): v is CustomerSort =>
-  typeof v === "string" && (CUSTOMER_SORTS as readonly string[]).includes(v);
 
 const SORT_LABELS: Record<CustomerSort, string> = {
   recent: "Pesanan terbaru",
@@ -45,19 +39,16 @@ const SORT_LABELS: Record<CustomerSort, string> = {
 
 /**
  * Store-scoped customer list (T-166): buyers grouped by canonical phone key from real, non-redacted orders.
- * Links carry only the numeric customer id (first eligible order id), never a phone number or e-mail.
+ * A customer is addressed by the numeric id (first eligible order id), never by phone or e-mail; `?back=` repeats only this list's own address.
  */
 export default async function CustomersPage({ searchParams }: PageProps<"/seller/customers">) {
   const sp = await searchParams;
-  const segment = isSegment(sp.segment) ? sp.segment : undefined;
-  const sort: CustomerSort = isSort(sp.sort) ? sp.sort : "recent";
-  const dir = sp.dir === "asc" ? "asc" : undefined;
-  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
+  const { segment, sort, dir, q } = customerFilterOf(sp);
   const page = parsePage(sp.page);
 
   const scope = await sellerScope();
   const [list, counts] = await Promise.all([
-    listCustomers(scope, { q: q || undefined, segment, sort, dir, page }),
+    listCustomers(scope, { q, segment, sort, dir, page }),
     customerCounts(scope),
   ]);
 
@@ -78,6 +69,9 @@ export default async function CustomersPage({ searchParams }: PageProps<"/seller
     const query = new URLSearchParams(Object.entries(merged).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])));
     return query.size ? `/seller/customers?${query}` : "/seller/customers";
   };
+
+  const here = href();
+  const customerHref = (id: number) => `/seller/customers/${id}${here === "/seller/customers" ? "" : `?back=${encodeURIComponent(here)}`}`;
 
   /** A column head: the largest or newest first, the other way round when it is pressed again. */
   const sortBy = (s: CustomerSort) => ({
@@ -178,10 +172,10 @@ export default async function CustomersPage({ searchParams }: PageProps<"/seller
             {customers.map((c) => {
               const chat = waUrl(c.phone);
               return (
-              <TableRow key={c.id} href={`/seller/customers/${c.id}`} data-testid="customer-row">
+              <TableRow key={c.id} href={customerHref(c.id)} data-testid="customer-row">
                 <TableCell place="name">
                   <div className="grid min-w-0 gap-0.5 sm:w-0 sm:min-w-full">
-                    <Link href={`/seller/customers/${c.id}`} title={c.name} className="truncate font-medium underline-offset-4 hover:underline">{c.name}</Link>
+                    <Link href={customerHref(c.id)} title={c.name} className="truncate font-medium underline-offset-4 hover:underline">{c.name}</Link>
                     <span className="truncate text-xs text-muted-foreground tabular-nums">{c.phone}{c.area && <span className="xl:hidden"> · {cityOf(c.area)}</span>}</span>
                   </div>
                 </TableCell>

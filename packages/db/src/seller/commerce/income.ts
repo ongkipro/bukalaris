@@ -10,6 +10,7 @@ import { order, orderFinancials, orderSellerRefund, refund, shipment, type Money
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { PARCEL_STATE_MAP, UNMAPPED_CATEGORIES } from "../../shipping/parcel-state.ts";
 import { CUSTOM_RANGE_MAX_DAYS, MONEY_STATES, periodRange, type CollectedMethod, type MoneyState, type Period } from "./dashboard.ts";
+import { orderMatching } from "./search.ts";
 
 // Per-order seller income read service and CSV export (T-168). Requires `finance.read` (owner only).
 //
@@ -89,11 +90,15 @@ export type IncomeFilter = {
   /** A courier code; "none" for orders without a courier. */
   courier?: string | undefined;
   basis?: IncomeBasis | undefined;
+  /** An order number, a buyer or anything else the order list finds an order by (`orderMatching`). */
+  q?: string | undefined;
 };
 export type SellerIncomeQuery = IncomeFilter & {
   range: IncomeRange;
-  /** Keyset cursor: return orders with `order.id < cursor` (newest first). */
+  /** Keyset cursor: the last order of the page before. */
   cursor?: number | undefined;
+  /** Newest first unless "oldest". */
+  sort?: "oldest" | undefined;
 };
 
 export type SellerIncomeRow = {
@@ -439,13 +444,15 @@ async function narrowed(exec: SellerScope["exec"], storeId: number, range: { fro
   const courier = courierSchema.optional().parse(filter.courier);
   const stage = stageSchema.optional().parse(filter.stage);
   const paid = basisSchema.optional().parse(filter.basis) === "paid";
+  const matching = orderMatching(filter.q);
   const byCourier = courier === undefined ? sql`` : courier === "none" ? sql`and courier_code is null` : sql`and courier_code = ${courier}`;
+  const base = matching ? sql`${byCourier} and order_id in (select ${order.id} from ${order} where ${order.storeId} = ${storeId} and ${matching})` : byCourier;
   return {
     state, method, stage,
     cte: incomeCte(storeId, { ...range, at: paid ? "paid_at" : "created_at", ...(paid && { mode: await storeMoneyMode(exec, storeId) }) }),
     /** Everything but the method, the state and the COD stage, which the totals keep apart. */
-    base: byCourier,
-    rows: sql`${byCourier} ${method ? sql`and method = ${method}` : sql``} ${state === "open" ? sql`and money_state in ('cod_outstanding', 'prepaid_unpaid')` : state ? sql`and money_state = ${state}` : sql``} ${stage ? sql`and cod_stage = ${stage}` : sql``}`,
+    base,
+    rows: sql`${base} ${method ? sql`and method = ${method}` : sql``} ${state === "open" ? sql`and money_state in ('cod_outstanding', 'prepaid_unpaid')` : state ? sql`and money_state = ${state}` : sql``} ${stage ? sql`and cod_stage = ${stage}` : sql``}`,
   };
 }
 
@@ -459,6 +466,7 @@ export async function sellerIncome(
   if (opts.cursor !== undefined && (!Number.isSafeInteger(opts.cursor) || opts.cursor <= 0)) {
     throw new DomainError("invalid_cursor", "Cursor tidak valid.");
   }
+  const oldest = opts.sort === "oldest";
 
   return inStore(scope, async ({ exec, storeId }) => {
     const { cte, base, rows, state, method, stage } = await narrowed(exec, storeId, range, opts);
@@ -467,8 +475,8 @@ export async function sellerIncome(
         ${cte}
         select * from computed
         where true ${rows}
-          ${opts.cursor !== undefined ? sql`and order_id < ${opts.cursor}` : sql``}
-        order by order_id desc
+          ${opts.cursor !== undefined ? sql`and order_id ${oldest ? sql`>` : sql`<`} ${opts.cursor}` : sql``}
+        order by order_id ${oldest ? sql`asc` : sql`desc`}
         limit ${INCOME_PAGE_SIZE + 1}
       `) as unknown as Promise<RawIncomeRow[]>,
       exec.execute(sql`

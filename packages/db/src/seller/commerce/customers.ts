@@ -324,6 +324,11 @@ function segmentFilter(segment: CustomerSegment): SQL {
 const SORT_COLUMN: Record<CustomerSort, string> = { recent: "last_order_at", orders: "orders", paid: "paid_idr", open: "open_idr" };
 const orderByClause = (sort: CustomerSort, dir: "asc" | "desc"): SQL => sql.raw(`filtered.${SORT_COLUMN[sort]} ${dir === "asc" ? "asc" : "desc"}, filtered.last_order_at desc, filtered.id desc`);
 
+function listFilter(rawQ: string | undefined, segment: CustomerSegment | undefined): SQL {
+  const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
+  return sql.join([sql`true`, ...(q ? [searchFilter(q)] : []), ...(segment ? [segmentFilter(segment)] : [])], sql` and `);
+}
+
 export async function listCustomers(
   scope: SellerScope,
   opts: CustomerListQuery = {},
@@ -333,13 +338,8 @@ export async function listCustomers(
   const segment = opts.segment !== undefined ? segmentSchema.parse(opts.segment) : undefined;
   const sort = opts.sort !== undefined ? sortSchema.parse(opts.sort) : "recent";
   const page = typeof opts.page === "number" && Number.isInteger(opts.page) && opts.page >= 1 ? opts.page : 1;
-  const q = typeof opts.q === "string" ? opts.q.trim().slice(0, 100) : "";
   const offset = (page - 1) * CUSTOMERS_PAGE_SIZE;
-
-  const filters: SQL[] = [sql`true`];
-  if (q.length > 0) filters.push(searchFilter(q));
-  if (segment) filters.push(segmentFilter(segment));
-  const whereClause = sql.join(filters, sql` and `);
+  const whereClause = listFilter(opts.q, segment);
 
   return inStore(scope, async ({ exec, storeId }) => {
     const rows = (await exec.execute(sql`
@@ -375,6 +375,26 @@ export async function listCustomers(
       pageSize: CUSTOMERS_PAGE_SIZE,
       totalPages: Math.ceil(total / CUSTOMERS_PAGE_SIZE),
     };
+  });
+}
+
+/** The customers before and after this one in the list `opts` describes (its page plays no part); both null for a customer that list does not hold. */
+export async function customerNeighbours(scope: SellerScope, id: number, opts: Omit<CustomerListQuery, "page"> = {}, now: Date = new Date()): Promise<{ previous: number | null; next: number | null }> {
+  requireCap(scope, "orders.read");
+  const where = listFilter(opts.q, segmentSchema.optional().parse(opts.segment));
+  const by = orderByClause(sortSchema.optional().parse(opts.sort) ?? "recent", opts.dir ?? "desc");
+  return inStore(scope, async ({ exec, storeId }) => {
+    const [row] = (await exec.execute(sql`
+      ${customersCte(storeId, now)},
+      filtered as (
+        select * from customers c where ${where}
+      ),
+      placed as (
+        select id, lag(id) over (order by ${by}) as previous, lead(id) over (order by ${by}) as next from filtered
+      )
+      select previous, next from placed where id = ${id}
+    `)) as unknown as [{ previous: string | number | null; next: string | number | null } | undefined];
+    return { previous: row?.previous ? Number(row.previous) : null, next: row?.next ? Number(row.next) : null };
   });
 }
 

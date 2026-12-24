@@ -6,26 +6,33 @@ import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggalSaja } from "@/lib/format";
+import { listReturn } from "@/lib/paging";
 import { paymentShortLabel } from "@/lib/status";
-import { can, CUSTOMER_SEGMENT_INFO, getCustomer, waUrl } from "@bukalaris/db";
+import { can, CUSTOMER_SEGMENT_INFO, customerNeighbours, getCustomer, waUrl } from "@bukalaris/db";
 import { MessageCircleIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { parseId } from "../../orders/status";
-import { SEGMENT_TONE, telHref } from "../segments";
+import { customerFilterOf, SEGMENT_TONE, telHref } from "../segments";
 
 export const metadata = { title: "Detail pelanggan — Bukalaris" };
+
+const LIST = "/seller/customers";
 
 /**
  * Customer detail (T-166): addressed strictly by numeric customer id (first eligible order id), never by phone.
  * No `loading.tsx` above this route because it calls `notFound()`.
  */
-export default async function CustomerDetailPage({ params }: PageProps<"/seller/customers/[id]">) {
+export default async function CustomerDetailPage({ params, searchParams }: PageProps<"/seller/customers/[id]">) {
   const { id } = await params;
   const customerId = parseId(id);
   const scope = await sellerScope();
-  const detail = Number.isSafeInteger(customerId) ? await getCustomer(scope, customerId) : null;
+  const back = listReturn((await searchParams).back, LIST, ["segment", "q", "sort", "dir", "page"]);
+  const [detail, beside] = Number.isSafeInteger(customerId)
+    ? await Promise.all([getCustomer(scope, customerId), customerNeighbours(scope, customerId, customerFilterOf(Object.fromEntries(new URLSearchParams(back.split("?")[1]))))])
+    : [null, null];
   if (!detail) notFound();
+  const besideHref = (id: number | null | undefined) => (id ? `${LIST}/${id}${back === LIST ? "" : `?back=${encodeURIComponent(back)}`}` : undefined);
 
   const { customer, orders, areas } = detail;
   const chat = waUrl(customer.phone);
@@ -34,7 +41,8 @@ export default async function CustomerDetailPage({ params }: PageProps<"/seller/
   return (
     <section className="grid min-w-0 gap-6">
       <PageHeader
-        back={{ href: "/seller/customers", label: "Semua pelanggan" }}
+        back={{ href: back, label: "Semua pelanggan" }}
+        neighbours={{ previous: besideHref(beside?.previous), next: besideHref(beside?.next) }}
         title={customer.name}
         badge={
           customer.segments.length > 0 && (

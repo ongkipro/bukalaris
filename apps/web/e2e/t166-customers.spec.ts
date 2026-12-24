@@ -101,13 +101,22 @@ test("owner and staff browse customers by segment, search, sort, open numeric de
 
   // Open detail page: facts, phone tel: link, areas, orders.
   await rows.filter({ hasText: nameA }).getByRole("link", { name: nameA, exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/seller/customers/${firstOrderA}$`));
+  await expect(page).toHaveURL(new RegExp(`/seller/customers/${firstOrderA}\\?back=`));
   await expect(page.getByRole("heading", { name: nameA, level: 1 })).toBeVisible();
   await expect(page.getByTestId("customer-phone-link")).toHaveAttribute("href", /^tel:\+?\d+$/);
   await expect(page.getByTestId("buyer-whatsapp")).toHaveAttribute("href", /^https:\/\/wa\.me\/62\d+/);
   await expect(page.getByTestId("customer-area")).toContainText("Menteng"); // one area: no panel of its own
   await expect(page.getByTestId("customer-order-row")).toHaveCount(2);
   await evidenceAllWidths(page, info, "t166-customer-detail");
+  // T-192: back to the same search and sort; from the whole list the next customer is one step away.
+  await page.getByRole("link", { name: "Semua pelanggan" }).click();
+  await expect(page).toHaveURL(/sort=orders/);
+  await expect(page.getByRole("textbox", { name: "Cari pelanggan" })).toHaveValue(nameA);
+  await page.goto("/seller/customers");
+  const second = await rows.nth(1).getByRole("link").first().innerText();
+  await rows.first().getByRole("link").first().click();
+  await page.getByRole("navigation", { name: "Sebelum dan sesudah" }).getByRole("link").last().click();
+  await expect(page.getByRole("heading", { name: second, level: 1 })).toBeVisible();
 
   // Phone-like URL segment is never resolved (404).
   expect((await page.goto(`/seller/customers/${phoneA}`))?.status()).toBe(404);

@@ -325,7 +325,6 @@ test("the list is sorted by price, and several products change status with a rea
 
   await page.getByRole("checkbox", { name: `Pilih ${base} mahal` }).check();
   await page.getByTestId("bulk-bar").getByRole("button", { name: "Arsipkan" }).click();
-  await page.getByRole("alertdialog", { name: "Arsipkan 1 produk?" }).getByRole("button", { name: "Arsipkan" }).click();
   await expect(rows.filter({ hasText: "mahal" })).toContainText("Diarsipkan");
   await page.getByRole("button", { name: "Urungkan", exact: true }).click();
   await expect(rows.filter({ hasText: "mahal" })).toContainText("Aktif"); // back to its own state, not to a draft

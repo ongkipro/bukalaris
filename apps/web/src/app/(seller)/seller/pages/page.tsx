@@ -113,9 +113,9 @@ export default async function PagesPage({ searchParams }: PageProps<"/seller/pag
           action={<Link href={LIST} className={buttonVariants({ variant: "outline" })}>Lihat semua halaman</Link>}
         />
       ) : (
-        <Table stickyHeader className="max-md:block">
+        <Table cards stickyHeader>
           <caption className="sr-only">Daftar halaman</caption>
-          <TableHeader className="max-md:sr-only">
+          <TableHeader>
             <TableRow>
               <TableHead>Halaman</TableHead>
               <TableHead>Status</TableHead>
@@ -123,32 +123,31 @@ export default async function PagesPage({ searchParams }: PageProps<"/seller/pag
               <TableHead><span className="sr-only">Tindakan</span></TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody className="max-md:block">
+          <TableBody>
             {pages.map((p) => (
               <TableRow
                 key={p.id}
                 href={`/seller/pages/${p.id}`}
-                className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-1.5 max-md:py-3 max-md:*:px-3 max-md:*:py-0"
                 data-testid="page-row"
               >
-                <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
+                <TableCell place="name" className="whitespace-normal sm:[overflow-wrap:anywhere]">
                   <Link href={`/seller/pages/${p.id}`} className="font-medium underline-offset-4 hover:underline">{p.title}</Link>
                   <span className="mt-0.5 block font-mono text-xs break-all text-muted-foreground">/pages/{p.slug}</span>
                 </TableCell>
-                <TableCell className="whitespace-normal max-md:col-span-2">
+                <TableCell place="state" className="whitespace-normal">
                   <span className="flex flex-wrap gap-1">
                     <PublishStatus p={p} here={here} write={write} />
                     {p.status === "published" && p.draftAhead && <StatusBadge label="Perubahan belum terbit" tone="warning" />}
                   </span>
                 </TableCell>
-                <TableCell numeric className="text-muted-foreground max-md:col-span-2 max-md:text-left">
-                  <span className="text-xs md:hidden">Diubah </span>
+                <TableCell place="amount" numeric className="text-muted-foreground max-sm:text-xs">
+                  <span className="sm:hidden">Diubah </span>
                   <time dateTime={p.updatedAt.toISOString()}>{tanggalSaja(p.updatedAt)}</time>
                 </TableCell>
-                <TableCell className="text-right max-md:col-start-2 max-md:row-start-1">
+                <TableCell place="menu" className="text-right">
                   <div className="flex items-center justify-end gap-1">
                     {p.status === "published" && (
-                      <a href={storefrontUrl(scope.storeSlug, `/pages/${p.slug}`)} target="_blank" rel="noopener" title="Lihat di toko" className={buttonVariants({ variant: "ghost", size: "icon", className: "text-muted-foreground max-md:size-11" })}>
+                      <a href={storefrontUrl(scope.storeSlug, `/pages/${p.slug}`)} target="_blank" rel="noopener" title="Lihat di toko" className={buttonVariants({ variant: "ghost", size: "icon", className: "text-muted-foreground max-sm:size-11" })}>
                         <ExternalLinkIcon aria-hidden /><span className="sr-only">Lihat {p.title} di toko</span>
                       </a>
                     )}

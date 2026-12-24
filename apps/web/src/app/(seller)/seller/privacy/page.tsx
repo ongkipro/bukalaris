@@ -117,9 +117,9 @@ export default async function SellerPrivacyPage({ searchParams }: PageProps<"/se
                   </a>
                 }
               >
-                <Table className="max-md:block">
+                <Table cards>
                   <caption className="sr-only">Pesanan pembeli yang cocok</caption>
-                  <TableHeader className="max-md:sr-only">
+                  <TableHeader>
                     <TableRow>
                       <TableHead className="w-10"><span className="sr-only">Pilih</span></TableHead>
                       <TableHead>Pesanan</TableHead>
@@ -129,28 +129,28 @@ export default async function SellerPrivacyPage({ searchParams }: PageProps<"/se
                       <TableHead numeric>Total</TableHead>
                     </TableRow>
                   </TableHeader>
-                  <TableBody className="max-md:block">
+                  <TableBody>
                     {found.orders.map((o) => (
-                      <TableRow key={o.id} className="max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:gap-y-1 max-md:py-3 max-md:*:px-3 max-md:*:py-0" data-testid={`privacy-order-${o.id}`}>
-                        <TableCell className="max-md:row-span-3 max-md:pr-0!">
+                      <TableRow key={o.id} data-testid={`privacy-order-${o.id}`}>
+                        <TableCell place="tick">
                           <label className="-m-2 inline-flex size-11 cursor-pointer items-center justify-center sm:size-8">
                             <Checkbox name="orderId" value={o.id} aria-label={`Pilih pesanan #${o.id}`} />
                           </label>
                         </TableCell>
-                        <TableCell className="max-md:col-start-2 max-md:row-start-1">
+                        <TableCell place="name">
                           <Link href={`/seller/orders/${o.id}`} className="font-mono text-xs font-medium tabular-nums underline-offset-4 hover:underline">#{o.id}</Link>
-                          <span className="block text-xs text-muted-foreground">{paymentShortLabel[o.paymentMethod]}</span>
+                          <span className="block truncate text-xs text-muted-foreground"><span className="sm:hidden">{o.buyerName} · {tanggal(o.createdAt)} · </span>{paymentShortLabel[o.paymentMethod]}</span>
                         </TableCell>
-                        <TableCell className="text-muted-foreground max-md:col-span-2 max-md:col-start-2 max-md:row-start-3 max-md:text-xs">
+                        <TableCell className="text-muted-foreground">
                           <time dateTime={o.createdAt.toISOString()}>{tanggal(o.createdAt)}</time>
                         </TableCell>
-                        <TableCell className="whitespace-normal max-md:col-span-2 max-md:col-start-2 max-md:row-start-2">
+                        <TableCell className="whitespace-normal">
                           <span className="[overflow-wrap:anywhere]">{o.buyerName}</span>
                         </TableCell>
-                        <TableCell className="max-md:col-span-2 max-md:col-start-2 max-md:row-start-4 max-md:mt-1">
+                        <TableCell place="state">
                           <OrderStatusBadge status={o.status} />
                         </TableCell>
-                        <TableCell numeric className="font-medium max-md:col-start-3 max-md:row-start-1">{rupiah(o.total)}</TableCell>
+                        <TableCell place="amount" numeric className="font-medium">{rupiah(o.total)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

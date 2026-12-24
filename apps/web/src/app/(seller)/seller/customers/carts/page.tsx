@@ -58,6 +58,8 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
   });
   const list = pageOf(found.filter(tab.has), parsePage(sp.page));
   const rows = list.rows;
+  /** The queue is in order of worth, so one row leads. */
+  const first = canRecover ? rows.find((c) => c.hasPhone && !c.waOpenedAt) : undefined;
 
   const href = (over: Record<string, string | undefined> = {}) => {
     const query = new URLSearchParams(Object.entries({ tab: tab.value || undefined, q: q || undefined, kontak: kontak || undefined, ...over }).flatMap(([k, v]) => (v ? [[k, v]] : [])));
@@ -75,29 +77,6 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
           {can(scope, "carts.recover") ? "Langganan belum aktif, jadi belum bisa menghubungi pembeli dari sini." : "Akun ini tidak bisa menghubungi pembeli."}
         </p>
       )}
-
-      {counts.abandoned + counts.rescued > 0 && <ConsoleSection
-        id="ringkasan"
-        title={`${view.sinceDays} hari terakhir`}
-      >
-        <KpiStrip
-          label={`Ringkasan ${view.sinceDays} hari terakhir`}
-          items={[
-            {
-              testId: "abandon-rate",
-              label: "Keranjang ditinggal",
-              value: percent(rates.abandonBps),
-              note: `${angka(counts.abandoned)} dari ${angka(counts.abandoned + counts.orders)} keranjang dan pesanan`,
-            },
-            {
-              testId: "recovery-rate",
-              label: "Jadi pesanan",
-              value: percent(rates.recoveryBps),
-              note: `${angka(counts.rescued)} dari ${angka(counts.rescued + counts.abandoned)} keranjang jadi pesanan`,
-            },
-          ]}
-        />
-      </ConsoleSection>}
 
       <ConsoleSection id="antrean" title="Perlu dihubungi">
         {view.queue.length > 0 && (
@@ -178,7 +157,7 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
                         <Button
                           type="submit"
                           size="sm"
-                          variant={c.waOpenedAt ? "outline" : "default"}
+                          variant={c === first ? "default" : "outline"}
                           className="max-sm:h-11"
                           disabled={!c.hasPhone || !canRecover}
                         >
@@ -196,6 +175,29 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
         <Pager page={list.page} pages={list.pages} total={list.total} noun="keranjang" href={(n) => href({ page: n > 1 ? String(n) : undefined })} />
         {view.truncated && <p className="text-xs text-muted-foreground">Menampilkan {view.queue.length} keranjang dengan prioritas tertinggi.</p>}
       </ConsoleSection>
+
+      {counts.abandoned + counts.rescued > 0 && <ConsoleSection
+        id="ringkasan"
+        title={`${view.sinceDays} hari terakhir`}
+      >
+        <KpiStrip
+          label={`Ringkasan ${view.sinceDays} hari terakhir`}
+          items={[
+            {
+              testId: "abandon-rate",
+              label: "Keranjang ditinggal",
+              value: percent(rates.abandonBps),
+              note: `${angka(counts.abandoned)} dari ${angka(counts.abandoned + counts.orders)} keranjang dan pesanan`,
+            },
+            {
+              testId: "recovery-rate",
+              label: "Jadi pesanan",
+              value: percent(rates.recoveryBps),
+              note: `${angka(counts.rescued)} dari ${angka(counts.rescued + counts.abandoned)} keranjang jadi pesanan`,
+            },
+          ]}
+        />
+      </ConsoleSection>}
     </section>
   );
 }

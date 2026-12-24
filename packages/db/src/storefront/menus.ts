@@ -171,6 +171,14 @@ export async function saveMenu(scope: SellerScope, rawMenu: unknown, rawItems: u
   }
 }
 
+/** The menus one form sends, all or none. */
+export async function saveMenus(scope: SellerScope, menus: Partial<Record<MenuId, { items: unknown; expectedUpdatedAt?: string }>>): Promise<void> {
+  requireCap(scope, "catalog.write");
+  await inStore(scope, async (own) => {
+    for (const menu of MENUS) if (menus[menu]) await saveMenu(own, menu, menus[menu].items, menus[menu]);
+  });
+}
+
 /** "Kembalikan ke otomatis": forget the store's own menu; the storefront derives it from the published collections and pages again. */
 export async function resetMenu(scope: SellerScope, rawMenu: unknown, opts: { expectedUpdatedAt?: string } = {}): Promise<void> {
   requireCap(scope, "catalog.write");

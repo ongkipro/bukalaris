@@ -225,6 +225,7 @@ export default async function SellerAffiliateDetailPage({
                     pattern="[0-9]{5,24}"
                     required
                     autoComplete="off"
+                    defaultValue={payeeBank?.revealed ? payeeBank.account : undefined}
                     placeholder="5–24 angka tanpa spasi"
                   />
                 </div>
@@ -387,9 +388,9 @@ export default async function SellerAffiliateDetailPage({
         ) : linePage.total === 0 ? (
           <Nothing>Tidak ada komisi dengan status ini.</Nothing>
         ) : (
-          <Table className="max-md:block">
+          <Table cards>
             <caption className="sr-only">Rincian komisi</caption>
-            <TableHeader className="max-md:sr-only">
+            <TableHeader>
               <TableRow>
                 <TableHead>Komisi</TableHead>
                 <TableHead numeric>Dasar</TableHead>
@@ -397,26 +398,26 @@ export default async function SellerAffiliateDetailPage({
                 <TableHead numeric>Komisi (IDR)</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody className="max-md:block">
+            <TableBody>
               {linePage.rows.map((l) => (
-                <TableRow key={l.commissionId} className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-1 max-md:py-3 max-md:*:px-3 max-md:*:py-0">
-                  <TableCell className="whitespace-normal max-md:col-start-1 max-md:row-start-1">
+                <TableRow key={l.commissionId}>
+                  <TableCell place="name" className="whitespace-normal">
                     <span className="font-medium">Komisi #{l.commissionId}</span>
                     <span className="mt-0.5 block text-xs text-muted-foreground">
                       Dicatat {tanggal(l.createdAt)}{l.payableAt ? ` · siap bayar ${tanggal(l.payableAt)}` : ""}
                       {l.paymentId !== null ? ` · Pembayaran #${l.paymentId}` : ""}
                     </span>
                   </TableCell>
-                  <TableCell numeric className="text-muted-foreground max-md:col-start-1 max-md:row-start-2 max-md:text-left max-md:text-xs">
-                    <span className="md:hidden">Dasar: </span>{rupiah(l.commissionBaseIdr)}
+                  <TableCell place="fact" numeric className="text-muted-foreground max-sm:text-left max-sm:text-xs">
+                    <span className="sm:hidden">Dasar </span>{rupiah(l.commissionBaseIdr)}
                   </TableCell>
-                  <TableCell className="max-md:col-span-2 max-md:row-start-3 max-md:mt-1">
+                  <TableCell place="state">
                     <span className="flex flex-wrap gap-1.5">
                       <StatusBadge label={commissionStatusLabel[l.status] ?? l.status} tone={commissionStatusTone[l.status] ?? "outline"} />
                       {l.overdue && <StatusBadge label="Menunggak" tone="destructive" />}
                     </span>
                   </TableCell>
-                  <TableCell numeric className="font-medium max-md:col-start-2 max-md:row-start-1">
+                  <TableCell place="amount" numeric className="font-medium">
                     {rupiah(l.commissionIdr)}
                   </TableCell>
                 </TableRow>
