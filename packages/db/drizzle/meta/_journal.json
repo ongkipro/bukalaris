@@ -365,6 +365,13 @@
       "when": 1798133266240,
       "tag": "0051_t193_t194_own_waybill_returns",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798136096544,
+      "tag": "0052_t197_t198_terms_vip",
+      "breakpoints": true
     }
   ]
 }
