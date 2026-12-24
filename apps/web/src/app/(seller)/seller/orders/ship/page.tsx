@@ -72,6 +72,7 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
   const { rows, counts, couriers, totalPages } = result;
   const chats = await buyerChats(scope, rows.map((r) => r.orderId));
   const picks = rows.filter((r) => r.selectable);
+  const leadId = rows.find((r) => r.queueState === "problem" || r.queueState === "returning" || r.queueState === "stuck" || (r.queueState === "needs_booking" && r.selectable))?.orderId;
   const handOverCouriers = [...new Set(picks.flatMap((r) => r.handOverCourier ?? []))];
   const hasQueue = counts.all > 0 || couriers.length > 0 || !!courier || !!q;
   const narrowed = !!(state || courier || q || page > 1);
@@ -171,7 +172,7 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
             </TableHeader>
             <TableBody>
               {rows.map((r) => (
-                <ShipRow key={r.orderId} row={r} now={now} here={here} chat={chats.get(r.orderId)} hasPicks={picks.length > 0} />
+                <ShipRow key={r.orderId} row={r} now={now} here={here} chat={chats.get(r.orderId)} hasPicks={picks.length > 0} isLead={r.orderId === leadId} />
               ))}
             </TableBody>
           </Table>
@@ -183,13 +184,13 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
   );
 }
 
-function ShipRow({ row: r, now, here, chat, hasPicks }: { row: ShipQueueRow; now: Date; here: string; chat: string | undefined; hasPicks: boolean }) {
+function ShipRow({ row: r, now, here, chat, hasPicks, isLead }: { row: ShipQueueRow; now: Date; here: string; chat: string | undefined; hasPicks: boolean; isLead: boolean }) {
   const brand = (t: string) => (r.ownAccount ? t.replaceAll("Bukalaris Kirim", "Mengantar") : t);
   const since = r.queueState === "returning" || r.queueState === "stuck" ? (r.lastUpdateAt ?? r.bookedAt) : null;
   const jobs = jobsOf(r.orderStatus, r);
   const quiet = "block text-xs text-muted-foreground";
   const step = (label: string, book?: number) => (
-    <Link href={orderHref(r.orderId, here, "shipment")} data-row-book={book} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>
+    <Link href={orderHref(r.orderId, here, "shipment")} data-row-book={book} className={buttonVariants({ variant: isLead ? "default" : "outline", size: "sm", className: "max-sm:h-11" })}>
       {label}<span className="sr-only"> pesanan #{r.orderId}</span>
     </Link>
   );
@@ -198,7 +199,7 @@ function ShipRow({ row: r, now, here, chat, hasPicks }: { row: ShipQueueRow; now
       {hasPicks && (
         <TableCell place="tick" className="pr-0">
           {r.selectable && (
-            <label className="-m-2 inline-flex p-2 align-middle">
+            <label className="-m-2 inline-flex p-2 align-middle max-sm:-m-3 max-sm:p-3">
               <Checkbox data-row-pick="" data-step={jobs.join(" ")} value={r.orderId} aria-label={`Pilih pesanan #${r.orderId}`} />
             </label>
           )}
