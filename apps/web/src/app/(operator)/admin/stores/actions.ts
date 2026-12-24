@@ -6,24 +6,32 @@ import type { KeepFormState } from "@/components/keep-form";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { listReturn } from "@/lib/paging";
-import { createStoreForOwnerEmail, grantApprovedComp, reinviteStoreOwner, requestNextComp, setStoreStatus } from "@bukalaris/db";
+import { createStoreForOwnerEmail, endVip, extendTrial, grantApprovedComp, grantApprovedVip, reinviteStoreOwner, requestNextComp, requestVip, requirePlatformCap, setStoreStatus, vipInput } from "@bukalaris/db";
 import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { redirect } from "next/navigation";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
+const vipAsk = (f: FormData) => ({ endsOn: text(f, "endsOn") || null, reason: text(f, "vipReason") });
 /** A store member signs in on the Seller host, so the invitation opens there. */
 const acceptUrl = (token: string) => `${surfaceOriginsFromEnv(process.env).appOrigin}/invite/${token}`;
 
 export async function createStoreAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
   let id: number;
+  let vipError: string | undefined;
+  const vip = f.get("vip") === "on" ? vipAsk(f) : null;
   try {
     const { op } = await consoleActionOp("/admin/stores/new", "tenants.manage");
     await requirePortalCsrf(f);
+    if (vip) {
+      await requirePlatformCap(op, "billing.manage");
+      vipInput.omit({ storeId: true }).parse(vip); // before the store exists: a bad date or reason must not leave a store without its request
+    }
     id = await createStoreForOwnerEmail(op, { slug: text(f, "slug"), name: text(f, "name"), ownerEmail: text(f, "ownerEmail") }, acceptUrl);
+    if (vip) await requestVip(op, { ...vip, storeId: id }).catch((err: unknown) => { vipError = `Toko sudah dibuat, tapi VIP belum diajukan. ${userError(err)}`; });
   } catch (err) {
     return { error: userError(err) };
   }
-  redirect(`/admin/stores/${id}?saved=created`);
+  redirect(vipError ? withError(`/admin/stores/${id}`, vipError) : `/admin/stores/${id}?saved=created`);
 }
 
 /** T-160: the owner invitation of a store without members, sent again: to the address of the open one, which stays on the server, or to a typed one. */
@@ -103,4 +111,49 @@ export async function runStoreCompAction(from: CompFrom, storeId: number, approv
     error = userError(err);
   }
   redirect(error ? compFailed(from, storeId, error) : compBack(from, storeId, "comp_granted"));
+}
+
+/** T-198: VIP and a longer trial, on the store's own page. A grant is four-eyes `billing.vip`; ending one and a longer trial need one person and a reason. */
+const vipBack = (storeId: number, saved: string) => savedAt(`/admin/stores/${storeId}`, "kesiapan", saved);
+export async function requestVipAction(storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  try {
+    const { op } = await consoleActionOp("/admin/stores/[id]", "billing.manage");
+    await requirePortalCsrf(f);
+    await requestVip(op, { ...vipAsk(f), storeId });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(vipBack(storeId, "vip_asked"));
+}
+export async function runVipAction(storeId: number, approvalId: number, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp("/admin/stores/[id]", "billing.manage");
+    await requirePortalCsrf(f);
+    await grantApprovedVip(op, { storeId, approvalId });
+  } catch (err) {
+    error = userError(err);
+  }
+  redirect(error ? withError(`/admin/stores/${storeId}`, error) : vipBack(storeId, "vip_granted"));
+}
+export async function endVipAction(storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  try {
+    const { op } = await consoleActionOp("/admin/stores/[id]", "billing.manage");
+    await requirePortalCsrf(f);
+    await endVip(op, { storeId, reason: text(f, "reason") });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(vipBack(storeId, "vip_ended"));
+}
+export async function extendTrialAction(storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  const days = Number(text(f, "days") || NaN);
+  try {
+    const { op } = await consoleActionOp("/admin/stores/[id]", "billing.manage");
+    await requirePortalCsrf(f);
+    await extendTrial(op, { storeId, days, reason: text(f, "reason") });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(vipBack(storeId, `trial_extended.${days}`));
 }

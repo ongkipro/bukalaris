@@ -124,7 +124,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
           </TableHeader>
           <TableBody>
             {shown.map((s) => {
-              const left = s.subscription && s.subscription.until > new Date() ? daysUntil(s.subscription.until) : null;
+              const left = s.subscription?.until && s.subscription.until > new Date() ? daysUntil(s.subscription.until) : null;
               const badge = <StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />;
               // Suspending asks for the store's name, a reason and a case, so it opens the panel of the store's own page.
               const change = canManage && (s.status === "active"
@@ -157,7 +157,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                           </>
                         ) : "–"}
                       </span>
-                      {s.subscription && <span className="block text-xs text-muted-foreground max-sm:hidden">{left === null ? "berakhir" : "sampai"} <time dateTime={s.subscription.until.toISOString()}>{tanggalSaja(s.subscription.until)}</time></span>}
+                      {s.subscription?.until && <span className="block text-xs text-muted-foreground max-sm:hidden">{left === null ? "berakhir" : "sampai"} <time dateTime={s.subscription.until.toISOString()}>{tanggalSaja(s.subscription.until)}</time></span>}
                     </TableCell>
                   )}
                   <TableCell numeric place="amount" data-testid="store-orders">

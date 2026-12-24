@@ -55,7 +55,7 @@ export async function StoresTab({ op, params }: { op: OperatorScope; params: Rec
                   <span className="block text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">/{r.slug} · #{r.storeId}</span>
                 </TableCell>
                 <TableCell place="state"><StatusBadge label={storeBillingLabel[r.state]} tone={billingStateTone[r.state]} /></TableCell>
-                <TableCell place={r.suspendedAt ? undefined : "fact"}><span className="text-muted-foreground sm:hidden">Aktif sampai </span><time dateTime={r.coveredUntil.toISOString()}>{tanggal(r.coveredUntil)}</time></TableCell>
+                <TableCell place={r.suspendedAt ? undefined : "fact"}><span className="text-muted-foreground sm:hidden">Aktif sampai </span>{r.coveredUntil ? <time dateTime={r.coveredUntil.toISOString()}>{tanggal(r.coveredUntil)}</time> : "tanpa batas"}</TableCell>
                 <TableCell place={r.suspendedAt ? "fact" : undefined}>{r.suspendedAt ? <><span className="text-muted-foreground sm:hidden">Ditangguhkan </span>{tanggal(r.suspendedAt)}</> : "–"}</TableCell>
               </TableRow>
             ))}

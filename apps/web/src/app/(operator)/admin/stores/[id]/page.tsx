@@ -111,7 +111,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
           { label: "Pesanan 30 hari", value: angka(sold.orders), note: "tanpa batal dan pesanan uji", testId: "store-orders-30" },
           { label: "Nilai pesanan", value: rupiah(sold.valueIdr), note: `${month}, termasuk yang batal, uang penjual` },
           { label: "Batal dan retur", value: `${angka(sold.cancelled)} · ${angka(sold.returned)}`, note: month },
-          ...(billing ? [{ label: "Sisa masa coba", value: billing.state === "trial" ? `${angka(daysUntil(billing.coveredUntil))} hari` : "–", note: billing.state === "trial" ? `sampai ${tanggalSaja(billing.coveredUntil)}` : `${storeBillingLabel[billing.state]}, ${billing.coveredUntil > new Date() ? "sampai" : "berakhir"} ${tanggalSaja(billing.coveredUntil)}` }] : []),
+          ...(billing ? [{ label: "Sisa masa coba", value: billing.state === "trial" && billing.coveredUntil ? `${angka(daysUntil(billing.coveredUntil))} hari` : "–", note: billing.state === "trial" && billing.coveredUntil ? `sampai ${tanggalSaja(billing.coveredUntil)}` : billing.coveredUntil ? `${storeBillingLabel[billing.state]}, ${billing.coveredUntil > new Date() ? "sampai" : "berakhir"} ${tanggalSaja(billing.coveredUntil)}` : `${storeBillingLabel[billing.state]}, tanpa batas` }] : []),
         ]}
       />
 

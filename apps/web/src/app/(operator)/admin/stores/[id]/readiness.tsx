@@ -9,6 +9,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccountBadge, AccountReads, KIND_LABEL } from "../../shipping/courier-health";
 import { FreePeriod } from "../free-period";
+import { StoreVip } from "../store-vip";
 import { SETUP_STEP_LABEL } from "../setup-steps";
 
 const link = "inline-flex min-h-6 items-center underline underline-offset-4";
@@ -22,7 +23,8 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
 );
 /** SA-03 "Kesiapan dan langganan" (C17). A part that failed says so, and a part behind another permission names it; neither ever reads as 0. */
 export function StoreReadiness({ storeId, storeName, panel }: { storeId: number; storeName: string; panel: ConsoleStorePanel }) {
-  const { subscription, setup, lastOrder, risk, comp, courier } = panel;
+  const { subscription, setup, lastOrder, risk, comp, vip, courier } = panel;
+  const isVip = subscription.state === "ok" && subscription.data.state === "vip";
   const setupSteps = setup.state === "ok" ? [...setup.data.steps.map((s) => ({ ...s, label: SETUP_STEP_LABEL[s.id] })), { id: "product", label: SETUP_STEP_LABEL.product, done: setup.data.productOnSale, recommended: false }] : [];
   const open = setupSteps.filter((s) => !s.done).length;
   // The first order is not something to set up, so it is a step without being counted as unfinished work.
@@ -34,11 +36,12 @@ export function StoreReadiness({ storeId, storeName, panel }: { storeId: number;
           {subscription.state === "hidden" ? <Needs capability="billing.read" /> : subscription.state === "error" ? <Unread /> : (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <StatusBadge label={storeBillingLabel[subscription.data.state]} tone={billingStateTone[subscription.data.state]} />
-              <span>{subscription.data.coveredUntil > new Date() ? "Sampai" : "Berakhir"} <time dateTime={subscription.data.coveredUntil.toISOString()}>{tanggal(subscription.data.coveredUntil)}</time></span>
+              <span>{!subscription.data.coveredUntil ? "Tanpa batas waktu" : <>{subscription.data.coveredUntil > new Date() ? "Sampai" : "Berakhir"} <time dateTime={subscription.data.coveredUntil.toISOString()}>{tanggal(subscription.data.coveredUntil)}</time></>}</span>
               <Link href={`/admin/billing?store=${storeId}#tagihan`} className={link}>Lihat tagihan</Link>
             </div>
           )}
-          {comp.state === "error" ? <Unread /> : comp.state === "ok" && <FreePeriod from="store" storeId={storeId} storeName={storeName} comp={comp.data} />}
+          {vip.state === "error" ? <Unread /> : vip.state === "ok" && <StoreVip storeId={storeId} storeName={storeName} vip={vip.data} />}
+          {isVip ? null : comp.state === "error" ? <Unread /> : comp.state === "ok" && <FreePeriod from="store" storeId={storeId} storeName={storeName} comp={comp.data} />}
         </Part>
         <Part title={setup.state !== "ok" ? "Persiapan toko" : open ? `Persiapan toko, ${angka(open)} belum selesai` : "Persiapan toko selesai"}>
           {setup.state !== "ok" ? <Unread /> : (
