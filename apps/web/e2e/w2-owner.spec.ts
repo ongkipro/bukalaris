@@ -261,7 +261,7 @@ test("a store's page: name and address are corrected while it has no orders, the
   await expect(identity.getByRole("link", { name: "+6281200001111" })).toHaveAttribute("href", "https://wa.me/6281200001111");
   await expect(identity.getByRole("link", { name: "halo@toko.example" })).toBeVisible();
 
-  await identity.getByRole("button", { name: "Ubah" }).click();
+  await identity.getByRole("link", { name: "Ubah" }).click();
   const panel = page.getByRole("dialog", { name: "Ubah nama atau alamat toko" });
   await panel.getByLabel("Alamat toko").fill("admin");
   await panel.getByLabel("Alasan").fill("salah ketik waktu dibuat");
@@ -338,7 +338,7 @@ test("T-198: a trial is made longer, the store becomes VIP with a second person,
   await longer.getByLabel("Alasan").fill("Penjual minta waktu menata produk");
   await longer.getByRole("button", { name: "Perpanjang" }).click();
   await expect(page.getByRole("status")).toContainText("Masa coba ditambah 10 hari.");
-  expect(q<{ days: number }[]>(`select extract(day from trial_ends_at - created_at)::int as days from store_subscription where store_id = ${id}`)[0]!.days).toBe(24);
+  expect(q<{ days: number }[]>(`select round(extract(epoch from trial_ends_at - created_at) / 86400)::int as days from store_subscription where store_id = ${id}`)[0]!.days).toBe(24);
 
   // An unpaid invoice stands; asking for VIP says what happens to the time that is left.
   runDb(`await ensureSubscriptionInvoice(db, { storeId: ${id}, source: "operator", actor: "e2e", periodIndex: 0 });`);

@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
 import { NoticeMessage } from "@/components/notice-message";
@@ -72,7 +73,7 @@ export default async function AdminFakturPage({ searchParams }: PageProps<"/admi
               return (
                 <TableRow key={x.invoiceId} href={link} data-testid="faktur-row">
                   <TableCell place="name"><Link href={link} className="inline-flex min-h-6 items-center font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline">{x.number}</Link></TableCell>
-                  <TableCell place="fact" className="whitespace-normal [overflow-wrap:anywhere]">{x.storeName} · {termLabel(x.termMonths)}{x.state !== "issued" && x.identityId === null && <span className="block text-xs text-muted-foreground">Data pajak belum diisi penjual</span>}</TableCell>
+                  <TableCell place="fact" className="whitespace-normal [overflow-wrap:anywhere]">{x.storeName} · {termLabel(x.termMonths)}{x.state !== "issued" && <span className={cn("block text-xs sm:hidden", x.late ? "font-medium text-destructive" : "text-muted-foreground")}>{x.late ? "Lewat batas unggah" : "Batas unggah"} {tanggalIso(x.dueOn)}</span>}{x.state !== "issued" && x.identityId === null && <span className="block text-xs text-muted-foreground">Data pajak belum diisi penjual</span>}</TableCell>
                   <TableCell>{tanggalIso(x.paidOn)}</TableCell>
                   <TableCell>{x.state === "issued" ? "—" : <>{tanggalIso(x.dueOn)}{x.late && <span className="block text-xs font-medium text-destructive">Lewat batas</span>}</>}</TableCell>
                   <TableCell numeric place="amount">{rupiah(x.ppnIdr)}</TableCell>

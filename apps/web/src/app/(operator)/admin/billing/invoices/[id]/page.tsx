@@ -84,7 +84,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
         </dl>
 
         <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 [overflow-wrap:anywhere]">
-          <div className="grid gap-0.5"><dt className="text-xs text-muted-foreground">Dibuat</dt><dd>{tanggal(i.createdAt)} oleh {i.createdBy}</dd></div>
+          <div className="grid gap-0.5"><dt className="text-xs text-muted-foreground">Dibuat</dt><dd>{tanggal(i.createdAt)}</dd></div>
           {i.settlementSource && (
             <div className="grid gap-0.5"><dt className="text-xs text-muted-foreground">Pelunasan</dt><dd data-testid="admin-invoice-source">{settlementLabel[i.settlementSource]}{i.settlementRef ? ` · ${i.settlementRef}` : ""}{transferDate && ` · ${tanggalIso(transferDate)}`}</dd></div>
           )}

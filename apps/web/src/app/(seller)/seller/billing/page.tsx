@@ -174,7 +174,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
                 return (
                   <TableRow key={i.id} href={target} data-testid="billing-invoice-row">
                     <TableCell place="name" className="whitespace-normal">
-                      <Link href={target} className="font-mono text-xs font-medium break-all underline-offset-4 hover:underline sm:text-sm">{i.number}</Link>
+                      <Link href={target} className="inline-flex min-h-6 items-center font-mono text-xs font-medium break-all underline-offset-4 hover:underline sm:text-sm">{i.number}</Link>
                       <span className="mt-0.5 block text-xs text-muted-foreground">{invoiceKindLabel[i.kind]}{i.kind === "subscription" && ` ${termLabel(i.termMonths)}`}</span>
                     </TableCell>
                     <TableCell place="fact" className="whitespace-normal text-xs text-muted-foreground sm:text-sm">
