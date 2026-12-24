@@ -291,6 +291,7 @@
   --default-transition-duration: var(--motion-fast);
 }
 @media (prefers-reduced-motion: reduce) {
+  :root:has(.brand-ui),
   :root:has(.admin-ui) {
     --motion-fast: 0ms;
     --motion-panel: 0ms;
@@ -576,7 +577,8 @@ main:has(.awning) {
   outline-offset: 2px;
   --tw-ring-color: transparent;
 }
-.admin-ui [data-shell-bar] :focus-visible {
+:root:has(.brand-ui) [data-shell-bar] :focus-visible:not([tabindex="-1"]),
+:root:has(.admin-ui) [data-shell-bar] :focus-visible:not([tabindex="-1"]) {
   outline-color: var(--shell-foreground);
 }
 /* D-65: the same 2 px focus outline on the buyer surfaces (the storefront shell and the platform buyer frame); radios and
