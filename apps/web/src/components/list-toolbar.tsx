@@ -111,7 +111,8 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
               <span className="sr-only">Hapus pencarian</span>
             </button>
           )}
-          <noscript><button className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-2")}>Cari</button></noscript>
+          {/* Not a <noscript>: a side panel repeats its content in one, and a browser cannot nest them. */}
+          <button className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-2 hidden noscript:inline-flex")}>Cari</button>
         </form>
       )}
       {refuse && <div role="status" className="order-last w-full text-sm empty:-mt-2 sm:order-none">{(refuse.shown || refused(text.trim())) && refuse.hint}</div>}

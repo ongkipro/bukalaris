@@ -469,6 +469,12 @@ test("after the trial the operator gives a free period, a second person approves
     await expect(panel.getByTestId("store-chosen")).toContainText(shop.name);
     return panel;
   };
+  // An address that opens the panel at once: the server page and the browser must agree on what stands in it.
+  const broken: string[] = [];
+  operator.on("pageerror", (e) => broken.push(String(e)));
+  await operator.goto("/admin/cases?panel=baru");
+  await expect(operator.getByRole("dialog", { name: "Buka kasus baru" }).getByLabel("Cari toko")).toBeVisible();
+  expect(broken).toEqual([]);
   const panel = await openComp();
   const ask = panel.getByRole("form", { name: "Ajukan masa gratis" });
   await expect(ask).toContainText(shop.name);
