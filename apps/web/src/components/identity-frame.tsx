@@ -1,10 +1,12 @@
+import { LegalLinks } from "@/components/site/legal-links";
+import { SITE } from "@/components/site/site-config";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 
 /**
  * One Bukalaris auth frame for login, account recovery, invitations, account security, support recovery (AU-01..AU-06, D-57) and the
  * affiliate sign-in and sign-up pages: the page's content on white, whose first element is its `<h1>`, and the brand panel beside it from
- * `lg`. On smaller screens the panel is a band with the wordmark only. `.brand-ui` switches on the platform tokens, as in `BrandShell`.
+ * `lg`. On smaller screens the panel is a band with the wordmark only. `.brand-ui` switches on the platform tokens.
  * The panel holds nothing focusable, so showing it on the right does not change the focus order.
  */
 export function IdentityFrame({ stepsTitle, steps, children }: { stepsTitle?: string; /** Without steps the brand stays the band on top at every width. */ steps?: readonly { title: string; text: string }[]; children: ReactNode }) {
@@ -39,7 +41,11 @@ export function IdentityFrame({ stepsTitle, steps, children }: { stepsTitle?: st
           <div className="grid w-full max-w-md grid-cols-1 gap-5 text-sm break-words">{children}</div>
         </main>
         <footer className="pb-8">
-          <p className="mx-auto w-full max-w-md text-sm text-muted-foreground">bukalaris.com | Buka toko langsung laris</p>
+          <div className="mx-auto w-full max-w-md text-sm text-muted-foreground">
+            <p>bukalaris.com | Buka toko langsung laris</p>
+            <p>Dikelola {SITE.company.brand} ({SITE.company.legalName})</p>
+            <LegalLinks />
+          </div>
         </footer>
       </div>
     </div>

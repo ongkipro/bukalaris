@@ -41,10 +41,11 @@ const PUBLIC = ["/", "/login", "/account/recovery", "/account/recovery/reset?tok
 
 test("WEB-01: / is the brand page with the name, the tagline and a working Masuk link; login links to recovery", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("banner")).toHaveText("Bukalaris");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Bukalaris" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Buka toko langsung laris");
-  await expect(page.getByRole("main")).toContainText("Bukalaris adalah tempat penjual di Indonesia membuka toko online");
-  await expect(page.getByRole("contentinfo")).toHaveText("bukalaris.com | Buka toko langsung laris");
+  await expect(page.getByRole("main")).toContainText("tempat penjual di Indonesia membuka toko online");
+  await expect(page.getByRole("contentinfo")).toContainText("bukalaris.com | Buka toko langsung laris");
+  await expect(page.getByRole("contentinfo")).toContainText("CV Teknologi Memakmurkan Negeri");
   await page.getByRole("link", { name: "Masuk", exact: true }).click();
   await expect(page).toHaveURL((u) => u.pathname === "/login");
   await expect(page.getByRole("heading", { name: "Masuk ke Bukalaris", level: 1 })).toBeVisible();
@@ -123,7 +124,7 @@ test("public pages wear the D-55 values on .brand-ui; storefront, product page a
 });
 
 test("public pages show one 2 px focus outline in the focus colour", async ({ page }) => {
-  for (const [path, first] of [["/login", "#email"], ["/", "a[href$='/login']"]] as const) {
+  for (const [path, first] of [["/login", "#email"], ["/", "a[href='#konten']"]] as const) {
     await page.goto(path);
     await page.keyboard.press("Tab");
     await expect(page.locator(first)).toBeFocused();

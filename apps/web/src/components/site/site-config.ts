@@ -6,7 +6,7 @@ export const SITE = {
   domain: "bukalaris.com",
   tagline: "Buka toko langsung laris",
   brandLine: "bukalaris.com | Buka toko langsung laris",
-  storeDomainPattern: "<nama-toko>.bukalaris.id",
+  storeDomainPattern: "namatoko.bukalaris.id",
   company: {
     brand: "TEMAN",
     url: "https://teman.asia",

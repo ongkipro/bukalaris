@@ -15,8 +15,8 @@ const COMPANY_LINKS = [
 
 export function SiteFooter({ loginUrl }: { loginUrl: string }) {
   return (
-    <footer className="mt-auto border-t border-border bg-white px-4 py-10 sm:px-8 sm:py-12">
-      <div className="mx-auto grid w-full max-w-6xl gap-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+    <footer className="mt-auto border-t border-border bg-white py-10 sm:py-12">
+      <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 sm:px-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-2">
           <p className="text-base font-bold tracking-tight text-foreground">{SITE.brandLine}</p>
           <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
