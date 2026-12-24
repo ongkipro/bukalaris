@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 /** The focus outline takes the colour of the text: the blue one cannot be seen on the red bar. */
-const link = "inline-flex min-h-6 items-center whitespace-nowrap underline underline-offset-4 focus-visible:outline-current! max-sm:-my-1 max-sm:min-h-11";
+const link = "inline-flex min-h-6 items-center whitespace-nowrap underline underline-offset-4 focus-visible:outline-current! max-sm:min-h-11";
 
 /**
  * T-201: orders that wait for the store for 2 days (calm) or 3 (red), over every page of Seller Admin. It cannot be put away; it leaves when the orders are
