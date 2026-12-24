@@ -298,6 +298,31 @@ export async function consoleWebhookHealth(op: OperatorScope): Promise<{ asOf: D
   };
 }
 
+// ── Outgoing mail SA-36 (T-199) ─────────────────────────────────────────────────────────────────────────────────────
+
+/** What a mail is for, from the columns that say so; the subject, the address and the store are never read. */
+const MAIL_KIND = sql`case when one_time_purpose is not null then one_time_purpose when order_id is not null then 'order_' || recipient when event_key is not null then 'affiliate' else 'other' end`;
+export const MAIL_KINDS = ["invitation", "recovery", "support_recovery", "buyer_proof", "order_buyer", "order_seller", "affiliate", "other"] as const;
+export type MailKind = (typeof MAIL_KINDS)[number];
+export type MailHealthRow = { kind: MailKind; accepted: number; pending: number; refused: number; expired: number; lastAcceptedAt: Date | null };
+/**
+ * Mail written in the last 24 hours, by kind and by what became of it, and when the provider last took one. `refused`: bounced or failed.
+ * lazy: scans mail_outbox, which has no time index; add one when SA-36 slows down (as for the webhooks above).
+ */
+export async function consoleMailHealth(op: OperatorScope): Promise<{ asOf: Date; rows: MailHealthRow[] }> {
+  await requirePlatformCap(op, "ops.read");
+  const recent = sql`created_at > now() - interval '24 hours'`;
+  const found = await op.exec.execute<{ kind: MailKind; accepted: number; pending: number; refused: number; expired: number; last: Date | string | null }>(sql`
+    select ${MAIL_KIND} as kind,
+      (count(*) filter (where ${recent} and delivery_status = 'accepted'))::int as accepted,
+      (count(*) filter (where ${recent} and delivery_status = 'pending'))::int as pending,
+      (count(*) filter (where ${recent} and delivery_status in ('bounced', 'failed')))::int as refused,
+      (count(*) filter (where ${recent} and delivery_status = 'expired'))::int as expired,
+      max(delivered_at) filter (where delivery_status = 'accepted') as last
+    from mail_outbox group by 1`);
+  return { asOf: new Date(), rows: [...found].map(({ last, ...r }) => ({ ...r, lastAcceptedAt: toDate(last) })).sort((a, b) => MAIL_KINDS.indexOf(a.kind) - MAIL_KINDS.indexOf(b.kind)) };
+}
+
 // ── Provider health SA-35 and platform settings SA-34 ─────────────────────────────────────────────────────────────
 
 const KNOWN_PROVIDERS = ["mengantar", "autolaris", "meta", "tiktok", "google"] as const;

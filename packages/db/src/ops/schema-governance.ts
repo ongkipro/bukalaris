@@ -208,6 +208,19 @@ export const storeRiskAck = pgTable(
   ],
 );
 
+/** What the team writes down about a store for itself (T-199). Append-only; scrubbed like a case note. A tenant table without any grant to the seller's role, so no seller reads it. */
+export const storeNote = pgTable(
+  "store_note",
+  {
+    id: id(),
+    storeId: bigint("store_id", { mode: "number" }).notNull().references(() => store.id),
+    authorUserId: text("author_user_id").notNull().references(() => platformOperator.userId),
+    body: text("body").notNull(),
+    createdAt: at(),
+  },
+  (t) => [index("store_note_store_idx").on(t.storeId, t.id), check("store_note_body_chk", sql`length(btrim(${t.body})) between 1 and 2000`)],
+);
+
 /**
  * Support recovery link (IAM-15, ADR-0011 section 4): only the SHA-256 of the token is stored. The link itself leaves the server
  * inside one `support_recovery` mail to the contact on file; the operator is never shown it. The token is redeemed once, and

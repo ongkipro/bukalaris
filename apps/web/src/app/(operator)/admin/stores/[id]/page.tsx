@@ -28,8 +28,11 @@ import { OpenCasePanel } from "../../cases/open-case-panel";
 import { besideOn, LIST_PARAMS, openedFrom } from "../../opened-from";
 import { reinviteOwnerAction } from "../actions";
 import { storeListFilter } from "../list-filter";
+import { StoreIdentity } from "./identity";
+import { StoreNotes } from "./notes";
 import { StoreReadiness } from "./readiness";
 import { StoreStatusStep } from "./status-step";
+import { SubscriptionHistory } from "./subscription-history";
 
 const storeStatusName = (s: string) => storeStatusLabel[s as StoreStatus] ?? s;
 
@@ -164,6 +167,8 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
             )}
           </ConsoleSection>
 
+          <StoreNotes storeId={s.id} notes={panel.notes} canWrite={g.caps.includes("tenants.manage")} />
+
           <ConsoleSection id="kasus" title="Kasus untuk toko ini" action={canCase && <OpenCasePanel label="Buka kasus untuk toko ini" subjectKind="store" subjectId={String(s.id)} back={`/admin/stores/${s.id}`} kind="risk" />}>
             {cases && cases.length > 0 ? (
               <ul className="divide-y text-sm">
@@ -198,6 +203,8 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
             <Capped shown={history?.length ?? 0} cap={50}>semuanya tercatat di audit</Capped>
           </ConsoleSection>
 
+          <SubscriptionHistory history={panel.billingHistory} />
+
           <ConsoleSection id="audit" title="Audit terbaru" action={s.audit && <Link href={`/admin/audit?storeId=${s.id}&from=${encodeURIComponent(wibWindow(7).from.toISOString())}`} className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" })}>Semua audit toko ini</Link>}>
             {s.audit === null ? (
               <Nothing>Riwayat audit butuh izin <code>audit.read</code>.</Nothing>
@@ -214,6 +221,8 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
 
         <div className="grid min-w-0 gap-6">
           <StoreReadiness storeId={s.id} storeName={s.name} panel={panel} />
+
+          <StoreIdentity store={s} orders={s.counts.orders} canManage={g.caps.includes("tenants.manage")} />
 
           {/* Inventory counts, not KPIs: no period, no trend, nothing to misread (UI-7). */}
           <ConsoleSection id="isi" title="Isi toko sekarang"><MoneyRows rows={counts.map((c) => ({ key: c.label, ...c }))} /></ConsoleSection>

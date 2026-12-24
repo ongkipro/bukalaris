@@ -18,7 +18,7 @@ import { angka, tanggal } from "@/lib/format";
 import { inlineLinkClass } from "@/lib/ui";
 import { log } from "@/lib/log";
 import { jobStatusLabel, jobStatusTone } from "@/lib/status";
-import { consoleFailedJobs, consoleFunctionHealth, consoleJobHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, type ConsoleJobHealth, type DeadLetterPage, type FunctionHealthRow, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
+import { consoleFailedJobs, consoleFunctionHealth, consoleJobHealth, consoleMailHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, type ConsoleJobHealth, type DeadLetterPage, type FunctionHealthRow, type MailKind, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
 import { CircleCheckIcon, CircleXIcon, RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
@@ -30,6 +30,16 @@ const SCHEDULER: Record<string, string> = { ok: "Berjalan", stale: "Terlambat", 
 const WEBHOOK_LABEL: Record<WebhookSource, string> = {
   "autolaris.callback": "Callback pembayaran AutoLaris",
   "mengantar.webhook": "Webhook status paket Mengantar",
+};
+const MAIL_LABEL: Record<MailKind, string> = {
+  invitation: "Undangan toko dan tim",
+  recovery: "Reset kata sandi",
+  support_recovery: "Pemulihan akun lewat tim",
+  buyer_proof: "Verifikasi pembeli",
+  order_buyer: "Kabar pesanan ke pembeli",
+  order_seller: "Kabar pesanan ke penjual",
+  affiliate: "Kabar ke afiliator",
+  other: "Lainnya",
 };
 const SIGNAL_LABEL: Record<StoreSignalHealth["provider"], string> = { meta: "Meta", tiktok: "TikTok", google: "Google" };
 const RERUN = { name: "reason", label: "Alasan jalankan ulang", placeholder: "Tercatat di audit", minLength: 3, maxLength: 400 };
@@ -71,6 +81,12 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
     webhooks = await consoleWebhookHealth(g.op);
   } catch (err) {
     await log("error", "webhook health source unavailable", { module: "admin.ops", operation: "consoleWebhookHealth", error_name: err instanceof Error ? err.name : "unknown" });
+  }
+  let mail: Awaited<ReturnType<typeof consoleMailHealth>> | null = null;
+  if (canRead) try {
+    mail = await consoleMailHealth(g.op);
+  } catch (err) {
+    await log("error", "mail health source unavailable", { module: "admin.ops", operation: "consoleMailHealth", error_name: err instanceof Error ? err.name : "unknown" });
   }
   let signals: StoreSignalHealth[] | null = null;
   if (canRead) try {
@@ -284,6 +300,40 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
               <p className="mt-1 max-w-prose">Gagal verifikasi berarti tanda tangannya tidak cocok. Saat permintaan membanjir, angka sebenarnya bisa lebih tinggi.</p>
             </details>
           </>
+        )}
+      </ConsoleSection>}
+
+      {canRead && <ConsoleSection id="mail" title="E-mail keluar, 24 jam terakhir">
+        {mail === null ? (
+          <EmptyState kind="failed" />
+        ) : mail.rows.length === 0 ? (
+          <Nothing>Belum ada e-mail yang dibuat.</Nothing>
+        ) : (
+          <Table cards data-testid="mail-health">
+            <caption className="sr-only">E-mail keluar dalam 24 jam terakhir menurut jenis dan hasilnya</caption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Jenis</TableHead>
+                <TableHead numeric>Terkirim</TableHead>
+                <TableHead numeric>Menunggu</TableHead>
+                <TableHead numeric>Gagal atau ditolak</TableHead>
+                <TableHead numeric>Kedaluwarsa</TableHead>
+                <TableHead>Terakhir terkirim</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {mail.rows.map((r) => (
+                <TableRow key={r.kind} data-testid={`mail-${r.kind}`}>
+                  <TableCell place="name" className="font-medium whitespace-normal">{MAIL_LABEL[r.kind]}</TableCell>
+                  <TableCell numeric place="amount">{angka(r.accepted)}<span className="sm:hidden"> terkirim</span></TableCell>
+                  <TableCell numeric place="fact" className="max-sm:text-left">{angka(r.pending)}<span className="sm:hidden"> menunggu · {angka(r.refused)} gagal atau ditolak · {angka(r.expired)} kedaluwarsa</span></TableCell>
+                  <TableCell numeric className={r.refused > 0 ? "font-medium text-destructive" : undefined}>{angka(r.refused)}</TableCell>
+                  <TableCell numeric>{angka(r.expired)}</TableCell>
+                  <TableCell>{r.lastAcceptedAt ? <time dateTime={r.lastAcceptedAt.toISOString()}>{tanggal(r.lastAcceptedAt)}</time> : "Belum pernah"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </ConsoleSection>}
 

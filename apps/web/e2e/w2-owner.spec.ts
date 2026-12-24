@@ -249,3 +249,59 @@ test("T-192: a refused form keeps its text, Back and next stay in the filtered l
   await expect(panel).toHaveCount(0);
   expect(Number(q<{ n: string }[]>(`select count(*) as n from audit_log where action = 'risk.ack' and subject_id in ('${a}', '${b}')`)[0]!.n)).toBe(2);
 });
+
+test("a store's page: name and address are corrected while it has no orders, the team keeps notes, and the mail counts are readable", async ({ page }, info) => {
+  const u = unique(info);
+  const slug = `t199-${u}`;
+  const id = seedStore(slug, `Toko Salah ${u}`);
+  q(`update store set whatsapp = '6281200001111', public_email = 'halo@toko.example' where id = ${id}`);
+  await login(page, "admin@bukalaris.local", "/admin");
+  await page.goto(`/admin/stores/${id}`);
+  const identity = page.getByTestId("store-identity");
+  await expect(identity.getByRole("link", { name: "+6281200001111" })).toHaveAttribute("href", "https://wa.me/6281200001111");
+  await expect(identity.getByRole("link", { name: "halo@toko.example" })).toBeVisible();
+
+  await identity.getByRole("button", { name: "Ubah" }).click();
+  const panel = page.getByRole("dialog", { name: "Ubah nama atau alamat toko" });
+  await panel.getByLabel("Alamat toko").fill("admin");
+  await panel.getByLabel("Alasan").fill("salah ketik waktu dibuat");
+  await panel.getByRole("button", { name: "Simpan" }).click();
+  await expect(panel.getByRole("alert")).toContainText("dicadangkan");
+  await panel.getByLabel("Nama toko").fill(`Toko Benar ${u}`);
+  await panel.getByLabel("Alamat toko").fill(`${slug}-baru`);
+  await panel.getByRole("button", { name: "Simpan" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(`Toko Benar ${u}`);
+  await expect(identity).toContainText(`${slug}-baru`);
+  expect((await page.request.get(`/s/${slug}`)).status()).toBe(404);
+
+  const notes = page.getByTestId("store-notes");
+  await notes.getByLabel("Tambah catatan").fill("Pemilik minta dihubungi di 081234567890");
+  await notes.getByRole("button", { name: "Simpan catatan" }).click();
+  await expect(notes).toContainText("Pemilik minta dihubungi di [digits]");
+  await expect(page.getByTestId("subscription-history")).toContainText("Masa coba dimulai");
+  await evidence(page, info, "t199-store");
+
+  await page.goto("/admin/ops");
+  await expect(page.locator("#mail")).toContainText("E-mail keluar");
+});
+
+test("the requester takes back an own approval request", async ({ page }, info) => {
+  const u = unique(info);
+  const email = `t199-asker-${u}@bukalaris.local`;
+  seedStaff(email, ["payouts.process"]);
+  const target = `p-${u}`;
+  const id = runDb<number>(`
+    const { requestApproval } = await import("./src/ops/capabilities-approvals.ts");
+    const op = await operatorScope(db, (await admin.$client.unsafe("select id from \\"user\\" where email = '${email}'"))[0].id);
+    return (await requestApproval(op, { actionKey: "payout.approve_transfer", targetKind: "payout", targetId: "${target}", payload: { amountIdr: 250000 }, reason: "pencairan e2e" })).id;`);
+  await login(page, email, "/admin");
+  await page.goto("/admin/approvals?tab=mine");
+  const item = page.getByTestId(`approval-${id}`);
+  await item.getByRole("button", { name: "Batalkan permintaan" }).click();
+  const dialog = page.getByRole("alertdialog", { name: `Batalkan permintaan #${id}?` });
+  await dialog.getByLabel("Alasan").fill("jumlahnya salah");
+  await dialog.getByRole("button", { name: "Batalkan permintaan" }).click();
+  await expect(page.getByRole("status")).toContainText("Permintaan dibatalkan");
+  await expect(item.getByRole("button", { name: "Batalkan permintaan" })).toHaveCount(0);
+  expect(q<{ status: string }[]>(`select status from approval_request where id = ${id}`)[0]!.status).toBe("cancelled");
+});

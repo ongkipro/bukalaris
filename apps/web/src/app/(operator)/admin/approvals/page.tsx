@@ -1,3 +1,4 @@
+import { AskButton } from "@/components/ask-button";
 import { Pager } from "@/components/pager";
 import { parsePage } from "@/lib/paging";
 import { Code, Facts } from "@/components/console-section";
@@ -22,7 +23,7 @@ import { inlineLinkClass } from "@/lib/ui";
 import { APPROVALS_PAGE_SIZE, approvalInbox, TRANSFER_ACTIONS, type InboxTab } from "@bukalaris/db";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
-import { decideApprovalAction } from "./actions";
+import { cancelApprovalAction, decideApprovalAction } from "./actions";
 
 export const metadata = { title: "Persetujuan" };
 
@@ -60,7 +61,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
         title="Persetujuan"
         description={tab === "waiting" && !!shown?.length && <span id="stepup">Keputusan butuh verifikasi dua langkah dalam 5 menit terakhir. <Link href="/login?next=/admin/approvals" className={inlineLinkClass}>Masuk lagi</Link></span>}
       />
-      <Notice error={error} saved={saved} savedText="Keputusan tersimpan. Pemohon yang menjalankannya." />
+      <Notice error={error} saved={saved} savedText={saved === "cancelled" ? "Permintaan dibatalkan." : "Keputusan tersimpan. Pemohon yang menjalankannya."} />
       <div className="grid gap-4">
         <FilterTabs label="Daftar persetujuan" current={tab} items={TABS.map(([t, label]) => ({ value: t, label, href: tabHref(t), count: inbox?.counts[t] }))} />
         {inbox && (inbox.total > 0 || q) && (
@@ -127,6 +128,17 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
                       <SubmitButton name="decision" value="reject" variant="outline" pendingText="Menyimpan…" className="max-sm:h-11">Tolak</SubmitButton>
                     </div>
                   </KeepForm>
+                )}
+                {a.own && open && (tab === "mine" || tab === "ready") && (
+                  <div>
+                    <AskButton
+                      action={cancelApprovalAction.bind(null, a.id, tabHref(tab, inbox?.page))}
+                      label="Batalkan permintaan"
+                      title={`Batalkan permintaan #${a.id}?`}
+                      message="Permintaan ini tidak bisa disetujui atau dijalankan lagi. Kalau masih perlu, minta lagi dari awal."
+                      ask={{ name: "reason", label: "Alasan", placeholder: "Tercatat di audit" }}
+                    />
+                  </div>
                 )}
                 {a.status === "pending" && tab === "mine" && <p className="text-sm text-muted-foreground" data-testid="own-note">Menunggu orang kedua. Kamu tidak bisa menyetujui permintaanmu sendiri.</p>}
               </li>
