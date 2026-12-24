@@ -35,7 +35,7 @@ export function StoreSwitcher({ stores, current, action, children }: { stores: {
   };
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger aria-busy={pending || undefined} disabled={pending} className="inline-flex h-10 min-w-0 items-center gap-2 rounded-md px-2 transition-colors hover:bg-current/10 aria-expanded:bg-current/10 disabled:opacity-60 lg:-ml-2">
+      <DropdownMenuTrigger aria-busy={pending || undefined} disabled={pending} className="inline-flex h-10 min-w-0 items-center gap-2 rounded-md px-2 max-sm:h-11 transition-colors hover:bg-current/10 aria-expanded:bg-current/10 disabled:opacity-60 lg:-ml-2">
         {children}
         <ChevronsUpDownIcon aria-hidden className="size-4 shrink-0 opacity-70" />
         <span className="sr-only">Ganti toko</span>

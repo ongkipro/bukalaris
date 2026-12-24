@@ -17,7 +17,7 @@ const KEYS: readonly (readonly [keys: string, effect: string])[] = [
   ["Enter", "Buka baris"],
   ["J K", "Pindah baris, saat fokus ada di daftar"],
   ["X", "Centang baris, saat fokus ada di daftar"],
-  ["← →", "Hari sebelum dan sesudahnya di grafik"],
+  ["← →", "Pindah tab, atau hari di grafik"],
   ["Esc", "Tutup atau kosongkan yang terdekat"],
 ];
 
@@ -37,7 +37,7 @@ export function AccountMenu({ email, role, links = [], signOut, keys = false, re
         </noscript>
       </form>
       <DropdownMenu onOpenChangeComplete={(open) => { if (open) return; next.current?.(); next.current = null; }}>
-        <DropdownMenuTrigger ref={trigger} aria-label="Akun saya" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full p-1 pr-1.5 transition-colors hover:bg-current/10 aria-expanded:bg-current/10">
+        <DropdownMenuTrigger ref={trigger} aria-label="Akun saya" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full p-1 pr-1.5 max-sm:size-11 max-sm:justify-center max-sm:p-0 transition-colors hover:bg-current/10 aria-expanded:bg-current/10">
           <span aria-hidden className="grid size-8 place-items-center rounded-full bg-nav-current text-xs font-semibold text-nav-current-foreground uppercase">{email.slice(0, 1)}</span>
           <ChevronDownIcon aria-hidden className="size-4 opacity-70 max-sm:hidden" />
         </DropdownMenuTrigger>

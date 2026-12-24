@@ -20,11 +20,12 @@ export function StageRibbon({ id, title, action, stages, ...props }: { id: strin
         <h2 id={id} className="scroll-mt-24 text-base font-semibold">{title}</h2>
         {action}
       </div>
-      <ol className="grid grid-cols-2 gap-y-2 pt-1 pb-4 lg:flex">
+      {/* An amount never breaks: a stage it does not fit in takes a line of its own. */}
+      <ol className="@container flex flex-wrap gap-y-2 pt-1 pb-4">
         {stages.map((s, i) => (
-          <li key={s.key} data-hue={s.hue} className={cn("@container relative grid min-w-0 grid-rows-[1fr_auto] gap-2 transition-colors lg:flex-1", s.href && "hover:bg-muted", i === stages.length - 1 && i % 2 === 0 && "max-lg:col-span-2")}>
-            <div className="grid content-start gap-0.5 px-4 pt-3 @min-[13rem]:px-6">
-              <span data-value className={cn("text-lg font-bold tracking-tight tabular-nums [overflow-wrap:anywhere] @min-[10rem]:text-xl @min-[13rem]:text-2xl", s.quiet && "text-muted-foreground")}>{s.value}</span>
+          <li key={s.key} data-hue={s.hue} className={cn("relative grid min-w-min flex-[1_1_40%] grid-rows-[1fr_auto] gap-2 transition-colors lg:flex-[1_1_0%]", s.href && "hover:bg-muted")}>
+            <div className="grid content-start gap-0.5 px-4 pt-3 sm:max-lg:px-6 @min-[60rem]:px-6">
+              <span data-value className={cn("text-lg font-bold tracking-tight whitespace-nowrap tabular-nums @min-[60rem]:text-xl @min-[78rem]:text-2xl", s.quiet && "text-muted-foreground")}>{s.value}</span>
               <span className="text-sm font-medium">{s.href ? <Link href={s.href} className="underline-offset-4 after:absolute after:inset-0 hover:underline">{s.label}</Link> : s.label}</span>
               {s.note && <span className="text-xs text-muted-foreground tabular-nums">{s.note}</span>}
             </div>

@@ -47,13 +47,12 @@ const SHAPE = {
 export type LoadingShape = keyof typeof SHAPE;
 
 /**
- * The grey shape of the coming page, for a `loading.tsx`. Only a segment without a `notFound()` or redirect below it may have one: a Suspense boundary
- * above such a page answers 200 before the page can say 404 (docs/tracks/catalog.md). Every other page uses `Streamed` below its header.
+ * The grey shape of the coming content, under the header of `Streamed`. Never as a `loading.tsx`: that takes the header away, and a Suspense boundary
+ * above a page answers 200 before the page can say 404 (docs/tracks/catalog.md).
  */
-export function RouteLoading({ shape = "list", header = true }: { shape?: LoadingShape; header?: boolean }) {
+function RouteLoading({ shape }: { shape: LoadingShape }) {
   return (
-    <div role="status" aria-label="Memuat halaman" className="grid gap-6">
-      {header && <Skeleton className="h-8 w-48" />}
+    <div role="status" aria-label="Memuat halaman" className="loading-late grid gap-6">
       {SHAPE[shape]}
     </div>
   );
@@ -62,11 +61,11 @@ export function RouteLoading({ shape = "list", header = true }: { shape?: Loadin
 /**
  * The slow part of a page, under a header that is already there: `<Streamed shape="list">{rows(scope, query)}</Streamed>`, where `rows` is an async function
  * that returns the content. Ask for access, and answer 404 or redirect, before it. A page opened by its address waits and arrives whole, so it reads
- * without JavaScript; only a click inside the console shows the shape first.
+ * without JavaScript; only a click inside the console shows the shape first. Without `shape` nothing stands there meanwhile (a button in the header).
  */
-export async function Streamed({ shape, children }: { shape: LoadingShape; children: Promise<Awaited<ReactNode>> }) {
+export async function Streamed({ shape, children }: { shape?: LoadingShape; children: Promise<Awaited<ReactNode>> }) {
   const inside = (await headers()).get("sec-fetch-dest") === "empty";
   const content = inside ? children : await children;
   // One shape for both: the answer to an action comes as `inside`, and another shape would mount the content anew: the refusal and what was typed would be lost.
-  return <Suspense fallback={<RouteLoading shape={shape} header={false} />}>{content}<HashTarget /></Suspense>;
+  return <Suspense fallback={shape && <RouteLoading shape={shape} />}>{content}{shape && <HashTarget />}</Suspense>;
 }

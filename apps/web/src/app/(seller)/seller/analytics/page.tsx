@@ -2,6 +2,7 @@ import { BackTo, DateRange } from "@/components/date-range";
 import { FilterTabs } from "@/components/filter-tabs";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
+import { Streamed } from "@/components/route-loading";
 import { buttonVariants } from "@/components/ui/button";
 import { sellerScope } from "@/lib/context";
 import { parsePage } from "@/lib/paging";
@@ -28,6 +29,14 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/seller
   const shown = readShown(sp, now);
   const scope = await sellerScope();
   const part = { scope, shown, now };
+  const sections = {
+    ringkasan: () => Overview(part),
+    produk: () => Products({ ...part, sort: parseSort(sp.urut), only: parseOnly(sp.tampil), page: parsePage(sp.page) }),
+    pengunjung: () => Visitors({ ...part, sort: parseSourceSort(sp.urut) }),
+    pelanggan: () => Customers(part),
+    pengiriman: () => Shipping(part),
+    promosi: () => Promotions(part),
+  };
 
   return (
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
@@ -58,12 +67,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/seller
         <p className="text-sm text-muted-foreground tabular-nums sm:ml-auto" data-testid="analytics-basis">{basis(shown, now).join(" · ")}</p>
       </div>
 
-      {shown.section === "ringkasan" && <Overview {...part} />}
-      {shown.section === "produk" && <Products {...part} sort={parseSort(sp.urut)} only={parseOnly(sp.tampil)} page={parsePage(sp.page)} />}
-      {shown.section === "pengunjung" && <Visitors {...part} sort={parseSourceSort(sp.urut)} />}
-      {shown.section === "pelanggan" && <Customers {...part} />}
-      {shown.section === "pengiriman" && <Shipping {...part} />}
-      {shown.section === "promosi" && <Promotions {...part} />}
+      <Streamed shape="dashboard">{sections[shown.section]()}</Streamed>
     </section>
   );
 }
