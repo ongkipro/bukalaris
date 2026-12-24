@@ -62,12 +62,12 @@ docs/*
 | `apps/*` | 1 |
 | `apps/web/*` | 12 |
 | `apps/web/src/*` | 6 |
-| `apps/web/src/lib/*` | 36 |
-| `apps/web/src/components/*` | 80 |
+| `apps/web/src/lib/*` | 38 |
+| `apps/web/src/components/*` | 81 |
 | `apps/web/src/app/(seller)/seller/*` | 39 |
-| `apps/web/src/app/(operator)/admin/*` | 26 |
+| `apps/web/src/app/(operator)/admin/*` | 28 |
 | `apps/web/src/app/(affiliate-portal)/affiliate/*` | 7 |
-| `apps/web/src/app/(affiliate-portal)/affiliate/(portal)/*` | 8 |
+| `apps/web/src/app/(affiliate-portal)/affiliate/(portal)/*` | 11 |
 | `apps/web/src/app/(identity)/*` | 4 |
 | `apps/web/src/app/(identity)/account/*` | 3 |
 | `apps/web/src/app/(checkout)/checkout/*` | 13 |
@@ -80,8 +80,8 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 184 |
-| `packages/db/src/*/*/*.ts` | 45 |
+| `packages/db/src/*/*` | 187 |
+| `packages/db/src/*/*/*.ts` | 49 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
 | `docs/*` | 31 |
@@ -229,6 +229,10 @@ docs/*
 - [packages/db/src/seller/commerce/income.ts](packages/db/src/seller/commerce/income.ts): income per order and its CSV export (T-168), owner only; definitions reconcile with the order's money.
 - [packages/db/src/seller/commerce/search.ts](packages/db/src/seller/commerce/search.ts): store-scoped search and list-filter conditions of the console (plain `ilike`).
 - [packages/db/src/seller/commerce/ship-queue.ts](packages/db/src/seller/commerce/ship-queue.ts): orders waiting to be booked or handed over (T-169), with the state each is in.
+- [packages/db/src/seller/commerce/notes.ts](packages/db/src/seller/commerce/notes.ts): T-191 store notes on an order or a customer; written under the order row lock, refused on an erased order, erased and exported by `privacy.ts`.
+- [packages/db/src/seller/commerce/cost.ts](packages/db/src/seller/commerce/cost.ts): T-191 cost price per variant, owner only (`finance.read`); the cost at the sale is copied to `order_line_cost` by a database trigger.
+- [packages/db/src/seller/commerce/schema-notes.ts](packages/db/src/seller/commerce/schema-notes.ts): `order_note`, `variant_cost`, `order_line_cost`.
+- [packages/db/src/seller/commerce/product-form.ts](packages/db/src/seller/commerce/product-form.ts): `saveProduct`: the product editor's one form (product, catalog attributes, access note, costs) in one transaction.
 - [packages/db/src/seller/commerce/insights.ts](packages/db/src/seller/commerce/insights.ts): every figure of the seller home and the analytics page (T-180): trend by day or hour, funnel, sources, products, customers, fulfilment, promotions, work queues; definitions at the top.
 - [packages/db/src/seller/commerce/waiting.ts](packages/db/src/seller/commerce/waiting.ts): counts of work waiting behind menu rows, asked again every minute by an open Seller Admin.
 - [packages/db/src/seller/commerce/buyer-contact.ts](packages/db/src/seller/commerce/buyer-contact.ts): prepared WhatsApp chats from the seller to a buyer; opens a link, records nothing.
@@ -391,6 +395,8 @@ docs/*
 - [packages/db/src/ops/console-approvals.ts](packages/db/src/ops/console-approvals.ts): Owner console approvals inbox (`waiting`, `mine`, `decided`) and second-person approval decision handler requiring fresh MFA.
 - [packages/db/src/ops/console-redaction.ts](packages/db/src/ops/console-redaction.ts): strict per-action allowlist redaction for audit-log and issue-context viewers preventing unallowlisted or credential-like keys from rendering.
 - [packages/db/src/ops/console-issues.ts](packages/db/src/ops/console-issues.ts): in-product "Lapor masalah" issue report sanitization, bounded context storage, filtering, assignment, and status transitions.
+- [packages/db/src/ops/notices.ts](packages/db/src/ops/notices.ts): T-191 notices from the platform to every seller: publish, end, and the running ones for Seller Admin.
+- [packages/db/src/ops/neighbours.ts](packages/db/src/ops/neighbours.ts): previous and next of a console record in the list it was opened from; ids only.
 - [packages/db/src/ops/console-issue-health.ts](packages/db/src/ops/console-issue-health.ts): per-module error health aggregation accounting for throttled log events plus the durable issue alert sink boundary.
 - [packages/db/src/ops/ops.ts](packages/db/src/ops/ops.ts): internal Log System sink, allowlist field sanitizer, route-to-module mapper, sink throttle, and `logs.read`-gated log queries.
 - [packages/db/src/ops/accounts-governance.ts](packages/db/src/ops/accounts-governance.ts): shared Owner console governance masking (`maskEmail`, `maskPhone`, `maskName`), query fingerprints, reason/idempotency schemas, and governed transactions.
@@ -440,6 +446,8 @@ docs/*
 - [apps/web/src/lib/finance.ts](apps/web/src/lib/finance.ts): Indonesian labels, tones, and bank code lists for legacy seller ledger, payout, refund, and release-basis enums.
 - [apps/web/src/lib/governance.ts](apps/web/src/lib/governance.ts): bounded governance reason-code select options and Indonesian labels for Owner console account and affiliate history entries.
 - [apps/web/src/lib/console-labels.ts](apps/web/src/lib/console-labels.ts): Indonesian labels paired with stored machine codes for Owner console cases, approvals, targets, and audit rows.
+- [apps/web/src/lib/seller-notices.ts](apps/web/src/lib/seller-notices.ts): the running platform notices of a request, without the ones this browser put away (`notice-away.ts`).
+- [apps/web/src/lib/notice-away.ts](apps/web/src/lib/notice-away.ts): the cookie `bl_notice_away`: ids only.
 - [apps/web/src/lib/ui.ts](apps/web/src/lib/ui.ts): shared Tailwind class constants enforcing consistent admin cards, 44 px mobile touch rows, and 24 px minimum inline links.
 - [apps/web/src/lib/utils.ts](apps/web/src/lib/utils.ts): thin re-export of the `cn` class-name merging utility used by shadcn/ui primitives.
 - [apps/web/src/components](apps/web/src/components): shared React UI components for admin shells, buyer frames, identity forms, money rows, QR codes, pixels, and primitives.
@@ -513,6 +521,7 @@ docs/*
 - [apps/web/src/components/store-switcher.tsx](apps/web/src/components/store-switcher.tsx): menu of the stores an account manages; the server honours the choice only for a member.
 - [apps/web/src/components/store-logo.tsx](apps/web/src/components/store-logo.tsx): a store's logo in the storefront, checkout and buyer frames; a square mark shows the store name beside it, a wide logo carries the name itself.
 - [apps/web/src/components/notice.tsx](apps/web/src/components/notice.tsx): server-verified `?error=` / `?saved=` redirect result banner guaranteeing at most one alert or status region per page.
+- [apps/web/src/components/platform-notices.tsx](apps/web/src/components/platform-notices.tsx): the band of platform notices in Seller Admin, also the preview in the console.
 - [apps/web/src/components/notice-message.tsx](apps/web/src/components/notice-message.tsx): browser-safe alert/status banner component shared by `Notice` and client-side Better Auth forms.
 - [apps/web/src/components/password-input.tsx](apps/web/src/components/password-input.tsx): password input adding a hydrated show/hide toggle (`aria-pressed`) without leaving a dead button when JavaScript is off.
 - [apps/web/src/components/qr-svg.tsx](apps/web/src/components/qr-svg.tsx): pure inline SVG QR code renderer with a 4-module quiet zone on a white plate for dark-mode scanning.
@@ -554,6 +563,7 @@ docs/*
 - [packages/db/src/tax/schema-tax.ts](packages/db/src/tax/schema-tax.ts): dormant tax entity profile, prospective settings, sealed `tax_identity`, versioned policy, computation, document, and event tables.
 - [packages/db/src/ops/schema-ops.ts](packages/db/src/ops/schema-ops.ts): `system_log`, capability catalogue, `operator_grant`, `approval_request`, and four-eyes matrix definitions.
 - [packages/db/src/ops/schema-console.ts](packages/db/src/ops/schema-console.ts): Owner console `personal_data_access_event`, `issue_report`, `issue_report_event`, and durable metadata-only `issue_notification` tables.
+- [packages/db/src/ops/schema-notice.ts](packages/db/src/ops/schema-notice.ts): `platform_notice`; the words of a published notice cannot change.
 - [packages/db/src/ops/schema-governance.ts](packages/db/src/ops/schema-governance.ts): platform-class `support_case`, append-only `support_case_note`, verification, risk acknowledgment, and governance decision history tables.
 - [packages/db/src/ops/jobs/schema-jobs.ts](packages/db/src/ops/jobs/schema-jobs.ts): durable outbox `job`, `platform_job_kind`, `scheduler_heartbeat`, `scheduler_cursor`, and `retention_policy` tables.
 - [packages/db/src/ops/jobs/schema-notify.ts](packages/db/src/ops/jobs/schema-notify.ts): `order_notification` deduplication table guaranteeing at most one email per order, event, refund, and address.
@@ -692,6 +702,8 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [apps/web/src/app/(operator)/admin/logs](apps/web/src/app/%28operator%29/admin/logs): internal Log System list and event detail (`OBS-5`, `logs.read`) with frozen time-window pagination.
 - [apps/web/src/app/(operator)/admin/money](apps/web/src/app/%28operator%29/admin/money): legacy platform money position (`SA-26`), late obligations, four-eyes ledger adjustments, and COD reconciliation batches (`cod-reconciliation/`).
 - [apps/web/src/app/(operator)/admin/ops](apps/web/src/app/%28operator%29/admin/ops): job lag, dead-letter requeue, unknown-job resolution, function error health, and webhook refusal monitor (`ops.jobs.manage`).
+- [apps/web/src/app/(operator)/admin/notices](apps/web/src/app/%28operator%29/admin/notices): SA-57 Pengumuman: publish with a live preview, end a notice.
+- [apps/web/src/app/(operator)/admin/opened-from.ts](apps/web/src/app/%28operator%29/admin/opened-from.ts): Back, previous and next of a console record keep the filter of the list it was opened from.
 - [apps/web/src/app/(operator)/admin/payouts](apps/web/src/app/%28operator%29/admin/payouts): legacy manual payout/refund transfer queue (`SA-08`), detail actions, and post-restore payout freeze toggle.
 - [apps/web/src/app/(operator)/admin/risk](apps/web/src/app/%28operator%29/admin/risk): derived risk queue (`SA-18`) displaying store and affiliate fraud flags with expiring audited acknowledgments.
 - [apps/web/src/app/(operator)/admin/settings](apps/web/src/app/%28operator%29/admin/settings): platform configuration view, reserved host labels, versioned seller terms management, and live provider switches (`providers/`).
@@ -710,6 +722,9 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/<...rest>](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/%5B...rest%5D): an unknown portal address, answered 404 inside the shell.
 - [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/not-found.tsx](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/not-found.tsx): the not-found page of the Affiliate Portal.
 - [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/_commission.tsx](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/_commission.tsx): the amount and state of one commission, the same on every portal page.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/_payment-answer.tsx](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/_payment-answer.tsx): confirm or dispute a recorded payment, on the home and in the commission panel.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/_panel.ts](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/_panel.ts): class of a form that fills a side panel.
+- [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/error.tsx](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/error.tsx): a failed portal page inside the shell, with the request code and retry.
 - [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/links](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/links): affiliate links to a store or a product and typed codes, with clicks, orders and commission per link.
 - [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/profile](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/profile): affiliate bank-account details and profile settings protected by MFA step-up.
 - [apps/web/src/app/(affiliate-portal)/affiliate/(portal)/commissions](apps/web/src/app/%28affiliate-portal%29/affiliate/%28portal%29/commissions): the commission ledger with filters and its CSV download.

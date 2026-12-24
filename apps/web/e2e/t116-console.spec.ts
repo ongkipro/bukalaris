@@ -57,16 +57,14 @@ test.describe("Owner console seller terms (SA-34, T-116)", () => {
     await expect(seller.getByTestId("terms-draft-badge")).toHaveCount(0);
 
     // Publishing the unchanged text is refused; nothing is inserted.
-    const openPublish = () => page.getByRole("link", { name: "Terbitkan versi baru" }).click();
-    await openPublish();
+    await page.getByRole("link", { name: "Terbitkan versi baru" }).click();
     const publish = page.getByRole("form", { name: "Terbitkan versi syarat penjual baru" });
     await publish.getByLabel("Alasan penerbitan").fill("Terbit ulang tanpa perubahan");
     await publish.getByRole("button", { name: "Terbitkan versi 2" }).click();
     await expect(page.locator("p[role=alert]")).toContainText("Judul dan isi sama dengan versi 1");
     await expect(page.getByTestId("console-terms")).toContainText("Versi 1");
 
-    // A changed text becomes version 2, a draft again; the seller is asked to accept it.
-    await openPublish();
+    // The panel stays open after a refusal. A changed text becomes version 2, a draft again; the seller is asked to accept it.
     await publish.getByLabel("Isi syarat (teks biasa)").fill(
       "Versi kedua syarat penjual untuk uji konsol: akun milik penjual, catatan platform, uang pengiriman, data pembeli, dan hak konten digital.",
     );

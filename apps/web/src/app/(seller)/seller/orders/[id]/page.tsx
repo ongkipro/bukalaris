@@ -572,7 +572,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <dt className="font-semibold">Bersih untuk toko</dt><dd className="text-right font-semibold" data-testid="order-net">{rupiah(income.netIdr)}</dd>
               {income.marginIdr !== null ? (
                 <><dt>Margin</dt><dd className="text-right" data-testid="order-margin">{income.marginIdr < 0 && "−"}{rupiah(Math.abs(income.marginIdr))}</dd></>
-              ) : income.uncostedLines > 0 && income.orderStatus !== "cancelled" && income.orderStatus !== "returned" && (
+              ) : income.uncostedLines > 0 && income.uncostedLines < o.lines.length && income.orderStatus !== "cancelled" && income.orderStatus !== "returned" && (
                 <><dt>Margin</dt><dd className="text-right text-muted-foreground" data-testid="order-margin">{angka(income.uncostedLines)} barang tanpa harga modal</dd></>
               )}
             </>

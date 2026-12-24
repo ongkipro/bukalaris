@@ -61,7 +61,7 @@ async function affiliateLogin(page: Page, email: string, password: string, secre
       if (expire) {
         // U30: a two-factor step that ran out leads back to the sign-in, with the address kept.
         expire = false;
-        await page.context().clearCookies();
+        await page.context().clearCookies({ name: /two_factor/ });
         await page.getByLabel("Kode autentikator").fill(totp(secret));
         await page.getByRole("button", { name: "Verifikasi" }).click();
         await expect(page.getByText("Sesi verifikasi habis. Masuk lagi.")).toBeVisible();

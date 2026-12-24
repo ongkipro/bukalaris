@@ -165,7 +165,7 @@ test("an invited seller sets the store up from the checklist, sells by COD and s
     await operator.getByLabel("Email pemilik").fill(shop.email);
     await operator.getByRole("button", { name: "Buat toko" }).click();
     await expect(status(operator)).toHaveText("Toko dibuat. Undangan dikirim ke email pemilik.");
-    await expect(operator.getByText(`Toko ini belum punya anggota. Undangan ke ${shop.email} menunggu sampai`)).toBeVisible();
+    await expect(operator.getByText(`Toko ini belum punya anggota. Undangan ke p***@e***.com menunggu sampai`)).toBeVisible();
     shop.id = Number(/\/admin\/stores\/(\d+)/.exec(operator.url())![1]);
     await expect(main(operator)).toContainText(`ID ${shop.id} ·`); // the number the free-period form asks for later
     await shoot(operator, info, "first-store-01-operator-created");

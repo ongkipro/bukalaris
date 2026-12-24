@@ -53,6 +53,8 @@ export function AffiliateLoginForm({ next }: { next: string }) {
           ? "Tidak bisa terhubung. Coba lagi."
           : res.status >= 500 // a failure on our side says nothing about the password or the code
             ? "Sistem gagal memeriksanya. Coba lagi, atau hubungi tim Bukalaris kalau masih gagal."
+            : res.status === 403 // refused before the password or the code was read
+              ? "Sesi formulir berubah. Muat ulang halaman, lalu coba lagi."
             : step === "password"
               ? "Email atau kata sandi salah."
               : "Kode tidak valid.",

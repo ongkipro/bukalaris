@@ -256,6 +256,8 @@ A route that can answer "not found" or redirect has no `loading.tsx` above it, b
 | COD belum masuk | COD orders that are not settled as paid |
 | Belum dibayar | Transfer, QRIS or virtual account orders still waiting |
 | Bersih toko | What is left for the store after shipping and fees |
+| Harga modal | What one unit costs the store; empty = not known, never Rp 0. Owner of the store only |
+| Margin kotor | Bersih toko minus the cost at the sale; only paid orders with every cost filled in |
 | Harus dibayar | Commission that is ready and not recorded as paid, after open corrections. An open correction is named beside it |
 | Sudah dibayar toko | Payment the store recorded; the affiliate has not confirmed it yet |
 

@@ -21,7 +21,7 @@ test("operator form: the preview follows the stored rule, a request alone and in
   await form.getByLabel("Margin tetap (Rp)").fill("-5");
   await form.getByLabel("Margin tetap (Rp)").evaluate((el: HTMLInputElement) => el.removeAttribute("min"));
   await form.getByRole("button", { name: "Ajukan perubahan" }).click();
-  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  await expect(form.getByRole("alert")).toBeVisible();
   await expect(row).toContainText("Rp 24.500");
   await expect(page.getByText("Riwayat perubahan margin")).toBeVisible();
 });
