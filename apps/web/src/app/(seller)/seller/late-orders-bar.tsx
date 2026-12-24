@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 /** The focus outline takes the colour of the text: the blue one cannot be seen on the red bar. */
-const link = "inline-flex min-h-6 items-center underline underline-offset-4 focus-visible:outline-current! max-sm:min-h-11";
+const link = "inline-flex min-h-6 items-center whitespace-nowrap underline underline-offset-4 focus-visible:outline-current! max-sm:-my-1 max-sm:min-h-11";
 
 /**
  * T-201: orders that wait for the store for 2 days (calm) or 3 (red), over every page of Seller Admin. It cannot be put away; it leaves when the orders are
@@ -29,22 +29,22 @@ export function LateOrdersBar({ late: rendered, hrefs }: { late: LateOrders; hre
   return (
     <div aria-live="polite" aria-atomic="true" className="print:hidden">
       {veryLate > 0 ? (
-        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="72" className="mb-6 flex items-start gap-2.5 rounded-lg bg-destructive px-4 py-3 text-sm text-white">
-          <TriangleAlertIcon aria-hidden className="mt-0.5 size-5 shrink-0" />
-          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <p className="text-base font-bold">{shownVery} pesanan menunggu lebih dari 3 hari</p>
-            <p className="flex flex-wrap items-center gap-x-4">
+        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="72" className="mb-4 flex items-start gap-2 rounded-lg bg-destructive px-3 py-2.5 text-sm text-white sm:mb-6 sm:gap-2.5 sm:px-4 sm:py-3">
+          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 sm:size-5" />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="font-bold leading-snug sm:text-base">{shownVery} pesanan menunggu lebih dari 3 hari</p>
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[0.8125rem] sm:gap-x-4 sm:text-sm">
               {late > veryLate && <Link href={hrefs.late} className={link}>{shownLate} pesanan lebih dari 2 hari</Link>}
               <Link href={hrefs.veryLate} className={`${link} font-bold`}>Proses sekarang</Link>
             </p>
           </div>
         </aside>
       ) : late > 0 ? (
-        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="48" className="mb-6 flex items-start gap-2.5 rounded-lg bg-warning-soft px-4 py-3 text-sm">
+        <aside aria-label="Pesanan telat" data-testid="late-orders" data-level="48" className="mb-4 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-sm sm:mb-6 sm:gap-2.5 sm:px-4 sm:py-3">
           <ClockIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <p>{shownLate} pesanan menunggu lebih dari 2 hari</p>
-            <Link href={hrefs.late} className={`${link} font-medium`}>Lihat pesanan</Link>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="leading-snug">{shownLate} pesanan menunggu lebih dari 2 hari</p>
+            <Link href={hrefs.late} className={`${link} text-[0.8125rem] font-medium sm:text-sm`}>Lihat pesanan</Link>
           </div>
         </aside>
       ) : null}
