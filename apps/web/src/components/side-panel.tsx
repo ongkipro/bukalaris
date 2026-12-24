@@ -1,7 +1,7 @@
 "use client";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { fieldDiffers, useLeaveGuard, type Leaving } from "@/components/form-guard";
+import { fieldDiffers, lines, useLeaveGuard, type Leaving } from "@/components/form-guard";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "cn";
@@ -42,7 +42,7 @@ export function SidePanel({ name, title, description, trigger, triggerVariant = 
   const refused = () => typed.current === "sent" && !!popup.current?.querySelector("form [role=alert]");
   /** What was sent counts as saved, unless the answer in the panel is an error. Something typed and taken away again is not a change. */
   const dirty = () => refused() || (typed.current === "yes" && (
-    [...before.current].some(([el, value]) => el.isConnected && el.value !== value) || hidden() !== chosen.current || [...(popup.current?.querySelectorAll(FIELD) ?? [])].some(fieldDiffers)
+    [...before.current].some(([el, value]) => el.isConnected && lines(el.value) !== lines(value)) || hidden() !== chosen.current || [...(popup.current?.querySelectorAll(FIELD) ?? [])].some(fieldDiffers)
   ));
   const onType = (el: EventTarget) => {
     if (typed.current !== "yes" && !refused()) {

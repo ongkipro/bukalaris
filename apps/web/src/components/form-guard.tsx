@@ -5,7 +5,7 @@ import { guardBack } from "@/lib/back-guard.mts";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-const lines = (s: string) => s.replace(/\r\n?/g, "\n"); // a stored description has the line ends of a submitted form
+export const lines = (s: string) => s.replace(/\r\n?/g, "\n"); // a stored description has the line ends of a submitted form
 /** Compared with what the server rendered, so typing something back, a finished save and a reset all count as unchanged. */
 export const fieldDiffers = (el: Element) => {
   if (el instanceof HTMLTextAreaElement) return lines(el.value) !== lines(el.defaultValue);

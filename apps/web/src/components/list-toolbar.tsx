@@ -196,7 +196,7 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
                   </div>
                 ))}
                 {/* Sorting and the view are links: one choice, and the list is there. The fields above stay open for a second one. */}
-                {children && <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => { if ((e.target as Element).closest("a[href]")) setOpen(false); }} onSubmit={() => setOpen(false)}>{children}</div>}
+                {children && <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => { if ((e.target as Element).closest("a[href]")) setOpen(false); }}>{children}</div>}
               </div>
               <div className="flex items-center gap-2 px-5 pt-3 pb-4">
                 <SheetClose render={<Button className="flex-1" aria-busy={searching || undefined} />}>{found ? `Tampilkan ${angka(found.count)} ${found.noun}` : "Tampilkan hasil"}</SheetClose>
