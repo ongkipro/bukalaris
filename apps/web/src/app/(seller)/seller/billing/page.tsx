@@ -147,7 +147,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
         )}
         {all.length === 0 ? (
           <EmptyState pose="money" title="Belum ada tagihan">
-            {b.vip ? "Tokomu VIP, jadi tidak ditagih." : "Tagihan pertama untuk 1 bulan dibuat menjelang akhir masa coba, kecuali kamu memilih lama lain lebih dulu."}
+            {b.vip ? "Tokomu VIP, jadi tidak ditagih." : b.state === "trial" ? "Tagihan pertama untuk 1 bulan dibuat menjelang akhir masa coba, kecuali kamu memilih lama lain lebih dulu." : "Tagihan langgananmu nanti muncul di sini."}
           </EmptyState>
         ) : filtered.length === 0 ? (
           <EmptyState filtered title="Tidak ada tagihan dengan status ini" action={<Link href="/seller/billing" className={buttonVariants({ variant: "outline" })}>Tampilkan semua</Link>} />

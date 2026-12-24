@@ -180,6 +180,21 @@ describe("an invoice of N months covers exactly N billing periods, and no period
     }
   });
 
+  it("sellers who pay while the cron creates the same first invoice all get one instruction, none a deadlock", async () => {
+    for (let round = 0; round < 12; round++) {
+      const s = await billingStore(`toko-${round}`);
+      const scope = await s.sellerAt();
+      const pay = async (n: number) => {
+        await new Promise((go) => setTimeout(go, n * 4)); // some find the invoice, some create it
+        return paySubscription(scope, { channel: "VABCA" }, providersOf(new FakeAutoLaris()));
+      };
+      const [cron, ...paid] = await Promise.all([ensureSubscriptionInvoice(platform, { storeId: s.storeId, source: "cron", actor: "cron" }), ...[0, 1, 2, 3, 4].map(pay)]);
+      expect(cron.kind).toBe("invoice");
+      expect(new Set(paid.map((p) => p.attempt.id)).size).toBe(1);
+      expect(await invoicesOf(s.storeId)).toHaveLength(1);
+    }
+  });
+
   it("a comp never voids an invoice whose transfer is recorded and waits: the year is booked, not swapped for a free month", async () => {
     const t = await team();
     const s = await billingStore("toko-a");

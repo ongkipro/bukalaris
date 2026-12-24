@@ -39,6 +39,7 @@ const PLAN_PANELS = ["harga", "hari", "ppn", "rekening", "cron"];
 const SAVED: Record<string, string> = { comp_asked: "Masa gratis diajukan. Orang kedua memutuskannya di Persetujuan.", comp_granted: "Masa gratis berjalan." };
 
 async function CompFor({ op, store }: { op: OperatorScope; store: StoreChoice }) {
+  if ((await operatorNextInvoice(op, store.id)).kind === "vip") return <p data-testid="comp-vip" className="text-sm">Toko ini VIP, sudah gratis.</p>;
   return <FreePeriod from="billing" storeId={store.id} storeName={store.name} comp={await compState(op, store.id)} />;
 }
 

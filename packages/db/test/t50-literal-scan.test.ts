@@ -23,7 +23,7 @@ const ALLOWED: Record<string, Record<string, string>> = {
   "plan.ts": {},
   "schema-billing.ts": { "9007199254740991": "Number.MAX_SAFE_INTEGER bound of integer IDR", "60": "bound of trial and grace days (TRIAL_DAYS_MAX)", "9_": "reference character class (regex)", "31": "regex width", "9": "reference width", "3": "reference width", "10000": "bps scale bound of a rate snapshot column", "30": "provider reff_id digit limit", "64": "sha256 hex width", "40": "event kind length cap", "6": "a term in months", "12": "a term in months", "4000": "last period index (the overlap constraint has room for 4096)", "5": "minimum reason and account number length", "500": "reason length cap", "120": "holder name length cap" },
   "transfer-account.ts": { "5": "minimum reason and account number length", "500": "reason length cap", "60": "bank name length cap", "30": "account number length cap", "120": "holder name length cap" },
-  "vip.ts": { "5": "minimum reason length", "500": "reason length cap" },
+  "vip.ts": { "5": "minimum reason length", "500": "reason length cap", "2100": "first year a dated VIP cannot reach", "01": "January 1 of that year" },
   "settings.ts": { "3": "days of the named invoice lead; a term in months", "6": "a term in months", "12": "a term in months", "30": "days one trial extension may add", "86_400_000": "ms per day", "300_000": "named replace margin", "50": "named callback cap", "500": "named cycle batch size", "60": "bound of trial and grace days" },
   "state.ts": {},
   "vat.ts": { "4": "year digits of an ISO date" },

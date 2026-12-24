@@ -12,7 +12,7 @@ import { resolveTaxPolicy, TaxRefusal } from "../tax/compute.ts";
 import { failUnknownAttempt, type SubscriptionAttempt } from "./attempts.ts";
 import { billingControls } from "./cycle.ts";
 import { ensureSubscriptionInvoice, getInvoice, lapsedInvoice, newReference, nextInvoice, openInvoices, type Invoice, type NextInvoice } from "./invoices.ts";
-import { jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, vipRuns, type DerivedState } from "./period.ts";
+import { coveredThrough, jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, vipRuns, type DerivedState } from "./period.ts";
 import { effectivePlan, planPrice, type Plan } from "./plan.ts";
 import { billingControl, storeSubscription, subscriptionEvent, subscriptionInvoice, subscriptionPaymentAttempt, subscriptionPlan } from "./schema-billing.ts";
 import { PLAN_CODE, GRACE_DAYS_MAX, SUBSCRIPTION_TERMS, TERM_PRICE, TRIAL_DAYS_MAX } from "./settings.ts";
@@ -219,11 +219,14 @@ export async function grantComp(op: OperatorScope, raw: unknown): Promise<Invoic
       const [again] = await stx.select().from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, i.storeId), eq(subscriptionInvoice.compRequestKey, i.requestKey)));
       if (again) return again;
       await consumeApproval(tx, op, { approvalId, actionKey: "billing.comp", targetKind: "store", targetId: String(i.storeId), payloadSha256: payloadHash(compPayload(i)) });
-      if (vipRuns((await latestVip(stx, i.storeId)).open, now)) throw new DomainError("vip", "Toko ini VIP, sudah gratis. Tidak perlu comp.");
+      const { open: vip } = await latestVip(stx, i.storeId);
+      if (vipRuns(vip, now)) throw new DomainError("vip", "Toko ini VIP, sudah gratis. Tidak perlu comp.");
       const { start, end } = periodBounds(sub.billingAnchorDate, i.periodIndex);
       if (jakartaMidnight(end) <= now) throw new DomainError("period_lapsed", "Periode ini sudah lewat dan tidak ditagih mundur.");
       const existing = await stx.select().from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, i.storeId), sql`${subscriptionInvoice.periodIndex} <= ${i.periodIndex} and ${subscriptionInvoice.periodIndex} + ${subscriptionInvoice.termMonths} > ${i.periodIndex}`, sql`${subscriptionInvoice.status} <> 'void'`));
       if (existing.some((e) => e.status === "paid")) throw new DomainError("already_paid", "Periode ini sudah dibayar atau sudah diberi comp; riwayat pembayaran tidak diubah. Untuk memperpanjang masa aktif, ajukan comp untuk periode berikutnya.");
+      // Covered without an invoice: the time given back after a VIP (T-198). A comp there would add nothing.
+      if (jakartaMidnight(end) <= (coveredThrough(sub.currentPeriodEnd, vip, now) ?? 0)) throw new DomainError("already_covered", "Masa aktif toko ini sudah mencakup periode itu. Ajukan masa gratis untuk periode berikutnya.");
       await refuseLiveAttempt(stx, existing.map((e) => e.id)); // T-50 review: a comp must not void an invoice the seller may be paying right now
       await refuseOpenTransfer(stx, existing.map((e) => e.id));
       for (const e of existing) {
@@ -250,7 +253,7 @@ export async function grantComp(op: OperatorScope, raw: unknown): Promise<Invoic
 
 export type CompPeriod = { periodIndex: number; start: string; end: string };
 export type CompState = {
-  /** The first period, from the one running now, that is neither paid nor comped. */
+  /** The first period, from the one running now, that is neither paid nor comped nor covered by the time given back after a VIP. */
   next: CompPeriod;
   /** The open request about this store. `step` says what the reader can do with it. */
   request: (CompPeriod & Omit<LiveApproval, "payload">) | null;
@@ -261,14 +264,17 @@ export const compRequestKey = (storeId: number, periodIndex: number) => `comp-${
 
 export async function compState(op: OperatorScope, storeId: number): Promise<CompState> {
   await requirePlatformCap(op, "billing.manage");
-  const [sub] = await op.exec.select({ anchor: storeSubscription.billingAnchorDate }).from(storeSubscription).where(eq(storeSubscription.storeId, storeId));
+  const [sub] = await op.exec.select({ anchor: storeSubscription.billingAnchorDate, currentPeriodEnd: storeSubscription.currentPeriodEnd }).from(storeSubscription).where(eq(storeSubscription.storeId, storeId));
   if (!sub) throw new DomainError("not_found", "Toko tidak ditemukan.");
   const settled = new Set((await op.exec.select({ k: subscriptionInvoice.periodIndex, months: subscriptionInvoice.termMonths }).from(subscriptionInvoice).where(and(eq(subscriptionInvoice.storeId, storeId), eq(subscriptionInvoice.status, "paid")))).flatMap((r) => Array.from({ length: r.months }, (_, n) => r.k + n)));
-  let k = Math.max(0, periodIndexAt(sub.anchor, jakartaDate(new Date())));
-  while (settled.has(k)) k++;
+  const now = new Date();
+  const covered = coveredThrough(sub.currentPeriodEnd, (await latestVip(op.exec, storeId)).open, now) ?? 0;
+  const taken = (k: number) => settled.has(k) || jakartaMidnight(periodBounds(sub.anchor, k).end) <= covered;
+  let k = Math.max(0, periodIndexAt(sub.anchor, jakartaDate(now)));
+  while (taken(k)) k++;
   const found = await liveApproval(op, compSubject(storeId));
   const asked = found ? storedComp.parse(found.payload).periodIndex : 0;
-  const live = found && !settled.has(asked) ? found : null; // paid meanwhile: that request can no longer run
+  const live = found && !taken(asked) ? found : null; // paid or covered meanwhile: that request can no longer run
   return {
     next: { periodIndex: k, ...periodBounds(sub.anchor, k) },
     request: live && { id: live.id, step: live.step, status: live.status, reason: live.reason, expiresAt: live.expiresAt, periodIndex: asked, ...periodBounds(sub.anchor, asked) },
@@ -281,6 +287,7 @@ const compSubject = (storeId: number) => ({ actionKey: "billing.comp", targetKin
 export async function requestNextComp(op: OperatorScope, raw: unknown) {
   const i = z.strictObject({ storeId: z.number().int().positive(), shownPeriod: z.number().int().min(0).max(1200), reason: note }).parse(raw);
   const { next } = await compState(op, i.storeId);
+  if (vipRuns((await latestVip(op.exec, i.storeId)).open, new Date())) throw new DomainError("vip", "Toko ini VIP, sudah gratis. Tidak perlu masa gratis.");
   if (next.periodIndex !== i.shownPeriod) throw new DomainError("conflict", "Periode berikutnya sudah berubah. Muat ulang halaman, lalu ajukan lagi.");
   return requestCompApproval(op, { storeId: i.storeId, periodIndex: next.periodIndex, requestKey: compRequestKey(i.storeId, next.periodIndex), reason: i.reason });
 }

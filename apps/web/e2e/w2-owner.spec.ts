@@ -303,6 +303,9 @@ test("T-198: a trial is made longer, the store becomes VIP with a second person,
   await expect(page.getByRole("status")).toContainText("Toko ini sekarang VIP.");
   await expect(vip).toContainText("Toko teman yang menguji Bukalaris");
   await expect(page.getByTestId("store-comp")).toHaveCount(0); // a VIP store is free already
+  await page.goto(`/admin/billing?panel=comp&toko=${id}`);
+  await expect(page.getByTestId("comp-vip")).toBeVisible();
+  await page.goto(`/admin/stores/${id}`);
   await evidence(page, info, "t198-vip-store");
   expect(q<{ status: string; void_reason: string }[]>(`select status, void_reason from subscription_invoice where store_id = ${id}`)).toEqual([{ status: "void", void_reason: "vip" }]);
 

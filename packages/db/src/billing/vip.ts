@@ -20,7 +20,7 @@ const note = z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500);
 const target = z.strictObject({
   storeId: z.number().int().positive(),
   /** The last free day (WIB), or null: until somebody ends it. */
-  endsOn: z.iso.date("Tanggal selesai tidak valid.").refine((d) => d >= jakartaDate(new Date()), "Tanggal selesai tidak boleh sudah lewat.").nullable(),
+  endsOn: z.iso.date("Tanggal selesai tidak valid.").refine((d) => d >= jakartaDate(new Date()), "Tanggal selesai tidak boleh sudah lewat.").refine((d) => d < "2100-01-01", "Tanggal selesai terlalu jauh. Kosongkan kalau VIP tanpa batas waktu.").nullable(),
 });
 export const vipInput = target.extend({ reason: note });
 const vipSubject = (storeId: number) => ({ actionKey: "billing.vip", targetKind: "store", targetId: String(storeId) }) as const;
@@ -50,14 +50,16 @@ export async function vipState(op: OperatorScope, storeId: number): Promise<VipS
   if (!sub) throw new DomainError("not_found", "Toko tidak ditemukan.");
   const [row] = await op.exec.select().from(storeVip).where(and(eq(storeVip.storeId, storeId), isNull(storeVip.endedAt)));
   const open = row && vipRuns(row, now) ? row : null;
-  const { graceDays } = await deriveSubscription(op.exec, sub, open, now);
-  const leftMs = vipLeftMs(sub, open?.grantedAt ?? now);
+  // With a VIP that ran out and is not closed yet, as a new grant would close it first: the time given back counts.
+  const { graceDays, covered } = await deriveSubscription(op.exec, sub, row ?? null, now);
+  const has = { ...sub, currentPeriodEnd: covered };
+  const leftMs = vipLeftMs(has, open?.grantedAt ?? now);
   const found = open ? null : await liveApproval(op, vipSubject(storeId));
   const asked = target.safeParse(found?.payload); // a last day that has passed meanwhile: that request can no longer run
   return {
     active: open && { reason: open.reason, until: open.endsAt, since: open.grantedAt },
     request: found && asked.success ? { id: found.id, step: found.step, status: found.status, reason: found.reason, expiresAt: found.expiresAt, endsOn: asked.data.endsOn } : null,
-    leftMs, graceDays, resumeIfEnded: open && vipResume(sub.billingAnchorDate, now, leftMs, graceDays), trialExtendable: extendable(sub, open !== null, now),
+    leftMs, graceDays, resumeIfEnded: open && vipResume(sub.billingAnchorDate, now, leftMs, graceDays), trialExtendable: extendable(has, open !== null, now),
   };
 }
 

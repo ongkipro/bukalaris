@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { chooseTerm, paySubscription } from "../src/billing/attempts.ts";
-import { billingStores, createInvoiceAsOperator, grantApprovedComp, markApprovedInvoicePaid, requestCompApproval, requestMarkPaidApproval } from "../src/billing/console.ts";
+import { billingStores, compState, createInvoiceAsOperator, grantApprovedComp, markApprovedInvoicePaid, requestCompApproval, requestMarkPaidApproval, requestNextComp } from "../src/billing/console.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
 import { ensureSubscriptionInvoice, nextInvoice } from "../src/billing/invoices.ts";
 import { DAY_MS, jakartaDate, jakartaMidnight, periodBounds, vipResume } from "../src/billing/period.ts";
@@ -44,6 +44,7 @@ describe("making a store VIP", () => {
     expect(await code(vipState(await operatorWith("billing.read"), a.storeId))).not.toBe("allowed");
     expect(await code(requestVip(t.op, { ...ask, reason: "x" }))).not.toBe("allowed");
     expect(await code(requestVip(t.op, { ...ask, endsOn: day(-1) }))).not.toBe("allowed");
+    expect(await code(requestVip(t.op, { ...ask, endsOn: "9999-12-31" }))).toContain("tanpa batas waktu"); // refused when asked, not after the second person approved
     const { id } = await requestVip(t.op, ask);
     expect(await vipState(t.op, a.storeId)).toMatchObject({ active: null, request: { id, endsOn: day(30) } });
     expect(await code(grantApprovedVip(t.op, { storeId: a.storeId, approvalId: id }))).toBe("approval_invalid");
@@ -232,6 +233,43 @@ describe("when the VIP ends", () => {
     expect((await s.sellerAt()).billing).toMatchObject({ state: "active", coveredUntil: resumeUntil });
     expect((await listStores(t.op, { billing: "active" })).stores).toMatchObject([{ id: s.storeId, subscription: { state: "active", until: resumeUntil } }]);
     expect((await subscriptionFigures(t.op)).vip).toBe(0);
+  });
+});
+
+describe("a free period and a new VIP after a VIP", () => {
+  it("a comp starts where the time given back ends, never inside it, and is not asked for a VIP store", async () => {
+    const t = await team();
+    const s = await billingStore("toko-a");
+    await vip(t, s.storeId);
+    await shiftVipStart(s.storeId, later(-60));
+    await setSubscription(s.storeId, { trialEndsAt: later(-57), status: "vip" });
+    const shown = (await compState(t.op, s.storeId)).next.periodIndex;
+    expect(await code(requestNextComp(t.op, { storeId: s.storeId, shownPeriod: shown, reason: "bonus toko" }))).toBe("vip");
+    const inside = await requestCompApproval(t.op, { storeId: s.storeId, periodIndex: shown, requestKey: "comp-test-in", reason: "bonus toko" });
+    await decideApproval(t.second, inside.id, "approve");
+    const { resumeUntil } = await endVip(t.op, { storeId: s.storeId, reason: "kerja sama selesai" });
+    expect(await code(grantApprovedComp(t.op, { storeId: s.storeId, approvalId: inside.id }))).toBe("already_covered"); // it would have added no day
+    const { next, request } = await compState(t.op, s.storeId);
+    expect(next.start).toBe(jakartaDate(resumeUntil));
+    expect(request).toBeNull(); // the approved one can no longer run
+    const { id } = await requestNextComp(t.op, { storeId: s.storeId, shownPeriod: next.periodIndex, reason: "bonus toko" });
+    await decideApproval(t.second, id, "approve");
+    await grantApprovedComp(t.op, { storeId: s.storeId, approvalId: id });
+    expect((await subscriptionOf(s.storeId)).currentPeriodEnd).toEqual(jakartaMidnight(next.end));
+  });
+
+  it("before a VIP that ran out is closed, the console already shows the time a new grant keeps", async () => {
+    const t = await team();
+    const s = await billingStore("toko-a");
+    await vip(t, s.storeId, day(1));
+    const resumeUntil = jakartaMidnight(day(20));
+    await shiftVip(s.storeId, { grantedAt: later(-20), endsAt: new Date(Date.now() - 60_000), resumeUntil });
+    await setSubscription(s.storeId, { trialEndsAt: later(-18), status: "vip" });
+    const shown = await vipState(t.op, s.storeId);
+    expect(shown).toMatchObject({ active: null, trialExtendable: 0 });
+    expect(Math.abs(shown.leftMs - (resumeUntil.getTime() - Date.now()))).toBeLessThan(5_000);
+    await vip(t, s.storeId);
+    expect(Math.abs((await vipState(t.op, s.storeId)).leftMs - shown.leftMs)).toBeLessThan(5_000);
   });
 });
 
