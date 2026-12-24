@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { sellerScope } from "@/lib/context";
 import { tanggalSaja } from "@/lib/format";
 import { publishStatusLabel, publishStatusTone } from "@/lib/status";
-import { storefrontUrl } from "@/lib/storefront";
+import { storefrontHome } from "@/lib/storefront";
 import { can, listPages } from "@bukalaris/db";
 import { ExternalLinkIcon, EyeIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
@@ -59,6 +59,7 @@ export default async function PagesPage({ searchParams }: PageProps<"/seller/pag
   const sp = await searchParams;
   const scope = await sellerScope();
   const all = await listPages(scope);
+  const home = await storefrontHome(scope.storeSlug);
   const tab = TABS.find((t) => t.value === sp.tab) ?? TABS[0];
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   const needle = q.toLowerCase();
@@ -147,7 +148,7 @@ export default async function PagesPage({ searchParams }: PageProps<"/seller/pag
                 <TableCell place="menu" className="text-right">
                   <div className="flex items-center justify-end gap-1">
                     {p.status === "published" && (
-                      <a href={storefrontUrl(scope.storeSlug, `/pages/${p.slug}`)} target="_blank" rel="noopener" title="Lihat di toko" className={buttonVariants({ variant: "ghost", size: "icon", className: "text-muted-foreground max-sm:size-11" })}>
+                      <a href={`${home}/pages/${p.slug}`} target="_blank" rel="noopener" title="Lihat di toko" className={buttonVariants({ variant: "ghost", size: "icon", className: "text-muted-foreground max-sm:size-11" })}>
                         <ExternalLinkIcon aria-hidden /><span className="sr-only">Lihat {p.title} di toko</span>
                       </a>
                     )}

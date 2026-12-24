@@ -282,7 +282,7 @@ export function surfaceOriginsFromEnv(env: NodeJS.ProcessEnv = process.env): Sur
  * The one link-origin function for store-owned links (ADR-0014 decision 7, DOM-5 "Base origin by link type", T-103): storefront,
  * feed, order-status (`/o/…`), checkout recovery (`/checkout/r/…`) and e-mail links of a store. Built from configuration only, never
  * from a request host. `origin` serves the buyer paths (`/checkout`, `/o`, `/r`); `storefront` is the storefront base.
- * Order: the store's verified primary custom domain (`primaryDomain`, the resolver T-15 provides; none until then), else
+ * Order: the store's verified primary custom domain (`primaryDomain`; callers get it from `primaryStoreLinks`, T-15), else
  * `<slug>.<store root>` (`https`, or the configured platform origin's scheme and port on a `*.localhost` root), else one-host path
  * mode when the store root is plain `localhost`: buyer paths on the platform origin, the storefront under `/s/<slug>`.
  */
@@ -322,7 +322,7 @@ export function surfaceCookieNames(prod = process.env.NODE_ENV === "production")
 export type DispatchDecision =
   | { action: "pass"; surface: HostSurface["kind"]; storeSlug?: string; affiliateHandle?: string; noCookies?: boolean }
   | { action: "rewrite"; pathname: string; surface: HostSurface["kind"]; storeSlug?: string; affiliateHandle?: string; noCookies?: boolean }
-  | { action: "redirect"; status: 308; location: string; surface: HostSurface["kind"]; noCookies?: boolean }
+  | { action: "redirect"; status: 308; location: string; surface: HostSurface["kind"]; noCookies?: boolean; /** To the primary host, which its owner can change back. */ toPrimary?: boolean }
   | { action: "not_found"; status: 404; surface: HostSurface["kind"]; noCookies?: boolean };
 
 const isProbe = (p: string) => p === "/api/health" || p === "/api/ready";
@@ -365,6 +365,8 @@ export function dispatchHostPath(input: {
   devOutbox?: boolean;
   checkoutOrigin?: string;
   customDomainStore?: (hostname: string) => string | null;
+  /** T-15 (DOM-3): the store's served primary custom host, or null while `<slug>.<store root>` is primary. Undefined: not asked, no redirect. */
+  primaryHost?: string | null;
 }): DispatchDecision {
   const pathname = input.pathname || "/";
   const search = input.search ?? "";
@@ -518,6 +520,14 @@ export function dispatchHostPath(input: {
 
     case "store": {
       const own: DispatchDecision = { action: "pass", surface: "store", storeSlug: surface.slug };
+      // DOM-3: a storefront page, a landing page and a referral click (its cookie must live where the buyer shops) have one address. Reads only.
+      const toPrimary = (): DispatchDecision | null => {
+        if (input.primaryHost === undefined || !isSafeMethod(method)) return null;
+        const primary = input.primaryHost ?? `${surface.slug}.${hostRoots(input.rootDomain).store}`;
+        if (primary === normalizeHostname(input.host)) return null;
+        const port = /:(\d+)$/.exec((input.host ?? "").trim())?.[1];
+        return { action: "redirect", status: 308, location: `${proto}://${primary}${port ? `:${port}` : ""}${pathname}${search}`, surface: "store", toPrimary: true };
+      };
       if (pathname === "/api/signals" || pathname === "/api/visits") return own;
       // T-103 (ADR-0014 decision 5): checkout, confirmation, the recovery link and the signed order-status page run on the store
       // host; the app serves only this host's store on them (`hostStoreScope` in apps/web/src/lib/storefront.ts). The one-use
@@ -525,7 +535,7 @@ export function dispatchHostPath(input: {
       const handoff = matchesPrefix(pathname, "/checkout/h") && pathname !== "/checkout/h/invalid";
       if ((matchesPrefix(pathname, "/checkout") && !handoff) || matchesPrefix(pathname, "/o")) return own;
       // C-D1: the referral click route for this store's own links, GET only like the apex row (RL-CLICK applies).
-      if (matchesPrefix(pathname, "/r")) return method === "GET" ? own : { action: "not_found", status: 404, surface: "store" };
+      if (matchesPrefix(pathname, "/r")) return method === "GET" ? (toPrimary() ?? own) : { action: "not_found", status: 404, surface: "store" };
       if (pathname === `/s/${surface.slug}` || pathname.startsWith(`/s/${surface.slug}/`)) {
         if (!isSafeMethod(method)) return { action: "not_found", status: 404, surface: "store" };
         const stripped = pathname.slice(`/s/${surface.slug}`.length) || "/";
@@ -551,6 +561,9 @@ export function dispatchHostPath(input: {
       ) {
         return { action: "not_found", status: 404, surface: "store" };
       }
+      // The cart stays (its cookie lives on one host), and so do the store's images (checkout allows its own origin alone).
+      const moved = ["/cart", "/media", "/logo"].some((p) => matchesPrefix(pathname, p)) ? null : toPrimary();
+      if (moved) return moved;
       return {
         action: "rewrite",
         pathname: `/s/${surface.slug}${pathname === "/" ? "" : pathname}`,

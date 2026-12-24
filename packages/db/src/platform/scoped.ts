@@ -78,6 +78,8 @@ const capabilities = {
   "finance.confirm_payment": ["owner"],
   // Store profile and presentation settings (name, description, WhatsApp, theme) → owner only.
   "settings.manage": ["owner"],
+  // T-15 (SC-18): the store's own domains decide where its buyers go → owner only.
+  "domains.manage": ["owner"],
   // T-50 subscription billing: every member sees the subscription and its invoices; only the owner pays.
   "billing.read": ["owner", "staff"],
   "billing.pay": ["owner"],

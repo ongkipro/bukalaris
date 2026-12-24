@@ -17,7 +17,6 @@ import {
 import { createStore } from "../src/platform/platform.ts";
 import { store } from "../src/schema.ts";
 import { storeCreateInput } from "../src/storefront/content.ts";
-import { storeBaseUrl } from "../src/storefront/feeds.ts";
 import { makeOperator, platform } from "./helpers.ts";
 
 // T-70 (ADR-0008 §3, 08-DOMAIN-ROUTING DOM-5): exact-host dispatch golden table. Every row of the
@@ -277,7 +276,7 @@ describe("T-102 two root domains", () => {
   it("one root stays valid: an unset platform root falls back to the store root, the store root to localhost", () => {
     expect(hostRootsFromEnv({} as NodeJS.ProcessEnv)).toEqual({ platform: "localhost", store: "localhost" });
     expect(hostRootsFromEnv({ STORE_ROOT_DOMAIN: "bukalaris.com" } as NodeJS.ProcessEnv)).toEqual({ platform: "bukalaris.com", store: "bukalaris.com" });
-    // The store root never borrows the platform root: storeBaseUrl (feeds, referral redirects) reads STORE_ROOT_DOMAIN as well.
+    // The store root never borrows the platform root: storeLinks (feeds, referral redirects) reads STORE_ROOT_DOMAIN as well.
     expect(hostRootsFromEnv({ PLATFORM_ROOT_DOMAIN: "bukalaris.com" } as NodeJS.ProcessEnv)).toEqual({ platform: "bukalaris.com", store: "localhost" });
     expect(hostRootsFromEnv({ PLATFORM_ROOT_DOMAIN: "Bukalaris.com.", STORE_ROOT_DOMAIN: "BUKALARIS.id" } as NodeJS.ProcessEnv)).toEqual(ROOTS);
     // The same roots as one string behave exactly like the T-70 one-root table.
@@ -330,7 +329,7 @@ describe("T-70 per-surface origins and cookies", () => {
     } as NodeJS.ProcessEnv;
     const o = surfaceOriginsFromEnv(env);
     expect(o).toMatchObject({ platformOrigin: "https://bukalaris.com", ownerOrigin: "https://owner.bukalaris.com", appOrigin: "https://app.bukalaris.com", checkoutOrigin: "https://checkout.bukalaris.com" });
-    expect(storeBaseUrl("toko-a", env)).toBe("https://toko-a.bukalaris.com");
+    expect(storeLinks("toko-a", { env }).storefront).toBe("https://toko-a.bukalaris.com");
   });
 
   it("uses __Host- cookie names in production and plain names in development", () => {
@@ -403,8 +402,6 @@ describe("T-103 link-origin unit table (storeLinks)", () => {
   for (const r of rows) {
     it(r.name, () => {
       expect(storeLinks("toko-a", { env: r.env, primaryDomain: r.primaryDomain })).toEqual({ origin: r.origin, storefront: r.storefront });
-      // Feeds and referral redirects use the same function (storefront base).
-      if (!r.primaryDomain) expect(storeBaseUrl("toko-a", r.env)).toBe(r.storefront);
     });
   }
 
@@ -414,5 +411,47 @@ describe("T-103 link-origin unit table (storeLinks)", () => {
     expect(links.origin).not.toContain("app.");
     expect(links.origin).not.toContain("checkout.");
     expect(storeLinks.length).toBe(1); // (slug, opts): no request or host parameter
+  });
+});
+
+describe("T-15: a store's own domain (DOM-2, DOM-3)", () => {
+  const roots = { platform: "bukalaris.com", store: "bukalaris.id" };
+  const at = (host: string, pathname: string, over: Partial<Parameters<typeof dispatchHostPath>[0]> = {}) =>
+    dispatchHostPath({ host, rootDomain: roots, pathname, customDomainStore: (h) => (h === "www.toko-a.com" || h === "shop.toko-a.com" ? "toko-a" : null), ...over });
+
+  it("behaves as the store's own host on every path", () => {
+    const own = "toko-a.bukalaris.id";
+    for (const method of ["GET", "HEAD", "POST"])
+      for (const path of ["/", "/products/x", "/lp/x", "/cart", "/checkout", "/checkout/done", "/checkout/r/t", "/checkout/h/x", "/checkout/h/invalid", "/o/1.2.abc", "/r/tok", "/media/3", "/api/signals", "/api/visits", "/api/storefront/v1/products", "/api/auth/x", "/api/internal/www-redirect", "/admin", "/seller", "/login", "/account", "/feeds/x/meta.csv", "/s/toko-b", "/member", "/dev/outbox", "/api/health"])
+        expect(at("www.toko-a.com", path, { method }), `${method} ${path}`).toEqual(at(own, path, { method }));
+    expect(at("www.toko-a.com", "/s/toko-a/cart")).toMatchObject({ action: "redirect", location: "https://www.toko-a.com/cart" });
+  });
+
+  it("an unknown host is refused, and the resolver never decides about a host under our roots", () => {
+    expect(at("www.lain.com", "/")).toMatchObject({ action: "not_found", surface: "unknown" });
+    for (const host of ["a.b.bukalaris.id", "toko-z.bukalaris.com", "cname.bukalaris.id", "app.bukalaris.id"]) expect(at(host, "/", { customDomainStore: () => "toko-a" }).action, host).toBe("not_found");
+    expect(at("www.toko-a.com", "/", { customDomainStore: () => "app" }).action).toBe("not_found"); // a reserved label is no store
+  });
+
+  it("sends storefront, landing and referral reads to the primary host and nothing else", () => {
+    const from = (host: string, path: string, primaryHost: string | null, over = {}) => at(host, path, { primaryHost, ...over });
+    for (const path of ["/", "/products/x", "/collections/x", "/pages/x", "/lp/x", "/search", "/sitemap.xml", "/robots.txt", "/r/tok"])
+      for (const host of ["toko-a.bukalaris.id", "shop.toko-a.com"]) expect(from(host, path, "www.toko-a.com", { search: "?a=1" }), `${host}${path}`).toMatchObject({ action: "redirect", status: 308, location: `https://www.toko-a.com${path}?a=1`, toPrimary: true });
+    expect(from("www.toko-a.com", "/products/x", null)).toMatchObject({ action: "redirect", location: "https://toko-a.bukalaris.id/products/x" });
+    for (const path of ["/cart", "/checkout", "/checkout/done", "/checkout/r/t", "/o/1.2.abc", "/media/3", "/logo/3", "/api/signals", "/api/visits", "/api/health"]) expect(from("shop.toko-a.com", path, "www.toko-a.com").action, path).not.toBe("redirect");
+    for (const method of ["POST", "PUT", "DELETE"]) expect(from("shop.toko-a.com", "/products/x", "www.toko-a.com", { method }).action, method).toBe("rewrite");
+    expect(from("shop.toko-a.com", "/seller", "www.toko-a.com").action).toBe("not_found");
+    expect(at("shop.toko-a.com", "/products/x").action, "not asked: no redirect").toBe("rewrite");
+  });
+
+  it("the primary host itself never redirects, so no choice of primary makes a loop", () => {
+    for (const primary of ["www.toko-a.com", "shop.toko-a.com", null])
+      for (const start of ["www.toko-a.com", "shop.toko-a.com:3000", "toko-a.bukalaris.id"]) {
+        const first = at(start, "/products/x", { primaryHost: primary });
+        if (first.action !== "redirect") continue;
+        const next = new URL(first.location);
+        expect(next.port).toBe(start.split(":")[1] ?? "");
+        expect(at(next.host, next.pathname, { primaryHost: primary }).action, `${start} with ${primary}`).toBe("rewrite");
+      }
   });
 });

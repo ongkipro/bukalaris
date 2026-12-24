@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { BUYER_STATUS_LABEL, rupiah, signOrderLink } from "../../ops/jobs/notify.ts";
-import { storeLinks } from "../../platform/host.ts";
+import { primaryStoreLinks } from "../../platform/custom-host.ts";
 import { requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { auditLog, order, orderFinancials, orderLine, orderRedaction, shipment } from "../../schema.ts";
@@ -101,7 +101,7 @@ export async function buyerStatusLink(scope: SellerScope, orderId: number): Prom
   await inStore(scope, ({ exec, storeId }) =>
     exec.insert(auditLog).values({ storeId, actorUserId: scope.userId, actorCapability: "orders.read", action: "order.status_link.issue", subjectKind: "order", subjectId: String(o.id), accessLevel: "full", outcome: "allowed" }),
   );
-  const url = `${storeLinks(scope.storeSlug).origin}/o/${signOrderLink(o.id, Date.now(), true)}`;
+  const url = `${(await primaryStoreLinks(scope.exec, scope.storeSlug)).origin}/o/${signOrderLink(o.id, Date.now(), true)}`;
   const waybill = o.trackingNumber ? ` Resi${o.courier ? ` ${o.courier}` : ""}: ${o.trackingNumber}.` : "";
   return { url, chat: waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, status pesanan #${o.id} di ${scope.storeName}: ${BUYER_STATUS_LABEL[o.status]}.${waybill} Cek pesanannya di sini: ${url}`)! };
 }

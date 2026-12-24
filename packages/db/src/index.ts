@@ -27,6 +27,9 @@ export { operatorSetupChecklist, sellerSetupChecklist, sellingBlockers, setupChe
 export * from "./payments/bank-transfer.ts";
 export { isProofKey, proofResponse, readProofFile, unlinkProofFile, writeProofFile } from "./payments/proof-store.ts";
 export * from "./platform/membership.ts";
+export * from "./platform/domains.ts"; // T-15
+export { primaryStoreLinks } from "./platform/custom-host.ts";
+export { customHostCandidate } from "./platform/domain-name.ts";
 export * from "./platform/platform.ts";
 export * from "./platform/terms.ts";
 export * from "./seller/commerce/orders.ts";

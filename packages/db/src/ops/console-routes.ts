@@ -44,7 +44,7 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = [
   { path: "/admin/staff/[id]", pageId: "SA-38", capabilities: ["staff.read", "staff.manage"], phase: "P1", group: "Staf dan akses" },
   { path: "/admin/staff/break-glass", pageId: "SA-38", capabilities: ["break_glass.approve"], phase: "P1", group: "Staf dan akses", label: "Akses darurat" },
   { path: "/admin/staff/access-reviews", pageId: "SA-39", capabilities: ["access.review"], phase: "P1", group: "Staf dan akses", label: "Review akses" },
-  { path: "/admin/domains", pageId: "SA-19", capabilities: ["tenants.manage"], phase: "P2", group: "Toko", label: "Domain" },
+  { path: "/admin/domains", pageId: "SA-19", capabilities: ["tenants.manage"], phase: "P1", group: "Toko", label: "Domain" },
   { path: "/admin/updates", pageId: "SA-51", capabilities: ["updates.write"], phase: "P1.5", group: "Platform", label: "Apa yang baru" },
   { path: "/admin/waiting", pageId: "HTTP-51", capabilities: [...approvalCaps, "cases.read"], phase: "P1", group: "Ringkasan", passive: true },
   // Any operator: the page only says that the address does not exist.

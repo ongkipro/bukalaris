@@ -1,6 +1,6 @@
 import "server-only";
-import { cartStore, channelReturnTarget, db, getStorefrontStore, resolveClientIp, storefrontScope, type StorefrontScope } from "@bukalaris/db";
-import { hostRootsFromEnv, resolveHostSurface, storeLinks, surfaceCookieNames } from "@bukalaris/db/host";
+import { cartStore, channelReturnTarget, db, getStorefrontStore, primaryStoreLinks, resolveClientIp, storefrontScope, type StorefrontScope } from "@bukalaris/db";
+import { hostRootsFromEnv, resolveHostSurface, surfaceCookieNames } from "@bukalaris/db/host";
 import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -16,7 +16,9 @@ export const ORDER_COOKIE = surfaceCookieNames().orderCart;
  * path, so the link carries the store's address from configuration (`storeLinks`): its own host on split hosts, `/s/<slug>` on the
  * platform origin in the one-host path mode.
  */
-export const storefrontUrl = (slug: string, path = "") => `${storeLinks(slug).storefront}${path}`;
+export const storefrontUrl = async (slug: string, path = "") => `${await storefrontHome(slug)}${path}`;
+/** The start of every public address of the store: its primary domain once it has one (T-15). One lookup per request. */
+export const storefrontHome = cache(async (slug: string) => (await primaryStoreLinks(db(), slug)).storefront);
 
 /** Active store for /s/[store]/*; unknown and suspended stores are a plain 404 (PR-1, PR-3). */
 export const storeOr404 = cache(async (slug: string) => {

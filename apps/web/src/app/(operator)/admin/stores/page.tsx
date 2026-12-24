@@ -15,7 +15,7 @@ import { allowed } from "@/lib/context";
 import { daysUntil, storeBillingLabel } from "@/lib/billing";
 import { angka, tanggalSaja } from "@/lib/format";
 import { storeStatusLabel, storeStatusTone } from "@/lib/status";
-import { storefrontUrl } from "@/lib/storefront";
+import { storefrontHome } from "@/lib/storefront";
 import { listStores, STORE_BILLING_STATES } from "@bukalaris/db";
 import { BanIcon, CheckCircle2Icon, CreditCardIcon, ExternalLinkIcon, EyeIcon, PlusIcon, StoreIcon } from "lucide-react";
 import Link from "next/link";
@@ -48,6 +48,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
   const list = await allowed(listStores(g.op, filter));
   if (list === undefined) return <AccessDenied capability="tenants.read" />;
   const { stores: shown, counts } = list;
+  const homes = new Map(await Promise.all(shown.map(async (s) => [s.id, await storefrontHome(s.slug)] as const)));
   const canManage = g.caps.includes("tenants.manage");
   const narrowed = !!(status || q || billing || group);
   const href = (nextStatus: string, to = 1, by: string = sort) => {
@@ -176,7 +177,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                       label={`Aksi lain untuk ${s.name}`}
                       items={[
                         { label: "Buka detail toko", icon: <EyeIcon />, href: detail(s.id) },
-                        { label: "Lihat storefront", icon: <ExternalLinkIcon />, href: storefrontUrl(s.slug), external: true },
+                        { label: "Lihat storefront", icon: <ExternalLinkIcon />, href: homes.get(s.id)!, external: true },
                         change,
                       ]}
                     />

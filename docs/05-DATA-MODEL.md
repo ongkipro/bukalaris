@@ -145,7 +145,7 @@ No mapping changes automatically when a store changes domain or theme.
 
 ## Proposed product-route and domain persistence
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** a null primary domain means the native storefront host `<store-slug>.bukalaris.id` (`<slug>.<STORE_ROOT_DOMAIN>`), not a subdomain of the platform domain. A custom domain is a subdomain pointed by CNAME at `cname.bukalaris.id`; an apex domain is refused until T-15 verifies provider support (D-31). Two-root host dispatch is implemented locally (T-102, T-103); the custom-domain lifecycle remains Planned (T-15).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** a null primary domain means the native storefront host `<store-slug>.bukalaris.id` (`<slug>.<STORE_ROOT_DOMAIN>`), not a subdomain of the platform domain. A custom domain is a subdomain pointed by CNAME at `cname.bukalaris.id`; an apex domain is refused (D-31). Implemented locally: two-root dispatch (T-102, T-103) and the domain lifecycle (T-15, the domain bullets below).
 
 Source: DATA-5, API-5, API-6. Logical model only; names are not existing tables.
 
@@ -157,13 +157,17 @@ Source: DATA-5, API-5, API-6. Logical model only; names are not existing tables.
 - Product creation result: store/actor/operation/key uniqueness plus input
   fingerprint and resulting product ID, written with draft creation. Reuse the
   application's existing idempotency store if available.
-- Domain record: ID, store ID, normalized hostname, provider reference, desired
-  state, observed ownership/TLS/routing states, observation time, intent generation,
-  safe failure code, and cleanup state. Active/pending claims share a global
-  unique normalized hostname constraint.
-- Primary domain: prefer one nullable Store primary-domain reference, constrained
-  to a domain owned by that Store. Null means the platform subdomain. This is the
-  canonical primary choice; do not also persist competing primary flags.
+- Domain record, `store_domain` (T-15, implemented locally): store, host, status
+  (`pending`, `active`, `removed`), the provider's reference and its last hostname
+  and certificate state, reason, time of the last look, removal request, proof
+  token, primary mark. One live claim per host over all stores (partial unique
+  index); a removed row stays as history and never changes. The web role may insert
+  a claim, ask for its removal and mark it primary; only the worker writes what the
+  provider said (column grants plus the `store_domain_guard` trigger).
+- Primary domain: `store_domain.is_primary`, at most one per store (partial unique
+  index) and only on a served row (check). None means the platform subdomain. It is
+  the only primary choice stored and replaces the store reference proposed here
+  before, which would have needed a circular foreign key.
 - Domain eligibility is a server-derived predicate over the independent states,
   not a single status whose meaning alternates between DNS and certificate state.
   Provider reconciliation updates observations without changing ownership.

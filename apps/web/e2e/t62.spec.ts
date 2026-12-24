@@ -108,7 +108,7 @@ test("a staff member with one capability sees exactly that group and item; unlis
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Akses ditolak." }), path).toBeVisible();
   }
-  for (const path of ["/admin/domains", "/admin/updates", "/admin/not-a-page"]) {
+  for (const path of ["/admin/updates", "/admin/not-a-page"]) {
     expect((await page.goto(path))?.status(), path).toBe(404); // dormant (P2, P1.5) and unlisted routes
   }
   await evidence(page, info, "t62-02-one-capability");

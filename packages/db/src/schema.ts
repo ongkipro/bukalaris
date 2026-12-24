@@ -507,6 +507,7 @@ export * from "./seller/commerce/schema-notes.ts";
 export * from "./seller/commerce/schema-digital.ts";
 export * from "./platform/schema-accounts.ts";
 export * from "./platform/schema-terms.ts";
+export * from "./platform/schema-domains.ts";
 export * from "./ops/schema-ops.ts";
 export * from "./storefront/schema-content.ts";
 export * from "./storefront/schema-channels.ts";

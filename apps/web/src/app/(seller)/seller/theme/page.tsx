@@ -92,12 +92,13 @@ export default async function ThemePage({ searchParams }: PageProps<"/seller/the
   const scope = await sellerScope();
   const s = await getStoreSettings(scope);
   const owner = scope.role === "owner";
+  const home = await storefrontUrl(s.slug);
   return (
     <section className="grid max-w-6xl gap-6">
       <PageHeader
         title="Tema"
         description={owner ? undefined : "Hanya pemilik toko yang bisa mengubah tema."}
-        action={<a href={storefrontUrl(s.slug)} target="_blank" rel="noopener" className={buttonVariants({ variant: "outline" })}><ExternalLinkIcon data-icon="inline-start" aria-hidden />Lihat toko</a>}
+        action={<a href={home} target="_blank" rel="noopener" className={buttonVariants({ variant: "outline" })}><ExternalLinkIcon data-icon="inline-start" aria-hidden />Lihat toko</a>}
       />
       <Notice error={error} saved={saved} />
       <div className={cn("grid items-start gap-6", owner && "lg:grid-cols-[minmax(0,1fr)_24rem]")}>

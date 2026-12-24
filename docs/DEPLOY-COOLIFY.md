@@ -36,7 +36,7 @@ unless a line says otherwise; what was seen on the real server (4.7.13) is in "W
 - **Client IP:** trust exactly one header, `CF-Connecting-IP`, and only because the Vultr Firewall group allows 80/443 from the published Cloudflare IP ranges
   alone (re-fetch the ranges when creating the rule and on a schedule; they change). Without that firewall rule the header is forgeable and every per-IP limit
   (checkout, click, step-up, sign-in) collapses. The app reads it when `CLIENT_IP_HEADER=cf-connecting-ip` (default stays the last `x-forwarded-for` hop).
-- **Certificates (two zones):** Cloudflare Universal SSL covers apex + one label per zone: exact platform hosts on `bukalaris.com` (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`) and native storefronts on `*.bukalaris.id` (`<slug>.bukalaris.id`). Seller custom domains (subdomain-only until T-15 verifies apex support) each need their own certificate (T-15). `*.affiliate.bukalaris.com` (two labels deep) concerns deferred T-55 only and is not needed for the current Affiliate Portal (`affiliate.bukalaris.com`, T-110).
+- **Certificates (two zones):** Cloudflare Universal SSL covers apex + one label per zone: exact platform hosts on `bukalaris.com` (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`) and native storefronts on `*.bukalaris.id` (`<slug>.bukalaris.id`). Seller custom domains (subdomains only) each get their own certificate from Cloudflare for SaaS (T-15, "Seller domains" below). `*.affiliate.bukalaris.com` (two labels deep) concerns deferred T-55 only and is not needed for the current Affiliate Portal (`affiliate.bukalaris.com`, T-110).
 - **Origin ports:** 22 (SSH keys only), 80/443 (Cloudflare ranges only), and 8000/6001/6002 only while reaching the Coolify dashboard by IP; close them at the Vultr
   Firewall once the dashboard has its own proxied domain (Docker-published ports bypass UFW).
 - **Secrets stay local:** the Vultr token is `VULTR_DOTFILES_API_KEY` and the Coolify token `COOLIFY_TOKEN` in `~/.config/ai-local/secrets.env` (names only here); a
@@ -122,7 +122,7 @@ Variables that only planned tasks will read are listed separately under
 
 > **Current build summary (D-27, D-28, ADR-0013, ADR-0014; T-102..T-117 & T-126 merged on `main`, 2026-12-01):**
 > - `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`) are both read by the build (T-102).
-> - Buyer order-status links (`/o/…`), abandoned-checkout recovery links, affiliate referral links and feed item links use the store's primary host (`storeLinks`: `<slug>.<STORE_ROOT_DOMAIN>`, or a verified custom domain once T-15 exists), not `CHECKOUT_ORIGIN`; `CHECKOUT_ORIGIN` serves PR-16 independent-storefront hand-offs only (T-103). Feed downloads stay on `APP_ORIGIN`.
+> - Buyer order-status links (`/o/…`), abandoned-checkout recovery links, affiliate referral links and feed item links use the store's primary host (`storeLinks`: `<slug>.<STORE_ROOT_DOMAIN>`, or its primary custom domain, T-15), not `CHECKOUT_ORIGIN`; `CHECKOUT_ORIGIN` serves PR-16 independent-storefront hand-offs only (T-103). Feed downloads stay on `APP_ORIGIN`.
 > - `MENGANTAR_API_KEY`, `MENGANTAR_PICKUP_ADDRESS_ID`, `MENGANTAR_PICKUP_TIME_ID`, `MENGANTAR_BASE_URL`, `MENGANTAR_WRITE_ENABLED`, and `ALLOW_COD_BOOKING` apply **only to legacy `platform_held` stores** (T-39). `seller_owned` stores use their own sealed Mengantar and AutoLaris keys (`KEYRING_SHIPPING_CREDENTIALS`, `KEYRING_PAYMENT_CREDENTIALS`), fixed environment origins (`MENGANTAR_{SANDBOX,PRODUCTION}_ORIGIN`, `AUTOLARIS_{SANDBOX,PRODUCTION}_ORIGIN`), and per-provider Owner console production switches (`SA-07` for Mengantar; AutoLaris switch implemented in `payments/seller.ts` T-106, Owner console screen follow-up; ADR-0013 decision 34).
 > - HSTS is staged (T-94, D-81): `HSTS_MAX_AGE` and, separately, `HSTS_INCLUDE_SUBDOMAINS`; see "HSTS" below.
 
@@ -194,6 +194,9 @@ All of these fail closed in production when required and missing; values only in
 | `REVEAL_WINDOW_SECONDS`, `SUPPORT_RECOVERY_TTL_SECONDS` | Web | Optional: how long a protected reveal stays open (default 300) and how long a support recovery link lives (default 3600, minimum 60) |
 | `MAIL_MODE`, `MAIL_PROVIDER`, `MAIL_FROM`, `MAIL_TRANSPORT_TIMEOUT_MS` | Web, Worker | Production requires `MAIL_PROVIDER` and `MAIL_FROM` and an installed matching transport; `MAIL_MODE=local` is refused in production outside the loopback harness (T-73). Since T-131 the harness also needs an explicit origin and loopback host roots; see `PROVIDER_CHECK_FAKE`. `MAIL_PROVIDER=cloudflare` is the built-in transport (T-185) |
 | `CLOUDFLARE_EMAIL_ACCOUNT_ID`, `CLOUDFLARE_EMAIL_API_TOKEN` | Worker | Required with `MAIL_PROVIDER=cloudflare` (T-185): the account that holds the sender domain, and a token with "Email Sending Write" only. The web server never needs them |
+| `CUSTOM_DOMAIN_PROVIDER` | Web, Worker | `cloudflare` switches seller domains on (T-15); empty = off. Any other value refuses to start |
+| `CUSTOM_DOMAIN_CNAME_TARGET` | Web, Worker | What a seller's CNAME points at; empty = `cname.<STORE_ROOT_DOMAIN>` (T-15) |
+| `CLOUDFLARE_SAAS_ZONE_ID`, `CLOUDFLARE_SAAS_API_TOKEN` | Worker | Required with `CUSTOM_DOMAIN_PROVIDER=cloudflare`, refused without it (T-15): the store root's zone, and a token with "SSL and Certificates: Edit" on that zone only. The web server never needs them |
 | `CLIENT_IP_HEADER` | Web | `x-forwarded-for` (default: last hop set by Traefik) or `cf-connecting-ip` (behind Cloudflare, only with the Cloudflare-only origin firewall of D-23). One header is trusted, never a mix; a typo refuses the request path loudly. Set `cf-connecting-ip` in production |
 | `SUPPORT_WHATSAPP`, `SUPPORT_EMAIL` | Web | How a seller reaches the platform: a number as digits starting with `62`, and one e-mail address. Shown on Bantuan, on the suspended notices and beside the subscription note. Either may be empty; with both empty no contact is shown and the start-up check reports it without refusing. A malformed value refuses to start |
 | `SCHEDULER_TICK_MS` | Worker | Periodic enqueuer tick (default 30000, 1000 to 300000); any replica may run it |
@@ -209,12 +212,11 @@ moved to the tables above. Each row names the task that introduces it; that task
 adds the row to the table above in the same change. Names are proposals until
 then. Values live only in Coolify secrets.
 
-> **Direction notes (D-27 to D-32; updated 2026-12-01):** `KEYRING_PAYMENT_CREDENTIALS` and the provider origins moved to the active table above (`T-104`..`T-106`). Per-store Mengantar Webhook Secrets are sealed in `store_shipping_sync` under `KEYRING_SHIPPING_CREDENTIALS` (`T-115`), so no single `MENGANTAR_WEBHOOK_SECRET` env var is used for `seller_owned` stores. `AFFILIATE_ROOT_DOMAIN` concerns deferred `T-55`, `CUSTOM_DOMAIN_CNAME_TARGET` has decided value `cname.bukalaris.id` (D-28, `T-15`), `MENGANTAR_PARTNER_*` are legacy/unused (`D-27`), and AutoLaris platform credentials are for subscription invoices only (`T-50`).
+> **Direction notes (D-27 to D-32; updated 2026-12-01):** `KEYRING_PAYMENT_CREDENTIALS` and the provider origins moved to the active table above (`T-104`..`T-106`). Per-store Mengantar Webhook Secrets are sealed in `store_shipping_sync` under `KEYRING_SHIPPING_CREDENTIALS` (`T-115`), so no single `MENGANTAR_WEBHOOK_SECRET` env var is used for `seller_owned` stores. `AFFILIATE_ROOT_DOMAIN` concerns deferred `T-55`, `MENGANTAR_PARTNER_*` are legacy/unused (`D-27`), and AutoLaris platform credentials are for subscription invoices only (`T-50`).
 
 | Variable | Used by | Task | Notes |
 |---|---|---|---|
 | `AFFILIATE_ROOT_DOMAIN` | Web | T-55 (deferred) | Root of `<handle>.<root>` if public affiliate storefronts are built later |
-| `CUSTOM_DOMAIN_CNAME_TARGET` | Web | T-15 | Fallback CNAME target `cname.bukalaris.id` (08 DOM-3 guardrail 1; `cname` label reserved) |
 | `INTERNAL_ORIGIN`, `INTERNAL_REVALIDATE_SECRET` | Web, Worker | T-69 (optional, HTTP-30) | Internal service URL of the web process, not routed publicly, and a purpose-separated secret; unused when Update Log freshness is time-based |
 | `MENGANTAR_PARTNER_ID`, `MENGANTAR_PARTNER_SECRET`, `MENGANTAR_PARTNER_BASE_URL` | Worker only *(legacy)* | T-48 (unused for `seller_owned`) | Legacy Partner API credentials (ADR-0007). Unused for `seller_owned` stores (D-27, D-31) |
 | AutoLaris platform credentials (names fixed with the live adapter) | Web, Worker | T-50 (subscriptions only) | Platform AutoLaris credentials for subscription invoices only (`AUTOLARIS_CALLBACK_SECRET` is in the active table above). Buyer payments use each store's own sealed key (`T-106`). Live adapter gated on owner approval |
@@ -453,10 +455,10 @@ failure does not fail the deploy. Plan instead:
 
 - **Target host map (D-28, ADR-0014; implemented locally in T-70, T-102, T-103, T-110; nothing deployed):**
   - Platform root `PLATFORM_ROOT_DOMAIN` = `bukalaris.com`: exact platform hosts `owner.bukalaris.com` (Owner console; `berkah` and `bos` retired, reserved-unused), `app.bukalaris.com` (Seller Admin), `affiliate.bukalaris.com` (Affiliate Portal, T-110), `buyer.bukalaris.com` (future Buyer Portal), `checkout.bukalaris.com` (PR-16 independent-storefront hand-off only), `logs.bukalaris.com` (public product Update Log, T-69).
-  - Storefront root `STORE_ROOT_DOMAIN` = `bukalaris.id`: native storefronts `<slug>.bukalaris.id` (including their cart, checkout, confirmation, `/o/<token>`, and `/r/<token>`, T-103); `cname.bukalaris.id` is the single CNAME target for seller custom domains (subdomain-only until T-15 verifies apex support) and never resolves to a store; apex and `www` of `bukalaris.id` redirect `GET`/`HEAD` to `https://bukalaris.com` (T-102).
+  - Storefront root `STORE_ROOT_DOMAIN` = `bukalaris.id`: native storefronts `<slug>.bukalaris.id` (including their cart, checkout, confirmation, `/o/<token>`, and `/r/<token>`, T-103); `cname.bukalaris.id` is the single CNAME target for seller custom domains (subdomains only) and never resolves to a store; apex and `www` of `bukalaris.id` redirect `GET`/`HEAD` to `https://bukalaris.com` (T-102).
   - Reserved platform labels (never claimable as store slugs or affiliate handles on either root): `owner`, `berkah`, `bos`, `app`, `affiliate`, `buyer`, `logs`, `checkout`, `cname`, `www`, `api`, `mail`, `status`, `docs`, `assets`, `cdn`. Both domains are registered per owner statement (D-31); DNS records, zones and TLS certificates stay UNVERIFIED until provisioned.
 - **Admin + checkout:** one auth host per surface (`OWNER_ORIGIN`, `APP_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN`, `CHECKOUT_ORIGIN`); apex path mode (`/admin`, `/seller`, `/s/<store>`, `/checkout`) answers 404 whenever the platform root is not a local domain.
-- **Storefronts (`*.bukalaris.id`):** wildcard `*.<STORE_ROOT_DOMAIN>` points to the server and is attached to the web application; `src/proxy.ts` maps the subdomain to a store. Needs its own zone and wildcard certificate (Cloudflare Universal SSL or DNS-01). HSTS `includeSubDomains` is scoped per registrable domain; custom domains get HSTS without it (T-94). Custom seller domains stay T-15.
+- **Storefronts (`*.bukalaris.id`):** wildcard `*.<STORE_ROOT_DOMAIN>` points to the server and is attached to the web application; `src/proxy.ts` maps the subdomain to a store. Needs its own zone and wildcard certificate (Cloudflare Universal SSL or DNS-01). HSTS `includeSubDomains` is scoped per registrable domain; custom domains get HSTS without it (T-94).
 - **Affiliate storefronts (deferred, T-55):** no host reserved yet (`D-29`, `D-31`). If built later as `<handle>.affiliate.<root>`, note two-label depth requires Cloudflare Advanced Certificate Manager or DNS-01 wildcard `*.affiliate.<root>`.
 - **Exact platform hosts (`bukalaris.com`):** each exact host (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, apex) is served by the shared rule below; `www.bukalaris.com` redirects to the apex (`HTTP-33`).
 - **Client IP topology (chosen by D-23: Cloudflare in front, see "Chosen edge topology"):** trust `CF-Connecting-IP` (`CLIENT_IP_HEADER=cf-connecting-ip`) only when the Vultr Firewall accepts 80/443 from Cloudflare ranges alone. Record allowed Cloudflare ranges here once provisioned: **no firewall rule exists yet (nothing provisioned).**
@@ -477,6 +479,71 @@ http:
       service: bukalaris-web@docker
       tls: {}
 ```
+
+### Seller domains (T-15; off until these steps are done)
+
+Provider: Cloudflare for SaaS custom hostnames on the `bukalaris.id` zone. The
+seller creates one record, a CNAME from `www.<their domain>` to
+`cname.bukalaris.id`; the worker creates the hostname and Cloudflare issues the
+certificate buyers see. Nothing of this exists live yet.
+
+What the server needs. A request for a seller's domain arrives with that domain as
+Host and as SNI, so the rule above, which knows our two roots only, answers 404. Add
+a second router and a default certificate to the same file (written from the Traefik
+documentation, not tried yet):
+
+```yaml
+tls:
+  stores:
+    default:
+      defaultCertificate: { certFile: /traefik/certs/bukalaris.id.pem, keyFile: /traefik/certs/bukalaris.id.key }
+http:
+  routers:
+    seller-domains:
+      entryPoints: [https]
+      rule: 'PathPrefix(`/`)'
+      priority: 1
+      service: bukalaris-web@docker
+      tls: {}
+```
+
+Priority 1 is below every rule that names a host, so the Coolify panel and other
+applications keep theirs. The web application answers 404 for a host no store is
+served on. Keep the firewall open to Cloudflare's ranges only: this rule accepts any
+Host header.
+
+Certificate at the origin, UNVERIFIED: under Full (strict) the origin certificate
+must be valid and [name the requested or the target hostname](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-526/).
+The Origin CA certificate for `*.bukalaris.id` names the CNAME target, so it should be
+accepted when Traefik presents it for an SNI it does not know, but Cloudflare's pages
+do not say so for custom hostnames. Step 6 proves it. A 526 there means it is not
+accepted: stop, and do not lower the SSL mode of the zone.
+
+Owner steps, in this order:
+
+1. Cloudflare, `bukalaris.id` → SSL/TLS → Custom Hostnames: enable Cloudflare for
+   SaaS (asks for a payment method).
+2. DNS of `bukalaris.id`: a proxied `A` record `fallback` to the server, and a
+   proxied `CNAME` record `cname` to `fallback.bukalaris.id`.
+3. Custom Hostnames → Fallback Origin: `fallback.bukalaris.id`; wait for Active.
+4. API token: permission "SSL and Certificates: Edit" ("Write" in the API), zone
+   `bukalaris.id` only. Not the mail token: the worker does not start when they are
+   equal.
+5. Server: add the router and the default certificate above. Coolify: set
+   `CUSTOM_DOMAIN_PROVIDER=cloudflare`, `CLOUDFLARE_SAAS_ZONE_ID` and
+   `CLOUDFLARE_SAAS_API_TOKEN`, then redeploy.
+6. Connect one domain of your own under Seller Admin → Pengaturan → Domain, wait for
+   Aktif, open it, and place a test order before telling sellers.
+
+To switch it off, empty the three variables: sellers can no longer add or check a
+domain; domains that are already served stay served.
+
+Price: 100 custom hostnames are included on the Free, Pro and Business plans, each
+further one is USD 0.10, at most 50,000
+([plans](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/plans/),
+read 2026-12-25; the page does not state the billing period). A hostname counts until
+it is deleted, waiting ones included; hence 5 per store and the 7-day limit on
+waiting claims.
 
 ## Media volumes (product images and private buyer proofs)
 

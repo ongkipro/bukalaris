@@ -177,7 +177,7 @@ evidence is captured at 320px and desktop by `apps/web/e2e/*.spec.ts` into
 | SC-10 / SC-11 settings and theme | `/seller/settings` (profile, WhatsApp, theme `responsive` / `mobile`, T-116 seller terms link) | staff denied (`e2e/content.spec.ts`, `e2e/t116.spec.ts`) | theme preview before publish: built 2026-12-16 (D-56, ARCH-5 SC-35 `/seller/settings/preview`, `e2e/t10-theme-preview.spec.ts`) |
 | SC-12 / SC-13 / SC-36..SC-38 orders | `/seller/orders` (T-163 book up to 20 orders at once with a result per order), `/seller/orders/print` (T-163 packing slips), `/seller/orders/ship` (`SC-37`, T-169 oldest waiting parcel first, book or print a selection), `/seller/orders/returns` (`SC-38`, T-169 closed orders with the reason of the step that closed them), `/seller/orders/[id]` (COD confirm/hold/reject + risk reasons, T-105/T-115 seller-key Mengantar booking, pickup type, unknown-booking release/link, mirrored parcel state, T-107 seller-recorded refund, T-112 digital grant extend/revoke, T-113 bank-transfer proof review & manual confirmation, T-193 owner ends an order shipped with an own waybill, T-194 "Layak jual" or "Rusak" for returned goods) | `e2e/orders.spec.ts`, `e2e/checkout2.spec.ts`, `e2e/fulfillment.spec.ts`, `e2e/t105.spec.ts`, `e2e/t107.spec.ts`, `e2e/t112.spec.ts`, `e2e/t113.spec.ts`, `e2e/t115.spec.ts` | live provider booking (fake adapter locally) |
 | SC-14..SC-16 landing pages | `/seller/landing-pages`, `/new`, `/[id]`, `/[id]/preview` | `e2e/landing.spec.ts` | drag-and-drop, MCP (T-11, T-20) |
-| SC-18 domains | — | — | Planned (T-15) |
+| SC-18 domains | `/seller/settings/domains` | — | Implemented locally (T-15) |
 | SC-19 / SC-20 members | `/seller/members` (roles, remove with confirm, invitations with revoke) | `e2e/ui.spec.ts`, `e2e/accounts.spec.ts` | SC-20 retired |
 | SC-21 channels | `/seller/channels` (token shown once, revoke with confirm) | `e2e/channels.spec.ts` | token replacement flow |
 | SC-22 / SC-34 shipping & Mengantar account | `/seller/shipping` (pickup area/address, courier/COD/province rules, T-105), `/seller/shipping/account` (dedicated account confirmation, sealed Webhook Secret, scan & foreign parcels, read-only balance/invoices, T-115) | `e2e/shipping.spec.ts`, `e2e/t105.spec.ts`, `e2e/t115.spec.ts` | live provider calls |
@@ -326,7 +326,7 @@ surrounding LP layout or tie it to a storefront theme.
 
 ## UX-11 — Seller domain management
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** two-root host dispatch and store-primary link building are implemented locally on `main` (T-102, T-103; custom-domain lifecycle screen `SC-18` stays Planned, T-15). The default store host is `<store-slug>.bukalaris.id`, and the seller is shown exactly one DNS record: a CNAME from their host to `cname.bukalaris.id`. Custom domains are subdomains only (`www.`, `shop.` and similar); an apex domain is refused with an explanation until T-15 verifies apex support (D-31). URL previews use the store's primary host.
+> **Direction change (D-28, 2026-11-14, ADR-0014):** two-root host dispatch and store-primary link building are implemented locally on `main` (T-102, T-103; the domain screen `SC-18` in T-15). The default store host is `<store-slug>.bukalaris.id`, and the seller is shown exactly one DNS record: a CNAME from their host to `cname.bukalaris.id`. Custom domains are subdomains only (`www.`, `shop.` and similar); an apex domain is refused with the `www` address to use instead (D-31). URL previews use the store's primary host.
 
 - Owner: Bukalaris product owner
 - Source: PR-13 and DOM-1 through DOM-3.
@@ -357,11 +357,12 @@ Publishing is a separate action that checks required commerce fields.
 
 ### Domain screen detail — SC-18 / UX-11
 
-Proposal: One store-scoped screen provides domain list, add form, and expandable
-setup details. Display primary marker separately from ownership, TLS, DNS and
-last-check status. Copy buttons copy real provider instructions only. Set-primary
-is unavailable until eligible and explains why. Removal shows the replacement
-primary before the seller confirms. Pending cleanup remains visible until settled.
+Implemented locally (T-15): one list with the store's Bukalaris address first, one
+status per row (Utama, Aktif, Menunggu, Terputus, Dihapus), the reason and the last
+check. "Tambah domain" opens a side panel. A waiting domain shows its DNS record with
+copy buttons, plus a TXT record when ownership must be proven again. "Jadikan utama"
+appears only on a served domain. Removal names the address that stays before the
+seller confirms, and the row stays until the cleanup is done. Staff cannot open it.
 
 ### Planned acceptance cases for product/domain delivery
 
@@ -933,7 +934,7 @@ provider retry or tenant mutation is available from this diagnostic surface.
 | | Buku besar toko | `/admin/stores/[id]/ledger` | SA-17 | `finance.read` | P1 | No entries; paged, append-only view |
 | | Risiko toko | `/admin/risk` | SA-18 | `tenants.read` | P1 | No flags; acknowledged flags hidden by default with count |
 | | Antrean verifikasi | `/admin/verification` | SA-15 | `tenants.verify` | P2 | Queue empty; overdue |
-| | Domain | `/admin/domains` | SA-19 | `tenants.manage` | P2 (T-64 owns the screen; domain data from T-15, SC-18) | No domains; provider pending |
+| | Domain | `/admin/domains` | SA-19 | `tenants.manage` | P1 (T-15) | No domains; no filter matches; seller domains switched off |
 | Afiliasi | Akun afiliasi (masked accounts and platform-wide suspension; T-72 slice A, D-72) | `/admin/affiliates`, `/admin/affiliates/[id]` | SA-11 | `affiliate.accounts.read`; suspension `affiliate.accounts.review`; sign-in actions `accounts.support` | P1 | No accounts, or none with the chosen status; concurrent suspension conflict ("not active, maybe suspended by another staff member"); an action without an open case about the affiliate |
 | | Pengaturan afiliasi (rate bounds, policy) | `/admin/affiliates/settings` | SA-12 | `affiliate.policy.manage` | P1 (Planned beyond SA-55; arrears-days setting live on SA-55) | OPEN fields shown as OPEN, never prefilled |
 | | Tunggakan afiliasi (arrears queue, programme freeze, arrears-days policy) | `/admin/affiliates/arrears` | SA-55 | `affiliate.arrears.read` / `affiliate.programme.freeze` / `affiliate.policy.manage` | P1 (implemented, T-110) | No stores in arrears; frozen programmes list; policy threshold update conflict |

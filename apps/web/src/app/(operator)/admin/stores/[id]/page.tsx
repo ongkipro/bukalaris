@@ -84,6 +84,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
     { label: "Halaman", value: angka(s.counts.pages) },
     { label: "Gambar", value: angka(s.counts.images) },
   ];
+  const home = await storefrontUrl(s.slug);
   return (
     <section className="grid gap-6">
       <PageHeader
@@ -93,7 +94,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
         badge={<StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />}
         description={
           <>
-            ID <span className="font-mono">{s.id}</span> · <a href={storefrontUrl(s.slug)} className="break-words underline underline-offset-4">{storefrontUrl(s.slug)}</a> · tema {themeName(s.theme)} · dibuat{" "}
+            ID <span className="font-mono">{s.id}</span> · <a href={home} className="break-words underline underline-offset-4">{home}</a> · tema {themeName(s.theme)} · dibuat{" "}
             <time dateTime={s.createdAt.toISOString()}>{tanggal(s.createdAt)}</time>
           </>
         }

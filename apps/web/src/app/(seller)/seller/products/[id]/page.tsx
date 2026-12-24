@@ -32,11 +32,11 @@ import {
   listProductCollections,
   listProductMedia,
   mediaWidths,
-  storeBaseUrl,
   suggestGoogleCategory,
   VARIANT_BATCH_MAX,
   variantCosts,
 } from "@bukalaris/db";
+import { storefrontHome } from "@/lib/storefront";
 import { ArchiveIcon, ChevronDownIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -80,7 +80,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     listProductCollections(scope, p.id),
     can(scope, "finance.read") ? variantCosts(scope, p.id) : Promise.resolve(null),
   ]);
-  const url = `${storeBaseUrl(scope.storeSlug)}/products/${canonicalSlug(p)}`;
+  const url = `${await storefrontHome(scope.storeSlug)}/products/${canonicalSlug(p)}`;
   // Shown as a path; the link and the copy button carry the absolute URL (host mode or path mode, DOM-3).
   const path = new URL(url).pathname;
   const editingVariant = write && typeof panel === "string" ? p.variants.find((v) => `varian-${v.id}` === panel) : undefined;

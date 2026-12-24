@@ -148,6 +148,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
   // A parcel on its way or delivered: the contact is for a complaint, beside the store's own published return page if it has one. No promise of ours.
   const sent = o.hasPhysical && (o.status === "shipped" || o.status === "completed");
   const store = sent ? await storefrontScope(db(), o.storeSlug) : null;
+  const home = await storefrontUrl(o.storeSlug);
   const policy = store && (await getPublishedPage(store, "kebijakan-pengembalian"));
   return (
     <BuyerFrame storeName={o.storeName} logo={shop.logo} narrow>
@@ -175,7 +176,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
         {(shop.whatsapp || policy) && (
           <div className="grid justify-items-start gap-2">
             {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? codBill : undefined} problem={sent} className="w-full sm:w-fit" />}
-            {policy && <a href={storefrontUrl(o.storeSlug, `/pages/${policy.slug}`)} className="inline-flex min-h-6 items-center underline underline-offset-4" data-testid="return-policy">{policy.title}</a>}
+            {policy && <a href={`${home}/pages/${policy.slug}`} className="inline-flex min-h-6 items-center underline underline-offset-4" data-testid="return-policy">{policy.title}</a>}
           </div>
         )}
       </section>

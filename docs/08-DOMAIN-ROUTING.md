@@ -36,7 +36,7 @@ a marketplace; any future discovery surface is a separate feature).
 Custom domains require a separate domain record, not a `stores.custom_domain`
 text field. The record needs normalized host, store, verification state,
 provider reference, certificate state, failure reason, and check time.
-The Store primary-domain reference owns the primary choice (see Data Model). One host belongs to one store; one store has at most one primary host.
+`store_domain.is_primary` owns the primary choice (see Data Model). One host belongs to one store; one store has at most one primary host.
 
 Host binding resolver (T-70, T-15). The proxy decides what a host means before
 any storefront data is fetched, but the host parser (`host.ts`) stays a pure
@@ -45,10 +45,10 @@ done by one narrow, read-only resolver that takes the normalized host and return
 only the store slug, store status and domain state of an active verified binding.
 It reads through the minimal resolver grant of T-59, never through the generic
 platform pool. It keeps a bounded in-process cache with positive and negative
-entries and short configured lifetimes (proposed 60 s and 10 s, UNVERIFIED) and
-is invalidated by an explicit routing-version bump written in the same
-transaction as every domain mutation: activation, primary switch, removal,
-reassignment and store suspension (storage location fixed by T-15). A database
+entries. As built (T-15, `platform/custom-host.ts`): an answer lives 5 s, a
+mutation clears the cache of its own process, and every other process follows
+within those 5 s, so there is no routing version. That is the longest a removed
+domain, an old primary or a suspended store can still be served. A database
 error fails closed (503 without store data), never to a default store, and an
 error is never cached as "not found". DOM-3 cache partitioning by resolved host
 and store still applies.
@@ -59,14 +59,16 @@ and store still applies.
 
 - Until an active custom primary exists, the store subdomain is primary.
 - A secondary active host redirects `GET`/`HEAD` storefront HTML to primary;
-  unsafe methods and API paths are not silently transformed.
+  unsafe methods and API paths are not silently transformed. As built (T-15): one
+  308 with `Cache-Control: no-store` (the owner may choose again), path and query
+  kept, for pages, landing pages and `/r/<token>`. `/cart`, `/checkout`, `/o`,
+  `/media`, `/logo` and the API answer on the host that was asked, because the cart
+  cookie lives on one host. `<slug>.<store root>` counts as a host of the store.
 - Storefront canonical URL, OpenGraph URL, sitemap and cache partitioning use
   the resolved primary origin. Checkout origin and registered return destinations
   follow DOM-4; they are not rewritten as storefront URLs.
 - A host becomes primary only after ownership and browser-trusted TLS are
-  verified through a selected provider. DNS/TLS provider selection is Unknown.
-
-Provider selection, DNS targets, and deployment topology remain unconfirmed.
+  verified through the provider (Cloudflare for SaaS, T-15).
 
 ## Seller domain workflow
 
@@ -74,7 +76,7 @@ Decision: PR-13 confirms custom domains for each seller, covering both themes
 and independent LP routes. Provider implementation remains a Bukalaris
 architecture decision.
 
-Proposal: Seller Settings → Domains → add hostname → receive provider-specific
+Implemented locally (T-15): Seller Settings → Domains → add hostname → receive provider-specific
 DNS instructions → verify ownership → wait for TLS → activate → set primary.
 Show pending DNS, ownership failure, certificate pending/failure, active, and
 removed states separately, with safe retry. Do not invent DNS targets before
@@ -94,7 +96,17 @@ separately before launch. DNS/TLS changes require explicit deployment authority.
 
 ## Proposed lifecycle and provider evaluation
 
-Owner: Bukalaris platform owner. Status: Proposal. Source: PR-13 and API-6.
+Owner: Bukalaris platform owner. Status: Implemented locally (T-15). Source: PR-13 and API-6.
+
+As built: the provider is Cloudflare for SaaS, asked by the worker only; a fake
+stands in locally. A domain is served when hostname and certificate are both
+active. A host that once served another store also needs a TXT record made for the
+new claim. A claim without DNS is given back after 7 days. A served domain is
+checked every hour; a renewal under way keeps it, a lost host or certificate
+returns the store to its own subdomain. An unreachable provider changes nothing. A host the
+provider answers it does not have is lost, also when it cannot be made again. A host
+whose check failed goes behind the others in the next sweep.
+Removal stops serving at once and frees the host only after the provider let it go.
 
 | Local desired/observed condition | Seller message | Allowed transition |
 |---|---|---|
@@ -134,7 +146,7 @@ selection. Do not assume every DNS host supports a CNAME at the zone apex.
 
 ### Operational guardrails adopted from Etalashop (`CUSTOM_DOMAIN.md`, 2026-10-26)
 
-When implementing `T-15` with Cloudflare for SaaS:
+Implemented with `T-15` on Cloudflare for SaaS:
 
 1. **Single authoritative CNAME target (`CUSTOM_DOMAIN_CNAME_TARGET`):** Read the
    fallback CNAME target from runtime configuration (`CUSTOM_DOMAIN_CNAME_TARGET`,
@@ -147,9 +159,9 @@ When implementing `T-15` with Cloudflare for SaaS:
    completely unservable by Cloudflare for SaaS. Verification (`domainServable`)
    must check actual DNS `CNAME` resolution (or Cloudflare Custom Hostname
    `status === "active"` **and** `ssl.status === "active"`), never IP equality.
-3. **Separate `store_domain` state from `store.primary_domain_id`:** A store may
-   attach both `toko.com` and `www.toko.com`. Only a domain whose ownership and
-   TLS are both `active` may be set as `store.primary_domain_id`. Secondary
+3. **Separate the domain state from the primary choice:** A store may attach
+   both `www.toko.com` and `shop.toko.com`. Only a domain whose ownership and
+   TLS are both `active` may be primary (`store_domain.is_primary`). Secondary
    active hosts and `<slug>.<STORE_ROOT_DOMAIN>` issue a `308` redirect on
    `GET`/`HEAD` storefront and LP routes to the active primary origin while
    leaving `/checkout`, `/api/*`, and `/feeds/*` untouched.
@@ -189,7 +201,7 @@ five minutes; final value must be tested against buyer handoff/retry behavior.
 | `<store-slug>.bukalaris.id` | Native tenant storefront, with its own cart, checkout, confirmation, order status (`/o/<token>`) and store referral links (`/r/<token>`) | Owner decision 2026-11-14 (D-28); domain owned (D-31); implemented locally (T-102, T-103); DNS/TLS not provisioned |
 | `cname.bukalaris.id` | CNAME target for seller custom domains; never resolves to a store | Owner decision 2026-11-14 (D-28); reserved in T-102; DNS/TLS not provisioned |
 | `bukalaris.id`, `www.bukalaris.id` | Redirect to `https://bukalaris.com` for GET/HEAD; no session surface | ADR-0014; implemented locally (T-102); DNS/TLS not provisioned |
-| Verified seller custom domain | Same tenant renderer, published content, cart, checkout and order status | Existing design baseline; resolver/provisioning stays T-15 |
+| Verified seller custom domain | Same tenant renderer, published content, cart, checkout and order status | Implemented locally (T-15); no live hostname yet |
 | `affiliate.bukalaris.com` | Separate affiliate portal/login/account role; host root rewrites to `/affiliate/…`, not seller admin | ADR-0008, PR-28, ADR-0015, UX-19; implemented locally (T-70, T-110); DNS/TLS UNVERIFIED |
 | `buyer.bukalaris.com` | Separate Buyer account portal; `/buyer/…`; platform-level buyer identity under ADR-0010 and PR-7 | User decision, 2026-10-27; host dispatch in T-70, portal pages Planned (T-58); DNS/TLS UNVERIFIED |
 | `logs.bukalaris.com` | Public product Update Log (release notes, what's new); read-only; rewrites to `/updates/…`. **Not** the internal Log System (`/admin/logs`, PR-11). Authored only in the Owner console on `owner.bukalaris.com` | User decision, 2026-10-27 ("if needed"); Planned (T-69); DNS/TLS UNVERIFIED |
@@ -297,7 +309,7 @@ to the Log System: it never exposes `system_log` or operator telemetry.
 
 Implementation 2026-11-16 (T-102, local only): `resolveHostSurface` and `dispatchHostPath` (`packages/db/src/platform/host.ts`) take the platform root and the store root (`hostRootsFromEnv`: `PLATFORM_ROOT_DOMAIN`, `STORE_ROOT_DOMAIN`; an unset one falls back to the other, then to `localhost`, so one root keeps every row below). With two roots: platform hosts match only on the platform root; `<label>.<store root>` is a store only for a claimable label, and a platform or reserved label there (`owner.`, `app.`, `cname.`, ...) is a 404; a store slug on the platform root is a 404; the store-root apex and `www.<store root>` answer `GET`/`HEAD` with a `308` to the platform apex and 404 otherwise. The auth surface (`apps/web/src/lib/auth.ts`) and the cart CSRF audience (`apps/web/src/lib/auth-csrf.ts`, `<slug>.<store root>`) use the same roots. One-host path mode needs a local platform root. Evidence: `packages/db/test/host.test.ts` "T-102 two root domains", `apps/web/e2e/host-mode-two-root.spec.ts`, `docs/tracks/t102-two-roots.md`.
 
-Implementation 2026-11-16 (T-103, local only): the Store column serves `/checkout`, `/checkout/confirmation`, `/checkout/r/<token>`, `/checkout/h/invalid`, `/o/<token>` (any method) and `/r/<token>` (`GET`) and names its store to the application (`x-bl-host-store`); the application serves only that store on those paths (`hostStoreScope`, `servesStore`, `checkoutCart` in `apps/web/src/lib/storefront.ts`). The PR-16 hand-off `/checkout/h/<code>` and `/feeds` stay 404 on the store host. The hosted checkout host keeps the hand-off and reads only a handed-off cart. Store-owned links come from one function, `storeLinks` (`packages/db/src/platform/host.ts`): verified primary custom domain (resolver from T-15, none yet), else `<slug>.<store root>`, else one-host path mode on plain `localhost`; it never reads a request host. Feed downloads stay on the Seller host (`APP_ORIGIN`). Evidence: `packages/db/test/host.test.ts` "T-103 …", `apps/web/e2e/host-mode-two-root.spec.ts`, `docs/tracks/t103-store-host-checkout.md`.
+Implementation 2026-11-16 (T-103, local only): the Store column serves `/checkout`, `/checkout/confirmation`, `/checkout/r/<token>`, `/checkout/h/invalid`, `/o/<token>` (any method) and `/r/<token>` (`GET`) and names its store to the application (`x-bl-host-store`); the application serves only that store on those paths (`hostStoreScope`, `servesStore`, `checkoutCart` in `apps/web/src/lib/storefront.ts`). The PR-16 hand-off `/checkout/h/<code>` and `/feeds` stay 404 on the store host. The hosted checkout host keeps the hand-off and reads only a handed-off cart. Store-owned links come from one function, `storeLinks` (`packages/db/src/platform/host.ts`): verified primary custom domain (`primaryStoreLinks`, T-15), else `<slug>.<store root>`, else one-host path mode on plain `localhost`; it never reads a request host. Feed downloads stay on the Seller host (`APP_ORIGIN`). Evidence: `packages/db/test/host.test.ts` "T-103 …", `apps/web/e2e/host-mode-two-root.spec.ts`, `docs/tracks/t103-store-host-checkout.md`.
 
 Amendment 2026-11-14 (D-28, ADR-0014 decisions 2, 5 and 7): the Storefront column becomes hosts on the store root `bukalaris.id` and verified custom domains, and gains `/checkout`, the confirmation and `/o/<token>` for its own store; platform columns stay on the platform root. Storefront, landing-page, feed, order-status and recovery links use the store's primary host; seller, operator, buyer-portal, affiliate-portal and account links use the platform host. The matrix below is the implementation (T-70, with the T-102 and T-103 changes noted above and in the Store column).
 
@@ -313,8 +325,8 @@ Amendment 2026-11-14 (D-28, ADR-0014 decisions 2, 5 and 7): the Storefront colum
   proxy answers `421` when the first `x-forwarded-host` value names another surface than
   `Host` (a misdirected internal render; D-25, T-82); it only refuses, never routes. Not
   covered yet: the `/report` and Compliance rows serve no route (404 or Next's own 404
-  until SF-13 and HTTP-20 exist), the custom-domain column has no resolver (an unknown
-  host is 404 until T-15), the Update Log host rewrites to `/updates` which has no route
+  until SF-13 and HTTP-20 exist), the custom-domain column asks the T-15 resolver (a host
+  no store is served on is 404), the Update Log host rewrites to `/updates` which has no route
   until T-69. Nothing is deployed; DNS and TLS are UNVERIFIED.
 - Source: ADR-0008 sections 2 and 3; SEC-3, SEC-9, SEC-13; DOM-1, DOM-3, DOM-4.
 - Contract: the table is the single answer to "does this host serve this path".

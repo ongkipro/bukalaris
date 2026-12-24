@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
-    "./host": "./src/platform/host.ts"
+    "./host": "./src/platform/host.ts",
+    "./custom-host": "./src/platform/custom-host.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

@@ -26,8 +26,7 @@ import { bpsPercent } from "@/lib/billing";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { affiliateSession, listPublicStoreProducts, toAffiliateLogin } from "@/lib/context";
 import { angka, rupiah, tanggal } from "@/lib/format";
-import { db, listOwnCodes, listOwnLinks, linkConversion, listOwnMemberships, ownLinkResults, type LinkResult } from "@bukalaris/db";
-import { storeLinks } from "@bukalaris/db/host";
+import { db, listOwnCodes, listOwnLinks, linkConversion, listOwnMemberships, ownLinkResults, primaryStoreLinks, type LinkResult } from "@bukalaris/db";
 import { cn } from "cn";
 import { PlusIcon, StoreIcon } from "lucide-react";
 import Link from "next/link";
@@ -122,7 +121,8 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
   const here = new URLSearchParams({ ...keep, ...(linkPage.page > 1 && { tautan: String(linkPage.page) }), ...(codePage.page > 1 && { kode: String(codePage.page) }) });
   const back = `/affiliate/links?${here}`;
   const panelHref = (panel: string) => `/affiliate/links?${new URLSearchParams([...here, ["panel", panel]])}`;
-  const linkUrl = (l: (typeof links)[number]) => { const meta = storeMeta.get(l.storeId); return meta ? `${storeLinks(meta.slug).origin}/r/${l.token}` : `/r/${l.token}`; };
+  const origins = new Map(await Promise.all(memberships.map(async (m) => [m.storeId, (await primaryStoreLinks(db(), m.storeSlug)).origin] as const)));
+  const linkUrl = (l: (typeof links)[number]) => `${origins.get(l.storeId) ?? ""}/r/${l.token}`;
   const renaming = links.find((l) => sp.panel === `tautan-${l.id}`);
 
   return (
