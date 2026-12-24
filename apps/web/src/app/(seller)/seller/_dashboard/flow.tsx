@@ -78,7 +78,7 @@ export function OrderFlow({ flow, counts, work, chats, fulfil, query }: Props) {
     <section aria-labelledby="flow-heading" data-panel className="overflow-hidden rounded-xl bg-card">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 pt-4 pb-3 lg:px-5">
         <h2 id="flow-heading" className="scroll-mt-24 text-base font-semibold">Alur pesanan</h2>
-        {work.oldestWaitingMin !== null && <Link href={`/seller/orders?status=${work.oldestWaitingStatus}&sort=oldest`} className="text-sm text-muted-foreground tabular-nums underline-offset-4 hover:text-foreground hover:underline" data-testid="oldest-waiting">Terlama menunggu {duration(work.oldestWaitingMin)}</Link>}
+        {work.oldestWaitingMin !== null && <Link href={`/seller/orders?status=${work.oldestWaitingStatus}&sort=oldest`} className="inline-flex min-h-6 items-center text-sm text-muted-foreground tabular-nums underline-offset-4 hover:text-foreground hover:underline max-sm:min-h-11" data-testid="oldest-waiting">Terlama menunggu {duration(work.oldestWaitingMin)}</Link>}
       </div>
       <FlowBoard stages={stages} start={waiting ?? "confirm"} empty={empty} />
       {(other.length > 0 || quiet.length > 0) && (
@@ -95,7 +95,7 @@ type CountRow = { key: string; label: string; n: number; /** Left out when no li
 const Counts = ({ label, rows, strong = false }: { label: string; rows: readonly CountRow[]; strong?: boolean }) => (
   <ul aria-label={label} className="flex flex-wrap gap-x-5">
     {rows.map((r) => {
-      const look = cn("inline-flex min-h-9 items-center gap-1.5", !strong && "text-muted-foreground");
+      const look = cn("inline-flex min-h-9 items-center gap-1.5 max-sm:min-h-11", !strong && "text-muted-foreground");
       const text = <>{r.label} <span className={cn("font-semibold tabular-nums", strong && "text-warning")}>{angka(r.n)}</span>{typeof r.oldestMin === "number" && <span className="text-xs text-muted-foreground tabular-nums">terlama {age(r.oldestMin)}</span>}</>;
       return <li key={r.key} data-testid={`count-${r.key}`}>{r.href ? <Link href={r.href} className={cn(look, "underline-offset-4 hover:underline")}>{text}</Link> : <span className={look}>{text}</span>}</li>;
     })}
