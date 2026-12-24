@@ -57,7 +57,7 @@ export async function authorizeConsole(exec: Executor, userId: string, template:
  */
 export async function consoleMutation<T>(
   op: OperatorScope,
-  input: { capability: PlatformCapability; action: string; targetKind: string; targetId: string; reason: string; reasonCode: string; caseId?: string },
+  input: { capability: PlatformCapability; action: string; targetKind: string; /** From the result when the change makes the record. */ targetId: string | ((result: T) => string); reason: string; reasonCode: string; caseId?: string },
   mutate: (tx: Tx) => Promise<T>,
 ): Promise<T> {
   await requirePlatformCap(op, input.capability);
@@ -76,7 +76,7 @@ export async function consoleMutation<T>(
       actorCapability: input.capability,
       action: input.action,
       subjectKind: input.targetKind,
-      subjectId: input.targetId,
+      subjectId: typeof input.targetId === "string" ? input.targetId : input.targetId(result),
       caseId: input.caseId ?? null,
       purposeCode: input.reasonCode,
       reason: scrubText(input.reason),

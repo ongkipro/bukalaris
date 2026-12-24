@@ -1,5 +1,6 @@
 import { signOut } from "@/app/(identity)/login/actions";
 import { AdminShell, ShellNotice } from "@/components/admin-shell";
+import { PlatformNotices } from "@/components/platform-notices";
 import { SupportContact } from "@/components/support-contact";
 import { StoreLabel, StoreSwitcher } from "@/components/store-switcher";
 import { portalCsrfToken } from "@/lib/auth-csrf";
@@ -7,6 +8,7 @@ import { CsrfProvider } from "@/lib/auth-csrf-form";
 import { billingStateLabel, daysUntil } from "@/lib/billing";
 import { seller } from "@/lib/context";
 import { tanggal } from "@/lib/format";
+import { sellerNotices } from "@/lib/seller-notices";
 import { roleLabel } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
 import { gatewayEnabled } from "@bukalaris/db";
@@ -29,6 +31,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
   const csrfToken = await portalCsrfToken();
   const scope = ctx.ok ? ctx.scope : null;
   const billing = scope?.billing;
+  const [groups, notices] = scope ? await Promise.all([sellerNav(scope), sellerNotices(scope)]) : [[], []];
   // While covered: how long it still lasts. The banner below says what a lapsed subscription means.
   const daysLeft = billing?.writable ? daysUntil(billing.coveredUntil) : null;
   const label = ctx.ok && <StoreLabel name={ctx.scope.storeName} role={roleLabel[ctx.scope.role]} />;
@@ -39,7 +42,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
       brand="Seller"
       home="/seller"
       navLabel="Seller"
-      groups={scope ? await sellerNav(scope) : []}
+      groups={groups}
       live={scope ? { from: "/seller/waiting", title: "/seller/orders", store: scope.storeId } : undefined}
       search={scope ? { placeholder: "Cari halaman, pesanan, pelanggan, produk", href: "/seller/search", tip: "Coba nomor pesanan, nama atau nomor HP pembeli, atau nama produk.", actions: sellerActions(scope), settings: sellerSettings(scope), hint: "Di daftar: ↑ ↓ pindah, Enter buka, X centang, Esc lepas" } : undefined}
       context={
@@ -75,6 +78,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
     >
       {ctx.ok ? (
         <>
+          <PlatformNotices notices={notices} />
           {/* T-50 (UX-18): the same restriction the server enforces on every write. No role="status": each page keeps its one live region. */}
           {!ctx.scope.billing.writable && (
             <aside aria-label="Langganan toko" data-testid="billing-banner" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-warning-soft px-4 py-3 text-sm print:hidden">
