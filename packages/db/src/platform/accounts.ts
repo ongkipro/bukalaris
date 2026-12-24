@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { platformDb, type Executor } from "../client.ts";
+import type { Executor } from "../client.ts";
 import { account, auditLog, mailOutbox, membership, platformOperator, session, store, storeInvitation, user } from "../schema.ts";
 import { DomainError, requireCap, requireRead, type Role, type SellerScope } from "./scoped.ts";
 import { resolveInvitationStore } from "./resolvers.ts";
@@ -168,30 +168,20 @@ export async function resendInvitation(scope: SellerScope, invitationId: number,
 
 /** Where the mail of an invitation stands: `sent` = the mail provider accepted it, not that it was read. */
 export type InvitationMail = "waiting" | "sent" | "failed";
-/** The seller's role has no access to the mail queue, so the platform's connection reads the state alone, for the invitations of the store that the caller already read. */
-async function invitationMails(storeId: number, ids: number[]): Promise<Map<number, InvitationMail>> {
-  if (ids.length === 0) return new Map();
-  const rows = await platformDb()
-    .select({ id: storeInvitation.id, state: mailOutbox.deliveryStatus })
-    .from(storeInvitation)
-    .innerJoin(mailOutbox, and(eq(mailOutbox.oneTimePurpose, "invitation"), eq(mailOutbox.toEmail, storeInvitation.email), eq(mailOutbox.expiresAt, storeInvitation.expiresAt)))
-    .where(and(eq(storeInvitation.storeId, storeId), inArray(storeInvitation.id, ids)));
-  return new Map(rows.map((r) => [r.id, r.state === "accepted" ? "sent" : r.state === "pending" ? "waiting" : "failed"]));
-}
-
 /** Open invitations, expired ones included; `mail` is null once the mail's record is cleaned up. */
 export async function listInvitations(scope: SellerScope) {
   requireRead(scope, "members.manage");
-  const open = await inStore(scope, async (scope) => {
+  return inStore(scope, async (scope) => {
     const rows = await scope.exec
       .select({ id: storeInvitation.id, email: storeInvitation.email, role: storeInvitation.role, expiresAt: storeInvitation.expiresAt, acceptedAt: storeInvitation.acceptedAt, revokedAt: storeInvitation.revokedAt, createdAt: storeInvitation.createdAt })
       .from(storeInvitation)
       .where(and(eq(storeInvitation.storeId, scope.storeId), isNull(storeInvitation.acceptedAt), isNull(storeInvitation.revokedAt)))
       .orderBy(desc(storeInvitation.id));
-    return rows.map((r) => ({ ...r, status: statusOf(r) }));
+    // The seller's role cannot read the mail queue; the function gives the state alone, for this store's invitations.
+    const mails = (await scope.exec.execute(sql`select r_invitation_id, r_status from public.invitation_mail_status()`)) as unknown as { r_invitation_id: string; r_status: string }[];
+    const mailOf = new Map<number, InvitationMail>(mails.map((m) => [Number(m.r_invitation_id), m.r_status === "accepted" ? "sent" : m.r_status === "pending" ? "waiting" : "failed"]));
+    return rows.map((r) => ({ ...r, status: statusOf(r), mail: mailOf.get(r.id) ?? null }));
   });
-  const mails = await invitationMails(scope.storeId, open.map((i) => i.id));
-  return open.map((i) => ({ ...i, mail: mails.get(i.id) ?? null }));
 }
 
 export async function revokeInvitation(scope: SellerScope, invitationId: number): Promise<void> {

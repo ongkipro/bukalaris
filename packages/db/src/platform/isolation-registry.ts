@@ -458,6 +458,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "mail_enqueue(text,text,text,text,text,timestampwithtimezone,bigint,text)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] },
   // T-182 (C50): the buyer mails of one order of app_store_id(): subject, state and times; never the address, the body or a provider reference.
   "order_mail_status(bigint)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "invitation_mail_status()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] }, // T-200: mail state of the open invitations of app_store_id()
   "mail_privacy_export(bigint[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] },
   "mail_privacy_redact(bigint[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] },
   "mail_purge_expired(integer)": { owner: "bukalaris_owner", kind: "retention", execute: ["bukalaris_platform"] },

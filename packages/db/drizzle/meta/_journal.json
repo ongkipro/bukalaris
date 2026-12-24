@@ -372,6 +372,13 @@
       "when": 1798136211266,
       "tag": "0052_t199_store_note",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798140497900,
+      "tag": "0053_t200_invitation_mail",
+      "breakpoints": true
     }
   ]
 }
