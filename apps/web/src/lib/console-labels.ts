@@ -175,6 +175,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "digital.grant.extend": "Akses digital pembeli diperpanjang",
   "digital.grant.revoke": "Akses digital pembeli dicabut",
   grant: "Izin staf diberikan",
+  "income.export": "Laporan pendapatan diunduh",
   "inventory.export": "Daftar stok diunduh",
   "issue.assign": "Laporan ditugaskan",
   "issue.create": "Laporan dibuat",

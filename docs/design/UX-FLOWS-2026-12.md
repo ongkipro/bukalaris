@@ -1,6 +1,6 @@
 # UX Flows, Benchmark, and Ranked Findings (2026-12)
 
-Walked live on 2026-12-25 against `/home/ongki/Projects/bukalaris-wt/l-pages` (branch `lane/agy-ux`, local preview port `3198`, demo DB `bukalaris_l_pages_dev`, 4 demo stores, 624 orders). Viewports: `360x800` and `1440x900`, plus `320x740` overflow probe. Reference screenshots live outside the repo in `~/Documents/work/research/bukalaris-ux/`.
+Walked live on 2026-12-25 against a local preview with the demo seed (4 demo stores, 624 orders). Viewports: `360x800` and `1440x900`, plus `320x740` overflow probe. Reference screenshots live outside the repo.
 
 Settled rules respected (not reopened): complete menus, order board stays, four-eyes stays, blue/ink top bar + shop awning + greeting row on home pages, one accent (`--primary`), white panels one level deep on `--canvas`, no nested cards, no icon tiles, checkout section order and layout (D-89).
 

@@ -260,7 +260,7 @@ docs/*
 - [packages/db/src/seller/commerce/dashboard.ts](packages/db/src/seller/commerce/dashboard.ts): read-only Seller Admin KPI, funnel, and top-product aggregates over Jakarta calendar periods reconciled against raw order rows.
 - [packages/db/src/seller/commerce/analytics.ts](packages/db/src/seller/commerce/analytics.ts): analytics per period (T-167), on the dashboard's own definitions.
 - [packages/db/src/seller/commerce/customers.ts](packages/db/src/seller/commerce/customers.ts): customers derived from the store's own orders by phone (T-166): segments, sorting, one customer's orders. `firstCustomers` is for `customers-export.ts` only, which adds the second factor and the audit row.
-- [packages/db/src/seller/commerce/income.ts](packages/db/src/seller/commerce/income.ts): income per order and its CSV export (T-168), owner only; definitions reconcile with the order's money.
+- [packages/db/src/seller/commerce/income.ts](packages/db/src/seller/commerce/income.ts): income per order and its CSV export (T-168), owner only, every download leaves an `income.export` audit row; definitions reconcile with the order's money.
 - [packages/db/src/seller/commerce/search.ts](packages/db/src/seller/commerce/search.ts): store-scoped search and list-filter conditions of the console (plain `ilike`).
 - [packages/db/src/seller/commerce/ship-queue.ts](packages/db/src/seller/commerce/ship-queue.ts): orders waiting to be booked or handed over (T-169), with the state each is in.
 - [packages/db/src/seller/commerce/notes.ts](packages/db/src/seller/commerce/notes.ts): T-191 store notes on an order or a customer; written under the order row lock, refused on an erased order, erased and exported by `privacy.ts`.
