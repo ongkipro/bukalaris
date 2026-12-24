@@ -1776,3 +1776,13 @@ The owner chose the direction from mockups: the way of an order plus the goods o
 2. **No blind second try.** The API documents no idempotency key. Only answers that prove nothing was sent are tried again (429, 409 `10206`, 503 `10100`). After any other server error or a lost connection the job turns `unknown` and an operator decides, so nobody gets a message twice.
 3. **Bounces.** An address the provider bounces or suppresses in its answer is recorded as bounced. A bounce that comes later is not received yet.
 4. **Needs.** The sender domain is enabled for Email Sending in the account that holds its zone. Sending to any address needs the Workers Paid plan; the free plan reaches verified addresses only. New accounts start with a daily quota Cloudflare does not publish. The product is in beta.
+
+## D-107 — What the dashboards hold follows from checked needs (2026-12-24, T-186)
+
+The owner asked to finish the consoles locally before Cloudflare, from research. `docs/design/DASHBOARD-NEEDS.md` is the list and the order of work.
+
+1. A need is built only when the code lacks it and it shortens a daily job or prevents a loss. 122 needs were compared with the code.
+2. The menus stay complete. Folding products, stock and collections together, and removing the board view, were proposed and rejected.
+3. The four-eyes steps stay, also for a team of one to three. A review proposed to drop them.
+4. A mark in the order list never carries a phone number or a proof file; it only says that something waits.
+5. What needs a decision on money or a write to a courier account is a question in section 8 of that page, not code.

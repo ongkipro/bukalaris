@@ -3516,3 +3516,40 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Risk Level: R3 (sign-in and recovery mail, deployment configuration; no migration)
 - Done when: the worker refuses to start without the account id and token, a message is never sent twice after an unclear answer, no log carries an address or the token, and one real message arrives from the deployed worker.
 - Left: the last condition needs the deployment; later bounces are not received.
+
+### T-186 — What the dashboards still need: research and plan (D-107)
+- Status: Done (2026-12-24): `docs/design/DASHBOARD-NEEDS.md`
+- Primary requirement: PR-15
+- Risk Level: R0 (document)
+- Done when: every need has a page, a control, a size, a stage and a source or the word inferred, and was compared with the code.
+
+### T-187 — Dashboards, stage 1: the seller's day (D-107)
+- Status: In progress
+- Primary requirement: PR-19
+- Risk Level: R3 (corrects a buyer's data and a waybill, with audit; no migration, no money changes)
+- Done when: every stage 1 row of `docs/design/DASHBOARD-NEEDS.md` section 4 works at 390 and 1440 px, and the correction of a recipient is refused once a courier booking exists, proven by a test that failed when the check was removed.
+
+### T-188 — Dashboards, stage 2: the owner's day (D-107)
+- Status: In progress
+- Primary requirement: PR-30
+- Risk Level: R3 (case hand-over with audit; no migration)
+- Done when: a store that cannot sell shows its first open step in the list, a broken courier key is no longer counted as healthy, and a case can be handed over with a reason in the audit.
+
+### T-189 — Dashboards, stage 3: defects found by the comparison (D-107)
+- Status: In progress
+- Primary requirement: PR-30
+- Risk Level: R3 (approval links, break-glass reveal)
+- Done when: defects 2 to 23 of section 6 no longer happen; defect 1 waits for the owner (section 8) and the form says so.
+
+### T-190 — Dashboards, stage 4: shorter ways (D-107)
+- Status: In progress
+- Primary requirement: PR-15
+- Risk Level: R2 (reads, prefilled forms, a duplicate as draft; no migration)
+- Done when: every stage 4 row works at 390 and 1440 px and every new figure opens the rows it counts.
+
+### T-191 — Dashboards, stage 5: notes, cost price and margin, notice to sellers (D-107)
+- Status: Planned, after stages 1 to 4
+- Primary requirement: PR-15
+- Risk Level: R3 (migration 0050, free text about buyers, cost data)
+- Constraints: a note is erased with the buyer's data; cost and margin are for the owner of the store only; a line without a cost is counted, never treated as zero.
+- Done when: a note does not survive erasure, staff cannot read a cost through any page or export, and a notice ends by itself.
