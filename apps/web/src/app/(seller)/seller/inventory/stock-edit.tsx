@@ -12,7 +12,7 @@ import { saveStockAction } from "./actions";
  * The stock of one row, changed where it is read (P-08). The form opens over the list, so no row moves, and afterwards the row says "3 jadi 8". `children`
  * are the server's own fields (`StockFields`), the same as on the page a browser without JavaScript gets from the link.
  */
-export function StockEdit({ variantId, name, stock, href, keep, children }: { variantId: number; name: string; stock: number; href: string; /** The tab holds only rows in this state: the row stays until the next visit, so its answer can be read. */ keep: boolean; children: ReactNode }) {
+export function StockEdit({ variantId, name, stock, lowLimit = 0, href, keep, children }: { variantId: number; name: string; stock: number; lowLimit?: number; href: string; /** The tab holds only rows in this state: the row stays until the next visit, so its answer can be read. */ keep: boolean; children: ReactNode }) {
   const csrf = useCsrfToken();
   const form = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(false);
@@ -28,7 +28,7 @@ export function StockEdit({ variantId, name, stock, href, keep, children }: { va
       <Popover open={open} onOpenChange={(next) => { setOpen(next); setError(""); }}>
         <PopoverTrigger
           nativeButton={false}
-          render={<a href={href} aria-label={`Ubah stok ${name}, sekarang ${angka(current)}`} className={cn("-mr-2 inline-flex min-h-8 min-w-10 items-center justify-end rounded-md px-2 font-semibold ring-inset hover:bg-background hover:ring-1 hover:ring-input max-sm:min-h-9", current === 0 && "text-destructive")} />}
+          render={<a href={href} aria-label={`Ubah stok ${name}, sekarang ${angka(current)}`} className={cn("-mr-2 inline-flex min-h-8 min-w-10 items-center justify-end rounded-md px-2 font-semibold ring-inset hover:bg-background hover:ring-1 hover:ring-input max-sm:min-h-11", current === 0 ? "text-destructive" : current <= lowLimit && "text-warning")} />}
           onClick={(e) => e.preventDefault()}
         >
           <span data-testid="stock">{current}</span>
@@ -58,7 +58,7 @@ export function StockEdit({ variantId, name, stock, href, keep, children }: { va
             <PopoverTitle className="truncate" title={name}>{name}</PopoverTitle>
             {children}
             {error && <p role="alert" className="text-destructive">{error}</p>}
-            <Button type="submit" disabled={busy} aria-busy={busy || undefined}>{busy ? "Menyimpan…" : "Simpan"}</Button>
+            <Button type="submit" disabled={busy} aria-busy={busy || undefined} className="max-sm:h-11">{busy ? "Menyimpan…" : "Simpan"}</Button>
           </form>
         </PopoverContent>
       </Popover>
