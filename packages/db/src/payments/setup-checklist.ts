@@ -4,17 +4,17 @@
 // T-164: a store is set up once the terms are accepted, shipping is ready and ONE way to be paid works, and COD is one. That decides what the
 // checklist asks for; what a store may activate (`can`) is the catalog gate's rule and does not change with it.
 
-import { eq, sql } from "drizzle-orm";
-import { digitalPrepaidReady, physicalActivationAllowed, storeMoneyMode, type MoneyMode } from "../ledger/boundary.ts";
-import { sellerTermsStatus } from "../platform/terms.ts";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { Executor } from "../client.ts";
+import { digitalPrepaidReady, hasOwnAccountSql, physicalActivationAllowed, storeMoneyMode, type MoneyMode } from "../ledger/boundary.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
-import { requireCap, requireRead, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
+import { DomainError, requireCap, requireRead, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
-import { product, store } from "../schema.ts";
+import { product, sellerTermsVersion, store, storeTermsAcceptance } from "../schema.ts";
 import { courierSwitches } from "../shipping/rules.ts";
-import { webhookSecretSet } from "../shipping/sync.ts";
+import { webhookSecretStores } from "../shipping/sync.ts";
 import { gatewayEnabled } from "./gateway.ts";
-import { storeReadiness, type Readiness, type ReadinessGap } from "./provider-accounts.ts";
+import { storesReadiness, type Readiness, type ReadinessGap } from "./provider-accounts.ts";
 
 export type SetupStepId = "terms" | "mengantar_account" | "pickup" | "couriers" | "webhook" | "autolaris" | "bank_account";
 /** What stays blocked while the step is open. */
@@ -94,46 +94,71 @@ export function setupChecklist(input: SetupChecklistInput): SetupChecklist {
   };
 }
 
-/** The facts of one store behind the pure rule. No capability check here: both callers below make their own first. */
-async function setupInput(scope: Pick<SellerScope, "exec" | "storeId">): Promise<SetupChecklistInput> {
-  const [ready, webhook, terms, couriers, [s], moneyMode] = await Promise.all([
-    storeReadiness(scope),
-    webhookSecretSet(scope),
-    sellerTermsStatus(scope),
-    courierSwitches(scope),
-    inStore(scope, ({ exec }) =>
-      exec
-        .select({ legacy: store.legacyPlatformShipping, productOnSale: sql<boolean>`exists (select 1 from ${product} where ${product.storeId} = ${scope.storeId} and ${product.status} = 'active')` })
-        .from(store)
-        .where(eq(store.id, scope.storeId)),
-    ),
-    inStore(scope, ({ exec }) => storeMoneyMode(exec, scope.storeId)),
+/** The facts of these stores behind the pure rule, the same reads for one store as for many. No capability check here: every caller below makes its own first. */
+async function setupInputs(exec: Executor, storeIds: number[]): Promise<Map<number, SetupChecklistInput>> {
+  if (storeIds.length === 0) return new Map();
+  const outer = sql`"store"."id"`; // drizzle writes `store.id` without its table here, which a subquery would read as its own id
+  const [ready, webhooks, couriers, stores] = await Promise.all([
+    storesReadiness(exec, storeIds),
+    webhookSecretStores(exec, storeIds),
+    courierSwitches(exec, storeIds),
+    exec
+      .select({
+        id: store.id,
+        legacy: store.legacyPlatformShipping,
+        productOnSale: sql<boolean>`exists (select 1 from ${product} where ${product.storeId} = ${outer} and ${product.status} = 'active')`,
+        termsAccepted: sql<boolean>`exists (select 1 from ${storeTermsAcceptance} where ${storeTermsAcceptance.storeId} = ${outer} and ${storeTermsAcceptance.version} = (select max(${sellerTermsVersion.version}) from ${sellerTermsVersion}))`,
+        ownAccount: hasOwnAccountSql(outer),
+      })
+      .from(store)
+      .where(inArray(store.id, storeIds)),
   ]);
-  return {
-    shipping: ready.shipping,
-    qrisVa: ready.qrisVa,
-    bankTransfer: ready.bankTransfer,
-    termsAccepted: terms.acceptedCurrent,
-    webhookSecretSet: webhook,
+  return new Map(stores.map((s) => [s.id, {
+    ...ready.get(s.id)!,
+    termsAccepted: s.termsAccepted,
+    webhookSecretSet: webhooks.has(s.id),
     gateway: gatewayEnabled(),
-    couriers,
-    productOnSale: s?.productOnSale ?? false,
-    legacyPlatformShipping: s?.legacy ?? false,
-    moneyMode,
-  };
+    couriers: couriers.get(s.id)!,
+    productOnSale: s.productOnSale,
+    legacyPlatformShipping: s.legacy,
+    moneyMode: s.ownAccount ? "seller_owned" : "platform_held",
+  }]));
+}
+async function storeSetup(exec: Executor, storeId: number): Promise<SetupChecklist> {
+  const input = (await setupInputs(exec, [storeId])).get(storeId);
+  if (!input) throw new DomainError("not_found", "Toko tidak ditemukan.");
+  return setupChecklist(input);
 }
 
 /** SC-01 "Persiapan toko" (owner only): the checklist of one store. Never a key, a hint, a fingerprint or a webhook secret. Needs `integrations.manage` and `shipping.manage`. */
 export async function sellerSetupChecklist(scope: SellerScope): Promise<SetupChecklist> {
   requireRead(scope, "integrations.manage"); // D-49: a read (the dashboard still hides the card while billing is read-only)
   requireRead(scope, "shipping.manage");
-  return setupChecklist(await setupInput(scope));
+  return inStore(scope, ({ exec }) => storeSetup(exec, scope.storeId));
 }
 
 /** SA-03 (C17): the same checklist for an operator with `tenants.read`: which step is open, never a key, a bank number or a contact. */
 export async function operatorSetupChecklist(op: OperatorScope, storeId: number): Promise<SetupChecklist> {
   await requirePlatformCap(op, "tenants.read");
-  return setupChecklist(await setupInput({ exec: op.exec, storeId }));
+  return storeSetup(op.exec, storeId);
+}
+
+export type SellingBlocker = SetupStepId | "product";
+/** What keeps a store from selling: its first open required step, and after those a product on sale. Null: it can sell. */
+export const sellingBlocker = (c: SetupChecklist): SellingBlocker | null => c.steps.find((st) => !st.done && !st.recommended)?.id ?? (c.productOnSale ? null : "product");
+/**
+ * T-188: the active stores that cannot sell yet with what blocks each, of `among` or of all. The tile, the group and the row of the store list all read
+ * this, so a count is the rows it opens. A suspended store is another matter and is left out.
+ * lazy: without `among` this reads the setup rows of every active store in about ten queries; keep a stored flag when there are thousands of stores.
+ */
+export async function sellingBlockers(op: OperatorScope, among?: number[]): Promise<Map<number, SellingBlocker>> {
+  await requirePlatformCap(op, "tenants.read");
+  const active = await op.exec.select({ id: store.id }).from(store).where(and(eq(store.status, "active"), among && inArray(store.id, among)));
+  const inputs = await setupInputs(op.exec, active.map((s) => s.id));
+  return new Map([...inputs].flatMap(([id, input]) => {
+    const blocker = sellingBlocker(setupChecklist(input));
+    return blocker ? [[id, blocker] as const] : [];
+  }));
 }
 
 /** T-164: true while the store still ships on the Bukalaris account, which only a pre-0027 store does (D-37). Every other store ships on its own Mengantar account or not at all. Owner and staff. */

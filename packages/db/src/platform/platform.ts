@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { accountStatusEvent, auditLog, membership, order, product, store, storeSubscription } from "../schema.ts";
 import { containing, searchText } from "../seller/commerce/search.ts";
 import { pageAt } from "./page.ts";
 import { DomainError, type OperatorScope } from "./scoped.ts";
 import { isReservedHostLabel, validClaimableLabel } from "./host.ts";
+import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
 import { DEMO_STORE_SLUGS, newStoresSince, wibWindow, type OrderDays } from "../ops/console-figures.ts";
 import { billingStateSql, coveredUntilSql } from "../billing/access.ts";
@@ -18,9 +19,10 @@ export const STORE_BILLING_STATES = ["active", "trial", "past_due", "suspended"]
 export type StoreBillingState = (typeof STORE_BILLING_STATES)[number];
 /**
  * Groups the overview counts and the list shows: created in the last 30 WIB days, with an order in the window (demo stores left out, as in
- * `consoleOrders`), and by what covers today, as in `subscriptionFigures`.
+ * `consoleOrders`), by what covers today, as in `subscriptionFigures`, that cannot sell yet (`sellingBlockers`), and that sold before but not in the
+ * last 14 WIB days. The last two are about active stores only.
  */
-export const STORE_GROUPS = ["new", "selling", "paying", "comp", "ending"] as const;
+export const STORE_GROUPS = ["new", "selling", "paying", "comp", "ending", "unready", "quiet"] as const;
 export type StoreGroup = (typeof STORE_GROUPS)[number];
 const BILLING_GROUPS: readonly StoreGroup[] = ["paying", "comp", "ending"];
 const coveredBy = (kind: "subscription" | "comp") => sql`exists (select 1 from subscription_invoice i where i.store_id = ${store.id} and i.kind = ${kind} and i.status = 'paid'
@@ -39,12 +41,15 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
   const { from, to } = wibWindow(days);
   const real = sql`o.store_id = ${store.id} and not o.test_order and o.status <> 'cancelled'`;
   const inWindow = sql`${real} and o.created_at >= ${from.toISOString()}::timestamptz and o.created_at < ${to.toISOString()}::timestamptz`;
+  const unready = group === "unready" ? await sellingBlockers(op) : null;
   const groups: Record<StoreGroup, SQL> = {
     new: sql`${store.createdAt} >= ${newStoresSince().toISOString()}::timestamptz`,
     selling: sql`${store.slug} not like ${DEMO_STORE_SLUGS} and exists (select 1 from ${order} o where ${inWindow})`,
     paying: coveredBy("subscription"),
     comp: coveredBy("comp"),
     ending: sql`${coveredUntilSql} > now() and ${coveredUntilSql} <= now() + interval '7 days'`,
+    unready: inArray(store.id, [...(unready?.keys() ?? [])]),
+    quiet: sql`${store.status} = 'active' and exists (select 1 from ${order} o where ${real}) and not exists (select 1 from ${order} o where ${real} and o.created_at >= ${wibWindow(14).from.toISOString()}::timestamptz)`,
   };
   const found = and(
     text ? or(ilike(store.name, containing(text)), ilike(store.slug, containing(text)), /^[1-9]\d{0,14}$/.test(text) ? eq(store.id, Number(text)) : undefined) : undefined,
@@ -80,8 +85,11 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
     .orderBy(...by, asc(store.id))
     .limit(STORES_PAGE_SIZE)
     .offset(at.offset);
+  const blockers = unready ?? (await sellingBlockers(op, rows.map((r) => r.id)));
   const stores = rows.map(({ billingState, coveredUntil, lastOrderAt, ...r }) => ({
     ...r,
+    /** The first thing that keeps an active store from selling; null when nothing does. */
+    blocker: blockers.get(r.id) ?? null,
     lastOrderAt: lastOrderAt ? new Date(lastOrderAt) : null,
     subscription: billingState && coveredUntil ? { state: billingState, until: new Date(coveredUntil) } : null,
   }));

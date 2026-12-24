@@ -4,7 +4,7 @@ import { z } from "zod";
 import { subscriptionPlan } from "../billing/schema-billing.ts";
 import type { Executor } from "../client.ts";
 import { paymentProductionSwitch } from "../payments/schema-payments.ts";
-import { auditLog, shippingMarginRule, user } from "../schema.ts";
+import { affiliate, auditLog, membership, shippingMarginRule, user } from "../schema.ts";
 import { shippingControl } from "../shipping/schema-accounts.ts";
 import { providerLiveSetting } from "../shipping/schema-shipping.ts";
 import { containing, pageAt, searchText } from "../platform/page.ts";
@@ -28,7 +28,7 @@ export type InboxTab = "waiting" | "ready" | "mine" | "decided";
  * payload the approver reads and its SHA-256. The immutable bank snapshot of a transfer approval is a disclosure of a bank
  * value: it is recorded as a `full` access event in the same transaction, before the rows are returned.
  */
-export type InboxItem = typeof approvalRequest.$inferSelect & { capability: PlatformCapability; own: boolean; requesterName: string | null; deciderName: string | null; /** What the changed values are now, by the payload's own field names; null when nothing is replaced. */ before: Record<string, unknown> | null };
+export type InboxItem = typeof approvalRequest.$inferSelect & { capability: PlatformCapability; own: boolean; requesterName: string | null; deciderName: string | null; /** An `mfa.reset` of an account without a store: the affiliator whose page runs it; null for everybody else. */ affiliateId: number | null; /** What the changed values are now, by the payload's own field names; null when nothing is replaced. */ before: Record<string, unknown> | null };
 
 /** The live values an open request would replace. */
 async function currentValues(exec: Executor, r: Pick<typeof approvalRequest.$inferSelect, "actionKey" | "targetKind" | "targetId">): Promise<Record<string, unknown> | null> {
@@ -83,10 +83,13 @@ export async function approvalInbox(op: OperatorScope, tab: InboxTab = "waiting"
     const before = new Map<number, Record<string, unknown> | null>();
     for (const { request, live: isLive } of rows) if (isLive && ["pending", "approved"].includes(request.status)) before.set(request.id, await currentValues(tx, request));
     const names = await auditNames(tx, rows.flatMap(({ request }) => [userIdOf(request.payloadCanonical), request.targetId]), rows.flatMap(({ request }) => [storeIdOf(request.payloadCanonical), request.targetKind === "store" ? request.targetId : null]));
+    const resets = rows.flatMap(({ request }) => (request.actionKey === "mfa.reset" ? [request.targetId] : []));
+    const affiliates = resets.length ? await tx.select({ id: affiliate.id, userId: affiliate.userId }).from(affiliate).where(and(inArray(affiliate.userId, resets), sql`not exists (select 1 from ${membership} m where m.user_id = ${affiliate.userId})`)) : [];
     const items = rows.map(({ request, capability, requesterName, deciderName, live: isLive }) => ({
       ...request,
       requesterName,
       deciderName,
+      affiliateId: request.actionKey === "mfa.reset" ? (affiliates.find((a) => a.userId === request.targetId)?.id ?? null) : null,
       before: before.get(request.id) ?? null,
       status: (request.status === "pending" || request.status === "approved") && !isLive ? ("expired" as const) : request.status,
       capability,

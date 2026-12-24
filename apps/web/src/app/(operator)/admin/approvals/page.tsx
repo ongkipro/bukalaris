@@ -4,6 +4,7 @@ import { Code, Facts } from "@/components/console-section";
 import { Disclosure } from "@/components/disclosure";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
+import { KeepForm } from "@/components/keep-form";
 import { ListToolbar } from "@/components/list-toolbar";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
@@ -13,7 +14,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { approvalFacts, approvalPage, timeLeft } from "./shared";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { APPROVAL_ACTION_LABEL, APPROVAL_STATUS, targetLabel } from "@/lib/console-labels";
 import { tanggal } from "@/lib/format";
@@ -118,15 +118,16 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
                 </details>
                 {TRANSFER_ACTIONS.test(a.actionKey) && <p className="text-xs text-muted-foreground">Kamu melihat rekening ini. Itu tercatat.</p>}
                 {a.status === "pending" && tab === "waiting" && (
-                  <form className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
-                    <CsrfField />
-                    <div className="grid gap-1.5">
-                      <Label htmlFor={`reason-${a.id}`}>Alasan keputusan</Label>
-                      <Input id={`reason-${a.id}`} name="reason" required minLength={5} maxLength={500} aria-describedby="stepup" />
+                  <KeepForm action={decideApprovalAction.bind(null, a.id, tabHref(tab, inbox?.page))} className="grid gap-2.5">
+                    <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+                      <div className="grid gap-1.5">
+                        <Label htmlFor={`reason-${a.id}`}>Alasan keputusan</Label>
+                        <Input id={`reason-${a.id}`} name="reason" required minLength={5} maxLength={500} aria-describedby="stepup" />
+                      </div>
+                      <SubmitButton name="decision" value="approve" pendingText="Menyimpan…" className="max-sm:h-11">Setujui</SubmitButton>
+                      <SubmitButton name="decision" value="reject" variant="outline" pendingText="Menyimpan…" className="max-sm:h-11">Tolak</SubmitButton>
                     </div>
-                    <SubmitButton formAction={decideApprovalAction.bind(null, a.id, "approve")} pendingText="Menyimpan…" className="max-sm:h-11">Setujui</SubmitButton>
-                    <SubmitButton formAction={decideApprovalAction.bind(null, a.id, "reject")} variant="outline" pendingText="Menyimpan…" className="max-sm:h-11">Tolak</SubmitButton>
-                  </form>
+                  </KeepForm>
                 )}
                 {a.status === "pending" && tab === "mine" && <p className="text-sm text-muted-foreground" data-testid="own-note">Menunggu orang kedua. Kamu tidak bisa menyetujui permintaanmu sendiri.</p>}
               </li>

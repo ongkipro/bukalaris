@@ -80,6 +80,23 @@ const invitationMail = (a: { to: string; role: Role; storeName: string; url: str
   ].join("\n"),
 });
 
+/** `undelivered`: the mail bounced or was refused. `mailed`: the mail provider accepted it; false while nothing says so. */
+export type OwnerInvitation = { state: "waiting" | "expired" | "undelivered"; bounced: boolean; mailed: boolean; expiresAt: Date; email: string };
+/** T-188: the invitation a store without members is waiting for, or null when none is open. The caller checks the capability and masks the address. */
+export async function openOwnerInvitation(exec: Executor, storeId: number, now = new Date()): Promise<OwnerInvitation | null> {
+  const [r] = await exec
+    .select({ email: storeInvitation.email, expiresAt: storeInvitation.expiresAt, delivery: mailOutbox.deliveryStatus })
+    .from(storeInvitation)
+    // The mail has no reference to its invitation; both are written in one transaction with the same address and the same end.
+    .leftJoin(mailOutbox, and(eq(mailOutbox.oneTimePurpose, "invitation"), eq(mailOutbox.toEmail, storeInvitation.email), eq(mailOutbox.expiresAt, storeInvitation.expiresAt)))
+    .where(and(eq(storeInvitation.storeId, storeId), eq(storeInvitation.role, "owner"), isNull(storeInvitation.acceptedAt), isNull(storeInvitation.revokedAt)))
+    .orderBy(desc(storeInvitation.id), desc(mailOutbox.id))
+    .limit(1);
+  if (!r) return null;
+  const undelivered = r.delivery === "bounced" || r.delivery === "failed";
+  return { state: undelivered ? "undelivered" : r.expiresAt <= now ? "expired" : "waiting", bounced: r.delivery === "bounced", mailed: r.delivery === "accepted", expiresAt: r.expiresAt, email: r.email };
+}
+
 /**
  * T-160: the platform invites the first owner of a store nobody belongs to yet. Public sign-up is closed, so this is how a new seller gets
  * an account. The caller holds `tenants.manage`, runs this in its own transaction (platform pool) and passes a mailer on that transaction.

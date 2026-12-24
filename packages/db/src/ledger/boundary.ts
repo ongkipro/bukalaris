@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQLWrapper } from "drizzle-orm";
 import type { Executor } from "../client.ts";
 import { DomainError } from "../platform/scoped.ts";
 import { storeBankAccount, storePaymentAccount } from "../payments/schema-payments.ts";
@@ -14,11 +14,13 @@ import { orderFinancials, type MoneyMode } from "./schema-ledger.ts";
 
 export type { MoneyMode };
 
+/** Has the store an account of its own? `storeId` is a value or the store column of a wider query. */
+export const hasOwnAccountSql = (storeId: number | SQLWrapper) => sql<boolean>`(exists (select 1 from ${storeShippingAccount} where ${storeShippingAccount.storeId} = ${storeId} and ${storeShippingAccount.kind} = 'seller_owned')
+    or exists (select 1 from ${storePaymentAccount} where ${storePaymentAccount.storeId} = ${storeId})
+    or exists (select 1 from ${storeBankAccount} where ${storeBankAccount.storeId} = ${storeId}))`;
 /** The store's money mode now. Runs in the store's context (the application role reads only its own accounts; the platform role reads any). */
 export async function storeMoneyMode(exec: Executor, storeId: number): Promise<MoneyMode> {
-  const [row] = await exec.execute<{ own: boolean }>(sql`select (exists (select 1 from ${storeShippingAccount} where ${storeShippingAccount.storeId} = ${storeId} and ${storeShippingAccount.kind} = 'seller_owned')
-    or exists (select 1 from ${storePaymentAccount} where ${storePaymentAccount.storeId} = ${storeId})
-    or exists (select 1 from ${storeBankAccount} where ${storeBankAccount.storeId} = ${storeId})) as own`);
+  const [row] = await exec.execute<{ own: boolean }>(sql`select ${hasOwnAccountSql(storeId)} as own`);
   return row?.own ? "seller_owned" : "platform_held";
 }
 

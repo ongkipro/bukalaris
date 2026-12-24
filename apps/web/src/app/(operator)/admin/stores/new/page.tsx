@@ -1,20 +1,18 @@
 import { ConsoleSection } from "@/components/console-section";
-import { Notice } from "@/components/notice";
+import { KeepForm } from "@/components/keep-form";
 import { PageHeader } from "@/components/page-header";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { AccessDenied } from "../../access-denied";
 import { createStoreAction } from "../actions";
 
 export const metadata = { title: "Buat toko" };
 
-export default async function NewStorePage({ searchParams }: PageProps<"/admin/stores/new">) {
+export default async function NewStorePage() {
   const g = await consoleGate("/admin/stores/new");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const { error } = await searchParams;
   return (
     <section className="grid max-w-4xl gap-6">
       <PageHeader
@@ -22,15 +20,13 @@ export default async function NewStorePage({ searchParams }: PageProps<"/admin/s
         title="Buat toko"
         description="Toko langsung aktif dan masa percobaannya mulai saat dibuat."
       />
-      <Notice error={error} />
       <ConsoleSection
         id="toko-baru"
         title="Identitas toko dan pemilik"
         split
         description="Akun terdaftar langsung jadi pemilik; yang belum punya menerima undangan 7 hari."
       >
-        <form action={createStoreAction} className="grid gap-4">
-          <CsrfField />
+        <KeepForm action={createStoreAction} className="grid gap-4">
           <div className="grid gap-2">
             <Label htmlFor="name">Nama toko</Label>
             <Input id="name" name="name" required maxLength={200} />
@@ -48,7 +44,7 @@ export default async function NewStorePage({ searchParams }: PageProps<"/admin/s
           <div>
             <SubmitButton pendingText="Membuat…">Buat toko</SubmitButton>
           </div>
-        </form>
+        </KeepForm>
       </ConsoleSection>
     </section>
   );

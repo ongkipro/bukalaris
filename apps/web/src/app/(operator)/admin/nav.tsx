@@ -1,8 +1,8 @@
 import type { PaletteAction, PaletteSetting } from "@/components/command-palette";
 import type { ConsoleNavGroup } from "@/components/console-nav";
 import { MotionIcon } from "@/components/motion-icon";
-import { consoleNavigation, consoleWaiting, type OperatorScope, type PlatformCapability } from "@bukalaris/db";
-import { FolderPlusIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { consoleNavigation, consoleWaiting, gatewayEnabled, type OperatorScope, type PlatformCapability } from "@bukalaris/db";
+import { FolderPlusIcon, PlusIcon, SearchIcon, TruckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** Section icons of the Owner console. */
@@ -11,6 +11,7 @@ const ADMIN_GROUP_ICONS: Record<string, ReactNode> = {
   Persetujuan: <MotionIcon name="approval" />,
   Kasus: <MotionIcon name="case" />,
   Toko: <MotionIcon name="store" />,
+  Pengiriman: <TruckIcon strokeWidth={1.9} aria-hidden />,
   Afiliasi: <MotionIcon name="affiliate" />,
   "Akun pengguna": <MotionIcon name="customers" />,
   Keuangan: <MotionIcon name="finance" />,
@@ -35,7 +36,7 @@ const WAITS: Record<string, string> = { "/admin/approvals": "permintaan menunggu
  */
 export async function adminNav(op: OperatorScope, caps: readonly PlatformCapability[]): Promise<ConsoleNavGroup[]> {
   const counts = await waitingRows(op);
-  return consoleNavigation(caps).map((g) => ({
+  return consoleNavigation(caps, { gateway: gatewayEnabled() }).map((g) => ({
     ...g,
     items: g.items.map((i) => (counts[i.href] === undefined ? i : { ...i, badge: { count: counts[i.href]!, what: WAITS[i.href]! } })),
     icon: ADMIN_GROUP_ICONS[g.label],
@@ -48,15 +49,21 @@ const SETTINGS: (PaletteSetting & { cap: PlatformCapability })[] = [
   { href: "/admin/settings#terms", label: "Syarat penjual", note: "Pengaturan platform", words: "versi tinjauan penasihat", cap: "settings.manage" },
   { href: "/admin/settings#referensi", label: "Referensi teknis", note: "Pengaturan platform", words: "host domain label alamat dicadangkan subdomain batas laju rate limit", cap: "settings.manage" },
   { href: "/admin/settings/providers#gates", label: "Saklar live", note: "Kesehatan provider", words: "produksi autolaris", cap: "providers.read" },
-  { href: "/admin/shipping#margin", label: "Margin ongkir", note: "Ongkir", cap: "shipping.manage" },
-  { href: "/admin/shipping#kebijakan", label: "Diskon ongkir dan rute akun", note: "Ongkir", cap: "shipping.manage" },
-  { href: "/admin/shipping?tab=kurir#layanan", label: "Layanan kurir", note: "Ongkir", words: "ekspedisi", cap: "shipping.manage" },
-  { href: "/admin/shipping#cashback", label: "Pembagian cashback ongkir", note: "Ongkir", cap: "shipping.manage" },
-  { href: "/admin/shipping?tab=akses#produksi", label: "Mode produksi Mengantar", note: "Ongkir", words: "sandbox gerbang", cap: "shipping.manage" },
+  { href: "/admin/shipping#margin", label: "Margin ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping#kebijakan", label: "Diskon ongkir dan rute akun", note: "Kurir dan ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=kurir#layanan", label: "Layanan kurir", note: "Kurir dan ongkir", words: "ekspedisi", cap: "shipping.manage" },
+  { href: "/admin/shipping#cashback", label: "Pembagian cashback ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=akses#produksi", label: "Mode produksi Mengantar", note: "Kurir dan ongkir", words: "sandbox gerbang", cap: "shipping.manage" },
   { href: "/admin/billing?tab=paket", label: "Paket dan harga langganan", note: "Langganan", words: "ppn pajak", cap: "billing.read" },
 ];
+/** The money pages the menu leaves out while no gateway is set (D-79): still a page to find by name. */
+const outOfMenu = (caps: readonly PlatformCapability[]): PaletteSetting[] => {
+  const shown = new Set(consoleNavigation(caps, { gateway: gatewayEnabled() }).flatMap((g) => g.items.map((i) => i.href)));
+  return consoleNavigation(caps).flatMap((g) => g.items.filter((i) => !shown.has(i.href)).map((i) => ({ href: i.href, label: i.label, note: g.label })));
+};
 export const adminSettings = (caps: readonly PlatformCapability[]): PaletteSetting[] => [
   ...SETTINGS.filter((s) => caps.includes(s.cap)).map(({ href, label, note, words }) => ({ href, label, note, words })),
+  ...outOfMenu(caps),
   { href: "/account/security", label: "Kata sandi dan verifikasi dua langkah", note: "Keamanan akun", words: "2fa totp password" },
 ];
 

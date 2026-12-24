@@ -12,7 +12,7 @@ import { enrolTotpViaApi, login, seedFixtureStore, totp, test, openStep } from "
 //   T105_SANDBOX=1 MENGANTAR_SANDBOX_ORIGIN=https://sandbox.mengantar.com secrets-env run -- pnpm --filter web exec playwright test t105-sandbox --project=desktop
 // Sandbox limits documented on the sandbox host: JNE needs a Jakarta pickup address, SAP only non-COD Jakarta→Jakarta, SPX only a Jakarta
 // origin. The run therefore uses a Jakarta pickup, a Jakarta destination, JNE and a prepaid order. A pass is recorded by the operator in the
-// Owner console (Ongkir → "Catat uji sandbox") with the date and where this run's output is kept; only then may production calls be opened.
+// Owner console (Kurir dan ongkir → "Catat uji sandbox") with the date and where this run's output is kept; only then may production calls be opened.
 const enabled = process.env.T105_SANDBOX === "1" && !!process.env.MENGANTAR_SANDBOX_TEST_KEY && !!process.env.MENGANTAR_SANDBOX_ORIGIN;
 test.skip(!enabled, "opt-in sandbox run: needs owner approval, T105_SANDBOX=1, MENGANTAR_SANDBOX_ORIGIN and a secrets-env test key");
 

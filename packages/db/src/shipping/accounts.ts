@@ -147,16 +147,23 @@ export const SHIPPING_ACCOUNTS_PAGE_SIZE = 10;
 /** Where the accounts of one store stand together: the worst of them. */
 export const ACCOUNT_STATES = ["attention", "pending", "active"] as const;
 export type AccountState = (typeof ACCOUNT_STATES)[number];
-const accountsInput = z.strictObject({ q: z.string().optional(), state: z.enum(ACCOUNT_STATES).optional(), page: z.number().int().positive().default(1) });
+const accountsInput = z.strictObject({ q: z.string().optional(), storeId: z.number().int().positive().optional(), state: z.enum(ACCOUNT_STATES).optional(), page: z.number().int().positive().default(1) });
 
-/** SA-07: one row per store with its accounts, those that need a person first; found by store name, address or id, a numbered page at a time (D-91). */
+/** What the last reads of the store's own courier account gave (T-188). Never the balance, the invoices, a key or a webhook address. */
+const COURIER_READS = { lastReadAt: storeShippingSync.accountReadAt, lastScanAt: storeShippingSync.lastScanAt, scanError: storeShippingSync.scanError, lastWebhookAt: storeShippingSync.lastWebhookAt };
+
+/** SA-07: one row per store with its accounts, those that need a person first (an own account whose last check or scan failed is one of them); found by store name, address or id, a numbered page at a time (D-91). */
 export async function shippingAccountHealth(op: OperatorScope, raw: unknown = {}) {
   await requirePlatformCap(op, "shipping.manage");
   const f = accountsInput.parse(raw);
   const a = storeShippingAccount, text = searchText(f.q);
-  const found = text ? or(ilike(store.name, containing(text)), ilike(store.slug, containing(text)), sql`${store.id}::text = ${text}`) : undefined;
-  const state = sql<AccountState>`case when bool_or(${a.status} in ('needs_key', 'disabled') or ${conflictRoundsExhausted}) then 'attention' when bool_or(${a.status} = 'pending') then 'pending' else 'active' end`;
-  const states = op.exec.select({ storeId: store.id, storeName: store.name, state: state.as("state") }).from(a).innerJoin(store, eq(store.id, a.storeId)).where(found).groupBy(store.id).as("states");
+  const found = and(f.storeId ? eq(store.id, f.storeId) : undefined, text ? or(ilike(store.name, containing(text)), ilike(store.slug, containing(text)), sql`${store.id}::text = ${text}`) : undefined);
+  // An active account that failed its last check or scan is stored as "active": the key is there, but nothing says it still works.
+  const failing = sql`${a.kind} <> 'platform_master' and ${a.status} = 'active' and (${a.lastResult} is distinct from 'ready' or (${a.kind} = 'seller_owned' and ${storeShippingSync.scanError} is not null))`;
+  // A store on its own account ships only on that one (ADR-0013), so a platform account that was never made does not hold it at "pending".
+  const waits = sql`${a.status} = 'pending' and not exists (select 1 from store_shipping_account own where own.store_id = ${a.storeId} and own.kind = 'seller_owned')`;
+  const state = sql<AccountState>`case when bool_or(${a.status} in ('needs_key', 'disabled') or ${conflictRoundsExhausted} or (${failing})) then 'attention' when bool_or(${waits}) then 'pending' else 'active' end`;
+  const states = op.exec.select({ storeId: store.id, storeName: store.name, state: state.as("state") }).from(a).innerJoin(store, eq(store.id, a.storeId)).leftJoin(storeShippingSync, eq(storeShippingSync.storeId, a.storeId)).where(found).groupBy(store.id).as("states");
   const counts: Record<"all" | AccountState, number> = { all: 0, attention: 0, pending: 0, active: 0 };
   for (const r of await op.exec.select({ state: states.state, n: sql<number>`count(*)::int` }).from(states).groupBy(states.state)) {
     counts[r.state] = r.n;
@@ -164,7 +171,7 @@ export async function shippingAccountHealth(op: OperatorScope, raw: unknown = {}
   }
   const total = counts[f.state ?? "all"], at = pageAt(total, f.page, SHIPPING_ACCOUNTS_PAGE_SIZE);
   const rows = await op.exec.select().from(states).where(f.state ? eq(states.state, f.state) : undefined).orderBy(sql`array_position(array['attention', 'pending', 'active'], ${states.state})`, asc(states.storeId)).limit(SHIPPING_ACCOUNTS_PAGE_SIZE).offset(at.offset);
-  const accounts = rows.length ? await op.exec.select({ ...SHIPPING_ACCOUNT_OPERATOR_VIEW, storeName: store.name, autoRetryStopped: conflictRoundsExhausted.mapWith(Boolean) }).from(a).innerJoin(store, eq(store.id, a.storeId)).where(inArray(a.storeId, rows.map((r) => r.storeId))).orderBy(asc(a.id)) : [];
+  const accounts = rows.length ? await op.exec.select({ ...SHIPPING_ACCOUNT_OPERATOR_VIEW, storeName: store.name, autoRetryStopped: conflictRoundsExhausted.mapWith(Boolean), failing: sql<boolean>`(${failing})`, reads: COURIER_READS }).from(a).innerJoin(store, eq(store.id, a.storeId)).leftJoin(storeShippingSync, eq(storeShippingSync.storeId, a.storeId)).where(inArray(a.storeId, rows.map((r) => r.storeId))).orderBy(asc(a.id)) : [];
   return { stores: rows.map((r) => ({ ...r, accounts: accounts.filter((x) => x.storeId === r.storeId) })), accounts, counts, total, page: at.page, pages: at.pages, rotationRecorded: mengantarRotationRecorded(), providerCalls: "disabled" as const, mode: "fake" as const };
 }
 

@@ -3,22 +3,13 @@ import { StatusBadge } from "@/components/status-badge";
 import { billingStateTone, storeBillingLabel } from "@/lib/billing";
 import { capabilityLabel } from "@/lib/console-labels";
 import { angka, tanggal } from "@/lib/format";
-import type { ConsoleStorePanel, SetupStepId } from "@bukalaris/db";
+import type { ConsoleStorePanel } from "@bukalaris/db";
 import { CheckIcon, CircleIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AccountBadge, AccountReads, KIND_LABEL } from "../../shipping/courier-health";
 import { FreePeriod } from "../free-period";
-
-/** The setup steps with the words the seller reads on Beranda (`(seller)/seller/_dashboard/setup-checklist.tsx`), so both speak of the same step. */
-const SETUP_STEP_LABEL: Record<SetupStepId, string> = {
-  terms: "Setujui Ketentuan Penjual",
-  mengantar_account: "Hubungkan akun Mengantar khusus toko ini",
-  pickup: "Isi alamat pickup",
-  couriers: "Nyalakan kurir dan COD",
-  webhook: "Pasang webhook Mengantar",
-  autolaris: "Hubungkan akun AutoLaris",
-  bank_account: "Isi rekening bank",
-};
+import { SETUP_STEP_LABEL } from "../setup-steps";
 
 const link = "inline-flex min-h-6 items-center underline underline-offset-4";
 const Unread = () => <p className="text-sm font-medium text-destructive">Gagal dibaca. Coba muat ulang.</p>;
@@ -31,8 +22,11 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
 );
 /** SA-03 "Kesiapan dan langganan" (C17). A part that failed says so, and a part behind another permission names it; neither ever reads as 0. */
 export function StoreReadiness({ storeId, storeName, panel }: { storeId: number; storeName: string; panel: ConsoleStorePanel }) {
-  const { subscription, setup, lastOrder, risk, comp } = panel;
-  const open = setup.state === "ok" ? setup.data.steps.filter((s) => !s.done).length : 0;
+  const { subscription, setup, lastOrder, risk, comp, courier } = panel;
+  const setupSteps = setup.state === "ok" ? [...setup.data.steps.map((s) => ({ ...s, label: SETUP_STEP_LABEL[s.id] })), { id: "product", label: SETUP_STEP_LABEL.product, done: setup.data.productOnSale, recommended: false }] : [];
+  const open = setupSteps.filter((s) => !s.done).length;
+  // The first order is not something to set up, so it is a step without being counted as unfinished work.
+  const steps = [...setupSteps, ...(lastOrder.state === "ok" ? [{ id: "first_order", label: "Pesanan pertama", done: !!lastOrder.data, recommended: false }] : [])];
   return (
     <ConsoleSection id="kesiapan" title="Kesiapan dan langganan" data-testid="store-readiness">
       <div className="divide-y">
@@ -49,10 +43,10 @@ export function StoreReadiness({ storeId, storeName, panel }: { storeId: number;
         <Part title={setup.state !== "ok" ? "Persiapan toko" : open ? `Persiapan toko, ${angka(open)} belum selesai` : "Persiapan toko selesai"}>
           {setup.state !== "ok" ? <Unread /> : (
             <ul className="grid gap-1.5 text-sm">
-              {setup.data.steps.map((s) => (
+              {steps.map((s) => (
                 <li key={s.id} className="flex items-start gap-2" data-testid={`step-${s.id}`}>
                   {s.done ? <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" /> : <CircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
-                  <span className={s.done ? "text-muted-foreground" : undefined}>{SETUP_STEP_LABEL[s.id]}<span className="sr-only">: {s.done ? "sudah" : "belum"}</span>{!s.done && s.recommended && <span className="text-muted-foreground"> (disarankan)</span>}</span>
+                  <span className={s.done ? "text-muted-foreground" : undefined}>{s.label}<span className="sr-only">: {s.done ? "sudah" : "belum"}</span>{!s.done && s.recommended && <span className="text-muted-foreground"> (disarankan)</span>}</span>
                 </li>
               ))}
             </ul>
@@ -61,6 +55,15 @@ export function StoreReadiness({ storeId, storeName, panel }: { storeId: number;
         <Part title="Pesanan terakhir">
           {lastOrder.state !== "ok" ? <Unread /> : <p className="text-sm">{lastOrder.data ? <time dateTime={lastOrder.data.createdAt.toISOString()}>{tanggal(lastOrder.data.createdAt)}</time> : "Belum pernah"}</p>}
         </Part>
+        {courier.state !== "hidden" && (
+          <Part title="Kurir">
+            {courier.state === "error" ? <Unread /> : !courier.data ? <p className="text-sm text-muted-foreground">Belum ada akun kurir.</p> : (
+              <ul className="grid gap-3 text-sm" data-testid="store-courier">
+                {courier.data.accounts.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{KIND_LABEL[a.kind] ?? a.kind}</span><AccountBadge account={a} /><AccountReads account={a} /></li>)}
+              </ul>
+            )}
+          </Part>
+        )}
         <Part title="Tanda risiko">
           {risk.state !== "ok" ? <Unread /> : risk.data.length === 0 ? <p className="text-sm text-muted-foreground">Tidak ada.</p> : (
             <ul className="grid gap-1 text-sm">

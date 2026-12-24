@@ -46,7 +46,7 @@ export function approvalFacts({ payloadCanonical, before }: Pick<InboxItem, "pay
 }
 
 /** The page whose `ApprovalStep` or form runs an approved request. */
-export function approvalPage({ actionKey, targetKind, targetId }: Pick<InboxItem, "actionKey" | "targetKind" | "targetId">): string {
+export function approvalPage({ actionKey, targetKind, targetId, affiliateId }: Pick<InboxItem, "actionKey" | "targetKind" | "targetId" | "affiliateId">): string {
   const id = encodeURIComponent(targetId);
   if (/^(payout|refund|affiliate_payout)\./.test(actionKey)) return `/admin/payouts/${targetKind}/${id}`;
   switch (actionKey) {
@@ -60,7 +60,7 @@ export function approvalPage({ actionKey, targetKind, targetId }: Pick<InboxItem
     case "ledger.adjust": return "/admin/money";
     case "grant.sensitive": case "staff.mfa_reset": return `/admin/staff/${id}`;
     case "breakglass.approve": return `/admin/staff/break-glass`;
-    case "mfa.reset": return `/admin/accounts/seller/${id}`;
+    case "mfa.reset": return affiliateId ? `/admin/affiliates/${affiliateId}` : `/admin/accounts/seller/${id}`;
     default: return "/admin/approvals?tab=ready";
   }
 }
