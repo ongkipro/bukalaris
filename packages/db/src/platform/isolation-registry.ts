@@ -142,6 +142,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // pool) and the seller's confirmation record (append-only).
   store_bank_account: { ...tenant("SELECT,INSERT", "SELECT"), appColumns: columnGrants({ UPDATE: ["removal_step_up_ref", "removed_at", "removed_by"] }) },
   store_bank_transfer: tenant("SELECT,INSERT,UPDATE", "SELECT"),
+  order_bank_transfer_extension: tenant("SELECT,INSERT", "SELECT"), // T-204 S-08: append-only; its guard computes the deadline
   order_bank_transfer: tenant("SELECT,INSERT", "SELECT"), // immutable (payment_evidence_guard)
   payment_proof: { ...tenant("SELECT,INSERT", "SELECT"), appColumns: columnGrants({ UPDATE: ["decided_at", "decided_by", "reject_reason", "status"] }), platformColumns: columnGrants({ UPDATE: ["files", "files_purged_at"] }) },
   bank_transfer_confirmation: tenant("SELECT,INSERT", "SELECT"), // append-only (payment_evidence_guard)
@@ -409,6 +410,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "order_financials_money_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   // T-113: the bank-account list (step-up, five listed, removal stamp only), the bank-transfer order records and the paid rule of decision 38.
   "store_bank_account_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "order_bank_transfer_extension_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-204 S-08: who extends, until when, how often
   "order_bank_transfer_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "payment_proof_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_own_waybill_end_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-193: the owner ends only a seller-owned parcel no courier booking reports on

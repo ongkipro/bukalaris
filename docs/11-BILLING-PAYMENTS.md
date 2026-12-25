@@ -65,6 +65,9 @@ day after the last. Test orders never count.
 | Unpaid prepaid ("Belum dibayar") | not COD, without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
 | Refunded ("Refund yang dibayar pada periode ini") | refunds the seller recorded, and platform refunds with status `completed` | refund amount | refund paid |
 
+- An unpaid bank transfer has one deadline: the end of the window frozen on the order, or the owner's last extension of it (T-204: 1, 2 or 3 days at a
+  time, 7 in all, only before it passes, `extendBankTransfer`). The expiry sweep, the proof upload, the buyer's pages, the order mail, the WhatsApp
+  reminder and Seller Admin all read it through `bankTransferDeadline`; the stock stays reserved until then.
 - The store owner notes a COD payout by hand on `/seller/finance/cod` (`order_cod_payout`, T-204), for one or several orders, with the day it arrived and an
   optional courier reference. Bukalaris neither pays nor checks it (D-27, D-32). The note moves an order from "COD ditagih kurir" to "Sudah masuk" and changes
   nothing else; the figure keeps the day the buyer paid, so a past period can still change between those two. There is no import of courier files.

@@ -84,7 +84,7 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 199 |
+| `packages/db/src/*/*` | 200 |
 | `packages/db/src/*/*/*.ts` | 54 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
@@ -110,6 +110,7 @@ docs/*
 - Receive a courier Mengantar webhook: [apps/web/src/app/(public-services)/api/shipping/mengantar/webhook/route.ts](apps/web/src/app/%28public-services%29/api/shipping/mengantar/webhook/route.ts) — verifies per-store HMAC signature and timestamp (`packages/db/src/shipping/sync.ts`), then enqueues tracking reads without mutating orders directly.
 - Receive an AutoLaris payment callback: [apps/web/src/app/(public-services)/api/payments/autolaris/callback/route.ts](apps/web/src/app/%28public-services%29/api/payments/autolaris/callback/route.ts) — verifies domain-tagged HMAC reference first (`packages/db/src/payments/callback.ts`), then triggers verify-by-pull inquiry; never settles from callback body.
 - Upload, view, or confirm bank transfer payment proof (bukti transfer): [packages/db/src/payments/bank-transfer.ts](packages/db/src/payments/bank-transfer.ts) — stores proof files privately (`payments/proof-store.ts`) outside public media; only `confirmBankTransfer` marks an order with a bill paid.
+- Give the buyer of an unpaid bank transfer more time (perpanjang batas bayar, batas waktu transfer): [packages/db/src/payments/bank-transfer.ts](packages/db/src/payments/bank-transfer.ts) — `extendBankTransfer`, append-only; the deadline in force is `bankTransferDeadline` (`payments/transfer-deadline.ts`).
 - Record a seller refund or process legacy buyer refunds: [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — `seller_owned` stores record off-platform refunds capped at buyer total; legacy platform-held refunds live in `ledger/refunds.ts` and `ledger/transfer.ts`.
 - Create or apply a voucher, flash sale, or promo hub: [packages/db/src/promotions/checkout.ts](packages/db/src/promotions/checkout.ts) — reserves discount quotas inside the order transaction using Jakarta wall-clock windows; seller configuration lives in `promotions/manage.ts`.
 - Calculate affiliate commission and store membership obligations: [packages/db/src/affiliate/commission.ts](packages/db/src/affiliate/commission.ts) — pure BigInt arithmetic with one floor over line totals; store membership state machines live in `affiliate/membership.ts`.
@@ -311,6 +312,7 @@ docs/*
 - [packages/db/src/payments/callback.ts](packages/db/src/payments/callback.ts): app-pool AutoLaris callback trigger resolving store via signed reference and enqueuing verify-by-pull inquiry without changing order state.
 - [packages/db/src/payments/signature.ts](packages/db/src/payments/signature.ts): constant-time domain-tagged HMAC-SHA256 signing and verification of AutoLaris callback tokens, failing closed when secret is missing.
 - [packages/db/src/payments/bank-transfer.ts](packages/db/src/payments/bank-transfer.ts): manual bank-transfer accounts, proof uploads and expiry sweeps. Only `confirmBankTransfer` marks an order with a bill paid; `settleZeroBill` settles a bill of Rp0 inside the order transaction. An upload changes no order status.
+- [packages/db/src/payments/transfer-deadline.ts](packages/db/src/payments/transfer-deadline.ts): the one deadline of an unpaid bank transfer in SQL, extensions included (`bankTransferDeadline`, T-204). Every reader uses it, never `order_bank_transfer.expires_at` alone.
 - [packages/db/src/payments/proof-store.ts](packages/db/src/payments/proof-store.ts): private on-disk proof-of-transfer image storage isolated from `MEDIA_DIR`, served only behind signed order link or finance role with sandboxing CSP.
 - [packages/db/src/payments/setup-checklist.ts](packages/db/src/payments/setup-checklist.ts): stateless seller readiness checklist aggregating terms, shipping, payment, and bank-transfer gates without exposing provider keys.
 - [packages/db/src/payments/view.ts](packages/db/src/payments/view.ts): safe buyer and seller payment-attempt DTO stripping provider transaction IDs, provider fees, and raw callback payloads.

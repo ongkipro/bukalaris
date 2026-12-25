@@ -225,6 +225,26 @@ export const orderBankTransfer = pgTable("order_bank_transfer", {
 ]);
 
 /**
+ * T-204 (S-08): the store gives the buyer of an unpaid bank-transfer order more time, one append-only row per extension. The frozen `expires_at` of the
+ * order never changes: the deadline in force is the last row's, read only through `bankTransferDeadline` (payments/transfer-deadline.ts). Both ends are
+ * computed by `order_bank_transfer_extension_guard`, never taken from the writer.
+ */
+export const orderBankTransferExtension = pgTable("order_bank_transfer_extension", {
+  storeId: bigint("store_id", { mode: "number" }).notNull(),
+  orderId: bigint("order_id", { mode: "number" }).notNull(),
+  seq: integer("seq").notNull(),
+  days: integer("days").notNull(),
+  previousExpiresAt: timestamp("previous_expires_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  actorUserId: text("actor_user_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ name: "order_bank_transfer_extension_pk", columns: [t.storeId, t.orderId, t.seq] }),
+  foreignKey({ name: "order_bank_transfer_extension_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }),
+  check("order_bank_transfer_extension_chk", sql`${t.seq} > 0 and ${t.days} between 1 and 3 and ${t.expiresAt} > ${t.previousExpiresAt}`),
+]);
+
+/**
  * Decisions 37 to 39 (D-32): one proof submission of the buyer, up to three private images. It never changes the order: the seller accepts it
  * (by confirming the payment) or rejects it with a reason, after which the buyer may send a new one. At most one submission waits at a time.
  * The cleanup job deletes the files 90 days after the order closes (retention class `payment_proof`, D-33) and keeps the row.

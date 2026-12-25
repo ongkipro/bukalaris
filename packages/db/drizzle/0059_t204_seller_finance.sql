@@ -51,3 +51,66 @@ BEGIN
 END $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.order_cod_payout_guard() FROM PUBLIC, bukalaris_app, bukalaris_platform;--> statement-breakpoint
 CREATE TRIGGER order_cod_payout_guard BEFORE INSERT OR UPDATE ON public.order_cod_payout FOR EACH ROW EXECUTE FUNCTION public.order_cod_payout_guard();
+--> statement-breakpoint
+
+CREATE TABLE "order_bank_transfer_extension" (
+	"store_id" bigint NOT NULL,
+	"order_id" bigint NOT NULL,
+	"seq" integer NOT NULL,
+	"days" integer NOT NULL,
+	"previous_expires_at" timestamp with time zone NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"actor_user_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "order_bank_transfer_extension_pk" PRIMARY KEY("store_id","order_id","seq"),
+	CONSTRAINT "order_bank_transfer_extension_chk" CHECK ("order_bank_transfer_extension"."seq" > 0 and "order_bank_transfer_extension"."days" between 1 and 3 and "order_bank_transfer_extension"."expires_at" > "order_bank_transfer_extension"."previous_expires_at")
+);
+--> statement-breakpoint
+ALTER TABLE "order_bank_transfer_extension" ADD CONSTRAINT "order_bank_transfer_extension_order_fk" FOREIGN KEY ("store_id","order_id") REFERENCES "public"."order"("store_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+
+-- ===== T-204 S-08: the store gives the buyer of an unpaid bank transfer more time. =====
+-- A store table under the store policy, append-only. The frozen record of the order (`order_bank_transfer`) is not touched; the platform login reads
+-- the rows for the expiry sweep.
+ALTER TABLE public.order_bank_transfer_extension ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE public.order_bank_transfer_extension FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE POLICY tenant_isolation ON public.order_bank_transfer_extension USING (store_id = public.app_store_id()) WITH CHECK (store_id = public.app_store_id());--> statement-breakpoint
+GRANT SELECT, INSERT ON public.order_bank_transfer_extension TO bukalaris_app;--> statement-breakpoint
+GRANT SELECT ON public.order_bank_transfer_extension TO bukalaris_platform;--> statement-breakpoint
+
+-- Under the lock of the order (the expiry sweep takes the same one): the order still waits for its transfer, the deadline in force has not passed, the
+-- writer is an owner of the store, and all extensions of the order together stay within seven days. Both ends of the row are computed here.
+CREATE FUNCTION public.order_bank_transfer_extension_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_deadline timestamptz;
+  v_days bigint;
+  v_seq integer;
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    RAISE EXCEPTION 'an extension of a payment deadline is never changed' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM 1 FROM public."order" o WHERE o.store_id = NEW.store_id AND o.id = NEW.order_id AND o.payment_method = 'bank_transfer' AND o.status = 'awaiting_payment' FOR UPDATE;
+  IF NOT FOUND OR EXISTS (SELECT 1 FROM public.bank_transfer_confirmation c WHERE c.store_id = NEW.store_id AND c.order_id = NEW.order_id) THEN
+    RAISE EXCEPTION 'only an unpaid bank-transfer order gets more time' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.membership m WHERE m.store_id = NEW.store_id AND m.user_id = NEW.actor_user_id AND m.role = 'owner') THEN
+    RAISE EXCEPTION 'only an owner of the store extends a payment deadline' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  SELECT pg_catalog.max(x.expires_at), COALESCE(pg_catalog.sum(x.days), 0), COALESCE(pg_catalog.max(x.seq), 0) INTO v_deadline, v_days, v_seq
+    FROM public.order_bank_transfer_extension x WHERE x.store_id = NEW.store_id AND x.order_id = NEW.order_id;
+  SELECT GREATEST(t.expires_at, v_deadline) INTO v_deadline FROM public.order_bank_transfer t WHERE t.store_id = NEW.store_id AND t.order_id = NEW.order_id;
+  IF v_deadline IS NULL OR v_deadline <= pg_catalog.clock_timestamp() THEN
+    RAISE EXCEPTION 'a payment deadline is extended before it passes' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.seq <> v_seq + 1 THEN
+    RAISE EXCEPTION 'extensions follow each other' USING ERRCODE = 'check_violation';
+  END IF;
+  IF v_days + NEW.days > 7 THEN
+    RAISE EXCEPTION 'a payment deadline is extended by at most seven days in all' USING ERRCODE = 'check_violation';
+  END IF;
+  NEW.previous_expires_at := v_deadline;
+  NEW.expires_at := v_deadline + NEW.days * interval '24 hours';
+  NEW.created_at := pg_catalog.now();
+  RETURN NEW;
+END $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.order_bank_transfer_extension_guard() FROM PUBLIC, bukalaris_app, bukalaris_platform;--> statement-breakpoint
+CREATE TRIGGER order_bank_transfer_extension_guard BEFORE INSERT OR UPDATE ON public.order_bank_transfer_extension FOR EACH ROW EXECUTE FUNCTION public.order_bank_transfer_extension_guard();

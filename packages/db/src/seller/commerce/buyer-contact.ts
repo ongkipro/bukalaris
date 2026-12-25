@@ -4,6 +4,7 @@ import { primaryStoreLinks } from "../../platform/custom-host.ts";
 import { requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { auditLog, order, orderFinancials, orderLine, orderRedaction, shipment } from "../../schema.ts";
+import { bankTransferDeadline } from "../../payments/transfer-deadline.ts";
 import { orderBankTransfer, paymentProof } from "../../payments/schema-payments.ts";
 import { categoryKey, parcelStateOf } from "../../shipping/parcel-state.ts";
 import { recoveryGreeting, recoveryPhoneKey } from "./abandoned.ts";
@@ -36,7 +37,7 @@ async function reachable(scope: SellerScope, ids: number[]) {
         id: order.id, status: order.status, paymentMethod: order.paymentMethod, buyerName: order.buyerName, buyerPhone: order.buyerPhone, courier: order.courier, trackingNumber: order.trackingNumber,
         shipmentStatus: shipment.status, providerStatus: shipment.providerStatus,
         /** As frozen when the order was placed: the store may have other accounts by now. */
-        accounts: orderBankTransfer.accounts, payBy: orderBankTransfer.expiresAt,
+        accounts: orderBankTransfer.accounts, payBy: bankTransferDeadline(),
         proofWaiting: sql<boolean>`exists (select 1 from ${paymentProof} where ${paymentProof.storeId} = ${order.storeId} and ${paymentProof.orderId} = ${order.id} and ${paymentProof.status} = 'sent')`,
         bill: sql<number>`coalesce(${orderFinancials.payableIdr} + ${orderFinancials.buyerFeeIdr}, ${order.total})`.mapWith(Number),
       })

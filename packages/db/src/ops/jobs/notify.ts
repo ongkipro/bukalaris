@@ -6,6 +6,7 @@ import { dbMailer, type Mail, type Mailer } from "../../platform/accounts.ts";
 import { primaryStoreLinks } from "../../platform/custom-host.ts";
 import { storeLinks, surfaceOriginsFromEnv } from "../../platform/host.ts";
 import type { Executor } from "../../client.ts";
+import { bankTransferDeadline } from "../../payments/transfer-deadline.ts";
 import { orderPaymentOutcome } from "../../payments/view.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { enqueue, registerHandler } from "./jobs.ts";
@@ -205,7 +206,7 @@ async function loadOrder(exec: Executor, storeId: number, orderId: number) {
   const { orderBill } = await import("../../seller/commerce/checkout.ts");
   const bill = o.paymentMethod === "cod" ? await orderBill(exec, storeId, orderId) : null;
   // T-113 (decision 37): a bank-transfer order carries the destination accounts it froze at submit; the mail shows them with the exact total.
-  const [bank] = o.paymentMethod === "bank_transfer" ? await exec.select({ accounts: orderBankTransfer.accounts, expiresAt: orderBankTransfer.expiresAt }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, storeId), eq(orderBankTransfer.orderId, orderId))) : [];
+  const [bank] = o.paymentMethod === "bank_transfer" ? await exec.select({ accounts: orderBankTransfer.accounts, expiresAt: bankTransferDeadline() }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, storeId), eq(orderBankTransfer.orderId, orderId))) : [];
   return { ...o, lines, paymentExpired: (await orderPaymentOutcome(exec, storeId, orderId)).paymentExpired, bank: bank ?? null, cod: bill && bill.codFeeIdr > 0 ? { codFeeIdr: bill.codFeeIdr, billIdr: bill.billIdr } : null };
 }
 const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });

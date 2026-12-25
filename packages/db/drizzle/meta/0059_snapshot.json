@@ -1,5 +1,5 @@
 {
-  "id": "53bdbf7b-491b-4bda-935b-779a5dad8d1b",
+  "id": "5abfac46-412f-4a61-b4a8-5a7f39b8e545",
   "prevId": "8a538b65-2bb5-47ed-af31-e15d1042375f",
   "version": "7",
   "dialect": "postgresql",
@@ -10450,6 +10450,98 @@
         "order_bank_transfer_chk": {
           "name": "order_bank_transfer_chk",
           "value": "jsonb_typeof(\"order_bank_transfer\".\"accounts\") = 'array' and jsonb_array_length(\"order_bank_transfer\".\"accounts\") between 1 and 5 and \"order_bank_transfer\".\"expires_at\" > \"order_bank_transfer\".\"created_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.order_bank_transfer_extension": {
+      "name": "order_bank_transfer_extension",
+      "schema": "",
+      "columns": {
+        "store_id": {
+          "name": "store_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "days": {
+          "name": "days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "previous_expires_at": {
+          "name": "previous_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "order_bank_transfer_extension_order_fk": {
+          "name": "order_bank_transfer_extension_order_fk",
+          "tableFrom": "order_bank_transfer_extension",
+          "tableTo": "order",
+          "columnsFrom": [
+            "store_id",
+            "order_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "order_bank_transfer_extension_pk": {
+          "name": "order_bank_transfer_extension_pk",
+          "columns": [
+            "store_id",
+            "order_id",
+            "seq"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "order_bank_transfer_extension_chk": {
+          "name": "order_bank_transfer_extension_chk",
+          "value": "\"order_bank_transfer_extension\".\"seq\" > 0 and \"order_bank_transfer_extension\".\"days\" between 1 and 3 and \"order_bank_transfer_extension\".\"expires_at\" > \"order_bank_transfer_extension\".\"previous_expires_at\""
         }
       },
       "isRLSEnabled": false

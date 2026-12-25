@@ -22,7 +22,7 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, codPayoutNotes, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, codPayoutNotes, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, EXTEND_MAX_DAYS, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
 import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PhoneIcon, PlusIcon, PrinterIcon, ReceiptIcon, RepeatIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -40,7 +40,7 @@ import { CourierLabel } from "./courier-label";
 import { ParcelHelp } from "./parcel-help";
 import { StatusLink } from "./status-link";
 import { OrderSteps } from "./steps";
-import { bookShipmentAction, cancelBookingAction, checkReturnAction, confirmBankTransferAction, correctRecipientAction, correctWaybillAction, endOwnWaybillAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
+import { bookShipmentAction, cancelBookingAction, checkReturnAction, confirmBankTransferAction, correctRecipientAction, correctWaybillAction, endOwnWaybillAction, extendBankTransferAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
 import { PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 
 const label = (s: string) => orderStatusLabel[s as OrderStatus] ?? s;
@@ -56,6 +56,7 @@ const savedText: Record<string, string> = {
   ended: "Hasil pengiriman dicatat.",
   checked: "Barang retur dicek. Yang layak jual kembali ke stok.",
   refund: "Refund tercatat pada pesanan ini. Bukalaris tidak mengirim uangnya.",
+  bank_extended: "Batas waktu bayar diperpanjang. Kabari pembeli batas barunya.",
   bank_confirmed: "Transfer bank dikonfirmasi. Pesanan sudah dibayar dan bisa diproses.",
   proof_rejected: "Bukti ditolak. Pembeli melihat alasannya dan bisa mengirim bukti baru.",
   grant_extended: "Masa berlaku akses digital diperbarui.",
@@ -218,6 +219,21 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <ul className="grid gap-1" aria-label="Rekening tujuan pesanan ini">
                 {bank.accounts.map((a) => <li key={`${a.bankCode}-${a.accountNumber}`} className="font-mono">{a.bankCode} {a.accountNumber} · <span className="font-sans">a.n. {a.holderName}</span></li>)}
               </ul>
+              {bank.extensions.length > 0 && <p className="text-muted-foreground" data-testid="bank-transfer-extended">Sudah diperpanjang {bank.extensions.reduce((n, x) => n + x.days, 0)} hari, terakhir {tanggal(bank.extensions.at(-1)!.createdAt)}.</p>}
+              {bank.extendDays.length > 0 && (
+                <form action={extendBankTransferAction.bind(null, o.id)} className="flex flex-wrap items-end gap-3" aria-label="Perpanjang batas waktu bayar">
+                  <CsrfField />
+                  <input type="hidden" name="from" value={bank.expiresAt.toISOString()} />
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="bank-extend">Tambah waktu bayar</Label>
+                    <NativeSelect id="bank-extend" name="days" defaultValue="1" aria-describedby="bank-extend-help">
+                      {bank.extendDays.map((d) => <option key={d} value={d}>{d} hari</option>)}
+                    </NativeSelect>
+                  </div>
+                  <SubmitButton variant="outline" className="max-sm:h-11" pendingText="Memperpanjang…">Perpanjang</SubmitButton>
+                  <p id="bank-extend-help" className="basis-full text-xs text-muted-foreground">Paling banyak {EXTEND_MAX_DAYS} hari per pesanan. Stoknya tetap dipegang selama itu.</p>
+                </form>
+              )}
             </>
           )}
           {bank.confirmation ? (

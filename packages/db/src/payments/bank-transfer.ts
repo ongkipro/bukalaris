@@ -15,7 +15,8 @@ import { applyTransition } from "../seller/commerce/orders.ts";
 import { mediaExt, validateImage } from "../storefront/content.ts";
 import type { BuyerOrderRef } from "./seller.ts";
 import { BANK_TRANSFER_SYSTEM_ACTOR } from "./settings.ts";
-import { bankTransferConfirmation, orderBankTransfer, paymentProof, storeBankAccount, storeBankTransfer, type BankAccountSnapshot, type ProofFile } from "./schema-payments.ts";
+import { bankTransferDeadline } from "./transfer-deadline.ts";
+import { bankTransferConfirmation, orderBankTransfer, orderBankTransferExtension, paymentProof, storeBankAccount, storeBankTransfer, type BankAccountSnapshot, type ProofFile } from "./schema-payments.ts";
 
 // T-113 — bank transfer to the seller's own bank account (ADR-0013 section 10, decisions 35 to 39; D-31, D-32, D-33, D-36).
 //
@@ -27,6 +28,7 @@ import { bankTransferConfirmation, orderBankTransfer, paymentProof, storeBankAcc
 //   `awaiting_payment -> placed` without the confirmation record for every role (`order_bank_transfer_paid_guard`).
 // - A proof is private: stored outside the public media directory, read only through the signed order-status link of its order or by the
 //   store's finance role, served as a sandboxed attachment, and its files are purged 90 days after the order closes (the record stays).
+// - An unpaid order has one deadline, `bankTransferDeadline`: what the order froze, or the store's last extension of it (T-204).
 // - The account list changes only with the owner's fresh step-up, audited, at most five listed, never edited (the database re-checks all three).
 
 export const BANK_ACCOUNT_MAX = 5;
@@ -38,6 +40,9 @@ export const BANK_TRANSFER_DEFAULT_WINDOW_HOURS = 24;
 export const PROOF_UPLOAD_LIMITS = { order: { limit: 6, windowSec: 3600 }, ip: { limit: 20, windowSec: 3600 } } as const;
 export const BANK_TRANSFER_EXPIRE = "bank_transfer.expire";
 export const BANK_ACCOUNT_STEP_UP = { action: "integrations.bank_account", subjectId: "bank_transfer" } as const;
+/** T-204 (S-08): what the store may add to the deadline of an unpaid order in one go, and in all. `order_bank_transfer_extension_guard` holds the same two numbers. */
+export const EXTEND_DAYS = [1, 2, 3] as const;
+export const EXTEND_MAX_DAYS = 7;
 const NOT_OFFERED = "Transfer bank tidak tersedia di toko ini. Pilih metode lain.";
 
 export type BankTransferState = { enabled: boolean; paymentWindowHours: number; revision: number; accounts: (BankAccountSnapshot & { id: number })[]; ready: boolean };
@@ -175,7 +180,7 @@ export type BuyerBankTransfer = { accounts: BankAccountSnapshot[]; expiresAt: Da
 const proofView = (p: typeof paymentProof.$inferSelect): ProofView => ({ id: p.id, status: p.status, rejectReason: p.rejectReason, files: p.files.length, purged: p.filesPurgedAt !== null, createdAt: p.createdAt });
 
 async function orderTransfer(tx: Executor, storeId: number, orderId: number) {
-  const [row] = await tx.select({ accounts: orderBankTransfer.accounts, expiresAt: orderBankTransfer.expiresAt, total: order.total, status: order.status })
+  const [row] = await tx.select({ accounts: orderBankTransfer.accounts, expiresAt: bankTransferDeadline(), total: order.total, status: order.status })
     .from(orderBankTransfer).innerJoin(order, and(eq(order.storeId, orderBankTransfer.storeId), eq(order.id, orderBankTransfer.orderId)))
     .where(and(eq(orderBankTransfer.storeId, storeId), eq(orderBankTransfer.orderId, orderId)));
   return row ?? null;
@@ -223,7 +228,7 @@ export async function uploadPaymentProof(exec: Executor, ref: BuyerOrderRef, fil
     const [waiting] = await tx.select({ id: paymentProof.id }).from(paymentProof).where(and(eq(paymentProof.storeId, ref.storeId), eq(paymentProof.orderId, ref.orderId), eq(paymentProof.status, "sent")));
     if (waiting) throw new DomainError("proof_waiting", "Bukti transfer sebelumnya masih menunggu pemeriksaan penjual.");
     // Decision 37: the window bounds the upload too, so a proof sent after it cannot keep the stock reserved (the expiry sweep skips waiting proofs).
-    const [t] = await tx.select({ expiresAt: orderBankTransfer.expiresAt }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, ref.storeId), eq(orderBankTransfer.orderId, ref.orderId), sql`${orderBankTransfer.expiresAt} > now()`));
+    const [t] = await tx.select({ orderId: orderBankTransfer.orderId }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, ref.storeId), eq(orderBankTransfer.orderId, ref.orderId), sql`${bankTransferDeadline()} > now()`));
     if (!t) throw new DomainError("window_closed", "Batas waktu pembayaran sudah lewat. Hubungi penjual bila kamu sudah mentransfer.");
     const stored: ProofFile[] = checked.map(({ bytes, img }) => ({ key: `${ref.storeId}/${randomUUID()}.${mediaExt[img.mime]}`, mime: img.mime, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }));
     const [row] = await tx.insert(paymentProof).values({ storeId: ref.storeId, orderId: ref.orderId, files: stored }).returning({ id: paymentProof.id });
@@ -256,7 +261,17 @@ export async function buyerProofFile(exec: Executor, ref: BuyerOrderRef, raw: un
 
 // ── Seller: review, confirm, reject (finance role) ───────────────────────────────────────────────────────────────────
 
-export type SellerBankTransfer = { accounts: BankAccountSnapshot[]; expiresAt: Date; confirmation: { reason: string; proofId: string | null; createdAt: Date } | null; proofs: ProofView[] | null };
+const extensionsOf = (tx: Executor, storeId: number, orderId: number) =>
+  tx.select({ days: orderBankTransferExtension.days, expiresAt: orderBankTransferExtension.expiresAt, createdAt: orderBankTransferExtension.createdAt }).from(orderBankTransferExtension)
+    .where(and(eq(orderBankTransferExtension.storeId, storeId), eq(orderBankTransferExtension.orderId, orderId))).orderBy(asc(orderBankTransferExtension.seq));
+const daysLeft = (extensions: { days: number }[]) => EXTEND_MAX_DAYS - extensions.reduce((n, x) => n + x.days, 0);
+
+export type SellerBankTransfer = {
+  accounts: BankAccountSnapshot[]; expiresAt: Date;
+  /** The extensions so far, oldest first, and the choices of days left; no choice for a member who may not extend, a paid or closed order and a deadline that passed. */
+  extensions: { days: number; expiresAt: Date; createdAt: Date }[]; extendDays: number[];
+  confirmation: { reason: string; proofId: string | null; createdAt: Date } | null; proofs: ProofView[] | null;
+};
 /** The order page: destinations, expiry and the confirmation for everyone who sees the order; the proofs only for the finance role (decision 39). */
 export async function sellerBankTransferOrder(scope: SellerScope, orderId: number): Promise<SellerBankTransfer | null> {
   requireCap(scope, "orders.read");
@@ -264,11 +279,13 @@ export async function sellerBankTransferOrder(scope: SellerScope, orderId: numbe
   return withStore(scope.exec, scope.storeId, async (tx) => {
     const t = await orderTransfer(tx, scope.storeId, orderId);
     if (!t) return null;
-    const [[c], proofs] = await Promise.all([
+    const [[c], proofs, extensions] = await Promise.all([
       tx.select({ reason: bankTransferConfirmation.reason, proofId: bankTransferConfirmation.proofId, createdAt: bankTransferConfirmation.createdAt }).from(bankTransferConfirmation).where(and(eq(bankTransferConfirmation.storeId, scope.storeId), eq(bankTransferConfirmation.orderId, orderId))),
       finance ? tx.select().from(paymentProof).where(and(eq(paymentProof.storeId, scope.storeId), eq(paymentProof.orderId, orderId))).orderBy(desc(paymentProof.createdAt)) : Promise.resolve(null),
+      extensionsOf(tx, scope.storeId, orderId),
     ]);
-    return { accounts: t.accounts, expiresAt: t.expiresAt, confirmation: c ?? null, proofs: proofs?.map(proofView) ?? null };
+    const left = finance && !c && t.status === "awaiting_payment" && t.total > 0 && t.expiresAt.getTime() > Date.now() ? daysLeft(extensions) : 0;
+    return { accounts: t.accounts, expiresAt: t.expiresAt, extensions, extendDays: EXTEND_DAYS.filter((d) => d <= left), confirmation: c ?? null, proofs: proofs?.map(proofView) ?? null };
   });
 }
 /** A proof file for the store's finance role. */
@@ -318,6 +335,30 @@ export async function rejectPaymentProof(scope: SellerScope, raw: unknown): Prom
   });
 }
 
+const extendInput = z.strictObject({ orderId: z.coerce.number().int().positive(), days: z.coerce.number().refine((d) => (EXTEND_DAYS as readonly number[]).includes(d), "Pilih 1, 2, atau 3 hari."), from: z.iso.datetime() });
+/**
+ * T-204 (S-08): more time for an unpaid bank-transfer order, before its deadline passes. `from` is the deadline the form showed, so a second press or another
+ * member's extension adds nothing by surprise. The order lock is the one the expiry sweep takes: whichever comes first decides, and the other sees it.
+ */
+export async function extendBankTransfer(scope: SellerScope, raw: unknown): Promise<{ expiresAt: Date }> {
+  requireCap(scope, "finance.confirm_payment");
+  const input = extendInput.parse(raw);
+  return withStore(scope.exec, scope.storeId, async (tx) => {
+    const [o] = await tx.select({ status: order.status, method: order.paymentMethod }).from(order).where(and(eq(order.storeId, scope.storeId), eq(order.id, input.orderId))).for("update");
+    const t = o?.method === "bank_transfer" ? await orderTransfer(tx, scope.storeId, input.orderId) : null;
+    if (!o || !t) throw new DomainError("not_found", "Pesanan transfer bank tidak ditemukan.");
+    if (o.status !== "awaiting_payment") throw new DomainError("not_awaiting", "Pesanan ini tidak menunggu pembayaran lagi.");
+    if (t.expiresAt.getTime() <= Date.now()) throw new DomainError("window_closed", "Batas waktu bayar sudah lewat, jadi tidak bisa diperpanjang.");
+    if (t.expiresAt.toISOString() !== new Date(input.from).toISOString()) throw new DomainError("conflict", "Batas waktu bayar baru saja berubah. Muat ulang halaman lalu coba lagi.");
+    const before = await extensionsOf(tx, scope.storeId, input.orderId);
+    if (input.days > daysLeft(before)) throw new DomainError("extend_limit", `Batas waktu bayar hanya bisa ditambah ${EXTEND_MAX_DAYS} hari per pesanan. Sisa ${daysLeft(before)} hari.`);
+    // The guard writes both ends itself; the values here only satisfy the column types.
+    const [row] = await tx.insert(orderBankTransferExtension).values({ storeId: scope.storeId, orderId: input.orderId, seq: before.length + 1, days: input.days, previousExpiresAt: t.expiresAt, expiresAt: t.expiresAt, actorUserId: scope.userId }).returning({ expiresAt: orderBankTransferExtension.expiresAt });
+    await audit(tx, scope, "bank_transfer.extend", String(input.orderId), `days=${input.days}; until=${row!.expiresAt.toISOString()}`, "finance.confirm_payment", "order");
+    return { expiresAt: row!.expiresAt };
+  });
+}
+
 // ── Worker and cleanup ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -327,7 +368,7 @@ export async function rejectPaymentProof(scope: SellerScope, raw: unknown): Prom
 export async function expireBankTransferOrders(db: Db, limit = 100): Promise<number> {
   const due = (await db.execute(sql`
     select t.store_id, t.order_id from public.order_bank_transfer t join public."order" o on o.store_id = t.store_id and o.id = t.order_id
-     where o.status = 'awaiting_payment' and t.expires_at < now()
+     where o.status = 'awaiting_payment' and t.expires_at < now() and ${bankTransferDeadline("t")} < now()
        and not exists (select 1 from public.bank_transfer_confirmation c where c.store_id = t.store_id and c.order_id = t.order_id)
        and not exists (select 1 from public.payment_proof p where p.store_id = t.store_id and p.order_id = t.order_id and p.status = 'sent')
      order by t.expires_at limit ${limit}`)) as unknown as { store_id: string; order_id: string }[];
@@ -338,8 +379,8 @@ export async function expireBankTransferOrders(db: Db, limit = 100): Promise<num
       const moved = await withStore(db, storeId, async (tx) => {
         const [o] = await tx.select({ status: order.status }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId))).for("update");
         if (o?.status !== "awaiting_payment") return false;
-        // Re-checked under the order lock: a proof sent or a confirmation recorded since the scan keeps the order.
-        const [still] = (await tx.execute(sql`select 1 from public.order_bank_transfer t where t.store_id = ${storeId} and t.order_id = ${orderId} and t.expires_at < now()
+        // Re-checked under the order lock: a proof sent, a confirmation recorded or a deadline extended since the scan keeps the order.
+        const [still] = (await tx.execute(sql`select 1 from public.order_bank_transfer t where t.store_id = ${storeId} and t.order_id = ${orderId} and ${bankTransferDeadline("t")} < now()
           and not exists (select 1 from public.bank_transfer_confirmation c where c.store_id = t.store_id and c.order_id = t.order_id)
           and not exists (select 1 from public.payment_proof p where p.store_id = t.store_id and p.order_id = t.order_id and p.status = 'sent')`)) as unknown as unknown[];
         if (!still) return false;
