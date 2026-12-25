@@ -18,6 +18,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { storeShippingAccount } from "./shipping/schema-accounts.ts";
+import { landingPage } from "./storefront/schema-landing.ts";
 
 // Numeric identities are Postgres identity columns (never MAX+1, never reused).
 // lazy: mode "number" is exact up to 2^53; switch to mode "bigint"/string transport before any id or IDR amount nears that.
@@ -321,9 +322,11 @@ export const cart = pgTable(
     storeId: bigint("store_id", { mode: "number" }).notNull().references(() => store.id),
     /** T-180: where the visit that made this cart came from (`TRAFFIC_SOURCES`); null = not known. */
     source: text("source"),
+    /** T-204 S-09: the landing page whose order form last put something in this cart; the server finds it, the browser never names an id. Null = none. */
+    landingPageId: bigint("landing_page_id", { mode: "number" }),
     createdAt: createdAt(),
   },
-  (t) => [unique("cart_store_id_uq").on(t.storeId, t.id), check("cart_source_chk", sql`${t.source} in ('direct', 'search', 'social', 'whatsapp', 'meta_ads', 'google_ads', 'tiktok_ads', 'affiliate', 'other')`)],
+  (t) => [unique("cart_store_id_uq").on(t.storeId, t.id), foreignKey({ name: "cart_landing_page_fk", columns: [t.storeId, t.landingPageId], foreignColumns: [landingPage.storeId, landingPage.id] }), check("cart_source_chk", sql`${t.source} in ('direct', 'search', 'social', 'whatsapp', 'meta_ads', 'google_ads', 'tiktok_ads', 'affiliate', 'other')`)],
 );
 
 export const cartLine = pgTable(
@@ -396,6 +399,8 @@ export const order = pgTable(
     testOrder: boolean("test_order").notNull().default(false),
     /** T-180: copied from the cart at submit, for "sales by source"; null = not known (older orders). `chat` (T-182) = entered by the seller; a cart cannot carry it, so no buyer's browser can claim it. Never used for money or commission. */
     source: text("source"),
+    /** T-204 S-09: copied from the cart at submit, for "results per landing page"; null = none, or older than T-204. Never used for money or commission. */
+    landingPageId: bigint("landing_page_id", { mode: "number" }),
     courierCode: text("courier_code"),
     courier: text("courier"),
     originAreaId: text("origin_area_id"),
@@ -418,6 +423,7 @@ export const order = pgTable(
     unique("order_store_id_uq").on(t.storeId, t.id),
     index("order_store_status_idx").on(t.storeId, t.status, t.id),
     unique("order_idempotency_uq").on(t.storeId, t.idempotencyKey),
+    foreignKey({ name: "order_landing_page_fk", columns: [t.storeId, t.landingPageId], foreignColumns: [landingPage.storeId, landingPage.id] }),
     foreignKey({ name: "order_shipping_account_fk", columns: [t.storeId, t.shippingAccountId, t.shippingAccountKind], foreignColumns: [storeShippingAccount.storeId, storeShippingAccount.id, storeShippingAccount.kind] }),
     check("order_kind_chk", sql`${t.hasPhysical} or ${t.hasDigital}`),
     check(

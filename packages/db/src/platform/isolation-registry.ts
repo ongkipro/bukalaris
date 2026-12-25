@@ -68,7 +68,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   collection_product: tenant("SELECT,INSERT,DELETE", ""),
   media: tenant("SELECT,INSERT,UPDATE,DELETE", "SELECT"),
   catalog_audit: tenant("SELECT,INSERT", ""),
-  cart: tenant("SELECT,INSERT", "SELECT,DELETE"),
+  cart: { ...tenant("SELECT,INSERT", "SELECT,DELETE"), appColumns: columnGrants({ UPDATE: ["landing_page_id"] }) }, // T-204 S-09: the landing page an existing cart was ordered from
   cart_line: tenant("SELECT,INSERT,UPDATE,DELETE", ""),
   order: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
   order_line: tenant("SELECT,INSERT", "SELECT"),
@@ -118,6 +118,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   store_menu_item: tenant("SELECT,INSERT,DELETE", ""),
   store_traffic_daily: tenant("SELECT,INSERT,UPDATE", ""), // T-180: daily counters without a visitor
   product_traffic_daily: tenant("SELECT,INSERT,UPDATE", ""),
+  landing_traffic_daily: tenant("SELECT,INSERT,UPDATE", ""), // T-204 S-09
   // T-170: one review per order line, never deleted or moved to another line. app UPDATE: the buyer's edit, the seller's decision and answer, the
   // redaction; platform UPDATE: retention and the restore replay clear the personal columns and can reach neither the rating nor the state.
   product_review: {

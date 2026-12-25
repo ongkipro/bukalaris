@@ -5,7 +5,7 @@ import { isCatalogId } from "../seller/commerce/catalog.ts";
 import { cart, cartLine, product, productSlugAlias, variant } from "../schema.ts";
 import { DomainError, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
-import { trafficSource } from "./traffic.ts";
+import { shownLandingPage, trafficSource } from "./traffic.ts";
 
 // Public storefront reads and the server cart (SF-04, SF-06; the SF-01/SF-02 product grids page through
 // `listPublishedProductPage` in content.ts, D-51).
@@ -67,8 +67,9 @@ async function ownCart(scope: StorefrontScope, cartId: string | undefined): Prom
  * A line that is in the cart can always be removed, also after its product was archived or set to draft;
  * every other change needs a published product.
  * `source` (T-180) is where the visit that starts a new cart came from; an existing cart keeps its own.
+ * `landingSlug` (T-204 S-09) is the landing page whose order form this is: found among the pages this store shows, and the last one wins.
  */
-export async function setCartLine(scope: StorefrontScope, cartId: string | undefined, raw: unknown, mode: "add" | "set", source?: unknown) {
+export async function setCartLine(scope: StorefrontScope, cartId: string | undefined, raw: unknown, mode: "add" | "set", source?: unknown, landingSlug?: string) {
   const { variantId, quantity } = lineInput.parse(raw);
   return inStore(scope, async (scope) => {
     let id = await ownCart(scope, cartId);
@@ -100,6 +101,9 @@ export async function setCartLine(scope: StorefrontScope, cartId: string | undef
           target: [cartLine.cartId, cartLine.variantId],
           set: { quantity: mode === "add" ? sql`least(${cartLine.quantity} + ${quantity}, 99)` : quantity },
         });
+      const landingPageId = await shownLandingPage(scope, landingSlug);
+      // lazy: one page per cart, also for what the buyer adds from the shop later; split it per line when stores sell through several pages at once.
+      if (landingPageId !== null) await scope.exec.update(cart).set({ landingPageId }).where(and(eq(cart.storeId, scope.storeId), eq(cart.id, id)));
     }
     return id;
   });

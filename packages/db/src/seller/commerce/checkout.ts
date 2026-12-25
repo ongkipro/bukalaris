@@ -460,6 +460,8 @@ export async function placeOrder(
           shippingAccountKind: hasPhysical ? quote!.shippingAccountKind : null,
           // T-180 (D-96): for reading only; an affiliate attribution neither changes it nor reads it.
           source: enteredBy ? "chat" : sql`(select ${cart.source} from ${cart} where ${cart.storeId} = ${storeId} and ${cart.id} = ${cartId})`,
+          // T-204 S-09: for reading only, and always a page of this store (composite foreign key).
+          landingPageId: sql`(select ${cart.landingPageId} from ${cart} where ${cart.storeId} = ${storeId} and ${cart.id} = ${cartId})`,
           // Decision 11: a sandbox shipping account (T-105) or a sandbox AutoLaris account (T-106) makes a test order.
           testOrder: quote?.environment === "sandbox" || picked?.methods.account?.environment === "sandbox",
           courier: hasPhysical ? option!.label : null,

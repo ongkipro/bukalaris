@@ -41,7 +41,7 @@ export default async function LandingPage({ params, searchParams }: PageProps<"/
     <CsrfProvider token={await cartCsrfToken(scope)}>
       <Pixels storeId={scope.storeId} />
       {/* A page that sells one product shows that product: it counts as opened. */}
-      <VisitCounter store={scope.storeSlug} {...(viewed && { step: "product", product: lp.product!.catalogId })} />
+      <VisitCounter store={scope.storeSlug} landing={lp.slug} {...(viewed && { step: "product", product: lp.product!.catalogId })} />
       {signals && viewed && <SignalEvent config={signals} store={scope.storeSlug} name="ViewContent" items={[{ id: viewed.catalogId, quantity: 1, price: viewed.price }]} value={viewed.price} />}
       <LandingRenderer
         lp={lp}

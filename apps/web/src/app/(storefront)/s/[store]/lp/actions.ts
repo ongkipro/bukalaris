@@ -24,7 +24,7 @@ export async function orderFromLanding(storeSlug: string, lpSlug: string, f: For
     const current = jar.get(cartCookie(scope.storeId))?.value;
     await requireCartCsrf(scope, f);
     await limitCartMutation(db(), { clientIp: await clientIp(), cartId: current }); // T-30
-    const cartId = await setCartLine(scope, current, { variantId: f.get("variantId"), quantity: f.get("quantity") }, "add", f.get("source"));
+    const cartId = await setCartLine(scope, current, { variantId: f.get("variantId"), quantity: f.get("quantity") }, "add", f.get("source"), lpSlug);
     jar.set(cartCookie(scope.storeId), cartId, cookieOpts);
   } catch (err) {
     error = userError(err);

@@ -10,12 +10,14 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { sellerScope } from "@/lib/context";
-import { tanggalSaja } from "@/lib/format";
+import { angka, rupiah, tanggalIso, tanggalSaja } from "@/lib/format";
 import { publishStatusLabel, publishStatusTone } from "@/lib/status";
 import { storefrontHome } from "@/lib/storefront";
-import { can, listLandingPages } from "@bukalaris/db";
+import { can, listLandingPages, sellerLandingResults, type LandingResult } from "@bukalaris/db";
 import { CopyIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, PencilIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
+import { persen } from "../analytics/parts";
+import { PeriodPicker, resolveReportRange } from "../_lib/period";
 import { duplicateLandingPageAction, listUnpublishLandingPageAction } from "./actions";
 
 export const metadata = { title: "Landing page — Bukalaris" };
@@ -31,11 +33,16 @@ const SAVED: Record<string, string> = {
   unpublished: "Landing page ditarik dari toko. Draf tetap tersimpan.",
 };
 
-/** SC-14: list of the store's landing pages with draft/published state. */
+const NONE: LandingResult = { orders: 0, valueIdr: 0, visits: 0, conversionBps: null };
+
+/** SC-14: list of the store's landing pages with draft/published state and, for who may read orders, what each brought in the chosen period (T-204 S-09). */
 export default async function LandingPagesPage({ searchParams }: PageProps<"/seller/landing-pages">) {
   const sp = await searchParams;
   const scope = await sellerScope();
   const all = await listLandingPages(scope);
+  const period = resolveReportRange(sp);
+  const results = all.length > 0 && can(scope, "orders.read") ? await sellerLandingResults(scope, period.input) : null;
+  const inPeriod: Record<string, string | undefined> = period.period === "custom" ? { from: period.fromDay, to: period.toDay } : { period: period.period === "30d" ? undefined : period.period };
   const home = await storefrontHome(scope.storeSlug);
   const tab = TABS.find((t) => t.value === sp.tab) ?? TABS[0];
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
@@ -47,7 +54,7 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
   const saved = typeof sp.saved === "string" ? SAVED[sp.saved] : undefined;
 
   const href = (over: Record<string, string | undefined> = {}) => {
-    const query = new URLSearchParams(Object.entries({ tab: tab.value || undefined, q: q || undefined, ...over }).flatMap(([k, v]) => (v ? [[k, v]] : [])));
+    const query = new URLSearchParams(Object.entries({ tab: tab.value || undefined, q: q || undefined, ...inPeriod, ...over }).flatMap(([k, v]) => (v ? [[k, v]] : [])));
     return query.size ? `${LIST}?${query}` : LIST;
   };
   const toPage = (n: number) => href({ page: n > 1 ? String(n) : undefined });
@@ -72,7 +79,7 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
         title="Landing page"
         action={write && all.length > 0 && add}
       />
-      <Notice error={sp.error} saved={saved && "1"} savedText={saved} />
+      <Notice error={sp.error} alert={results ? period.rangeError : undefined} saved={saved && "1"} savedText={saved} />
       {all.length > 0 && (
         <div className="grid gap-4">
           <FilterTabs
@@ -83,9 +90,17 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
           <ListToolbar
             key={tab.value}
             action={LIST}
-            keep={{ tab: tab.value || undefined }}
+            keep={{ tab: tab.value || undefined, ...inPeriod }}
             search={{ value: q, label: "Cari judul atau alamat", placeholder: "Cari judul atau alamat" }}
           />
+          {results && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <PeriodPicker action={LIST} period={period.period} today={period.todayWib} range={period.range} keep={{ tab: tab.value || undefined, q: q || undefined }} />
+              <p className="text-sm text-muted-foreground" data-testid="landing-basis">
+                {!results.counted ? "Belum ada data kunjungan dan pesanan di periode ini." : <>{results.since && `Tercatat sejak ${tanggalIso(results.since)}. `}Tanpa pesanan batal dan pesanan uji.</>}
+              </p>
+            </div>
+          )}
         </div>
       )}
       {all.length === 0 ? (
@@ -105,12 +120,22 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
             <TableRow>
               <TableHead>Landing page</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead numeric>Diubah</TableHead>
+              {results && (
+                <>
+                  <TableHead numeric>Kunjungan</TableHead>
+                  <TableHead numeric>Pesanan</TableHead>
+                  <TableHead numeric title="Pesanan dibanding kunjungan ke halaman ini">Konversi</TableHead>
+                  <TableHead numeric>Nilai pesanan</TableHead>
+                </>
+              )}
+              <TableHead numeric className={results ? "max-xl:hidden" : undefined}>Diubah</TableHead>
               <TableHead><span className="sr-only">Tindakan</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {pages.map((p) => (
+            {pages.map((p) => {
+              const r = results?.counted ? (results.pages.get(p.id) ?? NONE) : null;
+              return (
               <TableRow
                 key={p.id}
                 href={`/seller/landing-pages/${p.id}`}
@@ -136,8 +161,20 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
                     )}
                   </span>
                 </TableCell>
-                <TableCell place="amount" numeric className="text-muted-foreground max-sm:text-xs">
-                  <span className="sm:hidden">Diubah </span>
+                {results && (
+                  <>
+                    <TableCell numeric>{r ? angka(r.visits) : "—"}</TableCell>
+                    <TableCell numeric>{r ? angka(r.orders) : "—"}</TableCell>
+                    <TableCell numeric>{persen(r?.conversionBps ?? null)}</TableCell>
+                    <TableCell place="amount" numeric className="font-medium">{r ? rupiah(r.valueIdr) : "—"}</TableCell>
+                    {/* The phone's line for the three figures that have no column there. */}
+                    <TableCell place="fact" className="text-xs text-muted-foreground sm:hidden">
+                      {r ? `${angka(r.visits)} kunjungan · ${angka(r.orders)} pesanan · konversi ${persen(r.conversionBps)}` : "Belum ada data"}
+                    </TableCell>
+                  </>
+                )}
+                <TableCell place={results ? undefined : "amount"} numeric className={results ? "text-muted-foreground max-xl:hidden" : "text-muted-foreground max-sm:text-xs"}>
+                  {!results && <span className="sm:hidden">Diubah </span>}
                   <time dateTime={p.updatedAt.toISOString()}>{tanggalSaja(p.updatedAt)}</time>
                 </TableCell>
                 <TableCell place="menu" className="text-right">
@@ -154,7 +191,8 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
                   />
                 </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       )}

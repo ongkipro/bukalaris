@@ -20,7 +20,7 @@ import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { savedText } from "@/lib/governance";
 import { roleLabel, storeStatusLabel, storeStatusTone, themeName, type StoreStatus } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
-import { consoleStorePanel, getStoreDetail, hasPlatformCap, listStores, storeCases, storeOrders, storeStatusHistory, wibWindow, type OwnerInvitation } from "@bukalaris/db";
+import { consoleStorePanel, getStoreDetail, hasPlatformCap, listStores, OPEN_CASE_STATUSES, openOwnerEmails, storeCases, storeOrders, storeStatusHistory, wibWindow, type OwnerInvitation } from "@bukalaris/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
@@ -28,6 +28,7 @@ import { OpenCasePanel } from "../../cases/open-case-panel";
 import { besideOn, LIST_PARAMS, openedFrom } from "../../opened-from";
 import { reinviteOwnerAction } from "../actions";
 import { storeListFilter } from "../list-filter";
+import { ContactOwner, OwnerEmail } from "./contact-owner";
 import { StoreIdentity } from "./identity";
 import { TeamNotes } from "./notes";
 import { StoreReadiness } from "./readiness";
@@ -72,6 +73,10 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
     consoleStorePanel(g.op, storeId),
     storeOrders(g.op, storeId),
   ]);
+  const canReveal = g.caps.includes("accounts.reveal");
+  const owners = s.members.filter((m) => m.role === "owner");
+  const ownerEmails = canReveal ? await openOwnerEmails(g.op, owners.map((m) => m.userId)) : new Map<string, { email: string; expiresAt: Date }>();
+  const openCases = (cases ?? []).filter((c) => (OPEN_CASE_STATUSES as readonly string[]).includes(c.status)).map((c) => ({ ...c, caseNumber: c.caseNumber! }));
   const from = openedFrom(back, "/admin/stores", LIST_PARAMS.stores);
   const beside = besideOn((await listStores(g.op, storeListFilter(from.sp, g.caps.includes("billing.read")).filter)).stores, storeId);
   const billing = panel.subscription.state === "ok" ? panel.subscription.data : null;
@@ -134,18 +139,10 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
         )}
       </nav>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="grid min-w-0 gap-6 lg:col-start-2 lg:row-start-1">
-          <StoreReadiness storeId={s.id} storeName={s.name} panel={panel} />
-
-          <StoreIdentity store={s} orders={s.counts.orders} canManage={g.caps.includes("tenants.manage")} />
-
-          {/* Inventory counts, not KPIs: no period, no trend, nothing to misread (UI-7). */}
-          <ConsoleSection id="isi" title="Isi toko sekarang"><MoneyRows rows={counts.map((c) => ({ key: c.label, ...c }))} /></ConsoleSection>
-        </div>
-
-        <div className="grid min-w-0 gap-6 lg:col-start-1 lg:row-start-1">
-          <ConsoleSection id="anggota" title="Anggota" description="Kontak disamarkan.">
+      {/* The contact, then the subscription; what the team keeps; the histories last (U-09). On a phone the parts stand in this order. */}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr]">
+        <div className="grid min-w-0 gap-6">
+          <ConsoleSection id="anggota" title="Pemilik dan anggota" description="Kontak disamarkan.">
             {s.members.length === 0 ? (
               <div className="grid gap-3 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-testid="owner-invitation">
@@ -170,17 +167,31 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
             ) : (
               <ul className="divide-y text-sm">
                 {s.members.map((m) => (
-                  <li key={m.userId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3">
+                  <li key={m.userId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3" data-testid={m.role === "owner" ? "store-owner" : undefined}>
                     <span className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
                       <span className="flex flex-wrap items-center gap-2 font-medium">{m.name} <Badge variant="outline">{roleLabel[m.role]}</Badge></span>
-                      <span className="text-muted-foreground">{m.email}</span>
+                      {ownerEmails.has(m.userId) ? <OwnerEmail {...ownerEmails.get(m.userId)!} /> : <span className="text-muted-foreground">{m.email}</span>}
                     </span>
-                    {g.caps.includes("accounts.read") && <Link href={`/admin/accounts/seller/${m.userId}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Lihat akun<span className="sr-only"> {m.name}</span></Link>}
+                    <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                      {canReveal && m.role === "owner" && !ownerEmails.has(m.userId) && <ContactOwner storeId={s.id} userId={m.userId} name={m.name} panel={`hubungi-${owners.indexOf(m) + 1}`} openCases={openCases} openCaseHref={canCase && "?panel=kasus"} />}
+                      {g.caps.includes("accounts.read") && <Link href={`/admin/accounts/seller/${m.userId}`} className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Lihat akun<span className="sr-only"> {m.name}</span></Link>}
+                    </span>
                   </li>
                 ))}
               </ul>
             )}
           </ConsoleSection>
+        </div>
+
+        <div className="grid min-w-0 gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <StoreReadiness storeId={s.id} storeName={s.name} panel={panel} />
+
+          {/* Inventory counts, not KPIs: no period, no trend, nothing to misread (UI-7). */}
+          <ConsoleSection id="isi" title="Isi toko sekarang"><MoneyRows rows={counts.map((c) => ({ key: c.label, ...c }))} /></ConsoleSection>
+        </div>
+
+        <div className="grid min-w-0 gap-6 lg:col-start-1">
+          <StoreIdentity store={s} orders={s.counts.orders} canManage={g.caps.includes("tenants.manage")} />
 
           <TeamNotes storeId={s.id} notes={panel.notes} canWrite={g.caps.includes("tenants.manage")} />
 
@@ -199,41 +210,43 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
             )}
             <Capped shown={cases?.length ?? 0} cap={20}>sisanya di <Link href={`/admin/cases?q=${encodeURIComponent(String(s.id))}`} className="underline underline-offset-4">halaman Kasus</Link></Capped>
           </ConsoleSection>
-
-          <ConsoleSection id="riwayat" title="Riwayat status">
-            {!history || history.length === 0 ? (
-              <Nothing>{history === undefined ? <>Riwayat butuh izin <code>tenants.read</code>.</> : "Belum ada riwayat."}</Nothing>
-            ) : (
-              <ol className="divide-y text-sm">
-                {history.map((h) => (
-                  <li key={h.id} className="grid gap-0.5 py-3 [overflow-wrap:anywhere]">
-                    <span className="font-medium">{h.fromStatus ? `${storeStatusName(h.fromStatus)} menjadi ${storeStatusName(h.toStatus)}` : storeStatusName(h.toStatus)} · {reasonText(h.reasonCode)}</span>
-                    {h.reasonNote && <span className="text-muted-foreground">{h.reasonNote}</span>}
-                    <Code>{h.fromStatus ?? "—"} → {h.toStatus} ({h.reasonCode})</Code>
-                    <time dateTime={h.createdAt.toISOString()} className="text-xs text-muted-foreground">{tanggal(h.createdAt)}</time>
-                  </li>
-                ))}
-              </ol>
-            )}
-            <Capped shown={history?.length ?? 0} cap={50}>semuanya tercatat di audit</Capped>
-          </ConsoleSection>
-
-          <SubscriptionHistory history={panel.billingHistory} />
-
-          <ConsoleSection id="audit" title="Audit terbaru" action={s.audit && <Link href={`/admin/audit?storeId=${s.id}&from=${encodeURIComponent(wibWindow(7).from.toISOString())}`} className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" })}>Semua audit toko ini</Link>}>
-            {s.audit === null ? (
-              <Nothing>Riwayat audit butuh izin <code>audit.read</code>.</Nothing>
-            ) : s.audit.length === 0 ? (
-              <Nothing>Belum ada catatan.</Nothing>
-            ) : (
-              <Timeline
-                label="Audit toko ini"
-                items={sameTogether(s.audit).map(({ row, count }) => ({ key: String(row.id), at: row.createdAt, text: <><span className="font-medium">{auditLabel(row.action) ?? row.action}</span>{count > 1 && <span className="text-muted-foreground"> · {angka(count)} kali</span>}</>, note: row.reason && <span className="text-muted-foreground">{row.reason}</span> }))}
-              />
-            )}
-          </ConsoleSection>
         </div>
       </div>
+
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+        <ConsoleSection id="riwayat" title="Riwayat status">
+          {!history || history.length === 0 ? (
+            <Nothing>{history === undefined ? <>Riwayat butuh izin <code>tenants.read</code>.</> : "Belum ada riwayat."}</Nothing>
+          ) : (
+            <ol className="divide-y text-sm">
+              {history.map((h) => (
+                <li key={h.id} className="grid gap-0.5 py-3 [overflow-wrap:anywhere]">
+                  <span className="font-medium">{h.fromStatus ? `${storeStatusName(h.fromStatus)} menjadi ${storeStatusName(h.toStatus)}` : storeStatusName(h.toStatus)} · {reasonText(h.reasonCode)}</span>
+                  {h.reasonNote && <span className="text-muted-foreground">{h.reasonNote}</span>}
+                  <Code>{h.fromStatus ?? "—"} → {h.toStatus} ({h.reasonCode})</Code>
+                  <time dateTime={h.createdAt.toISOString()} className="text-xs text-muted-foreground">{tanggal(h.createdAt)}</time>
+                </li>
+              ))}
+            </ol>
+          )}
+          <Capped shown={history?.length ?? 0} cap={50}>semuanya tercatat di audit</Capped>
+        </ConsoleSection>
+
+        <SubscriptionHistory history={panel.billingHistory} />
+      </div>
+
+      <ConsoleSection id="audit" title="Audit terbaru" action={s.audit && <Link href={`/admin/audit?storeId=${s.id}&from=${encodeURIComponent(wibWindow(7).from.toISOString())}`} className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" })}>Semua audit toko ini</Link>}>
+        {s.audit === null ? (
+          <Nothing>Riwayat audit butuh izin <code>audit.read</code>.</Nothing>
+        ) : s.audit.length === 0 ? (
+          <Nothing>Belum ada catatan.</Nothing>
+        ) : (
+          <Timeline
+            label="Audit toko ini"
+            items={sameTogether(s.audit).map(({ row, count }) => ({ key: String(row.id), at: row.createdAt, text: <><span className="font-medium">{auditLabel(row.action) ?? row.action}</span>{count > 1 && <span className="text-muted-foreground"> · {angka(count)} kali</span>}</>, note: row.reason && <span className="text-muted-foreground">{row.reason}</span> }))}
+          />
+        )}
+      </ConsoleSection>
 
       {g.caps.includes("tenants.manage") && <StoreStatusStep store={s} cases={cases} />}
     </section>

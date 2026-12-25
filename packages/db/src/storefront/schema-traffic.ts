@@ -3,6 +3,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, check, date, foreignKey, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 import { product, store } from "../schema.ts";
+import { landingPage } from "./schema-landing.ts";
 
 /** Where a visit came from, decided once at its start. `other` = another site or an unknown campaign. */
 export const TRAFFIC_SOURCES = ["direct", "search", "social", "whatsapp", "meta_ads", "google_ads", "tiktok_ads", "affiliate", "other"] as const;
@@ -48,5 +49,21 @@ export const productTrafficDaily = pgTable(
     primaryKey({ columns: [t.storeId, t.day, t.productId] }),
     foreignKey({ name: "product_traffic_daily_product_fk", columns: [t.storeId, t.productId], foreignColumns: [product.storeId, product.id] }),
     check("product_traffic_daily_count_chk", sql`${t.views} >= 0 and ${t.cartAdds} >= 0`),
+  ],
+);
+
+/** Visits that opened a landing page, per Asia/Jakarta day, each counted once per visit and page (T-204 S-09). Only the page's id: nothing about the visitor. */
+export const landingTrafficDaily = pgTable(
+  "landing_traffic_daily",
+  {
+    storeId: bigint("store_id", { mode: "number" }).notNull(),
+    landingPageId: bigint("landing_page_id", { mode: "number" }).notNull(),
+    day: date("day").notNull(),
+    visits: integer("visits").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.storeId, t.day, t.landingPageId] }),
+    foreignKey({ name: "landing_traffic_daily_page_fk", columns: [t.storeId, t.landingPageId], foreignColumns: [landingPage.storeId, landingPage.id] }),
+    check("landing_traffic_daily_count_chk", sql`${t.visits} >= 0`),
   ],
 );

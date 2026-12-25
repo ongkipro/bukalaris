@@ -4,7 +4,7 @@ import type { Executor } from "../../client.ts";
 import { pageAt } from "../../platform/page.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { affiliateCommission, collection, collectionProduct, discount, discountRedemption, flashSale, flashSaleItem, flashSaleRedemption, order, orderFinancials, orderLine, orderRedaction, orderStatusHistory, ORDER_SOURCES, ORDER_STATUSES, product, productTrafficDaily, storeTrafficDaily, TRAFFIC_DEVICES, variant, type OrderSource, type OrderStatus, type TrafficDevice, type TrafficSource } from "../../schema.ts";
+import { affiliateCommission, collection, collectionProduct, discount, discountRedemption, flashSale, flashSaleItem, flashSaleRedemption, landingTrafficDaily, order, orderFinancials, orderLine, orderRedaction, orderStatusHistory, ORDER_SOURCES, ORDER_STATUSES, product, productTrafficDaily, storeTrafficDaily, TRAFFIC_DEVICES, variant, type OrderSource, type OrderStatus, type TrafficDevice, type TrafficSource } from "../../schema.ts";
 import { coverImages, type Cover } from "../../storefront/content.ts";
 import { listReviews } from "../../storefront/reviews.ts";
 import { getAbandonedCarts } from "./abandoned.ts";
@@ -389,6 +389,38 @@ export async function sellerTraffic(scope: SellerScope, input: InsightsRange, no
       devices: counted ? TRAFFIC_DEVICES.map((device) => ({ device, visits: visits("visit", (r) => r.device === device) })) : [],
       since,
     };
+  });
+}
+
+/** One landing page in the range; figures as defined above, `visits` = visits that opened the page. */
+export type LandingResult = { orders: number; valueIdr: number; visits: number; conversionBps: number | null };
+export type SellerLandingResults = {
+  /** False: nothing was counted in or before the range, so there is no figure at all, not even 0. */
+  counted: boolean;
+  /** First day with figures when it falls inside the range. */
+  since: string | null;
+  /** By landing page id; a page that is not here had no visit and no order. */
+  pages: Map<number, LandingResult>;
+};
+/** Results per landing page (T-204 S-09). Orders and visits began to be kept per page together, so the store's first day with either is the first known day of both. */
+export async function sellerLandingResults(scope: SellerScope, input: InsightsRange, now: Date = new Date()): Promise<SellerLandingResults> {
+  requireCap(scope, "orders.read");
+  const { range } = resolve(input, now);
+  return inStore(scope, async ({ exec, storeId }) => {
+    const [[first], list] = await Promise.all([
+      rows<{ day: string | null }>(exec, sql`
+        select least((select min(t.day) from ${landingTrafficDaily} t where t.store_id = ${storeId}),
+                     (select min((o.created_at at time zone 'Asia/Jakarta')::date) from ${order} o where o.store_id = ${storeId} and o.landing_page_id is not null))::text as day`),
+      rows<{ id: Num; orders: number; value: Num; visits: Num }>(exec, sql`
+        select id, sum(orders)::int as orders, sum(value)::bigint as value, sum(visits)::bigint as visits from (
+          select o.landing_page_id as id, count(*) as orders, sum(o.subtotal) as value, 0 as visits from ${order} o
+           where o.store_id = ${storeId} and o.landing_page_id is not null and ${COUNTED} and ${within(range)} group by 1
+          union all
+          select t.landing_page_id, 0, 0, sum(t.visits) from ${landingTrafficDaily} t
+           where t.store_id = ${storeId} and t.day >= ${day(range.from)} and t.day < ${day(range.to)} group by 1) x group by id`),
+    ]);
+    const { counted, since } = coverage(first?.day ?? null, range);
+    return { counted, since, pages: new Map(list.map((r) => [Number(r.id), { orders: r.orders, valueIdr: Number(r.value), visits: Number(r.visits), conversionBps: conversion(r.orders, Number(r.visits)) }])) };
   });
 }
 
