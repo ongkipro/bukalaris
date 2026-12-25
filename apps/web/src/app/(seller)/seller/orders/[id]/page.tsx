@@ -214,7 +214,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           {o.total === 0 ? <p className="text-muted-foreground">Tidak ada yang perlu ditransfer.</p> : (
             <>
               <p className="text-muted-foreground">
-                Pembeli harus transfer tepat <strong className="tabular-nums text-foreground">{rupiah(o.total)}</strong> sebelum {tanggal(bank.expiresAt)}.
+                Pembeli harus transfer tepat <strong className="tabular-nums text-foreground" data-testid="bank-transfer-due">{rupiah(bank.transferIdr)}</strong>{bank.uniqueCode > 0 && ` (termasuk kode unik ${rupiah(bank.uniqueCode)})`} sebelum {tanggal(bank.expiresAt)}.
               </p>
               <ul className="grid gap-1" aria-label="Rekening tujuan pesanan ini">
                 {bank.accounts.map((a) => <li key={`${a.bankCode}-${a.accountNumber}`} className="font-mono">{a.bankCode} {a.accountNumber} · <span className="font-sans">a.n. {a.holderName}</span></li>)}
@@ -276,7 +276,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           {!bank.confirmation && o.status === "awaiting_payment" && finance && (
             <form action={confirmBankTransferAction.bind(null, o.id)} className="grid gap-3" aria-label="Konfirmasi transfer bank">
               <CsrfField />
-              <p className="text-muted-foreground">Cek dulu {rupiah(o.total)} di mutasi rekeningmu; Bukalaris tidak memeriksanya. Konfirmasi tidak bisa diubah.</p>
+              <p className="text-muted-foreground">Cek dulu <span data-testid="bank-transfer-check">{rupiah(bank.transferIdr)}</span> di mutasi rekeningmu; Bukalaris tidak memeriksanya. Konfirmasi tidak bisa diubah.</p>
               <div className="grid gap-1.5">
                 <Label htmlFor="bank-proof">Bukti yang dicocokkan</Label>
                 <NativeSelect id="bank-proof" name="proofId" defaultValue={bank.proofs?.find((p) => p.status === "sent")?.id ?? ""}>
@@ -666,6 +666,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
             <><dt className="font-semibold">{o.paymentMethod === "cod" ? "Ditagih kurir ke pembeli" : "Tagihan ke pembeli"}</dt><dd className="text-right font-semibold" data-testid="order-bill">{rupiah(money.billIdr)}</dd></>
           ) : (
             <><dt className="font-semibold">Total</dt><dd className="text-right font-semibold" data-testid="order-total">{rupiah(o.total)}</dd></>
+          )}
+          {bank && bank.uniqueCode > 0 && (
+            <>
+              <dt>Kode unik <span className="text-muted-foreground">(di luar penjualan)</span></dt><dd className="text-right" data-testid="order-unique-code">{rupiah(bank.uniqueCode)}</dd>
+              <dt>Jumlah transfer</dt><dd className="text-right" data-testid="order-transfer">{rupiah(bank.transferIdr)}</dd>
+            </>
           )}
           {fee && !buyerPaysFee && <FeeRow {...fee} />}
           {/* What stays with the store, by the rule of the income report; nothing is an amount before the money came in. */}

@@ -411,6 +411,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   // T-113: the bank-account list (step-up, five listed, removal stamp only), the bank-transfer order records and the paid rule of decision 38.
   "store_bank_account_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_bank_transfer_extension_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-204 S-08: who extends, until when, how often
+  "order_bank_transfer_code_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-204 S-04: a unique code only for a store that has it on, on a bill, never twice among unpaid orders
   "order_bank_transfer_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "payment_proof_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_own_waybill_end_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-193: the owner ends only a seller-owned parcel no courier booking reports on

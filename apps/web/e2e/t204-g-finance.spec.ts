@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { chooseDestination, evidence, login, seedFixtureStore, testPhone, test } from "./helpers";
 
-// T-204, lane finance, at desktop and 320 px: the owner notes that the courier paid out COD and takes one note back (S-03).
+// T-204, lane finance, at desktop and 320 px: the owner notes that the courier paid out COD and takes one note back (S-03);
+// the buyer of a transfer order sees the unique code and more time once the owner gives it (S-04, S-08).
 
 const DB_CWD = resolve(process.cwd(), "../../packages/db");
 function node<T>(body: string): T {
@@ -135,4 +136,57 @@ test("the owner notes a COD payout for several orders and takes one back with a 
   await expect(page.getByTestId("income-with-courier")).toBeVisible();
   await noSideScroll(page);
   await evidence(page, info, "t204-income");
+});
+
+test("the owner turns on the unique code, the buyer transfers that amount, and the owner gives more time", async ({ page, browser }, info) => {
+  test.setTimeout(180_000);
+  const store = seedFixtureStore("t204u");
+  const { productSlug } = bankTransferStore(store.slug, store.email, `72${randomBytes(4).readUInt32BE() % 100_000_000}`.padEnd(10, "0"));
+  await login(page, store.email, "/seller");
+  await page.goto("/seller/payments");
+  const settings = page.getByRole("form", { name: "Pengaturan transfer bank" });
+  const code = settings.getByRole("switch", { name: "Tambah kode unik ke jumlah transfer" });
+  const step = page.getByTestId("readiness-bank");
+  const unfold = async () => { if ((await step.getAttribute("open")) === null) await step.locator("summary").first().click(); };
+  await unfold();
+  await expect(code).not.toBeChecked();
+  await code.click();
+  await settings.getByRole("button", { name: "Simpan pengaturan" }).click();
+  await expect(page.getByRole("main").getByRole("status").first()).toBeVisible();
+  await unfold();
+  await expect(code).toBeChecked();
+  await noSideScroll(page);
+  await evidence(page, info, "t204-code-setting");
+
+  const digits = async (p: Page, id: string) => Number((await p.getByTestId(id).first().textContent())!.replace(/\D/g, ""));
+  const { ctx, bp, orderId } = await buy(browser, page, info, store.slug, productSlug, "bank_transfer");
+  const [total, extra, due] = [await digits(bp, "order-total"), await digits(bp, "bank-transfer-code"), await digits(bp, "bank-transfer-total")];
+  expect(extra).toBeGreaterThanOrEqual(1);
+  expect(extra).toBeLessThanOrEqual(999);
+  expect(due).toBe(total + extra);
+  await noSideScroll(bp);
+  await evidence(bp, info, "t204-code-confirmation");
+  await bp.getByTestId("order-status-link").click();
+  expect(await digits(bp, "bank-transfer-total")).toBe(due);
+  const until = (await bp.getByTestId("bank-transfer-expiry").textContent())!;
+
+  await page.goto(`/seller/orders?q=${due}`);
+  // The row says the amount; on a phone, where the status needs the room, only the code.
+  expect(Number((await page.getByTestId("order-transfer").innerText()).replace(/\D/g, ""))).toBe(info.project.name === "desktop" ? due : extra);
+  await noSideScroll(page);
+  await evidence(page, info, "t204-code-orders");
+  await page.goto(`/seller/orders/${orderId}`);
+  expect(await digits(page, "bank-transfer-due")).toBe(due);
+  expect(await digits(page, "bank-transfer-check")).toBe(due);
+  expect(await digits(page, "order-unique-code")).toBe(extra);
+  const extend = page.getByRole("form", { name: "Perpanjang batas waktu bayar" });
+  await extend.getByLabel("Tambah waktu bayar").selectOption("2");
+  await extend.getByRole("button", { name: "Perpanjang" }).click();
+  await expect(page.getByTestId("bank-transfer-extended")).toContainText("Sudah diperpanjang 2 hari");
+  await noSideScroll(page);
+  await evidence(page, info, "t204-extended");
+  await bp.reload();
+  await expect(bp.getByTestId("bank-transfer-expiry")).not.toHaveText(until);
+  await evidence(bp, info, "t204-extended-buyer");
+  await ctx.close();
 });

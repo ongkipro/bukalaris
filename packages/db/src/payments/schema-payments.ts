@@ -206,6 +206,8 @@ export const storeBankTransfer = pgTable("store_bank_transfer", {
   storeId: bigint("store_id", { mode: "number" }).primaryKey().references(() => store.id),
   enabled: boolean("enabled").notNull().default(true),
   paymentWindowHours: integer("payment_window_hours").notNull().default(24),
+  /** T-204 (S-04): new transfer orders get a unique code. Off until the owner turns it on. */
+  uniqueCode: boolean("unique_code").notNull().default(false),
   revision: integer("revision").notNull().default(0),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [check("bank_transfer_window_chk", sql`${t.paymentWindowHours} between 1 and 168 and ${t.revision} >= 0`)]);
@@ -216,11 +218,14 @@ export const orderBankTransfer = pgTable("order_bank_transfer", {
   orderId: bigint("order_id", { mode: "number" }).notNull(),
   accounts: jsonb("accounts").$type<BankAccountSnapshot[]>().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /** T-204 (S-04): rupiah the buyer transfers on top of the order total, so the store can tell the transfer apart; the store keeps it. Never part of the total or of any figure made from it. */
+  uniqueCode: integer("unique_code"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   primaryKey({ name: "order_bank_transfer_pk", columns: [t.storeId, t.orderId] }),
   foreignKey({ name: "order_bank_transfer_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }),
   index("order_bank_transfer_expiry_idx").on(t.expiresAt),
+  check("order_bank_transfer_code_chk", sql`${t.uniqueCode} between 1 and 999`),
   check("order_bank_transfer_chk", sql`jsonb_typeof(${t.accounts}) = 'array' and jsonb_array_length(${t.accounts}) between 1 and 5 and ${t.expiresAt} > ${t.createdAt}`),
 ]);
 

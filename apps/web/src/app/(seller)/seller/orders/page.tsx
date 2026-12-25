@@ -180,6 +180,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                       const item = o.firstItem;
                       const actions = allowedActions(o.status, o.hasPhysical);
                       const resi = f?.trackingNumber ?? o.trackingNumber;
+                      const coded = o.uniqueCode > 0 && o.status === "awaiting_payment";
                       const own = jobs(o);
                       const next = fulfil && nextStep({ id: o.id, status: o.status, actions, back: here, leadId, transfer: pay && o.paymentMethod === "bank_transfer" });
                       return (
@@ -221,7 +222,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                           </TableCell>
                           <TableCell numeric place="amount">
                             <span className="block font-medium">{rupiah(o.billIdr)}</span>
-                            <span className="block text-xs text-muted-foreground max-sm:whitespace-normal">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting }) ?? paymentNote(o.paymentMethod, o.status)}</span>
+                            <span className="block text-xs text-muted-foreground max-sm:whitespace-normal">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting }) ?? (coded ? null : paymentNote(o.paymentMethod, o.status))}</span>
+                            {coded && <span className="block text-xs text-muted-foreground" data-testid="order-transfer"><span className="max-sm:hidden">Transfer {rupiah(o.billIdr + o.uniqueCode)}</span><span className="sm:hidden">+ kode {o.uniqueCode}</span></span>}
                           </TableCell>
                           <TableCell place="state">
                             <span className="grid justify-items-start gap-0.5">

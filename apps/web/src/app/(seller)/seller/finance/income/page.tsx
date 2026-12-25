@@ -363,6 +363,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
                     ...incomeLines(totals).map((l) => ({ key: l.key, label: LINE_LABEL[l.key], value: signed(l.idr), testId: `income-line-${l.key}` })),
                     { key: "net", label: <strong className="font-semibold">Bersih toko</strong>, value: <strong className="font-semibold">{signed(totals.netIdr)}</strong>, testId: "income-line-net" },
                     ...marginLines(totals).map((l) => ({ key: l.key, label: MARGIN_LABEL[l.key], count: l.orders ? `${angka(l.orders)} pesanan` : undefined, value: signed(l.idr), testId: `income-line-${l.key}` })),
+                    ...(totals.uniqueCodeIdr > 0 ? [{ key: "code", label: "Kode unik transfer, di luar angka lain di halaman ini", value: rupiah(totals.uniqueCodeIdr), testId: "income-unique-code" }] : []),
                 ]}
               />
             </ConsoleSection>

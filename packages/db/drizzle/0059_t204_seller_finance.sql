@@ -114,3 +114,35 @@ BEGIN
 END $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.order_bank_transfer_extension_guard() FROM PUBLIC, bukalaris_app, bukalaris_platform;--> statement-breakpoint
 CREATE TRIGGER order_bank_transfer_extension_guard BEFORE INSERT OR UPDATE ON public.order_bank_transfer_extension FOR EACH ROW EXECUTE FUNCTION public.order_bank_transfer_extension_guard();
+--> statement-breakpoint
+
+ALTER TABLE "order_bank_transfer" ADD COLUMN "unique_code" integer;--> statement-breakpoint
+ALTER TABLE "store_bank_transfer" ADD COLUMN "unique_code" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "order_bank_transfer" ADD CONSTRAINT "order_bank_transfer_code_chk" CHECK ("order_bank_transfer"."unique_code" between 1 and 999);--> statement-breakpoint
+
+-- ===== T-204 S-04: a unique code on the amount of a transfer, only for a store that turned it on ==================================================
+-- Two new columns, both without effect on existing rows: every store starts with the code off and no order placed before has one. The guard is what makes
+-- the code usable: the store has it on, the order is unpaid with something to pay, and no other unpaid transfer order of the store has the same code or
+-- waits for the same amount. It locks the settings row of the store, so orders placed at the same moment are checked one after the other.
+CREATE FUNCTION public.order_bank_transfer_code_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_on boolean;
+  v_total bigint;
+BEGIN
+  SELECT s.unique_code INTO v_on FROM public.store_bank_transfer s WHERE s.store_id = NEW.store_id FOR UPDATE;
+  IF v_on IS NOT TRUE THEN
+    RAISE EXCEPTION 'the store has no unique code on its transfers' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT o.total INTO v_total FROM public."order" o WHERE o.store_id = NEW.store_id AND o.id = NEW.order_id AND o.status = 'awaiting_payment';
+  IF v_total IS NULL OR v_total <= 0 THEN
+    RAISE EXCEPTION 'a unique code needs an unpaid order with a bill' USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.order_bank_transfer t JOIN public."order" o ON o.store_id = t.store_id AND o.id = t.order_id
+              WHERE t.store_id = NEW.store_id AND o.status = 'awaiting_payment'
+                AND (t.unique_code = NEW.unique_code OR o.total + COALESCE(t.unique_code, 0) = v_total + NEW.unique_code)) THEN
+    RAISE EXCEPTION 'another unpaid order waits for this unique code or amount' USING ERRCODE = 'unique_violation';
+  END IF;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.order_bank_transfer_code_guard() FROM PUBLIC, bukalaris_app, bukalaris_platform;--> statement-breakpoint
+CREATE TRIGGER order_bank_transfer_code_guard BEFORE INSERT ON public.order_bank_transfer FOR EACH ROW WHEN (NEW.unique_code IS NOT NULL) EXECUTE FUNCTION public.order_bank_transfer_code_guard();

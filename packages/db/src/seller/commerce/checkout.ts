@@ -185,12 +185,12 @@ async function providerGuard<T>(fn: () => Promise<T>): Promise<T> {
  * T-107: a store on its own accounts never pays into the platform account (ADR-0013 section 8; closes Ceiling T-106-1 for it), and the page
  * learns what the COD fee costs the buyer (`codFee`, decisions 17 to 19).
  */
-export async function checkoutPaymentChannels(exec: Executor, storeId: number, adapter: PaymentAdapter = defaultProviders().payment): Promise<StorePaymentMethods & { codFee: CodFeeTerms | null; bankTransfer: boolean }> {
+export async function checkoutPaymentChannels(exec: Executor, storeId: number, adapter: PaymentAdapter = defaultProviders().payment): Promise<StorePaymentMethods & { codFee: CodFeeTerms | null; bankTransfer: boolean; /** T-204: a transfer amount gets a unique code on top. */ uniqueCode: boolean }> {
   const [methods, mode, bank] = await Promise.all([storePaymentMethods(exec, storeId, adapter), withStore(exec, storeId, (tx) => storeMoneyMode(tx, storeId)), withStore(exec, storeId, (tx) => bankTransferState(tx, storeId))]);
   // T-113 (decision 36, 39a): bank transfer is offered while the store has it on and lists an account; `placeOrder` re-checks the same function.
-  if (mode !== "seller_owned") return { ...methods, codFee: null, bankTransfer: false };
+  if (mode !== "seller_owned") return { ...methods, codFee: null, bankTransfer: false, uniqueCode: false };
   const bearers = await withStore(exec, storeId, (tx) => feeBearers(tx, storeId));
-  return { ...(methods.account ? methods : { ...methods, channels: [] }), codFee: codFeeTerms(methods.schedule, bearers.cod), bankTransfer: bank.ready };
+  return { ...(methods.account ? methods : { ...methods, channels: [] }), codFee: codFeeTerms(methods.schedule, bearers.cod), bankTransfer: bank.ready, uniqueCode: bank.ready && bank.uniqueCode };
 }
 
 /** T-107: the COD fee as the buyer sees it before ordering: who bears it and the rate (the amount follows from the order total). */

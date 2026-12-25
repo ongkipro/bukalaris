@@ -1,5 +1,5 @@
 {
-  "id": "5abfac46-412f-4a61-b4a8-5a7f39b8e545",
+  "id": "926b0cd6-5c6b-4f33-ac60-1b9538fd5409",
   "prevId": "8a538b65-2bb5-47ed-af31-e15d1042375f",
   "version": "7",
   "dialect": "postgresql",
@@ -10393,6 +10393,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "unique_code": {
+          "name": "unique_code",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -10447,6 +10453,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "order_bank_transfer_code_chk": {
+          "name": "order_bank_transfer_code_chk",
+          "value": "\"order_bank_transfer\".\"unique_code\" between 1 and 999"
+        },
         "order_bank_transfer_chk": {
           "name": "order_bank_transfer_chk",
           "value": "jsonb_typeof(\"order_bank_transfer\".\"accounts\") = 'array' and jsonb_array_length(\"order_bank_transfer\".\"accounts\") between 1 and 5 and \"order_bank_transfer\".\"expires_at\" > \"order_bank_transfer\".\"created_at\""
@@ -11857,6 +11867,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 24
+        },
+        "unique_code": {
+          "name": "unique_code",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "revision": {
           "name": "revision",

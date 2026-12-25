@@ -206,7 +206,7 @@ async function loadOrder(exec: Executor, storeId: number, orderId: number) {
   const { orderBill } = await import("../../seller/commerce/checkout.ts");
   const bill = o.paymentMethod === "cod" ? await orderBill(exec, storeId, orderId) : null;
   // T-113 (decision 37): a bank-transfer order carries the destination accounts it froze at submit; the mail shows them with the exact total.
-  const [bank] = o.paymentMethod === "bank_transfer" ? await exec.select({ accounts: orderBankTransfer.accounts, expiresAt: bankTransferDeadline() }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, storeId), eq(orderBankTransfer.orderId, orderId))) : [];
+  const [bank] = o.paymentMethod === "bank_transfer" ? await exec.select({ accounts: orderBankTransfer.accounts, expiresAt: bankTransferDeadline(), uniqueCode: orderBankTransfer.uniqueCode }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, storeId), eq(orderBankTransfer.orderId, orderId))) : [];
   return { ...o, lines, paymentExpired: (await orderPaymentOutcome(exec, storeId, orderId)).paymentExpired, bank: bank ?? null, cod: bill && bill.codFeeIdr > 0 ? { codFeeIdr: bill.codFeeIdr, billIdr: bill.billIdr } : null };
 }
 const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
@@ -223,12 +223,13 @@ async function loadRefund(exec: Executor, storeId: number, orderId: number, refu
     .where(and(eq(orderSellerRefund.storeId, storeId), eq(orderSellerRefund.orderId, orderId), eq(orderSellerRefund.id, refundId)));
   return r ?? null;
 }
-/** The transfer instruction of a bank-transfer order: the exact total (no unique code) and every frozen destination account. */
+/** The transfer instruction of a bank-transfer order: the exact amount, its unique code when the order has one, and every frozen destination account. */
 function bankLines(o: OrderForMail): string[] {
   if (!o.bank) return [];
   if (o.total === 0) return ["Voucher menutup seluruh tagihan, jadi tidak ada yang perlu ditransfer."];
+  const code = o.bank.uniqueCode ?? 0;
   return [
-    `Transfer tepat ${rupiah(o.total)} ke salah satu rekening ${o.storeName} berikut sebelum ${wib.format(o.bank.expiresAt)} WIB:`,
+    `Transfer tepat ${rupiah(o.total + code)}${code ? ` (total pesanan ${rupiah(o.total)} + kode unik ${rupiah(code)})` : ""} ke salah satu rekening ${o.storeName} berikut sebelum ${wib.format(o.bank.expiresAt)} WIB:`,
     ...o.bank.accounts.map((a) => `- ${a.bankCode} ${a.accountNumber} a.n. ${a.holderName}`),
     "Setelah transfer, kirim foto bukti transfer di halaman status pesanan. Pesanan diproses setelah penjual mengonfirmasi dana masuk.",
   ];
@@ -285,7 +286,7 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
         : o.bank && o.total === 0
           ? { subject: `[${o.storeName}] Pesanan baru ${n} sudah lunas`, lead: [`Pesanan baru dari ${o.buyerName}. Voucher menutup seluruh tagihan, jadi tidak ada transfer yang perlu dicek.`] }
         : o.bank
-          ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Pesanan transfer bank baru dari ${o.buyerName}, total ${rupiah(o.total)}.`, "Cek mutasi rekeningmu; setelah dana masuk, konfirmasi transfer pada pesanan di Seller Admin (dengan alasan). Bukti dari pembeli saja tidak mengubah status pesanan."] }
+          ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Pesanan transfer bank baru dari ${o.buyerName}, ${o.bank.uniqueCode ? `jumlah transfer ${rupiah(o.total + o.bank.uniqueCode)} (termasuk kode unik ${rupiah(o.bank.uniqueCode)})` : `total ${rupiah(o.total)}`}.`, "Cek mutasi rekeningmu; setelah dana masuk, konfirmasi transfer pada pesanan di Seller Admin (dengan alasan). Bukti dari pembeli saja tidak mengubah status pesanan."] }
           : { subject: `[${o.storeName}] Pesanan baru ${n} menunggu pembayaran`, lead: [`Pesanan transfer baru dari ${o.buyerName}.`, "Tandai sudah dibayar di Seller Admin setelah pembayaran masuk."] };
     case "cancelled":
       return { subject: `[${o.storeName}] Pesanan ${n} dibatalkan`, lead: [`Pesanan ${n} dari ${o.buyerName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu" : ""}; stok sudah dikembalikan.`] };
