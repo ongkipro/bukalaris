@@ -1,10 +1,10 @@
 # Bukalaris — status
 
-Updated: 2026-12-24. `main` is at `git log -1 origin/main` and holds T-159 to T-185 (#87, #88). Repository PUBLIC on GitHub. **The site is not online yet.**
+Updated: 2026-12-25. `main` is at `git log -1 origin/main` and holds T-159 to T-203 (#87 to #91), migrations up to `0058`. Repository PUBLIC on GitHub. **The site is not online yet.**
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
-**In review:** production routing (#89) and, on top of it, the console work T-186 to T-192 with migration 0050. Every merge to `main` deploys while the server's automatic deploy is on.
+**In review:** nothing. The server's automatic deploy is off (read from Coolify on 2026-12-25), so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. The server's database was prepared with 50 migrations, so the first deploy must apply the newer ones.
 
 **Waits for the owner:** two Cloudflare tokens (mail; DNS and certificates).
 

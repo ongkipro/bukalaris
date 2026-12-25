@@ -17,12 +17,12 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Group | Tasks |
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
-| First launch (D-74), local, not deployed | T-159 to T-179; what only a person can supply is in `STATUS.md` |
+| First launch (D-74), merged, not deployed | T-159 to T-203; what only a person can supply is in `STATUS.md` |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74, T-91, T-94 |
 | Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; slice A done 2026-12-17, slices B and C wait for T-58), T-69 (Update Log, optional) |
 | Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
 | Gated on a product, finance, security or integration decision | T-93 |
-| Decided in direction, provider still open | T-15 (custom domains: target `cname.bukalaris.id` decided by D-28, subdomain only by D-31; provider and lifecycle open, Q-8) |
+| Built, off until a live provider is set | T-15 (custom domains on Cloudflare for SaaS, subdomain only by D-31; needs the owner's zone and token; cost and quotas open, Q-8) |
 
 **3. Unused, superseded or deferred**
 
@@ -194,7 +194,8 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 
 ### T-15 — Specify per-seller custom-domain lifecycle
 - Direction change 2026-11-14 (D-28, ADR-0014): the CNAME target is `cname.bukalaris.id` and native storefronts are `<store-slug>.bukalaris.id`; the provider choice and lifecycle stay here.
-- Status: Planned (re-checked 2026-10-28; report `docs/tracks/audit-partial.md`) — lifecycle and operation contracts drafted (API-6, UX-11) and hosting direction set to Vultr + Coolify + Cloudflare (DECISIONS D-23, not provisioned); T-70 implemented the reserved label `cname` (`RESERVED_HOST_LABEL_LIST` in `packages/db/src/platform/host.ts:20`) and the fail-closed `customDomainStore` resolver seam in `resolveHostSurface`/`dispatchHostPath` (`packages/db/src/platform/host.ts:135,173-181,249`, proven by `test/host.test.ts:138-165`), and T-62 reserved the dormant P2 `/admin/domains` (`SA-19`) route slot (`packages/db/src/ops/console-routes.ts:40`). No custom-domain table, DNS/TLS verification workflow, routing-version cache invalidation, or `SC-18`/`SA-19` page exists yet (blocked on owner decision Q-8 custom-domain/SaaS TLS contract + unbuilt work).
+- Status: Built and merged (#91, migration `0055`), off until the owner sets the Cloudflare for SaaS zone and token (`docs/DEPLOY-COOLIFY.md`, "Seller domains"). SC-18, SA-19, the resolver, the provider adapter and the removal lease exist; tests `t15-domains`, `t15-domain-provider`, `t15-proxy`, browser `t15-domains`, `host-mode-t15-domain`. Proven on a fake provider only: no live hostname yet. Operating cost and quotas (Q-8) stay open
+- Status before 2026-12-25: Planned (re-checked 2026-10-28; report `docs/tracks/audit-partial.md`) — lifecycle and operation contracts drafted (API-6, UX-11) and hosting direction set to Vultr + Coolify + Cloudflare (DECISIONS D-23, not provisioned); T-70 implemented the reserved label `cname` (`RESERVED_HOST_LABEL_LIST` in `packages/db/src/platform/host.ts:20`) and the fail-closed `customDomainStore` resolver seam in `resolveHostSurface`/`dispatchHostPath` (`packages/db/src/platform/host.ts:135,173-181,249`, proven by `test/host.test.ts:138-165`), and T-62 reserved the dormant P2 `/admin/domains` (`SA-19`) route slot (`packages/db/src/ops/console-routes.ts:40`). No custom-domain table, DNS/TLS verification workflow, routing-version cache invalidation, or `SC-18`/`SA-19` page exists yet (blocked on owner decision Q-8 custom-domain/SaaS TLS contract + unbuilt work).
 - Primary requirement: PR-13
 - Constraints: DOM-1, DOM-2, DOM-3, UX-11, ARCH-5, TEN-2, SEC-3
 - Dependencies: T-1, T-2
@@ -3524,51 +3525,106 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: every need has a page, a control, a size, a stage and a source or the word inferred, and was compared with the code.
 
 ### T-187 — Dashboards, stage 1: the seller's day (D-107)
-- Status: In review. Built on `task/dashboard-needs`; evidence in `BUILD-LOG.md` 2026-12-24
+- Status: Merged (#90). Built on `task/dashboard-needs`; evidence in `BUILD-LOG.md` 2026-12-24
 - Primary requirement: PR-19
 - Risk Level: R3 (corrects a buyer's data and a waybill, with audit; no migration, no money changes)
 - Done when: every stage 1 row of `docs/design/DASHBOARD-NEEDS.md` section 4 works at 390 and 1440 px, and the correction of a recipient is refused once a courier booking exists, proven by a test that failed when the check was removed.
 
 ### T-188 — Dashboards, stage 2: the owner's day (D-107)
-- Status: In review. Built on `task/dashboard-needs`; evidence in `BUILD-LOG.md` 2026-12-24
+- Status: Merged (#90). Built on `task/dashboard-needs`; evidence in `BUILD-LOG.md` 2026-12-24
 - Primary requirement: PR-30
 - Risk Level: R3 (case hand-over with audit; no migration)
 - Done when: a store that cannot sell shows its first open step in the list, a broken courier key is no longer counted as healthy, and a case can be handed over with a reason in the audit.
 
 ### T-189 — Dashboards, stage 3: defects found by the comparison (D-107)
-- Status: In review. Built on `task/dashboard-needs`; defect 1 waits for the owner (section 8)
+- Status: Merged (#90). Built on `task/dashboard-needs`; defect 1 waits for the owner (section 8)
 - Primary requirement: PR-30
 - Risk Level: R3 (approval links, break-glass reveal)
 - Done when: defects 2 to 23 of section 6 no longer happen; defect 1 waits for the owner (section 8) and the form says so.
 
 ### T-190 — Dashboards, stage 4: shorter ways (D-107)
-- Status: In review. Built on `task/dashboard-needs`; evidence in `BUILD-LOG.md` 2026-12-24
+- Status: Merged (#90). Built on `task/dashboard-needs`; evidence in `BUILD-LOG.md` 2026-12-24
 - Primary requirement: PR-15
 - Risk Level: R2 (reads, prefilled forms, a duplicate as draft; no migration)
 - Done when: every stage 4 row works at 390 and 1440 px and every new figure opens the rows it counts.
 
 ### T-191 — Dashboards, stage 6: notes, cost price and margin, notice to sellers (D-107)
-- Status: In review. Built on `task/dashboard-needs` (migration 0050); evidence in `BUILD-LOG.md` 2026-12-24
+- Status: Merged (#90). Built on `task/dashboard-needs` (migration 0050); evidence in `BUILD-LOG.md` 2026-12-24
 - Primary requirement: PR-15
 - Risk Level: R3 (migration 0050, free text about buyers, cost data)
 - Constraints: a note is erased with the buyer's data; cost and margin are for the owner of the store only; a line without a cost is counted, never treated as zero.
 - Done when: a note does not survive erasure, staff cannot read a cost through any page or export, and a notice ends by itself.
 
 ### T-192 — Dashboards, stage 5: UI and UX needs (D-107)
-- Status: In review. Built on `task/dashboard-needs`; evidence in `BUILD-LOG.md` 2026-12-24
+- Status: Merged (#90). Built on `task/dashboard-needs`; evidence in `BUILD-LOG.md` 2026-12-24
 - Primary requirement: PR-15
 - Risk Level: R2 (layout, forms, streaming; no migration, no new right)
 - Done when: every point of `docs/design/DASHBOARD-NEEDS.md` section 10 is built or noted as wrong with its proof, and the browser suite passes on one build.
 
+### T-193 — The owner ends an order shipped with an own waybill
+- Status: Merged (#91), migration `0051`; tests `t193-order-endings`. Owner decision 1 of `docs/design/DASHBOARD-NEEDS.md` section 8
+- Primary requirement: PR-2
+- Risk Level: R3 (marks COD as paid, starts the affiliate's waiting time; migration)
+- Done when: only the store owner ends such an order, with a day and a reason, once; a parcel booked on the courier account still follows the courier; the database refuses the end without its record.
+
+### T-194 — Returned goods wait for a check before they are sold again
+- Status: Merged (#91), migration `0051`; tests `t193-order-endings`, browser `t169-returns`. Owner decision 2 of `docs/design/DASHBOARD-NEEDS.md` section 8
+- Primary requirement: PR-2
+- Risk Level: R3 (stock, migration)
+- Done when: a returned order adds no stock before someone answers "Layak jual" or "Rusak", only sellable units go back, once; a cancelled order still restocks at once.
+
+### T-195 — A subscription invoice paid by bank transfer extends the period
+- Status: Merged (#91); tests `t50-console`, `t161-gateway-off`, browser `t50`. ADR-0011 amended. Corrected by the review in T-203
+- Primary requirement: PR-18
+- Risk Level: R3 (money, four-eyes)
+- Done when: a transfer recorded by one person and approved by another settles the pending invoice and extends the store by the invoice's period, and the approver sees the amount and the period first.
+
+### T-196 — The store owner downloads the customer list
+- Status: Merged (#91); tests `t196-customers-export`, browser `t196-customers-export`
+- Primary requirement: PR-2
+- Risk Level: R3 (personal data in a file)
+- Done when: only the owner gets the file, with a fresh 6-digit code and an audit entry without the typed search; no other store and no erased buyer is in it; it stops at 5,000 rows and says so.
+
+### T-197 — Subscription terms of 1, 3, 6 and 12 months, PPN on, the account to transfer to
+- Status: Merged (#91), migration `0054`; tests `t197-terms`, browser `t50`. ADR-0012 amended. The account is empty until the owner sets it
+- Primary requirement: PR-18
+- Risk Level: R3 (money, tax, migration)
+- Constraints: Rp125.000 / Rp360.000 / Rp690.000 / Rp1.250.000 before PPN; PPN 11% paid by the seller; trial 14 days, grace 3 days.
+- Done when: an invoice covers exactly its number of billing periods, no period has two live invoices, another term never replaces an invoice under payment, and price and account changes need a second person.
+
+### T-198 — VIP stores, free of charge, and a longer trial for one store
+- Status: Merged (#91), migration `0054`; tests `t198-vip`
+- Primary requirement: PR-18
+- Risk Level: R3 (free periods, four-eyes, migration)
+- Done when: a VIP needs a reason and a second person, gets no invoice or reminder and counts as no revenue; afterwards the time that was left runs on; a trial never goes beyond 60 days.
+
+### T-199 — Owner console: store identity, notes, subscription history, own requests, order flags
+- Status: Merged (#91), migration `0052`; tests `t199-owner-console`. The first order flag was replaced by the 72-hour rule in T-203
+- Primary requirement: PR-30
+- Risk Level: R3 (store address, approvals, migration)
+- Done when: a store's address changes only while it has no order; a requester can take back an own open request and nobody else's; no seller can read a note of the team; mail health shows no address.
+
+### T-200 — Seller Admin: voucher on a chat order, bulk stop, transfer reminder, invitations, stock file
+- Status: Merged (#91), migration `0053`; tests `t200-seller`
+- Primary requirement: PR-2
+- Risk Level: R3 (order totals, stock, member invitations, migration)
+- Done when: a voucher takes off the same as at checkout; a bulk stop leaves paid orders and orders with a proof alone and answers per order; an invitation sent again leaves one working link; staff never get the cost price in the stock file.
+
+### T-201 — Late orders at 48 and 72 hours: one rule, a bar, a filter and a mail
+- Status: Merged (#91), migration `0056`; tests `t201-late-orders`, browser `w2-shell`. The job key was corrected in the review of T-203; that last fix was not reviewed again
+- Primary requirement: PR-21
+- Risk Level: R3 (platform job over all stores, mail, migration)
+- Done when: only orders that wait for the store count; the bar, the filter and the menu use the same rule; an owner gets at most one mail per level a day, without buyer data, and a stopped worker never sends a second one.
+
 ### T-202 — Faktur pajak for subscription invoices, made by hand in Coretax (D-108)
-- Status: Built on `lane/ppn-faktur` (migration 0057); evidence in `BUILD-LOG.md` 2026-12-25. The billing and faktur flows (`t50`) pass in the browser at 1440 and 320 px. An independent review was done and its findings fixed; the fixes were not reviewed again. The company data and the confirmation of an accountant are open
+- Status: Merged (#91). Built on `lane/ppn-faktur` (migration 0057); evidence in `BUILD-LOG.md` 2026-12-25. The billing and faktur flows (`t50`) pass in the browser at 1440 and 320 px. An independent review was done and its findings fixed; the fixes were not reviewed again. The company data and the confirmation of an accountant are open
 - Primary requirement: PR-18
 - Risk Level: R3 (money figures, personal tax data, migration)
 - Constraints: ADR-0012 section 10, PRIV-9, PRIV-10. No connection to a tax service. NPWP, PKP date and address of the company come from the owner. Not tax advice.
 - Done when: an invoice shows price, DPP nilai lain, 12% and total; the owner of a store can give its tax data and nobody else can read it; an operator sees every paid invoice with PPN that has no faktur, late ones first, and records, cancels and re-records one; the list for Coretax opens in a spreadsheet with whole numbers and leaves an access event; the seller sees number and date.
 
 ### T-203 — Gap review of both consoles, first batch, and the printable subscription invoice
-- Status: Built on `task/owner-decisions`, not merged; migration `0058` (billing guards, from the review); evidence in `BUILD-LOG.md` 2026-12-25. Independent review of the branch in 13 parts and of the fixes; the last two fixes were not reviewed again
+- Status: Merged (#91). Built on `task/owner-decisions`; migration `0058` (billing guards, from the review); evidence in `BUILD-LOG.md` 2026-12-25. Independent review of the branch in 13 parts and of the fixes; the last two fixes were not reviewed again
 - Primary requirement: PR-18
 - Risk Level: R2 (text, mail, read-only screens, two risk rules); the mail sent when a transfer is recorded touches the billing write path
 - Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`. The invoice sheet is not a faktur pajak and says so. Company data that is not filled in stays empty.
