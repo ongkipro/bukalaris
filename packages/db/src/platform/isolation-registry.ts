@@ -420,6 +420,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   // T-111: product kind immutability after sale and variant weight/stock-tracking rules per product kind.
   "product_kind_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_line_cost_copy()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-191: copies the unit cost at sale
+  "order_line_change_variant(bigint,bigint,bigint)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] }, // T-204: a line of the transaction's store to a variant of the same product and price; amounts stay
   "variant_kind_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   // T-112: digital access item kind/cap guard and digital grant paid-only/no-delete guard (its affiliate hold/void trigger was dropped by T-108, D-38 A).
   "product_access_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },

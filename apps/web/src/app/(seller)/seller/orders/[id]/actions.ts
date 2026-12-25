@@ -4,7 +4,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
 import { savedAt, userError } from "@/lib/errors";
-import { bookShipment, buyerStatusLink, cancelBooking, checkReturn, confirmBankTransfer, correctRecipient, correctWaybill, endOwnWaybill, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
+import { bookShipment, buyerStatusLink, cancelBooking, checkReturn, confirmBankTransfer, correctRecipient, correctVariant, correctWaybill, endOwnWaybill, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
 import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
 import { handOver, orderPage, run, saved } from "../run";
@@ -159,6 +159,10 @@ async function keep(orderId: number, f: FormData, what: string, op: () => Promis
     return { error: userError(err) };
   }
   redirect(saved(await orderPage(orderId), what));
+}
+/** S-07: another variant of the same product on one line. */
+export async function correctVariantAction(orderId: number, from: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  return keep(orderId, f, "variant", async () => correctVariant(await sellerScope(), orderId, { from, to: f.get("to") ?? undefined }));
 }
 /** T-193: the owner ends an order shipped with an own waybill. */
 export async function endOwnWaybillAction(orderId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {

@@ -22,7 +22,7 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason, variantChoices } from "@bukalaris/db";
 import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PhoneIcon, PlusIcon, PrinterIcon, ReceiptIcon, RepeatIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -40,7 +40,7 @@ import { CourierLabel } from "./courier-label";
 import { ParcelHelp } from "./parcel-help";
 import { StatusLink } from "./status-link";
 import { OrderSteps } from "./steps";
-import { bookShipmentAction, cancelBookingAction, checkReturnAction, confirmBankTransferAction, correctRecipientAction, correctWaybillAction, endOwnWaybillAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
+import { bookShipmentAction, cancelBookingAction, checkReturnAction, confirmBankTransferAction, correctRecipientAction, correctVariantAction, correctWaybillAction, endOwnWaybillAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
 import { PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 
 const label = (s: string) => orderStatusLabel[s as OrderStatus] ?? s;
@@ -52,6 +52,7 @@ const savedText: Record<string, string> = {
   released: "Booking dilepas. Pesanan ini bisa dibooking lagi.",
   linked: "Order dari akun Mengantar ditautkan. Statusnya diperbarui otomatis.",
   recipient: "Data penerima diperbarui.",
+  variant: "Varian diganti dan stoknya disesuaikan. Pembeli tidak dikabari otomatis.",
   waybill: "Resi diperbarui dan tampil di halaman pembeli. Email baru tidak dikirim.",
   ended: "Hasil pengiriman dicatat.",
   checked: "Barang retur dicek. Yang layak jual kembali ke stok.",
@@ -124,6 +125,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   const bank = o.paymentMethod === "bank_transfer" ? await sellerBankTransferOrder(scope, o.id) : null;
   const digitalGrants = o.hasDigital ? await sellerOrderDigitalGrants(scope, o.id) : [];
   const [mails, notes, chat, customerId] = await Promise.all([orderMails(scope, o.id), listOrderNotes(scope, o.id), buyerChats(scope, [o.id]).then((m) => m.get(o.id)), customerIdOfOrder(scope, o.id)]);
+  /** S-07: what each line can still be changed to; empty once a parcel is booked. */
+  const swaps = fulfil ? await variantChoices(scope, o.id) : new Map<number, never[]>();
   const finance = can(scope, "finance.confirm_payment");
   const income = can(scope, "finance.read") ? await orderIncome(scope, o.id) : null;
   // What the buyer paid and the store passes on: shipping, and a fee the buyer bears. With it the rows lead from the bill to the net.
@@ -561,6 +564,28 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <Link href={`/seller/products/${l.productId}`} className="font-medium underline-offset-4 [overflow-wrap:anywhere] hover:underline">{l.productTitle} · {l.variantTitle}</Link>
                 <span className="text-muted-foreground tabular-nums">{l.quantity} × {rupiah(l.unitPrice)}</span>
+                {!!swaps.get(l.variantId)?.length && (
+                  <span>
+                    <SidePanel name={`varian-${l.variantId}`} title="Ganti varian" description={`${l.productTitle} · ${l.variantTitle}, ${l.quantity} barang`} triggerVariant="outline" triggerSize="sm" trigger={<>Ganti varian<span className="sr-only"> {l.productTitle} {l.variantTitle}</span></>}>
+                      <KeepForm action={correctVariantAction.bind(null, o.id, l.variantId)} className={panelFormClass} aria-label={`Ganti varian ${l.productTitle}`}>
+                        <PanelBody>
+                          <fieldset className="grid gap-2">
+                            <legend className="mb-2 text-sm font-medium">Ganti jadi</legend>
+                            {swaps.get(l.variantId)!.map((v) => (
+                              <label key={v.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                                <input type="radio" name="to" value={v.id} required className="size-4 shrink-0 accent-foreground" />
+                                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{v.title}</span>
+                                <span className="text-muted-foreground tabular-nums">stok {angka(v.stock)}</span>
+                              </label>
+                            ))}
+                          </fieldset>
+                          <p className="text-sm text-muted-foreground">Hanya varian dengan harga dan ongkir yang sama. Total pesanan tidak berubah.</p>
+                        </PanelBody>
+                        <PanelFooter><SubmitButton className="max-sm:h-11">Ganti varian</SubmitButton></PanelFooter>
+                      </KeepForm>
+                    </SidePanel>
+                  </span>
+                )}
                 {typeof l.returned?.sellable === "number" && <span className="text-muted-foreground tabular-nums" data-testid="return-result">Retur: {angka(l.returned.sellable)} layak jual, {angka(l.returned.quantity - l.returned.sellable)} rusak</span>}
               </span>
               <span className="shrink-0 font-medium tabular-nums">{rupiah(l.lineTotal)}</span>
