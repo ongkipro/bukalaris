@@ -61,6 +61,11 @@ test("pricing page displays base prices, PPN 11% notes, and totals with PPN", as
 });
 
 test("navigation menu works by keyboard on narrow (320 px) and wide viewports", async ({ page }) => {
+  // A slow phone: the menu may not take the focus back from the link the visitor has moved to.
+  await page.addInitScript(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (run) => frame(() => setTimeout(() => run(performance.now()), 150));
+  });
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/");
   expect(await noOverflow(page), "320 px home overflow").toBe(true);
@@ -81,6 +86,8 @@ test("navigation menu works by keyboard on narrow (320 px) and wide viewports", 
   // Open again via keyboard and navigate to /harga
   await page.keyboard.press("Enter");
   await mobileNav.getByRole("link", { name: "Harga" }).focus();
+  await page.waitForTimeout(300);
+  await expect(mobileNav.getByRole("link", { name: "Harga" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/harga$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

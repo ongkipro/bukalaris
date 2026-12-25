@@ -20,6 +20,7 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
 
   useEffect(() => {
     if (!open) return;
+    firstMobileLinkRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setOpen(false);
@@ -29,16 +30,6 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open]);
-
-  const toggleMenu = () => {
-    setOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        requestAnimationFrame(() => firstMobileLinkRef.current?.focus());
-      }
-      return next;
-    });
-  };
 
   return (
     <header data-shell-bar className="bg-(--shell) text-white">
@@ -86,7 +77,7 @@ export function SiteHeader({ loginUrl }: { loginUrl: string }) {
             aria-expanded={open}
             aria-controls="site-mobile-nav"
             aria-label={open ? "Tutup menu navigasi" : "Buka menu navigasi"}
-            onClick={toggleMenu}
+            onClick={() => setOpen(!open)}
             className="inline-flex size-11 items-center justify-center rounded-lg border border-white/25 text-white transition-colors hover:bg-white/12 md:hidden"
           >
             {open ? <CloseIcon className="size-5" /> : <MenuIcon className="size-5" />}

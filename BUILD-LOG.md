@@ -3282,3 +3282,7 @@ Reviewer: Gemini Neon High through `ai-ask review claude`, one pass over 13 part
 - **Checks.** Whole db suite in three parts before `0058` and the second late-order fix: 2895 passed. After them: 275 billing, tax, RLS and demo tests, then 194 for late orders, domains and jobs. The new
   tests for `0058`, the late orders and the domain lease fail without their fix. All migrations ran on a copy of the filled dev database (35 to 59, row counts unchanged). Type checks, lint, build,
   system map and code map pass. No browser test was repeated: no page changed.
+
+**First CI run of the pull request (#91):** database, desktop, host-mode and gateway jobs passed; one of the mobile tests failed. The mobile menu of the public site moved the focus to its first
+link one frame after it opened, so on a slow device it took the focus back from the link the visitor had moved to, and Enter opened the wrong page. The focus now moves as the menu opens. The test
+slows the frame down on purpose: it fails on the old code and passes 18 of 18 on the new one (320 px and desktop, three times each).
