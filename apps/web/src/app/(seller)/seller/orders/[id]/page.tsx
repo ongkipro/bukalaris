@@ -160,7 +160,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   ];
   const booked = courierReports(o.trackingNumber, shipmentRow);
   const payWord = cod
-    ? o.status === "completed" ? (booked ? "COD diterima kurir" : "COD sudah dibayar") : o.status === "cancelled" || o.status === "returned" ? "COD tidak tertagih" : "Belum dibayar"
+    ? o.status === "completed" ? "COD ditagih kurir" : o.status === "cancelled" || o.status === "returned" ? "COD tidak tertagih" : "Belum dibayar"
     : o.paidAt || o.payment?.status === "paid" ? "Sudah dibayar" : o.status === "cancelled" ? "Dibatalkan" : "Belum dibayar";
   // What the parcel panel offers: the booking first, a waybill of one's own folded under it, or alone where no booking is possible.
   const canBook = fulfil && bookable && !platformBookingClosed && !codLocked;
@@ -441,7 +441,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                   <PanelBody>
                     <fieldset className="grid gap-2">
                       <legend className="mb-2 text-sm font-medium">Hasil pengiriman</legend>
-                      {([["completed", "Sudah diterima", cod ? "Pesanan selesai dan COD dicatat sudah dibayar." : "Pesanan selesai."], ["returned", "Kembali ke toko", "Pesanan ditutup sebagai retur."]] as const).map(([value, name, effect]) => (
+                      {([["completed", "Sudah diterima", cod ? "Pesanan selesai dan COD dicatat sudah ditagih kurir." : "Pesanan selesai."], ["returned", "Kembali ke toko", "Pesanan ditutup sebagai retur."]] as const).map(([value, name, effect]) => (
                         <label key={value} className="flex min-h-11 items-start gap-2 py-1.5 text-sm">
                           <input type="radio" name="outcome" value={value} required className="mt-0.5 size-4 accent-primary" />
                           <span>{name}<span className="block text-muted-foreground">{effect}</span></span>
@@ -624,7 +624,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                         : "menunggu pembayaran"}
             </p>
           )}
-          {o.paidAt && <p className="text-muted-foreground">Dikonfirmasi dibayar {tanggal(o.paidAt)}</p>}
+          {o.paidAt && <p className="text-muted-foreground">{cod ? "Dibayar pembeli ke kurir" : "Dikonfirmasi dibayar"} {tanggal(o.paidAt)}</p>}
           {o.confirmedAt && <p className="text-muted-foreground">Pesanan COD dikonfirmasi {tanggal(o.confirmedAt)}</p>}
           {o.paymentMethod === "cod" && !o.paidAt && o.status === "completed" && (
             <p className="text-muted-foreground">{money ? "Uangnya dibayar Mengantar ke akun toko." : "Uangnya masih di Dana dalam Proses."}</p>

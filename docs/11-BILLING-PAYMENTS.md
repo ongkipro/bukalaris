@@ -58,15 +58,18 @@ day after the last. Test orders never count.
 | Order value ("Nilai semua pesanan") | every order, whatever happened to it | buyer's bill | order created |
 | Cancelled ("Dibatalkan atau ditolak") | status `cancelled`, also when the buyer had already paid | buyer's bill | order created |
 | Returned ("Diretur") | status `returned`, also when the buyer had already paid | buyer's bill | order created |
-| COD collected ("COD, uang sudah diterima kurir") | COD with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
-| COD outstanding ("COD, belum diterima pembeli") | COD without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
-| Paid prepaid ("Bayar di muka, sudah dibayar") | not COD, with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
-| Unpaid prepaid ("Bayar di muka, belum dibayar") | not COD, without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| COD at the courier ("COD ditagih kurir") | COD with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| COD outstanding ("COD belum ditagih") | COD without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| Paid prepaid ("Sudah dibayar") | not COD, with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| Unpaid prepaid ("Belum dibayar") | not COD, without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
 | Refunded ("Refund yang dibayar pada periode ini") | refunds the seller recorded, and platform refunds with status `completed` | refund amount | refund paid |
 
 - Every order is in exactly one of the six states, so the states add up to the order value.
 - The buyer's bill is `payable_idr + buyer_fee_idr`: goods, shipping and the fee the buyer bears. For platform-held money the channel's admin fee is
   not in it.
+- `paid_at` of a COD order is the moment the courier took the cash, not the moment the store received it (T-204). Commission and the net of the order
+  follow `paid_at`; every seller screen and the income CSV (`with_courier_idr`) show that cash apart as "COD ditagih kurir", and "Sudah masuk" and
+  "Uang masuk" leave it out.
 - Refunds stand beside the other figures and are never subtracted from them.
 - "Dibayar pembeli" by method (T-107) is a different figure: it counts by the day the money came in, for orders on the store's own accounts only. A
   bank transfer to the store's own account is its own method there; before T-89 it was counted under "Lainnya (lewat AutoLaris)".

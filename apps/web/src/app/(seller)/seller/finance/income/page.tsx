@@ -41,9 +41,9 @@ export const metadata = { title: "Penghasilan — Bukalaris" };
 
 const MONEY_STATE_LABEL: Record<MoneyState, string> = {
   prepaid_paid: "Dibayar",
-  prepaid_unpaid: "Belum dibayar",
-  cod_collected: "COD diterima",
-  cod_outstanding: "COD belum masuk",
+  prepaid_unpaid: "Menunggu pembayaran",
+  cod_collected: "COD ditagih kurir",
+  cod_outstanding: "COD belum ditagih",
   cancelled: "Dibatalkan",
   returned: "Diretur",
 };
@@ -51,8 +51,8 @@ const MONEY_STATE_LABEL: Record<MoneyState, string> = {
 const MONEY_STATE_TONE: Record<MoneyState, Tone> = {
   prepaid_paid: "success",
   prepaid_unpaid: "warning",
-  cod_collected: "success",
-  cod_outstanding: "transit",
+  cod_collected: "transit",
+  cod_outstanding: "warning",
   cancelled: "destructive",
   returned: "destructive",
 };
@@ -74,7 +74,7 @@ const LINE_LABEL: Record<IncomeLine["key"], string> = {
   other: "Pajak dan komisi",
   fee: "Biaya toko",
   refund: "Refund dicatat",
-  open: "Belum diterima",
+  open: "Belum dibayar pembeli",
   lost: "Batal atau retur, tidak dibayar",
 };
 const MARGIN_LABEL: Record<MarginLine["key"], string> = { cost: "Harga modal", uncounted: "Tidak dihitung", margin: "Margin kotor" };
@@ -110,7 +110,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
   const paid = filter.basis === "paid";
   const when = periodWords(resolved);
   const basisText = paid ? `dibayar ${when}` : `dari pesanan ${when}`;
-  const stateName = state && (state === "open" ? "Belum diterima" : MONEY_STATE_LABEL[state]);
+  const stateName = state && (state === "open" ? "Belum dibayar pembeli" : MONEY_STATE_LABEL[state]);
   const cursor = typeof sp.cursor === "string" ? parseId(sp.cursor) : NaN;
   const paged = Number.isSafeInteger(cursor);
 
@@ -160,7 +160,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
           current={state ?? (stage ? "cod_outstanding" : "")}
           items={[
             { value: "", label: "Semua", href: href({ state: undefined, stage: undefined, cursor: undefined }), count: all },
-            { value: "open", label: "Belum diterima", href: href({ state: "open", stage: undefined, cursor: undefined }), count: OPEN_MONEY_STATES.reduce((n, s) => n + states[s], 0) },
+            { value: "open", label: "Belum dibayar pembeli", href: href({ state: "open", stage: undefined, cursor: undefined }), count: OPEN_MONEY_STATES.reduce((n, s) => n + states[s], 0) },
             ...MONEY_STATES.map((s) => ({
               value: s,
               label: MONEY_STATE_LABEL[s],
@@ -190,9 +190,10 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
       <KpiStrip
         label="Ringkasan penghasilan periode ini"
         items={[
-          { label: "Bersih toko", value: rupiah(totals.netIdr), note: basisText },
-          { label: "Sudah masuk", value: rupiah(totals.collectedIdr), note: paid ? basisText : `${angka(totals.collectedOrders)} dari ${angka(totals.orders)} pesanan ${when}` },
-          !paid && { label: "Belum diterima", value: rupiah(totals.expectedNetIdr), note: `perkiraan bersih, ${basisText}`, testId: "income-expected", ...(!state && !stage && totals.expectedNetIdr > 0 && { href: href({ state: "open", cursor: undefined }) }) },
+          { label: "Bersih toko", value: rupiah(totals.netIdr), note: totals.withCourierOrders > 0 ? "termasuk COD yang masih di kurir" : basisText },
+          { label: "Sudah masuk", value: rupiah(totals.collectedIdr - totals.withCourierIdr), note: paid ? basisText : `${angka(totals.collectedOrders - totals.withCourierOrders)} dari ${angka(totals.orders)} pesanan ${when}`, testId: "income-received" },
+          totals.withCourierOrders > 0 && { label: "COD ditagih kurir", value: rupiah(totals.withCourierIdr), note: `${angka(totals.withCourierOrders)} pesanan, belum masuk ke toko`, testId: "income-with-courier", ...(!state && !stage && { href: href({ state: "cod_collected", cursor: undefined }) }) },
+          !paid && { label: "Belum dibayar pembeli", value: rupiah(totals.expectedNetIdr), note: `perkiraan bersih, ${basisText}`, testId: "income-expected", ...(!state && !stage && totals.expectedNetIdr > 0 && { href: href({ state: "open", cursor: undefined }) }) },
           { label: "Refund dicatat", value: rupiah(totals.refundedIdr), note: basisText },
         ].filter((i) => !!i)}
       />
@@ -259,7 +260,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
                   <TableCell place="state" className="whitespace-normal">
                     <StatusBadge label={MONEY_STATE_LABEL[r.moneyState]} tone={MONEY_STATE_TONE[r.moneyState]} />
                     <span className="mt-1 block text-xs text-muted-foreground">
-                      {METHOD_SHORT[r.method]} · {r.paidAt ? `Dibayar ${tanggalSaja(r.paidAt)}` : "Belum dibayar"}
+                      {METHOD_SHORT[r.method]} · {r.paidAt ? `${r.method === "cod" ? "Diterima pembeli" : "Dibayar"} ${tanggalSaja(r.paidAt)}` : "Belum dibayar"}
                     </span>
                   </TableCell>
                   <TableCell numeric>
@@ -293,7 +294,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
                   </TableCell>
                   <TableCell place="amount" numeric>
                     {isOpen(r.moneyState) ? (
-                      <span data-testid="income-net"><span className="text-muted-foreground">{rupiah(r.expectedNetIdr)}</span><span className="mt-0.5 block text-xs text-muted-foreground">belum diterima</span></span>
+                      <span data-testid="income-net"><span className="text-muted-foreground">{rupiah(r.expectedNetIdr)}</span><span className="mt-0.5 block text-xs text-muted-foreground">belum dibayar</span></span>
                     ) : (
                       <span data-testid="income-net"><span className="font-semibold">{rupiah(r.netIdr)}</span><span className="mt-0.5 block text-xs text-muted-foreground sm:hidden">Bersih</span></span>
                     )}
@@ -308,7 +309,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
                 <TableCell numeric className="max-sm:text-left"><FootLabel>Barang</FootLabel>{rupiah(totals.goodsIdr)}{totals.discountIdr > 0 && <Less>Diskon −{rupiah(totals.discountIdr)}</Less>}</TableCell>
                 <TableCell numeric className="max-sm:text-left"><FootLabel>Ongkir & biaya</FootLabel>{rupiah(totals.shippingIdr)}{totals.storeFeeIdr > 0 && <Less>Biaya toko −{rupiah(totals.storeFeeIdr)}</Less>}</TableCell>
                 <TableCell numeric className="max-sm:text-left"><FootLabel>Tagihan</FootLabel><span data-testid="income-foot-bill">{rupiah(totals.buyerPaysIdr)}</span>{totals.refundedIdr > 0 && <Less>Refund −{rupiah(totals.refundedIdr)}</Less>}</TableCell>
-                <TableCell numeric className="max-sm:text-left"><FootLabel>Bersih toko</FootLabel><span data-testid="income-foot-net">{rupiah(totals.netIdr)}</span>{totals.expectedNetIdr > 0 && <Less>{rupiah(totals.expectedNetIdr)} belum diterima</Less>}</TableCell>
+                <TableCell numeric className="max-sm:text-left"><FootLabel>Bersih toko</FootLabel><span data-testid="income-foot-net">{rupiah(totals.netIdr)}</span>{totals.expectedNetIdr > 0 && <Less>{rupiah(totals.expectedNetIdr)} belum dibayar</Less>}</TableCell>
               </TableRow>
             </TableFooter>
           </Table>
@@ -344,7 +345,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
                           <Link href={to} scroll={false} aria-current={m.method === method ? "true" : undefined} className="font-medium underline-offset-4 hover:underline aria-[current=true]:font-semibold">{METHOD_SHORT[m.method]}</Link>
                         </TableCell>
                         <TableCell place="state" numeric className="max-sm:text-left">{angka(m.orders)}<span className="sm:hidden"> pesanan</span></TableCell>
-                        <TableCell numeric>{rupiah(m.collectedIdr)}</TableCell>
+                        <TableCell numeric>{rupiah(m.collectedIdr)}{m.withCourierIdr > 0 && <Less>{rupiah(m.withCourierIdr)} masih di kurir</Less>}</TableCell>
                         <TableCell place="amount" numeric>{rupiah(m.netIdr)}<span className="block text-xs text-muted-foreground sm:hidden">dari {rupiah(m.collectedIdr)} dibayar</span></TableCell>
                       </TableRow>
                     );

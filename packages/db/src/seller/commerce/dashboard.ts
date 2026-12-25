@@ -29,6 +29,8 @@ import { inStore } from "../../platform/tenant.ts";
 //                        accounts: a record, not a balance. Refunds the seller recorded in the period are
 //                        shown beside it, never netted silently. Bank transfer to the store's own
 //                        bank account is its own method (T-113), never shown as AutoLaris money.
+//   with courier       = (T-204 S-01) the part of `collected` that is COD: `paid_at` of a COD order is the moment the courier took the cash, not the
+//                        moment the store got it. Every seller screen shows it apart; `collected` less this part is what reached the store.
 //
 // Money state of the orders created in the period (T-89, `orderMoney`). Every real (not test) order is in exactly ONE state, first match
 // wins, so the six states always add up to the gross order value. The amount is the buyer's bill: order total plus the fee the buyer bore
@@ -116,7 +118,7 @@ export type OrderMoneyStates = {
 };
 export type CollectedMethod = "cod" | "qris" | "va" | "bank" | "other";
 export const COLLECTED_METHOD_LABEL: Record<CollectedMethod, string> = { cod: "COD (lewat Mengantar)", qris: "QRIS (lewat AutoLaris)", va: "Virtual account (lewat AutoLaris)", bank: "Transfer bank (rekening toko)", other: "Lainnya (lewat AutoLaris)" };
-export type Collected = { byMethod: { method: CollectedMethod; orders: number; amountIdr: number }[]; orders: number; totalIdr: number; refundedIdr: number; refunds: number };
+export type Collected = { byMethod: { method: CollectedMethod; orders: number; amountIdr: number }[]; orders: number; totalIdr: number; /** COD the courier took from the buyer and that has not reached the store; inside `totalIdr`. */ withCourier: MoneyTotal; refundedIdr: number; refunds: number };
 export type Dashboard = {
   period: Period | "custom";
   range: { from: Date; to: Date };
@@ -259,13 +261,14 @@ export const COLLECTED_METHOD = sql`case when o.payment_method = 'cod' then 'cod
  */
 export async function collectedIn(exec: SellerScope["exec"], storeId: number, range: { from: Date; to: Date }): Promise<Collected> {
   const rows = (await exec.execute(sql`
-    select x.method, count(*)::int as orders, coalesce(sum(x.bill), 0)::bigint as amount from (
-      select ${COLLECTED_METHOD} as method,
+    select x.method, count(*)::int as orders, coalesce(sum(x.bill), 0)::bigint as amount,
+           count(*) filter (where x.state = 'cod_collected')::int as courier_orders, coalesce(sum(x.bill) filter (where x.state = 'cod_collected'), 0)::bigint as courier_amount from (
+      select ${COLLECTED_METHOD} as method, ${MONEY_STATE} as state,
              f.payable_idr + f.buyer_fee_idr as bill
         from ${order} o join ${orderFinancials} f on f.store_id = o.store_id and f.order_id = o.id
        where o.store_id = ${storeId} and f.money_mode = 'seller_owned' and not o.test_order
          and o.paid_at >= ${range.from.toISOString()}::timestamptz and o.paid_at < ${range.to.toISOString()}::timestamptz
-    ) x group by x.method`)) as unknown as { method: CollectedMethod; orders: number; amount: string }[];
+    ) x group by x.method`)) as unknown as { method: CollectedMethod; orders: number; amount: string; courier_orders: number; courier_amount: string }[];
   const [refunds] = await exec
     .select({ n: n(sql`count(*)`), amountIdr: n(sql`sum(${orderSellerRefund.amountIdr})`) })
     .from(orderSellerRefund)
@@ -278,7 +281,8 @@ export async function collectedIn(exec: SellerScope["exec"], storeId: number, ra
     const r = rows.find((x) => x.method === method);
     return { method, orders: Number(r?.orders ?? 0), amountIdr: Number(r?.amount ?? 0) };
   }).filter((r) => r.orders > 0);
-  return { byMethod, orders: byMethod.reduce((a, r) => a + r.orders, 0), totalIdr: byMethod.reduce((a, r) => a + r.amountIdr, 0), refundedIdr: refunds!.amountIdr, refunds: refunds!.n };
+  return { byMethod, orders: byMethod.reduce((a, r) => a + r.orders, 0), totalIdr: byMethod.reduce((a, r) => a + r.amountIdr, 0),
+    withCourier: { orders: rows.reduce((a, r) => a + r.courier_orders, 0), amountIdr: rows.reduce((a, r) => a + Number(r.courier_amount), 0) }, refundedIdr: refunds!.amountIdr, refunds: refunds!.n };
 }
 
 /** T-107: the finance screen of a store on its own accounts (SC-25 replaced): collected by method over the last 30 days and all time. */
