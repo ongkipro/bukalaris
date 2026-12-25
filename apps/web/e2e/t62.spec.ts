@@ -71,7 +71,7 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
   else await expect(page.getByTestId("queues-done")).toHaveText("Beres. Tidak ada yang menunggu.");
   // One subscription panel, PPN apart from the DPP; only the two legacy platform-held money pages stay listed as links.
   await expect(page.getByTestId("card-subscriptions")).toHaveCount(1);
-  await expect(page.getByTestId("card-subscriptions")).toContainText("Dibayar bulan ini (DPP)");
+  await expect(page.getByTestId("card-subscriptions")).toContainText("Dibayar bulan ini, sebelum PPN");
   await expect(page.getByTestId("card-subscriptions")).toContainText("PPN dibayar bulan ini"); // the seed operator holds tax.manage
   await expect(page.locator('[data-testid^="card-planned-"]')).toHaveCount(2);
   await expect(page.locator("body")).not.toContainText(/\bBos\b|Super Admin/);

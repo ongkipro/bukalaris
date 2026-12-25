@@ -4,7 +4,7 @@ import { pageAt } from "../platform/page.ts";
 import type { OperatorScope } from "../platform/scoped.ts";
 import { store } from "../schema.ts";
 import { containing, searchText } from "../seller/commerce/search.ts";
-import { subscriptionInvoice } from "./schema-billing.ts";
+import { subscriptionFaktur, subscriptionInvoice } from "./schema-billing.ts";
 
 export const CONSOLE_INVOICES_PAGE_SIZE = 25;
 export type InvoiceStatus = "pending" | "paid" | "void";
@@ -18,7 +18,8 @@ export async function consoleInvoices(op: OperatorScope, { q = "", status, store
   await requirePlatformCap(op, "billing.read");
   const text = searchText(q);
   const found = and(
-    text ? or(ilike(subscriptionInvoice.number, containing(text)), ilike(store.name, containing(text)), ilike(store.slug, containing(text))) : undefined,
+    text ? or(ilike(subscriptionInvoice.number, containing(text)), ilike(subscriptionInvoice.settlementRef, containing(text)),
+      sql`exists (select 1 from ${subscriptionFaktur} where ${subscriptionFaktur.invoiceId} = ${subscriptionInvoice.id} and ${subscriptionFaktur.fakturNumber} like ${containing(text)})`, ilike(store.name, containing(text)), ilike(store.slug, containing(text))) : undefined,
     storeId ? eq(subscriptionInvoice.storeId, storeId) : undefined,
   );
   const n = (s: InvoiceStatus) => sql<number>`count(*) filter (where ${subscriptionInvoice.status} = ${s})::int`;

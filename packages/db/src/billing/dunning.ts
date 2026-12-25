@@ -34,6 +34,14 @@ export function dunningMessage(kind: DunningKind, c: DunningContext): { subject:
   }
 }
 
+/** To the owners when the team recorded their bank transfer. */
+export function transferRecordedMail(c: { storeName: string; invoice: { id: string; number: string; totalIdr: number }; activeUntil: Date }): { subject: string; text: string } {
+  return {
+    subject: `Pembayaran langganan ${c.storeName} sudah dicatat`,
+    text: `Transfer ${rupiah(c.invoice.totalIdr)} untuk tagihan ${c.invoice.number} sudah dicatat. Langganan toko ${c.storeName} aktif sampai ${wib(c.activeUntil)}.\n\nLihat tagihannya: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
+  };
+}
+
 /**
  * Queue one dunning notice for a store (the owners' addresses). Returns the number of recipients queued, or null when this
  * (store, kind, ref) notice already exists. Runs inside the caller's store transaction on the platform pool.

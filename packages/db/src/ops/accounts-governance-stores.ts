@@ -3,7 +3,9 @@
 // so no state of it can block store creation, approval, activation, billing or payout; a test proves that by catalog and by use.
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { store, user } from "../schema.ts";
+import { order, store, user } from "../schema.ts";
+import { lateBy, VERY_LATE_HOURS, WAITING_SINCE } from "../seller/commerce/waiting.ts";
+import { SCAN_KEY_REFUSED } from "../shipping/sync.ts";
 import { accountStatusEvent, accountVerification, storeNote, storeRiskAck, supportCase } from "./schema-governance.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { pgCode, requirePlatformCap } from "./capabilities.ts";
@@ -169,9 +171,6 @@ export async function activeVerificationReveals(op: OperatorScope, storeId: numb
 }
 
 // ── SA-18 risk queue ────────────────────────────────────────────────────────────────────────────────────────────────────
-/** T-199: first values, chosen without sales data. A store is flagged from this many orders that wait longer than this for their confirmation. */
-export const STALE_ORDERS_MIN = 3;
-export const STALE_ORDER_HOURS = 48;
 /** T-199: the share of returned parcels among the finished COD orders created in this window, once there are enough of them to say something. */
 export const COD_RETURN_PERCENT = 30;
 export const COD_RETURN_MIN_ORDERS = 10;
@@ -192,7 +191,9 @@ export const RISK_RULES = [
   { key: "late_payment_open", source: "late_payment_obligation.status = open", rule: "Pembayaran terlambat; pengembalian dana ke pembeli terutang", owner: "refunds.process", available: true },
   { key: "subscription_past_due", source: "store_subscription.status in (past_due, suspended)", rule: "Langganan lewat jatuh tempo atau masa tenggang habis", owner: "billing.read", available: true },
   { key: "shipping_account_unusable", source: "shipment.status = awaiting_account while the order's own shipping account (frozen at checkout) is not active, on orders whose money the platform holds (D-27 drops the flag for seller_owned stores); a provider outage parks shipments there too and is not flagged", rule: "Akun pengiriman perlu kunci atau dinonaktifkan; pesanan menunggu akun", owner: "shipping.manage", available: true },
-  { key: "orders_unconfirmed", source: `at least ${STALE_ORDERS_MIN} orders in awaiting_confirmation for more than ${STALE_ORDER_HOURS} hours; no test order, no demo store`, rule: `Pesanan belum dikonfirmasi lebih dari ${STALE_ORDER_HOURS} jam`, owner: "tenants.manage", available: true },
+  // The seller's own rule (`waiting.ts`), at the hour the bar over Seller Admin turns red: from the first order on.
+  { key: "orders_late", source: `an order waits for the store for ${VERY_LATE_HOURS} hours or more (lateBy, the rule Seller Admin shows); no test order, no demo store`, rule: `Pesanan menunggu toko lebih dari ${VERY_LATE_HOURS} jam`, owner: "tenants.manage", available: true },
+  { key: "shipping_key_refused", source: "the store's own active courier account: the last check, or an account scan after it, was refused (401 or 403). A store that has no key yet is not flagged, nor is a provider outage", rule: "Kunci kurir toko ditolak", owner: "shipping.manage", available: true },
   { key: "cod_returns_high", source: `returned at least ${COD_RETURN_PERCENT}% of at least ${COD_RETURN_MIN_ORDERS} finished COD orders created in the last ${COD_RETURN_DAYS} days; no test order, no demo store`, rule: `Retur COD ${COD_RETURN_PERCENT}% atau lebih dalam ${COD_RETURN_DAYS} hari`, owner: "tenants.manage", available: true },
   { key: "payout_age", source: "payout and refund queue (T-37); legacy platform_held stores only (D-27); accepted age OPEN", rule: "Pencairan atau pengembalian lebih tua dari batas yang diterima", owner: "payouts.process", available: false },
   { key: "affiliate_fraud", source: "affiliate counters (T-52); thresholds OPEN (SEC-20)", rule: "Indikator penipuan afiliasi", owner: "affiliate.accounts.review", available: false },
@@ -233,9 +234,11 @@ export async function riskQueue(op: OperatorScope, raw: unknown = {}): Promise<R
         left join order_financials f on f.store_id = o.store_id and f.order_id = o.id
         left join store_shipping_account a on a.store_id = o.store_id and a.id = o.shipping_account_id
         where sh.status = 'awaiting_account' and a.status is distinct from 'active' and f.money_mode is distinct from 'seller_owned' group by sh.store_id
-      union all select o.store_id, 'orders_unconfirmed', count(*), min(o.created_at) from "order" o join store d on d.id = o.store_id
-        where o.status = 'awaiting_confirmation' and not o.test_order and d.slug not like ${DEMO_STORE_SLUGS} and o.created_at < now() - make_interval(hours => ${STALE_ORDER_HOURS}::int)
-        group by o.store_id having count(*) >= ${STALE_ORDERS_MIN}::int
+      union all select ${order.storeId}, 'orders_late', count(*), min(${WAITING_SINCE}) from ${order} join store d on d.id = ${order.storeId}
+        where ${order.status} in ('awaiting_payment', 'awaiting_confirmation', 'on_hold', 'placed', 'processing') and ${lateBy(VERY_LATE_HOURS)} and d.slug not like ${DEMO_STORE_SLUGS}
+        group by ${order.storeId}
+      union all select a.store_id, 'shipping_key_refused', count(*), min(a.last_checked_at) from store_shipping_account a left join store_shipping_sync y on y.store_id = a.store_id
+        where a.kind = 'seller_owned' and a.status = 'active' and (a.last_result = 'AUTH_FAILED' or (y.scan_error = ${SCAN_KEY_REFUSED} and y.last_scan_at > a.last_checked_at)) group by a.store_id
       union all select o.store_id, 'cod_returns_high', count(*) filter (where o.status = 'returned'), min(o.created_at) filter (where o.status = 'returned') from "order" o join store d on d.id = o.store_id
         where o.payment_method = 'cod' and o.status in ('completed', 'returned') and not o.test_order and d.slug not like ${DEMO_STORE_SLUGS} and o.created_at > now() - make_interval(days => ${COD_RETURN_DAYS}::int)
         group by o.store_id having count(*) >= ${COD_RETURN_MIN_ORDERS}::int and 100 * count(*) filter (where o.status = 'returned') >= ${COD_RETURN_PERCENT}::int * count(*)

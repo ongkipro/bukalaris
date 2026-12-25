@@ -13,6 +13,7 @@ import { storableCategory } from "../seller/commerce/privacy.ts";
 import { resealShippingCredentials } from "./accounts.ts";
 import { keyFingerprint, resealSweep, sealCredential, shippingKeyring, unsealCredential } from "./credentials.ts";
 import { SHIPMENT_TRACK, TERMINAL } from "./fulfillment.ts";
+import { MengantarError } from "./mengantar/client.ts";
 import { storeShippingAccount, type ProviderEnvironment } from "./schema-accounts.ts";
 import { shipmentStatusEvent, shippingForeignParcel, shippingWebhookEvent, storeShippingSync, type MirroredInvoice } from "./schema-fulfillment.ts";
 import { openSellerKeyAsWorker, sellerMengantar, type AccountOrder, type SellerMengantar } from "./seller.ts";
@@ -393,6 +394,8 @@ export async function requestAccountScan(scope: SellerScope, now = Date.now()): 
 /** The marker id of orders in the account whose id could not be read (review minor 7). */
 export const UNREADABLE_ORDER_ID = "TIDAK-TERBACA";
 const SCAN_UNAVAILABLE = "Akun kurir toko tidak bisa dibaca saat ini; pemeriksaan diulang otomatis.";
+/** The scan was answered 401 or 403: the key is there but the courier refuses it, and only the store can put that right. The Owner console flags a store on this text. */
+export const SCAN_KEY_REFUSED = "Kunci akun kurir toko ditolak. Periksa atau ganti kunci di Akun & rekening.";
 
 /**
  * The account scan, on the store's own key (worker, platform pool): the newest orders (at most `SCAN_PAGES` pages, stopping once a page
@@ -435,7 +438,7 @@ export async function scanAccount(db: Db, storeId: number, now = new Date()): Pr
     money = await client.accountMoney(MIRRORED_INVOICES);
   } catch (err) {
     // A refusal (the production switch closed meanwhile) or a provider failure: recorded on the store's sync row, left to the next scan.
-    await record({ lastScanAt: now, scanError: err instanceof DomainError ? err.message.slice(0, 300) : SCAN_UNAVAILABLE });
+    await record({ lastScanAt: now, scanError: err instanceof DomainError ? err.message.slice(0, 300) : err instanceof MengantarError && (err.status === 401 || err.status === 403) ? SCAN_KEY_REFUSED : SCAN_UNAVAILABLE });
     return null;
   }
   // A booking may be on its way back from the provider: an order younger than the grace period waits for the next scan.

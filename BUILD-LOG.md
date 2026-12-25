@@ -3242,3 +3242,20 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 **Whole db suite on this working tree (2026-12-25), two shards on separate databases:** 2888 of 2889 tests passed. The one failure was
 `t65-literal-scan`: the SQLSTATE `23505` in `tax/entity-profile.ts` (from `d7230528`) was not on its allow-list. It is a Postgres error code, not a tax
 parameter, and is now listed with that reason. The gap review of both consoles is `docs/reviews/2026-12-25-admin-gap-review.md` (a proposal).
+
+### T-203: the first batch of the gap review, and the subscription invoice on paper (2026-12-25)
+
+- **Invoice.** `/seller/billing/invoices/[id]/cetak` puts one invoice on one sheet: issuer, store, period, price, DPP nilai lain, PPN and total as stored. Unpaid: the account
+  to transfer to, only when one is set and no gateway is on. Paid: the date, and the faktur number once the team has recorded one. It says it is not a faktur pajak.
+- **Subscription.** The seller gets a mail when a transfer is recorded; the billing job fails by name of the store and still bills the others; the console home says when the transfer
+  account or the support contact is missing; an invoice is found by bank reference and faktur number; its history names the staff member; the owner of an existing account
+  gets a mail when a store is made for them.
+- **Risk list.** `orders_unconfirmed` is replaced by `orders_late`, the 72 hour rule the seller sees. New: `shipping_key_refused`. The first version read `needs_key`, which every
+  new store has, and missed a key refused by the account scan, which recorded 401 like an outage. The scan now records a refusal in its own words, and the rule reads that.
+- **Seller Admin.** A read-only store sees "Perpanjang untuk mengubah" in place of a save button; "Langganan habis", "sebelum PPN"; subscription answers in Bantuan.
+- **AutoLaris stays retired by the switch** (`PAYMENT_GATEWAY`, ADR-0017): `t161` finds no word of it on any buyer, seller or console page while it is off. The code is not deleted.
+- **Lanes.** The added lines of every local branch and worktree were compared with this branch. What is missing are earlier forms of lines that were changed later, and the
+  T-161 page-status code of `l-gateway`, which exists here in another form (`t161` proves the 404). No worktree, stash or branch was removed.
+- **Checks.** Whole db suite in parts, 2891 tests: 2890 passed; `t50-literal-scan` flagged two message caps in `billing/jobs.ts` (no tax figures), now listed with their reason, and passes.
+  Browser: `t50` at 1440 and 320 px 12, `t62` and `first-store` desktop 11, `first-store` host-mode 3, `t161` and `w2-shell` at both widths, `t169-ship-queue`
+  and `dashboard` at both widths, `w2-owner` 17. Type checks, lint, build, system map and code map pass. The whole browser suite was not repeated, and no independent review was run.

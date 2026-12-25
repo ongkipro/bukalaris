@@ -4,6 +4,7 @@ import { store } from "../schema.ts";
 import { withStore } from "../platform/tenant.ts";
 import { TaxRefusal } from "../tax/compute.ts";
 import { DomainError } from "../platform/scoped.ts";
+import { sanitizeError } from "../ops/jobs/jobs.ts";
 import { queueNotice, type DunningContext } from "./dunning.ts";
 import { closeLapsedInvoices, ensureSubscriptionInvoice, openInvoices } from "./invoices.ts";
 import { billingControl, storeSubscription } from "./schema-billing.ts";
@@ -48,7 +49,7 @@ export async function runBillingCycle(db: Db, opts: { now?: Date; batch?: number
       try {
         await tickStore(db, s.id, s.name, now, controls.dunningEnabled, summary);
       } catch (err) {
-        summary.errors.push({ storeId: s.id, error: err instanceof Error ? err.message.slice(0, 200) : "error" });
+        summary.errors.push({ storeId: s.id, error: sanitizeError(err).slice(0, 200) });
       }
     }
     after = stores[stores.length - 1]!.id;

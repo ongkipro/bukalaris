@@ -837,7 +837,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
       )}
     </section>
     {step && (
-      <div role="region" aria-label="Langkah berikutnya" data-testid="order-step-bar" className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mt-4 flex gap-2 rounded-xl bg-popover p-2 shadow-xl ring-1 ring-foreground/10 sm:hidden print:hidden">
+      <div role="region" aria-label="Langkah berikutnya" data-testid="order-step-bar" data-step-bar className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mt-4 flex gap-2 rounded-xl bg-popover p-2 shadow-xl ring-1 ring-foreground/10 sm:hidden print:hidden">
         <a href={`tel:${o.buyerPhone}`} aria-label="Telepon pembeli" className={buttonVariants({ variant: "outline", size: "icon", className: "size-11" })}><PhoneIcon aria-hidden /></a>
         {chat && <a href={chat} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp pembeli" className={buttonVariants({ variant: "outline", size: "icon", className: "size-11" })}><MessageCircleIcon aria-hidden /></a>}
         {stepForm("min-w-0 flex-1")}

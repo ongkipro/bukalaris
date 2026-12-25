@@ -190,7 +190,13 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     expect((await platform.execute(sql`select suspended_at from store where id = ${s.storeId}`))[0]!.suspended_at).not.toBeNull();
     expect((await eventsOf(s.storeId, "invoice_marked_paid")).map((e) => e.detail)).toEqual([{ source: "bookkeeping", entitlement: true, transferDate: input.transferDate }]);
     expect((await eventsOf(s.storeId, "coverage_applied")).map((e) => (e.detail as { source: string }).source)).toEqual(["bookkeeping"]);
+    // The owner is told, once, although the reminders are switched off.
+    const told = async () => (await platform.execute(sql`select text_body from mail_outbox where subject like 'Pembayaran langganan%'`)) as unknown as { text_body: string }[];
+    expect(await told()).toHaveLength(1);
+    expect((await told())[0]!.text_body).toContain(`Transfer Rp125.000 untuk tagihan ${invoice!.number} sudah dicatat.`);
+    expect((await told())[0]!.text_body).toContain(`aktif sampai ${new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "long", year: "numeric" }).format(paidUntil(invoice!))}.`);
     expect(await code(markInvoicePaidByTransfer(requester, { ...input, approvalId: req.id }))).toBe("not_found"); // paid: nothing to run again
+    expect(await told()).toHaveLength(1);
     await setStoreStatus(locker, s.storeId, { status: "active", reason: "uji penangguhan selesai" });
     // Readers: a paying store with money received, not a comp; the seller's file says the same.
     expect(await subscriptionFigures(requester)).toMatchObject({ recurringIdr: 125_000, paying: 1, comped: 0, pending: { count: 0 }, received: { count: 1, dppIdr: 125_000 } });

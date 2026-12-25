@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { attemptStatusLabel, bpsPercent, channelName, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, termLabel, voidReasonLabel } from "@/lib/billing";
 import { consoleGate } from "@/lib/console-gate";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
-import { billingInvoiceDetail, consoleInvoices, DomainError, invoiceBreakdown, jakartaDate, markPaidRequest, type InvoiceDetail } from "@bukalaris/db";
+import { billingInvoiceDetail, consoleInvoices, DomainError, gatewayEnabled, invoiceBreakdown, jakartaDate, markPaidRequest, type InvoiceDetail } from "@bukalaris/db";
 import { notFound } from "next/navigation";
 import { parsePage } from "@/lib/paging";
 import { AccessDenied } from "../../../access-denied";
@@ -100,7 +100,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
 
       <FakturSection op={g.op} invoiceId={i.id} from={from.href} manage={g.caps.includes("tax.manage")} />
 
-      <ConsoleSection id="percobaan" title="Percobaan pembayaran">
+      {(d.attempts.length > 0 || gatewayEnabled()) && <ConsoleSection id="percobaan" title="Percobaan pembayaran">
         {d.attempts.length === 0 ? (
           <Nothing>Belum ada percobaan pembayaran.</Nothing>
         ) : (
@@ -119,7 +119,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
             ))}
           </ul>
         )}
-      </ConsoleSection>
+      </ConsoleSection>}
 
       {open && (
         <ConsoleSection
@@ -159,7 +159,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
           {d.events.map((e) => (
             <li key={e.id} className="grid gap-0.5 py-3 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
               <time dateTime={e.createdAt.toISOString()} className="text-muted-foreground">{tanggal(e.createdAt)}</time>
-              <span className="grid gap-0.5"><span className="font-medium">{EVENT_LABEL[e.kind] ?? e.kind}</span><Code>{e.kind} · {e.actor}</Code></span>
+              <span className="grid gap-0.5"><span className="font-medium">{EVENT_LABEL[e.kind] ?? e.kind}</span>{e.actorName && <span className="text-muted-foreground">oleh {e.actorName}</span>}<Code>{e.kind}</Code></span>
             </li>
           ))}
         </ol>

@@ -67,7 +67,7 @@ docs/*
 | `apps/web/*` | 12 |
 | `apps/web/src/*` | 6 |
 | `apps/web/src/lib/*` | 38 |
-| `apps/web/src/components/*` | 82 |
+| `apps/web/src/components/*` | 83 |
 | `apps/web/src/app/(seller)/seller/*` | 40 |
 | `apps/web/src/app/(operator)/admin/*` | 29 |
 | `apps/web/src/app/(affiliate-portal)/affiliate/*` | 7 |
@@ -553,6 +553,7 @@ docs/*
 - [apps/web/src/components/request-code.tsx](apps/web/src/components/request-code.tsx): the code support asks for on an error page.
 - [apps/web/src/components/route-not-found.tsx](apps/web/src/components/route-not-found.tsx): not found inside a console: the menu stays and the way out is the list of that address.
 - [apps/web/src/components/save-bar.tsx](apps/web/src/components/save-bar.tsx): the one save button of a form (tombol simpan form), a bar at the bottom of the screen once something changed.
+- [apps/web/src/components/read-only.tsx](apps/web/src/components/read-only.tsx): a store whose subscription lapsed (langganan habis, read-only): the save button becomes a link to extend it.
 - [apps/web/src/components/share-sheet.tsx](apps/web/src/components/share-sheet.tsx): the phone's own share sheet beside a copy button.
 - [apps/web/src/components/sort-head.tsx](apps/web/src/components/sort-head.tsx): a column head that sorts through a link.
 - [apps/web/src/components/sort-menu.tsx](apps/web/src/components/sort-menu.tsx): the sort choice in a list toolbar, kept in the address.

@@ -156,19 +156,21 @@ test("past due: a banner, Seller Admin writes denied by the server, billing and 
   endTrial(storeId, 4); // 1 day past the 3-day grace? trial ended 4 days ago, grace 3 days: suspended (billing)
   await login(page, email, "/seller");
   await page.goto("/seller/settings");
-  await expect(page.getByTestId("billing-banner")).toContainText("Ditangguhkan (tagihan)");
+  await expect(page.getByTestId("billing-banner")).toContainText("Langganan habis");
   await expect(page.getByTestId("billing-banner")).toContainText("hanya bisa dibaca");
   await evidence(page, info, "t50-readonly-banner");
 
   // A direct write (the real form action) is refused by the server with the billing reason; nothing changes.
   await page.getByLabel("Nama toko").fill("Nama Diubah");
-  await page.getByRole("button", { name: "Simpan", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Simpan", exact: true })).toHaveCount(0); // no promise of a save that is refused
+  await expect(page.getByRole("link", { name: "Perpanjang untuk mengubah" })).toHaveAttribute("href", "/seller/billing");
+  await page.getByLabel("Nama toko").evaluate((el) => (el as HTMLInputElement).form!.requestSubmit());
   await expect(page.locator("p[role=alert]")).toContainText("hanya bisa dibaca");
   expect(q<{ name: string }[]>(`select name from store where id = ${storeId}`)[0]!.name).toBe(`Toko ${slug}`);
 
   // The billing page stays usable and tells the truth: status, deadline, and Pay.
   await page.goto("/seller/billing");
-  await expect(page.getByTestId("billing-state")).toHaveText("Ditangguhkan (tagihan)");
+  await expect(page.getByTestId("billing-state")).toHaveText("Langganan habis");
   await expect(page.getByTestId("billing-readonly-note")).toContainText("tetap berjalan");
   await page.getByRole("button", { name: "Buat tagihan" }).click();
   await page.getByRole("button", { name: "Bayar sekarang" }).click();
@@ -375,6 +377,22 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
   await expect(page.getByTestId("invoice-status")).toHaveText("Lunas");
   await expect(page.getByTestId("invoice-source")).toHaveText("Transfer bank, dicatat tim Bukalaris");
   await evidence(page, info, "t195-seller-invoice");
+
+  // T-203: the same invoice on one sheet to print. The amounts are the stored ones, nothing asks for a payment any more, and on paper the console is gone.
+  await page.getByRole("link", { name: "Cetak invoice" }).click();
+  const sheet = page.getByTestId("invoice-sheet");
+  await expect(sheet).toContainText("CV Teknologi Memakmurkan Negeri");
+  await expect(sheet).toContainText(`Toko ${slug}`);
+  await expect(page.getByTestId("invoice-sheet-status")).toHaveText("Lunas");
+  await expect(page.getByTestId("invoice-sheet-total")).toHaveText(/^Rp\s?138\.750$/);
+  await expect(sheet).toContainText("bukan faktur pajak");
+  await expect(page.getByTestId("invoice-sheet-transfer")).toHaveCount(0);
+  await evidence(page, info, "t203-invoice-sheet");
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("button", { name: "Cetak" })).toBeHidden();
+  await expect(sheet).toBeVisible();
+  await evidence(page, info, "t203-invoice-print");
+  await page.emulateMedia({ media: null });
 
   // T-202: the seller gives its tax data. A session that changed meanwhile is refused in the panel, with what was typed still there.
   const nik = "3171234567890123";

@@ -2,6 +2,7 @@ import { signOut } from "@/app/(identity)/login/actions";
 import { AdminShell, ShellNotice } from "@/components/admin-shell";
 import { PlatformNotices } from "@/components/platform-notices";
 import { SupportContact } from "@/components/support-contact";
+import { ReadOnlyProvider } from "@/components/read-only";
 import { StoreLabel, StoreSwitcher } from "@/components/store-switcher";
 import { portalCsrfToken } from "@/lib/auth-csrf";
 import { CsrfProvider } from "@/lib/auth-csrf-form";
@@ -14,7 +15,6 @@ import { storefrontUrl } from "@/lib/storefront";
 import { gatewayEnabled, sellerWaiting } from "@bukalaris/db";
 import { CreditCardIcon, ExternalLinkIcon, ShieldCheckIcon } from "lucide-react";
 import Link from "next/link";
-import { Fragment } from "react";
 import { switchStore } from "./actions";
 import { LateOrdersBar } from "./late-orders-bar";
 import { sellerActions, sellerNav, sellerSettings } from "./nav";
@@ -102,7 +102,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
             </aside>
           )}
           {/* Another store is another page: what was typed, ticked or picked for the one before must not be saved into it. */}
-          <Fragment key={ctx.scope.storeId}>{children}</Fragment>
+          <ReadOnlyProvider key={ctx.scope.storeId} renewHref={ctx.scope.billing.writable ? null : "/seller/billing"}>{children}</ReadOnlyProvider>
         </>
       ) : ctx.reason === "suspended" ? (
         <ShellNotice title={`Toko ${ctx.storeName} sedang ditangguhkan`}>Pengelolaan toko dan checkout pembeli dinonaktifkan. Hubungi tim Bukalaris.<SupportContact storeName={ctx.storeName} className="mt-2 justify-center" /></ShellNotice>

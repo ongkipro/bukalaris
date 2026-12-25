@@ -621,6 +621,9 @@ main:has(.awning) {
   --above-bar: 4.5rem;
 }
 @media (width < 40rem) {
+  .admin-ui:has([data-step-bar]) {
+    --above-bar: 4.5rem;
+  }
   .admin-ui:has([data-bulk-bar]) {
     --above-bar: 7rem;
   }

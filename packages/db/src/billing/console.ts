@@ -1,18 +1,20 @@
-import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import type { Executor } from "../client.ts";
 import { z } from "zod";
 import { approvedRequest, consumeApproval, liveApproval, payloadHash, requestApproval, type LiveApproval } from "../ops/capabilities-approvals.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { consoleMutation } from "../ops/console.ts";
+import { notifyOwners } from "../ops/jobs/notify.ts";
 import { approvalRequest, type FourEyesAction } from "../ops/schema-ops.ts";
 import { normaliseEvidenceRef, normalisedEvidenceRef } from "../ledger/transfer.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
-import { store } from "../schema.ts";
+import { platformOperator, store, user } from "../schema.ts";
 import { withStore } from "../platform/tenant.ts";
 import { resolveTaxPolicy, TaxRefusal } from "../tax/compute.ts";
 import { PRICE_STEP_IDR } from "./breakdown.ts";
 import { failUnknownAttempt, type SubscriptionAttempt } from "./attempts.ts";
 import { billingControls } from "./cycle.ts";
+import { transferRecordedMail } from "./dunning.ts";
 import { ensureSubscriptionInvoice, getInvoice, lapsedInvoice, newReference, nextInvoice, openInvoices, type Invoice, type NextInvoice } from "./invoices.ts";
 import { coveredThrough, jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, vipRuns, type DerivedState } from "./period.ts";
 import { effectivePlan, planPrice, type Plan } from "./plan.ts";
@@ -64,7 +66,7 @@ export async function billingStores(op: OperatorScope, { q = "", state, sort = "
   return { stores: rows.map((r) => ({ ...r, coveredUntil: r.coveredUntil && new Date(r.coveredUntil) })), counts, total, page: at.page, pages: at.pages };
 }
 
-export type InvoiceDetail = { invoice: Invoice; store: { name: string; slug: string }; attempts: SubscriptionAttempt[]; events: (typeof subscriptionEvent.$inferSelect)[] };
+export type InvoiceDetail = { invoice: Invoice; store: { name: string; slug: string }; attempts: SubscriptionAttempt[]; /** `actorName`: the staff member by name; null for the seller and the jobs. */ events: (typeof subscriptionEvent.$inferSelect & { actorName: string | null })[] };
 export async function billingInvoiceDetail(op: OperatorScope, invoiceId: string): Promise<InvoiceDetail> {
   await requirePlatformCap(op, "billing.read");
   if (!z.uuid().safeParse(invoiceId).success) throw new DomainError("not_found", "Tagihan tidak ditemukan.");
@@ -72,7 +74,8 @@ export async function billingInvoiceDetail(op: OperatorScope, invoiceId: string)
   if (!invoice) throw new DomainError("not_found", "Tagihan tidak ditemukan.");
   const [shop] = await op.exec.select({ name: store.name, slug: store.slug }).from(store).where(eq(store.id, invoice.storeId));
   const attempts = await op.exec.select().from(subscriptionPaymentAttempt).where(eq(subscriptionPaymentAttempt.invoiceId, invoiceId)).orderBy(desc(subscriptionPaymentAttempt.createdAt));
-  const events = await op.exec.select().from(subscriptionEvent).where(eq(subscriptionEvent.invoiceId, invoiceId)).orderBy(asc(subscriptionEvent.id));
+  const events = await op.exec.select({ ...getTableColumns(subscriptionEvent), actorName: user.name }).from(subscriptionEvent)
+    .leftJoin(platformOperator, eq(platformOperator.userId, subscriptionEvent.actor)).leftJoin(user, eq(user.id, platformOperator.userId)).where(eq(subscriptionEvent.invoiceId, invoiceId)).orderBy(asc(subscriptionEvent.id));
   return { invoice, store: shop!, attempts, events };
 }
 
@@ -339,6 +342,9 @@ export async function markInvoicePaidByTransfer(op: OperatorScope, raw: unknown)
       await refuseLiveAttempt(stx, [invoice.id]);
       await recordEvent(stx, { storeId: i.storeId, kind: "invoice_marked_paid", actor: op.userId, invoiceId: invoice.id, fromStatus: "pending", toStatus: "paid", detail: { source: "bookkeeping", entitlement: true, transferDate: i.transferDate } });
       await applyCoverage(stx, { storeId: i.storeId, invoice, source: "bookkeeping", ref: i.evidence, actor: op.userId, now });
+      const [paid] = await stx.select({ name: store.name, until: storeSubscription.currentPeriodEnd }).from(store).innerJoin(storeSubscription, eq(storeSubscription.storeId, store.id)).where(eq(store.id, i.storeId));
+      const mail = transferRecordedMail({ storeName: paid!.name, invoice, activeUntil: paid!.until! });
+      await notifyOwners(stx, i.storeId, mail.subject, mail.text); // an answer to the seller's own payment, not a reminder: the dunning switch does not stop it
       return (await getInvoice(stx, i.storeId, invoice.id))!;
     });
   });

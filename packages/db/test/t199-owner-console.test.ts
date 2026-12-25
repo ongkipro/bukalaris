@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { listAffiliateCatalog, rebuildAffiliateCatalog } from "../src/affiliate/catalog.ts";
-import { COD_RETURN_MIN_ORDERS, addStoreNote, riskQueue, STALE_ORDERS_MIN, storeNotes } from "../src/ops/accounts-governance-stores.ts";
+import { COD_RETURN_MIN_ORDERS, addStoreNote, riskQueue, storeNotes } from "../src/ops/accounts-governance-stores.ts";
 import { executeStaffMfaReset, requestStaffMfaReset } from "../src/ops/accounts-governance-staff.ts";
 import { consumeApproval, decideApproval, payloadHash, requestApproval } from "../src/ops/capabilities-approvals.ts";
 import { cancelOwnApproval } from "../src/ops/console-approvals.ts";
@@ -225,17 +225,17 @@ const put = (storeId: number, n: number, o: Over) =>
 describe("the two order flags", () => {
   const flags = async () => (await riskQueue(await makeOperator(["tenants.read"]))).flags.map((f) => [f.storeSlug, f.key, f.count]);
 
-  it("unconfirmed orders flag a store from the limit on; fresh orders, test orders and a demo store do not", async () => {
+  it("the first order that waits 72 hours for the store flags it, confirmed or not; younger ones, test orders and a demo store do not", async () => {
     const late = await makeStore("toko-lambat");
-    await put(late.storeId, STALE_ORDERS_MIN - 1, { hoursAgo: 49 });
-    await put(late.storeId, 5, { hoursAgo: 47 });
+    await put(late.storeId, 5, { hoursAgo: 71 });
     await put(late.storeId, 5, { hoursAgo: 90, test: true });
-    await put(late.storeId, 5, { hoursAgo: 90, status: "placed" });
     const demo = await makeStore("demo-contoh");
     await put(demo.storeId, 9, { hoursAgo: 90 });
     expect(await flags()).toEqual([]);
-    await put(late.storeId, 1, { hoursAgo: 49 });
-    expect(await flags()).toEqual([["toko-lambat", "orders_unconfirmed", STALE_ORDERS_MIN]]);
+    await put(late.storeId, 1, { hoursAgo: 73 });
+    expect(await flags()).toEqual([["toko-lambat", "orders_late", 1]]);
+    await put(late.storeId, 1, { hoursAgo: 90, status: "placed" });
+    expect(await flags()).toEqual([["toko-lambat", "orders_late", 2]]);
   });
 
   it("COD returns flag a store at the share and the least number of finished orders, inside the window; test, demo and transfer orders never count", async () => {

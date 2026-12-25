@@ -32,7 +32,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
       <dl className="divide-y text-sm" data-testid="billing-plan">
         <div className={planRow}><dt className="text-muted-foreground">Versi</dt><dd>{o.plan.version} (berlaku sejak {tanggal(o.plan.effectiveFrom)})</dd></div>
         <div id="harga" className={planRow}>
-          <dt className="text-muted-foreground">Harga DPP</dt>
+          <dt className="text-muted-foreground">Harga sebelum PPN</dt>
           <dd className="grid gap-0.5 tabular-nums" data-testid="plan-prices">{prices(o.plan).map(([term, amount]) => <span key={term}>{term}: <span className="font-medium">{amount}</span></span>)}</dd>
           {manage && (
             <dd className={price ? "sm:col-start-2" : undefined}>
@@ -60,7 +60,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
           )}
         </div>
         <div className={planRow}>
-          <dt className="text-muted-foreground">Percobaan / tenggang</dt>
+          <dt className="text-muted-foreground">Masa coba / tenggang</dt>
           <dd className="tabular-nums">{o.plan.trialDays} hari / {o.plan.graceDays} hari</dd>
           {manage && (
             <dd>
@@ -150,7 +150,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
         </div>
         <div id="kontrol" className={planRow}>
           <dt className="text-muted-foreground">Cron tagihan</dt>
-          <dd>{o.controls.jobsFrozen ? "Dibekukan" : "Berjalan"} · pengingat surel {o.controls.dunningEnabled ? "dijadwalkan (belum tentu terkirim)" : "mati"}</dd>
+          <dd>{o.controls.jobsFrozen ? "Dibekukan" : "Berjalan"} · pengingat e-mail {o.controls.dunningEnabled ? "dijadwalkan (belum tentu terkirim)" : "mati"}</dd>
           {manage && (
             <dd>
               <SidePanel name="cron" title="Kontrol cron" triggerVariant="outline" triggerSize="sm" trigger="Atur cron">
@@ -162,7 +162,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
                     </label>
                     <label className={checkRowClass}>
                       <Checkbox name="dunningEnabled" defaultChecked={o.controls.dunningEnabled} className="mt-0.5" />
-                      <span>Jadwalkan pengingat surel (belum tentu terkirim)</span>
+                      <span>Jadwalkan pengingat e-mail (belum tentu terkirim)</span>
                     </label>
                     {reason("c-reason")}
                   </PanelBody>

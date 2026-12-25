@@ -2,10 +2,12 @@ import { ConsoleSection, Facts } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
+import { buttonVariants } from "@/components/ui/button";
 import { bpsPercent, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, termLabel, voidReasonLabel } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { can, defaultProviders, DomainError, gatewayEnabled, getInvoice, invoiceAttempts, invoiceBreakdown, paymentView, sellerFaktur, storeTaxData, subscriptionChannels, transferAccount } from "@bukalaris/db";
+import { PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Instruction, PayForm } from "../../_payment";
@@ -46,6 +48,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
         badge={<StatusBadge label={invoiceStatusLabel[invoice.status]} tone={invoiceStatusTone[invoice.status]} data-testid="invoice-status" />}
         description={`${invoiceKindLabel[invoice.kind]}${invoice.kind === "subscription" ? ` ${termLabel(invoice.termMonths)}` : ""} · periode ${tanggalIso(invoice.periodStart)} sampai sebelum ${tanggalIso(invoice.periodEnd)} WIB`}
         back={{ href: back, label: "Kembali ke langganan" }}
+        action={invoice.kind === "subscription" && <Link href={`/seller/billing/invoices/${invoice.id}/cetak`} className={buttonVariants({ variant: "outline" })}><PrinterIcon data-icon="inline-start" aria-hidden />Cetak invoice</Link>}
       />
       <Notice error={error} saved={saved} />
       {returned && invoice.status === "pending" && (
@@ -56,8 +59,8 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
 
       <ConsoleSection id="rincian" title="Rincian biaya" split>
         <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 text-sm tabular-nums" data-testid="invoice-amounts">
-          {b.legal && <><dt className="text-muted-foreground">Harga langganan</dt><dd className="text-right" data-testid="invoice-price">{rupiah(b.priceIdr)}</dd></>}
-          <dt className="text-muted-foreground">{b.legal ? "DPP nilai lain (11/12 dari harga)" : "DPP (dasar pengenaan pajak)"}</dt>
+          {b.legal && <><dt className="text-muted-foreground">Harga sebelum PPN</dt><dd className="text-right" data-testid="invoice-price">{rupiah(b.priceIdr)}</dd></>}
+          <dt className="text-muted-foreground">{b.legal ? "DPP nilai lain (11/12 dari harga)" : "Harga sebelum PPN"}</dt>
           <dd className="text-right" data-testid="invoice-dpp">{rupiah(b.baseIdr)}</dd>
           <dt className="text-muted-foreground">PPN{b.rateBps !== null ? ` (${bpsPercent(b.rateBps)}${b.legal ? " dari DPP nilai lain" : ""})` : ""}</dt>
           <dd className="text-right" data-testid="invoice-ppn">{invoice.ppnEnabled ? rupiah(invoice.ppnIdr) : "Rp0 — belum dipungut"}</dd>

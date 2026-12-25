@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoiceBreakdown } from "../src/billing/breakdown.ts";
 import { chooseTerm } from "../src/billing/attempts.ts";
 import { markApprovedInvoicePaid, requestMarkPaidApproval, requestPlanPriceApproval, setPpnSwitch } from "../src/billing/console.ts";
+import { consoleInvoices } from "../src/billing/console-invoices.ts";
 import { closeFaktur, exportFakturCsv, FAKTUR_EXPORT_COLUMNS, fakturOf, fakturRegister, recordFaktur, sellerFaktur } from "../src/billing/faktur.ts";
 import { DAY_MS, jakartaDate } from "../src/billing/period.ts";
 import { effectivePlan, termOffers } from "../src/billing/plan.ts";
-import { subscriptionFaktur } from "../src/billing/schema-billing.ts";
+import { subscriptionFaktur, subscriptionInvoice } from "../src/billing/schema-billing.ts";
 import { storeTaxData, submitStoreTaxData } from "../src/billing/tax-data.ts";
 import { effectiveVatPolicies } from "../src/billing/vat.ts";
 import { decideApproval } from "../src/ops/capabilities-approvals.ts";
@@ -252,6 +253,9 @@ describe("the faktur register", () => {
     await submitStoreTaxData(await s.sellerAt(), person());
     expect(await code(recordFaktur(op, form))).toBe("identity_changed");
     await recordFaktur(op, { ...form, identityId: (await storeTaxData(await s.sellerAt()))!.id });
+    // T-203: the console's search finds the invoice by that number and by the bank reference it was paid with, and by nothing of another store.
+    const [settled] = await admin.select({ ref: subscriptionInvoice.settlementRef }).from(subscriptionInvoice).where(eq(subscriptionInvoice.id, s.invoice.id));
+    for (const q of [form.fakturNumber, settled!.ref!]) expect((await consoleInvoices(op, { q })).invoices.map((i) => i.id)).toEqual([s.invoice.id]);
   });
 
   it("cancelled, then replaced, then recorded again: nothing is overwritten and the last one counts", async () => {

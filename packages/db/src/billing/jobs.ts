@@ -103,8 +103,15 @@ registerReconciler(SUBSCRIPTION_VERIFY, async (db, j) => {
   }
 });
 
-/** JOB-09: hourly evaluator, invoice scheduler and dunning intents. The state is derived from the stored facts, so a missed hour only delays persistence. */
+/**
+ * JOB-09: hourly evaluator, invoice scheduler and dunning intents. The state is derived from the stored facts, so a missed hour only delays persistence.
+ * Every store is tried first; when one failed (a store that gets no invoice, say) the job fails, so it stands on /admin/ops with the stores by number.
+ */
 registerPlatformHandler(BILLING_CYCLE, async ({ db }: JobContext) => {
-  await runBillingCycle(db);
+  const { errors, stores } = await runBillingCycle(db);
+  if (errors.length === 0) return;
+  for (const e of errors) console.error(JSON.stringify({ event: "billing_cycle_store_failed", storeId: e.storeId, error: e.error }));
+  const reasons = [...new Set(errors.map((e) => e.error))].slice(0, 3).join("; ");
+  throw new Error(`${errors.length} of ${stores} stores failed (store ${errors.slice(0, 10).map((e) => e.storeId).join(", ")}): ${reasons}`);
 });
 registerSchedule({ kind: BILLING_CYCLE, period: "hour", catchUp: 0 });

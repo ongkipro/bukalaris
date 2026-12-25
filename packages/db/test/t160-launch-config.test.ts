@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { activePaymentAdapter } from "../src/payments/jobs.ts";
 import { fakeProviders, platformProviders } from "../src/payments/providers.ts";
@@ -269,5 +269,9 @@ describe("first accounts", () => {
     const storeId = await createStoreForOwnerEmail(op, { slug: "toko-ada", name: "Toko Ada", ownerEmail: "ada@seller.test" }, acceptUrl);
     expect(await platform.select({ u: membership.userId, r: membership.role }).from(membership).where(eq(membership.storeId, storeId))).toEqual([{ u: "u-ada", r: "owner" }]);
     expect(await platform.select().from(storeInvitation).where(eq(storeInvitation.storeId, storeId))).toEqual([]);
+    // The trial runs from now, so the owner is told.
+    const mails = (await platform.execute(sql`select to_email, text_body from mail_outbox where subject = 'Toko Toko Ada sudah dibuat untukmu'`)) as unknown as { to_email: string; text_body: string }[];
+    expect(mails.map((m) => m.to_email)).toEqual(["ada@seller.test"]);
+    expect(mails[0]!.text_body).toContain("/seller/billing");
   });
 });

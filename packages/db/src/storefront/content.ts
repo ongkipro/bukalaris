@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, 
 import { z } from "zod";
 import { accountStatusEvent, ACCENTS, auditLog, collection, collectionProduct, landingPage, landingPageRevision, media, membership, order, page, product, promoHub, store, TEMPLATES, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
-import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, validClaimableLabel } from "../platform/host.ts";
+import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, surfaceOriginsFromEnv, validClaimableLabel } from "../platform/host.ts";
 import { inStore } from "../platform/tenant.ts";
 import { canonicalSlug, lockProduct } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
@@ -12,7 +12,7 @@ import { DEMO_STORE_SLUGS } from "../ops/console-figures.ts";
 import { projectOffers } from "../affiliate/catalog.ts";
 import { affiliateCatalog } from "../affiliate/schema-affiliate.ts";
 import { firstBlank } from "./page-starters.ts";
-import { inviteFirstOwner, openOwnerInvitation } from "../platform/accounts.ts";
+import { dbMailer, inviteFirstOwner, openOwnerInvitation } from "../platform/accounts.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
 import { shownPrice } from "../promotions/storefront.ts";
 import { MEDIA_MAX_PIXELS, MEDIA_PIXELS_MESSAGE, mediaFileKeys, renderedKeys, renderVariants } from "./media-variants.ts";
@@ -1025,8 +1025,14 @@ export const storeCreateInput = z.strictObject({
   ownerEmail: z.email("Email pemilik tidak valid.").trim().toLowerCase(),
 });
 
+/** To a person who already has an account: the store is theirs without an invitation, and its trial runs from now. */
+const newStoreMail = (to: string, name: string) => {
+  const app = surfaceOriginsFromEnv().appOrigin;
+  return { to, subject: `Toko ${name} sudah dibuat untukmu`, text: `Kamu sekarang pemilik toko ${name} di Bukalaris. Masa cobanya sudah berjalan.\n\nMasuk dengan akun yang sudah kamu punya: ${app}/seller\nTanggal berakhirnya masa coba ada di halaman Langganan: ${app}/seller/billing` };
+};
+
 /**
- * Create a store for its first owner's e-mail. An existing account becomes the owner at once; an address without an account gets an owner
+ * Create a store for its first owner's e-mail. An existing account becomes the owner at once and gets a mail that says so; an address without an account gets an owner
  * invitation (T-160), committed together with the store. Without `acceptUrl` an unknown address is refused.
  */
 export async function createStoreForOwnerEmail(op: OperatorScope, raw: unknown, acceptUrl?: (token: string) => string): Promise<number> {
@@ -1037,7 +1043,10 @@ export async function createStoreForOwnerEmail(op: OperatorScope, raw: unknown, 
   try {
     return await op.exec.transaction(async (tx) => {
       const [s] = await tx.insert(store).values({ slug: input.slug, name: input.name }).returning({ id: store.id });
-      if (owner) await tx.insert(membership).values({ storeId: s!.id, userId: owner.id, role: "owner" });
+      if (owner) {
+        await tx.insert(membership).values({ storeId: s!.id, userId: owner.id, role: "owner" });
+        await dbMailer(tx).send(newStoreMail(input.ownerEmail, input.name));
+      }
       else await inviteFirstOwner(tx, { storeId: s!.id, storeName: input.name, email: input.ownerEmail, operatorId: op.userId }, acceptUrl!);
       await tx.insert(auditLog).values({ actorUserId: op.userId, storeId: s!.id, action: "store.create", reason: `owner ${maskEmail(input.ownerEmail)}` }); // PRIV-9: an audit reason never carries a raw contact
       await tx.insert(accountStatusEvent).values({ subjectKind: "store", subjectId: String(s!.id), fromStatus: null, toStatus: "active", reasonCode: "store_created", actorUserId: op.userId });

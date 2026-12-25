@@ -3566,3 +3566,10 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Risk Level: R3 (money figures, personal tax data, migration)
 - Constraints: ADR-0012 section 10, PRIV-9, PRIV-10. No connection to a tax service. NPWP, PKP date and address of the company come from the owner. Not tax advice.
 - Done when: an invoice shows price, DPP nilai lain, 12% and total; the owner of a store can give its tax data and nobody else can read it; an operator sees every paid invoice with PPN that has no faktur, late ones first, and records, cancels and re-records one; the list for Coretax opens in a spreadsheet with whole numbers and leaves an access event; the seller sees number and date.
+
+### T-203 — Gap review of both consoles, first batch, and the printable subscription invoice
+- Status: Built on `task/owner-decisions`, not merged; no migration; evidence in `BUILD-LOG.md` 2026-12-25. No independent review
+- Primary requirement: PR-18
+- Risk Level: R2 (text, mail, read-only screens, two risk rules); the mail sent when a transfer is recorded touches the billing write path
+- Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`. The invoice sheet is not a faktur pajak and says so. Company data that is not filled in stays empty.
+- Done when: G-01, G-02, G-04, G-05, G-08, G-09, G-12, U-01, U-03 to U-06, U-08, U-10 and S-10 behave as the review asks; a seller prints an invoice with the stored amounts on one A4 sheet; the affected database and browser tests pass.

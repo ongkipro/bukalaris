@@ -32,6 +32,7 @@ import {
   resolveForeignParcel,
   scanAccount,
   SCAN_GRACE_MS,
+  SCAN_KEY_REFUSED,
   setWebhookSecret,
   SHIPPING_PROVIDER,
   UNREADABLE_ORDER_ID,
@@ -42,7 +43,8 @@ import {
 } from "../src/shipping/sync.ts";
 import { shippingOptions } from "../src/shipping/shipping.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
-import { admin, buyer, db, DESTINATION, makeStore, platform, withoutCounter } from "./helpers.ts";
+import { riskQueue } from "../src/ops/accounts-governance-stores.ts";
+import { admin, buyer, db, DESTINATION, makeOperator, makeStore, platform, withoutCounter } from "./helpers.ts";
 import { sessionOf } from "./t37-fixtures.ts";
 
 // T-115 (ADR-0013 section 11, decisions 40 to 45; decisions 30, 31): Mengantar locked, a dedicated account kept in sync, webhooks as triggers
@@ -263,6 +265,32 @@ describe("T-115 decision 41: a new account, used only by this store", () => {
     // Store B never sees store A's foreign parcels.
     const b = await ownStore("t115-foreign-b", { key: "store-b-key-0123456789abcdef", secret: null });
     expect(await withStore(db, b.storeId, (tx) => tx.select().from(shippingForeignParcel))).toEqual([]);
+  });
+});
+
+describe("T-203: a courier key that is refused later", () => {
+  it("is named on the store's sync row and flags the store; an outage, a store without a key and a key that works again do not", async () => {
+    const s = await ownStore("t203-kunci");
+    await makeStore("t203-tanpa-kunci");
+    const flags = async () => (await riskQueue(await makeOperator(["tenants.read"]))).flags.map((f) => [f.storeSlug, f.key]);
+    const answer = (status: number) => setSellerMengantarFetch((async () => new Response("{}", { status })) as typeof fetch);
+    vi.stubEnv("MENGANTAR_SANDBOX_ORIGIN", "https://sandbox.example.test");
+    answer(503);
+    expect(await scanAccount(platform, s.storeId)).toBeNull();
+    expect((await shippingSync(s.me)).scanError).not.toBe(SCAN_KEY_REFUSED);
+    expect(await flags()).toEqual([]);
+    for (const status of [401, 403]) {
+      answer(status);
+      expect(await scanAccount(platform, s.storeId)).toBeNull();
+      expect((await shippingSync(s.me)).scanError).toBe(SCAN_KEY_REFUSED);
+      expect(await flags()).toEqual([["t203-kunci", "shipping_key_refused"]]);
+    }
+    vi.unstubAllEnvs();
+    setSellerMengantarFetch(null);
+    await scanAccount(platform, s.storeId);
+    expect(await flags()).toEqual([]);
+    await platform.update(storeShippingAccount).set({ lastResult: "AUTH_FAILED" }).where(and(eq(storeShippingAccount.storeId, s.storeId), eq(storeShippingAccount.kind, "seller_owned")));
+    expect(await flags()).toEqual([["t203-kunci", "shipping_key_refused"]]);
   });
 });
 

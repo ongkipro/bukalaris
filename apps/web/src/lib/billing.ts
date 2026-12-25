@@ -3,11 +3,11 @@ import type { Tone } from "@/lib/status";
 
 // Labels and tones of the subscription billing enums (UX-18, T-50). Pages never print a raw enum; a new value gets its row here first.
 export type BillingState = "trial" | "active" | "past_due" | "suspended" | "vip";
-export const billingStateLabel: Record<BillingState, string> = { trial: "Masa coba", active: "Aktif", past_due: "Belum dibayar", suspended: "Ditangguhkan (tagihan)", vip: "VIP, gratis" };
+export const billingStateLabel: Record<BillingState, string> = { trial: "Masa coba", active: "Aktif", past_due: "Belum dibayar", suspended: "Langganan habis", vip: "VIP, gratis" };
 export const billingStateTone: Record<BillingState, Tone> = { trial: "secondary", active: "success", past_due: "warning", suspended: "destructive", vip: "success" };
 
 /** The same states beside the operator status of a store, where "Aktif" and "Ditangguhkan" already mean something else (PR-18). */
-export const storeBillingLabel: Record<BillingState, string> = { trial: "Masa coba", active: "Berlangganan", past_due: "Telat bayar", suspended: "Langganan mati", vip: "VIP" };
+export const storeBillingLabel: Record<BillingState, string> = { trial: "Masa coba", active: "Berlangganan", past_due: "Telat bayar", suspended: "Langganan habis", vip: "VIP" };
 
 export type InvoiceStatus = "pending" | "paid" | "void";
 export const invoiceStatusLabel: Record<InvoiceStatus, string> = { pending: "Menunggu pembayaran", paid: "Lunas", void: "Dibatalkan" };

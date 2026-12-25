@@ -1,6 +1,7 @@
 # What the Owner console and Seller Admin still lack (2026-12-25)
 
-Status: **proposal**. Nothing in the tables below is built or decided; the owner picks, then each pick becomes a task in `docs/TASKS.md`.
+Status: the owner asked on 2026-12-25 to build the recommendations. Built as T-203: G-01, G-02, G-04, G-05, G-08, G-09, G-12, U-01, U-03 to U-06, U-08, U-10, S-10, and of G-03
+only the message a seller sends with the proof (amount and invoice number filled in). The other rows are still a proposal; those of step 4 wait for a decision.
 Base: branch `task/owner-decisions` at `d7230528` plus the uncommitted company-data and late-orders changes of the same day.
 Earlier lists: `docs/design/DASHBOARD-NEEDS.md` (§7 deferred items), `docs/design/UX-FLOWS-2026-12.md` (§5). The rules a page must meet: `docs/design/ADMIN-UI.md`.
 

@@ -448,7 +448,7 @@ test("after the trial the operator gives a free period, a second person approves
   await expect(seller.getByTestId("order-status")).toHaveText("Menunggu konfirmasi");
   await shoot(seller, info, "first-store-19-trial-over");
   await seller.getByTestId("billing-banner").getByRole("link").click();
-  await expect(seller.getByTestId("billing-state")).toHaveText("Ditangguhkan (tagihan)");
+  await expect(seller.getByTestId("billing-state")).toHaveText("Langganan habis");
 
   // First person: ask for it.
   await login(operator, "admin@bukalaris.local", "/admin");
@@ -456,7 +456,7 @@ test("after the trial the operator gives a free period, a second person approves
     await operator.goto(`/admin/billing?tab=toko&q=${shop.id}`);
     return operator.getByTestId("billing-store-row").filter({ hasText: new RegExp(`#${shop.id}(?!\\d)`) });
   };
-  await expect(await billingRow()).toContainText("Langganan mati");
+  await expect(await billingRow()).toContainText("Langganan habis");
   const reason = "Toko undangan, bulan pertama gratis";
   // C-10: the store is chosen by name; its period and Rp 0 stand there before anything is asked, and no number is typed.
   const openComp = async () => {
