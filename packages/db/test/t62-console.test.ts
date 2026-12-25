@@ -52,7 +52,7 @@ describe("console gate (authorizeConsole): the database decides on every request
   it("an unlisted route and a dormant (P2, P1.5) route fail closed even for an operator who holds every related capability", async () => {
     const op = await makeOperator(["tenants.manage", "tenants.read", "updates.write", "dashboard.read"]);
     expect(await code(authorizeConsole(platform, op.userId, "/admin/not-listed"))).toBe("not_found");
-    expect(await code(authorizeConsole(platform, op.userId, "/admin/domains"))).toBe("not_found"); // P2
+    expect(await code(authorizeConsole(platform, op.userId, "/admin/updates"))).toBe("not_found"); // P1.5
     expect(await code(authorizeConsole(platform, op.userId, "/admin/updates"))).toBe("not_found"); // P1.5
     expect((await denials(op.userId)).map((r) => r.reason)).toEqual(["unlisted_or_dormant_route", "unlisted_or_dormant_route", "unlisted_or_dormant_route"]);
   });
@@ -126,7 +126,7 @@ describe("dashboard (SA-14): honest cards", () => {
     await setStoreStatus(boss, a.storeId, { status: "suspended", reason: "uji penangguhan" });
     const op = await makeOperator(["dashboard.read", "tenants.read"]);
     const d = await consoleDashboard(op);
-    expect(d.stores).toEqual({ state: "ok", data: { total: 2, active: 1, suspended: 1, billing: { trial: 2, active: 0, pastDue: 0, suspended: 0, none: 0 } } });
+    expect(d.stores).toEqual({ state: "ok", data: { total: 2, active: 1, suspended: 1, billing: { trial: 2, active: 0, pastDue: 0, suspended: 0, vip: 0, none: 0 } } });
     expect(d.approvals).toEqual({ state: "hidden" }); // no four-eyes capability
     expect(d.issues).toEqual({ state: "hidden" });
     expect(d.jobs).toEqual({ state: "hidden" });

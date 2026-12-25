@@ -65,7 +65,7 @@ describe("idempotent cron replay and no back-billing", () => {
     const anchor = (await subscriptionOf(s.storeId)).billingAnchorDate;
     // an invoice the store never paid for period 0, created while it was current
     await platform.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, plan_id, dpp_idr, total_idr, due_at, source, created_by)
-      select ${s.storeId}, 'SUB-000000000AAB', 0, ${anchor}::date, (${anchor}::date + interval '1 month')::date, id, 175000, 175000, now(), 'cron', 'raw' from subscription_plan limit 1`);
+      select ${s.storeId}, 'SUB-000000000AAB', 0, ${anchor}::date, (${anchor}::date + interval '1 month')::date, id, 125000, 125000, now(), 'cron', 'raw' from subscription_plan limit 1`);
     const summary = await runBillingCycle(platform);
     expect(summary).toMatchObject({ lapsed: 1, invoicesCreated: 1, errors: [] });
     const rows = await invoicesOf(s.storeId);
@@ -163,6 +163,23 @@ describe("dunning: the schedule and the message intents over the durable mail ou
     expect((await notices(s.storeId)).map((n) => n.kind)).toContain("past_due");
   });
 
+  it("a store that fails is not hidden: the others are done, and the job fails naming the store", async () => {
+    const [bad, good] = [await billingStore("toko-a"), await billingStore("toko-b")];
+    // A store without its subscription row cannot happen (a guard refuses the delete), so the guard is switched off for this one statement.
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`delete from store_subscription where store_id = ${bad.storeId}`);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await schedulerTick(platform, { now: new Date(), tickIntervalMs: 30_000, schedules: registeredSchedules().filter((x) => x.kind === BILLING_CYCLE) });
+    const out = await runOnce(platform, { workerId: "t50", batch: 5 });
+    expect(out.filter((o) => o.kind === BILLING_CYCLE).map((o) => o.status)).not.toContain("done");
+    expect(await invoicesOf(good.storeId)).toHaveLength(1);
+    const [j] = await platform.select().from(job).where(eq(job.kind, BILLING_CYCLE));
+    expect(j!.lastError).toMatch(new RegExp(`1 of 2 stores failed \\(store ${bad.storeId}\\)`));
+    vi.restoreAllMocks();
+  });
+
   it("through the fake transport the intents travel the T-73 delivery path; the database says delivered only because the (fake) transport answered", async () => {
     const s = await billingStore("toko-a");
     await admin.execute(sql`update billing_control set dunning_enabled = true`);
@@ -182,9 +199,9 @@ describe("dunning: the schedule and the message intents over the durable mail ou
   });
 
   it("message intents state the amount, the period (end exclusive) and never promise delivery or deletion", () => {
-    const base = { storeName: "Toko A", trialEndsAt: new Date("2026-10-29T03:00:00Z"), pastDueAt: new Date("2026-10-29T03:00:00Z"), graceEndsAt: new Date("2026-11-01T03:00:00Z"), invoice: { number: "SUB-000000000AAA", totalIdr: 196_595, periodStart: "2026-10-29", periodEnd: "2026-11-29" } };
+    const base = { storeName: "Toko A", trialEndsAt: new Date("2026-10-29T03:00:00Z"), pastDueAt: new Date("2026-10-29T03:00:00Z"), graceEndsAt: new Date("2026-11-01T03:00:00Z"), invoice: { number: "SUB-000000000AAA", totalIdr: 140_425, periodStart: "2026-10-29", periodEnd: "2026-11-29" } };
     const ready = dunningMessage("invoice_ready", base);
-    expect(ready.text).toContain("Rp196.595");
+    expect(ready.text).toContain("Rp140.425");
     expect(ready.text).toContain("2026-10-29");
     expect(ready.text).toContain("2026-11-29");
     expect(ready.subject).toContain("SUB-000000000AAA");

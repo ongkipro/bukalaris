@@ -22,6 +22,7 @@ const FIELD = "w-full sm:w-80";
 const OTHERS = [
   { href: "/seller/shipping", label: "Pengiriman" },
   { href: "/seller/payments", label: "Akun & rekening", cap: "integrations.manage" as const },
+  { href: "/seller/settings/domains", label: "Domain", cap: "domains.manage" as const },
   { href: "/seller/members", label: "Anggota" },
   { href: "/seller/theme", label: "Tema" },
   { href: "/seller/billing", label: "Langganan" },
@@ -43,7 +44,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/seller/
 
 async function profile(scope: SellerScope, owner: boolean) {
   const [s, terms] = await Promise.all([getStoreSettings(scope), sellerTermsStatus(scope)]);
-  const address = storefrontUrl(s.slug);
+  const address = await storefrontUrl(s.slug);
   return (
     <>
       <KeepForm key={JSON.stringify(s)} action={updateSettingsAction} aria-label="Pengaturan toko" className="flex min-w-0 flex-col gap-6">

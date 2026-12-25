@@ -1,3 +1,4 @@
+import { AskButton } from "@/components/ask-button";
 import { Pager } from "@/components/pager";
 import { parsePage } from "@/lib/paging";
 import { Code, Facts } from "@/components/console-section";
@@ -22,7 +23,7 @@ import { inlineLinkClass } from "@/lib/ui";
 import { APPROVALS_PAGE_SIZE, approvalInbox, TRANSFER_ACTIONS, type InboxTab } from "@bukalaris/db";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
-import { decideApprovalAction } from "./actions";
+import { cancelApprovalAction, decideApprovalAction } from "./actions";
 
 export const metadata = { title: "Persetujuan" };
 
@@ -60,7 +61,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
         title="Persetujuan"
         description={tab === "waiting" && !!shown?.length && <span id="stepup">Keputusan butuh verifikasi dua langkah dalam 5 menit terakhir. <Link href="/login?next=/admin/approvals" className={inlineLinkClass}>Masuk lagi</Link></span>}
       />
-      <Notice error={error} saved={saved} savedText="Keputusan tersimpan. Pemohon yang menjalankannya." />
+      <Notice error={error} saved={saved} savedText={saved === "cancelled" ? "Permintaan dibatalkan." : "Keputusan tersimpan. Pemohon yang menjalankannya."} />
       <div className="grid gap-4">
         <FilterTabs label="Daftar persetujuan" current={tab} items={TABS.map(([t, label]) => ({ value: t, label, href: tabHref(t), count: inbox?.counts[t] }))} />
         {inbox && (inbox.total > 0 || q) && (
@@ -97,18 +98,18 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
                     <p className="text-sm [overflow-wrap:anywhere]">{a.reason}</p>
                     <p className="text-xs text-muted-foreground">
                       #<span data-testid="approval-id">{a.id}</span> · <time dateTime={a.createdAt.toISOString()}>{tanggal(a.createdAt)}</time>
-                      {open && <> · <time dateTime={a.expiresAt.toISOString()} className="font-medium text-foreground">{timeLeft(a.expiresAt)}</time></>}
                       {a.deciderName && <> · diputuskan {a.deciderName}</>}
                     </p>
                   </div>
                   <span className="flex flex-wrap items-center gap-2">
-                    {tab !== "waiting" && <StatusBadge label={label} tone={tone} />}
-                    {a.own && a.status === "approved" && <Link href={approvalPage(a)} className={buttonVariants({ size: "sm", variant: a.id === firstReady ? "default" : "outline" })}>Buka untuk menjalankan</Link>}
+                    <StatusBadge label={label} tone={tone} />
+                    {open && <time dateTime={a.expiresAt.toISOString()} className="text-xs font-medium text-foreground">{timeLeft(a.expiresAt)}</time>}
+                    {a.own && a.status === "approved" && <Link href={approvalPage(a)} className={buttonVariants({ size: "sm", variant: a.id === firstReady ? "default" : "outline", className: "max-sm:h-11" })}>Buka untuk menjalankan</Link>}
                   </span>
                 </div>
                 {open ? facts : <Disclosure title="Isi permintaan">{facts}</Disclosure>}
                 <details className="text-xs text-muted-foreground">
-                  <summary className="min-h-6 w-fit cursor-pointer py-1 underline-offset-4 hover:underline">Teks tersimpan dan sidiknya</summary>
+                  <summary className="flex min-h-6 w-fit cursor-pointer items-center py-1 underline-offset-4 hover:underline max-sm:min-h-11">Teks tersimpan dan sidiknya</summary>
                   <div className="grid gap-2 py-2">
                     <Code>{a.actionKey} · {a.targetKind} · {a.capability} · {a.requestedBy}</Code>
                     <pre data-testid="payload" className="max-h-56 overflow-auto rounded-lg bg-canvas px-3.5 py-2.5 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{a.payloadCanonical}</pre>
@@ -127,6 +128,17 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/admin/
                       <SubmitButton name="decision" value="reject" variant="outline" pendingText="Menyimpan…" className="max-sm:h-11">Tolak</SubmitButton>
                     </div>
                   </KeepForm>
+                )}
+                {a.own && open && (tab === "mine" || tab === "ready") && (
+                  <div>
+                    <AskButton
+                      action={cancelApprovalAction.bind(null, a.id, tabHref(tab, inbox?.page))}
+                      label="Batalkan permintaan"
+                      title={`Batalkan permintaan #${a.id}?`}
+                      message="Permintaan ini tidak bisa disetujui atau dijalankan lagi. Kalau masih perlu, minta lagi dari awal."
+                      ask={{ name: "reason", label: "Alasan", placeholder: "Tercatat di audit" }}
+                    />
+                  </div>
                 )}
                 {a.status === "pending" && tab === "mine" && <p className="text-sm text-muted-foreground" data-testid="own-note">Menunggu orang kedua. Kamu tidak bisa menyetujui permintaanmu sendiri.</p>}
               </li>

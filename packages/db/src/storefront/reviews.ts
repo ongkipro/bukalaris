@@ -102,7 +102,7 @@ export async function submitReview(exec: Executor, ref: BuyerOrderRef, raw: unkn
       .innerJoin(variant, and(eq(variant.storeId, orderLine.storeId), eq(variant.id, orderLine.variantId)))
       .innerJoin(store, eq(store.id, orderLine.storeId))
       .where(and(eq(orderLine.storeId, ref.storeId), eq(orderLine.orderId, ref.orderId), eq(orderLine.variantId, variantId)));
-    if (!line) throw new DomainError("not_found", "Barang ini tidak ada di pesanan Anda.");
+    if (!line) throw new DomainError("not_found", "Barang ini tidak ada di pesananmu.");
     const [before] = await tx.select().from(productReview).where(and(eq(productReview.storeId, ref.storeId), eq(productReview.orderId, ref.orderId), eq(productReview.variantId, variantId)));
     if (before?.rating === rating && before.body === body) return before.status;
     if (before?.reply) throw new DomainError("answered", "Penjual sudah membalas ulasan ini, jadi ulasannya tidak bisa diubah lagi.");

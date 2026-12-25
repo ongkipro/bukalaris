@@ -1,7 +1,7 @@
 import type { PaletteAction, PaletteSetting } from "@/components/command-palette";
 import type { ConsoleNavGroup } from "@/components/console-nav";
 import { MotionIcon } from "@/components/motion-icon";
-import { can, gatewayEnabled, sellerWaiting, type Capability, type SellerScope } from "@bukalaris/db";
+import { can, gatewayEnabled, type Capability, type SellerScope, type SellerWaiting } from "@bukalaris/db";
 import { FilePlusIcon, FolderPlusIcon, MegaphoneIcon, MessageSquarePlusIcon, PanelsTopLeftIcon, PlusIcon, TicketPercentIcon, UserPlusIcon, ZapIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { helpTopics } from "./help/topics";
@@ -55,6 +55,7 @@ const SECTIONS: Section[] = [
     { href: "/seller/settings", label: "Pengaturan" },
     { href: "/seller/shipping", label: "Pengiriman" },
     { href: "/seller/payments", label: "Akun & rekening", cap: "integrations.manage" }, // T-104 (SC-32); owner only
+    { href: "/seller/settings/domains", label: "Domain", cap: "domains.manage" }, // T-15 (SC-18); owner only
     { href: "/seller/members", label: "Anggota" },
     { href: "/seller/billing", label: "Langganan" }, // T-50 (UX-18)
     { href: "/seller/privacy", label: "Data pembeli" }, // T-43
@@ -63,15 +64,12 @@ const SECTIONS: Section[] = [
 ];
 
 /** The work waiting behind a row, by its address: rendered with the menu, then asked again by an open console (`GET /seller/waiting`). */
-export async function waitingRows(scope: SellerScope): Promise<Record<string, number>> {
-  const { orders, affiliates } = await sellerWaiting(scope);
-  return { ...(orders !== undefined && { "/seller/orders": orders }), ...(affiliates !== undefined && { "/seller/affiliates": affiliates }) };
-}
+export const waitingRows = ({ orders, affiliates }: SellerWaiting): Record<string, number> => ({ ...(orders !== undefined && { "/seller/orders": orders }), ...(affiliates !== undefined && { "/seller/affiliates": affiliates }) });
 const WAITS: Record<string, string> = { "/seller/orders": "pesanan perlu tindakan", "/seller/affiliates": "pendaftaran afiliasi menunggu" };
 
 /** The menu one member sees, with the work waiting behind each row. A section without an allowed page disappears. */
-export async function sellerNav(scope: SellerScope): Promise<ConsoleNavGroup[]> {
-  const counts = await waitingRows(scope);
+export function sellerNav(scope: SellerScope, waiting: SellerWaiting): ConsoleNavGroup[] {
+  const counts = waitingRows(waiting);
   return SECTIONS.map(({ rows, ...section }) => ({ ...section, items: rows.filter((r) => !r.cap || can(scope, r.cap)).map(({ href, label }) => ({ href, label, badge: counts[href] === undefined ? undefined : { count: counts[href], what: WAITS[href]! } })) })).filter((g) => g.items.length > 0);
 }
 
@@ -101,6 +99,7 @@ const SETTINGS: (PaletteSetting & { cap?: Capability; gateway?: true })[] = [
   { href: "/seller/settings#profile", label: "Nama dan WhatsApp toko", note: "Pengaturan", words: "profil alamat deskripsi" },
   { href: "/seller/settings#contact", label: "Kontak publik", note: "Pengaturan", words: "email alamat instagram tiktok" },
   { href: "/seller/settings#terms", label: "Syarat penjual", note: "Pengaturan" },
+  { href: "/seller/settings/domains?panel=baru", label: "Pakai domain sendiri", note: "Domain", words: "alamat toko www dns cname utama", cap: "domains.manage" },
   { href: "/seller/theme#template", label: "Pilih tema", note: "Tema", words: "template tampilan" },
   { href: "/seller/theme#logo", label: "Logo toko", note: "Tema", words: "gambar" },
   { href: "/seller/theme#accent", label: "Warna aksen", note: "Tema" },

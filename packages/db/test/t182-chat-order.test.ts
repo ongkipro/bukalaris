@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { affiliateAttribution, affiliateCommission } from "../src/affiliate/schema-affiliate.ts";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
-import { saveFlashSale } from "../src/promotions/manage.ts";
-import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer } from "../src/payments/bank-transfer.ts";
+import { saveFlashSale, saveVoucher } from "../src/promotions/manage.ts";
+import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer, expireBankTransferOrders } from "../src/payments/bank-transfer.ts";
 import { FakeProviderCheck, saveProviderKey, setProviderCheckTransport } from "../src/payments/provider-accounts.ts";
 import { fakeProviders } from "../src/payments/providers.ts";
 import { bindSession, type SellerScope } from "../src/platform/scoped.ts";
 import { acceptSellerTerms } from "../src/platform/terms.ts";
-import { cart, checkoutSession, mailOutbox, membership, order, orderFinancials, orderLine, orderSignalContext, orderStatusHistory, signalEvent, variant } from "../src/schema.ts";
+import { cart, checkoutSession, digitalGrant, mailOutbox, membership, order, orderFinancials, orderLine, orderSignalContext, orderStatusHistory, signalEvent, variant } from "../src/schema.ts";
 import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
 import { chatOrderChoices, chatOrderDraft, placeChatOrder } from "../src/seller/commerce/chat-order.ts";
 import { checkoutTotals, placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
@@ -25,7 +25,7 @@ import { saveDestination } from "../src/storefront/signals.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { recordTraffic } from "../src/storefront/traffic.ts";
 import { addVariant, admin, buyer, db, DESTINATION, makeStore, makeUser, platform, seller } from "./helpers.ts";
-import { sessionOf } from "./t37-fixtures.ts";
+import { sessionOf, withoutGuard } from "./t37-fixtures.ts";
 
 // T-182, C49: an order the buyer placed by chat, entered by a store member through the checkout's own calculation and transaction. C50: its mails.
 
@@ -197,10 +197,38 @@ describe("C49: an order taken by chat", () => {
     expect(await getOrder(s.me, orderId)).toMatchObject({ source: "chat", status: "awaiting_payment", total: shown, shippingFee: 0, shippingAddress: null, money: { billIdr: shown } });
   });
 
-  it("takes no typed price, voucher, affiliate code or online channel, no repeated item, and nothing that is not on sale", async () => {
+  it("a voucher that covers the whole bill settles a transfer order at once: paid, access given, nothing asked and nothing to expire; one rupiah left still waits", async () => {
+    const s = await ownStore("gratis");
+    const id = await createProduct(s.me, { title: "Kursus", kind: "digital", status: "draft", variant: { title: "Akses", price: 50_000, stock: 0 } });
+    await addAccessLink(s.me, id, { url: "https://materi.example/kursus", label: "Materi" });
+    await updateProduct(s.me, id, { title: "Kursus", description: "", kind: "digital", status: "active", slug: null });
+    const variantId = (await chatOrderChoices(s.me, "Kursus"))[0]!.variantId;
+    const during = { startsAt: new Date(Date.now() - 3_600_000), endsAt: new Date(Date.now() + 3_600_000) };
+    const all = await saveVoucher(s.owner, { kind: "percent", scope: "all", value: 10_000, ...during });
+    const most = await saveVoucher(s.owner, { kind: "percent", scope: "all", value: 9_999, ...during });
+    const digital = (voucherCode: string) => ({ shippingAddress: "", destinationAreaId: "", destinationAreaLabel: "", courier: "", shippingQuote: "", paymentMethod: "bank_transfer", buyerEmail: "budi@example.test", voucherCode });
+    const byChat = await placeChatOrder(s.me, chat([{ variantId, quantity: 1 }], digital(all.code)), fakeProviders);
+    const web = await placeOrder(db, await setCartLine(s.sf, undefined, { variantId, quantity: 1 }, "add"), buyer({ ...digital(all.code), buyerPhone: "081700009999" }), fakeProviders);
+    const waits = await placeChatOrder(s.me, chat([{ variantId, quantity: 1 }], digital(most.code)), fakeProviders);
+    await withoutGuard("order_bank_transfer", "order_bank_transfer_append_only", () => admin.execute(sql`update order_bank_transfer set expires_at = created_at + interval '1 millisecond'`));
+    await expireBankTransferOrders(platform);
+    for (const { orderId } of [byChat, web]) {
+      const o = (await getOrder(s.me, orderId))!;
+      expect(o).toMatchObject({ total: 0, status: "completed" });
+      expect(o.paidAt).not.toBeNull();
+      expect(await platform.select().from(digitalGrant).where(eq(digitalGrant.orderId, orderId))).toHaveLength(1);
+    }
+    expect((await getOrder(s.me, waits.orderId))!.status).toBe("cancelled");
+    await runOnce(platform, { workerId: "t182", batch: 100 });
+    const mails = await platform.select().from(mailOutbox);
+    const settled = (toBuyer: boolean) => mails.filter((m) => (m.toEmail === "budi@example.test") === toBuyer && m.textBody.includes("Voucher menutup"));
+    expect([settled(true).length, settled(false).length]).toEqual([2, 2]); // both orders, to the buyer and to the owner
+  });
+
+  it("takes no typed price or discount, affiliate code or online channel, no repeated item, and nothing that is not on sale", async () => {
     const s = await makeStore("toko-a");
     const items = [{ variantId: s.variantId, quantity: 1 }];
-    for (const over of [{ total: 1 }, { items: [{ ...items[0]!, price: 1 }] }, { shippingFee: 0 }, { voucherCode: "HEMAT" }, { affiliateCode: "BUDI" }, { paymentChannel: "VABCA" }, { source: "direct" }, { paymentMethod: "manual_transfer" }, { items: [] }, { items: [items[0]!, items[0]!] }, { items: [{ variantId: s.variantId, quantity: 0 }] }])
+    for (const over of [{ total: 1 }, { items: [{ ...items[0]!, price: 1 }] }, { shippingFee: 0 }, { goodsDiscount: 1000 }, { affiliateCode: "BUDI" }, { paymentChannel: "VABCA" }, { source: "direct" }, { paymentMethod: "manual_transfer" }, { items: [] }, { items: [items[0]!, items[0]!] }, { items: [{ variantId: s.variantId, quantity: 0 }] }])
       expect([over, await code(placeChatOrder(s.owner, chat(items, over)))]).toEqual([over, "ZodError"]);
     expect(await code(placeChatOrder(s.owner, chat(items, { courier: "gratis" })))).toBe("courier");
     await updateProduct(s.owner, s.productId, { title: "Kaos", status: "archived" });

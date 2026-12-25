@@ -1,8 +1,8 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Tx } from "../client.ts";
-import { deriveBillingState, jakartaMidnight, type DerivedState } from "./period.ts";
-import { effectivePlan } from "./plan.ts";
-import { storeSubscription, subscriptionEvent, subscriptionInvoice } from "./schema-billing.ts";
+import { deriveSubscription, latestVip } from "./access.ts";
+import { jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, vipResume, vipRuns, type DerivedState } from "./period.ts";
+import { storeSubscription, storeVip, subscriptionEvent, subscriptionInvoice } from "./schema-billing.ts";
 import type { Invoice } from "./invoices.ts";
 
 export type Subscription = typeof storeSubscription.$inferSelect;
@@ -21,14 +21,38 @@ export async function lockSubscription(tx: Tx, storeId: number): Promise<Subscri
 }
 
 /**
- * Persist the billing state derived at `now` (trial / active / past_due / suspended, with the past-due and grace instants). Idempotent: a
+ * T-198: end the open VIP of a store at `at`, once, and move its covered end to where the rule (`vipResume`) puts it. The covered time the store had when it
+ * became VIP is still in `sub`: nothing pays, comps or bills a VIP store. The caller holds the subscription lock.
+ */
+export async function closeVip(tx: Tx, sub: Subscription, a: { at: Date; graceDays: number; actor: string; reason: string; now: Date }): Promise<Date> {
+  const { storeId } = sub;
+  const [open] = await tx.select().from(storeVip).where(and(eq(storeVip.storeId, storeId), isNull(storeVip.endedAt)));
+  if (!open) throw new Error(`store ${storeId} has no open VIP`);
+  const resume = open.endsAt?.getTime() === a.at.getTime() ? open.resumeUntil! : vipResume(sub.billingAnchorDate, a.at, vipLeftMs(sub, open.grantedAt), a.graceDays);
+  await tx.update(storeVip).set({ endedAt: a.at, endedBy: a.actor, endReason: a.reason, resumeUntil: resume }).where(eq(storeVip.id, open.id));
+  if (!sub.currentPeriodEnd || resume > sub.currentPeriodEnd) {
+    const last = periodIndexAt(sub.billingAnchorDate, jakartaDate(new Date(resume.getTime() - 1)));
+    await tx.update(storeSubscription).set({ currentPeriodStart: jakartaMidnight(periodBounds(sub.billingAnchorDate, Math.max(0, last)).start), currentPeriodEnd: resume, updatedAt: a.now }).where(eq(storeSubscription.storeId, storeId));
+  }
+  await recordEvent(tx, { storeId, kind: "vip_ended", actor: a.actor, detail: { reason: a.reason, resumeUntil: resume.toISOString() } });
+  return resume;
+}
+/** The covered time (trial or paid) a store still had at `at`. */
+export const vipLeftMs = (sub: Pick<Subscription, "trialEndsAt" | "currentPeriodEnd">, at: Date) => Math.max(0, Math.max(sub.trialEndsAt.getTime(), sub.currentPeriodEnd?.getTime() ?? 0) - at.getTime());
+
+/**
+ * Persist the billing state derived at `now` (trial / active / past_due / suspended / vip, with the past-due and grace instants). Idempotent: a
  * second run at the same `now` changes nothing and writes no event. Never touches `store.suspended_at`, an invoice or money.
  */
 export async function syncSubscriptionState(tx: Tx, storeId: number, now: Date, actor: string = BILLING_ACTOR): Promise<{ changed: boolean; from: Subscription["status"]; to: Subscription["status"]; derived: DerivedState }> {
-  const sub = await lockSubscription(tx, storeId);
-  const coveredUntil = sub.currentPeriodEnd && sub.currentPeriodEnd > sub.trialEndsAt ? sub.currentPeriodEnd : sub.trialEndsAt;
-  const plan = await effectivePlan(tx, coveredUntil < now ? coveredUntil : now);
-  const derived = deriveBillingState({ trialEndsAt: sub.trialEndsAt, coveredThrough: sub.currentPeriodEnd, graceDays: plan.graceDays, now });
+  let sub = await lockSubscription(tx, storeId);
+  let { open } = await latestVip(tx, storeId);
+  if (open?.endsAt && !vipRuns(open, now)) {
+    await closeVip(tx, sub, { at: open.endsAt, graceDays: 0, actor, reason: "Tanggal selesai VIP sudah lewat", now });
+    sub = await lockSubscription(tx, storeId);
+    open = null;
+  }
+  const { derived } = await deriveSubscription(tx, sub, open, now);
   const same = sub.status === derived.state && sub.pastDueAt?.getTime() === derived.pastDueAt?.getTime() && sub.graceEndsAt?.getTime() === derived.graceEndsAt?.getTime();
   if (same) return { changed: false, from: sub.status, to: sub.status, derived };
   await tx.update(storeSubscription).set({ status: derived.state, pastDueAt: derived.pastDueAt, graceEndsAt: derived.graceEndsAt, updatedAt: now }).where(eq(storeSubscription.storeId, storeId));
@@ -42,9 +66,9 @@ export async function syncSubscriptionState(tx: Tx, storeId: number, now: Date, 
  * Apply an invoice's entitlement ONCE: mark the invoice covered, extend the covered end to the invoice's stored period end (never back-dated,
  * never shortened) and re-derive the state (`active` while the covered end is in the future). Exactly-once is enforced three ways: the
  * `coverage_applied_at IS NULL` condition of the update, the unique `coverage_applied` event per invoice, and the immutability trigger of the invoice.
- * The caller holds the subscription lock (`lockSubscription`). A manual bookkeeping mark-paid never calls this.
+ * The caller holds the subscription lock (`lockSubscription`). Three callers: a verified provider payment, a comp and an approved bank transfer (`bookkeeping`).
  */
-export async function applyCoverage(tx: Tx, a: { storeId: number; invoice: Invoice; source: "provider" | "comp"; ref: string; actor: string; now: Date }): Promise<{ applied: boolean }> {
+export async function applyCoverage(tx: Tx, a: { storeId: number; invoice: Invoice; source: NonNullable<Invoice["settlementSource"]>; ref: string; actor: string; now: Date }): Promise<{ applied: boolean }> {
   const { invoice } = a;
   const paying = invoice.status === "pending";
   const [row] = await tx

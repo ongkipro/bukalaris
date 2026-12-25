@@ -1,4 +1,5 @@
-import { dispatchHostPath, hostRootsFromEnv, hstsPolicyFromEnv, resolveHostSurface, surfaceOriginsFromEnv } from "@bukalaris/db/host";
+import { cachedPrimaryHost, customHostStore } from "@bukalaris/db/custom-host";
+import { dispatchHostPath, hostRootsFromEnv, hstsPolicyFromEnv, normalizeHostname, resolveHostSurface, surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { NextResponse, type NextRequest } from "next/server";
 import { AFFILIATE_PATH_HEADER, DUPLICATE_COOKIES_HEADER, duplicateCookieList, HOST_STORE_HEADER, WWW_REDIRECT_HEADER } from "./lib/host-header";
 import { REQUEST_ID_COOKIE, REQUEST_ID_HEADER, validRequestId } from "./lib/request-id";
@@ -21,14 +22,34 @@ const PROOF_DOWNLOAD = /^\/(?:o\/[^/]+|seller\/orders\/[0-9]{1,15})\/proof\/[0-9
  * HSTS when `HSTS_MAX_AGE` is set and the request arrived over HTTPS (T-94; runtime env, so it cannot
  * live in next.config.ts, which is evaluated at build time).
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const host = request.headers.get("host");
+  const roots = hostRootsFromEnv(process.env);
+  // T-15 (DOM-2): which store, if any, a host outside both roots serves, and the primary host of the store asked for. Probes ask nothing: they must
+  // answer while the database is away. A lookup that fails is a 503 without store data, never "no such store" and never another store.
+  const forwarded = request.headers.get("x-forwarded-host")?.split(",", 1)[0]?.trim() || null;
+  const custom = new Map<string, string | null>();
+  let primary: string | null | undefined;
+  if (pathname !== "/api/health" && pathname !== "/api/ready") {
+    try {
+      for (const name of new Set([host, forwarded])) if (name) custom.set(normalizeHostname(name), await customHostStore(name));
+      const surface = resolveHostSurface(host, roots, (name) => custom.get(name) ?? null);
+      if (surface.kind === "store" && (request.method === "GET" || request.method === "HEAD")) primary = await cachedPrimaryHost(surface.slug);
+    } catch (err) {
+      const requestId = crypto.randomUUID();
+      console.error(JSON.stringify({ level: "error", event: "proxy.host_lookup", requestId, message: err instanceof Error ? err.name : "unknown" }));
+      return new NextResponse(null, { status: 503, headers: { "cache-control": "no-store", "retry-after": "5", [REQUEST_ID_HEADER]: requestId } });
+    }
+  }
+  const customDomainStore = (name: string) => custom.get(name) ?? null;
   // T-82 #31: after a successful hydrated Server Action redirect, Next renders the target with an internal
   // fetch to its listener origin, so the app sees Host=localhost (one-host path mode, no session) while the
   // browser's real host survives only in x-forwarded-host. Rendering that request would show the wrong surface
   // (login, wrong CSRF binding). Refuse it instead: Next then sends the redirect without Flight data and the
   // browser navigates itself with its real Host. x-forwarded-host is only ever used to REFUSE, never to choose
   // a surface or grant authority, so a forged value can only deny the forger's own request.
-  if (misdirectedInternalRender(request)) {
+  if (forwarded && misdirectedInternalRender(host, forwarded, customDomainStore)) {
     // Traceable without echoing the forwarded value (review 089b6b7e).
     return new NextResponse(null, { status: 421, headers: { "cache-control": "no-store", [REQUEST_ID_HEADER]: crypto.randomUUID() } });
   }
@@ -46,14 +67,14 @@ export function proxy(request: NextRequest) {
   const inbound = process.env.TRUST_PROXY_REQUEST_ID === "1" ? request.headers.get(REQUEST_ID_HEADER) : null;
   const requestId = validRequestId(inbound) ? inbound : crypto.randomUUID();
   headers.set(REQUEST_ID_HEADER, requestId);
-  const { pathname } = request.nextUrl;
   const https = (request.headers.get("x-forwarded-proto") ?? request.nextUrl.protocol.replace(":", "")) === "https";
-  const roots = hostRootsFromEnv(process.env);
-  const hsts = hstsValue(hstsPolicyFromEnv(process.env), { https, host: request.headers.get("host"), roots: [roots.platform, roots.store] });
+  const hsts = hstsValue(hstsPolicyFromEnv(process.env), { https, host, roots: [roots.platform, roots.store] });
   const proto = request.headers.get("x-forwarded-proto") ?? request.nextUrl.protocol.replace(":", "");
   const decision = dispatchHostPath({
-    host: request.headers.get("host"),
+    host,
     rootDomain: roots,
+    customDomainStore,
+    primaryHost: primary,
     pathname,
     search: request.nextUrl.search,
     method: request.method,
@@ -97,7 +118,10 @@ export function proxy(request: NextRequest) {
       url.pathname = "/api/internal/www-redirect";
       return finish(NextResponse.rewrite(url, { request: { headers } }));
     }
-    return finish(NextResponse.redirect(new URL(decision.location), decision.status));
+    const res = NextResponse.redirect(new URL(decision.location), decision.status);
+    // A browser may keep a 308 for ever: once the owner picks another primary host, a kept one would send it round in circles.
+    if (decision.toPrimary) res.headers.set("cache-control", "no-store");
+    return finish(res);
   }
   if (decision.storeSlug) {
     headers.set(HOST_STORE_HEADER, decision.storeSlug);
@@ -116,12 +140,10 @@ export function proxy(request: NextRequest) {
  * by resolved surface rather than by "is localhost". Ordinary requests (Next sets x-forwarded-host = Host, and a
  * Host-preserving reverse proxy does the same) never differ.
  */
-function misdirectedInternalRender(request: NextRequest) {
-  const forwarded = request.headers.get("x-forwarded-host")?.split(",", 1)[0]?.trim();
-  if (!forwarded) return false;
+function misdirectedInternalRender(host: string | null, forwarded: string, customDomainStore: (name: string) => string | null) {
   const roots = hostRootsFromEnv(process.env);
-  const key = (host: string | null) => JSON.stringify(resolveHostSurface(host, roots));
-  return key(request.headers.get("host")) !== key(forwarded);
+  const key = (name: string | null) => JSON.stringify(resolveHostSurface(name, roots, customDomainStore));
+  return key(host) !== key(forwarded);
 }
 
 export const config = {

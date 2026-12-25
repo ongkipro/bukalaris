@@ -71,7 +71,7 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
   else await expect(page.getByTestId("queues-done")).toHaveText("Beres. Tidak ada yang menunggu.");
   // One subscription panel, PPN apart from the DPP; only the two legacy platform-held money pages stay listed as links.
   await expect(page.getByTestId("card-subscriptions")).toHaveCount(1);
-  await expect(page.getByTestId("card-subscriptions")).toContainText("Dibayar bulan ini (DPP)");
+  await expect(page.getByTestId("card-subscriptions")).toContainText("Dibayar bulan ini, sebelum PPN");
   await expect(page.getByTestId("card-subscriptions")).toContainText("PPN dibayar bulan ini"); // the seed operator holds tax.manage
   await expect(page.locator('[data-testid^="card-planned-"]')).toHaveCount(2);
   await expect(page.locator("body")).not.toContainText(/\bBos\b|Super Admin/);
@@ -79,7 +79,7 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
 
   for (const [group, item, path] of [
     ["Toko", "Daftar toko", /\/admin\/stores$/],
-    ["Operasional", "Log System", /\/admin\/logs$/],
+    ["Operasional", "Log sistem", /\/admin\/logs$/],
     ["Platform", "Pengaturan platform", /\/admin\/settings$/],
   ] as const) {
     await inMenu(page, () => menu(page).getByRole("link", { name: group, exact: true }).click());
@@ -87,7 +87,7 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
     await inMenu(page, () => expect(menu(page).getByRole("list", { name: `Menu ${group}` }).getByRole("link", { name: item })).toHaveAttribute("aria-current", "page"));
   }
   await page.goto("/admin/logs");
-  await expect(page).toHaveTitle("Log System — Bukalaris Owner");
+  await expect(page).toHaveTitle("Log sistem — Bukalaris Owner");
   await expect(page.locator("body")).not.toContainText(/\bBos\b|Super Admin/);
 });
 
@@ -108,7 +108,7 @@ test("a staff member with one capability sees exactly that group and item; unlis
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Akses ditolak." }), path).toBeVisible();
   }
-  for (const path of ["/admin/domains", "/admin/updates", "/admin/not-a-page"]) {
+  for (const path of ["/admin/updates", "/admin/not-a-page"]) {
     expect((await page.goto(path))?.status(), path).toBe(404); // dormant (P2, P1.5) and unlisted routes
   }
   await evidence(page, info, "t62-02-one-capability");
@@ -211,7 +211,7 @@ test("Lapor masalah from two pages: keyboard only at both viewports, focus retur
   // Page 2: Log System.
   await inMenu(page, () => menu(page).getByRole("link", { name: "Operasional" }).click());
   await expect(page).toHaveURL(/\/admin\/logs$/);
-  await expect(page.getByRole("heading", { name: "Log System", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log sistem", level: 1 })).toBeVisible();
   await report("logs", `Daftar log salah ${info.project.name}`);
 
   const rows = q<{ page_id: string; route: string; linked: string; ids: string }[]>(
@@ -312,6 +312,27 @@ test("settings and provider health render read-only without any secret", async (
   await expect(page.getByText("berkah").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Simpan/ })).toHaveCount(0);
   await evidence(page, info, "t62-07-settings");
+
+  // The operator company is filled here; what nobody gave stays "belum diisi" (each project saves again: the values are the same).
+  const company = page.getByTestId("settings-company");
+  await expect(company).toContainText("Rekening tujuan langganan");
+  await page.getByRole("link", { name: "Ubah data" }).click();
+  const form = page.getByRole("form", { name: "Data perusahaan" });
+  await form.getByLabel("Nama perusahaan").fill("CV Contoh Fiktif");
+  await form.getByLabel("NPWP").fill("123");
+  await form.getByLabel("Alasan").fill("Data awal perusahaan");
+  await form.getByRole("button", { name: "Simpan data" }).click();
+  await expect(form.getByRole("alert")).toContainText("NPWP harus 16 digit");
+  await expect(form.getByLabel("Nama perusahaan")).toHaveValue("CV Contoh Fiktif");
+  await form.getByLabel("NPWP").fill("0012 3456 7890 4321");
+  await form.getByRole("button", { name: "Simpan data" }).click();
+  await expect(page).toHaveURL(/\/admin\/settings\?saved=company/);
+  await expect(page.getByRole("status")).toContainText("Data perusahaan tersimpan");
+  await expect(company).toContainText("CV Contoh Fiktif");
+  await expect(company).toContainText("berakhir 4321");
+  expect(await page.content()).not.toContain("0012345678904321");
+  await expect(page.getByTestId("settings-company-missing")).toContainText("PKP sejak, Alamat");
+  await evidence(page, info, "t62-07-settings-company");
   await page.goto("/admin/settings/providers");
   await expect(page.getByTestId("provider-mengantar")).toContainText("Belum dipakai");
   const content = await page.getByRole("main").innerHTML();

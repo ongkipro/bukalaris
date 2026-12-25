@@ -175,9 +175,9 @@ evidence is captured at 320px and desktop by `apps/web/e2e/*.spec.ts` into
 | SC-05..SC-08 collections & pages | `/seller/collections`, `/seller/pages` (`/new`, `/[id]`); a published page keeps a live snapshot while the seller saves drafts, with “Simpan draf”, “Simpan & terbitkan”, “Batalkan perubahan”, “Tarik dari toko”, a draft-ahead badge, an inline draft preview and the stale-save refusal (D-48) | `e2e/content.spec.ts`, `e2e/t3-pages.spec.ts` | cover image; revision history (one draft and one live version only, D-48) |
 | SC-09 menus | `/seller/navigation` (T-170: header and footer menu with one sub-level; automatic from published collections and pages until edited, reset returns to that) | stale save refused, unpublished target left out, staff read only (`e2e/t170.spec.ts`) | — |
 | SC-10 / SC-11 settings and theme | `/seller/settings` (profile, WhatsApp, theme `responsive` / `mobile`, T-116 seller terms link) | staff denied (`e2e/content.spec.ts`, `e2e/t116.spec.ts`) | theme preview before publish: built 2026-12-16 (D-56, ARCH-5 SC-35 `/seller/settings/preview`, `e2e/t10-theme-preview.spec.ts`) |
-| SC-12 / SC-13 / SC-36..SC-38 orders | `/seller/orders` (T-163 book up to 20 orders at once with a result per order), `/seller/orders/print` (T-163 packing slips), `/seller/orders/ship` (`SC-37`, T-169 oldest waiting parcel first, book or print a selection), `/seller/orders/returns` (`SC-38`, T-169 closed orders with the reason of the step that closed them), `/seller/orders/[id]` (COD confirm/hold/reject + risk reasons, T-105/T-115 seller-key Mengantar booking, pickup type, unknown-booking release/link, mirrored parcel state, T-107 seller-recorded refund, T-112 digital grant extend/revoke, T-113 bank-transfer proof review & manual confirmation) | `e2e/orders.spec.ts`, `e2e/checkout2.spec.ts`, `e2e/fulfillment.spec.ts`, `e2e/t105.spec.ts`, `e2e/t107.spec.ts`, `e2e/t112.spec.ts`, `e2e/t113.spec.ts`, `e2e/t115.spec.ts` | live provider booking (fake adapter locally) |
+| SC-12 / SC-13 / SC-36..SC-38 orders | `/seller/orders` (T-163 book up to 20 orders at once with a result per order; T-201 `?telat=48` and `?telat=72`: orders that wait for the store that long, opened from one bar over every Seller Admin page, calm from 2 days and red from 3, gone when they are handled), `/seller/orders/print` (T-163 packing slips), `/seller/orders/ship` (`SC-37`, T-169 oldest waiting parcel first, book or print a selection), `/seller/orders/returns` (`SC-38`, T-169 closed orders with the reason of the step that closed them), `/seller/orders/[id]` (COD confirm/hold/reject + risk reasons, T-105/T-115 seller-key Mengantar booking, pickup type, unknown-booking release/link, mirrored parcel state, T-107 seller-recorded refund, T-112 digital grant extend/revoke, T-113 bank-transfer proof review & manual confirmation, T-193 owner ends an order shipped with an own waybill, T-194 "Layak jual" or "Rusak" for returned goods) | `e2e/orders.spec.ts`, `e2e/checkout2.spec.ts`, `e2e/fulfillment.spec.ts`, `e2e/t105.spec.ts`, `e2e/t107.spec.ts`, `e2e/t112.spec.ts`, `e2e/t113.spec.ts`, `e2e/t115.spec.ts` | live provider booking (fake adapter locally) |
 | SC-14..SC-16 landing pages | `/seller/landing-pages`, `/new`, `/[id]`, `/[id]/preview` | `e2e/landing.spec.ts` | drag-and-drop, MCP (T-11, T-20) |
-| SC-18 domains | — | — | Planned (T-15) |
+| SC-18 domains | `/seller/settings/domains` | — | Implemented locally (T-15) |
 | SC-19 / SC-20 members | `/seller/members` (roles, remove with confirm, invitations with revoke) | `e2e/ui.spec.ts`, `e2e/accounts.spec.ts` | SC-20 retired |
 | SC-21 channels | `/seller/channels` (token shown once, revoke with confirm) | `e2e/channels.spec.ts` | token replacement flow |
 | SC-22 / SC-34 shipping & Mengantar account | `/seller/shipping` (pickup area/address, courier/COD/province rules, T-105), `/seller/shipping/account` (dedicated account confirmation, sealed Webhook Secret, scan & foreign parcels, read-only balance/invoices, T-115) | `e2e/shipping.spec.ts`, `e2e/t105.spec.ts`, `e2e/t115.spec.ts` | live provider calls |
@@ -186,7 +186,7 @@ evidence is captured at 320px and desktop by `apps/web/e2e/*.spec.ts` into
 | SC-25 / SC-26 / SC-27 / SC-28 / SC-29 Seller ops | `/seller/finance` (`SC-25`, collected summary for `seller_owned` T-107; legacy ledger T-37), `/seller/customers/carts` (`SC-26`, T-45), `/seller/promotions` (`SC-27`, T-46), `/seller/billing` & `/invoices/[id]` (`SC-28`/`SC-29`, T-50) | `e2e/t37.spec.ts`, `e2e/t45.spec.ts`, `e2e/t46.spec.ts`, `e2e/t50.spec.ts`, `e2e/t107.spec.ts` | — |
 | SC-30 Seller affiliates | `/seller/affiliates`, `/seller/affiliates/[affiliateId]` (terms, programme switch, rates/offers, applicants/members, shared statement, record payment with typed bank data, corrections/reversals, T-110) | `e2e/t110.spec.ts` | — |
 | SC-32 / SC-33 Seller payments & transactions | `/seller/payments` (Mengantar/AutoLaris keys with step-up, payment preferences/exclusions/fee bearer, bank transfer accounts, seller terms acceptance, T-104/T-106/T-113/T-116), `/seller/payments/transactions` (attempts, pull recheck, manual confirmation, anomalies, T-106) | `e2e/t104.spec.ts`, `e2e/t106.spec.ts`, `e2e/t113.spec.ts`, `e2e/t116.spec.ts` | live AutoLaris transport |
-| SC-39 / SC-40 / SC-41 customers, analytics, income | `/seller/customers`, `/seller/customers/[id]` (T-166, buyers of the store's own orders; the address carries a numeric id, never a phone number), `/seller/analytics` (T-167, T-180: six parts, today to 90 days, a month or a range against the period before, a day opens by hour, CSV per part HTTP-41), `/seller/finance/income` (T-168, owner only, CSV download HTTP-39) | an erased order leaves the list, another store's customer is not found, a rate without a denominator says so, an unpaid order counts Rp 0 net, a tab session counts one visit (`e2e/t166-customers.spec.ts`, `e2e/t167-analytics.spec.ts`, `e2e/t180-visits.spec.ts`, `e2e/t168-income.spec.ts`) | — |
+| SC-39 / SC-40 / SC-41 customers, analytics, income | `/seller/customers`, `/seller/customers/[id]` (T-166, buyers of the store's own orders; the address carries a numeric id, never a phone number; the owner downloads the list with a 6-digit code, HTTP-53, T-196), `/seller/analytics` (T-167, T-180: six parts, today to 90 days, a month or a range against the period before, a day opens by hour, CSV per part HTTP-41), `/seller/finance/income` (T-168, owner only, CSV download HTTP-39) | an erased order leaves the list, another store's customer is not found, a refused code keeps the filter and an owner without 2FA is led to it (`e2e/t196-customers-export.spec.ts`), a rate without a denominator says so, an unpaid order counts Rp 0 net, a tab session counts one visit (`e2e/t166-customers.spec.ts`, `e2e/t167-analytics.spec.ts`, `e2e/t180-visits.spec.ts`, `e2e/t168-income.spec.ts`) | — |
 | SC-42 / SC-43 flash sales, promo page | `/seller/promotions/flash-sales`, `/seller/promotions/hub` (T-171, split from `SC-27`) | staff read only, billing read-only (`e2e/t46.spec.ts`) | — |
 | SC-44 / SC-47 theme, plugins | `/seller/theme` (T-173: theme *Etalase* or *Butik*, layout, accent, logo, preview before saving), `/seller/plugins` (T-173: what works today and what is planned; planned items have no switch and no date) | staff denied, preview writes nothing (`e2e/theme-plugins.spec.ts`, `e2e/t10-theme-preview.spec.ts`, `e2e/t136-brand.spec.ts`) | the planned plugins themselves |
 | SC-45 help | `/seller/help` (T-171: answers link only to pages the member may open) | `e2e/ui-surface.spec.ts` | — |
@@ -326,7 +326,7 @@ surrounding LP layout or tie it to a storefront theme.
 
 ## UX-11 — Seller domain management
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** two-root host dispatch and store-primary link building are implemented locally on `main` (T-102, T-103; custom-domain lifecycle screen `SC-18` stays Planned, T-15). The default store host is `<store-slug>.bukalaris.id`, and the seller is shown exactly one DNS record: a CNAME from their host to `cname.bukalaris.id`. Custom domains are subdomains only (`www.`, `shop.` and similar); an apex domain is refused with an explanation until T-15 verifies apex support (D-31). URL previews use the store's primary host.
+> **Direction change (D-28, 2026-11-14, ADR-0014):** two-root host dispatch and store-primary link building are implemented locally on `main` (T-102, T-103; the domain screen `SC-18` in T-15). The default store host is `<store-slug>.bukalaris.id`, and the seller is shown exactly one DNS record: a CNAME from their host to `cname.bukalaris.id`. Custom domains are subdomains only (`www.`, `shop.` and similar); an apex domain is refused with the `www` address to use instead (D-31). URL previews use the store's primary host.
 
 - Owner: Bukalaris product owner
 - Source: PR-13 and DOM-1 through DOM-3.
@@ -357,11 +357,12 @@ Publishing is a separate action that checks required commerce fields.
 
 ### Domain screen detail — SC-18 / UX-11
 
-Proposal: One store-scoped screen provides domain list, add form, and expandable
-setup details. Display primary marker separately from ownership, TLS, DNS and
-last-check status. Copy buttons copy real provider instructions only. Set-primary
-is unavailable until eligible and explains why. Removal shows the replacement
-primary before the seller confirms. Pending cleanup remains visible until settled.
+Implemented locally (T-15): one list with the store's Bukalaris address first, one
+status per row (Utama, Aktif, Menunggu, Terputus, Dihapus), the reason and the last
+check. "Tambah domain" opens a side panel. A waiting domain shows its DNS record with
+copy buttons, plus a TXT record when ownership must be proven again. "Jadikan utama"
+appears only on a served domain. Removal names the address that stays before the
+seller confirms, and the row stays until the cleanup is done. Staff cannot open it.
 
 ### Planned acceptance cases for product/domain delivery
 
@@ -616,7 +617,8 @@ provider retry or tenant mutation is available from this diagnostic surface.
 - Acceptance: Staff and foreign-store direct requests cannot alter pickup settings or trigger provisioning; sellers cannot paste external keys or bypass the Bukalaris-managed account.
   Provisioning failure preserves non-secret input/consent evidence without generating duplicate remote accounts and falls back safely according to platform policy.
   A failed configuration Save in SA-07 or SA-09 leaves prior settings effective. Toggle PPN and create a new invoice: only that new
-  invoice changes; operator manual mark-paid visibly grants no entitlement.
+  invoice changes; a recorded bank transfer names the amount and the
+  period it adds before the second person approves it (T-195).
 - Constraints: TEN-1, TEN-3, IAM-5, BILL-6, BILL-7, ADR-0007. White-label `Bukalaris Kirim` applies across seller, checkout, tracking and order surfaces, except the one-time Partner terms consent / takeover notice if required by Mengantar.
 - Acceptance: Cover 320px and desktop, keyboard submit/return focus, loading,
   first-use provisioning, no filtered matches, denied, stale-save conflict and
@@ -634,18 +636,20 @@ provider retry or tenant mutation is available from this diagnostic surface.
   changes, not duplicate route IDs.
 - Contract: Seller Admin shows the active store's `trial`, `active`, `past_due`
   or billing `suspended` banner, trial/paid/grace end instants, all-feature plan
-  at Rp175.000/store/month DPP, PPN and total, and a Pay action. Subscription
+  with the four terms (1, 3, 6, 12 months; price per month, PPN, total, saving), the
+  account to transfer to on an unpaid invoice, or "VIP, gratis" without any pay action. Subscription
   detail lists invoices by period with kind (`subscription`/`comp`), amount,
   pending/paid/void status, receipt/detail and truthful payment-source labels.
   Pending VA/QRIS instructions are reused; payment return shows awaiting
   reconciliation, never "paid" solely because the browser returned.
-- Contract: billing periods follow the BILL-7 billing period formula: the anchor is the date the trial ends and each period is one calendar month from it. Example: a store created on 26 Oct 2026 with the 3-day trial has its trial end on 29 Oct and its first period is 29 Oct to 29 Nov 2026; the screen shows period dates and the next renewal from the stored `period_start` and `period_end`, never recomputed in the browser.
-- Contract: From `past_due`, catalog/order/settings edits become read-only with
+- Contract: billing periods follow the BILL-7 billing period formula: the anchor is the date the trial ends and each period is one calendar month from it. Example: a store created on 26 Oct 2026 with a trial of 3 days has its trial end on 29 Oct and its first period is 29 Oct to 29 Nov 2026; the screen shows period dates and the next renewal from the stored `period_start` and `period_end`, never recomputed in the browser.
+- Contract: During the grace (`past_due`) everything still works and the banner says
+  until when (owner, 2026-12-25). From `suspended`, catalog/order/settings edits become read-only with
   an explanation and billing link; invoice viewing and authorized payment stay
   available. Existing data and storefront remain intact. Show operator
   suspension as an independent restriction: payment does not promise to clear
-  it. Comp coverage is visibly a Rp0 grant, not paid revenue; manual bookkeeping
-  "paid" labels do not claim a new entitlement.
+  it. Comp coverage is visibly a Rp0 grant, not paid revenue; an invoice
+  paid by bank transfer reads "Lunas" with the source "Transfer bank".
 - Acceptance: At trial expiry, paid-period expiry and grace expiry fixtures,
   banner/deadlines match server status; direct write requests are denied while
   payment remains possible. Double Pay and concurrent cron/operator-create
@@ -930,7 +934,7 @@ provider retry or tenant mutation is available from this diagnostic surface.
 | | Buku besar toko | `/admin/stores/[id]/ledger` | SA-17 | `finance.read` | P1 | No entries; paged, append-only view |
 | | Risiko toko | `/admin/risk` | SA-18 | `tenants.read` | P1 | No flags; acknowledged flags hidden by default with count |
 | | Antrean verifikasi | `/admin/verification` | SA-15 | `tenants.verify` | P2 | Queue empty; overdue |
-| | Domain | `/admin/domains` | SA-19 | `tenants.manage` | P2 (T-64 owns the screen; domain data from T-15, SC-18) | No domains; provider pending |
+| | Domain | `/admin/domains` | SA-19 | `tenants.manage` | P1 (T-15) | No domains; no filter matches; seller domains switched off |
 | Afiliasi | Akun afiliasi (masked accounts and platform-wide suspension; T-72 slice A, D-72) | `/admin/affiliates`, `/admin/affiliates/[id]` | SA-11 | `affiliate.accounts.read`; suspension `affiliate.accounts.review`; sign-in actions `accounts.support` | P1 | No accounts, or none with the chosen status; concurrent suspension conflict ("not active, maybe suspended by another staff member"); an action without an open case about the affiliate |
 | | Pengaturan afiliasi (rate bounds, policy) | `/admin/affiliates/settings` | SA-12 | `affiliate.policy.manage` | P1 (Planned beyond SA-55; arrears-days setting live on SA-55) | OPEN fields shown as OPEN, never prefilled |
 | | Tunggakan afiliasi (arrears queue, programme freeze, arrears-days policy) | `/admin/affiliates/arrears` | SA-55 | `affiliate.arrears.read` / `affiliate.programme.freeze` / `affiliate.policy.manage` | P1 (implemented, T-110) | No stores in arrears; frozen programmes list; policy threshold update conflict |
@@ -943,7 +947,7 @@ provider retry or tenant mutation is available from this diagnostic surface.
 | Keuangan | Ringkasan keuangan (float) | `/admin/money` | SA-26 | `finance.read` | P1 (T-37) | Ledger not yet live; freshness of provider balance |
 | | Anomali pembayaran | `/admin/money/anomalies` | SA-56 | `finance.read` | P1 (T-91, read-only) | No anomalies, or none of the chosen kind; more than 100 rows says that only the newest are shown |
 | | Pencairan seller dan refund pembeli | `/admin/payouts` | SA-08 | `payouts.process` / `refunds.process` | P1 (T-37) | Empty queues; concurrent decision conflict |
-| | Invoice langganan | `/admin/billing`, `/admin/billing/invoices/[id]` | SA-09, SA-10 | `billing.read` / `billing.manage` | P1 (T-50) | No invoices; comp versus bookkeeping labelled |
+| | Invoice langganan | `/admin/billing`, `/admin/billing/invoices/[id]` | SA-09, SA-10 | `billing.read` / `billing.manage` | P1 (T-50) | No invoices; comp versus bank transfer labelled |
 | | Ongkir, diskon & cashback Mengantar | `/admin/shipping` | SA-07 | `shipping.manage` (margin/discount/cashback rules ◆) | P1 | Credential health absent vs invalid vs disabled are distinct; Partner-provisioned seller account sync status |
 | | Rekonsiliasi pembayaran | `/admin/money/reconciliation` | SA-27 | `finance.read` | Retired for `seller_owned` (D-27, D-32 item 6); not built | No breaks; breaks never auto-resolved |
 | | Rekonsiliasi COD (queue of delivered COD awaiting release; batch detail and approval) | `/admin/money/cod-reconciliation`, `/admin/money/cod-reconciliation/[batchId]` | SA-53 (queue and batch detail) | `payouts.reconcile` (batch approval ◆) | P1 (T-37) | No delivered COD awaiting reconciliation; carrier invoice not yet imported; batch changed since approval request |

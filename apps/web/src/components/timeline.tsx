@@ -12,7 +12,7 @@ export function Timeline({ items, label, shown = 5, ...props }: { items: readonl
       <Entries label={label} items={sorted.slice(0, shown)} />
       {older.length > 0 && (
         <details>
-          <summary className="flex min-h-9 w-fit cursor-pointer items-center font-medium text-primary underline-offset-4 hover:underline">{older.length} sebelumnya</summary>
+          <summary className="flex min-h-9 w-fit cursor-pointer items-center font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-11">{older.length} sebelumnya</summary>
           <Entries label={`${label} sebelumnya`} items={older} />
         </details>
       )}

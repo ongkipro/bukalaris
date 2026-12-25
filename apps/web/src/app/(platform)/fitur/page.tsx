@@ -1,0 +1,256 @@
+import sellerHome from "@/components/landing/seller.webp";
+import storeHome from "@/components/landing/store.webp";
+import {
+  AffiliateUsersIcon,
+  AnalyticsIcon,
+  ArrowRightIcon,
+  BankTransferIcon,
+  CodCheckIcon,
+  CodTruckIcon,
+  DigitalProductIcon,
+  PromoTagIcon,
+  StoreIcon,
+} from "@/components/site/icons";
+import { InviteCta } from "@/components/site/invite-cta";
+import scenePackOrder from "@/components/site/scene-pack-order.webp";
+import { SITE, siteMetadata } from "@/components/site/site-config";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "cn";
+import type { Metadata } from "next";
+import Link from "next/link";
+
+export function generateMetadata(): Metadata {
+  return siteMetadata({
+    path: "/fitur",
+    title: "Fitur — Bukalaris",
+    description:
+      "Fitur toko online Bukalaris: etalase, produk fisik dan digital, checkout tanpa daftar, transfer bank, pengiriman dan COD Mengantar, promosi, afiliasi, serta analitik.",
+  });
+}
+
+const SHOP_GROUPS = [
+  {
+    icon: StoreIcon,
+    title: "Toko online & tema",
+    points: [
+      `Alamat toko siap pakai di ${SITE.storeDomainPattern}.`,
+      "Dua tema bawaan, dengan tata letak responsif untuk desktop dan HP atau satu kolom fokus HP (lebar 480 px).",
+      "Pratinjau tema dan halaman informasi sebelum terbit, serta menu navigasi yang bisa kamu atur.",
+    ],
+  },
+  {
+    icon: DigitalProductIcon,
+    title: "Produk fisik & digital",
+    points: [
+      "Kelola produk, varian, foto, stok, koleksi, dan nomor katalog yang tetap stabil.",
+      "Produk digital prabayar dikirim lewat tautan akses atau catatan akses setelah bayar, tanpa simpan file di Bukalaris.",
+      "Pesanan campuran otomatis menghitung ongkir hanya untuk barang fisik.",
+    ],
+  },
+  {
+    icon: BankTransferIcon,
+    title: "Checkout & transfer bank",
+    points: [
+      "Pembeli memesan dari satu toko tanpa harus mendaftar akun terlebih dahulu.",
+      "Transfer bank masuk langsung ke rekeningmu; pembeli mengunggah bukti transfer di tautan status pesanan untuk kamu cek.",
+      "Tautan status pesanan khusus pembeli memuat rincian belanja, bukti transfer, resi, atau akses produk digital.",
+    ],
+  },
+] as const;
+
+const GROWTH_GROUPS = [
+  {
+    icon: PromoTagIcon,
+    title: "Promosi & landing page",
+    points: [
+      "Atur voucher, diskon, flash sale, syarat gratis ongkir, dan halaman promo toko.",
+      "Buat landing page khusus iklan yang tampil mandiri dari tema toko dan terhubung ke checkout.",
+      "Pengingat keranjang tertinggal yang kamu kirim sendiri via WhatsApp, piksel iklan (Meta, TikTok, Google), dan feed katalog.",
+    ],
+  },
+  {
+    icon: AffiliateUsersIcon,
+    title: "Program afiliasi toko",
+    points: [
+      "Buka program afiliasi untuk tokomu sendiri dengan aturan komisi yang kamu tentukan.",
+      "Afiliator punya portal sendiri untuk mengambil tautan dan melihat komisi tanpa data pribadi pembeli.",
+      "Komisi kamu catat dan bayarkan langsung ke afiliator tanpa potongan platform.",
+    ],
+  },
+  {
+    icon: AnalyticsIcon,
+    title: "Analitik, keuangan & staf",
+    points: [
+      "Pantau nilai barang, pesanan, kunjungan toko, dan produk yang sering dilihat.",
+      "Pisahkan catatan uang masuk, COD belum masuk, dan harga modal untuk membaca margin.",
+      "Undang anggota staf dengan peran terpisah dan unduh laporan CSV saat dibutuhkan.",
+    ],
+  },
+] as const;
+
+export default function FiturPage() {
+  return (
+    <div className="flex flex-col gap-12 pt-10 sm:gap-16 sm:pt-14">
+      <section className="mx-auto grid w-full max-w-6xl gap-4 px-4 sm:px-8">
+        <h1 className="max-w-3xl text-3xl leading-tight font-bold tracking-tight text-balance sm:text-5xl">
+          Semua yang kamu butuhkan untuk menjalankan toko online
+        </h1>
+        <p className="max-w-2xl text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
+          Setiap fitur di halaman ini sudah tersedia dalam satu paket langganan, tanpa tambahan biaya per fitur atau
+          potongan penjualan.
+        </p>
+      </section>
+
+      <section aria-labelledby="toko-dan-pembayaran" className="mx-auto grid w-full max-w-6xl gap-4 px-4 sm:px-8">
+        <h2 id="toko-dan-pembayaran" className="text-xl font-bold tracking-tight sm:text-2xl">
+          Toko, katalog, dan pembayaran langsung
+        </h2>
+        <div className="grid divide-y divide-border rounded-xl bg-white shadow-xs lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+          {SHOP_GROUPS.map((group) => {
+            const Icon = group.icon;
+            return (
+              <article key={group.title} className="grid content-start gap-4 p-6 sm:p-7">
+                <div className="inline-flex size-10 items-center justify-center rounded-lg bg-(--accent) text-primary">
+                  <Icon className="size-5" />
+                </div>
+                <h3 className="text-lg font-semibold tracking-tight text-foreground">{group.title}</h3>
+                <ul className="grid gap-2.5 text-sm leading-relaxed text-muted-foreground">
+                  {group.points.map((point) => (
+                    <li key={point} className="flex items-start gap-2.5">
+                      <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section aria-labelledby="sorotan-cod" className="mx-auto w-full max-w-6xl px-4 sm:px-8">
+        <div className="grid items-center gap-8 overflow-hidden rounded-xl bg-white p-6 shadow-xs sm:p-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+          <div className="grid gap-4">
+            <div className="flex items-center gap-2 text-primary">
+              <CodTruckIcon className="size-5" />
+              <CodCheckIcon className="size-5" />
+              <span className="text-sm font-semibold">Pengiriman &amp; COD</span>
+            </div>
+            <h2 id="sorotan-cod" className="text-2xl font-bold tracking-tight text-balance sm:text-3xl">
+              Kirim barang dan atur COD lewat akun Mengantar milikmu sendiri
+            </h2>
+            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
+              Cek ongkir otomatis di checkout, saring pesanan COD sebelum booking agar paket kembali lebih terkendali,
+              cetak label pengiriman, dan pantau status paket dari Seller Admin. Uang COD mengalir langsung ke akun
+              pengirimanmu.
+            </p>
+            <div className="pt-1">
+              <Link
+                href="/fitur/pengiriman-cod"
+                className={cn(buttonVariants({ size: "lg" }), "min-h-11 px-5 text-sm font-semibold whitespace-normal text-center")}
+              >
+                Alur pengiriman &amp; COD
+                <ArrowRightIcon className="size-4" />
+              </Link>
+            </div>
+          </div>
+          <div className="overflow-hidden rounded-lg">
+            {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP import */}
+            <img
+              src={scenePackOrder.src}
+              width={scenePackOrder.width}
+              height={scenePackOrder.height}
+              alt="Ilustrasi penjual mengemas pesanan pakaian ke dalam kardus pengiriman"
+              loading="lazy"
+              className="aspect-4/3 h-auto w-full object-cover"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="promosi-dan-analitik" className="mx-auto grid w-full max-w-6xl gap-4 px-4 sm:px-8">
+        <h2 id="promosi-dan-analitik" className="text-xl font-bold tracking-tight sm:text-2xl">
+          Promosi, afiliasi, dan pengelolaan harian
+        </h2>
+        <div className="grid divide-y divide-border rounded-xl bg-white shadow-xs lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+          {GROWTH_GROUPS.map((group) => {
+            const Icon = group.icon;
+            return (
+              <article key={group.title} className="grid content-start gap-4 p-6 sm:p-7">
+                <div className="inline-flex size-10 items-center justify-center rounded-lg bg-(--accent) text-primary">
+                  <Icon className="size-5" />
+                </div>
+                <h3 className="text-lg font-semibold tracking-tight text-foreground">{group.title}</h3>
+                <ul className="grid gap-2.5 text-sm leading-relaxed text-muted-foreground">
+                  {group.points.map((point) => (
+                    <li key={point} className="flex items-start gap-2.5">
+                      <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section aria-labelledby="tampilan-asli" className="mx-auto grid w-full max-w-6xl gap-5 px-4 sm:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="grid gap-1">
+            <h2 id="tampilan-asli" className="text-xl font-bold tracking-tight sm:text-2xl">
+              Tampilan Seller Admin dan toko contoh
+            </h2>
+            <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+              Tangkapan layar dari toko contoh Mode Harian: ringkasan pesanan di Seller Admin dan etalase toko di layar
+              ponsel pembeli.
+            </p>
+          </div>
+          <Link
+            href="/harga"
+            className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-primary hover:text-(--primary-hover)"
+          >
+            Lihat harga &amp; PPN
+            <ArrowRightIcon className="size-4" />
+          </Link>
+        </div>
+
+        <div className="grid items-stretch gap-6 rounded-xl bg-white p-5 shadow-xs sm:p-8 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
+          <figure className="grid content-between gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP import */}
+            <img
+              src={sellerHome.src}
+              width={sellerHome.width}
+              height={sellerHome.height}
+              alt="Tangkapan layar ringkasan Seller Admin Bukalaris untuk toko contoh Mode Harian"
+              loading="lazy"
+              className="h-auto w-full rounded-lg border border-border"
+            />
+            <figcaption className="text-xs text-muted-foreground">
+              Ringkasan Seller Admin: antrean konfirmasi COD, cek transfer, siap kirim, dan penjualan harian.
+            </figcaption>
+          </figure>
+
+          <figure className="grid content-between gap-3 border-t border-border pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+            <div className="mx-auto w-full max-w-52">
+              {/* eslint-disable-next-line @next/next/no-img-element -- local static WebP import */}
+              <img
+                src={storeHome.src}
+                width={storeHome.width}
+                height={storeHome.height}
+                alt="Tangkapan layar etalase ponsel toko contoh Mode Harian"
+                loading="lazy"
+                className="h-auto w-full rounded-lg border border-border"
+              />
+            </div>
+            <figcaption className="text-xs text-muted-foreground">
+              Etalase toko di layar ponsel dengan halaman promo, voucher, dan flash sale.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <InviteCta showHowLink />
+    </div>
+  );
+}

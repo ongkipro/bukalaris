@@ -15,6 +15,11 @@ import type { ShipmentStatus } from "./schema-fulfillment.ts";
 // (ON HOLD, SHIPPING/DELIVERY/SHIPMENT PROBLEM, SHIPMENT ISSUE/DAMAGE/BREACH, IRREGULARITY, MISSING, CLAIM PROCESS, RETURN FAILED, REDELIVERY,
 // TAKE SELF, HANDOVER COURIER, CLOSE BY SYSTEM) stay unmapped on purpose: they arrive raw so the seller reads the courier's own word.
 
+/** A shipment that waits for its waybill, which is read by itself: the store has nothing to do (`waiting.ts`). */
+export const PAID_WAITING_MESSAGE = "Pembayaran order Bukalaris Kirim terkirim; resi diambil otomatis saat terbit.";
+export const RESI_PENDING_MESSAGE = "Order sudah terbit di akun kurir, tetapi resinya belum ada. Resi diambil otomatis saat terbit.";
+export const PAY_NOTHING_DUE_MESSAGE = "Akun kurir menyatakan tidak ada lagi yang harus dibayar untuk order ini, jadi pembayarannya kemungkinan sudah masuk. Status dan resinya dibaca ulang otomatis.";
+
 export const PARCEL_STATES = ["created", "waiting_pickup", "pickup_failed", "picked_up", "in_transit", "out_for_delivery", "delivered", "returning", "returned", "cancelled", "error"] as const;
 export type ParcelState = (typeof PARCEL_STATES)[number];
 

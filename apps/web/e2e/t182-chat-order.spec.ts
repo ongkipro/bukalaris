@@ -54,6 +54,15 @@ test("a member enters a chat order: items, destination, courier and total; what 
   await quantity.fill("2");
   await quantity.blur();
   await expect(total).toHaveText(shown);
+  // A voucher is judged when the order is made; a refused code stays in its field with everything else.
+  const voucher = page.getByLabel("Kode voucher (opsional)");
+  await voucher.fill("TIDAKADA1");
+  await expect(page.getByText("Total COD sebelum voucher")).toBeVisible();
+  await page.getByRole("button", { name: "Catat pesanan" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: /voucher/i })).toBeVisible();
+  await expect(voucher).toHaveValue("TIDAKADA1");
+  await expect(page.getByLabel("Nama", { exact: true })).toHaveValue("Pembeli Chat");
+  await voucher.fill("");
   await page.getByRole("button", { name: "Catat pesanan" }).click();
 
   await expect(page).toHaveURL(/\/seller\/orders\/\d+\?saved=chat$/);
@@ -87,7 +96,7 @@ test("without JavaScript the steps and the form work, and a refusal keeps what w
   await expect(page.getByLabel("Nama", { exact: true })).toHaveValue("Tanpa Skrip");
   await page.getByLabel("Email (opsional)").fill("");
   await activateNoJs(page.getByRole("button", { name: "Catat pesanan" }));
-  await expect(page).toHaveURL(/\/seller\/orders\/\d+\?saved=chat$/);
+  await expect(page).toHaveURL(/\/seller\/orders\/\d+\?saved=chat(#tujuan)?$/); // without script the browser carries the fragment of the form page through the redirect
   // What the header's menu holds stands there as links and closed forms.
   const refuse = page.locator("details").filter({ has: page.locator("summary", { hasText: /^(Tolak|Batalkan) pesanan$/ }) });
   await activateNoJs(refuse.locator("summary"));

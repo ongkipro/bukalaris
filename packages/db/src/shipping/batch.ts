@@ -4,7 +4,7 @@ import { sanitizeError } from "../ops/jobs/jobs.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
 import { order, orderLine, orderRedaction, ORDER_STATUS_LABEL, shipment, variant, type OrderStatus, type ShipmentStatus } from "../schema.ts";
-import { transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
+import { reasonInput, transitionOrder, type OrderAction } from "../seller/commerce/orders.ts";
 import { REDACTED } from "../seller/commerce/privacy.ts";
 import { whiteLabel } from "./copy.ts";
 import { BOOKABLE, bookingUncertain, bookShipmentInput, bookShipment, orderBuyerCodFee } from "./fulfillment.ts";
@@ -42,7 +42,7 @@ async function eachOrder<T>(scope: SellerScope, ids: number[], event: string, cr
   return results;
 }
 
-/** The steps that can be taken for several orders at once: those that need no input. Never one that stops an order. */
+/** The steps that can be taken for several orders at once without any input. Stopping several orders is `stopOrders`. */
 export const BULK_STEPS = ["confirm", "process"] as const satisfies readonly OrderAction[];
 export type BulkStep = (typeof BULK_STEPS)[number];
 const stepInput = z.strictObject({ orderIds, step: z.enum(BULK_STEPS, { error: "Tindakan tidak dikenal." }) });
@@ -55,6 +55,23 @@ export async function advanceOrders(scope: SellerScope, raw: unknown): Promise<B
   return eachOrder<BulkStepResult>(scope, ids, "bulk_step_failed", "Terjadi gangguan. Buka pesanan ini dan cek statusnya sebelum mengulang.", async (orderId) => ({
     orderId, outcome: "done", message: `Sekarang berstatus "${ORDER_STATUS_LABEL[await transitionOrder(scope, orderId, step, {}, { skipHeld: true })]}".`,
   }));
+}
+
+export const BULK_STOPS = ["reject", "cancel"] as const satisfies readonly OrderAction[];
+export type BulkStop = (typeof BULK_STOPS)[number];
+const stopInput = z.strictObject({ orderIds, step: z.enum(BULK_STOPS, { error: "Tindakan tidak dikenal." }), reason: reasonInput.shape.reason });
+
+/**
+ * Reject several orders that wait for a confirmation, or cancel several that wait for their payment, with one reason; each through `transitionOrder` with
+ * its own stock, history and notification. An order whose money may be on its way (paid meanwhile, a transfer proof to check) is refused: that is a decision per order.
+ */
+export async function stopOrders(scope: SellerScope, raw: unknown): Promise<BulkStepResult[]> {
+  requireCap(scope, "orders.fulfill");
+  const { orderIds: ids, step, reason } = stopInput.parse(raw);
+  return eachOrder<BulkStepResult>(scope, ids, "bulk_stop_failed", "Terjadi gangguan. Buka pesanan ini dan cek statusnya sebelum mengulang.", async (orderId) => {
+    await transitionOrder(scope, orderId, step, { reason }, step === "cancel" ? { unpaidOnly: true } : { skipHeld: true });
+    return { orderId, outcome: "done", message: step === "cancel" ? "Dibatalkan." : "Ditolak." };
+  });
 }
 
 /**

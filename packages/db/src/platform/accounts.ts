@@ -68,6 +68,16 @@ async function issueInvitation(tx: Executor, a: { storeId: number; email: string
   await tx.insert(auditLog).values({ actorUserId: a.invitedBy, storeId: a.storeId, action: `invite.create:${row!.id}:${a.role}` });
   return { id: row!.id, token, expiresAt };
 }
+/** Two invitations made at once each miss the other's new row, so both links would work: they take turns per store, before any row is locked. */
+const invitationTurn = (tx: Executor, storeId: number) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('bukalaris.invitation'), hashtext(${String(storeId)}))`);
+const notMember = async (tx: Executor, storeId: number, email: string) => {
+  const [existing] = await tx
+    .select({ userId: membership.userId })
+    .from(membership)
+    .innerJoin(user, eq(user.id, membership.userId))
+    .where(and(eq(membership.storeId, storeId), sql`lower(${user.email}) = ${email}`));
+  if (existing) throw new DomainError("already_member", "Email ini sudah menjadi anggota toko.");
+};
 const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 const invitationMail = (a: { to: string; role: Role; storeName: string; url: string; expiresAt: Date }): Mail => ({
   to: a.to,
@@ -127,18 +137,38 @@ export async function createInvitation(
   if (!assignable[scope.role].includes(input.role)) throw new DomainError("forbidden", "Peran di luar wewenangmu.");
 
   const inv = await inStore(scope, async ({ exec: tx }) => {
-    const [existing] = await tx
-      .select({ userId: membership.userId })
-      .from(membership)
-      .innerJoin(user, eq(user.id, membership.userId))
-      .where(and(eq(membership.storeId, scope.storeId), sql`lower(${user.email}) = ${input.email}`));
-    if (existing) throw new DomainError("already_member", "Email ini sudah menjadi anggota toko.");
+    await invitationTurn(tx, scope.storeId);
+    await notMember(tx, scope.storeId, input.email);
     return issueInvitation(tx, { storeId: scope.storeId, email: input.email, role: input.role, invitedBy: scope.userId });
   });
   await mailer.send(invitationMail({ to: input.email, role: input.role, storeName: scope.storeName, url: acceptUrl(inv.token), expiresAt: inv.expiresAt }));
   return inv.id;
 }
 
+/**
+ * Send an open invitation again to the same address with the same role: a new link for seven more days, and the old one stops working. The row is locked
+ * and closed in one transaction with the new mail, so of two clicks only the first sends.
+ */
+export async function resendInvitation(scope: SellerScope, invitationId: number, acceptUrl: (token: string) => string): Promise<number> {
+  requireCap(scope, "members.manage");
+  return inStore(scope, async ({ exec: tx, storeId }) => {
+    await invitationTurn(tx, storeId);
+    const [open] = await tx
+      .select({ email: storeInvitation.email, role: storeInvitation.role })
+      .from(storeInvitation)
+      .where(and(eq(storeInvitation.id, invitationId), eq(storeInvitation.storeId, storeId), isNull(storeInvitation.acceptedAt), isNull(storeInvitation.revokedAt)))
+      .for("update");
+    if (!open) throw new DomainError("not_found", "Undangan ini sudah diganti, dipakai, atau dibatalkan. Cek daftar terbarunya.");
+    await notMember(tx, storeId, open.email);
+    const inv = await issueInvitation(tx, { storeId, ...open, invitedBy: scope.userId });
+    await dbMailer(tx).send(invitationMail({ to: open.email, role: open.role, storeName: scope.storeName, url: acceptUrl(inv.token), expiresAt: inv.expiresAt }));
+    return inv.id;
+  });
+}
+
+/** Where the mail of an invitation stands: `sent` = the mail provider accepted it, not that it was read. */
+export type InvitationMail = "waiting" | "sent" | "failed";
+/** Open invitations, expired ones included; `mail` is null once the mail's record is cleaned up. */
 export async function listInvitations(scope: SellerScope) {
   requireRead(scope, "members.manage");
   return inStore(scope, async (scope) => {
@@ -147,7 +177,10 @@ export async function listInvitations(scope: SellerScope) {
       .from(storeInvitation)
       .where(and(eq(storeInvitation.storeId, scope.storeId), isNull(storeInvitation.acceptedAt), isNull(storeInvitation.revokedAt)))
       .orderBy(desc(storeInvitation.id));
-    return rows.map((r) => ({ ...r, status: statusOf(r) }));
+    // The seller's role cannot read the mail queue; the function gives the state alone, for this store's invitations.
+    const mails = (await scope.exec.execute(sql`select r_invitation_id, r_status from public.invitation_mail_status()`)) as unknown as { r_invitation_id: string; r_status: string }[];
+    const mailOf = new Map<number, InvitationMail>(mails.map((m) => [Number(m.r_invitation_id), m.r_status === "accepted" ? "sent" : m.r_status === "pending" ? "waiting" : "failed"]));
+    return rows.map((r) => ({ ...r, status: statusOf(r), mail: mailOf.get(r.id) ?? null }));
   });
 }
 

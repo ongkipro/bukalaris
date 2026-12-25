@@ -60,6 +60,11 @@ has the grant table).
 build afterwards: the previous worker still writes job status `failed`, which 0011 turns into `dead` and the new
 constraint no longer accepts. The migration also needs the five roles of `docs/DEPLOY-COOLIFY.md` "Database roles".
 
+**Upgrading to migration 0051 (returned goods wait for a check).** Stop every outbox worker BEFORE migrating and start
+the new build afterwards: the previous worker puts a returned order back into stock itself, while 0051 also opens a
+return line for it, so "Layak jual" would add the same goods a second time. A first deploy that already contains 0051
+needs nothing.
+
 ## Verify (release gate)
 
 | Command | What it proves | Typical duration (2026-10-06, this machine) |

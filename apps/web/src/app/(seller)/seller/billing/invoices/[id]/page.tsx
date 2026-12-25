@@ -1,14 +1,17 @@
 import { ConsoleSection, Facts } from "@/components/console-section";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { SupportContact } from "@/components/support-contact";
 import { StatusBadge } from "@/components/status-badge";
-import { bpsPercent, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, voidReasonLabel } from "@/lib/billing";
+import { buttonVariants } from "@/components/ui/button";
+import { bpsPercent, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, termLabel, voidReasonLabel } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
-import { can, defaultProviders, DomainError, gatewayEnabled, getInvoice, invoiceAttempts, paymentView, subscriptionChannels } from "@bukalaris/db";
+import { can, defaultProviders, DomainError, gatewayEnabled, getInvoice, invoiceAttempts, invoiceBreakdown, paymentView, sellerFaktur, storeTaxData, subscriptionChannels, transferAccount } from "@bukalaris/db";
+import { PrinterIcon } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Instruction, PayForm } from "../../_payment";
+import { TransferSteps } from "../../_terms";
 
 export const metadata = { title: "Tagihan — Bukalaris" };
 
@@ -22,6 +25,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   const attempts = invoice.status === "pending" ? await invoiceAttempts(scope.exec, scope.storeId, invoice.id) : [];
   const attempt = attempts.find((a) => a.requestState !== "failed" && (a.status === "pending" || a.status === "unknown")) ?? null;
   const hasGateway = gatewayEnabled();
+  const account = hasGateway ? null : await transferAccount(scope.exec);
   const pay = can(scope, "billing.pay") && invoice.kind === "subscription" && invoice.status === "pending";
   let channels: { code: string }[] = [];
   let channelError: string | undefined;
@@ -33,14 +37,18 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
       channelError = err.message;
     }
   }
+  const b = invoiceBreakdown(invoice);
+  const faktur = invoice.status === "paid" && invoice.ppnIdr > 0 ? await sellerFaktur(scope.exec, scope.storeId, invoice.id) : undefined;
+  const askTaxData = faktur === null && can(scope, "billing.pay") && !(await storeTaxData(scope));
   const back = typeof status === "string" && ["pending", "paid", "void"].includes(status) ? `/seller/billing?status=${status}` : "/seller/billing";
   return (
     <section className="grid max-w-4xl gap-6">
       <PageHeader
         title={<span className="break-all font-mono text-lg sm:text-xl">{invoice.number}</span>}
         badge={<StatusBadge label={invoiceStatusLabel[invoice.status]} tone={invoiceStatusTone[invoice.status]} data-testid="invoice-status" />}
-        description={`${invoiceKindLabel[invoice.kind]} · periode ${tanggalIso(invoice.periodStart)} sampai sebelum ${tanggalIso(invoice.periodEnd)} WIB`}
+        description={`${invoiceKindLabel[invoice.kind]}${invoice.kind === "subscription" ? ` ${termLabel(invoice.termMonths)}` : ""} · periode ${tanggalIso(invoice.periodStart)} sampai sebelum ${tanggalIso(invoice.periodEnd)} WIB`}
         back={{ href: back, label: "Kembali ke langganan" }}
+        action={invoice.kind === "subscription" && <Link href={`/seller/billing/invoices/${invoice.id}/cetak`} className={buttonVariants({ variant: "outline" })}><PrinterIcon data-icon="inline-start" aria-hidden />Cetak invoice</Link>}
       />
       <Notice error={error} saved={saved} />
       {returned && invoice.status === "pending" && (
@@ -51,23 +59,22 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
 
       <ConsoleSection id="rincian" title="Rincian biaya" split>
         <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 text-sm tabular-nums" data-testid="invoice-amounts">
-          <dt className="text-muted-foreground">DPP (dasar pengenaan pajak)</dt>
-          <dd className="text-right" data-testid="invoice-dpp">{rupiah(invoice.dppIdr)}</dd>
-          <dt className="text-muted-foreground">PPN{invoice.ppnRateBps !== null ? ` (${bpsPercent(invoice.ppnRateBps)})` : ""}</dt>
+          {b.legal && <><dt className="text-muted-foreground">Harga sebelum PPN</dt><dd className="text-right" data-testid="invoice-price">{rupiah(b.priceIdr)}</dd></>}
+          <dt className="text-muted-foreground">{b.legal ? "DPP nilai lain (11/12 dari harga)" : "Harga sebelum PPN"}</dt>
+          <dd className="text-right" data-testid="invoice-dpp">{rupiah(b.baseIdr)}</dd>
+          <dt className="text-muted-foreground">PPN{b.rateBps !== null ? ` (${bpsPercent(b.rateBps)}${b.legal ? " dari DPP nilai lain" : ""})` : ""}</dt>
           <dd className="text-right" data-testid="invoice-ppn">{invoice.ppnEnabled ? rupiah(invoice.ppnIdr) : "Rp0 — belum dipungut"}</dd>
           <dt className="border-t pt-2 font-semibold">Total</dt>
           <dd className="border-t pt-2 text-right font-semibold" data-testid="invoice-total">{rupiah(invoice.totalIdr)}</dd>
         </dl>
+        {b.ppnIdr > 0 && <p className="text-sm text-muted-foreground">Ini tagihan, bukan faktur pajak.</p>}
       </ConsoleSection>
 
       {invoice.status === "pending" && invoice.kind === "subscription" && (
         <ConsoleSection id="tagihan-bayar" title={hasGateway ? "Bayar tagihan" : "Pembayaran tagihan"} split>
           {attempt && <Instruction view={paymentView(attempt)} />}
           {!hasGateway ? (
-            <div className="grid gap-1">
-              <p className="text-sm text-muted-foreground" data-testid="billing-team-note">Pembayaran langganan diatur langsung bersama tim Bukalaris.</p>
-              <SupportContact storeName={scope.storeName} />
-            </div>
+            <TransferSteps invoice={invoice} account={account} storeName={scope.storeName} />
           ) : !pay ? (
             <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa membayar.</p>
           ) : channelError ? (
@@ -84,8 +91,10 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           items={[
             ["Dibuat", <time key="c" dateTime={invoice.createdAt.toISOString()}>{tanggal(invoice.createdAt)}</time>],
             ["Jatuh tempo", <time key="d" dateTime={invoice.dueAt.toISOString()}>{tanggal(invoice.dueAt)}</time>],
-            invoice.paidAt ? [invoice.settlementSource === "provider" ? "Lunas" : "Dicatat", <time key="p" dateTime={invoice.paidAt.toISOString()}>{tanggal(invoice.paidAt)}</time>] : null,
+            invoice.paidAt ? [invoice.settlementSource === "comp" ? "Dicatat" : "Lunas", <time key="p" dateTime={invoice.paidAt.toISOString()}>{tanggal(invoice.paidAt)}</time>] : null,
             invoice.settlementSource ? ["Sumber", <span key="s" data-testid="invoice-source">{settlementLabel[invoice.settlementSource]}</span>] : null,
+            faktur ? ["Nomor faktur pajak", <span key="f" className="font-mono" data-testid="invoice-faktur">{faktur.fakturNumber}</span>] : faktur === null ? ["Faktur pajak", <span key="f" data-testid="invoice-faktur">{askTaxData ? <>Belum dibuat. Tim butuh data pajakmu dulu. <Link href="/seller/billing#data-pajak" className="font-medium underline underline-offset-4">Isi data pajak</Link></> : "Belum dibuat. Nomornya muncul di sini setelah tim membuatnya."}</span>] : null,
+            faktur ? ["Tanggal faktur pajak", tanggalIso(faktur.fakturDate)] : null,
             invoice.status === "void" ? ["Dibatalkan", voidReasonLabel(invoice.voidReason)] : null,
           ]}
         />

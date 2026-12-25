@@ -7,6 +7,7 @@ import { rebuildProjection, registerProjection, requeueDeadJob, resolveUnknownJo
 import { RETENTION_PURGE_FN, setRetentionPeriod } from "../src/ops/jobs/retention.ts";
 import { schedulerHealth, schedulerTick } from "../src/ops/jobs/scheduler.ts";
 import { approvalRequest, breakGlassGrant, operatorGrant, operatorGrantEvent } from "../src/ops/schema-ops.ts";
+import { auditLog } from "../src/schema.ts";
 import { job, schedulerHeartbeat } from "../src/ops/jobs/schema-jobs.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { getStoreDetail } from "../src/storefront/content.ts";
@@ -164,6 +165,17 @@ describe("Owner console store detail keeps working once the platform grants are 
     const op = await makeOperator(["tenants.read", "audit.read"]);
     const detail = await getStoreDetail(op, s.storeId);
     expect(detail?.counts).toMatchObject({ products: 1, collections: 0, pages: 0, images: 0 });
+  });
+
+  it("its audit shows a reason only where /admin/audit does: the operator's own, never what a store typed", async () => {
+    const s = await makeStore("toko-a");
+    const op = await makeOperator(["tenants.read", "audit.read"]);
+    await platform.insert(auditLog).values([
+      { storeId: s.storeId, actorUserId: s.ownerId, action: "shipment.unknown.release", subjectKind: "order", subjectId: "1", outcome: "allowed", reason: "attempt=1; Bu Sari bilang batal" },
+      { storeId: s.storeId, actorUserId: op.userId, action: "store.identity", subjectKind: "store", subjectId: String(s.storeId), outcome: "allowed", reason: "nama toko salah ketik" },
+    ]);
+    const reasons = Object.fromEntries((await getStoreDetail(op, s.storeId))!.audit!.map((a) => [a.action, a.reason]));
+    expect(reasons).toMatchObject({ "shipment.unknown.release": null, "store.identity": "nama toko salah ketik" });
   });
 });
 

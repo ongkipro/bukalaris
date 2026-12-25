@@ -5,17 +5,17 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import { userError, withError, withSaved } from "@/lib/errors";
-import { failUnknownAttemptAsOperator, markApprovedInvoicePaid, requestMarkPaidApproval, voidInvoiceAsOperator } from "@bukalaris/db";
+import { closeFaktur, failUnknownAttemptAsOperator, markApprovedInvoicePaid, recordFaktur, requestMarkPaidApproval, voidInvoiceAsOperator } from "@bukalaris/db";
 import { redirect } from "next/navigation";
-import { LIST_PARAMS, openedFrom } from "../../../opened-from";
+import { invoiceFrom } from "../../list-filter";
 
-// SA-10 actions (T-50). Gate first, capability re-checked by the service. Mark-paid is four-eyes and BOOKKEEPING ONLY (no coverage); the store id comes
+// SA-10 actions (T-50). Gate first, capability re-checked by the service. Mark-paid is four-eyes and extends the period (T-195); the store id comes
 // from the invoice row the operator is looking at, passed as a bound argument, never typed into the form.
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
 const TEMPLATE = "/admin/billing/invoices/[id]";
 const leave = (id: string, from: string, error: string | undefined, saved = "1"): never => {
-  const here = openedFrom(from, "/admin/billing", LIST_PARAMS.invoices).to(`/admin/billing/invoices/${id}`);
+  const here = invoiceFrom(from).to(`/admin/billing/invoices/${id}`);
   redirect(error ? withError(here, error) : withSaved(here, saved));
 };
 
@@ -24,7 +24,7 @@ export async function requestMarkPaidAction(invoiceId: string, from: string, sto
   try {
     const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
     await requirePortalCsrf(f);
-    await requestMarkPaidApproval(op, { invoiceId, storeId, evidence: text(f, "evidence"), reason: text(f, "reason") });
+    await requestMarkPaidApproval(op, { invoiceId, storeId, evidence: text(f, "evidence"), transferDate: text(f, "transferDate"), reason: text(f, "reason") });
   } catch (err) {
     error = userError(err);
   }
@@ -32,7 +32,7 @@ export async function requestMarkPaidAction(invoiceId: string, from: string, sto
   return leave(invoiceId, from, error, "asked");
 }
 
-/** Runs exactly the evidence and the reason that were approved: the form carries neither. */
+/** Runs exactly the transfer and the reason that were approved: the form carries neither. */
 export async function markPaidAction(invoiceId: string, from: string, approvalId: number, f: FormData) {
   let error: string | undefined;
   try {
@@ -64,6 +64,33 @@ export async function failUnknownAttemptAction(invoiceId: string, from: string, 
     const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
     await requirePortalCsrf(f);
     await failUnknownAttemptAsOperator(op, { attemptId, storeId, reason: text(f, "reason") });
+  } catch (err) {
+    error = userError(err);
+  }
+  if (error) return { error };
+  return leave(invoiceId, from, error);
+}
+
+/** T-202: the number and date Coretax gave. `identityId` is the store's tax data the page showed; other data sent since is refused by the service. */
+export async function recordFakturAction(invoiceId: string, from: string, identityId: number | null, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(TEMPLATE, "tax.manage");
+    await requirePortalCsrf(f);
+    await recordFaktur(op, { invoiceId, fakturNumber: text(f, "fakturNumber"), fakturDate: text(f, "fakturDate"), identityId });
+  } catch (err) {
+    error = userError(err);
+  }
+  if (error) return { error };
+  return leave(invoiceId, from, error);
+}
+
+export async function closeFakturAction(invoiceId: string, from: string, fakturId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(TEMPLATE, "tax.manage");
+    await requirePortalCsrf(f);
+    await closeFaktur(op, { fakturId, outcome: text(f, "outcome"), reason: text(f, "reason") });
   } catch (err) {
     error = userError(err);
   }

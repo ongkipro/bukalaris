@@ -4,7 +4,7 @@ import { requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { order, orderFinancials, orderLine, orderRedaction, shipment, type OrderStatus, type ShipmentStatus } from "../../schema.ts";
 import { BATCH_MAX, orderFulfilment, SLIP_STATUSES, type OrderFulfilment } from "../../shipping/batch.ts";
-import { BOOKABLE } from "../../shipping/fulfillment.ts";
+import { ASK_FIRST, BOOKABLE } from "../../shipping/fulfillment.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { categoryLabel, displayableCategory, RETURNING_CATEGORIES } from "../../shipping/parcel-state.ts";
 import { REDACTED } from "./privacy.ts";
@@ -27,7 +27,7 @@ import { orderMatching } from "./search.ts";
 //                       - stuck:           any other parcel `in_transit` whose last courier update is `STUCK_DAYS` old or older; the time of booking
 //                                          stands in when the courier gave no time.
 //                     Every other parcel `in_transit`, and orders already `delivered`, `returned`, `completed`, `cancelled`,
-//                     manually shipped without a shipment row, or awaiting payment/COD confirmation are outside the queue.
+//                     shipped with a waybill of the seller's own (no shipment row, or a booking that ended without a parcel), or awaiting payment/COD confirmation are outside the queue.
 //   fulfilment info = `selectable`, `ownAccount`, and `shipmentStatus` come directly from `orderFulfilment`
 //                     (`shipping/batch.ts`), never duplicated here.
 //   label printed   = intentionally omitted: Bukalaris does not record whether a packing slip or courier label
@@ -133,6 +133,9 @@ function queueCte(storeId: number, now: Date, q?: string): SQL {
         case
           when s.status in ('queued', 'booking') then 'booking'
           when s.status = 'booked' then 'awaiting_pickup'
+          when o.status = 'shipped' and s.tracking_number is distinct from o.tracking_number
+               and ((s.status = 'failed' and coalesce(s.last_error, '') not ilike ${`%${ASK_FIRST}%`}) or (s.status = 'awaiting_account' and s.provider_order_id is null))
+            then null
           when s.status in ('failed', 'unknown', 'awaiting_account', 'awaiting_balance', 'problem') then 'problem'
           when s.status = 'in_transit' and upper(btrim(s.provider_status)) in (${sqlStringList(RETURNING_CATEGORIES)}) then 'returning'
           when s.status = 'in_transit' and coalesce(s.provider_status_at, s.booked_at) <= ${now.toISOString()}::timestamptz - ${STUCK_DAYS}::int * interval '1 day' then 'stuck'

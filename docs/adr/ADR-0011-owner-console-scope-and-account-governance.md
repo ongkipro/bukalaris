@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (owner, 2026-10-28, D-21; accepted as a decision, not implementation evidence). Earlier text: Proposed (owner decisions 2026-10-27; direction change the same day: online-store platform, startup phase with relaxed obligations; not implementation evidence)
 - **Date:** 2026-10-27
+- **Amended:** 2026-12-25 (owner decision, T-195): lesson (e) below no longer holds for subscription invoices. Recording the bank transfer of a pending invoice, approved by a second person, extends coverage by exactly that invoice's period (BILL-7). The text below is kept as decided in 2026-10.
 - **Author:** Architecture + platform operations planning
 - **Deciders:** Paduka Ongki (product owner), with security and privacy owners
 - **Owner:** Bukalaris security owner with the product owner

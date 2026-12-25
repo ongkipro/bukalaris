@@ -9,7 +9,8 @@ import { VisitCounter } from "@/components/visit-counter";
 import { rupiah, tanggal } from "@/lib/format";
 import { mediaUrl } from "@/lib/media";
 import { signalsFor } from "@/lib/signals";
-import { bankTransferReady, canonicalSlug, cardFlashPrices, coverImages, flashPrices, getPublishedProduct, listPublishedProductPage, productReviews, productRatings, publishedProductImages, storeBaseUrl, storeTakesCod, type StorefrontScope } from "@bukalaris/db";
+import { bankTransferReady, canonicalSlug, cardFlashPrices, coverImages, flashPrices, getPublishedProduct, listPublishedProductPage, productReviews, productRatings, publishedProductImages, storeTakesCod, type StorefrontScope } from "@bukalaris/db";
+import { storefrontHome } from "@/lib/storefront";
 import { ChevronLeftIcon, ShoppingCartIcon, ZapIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -77,7 +78,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const min = Math.min(...prices);
   const max = Math.max(...prices);
   const path = `${base}/products/${canonicalSlug(p)}`;
-  const publicBase = storeBaseUrl(scope.storeSlug);
+  const publicBase = await storefrontHome(scope.storeSlug);
   const url = `${publicBase}/products/${canonicalSlug(p)}`;
   // C10: said for the dearest and heaviest variant on sale, so it holds for each of them.
   const [cod, transfer] = sellable.length === 0 ? [false, false] : await Promise.all([

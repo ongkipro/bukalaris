@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { addMonthsClamped, deriveBillingState, jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, targetPeriodIndex, trialSchedule, DAY_MS } from "../src/billing/period.ts";
+import { addMonthsClamped, deriveBillingState, jakartaDate, jakartaMidnight, periodBounds, nextPeriod, periodIndexAt, trialSchedule, DAY_MS } from "../src/billing/period.ts";
 import { platform } from "./helpers.ts";
 
 // BILL-7 billing period formula and the access-state arithmetic (T-50). Pure functions, plus a parity check against the SQL the database guard uses.
@@ -49,14 +49,18 @@ describe("billing period formula: calendar months from the anchor, day clamped, 
     expect(periodIndexAt("2026-10-31", "2030-01-15")).toBe(38);
   });
 
-  it("the invoice target: period 0 opens its window one lead before the anchor, the next period one lead before its start", () => {
+  it("the next period to invoice: period 0 opens one lead before the anchor, a later one a lead before it starts and only once the one before is covered", () => {
     const lead = 3 * DAY_MS;
     const anchor = "2026-10-29";
-    expect(targetPeriodIndex(anchor, new Date("2026-10-25T16:59:59Z"), lead)).toBeNull(); // 26 Oct 23:59:59 WIB: one second before the window
-    expect(targetPeriodIndex(anchor, new Date("2026-10-25T17:00:00Z"), lead)).toBe(0); // 26 Oct 00:00 WIB... lead is exactly 3 days before 29 Oct 00:00 WIB
-    expect(targetPeriodIndex(anchor, new Date("2026-11-25T16:59:59Z"), lead)).toBe(0); // one second before the window of period 1 (29 Nov 00:00 WIB minus 3 days)
-    expect(targetPeriodIndex(anchor, new Date("2026-11-25T17:00:00Z"), lead)).toBe(1); // 26 Nov 00:00 WIB: the window of period 1 opens
-    expect(targetPeriodIndex(anchor, new Date("2026-11-28T17:00:00Z"), lead)).toBe(1); // 29 Nov 00:00 WIB: period 1 is current, period 2's window is still 25 days away
+    const next = (iso: string, covered: string | null = null) => { const n = nextPeriod(anchor, covered ? jakartaMidnight(covered) : null, new Date(iso), lead); return [n.index, n.due]; };
+    expect(next("2026-10-25T16:59:59Z")).toEqual([0, false]); // 25 Oct 23:59:59 WIB: one second before the window
+    expect(next("2026-10-25T17:00:00Z")).toEqual([0, true]); // 26 Oct 00:00 WIB: exactly 3 days before 29 Oct 00:00 WIB
+    expect(next("2026-11-25T17:00:00Z")).toEqual([0, true]); // T-197: period 0 is unpaid, so it stays the next one until it ends
+    expect(next("2026-11-28T17:00:00Z")).toEqual([1, true]); // 29 Nov 00:00 WIB: period 0 is over
+    expect(next("2026-11-25T16:59:59Z", "2026-11-29")).toEqual([1, false]); // paid: one second before the window of period 1
+    expect(next("2026-11-25T17:00:00Z", "2026-11-29")).toEqual([1, true]);
+    expect(next("2026-11-25T17:00:00Z", "2027-01-29")).toEqual([3, false]); // three months paid
+    expect(next("2027-01-25T17:00:00Z", "2027-01-29")).toEqual([3, true]);
   });
 
   it("rejects malformed input instead of guessing", () => {
@@ -94,7 +98,7 @@ describe("billing state arithmetic (trial, active, past_due, suspended) at every
     expect(justPast.graceEndsAt!.toISOString()).toBe("2026-11-01T03:00:00.000Z");
     expect(at("2026-11-01T02:59:59.999Z").state).toBe("past_due");
     expect(at("2026-11-01T03:00:00.000Z").state).toBe("suspended");
-    expect([at("2026-10-29T02:59:59Z"), at("2026-10-29T03:00:00Z"), at("2026-11-01T03:00:00Z")].map((s) => s.writable)).toEqual([true, false, false]);
+    expect([at("2026-10-29T02:59:59Z"), at("2026-10-29T03:00:00Z"), at("2026-11-01T03:00:00Z")].map((s) => s.writable)).toEqual([true, true, false]);
   });
 
   it("a paid period is active until its end instant (29 Nov 00:00 WIB), then past_due from that instant, grace counted from it", () => {

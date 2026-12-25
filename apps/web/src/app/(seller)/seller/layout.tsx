@@ -2,6 +2,7 @@ import { signOut } from "@/app/(identity)/login/actions";
 import { AdminShell, ShellNotice } from "@/components/admin-shell";
 import { PlatformNotices } from "@/components/platform-notices";
 import { SupportContact } from "@/components/support-contact";
+import { ReadOnlyProvider } from "@/components/read-only";
 import { StoreLabel, StoreSwitcher } from "@/components/store-switcher";
 import { portalCsrfToken } from "@/lib/auth-csrf";
 import { CsrfProvider } from "@/lib/auth-csrf-form";
@@ -11,17 +12,18 @@ import { tanggal } from "@/lib/format";
 import { sellerNotices } from "@/lib/seller-notices";
 import { roleLabel } from "@/lib/status";
 import { storefrontUrl } from "@/lib/storefront";
-import { gatewayEnabled } from "@bukalaris/db";
+import { gatewayEnabled, sellerWaiting } from "@bukalaris/db";
 import { CreditCardIcon, ExternalLinkIcon, ShieldCheckIcon } from "lucide-react";
 import Link from "next/link";
-import { Fragment } from "react";
 import { switchStore } from "./actions";
+import { LateOrdersBar } from "./late-orders-bar";
 import { sellerActions, sellerNav, sellerSettings } from "./nav";
+import { lateHref } from "./orders/narrowing";
 
 export const metadata = { title: "Seller Admin — Bukalaris" };
 
 /** Only a state that needs the owner has a colour. */
-const billingTone = { trial: "", active: "", past_due: "text-warning", suspended: "text-destructive" } as const;
+const billingTone = { trial: "", active: "", past_due: "text-warning", suspended: "text-destructive", vip: "" } as const;
 
 /** From this many days on, the end of the trial is said on every page; before that it stands at the foot of the menu. */
 const TRIAL_NOTICE_DAYS = 7;
@@ -31,9 +33,10 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
   const csrfToken = await portalCsrfToken();
   const scope = ctx.ok ? ctx.scope : null;
   const billing = scope?.billing;
-  const [groups, notices] = scope ? await Promise.all([sellerNav(scope), sellerNotices(scope)]) : [[], []];
-  // While covered: how long it still lasts. The banner below says what a lapsed subscription means.
-  const daysLeft = billing?.writable ? daysUntil(billing.coveredUntil) : null;
+  const [waiting, notices] = scope ? await Promise.all([sellerWaiting(scope), sellerNotices(scope)]) : [{}, []];
+  // How long Seller Admin still takes changes: to the end of what is covered, or of the grace. The banner below says what an unpaid subscription means.
+  const until = billing?.vip ? billing.vip.until : billing?.graceEndsAt ?? billing?.coveredUntil;
+  const daysLeft = billing?.writable && until ? daysUntil(until) : null;
   const label = ctx.ok && <StoreLabel name={ctx.scope.storeName} role={roleLabel[ctx.scope.role]} />;
   return (
     <CsrfProvider token={csrfToken}>
@@ -42,7 +45,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
       brand="Seller"
       home="/seller"
       navLabel="Seller"
-      groups={groups}
+      groups={scope ? sellerNav(scope, waiting) : []}
       live={scope ? { from: "/seller/waiting", title: "/seller/orders", store: scope.storeId } : undefined}
       search={scope ? { placeholder: "Cari halaman, pesanan, pelanggan, produk", href: "/seller/search", tip: "Coba nomor pesanan, nama atau nomor HP pembeli, atau nama produk.", actions: sellerActions(scope), settings: sellerSettings(scope), hint: "Di daftar: ↑ ↓ pindah, Enter buka, X centang, Esc lepas" } : undefined}
       context={
@@ -57,7 +60,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
           </>
         )
       }
-      visit={scope ? storefrontUrl(scope.storeSlug) : undefined}
+      visit={scope ? await storefrontUrl(scope.storeSlug) : undefined}
       status={
         billing && (
           <Link href="/seller/billing" className="flex min-h-8 items-center justify-between gap-2 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground max-lg:min-h-11">
@@ -72,19 +75,22 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
         signOut: signOut.bind(null, csrfToken),
         links: [
           { href: "/account/security", label: "Keamanan akun", icon: <ShieldCheckIcon /> },
-          ...(scope && billing ? [{ href: "/seller/billing", label: "Langganan", icon: <CreditCardIcon />, note: billingStateLabel[billing.state] }, { href: storefrontUrl(scope.storeSlug), label: "Lihat toko", icon: <ExternalLinkIcon /> }] : []),
+          ...(scope && billing ? [{ href: "/seller/billing", label: "Langganan", icon: <CreditCardIcon />, note: billingStateLabel[billing.state] }, { href: await storefrontUrl(scope.storeSlug), label: "Lihat toko", icon: <ExternalLinkIcon /> }] : []),
         ],
       }}
     >
       {ctx.ok ? (
         <>
+          {waiting.late && <LateOrdersBar late={waiting.late} hrefs={{ late: lateHref(48), veryLate: lateHref(72) }} renew={!ctx.scope.billing.writable} />}
           <PlatformNotices notices={notices} />
-          {/* T-50 (UX-18): the same restriction the server enforces on every write. No role="status": each page keeps its one live region. */}
-          {!ctx.scope.billing.writable && (
+          {/* T-50 (UX-18): unpaid: until when everything still works, then the same restriction the server enforces on every write. No role="status": each page keeps its one live region. */}
+          {ctx.scope.billing.graceEndsAt && (
             <aside aria-label="Langganan toko" data-testid="billing-banner" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-lg bg-warning-soft px-4 py-3 text-sm print:hidden">
               <span>
-                <strong>{billingStateLabel[ctx.scope.billing.state]}.</strong> Seller Admin hanya bisa dibaca sampai langganan {gatewayEnabled() ? "dibayar" : "diperpanjang"}; toko tetap berjalan.{" "}
-                {ctx.scope.billing.graceEndsAt && ctx.scope.billing.state === "past_due" && <>Masa tenggang sampai {tanggal(ctx.scope.billing.graceEndsAt)}.</>}
+                <strong>{billingStateLabel[ctx.scope.billing.state]}.</strong>{" "}
+                {ctx.scope.billing.writable
+                  ? <>Kamu masih bisa mengubah data sampai <strong>{tanggal(ctx.scope.billing.graceEndsAt)}</strong>. Setelah itu Seller Admin hanya bisa dibaca; toko tetap berjalan.</>
+                  : <>Seller Admin hanya bisa dibaca sampai langganan {gatewayEnabled() ? "dibayar" : "diperpanjang"}; toko tetap berjalan.</>}
               </span>
               <Link href="/seller/billing" className="shrink-0 font-medium underline underline-offset-4">{gatewayEnabled() ? "Lihat tagihan dan bayar" : "Lihat langganan"}</Link>
             </aside>
@@ -96,7 +102,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
             </aside>
           )}
           {/* Another store is another page: what was typed, ticked or picked for the one before must not be saved into it. */}
-          <Fragment key={ctx.scope.storeId}>{children}</Fragment>
+          <ReadOnlyProvider key={ctx.scope.storeId} renewHref={ctx.scope.billing.writable ? null : "/seller/billing"}>{children}</ReadOnlyProvider>
         </>
       ) : ctx.reason === "suspended" ? (
         <ShellNotice title={`Toko ${ctx.storeName} sedang ditangguhkan`}>Pengelolaan toko dan checkout pembeli dinonaktifkan. Hubungi tim Bukalaris.<SupportContact storeName={ctx.storeName} className="mt-2 justify-center" /></ShellNotice>

@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { consoleGate } from "@/lib/console-gate";
 import { auditLabel, CASE_STATUS_LABEL, CASE_STATUS_TONE, reasonText } from "@/lib/console-labels";
 import { allowed } from "@/lib/context";
-import { daysUntil, storeBillingLabel } from "@/lib/billing";
+import { billingStateTone, daysUntil, storeBillingLabel } from "@/lib/billing";
 import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { savedText } from "@/lib/governance";
 import { roleLabel, storeStatusLabel, storeStatusTone, themeName, type StoreStatus } from "@/lib/status";
@@ -28,8 +28,11 @@ import { OpenCasePanel } from "../../cases/open-case-panel";
 import { besideOn, LIST_PARAMS, openedFrom } from "../../opened-from";
 import { reinviteOwnerAction } from "../actions";
 import { storeListFilter } from "../list-filter";
+import { StoreIdentity } from "./identity";
+import { TeamNotes } from "./notes";
 import { StoreReadiness } from "./readiness";
 import { StoreStatusStep } from "./status-step";
+import { SubscriptionHistory } from "./subscription-history";
 
 const storeStatusName = (s: string) => storeStatusLabel[s as StoreStatus] ?? s;
 
@@ -81,16 +84,22 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
     { label: "Halaman", value: angka(s.counts.pages) },
     { label: "Gambar", value: angka(s.counts.images) },
   ];
+  const home = await storefrontUrl(s.slug);
   return (
     <section className="grid gap-6">
       <PageHeader
         back={{ href: from.href, label: "Semua toko" }}
         neighbours={from.beside(beside, (x) => `/admin/stores/${x}`)}
         title={s.name}
-        badge={<StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />}
+        badge={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />
+            {billing && <StatusBadge label={storeBillingLabel[billing.state]} tone={billingStateTone[billing.state]} />}
+          </span>
+        }
         description={
           <>
-            ID <span className="font-mono">{s.id}</span> · <a href={storefrontUrl(s.slug)} className="break-words underline underline-offset-4">{storefrontUrl(s.slug)}</a> · tema {themeName(s.theme)} · dibuat{" "}
+            ID <span className="font-mono">{s.id}</span> · <a href={home} className="break-words underline underline-offset-4">{home}</a> · tema {themeName(s.theme)} · dibuat{" "}
             <time dateTime={s.createdAt.toISOString()}>{tanggal(s.createdAt)}</time>
           </>
         }
@@ -111,22 +120,31 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
           { label: "Pesanan 30 hari", value: angka(sold.orders), note: "tanpa batal dan pesanan uji", testId: "store-orders-30" },
           { label: "Nilai pesanan", value: rupiah(sold.valueIdr), note: `${month}, termasuk yang batal, uang penjual` },
           { label: "Batal dan retur", value: `${angka(sold.cancelled)} · ${angka(sold.returned)}`, note: month },
-          ...(billing ? [{ label: "Sisa masa coba", value: billing.state === "trial" ? `${angka(daysUntil(billing.coveredUntil))} hari` : "–", note: billing.state === "trial" ? `sampai ${tanggalSaja(billing.coveredUntil)}` : `${storeBillingLabel[billing.state]}, ${billing.coveredUntil > new Date() ? "sampai" : "berakhir"} ${tanggalSaja(billing.coveredUntil)}` }] : []),
+          ...(billing ? [{ label: "Sisa masa coba", value: billing.state === "trial" && billing.coveredUntil ? `${angka(daysUntil(billing.coveredUntil))} hari` : "–", note: billing.state === "trial" && billing.coveredUntil ? `sampai ${tanggalSaja(billing.coveredUntil)}` : billing.coveredUntil ? `${storeBillingLabel[billing.state]}, ${billing.coveredUntil > new Date() ? "sampai" : "berakhir"} ${tanggalSaja(billing.coveredUntil)}` : `${storeBillingLabel[billing.state]}, tanpa batas` }] : []),
         ]}
       />
 
       <nav aria-label="Tautan tata kelola toko" className="flex flex-wrap items-center gap-2 text-sm">
-        {canVerify && <Link href={`/admin/stores/${s.id}/verification`} className={buttonVariants({ variant: "outline", size: "sm" })}>Catatan verifikasi (opsional)</Link>}
-        <Link href={`/admin/risk?q=${encodeURIComponent(s.name)}`} className={buttonVariants({ variant: "outline", size: "sm" })}>Tanda risiko</Link>
+        {canVerify && <Link href={`/admin/stores/${s.id}/verification`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:min-h-11" })}>Catatan verifikasi (opsional)</Link>}
+        <Link href={`/admin/risk?q=${encodeURIComponent(s.name)}`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:min-h-11" })}>Tanda risiko</Link>
         {g.caps.includes("finance.read") ? (
-          <Link href={`/admin/stores/${s.id}/ledger`} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="ledger-link">Buku besar toko</Link>
+          <Link href={`/admin/stores/${s.id}/ledger`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:min-h-11" })} data-testid="ledger-link">Buku besar toko</Link>
         ) : (
           <span className="text-muted-foreground" data-testid="ledger-denied">Buku besar toko butuh izin <code>finance.read</code>.</span>
         )}
       </nav>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="grid min-w-0 gap-6">
+        <div className="grid min-w-0 gap-6 lg:col-start-2 lg:row-start-1">
+          <StoreReadiness storeId={s.id} storeName={s.name} panel={panel} />
+
+          <StoreIdentity store={s} orders={s.counts.orders} canManage={g.caps.includes("tenants.manage")} />
+
+          {/* Inventory counts, not KPIs: no period, no trend, nothing to misread (UI-7). */}
+          <ConsoleSection id="isi" title="Isi toko sekarang"><MoneyRows rows={counts.map((c) => ({ key: c.label, ...c }))} /></ConsoleSection>
+        </div>
+
+        <div className="grid min-w-0 gap-6 lg:col-start-1 lg:row-start-1">
           <ConsoleSection id="anggota" title="Anggota" description="Kontak disamarkan.">
             {s.members.length === 0 ? (
               <div className="grid gap-3 text-sm">
@@ -164,6 +182,8 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
             )}
           </ConsoleSection>
 
+          <TeamNotes storeId={s.id} notes={panel.notes} canWrite={g.caps.includes("tenants.manage")} />
+
           <ConsoleSection id="kasus" title="Kasus untuk toko ini" action={canCase && <OpenCasePanel label="Buka kasus untuk toko ini" subjectKind="store" subjectId={String(s.id)} back={`/admin/stores/${s.id}`} kind="risk" />}>
             {cases && cases.length > 0 ? (
               <ul className="divide-y text-sm">
@@ -198,6 +218,8 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
             <Capped shown={history?.length ?? 0} cap={50}>semuanya tercatat di audit</Capped>
           </ConsoleSection>
 
+          <SubscriptionHistory history={panel.billingHistory} />
+
           <ConsoleSection id="audit" title="Audit terbaru" action={s.audit && <Link href={`/admin/audit?storeId=${s.id}&from=${encodeURIComponent(wibWindow(7).from.toISOString())}`} className={buttonVariants({ variant: "link", size: "sm", className: "h-6 px-0" })}>Semua audit toko ini</Link>}>
             {s.audit === null ? (
               <Nothing>Riwayat audit butuh izin <code>audit.read</code>.</Nothing>
@@ -210,13 +232,6 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
               />
             )}
           </ConsoleSection>
-        </div>
-
-        <div className="grid min-w-0 gap-6">
-          <StoreReadiness storeId={s.id} storeName={s.name} panel={panel} />
-
-          {/* Inventory counts, not KPIs: no period, no trend, nothing to misread (UI-7). */}
-          <ConsoleSection id="isi" title="Isi toko sekarang"><MoneyRows rows={counts.map((c) => ({ key: c.label, ...c }))} /></ConsoleSection>
         </div>
       </div>
 

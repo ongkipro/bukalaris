@@ -1,3 +1,4 @@
+import { LegalLinks } from "@/components/site/legal-links";
 import { StoreLogo } from "@/components/store-logo";
 import type { LogoImage } from "@/lib/media";
 import { ShoppingCartIcon } from "lucide-react";
@@ -32,7 +33,10 @@ export function CheckoutFrame({ storeName, home, cart, cartCount, logo, summary,
         <div className={`${column} py-8 lg:col-start-1 lg:row-start-1 lg:py-10`}>{children}</div>
       </main>
       <footer className="border-t">
-        <div className="mx-auto w-full max-w-[628px] px-4 py-6 text-xs text-muted-foreground sm:px-6 lg:max-w-[1080px]">Ditenagai Bukalaris</div>
+        <div className="mx-auto w-full max-w-[628px] px-4 py-6 text-xs text-muted-foreground sm:px-6 lg:max-w-[1080px]">
+          <p>Ditenagai Bukalaris</p>
+          <LegalLinks />
+        </div>
       </footer>
     </div>
   );

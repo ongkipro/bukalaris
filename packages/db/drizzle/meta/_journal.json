@@ -358,6 +358,62 @@
       "when": 1798122695408,
       "tag": "0050_t191_notes_cost_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798133266240,
+      "tag": "0051_t193_t194_own_waybill_returns",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798136211266,
+      "tag": "0052_t199_store_note",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798140497900,
+      "tag": "0053_t200_invitation_mail",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798141218406,
+      "tag": "0054_t197_t198_terms_vip",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798142380914,
+      "tag": "0055_t15_store_domain",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798152071573,
+      "tag": "0056_t201_late_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798155081944,
+      "tag": "0057_t202_faktur_pajak",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798189064837,
+      "tag": "0058_t203_billing_guards",
+      "breakpoints": true
     }
   ]
 }

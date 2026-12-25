@@ -396,7 +396,7 @@ describe("T-46 store isolation, capabilities and billing", () => {
     await expect(sellerPromotions(staff)).resolves.toMatchObject({ vouchers: [{ id: v.id }] });
     for (const write of [saveVoucher(staff, percent()), saveFlashSale(staff, { title: "x", ...window(), items: [{ variantId: s.variantId, salePriceIdr: 1, stockCap: null }] }), savePromoHub(staff, { enabled: true, title: "Promo", subtitle: "", bannerMediaId: null, bannerCtaLabel: "", bannerCtaHref: "", freeShipEnabled: false, freeShipThresholdIdr: 0, percentRounding: "floor", featuredCollectionIds: [] })])
       expect(await code(write)).toBe("forbidden");
-    const late = await s.sellerAt(new Date(Date.now() + 4 * 86_400_000));
+    const late = await s.sellerAt(new Date(Date.now() + 10 * 86_400_000));
     expect(late.billing.writable).toBe(false);
     for (const write of [saveVoucher(late, percent()), savePromoHub(late, { enabled: true, title: "Promo", subtitle: "", bannerMediaId: null, bannerCtaLabel: "", bannerCtaHref: "", freeShipEnabled: false, freeShipThresholdIdr: 0, percentRounding: "floor", featuredCollectionIds: [] })])
       expect(await code(write)).toBe("billing_read_only");

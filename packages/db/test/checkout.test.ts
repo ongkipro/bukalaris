@@ -110,7 +110,7 @@ describe("checkout (PR-4, DATA-2, NFR-2)", () => {
     const s = await makeStore("toko-a");
     const cartId = await setCartLine(s.sf, undefined, { variantId: s.variantId, quantity: 1 }, "add");
     await updateProduct(s.owner, s.productId, { title: "Kaos toko-a", status: "archived" });
-    await expect(placeOrder(db, cartId, buyer())).rejects.toMatchObject({ code: "unavailable", message: "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang Anda." });
+    await expect(placeOrder(db, cartId, buyer())).rejects.toMatchObject({ code: "unavailable", message: "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang kamu." });
     expect(await platform.select().from(order)).toHaveLength(0);
   });
 

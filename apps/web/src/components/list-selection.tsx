@@ -117,4 +117,4 @@ export function BulkBar({ noun, count, max, every, onAll, onClear, busy = false,
   );
 }
 
-export const BulkAction = ({ className, ...props }: Omit<ComponentProps<typeof Button>, "className"> & { className?: string }) => <Button variant="ghost" className={cn("hover:bg-background/15 hover:text-background aria-disabled:opacity-60", className)} {...props} />;
+export const BulkAction = ({ className, ...props }: Omit<ComponentProps<typeof Button>, "className"> & { className?: string }) => <Button variant="ghost" className={cn("hover:bg-background/15 hover:text-background aria-disabled:opacity-60 max-sm:min-h-11", className)} {...props} />;

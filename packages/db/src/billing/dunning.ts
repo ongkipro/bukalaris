@@ -19,19 +19,27 @@ export type DunningContext = { storeName: string; trialEndsAt: Date; pastDueAt?:
 
 export function dunningMessage(kind: DunningKind, c: DunningContext): { subject: string; text: string } {
   const link = `${surfaceOriginsFromEnv().appOrigin}/seller/billing`;
-  const tail = `\n\nBuka halaman Langganan untuk melihat tagihan dan membayar: ${link}\nData dan tokomu tetap aman; yang berhenti hanya pengelolaan lewat Seller Admin.`;
+  const tail = `\n\nBuka halaman Langganan untuk melihat tagihan dan membayar: ${link}\nData dan tokomu tetap aman.`;
   switch (kind) {
     case "trial_ending":
-      return { subject: `Masa percobaan ${c.storeName} berakhir ${wib(c.trialEndsAt)}`, text: `Masa percobaan toko ${c.storeName} berakhir pada ${wib(c.trialEndsAt)}. Setelah itu langganan perlu dibayar agar Seller Admin tetap bisa diubah.${tail}` };
+      return { subject: `Masa percobaan ${c.storeName} berakhir ${wib(c.trialEndsAt)}`, text: `Masa percobaan toko ${c.storeName} berakhir pada ${wib(c.trialEndsAt)}. Setelah itu langganan perlu dibayar agar Seller Admin tetap bisa dipakai penuh.${tail}` };
     case "invoice_ready":
       return { subject: `Tagihan langganan ${c.storeName} ${c.invoice?.number ?? ""}`.trim(), text: `Tagihan ${c.invoice?.number ?? ""} untuk toko ${c.storeName}, periode ${c.invoice?.periodStart ?? ""} sampai ${c.invoice?.periodEnd ?? ""} (akhir periode tidak termasuk), sebesar ${rupiah(c.invoice?.totalIdr ?? 0)}.${tail}` };
     case "past_due":
-      return { subject: `Langganan ${c.storeName} belum dibayar`, text: `Langganan toko ${c.storeName} sudah melewati masa aktif. Seller Admin sekarang hanya bisa dibaca sampai pembayaran selesai. Toko dan checkout pembeli tetap berjalan. Batas masa tenggang: ${c.graceEndsAt ? wib(c.graceEndsAt) : "-"}.${tail}` };
+      return { subject: `Langganan ${c.storeName} belum dibayar`, text: `Langganan toko ${c.storeName} sudah melewati masa aktif. Seller Admin masih bisa dipakai penuh sampai masa tenggang habis: ${c.graceEndsAt ? wib(c.graceEndsAt) : "-"}. Setelah itu Seller Admin hanya bisa dibaca sampai pembayaran selesai. Toko dan checkout pembeli tetap berjalan.${tail}` };
     case "grace_ending":
-      return { subject: `Masa tenggang ${c.storeName} segera berakhir`, text: `Masa tenggang langganan toko ${c.storeName} berakhir ${c.graceEndsAt ? wib(c.graceEndsAt) : ""}. Seller Admin tetap hanya bisa dibaca sampai pembayaran selesai.${tail}` };
+      return { subject: `Masa tenggang ${c.storeName} segera berakhir`, text: `Masa tenggang langganan toko ${c.storeName} berakhir ${c.graceEndsAt ? wib(c.graceEndsAt) : ""}. Setelah itu Seller Admin hanya bisa dibaca sampai pembayaran selesai.${tail}` };
     case "suspended":
       return { subject: `Langganan ${c.storeName} ditangguhkan`, text: `Masa tenggang langganan toko ${c.storeName} sudah berakhir. Seller Admin hanya bisa dibaca; toko dan checkout pembeli tetap berjalan, dan pembayaran tetap bisa dilakukan kapan saja.${tail}` };
   }
+}
+
+/** To the owners when the team recorded their bank transfer. */
+export function transferRecordedMail(c: { storeName: string; invoice: { id: string; number: string; totalIdr: number }; activeUntil: Date }): { subject: string; text: string } {
+  return {
+    subject: `Pembayaran langganan ${c.storeName} sudah dicatat`,
+    text: `Transfer ${rupiah(c.invoice.totalIdr)} untuk tagihan ${c.invoice.number} sudah dicatat. Langganan toko ${c.storeName} aktif sampai ${wib(c.activeUntil)}.\n\nLihat tagihannya: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
+  };
 }
 
 /**

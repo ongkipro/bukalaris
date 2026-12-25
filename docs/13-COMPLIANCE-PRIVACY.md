@@ -22,6 +22,7 @@ blocker (ADR-0011, ADR-0012). Privacy engineering controls in this document
 | Global buyer profile/identifiers/address book | Cross-seller buyer association and verified self-service | Platform-controlled; authenticated buyer only through own scope; seller cannot browse global profile | Proposed (PRIV-8, ADR-0010) |
 | Order/payment references | Reconciliation, service, audit | Restricted finance/operations roles | Proposed |
 | Affiliate account/contact | Platform affiliate approval and service | Own affiliate + restricted platform roles; never seller-owned | Proposed |
+| Store tax data (`tax_identity`, subject `store`): perorangan or badan usaha, NPWP or NIK, registered name and address | Make the faktur pajak of the store's own subscription | Given by the owner of the store, who reads back kind and last four digits only; no staff, other store or affiliate. Opened only for the faktur list, by `tax.manage`, purpose `tax_filing_export`, a reason, an access event and an audit row. Sealed with AES-256-GCM (`tax_identity` keyring) | Implemented locally (T-202); PRIV-10 |
 | Affiliate click/attribution | Referral evidence and seller-funded commission | Platform processing; affiliate aggregate outcomes only | Proposed |
 | Affiliate tax/bank identity, payout and earnings statements | Bank transfer audit; optional voluntary tax identity (startup), tax gate and withholding evidence (Phase 2, PRIV-10); earnings statements | Own submission/masked view + dedicated platform finance/tax roles | Proposed |
 | Diagnostics/audit | Security and operations | Restricted operators | Proposed |
@@ -86,14 +87,16 @@ retention periods (Q-11) and when a request is honoured.
 | Checkout session contact | `checkout_session.buyer_name`, `checkout_session.buyer_phone`, `checkout_session.buyer_email`, `checkout_session.shipping_address` (T-45, PR-25) | what the buyer typed into hosted checkout before ordering, kept for seller follow-up (WhatsApp recovery) under the notice on the checkout form; nothing is captured before a field has a value, never sent as an ad event | Seller Admin `/seller/customers/carts` (SC-26, owner and staff) | 30 days from creation (`cleanup.ts` purge); a completed order empties the session's copy | overwritten with `[dihapus]` (name, phone, address) and NULL (e-mail) by the order redaction (sessions matching the order's cart, phone or e-mail) and by the session-only redaction on `/seller/privacy`; exported by phone or e-mail match |
 | Product review | `product_review.buyer_name` (shortened to the first name and an initial when written), `product_review.body`, `product_review.reply` (T-170) | the buyer's own review of a received product and the seller's answer, which may name the buyer | public product page while the seller shows it, Seller reviews list, buyer status page | indefinite | name set to NULL, text emptied, answer removed; the rating stays and counts without a name; no new review or answer on a redacted order |
 | Store notes | `order_note.body` (T-191) | free text a store member writes about an order or its buyer, for colleagues | Seller order detail and customer page (`orders.read`); never the buyer, a mail, the order CSV or the audit log, which names the note id only | indefinite | the notes on the order are deleted by the seller's erasure, the retention job and the restore replay; a customer note hangs on one order and goes with that order; no new note on a redacted order. The buyer export holds the text, without the author |
+| Seller domain | `store_domain.host`, `store_domain.created_by` (T-15) | the web address a seller connects, which may carry a person's name; sent to Cloudflare to issue its certificate | Seller Admin (owner), Owner console SA-19 (`tenants.manage`); public once connected | indefinite: a removed claim stays, so a later claim by another store must prove the domain again | not buyer data; not touched by order erasure |
 | Notification recipient | `order_notification.to_email` | at-most-once mail per order/event/address, and per refund for a refund mail (T-138) | never shown | indefinite | buyer rows overwritten with `[dihapus]`; seller (owner) rows kept; the worker reads the order under a share lock and every redaction locks the order first, so a mail it records while a redaction runs is either overwritten by it or finds no address (T-141) |
 | Mail recipient | `mail_outbox.to_email` | dev-only mail sink (no provider yet) | dev outbox viewer | indefinite | buyer copies overwritten with `[dihapus]`; owner copies keep their address |
 | Mail bodies | `mail_outbox.text_body`, `mail_outbox.html_body` | rendered order mail (names the buyer, lists the order) | dev outbox viewer | indefinite | body replaced by `[dihapus]`, HTML set to NULL, for every copy about the order |
 | Rate-limit key | `rate_limit.key` (`order:phone:<keyed fingerprint>` since T-57, `order:ip:<keyed fingerprint>` since T-132) | checkout abuse counters (T-30) | never shown | windows swept after 1 day by cleanup | not touched (expires); the phone and IP parts are HMACs under `KEYRING_BUYER_FINGERPRINT`, never the number or the address (T-57, T-132, D-62) |
 | Voucher buyer usage | `discount_buyer_usage.phone_fingerprint` | per-buyer voucher cap (T-46): `<key_id>.<HMAC-SHA256>` of the canonical phone under `KEYRING_BUYER_FINGERPRINT`, purpose `promotion.buyer_usage` | seller never reads it (the store sees only the voucher's total `used_count`) | with the voucher row (no purge class: an expired voucher keeps its counters so a code cannot be reused) | not touched by seller redaction; it is a keyed fingerprint, never the number, and cannot be reversed without the key ring |
 | Status note | `order_status_history.note` | tracking number / seller reason | Seller order detail | indefinite | not touched — free text; sellers must not type buyer data into reasons |
+| Own waybill end | `order_own_waybill_end.reason` (T-193) | why the owner ended an order shipped with an own waybill; repeated in the status note, never in the audit reason | Seller order detail | indefinite | not touched — same rule |
 | Stock reason | `stock_adjustment.reason` | restock/adjustment reason (`… #<order>: <reason>`) | Seller inventory | indefinite | not touched — same rule |
-| Audit reason | `audit_log.reason` | redaction/export audit (`privacy.redact`, `privacy.redact_sessions`, `privacy.export`; `privacy.redact_replay` after a restore, T-33, D-52) | Owner console | indefinite | holds order ids, internal checkout-session ids, counts and a hashed lookup key only; never the raw phone/e-mail |
+| Audit reason | `audit_log.reason` | redaction/export audit (`privacy.redact`, `privacy.redact_sessions`, `privacy.export`, `order.export`, `customer.export`, `income.export`, `inventory.export`; `privacy.redact_replay` after a restore, T-33, D-52) | Owner console | indefinite | holds order ids, internal checkout-session ids, counts, the list filter and a hashed lookup key only; never the raw phone/e-mail |
 | Seller account e-mail | `user.email`, `user.email_verified` | seller/operator sign-in | Seller members, Owner console | account lifetime | seller data, outside buyer redaction |
 | Seller session IP/UA | `session.ip_address`, `session.user_agent` | Better Auth sessions | account security page | session lifetime | seller data |
 | Store WhatsApp | `store.whatsapp` | storefront contact | storefront | store lifetime | seller data |
@@ -456,7 +459,7 @@ codes (a fixed list, not free text): `support_case`, `verification_review`
 (optional startup flow), `fraud_or_abuse_review`, `finance_reconciliation`,
 `payout_review`, `legal_request` (Phase 2 or advisor-directed), `privacy_request`
 (Phase 2), `incident_response` (Phase 2), `tax_identity_review` (Phase 2) and
-`tax_filing_export` (Phase 2). Each console capability maps to the
+`tax_filing_export` (used since T-202 by `tax.manage`, for the faktur list only). Each console capability maps to the
 purposes it may use; a purpose outside that map is refused.
 
 > **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-104, T-109, T-110). In the "Affiliate contact and bank" row, the legacy platform payout processing flow (BILL-8) does not exist for the seller-run programme; outside the console, the affiliate's bank details are shown unmasked only to the paying store's owner (`affiliate.payments.manage`, audited) while a commission is payable (ADR-0015 decision 9). The purposes `payout_review` and `finance_reconciliation` apply only to money Bukalaris holds. A seller's sealed Mengantar or AutoLaris key is never a revealable field: no console view, reveal or break-glass grant returns it (ADR-0013 decision 5).
@@ -567,6 +570,7 @@ purposes it may use; a purpose outside that map is refused.
 |---|---|---|---|---|---|
 | Payee tax identity | S voluntary; D reviewed | Class (individual/entity), id kind, identifier, registered name | Sealed (AES-256-GCM, AAD bound to subject, version and kind; key outside the database), keyed fingerprint for duplicate detection, last four characters for masking | Own affiliate (masked); Owner `tax.identity.review` (masked, D); full value only by PRIV-9 break-glass or the export service | Immutable versions; withdrawal erases if unreferenced; referenced versions follow the tax-record retention below |
 | Seller PKP/tax profile | D only, when `pkp_gate_enabled` | PKP status, since date, evidence reference, identifier as above | Same | Own store owner (masked); Owner tax roles | Same; no seller tax KYC exists in startup mode |
+| Store tax data for the subscription faktur (T-202) | S, given by choice | Class, id kind, identifier, registered name, registered address | Same sealing; keyed fingerprint; last four digits | Own store owner (masked); `tax.manage` through the faktur list, which holds it in full | Immutable versions, a new entry supersedes the old one; a version named by a faktur cannot be erased (trigger); see retention below |
 | Platform taxpayer profile | D prerequisite | Legal name, entity label, NPWP, PKP status, accountant label, access-confirmation timestamps, deposit-account label | NPWP sealed; account numbers and credentials never stored (label only) | Owner `tax.read`/`tax.manage` | Versioned, confirmed rows immutable |
 | Earnings statement | S | Amount totals per period from the affiliate ledger | Frozen payload and hash; PDF/CSV are renders; no identifier beyond the optional last four, no buyer, order, click or bank number | Own affiliate; Owner `tax.read` (audited export) | Financial record retention under PRIV-4; replaced, never edited |
 | Tax evidence document and filing pack | D | Slip/invoice fields, computation figures, identity reference | Payload holds an identity reference, not the value; unsealing only in the export service; downloads are no-store, short-lived and hashed in `tax_export_run` | Owner `tax.documents.issue`/`tax.read` with a purpose; payee gets own slips | Statutory retention (below) |
@@ -591,10 +595,20 @@ stays OFF and the capture screens stay hidden with no other change.
 - The data-layer DTO for every role is masked before serialization; the filing
   export names its identity columns in the export template and still requires the
   purpose record, and four-eyes approval (`approval_request`) when it contains
-  unsealed identifiers.
+  unsealed identifiers. Exception (T-202): the faktur list of subscription invoices
+  needs no second person, like the other exports of the console; one person makes the
+  fakturs. It keeps the capability, the reason, the access event and the audit row.
 - Test fixtures use synthetic, deliberately invalid identifiers; real values never
   enter fixtures, screenshots, bug reports ("Lapor masalah" scrubs identifier
   shapes and, in Phase 1, accepts no screenshot or attachment, PRIV-9) or evidence folders.
+
+### Store tax data and the faktur (T-202)
+
+- Purpose: the faktur pajak of the store's own subscription. The page says so next to the form. Not needed to pay.
+- The full values leave the database only in the faktur list, which an operator types into Coretax. That file then lives outside the product: the panel asks to delete it after use.
+- Kept: a version named by a recorded faktur, as long as the tax rules require it. **How many years is OPEN (OPEN-T18): no source was checked, so no number is written here.**
+- A version no faktur names may be erased (`withdrawn` clears the sealed values and the fingerprint). There is no button for it: a request is handled by hand (PRIV-4).
+- The registered address of the company itself is business data and is stored readable; its NPWP is sealed.
 
 ### Retention versus erasure
 

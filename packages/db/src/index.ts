@@ -27,13 +27,18 @@ export { operatorSetupChecklist, sellerSetupChecklist, sellingBlockers, setupChe
 export * from "./payments/bank-transfer.ts";
 export { isProofKey, proofResponse, readProofFile, unlinkProofFile, writeProofFile } from "./payments/proof-store.ts";
 export * from "./platform/membership.ts";
+export * from "./platform/domains.ts"; // T-15
+export { primaryStoreLinks } from "./platform/custom-host.ts";
+export { customHostCandidate } from "./platform/domain-name.ts";
 export * from "./platform/platform.ts";
 export * from "./platform/terms.ts";
 export * from "./seller/commerce/orders.ts";
 export * from "./seller/commerce/orders-export.ts";
+export * from "./seller/commerce/inventory-export.ts";
+export { checkReturn, courierReports, endOwnWaybill } from "./seller/commerce/order-endings.ts";
 export { correctRecipient, correctWaybill, recipientOpen } from "./seller/commerce/order-corrections.ts";
 export * from "./seller/commerce/low-stock.ts";
-export { sellerWaiting, TRANSFER_TO_CHECK, type SellerWaiting } from "./seller/commerce/waiting.ts";
+export { LATE_HOURS, sellerWaiting, TRANSFER_TO_CHECK, VERY_LATE_HOURS, type LateHours, type LateOrders, type SellerWaiting } from "./seller/commerce/waiting.ts";
 export { ORDER_LIST_MAX, ORDER_SEARCH_MAX, orderMatching, pastedNumbers, sellerSearch, type SellerSearch } from "./seller/commerce/search.ts";
 export * from "./seller/commerce/digital.ts";
 export { saveProduct } from "./seller/commerce/product-form.ts";
@@ -79,6 +84,7 @@ export { displayableCategory, PARCEL_STATE_LABEL, parcelStateOf, type ParcelStat
 export * from "./storefront/feeds.ts";
 export * from "./seller/commerce/dashboard.ts";
 export * from "./seller/commerce/customers.ts";
+export * from "./seller/commerce/customers-export.ts"; // T-196
 export { addCustomerNote, addOrderNote, deleteNote, listCustomerNotes, listOrderNotes, type StoreNote } from "./seller/commerce/notes.ts"; // T-191
 export { NOTE_MAX, type NoteSubject } from "./schema.ts";
 export * from "./seller/commerce/analytics.ts";
@@ -109,6 +115,7 @@ export * from "./ops/accounts-governance-staff.ts";
 export { CASE_KINDS, CASE_PRIORITIES, CASE_STATUSES, CASE_TRANSITIONS, SUBJECT_KINDS, VERIFICATION_STATUSES, type CaseStatus } from "./ops/schema-governance.ts";
 export * from "./tax/compute.ts";
 export * from "./tax/settings.ts";
+export * from "./tax/entity-profile.ts";
 export * from "./tax/payout.ts";
 export * from "./tax/identity.ts";
 export * from "./tax/reseal.ts";
@@ -145,6 +152,11 @@ export * from "./billing/dunning.ts";
 export * from "./billing/console.ts";
 export * from "./billing/console-invoices.ts";
 export * from "./billing/jobs.ts";
+export * from "./billing/vip.ts";
+export * from "./billing/transfer-account.ts";
+export * from "./billing/breakdown.ts";
+export * from "./billing/tax-data.ts";
+export * from "./billing/faktur.ts";
 export * from "./promotions/manage.ts";
 export * from "./promotions/checkout.ts";
 export * from "./promotions/storefront.ts";

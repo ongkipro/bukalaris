@@ -21,7 +21,7 @@ import { tanggal } from "@/lib/format";
 import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, savedText, statusLabel } from "@/lib/governance";
 import { checkRowClass, inlineLinkClass } from "@/lib/ui";
 import { CASE_TRANSITIONS, caseNeighbours, getCase, hasPlatformCap, jakartaDate, type CaseStatus } from "@bukalaris/db";
-import { ChevronDownIcon, ShieldAlertIcon } from "lucide-react";
+import { ShieldAlertIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "../../access-denied";
@@ -69,56 +69,36 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
         title={c.title}
         description={<span className="font-mono">{c.caseNumber}</span>}
         more={[c.subjectKind === "user" && !!c.subjectId && moves.length > 0 && c.status !== "resolved" && g.caps.includes("break_glass.approve") && { label: "Minta akses darurat", icon: <ShieldAlertIcon />, href: `/admin/staff/break-glass?${new URLSearchParams({ user: c.subjectId, case: c.caseNumber, panel: "minta" })}` }]}
+        action={canWrite && moves.length > 0 ? (
+          <SidePanel name="status" title="Ubah status kasus" triggerVariant="default" trigger="Ubah status">
+            <KeepForm action={moveCaseAction.bind(null, c.id, from.href, c.status as CaseStatus)} className={`${keepPanelClass} group/move`} aria-label="Ubah status kasus">
+              <PanelBody>
+                <fieldset className="grid gap-1">
+                  <legend className="mb-1 font-medium">Langkah berikutnya</legend>
+                  {moves.map((to) => <label key={to} className={checkRowClass}><input type="radio" name="to" value={to} required defaultChecked={moves.length === 1} className="mt-0.5 size-4 shrink-0 accent-primary" />{MOVE_LABEL[to]}</label>)}
+                </fieldset>
+                {moves.includes("resolved") && (
+                  <div className="hidden gap-1.5 group-has-[input[value=resolved]:checked]/move:grid">
+                    <Label htmlFor="resolutionCode">Penyelesaian</Label>
+                    <NativeSelect id="resolutionCode" name="resolutionCode" defaultValue="answered">{Object.entries(CASE_RESOLUTION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</NativeSelect>
+                  </div>
+                )}
+                <div className="grid gap-1.5"><Label htmlFor="reason">Alasan</Label><Input id="reason" name="reason" required minLength={5} maxLength={500} /></div>
+              </PanelBody>
+              <PanelFooter><SubmitButton className="max-sm:h-11" pendingText="Menyimpan…">Simpan status</SubmitButton></PanelFooter>
+            </KeepForm>
+          </SidePanel>
+        ) : undefined}
         badge={
           <span className="inline-flex flex-wrap items-center gap-1.5">
-            {canWrite && moves.length > 0 ? (
-              <SidePanel name="status" title="Ubah status kasus" triggerVariant="ghost" triggerSize="sm" trigger={<><span className="sr-only">Ubah status, sekarang </span>{chip}<ChevronDownIcon data-icon="inline-end" aria-hidden /></>}>
-                <KeepForm action={moveCaseAction.bind(null, c.id, from.href, c.status as CaseStatus)} className={`${keepPanelClass} group/move`} aria-label="Ubah status kasus">
-                  <PanelBody>
-                    <fieldset className="grid gap-1">
-                      <legend className="mb-1 font-medium">Langkah berikutnya</legend>
-                      {moves.map((to) => <label key={to} className={checkRowClass}><input type="radio" name="to" value={to} required defaultChecked={moves.length === 1} className="mt-0.5 size-4 shrink-0 accent-primary" />{MOVE_LABEL[to]}</label>)}
-                    </fieldset>
-                    {moves.includes("resolved") && (
-                      <div className="hidden gap-1.5 group-has-[input[value=resolved]:checked]/move:grid">
-                        <Label htmlFor="resolutionCode">Penyelesaian</Label>
-                        <NativeSelect id="resolutionCode" name="resolutionCode" defaultValue="answered">{Object.entries(CASE_RESOLUTION).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</NativeSelect>
-                      </div>
-                    )}
-                    <div className="grid gap-1.5"><Label htmlFor="reason">Alasan</Label><Input id="reason" name="reason" required minLength={5} maxLength={500} /></div>
-                  </PanelBody>
-                  <PanelFooter><SubmitButton pendingText="Menyimpan…">Simpan status</SubmitButton></PanelFooter>
-                </KeepForm>
-              </SidePanel>
-            ) : chip}
+            {chip}
             {c.overdue && <StatusBadge label="Lewat tenggat" tone="destructive" />}
           </span>
         }
       />
       <Notice error={error} saved={saved} savedText={savedText(saved)} />
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <ConsoleSection id="riwayat" title="Riwayat">
-          {canWrite && c.status !== "closed" && (
-            <KeepForm action={addNoteAction.bind(null, c.id, from.href)} className="grid gap-2">
-              <Label htmlFor="body">Tambah catatan</Label>
-              <Textarea id="body" name="body" required maxLength={2000} rows={3} aria-describedby="body-help" />
-              <p id="body-help" className="text-xs text-muted-foreground">Tidak bisa diubah. Kontak, tautan dan nomor panjang dibuang saat disimpan.</p>
-              <div><SubmitButton size="sm" pendingText="Menyimpan…">Simpan catatan</SubmitButton></div>
-            </KeepForm>
-          )}
-          <Timeline
-            label="Riwayat kasus"
-            shown={15}
-            items={[
-              ...c.notes.map((n) => ({ key: `n${n.id}`, at: n.createdAt, text: n.kind === "system" ? <strong className="font-medium">{moved(n.body)}</strong> : n.body, note: <span className="text-xs text-muted-foreground">{n.author}</span> })),
-              ...c.actions.map((a) => ({ key: `a${a.id}`, at: a.createdAt, text: <strong className="font-medium">{ACTION_KIND_LABEL[a.actionKind] ?? a.actionKind}: {(ACTION_STATUS_LABEL[a.status] ?? a.status).toLowerCase()}</strong>, note: a.resultCode && <Code>{a.resultCode}</Code> })),
-              ...c.events.map((e) => ({ key: `e${e.id}`, at: e.createdAt, text: <strong className="font-medium">{targetLabel(e.subjectKind)}: {statusLabel(e.fromStatus)} → {statusLabel(e.toStatus)}</strong>, note: <span className="text-xs text-muted-foreground">{reasonText(e.reasonCode)}</span> })),
-              { key: "open", at: c.createdAt, text: <strong className="font-medium">Kasus dibuka</strong> },
-            ]}
-          />
-          <Capped shown={Math.max(c.actions.length, c.events.length)} cap={50}>semuanya tercatat di audit</Capped>
-        </ConsoleSection>
-        <Panel>
+        <Panel className="lg:col-start-2 lg:row-start-1">
           <Facts
             items={[
               ["Tentang", c.subjectKind ? <Subject key="s" kind={c.subjectKind} id={c.subjectId!} name={c.subject} /> : "Tanpa subjek"],
@@ -140,7 +120,7 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
                     <div className="grid gap-1.5"><Label htmlFor="assigneeId">Petugas baru</Label><StaffPicker id="assigneeId" name="assigneeId" defaultValue="" required op={g.op} capability="cases.write" holding="cases.write" /></div>
                     <div className="grid gap-1.5"><Label htmlFor="oper-reason">Alasan</Label><Input id="oper-reason" name="reason" required minLength={5} maxLength={500} /></div>
                   </PanelBody>
-                  <PanelFooter><SubmitButton pendingText="Mengoper…">Oper kasus</SubmitButton></PanelFooter>
+                  <PanelFooter><SubmitButton className="max-sm:h-11" pendingText="Mengoper…">Oper kasus</SubmitButton></PanelFooter>
                 </KeepForm>
               </SidePanel>
               <SidePanel name="tenggat" title="Prioritas dan tenggat" triggerVariant="outline" trigger="Ubah tenggat">
@@ -150,12 +130,33 @@ export default async function CaseDetailPage({ params, searchParams }: PageProps
                     <div className="grid gap-1.5"><Label htmlFor="case-due">Tenggat (opsional)</Label><Input id="case-due" name="due" type="date" defaultValue={c.dueAt ? jakartaDate(c.dueAt) : ""} /></div>
                     <div className="grid gap-1.5"><Label htmlFor="due-reason">Alasan</Label><Input id="due-reason" name="reason" required minLength={5} maxLength={500} /></div>
                   </PanelBody>
-                  <PanelFooter><SubmitButton pendingText="Menyimpan…">Simpan</SubmitButton></PanelFooter>
+                  <PanelFooter><SubmitButton className="max-sm:h-11" pendingText="Menyimpan…">Simpan</SubmitButton></PanelFooter>
                 </KeepForm>
               </SidePanel>
             </div>
           )}
         </Panel>
+        <ConsoleSection id="riwayat" title="Riwayat" className="lg:col-start-1 lg:row-start-1">
+          {canWrite && c.status !== "closed" && (
+            <KeepForm action={addNoteAction.bind(null, c.id, from.href)} className="grid gap-2">
+              <Label htmlFor="body">Tambah catatan</Label>
+              <Textarea id="body" name="body" required maxLength={2000} rows={3} aria-describedby="body-help" />
+              <p id="body-help" className="text-xs text-muted-foreground">Tidak bisa diubah. Kontak, tautan dan nomor panjang dibuang saat disimpan.</p>
+              <div><SubmitButton size="sm" variant="outline" className="max-sm:h-11" pendingText="Menyimpan…">Simpan catatan</SubmitButton></div>
+            </KeepForm>
+          )}
+          <Timeline
+            label="Riwayat kasus"
+            shown={15}
+            items={[
+              ...c.notes.map((n) => ({ key: `n${n.id}`, at: n.createdAt, text: n.kind === "system" ? <strong className="font-medium">{moved(n.body)}</strong> : n.body, note: <span className="text-xs text-muted-foreground">{n.author}</span> })),
+              ...c.actions.map((a) => ({ key: `a${a.id}`, at: a.createdAt, text: <strong className="font-medium">{ACTION_KIND_LABEL[a.actionKind] ?? a.actionKind}: {(ACTION_STATUS_LABEL[a.status] ?? a.status).toLowerCase()}</strong>, note: a.resultCode && <Code>{a.resultCode}</Code> })),
+              ...c.events.map((e) => ({ key: `e${e.id}`, at: e.createdAt, text: <strong className="font-medium">{targetLabel(e.subjectKind)}: {statusLabel(e.fromStatus)} → {statusLabel(e.toStatus)}</strong>, note: <span className="text-xs text-muted-foreground">{reasonText(e.reasonCode)}</span> })),
+              { key: "open", at: c.createdAt, text: <strong className="font-medium">Kasus dibuka</strong> },
+            ]}
+          />
+          <Capped shown={Math.max(c.actions.length, c.events.length)} cap={50}>semuanya tercatat di audit</Capped>
+        </ConsoleSection>
       </div>
     </section>
   );

@@ -34,7 +34,7 @@ import { defaultProviders, defaultShippingAdapter, SHIPPING_NOT_READY_MESSAGE, s
 import { chosenShippingFee, searchSellerAreas, sellerAccount, SHIPPING_QUOTE_RE } from "../../shipping/rules.ts";
 import { codFits } from "../../shipping/courier-rules.ts";
 import { withStore } from "../../platform/tenant.ts";
-import { assertBankTransferOffered, bankTransferState, freezeBankTransfer } from "../../payments/bank-transfer.ts";
+import { assertBankTransferOffered, bankTransferState, freezeBankTransfer, settleZeroBill } from "../../payments/bank-transfer.ts";
 
 // Hosted checkout (SF-07/SF-08). The client sends only contact, destination area,
 // courier choice, payment method and an idempotency key; price, stock, fee and
@@ -434,7 +434,7 @@ export async function placeOrder(
       }
       // D-53: no product or variant title in these two messages. The refusal is sealed into `?error=`, and a seal is not bound to its page,
       // so a seller-written title ("… pesan via WhatsApp 0812…") would become text another store's page or /login shows as Bukalaris's own.
-      if (lines.some((l) => l.productStatus !== "active")) throw new DomainError("unavailable", "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang Anda.");
+      if (lines.some((l) => l.productStatus !== "active")) throw new DomainError("unavailable", "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang kamu.");
 
       const subtotal = sumOf(lines);
       const promotion = await checkoutPromotions(tx, storeId, lines, fee, input.voucherCode, input.buyerPhone, true);
@@ -557,6 +557,7 @@ export async function placeOrder(
       await enqueueBuyerResolve(tx, storeId, o.id); // T-57 (JOB-10): ID-only association intent, committed with the order; the worker resolves the global buyer after commit
       // Ad signals (T-38): click context with the order; COD Purchase enqueued now, prepaid at settlement.
       await recordOrderSignals(tx, { storeId, orderId: o.id, paymentMethod: input.paymentMethod, request: ctx.signal });
+      if (input.paymentMethod === "bank_transfer" && finance.payable === 0) await settleZeroBill(tx, storeId, o.id); // last: it reads the click context and the redemption above
       return o.id;
     });
   } catch (err) {

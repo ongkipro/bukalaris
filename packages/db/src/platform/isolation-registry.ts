@@ -73,8 +73,11 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   order: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
   order_line: tenant("SELECT,INSERT", "SELECT"),
   order_note: tenant("SELECT,INSERT,DELETE", "SELECT,DELETE"), // T-191: buyer data; the retention job deletes it with the order
+  store_note: tenant("", "SELECT,INSERT"), // T-199: the team's own notes about a store; append-only, never readable for the seller
   variant_cost: tenant("SELECT,INSERT,UPDATE,DELETE", ""), // T-191: owner only, by capability in the service
   order_line_cost: tenant("SELECT", ""), // T-191: written only by the trigger order_line_cost_copy
+  order_own_waybill_end: tenant("SELECT,INSERT", ""), // T-193: append-only; who may write it is checked by order_own_waybill_end_guard
+  order_return_line: { ...tenant("SELECT", ""), appColumns: columnGrants({ UPDATE: ["decided_at", "decided_by", "sellable"] }) }, // T-194: written by the trigger order_return_lines, decided once
   order_status_history: tenant("SELECT,INSERT", "SELECT,INSERT"),
   stock_adjustment: tenant("SELECT,INSERT", ""),
   storefront_channel: tenant("SELECT,INSERT,UPDATE", ""),
@@ -109,6 +112,8 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   landing_page: tenant("SELECT,INSERT,UPDATE", ""),
   landing_page_revision: tenant("SELECT,INSERT", ""), // immutable snapshots
   // T-170 (SC-09): the store's own header and footer menu. A save replaces the items, a reset deletes the menu; only the storefront and Seller Admin read it.
+  // T-15: the seller claims a host, asks for its removal and picks the primary; the provider's answers are the worker's (guard trigger, checks).
+  store_domain: { ...tenant("SELECT", "SELECT,UPDATE"), appColumns: columnGrants({ INSERT: ["created_by", "host", "store_id"], UPDATE: ["is_primary", "removal_requested_at"] }) },
   store_menu: tenant("SELECT,INSERT,UPDATE,DELETE", ""),
   store_menu_item: tenant("SELECT,INSERT,DELETE", ""),
   store_traffic_daily: tenant("SELECT,INSERT,UPDATE", ""), // T-180: daily counters without a visitor
@@ -161,9 +166,13 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // own store's rows and INSERTs only an invoice, an attempt and callback digests, each pinned by a guard trigger; every later write is the worker's or the Owner console's.
   store_subscription: tenant("SELECT", "SELECT,UPDATE"), // one per store (bootstrapped by the store insert trigger); trial end and anchor written once
   subscription_invoice: tenant("SELECT,INSERT", "SELECT,INSERT,UPDATE"), // amounts immutable, a period is one non-void invoice (partial unique indexes), coverage applied once
+  // T-202: the number and date of the faktur pajak made by hand in Coretax. The seller reads those two; the team closes a record, never rewrites it (guard).
+  subscription_faktur: { ...tenant("", "SELECT,INSERT"), appColumns: columnGrants({ SELECT: ["faktur_date", "faktur_number", "invoice_id", "status", "store_id"] }), platformColumns: columnGrants({ UPDATE: ["end_reason", "ended_at", "ended_by", "status"] }) },
   subscription_payment_attempt: tenant("SELECT,INSERT", "SELECT,INSERT,UPDATE"), // one live/uncertain attempt per invoice (partial unique index); identity and amounts immutable
   subscription_payment_callback: tenant("SELECT,INSERT", "SELECT"), // digest and shape only, never the body
   subscription_event: tenant("", "SELECT,INSERT"), // append-only; creation events come from the database triggers, the rest from the platform services
+  // T-198: VIP history. The store reads the fact, its end and how long it stays covered after it; never who gave it or why. The platform writes a grant and its end only.
+  store_vip: { ...tenant("", "SELECT,INSERT"), appColumns: columnGrants({ SELECT: ["ended_at", "ends_at", "resume_until", "store_id"] }), platformColumns: columnGrants({ UPDATE: ["end_reason", "ended_at", "ended_by", "resume_until"] }) },
   // T-46: seller-owned configuration and atomic checkout reservations. Redemption evidence is append-only.
   discount: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
   discount_buyer_usage: tenant("SELECT,INSERT,UPDATE", "SELECT,UPDATE"),
@@ -256,6 +265,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // T-62: DATA-14 access evidence. Restricted: no login role holds a privilege; the two definer functions below are the only paths.
   personal_data_access_event: { class: "restricted", app: "", platform: "" },
   subscription_notice: { class: "platform", app: "", platform: "SELECT,INSERT" }, // T-50 dunning message intents, unique per store, kind and reference (append-only)
+  billing_transfer_account: { class: "platform", app: "", appColumns: columnGrants({ SELECT: ["account_number", "bank", "holder", "id"] }), platform: "SELECT,INSERT" }, // T-197: where a seller transfers the subscription; append-only versions
   billing_control: { class: "platform", app: "", platform: "SELECT,UPDATE" }, // T-50 singleton: billing-job freeze and dunning switch
   // system_log has a store_id column but deliberately no RLS: it is written before a store context
   // exists and the app role can log under any store id (accepted ceiling, ADR-0005 amendment 5).
@@ -374,6 +384,9 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "reset_demo_promotions(bigint[])": { owner: "bukalaris_owner", kind: "retention", execute: [] }, // owner connection only (local demo seed), 'demo-%' stores only
   // The scope constructors and the cart lookup also run in the local seeds (`placeOrder`) on the platform pool.
   "resolve_store_by_slug(text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app", "bukalaris_platform"], reads: ["store"] },
+  "resolve_store_by_host(text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app"], reads: ["store_domain", "store"] }, // T-15: the proxy's lookup, served hosts of active stores only
+  "resolve_primary_host(text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app", "bukalaris_platform"], reads: ["store_domain", "store"] }, // T-15: store links, in the web app and in the worker's mails
+  "store_domain_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "resolve_member_stores(text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app", "bukalaris_platform"], reads: ["membership", "store"] },
   "resolve_cart_store(uuid)": { owner: "bukalaris_resolver", execute: ["bukalaris_app", "bukalaris_platform"], reads: ["cart"] },
   "resolve_channel_store(text,text)": { owner: "bukalaris_resolver", execute: ["bukalaris_app"], reads: ["storefront_channel"] },
@@ -397,6 +410,8 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "store_bank_account_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_bank_transfer_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "payment_proof_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "order_own_waybill_end_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-193: the owner ends only a seller-owned parcel no courier booking reports on
+  "order_return_lines()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-194: the goods of a returned order wait for a check
   "bank_transfer_confirmation_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_bank_transfer_paid_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   // T-116: append-only guards for seller terms, adviser reviews and store acceptances (plus owner membership on acceptance).
@@ -419,6 +434,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "subscription_invoice_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "subscription_event_writer()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "subscription_expire_attempt(uuid,integer)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] }, // bound to app_store_id(), expires one accepted attempt of the caller's store after its expiry
+  "subscription_void_pending(text,text,integer)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] }, // T-197: bound to app_store_id(), voids the store's unpaid invoices before another term replaces them; refuses while a payment is under way
   "reset_demo_billing(bigint[])": { owner: "bukalaris_owner", kind: "retention", execute: [] }, // owner connection only (local demo seed)
   "resolve_order_store(bigint)": { owner: "bukalaris_resolver", execute: ["bukalaris_app"], reads: ["order"] },
   // T-74: the generic purge is not executable by anyone but its owner; each class has a wrapper the platform role may call.
@@ -444,7 +460,10 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "console_record_access(text,text,text,text,text,text,text,text,timestampwithtimezone,bigint)": { owner: "bukalaris_restricted", execute: ["bukalaris_platform"] },
   "console_access_events(integer,bigint)": { owner: "bukalaris_restricted", execute: ["bukalaris_platform"] },
   // T-65: the only UPDATE path for sealed identity columns (re-seal under a new key id); the table trigger refuses every other sealed change.
-  "tax_identity_reseal(bigint,text,text,text,text)": { owner: "bukalaris_owner", kind: "retention", execute: ["bukalaris_platform"] },
+  "tax_identity_reseal(bigint,text,text,text,text,text)": { owner: "bukalaris_owner", kind: "retention", execute: ["bukalaris_platform"] },
+  // T-202: a store's own tax data, bound to app_store_id(): the last four digits out, sealed values in (an owner of the store only).
+  "store_tax_identity()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "store_tax_identity_submit(integer,text,text,text,text,text,text,text,text,text,text,text)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
   // T-57: the platform resolver of JOB-10 (target-bound: reads the committed order snapshot itself, writes buyer, identifiers, link and events in one
   // statement) and the local demo reset of those rows (owner connection only).
   "buyer_resolve_order(bigint,bigint,text,boolean)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_platform"] },
@@ -453,6 +472,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "mail_enqueue(text,text,text,text,text,timestampwithtimezone,bigint,text)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] },
   // T-182 (C50): the buyer mails of one order of app_store_id(): subject, state and times; never the address, the body or a provider reference.
   "order_mail_status(bigint)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] },
+  "invitation_mail_status()": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] }, // T-200: mail state of the open invitations of app_store_id()
   "mail_privacy_export(bigint[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] },
   "mail_privacy_redact(bigint[])": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] },
   "mail_purge_expired(integer)": { owner: "bukalaris_owner", kind: "retention", execute: ["bukalaris_platform"] },

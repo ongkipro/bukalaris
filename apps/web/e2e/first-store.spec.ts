@@ -133,7 +133,7 @@ async function orderByCod(buyer: Page, onCheckout?: () => Promise<void>): Promis
   await expect(buyer.getByTestId("order-total")).toHaveText(rp(bill.total));
   await expect(buyer.getByTestId("cod-fee")).toHaveText(rp(bill.codFee));
   await expect(buyer.getByTestId("cod-bill")).toHaveText(rp(bill.courierCollects));
-  await expect(main(buyer)).toContainText("Anda membayar ke kurir saat barang tiba.");
+  await expect(main(buyer)).toContainText("Kamu membayar ke kurir saat barang tiba.");
   const id = Number((await buyer.getByTestId("order-id").textContent())!.replace("#", ""));
   return { id, statusPath: (await buyer.getByTestId("order-status-link").getAttribute("href"))! };
 }
@@ -430,10 +430,10 @@ test("after the trial the operator gives a free period, a second person approves
   const seller = await person(browser, "app");
   const buyer = await person(browser, shop.slug);
   const approver = await person(browser, "owner");
-  // The trial ended yesterday (time travel as in t50.spec: the write-once guard is lifted for this one update).
+  // The trial and its 3-day grace are over (time travel as in t50.spec: the write-once guard is lifted for this one update).
   await sql.begin(async (tx) => {
     await tx`alter table store_subscription disable trigger store_subscription_guard`;
-    await tx`update store_subscription set trial_ends_at = now() - interval '1 day', billing_anchor_date = ((now() - interval '1 day') at time zone 'Asia/Jakarta')::date, status = 'trial', past_due_at = null, grace_ends_at = null, current_period_start = null, current_period_end = null where store_id = ${shop.id}`;
+    await tx`update store_subscription set trial_ends_at = now() - interval '5 days', billing_anchor_date = ((now() - interval '5 days') at time zone 'Asia/Jakarta')::date, status = 'trial', past_due_at = null, grace_ends_at = null, current_period_start = null, current_period_end = null where store_id = ${shop.id}`;
     await tx`alter table store_subscription enable trigger store_subscription_guard`;
   });
 
@@ -448,7 +448,7 @@ test("after the trial the operator gives a free period, a second person approves
   await expect(seller.getByTestId("order-status")).toHaveText("Menunggu konfirmasi");
   await shoot(seller, info, "first-store-19-trial-over");
   await seller.getByTestId("billing-banner").getByRole("link").click();
-  await expect(seller.getByTestId("billing-state")).toHaveText("Belum dibayar");
+  await expect(seller.getByTestId("billing-state")).toHaveText("Langganan habis");
 
   // First person: ask for it.
   await login(operator, "admin@bukalaris.local", "/admin");
@@ -456,7 +456,7 @@ test("after the trial the operator gives a free period, a second person approves
     await operator.goto(`/admin/billing?tab=toko&q=${shop.id}`);
     return operator.getByTestId("billing-store-row").filter({ hasText: new RegExp(`#${shop.id}(?!\\d)`) });
   };
-  await expect(await billingRow()).toContainText("Telat bayar");
+  await expect(await billingRow()).toContainText("Langganan habis");
   const reason = "Toko undangan, bulan pertama gratis";
   // C-10: the store is chosen by name; its period and Rp 0 stand there before anything is asked, and no number is typed.
   const openComp = async () => {

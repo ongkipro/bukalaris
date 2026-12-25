@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
@@ -13,7 +13,7 @@ import { confirmPaymentByHand, FakeAutoLarisAccounts, setPaymentPreferences, set
 import { bindSession, type SellerScope } from "../src/platform/scoped.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { acceptSellerTerms } from "../src/platform/terms.ts";
-import { cart, membership, order } from "../src/schema.ts";
+import { auditLog, cart, membership, order } from "../src/schema.ts";
 import { placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
 import { collectedIn, periodRange, startOfJakartaDay } from "../src/seller/commerce/dashboard.ts";
 import { INCOME_CSV_COLUMNS, INCOME_CSV_MAX_ROWS, INCOME_PAGE_SIZE, incomeLines, sellerIncome, sellerIncomeCsv, sellerMoneyIn } from "../src/seller/commerce/income.ts";
@@ -388,6 +388,17 @@ describe("T-168 sellerIncome", () => {
     expect(large.truncated).toBe(true);
     expect(large.rows).toBe(INCOME_CSV_MAX_ROWS);
     expect(large.csv.replace(/^\uFEFF/, "").trimEnd().split("\r\n")).toHaveLength(INCOME_CSV_MAX_ROWS + 1);
+  });
+
+  it("logs every download with its filter and rows, never the typed name, and nothing for a refusal", async () => {
+    const s = await makeStore("t168-audit");
+    const now = new Date();
+    await sellerIncomeCsv(s.owner, "today", now, { method: "cod", q: "Siti Aminah" });
+    const staffId = await makeUser("t168-audit-staff");
+    await platform.insert(membership).values({ storeId: s.storeId, userId: staffId, role: "staff" });
+    expect(await code(sellerIncomeCsv(await seller(staffId, s.storeId), "today", now))).toBe("forbidden");
+    const log = await admin.select({ reason: auditLog.reason, level: auditLog.accessLevel, by: auditLog.actorUserId }).from(auditLog).where(and(eq(auditLog.storeId, s.storeId), eq(auditLog.action, "income.export"))).orderBy(asc(auditLog.id));
+    expect(log).toEqual([{ reason: expect.stringMatching(/^rows:0 from:\S+ to:\S+ method:cod q:sha256-[0-9a-f]{16}$/), level: "export", by: s.ownerId }]);
   });
 
   it("enforces owner-only finance.read (staff denied), two-store isolation (RLS and explicit store filter), and empty store", async () => {

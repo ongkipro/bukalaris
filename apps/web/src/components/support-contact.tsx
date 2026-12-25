@@ -2,8 +2,8 @@ import { supportLinks } from "@/lib/support";
 import { cn } from "cn";
 
 /** The platform's own contact, beside a text that sends the seller there. Nothing at all while the deployment has none. */
-export function SupportContact({ storeName, className }: { storeName?: string; className?: string }) {
-  const links = supportLinks(storeName);
+export function SupportContact({ storeName, about, className }: { storeName?: string; about?: string; className?: string }) {
+  const links = supportLinks(storeName, about);
   if (!links.length) return null;
   return (
     <span data-testid="support-contact" className={cn("flex flex-wrap gap-x-5 gap-y-1", className)}>

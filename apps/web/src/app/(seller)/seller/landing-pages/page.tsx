@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { sellerScope } from "@/lib/context";
 import { tanggalSaja } from "@/lib/format";
 import { publishStatusLabel, publishStatusTone } from "@/lib/status";
-import { storefrontUrl } from "@/lib/storefront";
+import { storefrontHome } from "@/lib/storefront";
 import { can, listLandingPages } from "@bukalaris/db";
 import { CopyIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, PencilIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
@@ -36,6 +36,7 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
   const sp = await searchParams;
   const scope = await sellerScope();
   const all = await listLandingPages(scope);
+  const home = await storefrontHome(scope.storeSlug);
   const tab = TABS.find((t) => t.value === sp.tab) ?? TABS[0];
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   const needle = q.toLowerCase();
@@ -146,8 +147,8 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
                       { label: write ? "Ubah landing page" : "Buka landing page", icon: write ? <PencilIcon /> : <EyeIcon />, href: `/seller/landing-pages/${p.id}` },
                       { label: "Pratinjau draf", icon: <EyeIcon />, href: `/seller/landing-pages/${p.id}/preview` },
                       write && { label: "Duplikat", icon: <CopyPlusIcon />, action: duplicateLandingPageAction.bind(null, p.id) },
-                      p.status === "published" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: storefrontUrl(scope.storeSlug, `/lp/${p.slug}`), external: true },
-                      p.status === "published" && { label: "Salin tautan", icon: <CopyIcon />, copy: storefrontUrl(scope.storeSlug, `/lp/${p.slug}`) },
+                      p.status === "published" && { label: "Lihat di toko", icon: <ExternalLinkIcon />, href: `${home}/lp/${p.slug}`, external: true },
+                      p.status === "published" && { label: "Salin tautan", icon: <CopyIcon />, copy: `${home}/lp/${p.slug}` },
                       write && p.status === "published" && takeDown(p),
                     ]}
                   />

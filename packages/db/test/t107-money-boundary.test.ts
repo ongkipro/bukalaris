@@ -267,7 +267,7 @@ describe("T-107 no ledger for a seller_owned store", () => {
     await transitionOrder(s.owner, shipped, "confirm");
     await transitionOrder(s.owner, shipped, "process");
     await transitionOrder(s.owner, shipped, "ship", { trackingNumber: `T107-${shipped}` });
-    await claimDelivery(s.owner, shipped);
+    expect(await code(claimDelivery(s.owner, shipped))).toBe("seller_owned_order"); // T-193: a claim would wait for a completion Bukalaris never makes
     expect(await code(requestManualCompletion(op, { orderId: shipped, evidenceRef: "POD-1", reason: "bukti kurir" }))).toBe("seller_owned_order");
     expect((await manualCompletionCandidates(op)).map((c) => c.orderId)).not.toContain(shipped); // the Owner console lists platform-held money only
     expect(await admin.select().from(payout).where(eq(payout.storeId, s.storeId))).toEqual([]);
@@ -470,7 +470,7 @@ describe("T-107 Seller Admin: collected amounts, refunds recorded by the seller"
     await drain();
     const two = await refundMails(orderId);
     expect(two).toHaveLength(2);
-    expect(two[1]!.text).toContain(`Refund ${rupiah(1_000)} · ${day} · Ke metode pembayaran Anda\n`);
+    expect(two[1]!.text).toContain(`Refund ${rupiah(1_000)} · ${day} · Ke metode pembayaranmu\n`);
     expect(two.map((x) => x.subject + x.text + x.html).join("\n"), "never the seller's note, reference or provider name").not.toMatch(/TRF-T138-RAHASIA|Catatan internal|Sisa ongkir|AutoLaris/);
     const rows = await admin.select({ refundId: orderNotification.refundId }).from(orderNotification).where(and(eq(orderNotification.orderId, orderId), eq(orderNotification.event, "refunded")));
     expect(rows.map((r) => r.refundId!).sort(byId), "one notification row per refund").toEqual([first, second].sort(byId));

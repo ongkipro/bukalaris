@@ -3191,3 +3191,98 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Independent review** (Gemini Neon High through the AGY CLI, on code written by Claude; five packets). Cost, margin and notices: approved. Repaired: the right to read notes was asked after the number was checked; affiliate forms kept nothing when the form protection refused them; the sign-in message now follows the refusal's own code. Not changed: a tampered record number in one's own request can only redirect that same person within the site; two one-line reason fields still empty on a refusal. A repair of the seller forms was taken back, because after a switch of store its message vanished with the page (F-11).
 - **Checks.** Database suite, whole: 2,668 passed. Browser suite, whole, on `c994860b` plus spec repairs: 603 passed, 0 failed, 12 skipped. After it only the sign-in message, the affiliate forms and test helpers changed; the specs that touch them were run again on the last build at both widths. `pnpm verify:docker` passed on `91b63d56` (180 tables, 112 policies, 0 registry differences).
 - **Open.** The four decisions in section 8 of the needs page. Nothing is deployed.
+
+## 2026-12-25 — T-202: faktur pajak for subscription invoices, made by hand in Coretax (D-108)
+
+- **Built.** The legal PPN breakdown on invoices, tax data of a store (sealed, last four digits shown), a register of fakturs with its due date and a list to type into Coretax (SA-58, HTTP-57), number and date for the seller, the company's own tax data ("belum diisi" until the owner gives it), and migration 0055.
+- **Checks.** Type check of both packages, lint of the touched pages and the system map pass. `t202`, `t50*`, `t65*`, `rls*`, `demo` and `t48-copy-guard`: 15 files, 306 tests passed and 1 failed (the last one, see below).
+- **Mutation checks.** 28 breaks (rounding, legal form at another rate, price step, rights, store isolation, due date, faktur dates, closed records, one faktur in force, erasure, the content, rights and purpose of the list, the policy correction) each made a named `t202` test fail. Two of them first got no run because the test server was nearly full; both were caught when run again.
+- **Migration 0055** applied on a copy with 66 stores, brought to 0054 first and given one affiliate tax row by hand: the policy of 0054 became retired, version 2 confirmed, the tax row unchanged; a second run did nothing. The copy held no subscription invoices.
+- **Known failure, not from this task.** `t48-copy-guard` names 27 texts with "Mengantar" on the public pages; none was added here.
+- **Open.** No browser run and no screenshots of the new screens, no independent review, no whole suite or build. No accountant has confirmed the reading of the rules (`docs/legal/README.md` section 5). NPWP, PKP date and address of the company.
+
+### T-202, second pass: trying to break it
+
+- **Fixed.** (1) Erasing a seller's tax data at the same moment as a faktur was recorded with it could go through; the faktur guard in 0055 now locks that version and refuses erased data. (2) An old tax data form sent again gave a server error whose text carried the sealed values and the fingerprint; it is now a sentence, and other database errors go on without the parameters. (3) The affiliate tax list of the console also held store rows. (4) The Coretax list started too late for the oldest open invoice; it now starts there, at most a year back, and its last column names a replaced or cancelled faktur. (5) On a paid invoice without a faktur, the seller now reads that tax data is missing and gets a link to the form. (6) One sentence about where to find the 16-digit NPWP had no source and is gone.
+- **A test of T-197 was red and the first pass did not run it.** Its prices ended in Rp1, which the Rp100 price step of T-202 refuses first; it now uses whole hundreds.
+- **Checks.** `t202`, `t197`, `t198`, `demo`: 4 files, 68 passed. `t202` and `t50-*`: 8 files, 148 passed. `rls*`, `t65*`, `t71*`: 6 files, 158 passed. Type check of both packages, lint of the billing pages and the system map pass. The new `t202` tests failed on the old code; the erasure test also failed with only the row lock taken out.
+- **Migration 0055 again**, on two scratch databases taken to 0054 with one store and one unpaid invoice (before the guard change above): one policy per date in both. A policy that a person confirmed is left as it is, so there it still says "invoice created" and NPWP only.
+- **Not covered.** The two page changes (start date of the list, the seller's hint) have no test and no browser run.
+
+### T-202 joined with the custom domains and late-order work
+
+- **Migration renumbered 0055 to 0057** (0055 and 0056 were taken); the SQL is the same byte for byte, the snapshot was generated again and the schema shows no drift. The entries above keep the old number.
+- **Applied on a copy of the preview database** (4 stores, 624 orders, 376 audit rows): counts unchanged, the policy of 0054 retired, version 2 in force; a second run did nothing.
+- **Tests.** The one-invoice-per-transfer rule refused the test helper, which used one reference for all; it now names the invoice. The privacy inventory test names the sealed address of a store as the store's own data. `t48-copy-guard` stays red on the public pages.
+
+### The whole suite on the joined branch
+
+- **Database suite** (four shards): 2884 of 2886 passed. `t62-routes` did not know the menu entry "Faktur pajak" (updated, passes); `t48-copy-guard` stays red on the public pages until the owner decides on the provider's name there.
+- **Browser suite**, split by project with a database each, as CI does: desktop 272 of 273, mobile-320 269, the rest 98. A first run split with `--shard` mixed projects in one database and gave false failures (a second factor enrolled on one host and used on another, orders that other specs write with plain SQL): never use `--shard` here.
+- **Two layout defects fixed.** The console's "Owner" label was hidden up to 400 px; it now stands under the brand. A long name without a space pushed the page sideways on Penghasilan (buyer name) and the console overview (store name): both wrap. `t168-income` buys with such a name and failed on the old build.
+- **Measured after the fix:** 41 list pages of both consoles, filled with names of 60 to 100 letters, at 1440, 1366, 1024, 390 and 320 px: no overflow. The specs of the touched screens were run again at both widths; the whole browser suite was not repeated after this fix.
+
+### D-109 and the independent review of T-202
+
+- **D-109.** `t48-copy-guard` is green (5 of 5): it lists the public seller and legal pages that may name Mengantar. The late-orders bar of a lapsed store leads to Langganan (`w2-shell`, desktop and 320 px).
+- **Review of T-202** by another model (AGY, Gemini; two packets, database and web), both "changes required". Fixed:
+  - A database error while the company data was saved, or while a key was changed, carried the sealed values in its text. Only the database's own message goes on now, and of two saves at once the second is told to reload.
+  - A changed form token on the seller's tax data closed the panel and lost what was typed; it is now a message in the form.
+  - The Coretax list answered the plain form with JSON; it now returns to the page with the message. A period with no invoice downloads no empty file. The page says so when older invoices lie before the first day it offers. A file sent in a text field counts as empty.
+- **Not changed, with the reason read in the code.** Affiliate erasure under row security: the app role has no UPDATE on `tax_identity`. Erasure against a repeatable-read snapshot: no write uses that level. The address CHECK on existing rows: nothing wrote store tax rows before T-202. Total equal to price plus PPN: `subscription_invoice_amount_chk` holds it. `in_review`: nothing sets it on a tax identity. The dropped `tax_identity_reseal` signature matters only for a rolling deploy, and nothing is deployed. The two store functions trust the user id the app passes: the database does not know the session user, the capability check stands before them.
+- **Checks.** `t202`, `t65`, `t48`: 86 passed; the two new tests fail on the old code. `t50` in the `gateway` project: 6 passed, now with the tax data form, the list, the same form without JavaScript, and recording a faktur. Type checks, lint, build and system map pass. The whole suites were not repeated, and the review was not run again on these fixes.
+
+### Company data in the platform settings, and the late-orders mail of a lapsed store
+
+- **Company data.** `/admin/settings` opens with name, NPWP (last four digits), PKP date, address and the transfer account, and says what is missing while PPN is on or no account is set. It is the same record and the same form as in the tab Paket; saving returns to the page it was opened on. Nothing was filled in.
+- **Late-orders mail.** For a store that is read-only the 48 and 72 hour mails say to extend the subscription first, with the link, as the bar in Seller Admin does. A store in its grace days keeps the old text.
+- **`t50` now also runs at 320 px** (`gateway-320`). Its transfer test used one bank reference for every project, which the one-invoice-per-transfer rule refused on the second; the reference is now per run.
+- **Checks.** `t201`, `t202`, `t62-routes`: 56 passed; `console-labels`, `t48`, `t62-console`, `t50-console`: 60 passed. Browser: `t62` and `w2-owner` desktop 20, `t62` at 320 px 8, `t50` at 1440 and 320 px 12. Type checks, lint, build and system map pass. The whole suites were not repeated. `/admin/settings` was looked at at 1440 and 320 px.
+
+**Whole db suite on this working tree (2026-12-25), two shards on separate databases:** 2888 of 2889 tests passed. The one failure was
+`t65-literal-scan`: the SQLSTATE `23505` in `tax/entity-profile.ts` (from `d7230528`) was not on its allow-list. It is a Postgres error code, not a tax
+parameter, and is now listed with that reason. The gap review of both consoles is `docs/reviews/2026-12-25-admin-gap-review.md` (a proposal).
+
+### T-203: the first batch of the gap review, and the subscription invoice on paper (2026-12-25)
+
+- **Invoice.** `/seller/billing/invoices/[id]/cetak` puts one invoice on one sheet: issuer, store, period, price, DPP nilai lain, PPN and total as stored. Unpaid: the account
+  to transfer to, only when one is set and no gateway is on. Paid: the date, and the faktur number once the team has recorded one. It says it is not a faktur pajak.
+- **Subscription.** The seller gets a mail when a transfer is recorded; the billing job fails by name of the store and still bills the others; the console home says when the transfer
+  account or the support contact is missing; an invoice is found by bank reference and faktur number; its history names the staff member; the owner of an existing account
+  gets a mail when a store is made for them.
+- **Risk list.** `orders_unconfirmed` is replaced by `orders_late`, the 72 hour rule the seller sees. New: `shipping_key_refused`. The first version read `needs_key`, which every
+  new store has, and missed a key refused by the account scan, which recorded 401 like an outage. The scan now records a refusal in its own words, and the rule reads that.
+- **Seller Admin.** A read-only store sees "Perpanjang untuk mengubah" in place of a save button; "Langganan habis", "sebelum PPN"; subscription answers in Bantuan.
+- **AutoLaris stays retired by the switch** (`PAYMENT_GATEWAY`, ADR-0017): `t161` finds no word of it on any buyer, seller or console page while it is off. The code is not deleted.
+- **Lanes.** The added lines of every local branch and worktree were compared with this branch. What is missing are earlier forms of lines that were changed later, and the
+  T-161 page-status code of `l-gateway`, which exists here in another form (`t161` proves the 404). No worktree, stash or branch was removed.
+- **Checks.** Whole db suite in parts, 2891 tests: 2890 passed; `t50-literal-scan` flagged two message caps in `billing/jobs.ts` (no tax figures), now listed with their reason, and passes.
+  Browser: `t50` at 1440 and 320 px 12, `t62` and `first-store` desktop 11, `first-store` host-mode 3, `t161` and `w2-shell` at both widths, `t169-ship-queue`
+  and `dashboard` at both widths, `w2-owner` 17. Type checks, lint, build, system map and code map pass. The whole browser suite was not repeated, and no independent review was run.
+
+### Independent review of the branch before the pull request (2026-12-25)
+
+Reviewer: Gemini Neon High through `ai-ask review claude`, one pass over 13 parts of the diff, then one over the fixes. Each finding was read against the code first.
+
+- **Fixed: billing.** An operator's void or comp could void an invoice while a seller's Pay was being written; it now waits for that Pay and is refused. Choosing another term
+  voided the unpaid invoice also when no new one followed. Migration `0058`: the bank reference and the settling person of a paid invoice are final, and covered time cannot be emptied.
+- **Fixed: tax data.** Database errors on a tax write carried the failing row (sealed values, last digits); they now name only the code and the constraint. A stored company NPWP that
+  can no longer be opened asks for the full number instead of failing.
+- **Fixed: late orders.** A job that ended without a mail used up its orders. The first fix still blocked the same order until the next day, when it can be past the 48 hour level
+  (found by the second pass); the next hourly run now queues it.
+- **Fixed: domains.** A worker that stalled past its lease could remove a host or write over the next worker. Every write now asks for its own lease, and a removal needs 15 seconds left of
+  it. A stall between that question and the request itself stays possible: the provider call cannot be part of a transaction.
+- **Fixed: console.** The time of a refused courier key; the reason of a cancelled approval in the audit view.
+- **Not changed, with the reason read in the code.** `resendInvitation`: only an owner holds `members.manage`, and an owner may assign both roles. The address CHECK of `0057`: `main` writes affiliate
+  rows only. The PPN gap of `0057`: only for a database that ran `0054` on an earlier day. The Cloudflare tokens in the compose file belong to `check` and `worker`, not `web`. `settleZeroBill`: its one caller is
+  checkout, in the same transaction, for a bank transfer of 0. `stopOrders`: `unpaidOnly` already refuses a held order. `courierReports`: the database guard compares the same way, and shipping
+  requires a waybill. Resolver `search_path`: the registry's rule for that kind. A Pay that meets a void: it reads the invoice again after its insert (T-195).
+- **Open, minor.** `X-Forwarded-Host` leads to a host lookup; page numbers below 1 in `consoleDomains`; the invoice creator uses the application's clock for the period and the database's for the plan;
+  an unpaid invoice whose period ended is closed even while a payment attempt is live (D-20; relevant once a gateway is on).
+- **Checks.** Whole db suite in three parts before `0058` and the second late-order fix: 2895 passed. After them: 275 billing, tax, RLS and demo tests, then 194 for late orders, domains and jobs. The new
+  tests for `0058`, the late orders and the domain lease fail without their fix. All migrations ran on a copy of the filled dev database (35 to 59, row counts unchanged). Type checks, lint, build,
+  system map and code map pass. No browser test was repeated: no page changed.
+
+**First CI run of the pull request (#91):** database, desktop, host-mode and gateway jobs passed; one of the mobile tests failed. The mobile menu of the public site moved the focus to its first
+link one frame after it opened, so on a slow device it took the focus back from the link the visitor had moved to, and Enter opened the wrong page. The focus now moves as the menu opens. The test
+slows the frame down on purpose: it fails on the old code and passes 18 of 18 on the new one (320 px and desktop, three times each).

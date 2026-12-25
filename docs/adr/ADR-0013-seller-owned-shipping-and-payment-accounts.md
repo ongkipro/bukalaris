@@ -99,7 +99,7 @@ The method list a buyer sees and the check at submit use the same function, so a
 | Release only when delivered and reconciled (D-14); reconciliation batches | Not applicable; the seller is paid by their provider |
 | Buyer refund paid by the platform (D-20) | Replaced by decision 26 |
 | Partner provisioning, routing e-mail, cashback rules, platform margin (ADR-0007, T-48) | Not used |
-| White-label names `Bukalaris Kirim` / `Bukalaris Bayar` on seller screens | Seller Admin names Mengantar and AutoLaris, because the seller holds those accounts. Buyer screens show the courier and the payment channel by their own names |
+| White-label names `Bukalaris Kirim` / `Bukalaris Bayar` on seller screens | Seller Admin names Mengantar and AutoLaris, because the seller holds those accounts. Buyer screens show the courier and the payment channel by their own names. Since 2026-12-25 (D-109) the public pages for a future seller and the legal pages name Mengantar too |
 | Custody review Q-17, OPEN-F3, OPEN-F6, OPEN-F7, OPEN-F8, OPEN-F9 as launch gates | No longer gate a `seller_owned` store |
 | Partner Secret rotation gate (T-48) | Still gates every call made with **platform** Mengantar credentials. It does not gate a call made with a seller's own key. Owner answer 2026-11-14 (D-31): the exposed secret is not rotated and the owner accepts the exposure; the gate stays in the code and keeps blocking the Partner path |
 
@@ -174,7 +174,7 @@ The document alignment of 2026-11-15 found questions this ADR did not answer. Ea
 
 | ID | Question | Answer | Owning task |
 |---|---|---|---|
-| C-P1 | When does a COD order of a `seller_owned` store become paid? | **Decided by the owner 2026-11-15 (principle):** shipping money is a matter between the seller and their aggregator. Bukalaris marks a COD order paid when a tracking read on the store's key reports the parcel delivered, or when the seller marks it collected by hand (decision 24), and that status is information for the seller only. Bukalaris does not track, check or reconcile the COD remittance, the courier balance, return costs or any cashback | T-105, T-107 |
+| C-P1 | When does a COD order of a `seller_owned` store become paid? | **Decided by the owner 2026-11-15 (principle):** shipping money is a matter between the seller and their aggregator. Bukalaris marks a COD order paid when a tracking read on the store's key reports the parcel delivered, or when the seller marks it collected by hand (decision 24; for a parcel shipped with an own waybill the store owner ends the order, T-193), and that status is information for the seller only. Bukalaris does not track, check or reconcile the COD remittance, the courier balance, return costs or any cashback | T-105, T-107 |
 | C-P2 | Does the platform per-service COD policy (`courier_service_policy.cod_allowed`) still filter? | Yes, as a platform ceiling the Owner console can lower; the seller's own COD settings narrow it and never widen it. The dropped `return_free` condition stays dropped (decision 32) | T-105 |
 | C-P3 | Mengantar webhooks for a seller's account | **Decided by the owner 2026-11-15:** section 11. A verified webhook triggers a tracking read on the store's key; the read changes the state | T-115 |
 | C-P4 | Who owns the per-provider production switch (decision 34)? | T-105 for Mengantar and T-106 for AutoLaris: an Owner console platform setting, audited, off by default, switchable only after the recorded sandbox pass | T-105, T-106 |

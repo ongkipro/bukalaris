@@ -3,12 +3,15 @@
 // so no state of it can block store creation, approval, activation, billing or payout; a test proves that by catalog and by use.
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { store } from "../schema.ts";
-import { accountStatusEvent, accountVerification, storeRiskAck, supportCase } from "./schema-governance.ts";
+import { order, store, user } from "../schema.ts";
+import { lateBy, VERY_LATE_HOURS, WAITING_SINCE } from "../seller/commerce/waiting.ts";
+import { SCAN_KEY_REFUSED } from "../shipping/sync.ts";
+import { accountStatusEvent, accountVerification, storeNote, storeRiskAck, supportCase } from "./schema-governance.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { pgCode, requirePlatformCap } from "./capabilities.ts";
 import { withPersonalDataAccess } from "./console-access.ts";
 import { canonicalPhone, governed, maskEmail, maskName, maskPhone, reasonCode, reasonText, requireOpenCase } from "./accounts-governance.ts";
+import { DEMO_STORE_SLUGS } from "./console-figures.ts";
 import { scrubText } from "./ops.ts";
 import { REVEAL_WINDOW_SECONDS, withinTx } from "./accounts-governance-reveal.ts";
 
@@ -168,10 +171,15 @@ export async function activeVerificationReveals(op: OperatorScope, storeId: numb
 }
 
 // ── SA-18 risk queue ────────────────────────────────────────────────────────────────────────────────────────────────────
+/** T-199: the share of returned parcels among the finished COD orders created in this window, once there are enough of them to say something. */
+export const COD_RETURN_PERCENT = 30;
+export const COD_RETURN_MIN_ORDERS = 10;
+export const COD_RETURN_DAYS = 30;
+
 /**
  * Flags are derived at read time from authoritative state, each with its source and rule (UX-22). A rule whose source does not exist yet,
  * or whose threshold is an open owner decision, is listed as unavailable and never counts as zero. Thresholds are named defaults, not owner
- * decisions (D-22 item 3): any count above zero raises a flag; no age or ratio is invented. That is why the payout age (an accepted age,
+ * decisions (D-22 item 3): any count above zero raises a flag, except for the two order rules of T-199, whose limits are the constants above. The payout age (an accepted age,
  * OPEN; legacy `platform_held` stores only under D-27) and the affiliate fraud indicator (ratio thresholds OPEN, SEC-20) stay unavailable.
  */
 export const RISK_RULES = [
@@ -183,6 +191,10 @@ export const RISK_RULES = [
   { key: "late_payment_open", source: "late_payment_obligation.status = open", rule: "Pembayaran terlambat; pengembalian dana ke pembeli terutang", owner: "refunds.process", available: true },
   { key: "subscription_past_due", source: "store_subscription.status in (past_due, suspended)", rule: "Langganan lewat jatuh tempo atau masa tenggang habis", owner: "billing.read", available: true },
   { key: "shipping_account_unusable", source: "shipment.status = awaiting_account while the order's own shipping account (frozen at checkout) is not active, on orders whose money the platform holds (D-27 drops the flag for seller_owned stores); a provider outage parks shipments there too and is not flagged", rule: "Akun pengiriman perlu kunci atau dinonaktifkan; pesanan menunggu akun", owner: "shipping.manage", available: true },
+  // The seller's own rule (`waiting.ts`), at the hour the bar over Seller Admin turns red: from the first order on.
+  { key: "orders_late", source: `an order waits for the store for ${VERY_LATE_HOURS} hours or more (lateBy, the rule Seller Admin shows); no test order, no demo store`, rule: `Pesanan menunggu toko lebih dari ${VERY_LATE_HOURS} jam`, owner: "tenants.manage", available: true },
+  { key: "shipping_key_refused", source: "the store's own active courier account: the last check, or an account scan after it, was refused (401 or 403). A store that has no key yet is not flagged, nor is a provider outage", rule: "Kunci kurir toko ditolak", owner: "shipping.manage", available: true },
+  { key: "cod_returns_high", source: `returned at least ${COD_RETURN_PERCENT}% of at least ${COD_RETURN_MIN_ORDERS} finished COD orders created in the last ${COD_RETURN_DAYS} days; no test order, no demo store`, rule: `Retur COD ${COD_RETURN_PERCENT}% atau lebih dalam ${COD_RETURN_DAYS} hari`, owner: "tenants.manage", available: true },
   { key: "payout_age", source: "payout and refund queue (T-37); legacy platform_held stores only (D-27); accepted age OPEN", rule: "Pencairan atau pengembalian lebih tua dari batas yang diterima", owner: "payouts.process", available: false },
   { key: "affiliate_fraud", source: "affiliate counters (T-52); thresholds OPEN (SEC-20)", rule: "Indikator penipuan afiliasi", owner: "affiliate.accounts.review", available: false },
 ] as const;
@@ -222,6 +234,14 @@ export async function riskQueue(op: OperatorScope, raw: unknown = {}): Promise<R
         left join order_financials f on f.store_id = o.store_id and f.order_id = o.id
         left join store_shipping_account a on a.store_id = o.store_id and a.id = o.shipping_account_id
         where sh.status = 'awaiting_account' and a.status is distinct from 'active' and f.money_mode is distinct from 'seller_owned' group by sh.store_id
+      union all select ${order.storeId}, 'orders_late', count(*), min(${WAITING_SINCE}) from ${order} join store d on d.id = ${order.storeId}
+        where ${order.status} in ('awaiting_payment', 'awaiting_confirmation', 'on_hold', 'placed', 'processing') and ${lateBy(VERY_LATE_HOURS)} and d.slug not like ${DEMO_STORE_SLUGS}
+        group by ${order.storeId}
+      union all select a.store_id, 'shipping_key_refused', count(*), min(case when a.last_result = 'AUTH_FAILED' then a.last_checked_at else y.last_scan_at end) from store_shipping_account a left join store_shipping_sync y on y.store_id = a.store_id
+        where a.kind = 'seller_owned' and a.status = 'active' and (a.last_result = 'AUTH_FAILED' or (y.scan_error = ${SCAN_KEY_REFUSED} and (a.last_checked_at is null or y.last_scan_at > a.last_checked_at))) group by a.store_id
+      union all select o.store_id, 'cod_returns_high', count(*) filter (where o.status = 'returned'), min(o.created_at) filter (where o.status = 'returned') from "order" o join store d on d.id = o.store_id
+        where o.payment_method = 'cod' and o.status in ('completed', 'returned') and not o.test_order and d.slug not like ${DEMO_STORE_SLUGS} and o.created_at > now() - make_interval(days => ${COD_RETURN_DAYS}::int)
+        group by o.store_id having count(*) >= ${COD_RETURN_MIN_ORDERS}::int and 100 * count(*) filter (where o.status = 'returned') >= ${COD_RETURN_PERCENT}::int * count(*)
     ) r on r.store_id = s.id
     where ${f.storeId ? sql`s.id = ${f.storeId}` : sql`true`}
     order by s.id, r.key`)) as unknown as { store_id: string; store_name: string; store_slug: string; key: string; count: number; oldest: Date | string | null }[];
@@ -280,4 +300,30 @@ export async function storeCases(op: OperatorScope, storeId: number) {
     .where(and(eq(supportCase.subjectKind, "store"), eq(supportCase.subjectId, String(storeId))))
     .orderBy(desc(supportCase.id))
     .limit(20);
+}
+
+export const STORE_NOTES_SHOWN = 10;
+/** The team's own notes about a store, newest first (T-199). Scrubbed when written and again on the way out, like a case note. */
+export async function storeNotes(op: OperatorScope, storeId: number): Promise<{ notes: { id: number; body: string; author: string; createdAt: Date }[]; total: number }> {
+  await requirePlatformCap(op, "tenants.read");
+  const rows = await op.exec
+    .select({ id: storeNote.id, body: storeNote.body, author: user.name, createdAt: storeNote.createdAt, total: sql<number>`(count(*) over ())::int` })
+    .from(storeNote)
+    .innerJoin(user, eq(user.id, storeNote.authorUserId))
+    .where(eq(storeNote.storeId, storeId))
+    .orderBy(desc(storeNote.id))
+    .limit(STORE_NOTES_SHOWN);
+  return { notes: rows.map(({ total: _, ...n }) => ({ ...n, body: scrubText(n.body, 2000) })), total: rows[0]?.total ?? 0 };
+}
+/** Append a note (tenants.manage). Nobody changes or deletes one; a correction is a new note. */
+export async function addStoreNote(op: OperatorScope, storeId: number, body: string): Promise<number> {
+  await requirePlatformCap(op, "tenants.manage");
+  const clean = scrubText(z.string().trim().min(1, "Catatan wajib diisi.").max(2000, "Catatan paling banyak 2.000 karakter.").parse(body), 2000);
+  if (!clean) throw new DomainError("invalid", "Catatan kosong setelah dibersihkan dari data pribadi.");
+  return governed(op, { capability: "tenants.manage", action: "store.note.add", subjectKind: "store", subjectId: String(storeId), storeId, reasonCode: "store_note", reason: "catatan tim tentang toko ditambahkan" }, async (tx) => {
+    const [s] = await tx.select({ id: store.id }).from(store).where(eq(store.id, storeId));
+    if (!s) throw new DomainError("not_found", "Toko tidak ditemukan.");
+    const [row] = await tx.insert(storeNote).values({ storeId, authorUserId: op.userId, body: clean }).returning({ id: storeNote.id });
+    return row!.id;
+  });
 }

@@ -1,6 +1,7 @@
 import { OlderPager } from "@/components/pager";
 import { AmountRow } from "@/components/amount-row";
 import { CsrfField } from "@/lib/auth-csrf-form";
+import { daysText, jakarta } from "@/components/charts/geometry.mts";
 import { RankBars } from "@/components/charts/rank-bars";
 import { ShowNumbers, TrendChart } from "@/components/charts/trend-chart";
 import { ConsoleSection, KpiStrip, Nothing, Panel } from "@/components/console-section";
@@ -233,11 +234,23 @@ type Own = { last30: Collected; allTime: Collected };
 function OwnAccounts({ scope, own, sp }: { scope: SellerScope; own: Own; sp: Record<string, string | string[] | undefined> }) {
   const now = new Date();
   const period = resolveReportRange(sp, now, "30d");
+  const dayMs = 86_400_000;
+  const spanDays = Math.max(1, Math.round((period.range.to.getTime() - period.range.from.getTime()) / dayMs));
+  const prevFrom = jakartaDate(new Date(period.range.from.getTime() - spanDays * dayMs));
+  const prevTo = jakartaDate(new Date(period.range.from.getTime() - dayMs));
+  const minute = String(now.getUTCMinutes()).padStart(2, "0");
+  const basisText = [
+    `Dibanding ${daysText(prevFrom, prevTo, period.todayWib)}`,
+    ...(period.toDay === period.todayWib ? [`Sampai pukul ${jakarta(now).hour}.${minute} WIB`] : []),
+  ].join(" · ");
   return (
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6" data-testid="finance-own-accounts">
       <PageHeader title="Keuangan" action={<Link href={incomeOf(period)()} className={buttonVariants({ variant: "outline" })}>Penghasilan per pesanan</Link>} />
       <Notice error={sp.error} alert={period.rangeError} />
-      <PeriodPicker action="/seller/finance" period={period.period} today={period.todayWib} range={period.range} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <PeriodPicker action="/seller/finance" period={period.period} today={period.todayWib} range={period.range} />
+        <p className="text-sm text-muted-foreground tabular-nums sm:ml-auto" data-testid="finance-basis">{basisText}</p>
+      </div>
       <Streamed shape="dashboard">{moneyIn(scope, own, period, now)}</Streamed>
     </section>
   );
@@ -264,38 +277,38 @@ async function moneyIn(scope: SellerScope, own: Own, period: ResolvedReportRange
         title="Uang masuk"
         description={<span data-testid="finance-no-balance">Langsung ke akunmu. Tidak ada Saldo Bukalaris, dan refund kamu bayar sendiri.</span>}
         action={
-          <>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             {gatewayEnabled() && <Link href="/seller/payments/transactions" className={inlineMore}>Transaksi pembayaran</Link>}
+            {total.orders > 0 && <Link href={income({ basis: "paid" })} className={inlineMore}>Lihat pesanan dibayar</Link>}
             {!nothing && <ShowNumbers />}
-          </>
+          </div>
         }
       >
-        <KpiStrip
-          label="Uang toko"
-          items={[
-            { label: "Sudah masuk", value: rupiah(total.amountIdr), note: `${angka(total.orders)} pesanan, dibayar ${when}`, testId: "finance-in", ...(total.orders > 0 && { href: income({ basis: "paid" }) }) },
-            { label: "COD belum masuk", value: rupiah(cod.idr), note: `${angka(cod.orders)} dari pesanan ${when}`, testId: "finance-cod-open", ...(cod.orders > 0 && { href: income({ state: "cod_outstanding" }) }) },
-            { label: "Belum dibayar", value: rupiah(unpaid.idr), note: `${angka(unpaid.orders)} dari pesanan ${when}`, testId: "finance-unpaid", ...(unpaid.orders > 0 && { href: income({ state: "prepaid_unpaid" }) }) },
-          ]}
-        />
         {nothing ? <Nothing>Belum ada uang masuk di periode ini.</Nothing> : (
-          <div className="mt-2">
-            <TrendChart
-              now={now}
-              hrefFor="/seller/finance/income?basis=paid&from={day}&to={day}"
-              opens="Lihat pesanannya"
-              series={{
-                granularity: "day",
-                keys: money.days.map((d) => d.day),
-                previousDay: jakartaDate(new Date(2 * period.range.from.getTime() - period.range.to.getTime())),
-                series: [
-                  { key: "in", label: "Sudah masuk", unit: "rupiah", total: total.amountIdr, values: money.days.map((d) => d.amountIdr), previous: previous.amountIdr, before: money.days.map((d) => d.previousAmountIdr) },
-                  { key: "orders", label: "Pesanan dibayar", unit: "angka", total: total.orders, values: money.days.map((d) => d.orders), previous: previous.orders, before: money.days.map((d) => d.previousOrders) },
-                ],
-              }}
-            />
-          </div>
+          <TrendChart
+            now={now}
+            hrefFor="/seller/finance/income?basis=paid&from={day}&to={day}"
+            opens="Lihat pesanannya"
+            series={{
+              granularity: "day",
+              keys: money.days.map((d) => d.day),
+              previousDay: jakartaDate(new Date(2 * period.range.from.getTime() - period.range.to.getTime())),
+              series: [
+                { key: "in", label: "Sudah masuk", unit: "rupiah", total: total.amountIdr, values: money.days.map((d) => d.amountIdr), previous: previous.amountIdr, before: money.days.map((d) => d.previousAmountIdr), testId: "finance-in" },
+                { key: "orders", label: "Pesanan dibayar", unit: "angka", total: total.orders, values: money.days.map((d) => d.orders), previous: previous.orders, before: money.days.map((d) => d.previousOrders) },
+              ],
+            }}
+          />
         )}
+        <div className={nothing ? "mt-2" : "mt-5 border-t pt-4"}>
+          <KpiStrip
+            label="Uang belum masuk"
+            items={[
+              { label: "COD belum masuk", value: rupiah(cod.idr), note: `${angka(cod.orders)} dari pesanan ${when}`, testId: "finance-cod-open", ...(cod.orders > 0 && { href: income({ state: "cod_outstanding" }) }) },
+              { label: "Belum dibayar", value: rupiah(unpaid.idr), note: `${angka(unpaid.orders)} dari pesanan ${when}`, testId: "finance-unpaid", ...(unpaid.orders > 0 && { href: income({ state: "prepaid_unpaid" }) }) },
+            ]}
+          />
+        </div>
       </ConsoleSection>
       {cod.orders > 0 && (
         <ConsoleSection id="posisi-cod" title="Posisi COD belum masuk" data-testid="finance-cod-stages">

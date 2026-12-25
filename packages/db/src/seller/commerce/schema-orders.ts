@@ -1,7 +1,7 @@
 // M2 orders track tables (see AGENTS.md "Parallel tracks"). Re-exported by schema.ts.
 import { sql } from "drizzle-orm";
-import { bigint, check, date, foreignKey, index, integer, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
-import { order, variant } from "../../schema.ts";
+import { bigint, check, date, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { order, orderLine, variant, type OrderStatus } from "../../schema.ts";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -25,7 +25,7 @@ export const orderStatusHistory = pgTable(
   ],
 );
 
-/** Every manual stock movement (seller adjustment or cancellation restock), with actor and reason. */
+/** Every manual stock movement (seller adjustment, cancellation restock, checked return), with actor and reason. */
 export const stockAdjustment = pgTable(
   "stock_adjustment",
   {
@@ -35,7 +35,7 @@ export const stockAdjustment = pgTable(
     delta: integer("delta").notNull(),
     reason: text("reason").notNull(),
     actorUserId: text("actor_user_id").notNull(),
-    /** Set when the movement is a cancellation restock. */
+    /** Set when the movement is a cancellation restock or the sellable goods of a return. */
     orderId: bigint("order_id", { mode: "number" }),
     createdAt: createdAt(),
   },
@@ -80,5 +80,58 @@ export const orderSellerRefund = pgTable(
       "order_seller_refund_chk",
       sql`${t.amountIdr} > 0 and ${t.method} in ('bank_transfer', 'autolaris', 'cash', 'other') and length(${t.reason}) between 5 and 500 and (${t.reference} is null or length(${t.reference}) between 1 and 120)`,
     ),
+  ],
+);
+
+/** How a store owner ends an order they shipped with a waybill of their own (T-193). */
+export const OWN_WAYBILL_OUTCOMES = ["completed", "returned"] as const satisfies readonly OrderStatus[];
+
+/**
+ * T-193: the owner's word on a parcel no courier account reports on. Append-only, one per order, and the only way the seller login moves an order from
+ * `shipped` to `completed` or `returned`: `order_status_guard` asks for the record of this transaction, and `order_own_waybill_end_guard` checks who
+ * may write it, for which order and which day (migration 0051).
+ */
+export const orderOwnWaybillEnd = pgTable(
+  "order_own_waybill_end",
+  {
+    storeId: bigint("store_id", { mode: "number" }).notNull(),
+    orderId: bigint("order_id", { mode: "number" }).notNull(),
+    outcome: text("outcome", { enum: OWN_WAYBILL_OUTCOMES }).notNull(),
+    /** The WIB day the parcel arrived or came back, typed by the owner. For reading only: money, waiting times and reports use the time of the record. */
+    happenedOn: date("happened_on").notNull(),
+    reason: text("reason").notNull(),
+    actorUserId: text("actor_user_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: "order_own_waybill_end_pk", columns: [t.storeId, t.orderId] }),
+    foreignKey({ name: "order_own_waybill_end_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }),
+    check("order_own_waybill_end_chk", sql`${t.outcome} in ('completed', 'returned') and length(btrim(${t.reason})) between 5 and 500`),
+  ],
+);
+
+/**
+ * T-194: the goods of a returned order, one row per stock-tracked line, written by the trigger `order_return_lines` when the order becomes `returned`.
+ * `sellable` is null until a person looked at them; the units that can be sold then go back to stock, the rest is damaged. Decided once
+ * (`order_return_line_guard`). An order returned before migration 0051 has no rows: its goods went back to stock at once.
+ */
+export const orderReturnLine = pgTable(
+  "order_return_line",
+  {
+    storeId: bigint("store_id", { mode: "number" }).notNull(),
+    orderId: bigint("order_id", { mode: "number" }).notNull(),
+    variantId: bigint("variant_id", { mode: "number" }).notNull(),
+    quantity: integer("quantity").notNull(),
+    sellable: integer("sellable"),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: "order_return_line_pk", columns: [t.orderId, t.variantId] }),
+    foreignKey({ name: "order_return_line_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }),
+    foreignKey({ name: "order_return_line_line_fk", columns: [t.orderId, t.variantId], foreignColumns: [orderLine.orderId, orderLine.variantId] }),
+    index("order_return_line_open_idx").on(t.storeId, t.orderId).where(sql`${t.sellable} is null`),
+    check("order_return_line_chk", sql`${t.quantity} > 0 and (${t.sellable} is null or ${t.sellable} between 0 and ${t.quantity}) and (${t.sellable} is null) = (${t.decidedBy} is null) and (${t.sellable} is null) = (${t.decidedAt} is null)`),
   ],
 );

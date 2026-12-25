@@ -143,7 +143,7 @@ test("capability filtering: the store owner sees the owner-only items in the sam
   await page.goto("/seller/shipping");
   await inMenu(page, () => expect(nav(page, "Seller").locator("a[data-nav-section]")).toHaveText(["Ringkasan", "Pesanan", "Produk", "Pelanggan", "Promosi", "Keuangan", "Analitik", "Pemasaran", "Tema", "Halaman", "Gambar", "Navigasi", "Plugin", "Pengaturan", "Bantuan"]));
   await page.goto("/seller/settings");
-  await inMenu(page, () => expect(nav(page, "Seller").getByRole("list", { name: "Menu Pengaturan" }).getByRole("link")).toHaveText(["Pengiriman", "Akun & rekening", "Anggota", "Langganan", "Data pembeli"]));
+  await inMenu(page, () => expect(nav(page, "Seller").getByRole("list", { name: "Menu Pengaturan" }).getByRole("link")).toHaveText(["Pengiriman", "Akun & rekening", "Domain", "Anggota", "Langganan", "Data pembeli"]));
   // Seller Admin look (compare the Owner console test): blue top bar, blue location marker (D-92).
   expect(await look(page)).toEqual({ bar: "rgb(0, 91, 191)", marker: "#0068d6" });
 });

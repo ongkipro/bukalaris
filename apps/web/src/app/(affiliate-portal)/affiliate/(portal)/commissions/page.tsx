@@ -55,7 +55,8 @@ async function ledger(affiliateId: number, filter: ReturnType<typeof ledgerFilte
   const voided = filter.status ? { count: 0, idr: 0 } : sumCommissions(figures, { ...scope, status: "void" });
   const stores = [...new Map(figures.map((f) => [f.storeId, f.storeName]))].sort((a, b) => a[1].localeCompare(b[1], "id"));
   const months = [...new Set(figures.map((f) => f.month))];
-  const statuses = Object.entries(portalCommissionLabel) as [NonNullable<typeof filter.status>, string][];
+  const STATUS_ORDER: readonly NonNullable<typeof filter.status>[] = ["payable", "paid", "pending", "confirmed", "disputed", "void"];
+  const statuses = STATUS_ORDER.map((k) => [k, portalCommissionLabel[k] ?? k] as [NonNullable<typeof filter.status>, string]);
 
   return (
     <>

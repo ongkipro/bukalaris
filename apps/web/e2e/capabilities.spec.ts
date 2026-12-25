@@ -74,7 +74,7 @@ test("an operator with only logs.read sees only the Operasional group with Log S
     await expect(page.getByRole("main").getByText(capability).first(), path).toBeVisible();
   }
   await inMenu(page, () => menu.getByRole("link", { name: "Operasional" }).click());
-  await expect(page.getByRole("heading", { name: "Log System" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log sistem" })).toBeVisible();
   await inMenu(page, () => expect(menu.getByRole("link")).toHaveText(["Operasional"])); // one permitted page: a plain link
 });
 
@@ -82,7 +82,7 @@ test("a staff member with no capability sees no navigation and no data", async (
   await login(page, NO_GRANT, "/admin");
   await expect(page.getByRole("heading", { name: "Akses ditolak." })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Owner console" })).toHaveCount(0); // a group with no permitted child is never rendered
-  for (const name of ["Ringkasan", "Toko", "Keuangan", "Platform", "Operasional", "Pengiriman", "Kurir dan ongkir", "Log System"]) await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+  for (const name of ["Ringkasan", "Toko", "Keuangan", "Platform", "Operasional", "Pengiriman", "Kurir dan ongkir", "Log sistem"]) await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
   await page.goto("/admin/logs");
   await expect(page.getByText("Akses ditolak")).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);
@@ -91,12 +91,12 @@ test("a staff member with no capability sees no navigation and no data", async (
 test("MFA is bound to the session: without its own verified record the account flag does not open the console", async ({ page }) => {
   await login(page, LOGS_ONLY, "/admin");
   await page.goto("/admin/logs");
-  await expect(page.getByRole("heading", { name: "Log System" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log sistem" })).toBeVisible();
   forgetMfaRecords(LOGS_ONLY);
   await page.goto("/admin/logs");
   await expect(page).toHaveURL(/\/login\?next=\/admin$/);
   // Signing in again (password + code) writes a new record and the console opens.
   await login(page, LOGS_ONLY, "/admin");
   await page.goto("/admin/logs");
-  await expect(page.getByRole("heading", { name: "Log System" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log sistem" })).toBeVisible();
 });

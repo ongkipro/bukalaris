@@ -291,6 +291,7 @@
   --default-transition-duration: var(--motion-fast);
 }
 @media (prefers-reduced-motion: reduce) {
+  :root:has(.brand-ui),
   :root:has(.admin-ui) {
     --motion-fast: 0ms;
     --motion-panel: 0ms;
@@ -494,7 +495,8 @@ main:has(.awning) {
   .table-cards tbody tr:has(> [data-place]) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto;
-    row-gap: 0.125rem;
+    column-gap: 0.5rem;
+    row-gap: 0.25rem;
     padding: 0.5rem 0.75rem 0.625rem;
   }
   .table-cards tbody tr:has(> [data-place]) > td {
@@ -541,10 +543,11 @@ main:has(.awning) {
   .table-cards tbody td[data-place="state"] {
     grid-area: 2 / 2;
     min-width: 0;
+    align-self: start;
   }
   .table-cards tbody td[data-place="amount"] {
     grid-area: 2 / 3 / auto / span 2;
-    padding-left: 0.75rem;
+    padding-left: 0.5rem;
     text-align: right;
     white-space: nowrap;
   }
@@ -559,7 +562,7 @@ main:has(.awning) {
   }
   .table-cards tbody td[data-place="step"] {
     grid-column: 1 / -1;
-    margin-top: 0.25rem;
+    margin-top: 0.375rem;
   }
   .table-cards tbody td[data-place="step"] .group\/button {
     width: 100%;
@@ -576,7 +579,8 @@ main:has(.awning) {
   outline-offset: 2px;
   --tw-ring-color: transparent;
 }
-.admin-ui [data-shell-bar] :focus-visible {
+:root:has(.brand-ui) [data-shell-bar] :focus-visible:not([tabindex="-1"]),
+:root:has(.admin-ui) [data-shell-bar] :focus-visible:not([tabindex="-1"]) {
   outline-color: var(--shell-foreground);
 }
 /* D-65: the same 2 px focus outline on the buyer surfaces (the storefront shell and the platform buyer frame); radios and
@@ -617,6 +621,9 @@ main:has(.awning) {
   --above-bar: 4.5rem;
 }
 @media (width < 40rem) {
+  .admin-ui:has([data-step-bar]) {
+    --above-bar: 4.5rem;
+  }
   .admin-ui:has([data-bulk-bar]) {
     --above-bar: 7rem;
   }

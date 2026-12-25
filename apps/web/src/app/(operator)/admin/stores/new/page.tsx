@@ -5,6 +5,9 @@ import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { consoleGate } from "@/lib/console-gate";
+import { Checkbox } from "@/components/ui/checkbox";
+import { checkRowClass } from "@/lib/ui";
+import { VipFields } from "../store-vip";
 import { AccessDenied } from "../../access-denied";
 import { createStoreAction } from "../actions";
 
@@ -41,6 +44,19 @@ export default async function NewStorePage() {
             <Input id="ownerEmail" name="ownerEmail" type="email" required autoComplete="off" aria-describedby="owner-help" />
             <p id="owner-help" className="text-xs text-muted-foreground">Jangan pakai email staf Owner console; kodenya tidak berlaku di Seller Admin.</p>
           </div>
+          {g.caps.includes("billing.manage") && (
+            <details className="group text-sm">
+              <summary className="min-h-6 w-fit cursor-pointer font-medium">Toko VIP, gratis</summary>
+              <fieldset className="mt-3 grid gap-4" data-testid="new-store-vip">
+                <legend className="sr-only">Toko VIP, gratis</legend>
+                <label className={checkRowClass}>
+                  <Checkbox name="vip" className="mt-0.5" />
+                  <span>Ajukan toko ini sebagai VIP. Masa coba berjalan sampai orang kedua menyetujuinya.</span>
+                </label>
+                <VipFields optional />
+              </fieldset>
+            </details>
+          )}
           <div>
             <SubmitButton pendingText="Membuat…">Buat toko</SubmitButton>
           </div>

@@ -1,12 +1,14 @@
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, ne, or, sql } from "drizzle-orm";
 import { billingAccess } from "../billing/access.ts";
 import { compState } from "../billing/console.ts";
+import { subscriptionEvent, subscriptionInvoice } from "../billing/schema-billing.ts";
+import { vipState } from "../billing/vip.ts";
 import { operatorSetupChecklist } from "../payments/setup-checklist.ts";
 import type { OperatorScope } from "../platform/scoped.ts";
 import { shippingAccountHealth } from "../shipping/accounts.ts";
-import { order, store } from "../schema.ts";
+import { order, platformOperator, store, user } from "../schema.ts";
 import { containing, searchText } from "../seller/commerce/search.ts";
-import { riskQueue } from "./accounts-governance-stores.ts";
+import { riskQueue, storeNotes } from "./accounts-governance-stores.ts";
 import { operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { card } from "./console-card.ts";
 import type { PlatformCapability } from "./schema-ops.ts";
@@ -18,10 +20,10 @@ import type { PlatformCapability } from "./schema-ops.ts";
 export async function consoleStorePanel(op: OperatorScope, storeId: number) {
   await requirePlatformCap(op, "tenants.read");
   const caps = await operatorCapabilities(op.exec, op.userId);
-  const [subscription, setup, lastOrder, risk, comp, courier] = await Promise.all([
+  const [subscription, setup, lastOrder, risk, comp, courier, billingHistory, notes, vip] = await Promise.all([
     card(caps.includes("billing.read"), async () => {
-      const { state, coveredUntil } = await billingAccess({ exec: op.exec, storeId });
-      return { state, coveredUntil };
+      const { state, coveredUntil, vip } = await billingAccess({ exec: op.exec, storeId });
+      return { state, coveredUntil: vip ? vip.until : coveredUntil };
     }),
     card(true, () => operatorSetupChecklist(op, storeId)),
     // The same orders as the last-order column of the store list: no test order, no cancelled one.
@@ -40,10 +42,38 @@ export async function consoleStorePanel(op: OperatorScope, storeId: number) {
     }),
     card(caps.includes("billing.manage"), () => compState(op, storeId)),
     card(caps.includes("shipping.manage"), async () => (await shippingAccountHealth(op, { storeId })).stores[0] ?? null),
+    card(caps.includes("billing.read"), () => storeSubscriptionHistory(op, storeId)),
+    card(true, () => storeNotes(op, storeId)),
+    card(caps.includes("billing.manage"), () => vipState(op, storeId)),
   ]);
-  return { subscription, setup, lastOrder, risk, comp, courier };
+  return { subscription, setup, lastOrder, risk, comp, courier, billingHistory, notes, vip };
 }
 export type ConsoleStorePanel = Awaited<ReturnType<typeof consoleStorePanel>>;
+
+export const SUBSCRIPTION_HISTORY_SHOWN = 15;
+/**
+ * What happened to a store's subscription, newest first (T-199, billing.read). Read only. A payment reference and an amount stay on the invoice; a seller who acted is
+ * "seller", never a name. A provider question that changed nothing (`inquiry`) is left out.
+ */
+export async function storeSubscriptionHistory(op: OperatorScope, storeId: number) {
+  await requirePlatformCap(op, "billing.read");
+  const e = subscriptionEvent, i = subscriptionInvoice;
+  const rows = await op.exec
+    .select({
+      id: e.id, kind: e.kind, fromStatus: e.fromStatus, toStatus: e.toStatus, createdAt: e.createdAt, invoiceId: i.id, invoiceNumber: i.number,
+      source: sql<string | null>`${e.detail} ->> 'source'`, periodEnd: sql<string | null>`${e.detail} ->> 'periodEnd'`,
+      by: sql<"system" | "team" | "seller">`case when ${e.actor} like 'system:%' then 'system' when ${platformOperator.userId} is not null then 'team' else 'seller' end`,
+      staffName: sql<string | null>`case when ${platformOperator.userId} is not null then ${user.name} end`,
+    })
+    .from(e)
+    .leftJoin(i, and(eq(i.storeId, e.storeId), eq(i.id, e.invoiceId)))
+    .leftJoin(platformOperator, eq(platformOperator.userId, e.actor))
+    .leftJoin(user, eq(user.id, platformOperator.userId))
+    .where(and(eq(e.storeId, storeId), ne(e.kind, "inquiry")))
+    .orderBy(desc(e.id))
+    .limit(SUBSCRIPTION_HISTORY_SHOWN);
+  return rows;
+}
 
 export type StoreChoice = { id: number; name: string; slug: string; status: "active" | "suspended" };
 export const STORE_CHOICES = 8;

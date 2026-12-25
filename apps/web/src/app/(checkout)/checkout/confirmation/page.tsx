@@ -33,17 +33,17 @@ const headline = (status: OrderStatus) => (status === "cancelled" ? "Pesanan dib
 /** What happens from here, by payment method and by how far the order is; an order already on its way or closed has none. */
 function nextSteps(o: { status: OrderStatus; paymentMethod: string; hasPhysical: boolean; hasDigital: boolean }, due: boolean): string[] {
   const cod = o.paymentMethod === "cod";
-  const access = "Buka akses produk digital dari tautan status pesanan di email Anda.";
+  const access = "Buka akses produk digital dari tautan status pesanan di emailmu.";
   if (cod && (o.status === "awaiting_confirmation" || o.status === "on_hold"))
-    return ["Penjual mengonfirmasi pesanan lewat nomor HP Anda.", "Penjual menyiapkan pesanan dan menyerahkannya ke kurir.", "Anda membayar ke kurir saat barang tiba."];
-  const after = !o.hasPhysical ? access : o.hasDigital ? `Penjual mengirim barang fisik. ${access}` : "Penjual menyiapkan dan mengirim pesanan Anda.";
+    return ["Penjual mengonfirmasi pesanan lewat nomor HP kamu.", "Penjual menyiapkan pesanan dan menyerahkannya ke kurir.", "Kamu membayar ke kurir saat barang tiba."];
+  const after = !o.hasPhysical ? access : o.hasDigital ? `Penjual mengirim barang fisik. ${access}` : "Penjual menyiapkan dan mengirim pesananmu.";
   if (due)
     return o.paymentMethod === "bank_transfer"
-      ? ["Transfer sesuai jumlah tepat sebelum batas waktu.", "Kirim foto bukti transfer di halaman status pesanan.", `Penjual mencocokkan transfer Anda. ${after}`]
+      ? ["Transfer sesuai jumlah tepat sebelum batas waktu.", "Kirim foto bukti transfer di halaman status pesanan.", `Penjual mencocokkan transfermu. ${after}`]
       : ["Selesaikan pembayaran sebelum batas waktu.", "Tunggu pembayaran diverifikasi; tidak perlu mengirim bukti.", after];
   if (!o.hasPhysical) return o.status === "completed" ? [access] : [];
   if (o.status !== "placed" && o.status !== "processing") return [];
-  return ["Penjual menyiapkan pesanan Anda.", "Pesanan diserahkan ke kurir.", cod ? "Anda membayar ke kurir saat barang tiba." : "Barang dikirim ke alamat Anda."];
+  return ["Penjual menyiapkan pesananmu.", "Pesanan diserahkan ke kurir.", cod ? "Kamu membayar ke kurir saat barang tiba." : "Barang dikirim ke alamatmu."];
 }
 
 /** The order this browser placed (its order cookie is the authority), on a host that serves its store; cached per request. */
@@ -125,9 +125,9 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
       </div>
       <p role="status" className="w-full rounded-lg bg-muted/60 p-3.5 text-sm leading-relaxed" data-testid="payment-status">
         {ended
-          ? `${o.paymentExpired ? "Pesanan ini dibatalkan otomatis karena pembayaran belum diterima sampai batas waktu." : o.status === "cancelled" ? "Pesanan ini dibatalkan." : "Paket pesanan ini dikembalikan ke penjual."} ${cod ? "Hubungi penjual bila ada pertanyaan." : o.refundRecorded ? "Penjual sudah mencatat refund; rinciannya ada di halaman status pesanan." : o.paidAfterClose ? "Pembayaran Anda tercatat setelah pesanan ditutup; hubungi penjual untuk refund." : "Hubungi penjual bila Anda sudah membayar."}`
+          ? `${o.paymentExpired ? "Pesanan ini dibatalkan otomatis karena pembayaran belum diterima sampai batas waktu." : o.status === "cancelled" ? "Pesanan ini dibatalkan." : "Paket pesanan ini dikembalikan ke penjual."} ${cod ? "Hubungi penjual bila ada pertanyaan." : o.refundRecorded ? "Penjual sudah mencatat refund; rinciannya ada di halaman status pesanan." : o.paidAfterClose ? "Pembayaranmu tercatat setelah pesanan ditutup; hubungi penjual untuk refund." : "Hubungi penjual bila kamu sudah membayar."}`
           : cod
-            ? o.status === "completed" ? "Pesanan COD ini sudah selesai. Terima kasih." : `Bayar di tempat (COD) saat barang tiba.${o.status === "awaiting_confirmation" || o.status === "on_hold" ? " Penjual akan menghubungi nomor HP Anda untuk konfirmasi sebelum pesanan dikirim." : ""}`
+            ? o.status === "completed" ? "Pesanan COD ini sudah selesai. Terima kasih." : `Bayar di tempat (COD) saat barang tiba.${o.status === "awaiting_confirmation" || o.status === "on_hold" ? " Penjual akan menghubungi nomor HP kamu untuk konfirmasi sebelum pesanan dikirim." : ""}`
           : paid
             ? bank ? "Pembayaran dikonfirmasi penjual. Terima kasih." : "Pembayaran terverifikasi. Terima kasih."
           : bank
@@ -136,12 +136,12 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
             ? "Menunggu pembayaran. Instruksi pembayaran sedang disiapkan — muat ulang halaman ini nanti."
               : o.payment.requestState === "failed"
                 ? o.payment.sellerAccount && gatewayEnabled()
-                  ? "Instruksi pembayaran tidak dapat dibuat. Pesanan Anda tetap tersimpan: buat tagihan baru di bawah."
+                  ? "Instruksi pembayaran tidak dapat dibuat. Pesananmu tetap tersimpan: buat tagihan baru di bawah."
                   : "Instruksi pembayaran tidak dapat dibuat. Hubungi penjual atau buat pesanan baru."
                 : o.payment.retryable
                   ? gatewayEnabled()
-                    ? "Batas waktu pembayaran sudah lewat. Bila Anda sudah membayar, cek status; bila belum, buat tagihan baru."
-                    : "Batas waktu pembayaran sudah lewat. Hubungi penjual bila Anda sudah membayar."
+                    ? "Batas waktu pembayaran sudah lewat. Bila kamu sudah membayar, cek status; bila belum, buat tagihan baru."
+                    : "Batas waktu pembayaran sudah lewat. Hubungi penjual bila kamu sudah membayar."
                 : o.payment.requestState === "unknown"
                   ? "Instruksi pembayaran sedang kami periksa ke penyedia pembayaran. Jangan membayar sebelum instruksi tampil; muat ulang halaman ini nanti."
                   : o.payment.requestState === "in_progress"

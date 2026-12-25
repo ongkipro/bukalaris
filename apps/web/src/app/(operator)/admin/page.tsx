@@ -13,7 +13,7 @@ import { storeBillingLabel } from "@/lib/billing";
 import { CASE_STATUS_LABEL } from "@/lib/console-labels";
 import { ISSUE_STATUS_LABEL } from "@/lib/governance";
 import { angka, menunggu, rupiah, tanggal, tanggalSaja } from "@/lib/format";
-import { consoleDashboard, consoleNavigation, type PlatformCapability } from "@bukalaris/db";
+import { consoleDashboard, consoleNavigation, gatewayEnabled, supportContact, transferAccount, type PlatformCapability } from "@bukalaris/db";
 import { CircleCheckIcon, CreditCardIcon, PlusIcon, StoreIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -64,6 +64,13 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
   const queues = [d.approvals, d.ready, d.cases, d.risk, d.unready, d.jobs, d.issues].some((c) => c.state !== "hidden");
   const platform = d.stores.state !== "hidden" || d.subscriptions.state !== "hidden";
 
+  // G-01: what a seller needs to pay a subscription by transfer. While one is empty, the payment page of every store ends in a dead end.
+  const support = supportContact();
+  const missing = d.caps.includes("billing.read") ? [
+    ...(!gatewayEnabled() && !(await transferAccount(g.op.exec)) ? [<>Rekening tujuan langganan belum diisi, jadi penjual belum bisa membayar. <Link href="/admin/billing?tab=paket#rekening" className="font-medium underline underline-offset-4">Isi rekening</Link></>] : []),
+    ...(!support.whatsapp && !support.email ? ["Kontak bantuan belum dipasang di server, jadi penjual tidak bisa mengirim bukti transfer."] : []),
+  ] : [];
+
   return (
     <section className="grid gap-6">
       <HomeBand
@@ -76,6 +83,8 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         ]}
       />
 
+      {missing.length > 0 && <ul className="grid gap-1 rounded-lg bg-warning-soft px-4 py-3 text-sm" data-testid="payment-details-missing">{missing.map((text, i) => <li key={i}>{text}</li>)}</ul>}
+
       {tiles.length > 0 ? <ActionTiles items={tiles} /> : queues && (
         <p className="flex items-center gap-2 text-sm font-medium" data-testid="queues-done"><CircleCheckIcon className="size-4 text-success" aria-hidden />Beres. Tidak ada yang menunggu.</p>
       )}
@@ -87,7 +96,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
           data-testid="stores-billing"
           action={d.subscriptions.state !== "hidden" && <Link href="/admin/billing?tab=toko" className={seeAll}>Semua langganan</Link>}
           stages={[
-            ...([["trial", d.stores.data.billing.trial, "new"], ["active", d.stores.data.billing.active, "done"], ["past_due", d.stores.data.billing.pastDue, "confirm"], ["suspended", d.stores.data.billing.suspended, "stop"]] as const)
+            ...([["trial", d.stores.data.billing.trial, "new"], ["active", d.stores.data.billing.active, "done"], ["past_due", d.stores.data.billing.pastDue, "confirm"], ["suspended", d.stores.data.billing.suspended, "stop"], ["vip", d.stores.data.billing.vip, "hold"]] as const)
               .map(([key, n, hue]) => ({ key, label: storeBillingLabel[key], value: angka(n), quiet: n === 0, hue, href: `/admin/stores?billing=${key}` })),
             ...(d.stores.data.billing.none > 0 ? [{ key: "none", label: "Tanpa langganan", value: angka(d.stores.data.billing.none), hue: "hold" as const }] : []),
           ]}
@@ -200,11 +209,12 @@ function SubscriptionsSection({ d }: { d: Dashboard }) {
       {d.subscriptions.state !== "ok" ? <Failed /> : (
         <div className="grid gap-8 lg:grid-cols-2 lg:gap-10">
           <div className="grid min-w-0 content-start gap-6">
-            <Total label="Per bulan dari toko yang membayar (DPP)" value={rupiah(d.subscriptions.data.recurringIdr)} {...(stores && { href: "/admin/stores?group=paying" })} />
+            <Total label="Per bulan dari toko yang membayar, sebelum PPN" value={rupiah(d.subscriptions.data.recurringIdr)} {...(stores && { href: "/admin/stores?group=paying" })} />
             <MoneyRows
               rows={[
                 { key: "paying", label: "Toko membayar", value: angka(d.subscriptions.data.paying), ...(stores && { href: "/admin/stores?group=paying" }) },
                 { key: "comped", label: "Toko masa gratis", value: angka(d.subscriptions.data.comped), ...(stores && { href: "/admin/stores?group=comp" }) },
+                { key: "vip", label: "Toko VIP, tanpa tagihan", value: angka(d.subscriptions.data.vip), ...(stores && { href: "/admin/stores?billing=vip" }) },
                 { key: "ending", label: "Habis dalam 7 hari", value: angka(d.subscriptions.data.endingSoon), ...(stores && { href: "/admin/stores?group=ending&sort=ends" }) },
                 { key: "converted", label: "Membayar setelah masa coba", value: d.subscriptions.data.trialEnded ? `${angka(d.subscriptions.data.trialPaid)} dari ${angka(d.subscriptions.data.trialEnded)}` : "–" },
               ]}
@@ -215,11 +225,11 @@ function SubscriptionsSection({ d }: { d: Dashboard }) {
               rows={[
                 { key: "pending", label: "Belum dibayar", count: bills(d.subscriptions.data.pending.count), value: rupiah(d.subscriptions.data.pending.totalIdr), href: "/admin/billing?status=pending", testId: "invoices-pending" },
                 ...(month ? [
-                  { key: "month-paid", label: "Dibayar bulan ini (DPP)", count: bills(month.paid.count), value: rupiah(month.paid.dppIdr) },
-                  { key: "month-billed", label: "Ditagih bulan ini (DPP)", count: bills(month.invoiced.count), value: rupiah(month.invoiced.dppIdr) },
+                  { key: "month-paid", label: "Dibayar bulan ini, sebelum PPN", count: bills(month.paid.count), value: rupiah(month.paid.dppIdr) },
+                  { key: "month-billed", label: "Ditagih bulan ini, sebelum PPN", count: bills(month.invoiced.count), value: rupiah(month.invoiced.dppIdr) },
                   ...(month.ppn ? [{ key: "ppn-paid", label: "PPN dibayar bulan ini", value: rupiah(month.ppn.paidIdr) }, { key: "ppn-billed", label: "PPN ditagih bulan ini", value: rupiah(month.ppn.invoicedIdr) }] : []),
                 ] : []),
-                { key: "received", label: "Diterima sejak awal (DPP)", count: bills(d.subscriptions.data.received.count), value: rupiah(d.subscriptions.data.received.dppIdr), testId: "invoices-received" },
+                { key: "received", label: "Diterima sejak awal, sebelum PPN", count: bills(d.subscriptions.data.received.count), value: rupiah(d.subscriptions.data.received.dppIdr), testId: "invoices-received" },
               ]}
             />
             {d.revenue.state === "error" && <Failed />}

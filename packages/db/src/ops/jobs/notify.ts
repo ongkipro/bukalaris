@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { dbMailer, type Mail, type Mailer } from "../../platform/accounts.ts";
+import { primaryStoreLinks } from "../../platform/custom-host.ts";
 import { storeLinks, surfaceOriginsFromEnv } from "../../platform/host.ts";
 import type { Executor } from "../../client.ts";
 import { orderPaymentOutcome } from "../../payments/view.ts";
@@ -144,7 +145,7 @@ export async function getOrderForLink(exec: Executor, token: string, now = Date.
 }
 
 /** T-107: how the seller refunded, in the buyer's words (buyer screens and mails never name the seller's provider accounts). */
-export const BUYER_REFUND_METHOD_LABEL: Record<SellerRefundMethod, string> = { bank_transfer: "Transfer bank", autolaris: "Ke metode pembayaran Anda", cash: "Tunai", other: "Cara lain" };
+export const BUYER_REFUND_METHOD_LABEL: Record<SellerRefundMethod, string> = { bank_transfer: "Transfer bank", autolaris: "Ke metode pembayaranmu", cash: "Tunai", other: "Cara lain" };
 
 /** Buyer-facing status wording (a held COD order is still "waiting for the seller" to the buyer). */
 export const BUYER_STATUS_LABEL: Record<OrderStatus, string> = {
@@ -224,6 +225,7 @@ async function loadRefund(exec: Executor, storeId: number, orderId: number, refu
 /** The transfer instruction of a bank-transfer order: the exact total (no unique code) and every frozen destination account. */
 function bankLines(o: OrderForMail): string[] {
   if (!o.bank) return [];
+  if (o.total === 0) return ["Voucher menutup seluruh tagihan, jadi tidak ada yang perlu ditransfer."];
   return [
     `Transfer tepat ${rupiah(o.total)} ke salah satu rekening ${o.storeName} berikut sebelum ${wib.format(o.bank.expiresAt)} WIB:`,
     ...o.bank.accounts.map((a) => `- ${a.bankCode} ${a.accountNumber} a.n. ${a.holderName}`),
@@ -243,9 +245,9 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
         return {
           subject: `Refund pesanan ${n} dari ${o.storeName}`,
           lead: [
-            `Halo ${o.buyerName}, ${o.storeName} mencatat refund untuk pesanan Anda.`,
+            `Halo ${o.buyerName}, ${o.storeName} mencatat refund untuk pesananmu.`,
             `Refund ${rupiah(refund.amountIdr)} · ${day} · ${BUYER_REFUND_METHOD_LABEL[refund.method]}`,
-            `Dibayar langsung oleh ${o.storeName} dan dicatat pada pesanan ini. Hubungi penjual bila belum Anda terima.`,
+            `Dibayar langsung oleh ${o.storeName} dan dicatat pada pesanan ini. Hubungi penjual bila belum kamu terima.`,
           ],
         };
       }
@@ -253,23 +255,23 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
         return {
           subject: `Pesanan ${n} di ${o.storeName} diterima`,
           lead: [
-            `Halo ${o.buyerName}, pesanan Anda di ${o.storeName} sudah kami terima.`,
+            `Halo ${o.buyerName}, pesananmu di ${o.storeName} sudah kami terima.`,
             ...(o.paymentMethod === "cod"
-              ? ["Bayar di tempat (COD) saat barang tiba. Penjual akan menghubungi nomor HP Anda untuk konfirmasi sebelum pesanan dikirim."]
+              ? ["Bayar di tempat (COD) saat barang tiba. Penjual akan menghubungi nomor HP kamu untuk konfirmasi sebelum pesanan dikirim."]
               : o.bank
                 ? bankLines(o)
                 : ["Selesaikan pembayaran transfer sesuai instruksi di halaman konfirmasi; pesanan diproses setelah pembayaran dikonfirmasi penjual."]),
           ],
         };
       case "confirmed":
-        return { subject: `Pesanan ${n} dikonfirmasi oleh ${o.storeName}`, lead: [`Halo ${o.buyerName}, pesanan Anda sudah dikonfirmasi penjual dan akan segera disiapkan.`] };
+        return { subject: `Pesanan ${n} dikonfirmasi oleh ${o.storeName}`, lead: [`Halo ${o.buyerName}, pesananmu sudah dikonfirmasi penjual dan akan segera disiapkan.`] };
       case "shipped":
         return {
           subject: `Pesanan ${n} dikirim · resi ${o.trackingNumber ?? "-"}`,
-          lead: [`Halo ${o.buyerName}, pesanan Anda sudah dikirim dengan ${o.courier}.`, `Nomor resi: ${o.trackingNumber ?? "-"}`],
+          lead: [`Halo ${o.buyerName}, pesananmu sudah dikirim dengan ${o.courier}.`, `Nomor resi: ${o.trackingNumber ?? "-"}`],
         };
       case "cancelled":
-        return { subject: `Pesanan ${n} dibatalkan`, lead: [`Halo ${o.buyerName}, pesanan Anda di ${o.storeName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu. Bila Anda sudah membayar, hubungi penjual" : ". Hubungi penjual bila ada pertanyaan"}.`] };
+        return { subject: `Pesanan ${n} dibatalkan`, lead: [`Halo ${o.buyerName}, pesananmu di ${o.storeName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu. Bila kamu sudah membayar, hubungi penjual" : ". Hubungi penjual bila ada pertanyaan"}.`] };
     }
   }
   switch (event) {
@@ -279,8 +281,10 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
             subject: `[${o.storeName}] Pesanan COD ${n} menunggu konfirmasi`,
             lead: [`Pesanan COD baru dari ${o.buyerName}.`, "Hubungi pembeli untuk konfirmasi, lalu tandai pesanan sebagai dikonfirmasi di Seller Admin sebelum diproses."],
           }
+        : o.bank && o.total === 0
+          ? { subject: `[${o.storeName}] Pesanan baru ${n} sudah lunas`, lead: [`Pesanan baru dari ${o.buyerName}. Voucher menutup seluruh tagihan, jadi tidak ada transfer yang perlu dicek.`] }
         : o.bank
-          ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Pesanan transfer bank baru dari ${o.buyerName}, total ${rupiah(o.total)}.`, "Cek mutasi rekening Anda; setelah dana masuk, konfirmasi transfer pada pesanan di Seller Admin (dengan alasan). Bukti dari pembeli saja tidak mengubah status pesanan."] }
+          ? { subject: `[${o.storeName}] Pesanan transfer bank ${n} menunggu pembayaran`, lead: [`Pesanan transfer bank baru dari ${o.buyerName}, total ${rupiah(o.total)}.`, "Cek mutasi rekeningmu; setelah dana masuk, konfirmasi transfer pada pesanan di Seller Admin (dengan alasan). Bukti dari pembeli saja tidak mengubah status pesanan."] }
           : { subject: `[${o.storeName}] Pesanan baru ${n} menunggu pembayaran`, lead: [`Pesanan transfer baru dari ${o.buyerName}.`, "Tandai sudah dibayar di Seller Admin setelah pembayaran masuk."] };
     case "cancelled":
       return { subject: `[${o.storeName}] Pesanan ${n} dibatalkan`, lead: [`Pesanan ${n} dari ${o.buyerName} dibatalkan${o.paymentExpired ? " otomatis karena pembayaran belum diterima sampai batas waktu" : ""}; stok sudah dikembalikan.`] };
@@ -289,13 +293,13 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
   }
 }
 
-/** Plain text + simple inline-styled HTML (no external assets); every value is escaped in the HTML. */
-export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, to: string, refund?: RefundForMail): Mail {
+/** Plain text + simple inline-styled HTML (no external assets); every value is escaped in the HTML. `buyerOrigin`: the store's primary address (T-15). */
+export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, to: string, refund?: RefundForMail, buyerOrigin = storeLinks(o.storeSlug).origin): Mail {
   const { subject, lead } = copy(event, recipient, o, refund);
   // A cancelled order is not collected, so its mails leave out what the courier would have collected (T-137).
   const cod = event === "cancelled" ? null : o.cod;
   // The buyer's signed status page lives on the store's own host (ADR-0014 decisions 5 and 7, T-103); the seller's link on Seller Admin.
-  const link = recipient === "buyer" ? `${storeLinks(o.storeSlug).origin}/o/${signOrderLink(o.id)}` : `${origins().appOrigin}/seller/orders/${o.id}`;
+  const link = recipient === "buyer" ? `${buyerOrigin}/o/${signOrderLink(o.id)}` : `${origins().appOrigin}/seller/orders/${o.id}`;
   const linkLabel = recipient === "buyer" ? "Lihat status pesanan" : "Buka pesanan di Seller Admin";
   const route = o.hasPhysical && o.courier && o.destinationAreaLabel ? `${o.courier} ke ${o.destinationAreaLabel}` : null;
   const text = [
@@ -393,7 +397,7 @@ registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
         .returning({ id: orderNotification.id });
       if (!fresh) continue; // already notified (re-run after a lost lease)
       // Durable mail intent commits with the unique notification. No external I/O in this transaction.
-      await mailer.send(renderMail(event, recipient, o, to, refund));
+      await mailer.send(renderMail(event, recipient, o, to, refund, (await primaryStoreLinks(tx, o.storeSlug)).origin));
     }
   });
 });

@@ -47,7 +47,7 @@ const markTest = (id: number) => withoutGuard(`"order"`, "order_test_marker_guar
 const paidToday = (storeId: number, kind: "subscription" | "comp") =>
   admin.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
-    const [dpp, comp] = kind === "comp" ? [0, true] : [175_000, false];
+    const [dpp, comp] = kind === "comp" ? [0, true] : [125_000, false];
     await tx.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, kind, status, plan_id, dpp_idr, total_idr, due_at, paid_at, source, settlement_source, comp_request_key, created_by)
       select ${storeId}, ${newReference()}, 0, current_date - 5, current_date + 20, ${kind}, 'paid', id, ${dpp}, ${dpp}, now(), now(), ${comp ? "comp" : "cron"}, ${comp ? "comp" : "provider"}, ${comp ? "uji-kelompok" : null}, 'raw' from subscription_plan limit 1`);
   });
@@ -244,7 +244,7 @@ describe("C19: the store list", () => {
     expect(rows.map((s) => s.subscription!.state)).toEqual(["trial", "active", "past_due", "suspended"]);
     for (const row of rows) {
       const access = await billingAccess({ exec: platform, storeId: row.id });
-      expect([row.subscription!.state, row.subscription!.until.toISOString()]).toEqual([access.state, access.coveredUntil.toISOString()]);
+      expect([row.subscription!.state, row.subscription!.until!.toISOString()]).toEqual([access.state, access.coveredUntil.toISOString()]);
     }
     const late = await listStores(op, { billing: "past_due" });
     expect([late.stores.map((s) => s.id), late.counts]).toEqual([[stores[2]!.storeId], { all: 1, active: 1, suspended: 0 }]);

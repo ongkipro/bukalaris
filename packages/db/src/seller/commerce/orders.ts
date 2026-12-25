@@ -4,8 +4,9 @@ import type { Executor } from "../../client.ts";
 import { enqueueOrderNotifications, enqueueRefundNotification, verifyOrderLink } from "../../ops/jobs/notify.ts";
 import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { withStore } from "../../platform/tenant.ts";
-import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderNote, orderRedaction, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, variantCost, type OrderStatus } from "../../schema.ts";
+import { auditLog, discountRedemption, order, orderFinancials, orderLine, orderNote, orderRedaction, orderReturnLine, orderSellerRefund, ORDER_SOURCES, ORDER_STATUS_LABEL, ORDER_STATUSES, orderStatusHistory, product, SELLER_REFUND_METHODS, stockAdjustment, user, variant, variantCost, type OrderStatus } from "../../schema.ts";
 import { bookCodSale, settleTerminalOrder } from "../../ledger/ledger.ts";
+import { orderMoneyMode } from "../../ledger/boundary.ts";
 import { orderPaymentOutcome, orderPaymentView } from "../../payments/view.ts";
 import { paymentAttempt, paymentProof } from "../../payments/schema-payments.ts";
 import { can, DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
@@ -15,7 +16,7 @@ import { pageAt } from "../../platform/page.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { customRange, PERIODS, periodRange } from "./dashboard.ts";
 import { coverSql, runningLowSql, soldOutSql, soldSql } from "./low-stock.ts";
-import { TRANSFER_TO_CHECK } from "./waiting.ts";
+import { LATE_HOURS, lateBy, RETURN_TO_CHECK, TRANSFER_TO_CHECK, VERY_LATE_HOURS, WAITING_SINCE, type LateHours } from "./waiting.ts";
 import { BILL_IDR, containing, hasBill, orderMatching, searchText } from "./search.ts";
 import { grantDigitalAccessInTx, revokeOrderDigitalGrantsInTx } from "./digital.ts";
 export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderStatus } from "../../schema.ts";
@@ -28,11 +29,12 @@ export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderSt
 //            transfer  awaiting_payment --(mark paid)--> placed
 //            placed --> processing --> shipped --> completed | returned (RTS, in transit only)
 //            awaiting_payment | placed | processing --> cancelled   (awaiting_payment also by the expiry sweeps: T-113 bank transfer, T-88 AutoLaris)
-// `completed` and `returned` are reached only through `applyProviderTransition` (the courier's DELIVERED / RTS, or the four-eyes
-// manual completion): a seller can never complete an order for credit (ADR-0006 decision 4), so there is no seller `complete` action;
-// `claimDelivery` records the seller's claim and changes nothing else. `completed`, `cancelled` and `returned` are terminal, and the database
-// refuses every other move too (`order_status_guard`, migration 0013). Every cancellation or return restocks every line exactly once and
-// settles the ledger in the same transaction (reverses the still-pending sale, opens the buyer refund of a verified gateway payment).
+// `completed` and `returned` are reached only through `applyProviderTransition` (the courier's DELIVERED / RTS, the four-eyes manual completion, or
+// the store owner's record for a parcel no courier account reports on, T-193, `order-endings.ts`): a seller can never complete an order for credit
+// (ADR-0006 decision 4), so that record exists only for an order whose money never touches Bukalaris; `claimDelivery` records the seller's claim on
+// any other and changes nothing else. `completed`, `cancelled` and `returned` are terminal, and the database refuses every other move too
+// (`order_status_guard`, migrations 0013 and 0051). Every cancellation restocks every line exactly once; the goods of a return wait for a check
+// (T-194, `order_return_line`). Both settle the ledger in the same transaction (reverses the still-pending sale, opens the buyer refund of a verified gateway payment).
 // Every transition locks the order row (`FOR UPDATE`), re-checks the current status and
 // writes a history row in the same transaction, so a double cancel or a cancel
 // racing another transition is rejected instead of restocking twice.
@@ -59,14 +61,15 @@ const PAGE = 20;
  * How a list can be narrowed: one status or several, the buyer's payment method, the courier, the day it was placed (`period`: today, 7 or 30
  * days in WIB, today included, or two days `2026-12-01..2026-12-07`, both included), and typed text (`orderMatching`). `source`: where the buyer came from
  * (`unknown` = not stored); `voucher`: the id of the discount it used; `counted`: only what the sales figures count (no test order, none cancelled);
- * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `sameBuyer`: the id of an order; the
+ * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `telat`: waits for the store for at least 48 or 72 hours (T-201). `sameBuyer`: the id of an order; the
  * other orders with its phone number, so the number itself is never part of an address.
  */
-export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; sameBuyer?: number };
+export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; retur?: boolean; telat?: LateHours; sameBuyer?: number };
 /** By the day the order was made; both read the same cursor (D-91). */
 export type OrderSort = "newest" | "oldest";
 const sourceInput = z.enum([...ORDER_SOURCES, "unknown"]);
 const idInput = z.number().int().positive().safe();
+const lateInput = z.union([z.literal(LATE_HOURS), z.literal(VERY_LATE_HOURS)]);
 const paymentInput = z.enum(["cod", "manual_transfer", "bank_transfer"]);
 /** The time a `period` of `OrderFilter` covers; null when it is not one. */
 export function orderDays(period: string): { from: Date; to?: Date } | null {
@@ -93,6 +96,8 @@ export const narrowedBy = (f: Omit<OrderFilter, "status">) => {
     f.counted ? and(eq(order.testOrder, false), ne(order.status, "cancelled")) : undefined,
     f.real ? eq(order.testOrder, false) : undefined,
     f.bukti ? PROOF_WAITING : undefined,
+    f.retur ? RETURN_TO_CHECK : undefined,
+    f.telat === undefined ? undefined : lateBy(lateInput.parse(f.telat)),
     f.sameBuyer === undefined ? undefined : and(ne(order.id, idInput.parse(f.sameBuyer)), sql`public.buyer_phone_key(${order.buyerPhone}) = (select public.buyer_phone_key(me.buyer_phone) from ${order} me where me.store_id = ${order.storeId} and me.id = ${f.sameBuyer})`),
   );
 };
@@ -145,7 +150,7 @@ const STATUS_SINCE = sql`coalesce((select max(${orderStatusHistory.createdAt}) f
 
 /**
  * Newest first (or `sort: "oldest"`), keyset pagination on the identity id (monotonic, unique); in the list of unpaid orders those with `proofWaiting` come first. `firstItem` / `lineCount` say what was bought; `destination`,
- * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `hasNote`: a colleague wrote on this order (T-191). `billIdr`: what the buyer pays in total.
+ * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `hasNote`: a colleague wrote on this order (T-191). `billIdr`: what the buyer pays in total. `waitingSince`: since when it waits for the store, null when it does not (T-201).
  */
 export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?: OrderSort; cursor?: number; limit?: number } = {}) {
   requireCap(scope, "orders.read");
@@ -161,6 +166,7 @@ export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?
         billIdr: BILL_IDR,
         createdAt: order.createdAt,
         statusSince: STATUS_SINCE,
+        waitingSince: WAITING_SINCE,
         testOrder: order.testOrder,
         hasPhysical: order.hasPhysical,
         destination: order.destinationAreaLabel,
@@ -264,9 +270,10 @@ export async function getOrder(scope: SellerScope, orderId: number) {
       .where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
     if (!o) return null;
     const lines = await scope.exec
-      .select({ ...getTableColumns(orderLine), productId: variant.productId })
+      .select({ ...getTableColumns(orderLine), productId: variant.productId, /** T-194: the goods of a returned order; `sellable` null = not looked at yet. */ returned: { quantity: orderReturnLine.quantity, sellable: orderReturnLine.sellable } })
       .from(orderLine)
       .innerJoin(variant, and(eq(variant.storeId, orderLine.storeId), eq(variant.id, orderLine.variantId)))
+      .leftJoin(orderReturnLine, and(eq(orderReturnLine.storeId, orderLine.storeId), eq(orderReturnLine.orderId, orderLine.orderId), eq(orderReturnLine.variantId, orderLine.variantId)))
       .where(and(eq(orderLine.storeId, scope.storeId), eq(orderLine.orderId, orderId)))
       .orderBy(asc(orderLine.variantId));
     const history = await scope.exec
@@ -292,8 +299,10 @@ export async function getOrder(scope: SellerScope, orderId: number) {
     const actions = allowedActions(o.status, o.hasPhysical).filter((a) => a !== "pay" || (!payment?.sellerAccount && o.paymentMethod !== "bank_transfer"));
     const money = await orderMoney(scope.exec, scope.storeId, orderId);
     const redacted = (await scope.exec.select({ id: orderRedaction.orderId }).from(orderRedaction).where(and(eq(orderRedaction.storeId, scope.storeId), eq(orderRedaction.orderId, orderId)))).length > 0;
+    // With the join, as in `listOrders`: drizzle drops the table names of a select from one table, and the rule reads three.
+    const [turn] = await scope.exec.select({ since: WAITING_SINCE }).from(order).leftJoin(orderFinancials, hasBill).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId)));
     const statusSince = history.filter((h) => h.fromStatus !== h.toStatus).at(-1)?.createdAt ?? o.createdAt;
-    return { ...safe, lines, history, statusSince, payment, actions, risk, redacted, money, billIdr: money?.billIdr ?? o.total, ...(await orderPaymentOutcome(scope.exec, scope.storeId, orderId)) };
+    return { ...safe, lines, history, statusSince, waitingSince: turn?.since ?? null, payment, actions, risk, redacted, money, billIdr: money?.billIdr ?? o.total, ...(await orderPaymentOutcome(scope.exec, scope.storeId, orderId)) };
   });
 }
 
@@ -374,7 +383,7 @@ export async function buyerOrderMoneyForLink(exec: Executor, token: string, now 
 }
 
 const WIB_MS = 7 * 60 * 60 * 1000;
-const wibDay = (d: Date) => new Date(d.getTime() + WIB_MS).toISOString().slice(0, 10);
+export const wibDay = (d: Date) => new Date(d.getTime() + WIB_MS).toISOString().slice(0, 10);
 /** Today as a WIB calendar day (`YYYY-MM-DD`): the latest refund date the form accepts. */
 export const wibToday = (): string => wibDay(new Date());
 const refundInput = z.strictObject({
@@ -480,14 +489,17 @@ export const allowedActions = (status: OrderStatus, hasPhysical = true): OrderAc
   );
 
 export const shipInput = z.strictObject({ trackingNumber: z.string().trim().min(3, "Nomor resi minimal 3 karakter.").max(80) });
-const reasonInput = z.strictObject({ reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500) });
+export const reasonInput = z.strictObject({ reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500) });
+
+/** For a caller that did not look at the order. `skipHeld`: refuse one on hold. `unpaidOnly`: refuse one that no longer waits for its payment, or whose buyer sent a transfer proof nobody decided on yet. */
+type StepGuards = { skipHeld?: boolean; unpaidOnly?: boolean };
 
 /**
  * Apply one seller action. `raw` carries the action's input (tracking number for
  * `ship`, reason for `hold`/`reject`/`cancel`; ignored otherwise). Invalid transitions
- * throw `invalid_transition`; a foreign or unknown order throws `not_found`. `skipHeld`: refuse an order on hold, for a caller that did not look at it.
+ * throw `invalid_transition`; a foreign or unknown order throws `not_found`. `opts`: see `StepGuards`.
  */
-export async function transitionOrder(scope: SellerScope, orderId: number, action: OrderAction, raw: unknown = {}, opts: { skipHeld?: boolean } = {}): Promise<OrderStatus> {
+export async function transitionOrder(scope: SellerScope, orderId: number, action: OrderAction, raw: unknown = {}, opts: StepGuards = {}): Promise<OrderStatus> {
   requireCap(scope, "orders.fulfill");
   if (!Object.hasOwn(TRANSITIONS, action)) throw new DomainError("invalid_action", "Aksi tidak dikenal.");
   const note = action === "ship" ? shipInput.parse(raw).trackingNumber : REASONED.includes(action) ? reasonInput.parse(raw).reason : null;
@@ -508,7 +520,7 @@ export async function transitionOrder(scope: SellerScope, orderId: number, actio
  * worker, T-39). `tx` must already carry the store context (`inStore`/`withStore`): it locks the
  * order row, re-checks the status, writes the history row and enqueues the notification.
  */
-export async function applyTransition(tx: Executor, storeId: number, orderId: number, action: OrderAction, note: string | null, actorUserId: string, opts: { skipHeld?: boolean } = {}): Promise<OrderStatus> {
+export async function applyTransition(tx: Executor, storeId: number, orderId: number, action: OrderAction, note: string | null, actorUserId: string, opts: StepGuards = {}): Promise<OrderStatus> {
   const t = TRANSITIONS[action];
   const [o] = await tx
     .select({ id: order.id, status: order.status, paymentMethod: order.paymentMethod, hasPhysical: order.hasPhysical })
@@ -517,6 +529,12 @@ export async function applyTransition(tx: Executor, storeId: number, orderId: nu
     .for("update");
   if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
   if (opts.skipHeld && o.status === "on_hold") throw new DomainError("invalid_transition", "Pesanan sedang ditahan. Buka pesanannya dulu.");
+  if (opts.unpaidOnly) {
+    if (o.status !== "awaiting_payment") throw new DomainError("invalid_transition", `Pesanan berstatus "${ORDER_STATUS_LABEL[o.status]}", bukan menunggu pembayaran.`);
+    // An upload locks the order row first (`uploadPaymentProof`), so no proof can arrive between this look and the cancellation.
+    const [sent] = await tx.select({ id: paymentProof.id }).from(paymentProof).where(and(eq(paymentProof.storeId, storeId), eq(paymentProof.orderId, orderId), eq(paymentProof.status, "sent"))).limit(1);
+    if (sent) throw new DomainError("proof_waiting", "Pembeli sudah kirim bukti transfer. Buka pesanannya dan cek dulu.");
+  }
   if (!o.hasPhysical && (action === "process" || action === "ship")) {
     throw new DomainError("invalid_transition", "Pesanan digital tidak memiliki proses pengiriman fisik.");
   }
@@ -598,15 +616,16 @@ export const PROVIDER_ACTOR = "system:provider-status";
  * Effects, all in the caller's transaction (the order row is locked first):
  *  - `completed`: a COD order books its `sale` as pending (the courier's DELIVERED is the only COD credit, or `source = manual_approved` after the
  *    four-eyes `cod.manual_complete`); a prepaid order's sale already exists and is released by `ledger.release`.
- *  - `returned` / `cancelled` (before delivery): stock returns once, a still-pending prepaid sale is reversed pending-against-pending, the buyer
- *    refund of a verified gateway payment is opened.
+ *  - `cancelled` (before delivery): stock returns once. `returned`: the goods wait for a check (T-194; the database trigger `order_return_lines`
+ *    writes the lines). Both: a still-pending prepaid sale is reversed pending-against-pending, the buyer refund of a verified gateway payment is opened.
+ * `source = own_waybill` (T-193) is `endOwnWaybill`, which wrote the owner's record first; without it the database refuses the seller login.
  */
 export async function applyProviderTransition(
   tx: Executor,
   storeId: number,
   orderId: number,
   target: ProviderTransition,
-  ctx: { source: "provider" | "manual_approved"; note?: string; actorUserId?: string },
+  ctx: { source: "provider" | "manual_approved" | "own_waybill"; note?: string; actorUserId?: string },
 ): Promise<ProviderTransitionOutcome> {
   const actor = ctx.actorUserId ?? PROVIDER_ACTOR;
   const [o] = await tx
@@ -646,10 +665,10 @@ export async function applyProviderTransition(
   // `money_mode`; `bookSale` and `settleTerminalOrder` skip a `seller_owned` order (`ledger/boundary.ts`).
   if (target === "completed" && o.paymentMethod === "cod") await bookCodSale(tx, storeId, orderId);
   if (target === "returned" || target === "cancelled") {
-    await restockOrder(tx, storeId, orderId, target === "returned" ? "Pesanan dikembalikan (RTS)" : "Pembatalan oleh kurir", ctx.note ?? null, actor);
+    if (target === "cancelled") await restockOrder(tx, storeId, orderId, "Pembatalan oleh kurir", ctx.note ?? null, actor);
     await settleTerminalOrder(tx, storeId, orderId, target === "returned" ? "order_returned" : "order_cancelled");
   }
-  const label = ctx.source === "manual_approved" ? "disetujui dua orang (manual)" : "status kurir";
+  const label = { provider: "status kurir", manual_approved: "disetujui dua orang (manual)", own_waybill: "resi sendiri" }[ctx.source];
   await tx.insert(orderStatusHistory).values({ storeId, orderId, fromStatus: o.status, toStatus: target, actorUserId: actor, note: `${ctx.note ?? ORDER_STATUS_LABEL[target]} (${label})`.slice(0, 500) });
   if (target === "cancelled") await enqueueOrderNotifications(tx, storeId, orderId, "cancel");
   return { outcome: "applied", status: target };
@@ -657,7 +676,8 @@ export async function applyProviderTransition(
 
 /**
  * "Laporkan sudah diterima" (seller). Records the claim in the status history and changes nothing else: no status move, no credit.
- * Delivery is the courier's fact (or a four-eyes manual completion in the Owner console); a seller can never complete for credit.
+ * Delivery is the courier's fact (or a four-eyes manual completion in the Owner console); a seller can never complete for credit. Bukalaris completes
+ * only orders whose money it holds, so for any other a claim would wait for nobody and is refused: the courier or the store's owner ends it (T-193).
  */
 export async function claimDelivery(scope: SellerScope, orderId: number): Promise<void> {
   requireCap(scope, "orders.fulfill");
@@ -665,6 +685,7 @@ export async function claimDelivery(scope: SellerScope, orderId: number): Promis
     const [o] = await tx.select({ status: order.status }).from(order).where(and(eq(order.storeId, scope.storeId), eq(order.id, orderId))).for("update");
     if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
     if (o.status !== "shipped") throw new DomainError("invalid_transition", "Klaim diterima hanya untuk pesanan yang sedang dikirim.");
+    if ((await orderMoneyMode(tx, scope.storeId, orderId)) === "seller_owned") throw new DomainError("seller_owned_order", "Pesanan ini selesai dari status kurir, atau oleh pemilik toko kalau dikirim dengan resi sendiri.");
     const [prior] = await tx.select({ id: orderStatusHistory.id }).from(orderStatusHistory).where(and(eq(orderStatusHistory.storeId, scope.storeId), eq(orderStatusHistory.orderId, orderId), eq(orderStatusHistory.note, CLAIM_NOTE)));
     if (prior) return;
     await tx.insert(orderStatusHistory).values({ storeId: scope.storeId, orderId, fromStatus: "shipped", toStatus: "shipped", actorUserId: scope.userId, note: CLAIM_NOTE });
@@ -682,15 +703,9 @@ export type InventorySort = (typeof INVENTORY_SORTS)[number];
 export type SortDir = "asc" | "desc";
 /** An order holds its stock from the moment it is made; these are not sent yet. Sending takes it off the shelf, cancelling puts it back into `stock`. */
 const UNSENT = ["awaiting_payment", "awaiting_confirmation", "on_hold", "placed", "processing"] as const satisfies readonly OrderStatus[];
-/**
- * One page of the stock list (SC-04), with the counts of the tabs under the same search (D-91); all of them count variants. `level`: habis or menipis, by the
- * rules of low-stock.ts. `sold30` / `coverDays`: pieces sold in 30 days and how long the stock lasts at that pace (null = no sales or unlimited).
- * `reserved`: pieces of orders not sent yet, test orders too: already off `stock`, still on the shelf.
- * `value`: what the counted stock of the whole filter cost, for the owner only; `missing` = variants in stock without a cost.
- * Sorted by product name, "menipis" by the smallest cover; a variant without the figure stands last in either direction.
- */
-export async function inventoryPage(scope: SellerScope, { q = "", status, level, sort = level === "low" ? "cover" : "name", dir = sort === "sold" ? "desc" : "asc", page = 1 }: { q?: string; status?: "draft" | "active" | "archived" | undefined; level?: "out" | "low" | undefined; sort?: InventorySort | undefined; dir?: SortDir | undefined; page?: number } = {}, now: Date = new Date()) {
-  requireCap(scope, "catalog.read");
+export type InventoryFilter = { q?: string; status?: "draft" | "active" | "archived" | undefined; level?: "out" | "low" | undefined; sort?: InventorySort | undefined; dir?: SortDir | undefined };
+/** The stock list of a store as the page and its CSV read it: `level` is habis or menipis, by the rules of low-stock.ts. */
+export function stockList(scope: SellerScope, { q = "", status, level, sort = level === "low" ? "cover" : "name", dir = sort === "sold" ? "desc" : "asc" }: InventoryFilter, now: Date) {
   const text = searchText(q);
   const pattern = containing(text);
   const base = and(
@@ -706,12 +721,53 @@ export async function inventoryPage(scope: SellerScope, { q = "", status, level,
   const sold = sql`${soldSql(scope.storeId, now)} sold`, soldJoin = sql`sold.variant_id = ${variant.id}`;
   const held = sql`(select l.variant_id, sum(l.quantity)::int as units from ${order} o join ${orderLine} l on l.store_id = o.store_id and l.order_id = o.id
     where o.store_id = ${scope.storeId} and o.status in ${UNSENT} and l.track_stock group by l.variant_id) held`;
+  const back = sql`(select r.variant_id, sum(r.quantity)::int as units from ${orderReturnLine} r where r.store_id = ${scope.storeId} and r.sellable is null group by r.variant_id) back`;
   const by: Record<InventorySort, SQL> = { name: sql`${product.title}`, price: sql`${variant.price}`, stock: sql`(case when ${variant.trackStock} then ${variant.stock} end)`, sold: units, cover };
+  const only = and(base, level === "out" ? empty : level === "low" ? low : undefined);
+  const rows = (exec: Executor, limit: number, offset = 0) =>
+    exec
+      .select({
+        variantId: variant.id,
+        productId: product.id,
+        productTitle: product.title,
+        productStatus: product.status,
+        variantTitle: variant.title,
+        sku: variant.sku,
+        price: variant.price,
+        stock: variant.stock,
+        trackStock: variant.trackStock,
+        sold30: sql<number>`${units}::int`,
+        coverDays: sql<number | null>`${cover}::int`,
+        reserved: sql<number>`coalesce(held.units, 0)::int`,
+        unchecked: sql<number>`coalesce(back.units, 0)::int`,
+      })
+      .from(variant)
+      .innerJoin(product, joined)
+      .leftJoin(sold, soldJoin)
+      .leftJoin(held, sql`held.variant_id = ${variant.id}`)
+      .leftJoin(back, sql`back.variant_id = ${variant.id}`)
+      .where(only)
+      .orderBy(sql`${by[sort]} ${sql.raw(dir === "desc" ? "desc" : "asc")} nulls last`, ...(sort === "cover" ? [asc(variant.stock)] : []), asc(product.title), asc(product.id), asc(variant.id))
+      .limit(limit)
+      .offset(offset);
+  return { base, only, joined, sold, soldJoin, empty, low, rows };
+}
+
+/**
+ * One page of the stock list (SC-04), with the counts of the tabs under the same search (D-91); all of them count variants.
+ * `sold30` / `coverDays`: pieces sold in 30 days and how long the stock lasts at that pace (null = no sales or unlimited).
+ * `reserved`: pieces of orders not sent yet, test orders too: already off `stock`, still on the shelf.
+ * `unchecked`: pieces of returned orders that wait for the check: on the shelf, not in `stock` until `checkReturn` puts the sellable ones there.
+ * `value`: what the counted stock of the whole filter cost, for the owner only; `missing` = variants in stock without a cost.
+ * Sorted by product name, "menipis" by the smallest cover; a variant without the figure stands last in either direction.
+ */
+export async function inventoryPage(scope: SellerScope, { page = 1, ...filter }: InventoryFilter & { page?: number } = {}, now: Date = new Date()) {
+  requireCap(scope, "catalog.read");
+  const { base, only, joined, sold, soldJoin, empty, low, rows } = stockList(scope, filter, now);
   return inStore(scope, async ({ exec }) => {
     const [n] = await exec.select({ all: sql<number>`count(*)::int`, soldOut: sql<number>`count(*) filter (where ${empty})::int`, low: sql<number>`count(*) filter (where ${low})::int` }).from(variant).innerJoin(product, joined).leftJoin(sold, soldJoin).where(base);
-    const total = level === "out" ? n!.soldOut : level === "low" ? n!.low : n!.all;
+    const total = filter.level === "out" ? n!.soldOut : filter.level === "low" ? n!.low : n!.all;
     const at = pageAt(total, page, INVENTORY_PAGE_SIZE);
-    const only = and(base, level === "out" ? empty : level === "low" ? low : undefined);
     const inStock = sql`${variant.trackStock} and ${variant.stock} > 0`;
     const [value] = can(scope, "finance.read")
       ? await exec
@@ -726,30 +782,7 @@ export async function inventoryPage(scope: SellerScope, { q = "", status, level,
           .leftJoin(variantCost, and(eq(variantCost.storeId, variant.storeId), eq(variantCost.variantId, variant.id)))
           .where(only)
       : [];
-    const rows = await exec
-      .select({
-        variantId: variant.id,
-        productId: product.id,
-        productTitle: product.title,
-        productStatus: product.status,
-        variantTitle: variant.title,
-        sku: variant.sku,
-        price: variant.price,
-        stock: variant.stock,
-        trackStock: variant.trackStock,
-        sold30: sql<number>`${units}::int`,
-        coverDays: sql<number | null>`${cover}::int`,
-        reserved: sql<number>`coalesce(held.units, 0)::int`,
-      })
-      .from(variant)
-      .innerJoin(product, joined)
-      .leftJoin(sold, soldJoin)
-      .leftJoin(held, sql`held.variant_id = ${variant.id}`)
-      .where(only)
-      .orderBy(sql`${by[sort]} ${sql.raw(dir === "desc" ? "desc" : "asc")} nulls last`, ...(sort === "cover" ? [asc(variant.stock)] : []), asc(product.title), asc(product.id), asc(variant.id))
-      .limit(INVENTORY_PAGE_SIZE)
-      .offset(at.offset);
-    return { rows, counts: n!, total, page: at.page, pages: at.pages, ...(value && { value }) };
+    return { rows: await rows(exec, INVENTORY_PAGE_SIZE, at.offset), counts: n!, total, page: at.page, pages: at.pages, ...(value && { value }) };
   });
 }
 

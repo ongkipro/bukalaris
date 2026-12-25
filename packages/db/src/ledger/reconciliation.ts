@@ -313,7 +313,7 @@ export async function requestManualCompletion(op: OperatorScope, raw: unknown): 
   await requirePlatformCap(op, "payouts.process");
   const [o] = await op.exec.select({ status: order.status, storeId: order.storeId, mode: orderFinancials.moneyMode }).from(order).leftJoin(orderFinancials, and(eq(orderFinancials.storeId, order.storeId), eq(orderFinancials.orderId, order.id))).where(eq(order.id, input.orderId));
   if (!o) throw new DomainError("not_found", "Pesanan tidak ditemukan.");
-  if (o.mode === "seller_owned") throw new DomainError("seller_owned_order", SELLER_OWNED_MESSAGE); // T-107: the delivery of such an order is the seller's tracking read, not a platform completion
+  if (o.mode === "seller_owned") throw new DomainError("seller_owned_order", SELLER_OWNED_MESSAGE); // T-107: such an order ends by the seller's tracking read or their own record (T-193), not a platform completion
   if (o.status !== "shipped") throw new DomainError("not_shipped", "Hanya pesanan berstatus Dikirim yang bisa diselesaikan manual.");
   const req = await requestApproval(op, { actionKey: MANUAL_COMPLETE_ACTION, targetKind: "order", targetId: String(input.orderId), payload: { orderId: input.orderId, storeId: o.storeId, evidenceRef: input.evidenceRef }, reason: input.reason });
   return { approvalId: req.id };

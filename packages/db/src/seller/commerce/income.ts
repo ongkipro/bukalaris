@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { DAY_MS, jakartaDate, JAKARTA_OFFSET_MS } from "../../billing/period.ts";
@@ -6,11 +7,11 @@ import { issueCsvCell as csvCell } from "../../ops/console-issues.ts";
 import { paymentAttempt } from "../../payments/schema-payments.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { order, orderFinancials, orderLine, orderLineCost, orderSellerRefund, refund, shipment, type MoneyMode, type OrderStatus } from "../../schema.ts";
+import { auditLog, order, orderFinancials, orderLine, orderLineCost, orderSellerRefund, refund, shipment, type MoneyMode, type OrderStatus } from "../../schema.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { PARCEL_STATE_MAP, UNMAPPED_CATEGORIES } from "../../shipping/parcel-state.ts";
 import { CUSTOM_RANGE_MAX_DAYS, MONEY_STATES, periodRange, type CollectedMethod, type MoneyState, type Period } from "./dashboard.ts";
-import { orderMatching } from "./search.ts";
+import { orderMatching, searchText } from "./search.ts";
 
 // Per-order seller income read service and CSV export (T-168). Requires `finance.read` (owner only).
 //
@@ -680,6 +681,11 @@ export async function sellerIncomeCsv(
         .map(csvCell)
         .join(","),
     );
+    // The rows carry buyers' names, so the download is logged like the order export; typed search text may be a name and is kept as a digest only.
+    const q = searchText(filter.q);
+    const used = { from: range.from.toISOString(), to: range.to.toISOString(), state: filter.state, method: filter.method, courier: filter.courier, basis: filter.basis, stage: filter.stage, q: q && `sha256-${createHash("sha256").update(q).digest("hex").slice(0, 16)}` };
+    const said = Object.entries(used).flatMap(([k, v]) => (v ? [`${k}:${v}`] : [])).join(" ");
+    await exec.insert(auditLog).values({ storeId, actorUserId: scope.userId, actorCapability: "finance.read", action: "income.export", subjectKind: "order", accessLevel: "export", outcome: "allowed", reason: `rows:${rows.length} ${said}`.slice(0, 400) });
     return {
       // UTF-8 BOM makes Excel read Indonesian characters and em-dashes as UTF-8, matching billing/export.ts.
       csv: "\uFEFF" + [INCOME_CSV_COLUMNS.map(csvCell).join(","), ...lines].join("\r\n") + "\r\n",

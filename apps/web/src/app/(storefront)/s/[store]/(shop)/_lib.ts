@@ -1,7 +1,7 @@
 import "server-only";
 import { logoUrl, mediaUrl } from "@/lib/media";
-import { cartCookie, storeOr404 } from "@/lib/storefront";
-import { automaticMenus, type Cover, DomainError, getCart, getStorefrontStore, isFiltered, listPublishedCollections, listPublishedPages, listPublishedProductPage, mediaWidths, type ProductFilter, promoHubTitle, publishedMenus, type ProductSort, storeBaseUrl, type StorefrontScope } from "@bukalaris/db";
+import { cartCookie, storefrontHome, storeOr404 } from "@/lib/storefront";
+import { automaticMenus, type Cover, DomainError, getCart, getStorefrontStore, isFiltered, listPublishedCollections, listPublishedPages, listPublishedProductPage, mediaWidths, type ProductFilter, promoHubTitle, publishedMenus, type ProductSort, type StorefrontScope } from "@bukalaris/db";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -45,11 +45,11 @@ export async function storeIcon(store: string): Promise<Pick<Metadata, "icons">>
 
 /**
  * Title, description, canonical and share preview of a public store page (C09). `path` is the page below the store's base. Every address comes from the
- * store's configured origin (`storeBaseUrl`), never from the request host. Without a picture of its own a page shows the logo, and without a logo none.
+ * store's configured origin (`storefrontHome`), never from the request host. Without a picture of its own a page shows the logo, and without a logo none.
  */
 export async function shareMeta(store: string, page: { title: string; path: string; description?: string | null; image?: Cover | null }): Promise<Metadata> {
   const [{ scope }, profile] = await Promise.all([storeOr404(store), storeProfile(store)]);
-  const base = storeBaseUrl(scope.storeSlug);
+  const base = await storefrontHome(scope.storeSlug);
   const url = base + page.path;
   const line = (text?: string | null) => text?.trim().replace(/\s+/g, " ").slice(0, 160);
   const description = line(page.description);

@@ -225,7 +225,7 @@ test("AutoLaris on the store's own key: seller preferences, buyer channels witho
   await expect(page.getByRole("form", { name: "Catat refund" })).toBeVisible();
   await evidence(page, info, "t88-seller-paid-after-close");
   await bp.goto(orderLink(lateId));
-  await expect(bp.getByTestId("cancel-reason")).toContainText("Penjual perlu mengembalikan dana Anda");
+  await expect(bp.getByTestId("cancel-reason")).toContainText("Penjual perlu mengembalikan danamu");
 
   // Literal scan: the page fetched as HTML and RSC, every response the browsers received, and the rows a key could reach.
   for (const headers of [{} as Record<string, string>, { RSC: "1" }]) bodies.push(await (await page.request.get("/seller/payments/transactions", { headers })).text());

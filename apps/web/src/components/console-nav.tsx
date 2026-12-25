@@ -95,9 +95,10 @@ function Badge({ badge, current, className }: { badge: NavBadge; current: boolea
   );
 }
 
-/** `from` answers `{ store, counts: { [href]: number } }` for the rows that have a badge; the count of the row `title`, when given, also stands in the page title. An answer for another store than the `store` on screen (switched in another tab) is ignored. */
+/** `from` answers `{ store, counts: { [href]: number } }` for the rows that have a badge; the count of the row `title`, when given, also stands in the page title. The whole answer is also sent on as a `LIVE_ANSWER` event, for what stands outside the menu. An answer for another store than the `store` on screen (switched in another tab) is ignored. */
 export type LiveCounts = { from: string; title?: string; store: number };
 const LIVE_MS = 60_000;
+export const LIVE_ANSWER = "console:live-answer";
 
 /** The groups with counts no older than a minute, asked only while the tab is visible. A menu the server renders again brings its own counts. */
 function useLiveCounts(groups: ConsoleNavGroup[], from: string | undefined, store: number | undefined): ConsoleNavGroup[] {
@@ -118,7 +119,10 @@ function useLiveCounts(groups: ConsoleNavGroup[], from: string | undefined, stor
         if (res.status === 401 || res.status === 403) return stop.abort(); // signed out or the store closed: the next page says so
         if (res.ok) {
           const body = (await res.json()) as { store: number; counts: Record<string, number> };
-          if (body.store === store) setAnswer({ groups, counts: body.counts });
+          if (body.store === store) {
+            setAnswer({ groups, counts: body.counts });
+            window.dispatchEvent(new CustomEvent(LIVE_ANSWER, { detail: body }));
+          }
         }
       } catch {
         // offline: the counts stay as they were until the next turn

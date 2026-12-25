@@ -100,7 +100,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
       {pay!.orderStatus === "awaiting_payment" && p.retryable && (
         <p data-testid="payment-retry-note">
           {p.requestState === "failed" ? "Instruksi pembayaran tidak dapat dibuat." : "Batas waktu pembayaran sudah lewat."}{" "}
-          {gatewayEnabled() ? "Pesanan Anda tetap tersimpan; buat tagihan baru bila belum membayar. Tanpa pembayaran, pesanan dapat dibatalkan otomatis 24 jam setelah batas waktu." : "Hubungi penjual bila belum membayar."}
+          {gatewayEnabled() ? "Pesananmu tetap tersimpan; buat tagihan baru bila belum membayar. Tanpa pembayaran, pesanan dapat dibatalkan otomatis 24 jam setelah batas waktu." : "Hubungi penjual bila belum membayar."}
         </p>
       )}
       <PaymentActions payment={p} orderStatus={pay!.orderStatus} recheck={recheckPaymentByLinkAction.bind(null, token)} retry={retryPaymentByLinkAction.bind(null, token)} />
@@ -136,7 +136,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
         <form action={uploadProofByLinkAction.bind(null, token)} className="grid grid-cols-1 gap-2 border-t pt-4" aria-label="Kirim bukti transfer">
           <Label htmlFor="proof">Foto bukti transfer (maksimal 3 foto, JPG, PNG atau WebP, 3 MB per foto)</Label>
           <Input id="proof" name="proof" type="file" accept="image/jpeg,image/png,image/webp" multiple required aria-describedby="proof-help" />
-          <p id="proof-help" className="text-xs text-muted-foreground">Bukti hanya dilihat oleh Anda dan penjual. Mengirim bukti tidak langsung mengubah status pesanan: penjual mencocokkannya dengan mutasi rekeningnya lalu mengonfirmasi.</p>
+          <p id="proof-help" className="text-xs text-muted-foreground">Bukti hanya dilihat oleh kamu dan penjual. Mengirim bukti tidak langsung mengubah status pesanan: penjual mencocokkannya dengan mutasi rekeningnya lalu mengonfirmasi.</p>
           <SubmitButton className="w-full sm:w-fit" pendingText="Mengirim…">Kirim bukti transfer</SubmitButton>
         </form>
       )}
@@ -148,6 +148,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
   // A parcel on its way or delivered: the contact is for a complaint, beside the store's own published return page if it has one. No promise of ours.
   const sent = o.hasPhysical && (o.status === "shipped" || o.status === "completed");
   const store = sent ? await storefrontScope(db(), o.storeSlug) : null;
+  const home = await storefrontUrl(o.storeSlug);
   const policy = store && (await getPublishedPage(store, "kebijakan-pengembalian"));
   return (
     <BuyerFrame storeName={o.storeName} logo={shop.logo} narrow>
@@ -175,7 +176,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
         {(shop.whatsapp || policy) && (
           <div className="grid justify-items-start gap-2">
             {shop.whatsapp && <OrderContact whatsapp={shop.whatsapp} storeName={o.storeName} orderId={o.id} confirmIdr={o.paymentMethod === "cod" && (o.status === "awaiting_confirmation" || o.status === "on_hold") ? codBill : undefined} problem={sent} className="w-full sm:w-fit" />}
-            {policy && <a href={storefrontUrl(o.storeSlug, `/pages/${policy.slug}`)} className="inline-flex min-h-6 items-center underline underline-offset-4" data-testid="return-policy">{policy.title}</a>}
+            {policy && <a href={`${home}/pages/${policy.slug}`} className="inline-flex min-h-6 items-center underline underline-offset-4" data-testid="return-policy">{policy.title}</a>}
           </div>
         )}
       </section>
@@ -336,7 +337,7 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
       {own && own.refunds.length > 0 && (
         <section aria-labelledby="seller-refund-heading" className={CARD} data-testid="seller-refunds">
           <h2 id="seller-refund-heading" className="font-semibold">Refund dari penjual</h2>
-          <p className="text-muted-foreground">Dibayar langsung oleh {o.storeName} dan dicatat pada pesanan ini. Hubungi penjual bila belum Anda terima.</p>
+          <p className="text-muted-foreground">Dibayar langsung oleh {o.storeName} dan dicatat pada pesanan ini. Hubungi penjual bila belum kamu terima.</p>
           <ul className="divide-y rounded-lg border">
             {own.refunds.map((r) => (
               <li key={r.id} className="flex flex-wrap justify-between gap-x-4 p-3">
@@ -362,10 +363,10 @@ export default async function OrderStatusPage({ params, searchParams }: PageProp
           </dl>
           {refund.destinationSet && <p data-testid="refund-destination">Rekening tujuan: {refund.destinationBank} ••••{refund.destinationLast4}</p>}
           {refund.status === "pending" && refund.storeIssued ? (
-            <p data-testid="refund-store-link">Untuk mengisi rekening refund, buka tautan status di email pesanan Anda.</p>
+            <p data-testid="refund-store-link">Untuk mengisi rekening refund, buka tautan status di email pesananmu.</p>
           ) : refund.status === "pending" ? (
             <form action={submitRefundDestinationAction.bind(null, token)} className="grid gap-3" aria-label="Rekening tujuan refund">
-              <p className="text-xs text-muted-foreground">Isi rekening bank atau e-wallet atas nama Anda. Refund ditransfer manual oleh tim Bukalaris setelah diperiksa; nomor rekening tidak ditampilkan lagi setelah disimpan.</p>
+              <p className="text-xs text-muted-foreground">Isi rekening bank atau e-wallet atas nama kamu. Refund ditransfer manual oleh tim Bukalaris setelah diperiksa; nomor rekening tidak ditampilkan lagi setelah disimpan.</p>
               <div className="grid gap-1.5">
                 <Label htmlFor="refund-bank">Bank atau e-wallet</Label>
                 <NativeSelect id="refund-bank" name="bank" defaultValue={refund.destinationBank ?? "BCA"}>{BANKS.map((b) => <option key={b} value={b}>{b}</option>)}</NativeSelect>

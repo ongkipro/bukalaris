@@ -13,6 +13,7 @@ import { reconcileUnknownJobs } from "./ops/jobs/manage.ts";
 import "./ops/console-approvals.ts"; // registers the approval.expire sweeper (JOB-12, T-62)
 import { schedulerTick } from "./ops/jobs/scheduler.ts";
 import { requireOrderLinkSecret } from "./ops/jobs/notify.ts"; // registers the order e-mail handler (T-36)
+import "./ops/jobs/late-orders.ts"; // T-201: the mail to the owners when orders wait 48 or 72 hours for the store
 import "./ops/jobs/mail.ts"; // T-73 delivery and credential-body expiry sweep
 import { configuredMailTransport, requireMailConfiguration } from "./platform/mail-transport.ts";
 import { assertProductionSecrets } from "./platform/boot-secrets.ts";
@@ -22,6 +23,7 @@ import "./storefront/signals.ts"; // registers the signal.* handlers (T-38)
 import "./shipping/fulfillment.ts"; // registers the shipment.* handlers (T-39)
 import "./shipping/jobs.ts"; // T-48 Partner provisioning sweep, bounded account reconciliation, shipping key re-seal (JOB-08, JOB-23)
 import "./storefront/jobs.ts"; // T-133 hourly integration token re-seal (JOB-40)
+import "./platform/domain-jobs.ts"; // T-15 seller domains: domain.sync and the minute sweep (JOB-41, JOB-42)
 import "./buyer/jobs.ts"; // registers the buyer.resolve handler (JOB-10, T-57)
 import "./affiliate/jobs.ts"; // registers the affiliate.catalog.project handler (JOB-20, T-52)
 import "./billing/jobs.ts"; // registers subscription.instruction / subscription.verify, their reconcilers and the hourly billing.cycle schedule (T-50)

@@ -104,7 +104,7 @@ describe("instruction creation: committed intent first, one fenced /submit, a ti
     setPaymentAdapter(p);
     const r = await paySubscription(await s.sellerAt(), { channel: "QRIS" }, providersOf(p));
     expect(p.createCalls).toHaveLength(0);
-    expect(r.attempt).toMatchObject({ requestState: "in_progress", status: "pending", amountIdr: 175000, adminFeeIdr: 0, totalIdr: 175000, ownerKind: "subscription_invoice" });
+    expect(r.attempt).toMatchObject({ requestState: "in_progress", status: "pending", amountIdr: 125000, adminFeeIdr: 0, totalIdr: 125000, ownerKind: "subscription_invoice" });
     expect(r.attempt.reffId).toMatch(/^\d{29}$/);
     expect(r.attempt.localReference).toMatch(/^SUB-[0-9A-Z]{9}[0-9A-F]{3}$/);
     await drain(p);
@@ -303,10 +303,12 @@ describe("settlement: only a pulled rc 00 + PAID + the attempt's own total is pa
     const p = new FakeAutoLaris();
     const seller = await s.sellerAt();
     setPaymentAdapter(p);
-    const i1 = await ensureSubscriptionInvoice(platform, { storeId: s.storeId, source: "operator", actor: "op", periodIndex: 1, now: new Date(Date.now() + 31 * 86_400_000) });
+    // T-197: the creator no longer makes the invoice of the next period beside an unpaid one, so a row from before that rule stands in for it
+    const [i1] = (await platform.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, plan_id, dpp_idr, total_idr, due_at, source, created_by)
+      select store_id, 'SUB-000000000AAB', 1, (billing_anchor_date + interval '1 month')::date, (billing_anchor_date + interval '2 month')::date, plan_id, 125000, 125000, now(), 'cron', 'raw' from store_subscription where store_id = ${s.storeId} returning id`)) as unknown as { id: string }[];
     const i0 = await ensureSubscriptionInvoice(platform, { storeId: s.storeId, source: "operator", actor: "op", periodIndex: 0 });
-    if (i0.kind !== "invoice" || i1.kind !== "invoice") throw new Error("expected invoices");
-    const first = await paySubscription(seller, { channel: "VABCA", invoiceId: i1.invoice.id }, providersOf(p));
+    if (i0.kind !== "invoice") throw new Error("expected invoices");
+    const first = await paySubscription(seller, { channel: "VABCA", invoiceId: i1!.id }, providersOf(p));
     await drain(p);
     const a1 = (await attemptsOf(first.invoice.id))[0]!;
     await settle(s, a1, { rc: "00", data: { status: "PAID", amount: a1.totalIdr } });
@@ -359,7 +361,7 @@ describe("expired instructions: a new controlled attempt on the same invoice, ne
     const { a, invoice } = await openPayment(s, p);
     expect(await pgCode(platform.execute(sql`update subscription_payment_attempt set status = 'expired' where id = ${a.id}`))).toBe("23514");
     const dup = platform.execute(sql`insert into subscription_payment_attempt (store_id, invoice_id, owner_id, local_reference, reff_id, channel_code, customer, amount_idr, admin_fee_idr, total_idr, expires_at, created_by)
-      values (${s.storeId}, ${invoice.id}, ${invoice.id}::text, 'SUB-000000000AAA', '1', 'VABCA', '{"id":"1","name":"x","phone":"0800000000","email":null}'::jsonb, 175000, 0, 175000, now() + interval '1 day', 'raw')`);
+      values (${s.storeId}, ${invoice.id}, ${invoice.id}::text, 'SUB-000000000AAA', '1', 'VABCA', '{"id":"1","name":"x","phone":"0800000000","email":null}'::jsonb, 125000, 0, 125000, now() + interval '1 day', 'raw')`);
     expect(await pgCode(dup)).toBe("23505");
   });
 

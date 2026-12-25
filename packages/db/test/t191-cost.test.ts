@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { withStore } from "../src/platform/tenant.ts";
 import { FakeProviderCheck, setProviderCheckTransport } from "../src/payments/provider-accounts.ts";
 import { auditLog, membership, orderLineCost, product, variantCost } from "../src/schema.ts";
 import { addVariant, addVariants, createProduct, getProduct, listCatalogHistory, productPage } from "../src/seller/commerce/catalog.ts";
@@ -102,7 +103,7 @@ describe("T-191 the cost of a variant", () => {
       "packages/db/src/demo/seed-demo.ts",
       "packages/db/src/index.ts",
       "packages/db/src/platform/isolation-registry.ts",
-      ...["catalog", "cost", "income", "orders", "product-form", "schema-notes"].map((f) => `packages/db/src/seller/commerce/${f}.ts`),
+      ...["catalog", "cost", "income", "inventory-export", "orders", "product-form", "schema-notes"].map((f) => `packages/db/src/seller/commerce/${f}.ts`),
     ]);
   });
 
@@ -190,7 +191,7 @@ describe("T-191 margin", () => {
     const cancelled = await codOrder(s);
     await transitionOrder(s.owner, cancelled, "reject", { reason: "Alamat tidak jelas" });
     const returned = await delivered(s);
-    await withoutGuard(`"order"`, "order_status_guard", async () => { await admin.execute(sql`update "order" set status = 'returned' where id = ${returned}`); });
+    await withoutGuard(`"order"`, "order_status_guard", async () => { await withStore(admin, s.storeId, (tx) => tx.execute(sql`update "order" set status = 'returned' where id = ${returned}`)); });
     await markReal(without, counted, open, cancelled, returned);
     await setCost(s, "99000");
     await recordSellerRefund(s.me, counted, { amountIdr: 5_000, refundedOn: new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10), method: "bank_transfer", reason: "ongkir lebih" });

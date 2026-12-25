@@ -159,7 +159,7 @@ Status: **Implemented locally on `main`** across T-103 to T-115 (decided as star
 | RL-AFF-STEPUP | Affiliate step-up TOTP verification for changing own bank details (`AF-06`) | Affiliate user (`aff-stepup:<userId>`) | 429 / refused with retry message; successful verification refunds the attempt | 5 failed attempts / 300 s (5 min) per affiliate user | T-110 — implemented locally (`lib/step-up.ts` `verifyAffiliateStepUp`, `affiliate/settings.ts`) |
 | RL-CLICK (store host) | Referral click `GET /r/<token>` on the store host (C-D1) | as RL-CLICK | as RL-CLICK: redirect without capturing a click | as RL-CLICK | T-103, T-108 — implemented locally (`HTTP-27`) |
 
-No rate limit is added for the seller's manual payment confirmation (`finance.confirm_payment`) or for recording an affiliate payment (`affiliate.payments.manage`, no step-up required per D-39 item 6): both are authenticated store-owner finance actions, append-only and audited. Step-up applies to provider keys, store bank accounts and affiliate bank details (`RL-AFF-STEPUP` above).
+No rate limit is added for the seller's manual payment confirmation (`finance.confirm_payment`) or for recording an affiliate payment (`affiliate.payments.manage`, no step-up required per D-39 item 6): both are authenticated store-owner finance actions, append-only and audited. Step-up applies to provider keys, store bank accounts, the customer list as a file (T-196, `customers.export`; 5 failed codes per user and 20 per store in 15 minutes) and affiliate bank details (`RL-AFF-STEPUP` above).
 
 Existing limits on `main` (checkout, cart, signals, feeds) are unchanged. Their
 phone keys are keyed fingerprints since T-57. Since T-132 (D-62) no key holds a

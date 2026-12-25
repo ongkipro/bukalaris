@@ -104,7 +104,7 @@ function seedLaunchStore(slug: string, email: string) {
 test("no-gateway launch: buyer completes COD and bank transfer, all screens hide gateway words, callback answers 404, and historical gateway orders stay readable", async ({ page, browser }, info) => {
   test.setTimeout(240_000);
   const store = seedFixtureStore("t161");
-  const { productSlug } = seedLaunchStore(store.slug, store.email);
+  const { productSlug, storeId } = seedLaunchStore(store.slug, store.email);
 
   // 1. Callback route answers 404 before body read, rate limit or system_log.
   const cbBefore = dbNode<{ rl: number; sl: number }>(`
@@ -202,9 +202,30 @@ test("no-gateway launch: buyer completes COD and bank transfer, all screens hide
 
   await page.goto("/seller/billing");
   await expect(page.getByTestId("billing-pay-form")).toHaveCount(0);
+  // T-197: without a gateway and without an account to transfer to, the unpaid invoice sends the seller to the team
+  if (await page.getByRole("button", { name: "Buat tagihan" }).count()) await page.getByRole("button", { name: "Buat tagihan" }).click();
   await expect(page.getByTestId("billing-team-note")).toContainText("Pembayaran langganan diatur langsung bersama tim Bukalaris.");
   await assertNoGatewayVisible(page, "/seller/billing");
   await evidence(page, info, "t161-seller-billing");
+
+  // T-203: the unpaid invoice on paper. Without an account to transfer to it names none; with one it says where the money goes and with which text.
+  const unpaid = dbNode<{ id: string; number: string }>(`return (await admin.$client.unsafe("select id, number from subscription_invoice where store_id = $1 and status = 'pending'", [${storeId}]))[0];`);
+  const sheet = page.getByTestId("invoice-sheet");
+  await page.goto(`/seller/billing/invoices/${unpaid.id}/cetak`);
+  await expect(page.getByTestId("invoice-sheet-status")).toHaveText("Menunggu pembayaran");
+  await expect(page.getByTestId("invoice-sheet-transfer")).toHaveCount(0);
+  dbNode(`await admin.$client.unsafe("insert into billing_transfer_account (bank, account_number, holder, reason, created_by) values ('Bank Contoh', '1234567890', 'Penerima Contoh', 'e2e', 'e2e')");`);
+  try {
+    await page.reload();
+    await expect(page.getByTestId("invoice-sheet-transfer")).toContainText("Bank Contoh");
+    await expect(page.getByTestId("invoice-sheet-transfer")).toContainText(unpaid.number);
+    for (const amount of await sheet.locator("dd.whitespace-nowrap").all()) expect((await amount.boundingBox())!.height).toBeLessThan(30); // one line, at 320 px too
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await assertNoGatewayVisible(page, "/seller/billing/invoices/[id]/cetak");
+    await evidence(page, info, "t203-invoice-unpaid");
+  } finally {
+    dbNode(`await admin.$client.unsafe("truncate billing_transfer_account");`); // one setting for the whole platform: other specs expect it unset
+  }
 
   await page.goto("/seller/products/new");
   await assertNoGatewayVisible(page, "/seller/products/new");

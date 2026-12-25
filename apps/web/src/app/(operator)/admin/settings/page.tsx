@@ -13,9 +13,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { consoleGate } from "@/lib/console-gate";
 import { tanggal, tanggalIso } from "@/lib/format";
-import { consoleSellerTerms, consoleSettings, gatewayEnabled } from "@bukalaris/db";
+import { billingOverview, companyTaxProfile, consoleSellerTerms, consoleSettings, gatewayEnabled, transferAccount } from "@bukalaris/db";
 import { RESERVED_HOST_LABEL_LIST, RESERVED_LOOKALIKE_LABEL_LIST } from "@bukalaris/db/host";
+import Link from "next/link";
 import { AccessDenied } from "../access-denied";
+import { CompanyPanel, companyFacts, NotFilled } from "../billing/company-data";
 import { publishTermsVersionAction, recordTermsReviewAction } from "./actions";
 import { keepPanelClass } from "../cases/open-case-panel";
 
@@ -29,14 +31,18 @@ const ACTIVE_SURFACE = new Set(["owner", "app", "checkout", "affiliate", "buyer"
 export default async function SettingsPage({ searchParams }: PageProps<"/admin/settings">) {
   const g = await consoleGate("/admin/settings");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const [s, terms] = await Promise.all([consoleSettings(g.op), consoleSellerTerms(g.op)]);
+  const billing = g.caps.includes("billing.read");
+  const [s, terms, company, account, plan] = await Promise.all([consoleSettings(g.op), consoleSellerTerms(g.op), billing ? companyTaxProfile(g.op) : null, billing ? transferAccount(g.op.exec) : null, billing ? billingOverview(g.op) : null]);
+  const noFaktur = company && companyFacts(company).filter(([, value]) => !value).map(([label]) => label);
   const { error, saved, version } = await searchParams;
   const savedText =
     saved === "terms_review"
       ? "Tinjauan penasihat tercatat. Versi ini bukan draf lagi."
       : saved === "terms_published" && typeof version === "string" && /^\d{1,15}$/.test(version)
         ? `Syarat penjual versi ${version} terbit sebagai draf. Setiap toko diminta menyetujuinya.`
-        : undefined;
+        : saved === "company"
+          ? "Data perusahaan tersimpan."
+          : undefined;
   const todayWib = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
   const productionProviders = gatewayEnabled() ? "Mengantar dan AutoLaris" : "Mengantar";
 
@@ -44,6 +50,29 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
     <section className="grid max-w-4xl gap-6">
       <PageHeader title="Pengaturan platform" />
       <Notice error={typeof error === "string" ? error : undefined} saved={savedText ? "1" : undefined} savedText={savedText} />
+
+      {company && (
+        <ConsoleSection id="perusahaan" title="Data perusahaan" description="Dipakai untuk faktur pajak dan pembayaran langganan." action={g.caps.includes("tax.manage") && <CompanyPanel company={company} from="settings" />}>
+          <div data-testid="settings-company" className="grid gap-4">
+            <Facts
+              columns={2}
+              items={[
+                ...companyFacts(company).map(([label, value]) => [label, value || <NotFilled key={label} />] as const),
+                ["Rekening tujuan langganan", <span key="a" className="flex flex-wrap items-center gap-x-3">
+                  {account ? `${account.bank} ${account.accountNumber}, atas nama ${account.holder}` : <NotFilled />}
+                  {g.caps.includes("billing.manage") && <Link href="/admin/billing?tab=paket#rekening" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">{account ? "Ubah rekening" : "Isi rekening"}</Link>}
+                </span>],
+              ]}
+            />
+            {(!account || (plan!.plan.ppnEnabled && noFaktur!.length > 0)) && (
+              <ul className="grid gap-1 rounded-lg bg-warning-soft px-3 py-2.5 text-sm" data-testid="settings-company-missing">
+                {plan!.plan.ppnEnabled && noFaktur!.length > 0 && <li>PPN menyala, tapi data untuk faktur pajak belum lengkap: {noFaktur!.join(", ")}.</li>}
+                {!account && <li>Rekening tujuan belum ada, jadi penjual belum bisa mentransfer langganan.</li>}
+              </ul>
+            )}
+          </div>
+        </ConsoleSection>
+      )}
 
       {/* T-116 (PR-27): the adviser review lifts the draft status that gates the Mengantar/AutoLaris production switches on seller keys. */}
       <ConsoleSection

@@ -2,13 +2,17 @@ import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, 
 import { z } from "zod";
 import { accountStatusEvent, ACCENTS, auditLog, collection, collectionProduct, landingPage, landingPageRevision, media, membership, order, page, product, promoHub, store, TEMPLATES, user, variant } from "../schema.ts";
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
-import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, validClaimableLabel } from "../platform/host.ts";
+import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, surfaceOriginsFromEnv, validClaimableLabel } from "../platform/host.ts";
 import { inStore } from "../platform/tenant.ts";
 import { canonicalSlug, lockProduct } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
-import { maskEmail, maskName } from "../ops/accounts-governance.ts";
+import { auditView } from "../ops/console-redaction.ts";
+import { governed, maskEmail, maskName } from "../ops/accounts-governance.ts";
+import { DEMO_STORE_SLUGS } from "../ops/console-figures.ts";
+import { projectOffers } from "../affiliate/catalog.ts";
+import { affiliateCatalog } from "../affiliate/schema-affiliate.ts";
 import { firstBlank } from "./page-starters.ts";
-import { inviteFirstOwner, openOwnerInvitation } from "../platform/accounts.ts";
+import { dbMailer, inviteFirstOwner, openOwnerInvitation } from "../platform/accounts.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
 import { shownPrice } from "../promotions/storefront.ts";
 import { MEDIA_MAX_PIXELS, MEDIA_PIXELS_MESSAGE, mediaFileKeys, renderedKeys, renderVariants } from "./media-variants.ts";
@@ -1021,8 +1025,14 @@ export const storeCreateInput = z.strictObject({
   ownerEmail: z.email("Email pemilik tidak valid.").trim().toLowerCase(),
 });
 
+/** To a person who already has an account: the store is theirs without an invitation, and its trial runs from now. */
+const newStoreMail = (to: string, name: string) => {
+  const app = surfaceOriginsFromEnv().appOrigin;
+  return { to, subject: `Toko ${name} sudah dibuat untukmu`, text: `Kamu sekarang pemilik toko ${name} di Bukalaris. Masa cobanya sudah berjalan.\n\nMasuk dengan akun yang sudah kamu punya: ${app}/seller\nTanggal berakhirnya masa coba ada di halaman Langganan: ${app}/seller/billing` };
+};
+
 /**
- * Create a store for its first owner's e-mail. An existing account becomes the owner at once; an address without an account gets an owner
+ * Create a store for its first owner's e-mail. An existing account becomes the owner at once and gets a mail that says so; an address without an account gets an owner
  * invitation (T-160), committed together with the store. Without `acceptUrl` an unknown address is refused.
  */
 export async function createStoreForOwnerEmail(op: OperatorScope, raw: unknown, acceptUrl?: (token: string) => string): Promise<number> {
@@ -1033,7 +1043,10 @@ export async function createStoreForOwnerEmail(op: OperatorScope, raw: unknown, 
   try {
     return await op.exec.transaction(async (tx) => {
       const [s] = await tx.insert(store).values({ slug: input.slug, name: input.name }).returning({ id: store.id });
-      if (owner) await tx.insert(membership).values({ storeId: s!.id, userId: owner.id, role: "owner" });
+      if (owner) {
+        await tx.insert(membership).values({ storeId: s!.id, userId: owner.id, role: "owner" });
+        await dbMailer(tx).send(newStoreMail(input.ownerEmail, input.name));
+      }
       else await inviteFirstOwner(tx, { storeId: s!.id, storeName: input.name, email: input.ownerEmail, operatorId: op.userId }, acceptUrl!);
       await tx.insert(auditLog).values({ actorUserId: op.userId, storeId: s!.id, action: "store.create", reason: `owner ${maskEmail(input.ownerEmail)}` }); // PRIV-9: an audit reason never carries a raw contact
       await tx.insert(accountStatusEvent).values({ subjectKind: "store", subjectId: String(s!.id), fromStatus: null, toStatus: "active", reasonCode: "store_created", actorUserId: op.userId });
@@ -1058,6 +1071,46 @@ export async function reinviteStoreOwner(op: OperatorScope, storeId: number, own
   });
 }
 
+const oneLine = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const storeIdentityInput = storeCreateInput.pick({ name: true }).extend({
+  slug: z.string().trim().toLowerCase(),
+  /** What the form showed. A change made meanwhile (the seller renames the store too) is never overwritten unseen. */
+  was: z.strictObject({ slug: z.string().max(80), name: z.string().max(200) }),
+  reason: z.string().trim().min(5, "Alasan minimal 5 karakter.").max(200),
+});
+/**
+ * T-199: correct a store's name, and its address while it has no order at all. The address is read from the row everywhere (hosts, feeds, links, mails); the
+ * affiliate catalog is the one copy and is written again here. The old address stops working at once and is free for another store: there is no redirect, which is
+ * why a store with orders, whose buyers hold links, keeps its address.
+ */
+export async function updateStoreIdentity(op: OperatorScope, storeId: number, raw: unknown): Promise<void> {
+  await requirePlatformCap(op, "tenants.manage");
+  const i = storeIdentityInput.parse(raw);
+  const moves = i.slug !== i.was.slug;
+  if (moves) storeCreateInput.shape.slug.parse(i.slug); // only a new address: a store that got its address before the label was reserved can still be renamed
+  if (!moves && i.name === i.was.name) throw new DomainError("invalid", "Tidak ada yang berubah.");
+  const demo = DEMO_STORE_SLUGS.slice(0, -1);
+  // The demo reset deletes every store of this prefix, and the figures over all stores leave them out.
+  if (moves && (i.slug.startsWith(demo) || i.was.slug.startsWith(demo))) throw new DomainError("slug_reserved", `Alamat berawalan ${demo} khusus toko contoh.`);
+  const changed = [i.name !== i.was.name && `nama: ${oneLine(i.was.name, 60)} → ${oneLine(i.name, 60)}`, moves && `alamat: ${i.was.slug} → ${i.slug}`].filter(Boolean).join("; ");
+  try {
+    await governed(op, { capability: "tenants.manage", action: "store.identity", subjectKind: "store", subjectId: String(storeId), storeId, reasonCode: moves ? "store_address_changed" : "store_renamed", reason: `${changed}. ${i.reason}` }, async (tx) => {
+      // An order in flight holds the store row shared until it commits, so after this lock the count below sees it.
+      const [s] = await lockProduct(tx, () => tx.select({ slug: store.slug, name: store.name }).from(store).where(eq(store.id, storeId)).for(moves ? "update" : "no key update"), STORE_BUSY);
+      if (!s) throw new DomainError("not_found", "Toko tidak ditemukan.");
+      if (s.slug !== i.was.slug || s.name !== i.was.name) throw new DomainError("conflict", "Nama atau alamat toko ini baru saja diubah. Muat ulang halaman, lalu coba lagi.");
+      if (moves && (await tx.select({ id: order.id }).from(order).where(eq(order.storeId, storeId)).limit(1)).length) throw new DomainError("store_has_orders", "Toko ini sudah punya pesanan, jadi alamatnya tidak bisa diganti.");
+      await tx.update(store).set({ name: i.name, slug: i.slug }).where(eq(store.id, storeId));
+      // The projection writes newer revisions only, and this change has none: start its rows again.
+      await tx.delete(affiliateCatalog).where(eq(affiliateCatalog.storeId, storeId));
+      await projectOffers(tx, storeId);
+    });
+  } catch (err) {
+    if (constraint(err) === "store_slug_unique") throw new DomainError("slug_taken", "Slug toko sudah dipakai.");
+    throw err;
+  }
+}
+
 /** Needs `tenants.read`; the audit rows are included only for an operator who also holds `audit.read` (otherwise `audit` is null). */
 export async function getStoreDetail(op: OperatorScope, storeId: number) {
   await requirePlatformCap(op, "tenants.read");
@@ -1079,6 +1132,6 @@ export async function getStoreDetail(op: OperatorScope, storeId: number) {
     const open = rows.length === 0 ? await openOwnerInvitation(tx, storeId) : null;
     return { members: rows.map((r) => ({ userId: r.userId, email: maskEmail(r.email), name: maskName(r.name), role: r.role })), invitation: open && { ...open, email: maskEmail(open.email) } };
   });
-  const audit = (await hasPlatformCap(op, "audit.read")) ? await op.exec.select().from(auditLog).where(eq(auditLog.storeId, storeId)).orderBy(desc(auditLog.id)).limit(20) : null;
+  const audit = (await hasPlatformCap(op, "audit.read")) ? (await op.exec.select().from(auditLog).where(eq(auditLog.storeId, storeId)).orderBy(desc(auditLog.id)).limit(20)).map(auditView) : null; // the same allowlist as /admin/audit
   return { ...s, counts: { products, orders, members, collections, pages, images }, members: team, invitation, audit };
 }

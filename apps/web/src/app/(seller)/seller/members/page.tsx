@@ -1,8 +1,9 @@
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ConsoleSection, Facts } from "@/components/console-section";
+import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { PanelBody, PanelFooter, keepPanelClass } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
@@ -17,11 +18,14 @@ import { tanggal } from "@/lib/format";
 import { invitationStatusLabel, invitationStatusTone, roleLabel } from "@/lib/status";
 import { can, listInvitations, listMembers } from "@bukalaris/db";
 import { ShieldIcon, UserIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
-import { changeMemberAction, inviteMemberAction, revokeInvitationAction } from "../actions";
+import { changeMemberAction, inviteMemberAction, resendInvitationAction, revokeInvitationAction } from "../actions";
 
 export const metadata = { title: "Anggota toko — Bukalaris" };
 
 const ROLES = { owner: "semua halaman, termasuk uang, pengaturan, dan anggota.", staff: "produk, stok, dan pesanan." };
+
+/** The mail server's word, never the invitee's inbox. */
+const MAIL = { waiting: "Undangan menunggu dikirim", sent: "Undangan diterima server email", failed: "Undangan gagal dikirim" } as const;
 
 export default async function MembersPage({ searchParams }: PageProps<"/seller/members">) {
   const { error, saved } = await searchParams;
@@ -41,8 +45,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
               description="Tautan dikirim ke email, berlaku 7 hari dan sekali pakai."
               trigger={<><UserPlusIcon data-icon="inline-start" aria-hidden />Undang anggota</>}
             >
-              <form key={invitations.length} action={inviteMemberAction} className={panelFormClass} aria-label="Undang anggota">
-                <CsrfField />
+              <KeepForm key={invitations.length} action={inviteMemberAction} className={keepPanelClass} aria-label="Undang anggota">
                 <PanelBody>
                   <div className="grid gap-2">
                     <Label htmlFor="invite-email">Email</Label>
@@ -62,7 +65,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
                 <PanelFooter>
                   <SubmitButton pendingText="Mengirim…">Kirim undangan</SubmitButton>
                 </PanelFooter>
-              </form>
+              </KeepForm>
             </SidePanel>
           )
         }
@@ -162,22 +165,29 @@ export default async function MembersPage({ searchParams }: PageProps<"/seller/m
                       <span className="mt-1 block text-xs text-muted-foreground">
                         Berlaku sampai <time dateTime={i.expiresAt.toISOString()}>{tanggal(i.expiresAt)}</time>
                       </span>
+                      {i.mail && <span className={`block text-xs ${i.mail === "failed" ? "text-destructive" : "text-muted-foreground"}`} data-testid="invitation-mail">{MAIL[i.mail]}</span>}
                     </TableCell>
                     <TableCell place="step" className="text-right">
-                      <form action={revokeInvitationAction.bind(null, i.id)}>
-                        <CsrfField />
-                        <ConfirmSubmit
-                          size="sm"
-                          variant="outline"
-                          className="max-sm:h-11"
-                          aria-label={`Batalkan undangan ${i.email}`}
-                          title={`Batalkan undangan untuk ${i.email}?`}
-                          message="Tautan undangan langsung tidak berlaku."
-                          confirmLabel="Batalkan undangan"
-                        >
-                          Batalkan
-                        </ConfirmSubmit>
-                      </form>
+                      <span className="flex flex-wrap justify-end gap-2">
+                        <form action={resendInvitationAction.bind(null, i.id)}>
+                          <CsrfField />
+                          <SubmitButton size="sm" variant="outline" pendingText="Mengirim…" className="max-sm:h-11">Kirim ulang<span className="sr-only"> undangan {i.email}</span></SubmitButton>
+                        </form>
+                        <form action={revokeInvitationAction.bind(null, i.id)}>
+                          <CsrfField />
+                          <ConfirmSubmit
+                            size="sm"
+                            variant="outline"
+                            className="max-sm:h-11"
+                            aria-label={`Batalkan undangan ${i.email}`}
+                            title={`Batalkan undangan untuk ${i.email}?`}
+                            message="Tautan undangan langsung tidak berlaku."
+                            confirmLabel="Batalkan undangan"
+                          >
+                            Batalkan
+                          </ConfirmSubmit>
+                        </form>
+                      </span>
                     </TableCell>
                   </TableRow>
                 ))}

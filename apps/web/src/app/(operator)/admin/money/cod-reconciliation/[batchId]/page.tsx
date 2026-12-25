@@ -144,7 +144,7 @@ export default async function BatchPage({ params, searchParams }: PageProps<"/ad
             run={applyBatchAction.bind(null, id)}
             runLabel="Terapkan batch"
             confirm={{ title: `Terapkan batch #${id}?`, message: `${angka(live.length)} pesanan, ${rupiah(sum(live))}. Dana penjual dilepas dan tidak bisa ditarik kembali.` }}
-            ask={<p className="text-sm">Persetujuannya ditolak atau kedaluwarsa. Batalkan batch ini, lalu siapkan ulang dari bukti yang sama.</p>}
+            ask={<p className="text-sm">Persetujuannya ditolak, dibatalkan, atau kedaluwarsa. Batalkan batch ini, lalu siapkan ulang dari bukti yang sama.</p>}
           />
         </ConsoleSection>
       )}

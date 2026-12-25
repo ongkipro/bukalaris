@@ -311,7 +311,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                 </fieldset>
               )}
               <p id="capture-notice" data-testid="capture-notice" role="note" className="-mt-5 text-xs leading-relaxed text-muted-foreground">
-                Data yang Anda ketik di sini disimpan sementara (paling lama 30 hari) agar {summary.store.name} dapat menghubungi Anda jika pesanan belum selesai. Data ini tidak dibagikan ke platform iklan.
+                Data yang kamu ketik di sini disimpan sementara (paling lama 30 hari) agar {summary.store.name} dapat menghubungimu jika pesanan belum selesai. Data ini tidak dibagikan ke platform iklan.
               </p>
               {needsShipping && (
                 <fieldset key={area?.id ?? "none"} className="min-w-0" data-testid="courier-step">

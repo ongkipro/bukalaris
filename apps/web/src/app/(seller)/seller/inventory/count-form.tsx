@@ -12,7 +12,7 @@ import { angka } from "@/lib/format";
 import { useActionState, useState } from "react";
 import { saveStockCountAction, type StockCountState } from "./actions";
 
-export type CountRow = { variantId: number; productId: number; name: string; detail: string; stock: number; cover: string | null };
+export type CountRow = { variantId: number; productId: number; name: string; detail: string; unchecked?: number; stock: number; cover: string | null };
 
 /**
  * "Hitung stok" (C31): the counted number of every variant on this page, one reason, one save. The rows are frozen as they were first shown and each sends
@@ -52,6 +52,7 @@ export function StockCountForm({ rows: loaded }: { rows: CountRow[] }) {
                     <label htmlFor={id} className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]">
                       <span className="font-medium"><span className="sr-only">Hasil hitung </span>{r.name}</span>
                       <span className="text-xs text-muted-foreground">{r.detail}</span>
+                      {!!r.unchecked && r.unchecked > 0 && <span className="text-xs font-medium text-warning" data-testid="unchecked">{angka(r.unchecked)} retur belum dicek</span>}
                     </label>
                   </div>
                   {now?.was !== undefined && <p id={`${id}-changed`} className="mt-1 text-xs text-destructive">Tadi diisi {angka(Number(now.was))}, stok berubah jadi {angka(now.stock)}. Hitung lagi.</p>}
@@ -60,7 +61,7 @@ export function StockCountForm({ rows: loaded }: { rows: CountRow[] }) {
                 <TableCell numeric>
                   <input type="hidden" name="variantId" value={r.variantId} />
                   <input type="hidden" name={`seen_${r.variantId}`} value={now?.stock ?? r.stock} />
-                  <Input id={id} name={`count_${r.variantId}`} inputMode="numeric" pattern="[0-9]*" maxLength={7} title="Angka saja" autoComplete="off" defaultValue={now?.typed ?? ""} aria-invalid={now?.was !== undefined || undefined} aria-describedby={now?.was !== undefined ? `${id}-changed` : undefined} className="ml-auto w-20 text-right tabular-nums" />
+                  <Input id={id} name={`count_${r.variantId}`} inputMode="numeric" pattern="[0-9]*" maxLength={7} title="Angka saja" autoComplete="off" defaultValue={now?.typed ?? ""} aria-invalid={now?.was !== undefined || undefined} aria-describedby={now?.was !== undefined ? `${id}-changed` : undefined} className="ml-auto w-20 text-right tabular-nums max-sm:h-11" />
                 </TableCell>
               </TableRow>
             );
@@ -70,9 +71,9 @@ export function StockCountForm({ rows: loaded }: { rows: CountRow[] }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="grid min-w-0 flex-1 gap-2 sm:max-w-80">
           <Label htmlFor="count-reason">Alasan</Label>
-          <Input id="count-reason" name="reason" required minLength={3} maxLength={300} defaultValue={state.reason ?? "Hitung stok"} />
+          <Input id="count-reason" name="reason" required minLength={3} maxLength={300} defaultValue={state.reason ?? "Hitung stok"} className="max-sm:h-11" />
         </div>
-        <SubmitButton>Simpan hasil hitung</SubmitButton>
+        <SubmitButton className="max-sm:h-11">Simpan hasil hitung</SubmitButton>
       </div>
     </form>
   );

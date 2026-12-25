@@ -157,11 +157,11 @@ limit, and dependency failure under API-1. Public product queries derive store
 from verified host and return only sellable/published content; seller read APIs
 may include drafts only with capability checks.
 
-## API-6 — Proposed seller domain operations
+## API-6 — Seller domain operations
 
-> **Direction change (D-28, D-31, 2026-11-14, ADR-0014):** the "safe DNS instructions" returned by Read status are exactly one record, a CNAME from the seller's host to `cname.bukalaris.id`. Add domain accepts a subdomain only; an apex domain is refused with an explanation until T-15 verifies the provider's apex support. Two-root host dispatch and the reserved `cname` label are implemented locally (T-102); the custom-domain provider and lifecycle stay Planned (T-15).
+> **Direction change (D-28, D-31, 2026-11-14, ADR-0014):** the "safe DNS instructions" returned by Read status are exactly one record, a CNAME from the seller's host to `cname.bukalaris.id`. Add domain accepts a subdomain only; an apex domain is refused and the refusal names the `www` address.
 
-- Status: Proposed
+- Status: Implemented locally as services, without public endpoints (T-15): `addDomain`, `sellerDomains`, `checkDomain`, `setPrimaryDomain`, `removeDomain`
 - Owner: Bukalaris API owner
 - Source: PR-13, DOM-2, UX-11.
 - Statement: Domain operations persist a local intent and reconcile provider
@@ -171,8 +171,12 @@ may include drafts only with capability checks.
   resources; removed/reassigned domains cannot be reactivated by stale work.
   Only verified ready domains can become primary.
 - Constraints: DOM-1, DOM-2, DOM-3, DATA-1, IAM-2, SEC-3.
-- Evidence: Provider adapter and integration tests pending.
-- Change history: 2026-09-18 — detailed domain operation contract.
+- Evidence: `test/t15-domains.test.ts`, `test/t15-domain-provider.test.ts` (local
+  stub; no live provider call yet).
+- Change history: 2026-09-18 — detailed domain operation contract. 2026-12-25 —
+  T-15: the unique live claim per host replaces the creation key; a row lock, the
+  current state and the final removal request replace the expected revision and the
+  intent generation of the table below.
 
 | Operation | Input / guard | Result and recovery |
 |---|---|---|

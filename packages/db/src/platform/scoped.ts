@@ -33,7 +33,7 @@ export type SellerScope = Branded & {
   storeSlug: string;
   userId: string;
   role: Role;
-  /** Subscription access policy at the time the scope was resolved (T-50): billing debt makes Seller Admin writes read-only. */
+  /** Subscription access policy at the time the scope was resolved (T-50): billing debt past the grace makes Seller Admin read-only. */
   billing: BillingAccess;
   /** The server-side session this scope was resolved for (T-37 finish): money step-up proofs bind to it, never to a value the caller types. Null until `bindSession`. */
   sessionId: string | null;
@@ -78,6 +78,8 @@ const capabilities = {
   "finance.confirm_payment": ["owner"],
   // Store profile and presentation settings (name, description, WhatsApp, theme) → owner only.
   "settings.manage": ["owner"],
+  // T-15 (SC-18): the store's own domains decide where its buyers go → owner only.
+  "domains.manage": ["owner"],
   // T-50 subscription billing: every member sees the subscription and its invoices; only the owner pays.
   "billing.read": ["owner", "staff"],
   "billing.pay": ["owner"],
@@ -110,7 +112,7 @@ export function can(scope: SellerScope, cap: Capability): boolean {
   return (capabilities[cap] as readonly Role[]).includes(scope.role);
 }
 /**
- * What stays usable when the subscription is `past_due` or billing-`suspended` (BILL-7): reading the catalog, the orders and the
+ * What stays usable when the grace of an unpaid subscription is over (billing-`suspended`, BILL-7; during `past_due` everything still works): reading the catalog, the orders and the
  * ledger statement, the subscription itself (viewing invoices and paying), and the buyer-data export and erasure (a data-protection
  * duty, never gated by a debt). Every other capability, including any added later, is a Seller Admin write and is refused: the list
  * fails closed. `finance.payout` is therefore refused while unpaid (BILL-7 "read-only except billing"); whether a payout may still

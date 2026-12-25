@@ -143,7 +143,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
     <section className="grid min-w-0 gap-6">
       <PageHeader
         title="Penghasilan"
-        action={<Link href={`/seller/finance?${new URLSearchParams(days)}`} className={buttonVariants({ variant: "outline" })}>Keuangan</Link>}
+        back={{ href: `/seller/finance?${new URLSearchParams(days)}`, label: "Keuangan" }}
         more={[{ label: "Unduh CSV", icon: <DownloadIcon />, href: exportHref, external: true, note: totals.orders > INCOME_CSV_MAX_ROWS && `Hanya ${angka(INCOME_CSV_MAX_ROWS)} pesanan terbaru` }]}
       />
 
@@ -249,7 +249,7 @@ export default async function SellerIncomePage({ searchParams }: PageProps<"/sel
                       <Link href={`/seller/orders/${r.orderId}${back}`} className="shrink-0 font-medium text-foreground tabular-nums underline-offset-4 hover:underline">
                         #{r.orderId}
                       </Link>
-                      <span className="min-w-0 text-sm font-medium break-words max-sm:truncate">{r.buyerName}</span>
+                      <span className="min-w-0 text-sm font-medium wrap-anywhere max-sm:truncate">{r.buyerName}</span>
                     </span>
                     <span className="mt-0.5 block text-xs text-muted-foreground">
                       <time dateTime={r.createdAt.toISOString()}>{tanggal(r.createdAt)}</time>

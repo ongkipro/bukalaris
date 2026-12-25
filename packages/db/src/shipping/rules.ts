@@ -345,7 +345,7 @@ export function chosenShippingFee<F extends Fee>(options: readonly QuotedOption<
   const fee = paymentMethod === "cod" ? option.cod : option.prepaid;
   if (!fee) throw new DomainError("courier_cod", `${option.label} tidak melayani COD untuk pesanan ini. Pilih kurir lain atau bayar transfer.`);
   // Review minor 2: a store on its own account always compares (the buyer's public rate can change at the provider at any time).
-  if (requireSeen && !seenQuote) throw new DomainError("quote_changed", "Muat ulang halaman checkout: daftar kurir yang Anda lihat tidak ikut terkirim.");
+  if (requireSeen && !seenQuote) throw new DomainError("quote_changed", "Muat ulang halaman checkout: daftar kurir yang kamu lihat tidak ikut terkirim.");
   if (seenQuote) {
     const seen = parseShippingQuote(seenQuote).get(courier);
     const seenFee = seen ? (paymentMethod === "cod" ? seen.cod : seen.prepaid) : undefined;

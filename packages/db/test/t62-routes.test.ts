@@ -82,13 +82,13 @@ describe("route resolution and navigation", () => {
     expect(resolveConsolePath("/admin/unlisted")).toBeUndefined();
     expect(resolveConsolePath("/admin/stores/42/extra")).toBeUndefined();
     expect(resolveConsolePath("/admin/[...rest]"), "the catch-all is a registered page, never the answer for another address").toMatchObject({ pageId: "HTTP-50" });
-    expect(resolveConsolePath("/admin/domains")?.phase).toBe("P2");
+    expect(resolveConsolePath("/admin/updates")?.phase).toBe("P1.5");
   });
 
   it("F-11: Persetujuan and Kasus stand on the first level, and Keuangan runs from the daily work to the rare", () => {
     const all = consoleNavigation(PLATFORM_CAPABILITIES);
     expect(all.slice(0, 4).map((g) => g.label)).toEqual(["Ringkasan", "Persetujuan", "Kasus", "Toko"]);
-    expect(all.find((g) => g.label === "Keuangan")!.items.map((i) => i.href)).toEqual(["/admin/billing", "/admin/payouts", "/admin/money", "/admin/money/cod-reconciliation", "/admin/money/anomalies"]);
+    expect(all.find((g) => g.label === "Keuangan")!.items.map((i) => i.href)).toEqual(["/admin/billing", "/admin/billing/faktur", "/admin/payouts", "/admin/money", "/admin/money/cod-reconciliation", "/admin/money/anomalies"]);
     expect(all.find((g) => g.label === "Pengiriman")!.items.map((i) => i.href)).toEqual(["/admin/shipping"]);
     // T-188: without a payment gateway the pages about money the platform does not hold leave the menu; everything else stays.
     const hrefs = (groups: typeof all) => groups.flatMap((g) => g.items.map((i) => i.href));
@@ -96,15 +96,15 @@ describe("route resolution and navigation", () => {
     expect(hrefs(all).filter((h) => !without.includes(h))).toEqual(["/admin/payouts", "/admin/money/cod-reconciliation", "/admin/money/anomalies"]);
   });
 
-  it("a group appears only with a permitted child, and dormant (P2, P1.5) items never appear", () => {
+  it("a group appears only with a permitted child, and dormant (P1.5) items never appear", () => {
     expect(consoleNavigation([])).toEqual([]);
-    expect(consoleNavigation(["logs.read"])).toEqual([{ label: "Operasional", items: [{ href: "/admin/logs", label: "Log System" }] }]);
+    expect(consoleNavigation(["logs.read"])).toEqual([{ label: "Operasional", items: [{ href: "/admin/logs", label: "Log sistem" }] }]);
     expect(consoleNavigation(["updates.write", "updates.publish"])).toEqual([]); // P1.5
-    const groups = consoleNavigation(["tenants.manage"]); // Tambah toko only; no list, no P2 "Domain" (also tenants.manage)
-    expect(groups).toEqual([{ label: "Toko", items: [{ href: "/admin/stores/new", label: "Tambah toko" }] }]);
+    const groups = consoleNavigation(["tenants.manage"]); // no list
+    expect(groups).toEqual([{ label: "Toko", items: [{ href: "/admin/stores/new", label: "Tambah toko" }, { href: "/admin/domains", label: "Domain" }] }]);
     const all = consoleNavigation(["dashboard.read", "tenants.read", "shipping.manage", "logs.read", "ops.read", "audit.read", "ops.issues.manage", "settings.manage", "providers.read", "staff.manage"]);
     for (const g of all) expect(g.items.length, g.label).toBeGreaterThan(0);
-    expect(all.flatMap((g) => g.items.map((i) => i.href))).not.toContain("/admin/domains");
+    expect(all.flatMap((g) => g.items.map((i) => i.href))).not.toContain("/admin/updates");
     expect(all.map((g) => g.label)).toContain("Ringkasan"); // approvals: a four-eyes capability opens it
   });
 });

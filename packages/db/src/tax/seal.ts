@@ -16,7 +16,7 @@ function parseTaxKey(entry: string): TaxKey {
   return { keyId, key };
 }
 export function fingerprintKey(): TaxKey { return parseTaxKey(process.env.IDENTITY_FINGERPRINT_KEY ?? ""); }
-export interface TaxIdentityBinding { subjectKind: "affiliate" | "store"; subjectId: number; version: number; idKind: string; field: "identifier" | "registered_name" }
+export interface TaxIdentityBinding { subjectKind: "affiliate" | "store" | "platform"; subjectId: number; version: number; idKind: string; field: "identifier" | "registered_name" | "registered_address" }
 const aad = (binding: TaxIdentityBinding) => Buffer.from(JSON.stringify(["tax_identity", binding.subjectKind, binding.subjectId, binding.version, binding.idKind, binding.field]));
 export function sealTaxValue(value: string, binding: TaxIdentityBinding, key = taxKeyring()[0]!) {
   const iv = randomBytes(12); const cipher = createCipheriv("aes-256-gcm", key.key, iv); cipher.setAAD(aad(binding));
@@ -37,4 +37,10 @@ export function taxIdentityFingerprint(idKind: string, identifier: string) {
   // Validate purpose separation even if called independently of sealTaxValue.
   taxKeyring(); const key = fingerprintKey();
   return { keyId: key.keyId, fingerprint: createHmac("sha256", key.key).update(`${idKind}:${identifier}`).digest("hex") };
+}
+
+/** What a failed write of sealed data may say. The driver's wrapper prints every parameter and the database's own error the whole failing row (`detail`), so only two names go on. */
+export function taxWriteError(what: string, err: unknown): Error {
+  const { code, constraint_name: constraint } = (err as { cause?: { code?: string; constraint_name?: string } }).cause ?? {};
+  return new Error(`${what} (${code ?? "no code"}${constraint ? ` ${constraint}` : ""})`);
 }

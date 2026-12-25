@@ -41,7 +41,7 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
   if (!p) notFound();
   const write = can(scope, "catalog.write");
   const [media, products, drawn] = await Promise.all([listStoreMedia(scope), listOrderableProducts(scope), getDraftLandingPage(scope, p.id)]);
-  const url = storefrontUrl(scope.storeSlug, `/lp/${p.slug}`);
+  const url = await storefrontUrl(scope.storeSlug, `/lp/${p.slug}`);
   const live = p.status === "published";
   const upToDate = live && p.publishedRevisionId === p.draftRevisionId;
   const ctx = { pageId: p.id, expectedRevisionId: p.draft.id, media: media.map(pickerImage), products, write };
@@ -173,7 +173,7 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
               <LandingRenderer
                 lp={drawn}
                 storeName={scope.storeName}
-                storeHome={storefrontUrl(scope.storeSlug)}
+                storeHome={await storefrontUrl(scope.storeSlug)}
                 imageSrc={(m) => (m.productId === null ? `/seller/media/${m.id}` : `/seller/products/${m.productId}/media/${m.id}`)}
                 order={{ store: scope.storeSlug, signals: null, preview: true }}
               />

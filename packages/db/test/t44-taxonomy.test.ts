@@ -218,7 +218,7 @@ describe("product feed attributes", () => {
 
     let [i] = (await feedItems(a.sf)).items;
     expect(i).toMatchObject({ googleCategoryId: null, gtin: null, mpn: null, identifierExists: false, brand: "Toko toko-a" });
-    let xml = renderGoogleRss([i!], { storeName: "A", storeSlug: "toko-a" });
+    let xml = renderGoogleRss([i!], { storeName: "A", link: "https://toko-a.example" });
     expect(xml).toContain("<g:identifier_exists>no</g:identifier_exists>");
     expect(xml).toContain("<g:color>Merah/Hitam</g:color>");
     expect(xml).toContain("<g:size>L</g:size>");
@@ -228,7 +228,7 @@ describe("product feed attributes", () => {
     await updateProductFeedAttributes(a.owner, a.productId, { googleCategoryId: "212", brand: "Merek A", gtin: "", mpn: "KA-01", gender: "female", ageGroup: "kids" });
     [i] = (await feedItems(a.sf)).items;
     expect(i).toMatchObject({ googleCategoryId: 212, mpn: "KA-01", identifierExists: true, brand: "Merek A", gender: "female", ageGroup: "kids" });
-    xml = renderGoogleRss([i!], { storeName: "A", storeSlug: "toko-a" });
+    xml = renderGoogleRss([i!], { storeName: "A", link: "https://toko-a.example" });
     expect(xml).toContain("<g:google_product_category>212</g:google_product_category>");
     expect(xml).toContain("<g:mpn>KA-01</g:mpn>");
     expect(xml).toContain("<g:brand>Merek A</g:brand>");
@@ -241,6 +241,6 @@ describe("product feed attributes", () => {
     await updateProductFeedAttributes(a.owner, a.productId, { googleCategoryId: "212", brand: "", gtin: "4006381333931", mpn: "", gender: "", ageGroup: "" });
     [i] = (await feedItems(a.sf)).items;
     expect(i).toMatchObject({ gtin: "4006381333931", identifierExists: true, brand: "Toko toko-a" });
-    expect(renderGoogleRss([i!], { storeName: "A", storeSlug: "toko-a" })).toContain("<g:gtin>4006381333931</g:gtin>");
+    expect(renderGoogleRss([i!], { storeName: "A", link: "https://toko-a.example" })).toContain("<g:gtin>4006381333931</g:gtin>");
   });
 });

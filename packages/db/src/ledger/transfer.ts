@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../client.ts";
 import { approvedRequest, consumeApproval, consumeStepUpProof, issueStepUpProof, payloadHash, requestApproval } from "../ops/capabilities-approvals.ts";
@@ -253,6 +253,8 @@ const rejectInput = z.strictObject({
 export const REJECT_ACTION = { payout: "payout.reject_processing", refund: "refund.fail" } as const satisfies Record<TransferKind, FourEyesAction>;
 /** The reference as the database normalises it (lower-case letters and digits only): what the approval binds and the registry makes unique. */
 export const normaliseEvidenceRef = (ref: string) => ref.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** The same rule over a stored column, for a comparison inside a query. */
+export const normalisedEvidenceRef = (column: SQLWrapper) => sql`regexp_replace(lower(${column}), '[^a-z0-9]', '', 'g')`;
 
 /** A payout is decided alone only while it is still `requested` (nothing was approved or sent, the seller's money simply returns). Every other rejection or failure is four-eyes. */
 const rejectNeedsApproval = (kind: TransferKind, status: string) => kind === "refund" || status === "processing";

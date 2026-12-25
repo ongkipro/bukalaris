@@ -11,7 +11,7 @@
 
 ## TEN-2 — Host-derived storefront scope
 
-> **Direction change (D-28, 2026-11-14, ADR-0014):** the allowed storefront hosts are `<store-slug>.bukalaris.id` (store root) and verified custom domains that point at `cname.bukalaris.id`; platform hosts stay on `bukalaris.com`. A platform label on the store root, a store slug on the platform root and `cname.bukalaris.id` itself never resolve to a store. Cart, checkout, confirmation and order status take their store from the same host mapping. Implemented locally on `main` (T-102, T-103; custom-domain lifecycle stays T-15; DNS/TLS not provisioned).
+> **Direction change (D-28, 2026-11-14, ADR-0014):** the allowed storefront hosts are `<store-slug>.bukalaris.id` (store root) and verified custom domains that point at `cname.bukalaris.id`; platform hosts stay on `bukalaris.com`. A platform label on the store root, a store slug on the platform root and `cname.bukalaris.id` itself never resolve to a store. Cart, checkout, confirmation and order status take their store from the same host mapping. Implemented locally on `main` (T-102, T-103, and custom domains in T-15: `resolve_store_by_host` answers with a slug for a served domain of an active store and nothing else; no custom hostname exists live yet).
 
 - Status: Proposed
 - Owner: Platform owner

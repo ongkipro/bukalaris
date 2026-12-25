@@ -23,7 +23,7 @@ import { bankTransferConfirmation, orderBankTransfer, paymentProof, storeBankAcc
 // send a private proof, and the order becomes paid only through the seller's confirmation record. Invariants, each with a named test in
 // test/t113-bank-transfer.test.ts:
 // - The method is offered and accepted only while the store has it switched on and lists at least one account (one function, `bankTransferState`).
-// - Nothing but `confirmBankTransfer` makes such an order paid: an upload changes nothing, the bare "pay" is refused, and the database refuses
+// - Nothing but `confirmBankTransfer` makes an order with a bill paid (a voucher that covers the whole bill leaves none: `settleZeroBill`): an upload changes nothing, the bare "pay" is refused, and the database refuses
 //   `awaiting_payment -> placed` without the confirmation record for every role (`order_bank_transfer_paid_guard`).
 // - A proof is private: stored outside the public media directory, read only through the signed order-status link of its order or by the
 //   store's finance role, served as a sandboxed attachment, and its files are purged 90 days after the order closes (the record stays).
@@ -151,6 +151,17 @@ export async function freezeBankTransfer(tx: Executor, storeId: number, orderId:
     expiresAt: sql`now() + ${s.paymentWindowHours} * interval '1 hour'` as unknown as Date,
   });
 }
+/**
+ * A voucher covered the whole bill: there is nothing to transfer, so the order is settled in its own transaction instead of waiting for Rp0 until the
+ * window cancels it. The database still wants its confirmation record; the system signs this one, and only for a total of 0.
+ */
+export async function settleZeroBill(tx: Executor, storeId: number, orderId: number): Promise<void> {
+  const [o] = await tx.select({ total: order.total }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId))).for("update");
+  if (o?.total !== 0) throw new DomainError("invalid_transition", "Pesanan ini masih punya tagihan.");
+  const reason = "Voucher menutup seluruh tagihan";
+  await tx.insert(bankTransferConfirmation).values({ storeId, orderId, confirmedBy: BANK_TRANSFER_SYSTEM_ACTOR, reason });
+  await applyTransition(tx, storeId, orderId, "pay", reason, BANK_TRANSFER_SYSTEM_ACTOR);
+}
 /** Before the order transaction: the same rule, so a buyer sees the refusal without a quote round trip. */
 export async function assertBankTransferOffered(exec: Executor, storeId: number): Promise<void> {
   if (!(await bankTransferReady(exec, storeId))) throw new DomainError("payment_method", NOT_OFFERED);
@@ -213,7 +224,7 @@ export async function uploadPaymentProof(exec: Executor, ref: BuyerOrderRef, fil
     if (waiting) throw new DomainError("proof_waiting", "Bukti transfer sebelumnya masih menunggu pemeriksaan penjual.");
     // Decision 37: the window bounds the upload too, so a proof sent after it cannot keep the stock reserved (the expiry sweep skips waiting proofs).
     const [t] = await tx.select({ expiresAt: orderBankTransfer.expiresAt }).from(orderBankTransfer).where(and(eq(orderBankTransfer.storeId, ref.storeId), eq(orderBankTransfer.orderId, ref.orderId), sql`${orderBankTransfer.expiresAt} > now()`));
-    if (!t) throw new DomainError("window_closed", "Batas waktu pembayaran sudah lewat. Hubungi penjual bila Anda sudah mentransfer.");
+    if (!t) throw new DomainError("window_closed", "Batas waktu pembayaran sudah lewat. Hubungi penjual bila kamu sudah mentransfer.");
     const stored: ProofFile[] = checked.map(({ bytes, img }) => ({ key: `${ref.storeId}/${randomUUID()}.${mediaExt[img.mime]}`, mime: img.mime, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }));
     const [row] = await tx.insert(paymentProof).values({ storeId: ref.storeId, orderId: ref.orderId, files: stored }).returning({ id: paymentProof.id });
     for (let i = 0; i < stored.length; i++) {

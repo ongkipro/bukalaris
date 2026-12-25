@@ -1,3 +1,4 @@
+import { withStore } from "../src/platform/tenant.ts";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
@@ -38,7 +39,8 @@ const inputFor = (action: OrderAction) =>
 const force = async (id: number, status: OrderStatus) => {
   await admin.execute(`alter table "order" disable trigger order_status_guard`);
   try {
-    await platform.update(order).set({ status, trackingNumber: status === "shipped" || status === "completed" ? "X" : null }).where(eq(order.id, id));
+    const [o] = await platform.select({ storeId: order.storeId }).from(order).where(eq(order.id, id));
+    await withStore(platform, o!.storeId, (tx) => tx.update(order).set({ status, trackingNumber: status === "shipped" || status === "completed" ? "X" : null }).where(eq(order.id, id)));
   } finally {
     await admin.execute(`alter table "order" enable trigger order_status_guard`);
   }

@@ -18,7 +18,7 @@ import { ZodError } from "zod";
 import { AccessDenied } from "../access-denied";
 import { fmtTime, LEVEL_LABEL, LevelBadge, providerLabel } from "./shared";
 
-export const metadata = { title: "Log System" };
+export const metadata = { title: "Log sistem" };
 
 const RANGES = { "15m": ["15 menit", 15], "1h": ["1 jam", 60], "6h": ["6 jam", 360], "24h": ["24 jam", 1440] } as const;
 type RangeKey = keyof typeof RANGES;
@@ -50,7 +50,7 @@ export default async function LogsPage({ searchParams }: PageProps<"/admin/logs"
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
-        title="Log System"
+        title="Log sistem"
         action={
           <Link href={`/admin/logs${search(q, { from: undefined, to: undefined, cursor: undefined })}`} className={buttonVariants({ variant: "outline" })}>
             <RefreshCwIcon data-icon="inline-start" aria-hidden />Segarkan

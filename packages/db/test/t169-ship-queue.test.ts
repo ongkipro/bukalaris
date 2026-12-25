@@ -17,7 +17,7 @@ import { applyProviderTransition, transitionOrder } from "../src/seller/commerce
 import { redactOrders } from "../src/seller/commerce/privacy.ts";
 import { SHIP_QUEUE_PAGE_SIZE, SHIP_QUEUE_STATE_LABEL, SHIP_QUEUE_STATES, shipQueue } from "../src/seller/commerce/ship-queue.ts";
 import { BATCH_MAX, orderFulfilment, packingSlips } from "../src/shipping/batch.ts";
-import { bookShipment, setBookingAdapter, type BookingAdapter } from "../src/shipping/fulfillment.ts";
+import { ASK_FIRST, bookShipment, setBookingAdapter, type BookingAdapter } from "../src/shipping/fulfillment.ts";
 import { MengantarError } from "../src/shipping/mengantar/client.ts";
 import { formatShippingQuote, saveCourierRules } from "../src/shipping/rules.ts";
 import { setPickupAddress, shippingOptions } from "../src/shipping/shipping.ts";
@@ -100,6 +100,22 @@ afterEach(() => {
 });
 
 describe("T-169 shipQueue", () => {
+  it("a parcel sent with an own waybill after its booking failed leaves the queue; one whose booking may still exist at the courier stays", async () => {
+    const s = await ownStore("t169-own");
+    scripted(() => new MengantarError("http", "Mengantar: alamat tidak valid", 400));
+    const id = await submitOwn(s);
+    await bookShipment(s.me, id, { pickupType: "drop_off" });
+    await runWorker();
+    const problems = async () => (await shipQueue(s.me, { state: "problem" })).rows.map((r) => r.orderId);
+    expect(await problems()).toEqual([id]);
+    await platform.update(order).set({ status: "shipped", trackingNumber: `HAND-${id}` }).where(eq(order.id, id));
+    expect([await problems(), (await shipQueue(s.me)).counts.all]).toEqual([[], 0]);
+    await platform.update(shipment).set({ lastError: `Hasilnya belum pasti, ${ASK_FIRST}.` }).where(eq(shipment.orderId, id));
+    expect(await problems()).toEqual([id]);
+    await platform.update(shipment).set({ status: "awaiting_balance", providerOrderId: "MGT-1", bookedAt: new Date(), lastError: null }).where(eq(shipment.orderId, id));
+    expect(await problems()).toEqual([id]);
+  });
+
   it("classifies the queue states, counts them in one query, reuses orderFulfilment, matches packingSlips COD amount, keeps test orders, and excludes redacted/digital/in-transit/closed orders", async () => {
     const s = await ownStore("t169-states");
     const errors: Record<number, unknown> = {};

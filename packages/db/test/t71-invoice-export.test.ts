@@ -21,7 +21,7 @@ async function invoiceAt(storeId: number, createdAt: string, periodIndex: number
     .insert(subscriptionInvoice)
     .values({
       storeId, number: newReference(at), periodIndex, periodStart: period.start, periodEnd: period.end, planId: plan!.id,
-      dppIdr: 175_000, totalIdr: 175_000, dueAt: new Date(at.getTime() + 3 * DAY), createdAt: at, source: "cron", createdBy: "system:billing",
+      dppIdr: 125_000, totalIdr: 125_000, dueAt: new Date(at.getTime() + 3 * DAY), createdAt: at, source: "cron", createdBy: "system:billing",
     })
     .returning();
   if (!voidReason) return row!;
@@ -49,13 +49,13 @@ describe("T-71 slice 2: seller invoice CSV export (HTTP-29)", () => {
     expect(out.rows).toBe(2);
     expect(rows.map((r) => r[0])).toEqual([voided.number, live.number]); // never toko-b's invoice
     expect(rows[1]).toEqual([
-      live.number, "subscription", "pending", live.periodStart, live.periodEnd, String(live.dppIdr), "false", "", "0", String(live.totalIdr),
+      live.number, "subscription", "pending", live.periodStart, live.periodEnd, "1", String(live.dppIdr), "false", "", "0", String(live.totalIdr),
       "2026-04-30T23:59:59+07:00", `${new Date(live.dueAt.getTime() + 7 * 3_600_000).toISOString().slice(0, 19)}+07:00`, "", "", "", "",
     ]);
     // A formula in a stored free-text field is neutralised with a leading apostrophe, the text itself kept.
     expect(rows[0]![2]).toBe("void");
-    expect(rows[0]![15]).toBe("'=HYPERLINK(\"https://x.test\",\"klik\")");
-    expect(rows[0]![14]).toBe("2026-04-01T00:00:00+07:00");
+    expect(rows[0]![16]).toBe("'=HYPERLINK(\"https://x.test\",\"klik\")");
+    expect(rows[0]![15]).toBe("2026-04-01T00:00:00+07:00");
 
     expect((await exportSellerInvoices(seller, { from: "2026-03-01", to: "2026-03-31" })).rows).toBe(0);
     expect((await exportSellerInvoices(seller, { from: "2026-05-01", to: "2026-05-31" })).rows).toBe(0);
@@ -93,7 +93,7 @@ describe("T-71 slice 2: seller invoice CSV export (HTTP-29)", () => {
         const period = periodBounds(anchor, i);
         return {
           storeId: a.storeId, number: newReference(at), periodIndex: i, periodStart: period.start, periodEnd: period.end, planId: plan!.id,
-          dppIdr: 175_000, totalIdr: 175_000, dueAt: new Date(at.getTime() + 3 * DAY), createdAt: at, source: "cron" as const, createdBy: "system:billing",
+          dppIdr: 125_000, totalIdr: 125_000, dueAt: new Date(at.getTime() + 3 * DAY), createdAt: at, source: "cron" as const, createdBy: "system:billing",
         };
       }),
     );
@@ -109,7 +109,7 @@ describe("T-71 slice 2: seller invoice CSV export (HTTP-29)", () => {
     await platform.insert(membership).values({ storeId: a.storeId, userId: staffId, role: "staff" });
     const staff = await sellerAs(staffId, a.storeId);
     expect((await exportSellerInvoices(staff, { from: "2026-04-01", to: "2026-04-30" })).rows).toBe(1);
-    const pastDue = await a.sellerAt(new Date((await subscriptionOf(a.storeId)).trialEndsAt.getTime() + DAY));
+    const pastDue = await a.sellerAt(new Date((await subscriptionOf(a.storeId)).trialEndsAt.getTime() + 10 * DAY));
     expect(pastDue.billing.writable).toBe(false);
     expect((await exportSellerInvoices(pastDue, { from: "2026-04-01", to: "2026-04-30" })).rows).toBe(1);
   });

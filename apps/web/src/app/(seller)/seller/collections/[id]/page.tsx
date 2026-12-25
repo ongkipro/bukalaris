@@ -21,7 +21,7 @@ export default async function CollectionPage({ params, searchParams }: PageProps
   const collectionId = /^[0-9]{1,15}$/.test(id) ? Number(id) : NaN;
   const c = Number.isSafeInteger(collectionId) ? await getCollection(scope, collectionId) : null;
   if (!c) notFound();
-  const url = storefrontUrl(scope.storeSlug, `/collections/${c.slug}`);
+  const url = await storefrontUrl(scope.storeSlug, `/collections/${c.slug}`);
   return (
     <section className="grid max-w-6xl gap-6">
       <PageHeader

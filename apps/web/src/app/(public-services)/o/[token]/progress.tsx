@@ -7,11 +7,11 @@ type Step = { label: string; at: readonly OrderStatus[] };
 /** What happens next. None while a payment is awaited: the payment section right below knows whether to pay, renew the bill or wait for the seller. */
 function statusNote(status: OrderStatus, hasPhysical: boolean): string | null {
   if (status === "awaiting_confirmation" || status === "on_hold")
-    return "Penjual sedang meninjau pesanan dan akan menghubungi nomor HP Anda sebelum dikirim.";
+    return "Penjual sedang meninjau pesanan dan akan menghubungi nomor HP kamu sebelum dikirim.";
   if (status === "placed" || status === "processing")
     return hasPhysical
       ? "Pesanan sedang disiapkan penjual untuk diserahkan ke kurir."
-      : "Pesanan Anda sedang diproses.";
+      : "Pesananmu sedang diproses.";
   if (status === "shipped") return "Paket sudah diserahkan ke kurir. Pantau perjalanan paket di bawah.";
   if (status === "completed") return "Pesanan sudah selesai. Terima kasih sudah berbelanja.";
   return null;
@@ -24,7 +24,7 @@ export function OrderProgress({ status, paymentMethod, hasPhysical, refundShown,
     return (
       <p className="text-muted-foreground" data-testid="cancel-reason">
         {paymentExpired ? "Pesanan ini dibatalkan otomatis karena pembayaran belum diterima sampai batas waktu." : "Pesanan ini dibatalkan dan tidak akan diproses."}
-        {!cod && !refundShown && (paidAfterClose ? " Pembayaran Anda tercatat setelah pesanan dibatalkan. Penjual perlu mengembalikan dana Anda; hubungi penjual untuk refund." : " Hubungi penjual bila Anda sudah membayar.")}
+        {!cod && !refundShown && (paidAfterClose ? " Pembayaranmu tercatat setelah pesanan dibatalkan. Penjual perlu mengembalikan danamu; hubungi penjual untuk refund." : " Hubungi penjual bila kamu sudah membayar.")}
       </p>
     );
   if (status === "returned") return <p className="text-muted-foreground">Paket pesanan ini dikembalikan ke penjual. Hubungi penjual untuk langkah selanjutnya.</p>;

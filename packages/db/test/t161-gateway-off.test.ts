@@ -8,7 +8,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { paySubscription, SUBSCRIPTION_INSTRUCTION, SUBSCRIPTION_VERIFY, subscriptionChannels } from "../src/billing/attempts.ts";
 import { acceptAutoLarisCallback, acceptSubscriptionCallback } from "../src/billing/callback.ts";
-import { createInvoiceAsOperator, grantComp, markInvoicePaidBookkeeping, requestCompApproval, requestMarkPaidApproval } from "../src/billing/console.ts";
+import { createInvoiceAsOperator, grantComp, markInvoicePaidByTransfer, requestCompApproval, requestMarkPaidApproval } from "../src/billing/console.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
 import "../src/billing/jobs.ts";
 import { subscriptionPaymentAttempt } from "../src/billing/schema-billing.ts";
@@ -392,7 +392,7 @@ describe("T-161 1f: subscription billing without a gateway", () => {
     expect(cycle.errors).toEqual([]);
     expect(cycle.stores).toBeGreaterThanOrEqual(1);
 
-    // Operator comp and mark-paid keep working unchanged.
+    // Operator comp and mark-paid need no gateway: the transfer is how a store pays, and it extends the period (T-195).
     const op1 = await makeOperator(["billing.read", "billing.manage"]);
     const op2 = await makeOperator(["billing.read", "billing.manage"]);
     const compReq = await requestCompApproval(op1, { storeId: b.storeId, periodIndex: 0, requestKey: "t161-comp-001", reason: "Launch free period" });
@@ -402,13 +402,14 @@ describe("T-161 1f: subscription billing without a gateway", () => {
     expect(compInv.status).toBe("paid");
 
     const b2 = await billingStore("t161-bill-mp");
-    const created = await createInvoiceAsOperator(op1, { storeId: b2.storeId, periodIndex: 0, reason: "Manual invoice for transfer" });
+    const created = await createInvoiceAsOperator(op1, { storeId: b2.storeId, reason: "Manual invoice for transfer" });
     if (created.kind !== "invoice") throw new Error(`expected invoice, got ${created.kind}`);
-    const mpReq = await requestMarkPaidApproval(op1, { invoiceId: created.invoice.id, storeId: b2.storeId, evidence: "Transfer bank BCA ref 12345", reason: "Settled with team" });
+    const mpReq = await requestMarkPaidApproval(op1, { invoiceId: created.invoice.id, storeId: b2.storeId, evidence: "Transfer bank BCA ref 12345", transferDate: "2026-10-28", reason: "Settled with team" });
     await decideApproval(op2, mpReq.id, "approve");
-    const marked = await markInvoicePaidBookkeeping(op1, { approvalId: mpReq.id, invoiceId: created.invoice.id, storeId: b2.storeId, evidence: "Transfer bank BCA ref 12345", reason: "Settled with team" });
+    const marked = await markInvoicePaidByTransfer(op1, { approvalId: mpReq.id, invoiceId: created.invoice.id, storeId: b2.storeId, evidence: "Transfer bank BCA ref 12345", transferDate: "2026-10-28", reason: "Settled with team" });
     expect(marked.status).toBe("paid");
     expect(marked.settlementSource).toBe("bookkeeping");
+    expect(marked.coverageAppliedAt).not.toBeNull();
   });
 });
 

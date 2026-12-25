@@ -10,7 +10,7 @@ export type AccessEvidence = { capability: PlatformCapability; targetKind: strin
 /**
  * PRIV-9 purpose catalogue: a fixed list, and each console capability may use only the purposes mapped to it. A capability that is
  * not listed here keeps the earlier rule (any non-empty purpose); the Phase 2 purposes (`legal_request`, `privacy_request`,
- * `incident_response`, `tax_filing_export`) are in no startup mapping.
+ * `incident_response`) are in no startup mapping. T-202: `tax.manage` holds `tax_filing_export` for the list the faktur pajak is typed from.
  */
 export const PURPOSES_BY_CAPABILITY: Partial<Record<PlatformCapability, readonly string[]>> = {
   "accounts.read": ["support_case", "fraud_or_abuse_review", "verification_review"],
@@ -20,6 +20,7 @@ export const PURPOSES_BY_CAPABILITY: Partial<Record<PlatformCapability, readonly
   "affiliate.accounts.read": ["support_case", "fraud_or_abuse_review"],
   "tenants.verify": ["verification_review"],
   "tenants.read": ["support_case", "fraud_or_abuse_review"],
+  "tax.manage": ["tax_filing_export"],
 };
 
 /** The row of an active break-glass grant if `userId` may use it for exactly this evidence; otherwise a refusal. */
@@ -52,7 +53,7 @@ export async function withPersonalDataAccess<T>(op: OperatorScope, evidence: Acc
   const allowedPurposes = PURPOSES_BY_CAPABILITY[evidence.capability];
   if (allowedPurposes && !allowedPurposes.includes(evidence.purposeCode)) throw new DomainError("purpose_not_allowed", "Tujuan ini tidak diizinkan untuk izin yang dipakai.");
   if (evidence.accessLevel !== "masked" && (!evidence.caseId || !evidence.expiresAt || evidence.expiresAt <= new Date())) throw new DomainError("purpose_required", "Kasus dan waktu kedaluwarsa wajib untuk akses penuh.");
-  if (evidence.accessLevel !== "masked" && !["accounts.reveal", "payouts.process", "refunds.process", "affiliate.payout.process", "tax.identity.review"].includes(evidence.capability)) throw new DomainError("forbidden", "Izin ini tidak boleh mengungkap data pribadi.");
+  if (evidence.accessLevel !== "masked" && !["accounts.reveal", "payouts.process", "refunds.process", "affiliate.payout.process", "tax.identity.review", "tax.manage"].includes(evidence.capability)) throw new DomainError("forbidden", "Izin ini tidak boleh mengungkap data pribadi.");
   return op.exec.transaction(async (tx) => {
     // The authority is checked inside the transaction too, before the evidence row and again after the load: a grant revoked
     // meanwhile (another request, committed) or a break-glass grant that expired or was revoked aborts the whole read, so the

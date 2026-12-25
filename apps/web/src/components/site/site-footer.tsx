@@ -1,0 +1,79 @@
+import Link from "next/link";
+import { LEGAL_NAV, SITE } from "./site-config";
+
+const PRODUCT_LINKS = [
+  { href: "/fitur", label: "Fitur" },
+  { href: "/fitur/pengiriman-cod", label: "Pengiriman & COD" },
+  { href: "/harga", label: "Harga" },
+  { href: "/cara-mulai", label: "Cara Mulai" },
+] as const;
+
+const COMPANY_LINKS = [
+  { href: "/tentang", label: "Tentang" },
+  { href: "/kontak", label: "Kontak" },
+] as const;
+
+export function SiteFooter({ loginUrl }: { loginUrl: string }) {
+  return (
+    <footer className="mt-auto border-t border-border bg-white py-10 sm:py-12">
+      <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 sm:px-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid content-start gap-2">
+          <p className="text-base font-bold tracking-tight text-foreground">{SITE.brandLine}</p>
+          <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
+            Platform toko online untuk penjual di Indonesia. Dikembangkan dan dijalankan oleh{" "}
+            <a
+              href={SITE.company.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-block py-1 font-medium text-foreground underline decoration-border underline-offset-4 hover:text-primary hover:decoration-primary"
+            >
+              {SITE.company.brand}
+            </a>{" "}
+            ({SITE.company.legalName}), {SITE.company.location}.
+          </p>
+        </div>
+
+        <nav aria-label="Tautan produk" className="grid content-start gap-1">
+          <p className="mb-1 text-xs font-semibold text-muted-foreground">Produk</p>
+          {PRODUCT_LINKS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
+            >
+              {item.label}
+            </Link>
+          ))}
+          <a
+            href={loginUrl}
+            className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
+          >
+            Masuk penjual
+          </a>
+        </nav>
+
+        <nav aria-label="Perusahaan dan ketentuan" className="grid content-start gap-1">
+          <p className="mb-1 text-xs font-semibold text-muted-foreground">Perusahaan &amp; Legal</p>
+          {COMPANY_LINKS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
+            >
+              {item.label}
+            </Link>
+          ))}
+          {LEGAL_NAV.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="inline-flex min-h-9 w-fit items-center text-sm text-foreground transition-colors hover:text-primary"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+      </div>
+    </footer>
+  );
+}

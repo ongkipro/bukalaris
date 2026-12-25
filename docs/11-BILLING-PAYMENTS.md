@@ -19,7 +19,7 @@ refined in D-32 to D-39), implemented locally on `main` across T-104 to T-117
 | Payment fee and COD fee | Platform-controlled | Seller chooses the bearer: `payment_fee_bearer`, `cod_fee_bearer` = `buyer` or `seller` (default `buyer`); frozen in `order_financials`. Checkout quotes never ask the provider to add its COD fee; the COD fee the buyer sees comes from the store's own fee setting | ADR-0013 decisions 17, 18 |
 | Provider fee rates | Constants or provider response | Versioned Owner console settings, verified with the provider | ADR-0013 decision 19 |
 | Prepaid settlement (QRIS/VA) | Verification by pull on the platform account | Status check on the store's own key: paid only on the paid code plus an allow-listed status word; a callback is evidence only (D-21 stands). The seller may confirm a payment by hand (reason, evidence, one append-only record, no four-eyes). A second settled attempt on one order raises a payment anomaly for the seller | ADR-0013 section 6 |
-| Seller bank transfer | Not offered | Prepaid method `bank_transfer` to the seller's own bank account (up to five listed accounts), with no provider and no platform account. The buyer is shown the accounts and the exact order total (no unique code). The buyer uploads a proof of transfer on the order-status page (private, deleted after retention; D-32). The order becomes paid only by the seller's manual confirmation; the upload alone changes nothing and Bukalaris checks no bank statement | ADR-0013 section 10, D-31, T-113 |
+| Seller bank transfer | Not offered | Prepaid method `bank_transfer` to the seller's own bank account (up to five listed accounts), with no provider and no platform account. The buyer is shown the accounts and the exact order total (no unique code). The buyer uploads a proof of transfer on the order-status page (private, deleted after retention; D-32). The order becomes paid only by the seller's manual confirmation (an order whose voucher covers the whole bill has nothing to transfer and is settled at checkout with a system record); the upload alone changes nothing and Bukalaris checks no bank statement | ADR-0013 section 10, D-31, T-113 |
 | COD | Only on return-free courier services; cash remitted to the platform, reconciled, then released to the seller | On any courier the seller enabled for COD; the cash goes to the seller's own account; a returned COD parcel is the seller's own cost | ADR-0013 decision 32, section 8 |
 | Refund to a buyer | Paid by the platform (D-20) | Made by the seller outside Bukalaris and only recorded on the order; Bukalaris calls no refund endpoint and funds no refund | ADR-0013 decision 26 |
 | Affiliate commission (BILL-8) | Deducted from seller proceeds, platform wallet, platform payout, withholding hook | A seller obligation per attributed order, never in the seller ledger or a wallet. Payable after delivery plus `affiliate_hold_days` (default 3); the seller pays outside Bukalaris and records the payment with its bank transaction data (no file upload); arrears after `affiliate_arrears_days` (default 14). No platform fee on commission, no payout, no withholding | ADR-0015, D-31 |
@@ -307,9 +307,11 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 - Status: Proposed (2026-10-27)
 - Owner: Bukalaris finance owner
 - Source: PR-18, DATA-10, UX-18; owner decisions 2026-10-27.
-- Statement: Charge one all-feature plan at Rp175.000 per store per month DPP
-  (ex-tax). The Owner console configures trial/grace days (each defaults to 3), plan
-  versions/entitlements and global PPN (default OFF). The scheduler (JOB-09,
+- Statement: Charge one all-feature plan at Rp125.000 per store per month DPP
+  (ex-tax), or Rp360.000 / Rp690.000 / Rp1.250.000 for 3 / 6 / 12 months (T-197,
+  2026-12-25). An invoice of N months covers N billing periods; the cron renews with
+  the term last paid. The Owner console configures trial days (14) and grace days (3),
+  plan versions/entitlements and global PPN (ON at 11% since 2026-12-25). The scheduler (JOB-09,
   proposed), seller Pay and Owner console
   manual-create shall invoke ONE invoice creator using the same billing
   period formula (below), amount snapshots and AutoLaris `/submit` VA/QRIS adapter.
@@ -325,10 +327,11 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 
 | Event / condition | Subscription result | Access result |
 |---|---|---|
+| VIP running (T-198; four-eyes grant, one person ends it) | `vip`; no invoice, reminder or past due. Afterwards the covered time that was left, at least the grace, runs to the end of that billing period | All-feature; only an operator suspension closes the store |
 | New store in configured trial | `trial` until `trial_ends_at` | All-feature Seller Admin and storefront |
-| Accepted invoice settlement or explicit comp covering the required period | `active`, covered end recorded once | Restore seller writes only if no independent operator restriction |
-| Trial/paid period expires unpaid | `past_due`, grace deadline recorded | Seller Admin read-only immediately except billing/payment; storefront and checkout stay online |
-| Grace expires unpaid | `suspended` (billing state only) | Same read-only seller restriction; no buyer checkout refusal solely for debt |
+| Accepted invoice settlement (provider, or a bank transfer approved by a second person) or explicit comp covering the required period | `active`, covered end recorded once | Restore seller writes only if no independent operator restriction |
+| Trial/paid period expires unpaid | `past_due`, grace deadline recorded | Seller Admin keeps working in full during the grace and says until when (owner, 2026-12-25; before: read-only at once); storefront and checkout stay online |
+| Grace expires unpaid | `suspended` (billing state only) | Seller Admin read-only except billing/payment; no buyer checkout refusal solely for debt |
 | Operator sets `store.suspended_at` | Billing state/debt unchanged | Additionally refuse new buyer checkout; safe browsing state remains |
 | Payment with operator timestamp set | Financial coverage updated; timestamp untouched | Buyer checkout still refused; payment never lifts the operator lock |
 | Operator lifts timestamp while debt remains | Billing state/debt unchanged | Buyer checkout restored, Seller Admin remains read-only while unpaid |
@@ -339,19 +342,28 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 - **Month length.** Calendar months, not 30-day blocks. Period `k` (0, 1, 2, ...) is `[anchor + k months, anchor + (k + 1) months)`, each boundary computed from the anchor and never from the previous end, with the day clamped to the last day of a shorter month (anchor 31 Oct gives 30 Nov, 31 Dec, 31 Jan, 28/29 Feb), so months never drift. The invoice stores `period_index = k`, `period_start` and `period_end`; amounts are not prorated.
 - **Trial.** No invoice exists for the trial itself. Period 0 may be invoiced and paid before `trial_ends_at`; paying early never shortens the trial and never moves the anchor, and coverage still starts on the anchor date.
 - **Order of payment.** Periods are paid oldest first; coverage extends to that invoice's `period_end` once; at most one non-void invoice exists per `(store_id, period_index)`.
-- **Late payment and back-dating.** Coverage dates are never back-dated or moved: a late payment of period `k` covers exactly the stored `[start_k, end_k)`. Paying while `past_due` or `suspended` restores seller writes only while the covered end is in the future (`period_end > now`).
+- **Late payment and back-dating.** Coverage dates are never back-dated or moved: a late payment of period `k` covers exactly the stored `[start_k, end_k)`. Paying while `suspended` restores seller writes only while the covered end is in the future (`period_end > now`).
 - **Elapsed unpaid periods (OPEN-B1).** Decided (owner, 2026-10-28, D-20, closes OPEN-B1): no back-billing. Each lapsed unpaid period is closed `void` with reason `lapsed`, billing resumes at the first period whose `period_end` is in the future, and the anchor is kept.
 - The plan version used is the one effective when the invoice is created; the invoice snapshots DPP, PPN and total.
 
 Comp grants are audited Rp0 `kind=comp` invoices with explicit covered periods;
 they do not create subscription revenue, provider instructions or seller ledger
 entries. Only comp/accepted payment entitlement operations update coverage.
-Manual "mark paid" is bookkeeping only: record actor, reason and source, but do
-not extend coverage, synthesize provider evidence, move money or trigger buyer/
-seller payment side effects. The UI must distinguish it from an entitlement grant.
+Manual "mark paid" records a bank transfer (T-195, owner decision in
+`docs/design/DASHBOARD-NEEDS.md` section 8; it was bookkeeping only before).
+A second person approves the exact amount, period,
+transfer reference and transfer date (not in the future, WIB); the payment then
+extends coverage once by exactly that invoice's stored period, in the same
+transaction and under the subscription lock, with settlement source
+`bookkeeping`. It is refused for a void, paid, comp or lapsed invoice, while
+an older period is still unpaid (oldest first), and while
+an online payment attempt of the invoice is live or its outcome is unknown, and
+an approval that does not name the invoice's amount and period cannot run. It is
+money received, never a comp; it does not synthesize provider evidence and never
+clears `store.suspended_at`. There is no undo.
 Platform invoices and receipts never mix with buyer orders or seller payouts.
 
-**PPN (owner decision 2026-10-27, closes OPEN-T19).** PPN is OFF by default. It is switched ON from the Owner console by a holder of `tax.manage` (IAM-15; the switch is not four-eyes) through a confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility, with a reason and an audit entry. There is **no hard PKP gate**. Switching ON requires entering the VAT rate as an effective-dated `vat_output` policy version for the `subscription` line (owner-decision basis, shown as "not advisor-confirmed"; BILL-9 W7, DATA-15): the rate is a policy value, never a constant or a default in code, and **no 11% (or any other) VAT computation exists in the startup phase** while PPN is OFF. The switch is prospective and affects only NEW invoices; each invoice stores the rate and policy-version snapshot it used. The company (PT) legal documents are not issued yet, so tax-invoice and e-Faktur readiness is deferred to the future task T-75 "PPN activation readiness" (entry criteria in ADR-0012 section 9). Annual plan,
+**PPN (owner decision 2026-10-27, closes OPEN-T19).** PPN is OFF by default. It is switched ON from the Owner console by a holder of `tax.manage` (IAM-15; the switch is not four-eyes) through a confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility, with a reason and an audit entry. There is **no hard PKP gate**. Switching ON requires entering the VAT rate as an effective-dated `vat_output` policy version for the `subscription` line (owner-decision basis, shown as "not advisor-confirmed"; BILL-9 W7, DATA-15): the rate is a policy value, never a constant or a default in code, and **no 11% (or any other) VAT computation exists in the startup phase** while PPN is OFF. The switch is prospective and affects only NEW invoices; each invoice stores the rate and policy-version snapshot it used. The company (PT) legal documents are not issued yet, so tax-invoice and e-Faktur readiness is deferred to the future task T-75 "PPN activation readiness" (entry criteria in ADR-0012 section 9). **Superseded for the entity and the documents (owner, 2026-12-25, D-108, T-202):** the company is a CV and a PKP; the team makes each faktur pajak by hand in Coretax, see BILL-9 W7. Annual plan,
 first-month promo, subscription payment-fee bearer (settlement compares against
 the payment attempt's total, so either answer works) and reminder cadence are
 OPEN. Dunning delivery
@@ -595,8 +607,22 @@ gross 130.000.000 gives base 65.000.000, cumulative base 65.500.000,
 - Phase: S for the PPN toggle and invoice register; D for VAT documents and credit notes (e-Faktur readiness is the future task T-75).
 - Actors: owner/finance (`tax.manage`), invoice creator (BILL-7, one creator), seller, accountant.
 - Trigger: invoice creation; PPN toggle change.
-- Steps: PPN is OFF by default. Switching it ON (`tax.manage`; confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility; reason and audit; no hard PKP gate) requires entering an effective-dated `vat_output` version for the `subscription` revenue line (owner-decision basis, rate entered at that moment, never a constant or code default); no VAT computation exists in startup mode while PPN is OFF. The single invoice creator computes `ppn_idr` from the consideration base (the DPP, the already-decided Rp175.000 per store per month) with the contract above (flat bracket, `base_fraction_bps = 10000` unless the advisor says otherwise), snapshots rate and `tax_policy_version_id`, and never re-derives a stored PPN. The switch affects only NEW invoices. The COD handling fee's VAT (ADR-0006 decision 2) uses the same contract from a `vat_output` version for the `cod_fee` revenue line and is `0` while PPN is OFF or no effective version exists. D (deferred T-75 "PPN activation readiness"): each taxed invoice issues a `vat_invoice` document: e-Faktur data export fields for PKP counterparties (store tax identity via W1 seller extension) and a "document equivalent to a tax invoice" for non-PKP counterparties (UNVERIFIED format); recognition event follows the policy (`invoice_created` or `payment_confirmed`, OPEN-T13). Comp invoices (Rp0, `kind=comp`) issue no tax document. A refunded or voided paid taxed invoice issues a `credit_note` with negative amounts and a `correction` entry; the subscription refund policy itself is OPEN-T17.
-- Data written: invoice snapshot columns (DATA-10), `tax_document` (D), `tax_ledger_entry` accrual (D).
+- Steps: PPN is ON at 11% since 2026-12-25 (T-197, migration 0054, owner-decision basis); it was OFF by default before. Switching it ON (`tax.manage`; confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility; reason and audit; no hard PKP gate) requires entering an effective-dated `vat_output` version for the `subscription` revenue line (owner-decision basis, rate entered at that moment, never a constant or code default); no VAT is computed while PPN is OFF. The single invoice creator computes `ppn_idr` from the consideration base (the DPP of the chosen term, BILL-7) with the contract above (flat bracket, `base_fraction_bps = 10000` unless the advisor says otherwise), snapshots rate and `tax_policy_version_id`, and never re-derives a stored PPN. The switch affects only NEW invoices. The COD handling fee's VAT (ADR-0006 decision 2) uses the same contract from a `vat_output` version for the `cod_fee` revenue line and is `0` while PPN is OFF or no effective version exists. D (deferred T-75 "PPN activation readiness"): each taxed invoice issues a `vat_invoice` document: e-Faktur data export fields for PKP counterparties (store tax identity via W1 seller extension) and a "document equivalent to a tax invoice" for non-PKP counterparties (UNVERIFIED format); recognition event follows the policy (`invoice_created` or `payment_confirmed`, OPEN-T13). Comp invoices (Rp0, `kind=comp`) issue no tax document. A refunded or voided paid taxed invoice issues a `credit_note` with negative amounts and a `correction` entry; the subscription refund policy itself is OPEN-T17.
+- **What runs since T-202 (2026-12-25, D-108).**
+  - *Figures.* The stored amounts do not change (PPN is 11% of the price). `invoiceBreakdown` writes them the legal way: price, DPP nilai lain = price x 11/12 rounded half up, 12% of that, total. Only where the invoice stored 1100 bps; any other rate is shown as stored with the price as DPP. Both ways give the same rupiah for every price in whole hundreds, so a new plan price must be a multiple of Rp100. Sources: PMK 131/2024 Pasal 3, PER-11/PJ/2025 Pasal 129(2)-(3).
+
+    | Term | Price | DPP nilai lain | PPN 12% | Total |
+    |---|---:|---:|---:|---:|
+    | 1 month | 125.000 | 114.583 | 13.750 | 138.750 |
+    | 3 months | 360.000 | 330.000 | 39.600 | 399.600 |
+    | 6 months | 690.000 | 632.500 | 75.900 | 765.900 |
+    | 12 months | 1.250.000 | 1.145.833 | 137.500 | 1.387.500 |
+  - *Buyer.* The owner of the store gives perorangan or badan usaha, NPWP or NIK (16 digits; a company only NPWP), registered name and address on `/seller/billing`, also while billing is read-only. Paying does not need it. A 15-digit NPWP is refused: no source for accepting one was found.
+  - *Faktur.* After the money arrives an operator with `tax.manage` makes the faktur in Coretax and records its 17-digit number and date on the invoice. `/admin/billing/faktur` lists what is still to do, late ones first. The due date is the 20th of the month after the money arrived (PER-11/PJ/2025 Pasal 44). A wrong one is closed as cancelled or replaced with a reason, then the next one is recorded. The CSV holds what has to be typed, transaction code 04 included.
+  - *Company.* `/admin/billing` (Paket) holds the legal name, NPWP, PKP date and address of the company. An empty field reads "belum diisi"; the owner has not given the NPWP, PKP date and address yet.
+  - *Our reading, not confirmed by an accountant:* one faktur for the whole term, dated when the money arrived; a shop owner is not a final consumer, so a faktur without a buyer is not used; code 04 (read in a copy of Lampiran D that is not official). The questions are in `docs/legal/README.md` section 5.
+  - *Not built:* any connection to Coretax, credit notes and refunds (OPEN-T17), PPN on free periods and VIP.
+- Data written: invoice snapshot columns (DATA-10), `subscription_faktur` (T-202), `tax_ledger_entry` accrual (D).
 - Failure/replay: invoice uniqueness (DATA-10) and one document per invoice by partial unique index; toggling PPN never rewrites an issued invoice.
 - Audit: toggle, policy confirmation basis and each export audited.
 - Acceptance: with PPN OFF every new invoice has `ppn_idr = 0` and no policy reference is required; with it ON the invoice references one effective policy version and total = DPP + PPN; changing the policy affects only later invoices; a document can be issued once per invoice and credit-noted at most to the original amounts.
@@ -671,7 +697,8 @@ Account closure never cascades into tax or statement records.
 
 ### OPEN owner inputs
 
-Platform legal entity type, NPWP and PKP status (OPEN-T1 to T3); tax advisor and
+Platform legal entity type and PKP status are given (a CV, a PKP; D-108); its NPWP
+and PKP date are not (OPEN-T2, T3); tax advisor and
 accountant (T4); e-Bupot and e-Faktur access evidence (T5); tax deposit bank
 account and billing-code procedure (T6); any expectation of marketplace designation
 (T7); when to activate Phase 2 and the notice period (T8); notices and wording

@@ -15,7 +15,7 @@ import { allowed } from "@/lib/context";
 import { daysUntil, storeBillingLabel } from "@/lib/billing";
 import { angka, tanggalSaja } from "@/lib/format";
 import { storeStatusLabel, storeStatusTone } from "@/lib/status";
-import { storefrontUrl } from "@/lib/storefront";
+import { storefrontHome } from "@/lib/storefront";
 import { listStores, STORE_BILLING_STATES } from "@bukalaris/db";
 import { BanIcon, CheckCircle2Icon, CreditCardIcon, ExternalLinkIcon, EyeIcon, PlusIcon, StoreIcon } from "lucide-react";
 import Link from "next/link";
@@ -48,6 +48,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
   const list = await allowed(listStores(g.op, filter));
   if (list === undefined) return <AccessDenied capability="tenants.read" />;
   const { stores: shown, counts } = list;
+  const homes = new Map(await Promise.all(shown.map(async (s) => [s.id, await storefrontHome(s.slug)] as const)));
   const canManage = g.caps.includes("tenants.manage");
   const narrowed = !!(status || q || billing || group);
   const href = (nextStatus: string, to = 1, by: string = sort) => {
@@ -91,7 +92,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
             key={status || "all"}
             action="/admin/stores"
             keep={{ status: status || undefined, sort: sort === "last" ? undefined : sort, days: days === 7 ? "7" : undefined }}
-            search={{ value: q, label: "Cari toko", placeholder: "Cari nama, slug, atau ID toko" }}
+            search={{ value: q, label: "Cari toko", placeholder: "Cari nama, alamat link, atau ID toko" }}
             filters={[
               ...(canBilling ? [{ name: "billing", label: "Langganan", icon: <CreditCardIcon />, value: billing ?? "", options: STORE_BILLING_STATES.map((b) => ({ value: b, label: storeBillingLabel[b] })) }] : []),
               { name: "group", label: "Kelompok", icon: <StoreIcon />, value: group ?? "", options: groups.map((x) => ({ value: x, label: GROUP_LABEL[x] })) },
@@ -124,7 +125,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
           </TableHeader>
           <TableBody>
             {shown.map((s) => {
-              const left = s.subscription && s.subscription.until > new Date() ? daysUntil(s.subscription.until) : null;
+              const left = s.subscription?.until && s.subscription.until > new Date() ? daysUntil(s.subscription.until) : null;
               const badge = <StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />;
               // Suspending asks for the store's name, a reason and a case, so it opens the panel of the store's own page.
               const change = canManage && (s.status === "active"
@@ -157,7 +158,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                           </>
                         ) : "–"}
                       </span>
-                      {s.subscription && <span className="block text-xs text-muted-foreground max-sm:hidden">{left === null ? "berakhir" : "sampai"} <time dateTime={s.subscription.until.toISOString()}>{tanggalSaja(s.subscription.until)}</time></span>}
+                      {s.subscription?.until && <span className="block text-xs text-muted-foreground max-sm:hidden">{left === null ? "berakhir" : "sampai"} <time dateTime={s.subscription.until.toISOString()}>{tanggalSaja(s.subscription.until)}</time></span>}
                     </TableCell>
                   )}
                   <TableCell numeric place="amount" data-testid="store-orders">
@@ -176,7 +177,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                       label={`Aksi lain untuk ${s.name}`}
                       items={[
                         { label: "Buka detail toko", icon: <EyeIcon />, href: detail(s.id) },
-                        { label: "Lihat storefront", icon: <ExternalLinkIcon />, href: storefrontUrl(s.slug), external: true },
+                        { label: "Lihat storefront", icon: <ExternalLinkIcon />, href: homes.get(s.id)!, external: true },
                         change,
                       ]}
                     />
