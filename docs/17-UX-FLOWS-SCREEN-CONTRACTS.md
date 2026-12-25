@@ -49,6 +49,12 @@ are the active targets (implemented in the screens listed below and in ARCH-5):
   - Packing slip, one per sheet: recipient, phone, address, courier, weight, waybill or "Belum ada resi", the COD amount the courier collects and
     the physical items; no e-mail and no prices. It says "Slip pengemasan, bukan label resmi kurir"; a sandbox order says "PESANAN UJI: jangan
     serahkan ke kurir". Orders without a slip are listed with the reason.
+  - Hand-over list (T-204), one sheet per courier after the slips: waybill, recipient name and city, COD amount, the number of parcels, the COD
+    total and lines for the courier and the store to sign. Only parcels with a waybill; no phone and no full address.
+- **Another variant (T-204):** "Ganti varian" on a line of an open order, until a parcel is booked: only variants of the same product at the same
+  price, with enough stock and without a change of the paid parcel weight. Both stocks move, the order's history names the change, the buyer is not told.
+- **Total before saving a chat order (T-204):** the form shows goods, discounts, shipping, COD fee and total as the server works them out; with a
+  voucher typed, "Hitung total" asks for them again. A save whose total became another one is refused and shows the new total.
 - **Temporary failure (T-90):** "Layanan sedang sibuk. Coba lagi dalam 30 detik." Sign-in, reset and enrolment cannot tell too many tries from a
   failing counter, so they say "Terlalu banyak percobaan atau layanan sedang sibuk. Coba lagi sebentar lagi." A recovery link that was not checked
   opens "Tautan belum bisa dibuka", never the page for a dead link.
@@ -572,7 +578,8 @@ provider retry or tenant mutation is available from this diagnostic surface.
   time-decayed basket value (`subtotal / (1 + minutes_ago / 1440)`). Clicking
   the recovery button opens `wa.me` with a prefilled Bahasa Indonesia message
   containing a signed 7-day checkout resume link and stamps `"WA dibuka"` (never
-  `"terkirim"`).
+  `"terkirim"`). "Buat pesanan" (T-204) opens the chat-order form with the goods and
+  what the buyer typed, at present prices; saving it marks the cart recovered.
 - Acceptance: Active in-progress checkouts are excluded from abandonment counts;
   ordinary straight-through checkouts never inflate Recovery Rate; recovery
   links never expose raw session IDs or another store's cart.

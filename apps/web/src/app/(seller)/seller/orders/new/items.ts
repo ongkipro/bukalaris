@@ -8,3 +8,7 @@ export const itemsOf = (params: Record<string, unknown>): { variantId: number; q
     const quantity = typeof value === "string" && /^\d{1,2}$/.test(value) ? Number(value) : 0;
     return id && quantity > 0 ? [{ variantId: Number(id), quantity }] : [];
   });
+
+/** The choices a calculated total belongs to: once one of them changes, that total is no longer shown or sent. */
+export const choiceKey = (c: { courier: string; method: string; voucher: string; items: { variantId: number; quantity: number }[] }): string =>
+  JSON.stringify([c.courier, c.method, c.voucher.trim().toUpperCase(), c.items.map((i) => [i.variantId, i.quantity]).sort((a, b) => a[0]! - b[0]!)]);
