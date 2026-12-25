@@ -2,7 +2,7 @@ import type { PaletteAction, PaletteSetting } from "@/components/command-palette
 import type { ConsoleNavGroup } from "@/components/console-nav";
 import { MotionIcon } from "@/components/motion-icon";
 import { consoleNavigation, consoleWaiting, gatewayEnabled, type OperatorScope, type PlatformCapability } from "@bukalaris/db";
-import { FolderPlusIcon, PlusIcon, SearchIcon, TruckIcon } from "lucide-react";
+import { FolderPlusIcon, MegaphoneIcon, PlusIcon, SearchIcon, TruckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** Section icons of the Owner console. */
@@ -73,6 +73,7 @@ export function adminActions(caps: readonly PlatformCapability[]): PaletteAction
   return [
     ...(caps.includes("tenants.manage") ? [{ href: "/admin/stores/new", label: "Tambah toko", create: "Toko", icon: <PlusIcon /> }] : []),
     ...(caps.includes("cases.write") ? [{ href: "/admin/cases?panel=baru", label: "Buka kasus baru", create: "Kasus", icon: <FolderPlusIcon /> }] : []),
+    ...(caps.includes("settings.manage") ? [{ href: "/admin/notices?panel=baru", label: "Buat pengumuman", create: "Pengumuman", icon: <MegaphoneIcon /> }] : []),
     ...(caps.includes("accounts.read") ? [{ href: "/admin/accounts", label: "Cari akun pengguna", icon: <SearchIcon /> }] : []),
   ];
 }

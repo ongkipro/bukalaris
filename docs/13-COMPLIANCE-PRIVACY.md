@@ -23,6 +23,7 @@ blocker (ADR-0011, ADR-0012). Privacy engineering controls in this document
 | Order/payment references | Reconciliation, service, audit | Restricted finance/operations roles | Proposed |
 | Affiliate account/contact | Platform affiliate approval and service | Own affiliate + restricted platform roles; never seller-owned | Proposed |
 | Store tax data (`tax_identity`, subject `store`): perorangan or badan usaha, NPWP or NIK, registered name and address | Make the faktur pajak of the store's own subscription | Given by the owner of the store, who reads back kind and last four digits only; no staff, other store or affiliate. Opened only for the faktur list, by `tax.manage`, purpose `tax_filing_export`, a reason, an access event and an audit row. Sealed with AES-256-GCM (`tax_identity` keyring) | Implemented locally (T-202); PRIV-10 |
+| Sender name of a subscription transfer (`subscription_transfer_claim.sender_name`, T-204) | Find the transfer in the bank statement | Given by the owner of the store, who reads it back; no staff. In the console only `billing.manage`, while the claim is open, purpose `transfer_check`, with an access event. Not in audit rows, events, mails or logs. Erased 90 days after the claim ended (retention class `transfer_claim_sender`, `cleanup.ts`), the period of a proof of transfer (D-33) | Implemented locally (T-204) |
 | Affiliate click/attribution | Referral evidence and seller-funded commission | Platform processing; affiliate aggregate outcomes only | Proposed |
 | Affiliate tax/bank identity, payout and earnings statements | Bank transfer audit; optional voluntary tax identity (startup), tax gate and withholding evidence (Phase 2, PRIV-10); earnings statements | Own submission/masked view + dedicated platform finance/tax roles | Proposed |
 | Diagnostics/audit | Security and operations | Restricted operators | Proposed |
@@ -95,6 +96,7 @@ retention periods (Q-11) and when a request is honoured.
 | Voucher buyer usage | `discount_buyer_usage.phone_fingerprint` | per-buyer voucher cap (T-46): `<key_id>.<HMAC-SHA256>` of the canonical phone under `KEYRING_BUYER_FINGERPRINT`, purpose `promotion.buyer_usage` | seller never reads it (the store sees only the voucher's total `used_count`) | with the voucher row (no purge class: an expired voucher keeps its counters so a code cannot be reused) | not touched by seller redaction; it is a keyed fingerprint, never the number, and cannot be reversed without the key ring |
 | Status note | `order_status_history.note` | tracking number / seller reason | Seller order detail | indefinite | not touched — free text; sellers must not type buyer data into reasons |
 | Own waybill end | `order_own_waybill_end.reason` (T-193) | why the owner ended an order shipped with an own waybill; repeated in the status note, never in the audit reason | Seller order detail | indefinite | not touched — same rule |
+| COD payout note | `order_cod_payout.courier_ref`, `order_cod_payout.reason` (T-204) | the courier's name for a payout; why the store took a note back; neither is in the audit reason | Seller order detail and COD list (owner) | indefinite | not touched — same rule |
 | Stock reason | `stock_adjustment.reason` | restock/adjustment reason (`… #<order>: <reason>`) | Seller inventory | indefinite | not touched — same rule |
 | Audit reason | `audit_log.reason` | redaction/export audit (`privacy.redact`, `privacy.redact_sessions`, `privacy.export`, `order.export`, `customer.export`, `income.export`, `inventory.export`; `privacy.redact_replay` after a restore, T-33, D-52) | Owner console | indefinite | holds order ids, internal checkout-session ids, counts, the list filter and a hashed lookup key only; never the raw phone/e-mail |
 | Seller account e-mail | `user.email`, `user.email_verified` | seller/operator sign-in | Seller members, Owner console | account lifetime | seller data, outside buyer redaction |
@@ -458,8 +460,9 @@ A **purpose code** is required on every reveal and is stored with it. Proposed
 codes (a fixed list, not free text): `support_case`, `verification_review`
 (optional startup flow), `fraud_or_abuse_review`, `finance_reconciliation`,
 `payout_review`, `legal_request` (Phase 2 or advisor-directed), `privacy_request`
-(Phase 2), `incident_response` (Phase 2), `tax_identity_review` (Phase 2) and
-`tax_filing_export` (used since T-202 by `tax.manage`, for the faktur list only). Each console capability maps to the
+(Phase 2), `incident_response` (Phase 2), `tax_identity_review` (Phase 2),
+`tax_filing_export` (used since T-202 by `tax.manage`, for the faktur list only) and
+`transfer_check` (T-204, `billing.manage`, the sender name of an open transfer claim). Each console capability maps to the
 purposes it may use; a purpose outside that map is refused.
 
 > **Direction change (D-27, D-29, 2026-11-14, ADR-0013, ADR-0015):** implemented locally on `main` (T-104, T-109, T-110). In the "Affiliate contact and bank" row, the legacy platform payout processing flow (BILL-8) does not exist for the seller-run programme; outside the console, the affiliate's bank details are shown unmasked only to the paying store's owner (`affiliate.payments.manage`, audited) while a commission is payable (ADR-0015 decision 9). The purposes `payout_review` and `finance_reconciliation` apply only to money Bukalaris holds. A seller's sealed Mengantar or AutoLaris key is never a revealable field: no console view, reveal or break-glass grant returns it (ADR-0013 decision 5).

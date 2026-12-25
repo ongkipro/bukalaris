@@ -17,7 +17,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Group | Tasks |
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
-| First launch (D-74), merged, not deployed | T-159 to T-203; what only a person can supply is in `STATUS.md` |
+| First launch (D-74), merged, not deployed | T-159 to T-203; T-204 and T-205 are local; what only a person can supply is in `STATUS.md` |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74, T-91, T-94 |
 | Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; slice A done 2026-12-17, slices B and C wait for T-58), T-69 (Update Log, optional) |
 | Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
@@ -1325,7 +1325,7 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
 - Added Done-when items (second documentation pass; 08 DOM-5 and DOM-6): the reserved labels include `cname` and `report` is a reserved route root; existing store and handle claims are checked first; the golden table covers every row of the host × path matrix, with a negative case for each `404` cell (apex `/admin`, `/seller`, `/s/<store>`, `/checkout`, a surface prefix on a foreign host, `/o/` redirected from `app`, `/feeds/` on `app`, logs host GET/HEAD only, `/api/health` on every host); the cookie names are `__Host-bl_owner`, `__Host-bl_seller`, `__Host-bl_aff`, `__Host-bl_buyer`, `__Host-bl_order_cart` and `__Host-bl_click`, with CSRF tokens that are session-bound and not cookie-only; `BETTER_AUTH_URL` is retired in favour of `PLATFORM_ORIGIN`, `OWNER_ORIGIN`, `APP_ORIGIN`, `CHECKOUT_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN` and `LOGS_ORIGIN` plus per-surface secrets, and production startup fails closed on a missing or duplicated secret and names the variable; `ORDER_LINK_SECRET` no longer falls back to a session secret; legacy cookie names are read once for cart carry-over and then replaced; the shared database-backed auth limiter (`RL-LOGIN`) replaces the in-memory one.
 
 ### T-73 — Real mailer delivery and `mail_outbox` hardening
-- Status: Delivered locally 2026-10-28 except the real provider adapter (committed in `302cfa4` on `main`; migration 0012 section T-73; `platform/mail-transport.ts`, `ops/jobs/mail.ts`; report `docs/tracks/t73-mailer.md`). Independent review done; fixed: local mail in production requires every surface origin on loopback, the dev outbox needs a loopback request host, recipient and subject header safety, definer scope check by role allow-list, privacy export links mails by `order_id`. DEFERRED: the provider adapter, sender domain, SPF/DKIM/DMARC evidence and bounce webhook (Q-16, owner), callers for buyer-proof and support-recovery mail (T-58, T-63), platform `DELETE` on `mail_outbox` until the T-59 contract step, a retention period for delivery rows (owner decision), delivery jobs for legacy order mails created before this migration (nothing is deployed).
+- Status: Delivered locally 2026-10-28; the provider adapter followed as Cloudflare Email Sending (T-185, D-106, `platform/mail-cloudflare.ts`). Still open: one proven mail from production and the bounce webhook. Original record: delivered except the real provider adapter (committed in `302cfa4` on `main`; migration 0012 section T-73; `platform/mail-transport.ts`, `ops/jobs/mail.ts`; report `docs/tracks/t73-mailer.md`). Independent review done; fixed: local mail in production requires every surface origin on loopback, the dev outbox needs a loopback request host, recipient and subject header safety, definer scope check by role allow-list, privacy export links mails by `order_id`. DEFERRED: the provider adapter, sender domain, SPF/DKIM/DMARC evidence and bounce webhook (Q-16, owner), callers for buyer-proof and support-recovery mail (T-58, T-63), platform `DELETE` on `mail_outbox` until the T-59 contract step, a retention period for delivery rows (owner decision), delivery jobs for legacy order mails created before this migration (nothing is deployed).
 - Primary requirement: PR-21
 - Constraints: PR-21, NFR-4, PRIV-4, SEC-5, SEC-11, ADR-0005 (and amendment), DECISIONS D-10, Q-16
 - Dependencies: T-22, T-59
@@ -3629,3 +3629,17 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Risk Level: R2 (text, mail, read-only screens, two risk rules); the mail sent when a transfer is recorded touches the billing write path
 - Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`. The invoice sheet is not a faktur pajak and says so. Company data that is not filled in stays empty.
 - Done when: G-01, G-02, G-04, G-05, G-08, G-09, G-12, U-01, U-03 to U-06, U-08, U-10 and S-10 behave as the review asks; a seller prints an invoice with the stored amounts on one A4 sheet; the affected database and browser tests pass.
+
+### T-204 — Gap review of both consoles, second batch: subscription transfers, store money, orders and pages
+- Status: Built and joined on the local branch `task/gap-204`, not merged; migrations `0059` to `0062`; evidence in `BUILD-LOG.md`. REVIEW_REQUIRED: money, billing and guard changes had no independent review
+- Primary requirement: PR-18
+- Risk Level: R3 (subscription billing, order money, database guards, migrations)
+- Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`; D-27 and D-32 (Bukalaris holds no seller money): every COD payout note and unique code is information of the store and moves no money.
+- Done when: G-03, G-06, G-07, G-11, U-02, U-07, U-09, S-01, S-02, S-04 to S-09 and the manual part of S-03 behave as the review asks; every new invariant fails a named test when it is broken; the migrations run on a populated copy; the full database and browser suites pass.
+
+### T-205 — What was still missing before the first paying store
+- Status: In progress on the local branch `task/gap-204`; evidence in `BUILD-LOG.md`
+- Primary requirement: PR-18
+- Risk Level: R3 (mail about money, sign-in pages, checkout)
+- Constraints: found by three read-only studies on 2026-12-25 and checked against the code before building. Work that needs an owner decision, an adviser or an outside service is listed in `STATUS.md` and not built.
+- Done when: each finding is built with a test that fails without it, or is recorded as declined with the reason; the full database and browser suites pass.

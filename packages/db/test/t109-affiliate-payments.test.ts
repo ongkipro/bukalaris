@@ -22,6 +22,7 @@ import { currentAffiliateTerms } from "../src/affiliate/terms.ts";
 import { createDb } from "../src/client.ts";
 import { localRoleUrl } from "../src/local-roles.ts";
 import { freezeAffiliateProgramme, listAffiliateArrears, setAffiliateArrearsDays, unfreezeAffiliateProgramme } from "../src/ops/affiliate-arrears.ts";
+import { consoleDashboard } from "../src/ops/console.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { auditLog, mailOutbox, membership, order } from "../src/schema.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
@@ -363,6 +364,8 @@ describe("T-109 the shared statement, arrears and privacy", () => {
     });
     const op = await makeOperator(["affiliate.arrears.read", "affiliate.policy.manage"]);
     expect((await listAffiliateArrears(op)).map((r) => [r.storeId, r.overdueCount, r.overdueIdr, r.payableIdr, r.openCorrectionsIdr, r.netOwedIdr])).toEqual([[s.storeId, 2, 2 * COMMISSION, 2 * COMMISSION, 0, 2 * COMMISSION]]);
+    const home = await makeOperator(["dashboard.read", "affiliate.arrears.read"]);
+    expect((await consoleDashboard(home)).arrears).toMatchObject({ state: "ok", data: { count: 1 } }); // T-205: the Owner home tile
     await setAffiliateArrearsDays(op, { days: 30, reason: "Uji batas tunggakan" });
     expect(await listAffiliateArrears(op)).toEqual([]);
     expect((await ownAffiliateStatement(db, a.affiliateId)).summary[0]).toMatchObject({ overdue: { count: 0 }, inArrears: false, arrearsDays: 30 });

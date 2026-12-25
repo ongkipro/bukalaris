@@ -19,7 +19,7 @@ refined in D-32 to D-39), implemented locally on `main` across T-104 to T-117
 | Payment fee and COD fee | Platform-controlled | Seller chooses the bearer: `payment_fee_bearer`, `cod_fee_bearer` = `buyer` or `seller` (default `buyer`); frozen in `order_financials`. Checkout quotes never ask the provider to add its COD fee; the COD fee the buyer sees comes from the store's own fee setting | ADR-0013 decisions 17, 18 |
 | Provider fee rates | Constants or provider response | Versioned Owner console settings, verified with the provider | ADR-0013 decision 19 |
 | Prepaid settlement (QRIS/VA) | Verification by pull on the platform account | Status check on the store's own key: paid only on the paid code plus an allow-listed status word; a callback is evidence only (D-21 stands). The seller may confirm a payment by hand (reason, evidence, one append-only record, no four-eyes). A second settled attempt on one order raises a payment anomaly for the seller | ADR-0013 section 6 |
-| Seller bank transfer | Not offered | Prepaid method `bank_transfer` to the seller's own bank account (up to five listed accounts), with no provider and no platform account. The buyer is shown the accounts and the exact order total (no unique code). The buyer uploads a proof of transfer on the order-status page (private, deleted after retention; D-32). The order becomes paid only by the seller's manual confirmation (an order whose voucher covers the whole bill has nothing to transfer and is settled at checkout with a system record); the upload alone changes nothing and Bukalaris checks no bank statement | ADR-0013 section 10, D-31, T-113 |
+| Seller bank transfer | Not offered | Prepaid method `bank_transfer` to the seller's own bank account (up to five listed accounts), with no provider and no platform account. The buyer is shown the accounts and the exact order total, plus a unique code when the store turned that on (T-204, off by default). The buyer uploads a proof of transfer on the order-status page (private, deleted after retention; D-32). The order becomes paid only by the seller's manual confirmation (an order whose voucher covers the whole bill has nothing to transfer and is settled at checkout with a system record); the upload alone changes nothing and Bukalaris checks no bank statement | ADR-0013 section 10, D-31, T-113 |
 | COD | Only on return-free courier services; cash remitted to the platform, reconciled, then released to the seller | On any courier the seller enabled for COD; the cash goes to the seller's own account; a returned COD parcel is the seller's own cost | ADR-0013 decision 32, section 8 |
 | Refund to a buyer | Paid by the platform (D-20) | Made by the seller outside Bukalaris and only recorded on the order; Bukalaris calls no refund endpoint and funds no refund | ADR-0013 decision 26 |
 | Affiliate commission (BILL-8) | Deducted from seller proceeds, platform wallet, platform payout, withholding hook | A seller obligation per attributed order, never in the seller ledger or a wallet. Payable after delivery plus `affiliate_hold_days` (default 3); the seller pays outside Bukalaris and records the payment with its bank transaction data (no file upload); arrears after `affiliate_arrears_days` (default 14). No platform fee on commission, no payout, no withholding | ADR-0015, D-31 |
@@ -58,15 +58,30 @@ day after the last. Test orders never count.
 | Order value ("Nilai semua pesanan") | every order, whatever happened to it | buyer's bill | order created |
 | Cancelled ("Dibatalkan atau ditolak") | status `cancelled`, also when the buyer had already paid | buyer's bill | order created |
 | Returned ("Diretur") | status `returned`, also when the buyer had already paid | buyer's bill | order created |
-| COD collected ("COD, uang sudah diterima kurir") | COD with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
-| COD outstanding ("COD, belum diterima pembeli") | COD without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
-| Paid prepaid ("Bayar di muka, sudah dibayar") | not COD, with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
-| Unpaid prepaid ("Bayar di muka, belum dibayar") | not COD, without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| COD at the courier ("COD ditagih kurir") | COD with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| COD paid out ("COD sudah cair") | the same, after the store noted that the courier's payout arrived (T-204) | buyer's bill | order created |
+| COD outstanding ("COD belum ditagih") | COD without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| Paid prepaid ("Sudah dibayar") | not COD, with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| Unpaid prepaid ("Belum dibayar") | not COD, without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
 | Refunded ("Refund yang dibayar pada periode ini") | refunds the seller recorded, and platform refunds with status `completed` | refund amount | refund paid |
 
-- Every order is in exactly one of the six states, so the states add up to the order value.
+- An unpaid bank transfer has one deadline: the end of the window frozen on the order, or the owner's last extension of it (T-204: 1, 2 or 3 days at a
+  time, 7 in all, only before it passes, `extendBankTransfer`). The expiry sweep, the proof upload, the buyer's pages, the order mail, the WhatsApp
+  reminder and Seller Admin all read it through `bankTransferDeadline`; the stock stays reserved until then.
+- A store may turn on a unique code (T-204, `store_bank_transfer.unique_code`, off by default): each new transfer order with a bill gets 1 to 999 rupiah on
+  top, frozen as `order_bank_transfer.unique_code`, so its amount differs from every other unpaid transfer order of the store. No free code means no code;
+  the sale is never refused. The store keeps the rupiah. It is not in `order.total` or `order_financials`, so revenue, commission, vouchers, shipping, net and
+  the platform figures do not count it, and a refund is recorded up to the bill without it. It has its own line on the buyer's pages, the order, the receipt,
+  the mail, the income page (paid orders only) and its own column `unique_code_idr` in both exports.
+- The store owner notes a COD payout by hand on `/seller/finance/cod` (`order_cod_payout`, T-204), for one or several orders, with the day it arrived and an
+  optional courier reference. Bukalaris neither pays nor checks it (D-27, D-32). The note moves an order from "COD ditagih kurir" to "Sudah masuk" and changes
+  nothing else; the figure keeps the day the buyer paid, so a past period can still change between those two. There is no import of courier files.
+- Every order is in exactly one of the seven states, so the states add up to the order value.
 - The buyer's bill is `payable_idr + buyer_fee_idr`: goods, shipping and the fee the buyer bears. For platform-held money the channel's admin fee is
   not in it.
+- `paid_at` of a COD order is the moment the courier took the cash, not the moment the store received it (T-204). Commission and the net of the order
+  follow `paid_at`; every seller screen and the income CSV (`with_courier_idr`) show that cash apart as "COD ditagih kurir", and "Sudah masuk" and
+  "Uang masuk" leave it out.
 - Refunds stand beside the other figures and are never subtracted from them.
 - "Dibayar pembeli" by method (T-107) is a different figure: it counts by the day the money came in, for orders on the store's own accounts only. A
   bank transfer to the store's own account is its own method there; before T-89 it was counted under "Lainnya (lewat AutoLaris)".
@@ -360,7 +375,29 @@ an older period is still unpaid (oldest first), and while
 an online payment attempt of the invoice is live or its outcome is unknown, and
 an approval that does not name the invoice's amount and period cannot run. It is
 money received, never a comp; it does not synthesize provider evidence and never
-clears `store.suspended_at`. There is no undo.
+clears `store.suspended_at`.
+
+**"Saya sudah transfer" (T-204).** The owner of the store (`billing.pay`) gives the date
+and the sender name of a transfer for a pending invoice. It is a statement: no status,
+amount or period changes. One is open per invoice and the owner may correct it. While it is
+open the invoice is not replaced, cancelled, comped or made VIP by hand, and no reminder is
+sent for it; the hourly cycle goes on, so a false one gives no free time and an unpaid
+period still lapses, with the claim kept in sight. It ends when the transfer is recorded, or
+when one person with `billing.manage` answers "tidak ditemukan" with a reason the seller
+reads and gets by mail (the seller may send again).
+
+**Correcting a recorded transfer (T-204).** Four-eyes `billing.correct_transfer`. Only an
+invoice settled as `bookkeeping`, that never had a faktur, and whose period is the latest
+covered one (nothing paid or comped after it, no VIP since). The invoice becomes void
+(`transfer_corrected`) and leaves every figure of money received; the covered time returns
+exactly to what it was; the unpaid invoice after it is voided too. What was undone stays in
+`subscription_transfer_correction`. The transfer reference is free again for the right
+invoice. Transfers recorded before migration 0061 did not store the covered time of before,
+so they cannot be corrected here. After a faktur it is a refund question (OPEN-T17).
+
+**Reminder by hand (T-204).** `billing.manage` sends one mail about one unpaid invoice, once
+per invoice and WIB day, also with the dunning switch off.
+
 Platform invoices and receipts never mix with buyer orders or seller payouts.
 
 **PPN (owner decision 2026-10-27, closes OPEN-T19).** PPN is OFF by default. It is switched ON from the Owner console by a holder of `tax.manage` (IAM-15; the switch is not four-eyes) through a confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility, with a reason and an audit entry. There is **no hard PKP gate**. Switching ON requires entering the VAT rate as an effective-dated `vat_output` policy version for the `subscription` line (owner-decision basis, shown as "not advisor-confirmed"; BILL-9 W7, DATA-15): the rate is a policy value, never a constant or a default in code, and **no 11% (or any other) VAT computation exists in the startup phase** while PPN is OFF. The switch is prospective and affects only NEW invoices; each invoice stores the rate and policy-version snapshot it used. The company (PT) legal documents are not issued yet, so tax-invoice and e-Faktur readiness is deferred to the future task T-75 "PPN activation readiness" (entry criteria in ADR-0012 section 9). **Superseded for the entity and the documents (owner, 2026-12-25, D-108, T-202):** the company is a CV and a PKP; the team makes each faktur pajak by hand in Coretax, see BILL-9 W7. Annual plan,

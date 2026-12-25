@@ -15,12 +15,13 @@ import { resolveBuyerOrder } from "../src/payments/seller.ts";
 import { bindSession, type SellerScope } from "../src/platform/scoped.ts";
 import { acceptSellerTerms } from "../src/platform/terms.ts";
 import { withStore } from "../src/platform/tenant.ts";
-import { auditLog, membership, order, orderFinancials, orderStatusHistory, variant } from "../src/schema.ts";
+import { auditLog, membership, order, orderFinancials, orderStatusHistory, signalEvent, variant } from "../src/schema.ts";
 import { checkoutPaymentChannels, placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
 import { formatShippingQuote, saveCourierRules } from "../src/shipping/rules.ts";
 import { setPickupAddress, shippingOptions } from "../src/shipping/shipping.ts";
 import { confirmDedicatedAccount } from "../src/shipping/sync.ts";
+import { saveDestination } from "../src/storefront/signals.ts";
 import { setCartLine } from "../src/storefront/storefront.ts";
 import { admin, buyer, db, DESTINATION, makeStore, makeUser, platform, seller } from "./helpers.ts";
 import { sessionOf, withoutGuard } from "./t37-fixtures.ts";
@@ -160,6 +161,18 @@ describe("T-113 proof of transfer and the paid rule (decisions 37 to 39)", () =>
     expect(await pgCode(withStore(db, s.storeId, (tx) => tx.update(order).set({ status: "placed", paidAt: new Date() }).where(eq(order.id, orderId))))).toBe("42501");
     expect(await pgCode(withStore(platform, s.storeId, (tx) => tx.update(order).set({ status: "placed", paidAt: new Date() }).where(eq(order.id, orderId))))).toBe("42501");
     expect((await orderOf(orderId)).status).toBe("awaiting_payment");
+  });
+
+  it("Purchase leaves when the transfer is confirmed, not when the order is made, and only to a platform with a token (N-10, Pemasaran says so)", async () => {
+    const s = await bankStore("toko-iklan");
+    await saveDestination(s.owner, "meta", { pixelId: "123456789012345", token: "tok-meta", enabled: true });
+    await saveDestination(s.owner, "tiktok", { pixelId: "C0FAKEPIXEL0001", enabled: true });
+    await saveDestination(s.owner, "google", { pixelId: "AW-123456789", conversionLabel: "abcDEF123", enabled: true });
+    const sent = () => platform.select({ provider: signalEvent.provider, name: signalEvent.eventName, orderId: signalEvent.orderId }).from(signalEvent).where(eq(signalEvent.storeId, s.storeId));
+    const orderId = await submit(s);
+    expect(await sent()).toEqual([]);
+    await confirmBankTransfer(s.me, { orderId, reason: "dana masuk di mutasi BCA" });
+    expect(await sent()).toEqual([{ provider: "meta", name: "Purchase", orderId }]);
   });
 
   it("the seller confirms with a reason and the proof looked at: one append-only record, the proof accepted, the order paid; a second confirmation changes nothing; staff is refused", async () => {

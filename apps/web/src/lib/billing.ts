@@ -30,6 +30,7 @@ const VOID_REASON: Record<string, string> = {
   term_changed: "Diganti tagihan dengan lama langganan lain",
   vip: "Toko menjadi VIP, jadi tidak perlu dibayar",
   trial_extended: "Masa coba diperpanjang",
+  transfer_corrected: "Pembayaran salah dicatat, jadi dikoreksi",
 };
 export const voidReasonLabel = (reason: string | null): string => (reason ? (VOID_REASON[reason] ?? reason) : "Dibatalkan");
 

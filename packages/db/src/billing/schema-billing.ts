@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { store } from "../schema.ts";
+import { approvalRequest } from "../ops/schema-ops.ts";
 import type { PaymentCustomer, PaymentInstruction } from "../payments/contract.ts";
 import { taxIdentity, taxPolicyVersion } from "../tax/schema-tax.ts";
 
@@ -114,6 +115,42 @@ export const subscriptionFaktur = pgTable("subscription_faktur", {
   check("subscription_faktur_state_chk", sql`${t.status} in ('issued','cancelled','replaced') and (${t.status} = 'issued') = (${t.endedAt} is null) and (${t.status} = 'issued') = (${t.endedBy} is null) and (${t.status} = 'issued') = (nullif(btrim(${t.endReason}), '') is null)`),
 ]);
 
+/**
+ * T-204 (G-03): the store owner says a transfer for one invoice was sent. A statement, never a payment: nothing here settles, extends or prices anything. Written only by
+ * `subscription_claim_transfer` (migration 0061), one open row per invoice; the end is written once and the sender's name is erased after the retention period.
+ */
+export const subscriptionTransferClaim = pgTable("subscription_transfer_claim", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(), storeId: bigint("store_id", { mode: "number" }).notNull(), invoiceId: uuid("invoice_id").notNull(),
+  transferDate: date("transfer_date").notNull(), /** Personal data; null once erased. */ senderName: text("sender_name"),
+  /** `recorded`: the team recorded the transfer. `not_found`: it could not be found. `handled`: dealt with elsewhere, for an invoice that can no longer be paid. */
+  status: text("status", { enum: ["open", "recorded", "not_found", "handled"] }).notNull().default("open"),
+  createdBy: text("created_by").notNull(), createdAt: instant("created_at").notNull().defaultNow(), updatedAt: instant("updated_at").notNull().defaultNow(),
+  endedBy: text("ended_by"), endedAt: instant("ended_at"), /** The seller reads it. */ endReason: text("end_reason"),
+}, (t) => [
+  foreignKey({ name: "subscription_transfer_claim_invoice_fk", columns: [t.storeId, t.invoiceId], foreignColumns: [subscriptionInvoice.storeId, subscriptionInvoice.id] }),
+  uniqueIndex("subscription_transfer_claim_open_uq").on(t.invoiceId).where(sql`${t.status} = 'open'`),
+  index("subscription_transfer_claim_store_idx").on(t.storeId, t.invoiceId),
+  check("subscription_transfer_claim_name_chk", sql`(${t.senderName} is null and ${t.status} <> 'open') or length(btrim(${t.senderName})) between 2 and 100`),
+  check("subscription_transfer_claim_state_chk", sql`${t.status} in ('open','recorded','not_found','handled') and (${t.status} = 'open') = (${t.endedAt} is null) and (${t.status} = 'open') = (${t.endedBy} is null) and (${t.status} in ('not_found','handled')) = (nullif(btrim(${t.endReason}), '') is not null)`),
+]);
+
+/**
+ * T-204 (G-06): a bank transfer that was recorded by mistake, taken back by two people. Append-only. The guard of migration 0061 fills in what was undone from the database
+ * itself, and only the transaction that writes this row may take the invoice out of `paid` and put the covered time back.
+ */
+export const subscriptionTransferCorrection = pgTable("subscription_transfer_correction", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(), storeId: bigint("store_id", { mode: "number" }).notNull(), invoiceId: uuid("invoice_id").notNull().unique(),
+  approvalId: bigint("approval_id", { mode: "number" }).notNull().unique().references(() => approvalRequest.id),
+  reason: text("reason").notNull(), correctedBy: text("corrected_by").notNull(), createdAt: instant("created_at").notNull().defaultNow(),
+  paidAt: instant("paid_at").notNull(), settlementRef: text("settlement_ref").notNull(), settledBy: text("settled_by").notNull(), coverageAppliedAt: instant("coverage_applied_at").notNull(),
+  coveredUntil: instant("covered_until").notNull(), restoredStart: instant("restored_start"), restoredUntil: instant("restored_until"),
+}, (t) => [
+  foreignKey({ name: "subscription_transfer_correction_invoice_fk", columns: [t.storeId, t.invoiceId], foreignColumns: [subscriptionInvoice.storeId, subscriptionInvoice.id] }),
+  index("subscription_transfer_correction_store_idx").on(t.storeId, t.id),
+  check("subscription_transfer_correction_reason_chk", sql`length(btrim(${t.reason})) between 5 and 500`),
+  check("subscription_transfer_correction_period_chk", sql`(${t.restoredStart} is null) = (${t.restoredUntil} is null) and (${t.restoredUntil} is null or ${t.restoredUntil} < ${t.coveredUntil})`),
+]);
+
 /** Separate from buyer attempts. Settlement compares the provider amount with `total_idr` (invoice total plus any gateway fee added to this attempt). */
 export const subscriptionPaymentAttempt = pgTable("subscription_payment_attempt", {
   id: uuid("id").primaryKey().defaultRandom(), storeId: bigint("store_id", { mode: "number" }).notNull(), invoiceId: uuid("invoice_id").notNull(),
@@ -167,10 +204,10 @@ export const subscriptionEvent = pgTable("subscription_event", {
   check("subscription_event_kind_chk", sql`${t.kind} ~ '^[a-z][a-z_]{2,40}$'`),
 ]);
 
-/** One dunning message intent per store, kind and reference: the unique key is what makes a replayed cycle send nothing twice. */
+/** One message intent per store, kind and reference: the unique key is what makes a replayed cycle send nothing twice. A `reminder` (T-204) is asked for by the team, its reference holds the WIB day. */
 export const subscriptionNotice = pgTable("subscription_notice", {
   id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(), storeId: bigint("store_id", { mode: "number" }).notNull().references(() => store.id),
-  kind: text("kind", { enum: ["trial_ending", "invoice_ready", "past_due", "grace_ending", "suspended"] }).notNull(), ref: text("ref").notNull(),
+  kind: text("kind", { enum: ["trial_ending", "invoice_ready", "past_due", "grace_ending", "suspended", "reminder"] }).notNull(), ref: text("ref").notNull(),
   recipients: integer("recipients").notNull(), createdAt: instant("created_at").notNull().defaultNow(),
 }, (t) => [unique("subscription_notice_uq").on(t.storeId, t.kind, t.ref), check("subscription_notice_recipients_chk", sql`${t.recipients} >= 0`)]);
 

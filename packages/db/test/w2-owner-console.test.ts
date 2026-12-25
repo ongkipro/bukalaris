@@ -80,7 +80,7 @@ describe("C16: the invoice list", () => {
     const [cron] = await invoicesOf(a.storeId);
     const op = await operatorWith("billing.read");
     const all = await consoleInvoices(op);
-    expect(all.counts).toEqual({ all: 2, pending: 2, paid: 0, void: 0 });
+    expect(all.counts).toEqual({ all: 2, pending: 2, paid: 0, void: 0, claimed: 0 });
     expect(all.invoices.map((i) => i.storeId).sort()).toEqual([a.storeId, b.storeId].sort());
     expect((await consoleInvoices(op, { q: cron!.number })).invoices.map((i) => [i.id, i.storeName, i.totalIdr])).toEqual([[cron!.id, "Toko toko-a", cron!.totalIdr]]);
     expect((await consoleInvoices(op, { q: "toko-b" })).counts.all).toBe(1);

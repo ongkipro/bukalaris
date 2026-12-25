@@ -37,13 +37,16 @@ const MAX_REFERENCE_TRIES = 5;
 
 /**
  * Void the unpaid invoices of the store (T-197: another term; T-198: VIP, longer trial), except those that already have `keepTerm`. The database function takes
- * the subscription lock and refuses while money may be on its way: an online payment that still runs, or a recorded transfer that waits for its second person.
+ * the subscription lock and refuses while money may be on its way: an online payment that still runs, or a recorded transfer that waits for its second person, or one the seller says was sent (T-204).
  */
-export async function voidPendingInvoices(tx: Executor, reason: "term_changed" | "vip" | "trial_extended" | "lapsed", actor: string, keepTerm: SubscriptionTerm | null = null): Promise<void> {
+export async function voidPendingInvoices(tx: Executor, reason: "term_changed" | "vip" | "trial_extended" | "lapsed" | "transfer_corrected", actor: string, keepTerm: SubscriptionTerm | null = null): Promise<void> {
   const [row] = (await tx.execute(sql`select subscription_void_pending(${reason}, ${actor}, ${keepTerm}::integer) as result`)) as unknown as { result: string }[];
   if (row!.result === "attempt_live") throw new DomainError("attempt_live", "Instruksi pembayaran masih berlaku. Tunggu kedaluwarsa atau selesaikan percobaannya dulu.");
   if (row!.result === "approval_open") throw new DomainError("approval_open", "Transfer untuk tagihan ini sedang dicatat dan menunggu persetujuan. Tunggu sampai selesai.");
+  if (row!.result === "claim_open") throw new DomainError("claim_open", CLAIM_OPEN);
 }
+/** T-204: said to the seller and to the team alike. */
+export const CLAIM_OPEN = "Transfer untuk tagihan ini sedang dicek tim. Tunggu hasilnya dulu.";
 
 /** The term of the last paid subscription invoice: what the cron renews with, 1 month for a first invoice. */
 async function lastPaidTerm(tx: Executor, storeId: number): Promise<SubscriptionTerm> {

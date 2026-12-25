@@ -23,6 +23,19 @@ const EVENT: Record<string, string> = {
   attempt_expired: "Instruksi pembayaran kedaluwarsa",
   attempt_paid: "Pembayaran terverifikasi lunas",
   payment_on_void_invoice: "Pembayaran masuk untuk tagihan yang sudah dibatalkan",
+  transfer_claimed: "Penjual mengabari sudah transfer",
+  transfer_not_found: "Transfer tidak ditemukan",
+  transfer_handled: "Kabar transfer dijawab",
+  transfer_corrected: "Transfer yang salah dicatat dikoreksi",
+  vip_granted: "Menjadi VIP",
+  vip_ended: "VIP selesai",
+  trial_extended: "Masa coba diperpanjang",
+  notice_trial_ending: "Email: masa coba segera berakhir",
+  notice_invoice_ready: "Email: tagihan terbit",
+  notice_past_due: "Email: langganan belum dibayar",
+  notice_grace_ending: "Email: masa tenggang segera berakhir",
+  notice_suspended: "Email: langganan ditangguhkan",
+  notice_reminder: "Email: pengingat tagihan",
   payment_on_covered_invoice: "Pembayaran masuk untuk tagihan yang sudah lunas",
 };
 const state = (s: string) => storeBillingLabel[s as BillingState] ?? s;
@@ -39,7 +52,7 @@ export function SubscriptionHistory({ history }: { history: ConsoleStorePanel["b
             <Timeline
               label="Riwayat langganan"
               items={history.data.map((e) => ({
-                key: String(e.id),
+                key: e.key,
                 at: e.createdAt,
                 text: (
                   <>
@@ -49,7 +62,7 @@ export function SubscriptionHistory({ history }: { history: ConsoleStorePanel["b
                     {e.invoiceId && <> · <Link href={`/admin/billing/invoices/${e.invoiceId}`} className={inlineLinkClass}>{e.invoiceNumber}</Link></>}
                   </>
                 ),
-                note: <span className="text-xs text-muted-foreground">{e.by === "system" ? "Sistem" : e.by === "seller" ? "Penjual" : e.staffName}{e.kind === "coverage_applied" && e.source && ` · ${settlementLabel[e.source as SettlementSource] ?? e.source}`}</span>,
+                note: <span className="text-xs text-muted-foreground">{e.by === "system" ? "Sistem" : e.by === "seller" ? "Penjual" : (e.staffName ?? "Tim Bukalaris")}{e.recipients !== null && (e.recipients > 0 ? ` · antre kirim ke ${e.recipients} pemilik` : " · tidak ada penerima")}{e.kind === "coverage_applied" && e.source && ` · ${settlementLabel[e.source as SettlementSource] ?? e.source}`}</span>,
               }))}
             />
           )}

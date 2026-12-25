@@ -357,7 +357,7 @@ are in `14-SLA-DISASTER-RECOVERY.md`.
   UNVERIFIED) and a job that cannot get budget reschedules itself with
   `next_attempt_at` instead of waiting out the 60 s lease.
 
-## Worker and cleanup (not yet planned in Coolify)
+## Worker and cleanup (services in `docker-compose.production.yml`)
 
 > **Current build (D-27, D-28, ADR-0013, ADR-0014; implemented in T-103..T-106, T-113, T-115):** for `seller_owned` stores, the worker opens each store's sealed Mengantar and AutoLaris keys via `KEYRING_SHIPPING_CREDENTIALS` and `KEYRING_PAYMENT_CREDENTIALS` (booking is a seller action on the order), runs parcel tracking/sync (`JOB-37`), payment status checks (`JOB-25`), affiliate payable release (`JOB-38`), and bank-transfer expiry; cleanup also purges expired `PRIVATE_MEDIA_DIR` proof files after 90 days (`T-113`). Buyer order-status e-mail links use the store's primary host (`storeLinks` from `STORE_ROOT_DOMAIN`, `T-103`). `MENGANTAR_API_KEY` / `MENGANTAR_PICKUP_ADDRESS_ID` / `ALLOW_COD_BOOKING` apply only to legacy `platform_held` stores.
 

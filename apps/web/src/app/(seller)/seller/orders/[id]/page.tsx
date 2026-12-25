@@ -22,7 +22,7 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason, variantChoices } from "@bukalaris/db";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, codPayoutNotes, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, EXTEND_MAX_DAYS, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason, variantChoices } from "@bukalaris/db";
 import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PhoneIcon, PlusIcon, PrinterIcon, ReceiptIcon, RepeatIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -40,7 +40,7 @@ import { CourierLabel } from "./courier-label";
 import { ParcelHelp } from "./parcel-help";
 import { StatusLink } from "./status-link";
 import { OrderSteps } from "./steps";
-import { bookShipmentAction, cancelBookingAction, checkReturnAction, confirmBankTransferAction, correctRecipientAction, correctVariantAction, correctWaybillAction, endOwnWaybillAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
+import { bookShipmentAction, cancelBookingAction, checkReturnAction, confirmBankTransferAction, correctRecipientAction, correctVariantAction, correctWaybillAction, endOwnWaybillAction, extendBankTransferAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
 import { PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 
 const label = (s: string) => orderStatusLabel[s as OrderStatus] ?? s;
@@ -57,6 +57,7 @@ const savedText: Record<string, string> = {
   ended: "Hasil pengiriman dicatat.",
   checked: "Barang retur dicek. Yang layak jual kembali ke stok.",
   refund: "Refund tercatat pada pesanan ini. Bukalaris tidak mengirim uangnya.",
+  bank_extended: "Batas waktu bayar diperpanjang. Kabari pembeli batas barunya.",
   bank_confirmed: "Transfer bank dikonfirmasi. Pesanan sudah dibayar dan bisa diproses.",
   proof_rejected: "Bukti ditolak. Pembeli melihat alasannya dan bisa mengirim bukti baru.",
   grant_extended: "Masa berlaku akses digital diperbarui.",
@@ -129,6 +130,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   const swaps = fulfil ? await variantChoices(scope, o.id) : new Map<number, never[]>();
   const finance = can(scope, "finance.confirm_payment");
   const income = can(scope, "finance.read") ? await orderIncome(scope, o.id) : null;
+  // T-204 S-03: whether the courier paid this COD out to the store, by the store's own notes.
+  const payouts = income?.method === "cod" && income.paidAt ? await codPayoutNotes(scope, o.id) : [];
   // What the buyer paid and the store passes on: shipping, and a fee the buyer bears. With it the rows lead from the bill to the net.
   const shippingOut = income && income.orderStatus !== "cancelled" ? income.shippingIdr + income.shippingDiscountIdr : 0;
   const passedOn = income ? income.buyerPaysIdr - income.storeFeeIdr - income.refundedIdr - income.netIdr : 0;
@@ -163,7 +166,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   ];
   const booked = courierReports(o.trackingNumber, shipmentRow);
   const payWord = cod
-    ? o.status === "completed" ? (booked ? "COD diterima kurir" : "COD sudah dibayar") : o.status === "cancelled" || o.status === "returned" ? "COD tidak tertagih" : "Belum dibayar"
+    ? o.status === "completed" ? (income?.moneyState === "cod_paid_out" ? "COD sudah cair" : "COD ditagih kurir") : o.status === "cancelled" || o.status === "returned" ? "COD tidak tertagih" : "Belum dibayar"
     : o.paidAt || o.payment?.status === "paid" ? "Sudah dibayar" : o.status === "cancelled" ? "Dibatalkan" : "Belum dibayar";
   // What the parcel panel offers: the booking first, a waybill of one's own folded under it, or alone where no booking is possible.
   const canBook = fulfil && bookable && !platformBookingClosed && !codLocked;
@@ -214,11 +217,26 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           {o.total === 0 ? <p className="text-muted-foreground">Tidak ada yang perlu ditransfer.</p> : (
             <>
               <p className="text-muted-foreground">
-                Pembeli harus transfer tepat <strong className="tabular-nums text-foreground">{rupiah(o.total)}</strong> sebelum {tanggal(bank.expiresAt)}.
+                Pembeli harus transfer tepat <strong className="tabular-nums text-foreground" data-testid="bank-transfer-due">{rupiah(bank.transferIdr)}</strong>{bank.uniqueCode > 0 && ` (termasuk kode unik ${rupiah(bank.uniqueCode)})`} sebelum {tanggal(bank.expiresAt)}.
               </p>
               <ul className="grid gap-1" aria-label="Rekening tujuan pesanan ini">
                 {bank.accounts.map((a) => <li key={`${a.bankCode}-${a.accountNumber}`} className="font-mono">{a.bankCode} {a.accountNumber} · <span className="font-sans">a.n. {a.holderName}</span></li>)}
               </ul>
+              {bank.extensions.length > 0 && <p className="text-muted-foreground" data-testid="bank-transfer-extended">Sudah diperpanjang {bank.extensions.reduce((n, x) => n + x.days, 0)} hari, terakhir {tanggal(bank.extensions.at(-1)!.createdAt)}.</p>}
+              {bank.extendDays.length > 0 && (
+                <form action={extendBankTransferAction.bind(null, o.id)} className="flex flex-wrap items-end gap-3" aria-label="Perpanjang batas waktu bayar">
+                  <CsrfField />
+                  <input type="hidden" name="from" value={bank.expiresAt.toISOString()} />
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="bank-extend">Tambah waktu bayar</Label>
+                    <NativeSelect id="bank-extend" name="days" defaultValue="1" aria-describedby="bank-extend-help">
+                      {bank.extendDays.map((d) => <option key={d} value={d}>{d} hari</option>)}
+                    </NativeSelect>
+                  </div>
+                  <SubmitButton variant="outline" className="max-sm:h-11" pendingText="Memperpanjang…">Perpanjang</SubmitButton>
+                  <p id="bank-extend-help" className="basis-full text-xs text-muted-foreground">Paling banyak {EXTEND_MAX_DAYS} hari per pesanan. Stoknya tetap dipegang selama itu.</p>
+                </form>
+              )}
             </>
           )}
           {bank.confirmation ? (
@@ -261,7 +279,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           {!bank.confirmation && o.status === "awaiting_payment" && finance && (
             <form action={confirmBankTransferAction.bind(null, o.id)} className="grid gap-3" aria-label="Konfirmasi transfer bank">
               <CsrfField />
-              <p className="text-muted-foreground">Cek dulu {rupiah(o.total)} di mutasi rekeningmu; Bukalaris tidak memeriksanya. Konfirmasi tidak bisa diubah.</p>
+              <p className="text-muted-foreground">Cek dulu <span data-testid="bank-transfer-check">{rupiah(bank.transferIdr)}</span> di mutasi rekeningmu; Bukalaris tidak memeriksanya. Konfirmasi tidak bisa diubah.</p>
               <div className="grid gap-1.5">
                 <Label htmlFor="bank-proof">Bukti yang dicocokkan</Label>
                 <NativeSelect id="bank-proof" name="proofId" defaultValue={bank.proofs?.find((p) => p.status === "sent")?.id ?? ""}>
@@ -444,7 +462,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                   <PanelBody>
                     <fieldset className="grid gap-2">
                       <legend className="mb-2 text-sm font-medium">Hasil pengiriman</legend>
-                      {([["completed", "Sudah diterima", cod ? "Pesanan selesai dan COD dicatat sudah dibayar." : "Pesanan selesai."], ["returned", "Kembali ke toko", "Pesanan ditutup sebagai retur."]] as const).map(([value, name, effect]) => (
+                      {([["completed", "Sudah diterima", cod ? "Pesanan selesai dan COD dicatat sudah ditagih kurir." : "Pesanan selesai."], ["returned", "Kembali ke toko", "Pesanan ditutup sebagai retur."]] as const).map(([value, name, effect]) => (
                         <label key={value} className="flex min-h-11 items-start gap-2 py-1.5 text-sm">
                           <input type="radio" name="outcome" value={value} required className="mt-0.5 size-4 accent-primary" />
                           <span>{name}<span className="block text-muted-foreground">{effect}</span></span>
@@ -649,7 +667,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                         : "menunggu pembayaran"}
             </p>
           )}
-          {o.paidAt && <p className="text-muted-foreground">Dikonfirmasi dibayar {tanggal(o.paidAt)}</p>}
+          {o.paidAt && <p className="text-muted-foreground">{cod ? "Dibayar pembeli ke kurir" : "Dikonfirmasi dibayar"} {tanggal(o.paidAt)}</p>}
+          {payouts.length > 0 && (
+            <ul className="grid gap-1 text-muted-foreground" aria-label="Catatan pencairan COD" data-testid="order-cod-payouts">
+              {payouts.map((p, i) => <li key={i} className="wrap-anywhere">{p.receivedOn ? `Sudah cair ${tanggalIso(p.receivedOn)}${p.courierRef ? `, ref ${p.courierRef}` : ""}` : `Catatan cair dibatalkan ${tanggal(p.createdAt)}: ${p.reason}`}</li>)}
+            </ul>
+          )}
           {o.confirmedAt && <p className="text-muted-foreground">Pesanan COD dikonfirmasi {tanggal(o.confirmedAt)}</p>}
           {o.paymentMethod === "cod" && !o.paidAt && o.status === "completed" && (
             <p className="text-muted-foreground">{money ? "Uangnya dibayar Mengantar ke akun toko." : "Uangnya masih di Dana dalam Proses."}</p>
@@ -668,6 +691,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
             <><dt className="font-semibold">{o.paymentMethod === "cod" ? "Ditagih kurir ke pembeli" : "Tagihan ke pembeli"}</dt><dd className="text-right font-semibold" data-testid="order-bill">{rupiah(money.billIdr)}</dd></>
           ) : (
             <><dt className="font-semibold">Total</dt><dd className="text-right font-semibold" data-testid="order-total">{rupiah(o.total)}</dd></>
+          )}
+          {bank && bank.uniqueCode > 0 && (
+            <>
+              <dt>Kode unik <span className="text-muted-foreground">(di luar penjualan)</span></dt><dd className="text-right" data-testid="order-unique-code">{rupiah(bank.uniqueCode)}</dd>
+              <dt>Jumlah transfer</dt><dd className="text-right" data-testid="order-transfer">{rupiah(bank.transferIdr)}</dd>
+            </>
           )}
           {fee && !buyerPaysFee && <FeeRow {...fee} />}
           {/* What stays with the store, by the rule of the income report; nothing is an amount before the money came in. */}

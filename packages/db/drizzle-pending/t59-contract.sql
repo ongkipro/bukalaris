@@ -82,6 +82,7 @@ GRANT SELECT, INSERT ON "operator_grant_event" TO bukalaris_platform;--> stateme
 GRANT SELECT, INSERT, UPDATE, DELETE ON "operator_step_up_proof" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "order" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "order_bank_transfer" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "order_bank_transfer_extension" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "order_financials" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "order_line" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "order_line_financials" TO bukalaris_platform;--> statement-breakpoint
@@ -173,6 +174,9 @@ GRANT SELECT, INSERT ON "subscription_notice" TO bukalaris_platform;--> statemen
 GRANT SELECT, INSERT, UPDATE ON "subscription_payment_attempt" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "subscription_payment_callback" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "subscription_plan" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "subscription_transfer_claim" TO bukalaris_platform;--> statement-breakpoint
+GRANT UPDATE ("end_reason", "ended_at", "ended_by", "sender_name", "status") ON "subscription_transfer_claim" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, INSERT ON "subscription_transfer_correction" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "support_action" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON "support_case" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "support_case_note" TO bukalaris_platform;--> statement-breakpoint

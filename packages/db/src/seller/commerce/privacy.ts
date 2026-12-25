@@ -95,6 +95,8 @@ export const BUYER_DATA_INVENTORY: readonly { table: string; column: string; han
   { table: "discount_buyer_usage", column: "phone_fingerprint", handling: "not_personal" }, // T-46: keyed HMAC of the canonical phone (purpose promotion.buyer_usage); never the number
   { table: "order_status_history", column: "note", handling: "kept" },
   { table: "order_own_waybill_end", column: "reason", handling: "kept" }, // T-193: why the owner ended the order
+  { table: "order_cod_payout", column: "courier_ref", handling: "kept" }, // T-204 S-03: the courier's name for a payout
+  { table: "order_cod_payout", column: "reason", handling: "kept" }, // why the store took a payout note back
   { table: "stock_adjustment", column: "reason", handling: "kept" },
   { table: "audit_log", column: "reason", handling: "kept" },
   { table: "user", column: "email", handling: "seller" },

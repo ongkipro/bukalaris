@@ -136,6 +136,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
   let sellerBearsFee = false;
   let codFee: CodFeeTerms | null = null;
   let bankTransfer = false;
+  let uniqueCode = false;
   let channelError: string | undefined;
   const formReady = !needsShipping || (area !== null && summary.canShip);
   if (formReady) {
@@ -144,6 +145,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
       const methods = await checkoutPaymentChannels(db(), scope.storeId);
       ({ channels, schedule } = methods);
       sellerBearsFee = methods.account?.feeBearer === "seller";
+      uniqueCode = methods.uniqueCode;
       bankTransfer = methods.bankTransfer; // T-113: the store's own bank account, when listed and switched on (decision 36)
       codFee = methods.codFee; // T-107: a store on its own accounts states its COD fee before the buyer orders (decisions 17 and 18)
     } catch (err) {
@@ -396,7 +398,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                         {payIcon(<LandmarkIcon />)}
                         <span className="min-w-0 flex-1">
                           <span className="block font-medium">Transfer bank ke rekening penjual</span>
-                          <span className="block text-xs text-muted-foreground">Nomor rekening dan total tampil setelah pesanan dibuat. Pesanan diproses setelah penjual mengonfirmasi dana masuk.</span>
+                          <span className="block text-xs text-muted-foreground">Nomor rekening dan total tampil setelah pesanan dibuat.{uniqueCode && " Jumlah transfer ditambah kode unik Rp 1 sampai Rp 999 supaya pembayaranmu mudah dikenali."} Pesanan diproses setelah penjual mengonfirmasi dana masuk.</span>
                         </span>
                       </label>
                     )}
