@@ -60,6 +60,11 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
     ...(noAccount ? [<>Rekening tujuan langganan belum diisi, jadi penjual belum bisa membayar. <Link href="/admin/billing?tab=paket#rekening" className="font-medium underline underline-offset-4">Isi rekening</Link></>] : []),
     ...(reads && !support.whatsapp && !support.email ? ["Kontak bantuan belum dipasang di server, jadi penjual tidak bisa menghubungi tim."] : []),
   ];
+  const scheduler = d.jobs.state === "ok" ? d.jobs.data.scheduler : null;
+  const warnings = [
+    ...(scheduler && scheduler.state !== "ok" ? [<>{scheduler.lastTickAt ? <>Pekerja sistem berhenti atau terlambat, terakhir jalan <time dateTime={scheduler.lastTickAt.toISOString()}>{tanggal(scheduler.lastTickAt)}</time>.</> : "Pekerja sistem belum pernah jalan."} E-mail, booking, dan tagihan bisa tertahan. <Link href="/admin/ops" className="font-medium underline underline-offset-4">Periksa sistem</Link></>] : []),
+    ...(d.terms.state === "ok" && d.terms.data.draft ? [<>Syarat penjual masih draf, jadi pengiriman asli belum bisa dibuka. <Link href="/admin/settings#terms" className="font-medium underline underline-offset-4">Tinjau syarat</Link></>] : []),
+  ];
   const tiles = [
     ...tile(d.claims, { key: "claims", label: "Transfer perlu dicek", action: "Cek", href: "/admin/billing?status=claimed", testId: "card-claims" }, (x) => ({ count: x.count, note: age(x.oldest) })),
     ...tile(d.fakturs, { key: "fakturs", label: "Faktur mendesak", action: "Buat", href: "/admin/billing/faktur?view=due", testId: "card-fakturs" }, (x) => ({ count: x.count, note: x.late > 0 ? `${angka(x.late)} lewat batas` : "Batasnya 7 hari lagi atau kurang" })),
@@ -70,9 +75,10 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
     ...tile(d.risk, { key: "risk", label: "Risiko toko", action: "Tinjau", href: "/admin/risk", testId: "card-risk" }, (x) => ({ count: x.flags, note: age(x.oldest) })),
     ...tile(d.unready, { key: "unready", label: "Belum siap jualan", action: "Bantu", href: "/admin/stores?group=unready", testId: "card-unready" }, (x) => ({ count: x.count })),
     ...tile(d.jobs, { key: "jobs", label: "Job gagal", action: "Perbaiki", href: "/admin/ops", testId: "card-jobs" }, (x) => ({ count: x.dead + x.unknown, note: age(x.oldestFailedAt) })),
+    ...tile(d.arrears, { key: "arrears", label: "Toko menunggak komisi", action: "Tinjau", href: "/admin/affiliates/arrears", testId: "card-arrears" }, (x) => ({ count: x.count, note: age(x.oldest) })),
     ...perStatus(d.issues, { key: "issues", noun: "Laporan", action: "Baca", href: "/admin/issues" }, ISSUE_STATUS_LABEL),
   ];
-  const queues = [d.claims, d.fakturs, d.approvals, d.ready, d.cases, d.risk, d.unready, d.jobs, d.issues].some((c) => c.state !== "hidden");
+  const queues = [d.claims, d.fakturs, d.approvals, d.ready, d.cases, d.risk, d.unready, d.jobs, d.arrears, d.issues].some((c) => c.state !== "hidden");
   const platform = d.stores.state !== "hidden" || d.subscriptions.state !== "hidden";
 
   return (
@@ -87,9 +93,11 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         ]}
       />
 
+      {warnings.length > 0 && <ul className="grid gap-1 rounded-lg bg-warning-soft px-4 py-3 text-sm" data-testid="home-warnings">{warnings.map((text, i) => <li key={i}>{text}</li>)}</ul>}
+
       {missing.length > 0 && <ul id="data-pembayaran" className="grid gap-1 rounded-lg bg-warning-soft px-4 py-3 text-sm" data-testid="payment-details-missing">{missing.map((text, i) => <li key={i}>{text}</li>)}</ul>}
 
-      {tiles.length > 0 ? <ActionTiles items={tiles} /> : queues && (
+      {tiles.length > 0 ? <ActionTiles items={tiles} /> : queues && warnings.length === 0 && (
         <p className="flex items-center gap-2 text-sm font-medium" data-testid="queues-done"><CircleCheckIcon className="size-4 text-success" aria-hidden />Beres. Tidak ada yang menunggu.</p>
       )}
 
