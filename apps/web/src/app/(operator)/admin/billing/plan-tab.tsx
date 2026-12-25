@@ -8,11 +8,12 @@ import { SubmitButton } from "@/components/submit-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { rupiah, tanggal, tanggalIso } from "@/lib/format";
+import { rupiah, tanggal } from "@/lib/format";
 import { checkRowClass } from "@/lib/ui";
 import { termLabel } from "@/lib/billing";
 import { billingOverview, companyTaxProfile, planPriceRequest, PRICE_STEP_IDR, SUBSCRIPTION_TERMS, TERM_PRICE, transferAccount, transferAccountRequest, type OperatorScope, type PlanPriceInput } from "@bukalaris/db";
-import { changeDaysAction, changePriceAction, requestAccountAction, requestPriceAction, setAccountAction, setCompanyTaxAction, setControlsAction, setPpnAction } from "./actions";
+import { changeDaysAction, changePriceAction, requestAccountAction, requestPriceAction, setAccountAction, setControlsAction, setPpnAction } from "./actions";
+import { CompanyPanel, companyFacts, NotFilled } from "./company-data";
 import { keepPanelClass } from "../cases/open-case-panel";
 import Link from "next/link";
 
@@ -113,28 +114,11 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
           )}
         </div>
         <div id="perusahaan" className={planRow}>
-          <dt className="text-muted-foreground">Data pajak perusahaan</dt>
+          <dt className="text-muted-foreground">Data perusahaan</dt>
           <dd className="grid gap-0.5 [overflow-wrap:anywhere]" data-testid="billing-company">
-            {([["Nama", company.legalName], ["NPWP", company.npwp && (company.npwp.last4 ? `berakhir ${company.npwp.last4}` : "tersimpan, tapi kuncinya tidak ada")], ["PKP sejak", company.pkpSince && tanggalIso(company.pkpSince)], ["Alamat", company.registeredAddress]] as const).map(([label, value]) => (
-              <span key={label}>{label}: {value || <span className="text-muted-foreground">belum diisi</span>}</span>
-            ))}
+            {companyFacts(company).map(([label, value]) => <span key={label}>{label}: {value || <NotFilled />}</span>)}
           </dd>
-          {tax && (
-            <dd>
-              <SidePanel name="perusahaan" title="Data pajak perusahaan" description="Penjual jasa di faktur pajak. Kosongkan yang belum diketahui." triggerVariant="outline" triggerSize="sm" trigger="Ubah data">
-                <KeepForm action={setCompanyTaxAction} className={keepPanelClass} aria-label="Data pajak perusahaan">
-                  <PanelBody>
-                    <div className={field}><Label htmlFor="ct-name">Nama perusahaan</Label><Input id="ct-name" name="legalName" maxLength={150} defaultValue={company.legalName ?? ""} /></div>
-                    <div className={field}><Label htmlFor="ct-npwp">NPWP (16 digit)</Label><Input id="ct-npwp" name="npwp" inputMode="numeric" maxLength={30} autoComplete="off" aria-describedby="ct-npwp-help" /><p id="ct-npwp-help" className="text-xs text-muted-foreground">{company.npwp ? "Kosongkan kalau tidak berubah." : "Disimpan terenkripsi."}</p></div>
-                    <div className={field}><Label htmlFor="ct-pkp">PKP sejak</Label><Input id="ct-pkp" name="pkpSince" type="date" defaultValue={company.pkpSince ?? ""} /></div>
-                    <div className={field}><Label htmlFor="ct-address">Alamat terdaftar</Label><Input id="ct-address" name="registeredAddress" maxLength={300} defaultValue={company.registeredAddress ?? ""} /></div>
-                    {reason("ct-reason")}
-                  </PanelBody>
-                  <PanelFooter><SubmitButton>Simpan data</SubmitButton></PanelFooter>
-                </KeepForm>
-              </SidePanel>
-            </dd>
-          )}
+          {tax && <dd><CompanyPanel company={company} from="billing" /></dd>}
         </div>
         <div id="rekening" className={planRow}>
           <dt className="text-muted-foreground">Rekening tujuan</dt>

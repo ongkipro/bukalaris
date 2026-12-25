@@ -332,7 +332,7 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
   await login(page, asker, "/admin");
   await page.goto(`/admin/billing/invoices/${invoice.id}`);
   const ask = page.getByRole("form", { name: "Ajukan pelunasan transfer" });
-  await ask.getByLabel("Nomor referensi transfer dari bank").fill("BCA ref 778899");
+  await ask.getByLabel("Nomor referensi transfer dari bank").fill(`BCA ref ${tag}`);
   await ask.getByLabel("Tanggal transfer").fill("2026-10-28");
   await ask.getByLabel("Alasan").fill("Penjual membayar lewat transfer");
   await evidence(page, info, "t195-transfer-ask");
@@ -364,7 +364,7 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
   await step.getByRole("button", { name: "Tandai lunas" }).click();
   await expect(page.getByTestId("admin-invoice-coverage")).toContainText("Diberikan");
   await expect(page.getByTestId("admin-invoice-source")).toContainText("Transfer bank");
-  await expect(page.getByTestId("admin-invoice-source")).toContainText("BCA ref 778899");
+  await expect(page.getByTestId("admin-invoice-source")).toContainText(`BCA ref ${tag}`);
   await evidence(page, info, "t195-transfer-paid");
 
   await page.context().clearCookies();

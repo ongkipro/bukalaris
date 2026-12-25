@@ -171,6 +171,27 @@ describe("the mails to the owners", () => {
     expect(await sweepLateOrders(platform, later(2))).toBe(0);
   });
 
+  it("a store whose subscription lapsed is led to it, one in its grace days is not", async () => {
+    const [lapsed, grace] = [await makeStore("t201-lapsed"), await makeStore("t201-grace")];
+    for (const [s, days] of [[lapsed, 9], [grace, 1]] as const) {
+      await raw(sql`update store_subscription set trial_ends_at = now() - ${days}::int * interval '1 day', billing_anchor_date = ((now() - ${days}::int * interval '1 day') at time zone 'Asia/Jakarta')::date where store_id = ${s.storeId}`);
+      for (const h of [50, 80]) await put(s, h);
+    }
+    await sweepLateOrders(platform);
+    await work();
+    const sent = await mails();
+    const of = (s: string) => sent.filter((m) => m.subject.includes(s)).map((m) => m.text);
+    const names = await admin.select({ id: store.id, name: store.name }).from(store);
+    const name = (s: Store) => names.find((n) => n.id === s.storeId)!.name;
+    expect([of(name(lapsed)).length, of(name(grace)).length]).toEqual([2, 2]);
+    for (const text of of(name(lapsed))) {
+      expect(text).toContain("Perpanjang dulu supaya pesanan ini bisa diproses.");
+      expect(text).toContain("/seller/billing\n");
+      expect(text).not.toMatch(/Proses sekarang|diproses hari ini/);
+    }
+    for (const text of of(name(grace))) expect(text).not.toContain("langganan");
+  });
+
   it("at most one mail per level and day: an order that crosses the line later the same day waits for the next", async () => {
     const s = await makeStore("t201-day");
     await put(s, 50);
@@ -271,7 +292,7 @@ describe("the mails to the owners", () => {
   });
 
   it("names ten orders and counts the rest", () => {
-    const { text } = lateMail(48, "Toko", Array.from({ length: 13 }, (_, i) => ({ id: i + 1, hours: 50 })));
+    const { text } = lateMail(48, "Toko", Array.from({ length: 13 }, (_, i) => ({ id: i + 1, hours: 50 })), true);
     expect(text).toContain("- #10, 2 hari\n- dan 3 pesanan lain");
     expect(text).not.toContain("#11");
   });

@@ -99,8 +99,8 @@ export default defineConfig({
     { name: "host-mode", testMatch: /host-mode|first-store/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${HOST_PORT}` } },
     // T-161 (D-79): paused AutoLaris specs against their own server with PAYMENT_GATEWAY=autolaris; default servers run without a gateway.
     { name: "gateway", testMatch: GATEWAY_SPECS, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${GATEWAY_PORT}`, viewport: { width: 1440, height: 900 } } },
-    // The booking and packing-slip screens belong to the launch: only their prepaid test orders need the gateway server, so they keep the phone width.
-    { name: "gateway-320", testMatch: /(?:^|\/)fulfillment\.spec\.ts$/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${GATEWAY_PORT}`, viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true } },
+    // Booking, the packing slip and the subscription (T-197, T-202) belong to the launch: only their prepaid cases need the gateway server, so they keep the phone width.
+    { name: "gateway-320", testMatch: /(?:^|\/)(t50|fulfillment)\.spec\.ts$/, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${GATEWAY_PORT}`, viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true } },
   ],
   webServer: [
     {

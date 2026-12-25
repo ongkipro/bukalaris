@@ -4,7 +4,7 @@ import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
-import { userError, withError } from "@/lib/errors";
+import { savedAt, userError, withError } from "@/lib/errors";
 import { changeApprovedPlanPrice, changePlanDays, createInvoiceAsOperator, DomainError, requestPlanPriceApproval, requestTransferAccount, setApprovedTransferAccount, setBillingControls, setCompanyTaxProfile, setPpnSwitch } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
@@ -52,8 +52,8 @@ export async function setPpnAction(_: KeepFormState, f: FormData): Promise<KeepF
   return leave(error, "ppn");
 }
 
-/** T-202: the company as the seller side of the faktur; an empty field stays unknown. */
-export async function setCompanyTaxAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+/** T-202: the company as the seller side of the faktur; an empty field stays unknown. `from`: the page the panel was opened on. */
+export async function setCompanyTaxAction(from: "settings" | "billing", _: KeepFormState, f: FormData): Promise<KeepFormState> {
   let error: string | undefined;
   try {
     const { op } = await consoleActionOp(BACK, "tax.manage");
@@ -63,6 +63,7 @@ export async function setCompanyTaxAction(_: KeepFormState, f: FormData): Promis
     error = userError(err);
   }
   if (error) return { error };
+  if (from === "settings") redirect(savedAt("/admin/settings", "perusahaan", "company"));
   return leave(error, "perusahaan");
 }
 

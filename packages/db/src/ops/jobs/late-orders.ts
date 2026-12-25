@@ -1,5 +1,6 @@
 import { and, eq, notLike, sql } from "drizzle-orm";
 import { z } from "zod";
+import { billingAccess } from "../../billing/access.ts";
 import type { Db } from "../../client.ts";
 import { surfaceOriginsFromEnv } from "../../platform/host.ts";
 import { withStore } from "../../platform/tenant.ts";
@@ -55,20 +56,23 @@ export async function sweepLateOrders(db: Db, now: Date = new Date()): Promise<n
   return queued;
 }
 
-/** Numbers and times only, never a word about the buyer. */
-export function lateMail(level: LateHours, storeName: string, orders: readonly { id: number; hours: number }[]): { subject: string; text: string } {
+/** Numbers and times only, never a word about the buyer. `writable` false: the subscription lapsed, so nothing can be handled before it is extended (as the bar in Seller Admin says). */
+export function lateMail(level: LateHours, storeName: string, orders: readonly { id: number; hours: number }[], writable: boolean): { subject: string; text: string } {
   const urgent = level === VERY_LATE_HOURS;
   const waits = `${orders.length} pesanan menunggu lebih dari ${level / 24} hari`;
   const more = orders.length - NAMED_MAX;
+  const origin = surfaceOriginsFromEnv(process.env).appOrigin;
+  const ask = !writable ? "Langganan tokomu sudah berakhir. Perpanjang dulu supaya pesanan ini bisa diproses." : urgent ? "Proses sekarang, pembelimu sudah lama menunggu." : "Yuk diproses hari ini.";
   return {
     subject: `[${storeName}] ${urgent ? "PENTING: " : ""}${waits}`,
     text: [
-      `${waits} di toko ${storeName}. ${urgent ? "Proses sekarang, pembelimu sudah lama menunggu." : "Yuk diproses hari ini."}`,
+      `${waits} di toko ${storeName}. ${ask}`,
       "",
       ...orders.slice(0, NAMED_MAX).map((o) => `- #${o.id}, ${Math.floor(o.hours / 24)} hari`),
       ...(more > 0 ? [`- dan ${more} pesanan lain`] : []),
       "",
-      `Lihat pesanannya: ${surfaceOriginsFromEnv(process.env).appOrigin}/seller/orders?telat=${level}&sort=oldest`,
+      ...(writable ? [] : [`Perpanjang langganan: ${origin}/seller/billing`]),
+      `Lihat pesanannya: ${origin}/seller/orders?telat=${level}&sort=oldest`,
       ...(urgent ? ["", "Memproses pesanan adalah tanggung jawab toko."] : []),
     ].join("\n"),
   };
@@ -87,7 +91,7 @@ registerHandler(ORDER_LATE, async ({ db }, j) => {
     if (!late.some((o) => cause.includes(o.id) && (level === VERY_LATE_HOURS || o.hours < VERY_LATE_HOURS))) return;
     // Committed with the mails: from here a crash leaves the job `unknown`, never queued again, and a worker that lost the job stops here.
     await markDispatched(tx, j);
-    const { subject, text } = lateMail(level, s.name, late);
+    const { subject, text } = lateMail(level, s.name, late, (await billingAccess({ exec: tx, storeId: j.storeId })).writable);
     await notifyOwners(tx, j.storeId, subject, text);
   });
 });

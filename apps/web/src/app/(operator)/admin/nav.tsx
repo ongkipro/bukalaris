@@ -46,6 +46,7 @@ export async function adminNav(op: OperatorScope, caps: readonly PlatformCapabil
 
 /** Single settings by name, found by Ctrl/⌘ K. */
 const SETTINGS: (PaletteSetting & { cap: PlatformCapability })[] = [
+  { href: "/admin/settings#perusahaan", label: "Data perusahaan", note: "Pengaturan platform", words: "npwp pkp alamat rekening faktur pajak", cap: "tax.manage" },
   { href: "/admin/settings#terms", label: "Syarat penjual", note: "Pengaturan platform", words: "versi tinjauan penasihat", cap: "settings.manage" },
   { href: "/admin/settings#referensi", label: "Referensi teknis", note: "Pengaturan platform", words: "host domain label alamat dicadangkan subdomain batas laju rate limit", cap: "settings.manage" },
   { href: "/admin/settings/providers#gates", label: "Saklar live", note: "Kesehatan provider", words: "produksi autolaris", cap: "providers.read" },

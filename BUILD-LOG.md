@@ -3231,3 +3231,14 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
   - The Coretax list answered the plain form with JSON; it now returns to the page with the message. A period with no invoice downloads no empty file. The page says so when older invoices lie before the first day it offers. A file sent in a text field counts as empty.
 - **Not changed, with the reason read in the code.** Affiliate erasure under row security: the app role has no UPDATE on `tax_identity`. Erasure against a repeatable-read snapshot: no write uses that level. The address CHECK on existing rows: nothing wrote store tax rows before T-202. Total equal to price plus PPN: `subscription_invoice_amount_chk` holds it. `in_review`: nothing sets it on a tax identity. The dropped `tax_identity_reseal` signature matters only for a rolling deploy, and nothing is deployed. The two store functions trust the user id the app passes: the database does not know the session user, the capability check stands before them.
 - **Checks.** `t202`, `t65`, `t48`: 86 passed; the two new tests fail on the old code. `t50` in the `gateway` project: 6 passed, now with the tax data form, the list, the same form without JavaScript, and recording a faktur. Type checks, lint, build and system map pass. The whole suites were not repeated, and the review was not run again on these fixes.
+
+### Company data in the platform settings, and the late-orders mail of a lapsed store
+
+- **Company data.** `/admin/settings` opens with name, NPWP (last four digits), PKP date, address and the transfer account, and says what is missing while PPN is on or no account is set. It is the same record and the same form as in the tab Paket; saving returns to the page it was opened on. Nothing was filled in.
+- **Late-orders mail.** For a store that is read-only the 48 and 72 hour mails say to extend the subscription first, with the link, as the bar in Seller Admin does. A store in its grace days keeps the old text.
+- **`t50` now also runs at 320 px** (`gateway-320`). Its transfer test used one bank reference for every project, which the one-invoice-per-transfer rule refused on the second; the reference is now per run.
+- **Checks.** `t201`, `t202`, `t62-routes`: 56 passed; `console-labels`, `t48`, `t62-console`, `t50-console`: 60 passed. Browser: `t62` and `w2-owner` desktop 20, `t62` at 320 px 8, `t50` at 1440 and 320 px 12. Type checks, lint, build and system map pass. The whole suites were not repeated. `/admin/settings` was looked at at 1440 and 320 px.
+
+**Whole db suite on this working tree (2026-12-25), two shards on separate databases:** 2888 of 2889 tests passed. The one failure was
+`t65-literal-scan`: the SQLSTATE `23505` in `tax/entity-profile.ts` (from `d7230528`) was not on its allow-list. It is a Postgres error code, not a tax
+parameter, and is now listed with that reason. The gap review of both consoles is `docs/reviews/2026-12-25-admin-gap-review.md` (a proposal).

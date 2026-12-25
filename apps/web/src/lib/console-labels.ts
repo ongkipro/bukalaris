@@ -20,7 +20,7 @@ const SYSTEM_REASON: Record<string, string> = {
   faktur_recorded: "Faktur dicatat",
   faktur_cancelled: "Faktur dibatalkan di Coretax",
   faktur_replaced: "Faktur diganti di Coretax",
-  company_tax_data: "Data pajak perusahaan",
+  company_tax_data: "Data perusahaan",
 };
 export const reasonText = (code: string) => SYSTEM_REASON[code] ?? reasonLabel(code);
 
@@ -291,7 +291,7 @@ const AUDIT_LABEL: Record<string, string> = {
   "support.revoke_sessions": "Sesi akun diakhiri",
   "support.start_recovery": "Tautan pemulihan dikirim",
   "support.suspend": "Akun penjual ditangguhkan",
-  "tax.company.set": "Data pajak perusahaan diubah",
+  "tax.company.set": "Data perusahaan diubah",
   "tax.setting.append": "Pengaturan pajak ditambahkan",
   "verification.review": "Verifikasi diputuskan",
   "verification.submit": "Versi verifikasi diajukan",

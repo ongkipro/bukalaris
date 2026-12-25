@@ -3561,7 +3561,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: every point of `docs/design/DASHBOARD-NEEDS.md` section 10 is built or noted as wrong with its proof, and the browser suite passes on one build.
 
 ### T-202 — Faktur pajak for subscription invoices, made by hand in Coretax (D-108)
-- Status: Built on `lane/ppn-faktur` (migration 0057); evidence in `BUILD-LOG.md` 2026-12-25. Browser proof and an independent review with its fixes are done; the company data and the confirmation of an accountant are open
+- Status: Built on `lane/ppn-faktur` (migration 0057); evidence in `BUILD-LOG.md` 2026-12-25. The billing and faktur flows (`t50`) pass in the browser at 1440 and 320 px. An independent review was done and its findings fixed; the fixes were not reviewed again. The company data and the confirmation of an accountant are open
 - Primary requirement: PR-18
 - Risk Level: R3 (money figures, personal tax data, migration)
 - Constraints: ADR-0012 section 10, PRIV-9, PRIV-10. No connection to a tax service. NPWP, PKP date and address of the company come from the owner. Not tax advice.

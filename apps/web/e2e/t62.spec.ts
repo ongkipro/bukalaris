@@ -312,6 +312,27 @@ test("settings and provider health render read-only without any secret", async (
   await expect(page.getByText("berkah").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Simpan/ })).toHaveCount(0);
   await evidence(page, info, "t62-07-settings");
+
+  // The operator company is filled here; what nobody gave stays "belum diisi" (each project saves again: the values are the same).
+  const company = page.getByTestId("settings-company");
+  await expect(company).toContainText("Rekening tujuan langganan");
+  await page.getByRole("link", { name: "Ubah data" }).click();
+  const form = page.getByRole("form", { name: "Data perusahaan" });
+  await form.getByLabel("Nama perusahaan").fill("CV Contoh Fiktif");
+  await form.getByLabel("NPWP").fill("123");
+  await form.getByLabel("Alasan").fill("Data awal perusahaan");
+  await form.getByRole("button", { name: "Simpan data" }).click();
+  await expect(form.getByRole("alert")).toContainText("NPWP harus 16 digit");
+  await expect(form.getByLabel("Nama perusahaan")).toHaveValue("CV Contoh Fiktif");
+  await form.getByLabel("NPWP").fill("0012 3456 7890 4321");
+  await form.getByRole("button", { name: "Simpan data" }).click();
+  await expect(page).toHaveURL(/\/admin\/settings\?saved=company/);
+  await expect(page.getByRole("status")).toContainText("Data perusahaan tersimpan");
+  await expect(company).toContainText("CV Contoh Fiktif");
+  await expect(company).toContainText("berakhir 4321");
+  expect(await page.content()).not.toContain("0012345678904321");
+  await expect(page.getByTestId("settings-company-missing")).toContainText("PKP sejak, Alamat");
+  await evidence(page, info, "t62-07-settings-company");
   await page.goto("/admin/settings/providers");
   await expect(page.getByTestId("provider-mengantar")).toContainText("Belum dipakai");
   const content = await page.getByRole("main").innerHTML();
