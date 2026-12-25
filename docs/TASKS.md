@@ -17,7 +17,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Group | Tasks |
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
-| First launch (D-74), merged, not deployed | T-159 to T-203; what only a person can supply is in `STATUS.md` |
+| First launch (D-74), merged, not deployed | T-159 to T-203; T-204 and T-205 are local; what only a person can supply is in `STATUS.md` |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74, T-91, T-94 |
 | Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; slice A done 2026-12-17, slices B and C wait for T-58), T-69 (Update Log, optional) |
 | Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
@@ -3629,3 +3629,17 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Risk Level: R2 (text, mail, read-only screens, two risk rules); the mail sent when a transfer is recorded touches the billing write path
 - Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`. The invoice sheet is not a faktur pajak and says so. Company data that is not filled in stays empty.
 - Done when: G-01, G-02, G-04, G-05, G-08, G-09, G-12, U-01, U-03 to U-06, U-08, U-10 and S-10 behave as the review asks; a seller prints an invoice with the stored amounts on one A4 sheet; the affected database and browser tests pass.
+
+### T-204 — Gap review of both consoles, second batch: subscription transfers, store money, orders and pages
+- Status: Built and joined on the local branch `task/gap-204`, not merged; migrations `0059` to `0062`; evidence in `BUILD-LOG.md`. REVIEW_REQUIRED: money, billing and guard changes had no independent review
+- Primary requirement: PR-18
+- Risk Level: R3 (subscription billing, order money, database guards, migrations)
+- Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`; D-27 and D-32 (Bukalaris holds no seller money): every COD payout note and unique code is information of the store and moves no money.
+- Done when: G-03, G-06, G-07, G-11, U-02, U-07, U-09, S-01, S-02, S-04 to S-09 and the manual part of S-03 behave as the review asks; every new invariant fails a named test when it is broken; the migrations run on a populated copy; the full database and browser suites pass.
+
+### T-205 — What was still missing before the first paying store
+- Status: In progress on the local branch `task/gap-204`; evidence in `BUILD-LOG.md`
+- Primary requirement: PR-18
+- Risk Level: R3 (mail about money, sign-in pages, checkout)
+- Constraints: found by three read-only studies on 2026-12-25 and checked against the code before building. Work that needs an owner decision, an adviser or an outside service is listed in `STATUS.md` and not built.
+- Done when: each finding is built with a test that fails without it, or is recorded as declined with the reason; the full database and browser suites pass.

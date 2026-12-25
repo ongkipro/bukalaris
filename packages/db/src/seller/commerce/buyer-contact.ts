@@ -4,8 +4,10 @@ import { primaryStoreLinks } from "../../platform/custom-host.ts";
 import { requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { auditLog, order, orderFinancials, orderLine, orderRedaction, shipment } from "../../schema.ts";
+import { bankTransferDeadline } from "../../payments/transfer-deadline.ts";
 import { orderBankTransfer, paymentProof } from "../../payments/schema-payments.ts";
 import { categoryKey, parcelStateOf } from "../../shipping/parcel-state.ts";
+import { UNIQUE_CODE_IDR } from "./search.ts";
 import { recoveryGreeting, recoveryPhoneKey } from "./abandoned.ts";
 
 // WhatsApp from the seller to the buyer of an order. A link only opens the seller's own WhatsApp with a text to check and send: nothing here may say
@@ -36,7 +38,7 @@ async function reachable(scope: SellerScope, ids: number[]) {
         id: order.id, status: order.status, paymentMethod: order.paymentMethod, buyerName: order.buyerName, buyerPhone: order.buyerPhone, courier: order.courier, trackingNumber: order.trackingNumber,
         shipmentStatus: shipment.status, providerStatus: shipment.providerStatus,
         /** As frozen when the order was placed: the store may have other accounts by now. */
-        accounts: orderBankTransfer.accounts, payBy: orderBankTransfer.expiresAt,
+        accounts: orderBankTransfer.accounts, payBy: bankTransferDeadline(), uniqueCode: UNIQUE_CODE_IDR,
         proofWaiting: sql<boolean>`exists (select 1 from ${paymentProof} where ${paymentProof.storeId} = ${order.storeId} and ${paymentProof.orderId} = ${order.id} and ${paymentProof.status} = 'sent')`,
         bill: sql<number>`coalesce(${orderFinancials.payableIdr} + ${orderFinancials.buyerFeeIdr}, ${order.total})`.mapWith(Number),
       })
@@ -83,7 +85,7 @@ export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map
     }
     if (o.accounts && remindable(o)) {
       const to = o.accounts.map((a) => `${a.bankCode} ${a.accountNumber} a.n. ${a.holderName}`).join(" atau ");
-      return [o.id, waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}. Pesanan #${o.id} belum dibayar: ${items}. Mohon transfer ${money(o.bill)} ke ${to} sebelum ${wib.format(o.payBy!)} WIB. Kalau sudah transfer, abaikan pesan ini atau kirim buktinya.`)!];
+      return [o.id, waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}. Pesanan #${o.id} belum dibayar: ${items}. Mohon transfer ${o.uniqueCode ? `tepat ${money(o.bill + o.uniqueCode)} (sudah dengan kode unik ${o.uniqueCode})` : money(o.bill)} ke ${to} sebelum ${wib.format(o.payBy!)} WIB. Kalau sudah transfer, abaikan pesan ini atau kirim buktinya.`)!];
     }
     const text = `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}${waiting ? ", mau konfirmasi" : " soal"} pesanan #${o.id}: ${items}.${cod}${waiting ? " Apakah pesanan ini jadi dikirim?" : ""}`;
     return [o.id, waUrl(o.buyerPhone, text)!];

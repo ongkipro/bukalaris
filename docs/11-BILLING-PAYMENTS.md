@@ -19,7 +19,7 @@ refined in D-32 to D-39), implemented locally on `main` across T-104 to T-117
 | Payment fee and COD fee | Platform-controlled | Seller chooses the bearer: `payment_fee_bearer`, `cod_fee_bearer` = `buyer` or `seller` (default `buyer`); frozen in `order_financials`. Checkout quotes never ask the provider to add its COD fee; the COD fee the buyer sees comes from the store's own fee setting | ADR-0013 decisions 17, 18 |
 | Provider fee rates | Constants or provider response | Versioned Owner console settings, verified with the provider | ADR-0013 decision 19 |
 | Prepaid settlement (QRIS/VA) | Verification by pull on the platform account | Status check on the store's own key: paid only on the paid code plus an allow-listed status word; a callback is evidence only (D-21 stands). The seller may confirm a payment by hand (reason, evidence, one append-only record, no four-eyes). A second settled attempt on one order raises a payment anomaly for the seller | ADR-0013 section 6 |
-| Seller bank transfer | Not offered | Prepaid method `bank_transfer` to the seller's own bank account (up to five listed accounts), with no provider and no platform account. The buyer is shown the accounts and the exact order total (no unique code). The buyer uploads a proof of transfer on the order-status page (private, deleted after retention; D-32). The order becomes paid only by the seller's manual confirmation (an order whose voucher covers the whole bill has nothing to transfer and is settled at checkout with a system record); the upload alone changes nothing and Bukalaris checks no bank statement | ADR-0013 section 10, D-31, T-113 |
+| Seller bank transfer | Not offered | Prepaid method `bank_transfer` to the seller's own bank account (up to five listed accounts), with no provider and no platform account. The buyer is shown the accounts and the exact order total, plus a unique code when the store turned that on (T-204, off by default). The buyer uploads a proof of transfer on the order-status page (private, deleted after retention; D-32). The order becomes paid only by the seller's manual confirmation (an order whose voucher covers the whole bill has nothing to transfer and is settled at checkout with a system record); the upload alone changes nothing and Bukalaris checks no bank statement | ADR-0013 section 10, D-31, T-113 |
 | COD | Only on return-free courier services; cash remitted to the platform, reconciled, then released to the seller | On any courier the seller enabled for COD; the cash goes to the seller's own account; a returned COD parcel is the seller's own cost | ADR-0013 decision 32, section 8 |
 | Refund to a buyer | Paid by the platform (D-20) | Made by the seller outside Bukalaris and only recorded on the order; Bukalaris calls no refund endpoint and funds no refund | ADR-0013 decision 26 |
 | Affiliate commission (BILL-8) | Deducted from seller proceeds, platform wallet, platform payout, withholding hook | A seller obligation per attributed order, never in the seller ledger or a wallet. Payable after delivery plus `affiliate_hold_days` (default 3); the seller pays outside Bukalaris and records the payment with its bank transaction data (no file upload); arrears after `affiliate_arrears_days` (default 14). No platform fee on commission, no payout, no withholding | ADR-0015, D-31 |
@@ -58,15 +58,30 @@ day after the last. Test orders never count.
 | Order value ("Nilai semua pesanan") | every order, whatever happened to it | buyer's bill | order created |
 | Cancelled ("Dibatalkan atau ditolak") | status `cancelled`, also when the buyer had already paid | buyer's bill | order created |
 | Returned ("Diretur") | status `returned`, also when the buyer had already paid | buyer's bill | order created |
-| COD collected ("COD, uang sudah diterima kurir") | COD with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
-| COD outstanding ("COD, belum diterima pembeli") | COD without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
-| Paid prepaid ("Bayar di muka, sudah dibayar") | not COD, with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
-| Unpaid prepaid ("Bayar di muka, belum dibayar") | not COD, without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| COD at the courier ("COD ditagih kurir") | COD with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| COD paid out ("COD sudah cair") | the same, after the store noted that the courier's payout arrived (T-204) | buyer's bill | order created |
+| COD outstanding ("COD belum ditagih") | COD without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| Paid prepaid ("Sudah dibayar") | not COD, with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| Unpaid prepaid ("Belum dibayar") | not COD, without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
 | Refunded ("Refund yang dibayar pada periode ini") | refunds the seller recorded, and platform refunds with status `completed` | refund amount | refund paid |
 
-- Every order is in exactly one of the six states, so the states add up to the order value.
+- An unpaid bank transfer has one deadline: the end of the window frozen on the order, or the owner's last extension of it (T-204: 1, 2 or 3 days at a
+  time, 7 in all, only before it passes, `extendBankTransfer`). The expiry sweep, the proof upload, the buyer's pages, the order mail, the WhatsApp
+  reminder and Seller Admin all read it through `bankTransferDeadline`; the stock stays reserved until then.
+- A store may turn on a unique code (T-204, `store_bank_transfer.unique_code`, off by default): each new transfer order with a bill gets 1 to 999 rupiah on
+  top, frozen as `order_bank_transfer.unique_code`, so its amount differs from every other unpaid transfer order of the store. No free code means no code;
+  the sale is never refused. The store keeps the rupiah. It is not in `order.total` or `order_financials`, so revenue, commission, vouchers, shipping, net and
+  the platform figures do not count it, and a refund is recorded up to the bill without it. It has its own line on the buyer's pages, the order, the receipt,
+  the mail, the income page (paid orders only) and its own column `unique_code_idr` in both exports.
+- The store owner notes a COD payout by hand on `/seller/finance/cod` (`order_cod_payout`, T-204), for one or several orders, with the day it arrived and an
+  optional courier reference. Bukalaris neither pays nor checks it (D-27, D-32). The note moves an order from "COD ditagih kurir" to "Sudah masuk" and changes
+  nothing else; the figure keeps the day the buyer paid, so a past period can still change between those two. There is no import of courier files.
+- Every order is in exactly one of the seven states, so the states add up to the order value.
 - The buyer's bill is `payable_idr + buyer_fee_idr`: goods, shipping and the fee the buyer bears. For platform-held money the channel's admin fee is
   not in it.
+- `paid_at` of a COD order is the moment the courier took the cash, not the moment the store received it (T-204). Commission and the net of the order
+  follow `paid_at`; every seller screen and the income CSV (`with_courier_idr`) show that cash apart as "COD ditagih kurir", and "Sudah masuk" and
+  "Uang masuk" leave it out.
 - Refunds stand beside the other figures and are never subtracted from them.
 - "Dibayar pembeli" by method (T-107) is a different figure: it counts by the day the money came in, for orders on the store's own accounts only. A
   bank transfer to the store's own account is its own method there; before T-89 it was counted under "Lainnya (lewat AutoLaris)".

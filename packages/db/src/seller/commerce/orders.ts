@@ -17,7 +17,7 @@ import { inStore } from "../../platform/tenant.ts";
 import { customRange, PERIODS, periodRange } from "./dashboard.ts";
 import { coverSql, runningLowSql, soldOutSql, soldSql } from "./low-stock.ts";
 import { LATE_HOURS, lateBy, RETURN_TO_CHECK, TRANSFER_TO_CHECK, VERY_LATE_HOURS, WAITING_SINCE, type LateHours } from "./waiting.ts";
-import { BILL_IDR, containing, hasBill, orderMatching, searchText } from "./search.ts";
+import { BILL_IDR, containing, hasBill, orderMatching, searchText, UNIQUE_CODE_IDR } from "./search.ts";
 import { grantDigitalAccessInTx, revokeOrderDigitalGrantsInTx } from "./digital.ts";
 export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderStatus } from "../../schema.ts";
 
@@ -150,7 +150,7 @@ const STATUS_SINCE = sql`coalesce((select max(${orderStatusHistory.createdAt}) f
 
 /**
  * Newest first (or `sort: "oldest"`), keyset pagination on the identity id (monotonic, unique); in the list of unpaid orders those with `proofWaiting` come first. `firstItem` / `lineCount` say what was bought; `destination`,
- * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `hasNote`: a colleague wrote on this order (T-191). `billIdr`: what the buyer pays in total. `waitingSince`: since when it waits for the store, null when it does not (T-201).
+ * `courier` and `trackingNumber` say where it goes, all from the order's own snapshot. `hasNote`: a colleague wrote on this order (T-191). `billIdr`: what the buyer pays in total, without the `uniqueCode` of a transfer. `waitingSince`: since when it waits for the store, null when it does not (T-201).
  */
 export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?: OrderSort; cursor?: number; limit?: number } = {}) {
   requireCap(scope, "orders.read");
@@ -164,6 +164,7 @@ export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?
         buyerName: order.buyerName,
         total: order.total,
         billIdr: BILL_IDR,
+        uniqueCode: UNIQUE_CODE_IDR,
         createdAt: order.createdAt,
         statusSince: STATUS_SINCE,
         waitingSince: WAITING_SINCE,

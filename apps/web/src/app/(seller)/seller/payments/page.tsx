@@ -353,6 +353,13 @@ function BankStep({ bank, open, failed }: { bank: BankTransferState; open: boole
           <Switch name="enabled" defaultChecked={bank.enabled} />
           Tawarkan transfer bank di checkout
         </label>
+        <div className="grid gap-1.5">
+          <label className="flex min-h-11 items-center gap-2.5 sm:min-h-6">
+            <Switch name="uniqueCode" defaultChecked={bank.uniqueCode} aria-describedby="bank-code-help" />
+            Tambah kode unik ke jumlah transfer
+          </label>
+          <p id="bank-code-help" className="text-xs text-muted-foreground">Pembeli transfer Rp 1 sampai Rp 999 lebih banyak supaya tiap transfer mudah dicocokkan. Uangnya masuk ke rekeningmu dan tidak dihitung sebagai penjualan. Berlaku untuk pesanan baru.</p>
+        </div>
         <div className="grid gap-1.5 sm:max-w-64">
           <Label htmlFor="bank-window">Batas waktu bayar (jam)</Label>
           <Input id="bank-window" name="paymentWindowHours" type="number" min={1} max={168} required defaultValue={bank.paymentWindowHours} aria-describedby="bank-window-help" />

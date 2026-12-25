@@ -77,6 +77,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   variant_cost: tenant("SELECT,INSERT,UPDATE,DELETE", ""), // T-191: owner only, by capability in the service
   order_line_cost: tenant("SELECT", ""), // T-191: written only by the trigger order_line_cost_copy
   order_own_waybill_end: tenant("SELECT,INSERT", ""), // T-193: append-only; who may write it is checked by order_own_waybill_end_guard
+  order_cod_payout: tenant("SELECT,INSERT", ""), // T-204 S-03: append-only; order_cod_payout_guard checks order, day, writer and sequence
   order_return_line: { ...tenant("SELECT", ""), appColumns: columnGrants({ UPDATE: ["decided_at", "decided_by", "sellable"] }) }, // T-194: written by the trigger order_return_lines, decided once
   order_status_history: tenant("SELECT,INSERT", "SELECT,INSERT"),
   stock_adjustment: tenant("SELECT,INSERT", ""),
@@ -142,6 +143,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   // pool) and the seller's confirmation record (append-only).
   store_bank_account: { ...tenant("SELECT,INSERT", "SELECT"), appColumns: columnGrants({ UPDATE: ["removal_step_up_ref", "removed_at", "removed_by"] }) },
   store_bank_transfer: tenant("SELECT,INSERT,UPDATE", "SELECT"),
+  order_bank_transfer_extension: tenant("SELECT,INSERT", "SELECT"), // T-204 S-08: append-only; its guard computes the deadline
   order_bank_transfer: tenant("SELECT,INSERT", "SELECT"), // immutable (payment_evidence_guard)
   payment_proof: { ...tenant("SELECT,INSERT", "SELECT"), appColumns: columnGrants({ UPDATE: ["decided_at", "decided_by", "reject_reason", "status"] }), platformColumns: columnGrants({ UPDATE: ["files", "files_purged_at"] }) },
   bank_transfer_confirmation: tenant("SELECT,INSERT", "SELECT"), // append-only (payment_evidence_guard)
@@ -412,9 +414,12 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "order_financials_money_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   // T-113: the bank-account list (step-up, five listed, removal stamp only), the bank-transfer order records and the paid rule of decision 38.
   "store_bank_account_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
+  "order_bank_transfer_extension_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-204 S-08: who extends, until when, how often
+  "order_bank_transfer_code_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-204 S-04: a unique code only for a store that has it on, on a bill, never twice among unpaid orders
   "order_bank_transfer_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "payment_proof_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_own_waybill_end_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-193: the owner ends only a seller-owned parcel no courier booking reports on
+  "order_cod_payout_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-204 S-03: who notes a COD payout, for which order and which day
   "order_return_lines()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-194: the goods of a returned order wait for a check
   "bank_transfer_confirmation_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_bank_transfer_paid_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },

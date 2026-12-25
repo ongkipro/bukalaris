@@ -268,7 +268,7 @@ async function moneyIn(scope: SellerScope, own: Own, period: ResolvedReportRange
   const waiting = (cod: boolean) => open.byMethod.filter((m) => (m.method === "cod") === cod).reduce((a, m) => ({ orders: a.orders + m.orders, idr: a.idr + m.buyerPaysIdr }), { orders: 0, idr: 0 });
   const [cod, unpaid] = [waiting(true), waiting(false)];
   const when = periodWords(period);
-  const { total, previous } = money;
+  const { total, previous, withCourier } = money;
   const nothing = total.orders + previous.orders === 0;
   return (
     <>
@@ -279,6 +279,7 @@ async function moneyIn(scope: SellerScope, own: Own, period: ResolvedReportRange
         action={
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             {gatewayEnabled() && <Link href="/seller/payments/transactions" className={inlineMore}>Transaksi pembayaran</Link>}
+            {own.allTime.byMethod.some((m) => m.method === "cod") && <Link href="/seller/finance/cod" className={inlineMore} data-testid="finance-cod-payout">COD di kurir{own.allTime.withCourier.orders > 0 && ` (${angka(own.allTime.withCourier.orders)})`}</Link>}
             {total.orders > 0 && <Link href={income({ basis: "paid" })} className={inlineMore}>Lihat pesanan dibayar</Link>}
             {!nothing && <ShowNumbers />}
           </div>
@@ -294,7 +295,8 @@ async function moneyIn(scope: SellerScope, own: Own, period: ResolvedReportRange
               keys: money.days.map((d) => d.day),
               previousDay: jakartaDate(new Date(2 * period.range.from.getTime() - period.range.to.getTime())),
               series: [
-                { key: "in", label: "Sudah masuk", unit: "rupiah", total: total.amountIdr, values: money.days.map((d) => d.amountIdr), previous: previous.amountIdr, before: money.days.map((d) => d.previousAmountIdr), testId: "finance-in" },
+                { key: "in", label: "Sudah masuk", unit: "rupiah", total: total.amountIdr - withCourier.amountIdr, values: money.days.map((d) => d.amountIdr - d.withCourierIdr), previous: previous.amountIdr - money.previousWithCourier.amountIdr, before: money.days.map((d) => d.previousAmountIdr - d.previousWithCourierIdr), testId: "finance-in" },
+                ...(withCourier.orders + money.previousWithCourier.orders > 0 ? [{ key: "courier", label: "COD ditagih kurir", unit: "rupiah" as const, total: withCourier.amountIdr, values: money.days.map((d) => d.withCourierIdr), previous: money.previousWithCourier.amountIdr, before: money.days.map((d) => d.previousWithCourierIdr), testId: "finance-courier" }] : []),
                 { key: "orders", label: "Pesanan dibayar", unit: "angka", total: total.orders, values: money.days.map((d) => d.orders), previous: previous.orders, before: money.days.map((d) => d.previousOrders) },
               ],
             }}
@@ -304,43 +306,43 @@ async function moneyIn(scope: SellerScope, own: Own, period: ResolvedReportRange
           <KpiStrip
             label="Uang belum masuk"
             items={[
-              { label: "COD belum masuk", value: rupiah(cod.idr), note: `${angka(cod.orders)} dari pesanan ${when}`, testId: "finance-cod-open", ...(cod.orders > 0 && { href: income({ state: "cod_outstanding" }) }) },
+              { label: "COD belum ditagih", value: rupiah(cod.idr), note: `${angka(cod.orders)} dari pesanan ${when}`, testId: "finance-cod-open", ...(cod.orders > 0 && { href: income({ state: "cod_outstanding" }) }) },
               { label: "Belum dibayar", value: rupiah(unpaid.idr), note: `${angka(unpaid.orders)} dari pesanan ${when}`, testId: "finance-unpaid", ...(unpaid.orders > 0 && { href: income({ state: "prepaid_unpaid" }) }) },
             ]}
           />
         </div>
       </ConsoleSection>
       {cod.orders > 0 && (
-        <ConsoleSection id="posisi-cod" title="Posisi COD belum masuk" data-testid="finance-cod-stages">
-          <RankBars label="COD belum masuk per posisi paket" unit="rupiah" total={cod.idr} rows={COD_STAGES.map((stage) => ({ key: stage, label: COD_STAGE_LABEL[stage], value: open.codStages[stage].amountIdr, note: `${angka(open.codStages[stage].orders)} pesanan`, ...(open.codStages[stage].orders > 0 && { href: income({ state: "cod_outstanding", stage }) }) }))} />
+        <ConsoleSection id="posisi-cod" title="Posisi COD belum ditagih" data-testid="finance-cod-stages">
+          <RankBars label="COD belum ditagih per posisi paket" unit="rupiah" total={cod.idr} rows={COD_STAGES.map((stage) => ({ key: stage, label: COD_STAGE_LABEL[stage], value: open.codStages[stage].amountIdr, note: `${angka(open.codStages[stage].orders)} pesanan`, ...(open.codStages[stage].orders > 0 && { href: income({ state: "cod_outstanding", stage }) }) }))} />
         </ConsoleSection>
       )}
       {total.orders > 0 && (
         <div className="grid min-w-0 gap-6 lg:grid-cols-2">
-          <ConsoleSection id="cara-bayar" title="Cara bayar" data-testid="finance-methods">
-            <RankBars label="Uang masuk per cara bayar" unit="rupiah" total={total.amountIdr} rows={money.methods.map((m) => ({ key: m.method, label: METHOD_LABEL[m.method], value: m.amountIdr, note: `${angka(m.orders)} pesanan`, href: income({ basis: "paid", method: m.method }) }))} />
+          <ConsoleSection id="cara-bayar" title="Cara bayar pembeli" data-testid="finance-methods">
+            <RankBars label="Dibayar pembeli per cara bayar" unit="rupiah" total={total.amountIdr} rows={money.methods.map((m) => ({ key: m.method, label: METHOD_LABEL[m.method], value: m.amountIdr, note: `${angka(m.orders)} pesanan${m.method === "cod" && withCourier.orders > 0 ? `, ${rupiah(withCourier.amountIdr)} masih di kurir` : ""}`, href: income({ basis: "paid", method: m.method }) }))} />
           </ConsoleSection>
           <ConsoleSection id="per-kurir" title="Kurir" data-testid="finance-couriers">
-            <RankBars label="Uang masuk per kurir" unit="rupiah" total={total.amountIdr} rows={money.couriers.map((c) => ({ key: c.code ?? "none", label: c.courier ?? "Tanpa kurir", value: c.amountIdr, note: `${angka(c.orders)} pesanan`, href: income({ basis: "paid", courier: c.code ?? "none" }) }))} />
+            <RankBars label="Dibayar pembeli per kurir" unit="rupiah" total={total.amountIdr} rows={money.couriers.map((c) => ({ key: c.code ?? "none", label: c.courier ?? "Tanpa kurir", value: c.amountIdr, note: `${angka(c.orders)} pesanan`, href: income({ basis: "paid", courier: c.code ?? "none" }) }))} />
           </ConsoleSection>
         </div>
       )}
       {(own.allTime.orders > 0 || own.allTime.refunds > 0) && (
         <Panel>
-          <Disclosure title="Sejak awal" meta={<span className="tabular-nums">{rupiah(own.allTime.totalIdr)}</span>}><CollectedTable all={own.allTime} recent={own.last30} /></Disclosure>
+          <Disclosure title="Sejak awal" meta={<span className="tabular-nums">{rupiah(own.allTime.totalIdr - own.allTime.withCourier.amountIdr)}</span>}><CollectedTable all={own.allTime} recent={own.last30} /></Disclosure>
         </Panel>
       )}
     </>
   );
 }
 
-/** What the store's own accounts received, by method: all time, and beside it the last 30 days unless that is the same money. */
+/** What buyers paid, by method, and how much of it the courier still holds (T-204 S-01): all time, and beside it the last 30 days unless that is the same money. */
 function CollectedTable({ all, recent }: { all: Collected; recent: Collected }) {
   const both = recent.totalIdr !== all.totalIdr || recent.orders !== all.orders || recent.refunds !== all.refunds;
   const lately = (method: string) => recent.byMethod.find((m) => m.method === method)?.amountIdr ?? 0;
   return (
     <Table>
-      <caption className="sr-only">Uang masuk per metode bayar</caption>
+      <caption className="sr-only">Dibayar pembeli per metode bayar</caption>
       <TableHeader>
         <TableRow>
           <TableHead>Metode</TableHead>
@@ -361,11 +363,27 @@ function CollectedTable({ all, recent }: { all: Collected; recent: Collected }) 
       </TableBody>
       <TableFooter className="border-0 bg-transparent">
         <TableRow className="font-semibold">
-          <TableCell>Total</TableCell>
+          <TableCell>Dibayar pembeli</TableCell>
           <TableCell numeric className="max-sm:hidden">{angka(all.orders)}</TableCell>
           {both && <TableCell numeric data-testid="collected-30d-total">{rupiah(recent.totalIdr)}</TableCell>}
           <TableCell numeric data-testid="collected-all-total">{rupiah(all.totalIdr)}</TableCell>
         </TableRow>
+        {all.withCourier.orders > 0 && (
+          <>
+            <TableRow className="font-normal text-muted-foreground">
+              <TableCell className="whitespace-normal">COD ditagih kurir</TableCell>
+              <TableCell numeric className="max-sm:hidden">{angka(all.withCourier.orders)}</TableCell>
+              {both && <TableCell numeric>−{rupiah(recent.withCourier.amountIdr)}</TableCell>}
+              <TableCell numeric data-testid="collected-all-courier">−{rupiah(all.withCourier.amountIdr)}</TableCell>
+            </TableRow>
+            <TableRow className="font-semibold">
+              <TableCell>Sudah masuk</TableCell>
+              <TableCell numeric className="max-sm:hidden">{angka(all.orders - all.withCourier.orders)}</TableCell>
+              {both && <TableCell numeric>{rupiah(recent.totalIdr - recent.withCourier.amountIdr)}</TableCell>}
+              <TableCell numeric data-testid="collected-all-received">{rupiah(all.totalIdr - all.withCourier.amountIdr)}</TableCell>
+            </TableRow>
+          </>
+        )}
         {all.refunds > 0 && (
           <TableRow className="font-normal text-muted-foreground">
             <TableCell>Refund dicatat</TableCell>

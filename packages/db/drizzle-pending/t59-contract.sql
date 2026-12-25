@@ -82,6 +82,7 @@ GRANT SELECT, INSERT ON "operator_grant_event" TO bukalaris_platform;--> stateme
 GRANT SELECT, INSERT, UPDATE, DELETE ON "operator_step_up_proof" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, UPDATE ON "order" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "order_bank_transfer" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT ON "order_bank_transfer_extension" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "order_financials" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "order_line" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "order_line_financials" TO bukalaris_platform;--> statement-breakpoint
