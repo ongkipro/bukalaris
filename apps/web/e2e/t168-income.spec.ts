@@ -50,7 +50,7 @@ test("empty store shows clean empty state on /seller/finance/income", async ({ p
 });
 
 test("owner reads per-order income, filters by period and money state, downloads CSV with export guards; staff is denied on page and CSV", async ({ page, request }, info) => {
-  const unpaidCodId = await buyCod(page, "Pembeli COD Berjalan");
+  const unpaidCodId = await buyCod(page, `Pembeli${"x".repeat(80)}`); // a buyer may type a name without a space: it wraps instead of pushing the page
   const paidCodId = await buyCod(page, "Pembeli COD Selesai");
 
   // Step the second COD order legally through the guard to delivered + paid so both `cod_outstanding` (net still to come) and `cod_collected` (net > 0) appear.

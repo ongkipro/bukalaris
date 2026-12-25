@@ -3214,3 +3214,10 @@ Checks: `python3 docs/check-spec.py` PASS (50 paths, 63 operations); `pnpm -s ma
 - **Migration renumbered 0055 to 0057** (0055 and 0056 were taken); the SQL is the same byte for byte, the snapshot was generated again and the schema shows no drift. The entries above keep the old number.
 - **Applied on a copy of the preview database** (4 stores, 624 orders, 376 audit rows): counts unchanged, the policy of 0054 retired, version 2 in force; a second run did nothing.
 - **Tests.** The one-invoice-per-transfer rule refused the test helper, which used one reference for all; it now names the invoice. The privacy inventory test names the sealed address of a store as the store's own data. `t48-copy-guard` stays red on the public pages.
+
+### The whole suite on the joined branch
+
+- **Database suite** (four shards): 2884 of 2886 passed. `t62-routes` did not know the menu entry "Faktur pajak" (updated, passes); `t48-copy-guard` stays red on the public pages until the owner decides on the provider's name there.
+- **Browser suite**, split by project with a database each, as CI does: desktop 272 of 273, mobile-320 269, the rest 98. A first run split with `--shard` mixed projects in one database and gave false failures (a second factor enrolled on one host and used on another, orders that other specs write with plain SQL): never use `--shard` here.
+- **Two layout defects fixed.** The console's "Owner" label was hidden up to 400 px; it now stands under the brand. A long name without a space pushed the page sideways on Penghasilan (buyer name) and the console overview (store name): both wrap. `t168-income` buys with such a name and failed on the old build.
+- **Measured after the fix:** 41 list pages of both consoles, filled with names of 60 to 100 letters, at 1440, 1366, 1024, 390 and 320 px: no overflow. The specs of the touched screens were run again at both widths; the whole browser suite was not repeated after this fix.
