@@ -9,6 +9,8 @@ import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { billingStateSql } from "../billing/access.ts";
 import { consoleInvoices } from "../billing/console-invoices.ts";
+import { fakturRegister } from "../billing/faktur.ts";
+import { openTransferClaims } from "../billing/transfer-claim.ts";
 import { card } from "./console-card.ts";
 import { consoleNewStores, consoleOrders, subscriptionFigures, type OrderDays } from "./console-figures.ts";
 import { consoleRoute } from "./console-routes.ts";
@@ -166,7 +168,7 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
   const caps = await operatorCapabilities(op.exec, op.userId);
   const asOf = new Date();
   const approvalCaps = approvalCapsOf(caps);
-  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready] = await Promise.all([
+  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready, claims, fakturs] = await Promise.all([
     // Operator status and billing state (the derived one the store list filters by) are two independent slicings of the same stores (PR-18); each sums to the total.
     card(caps.includes("tenants.read"), async () => {
       const rows = await op.exec
@@ -220,8 +222,11 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
     card(caps.includes("billing.read"), () => subscriptionFigures(op)),
     card(caps.includes("billing.read"), async () => (await consoleInvoices(op, { size: 5 })).invoices),
     card(caps.includes("tenants.read"), async () => ({ count: (await sellingBlockers(op)).size })),
+    // T-204: transfers a seller says were sent, and fakturs that are late or due within a week.
+    card(caps.includes("billing.read"), () => openTransferClaims(op)),
+    card(caps.includes("billing.read"), async () => { const { counts, late } = await fakturRegister(op, { view: "due", page: 1 }); return { count: counts.due, late }; }),
   ]);
-  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready };
+  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready, claims, fakturs };
 }
 
 // ── System health SA-36 ─────────────────────────────────────────────────────────────────────────────────────────────

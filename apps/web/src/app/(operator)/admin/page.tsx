@@ -52,7 +52,18 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
   /** A queue whose list has one tab per status: one tile per tab, so its number is the number of rows it opens. */
   const perStatus = (card: typeof d.cases | typeof d.issues, look: { key: string; noun: string; action: string; href: string }, names: Record<string, string>) =>
     card.state !== "ok" ? tile(card, { ...look, label: look.noun, testId: `card-${look.key}` }, () => ({ count: 0 })) : card.data.statuses.map((x): ActionTile => ({ key: `${look.key}-${x.status}`, label: `${look.noun} ${(names[x.status] ?? x.status).toLowerCase()}`, action: look.action, href: `${look.href}?status=${x.status}`, testId: `card-${look.key}-${x.status}`, count: x.count, note: age(x.oldest) }));
+  // G-01: what a seller needs to pay a subscription by transfer. While one is empty, the payment page of every store ends in a dead end.
+  const support = supportContact();
+  const reads = d.caps.includes("billing.read");
+  const noAccount = reads && !gatewayEnabled() && !(await transferAccount(g.op.exec));
+  const missing = [
+    ...(noAccount ? [<>Rekening tujuan langganan belum diisi, jadi penjual belum bisa membayar. <Link href="/admin/billing?tab=paket#rekening" className="font-medium underline underline-offset-4">Isi rekening</Link></>] : []),
+    ...(reads && !support.whatsapp && !support.email ? ["Kontak bantuan belum dipasang di server, jadi penjual tidak bisa menghubungi tim."] : []),
+  ];
   const tiles = [
+    ...tile(d.claims, { key: "claims", label: "Transfer perlu dicek", action: "Cek", href: "/admin/billing?status=claimed", testId: "card-claims" }, (x) => ({ count: x.count, note: age(x.oldest) })),
+    ...tile(d.fakturs, { key: "fakturs", label: "Faktur mendesak", action: "Buat", href: "/admin/billing/faktur?view=due", testId: "card-fakturs" }, (x) => ({ count: x.count, note: x.late > 0 ? `${angka(x.late)} lewat batas` : "Batasnya 7 hari lagi atau kurang" })),
+    ...(missing.length > 0 ? [{ key: "payment-details", label: "Data pembayaran kurang", action: "Lengkapi", href: noAccount && missing.length === 1 ? "/admin/billing?tab=paket#rekening" : "#data-pembayaran", testId: "card-payment-details", count: missing.length }] : []),
     ...tile(d.approvals, { key: "approvals", label: "Persetujuan", action: "Putuskan", href: "/admin/approvals", testId: "card-approvals" }, (x) => ({ count: x.pending, note: age(x.oldest) })),
     ...tile(d.ready, { key: "ready", label: "Siap dijalankan", action: "Jalankan", href: "/admin/approvals?tab=ready", testId: "card-ready" }, (x) => ({ count: x.count, note: age(x.oldest) })),
     ...perStatus(d.cases, { key: "cases", noun: "Kasus", action: "Tangani", href: "/admin/cases" }, CASE_STATUS_LABEL),
@@ -61,15 +72,8 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
     ...tile(d.jobs, { key: "jobs", label: "Job gagal", action: "Perbaiki", href: "/admin/ops", testId: "card-jobs" }, (x) => ({ count: x.dead + x.unknown, note: age(x.oldestFailedAt) })),
     ...perStatus(d.issues, { key: "issues", noun: "Laporan", action: "Baca", href: "/admin/issues" }, ISSUE_STATUS_LABEL),
   ];
-  const queues = [d.approvals, d.ready, d.cases, d.risk, d.unready, d.jobs, d.issues].some((c) => c.state !== "hidden");
+  const queues = [d.claims, d.fakturs, d.approvals, d.ready, d.cases, d.risk, d.unready, d.jobs, d.issues].some((c) => c.state !== "hidden");
   const platform = d.stores.state !== "hidden" || d.subscriptions.state !== "hidden";
-
-  // G-01: what a seller needs to pay a subscription by transfer. While one is empty, the payment page of every store ends in a dead end.
-  const support = supportContact();
-  const missing = d.caps.includes("billing.read") ? [
-    ...(!gatewayEnabled() && !(await transferAccount(g.op.exec)) ? [<>Rekening tujuan langganan belum diisi, jadi penjual belum bisa membayar. <Link href="/admin/billing?tab=paket#rekening" className="font-medium underline underline-offset-4">Isi rekening</Link></>] : []),
-    ...(!support.whatsapp && !support.email ? ["Kontak bantuan belum dipasang di server, jadi penjual tidak bisa mengirim bukti transfer."] : []),
-  ] : [];
 
   return (
     <section className="grid gap-6">
@@ -83,7 +87,7 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
         ]}
       />
 
-      {missing.length > 0 && <ul className="grid gap-1 rounded-lg bg-warning-soft px-4 py-3 text-sm" data-testid="payment-details-missing">{missing.map((text, i) => <li key={i}>{text}</li>)}</ul>}
+      {missing.length > 0 && <ul id="data-pembayaran" className="grid gap-1 rounded-lg bg-warning-soft px-4 py-3 text-sm" data-testid="payment-details-missing">{missing.map((text, i) => <li key={i}>{text}</li>)}</ul>}
 
       {tiles.length > 0 ? <ActionTiles items={tiles} /> : queues && (
         <p className="flex items-center gap-2 text-sm font-medium" data-testid="queues-done"><CircleCheckIcon className="size-4 text-success" aria-hidden />Beres. Tidak ada yang menunggu.</p>
