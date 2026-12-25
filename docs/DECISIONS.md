@@ -1803,3 +1803,9 @@ The owner asked to finish the consoles locally before Cloudflare, from research.
 
 Ceilings: at most 1,000 invoices per file; the due date ignores holidays.
 Revisit when: an accountant answers `docs/legal/README.md` section 5, or there are too many fakturs to type.
+
+## D-109 — Public pages may name Mengantar; a lapsed store is led to its subscription (2026-12-25, owner)
+
+1. The public pages for a future seller (home, Fitur, Harga, Cara mulai, Tentang) and the legal pages (terms, privacy) may name Mengantar. Reason: the seller must bring its own account, and the privacy page has to say who receives the data. Before this only Seller Admin named it (ADR-0013 section 8).
+2. Everything a buyer sees still names no provider, and so do the affiliate terms, the contact page and the shared public layout. AutoLaris is named on no public page. `t48-copy-guard.test.ts` lists the pages one by one.
+3. In a store whose subscription lapsed, the red bar about orders that wait more than 3 days says "Perpanjang langganan" and opens Langganan. "Proses sekarang" led to a list where nothing could be changed.

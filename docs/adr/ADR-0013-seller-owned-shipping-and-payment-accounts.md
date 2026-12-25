@@ -99,7 +99,7 @@ The method list a buyer sees and the check at submit use the same function, so a
 | Release only when delivered and reconciled (D-14); reconciliation batches | Not applicable; the seller is paid by their provider |
 | Buyer refund paid by the platform (D-20) | Replaced by decision 26 |
 | Partner provisioning, routing e-mail, cashback rules, platform margin (ADR-0007, T-48) | Not used |
-| White-label names `Bukalaris Kirim` / `Bukalaris Bayar` on seller screens | Seller Admin names Mengantar and AutoLaris, because the seller holds those accounts. Buyer screens show the courier and the payment channel by their own names |
+| White-label names `Bukalaris Kirim` / `Bukalaris Bayar` on seller screens | Seller Admin names Mengantar and AutoLaris, because the seller holds those accounts. Buyer screens show the courier and the payment channel by their own names. Since 2026-12-25 (D-109) the public pages for a future seller and the legal pages name Mengantar too |
 | Custody review Q-17, OPEN-F3, OPEN-F6, OPEN-F7, OPEN-F8, OPEN-F9 as launch gates | No longer gate a `seller_owned` store |
 | Partner Secret rotation gate (T-48) | Still gates every call made with **platform** Mengantar credentials. It does not gate a call made with a seller's own key. Owner answer 2026-11-14 (D-31): the exposed secret is not rotated and the owner accepts the exposure; the gate stays in the code and keeps blocking the Partner path |
 

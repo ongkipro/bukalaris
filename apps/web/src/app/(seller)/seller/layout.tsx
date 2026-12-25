@@ -81,7 +81,7 @@ export default async function SellerLayout({ children }: LayoutProps<"/seller">)
     >
       {ctx.ok ? (
         <>
-          {waiting.late && <LateOrdersBar late={waiting.late} hrefs={{ late: lateHref(48), veryLate: lateHref(72) }} />}
+          {waiting.late && <LateOrdersBar late={waiting.late} hrefs={{ late: lateHref(48), veryLate: lateHref(72) }} renew={!ctx.scope.billing.writable} />}
           <PlatformNotices notices={notices} />
           {/* T-50 (UX-18): unpaid: until when everything still works, then the same restriction the server enforces on every write. No role="status": each page keeps its one live region. */}
           {ctx.scope.billing.graceEndsAt && (

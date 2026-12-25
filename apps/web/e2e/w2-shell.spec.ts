@@ -261,4 +261,23 @@ test("T-201: one bar for orders that wait too long, red from 72 hours, on every 
   late = { late: 0, veryLate: 0 };
   await page.clock.runFor(61_000);
   await expect(bar).toHaveCount(0);
+
+  // A lapsed subscription: nothing can be handled in a read-only Seller Admin, so the red bar leads to the subscription.
+  const sql = postgres(process.env.E2E_DATABASE_URL!, { max: 1 });
+  try {
+    await sql.begin(async (tx) => {
+      await tx`alter table store_subscription disable trigger store_subscription_guard`;
+      await tx`update store_subscription set trial_ends_at = now() - interval '9 days', billing_anchor_date = ((now() - interval '9 days') at time zone 'Asia/Jakarta')::date where store_id = ${store}`;
+      await tx`alter table store_subscription enable trigger store_subscription_guard`;
+    });
+  } finally {
+    await sql.end();
+  }
+  late = { late: 3, veryLate: 3 };
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(page.getByTestId("billing-banner")).toContainText("hanya bisa dibaca");
+  await page.clock.runFor(61_000);
+  await expect(bar.getByRole("link", { name: "Proses sekarang" })).toHaveCount(0);
+  await expect(bar.getByRole("link", { name: "Perpanjang langganan" })).toHaveAttribute("href", "/seller/billing");
+  expect(await noOverflow(page)).toBe(true);
 });

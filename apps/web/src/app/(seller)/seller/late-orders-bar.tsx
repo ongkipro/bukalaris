@@ -11,9 +11,10 @@ const link = "inline-flex min-h-6 items-center whitespace-nowrap underline under
 
 /**
  * T-201: orders that wait for the store for 2 days (calm) or 3 (red), over every page of Seller Admin. It cannot be put away; it leaves when the orders are
- * handled, within the minute of the menu's own question (`LIVE_ANSWER`). Every number is the length of the list its link opens.
+ * handled, within the minute of the menu's own question (`LIVE_ANSWER`). Every number is the length of the list its link opens. `renew`: the subscription lapsed,
+ * so nothing can be handled before it is extended, and the red bar leads there.
  */
-export function LateOrdersBar({ late: rendered, hrefs }: { late: LateOrders; hrefs: { late: string; veryLate: string } }) {
+export function LateOrdersBar({ late: rendered, hrefs, renew }: { late: LateOrders; hrefs: { late: string; veryLate: string }; renew: boolean }) {
   const [answer, setAnswer] = useState<{ rendered: LateOrders; late: LateOrders }>();
   useEffect(() => {
     const take = (e: Event) => {
@@ -35,7 +36,7 @@ export function LateOrdersBar({ late: rendered, hrefs }: { late: LateOrders; hre
             <p className="font-bold leading-snug sm:text-base">{shownVery} pesanan menunggu lebih dari 3 hari</p>
             <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[0.8125rem] sm:gap-x-4 sm:text-sm">
               {late > veryLate && <Link href={hrefs.late} className={link}>{shownLate} pesanan lebih dari 2 hari</Link>}
-              <Link href={hrefs.veryLate} className={`${link} font-bold`}>Proses sekarang</Link>
+              <Link href={renew ? "/seller/billing" : hrefs.veryLate} className={`${link} font-bold`}>{renew ? "Perpanjang langganan" : "Proses sekarang"}</Link>
             </p>
           </div>
         </aside>
