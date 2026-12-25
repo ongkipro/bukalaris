@@ -3,26 +3,26 @@ import { PageHeader } from "@/components/page-header";
 import { sellerScope } from "@/lib/context";
 import { userError } from "@/lib/errors";
 import { angka, rupiah, tanggalSaja } from "@/lib/format";
-import { packingSlips, type PickItem } from "@bukalaris/db";
-import { parseId } from "../status";
+import { packingSlips, type HandOver, type PickItem } from "@bukalaris/db";
+import { cityOf, parseId } from "../status";
 import Link from "next/link";
 import { Fragment } from "react";
 import { PrintButton } from "./print-button";
 
 export const metadata = { title: "Slip pengemasan — Bukalaris" };
 
-/** The pick list of a run of several orders, then their packing slips, one per sheet. The store's own paper: never a courier label, and no waybill number is made up. */
+/** The pick list of a run of several orders, then their packing slips, one per sheet, then per courier the list to count and sign at the hand-over. The store's own paper: never a courier label, and no waybill number is made up. */
 export default async function PackingSlipsPage({ searchParams }: PageProps<"/seller/orders/print">) {
   const { ids } = await searchParams;
   const scope = await sellerScope();
-  let result: Awaited<ReturnType<typeof packingSlips>> = { slips: [], picks: [], skipped: [] };
+  let result: Awaited<ReturnType<typeof packingSlips>> = { slips: [], picks: [], handOvers: [], skipped: [] };
   let problem: string | undefined;
   try {
     result = await packingSlips(scope, (typeof ids === "string" ? ids : "").split(",").filter(Boolean).map(parseId));
   } catch (err) {
     problem = userError(err);
   }
-  const { slips, picks, skipped } = result;
+  const { slips, picks, handOvers, skipped } = result;
   const noWaybill = slips.filter((s) => !s.trackingNumber);
 
   return (
@@ -89,9 +89,60 @@ export default async function PackingSlipsPage({ searchParams }: PageProps<"/sel
           <Items caption={`Isi paket pesanan #${s.orderId}`} items={s.items} />
         </article>
       ))}
+      {handOvers.map((h) => <HandOverSheet key={h.courier} storeName={scope.storeName} {...h} />)}
     </section>
   );
 }
+
+const SIGN = ["Nama", "Tanda tangan", "Tanggal dan jam"] as const;
+/** S-02: what one courier takes along, to count together and sign. City only: the courier's own label has the address. */
+const HandOverSheet = ({ storeName, courier, codIdr, parcels }: HandOver & { storeName: string }) => (
+  <article aria-label={`Serah terima ${courier}`} data-testid="hand-over" className="grid w-full max-w-xl gap-3 rounded-lg border bg-white p-4 text-sm text-black print:block print:max-w-none print:rounded-none print:not-last:break-after-page">
+    <header className="flex flex-wrap items-baseline justify-between gap-2 print:pb-3">
+      <div className="min-w-0">
+        <h2 className="text-base font-semibold break-words">Serah terima paket ke {courier}</h2>
+        <p className="text-xs break-words">{storeName}</p>
+      </div>
+    </header>
+    <table className="w-full text-left">
+      <caption className="sr-only">Paket yang diserahkan ke {courier}</caption>
+      <thead>
+        <tr className="border-b border-black/30">
+          <th scope="col" className="py-1 pr-2 font-medium">No.</th>
+          <th scope="col" className="py-1 font-medium">Resi dan penerima</th>
+          <th scope="col" className="py-1 pl-3 text-right font-medium">COD</th>
+        </tr>
+      </thead>
+      <tbody>
+        {parcels.map((p, i) => (
+          <tr key={p.orderId} className="border-b border-black/30 align-top print:break-inside-avoid">
+            <td className="py-1 pr-2 tabular-nums">{i + 1}</td>
+            <td className="py-1">
+              <span className="block font-mono font-semibold break-all">{p.trackingNumber}</span>
+              <span className="[overflow-wrap:anywhere]">{p.buyerName}{p.destinationAreaLabel && `, ${cityOf(p.destinationAreaLabel)}`}</span>
+              {p.testOrder && <strong className="block">Pesanan uji: jangan diserahkan</strong>}
+            </td>
+            <td className="py-1 pl-3 text-right whitespace-nowrap tabular-nums">{p.codAmountIdr > 0 ? rupiah(p.codAmountIdr) : "–"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 font-semibold tabular-nums print:break-inside-avoid print:py-3">
+      <dt>Jumlah paket</dt>
+      <dd className="text-right" data-testid="hand-over-count">{angka(parcels.length)}</dd>
+      <dt>Total COD</dt>
+      <dd className="text-right" data-testid="hand-over-cod">{rupiah(codIdr)}</dd>
+    </dl>
+    <div className="grid grid-cols-2 gap-6 print:break-inside-avoid">
+      {["Kurir", "Toko"].map((who) => (
+        <div key={who} className="grid content-start gap-1">
+          <p className="font-medium">{who}</p>
+          {SIGN.map((line) => <p key={line} className={`flex items-end border-b border-black text-xs ${line === "Tanda tangan" ? "h-16" : "h-8"}`}>{line}</p>)}
+        </div>
+      ))}
+    </div>
+  </article>
+);
 
 /** Goods and how many; a row is never cut by the end of a sheet, and the head repeats on the next one. */
 const Items = ({ caption, items }: { caption: string; items: readonly PickItem[] }) => (
