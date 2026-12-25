@@ -21,6 +21,7 @@ export const PURPOSES_BY_CAPABILITY: Partial<Record<PlatformCapability, readonly
   "tenants.verify": ["verification_review"],
   "tenants.read": ["support_case", "fraud_or_abuse_review"],
   "tax.manage": ["tax_filing_export"],
+  "billing.manage": ["transfer_check"],
 };
 
 /** The row of an active break-glass grant if `userId` may use it for exactly this evidence; otherwise a refusal. */
@@ -53,7 +54,7 @@ export async function withPersonalDataAccess<T>(op: OperatorScope, evidence: Acc
   const allowedPurposes = PURPOSES_BY_CAPABILITY[evidence.capability];
   if (allowedPurposes && !allowedPurposes.includes(evidence.purposeCode)) throw new DomainError("purpose_not_allowed", "Tujuan ini tidak diizinkan untuk izin yang dipakai.");
   if (evidence.accessLevel !== "masked" && (!evidence.caseId || !evidence.expiresAt || evidence.expiresAt <= new Date())) throw new DomainError("purpose_required", "Kasus dan waktu kedaluwarsa wajib untuk akses penuh.");
-  if (evidence.accessLevel !== "masked" && !["accounts.reveal", "payouts.process", "refunds.process", "affiliate.payout.process", "tax.identity.review", "tax.manage"].includes(evidence.capability)) throw new DomainError("forbidden", "Izin ini tidak boleh mengungkap data pribadi.");
+  if (evidence.accessLevel !== "masked" && !["accounts.reveal", "payouts.process", "refunds.process", "affiliate.payout.process", "tax.identity.review", "tax.manage", "billing.manage"].includes(evidence.capability)) throw new DomainError("forbidden", "Izin ini tidak boleh mengungkap data pribadi.");
   return op.exec.transaction(async (tx) => {
     // The authority is checked inside the transaction too, before the evidence row and again after the load: a grant revoked
     // meanwhile (another request, committed) or a break-glass grant that expired or was revoked aborts the whole read, so the

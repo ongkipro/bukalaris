@@ -533,6 +533,7 @@ the action re-checks the capability at execution.
 | `cod.reconcile_release` | `payouts.reconcile` | Approve a COD reconciliation batch that releases delivered, reconciled COD sales; evidence references and carrier invoice lines are shown to the approver; nothing auto-releases | P1 (T-37) |
 | `ledger.adjust` | `ledger.adjust` | Any manual ledger adjustment, with a case | P1 |
 | `billing.comp`, `billing.mark_paid`, `billing.plan_price` | `billing.manage` | Comp a store, record the bank transfer of an invoice (extends coverage by its period; the payload carries the amount, the period, the transfer reference and date), change plan price (all four terms at once, T-197) | P1 |
+| `billing.correct_transfer` (T-204) | `billing.manage` | Take back a bank transfer that was recorded by mistake: the invoice becomes void and the covered time goes back. The payload carries the amount, the period and the transfer reference. Refused after a faktur, for a comp or an online payment, and when later covered time or VIP stands on it | P1 |
 | `billing.vip`, `billing.transfer_account` | `billing.manage` | Make a store VIP, free of charge (T-198; ending it early needs one person and a reason), change the bank account sellers transfer the subscription to (T-197) | P1 |
 | `shipping.margin` | `shipping.manage` | Change the platform shipping margin, shipping discount or cashback split rules (SA-07) | P1 |
 | `affiliate.rate_bounds` | `affiliate.policy.manage` | Change programme rate bounds or the affiliate hold period (`affiliate_hold_days`, default 3 days) | P1 |

@@ -360,7 +360,29 @@ an older period is still unpaid (oldest first), and while
 an online payment attempt of the invoice is live or its outcome is unknown, and
 an approval that does not name the invoice's amount and period cannot run. It is
 money received, never a comp; it does not synthesize provider evidence and never
-clears `store.suspended_at`. There is no undo.
+clears `store.suspended_at`.
+
+**"Saya sudah transfer" (T-204).** The owner of the store (`billing.pay`) gives the date
+and the sender name of a transfer for a pending invoice. It is a statement: no status,
+amount or period changes. One is open per invoice and the owner may correct it. While it is
+open the invoice is not replaced, cancelled, comped or made VIP by hand, and no reminder is
+sent for it; the hourly cycle goes on, so a false one gives no free time and an unpaid
+period still lapses, with the claim kept in sight. It ends when the transfer is recorded, or
+when one person with `billing.manage` answers "tidak ditemukan" with a reason the seller
+reads and gets by mail (the seller may send again).
+
+**Correcting a recorded transfer (T-204).** Four-eyes `billing.correct_transfer`. Only an
+invoice settled as `bookkeeping`, that never had a faktur, and whose period is the latest
+covered one (nothing paid or comped after it, no VIP since). The invoice becomes void
+(`transfer_corrected`) and leaves every figure of money received; the covered time returns
+exactly to what it was; the unpaid invoice after it is voided too. What was undone stays in
+`subscription_transfer_correction`. The transfer reference is free again for the right
+invoice. Transfers recorded before migration 0061 did not store the covered time of before,
+so they cannot be corrected here. After a faktur it is a refund question (OPEN-T17).
+
+**Reminder by hand (T-204).** `billing.manage` sends one mail about one unpaid invoice, once
+per invoice and WIB day, also with the dunning switch off.
+
 Platform invoices and receipts never mix with buyer orders or seller payouts.
 
 **PPN (owner decision 2026-10-27, closes OPEN-T19).** PPN is OFF by default. It is switched ON from the Owner console by a holder of `tax.manage` (IAM-15; the switch is not four-eyes) through a confirmation dialog stating that legal and tax documents and PKP status are the Owner's responsibility, with a reason and an audit entry. There is **no hard PKP gate**. Switching ON requires entering the VAT rate as an effective-dated `vat_output` policy version for the `subscription` line (owner-decision basis, shown as "not advisor-confirmed"; BILL-9 W7, DATA-15): the rate is a policy value, never a constant or a default in code, and **no 11% (or any other) VAT computation exists in the startup phase** while PPN is OFF. The switch is prospective and affects only NEW invoices; each invoice stores the rate and policy-version snapshot it used. The company (PT) legal documents are not issued yet, so tax-invoice and e-Faktur readiness is deferred to the future task T-75 "PPN activation readiness" (entry criteria in ADR-0012 section 9). **Superseded for the entity and the documents (owner, 2026-12-25, D-108, T-202):** the company is a CV and a PKP; the team makes each faktur pajak by hand in Coretax, see BILL-9 W7. Annual plan,

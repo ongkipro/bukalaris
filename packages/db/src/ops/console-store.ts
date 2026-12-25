@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, ilike, ne, or, sql } from "drizzle-orm";
 import { billingAccess } from "../billing/access.ts";
 import { compState } from "../billing/console.ts";
-import { subscriptionEvent, subscriptionInvoice } from "../billing/schema-billing.ts";
+import { subscriptionEvent, subscriptionInvoice, subscriptionNotice } from "../billing/schema-billing.ts";
 import { vipState } from "../billing/vip.ts";
 import { operatorSetupChecklist } from "../payments/setup-checklist.ts";
 import type { OperatorScope } from "../platform/scoped.ts";
@@ -72,7 +72,19 @@ export async function storeSubscriptionHistory(op: OperatorScope, storeId: numbe
     .where(and(eq(e.storeId, storeId), ne(e.kind, "inquiry")))
     .orderBy(desc(e.id))
     .limit(SUBSCRIPTION_HISTORY_SHOWN);
-  return rows;
+  // T-204: the mails about the subscription stand between the events. A reference starts with the invoice number when the mail is about one invoice.
+  const n = subscriptionNotice;
+  const notices = await op.exec
+    .select({ id: n.id, kind: n.kind, recipients: n.recipients, createdAt: n.createdAt, invoiceId: i.id, invoiceNumber: i.number })
+    .from(n)
+    .leftJoin(i, and(eq(i.storeId, n.storeId), eq(i.number, sql`split_part(${n.ref}, ':', 1)`)))
+    .where(eq(n.storeId, storeId))
+    .orderBy(desc(n.id))
+    .limit(SUBSCRIPTION_HISTORY_SHOWN);
+  return [
+    ...rows.map((r) => ({ ...r, key: `e${r.id}`, recipients: null })),
+    ...notices.map((r) => ({ ...r, key: `n${r.id}`, kind: `notice_${r.kind}`, fromStatus: null, toStatus: null, source: null, periodEnd: null, by: r.kind === "reminder" ? ("team" as const) : ("system" as const), staffName: null })),
+  ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, SUBSCRIPTION_HISTORY_SHOWN);
 }
 
 export type StoreChoice = { id: number; name: string; slug: string; status: "active" | "suspended" };

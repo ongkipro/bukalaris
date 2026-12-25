@@ -1,6 +1,6 @@
 import { LIST_PARAMS, openedFrom } from "../opened-from";
 
-export const INVOICE_STATUS = [["pending", "Menunggu"], ["paid", "Dibayar"], ["void", "Dibatalkan"]] as const;
+export const INVOICE_STATUS = [["pending", "Menunggu"], ["claimed", "Menunggu dicek"], ["paid", "Dibayar"], ["void", "Dibatalkan"]] as const;
 
 /** The filter in an address of the invoice list, as `consoleInvoices` takes it. */
 export const invoiceListFilter = (sp: Record<string, unknown>) => ({

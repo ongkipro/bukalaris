@@ -5,7 +5,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import { userError, withError, withSaved } from "@/lib/errors";
-import { closeFaktur, failUnknownAttemptAsOperator, markApprovedInvoicePaid, recordFaktur, requestMarkPaidApproval, voidInvoiceAsOperator } from "@bukalaris/db";
+import { closeFaktur, correctApprovedTransfer, endTransferClaim, failUnknownAttemptAsOperator, markApprovedInvoicePaid, recordFaktur, requestMarkPaidApproval, requestTransferCorrection, sendInvoiceReminder, voidInvoiceAsOperator } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 import { invoiceFrom } from "../../list-filter";
 
@@ -43,6 +43,57 @@ export async function markPaidAction(invoiceId: string, from: string, approvalId
     error = userError(err);
   }
   leave(invoiceId, from, error);
+}
+
+/** T-204: the answer to "Saya sudah transfer" when there is no transfer to record; the seller reads the reason. */
+export async function endTransferClaimAction(invoiceId: string, from: string, claimId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
+    await requirePortalCsrf(f);
+    await endTransferClaim(op, { invoiceId, claimId, reason: text(f, "reason") });
+  } catch (err) {
+    error = userError(err);
+  }
+  if (error) return { error };
+  return leave(invoiceId, from, error, "answered");
+}
+
+export async function sendReminderAction(invoiceId: string, from: string, storeId: number, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
+    await requirePortalCsrf(f);
+    await sendInvoiceReminder(op, { invoiceId, storeId });
+  } catch (err) {
+    error = userError(err);
+  }
+  leave(invoiceId, from, error, "reminded");
+}
+
+export async function requestCorrectionAction(invoiceId: string, from: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
+    await requirePortalCsrf(f);
+    await requestTransferCorrection(op, { invoiceId, reason: text(f, "reason") });
+  } catch (err) {
+    error = userError(err);
+  }
+  if (error) return { error };
+  return leave(invoiceId, from, error, "asked");
+}
+
+export async function correctTransferAction(invoiceId: string, from: string, approvalId: number, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(TEMPLATE, "billing.manage");
+    await requirePortalCsrf(f);
+    await correctApprovedTransfer(op, { invoiceId, approvalId });
+  } catch (err) {
+    error = userError(err);
+  }
+  leave(invoiceId, from, error, "corrected");
 }
 
 export async function voidInvoiceAction(invoiceId: string, from: string, storeId: number, _: KeepFormState, f: FormData): Promise<KeepFormState> {

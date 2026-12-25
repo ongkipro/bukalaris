@@ -159,7 +159,7 @@ async function InvoicesTab({ op, params }: { op: OperatorScope; params: Record<s
                 <TableCell place="fact" className="whitespace-normal [overflow-wrap:anywhere]">{i.storeName}</TableCell>
                 <TableCell>{tanggalIso(i.periodStart)} · {termLabel(i.termMonths)}</TableCell>
                 <TableCell numeric place="amount">{rupiah(i.totalIdr)}</TableCell>
-                <TableCell place="state"><StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} /></TableCell>
+                <TableCell place="state"><StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} />{i.claimed && <span className="block text-xs text-muted-foreground" data-testid="row-claimed">Kata penjual sudah transfer</span>}</TableCell>
                 <TableCell><time dateTime={i.createdAt.toISOString()}>{tanggalSaja(i.createdAt)}</time></TableCell>
               </TableRow>
             ))}
