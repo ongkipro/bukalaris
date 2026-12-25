@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
 import { account, auditLog, mailOutbox, membership, platformOperator, session, store, storeInvitation, user } from "../schema.ts";
@@ -322,6 +322,18 @@ export async function endOwnSignIns(exec: Executor, o: OwnSignIns, only?: string
     if (ended.length > 0) await tx.insert(auditLog).values({ actorUserId: o.userId, action: only === undefined ? "session.end_others" : "session.end" });
     return ended.length;
   });
+}
+
+/** An ended sign-in keeps an IP address and a device: it goes this many days after it expired. */
+export const EXPIRED_SESSION_DAYS = 30;
+/**
+ * S6, for `cleanup.ts` (platform pool): remove at most `limit` sign-ins, the longest expired first; the next run takes the rest. The delete checks the
+ * end again, so a sign-in prolonged meanwhile stays. lazy: no index on `expires_at`; add one when reading the whole table each run is felt.
+ */
+export async function purgeExpiredSessions(exec: Executor, limit = 1000): Promise<number> {
+  const old = lt(session.expiresAt, sql`now() - ${EXPIRED_SESSION_DAYS} * interval '1 day'`);
+  const batch = exec.select({ id: session.id }).from(session).where(old).orderBy(session.expiresAt).limit(limit);
+  return (await exec.delete(session).where(and(old, inArray(session.id, batch))).returning({ id: session.id })).length;
 }
 
 /** Live (unexpired) sessions of a user — used by tests to prove revocation. */

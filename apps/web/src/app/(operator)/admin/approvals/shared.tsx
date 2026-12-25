@@ -50,7 +50,7 @@ export function approvalPage({ actionKey, targetKind, targetId, affiliateId }: P
   const id = encodeURIComponent(targetId);
   if (/^(payout|refund|affiliate_payout)\./.test(actionKey)) return `/admin/payouts/${targetKind}/${id}`;
   switch (actionKey) {
-    case "shipping.margin": return `/admin/shipping#${targetKind === "shipping_policy" ? "kebijakan" : "margin"}`;
+    case "shipping.margin": return `/admin/shipping?tab=tarif#${targetKind === "shipping_policy" ? "kebijakan" : "margin"}`;
     case "providers.production_on": return targetId === "mengantar" ? "/admin/shipping?tab=akses#produksi" : "/admin/settings/providers";
     case "billing.comp": return `/admin/billing?panel=comp&toko=${id}`; // the store page also needs tenants.read
     case "billing.vip": return `/admin/stores/${id}#kesiapan`;

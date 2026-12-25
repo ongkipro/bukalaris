@@ -50,10 +50,10 @@ const SETTINGS: (PaletteSetting & { cap: PlatformCapability })[] = [
   { href: "/admin/settings#terms", label: "Syarat penjual", note: "Pengaturan platform", words: "versi tinjauan penasihat", cap: "settings.manage" },
   { href: "/admin/settings#referensi", label: "Referensi teknis", note: "Pengaturan platform", words: "host domain label alamat dicadangkan subdomain batas laju rate limit", cap: "settings.manage" },
   { href: "/admin/settings/providers#gates", label: "Saklar live", note: "Kesehatan provider", words: "produksi autolaris", cap: "providers.read" },
-  { href: "/admin/shipping#margin", label: "Margin ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
-  { href: "/admin/shipping#kebijakan", label: "Diskon ongkir dan rute akun", note: "Kurir dan ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=tarif#margin", label: "Margin ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=tarif#kebijakan", label: "Diskon ongkir dan rute akun", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=kurir#layanan", label: "Layanan kurir", note: "Kurir dan ongkir", words: "ekspedisi", cap: "shipping.manage" },
-  { href: "/admin/shipping#cashback", label: "Pembagian cashback ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=tarif#cashback", label: "Pembagian cashback ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=akses#produksi", label: "Mode produksi Mengantar", note: "Kurir dan ongkir", words: "sandbox gerbang", cap: "shipping.manage" },
   { href: "/admin/billing?tab=paket", label: "Paket dan harga langganan", note: "Langganan", words: "ppn pajak", cap: "billing.read" },
 ];

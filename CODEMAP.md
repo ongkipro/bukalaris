@@ -80,7 +80,7 @@ docs/*
 | `apps/web/src/app/(storefront)/s/*/*` | 6 |
 | `apps/web/src/app/(storefront)/s/*/(shop)/*` | 12 |
 | `apps/web/src/app/api/*` | 6 |
-| `apps/web/src/app/(platform)/*` | 11 |
+| `apps/web/src/app/(platform)/*` | 13 |
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
@@ -208,7 +208,7 @@ docs/*
 - [packages/db/src](packages/db/src): source root for bounded-context services, database client pools, Drizzle schemas, and CLI entry points.
 - [packages/db/src/index.ts](packages/db/src/index.ts): public barrel exporting vetted `@bukalaris/db` services and types while keeping opened provider keys and transports server-internal.
 - [packages/db/src/worker.ts](packages/db/src/worker.ts): long-running outbox worker (`node src/worker.ts [--once]`) waking on `pg_notify`, running periodic scheduler ticks, and draining cleanly on SIGTERM. A new job module must be imported here, or its handlers and schedules are never registered.
-- [packages/db/src/cleanup.ts](packages/db/src/cleanup.ts): one-shot cron maintenance command sweeping abandoned checkout sessions, idle carts, expired idempotency/signals/proofs, and optional buyer retention.
+- [packages/db/src/cleanup.ts](packages/db/src/cleanup.ts): one-shot cron maintenance command sweeping abandoned checkout sessions, idle carts, expired idempotency/signals/proofs, sign-ins that expired over 30 days ago, and optional buyer retention; writes its last good or failed run (`recordCleanupRun`).
 - [packages/db/src/migrate.ts](packages/db/src/migrate.ts): schema migration runner connecting strictly as `bukalaris_owner` via `MIGRATION_DATABASE_URL` with no app-role fallback.
 - [packages/db/src/bootstrap-console.ts](packages/db/src/bootstrap-console.ts): out-of-band DBA CLI granting initial `staff.manage` and `break_glass.approve` capabilities via `MIGRATION_DATABASE_URL`, never exposed on web.
 - [packages/db/src/check-config.ts](packages/db/src/check-config.ts): preflight CLI (`node src/check-config.ts web worker`, the `check` service of `docker-compose.production.yml`) reporting missing or invalid production secrets and config without printing values.
@@ -231,9 +231,9 @@ docs/*
 - [packages/db/src/platform/domain-name.ts](packages/db/src/platform/domain-name.ts): which host a seller may claim, without database or DNS: subdomains only (the record is a CNAME), at most 64 ASCII characters, no punycode, no local name, nothing under a platform root. `customHostCandidate` is the cheap test before any lookup; the apex test is a short rule, not the Public Suffix List.
 - [packages/db/src/platform/domain-provider.ts](packages/db/src/platform/domain-provider.ts): the certificate provider of seller domains: a Cloudflare for SaaS client and an in-memory fake. `CUSTOM_DOMAIN_PROVIDER` unset means the fake in development and tests and off in production; not live anywhere yet. Only the worker calls it; the token must differ from the mail token, and errors carry a status and code, never the provider's text.
 - [packages/db/src/platform/support.ts](packages/db/src/platform/support.ts): the platform's support contact from configuration; absent while unset.
-- [packages/db/src/platform/accounts.ts](packages/db/src/platform/accounts.ts): store owner and staff invitations (create, resend, list with the state of their mail) plus header-safe durable `dbMailer` writing mail intent in the caller's transaction. A resend closes the old link; invitations of one store take turns under an advisory lock, so two links never work at once.
+- [packages/db/src/platform/accounts.ts](packages/db/src/platform/accounts.ts): store owner and staff invitations (create, resend, list with the state of their mail) plus header-safe durable `dbMailer` writing mail intent in the caller's transaction. A resend closes the old link; invitations of one store take turns under an advisory lock, so two links never work at once. Also the sign-ins of an account: list, end, and `purgeExpiredSessions` for the cleanup.
 - [packages/db/src/platform/membership.ts](packages/db/src/platform/membership.ts): seller team members of a store: invite staff, change role, remove; locks membership rows first so concurrent edits never remove the last owner.
-- [packages/db/src/platform/platform.ts](packages/db/src/platform/platform.ts): Owner console store list, store creation, and suspending or reactivating a shop with a reason; the change, its status event and the audit row are one transaction.
+- [packages/db/src/platform/platform.ts](packages/db/src/platform/platform.ts): Owner console store list, store creation, and suspending or reactivating a shop with a reason; the change, its status event, the audit row and the mail to the owners are one transaction.
 - [packages/db/src/platform/rate-limit.ts](packages/db/src/platform/rate-limit.ts): Postgres fixed-window abuse counter and Better Auth rate-limit storage keyed only by opaque IDs or keyed HMAC fingerprints.
 - [packages/db/src/platform/client-ip.ts](packages/db/src/platform/client-ip.ts): extracts client IP for abuse counters from exactly one configured `CLIENT_IP_HEADER`, never mixing proxy headers or authorizing requests.
 - [packages/db/src/platform/boot-secrets.ts](packages/db/src/platform/boot-secrets.ts): production startup secret validator refusing missing, short, malformed, reused, or placeholder secrets for `web` and `worker` roles.
@@ -636,6 +636,8 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 
 - [apps/web/src/app/(platform)/page.tsx](apps/web/src/app/%28platform%29/page.tsx): public home page of bukalaris.com: what Bukalaris is, demo-store pictures, the daily flow and a price summary from `components/site/plan.ts`. Main action is asking for an invitation; the sign-in link uses `APP_ORIGIN`.
 - [apps/web/src/app/(platform)/layout.tsx](apps/web/src/app/%28platform%29/layout.tsx): wraps every public platform page in `SiteShell`; `force-dynamic`, because sign-in links and canonicals read the configured origins per request. A new page also needs its exact path in `APEX_PUBLIC_PATHS` (`packages/db/src/platform/host.ts`).
+- [apps/web/src/app/(platform)/robots.txt](apps/web/src/app/%28platform%29/robots.txt): what crawlers leave alone on bukalaris.com, and where its sitemap is.
+- [apps/web/src/app/(platform)/sitemap.xml](apps/web/src/app/%28platform%29/sitemap.xml): the public pages of bukalaris.com, taken from `APEX_PUBLIC_PATHS`.
 - [apps/web/src/app/(platform)/fitur](apps/web/src/app/%28platform%29/fitur): public feature list and the shipping and COD page (`pengiriman-cod`); the text says every listed feature already exists, so list only what is built.
 - [apps/web/src/app/(platform)/harga](apps/web/src/app/%28platform%29/harga): public pricing page: one plan, four terms with and without PPN, and a FAQ. Figures come from `components/site/plan.ts`, not the database; the meta description and some FAQ questions repeat numbers as plain text.
 - [apps/web/src/app/(platform)/cara-mulai](apps/web/src/app/%28platform%29/cara-mulai): how to start: four steps and a checklist. Stores open by invitation through WhatsApp or email; there is no sign-up form.
@@ -756,7 +758,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [apps/web/src/app/(operator)/admin/issues](apps/web/src/app/%28operator%29/admin/issues): internal reported issues queue, triage transitions, assignment, and redacted export route.
 - [apps/web/src/app/(operator)/admin/logs](apps/web/src/app/%28operator%29/admin/logs): internal Log System list and event detail (`OBS-5`, `logs.read`) with frozen time-window pagination.
 - [apps/web/src/app/(operator)/admin/money](apps/web/src/app/%28operator%29/admin/money): legacy platform money position (`SA-26`), late obligations, four-eyes ledger adjustments, and COD reconciliation batches (`cod-reconciliation/`).
-- [apps/web/src/app/(operator)/admin/ops](apps/web/src/app/%28operator%29/admin/ops): job lag, dead-letter requeue, unknown-job resolution, function error health, webhook refusals and outgoing mail of the last 24 hours. Opens with `ops.read` or `ops.jobs.manage`; the mail table needs `ops.read` and shows kinds and counts, never an address.
+- [apps/web/src/app/(operator)/admin/ops](apps/web/src/app/%28operator%29/admin/ops): scheduler and cleanup state, job lag, dead-letter requeue, unknown-job resolution, function error health, webhook refusals and outgoing mail of the last 24 hours. Opens with `ops.read` or `ops.jobs.manage`; the mail table needs `ops.read` and shows kinds and counts, never an address.
 - [apps/web/src/app/(operator)/admin/notices](apps/web/src/app/%28operator%29/admin/notices): SA-57 Pengumuman: publish with a live preview, end a notice.
 - [apps/web/src/app/(operator)/admin/opened-from.ts](apps/web/src/app/%28operator%29/admin/opened-from.ts): Back, previous and next of a console record keep the filter of the list it was opened from.
 - [apps/web/src/app/(operator)/admin/payouts](apps/web/src/app/%28operator%29/admin/payouts): legacy manual payout/refund transfer queue (`SA-08`), detail actions, and post-restore payout freeze toggle.
@@ -808,7 +810,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 
 - [packages/db/src/ops/jobs](packages/db/src/ops/jobs): durable PostgreSQL outbox engine, periodic scheduler, mail delivery, order notifications, retention framework, and operator job management.
 - [packages/db/src/ops/jobs/jobs.ts](packages/db/src/ops/jobs/jobs.ts): transactional `enqueue(tx)` outbox, priority-ordered `FOR UPDATE SKIP LOCKED` claiming, lease heartbeats, dispatch fencing (`unknown`), and handler registry.
-- [packages/db/src/ops/jobs/scheduler.ts](packages/db/src/ops/jobs/scheduler.ts): periodic platform-job enqueuer locking `scheduler_heartbeat` and deduplicating one job per kind and period via `UNIQUE(kind, key)`.
+- [packages/db/src/ops/jobs/scheduler.ts](packages/db/src/ops/jobs/scheduler.ts): periodic platform-job enqueuer locking `scheduler_heartbeat` and deduplicating one job per kind and period via `UNIQUE(kind, key)`; also the last good and failed run of the cleanup command (`recordCleanupRun`, `cleanupHealth`).
 - [packages/db/src/ops/jobs/manage.ts](packages/db/src/ops/jobs/manage.ts): `ops.jobs.manage`-gated dead-letter requeue, unknown-job reconciliation, and projection rebuild services writing audit rows atomically.
 - [packages/db/src/ops/jobs/observability.ts](packages/db/src/ops/jobs/observability.ts): platform-role query helpers returning per-kind job lag, dead-letter rows, and replay audit history for Owner console health views.
 - [packages/db/src/ops/jobs/mail.ts](packages/db/src/ops/jobs/mail.ts): `mail.deliver` worker handler, body-free delivery/bounce outcome recorder, and expired mail-body purge job preserving redaction placeholders.

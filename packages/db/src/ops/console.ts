@@ -20,7 +20,7 @@ import { CASE_STATUSES, supportCase } from "./schema-governance.ts";
 import { RISK_RULES, riskQueue } from "./accounts-governance-stores.ts";
 import { deadLetters, jobLagByKind, type DeadLetterFilter, type DeadLetterPage, type KindLag } from "./jobs/observability.ts";
 import { job } from "./jobs/schema-jobs.ts";
-import { schedulerHealth, type SchedulerHealth } from "./jobs/scheduler.ts";
+import { cleanupHealth, schedulerHealth, type CleanupHealth, type SchedulerHealth } from "./jobs/scheduler.ts";
 
 /** Raw driver rows and aggregates return timestamps as text; a Date is what every caller of this module expects. */
 const toDate = (v: Date | string | null | undefined) => (v == null ? null : new Date(v));
@@ -231,6 +231,7 @@ export interface ConsoleJobHealth {
   lag: KindLag[];
   letters: DeadLetterPage;
   scheduler: SchedulerHealth;
+  cleanup: CleanupHealth;
 }
 const scrubbedLetters = async (exec: Executor, jobs: DeadLetterFilter): Promise<DeadLetterPage> => {
   const letters = await deadLetters(exec, jobs);
@@ -239,8 +240,8 @@ const scrubbedLetters = async (exec: Executor, jobs: DeadLetterFilter): Promise<
 export async function consoleJobHealth(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<ConsoleJobHealth> {
   await requirePlatformCap(op, "ops.read");
   const now = new Date();
-  const [lag, letters, scheduler] = await Promise.all([jobLagByKind(op.exec, now), scrubbedLetters(op.exec, jobs), schedulerHealth(op.exec, { now })]);
-  return { asOf: now, lag, letters, scheduler };
+  const [lag, letters, scheduler, cleanup] = await Promise.all([jobLagByKind(op.exec, now), scrubbedLetters(op.exec, jobs), schedulerHealth(op.exec, { now }), cleanupHealth(op.exec, { now })]);
+  return { asOf: now, lag, letters, scheduler, cleanup };
 }
 /** Only the failed jobs, for staff who run them again (`ops.jobs.manage`) without the figures of `ops.read`. */
 export async function consoleFailedJobs(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<DeadLetterPage> {

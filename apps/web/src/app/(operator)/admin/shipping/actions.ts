@@ -16,7 +16,7 @@ const percentBps = (f: FormData, k: string) => {
   const percent = Number(text(f, k).replace(",", "."));
   return Number.isFinite(percent) ? Math.round(percent * 100) : Number.NaN;
 };
-const TAB: Record<string, string> = { margin: "", kebijakan: "", cashback: "", layanan: "?tab=kurir", akun: "?tab=kurir", produksi: "?tab=akses" };
+const TAB: Record<string, string> = { margin: "?tab=tarif", kebijakan: "?tab=tarif", cashback: "?tab=tarif", layanan: "?tab=kurir", akun: "?tab=kurir", produksi: "?tab=akses" };
 const done = (error: string | undefined, section: string, saved: string) => (error ? withError(`${PAGE}${TAB[section]}`, error) : savedAt(`${PAGE}${TAB[section]}`, section, saved));
 const margin = (f: FormData) => marginRuleInput.parse({ fixedIdr: text(f, "fixedIdr"), percentBps: percentBps(f, "percent"), roundTo: text(f, "roundTo") });
 const settings = (f: FormData) => ({

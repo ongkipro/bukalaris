@@ -10,6 +10,8 @@ import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
 import { DEMO_STORE_SLUGS, newStoresSince, wibWindow, type OrderDays } from "../ops/console-figures.ts";
 import { billingStateSql, coveredUntilSql, vipNowSql } from "../billing/access.ts";
 import { governed, reasonCode } from "../ops/accounts-governance.ts";
+import { notifyOwners } from "../ops/jobs/notify.ts";
+import { supportContact } from "./support.ts";
 
 // Owner console tenant lifecycle (SA-02/SA-03, PR-1). Cross-store reads here are deliberate and require an OperatorScope
 // plus an explicit capability (T-60, IAM-15): `tenants.read` to list, `audit.read` for store audit rows, `tenants.manage` to change.
@@ -115,10 +117,25 @@ const transition = z.strictObject({
   storeName: z.string().max(200).optional(),
 });
 
+/** The mail of a status change. No reason in it: the one that is recorded is written for the team, and the code beside it is one of the console's. */
+function statusMail(name: string, status: "active" | "suspended"): { subject: string; text: string } {
+  const { whatsapp, email } = supportContact();
+  const contact = [whatsapp && `WhatsApp: https://wa.me/${whatsapp}`, email && `Email: ${email}`].filter(Boolean);
+  const suspended = status === "suspended";
+  return {
+    subject: suspended ? `Toko ${name} ditangguhkan` : `Penangguhan toko ${name} dicabut`,
+    text: [
+      suspended ? `Toko ${name} ditangguhkan oleh tim Bukalaris. Selama ditangguhkan, toko dan checkout tidak bisa dibuka pembeli, dan kamu tidak bisa mengelola toko ini.` : `Penangguhan toko ${name} sudah dicabut oleh tim Bukalaris.`,
+      suspended ? "Untuk menanyakan alasannya, hubungi tim Bukalaris." : "Ada pertanyaan? Hubungi tim Bukalaris.",
+      ...contact,
+    ].join("\n"),
+  };
+}
+
 /**
  * Suspend or reactivate a store (SA-02/SA-03, IAM-5). One compare-and-swap decides the move (`WHERE status <> target`), so two staff
  * members acting at once yield one change, one `account_status_event` and one `conflict`; the event, the audit row (with the
- * reason code and case) and the change are one transaction. Suspension is independent of billing: nothing here reads or writes a
+ * reason code and case), the mail to the owners and the change are one transaction. Suspension is independent of billing: nothing here reads or writes a
  * subscription, an invoice or a ledger, so lifting a suspension never clears a debt and paying never lifts a suspension.
  */
 export async function setStoreStatus(op: OperatorScope, storeId: number, raw: unknown): Promise<void> {
@@ -143,6 +160,8 @@ export async function setStoreStatus(op: OperatorScope, storeId: number, raw: un
         actorUserId: op.userId,
         caseId: cited?.id ?? null,
       });
+      const mail = statusMail(moved[0]!.name, i.status);
+      await notifyOwners(tx, storeId, mail.subject, mail.text);
     },
   );
 }

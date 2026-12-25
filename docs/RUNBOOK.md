@@ -20,7 +20,7 @@ pnpm db:migrate && pnpm db:seed     # migrate as bukalaris_owner, seed through t
 pnpm dev                            # http://localhost:3000 (PORT in .env for worktrees)
 pnpm db:seed:demo                   # optional: four fictional demo stores (docs/DEMO.md); `-- --reset` rebuilds them
 pnpm --filter @bukalaris/db worker  # outbox worker (payment instruction, order e-mails, ad signals, shipment booking/tracking); `-- --once` for a single pass
-pnpm --filter @bukalaris/db cleanup # one-shot: idle carts (> CART_IDLE_HOURS, default 168), old rate-limit windows, signal context > 30 days; buyer-data retention only when BUYER_DATA_RETENTION_DAYS is set (off by default, Q-11)
+pnpm --filter @bukalaris/db cleanup # one-shot: idle carts (> CART_IDLE_HOURS, default 168), old rate-limit windows, signal context > 30 days, sign-ins expired > 30 days; the last good and failed run show on /admin/ops; buyer-data retention only when BUYER_DATA_RETENTION_DAYS is set (off by default, Q-11)
 docker compose stop db              # keeps the volume; `down -v` wipes every local database
 ```
 

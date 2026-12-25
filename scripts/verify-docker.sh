@@ -145,7 +145,7 @@ docker run -d --name "$wkr" --network "$DB_NETWORK" \
 worker_user="$(docker exec "$wkr" id -un 2>/dev/null || echo none)"
 effect=no; heartbeat=no
 wait_sql "select exists(select 1 from job where kind = '$job_kind' and key = 'verify-$id' and status = 'done') and exists(select 1 from approval_request where target_id = 'verify-$id' and status = 'expired')" 30 && effect=yes
-wait_sql "select exists(select 1 from scheduler_heartbeat where last_tick_at > now() - interval '1 minute')" 30 && heartbeat=yes
+wait_sql "select exists(select 1 from scheduler_heartbeat where name = 'periodic-enqueuer' and last_tick_at > now() - interval '1 minute')" 30 && heartbeat=yes
 docker stop -t 15 "$wkr" >/dev/null 2>&1 || true
 worker_exit="$(docker inspect -f '{{.State.ExitCode}}' "$wkr" 2>/dev/null || echo missing)"
 worker_stopped=no; docker logs "$wkr" 2>/dev/null | grep -q '"event":"stopped"' && worker_stopped=yes

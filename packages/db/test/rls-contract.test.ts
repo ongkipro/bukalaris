@@ -196,7 +196,7 @@ describe("contract step: the production access paths still work through the narr
     await setCartLine(sf, undefined, { variantId, quantity: 1 }, "add"); // an idle cart for cleanup
 
     // Outbox worker on the platform pool: payment instruction, order mails (order_notification, mail_outbox), ad signal.
-    const first = await runOnce(platform, { workerId: "contract" });
+    const first = await runOnce(platform, { workerId: "contract", batch: 20 }); // the two mails of the suspension above would push the ad signal out of a batch of ten
     expect(first.length).toBeGreaterThanOrEqual(4);
     expect(first.filter((o) => o.status !== "done")).toEqual([]);
     expect(first.map((o) => o.kind)).toEqual(expect.arrayContaining(["payment.instruction", "order.notify", "signal.deliver", "buyer.resolve"]));

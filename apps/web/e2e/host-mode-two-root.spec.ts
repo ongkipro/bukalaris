@@ -549,6 +549,27 @@ test("T-103 review 3: another store's cart id in this store's cart cookie is nev
   }
 });
 
+test("S8: the platform apex serves its own robots.txt and a sitemap of its public pages; a console host has neither", async () => {
+  const apex = await request.newContext({ baseURL: `http://127.0.0.1:${PORT}`, extraHTTPHeaders: { host: host(PLATFORM) } });
+  try {
+    const robots = await apex.get("/robots.txt");
+    expect(robots.headers()["content-type"]).toContain("text/plain");
+    expect(await robots.text()).toBe(`User-agent: *\nDisallow: /r/\nDisallow: /api/\n\nSitemap: ${origin(PLATFORM)}/sitemap.xml\n`);
+    const sitemap = await apex.get("/sitemap.xml");
+    expect(sitemap.headers()["content-type"]).toContain("application/xml");
+    const urls = [...(await sitemap.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]!);
+    expect(urls.map((u) => u.replace(origin(PLATFORM), ""))).toEqual(["/", "/fitur", "/fitur/pengiriman-cod", "/harga", "/cara-mulai", "/tentang", "/kontak", "/syarat-ketentuan", "/kebijakan-privasi", "/syarat-afiliasi"]);
+    for (const url of urls) {
+      const page = await apex.get(new URL(url).pathname, { maxRedirects: 0 });
+      expect(page.status(), url).toBe(200);
+      expect(await page.text(), url).toContain(`<link rel="canonical" href="${url.replace(/\/$/, "")}`);
+    }
+  } finally {
+    await apex.dispose();
+  }
+  for (const label of ["app", "owner", "checkout", "affiliate", "buyer", "logs"]) for (const path of ["/robots.txt", "/sitemap.xml"]) expect((await at(`${label}.${PLATFORM}`, path)).status, `${label}${path}`).toBe(404);
+});
+
 test("C09, C38: every public page of a store names its own public address and picture, whatever host asked; checkout does not; sitemap and robots.txt", async ({ browser }) => {
   const shop = seedFixtureStore("share");
   const photo = new PNG({ width: 64, height: 64 });

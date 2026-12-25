@@ -27,6 +27,7 @@ import { requeueGroupAction, requeueJobAction, resolveJobAction } from "./action
 export const metadata = { title: "Kesehatan sistem" };
 
 const SCHEDULER: Record<string, string> = { ok: "Berjalan", stale: "Terlambat", skewed: "Jam tidak cocok", absent: "Belum pernah berjalan" };
+const CLEANUP: Record<ConsoleJobHealth["cleanup"]["state"], string> = { ok: "Berjalan", failing: "Gagal", stale: "Terlambat", skewed: "Jam tidak cocok", absent: "Belum pernah berhasil" };
 const WEBHOOK_LABEL: Record<WebhookSource, string> = {
   "autolaris.callback": "Callback pembayaran AutoLaris",
   "mengantar.webhook": "Webhook status paket Mengantar",
@@ -134,6 +135,16 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
               label="Kesehatan sistem"
               items={[
                 { label: "Penjadwal", value: <span data-testid="scheduler-state" className={h.scheduler.state === "ok" ? undefined : "text-destructive"}>{SCHEDULER[h.scheduler.state] ?? h.scheduler.state}</span>, note: h.scheduler.lastTickAt && <>Terakhir <time dateTime={h.scheduler.lastTickAt.toISOString()}>{tanggal(h.scheduler.lastTickAt)}</time></> },
+                {
+                  label: "Pembersihan data",
+                  value: <span data-testid="cleanup-state" className={h.cleanup.state === "ok" ? undefined : "text-destructive"}>{CLEANUP[h.cleanup.state]}</span>,
+                  note: (h.cleanup.lastDoneAt || h.cleanup.lastFailedAt) && (
+                    <>
+                      {h.cleanup.lastDoneAt && <span className="block">Berhasil <time dateTime={h.cleanup.lastDoneAt.toISOString()}>{tanggal(h.cleanup.lastDoneAt)}</time></span>}
+                      {h.cleanup.lastFailedAt && <span className="block">Gagal <time dateTime={h.cleanup.lastFailedAt.toISOString()}>{tanggal(h.cleanup.lastFailedAt)}</time></span>}
+                    </>
+                  ),
+                },
                 { label: "Job gagal", value: angka(jobTotal("dead")), note: jobTotal("unknown") > 0 && `${angka(jobTotal("unknown"))} belum diketahui hasilnya`, href: "#dead" },
                 { label: "Antrean menunggu", value: angka(sum(h.lag, (r) => r.pending)), note: `Tertua ${age(h.lag.reduce<number | null>((max, r) => (r.oldestDueAgeMs === null ? max : Math.max(max ?? 0, r.oldestDueAgeMs)), null))}`, href: "#lag" },
                 { label: "Webhook ditolak, 24 jam", value: webhooks ? angka(sum(webhooks.rows, (r) => r.verificationFailures + r.otherRefusals)) : "Gagal dibaca", href: "#webhooks" },

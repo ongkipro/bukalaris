@@ -7,7 +7,7 @@ import { evidence, login, test } from "./helpers";
 
 test("operator form: the preview follows the stored rule, a request alone and invalid input leave it as it is", async ({ page }, info) => {
   await login(page, "admin@bukalaris.local", "/admin");
-  await page.goto("/admin/shipping");
+  await page.goto("/admin/shipping?tab=tarif");
   await expect(page.getByRole("heading", { name: "Kurir dan ongkir", level: 1 })).toBeVisible();
   const row = page.getByTestId("margin-preview").filter({ hasText: "Rp 22.320" });
   await expect(row).toContainText("Rp 2.180"); // default Rp 2.000 flat, rounded up to Rp 500: 22.320 -> 24.500
