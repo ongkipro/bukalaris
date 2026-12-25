@@ -14,7 +14,7 @@ const ACTION = "/admin/billing/faktur/export";
 const FAILED = "File belum terunduh. Periksa koneksi, lalu coba lagi.";
 
 /** Asks for the range and the reason and saves the file; a refusal stays in the panel. A POST, so the reason never stands in an address. Without JavaScript it is a plain form. */
-export function FakturExportForm({ from, to }: { from: string; to: string }) {
+export function FakturExportForm({ from, to, older }: { from: string; to: string; /** Money that arrived before `from` still waits for a faktur. */ older: boolean }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ error: string } | { rows: number }>();
   async function download(e: FormEvent<HTMLFormElement>) {
@@ -30,13 +30,15 @@ export function FakturExportForm({ from, to }: { from: string; to: string }) {
         setResult({ error: answer?.error ?? FAILED });
         return;
       }
+      const rows = Number(res.headers.get("x-export-rows"));
+      setResult({ rows });
+      if (rows === 0) return; // nothing to type from: no file with only a header
       const url = URL.createObjectURL(await res.blob());
       const link = document.createElement("a");
       link.href = url;
       link.download = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "faktur.csv";
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setResult({ rows: Number(res.headers.get("x-export-rows")) });
     } catch {
       setResult({ error: FAILED });
     } finally {
@@ -48,6 +50,7 @@ export function FakturExportForm({ from, to }: { from: string; to: string }) {
       <CsrfField />
       <PanelBody>
         {result && ("error" in result ? <NoticeMessage tone="error">{result.error}</NoticeMessage> : <NoticeMessage tone="success">{result.rows === 0 ? "Tidak ada tagihan yang butuh faktur di rentang ini." : `${angka(result.rows)} tagihan terunduh.`}</NoticeMessage>)}
+        {older && <NoticeMessage tone="warning">Ada tagihan yang lebih lama dari rentang ini. Satu unduhan memuat paling lama setahun, jadi unduh juga rentang sebelumnya.</NoticeMessage>}
         <div className="grid gap-1.5"><Label htmlFor="fx-from">Uang masuk dari</Label><Input id="fx-from" name="from" type="date" required defaultValue={from} max={to} /></div>
         <div className="grid gap-1.5"><Label htmlFor="fx-to">Sampai</Label><Input id="fx-to" name="to" type="date" required defaultValue={to} max={to} /></div>
         <div className="grid gap-1.5"><Label htmlFor="fx-reason">Alasan</Label><Input id="fx-reason" name="reason" required minLength={5} maxLength={500} /></div>

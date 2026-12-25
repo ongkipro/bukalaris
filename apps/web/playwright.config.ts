@@ -33,6 +33,9 @@ process.env.KEYRING_SHIPPING_CREDENTIALS = "e2eship:ZTJlLW9ubHktc2hpcHBpbmcta2V5
 process.env.KEYRING_PAYMENT_CREDENTIALS = "e2epay:ZTJlLW9ubHktcGF5bWVudC1rZXktc2VwYXJhdGUhISE=";
 // T-104 review: the production build answers seller connection checks with the FAKE only under this explicit e2e flag (no live transport yet).
 process.env.PROVIDER_CHECK_FAKE = "1";
+// T-202: the tax identity ring and its fingerprint key, thrown away with the run like the ad token key.
+process.env.KEYRING_TAX_IDENTITY = `e2etax:${randomBytes(32).toString("base64")}`;
+process.env.IDENTITY_FINGERPRINT_KEY = `e2efp:${randomBytes(32).toString("base64")}`;
 // Signed checkout resume links (T-45): a fixed e2e-only placeholder ring; specs sign and tamper with links using the same key.
 process.env.KEYRING_CHECKOUT_RESUME = "e2er1:ZTJlLW9ubHktY2hlY2tvdXQtcmVzdW1lLWtleS0wMSE=";
 // Buyer order-status links (T-36): required, no fallback to BETTER_AUTH_SECRET (SEC-22); specs sign links with it too.

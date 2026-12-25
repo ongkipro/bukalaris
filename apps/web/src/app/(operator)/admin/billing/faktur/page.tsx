@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
+import { Notice } from "@/components/notice";
 import { NoticeMessage } from "@/components/notice-message";
 import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
@@ -35,7 +36,7 @@ export default async function AdminFakturPage({ searchParams }: PageProps<"/admi
     return `${PAGE}${p.size ? `?${p}` : ""}`;
   };
   const from = invoiceFrom(href(view, r.page));
-  // From the oldest money still without a faktur: a late one is always in the file. A download holds at most 366 days.
+  // From the oldest money still without a faktur, so a late one is in the file. A download holds at most 366 days; the panel says when that leaves an older one out.
   const now = new Date();
   const yearAgo = jakartaDate(new Date(now.getTime() - (INVOICE_EXPORT_MAX_DAYS - 1) * DAY_MS));
   return (
@@ -45,10 +46,11 @@ export default async function AdminFakturPage({ searchParams }: PageProps<"/admi
         description="Tagihan langganan lunas yang memuat PPN. Fakturnya dibuat tim di Coretax, lalu nomornya dicatat di tagihannya."
         action={g.caps.includes("tax.manage") && (
           <SidePanel name="unduh" title="Unduh daftar untuk Coretax" description="Tagihan yang fakturnya belum dibuat, lengkap dengan data pajak pembeli." trigger={<><DownloadIcon data-icon="inline-start" aria-hidden />Unduh daftar</>}>
-            <FakturExportForm from={r.oldest === null ? jakartaDate(now) : r.oldest > yearAgo ? r.oldest : yearAgo} to={jakartaDate(now)} />
+            <FakturExportForm from={r.oldest === null ? jakartaDate(now) : r.oldest > yearAgo ? r.oldest : yearAgo} to={jakartaDate(now)} older={r.oldest !== null && r.oldest < yearAgo} />
           </SidePanel>
         )}
       />
+      <Notice error={params.error} />
       {r.late > 0 && <NoticeMessage tone="warning">{angka(r.late)} faktur lewat batas unggah. Buat yang ini dulu.</NoticeMessage>}
       <FilterTabs label="Keadaan faktur" current={view} items={FAKTUR_VIEWS.map((v) => ({ value: v, label: VIEW_LABEL[v], href: href(v), count: r.counts[v] }))} />
       {r.rows.length === 0 ? (

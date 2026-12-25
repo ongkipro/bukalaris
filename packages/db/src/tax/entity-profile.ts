@@ -39,7 +39,12 @@ export async function setCompanyTaxProfile(op: OperatorScope, raw: unknown): Pro
     const version = (last?.version ?? 0) + 1; // two saves at once: the unique version refuses the second
     const value = npwp || (last?.npwpSealed ? open(last) : null);
     const sealed = value ? sealTaxValue(value, binding(version)) : null;
-    await tx.insert(taxEntityProfile).values({ version, effectiveFrom: new Date(), ...fields, pkpStatus: fields.pkpSince ? "pkp" : "unknown", npwpSealed: sealed?.envelope ?? null, npwpKeyVersion: sealed?.keyId ?? null });
+    await tx.insert(taxEntityProfile).values({ version, effectiveFrom: new Date(), ...fields, pkpStatus: fields.pkpSince ? "pkp" : "unknown", npwpSealed: sealed?.envelope ?? null, npwpKeyVersion: sealed?.keyId ?? null })
+      // The driver's wrapper prints every parameter, the sealed number among them, so only the database's own error goes on.
+      .catch((err: { cause?: { code?: string } }) => {
+        if (err.cause?.code === "23505") throw new DomainError("conflict", "Data perusahaan baru saja diubah orang lain. Muat ulang, lalu simpan lagi.");
+        throw err.cause ?? err;
+      });
     return version;
   });
 }

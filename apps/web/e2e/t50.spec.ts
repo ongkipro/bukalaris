@@ -327,7 +327,7 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
     return (await ensureSubscriptionInvoice(db, { storeId: ${storeId}, source: "operator", actor: "e2e" })).invoice;
   `);
   const [asker, approver] = [`trf-ask-${tag}@bukalaris.local`, `trf-ok-${tag}@bukalaris.local`];
-  for (const who of [asker, approver]) seedOperator(who, ["dashboard.read", "billing.read", "billing.manage"]);
+  for (const who of [asker, approver]) seedOperator(who, ["dashboard.read", "billing.read", "billing.manage", "tax.manage"]);
 
   await login(page, asker, "/admin");
   await page.goto(`/admin/billing/invoices/${invoice.id}`);
@@ -375,6 +375,68 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
   await expect(page.getByTestId("invoice-status")).toHaveText("Lunas");
   await expect(page.getByTestId("invoice-source")).toHaveText("Transfer bank, dicatat tim Bukalaris");
   await evidence(page, info, "t195-seller-invoice");
+
+  // T-202: the seller gives its tax data. A session that changed meanwhile is refused in the panel, with what was typed still there.
+  const nik = "3171234567890123";
+  await page.goto("/seller/billing?panel=pajak");
+  const tax = page.getByRole("form", { name: "Data pajak" });
+  await tax.getByLabel("NIK atau NPWP (16 digit)").fill(nik);
+  await tax.getByLabel("Nama terdaftar").fill("Pembeli Contoh");
+  await tax.getByLabel("Alamat terdaftar").fill("Jalan Contoh Nomor 1, Kota Contoh");
+  await tax.locator("input[name=_csrf]").evaluate((el: HTMLInputElement) => { el.dataset.good = el.value; el.value = "stale"; });
+  await tax.getByRole("button", { name: "Simpan data pajak" }).click();
+  await expect(tax.getByRole("alert")).toContainText("Sesi formulir berubah");
+  await expect(tax.getByLabel("NIK atau NPWP (16 digit)")).toHaveValue(nik);
+  await expect(tax.getByLabel("Alamat terdaftar")).toHaveValue("Jalan Contoh Nomor 1, Kota Contoh");
+  await tax.locator("input[name=_csrf]").evaluate((el: HTMLInputElement) => { el.value = el.dataset.good!; });
+  await tax.getByRole("button", { name: "Simpan data pajak" }).click();
+  await expect(page.getByTestId("tax-data-last4")).toHaveText("Berakhir 0123");
+  expect(await page.content()).not.toContain(nik);
+
+  // The operator downloads the list with the full data, then records the faktur; the seller sees its number.
+  const desk = await browser.newContext({ baseURL: info.project.use.baseURL });
+  const op = await desk.newPage();
+  await login(op, asker, "/admin");
+  await op.goto("/admin/billing/faktur?panel=unduh");
+  const list = op.getByRole("form", { name: "Unduh daftar faktur" });
+  await list.getByLabel("Uang masuk dari").fill("2026-10-28");
+  await list.getByLabel("Alasan").fill("Membuat faktur bulan ini");
+  const file = op.waitForEvent("download");
+  await list.getByRole("button", { name: "Unduh CSV" }).click();
+  const csv = readFileSync(await (await file).path(), "utf8");
+  expect(csv).toContain(`"'${nik}","Pembeli Contoh"`);
+  await expect(list.getByRole("status")).toContainText("tagihan terunduh");
+  let files = 0;
+  op.on("download", () => files++);
+  await list.getByLabel("Uang masuk dari").fill("2025-01-01");
+  await list.getByLabel("Sampai").fill("2025-01-02");
+  await list.getByRole("button", { name: "Unduh CSV" }).click();
+  await expect(list.getByRole("status")).toContainText("Tidak ada tagihan yang butuh faktur");
+  expect(files).toBe(0);
+
+  // Without JavaScript the same form is a plain one: a refusal comes back as the page, not as JSON.
+  const plain = await browser.newContext({ baseURL: info.project.use.baseURL, javaScriptEnabled: false, storageState: await desk.storageState() });
+  const bare = await plain.newPage();
+  await bare.goto("/admin/billing/faktur?panel=unduh");
+  await bare.getByLabel("Uang masuk dari").fill("2026-12-20");
+  await bare.getByLabel("Sampai").fill("2026-12-01");
+  await bare.getByLabel("Alasan").fill("Rentang yang terbalik");
+  await bare.getByRole("button", { name: "Unduh CSV" }).press("Enter");
+  await expect(bare).toHaveURL(/\/admin\/billing\/faktur\?panel=unduh/);
+  await expect(bare.getByRole("alert")).toContainText("Tanggal akhir harus sama dengan atau setelah tanggal awal");
+  await plain.close();
+
+  await op.goto(`/admin/billing/invoices/${invoice.id}`);
+  const record = op.getByRole("form", { name: "Catat faktur pajak" });
+  const number = `04${String(Date.now()).padStart(15, "0")}`;
+  await record.getByLabel("Nomor faktur dari Coretax (17 digit)").fill(number);
+  await record.getByLabel("Tanggal faktur").fill(new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10));
+  await record.getByRole("button", { name: "Catat faktur" }).click();
+  await expect(op.getByTestId("faktur-number")).toHaveText(number);
+  await evidence(op, info, "t202-faktur-recorded");
+  await desk.close();
+  await page.goto(`/seller/billing/invoices/${invoice.id}`);
+  await expect(page.locator("main")).toContainText(number);
 });
 
 test("invoice CSV export (SC-31, HTTP-29): the own store's invoices as stored, never another store's, a refused range back on the form, audited", async ({ page, request }, info) => {

@@ -192,6 +192,14 @@ describe("the store's tax data", () => {
     const s = await billingStore("toko-a");
     const { id } = await submitStoreTaxData(await s.sellerAt(), person());
     vi.stubEnv("KEYRING_TAX_IDENTITY", `k2:${key()},${RING}`);
+    await admin.execute(sql`alter table tax_identity add constraint t202_refuses check (id_key_version <> 'k2')`);
+    try {
+      const err = await resealTaxIdentity(platform, id).then(() => null, (e: Error) => e);
+      expect(err).toMatchObject({ code: "23514" });
+      expect(err!.message).not.toMatch(/params/); // the sealed values are parameters
+    } finally {
+      await admin.execute(sql`alter table tax_identity drop constraint t202_refuses`);
+    }
     expect(await resealTaxIdentity(platform, id)).toBe(true);
     const [raw] = await admin.select().from(taxIdentity);
     expect(unsealTaxValue(raw!.registeredAddressSealed!, "k2", { subjectKind: "store", subjectId: s.storeId, version: 1, idKind: "nik", field: "registered_address" })).toBe("Jalan Contoh Nomor 1, Kota Contoh");
@@ -393,5 +401,24 @@ describe("the company behind the faktur", () => {
     await setCompanyTaxProfile(op, { ...form, registeredAddress: "Jalan Contoh Nomor 3", pkpSince: "2020-01-02" });
     expect(await companyTaxProfile(op)).toEqual({ legalName: "CV Contoh Tiga", npwp: { last4: "6666" }, pkpSince: "2020-01-02", registeredAddress: "Jalan Contoh Nomor 3" });
     expect(JSON.stringify(await admin.select().from(taxEntityProfile))).not.toContain(NPWP);
+  });
+  it("two saves at once: one stands and the other is told, and an error of the database carries none of the values", async () => {
+    const op = await clerk();
+    const form = { legalName: "CV Contoh Tiga", npwp: NPWP, pkpSince: "", registeredAddress: "Jalan Contoh Nomor 3", reason: "mengisi data" };
+    let second: Promise<unknown>;
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`insert into tax_entity_profile (version, effective_from, pkp_status) values (1, now(), 'unknown')`);
+      second = code(setCompanyTaxProfile(op, form)); // reads no version yet, then waits for the unique one
+      await new Promise((r) => setTimeout(r, 500));
+    });
+    expect(await second!).toBe("conflict");
+    await admin.execute(sql`alter table tax_entity_profile add constraint t202_refuses check (version < 2)`);
+    try {
+      const err = await setCompanyTaxProfile(op, form).then(() => null, (e: Error) => e);
+      expect(err).toMatchObject({ code: "23514" });
+      expect(err!.message).not.toMatch(/params|CV Contoh|6666/);
+    } finally {
+      await admin.execute(sql`alter table tax_entity_profile drop constraint t202_refuses`);
+    }
   });
 });

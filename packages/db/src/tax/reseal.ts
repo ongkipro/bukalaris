@@ -17,7 +17,8 @@ export async function resealTaxIdentity(exec: Executor, identityId: number): Pro
     const identifier = sealTaxValue(unsealTaxValue(row.idSealed, row.idKeyVersion, binding("identifier")), binding("identifier"), current);
     const name = sealTaxValue(unsealTaxValue(row.registeredNameSealed, row.idKeyVersion, binding("registered_name")), binding("registered_name"), current);
     const address = row.registeredAddressSealed && sealTaxValue(unsealTaxValue(row.registeredAddressSealed, row.idKeyVersion, binding("registered_address")), binding("registered_address"), current).envelope;
-    const [done] = (await tx.execute(sql`select public.tax_identity_reseal(${row.id}, ${row.idKeyVersion}, ${current.keyId}, ${identifier.envelope}, ${name.envelope}, ${address}) as ok`)) as unknown as { ok: boolean }[];
+    // Only the database's own error goes on: the driver's wrapper prints every parameter, here the sealed values.
+    const [done] = (await tx.execute(sql`select public.tax_identity_reseal(${row.id}, ${row.idKeyVersion}, ${current.keyId}, ${identifier.envelope}, ${name.envelope}, ${address}) as ok`).catch((err: { cause?: unknown }) => { throw err.cause ?? err; })) as unknown as { ok: boolean }[];
     return done!.ok;
   });
 }

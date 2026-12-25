@@ -45,10 +45,10 @@ export async function chooseTermAction(_: KeepFormState, f: FormData): Promise<K
 
 /** T-202: the store's data for its faktur pajak. The service takes the owner only, also while Seller Admin is read-only. */
 export async function submitTaxDataAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
-  await requirePortalCsrf(f, "/seller/billing");
   const scope = await sellerScope();
   const [payeeClass, idKind] = text(f, "kind").split(":");
   try {
+    await requirePortalCsrf(f); // refused in the panel, so the name and address typed there stay
     await submitStoreTaxData(scope, { requestKey: text(f, "requestKey"), payeeClass, idKind, identifier: text(f, "identifier"), registeredName: text(f, "registeredName"), registeredAddress: text(f, "registeredAddress") });
   } catch (err) {
     return { error: userError(err) };
