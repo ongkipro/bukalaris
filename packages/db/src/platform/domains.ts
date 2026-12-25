@@ -131,6 +131,8 @@ export async function removeDomain(scope: SellerScope, id: number): Promise<void
 const HOST_SERVED = ["active", "active_redeploying"];
 const CERTIFICATE_GONE = ["expired", "deleted", "inactive", "deactivating", "pending_deletion", "pending_cleanup"];
 const SYNC_LEASE_SEC = 60;
+/** What must be left of the lease to remove a host: more than one request to the provider may take (10 s). */
+const REMOVE_LEASE_LEFT_SEC = 15;
 
 /**
  * One conversation with the provider about one claim (`domain.sync`, `domain.sweep`). No transaction is open while the provider is asked: a lease on the row
@@ -149,12 +151,15 @@ export async function syncDomain(db: Db, provider: DomainProvider, id: number, o
     return;
   }
   const done = { syncUntil: null, checkedAt: sql`now()` };
+  // Every write below is ours only while the lease is: after a stall another worker may have finished this claim, and the host may be another store's. (A Date has no microseconds.)
+  const held = and(mine, live, sql`date_trunc('milliseconds', ${storeDomain.syncUntil}) = ${d.syncUntil!.toISOString()}::timestamptz`);
   try {
     if (d.removalRequestedAt) {
       // The record the provider holds now: the reference kept here is an old one when removal was asked for while a new record was being made.
       const ref = (await provider.find(d.host))?.ref ?? d.providerRef;
+      if ((await db.select({ id: storeDomain.id }).from(storeDomain).where(and(held, sql`${storeDomain.syncUntil} > now() + make_interval(secs => ${REMOVE_LEASE_LEFT_SEC})`))).length === 0) throw new Error("domain lease was lost");
       if (ref) await provider.remove(ref);
-      await db.update(storeDomain).set({ ...done, status: "removed", removedAt: sql`now()` }).where(mine);
+      await db.update(storeDomain).set({ ...done, status: "removed", removedAt: sql`now()` }).where(held);
       return;
     }
     // `addDomain` refuses these; a row written past it must not make the provider serve a host of ours.
@@ -183,17 +188,17 @@ export async function syncDomain(db: Db, provider: DomainProvider, id: number, o
           ...(turned && serve && { status: "active" as const, activatedAt: sql`now()` }),
           ...(turned && !serve && { status: "pending" as const, isPrimary: false, pendingSince: sql`now()` }),
         })
-        .where(and(mine, isNull(storeDomain.removalRequestedAt)))
+        .where(and(held, isNull(storeDomain.removalRequestedAt)))
         .returning({ id: storeDomain.id });
       const to = serve ? "active" : "lost";
       if (saved && turned) await tx.insert(auditLog).values({ actorUserId: DOMAIN_ACTOR, storeId: d.storeId, action: `domain.${to}:${d.host}` });
-      if (!saved) await tx.update(storeDomain).set({ syncUntil: null }).where(mine); // removal was asked meanwhile: its own job goes on from here
+      if (!saved) await tx.update(storeDomain).set({ syncUntil: null }).where(held); // removal was asked meanwhile: its own job goes on from here
     });
   } catch (err) {
     // An unreachable provider says nothing about the domain: it stays what it was. A refusal of this host is an answer.
     const refused = err instanceof DomainProviderError && err.kind === "rejected";
     // `sync_until` in the past frees the lease and marks the attempt, so the sweep asks for the other hosts before this one.
-    await db.update(storeDomain).set(refused ? { ...done, ...(d.status === "pending" && { failureReason: "rejected" }) } : { syncUntil: sql`now()` }).where(mine);
+    await db.update(storeDomain).set(refused ? { ...done, ...(d.status === "pending" && { failureReason: "rejected" }) } : { syncUntil: sql`now()` }).where(held);
     if (!refused || d.removalRequestedAt) throw err;
   } finally {
     forgetCustomHosts();

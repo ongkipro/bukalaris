@@ -29,6 +29,7 @@ export const AUDIT_VIEW: Readonly<Record<string, { fields: readonly string[]; re
   "operator.denied": { fields: [], reason: false },
   "console.denied": { fields: [], reason: false },
   "approval.decide": { fields: [], reason: true },
+  "approval.cancel": { fields: [], reason: true },
   "approval.read": { fields: ["count"], reason: false },
   "audit.read": { fields: ["count"], reason: false },
   "access.read": { fields: ["count"], reason: false },

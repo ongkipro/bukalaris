@@ -213,6 +213,8 @@ export async function operatorNextInvoice(op: OperatorScope, storeId: number): P
 /** Refuses while any of these invoices has a payment instruction that could still take money (pending or unknown, not failed, not expired). */
 async function refuseLiveAttempt(stx: Executor, invoiceIds: string[]) {
   if (invoiceIds.length === 0) return;
+  // The row lock waits for a Pay that is being written (its foreign key holds the invoice), so the check sees that attempt; a later Pay waits here and reads the new status.
+  await stx.select({ id: subscriptionInvoice.id }).from(subscriptionInvoice).where(inArray(subscriptionInvoice.id, invoiceIds)).orderBy(subscriptionInvoice.id).for("update");
   const [live] = await stx
     .select({ id: subscriptionPaymentAttempt.id })
     .from(subscriptionPaymentAttempt)

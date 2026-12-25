@@ -7,7 +7,7 @@ import { chooseTerm, paySubscription } from "../src/billing/attempts.ts";
 import { trialSchedule } from "../src/billing/period.ts";
 import { changeApprovedPlanPrice, changePlanPrice, compState, createInvoiceAsOperator, grantApprovedComp, markApprovedInvoicePaid, operatorNextInvoice, requestCompApproval, requestMarkPaidApproval, requestPlanPriceApproval, setPpnSwitch } from "../src/billing/console.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
-import { ensureSubscriptionInvoice, nextInvoice } from "../src/billing/invoices.ts";
+import { ensureSubscriptionInvoice, getInvoice, nextInvoice } from "../src/billing/invoices.ts";
 import { requestTransferAccount, setApprovedTransferAccount, transferAccount, transferAccountRequest } from "../src/billing/transfer-account.ts";
 import { subscriptionInvoice, subscriptionPlan } from "../src/billing/schema-billing.ts";
 import { taxPolicyVersion } from "../src/tax/schema-tax.ts";
@@ -137,6 +137,15 @@ describe("an invoice of N months covers exactly N billing periods, and no period
     expect(await code(raw(2, { number: number + last, periodIndex: 3, termMonths: 3, periodStart: four.start, periodEnd: four.end, dueAt: jakartaMidnight(four.start) }))).toBe("23514"); // one month of dates at the price of three
     expect(await code(raw(3, { number: number + last, periodIndex: 3, termMonths: 12, periodStart: four.start, periodEnd: periodBounds(anchor, 3, 12).end, dueAt: jakartaMidnight(four.start), dppIdr: 360_000 }))).toBe("23514"); // a year at the price of three months
     expect(await code(raw(4, { number: number + last, periodIndex: 3, termMonths: 2, periodStart: four.start, periodEnd: periodBounds(anchor, 3, 2).end, dueAt: jakartaMidnight(four.start) }))).toBe("23514"); // no such term
+  });
+
+  it("a call that ends without an invoice of the new term leaves the unpaid one standing", async () => {
+    const s = await billingStore("toko-a");
+    const first = await ensureSubscriptionInvoice(admin, { storeId: s.storeId, source: "seller", actor: "u", early: true, termMonths: 1 });
+    if (first.kind !== "invoice") throw new Error(first.kind);
+    await setSubscription(s.storeId, { currentPeriodStart: new Date(), currentPeriodEnd: jakartaMidnight(first.invoice.periodEnd) });
+    expect((await ensureSubscriptionInvoice(admin, { storeId: s.storeId, source: "operator", actor: "u", periodIndex: 0, termMonths: 3 })).kind).toBe("covered");
+    expect((await getInvoice(admin, s.storeId, first.invoice.id))!.status).toBe("pending");
   });
 
   it("concurrent creators with different terms leave one live invoice", async () => {

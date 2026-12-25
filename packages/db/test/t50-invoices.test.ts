@@ -93,6 +93,21 @@ describe("one invoice per store and period, from the cron, seller Pay and the Ow
     expect(await invoicesOf(second.storeId)).toHaveLength(2);
   });
 
+  it("the evidence of a payment is final with the payment, and covered time cannot be emptied (0058)", async () => {
+    const s = await billingStore("toko-a");
+    const made = await ensureSubscriptionInvoice(platform, { storeId: s.storeId, source: "cron", actor: "system:billing" });
+    if (made.kind !== "invoice") throw new Error("expected an invoice");
+    const id = made.invoice.id;
+    await platform.update(subscriptionInvoice).set({ status: "paid", paidAt: new Date(), settlementSource: "bookkeeping", settlementRef: "TRX-1", settledBy: "operator-1" }).where(eq(subscriptionInvoice.id, id));
+    const refusal = (p: Promise<unknown>) => p.then(() => "allowed", (e: { cause?: { message?: string } }) => e.cause?.message ?? String(e));
+    for (const set of [{ settlementRef: "TRX-2" }, { settlementRef: null }, { settledBy: "operator-2" }]) {
+      expect(await refusal(platform.update(subscriptionInvoice).set(set).where(eq(subscriptionInvoice.id, id)))).toBe("a paid invoice is never changed or regressed");
+    }
+    await platform.update(subscriptionInvoice).set({ coverageAppliedAt: new Date() }).where(eq(subscriptionInvoice.id, id)); // the one step that still follows a payment
+    await setSubscription(s.storeId, { status: "active", currentPeriodStart: new Date(), currentPeriodEnd: new Date(Date.now() + 86_400_000) });
+    expect(await refusal(platform.execute(sql`update store_subscription set status = 'trial', current_period_start = null, current_period_end = null where store_id = ${s.storeId}`))).toBe("covered time never moves backwards");
+  });
+
   it("a replay of any entry point after the fact returns the committed invoice and creates nothing (idempotent), and amounts are the plan snapshot, never recomputed", async () => {
     const s = await billingStore("toko-a");
     const a = await ensureSubscriptionInvoice(platform, { storeId: s.storeId, source: "cron", actor: "system:billing" });

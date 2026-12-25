@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { and, eq, sql } from "drizzle-orm";
@@ -152,8 +153,8 @@ describe("the store's tax data", () => {
     await admin.execute(sql`alter table tax_identity add constraint t202_refuses check (version < 3)`);
     try {
       const err = await submitStoreTaxData(seller, person()).then(() => null, (e: Error) => e);
-      expect(err).toMatchObject({ code: "23514" });
-      expect(err!.message).not.toMatch(/params|3333/);
+      expect(err!.message).toMatch(/\(23514 t202_refuses\)$/);
+      expect(inspect(err)).not.toMatch(/params|3333|detail/); // all a log could print
     } finally {
       await admin.execute(sql`alter table tax_identity drop constraint t202_refuses`);
     }
@@ -196,8 +197,8 @@ describe("the store's tax data", () => {
     await admin.execute(sql`alter table tax_identity add constraint t202_refuses check (id_key_version <> 'k2')`);
     try {
       const err = await resealTaxIdentity(platform, id).then(() => null, (e: Error) => e);
-      expect(err).toMatchObject({ code: "23514" });
-      expect(err!.message).not.toMatch(/params/); // the sealed values are parameters
+      expect(err!.message).toMatch(/\(23514 t202_refuses\)$/);
+      expect(inspect(err)).not.toMatch(/params|detail/); // the sealed values are parameters, and the failing row is the detail
     } finally {
       await admin.execute(sql`alter table tax_identity drop constraint t202_refuses`);
     }
@@ -419,8 +420,8 @@ describe("the company behind the faktur", () => {
     await admin.execute(sql`alter table tax_entity_profile add constraint t202_refuses check (version < 2)`);
     try {
       const err = await setCompanyTaxProfile(op, form).then(() => null, (e: Error) => e);
-      expect(err).toMatchObject({ code: "23514" });
-      expect(err!.message).not.toMatch(/params|CV Contoh|6666/);
+      expect(err!.message).toMatch(/\(23514 t202_refuses\)$/);
+      expect(inspect(err)).not.toMatch(/params|detail|CV Contoh|6666/);
     } finally {
       await admin.execute(sql`alter table tax_entity_profile drop constraint t202_refuses`);
     }

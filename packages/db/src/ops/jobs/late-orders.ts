@@ -14,8 +14,8 @@ import { notifyOwners } from "./notify.ts";
 import { periodKey, registerSchedule } from "./scheduler.ts";
 
 // T-201: one mail to the store owners when orders have waited 48 hours for the store, and a more urgent one at 72 (`lateBy`). The hourly sweep queues one
-// job per store and level, keyed by the day, and none while an earlier one waits or was sent that day, so a store gets at most one mail per level a day. The job names the orders that caused it and no later job of
-// the level is caused by them again: these rows are the only record, there is no table. The mail itself counts every order late at that moment.
+// job per store and level, and none while an earlier one waits or was sent that day, so a store gets at most one mail per level a day. A job that ended without a mail is followed by another at the next hour. The job names the orders that caused it and, once its mail
+// went out, no later job of the level is caused by them again: these rows are the only record, there is no table. The mail itself counts every order late at that moment.
 
 export const ORDER_LATE_SWEEP = "order.late_sweep";
 export const ORDER_LATE = "order.late";
@@ -42,14 +42,15 @@ export async function sweepLateOrders(db: Db, now: Date = new Date()): Promise<n
          and ${lateBy(level)} and ${WAITING_SINCE} > now() - ${level + WINDOW_HOURS}::int * interval '1 hour'
          ${level === LATE_HOURS ? sql`and not ${lateBy(VERY_LATE_HOURS)}` : sql``}
          and (${order.storeId}, ${order.id}) not in (
-           select j.store_id, e.id::bigint from ${job} j, jsonb_array_elements_text(j.payload -> 'orders') e(id) where j.kind = ${ORDER_LATE} and j.payload ->> 'level' = ${String(level)})
+           select j.store_id, e.id::bigint from ${job} j, jsonb_array_elements_text(j.payload -> 'orders') e(id) where j.kind = ${ORDER_LATE} and j.payload ->> 'level' = ${String(level)}
+              and (j.status in ('pending', 'running') or j.dispatched_at is not null))
          and ${order.storeId} not in (
            select j.store_id from ${job} j where j.kind = ${ORDER_LATE} and j.payload ->> 'level' = ${String(level)}
               and (j.status in ('pending', 'running') or to_char(j.dispatched_at at time zone 'Asia/Jakarta', 'YYYY-MM-DD') = ${day}))
        group by ${order.storeId} order by ${order.storeId}`)) as unknown as { store_id: string; orders: (string | number)[] }[];
     for (const d of due) {
       const storeId = Number(d.store_id);
-      const { created } = await enqueue(db, { kind: ORDER_LATE, storeId, key: `late:${storeId}:${level}:${day}`, payload: { level, orders: d.orders.slice(0, ORDERS_MAX).map(Number) } });
+      const { created } = await enqueue(db, { kind: ORDER_LATE, storeId, key: `late:${storeId}:${level}:${periodKey("hour", now)}`, payload: { level, orders: d.orders.slice(0, ORDERS_MAX).map(Number) } });
       if (created) queued++;
     }
   }

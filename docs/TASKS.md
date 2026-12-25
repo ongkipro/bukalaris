@@ -3568,7 +3568,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: an invoice shows price, DPP nilai lain, 12% and total; the owner of a store can give its tax data and nobody else can read it; an operator sees every paid invoice with PPN that has no faktur, late ones first, and records, cancels and re-records one; the list for Coretax opens in a spreadsheet with whole numbers and leaves an access event; the seller sees number and date.
 
 ### T-203 — Gap review of both consoles, first batch, and the printable subscription invoice
-- Status: Built on `task/owner-decisions`, not merged; no migration; evidence in `BUILD-LOG.md` 2026-12-25. No independent review
+- Status: Built on `task/owner-decisions`, not merged; migration `0058` (billing guards, from the review); evidence in `BUILD-LOG.md` 2026-12-25. Independent review of the branch in 13 parts and of the fixes; the last two fixes were not reviewed again
 - Primary requirement: PR-18
 - Risk Level: R2 (text, mail, read-only screens, two risk rules); the mail sent when a transfer is recorded touches the billing write path
 - Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`. The invoice sheet is not a faktur pajak and says so. Company data that is not filled in stays empty.

@@ -38,3 +38,9 @@ export function taxIdentityFingerprint(idKind: string, identifier: string) {
   taxKeyring(); const key = fingerprintKey();
   return { keyId: key.keyId, fingerprint: createHmac("sha256", key.key).update(`${idKind}:${identifier}`).digest("hex") };
 }
+
+/** What a failed write of sealed data may say. The driver's wrapper prints every parameter and the database's own error the whole failing row (`detail`), so only two names go on. */
+export function taxWriteError(what: string, err: unknown): Error {
+  const { code, constraint_name: constraint } = (err as { cause?: { code?: string; constraint_name?: string } }).cause ?? {};
+  return new Error(`${what} (${code ?? "no code"}${constraint ? ` ${constraint}` : ""})`);
+}

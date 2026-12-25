@@ -57,7 +57,8 @@ async function late(s: Store) {
 const mails = () => platform.select({ to: mailOutbox.toEmail, subject: mailOutbox.subject, text: mailOutbox.textBody, html: mailOutbox.htmlBody }).from(mailOutbox).where(like(mailOutbox.subject, "%menunggu lebih dari%")).orderBy(mailOutbox.id);
 const work = async () => { for (let i = 0; i < 4; i++) await runOnce(platform, { workerId: "t201" }); };
 const lateJobs = () => platform.select().from(job).where(eq(job.kind, ORDER_LATE)).orderBy(job.id);
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 const later = (days: number) => new Date(Date.now() + days * DAY);
 
 describe("the rule", () => {
@@ -278,6 +279,30 @@ describe("the mails to the owners", () => {
     await suspend(mid);
     await work();
     expect(await mails()).toEqual([]);
+  });
+
+  it("a job that ended without a mail does not use up its orders, nor the day for another order", async () => {
+    const s = await makeStore("t201-back");
+    const first = await put(s, 50);
+    const status = (to: "active" | "suspended") => admin.update(store).set({ status: to }).where(eq(store.id, s.storeId));
+    await sweepLateOrders(platform);
+    await status("suspended");
+    await work();
+    await status("active");
+    expect(await mails()).toEqual([]);
+    await put(s, 49);
+    await transitionOrder(s.owner, first, "reject", { reason: "stok ternyata habis" });
+    expect(await sweepLateOrders(platform, new Date(Date.now() + HOUR))).toBe(1);
+    await work();
+    expect(await mails()).toHaveLength(1);
+
+    const t = await makeStore("t201-again");
+    await put(t, 50);
+    await sweepLateOrders(platform);
+    await admin.update(store).set({ status: "suspended" }).where(eq(store.id, t.storeId));
+    await work();
+    await admin.update(store).set({ status: "active" }).where(eq(store.id, t.storeId));
+    expect(await sweepLateOrders(platform, new Date(Date.now() + HOUR))).toBe(1); // the same order, at the next hourly run: by the next day it may be past this level
   });
 
   it("the worker's hourly schedule queues the sweep and the sweep the mail", async () => {

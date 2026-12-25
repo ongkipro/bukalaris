@@ -4,7 +4,7 @@ import { requirePlatformCap } from "../ops/capabilities.ts";
 import { consoleMutation } from "../ops/console.ts";
 import { DomainError, type OperatorScope } from "../platform/scoped.ts";
 import { taxEntityProfile } from "./schema-tax.ts";
-import { sealTaxValue, unsealTaxValue } from "./seal.ts";
+import { sealTaxValue, taxWriteError, unsealTaxValue } from "./seal.ts";
 
 // T-202: the operator company as the seller side of the faktur pajak. Kept as versions with status `draft`: nothing in the product depends on a confirmed one, the team reads it
 // while typing in Coretax. An empty field is unknown and shown as such, never filled in by us.
@@ -37,13 +37,13 @@ export async function setCompanyTaxProfile(op: OperatorScope, raw: unknown): Pro
   await consoleMutation(op, { capability: "tax.manage", action: "tax.company.set", targetKind: "tax_entity_profile", targetId: (version: number) => String(version), reason, reasonCode: "company_tax_data" }, async (tx) => {
     const [last] = await tx.select().from(taxEntityProfile).orderBy(desc(taxEntityProfile.version)).limit(1);
     const version = (last?.version ?? 0) + 1; // two saves at once: the unique version refuses the second
+    if (!npwp && last?.npwpSealed && last4(last) === null) throw new DomainError("invalid", "NPWP yang tersimpan tidak bisa dibaca lagi. Isi NPWP lengkapnya, lalu simpan.");
     const value = npwp || (last?.npwpSealed ? open(last) : null);
     const sealed = value ? sealTaxValue(value, binding(version)) : null;
     await tx.insert(taxEntityProfile).values({ version, effectiveFrom: new Date(), ...fields, pkpStatus: fields.pkpSince ? "pkp" : "unknown", npwpSealed: sealed?.envelope ?? null, npwpKeyVersion: sealed?.keyId ?? null })
-      // The driver's wrapper prints every parameter, the sealed number among them, so only the database's own error goes on.
       .catch((err: { cause?: { code?: string } }) => {
         if (err.cause?.code === "23505") throw new DomainError("conflict", "Data perusahaan baru saja diubah orang lain. Muat ulang, lalu simpan lagi.");
-        throw err.cause ?? err;
+        throw taxWriteError("company tax data not stored", err);
       });
     return version;
   });

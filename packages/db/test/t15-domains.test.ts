@@ -282,6 +282,22 @@ describe("the worker's half: activation, loss, removal", () => {
     expect((await row(id)).removalRequestedAt).not.toBeNull();
   });
 
+  it("a worker that stalled past its lease neither removes the host its new owner connected nor writes over the finished claim", async () => {
+    const [a, b] = [await makeStore("dom-a"), await makeStore("dom-b")];
+    const id = await served(a.owner, "www.toko-a.com");
+    await removeDomain(a.owner, id);
+    vi.spyOn(fake, "find").mockImplementationOnce(async () => {
+      await admin.update(storeDomain).set({ syncUntil: sql`now() - interval '1 second'` }).where(eq(storeDomain.id, id));
+      await syncDomain(platform, fake, id); // the second worker finishes the removal
+      const claim = await addDomain(b.owner, "www.toko-a.com");
+      await syncDomain(platform, fake, claim.id);
+      return fake.hosts.get("www.toko-a.com")!;
+    });
+    await expect(syncDomain(platform, fake, id)).rejects.toThrow("lease");
+    expect(fake.hosts.has("www.toko-a.com")).toBe(true);
+    expect(await row(id)).toMatchObject({ status: "removed", syncUntil: null });
+  });
+
   it("two workers never hold the same conversation", async () => {
     const a = await makeStore("dom-a");
     const { id } = await addDomain(a.owner, "www.toko-a.com");

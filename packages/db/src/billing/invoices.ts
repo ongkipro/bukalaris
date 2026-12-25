@@ -93,7 +93,6 @@ export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInv
     // First, for every caller: it takes the subscription lock everything below reads under (a later lock upgrade deadlocks two callers), and a lapsed invoice of several
     // months the cron has not closed yet no longer stands on the running period.
     await voidPendingInvoices(tx, "lapsed", input.actor);
-    if (input.termMonths) await voidPendingInvoices(tx, "term_changed", input.actor, input.termMonths);
     const [sub] = await tx.select().from(storeSubscription).where(eq(storeSubscription.storeId, input.storeId));
     if (!sub) throw new DomainError("not_found", "Langganan toko tidak ditemukan.");
     const { open: vip } = await latestVip(tx, input.storeId);
@@ -108,6 +107,8 @@ export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInv
     if (index > next.index || (input.periodIndex !== undefined && index > 0 && !next.due)) throw new DomainError("period_not_due", "Periode ini belum waktunya ditagih.");
     if (!next.due && index > 0) return { kind: "covered" as const };
     if (!next.due && !input.early && input.periodIndex === undefined) return { kind: "not_due" as const };
+    // Only here, past every answer without an invoice: the unpaid one is replaced, never just voided.
+    if (input.termMonths) await voidPendingInvoices(tx, "term_changed", input.actor, input.termMonths);
     const term = input.termMonths ?? (await lastPaidTerm(tx, input.storeId));
     const { start, end } = periodBounds(anchor, index, term);
     const [{ now: dbNowText }] = (await tx.execute(sql`select now()::text as now`)) as unknown as { now: string }[];

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { paySubscription, recordSubscriptionInquiry } from "../src/billing/attempts.ts";
 import { billingInvoiceDetail, billingOverview, billingStores, changeApprovedPlanPrice, markApprovedInvoicePaid, markPaidRequest, operatorNextInvoice, planPriceRequest, changePlanDays, changePlanPrice, createInvoiceAsOperator, grantComp, markInvoicePaidByTransfer, requestCompApproval, requestMarkPaidApproval, requestPlanPriceApproval, setBillingControls, setPpnSwitch, voidInvoiceAsOperator } from "../src/billing/console.ts";
 import { exportSellerInvoices, invoiceExportDefaults } from "../src/billing/export.ts";
-import { ensureSubscriptionInvoice, newReference } from "../src/billing/invoices.ts";
+import { ensureSubscriptionInvoice, getInvoice, newReference } from "../src/billing/invoices.ts";
 import { jakartaDate, jakartaMidnight } from "../src/billing/period.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
 import { subscriptionInvoice } from "../src/billing/schema-billing.ts";
@@ -18,7 +18,7 @@ import { TaxRefusal } from "../src/tax/compute.ts";
 import { taxPolicyVersion } from "../src/tax/schema-tax.ts";
 import { paymentAttempt } from "../src/payments/schema-payments.ts";
 import { job } from "../src/schema.ts";
-import { admin, platform } from "./helpers.ts";
+import { admin, db, platform } from "./helpers.ts";
 import { approved, attemptsOf, billingStore, billingTestSetup, confirmedVat, resetBilling, drain, eventsOf, invoicesOf, operatorWith, providersOf, setSubscription, subscriptionOf, today } from "./t50-fixtures.ts";
 
 // T-50 Owner console services (SA-09, SA-10): capability checks, four-eyes for comp / mark-paid / price, the PPN switch and its refusals, controls.
@@ -359,6 +359,35 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     });
     expect([await mark!(), await pay!()]).toEqual(["allowed", "already_paid"]);
     expect(await attemptsOf(invoice.id)).toHaveLength(0);
+  });
+
+  it("a void and a comp wait for a Pay that is being written and are then refused: the seller never holds an instruction for a void invoice", async () => {
+    const m = await manager();
+    const p = new FakeAutoLaris();
+    setPaymentAdapter(p);
+    for (const [slug, act] of [
+      ["toko-a", async (storeId: number, invoiceId: string) => () => voidInvoiceAsOperator(m.requester, { storeId, invoiceId, reason: "salah nominal" })],
+      ["toko-b", async (storeId: number) => {
+        const input = { storeId, periodIndex: 0, requestKey: "comp-t203-race", reason: "kompensasi gangguan" };
+        const req = await requestCompApproval(m.requester, input);
+        await decideApproval(m.approver, req.id, "approve");
+        return () => grantComp(m.requester, { ...input, approvalId: req.id });
+      }],
+    ] as const) {
+      const s = await billingStore(slug);
+      const invoice = await pendingInvoice(s.storeId);
+      const run = await act(s.storeId, invoice.id);
+      const scope = await s.sellerAt();
+      const done = await db.transaction(async (tx) => {
+        await paySubscription({ ...scope, exec: tx }, { channel: "VABCA", invoiceId: invoice.id }, providersOf(p));
+        const acting = code(run());
+        await Promise.race([acting, new Promise((r) => setTimeout(r, 1000))]); // it waits for this transaction, or (the defect) has already finished
+        return () => acting;
+      });
+      expect(await done(), slug).toBe("attempt_live");
+      expect((await getInvoice(admin, s.storeId, invoice.id))!.status, slug).toBe("pending");
+      expect(await attemptsOf(invoice.id), slug).toHaveLength(1);
+    }
   });
 
   it("never for a later period while an older one is unpaid: that would cover the older one for free", async () => {

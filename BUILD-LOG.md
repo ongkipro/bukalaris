@@ -3259,3 +3259,26 @@ parameter, and is now listed with that reason. The gap review of both consoles i
 - **Checks.** Whole db suite in parts, 2891 tests: 2890 passed; `t50-literal-scan` flagged two message caps in `billing/jobs.ts` (no tax figures), now listed with their reason, and passes.
   Browser: `t50` at 1440 and 320 px 12, `t62` and `first-store` desktop 11, `first-store` host-mode 3, `t161` and `w2-shell` at both widths, `t169-ship-queue`
   and `dashboard` at both widths, `w2-owner` 17. Type checks, lint, build, system map and code map pass. The whole browser suite was not repeated, and no independent review was run.
+
+### Independent review of the branch before the pull request (2026-12-25)
+
+Reviewer: Gemini Neon High through `ai-ask review claude`, one pass over 13 parts of the diff, then one over the fixes. Each finding was read against the code first.
+
+- **Fixed: billing.** An operator's void or comp could void an invoice while a seller's Pay was being written; it now waits for that Pay and is refused. Choosing another term
+  voided the unpaid invoice also when no new one followed. Migration `0058`: the bank reference and the settling person of a paid invoice are final, and covered time cannot be emptied.
+- **Fixed: tax data.** Database errors on a tax write carried the failing row (sealed values, last digits); they now name only the code and the constraint. A stored company NPWP that
+  can no longer be opened asks for the full number instead of failing.
+- **Fixed: late orders.** A job that ended without a mail used up its orders. The first fix still blocked the same order until the next day, when it can be past the 48 hour level
+  (found by the second pass); the next hourly run now queues it.
+- **Fixed: domains.** A worker that stalled past its lease could remove a host or write over the next worker. Every write now asks for its own lease, and a removal needs 15 seconds left of
+  it. A stall between that question and the request itself stays possible: the provider call cannot be part of a transaction.
+- **Fixed: console.** The time of a refused courier key; the reason of a cancelled approval in the audit view.
+- **Not changed, with the reason read in the code.** `resendInvitation`: only an owner holds `members.manage`, and an owner may assign both roles. The address CHECK of `0057`: `main` writes affiliate
+  rows only. The PPN gap of `0057`: only for a database that ran `0054` on an earlier day. The Cloudflare tokens in the compose file belong to `check` and `worker`, not `web`. `settleZeroBill`: its one caller is
+  checkout, in the same transaction, for a bank transfer of 0. `stopOrders`: `unpaidOnly` already refuses a held order. `courierReports`: the database guard compares the same way, and shipping
+  requires a waybill. Resolver `search_path`: the registry's rule for that kind. A Pay that meets a void: it reads the invoice again after its insert (T-195).
+- **Open, minor.** `X-Forwarded-Host` leads to a host lookup; page numbers below 1 in `consoleDomains`; the invoice creator uses the application's clock for the period and the database's for the plan;
+  an unpaid invoice whose period ended is closed even while a payment attempt is live (D-20; relevant once a gateway is on).
+- **Checks.** Whole db suite in three parts before `0058` and the second late-order fix: 2895 passed. After them: 275 billing, tax, RLS and demo tests, then 194 for late orders, domains and jobs. The new
+  tests for `0058`, the late orders and the domain lease fail without their fix. All migrations ran on a copy of the filled dev database (35 to 59, row counts unchanged). Type checks, lint, build,
+  system map and code map pass. No browser test was repeated: no page changed.

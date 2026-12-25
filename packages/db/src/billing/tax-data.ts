@@ -4,7 +4,7 @@ import type { Executor } from "../client.ts";
 import { DomainError, requireCap, type SellerScope } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { auditLog } from "../schema.ts";
-import { sealTaxValue, taxIdentityFingerprint, type TaxIdentityBinding } from "../tax/seal.ts";
+import { sealTaxValue, taxIdentityFingerprint, type TaxIdentityBinding, taxWriteError } from "../tax/seal.ts";
 
 // T-202: who the store's faktur pajak is made out to. The owner of the store gives it (`billing.pay`, which stays usable while billing is read-only); only the last four
 // digits come back. The app role reaches the rows through two functions bound to app_store_id() (migration 0057), so no other store and no affiliate sees them.
@@ -47,10 +47,9 @@ export async function submitStoreTaxData(scope: SellerScope, raw: unknown): Prom
     const id = seal("identifier", i.identifier);
     const print = taxIdentityFingerprint(i.idKind, i.identifier);
     const done = tx.execute(sql`select public.store_tax_identity_submit(${version}, ${i.payeeClass}, ${i.idKind}, ${id.envelope}, ${id.keyId}, ${i.identifier.slice(-4)}, ${print.fingerprint}, ${print.keyId}, ${seal("registered_name", i.registeredName).envelope}, ${seal("registered_address", i.registeredAddress).envelope}, ${i.requestKey}, ${scope.userId})`);
-    // The driver's wrapper prints every parameter, the sealed values and the fingerprint among them, so only the database's own error goes on.
     await done.catch((err: { cause?: { constraint_name?: string } }) => {
       if (err.cause?.constraint_name === "tax_identity_store_request") throw new DomainError("conflict", "Form ini sudah pernah dikirim, dan datanya sudah diganti setelah itu. Muat ulang halaman, lalu isi lagi.");
-      throw err.cause ?? err;
+      throw taxWriteError("tax data not stored", err);
     });
     await tx.insert(auditLog).values({ storeId: scope.storeId, actorUserId: scope.userId, actorCapability: "billing.pay", action: "billing.tax_data.submit", subjectKind: "store", subjectId: String(scope.storeId), accessLevel: "write", outcome: "allowed" });
     return view((await latest(tx))!);
