@@ -5,12 +5,14 @@ import { isCatalogId } from "../seller/commerce/catalog.ts";
 import { product } from "../schema.ts";
 import type { StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
-import { productTrafficDaily, storeTrafficDaily, TRAFFIC_DEVICES, TRAFFIC_SOURCES, type TrafficDevice, type TrafficSource } from "./schema-traffic.ts";
+import { landingPage } from "./schema-landing.ts";
+import { landingTrafficDaily, productTrafficDaily, storeTrafficDaily, TRAFFIC_DEVICES, TRAFFIC_SOURCES, type TrafficDevice, type TrafficSource } from "./schema-traffic.ts";
 
 // The store's own visit counters (T-180, D-96): daily totals, never a visitor. The browser keeps the visit (one tab session, `components/visit-counter.tsx`)
 // and reports each step once; this module only adds one to a total. A public endpoint feeds it, so no money, commission or bill may read these numbers.
 
-export const TRAFFIC_STEPS = ["visit", "product", "cart", "checkout"] as const;
+/** `landing` = the visit opened a landing page: it raises only that page's own total. */
+export const TRAFFIC_STEPS = ["visit", "product", "cart", "checkout", "landing"] as const;
 export type TrafficStep = (typeof TRAFFIC_STEPS)[number];
 
 const trafficInput = z
@@ -20,17 +22,37 @@ const trafficInput = z
     device: z.enum(TRAFFIC_DEVICES),
     /** Public catalog id of the product, for the steps `product` and `cart`. */
     product: z.string().refine(isCatalogId).optional(),
+    /** Address of the landing page, for the step `landing`; stored is the id the server finds with it. */
+    page: z.string().min(1).max(80).optional(),
     /** The visit already counted this step (a second product): only the product's own total rises. */
     again: z.boolean().default(false),
   })
-  .refine((v) => (v.step === "product" || v.step === "cart") === (v.product !== undefined) && (!v.again || v.product !== undefined));
+  .refine((v) => (v.step === "landing") === (v.page !== undefined) && (v.step === "product" || v.step === "cart") === (v.product !== undefined) && (!v.again || v.product !== undefined));
 
-/** One call adds one to the step's total and, with a product, one to the product's. A product that is not on sale in this store is ignored. Returns whether it counted. */
+/** The id of a landing page this store shows now, by its address; null for a draft, another store's page or anything else. */
+export async function shownLandingPage(scope: StorefrontScope, slug: unknown): Promise<number | null> {
+  if (typeof slug !== "string") return null;
+  const [p] = await inStore(scope, ({ exec, storeId }) =>
+    exec.select({ id: landingPage.id }).from(landingPage).where(and(eq(landingPage.storeId, storeId), eq(landingPage.slug, slug), eq(landingPage.status, "published"))));
+  return p?.id ?? null;
+}
+
+/** One call adds one to the step's total and, with a product, one to the product's. A product that is not on sale, or a landing page that is not shown, in this store is ignored. Returns whether it counted. */
 export async function recordTraffic(scope: StorefrontScope, raw: unknown, now = new Date()): Promise<boolean> {
   const input = trafficInput.parse(raw);
   const { storeId } = scope;
   const day = jakartaDate(now);
-  return inStore(scope, async ({ exec }) => {
+  return inStore(scope, async (scope) => {
+    const { exec } = scope;
+    if (input.step === "landing") {
+      const landingPageId = await shownLandingPage(scope, input.page);
+      if (landingPageId === null) return false;
+      await exec
+        .insert(landingTrafficDaily)
+        .values({ storeId, day, landingPageId, visits: 1 })
+        .onConflictDoUpdate({ target: [landingTrafficDaily.storeId, landingTrafficDaily.day, landingTrafficDaily.landingPageId], set: { visits: sql`${landingTrafficDaily.visits} + 1` } });
+      return true;
+    }
     if (input.product) {
       const [p] = await exec
         .select({ id: product.id })
