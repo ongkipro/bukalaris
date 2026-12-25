@@ -15,10 +15,10 @@ import { PRICE_STEP_IDR } from "./breakdown.ts";
 import { failUnknownAttempt, type SubscriptionAttempt } from "./attempts.ts";
 import { billingControls } from "./cycle.ts";
 import { transferRecordedMail } from "./dunning.ts";
-import { ensureSubscriptionInvoice, getInvoice, lapsedInvoice, newReference, nextInvoice, openInvoices, type Invoice, type NextInvoice } from "./invoices.ts";
+import { CLAIM_OPEN, ensureSubscriptionInvoice, getInvoice, lapsedInvoice, newReference, nextInvoice, openInvoices, type Invoice, type NextInvoice } from "./invoices.ts";
 import { coveredThrough, jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, vipRuns, type DerivedState } from "./period.ts";
 import { effectivePlan, planPrice, type Plan } from "./plan.ts";
-import { billingControl, storeSubscription, subscriptionEvent, subscriptionInvoice, subscriptionPaymentAttempt, subscriptionPlan } from "./schema-billing.ts";
+import { billingControl, storeSubscription, subscriptionEvent, subscriptionInvoice, subscriptionPaymentAttempt, subscriptionPlan, subscriptionTransferClaim } from "./schema-billing.ts";
 import { PLAN_CODE, GRACE_DAYS_MAX, SUBSCRIPTION_TERMS, TERM_PRICE, TRIAL_DAYS_MAX } from "./settings.ts";
 import { applyCoverage, lockSubscription, recordEvent } from "./state.ts";
 import { effectiveVatPolicies } from "./vat.ts";
@@ -230,6 +230,13 @@ async function refuseOpenTransfer(stx: Executor, invoiceIds: string[]) {
   if (open) throw new DomainError("approval_open", "Transfer untuk tagihan ini sedang dicatat dan menunggu persetujuan. Tunggu sampai selesai.");
 }
 
+/** T-204: the team answers a seller who says the money was sent before that invoice is taken away. */
+async function refuseOpenClaim(stx: Executor, invoiceIds: string[]) {
+  if (invoiceIds.length === 0) return;
+  const [open] = await stx.select({ id: subscriptionTransferClaim.id }).from(subscriptionTransferClaim).where(and(inArray(subscriptionTransferClaim.invoiceId, invoiceIds), eq(subscriptionTransferClaim.status, "open"))).limit(1);
+  if (open) throw new DomainError("claim_open", CLAIM_OPEN);
+}
+
 export async function grantComp(op: OperatorScope, raw: unknown): Promise<Invoice> {
   const { approvalId, ...rest } = z.looseObject({ approvalId: z.number().int().positive() }).parse(raw);
   const i = compInput.parse(rest);
@@ -250,6 +257,7 @@ export async function grantComp(op: OperatorScope, raw: unknown): Promise<Invoic
       if (jakartaMidnight(end) <= (coveredThrough(sub.currentPeriodEnd, vip, now) ?? 0)) throw new DomainError("already_covered", "Masa aktif toko ini sudah mencakup periode itu. Ajukan masa gratis untuk periode berikutnya.");
       await refuseLiveAttempt(stx, existing.map((e) => e.id)); // T-50 review: a comp must not void an invoice the seller may be paying right now
       await refuseOpenTransfer(stx, existing.map((e) => e.id));
+      await refuseOpenClaim(stx, existing.map((e) => e.id));
       for (const e of existing) {
         await stx.update(subscriptionInvoice).set({ status: "void", voidedAt: now, voidReason: "comp_replaced" }).where(eq(subscriptionInvoice.id, e.id));
         await recordEvent(stx, { storeId: i.storeId, kind: "invoice_voided", actor: op.userId, invoiceId: e.id, fromStatus: "pending", toStatus: "void", detail: { reason: "comp_replaced" } });
@@ -344,6 +352,7 @@ export async function markInvoicePaidByTransfer(op: OperatorScope, raw: unknown)
       await refuseLiveAttempt(stx, [invoice.id]);
       await recordEvent(stx, { storeId: i.storeId, kind: "invoice_marked_paid", actor: op.userId, invoiceId: invoice.id, fromStatus: "pending", toStatus: "paid", detail: { source: "bookkeeping", entitlement: true, transferDate: i.transferDate } });
       await applyCoverage(stx, { storeId: i.storeId, invoice, source: "bookkeeping", ref: i.evidence, actor: op.userId, now });
+      await stx.update(subscriptionTransferClaim).set({ status: "recorded", endedBy: op.userId, endedAt: now }).where(and(eq(subscriptionTransferClaim.invoiceId, invoice.id), eq(subscriptionTransferClaim.status, "open")));
       const [paid] = await stx.select({ name: store.name, until: storeSubscription.currentPeriodEnd }).from(store).innerJoin(storeSubscription, eq(storeSubscription.storeId, store.id)).where(eq(store.id, i.storeId));
       const mail = transferRecordedMail({ storeName: paid!.name, invoice, activeUntil: paid!.until! });
       await notifyOwners(stx, i.storeId, mail.subject, mail.text); // an answer to the seller's own payment, not a reminder: the dunning switch does not stop it
@@ -363,6 +372,7 @@ export async function voidInvoiceAsOperator(op: OperatorScope, raw: unknown) {
     withStore(tx, i.storeId, async (stx) => {
       await lockSubscription(stx, i.storeId);
       await refuseLiveAttempt(stx, [i.invoiceId]);
+      await refuseOpenClaim(stx, [i.invoiceId]);
       const [row] = await stx
         .update(subscriptionInvoice)
         .set({ status: "void", voidedAt: now, voidReason: i.reason })

@@ -55,6 +55,7 @@ export function approvalPage({ actionKey, targetKind, targetId, affiliateId }: P
     case "billing.comp": return `/admin/billing?panel=comp&toko=${id}`; // the store page also needs tenants.read
     case "billing.vip": return `/admin/stores/${id}#kesiapan`;
     case "billing.mark_paid": return `/admin/billing/invoices/${id}#aksi`;
+    case "billing.correct_transfer": return `/admin/billing/invoices/${id}#koreksi`;
     case "billing.plan_price": return "/admin/billing?tab=paket#harga";
     case "billing.transfer_account": return "/admin/billing?tab=paket#rekening";
     case "cod.reconcile_release": return `/admin/money/cod-reconciliation/${id}`;

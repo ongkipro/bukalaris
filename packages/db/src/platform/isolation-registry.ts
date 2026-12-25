@@ -168,6 +168,9 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   subscription_invoice: tenant("SELECT,INSERT", "SELECT,INSERT,UPDATE"), // amounts immutable, a period is one non-void invoice (partial unique indexes), coverage applied once
   // T-202: the number and date of the faktur pajak made by hand in Coretax. The seller reads those two; the team closes a record, never rewrites it (guard).
   subscription_faktur: { ...tenant("", "SELECT,INSERT"), appColumns: columnGrants({ SELECT: ["faktur_date", "faktur_number", "invoice_id", "status", "store_id"] }), platformColumns: columnGrants({ UPDATE: ["end_reason", "ended_at", "ended_by", "status"] }) },
+  // T-204: the seller says a transfer was sent (written by subscription_claim_transfer only) and reads the answer, never who gave it. The platform ends a claim and erases the name.
+  subscription_transfer_claim: { ...tenant("", "SELECT"), appColumns: columnGrants({ SELECT: ["created_at", "end_reason", "ended_at", "id", "invoice_id", "sender_name", "status", "store_id", "transfer_date", "updated_at"] }), platformColumns: columnGrants({ UPDATE: ["end_reason", "ended_at", "ended_by", "sender_name", "status"] }) },
+  subscription_transfer_correction: tenant("", "SELECT,INSERT"), // T-204: append-only; its guard is the only way an invoice leaves `paid`
   subscription_payment_attempt: tenant("SELECT,INSERT", "SELECT,INSERT,UPDATE"), // one live/uncertain attempt per invoice (partial unique index); identity and amounts immutable
   subscription_payment_callback: tenant("SELECT,INSERT", "SELECT"), // digest and shape only, never the body
   subscription_event: tenant("", "SELECT,INSERT"), // append-only; creation events come from the database triggers, the rest from the platform services
@@ -435,6 +438,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "subscription_event_writer()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "subscription_expire_attempt(uuid,integer)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] }, // bound to app_store_id(), expires one accepted attempt of the caller's store after its expiry
   "subscription_void_pending(text,text,integer)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app", "bukalaris_platform"] }, // T-197: bound to app_store_id(), voids the store's unpaid invoices before another term replaces them; refuses while a payment is under way
+  "subscription_claim_transfer(uuid,date,text,text)": { owner: "bukalaris_owner", kind: "guard", execute: ["bukalaris_app"] }, // T-204: bound to app_store_id(), an owner of the store only; writes the one open claim of a pending invoice and nothing else
   "reset_demo_billing(bigint[])": { owner: "bukalaris_owner", kind: "retention", execute: [] }, // owner connection only (local demo seed)
   "resolve_order_store(bigint)": { owner: "bukalaris_resolver", execute: ["bukalaris_app"], reads: ["order"] },
   // T-74: the generic purge is not executable by anyone but its owner; each class has a wrapper the platform role may call.

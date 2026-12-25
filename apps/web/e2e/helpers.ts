@@ -464,7 +464,7 @@ export async function chooseFilter(page: Page, label: string, option: string): P
       return;
     }
     await page.getByRole("button", { name: new RegExp(`^${label}`) }).click();
-    await page.getByRole("menuitem", { name: option }).click();
+    await page.getByRole("menuitem", { name: option }).first().click(); // as on phones: "Menunggu" stands before "Menunggu dicek"
   });
 }
 

@@ -84,7 +84,7 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 199 |
+| `packages/db/src/*/*` | 202 |
 | `packages/db/src/*/*/*.ts` | 53 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
@@ -121,6 +121,7 @@ docs/*
 - Change the price shown on the public site (harga paket di halaman depan): [apps/web/src/components/site/plan.ts](apps/web/src/components/site/plan.ts) — constants for the public pages only; the billed price is the `subscription_plan` version, and both must be changed.
 - Set the bank account for subscription transfers (nomor rekening transfer langganan): [packages/db/src/billing/transfer-account.ts](packages/db/src/billing/transfer-account.ts) — four-eyes, append-only versions, empty until the owner sets one.
 - Record a faktur pajak from Coretax for a paid subscription invoice (nomor faktur, daftar faktur, unduh CSV): [packages/db/src/billing/faktur.ts](packages/db/src/billing/faktur.ts) — made by hand, never sent by the platform; the seller's NPWP or NIK is in `billing/tax-data.ts`, the company's own NPWP, PKP date and address in `tax/entity-profile.ts` (Billing in the Owner console).
+- Check a seller's "Saya sudah transfer" (kabar transfer, menunggu dicek), or take back a transfer recorded by mistake (koreksi, salah catat): [packages/db/src/billing/transfer-claim.ts](packages/db/src/billing/transfer-claim.ts), [packages/db/src/billing/transfer-correction.ts](packages/db/src/billing/transfer-correction.ts) — a claim settles nothing; a correction is four-eyes and only for the latest covered period without a faktur.
 - When Seller Admin turns read-only: past due, grace, suspended (masa tenggang): [packages/db/src/billing/access.ts](packages/db/src/billing/access.ts) — writes stop when the grace ends, storefront and checkout keep running; the guard is `requireCap` in `platform/scoped.ts`.
 - Invite a store owner or team member: [packages/db/src/platform/accounts.ts](packages/db/src/platform/accounts.ts) — commits expiring invitation and mail intent atomically; acceptance route `apps/web/src/app/(identity)/invite` checks the invited email.
 - Handle login, password recovery, TOTP MFA, and step-up: [apps/web/src/lib/auth.ts](apps/web/src/lib/auth.ts) — browser auth screens (`(identity)/login`, `(identity)/account/security`) post through `/api/auth/*` with origin, CSRF, and rate checks.
@@ -362,6 +363,9 @@ docs/*
 - [packages/db/src/billing/callback.ts](packages/db/src/billing/callback.ts): app-pool AutoLaris callback dispatcher routing signed references to order or subscription verify-by-pull jobs without mutating money.
 - [packages/db/src/billing/cycle.ts](packages/db/src/billing/cycle.ts): hourly platform-pool `billing.cycle` evaluator lapsing unpaid invoices, syncing store billing states, and scheduling upcoming invoices/dunning.
 - [packages/db/src/billing/dunning.ts](packages/db/src/billing/dunning.ts): the five subscription reminder mails to store owners (trial ending, invoice ready, past due, grace ending, suspended), each queued once per store and reference in the mail outbox. `cycle.ts` decides when; off until `billing_control.dunning_enabled` is switched on.
+- [packages/db/src/billing/reminder.ts](packages/db/src/billing/reminder.ts): "Kirim pengingat": one mail about one unpaid invoice asked for by an operator, once per invoice and WIB day, also with the dunning switch off.
+- [packages/db/src/billing/transfer-claim.ts](packages/db/src/billing/transfer-claim.ts): "Saya sudah transfer": the store owner states a transfer, the team answers it or records it. An open claim holds the invoice against a change by hand, never against the hourly cycle. The sender name is personal data, erased by `eraseClaimSenders`.
+- [packages/db/src/billing/transfer-correction.ts](packages/db/src/billing/transfer-correction.ts): four-eyes undo of a wrongly recorded bank transfer: the invoice ends void and the covered time goes back. The conditions and the undo itself are the triggers of `subscription_transfer_correction` (migration 0059).
 - [packages/db/src/billing/vat.ts](packages/db/src/billing/vat.ts): reads confirmed subscription PPN rate strictly through `billing_effective_vat(date)` resolver with zero hardcoded tax rates.
 - [packages/db/src/billing/breakdown.ts](packages/db/src/billing/breakdown.ts): pure `invoiceBreakdown`: the stored amount in the legal form (12% of 11/12 of the price) when it fits exactly, else as stored. `PRICE_STEP_IDR` keeps new plan prices in whole hundreds so it always fits.
 - [packages/db/src/billing/faktur.ts](packages/db/src/billing/faktur.ts): register of fakturs made by hand in Coretax: open and late list, `recordFaktur` (one in force per invoice, a number once), `closeFaktur` (cancelled or replaced, the record stays), the seller's view, and the CSV to type from. The CSV opens sealed tax data, so it needs `tax.manage` and a reason and is logged.
