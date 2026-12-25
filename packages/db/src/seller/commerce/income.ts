@@ -10,6 +10,7 @@ import { inStore } from "../../platform/tenant.ts";
 import { auditLog, order, orderFinancials, orderLine, orderLineCost, orderSellerRefund, refund, shipment, type MoneyMode, type OrderStatus } from "../../schema.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { PARCEL_STATE_MAP, UNMAPPED_CATEGORIES } from "../../shipping/parcel-state.ts";
+import { COD_PAID_OUT } from "./cod-payout.ts";
 import { CUSTOM_RANGE_MAX_DAYS, MONEY_STATES, periodRange, type CollectedMethod, type MoneyState, type Period } from "./dashboard.ts";
 import { orderMatching, searchText } from "./search.ts";
 
@@ -49,7 +50,7 @@ import { orderMatching, searchText } from "./search.ts";
 //                   the parcel is a problem or on its way back by its status or the courier's own category), `road` (every other shipped one).
 //   withCourierIdr = the part of `collectedIdr` the courier still holds: COD orders in state `cod_collected` (T-204 S-01). It is inside `netIdr` too: the
 //                   buyer paid, so the sale is done, but the cash is not in the store yet.
-//   moneyState    = the exact 6-state partition of `dashboard.ts` (`MONEY_STATES`).
+//   moneyState    = the exact 7-state partition of `dashboard.ts` (`MONEY_STATES`).
 //   method        = the exact 5-method classification of `collectedIn` (`CollectedMethod`).
 
 export const INCOME_PAGE_SIZE = 20;
@@ -377,7 +378,7 @@ function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at"
           when o.status = 'cancelled' then 'cancelled'
           when o.status = 'returned' then 'returned'
           when o.payment_method = 'cod' then
-            case when o.paid_at is not null then 'cod_collected' else 'cod_outstanding' end
+            case when o.paid_at is null then 'cod_outstanding' when ${COD_PAID_OUT} then 'cod_paid_out' else 'cod_collected' end
           when o.paid_at is not null then 'prepaid_paid'
           else 'prepaid_unpaid'
         end as money_state,

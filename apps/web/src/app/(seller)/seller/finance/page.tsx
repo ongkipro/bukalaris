@@ -279,6 +279,7 @@ async function moneyIn(scope: SellerScope, own: Own, period: ResolvedReportRange
         action={
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             {gatewayEnabled() && <Link href="/seller/payments/transactions" className={inlineMore}>Transaksi pembayaran</Link>}
+            {own.allTime.byMethod.some((m) => m.method === "cod") && <Link href="/seller/finance/cod" className={inlineMore} data-testid="finance-cod-payout">COD di kurir{own.allTime.withCourier.orders > 0 && ` (${angka(own.allTime.withCourier.orders)})`}</Link>}
             {total.orders > 0 && <Link href={income({ basis: "paid" })} className={inlineMore}>Lihat pesanan dibayar</Link>}
             {!nothing && <ShowNumbers />}
           </div>

@@ -50,6 +50,7 @@ async function witness(storeId: number, first: string, last: string) {
       prepaid_paid: await sum(`${live} and payment_method in ('manual_transfer', 'bank_transfer') and paid_at is not null`),
       prepaid_unpaid: await sum(`${live} and payment_method in ('manual_transfer', 'bank_transfer') and paid_at is null`),
       cod_collected: await sum("payment_method = 'cod' and status = 'completed'"),
+      cod_paid_out: { orders: 0, amountIdr: 0 }, // T-204: no store of this file notes a payout
       cod_outstanding: await sum("payment_method = 'cod' and status in ('awaiting_confirmation', 'on_hold', 'placed', 'processing', 'shipped')"),
       cancelled: await sum("status = 'cancelled'"),
       returned: await sum("status = 'returned'"),
@@ -158,7 +159,7 @@ describe("T-89 order money by state", () => {
       }
     // Literal counts, so an empty or one-sided fixture cannot pass by agreeing with an empty witness.
     const m = (await sellerDashboard(s.owner, "today", now)).money;
-    expect(Object.fromEntries(MONEY_STATES.map((k) => [k, m.states[k].orders]))).toEqual({ prepaid_paid: 2, prepaid_unpaid: 1, cod_collected: 1, cod_outstanding: 3, cancelled: 3, returned: 1 });
+    expect(Object.fromEntries(MONEY_STATES.map((k) => [k, m.states[k].orders]))).toEqual({ prepaid_paid: 2, prepaid_unpaid: 1, cod_collected: 1, cod_paid_out: 0, cod_outstanding: 3, cancelled: 3, returned: 1 });
     expect(m.orderValue.orders).toBe(11);
     expect(m.refunded).toEqual({ refunds: 1, amountIdr: old.attempt.totalIdr });
     const before = (await sellerDashboard(s.owner, { from: yesterday, to: today }, now)).money;
@@ -196,7 +197,7 @@ describe("T-89 order money by state", () => {
     expect(before).toMatchObject(await witness(s.storeId, wibDay(yesterday), wibDay(yesterday)));
     expect([before.orderValue.orders, before.refunded]).toEqual([1, { refunds: 1, amountIdr: 3_000 }]); // the refund paid today is not in it
     const d = await sellerDashboard(s.me, "today", now);
-    expect(Object.fromEntries(MONEY_STATES.map((k) => [k, d.money.states[k].orders]))).toEqual({ prepaid_paid: 0, prepaid_unpaid: 1, cod_collected: 1, cod_outstanding: 1, cancelled: 0, returned: 0 });
+    expect(Object.fromEntries(MONEY_STATES.map((k) => [k, d.money.states[k].orders]))).toEqual({ prepaid_paid: 0, prepaid_unpaid: 1, cod_collected: 1, cod_paid_out: 0, cod_outstanding: 1, cancelled: 0, returned: 0 });
     expect(d.money.refunded).toEqual({ refunds: 1, amountIdr: 7_000 });
     const [codRow] = await admin.select({ total: order.total }).from(order).where(eq(order.id, cod));
     expect(d.money.states.cod_collected.amountIdr).toBeGreaterThan(codRow!.total); // the COD fee is on the buyer's bill

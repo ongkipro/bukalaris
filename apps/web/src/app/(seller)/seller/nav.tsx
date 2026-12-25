@@ -40,6 +40,7 @@ const SECTIONS: Section[] = [
   { label: "Keuangan", icon: <MotionIcon name="finance" />, rows: [
     { href: "/seller/finance", label: "Keuangan", cap: "finance.read" }, // T-37 (SC-25); owner only
     { href: "/seller/finance/income", label: "Penghasilan", cap: "finance.read" }, // T-168
+    { href: "/seller/finance/cod", label: "COD di kurir", cap: "finance.read" }, // T-204
   ] },
   { label: "Analitik", icon: <MotionIcon name="analytics" />, rows: [{ href: "/seller/analytics", label: "Analitik" }] }, // T-167
   { label: "Pemasaran", icon: <MotionIcon name="marketing" />, rows: [

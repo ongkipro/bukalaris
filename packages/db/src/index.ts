@@ -36,6 +36,7 @@ export * from "./seller/commerce/orders.ts";
 export * from "./seller/commerce/orders-export.ts";
 export * from "./seller/commerce/inventory-export.ts";
 export { checkReturn, courierReports, endOwnWaybill } from "./seller/commerce/order-endings.ts";
+export { COD_PAYOUT_MAX, codPayoutNotes, codPayouts, markCodPaidOut, undoCodPayout, type CodPayoutRow, type CodPayoutView } from "./seller/commerce/cod-payout.ts"; // T-204
 export { correctRecipient, correctWaybill, recipientOpen } from "./seller/commerce/order-corrections.ts";
 export * from "./seller/commerce/low-stock.ts";
 export { LATE_HOURS, sellerWaiting, TRANSFER_TO_CHECK, VERY_LATE_HOURS, type LateHours, type LateOrders, type SellerWaiting } from "./seller/commerce/waiting.ts";

@@ -59,12 +59,16 @@ day after the last. Test orders never count.
 | Cancelled ("Dibatalkan atau ditolak") | status `cancelled`, also when the buyer had already paid | buyer's bill | order created |
 | Returned ("Diretur") | status `returned`, also when the buyer had already paid | buyer's bill | order created |
 | COD at the courier ("COD ditagih kurir") | COD with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
+| COD paid out ("COD sudah cair") | the same, after the store noted that the courier's payout arrived (T-204) | buyer's bill | order created |
 | COD outstanding ("COD belum ditagih") | COD without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
 | Paid prepaid ("Sudah dibayar") | not COD, with `paid_at`, neither cancelled nor returned | buyer's bill | order created |
 | Unpaid prepaid ("Belum dibayar") | not COD, without `paid_at`, neither cancelled nor returned | buyer's bill | order created |
 | Refunded ("Refund yang dibayar pada periode ini") | refunds the seller recorded, and platform refunds with status `completed` | refund amount | refund paid |
 
-- Every order is in exactly one of the six states, so the states add up to the order value.
+- The store owner notes a COD payout by hand on `/seller/finance/cod` (`order_cod_payout`, T-204), for one or several orders, with the day it arrived and an
+  optional courier reference. Bukalaris neither pays nor checks it (D-27, D-32). The note moves an order from "COD ditagih kurir" to "Sudah masuk" and changes
+  nothing else; the figure keeps the day the buyer paid, so a past period can still change between those two. There is no import of courier files.
+- Every order is in exactly one of the seven states, so the states add up to the order value.
 - The buyer's bill is `payable_idr + buyer_fee_idr`: goods, shipping and the fee the buyer bears. For platform-held money the channel's admin fee is
   not in it.
 - `paid_at` of a COD order is the moment the courier took the cash, not the moment the store received it (T-204). Commission and the net of the order

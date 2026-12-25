@@ -85,7 +85,7 @@ docs/*
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
 | `packages/db/src/*/*` | 199 |
-| `packages/db/src/*/*/*.ts` | 53 |
+| `packages/db/src/*/*/*.ts` | 54 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
 | `docs/*` | 32 |
@@ -99,6 +99,7 @@ docs/*
 - Cancel or expire an unpaid order and restock, or read why it ended (batalkan pesanan, alasan batal): [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — locks the order row, enforces `order_status_guard`, restocks lines once; bank-transfer expiry lives in `payments/bank-transfer.ts`.
 - Reject, cancel or book several orders at once (tolak, batalkan, kirim massal banyak pesanan): [packages/db/src/shipping/batch.ts](packages/db/src/shipping/batch.ts) — each order goes through the single-order service; a bulk cancel refuses an order that is paid or has a transfer proof to check.
 - Finish an order sent with an own waybill, or check returned goods (selesaikan pesanan resi sendiri, barang retur layak jual atau rusak): [packages/db/src/seller/commerce/order-endings.ts](packages/db/src/seller/commerce/order-endings.ts) — owner-only ending of a `seller_owned` order; a return restocks only what `checkReturn` marks sellable.
+- See which COD the courier still has to pay out, or note that it arrived (COD belum cair, tandai sudah cair, uang COD di kurir): [packages/db/src/seller/commerce/cod-payout.ts](packages/db/src/seller/commerce/cod-payout.ts) — the store's own append-only note; it moves no money, status, commission or ledger entry.
 - Correct a recipient or waybill (ubah alamat penerima, ubah resi): [packages/db/src/seller/commerce/order-corrections.ts](packages/db/src/seller/commerce/order-corrections.ts) — locks the order row like booking does; the waybill of a running courier booking never changes.
 - Write a store note on an order or customer (catatan pesanan, catatan pelanggan): [packages/db/src/seller/commerce/notes.ts](packages/db/src/seller/commerce/notes.ts) — internal to the store; written under the order row lock and refused on an erased order.
 - Decide which orders are late (pesanan telat, menunggu 2 atau 3 hari): [packages/db/src/seller/commerce/waiting.ts](packages/db/src/seller/commerce/waiting.ts) — `lateBy` and `WAITING_SINCE` are the one rule for the bar, the list filter, the age of a row and the owner mail.
@@ -250,6 +251,7 @@ docs/*
 - [packages/db/src/seller/commerce/catalog.ts](packages/db/src/seller/commerce/catalog.ts): store-scoped product and variant CRUD locking product before variants, locking kind after first order, and recording `catalog_audit` rows.
 - [packages/db/src/seller/commerce/checkout.ts](packages/db/src/seller/commerce/checkout.ts): server-authoritative `placeOrder` enforcing abuse limits, pre-lock shipping quotes, product-then-variant lock order, stock deduction, promotions, and payment attempts.
 - [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts): order lifecycle transitions (`confirm`, `hold`, `reject`, `cancel`), COD risk checks, list filters, manual stock adjustments and counts, and off-platform seller refund records. Every move locks the order row; only `applyProviderTransition` reaches `completed` or `returned`, except that a digital-only order completes when it is paid; a cancellation restocks once, a return waits for the check in `order-endings.ts`.
+- [packages/db/src/seller/commerce/cod-payout.ts](packages/db/src/seller/commerce/cod-payout.ts): delivered COD the courier holds, oldest first (`codPayouts`), the owner's note that it was paid out (`markCodPaidOut`, `undoCodPayout`, append-only) and the SQL for that state (`COD_PAID_OUT`) (T-204).
 - [packages/db/src/seller/commerce/order-endings.ts](packages/db/src/seller/commerce/order-endings.ts): the end of an order no courier account reports on (`endOwnWaybill`, T-193: owner only, `seller_owned` orders only) and the check of returned goods (`checkReturn`, T-194: sellable units go back to stock, damaged ones never do, once per order).
 - [packages/db/src/seller/commerce/order-corrections.ts](packages/db/src/seller/commerce/order-corrections.ts): correct a recipient before a courier booking, or a waybill the store typed itself; same row lock as booking, with audit. The waybill of a running courier booking stays; that of an ended booking is refused as the new value.
 - [packages/db/src/seller/commerce/chat-order.ts](packages/db/src/seller/commerce/chat-order.ts): an order a member took by chat: builds a cart of the own store and hands it to `placeOrder`; source `chat`, no ad signal or commission (D-101).

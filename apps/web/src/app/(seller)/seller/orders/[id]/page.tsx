@@ -22,7 +22,7 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, codPayoutNotes, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason } from "@bukalaris/db";
 import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PhoneIcon, PlusIcon, PrinterIcon, ReceiptIcon, RepeatIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -126,6 +126,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   const [mails, notes, chat, customerId] = await Promise.all([orderMails(scope, o.id), listOrderNotes(scope, o.id), buyerChats(scope, [o.id]).then((m) => m.get(o.id)), customerIdOfOrder(scope, o.id)]);
   const finance = can(scope, "finance.confirm_payment");
   const income = can(scope, "finance.read") ? await orderIncome(scope, o.id) : null;
+  // T-204 S-03: whether the courier paid this COD out to the store, by the store's own notes.
+  const payouts = income?.method === "cod" && income.paidAt ? await codPayoutNotes(scope, o.id) : [];
   // What the buyer paid and the store passes on: shipping, and a fee the buyer bears. With it the rows lead from the bill to the net.
   const shippingOut = income && income.orderStatus !== "cancelled" ? income.shippingIdr + income.shippingDiscountIdr : 0;
   const passedOn = income ? income.buyerPaysIdr - income.storeFeeIdr - income.refundedIdr - income.netIdr : 0;
@@ -160,7 +162,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
   ];
   const booked = courierReports(o.trackingNumber, shipmentRow);
   const payWord = cod
-    ? o.status === "completed" ? "COD ditagih kurir" : o.status === "cancelled" || o.status === "returned" ? "COD tidak tertagih" : "Belum dibayar"
+    ? o.status === "completed" ? (income?.moneyState === "cod_paid_out" ? "COD sudah cair" : "COD ditagih kurir") : o.status === "cancelled" || o.status === "returned" ? "COD tidak tertagih" : "Belum dibayar"
     : o.paidAt || o.payment?.status === "paid" ? "Sudah dibayar" : o.status === "cancelled" ? "Dibatalkan" : "Belum dibayar";
   // What the parcel panel offers: the booking first, a waybill of one's own folded under it, or alone where no booking is possible.
   const canBook = fulfil && bookable && !platformBookingClosed && !codLocked;
@@ -625,6 +627,11 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
             </p>
           )}
           {o.paidAt && <p className="text-muted-foreground">{cod ? "Dibayar pembeli ke kurir" : "Dikonfirmasi dibayar"} {tanggal(o.paidAt)}</p>}
+          {payouts.length > 0 && (
+            <ul className="grid gap-1 text-muted-foreground" aria-label="Catatan pencairan COD" data-testid="order-cod-payouts">
+              {payouts.map((p, i) => <li key={i} className="wrap-anywhere">{p.receivedOn ? `Sudah cair ${tanggalIso(p.receivedOn)}${p.courierRef ? `, ref ${p.courierRef}` : ""}` : `Catatan cair dibatalkan ${tanggal(p.createdAt)}: ${p.reason}`}</li>)}
+            </ul>
+          )}
           {o.confirmedAt && <p className="text-muted-foreground">Pesanan COD dikonfirmasi {tanggal(o.confirmedAt)}</p>}
           {o.paymentMethod === "cod" && !o.paidAt && o.status === "completed" && (
             <p className="text-muted-foreground">{money ? "Uangnya dibayar Mengantar ke akun toko." : "Uangnya masih di Dana dalam Proses."}</p>

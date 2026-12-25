@@ -77,6 +77,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   variant_cost: tenant("SELECT,INSERT,UPDATE,DELETE", ""), // T-191: owner only, by capability in the service
   order_line_cost: tenant("SELECT", ""), // T-191: written only by the trigger order_line_cost_copy
   order_own_waybill_end: tenant("SELECT,INSERT", ""), // T-193: append-only; who may write it is checked by order_own_waybill_end_guard
+  order_cod_payout: tenant("SELECT,INSERT", ""), // T-204 S-03: append-only; order_cod_payout_guard checks order, day, writer and sequence
   order_return_line: { ...tenant("SELECT", ""), appColumns: columnGrants({ UPDATE: ["decided_at", "decided_by", "sellable"] }) }, // T-194: written by the trigger order_return_lines, decided once
   order_status_history: tenant("SELECT,INSERT", "SELECT,INSERT"),
   stock_adjustment: tenant("SELECT,INSERT", ""),
@@ -411,6 +412,7 @@ export const DEFINER_FUNCTIONS: Record<string, DefinerFunction> = {
   "order_bank_transfer_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "payment_proof_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_own_waybill_end_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-193: the owner ends only a seller-owned parcel no courier booking reports on
+  "order_cod_payout_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-204 S-03: who notes a COD payout, for which order and which day
   "order_return_lines()": { owner: "bukalaris_owner", kind: "guard", execute: [] }, // T-194: the goods of a returned order wait for a check
   "bank_transfer_confirmation_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },
   "order_bank_transfer_paid_guard()": { owner: "bukalaris_owner", kind: "guard", execute: [] },

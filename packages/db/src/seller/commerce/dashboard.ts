@@ -5,6 +5,7 @@ import { storeMoneyMode } from "../../ledger/boundary.ts";
 import { requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { SIGNAL_EVENTS, type SignalEventName } from "../../storefront/signals.ts";
 import { inStore } from "../../platform/tenant.ts";
+import { COD_PAID_OUT } from "./cod-payout.ts";
 
 // Seller performance dashboard (T-41, PR-22, SC-01). Read-only aggregates over this
 // store's orders and signal events for a period in Asia/Jakarta. Every number here is
@@ -30,15 +31,16 @@ import { inStore } from "../../platform/tenant.ts";
 //                        shown beside it, never netted silently. Bank transfer to the store's own
 //                        bank account is its own method (T-113), never shown as AutoLaris money.
 //   with courier       = (T-204 S-01) the part of `collected` that is COD: `paid_at` of a COD order is the moment the courier took the cash, not the
-//                        moment the store got it. Every seller screen shows it apart; `collected` less this part is what reached the store.
+//                        moment the store got it. An order leaves this part when the store marks it paid out; its day stays the one of `paid_at`. Every seller screen shows it apart; `collected` less this part is what reached the store.
 //
 // Money state of the orders created in the period (T-89, `orderMoney`). Every real (not test) order is in exactly ONE state, first match
-// wins, so the six states always add up to the gross order value. The amount is the buyer's bill: order total plus the fee the buyer bore
+// wins, so the seven states always add up to the gross order value. The amount is the buyer's bill: order total plus the fee the buyer bore
 // (for platform-held money the channel's admin fee is not part of it).
 //   order value        = every order created in the period, whatever happened to it
 //   cancelled          = status cancelled (rejected COD and expired or cancelled prepaid), also when the buyer had already paid
 //   returned           = status returned (parcel sent back), also when the buyer had already paid
-//   COD collected      = COD with paid_at (the courier delivered the parcel and took the cash)
+//   COD collected      = COD with paid_at (the courier delivered the parcel and took the cash) that the store has not marked as paid out
+//   COD paid out       = the same after the store noted that the courier's payout arrived (`cod-payout.ts`, T-204 S-03)
 //   COD outstanding    = COD without paid_at: awaiting confirmation, being packed or on its way
 //   paid prepaid       = not COD, with paid_at (verified or hand-confirmed payment)
 //   unpaid prepaid     = not COD, without paid_at
@@ -105,11 +107,11 @@ export type DashboardKpi = {
 };
 export type FunnelStep = { event: SignalEventName; count: number };
 export type TopProduct = { productId: number; title: string; units: number; revenue: number };
-export const MONEY_STATES = ["prepaid_paid", "prepaid_unpaid", "cod_collected", "cod_outstanding", "cancelled", "returned"] as const;
+export const MONEY_STATES = ["prepaid_paid", "prepaid_unpaid", "cod_collected", "cod_paid_out", "cod_outstanding", "cancelled", "returned"] as const;
 export type MoneyState = (typeof MONEY_STATES)[number];
 export type MoneyTotal = { orders: number; amountIdr: number };
 export type OrderMoneyStates = {
-  /** The gross value: the sum of the six states. */
+  /** The gross value: the sum of the seven states. */
   orderValue: MoneyTotal;
   states: Record<MoneyState, MoneyTotal>;
   refunded: { refunds: number; amountIdr: number };
@@ -216,7 +218,7 @@ export async function sellerDashboard(scope: SellerScope, period: Period | { fro
 
 /** The one money state of an order (definitions at the top of this file); `o` is the order. */
 const MONEY_STATE = sql`case when o.status = 'cancelled' then 'cancelled' when o.status = 'returned' then 'returned'
-  when o.payment_method = 'cod' then case when o.paid_at is not null then 'cod_collected' else 'cod_outstanding' end
+  when o.payment_method = 'cod' then case when o.paid_at is null then 'cod_outstanding' when ${COD_PAID_OUT} then 'cod_paid_out' else 'cod_collected' end
   when o.paid_at is not null then 'prepaid_paid' else 'prepaid_unpaid' end`;
 
 /** T-89: order value by money state for orders created in `[from, to)` and the refunds paid in it; caller carries the store context (`inStore`). */
