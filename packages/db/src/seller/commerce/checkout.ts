@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, count, eq, gte, lt, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../../client.ts";
 import "../../payments/jobs.ts"; // registers the payment.* handlers, reconcilers and schedules (T-49)
@@ -337,14 +337,19 @@ export function checkoutShippingOptions(scope: StorefrontScope, destinationAreaI
   return providerGuard(() => shippingOptions(scope, destinationAreaId, cart, adapter, ctx.clientIp));
 }
 
-/** `enteredBy`: the store member who enters an order taken by chat (`placeChatOrder`, C49). Such an order has the source `chat` and names the member in its history. */
+/**
+ * An order a store member enters for a buyer (`placeChatOrder`, C49): source `chat`, and its history names the member. `fromCart` (T-204): the abandoned
+ * cart it is made from. The order takes that cart's place (`order.cart_id` is unique), so whoever comes second, buyer or member, is refused.
+ * `shownTotal`: the total the member read; an order that would cost something else is not made.
+ */
+export type EnteredBy = { userId: string; fromCart?: string | undefined; shownTotal?: number | undefined };
 export async function placeOrder(
   exec: Executor,
   cartId: string | undefined,
   raw: unknown,
   providers: Providers = defaultProviders(),
   ctx: ClientContext = {},
-  enteredBy?: string,
+  enteredBy?: EnteredBy,
 ): Promise<{ orderId: number; replayed: boolean }> {
   const input = checkoutInput.parse(raw);
   const storeId = await cartStore(exec, cartId);
@@ -425,6 +430,12 @@ export async function placeOrder(
       if (mode === "seller_owned" && picked && !picked.methods.account) throw new DomainError("payment_channel", "Metode pembayaran tidak tersedia. Pilih metode lain.");
       if (hasPhysical && mode === "seller_owned" && quote?.shippingAccountKind !== "seller_owned") throw new DomainError("shipping_not_ready", SHIPPING_NOT_READY_MESSAGE);
 
+      const orderCart = enteredBy?.fromCart ?? cartId;
+      if (enteredBy?.fromCart) {
+        const [left] = await tx.select({ id: checkoutSession.id }).from(checkoutSession).where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.cartId, orderCart), eq(checkoutSession.status, "abandoned"))).for("update");
+        if (!left) throw new DomainError("cart_checked_out", "Keranjang ini sudah di-checkout.");
+      }
+
       const lines = await cartLines(tx, storeId, cartId, true);
       const cartChanged =
         lines.length !== preview.length ||
@@ -443,7 +454,7 @@ export async function placeOrder(
         .insert(order)
         .values({
           storeId,
-          cartId,
+          cartId: orderCart,
           idempotencyKey,
           requestHash,
           // COD waits for the seller's confirmation (T-35, PR-19); transfer waits for payment (D-5).
@@ -480,7 +491,7 @@ export async function placeOrder(
       if (!o) throw new Replay();
       if (enteredBy) {
         const status = input.paymentMethod === "cod" ? "awaiting_confirmation" : "awaiting_payment";
-        await tx.insert(orderStatusHistory).values({ storeId, orderId: o.id, fromStatus: status, toStatus: status, actorUserId: enteredBy, note: "Pesanan dari chat" });
+        await tx.insert(orderStatusHistory).values({ storeId, orderId: o.id, fromStatus: status, toStatus: status, actorUserId: enteredBy.userId, note: "Pesanan dari chat" });
       }
 
       for (const l of lines) {
@@ -522,6 +533,7 @@ export async function placeOrder(
       const money = bearers ? await sellerOwnedMoney(tx, bearers, pay, input.paymentMethod, subtotal - finance.goodsDiscount, finance.payable) : undefined;
       // T-162: the method list checked the courier's COD limits before vouchers; this is the amount the courier would really collect (nothing, when a voucher covers all).
       const codDue = money && input.paymentMethod === "cod" ? finance.payable + money.buyerFeeIdr : 0;
+      if (enteredBy?.shownTotal !== undefined && enteredBy.shownTotal !== finance.payable + (input.paymentMethod === "cod" ? (money?.buyerFeeIdr ?? 0) : 0)) throw new DomainError("total_changed", "Totalnya berubah. Cek lagi, lalu catat.");
       if (codDue > 0 && !codFits(option!.courier, codDue)) throw new DomainError("courier_cod", `Nilai COD pesanan ini di luar batas ${option!.label}. Pilih kurir lain atau bayar transfer.`);
       await writeOrderFinancials(tx, {
         storeId,
@@ -537,13 +549,13 @@ export async function placeOrder(
       // T-113 (decision 37): the destination accounts the buyer is shown and the end of the payment window, frozen with the order.
       if (input.paymentMethod === "bank_transfer") await freezeBankTransfer(tx, storeId, o.id);
       await recordPromotionRedemptions(tx, storeId, o.id, promotion);
-      await tx.delete(cartLine).where(and(eq(cartLine.storeId, storeId), eq(cartLine.cartId, cartId)));
+      await tx.delete(cartLine).where(and(eq(cartLine.storeId, storeId), inArray(cartLine.cartId, [cartId, orderCart])));
       // T-45: an order from this cart completes its checkout session. `recovered_at` is stamped by the guard and `abandoned_at` is never cleared, so a
       // session that had been swept is a rescue and a straight-through one is not. The buyer's contact now lives on the order (T-43), so the session drops its copy.
       await tx
         .update(checkoutSession)
         .set({ status: "recovered", buyerName: null, buyerPhone: null, buyerEmail: null, shippingAddress: null })
-        .where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.cartId, cartId), ne(checkoutSession.status, "recovered")));
+        .where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.cartId, orderCart), ne(checkoutSession.status, "recovered")));
       // Prepaid: the payment attempt (stable reff_id, immutable amounts) and the instruction job commit with the order, as
       // durable intent before any provider call (SEC-18, BILL-2); until the worker stores the instruction the order shows
       // an explicit pending state (D-5). The provider's own list decided the channel; the fee schedule prices it.
@@ -670,16 +682,33 @@ export async function checkoutPromotionPreview(exec: Executor, cartId: string | 
   if (summary.hasDigital && input.paymentMethod === "cod") throw new DomainError("cod_unavailable_digital", "Pembayaran COD tidak tersedia untuk pesanan yang berisi produk digital.");
   await limitVoucherRedemption(exec, summary.storeId, cartId!, input.buyerPhone, ctx);
   const scope = (await storefrontScope(exec, summary.store.slug))!;
+  return priceBasket(scope, summary.lines, input, undefined, ctx);
+}
+
+type BasketLine = Parameters<typeof checkoutPromotions>[2][number] & { weightGrams: number | null };
+/** What these goods cost the buyer with this courier, payment method and voucher, by the calculation of the submit. Read-only. */
+async function priceBasket(scope: StorefrontScope, lines: BasketLine[], input: z.output<typeof promotionPreviewInput>, shipping?: ShippingAdapter, ctx: ClientContext = {}) {
   let fee = { providerCost: 0, margin: 0, buyerFee: 0, platformDiscount: 0 };
-  if (summary.hasPhysical) {
+  const physical = lines.filter((l) => l.productKind === "physical");
+  if (physical.length > 0) {
     if (!input.destinationAreaId || !input.courier) throw new DomainError("destination_required", "Pilih area tujuan dan kurir terlebih dahulu.");
-    const quote = await checkoutShippingOptions(scope, input.destinationAreaId, { lines: summary.lines.filter((l) => l.productKind === "physical"), subtotal: summary.subtotal }, undefined, ctx);
+    const quote = await checkoutShippingOptions(scope, input.destinationAreaId, { lines: physical, subtotal: sumOf(lines) }, shipping, ctx);
     fee = chosenShippingFee(quote.options, input.courier, input.paymentMethod);
   }
-  return withStore(exec, summary.storeId, async (tx) => {
-    const finance = (await checkoutPromotions(tx, summary.storeId, summary.lines, fee, input.voucherCode, input.buyerPhone, false)).finance;
-    return { ...finance, codFeeIdr: await buyerCodFeeOf(tx, summary.storeId, input.paymentMethod === "cod", finance) };
+  return withStore(scope.exec, scope.storeId, async (tx) => {
+    const finance = (await checkoutPromotions(tx, scope.storeId, lines, fee, input.voucherCode, input.buyerPhone, false)).finance;
+    return { ...finance, codFeeIdr: await buyerCodFeeOf(tx, scope.storeId, input.paymentMethod === "cod", finance) };
   });
+}
+
+const chatPreviewInput = promotionPreviewInput.extend({ buyerPhone: z.string().trim().max(40).default("") });
+/** The same for goods a member enters by chat (T-204). `cartId`: the cart the save would use, so a tried voucher counts against the same limit. The phone number matters to a voucher only. */
+export async function previewBasket(scope: StorefrontScope, cartId: string, lines: BasketLine[], raw: unknown, shipping?: ShippingAdapter, ctx: ClientContext = {}): Promise<CheckoutTotal> {
+  const input = chatPreviewInput.parse(raw);
+  if (lines.some((l) => l.productKind === "digital") && input.paymentMethod === "cod") throw new DomainError("cod_unavailable_digital", "Pembayaran COD tidak tersedia untuk pesanan yang berisi produk digital.");
+  if (input.voucherCode) await limitVoucherRedemption(scope.exec, scope.storeId, cartId, input.buyerPhone, ctx);
+  const p = await priceBasket(scope, lines, input, shipping, ctx);
+  return { subtotal: p.subtotal, goodsDiscount: p.goodsDiscount, shippingDiscount: p.shippingDiscount, shipping: p.shippingCharged, codFee: p.codFeeIdr, total: p.payable + p.codFeeIdr };
 }
 
 /** T-107 review minor 1: the COD fee the buyer bears is part of every total shown before the order; the same formula freezes it at submit. */

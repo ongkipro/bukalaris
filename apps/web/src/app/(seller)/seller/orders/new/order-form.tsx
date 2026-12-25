@@ -12,31 +12,38 @@ import { rupiah } from "@/lib/format";
 import { cn } from "cn";
 import { startTransition, useActionState, useState } from "react";
 import { createChatOrderAction, type ChatOrderState } from "./actions";
-import { cleanPhone } from "./items";
+import type { CheckoutTotal } from "@bukalaris/db";
+import { choiceKey, cleanPhone } from "./items";
 
-type Total = { shipping: number; codFee: number; total: number };
-export type CourierChoice = { courier: string; label: string; etd: string | null; cod: Total | null; transfer: Total | null };
+export type CourierChoice = { courier: string; label: string; etd: string | null; cod: CheckoutTotal | null; transfer: CheckoutTotal | null };
 
 const row = "flex min-h-11 cursor-pointer items-start gap-3 py-3 text-sm";
 const radio = "mt-0.5 size-4 shrink-0 accent-foreground";
 
+const Sum = ({ label, value }: { label: string; value: number }) => (
+  <p className="flex items-baseline justify-between gap-3 text-muted-foreground">{label} <span className="tabular-nums">{value < 0 && "−"}{rupiah(Math.abs(value))}</span></p>
+);
+
 /**
  * The buyer, the courier and the payment of a chat order. What is typed stays while the items and the area change beside it (those are steps of the
- * address) and after a refusal. Every amount shown comes from the server and none is sent back.
+ * address) and after a refusal. Every amount shown comes from the server; the total in view goes back only so that
+ * the server can refuse an order that would cost something else.
  */
-export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQuote, digitalTotal, cod, bankTransfer, emailRequired, recipient }: {
+export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQuote, digitalTotal, cod, bankTransfer, emailRequired, recipient, cartSession }: {
   idempotencyKey: string;
   items: { variantId: number; quantity: number }[];
   /** Null for an order without a parcel. */
   area: { id: string; label: string } | null;
   couriers: CourierChoice[];
   shippingQuote: string;
-  digitalTotal: number | null;
+  digitalTotal: CheckoutTotal | null;
   cod: boolean;
   bankTransfer: boolean;
   emailRequired: boolean;
   /** From an earlier order of this buyer; it can be changed. */
   recipient: ChatOrderState["typed"];
+  /** The abandoned cart this order is made from. */
+  cartSession: number | undefined;
 }) {
   const [state, action, pending] = useActionState<ChatOrderState, FormData>(createChatOrderAction, {});
   /** A quantity above was still on its way into this order when it was sent. */
@@ -47,7 +54,11 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
   const noCod = !cod || (!!chosen && !chosen.cod);
   const method = noCod || (picked.method ?? typed.paymentMethod) === "bank_transfer" ? "bank_transfer" : "cod";
   const [voucher, setVoucher] = useState(typed.voucherCode ?? "");
-  const total = chosen ? (method === "cod" ? chosen.cod : chosen.transfer)?.total : digitalTotal;
+  const quote = state.quote?.of === choiceKey({ courier: chosen?.courier ?? "", method, voucher, items }) ? state.quote.total : undefined;
+  const before = chosen ? (method === "cod" ? chosen.cod : chosen.transfer) : digitalTotal;
+  const total = quote ?? before;
+  /** The voucher is not in `total` yet. */
+  const open = !!voucher && !quote;
   return (
     <form
       action={action}
@@ -57,7 +68,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
         const changed = items.some((i) => { const field = document.getElementById(`qty-${i.variantId}`); return field instanceof HTMLInputElement && field.value !== String(i.quantity); });
         setLate(changed);
         if (changed) return;
-        const data = new FormData(e.currentTarget);
+        const data = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
         startTransition(() => action(data));
       }}
       className="grid min-w-0 gap-6"
@@ -66,6 +77,8 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
       <CsrfField />
       <FormGuard />
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+      <input type="hidden" name="shownTotal" value={open || !total ? "" : total.total} />
+      {cartSession !== undefined && <input type="hidden" name="cartSession" value={cartSession} />}
       {items.map((i) => <input key={i.variantId} type="hidden" name={`i${i.variantId}`} value={i.quantity} />)}
       {area && (
         <>
@@ -130,7 +143,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
             <label className={row}>
               <input type="radio" name="paymentMethod" value="bank_transfer" required checked={method === "bank_transfer"} onChange={() => pick({ ...picked, method: "bank_transfer" })} className={radio} />
               <span className="flex-1">Transfer bank ke rekening toko</span>
-              {digitalTotal !== null && <span className="font-medium tabular-nums" data-testid="total-transfer">{rupiah(digitalTotal)}</span>}
+              {digitalTotal !== null && <span className="font-medium tabular-nums" data-testid="total-transfer">{rupiah(digitalTotal.total)}</span>}
             </label>
           )}
         </div>
@@ -140,8 +153,22 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
         </div>
       </ConsoleSection>
       {late ? <NoticeMessage tone="error">Jumlah barang berubah. Cek totalnya, lalu catat lagi.</NoticeMessage> : state.error && <NoticeMessage tone="error">{state.error}</NoticeMessage>}
-      {total != null && <p role="status" className="flex items-baseline justify-between gap-3 text-sm noscript:hidden">{/* What the voucher takes off is worked out when the order is made, by the checkout. */}{method === "cod" ? "Total COD" : "Total transfer"}{voucher && " sebelum voucher"} <strong className="text-base font-semibold tabular-nums" data-testid="chat-order-total">{rupiah(total)}</strong></p>}
-      <Button type="submit" disabled={pending} aria-busy={pending || undefined} className="w-full max-sm:h-11 sm:w-fit">{pending ? "Mencatat…" : "Catat pesanan"}</Button>
+      {/* Without JavaScript the totals beside the couriers count until "Hitung total" has worked out the chosen one. */}
+      {total && (
+        <div role="status" className={cn("grid gap-1 text-sm", !quote && "noscript:hidden")} data-testid="chat-order-sum">
+          <Sum label="Barang" value={total.subtotal} />
+          {total.goodsDiscount > 0 && <Sum label="Diskon barang" value={-total.goodsDiscount} />}
+          {area && <Sum label="Ongkir" value={total.shipping + total.shippingDiscount} />}
+          {total.shippingDiscount > 0 && <Sum label="Diskon ongkir" value={-total.shippingDiscount} />}
+          {total.codFee > 0 && <Sum label="Biaya COD" value={total.codFee} />}
+          <p className="flex items-baseline justify-between gap-3 border-t pt-2">{method === "cod" ? "Total COD" : "Total transfer"}{open && " sebelum voucher"} <strong className="text-base font-semibold tabular-nums" data-testid="chat-order-total">{rupiah(total.total)}</strong></p>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" disabled={pending} aria-busy={pending || undefined} className="max-sm:h-11 max-sm:w-full">{pending ? "Sebentar…" : "Catat pesanan"}</Button>
+        {/* After the save button: Enter in a field presses the first one. */}
+        <Button type="submit" name="step" value="hitung" formNoValidate variant="outline" disabled={pending} className={cn("max-sm:h-11 max-sm:w-full", !open && "hidden noscript:inline-flex")}>Hitung total</Button>
+      </div>
     </form>
   );
 }

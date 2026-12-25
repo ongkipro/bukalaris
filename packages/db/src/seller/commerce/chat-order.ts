@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Providers } from "../../payments/providers.ts";
-import { DomainError, requireCap, requireRead, type SellerScope } from "../../platform/scoped.ts";
+import { DomainError, requireCap, requireRead, storefrontScope, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { cart, cartLine, order, orderLine, orderRedaction, product, variant } from "../../schema.ts";
+import { cart, cartLine, checkoutSession, order, orderLine, orderRedaction, product, variant } from "../../schema.ts";
 import { defaultProviders } from "../../shipping/shipping.ts";
-import { CART_MAX_LINES, checkoutInput, lineColumns, placeOrder } from "./checkout.ts";
+import { CART_MAX_LINES, checkoutInput, lineColumns, placeOrder, previewBasket, type CheckoutTotal } from "./checkout.ts";
+import { REDACTED } from "./privacy.ts";
 import { productMatching } from "./search.ts";
 
 // C49: an order the buyer placed by chat, entered by a store member. It is a cart of this store handed to `placeOrder`, so price, promotions, shipping,
@@ -97,14 +98,44 @@ export async function chatOrderFrom(scope: SellerScope, orderId: number) {
       .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
       .where(and(eq(orderLine.storeId, storeId), eq(orderLine.orderId, orderId)))
       .orderBy(asc(orderLine.variantId));
-    const [left, gone] = [lines.filter((l) => l.status === "active" && (!l.trackStock || l.stock > 0)), lines.filter((l) => l.status !== "active" || (l.trackStock && l.stock <= 0))];
     const { erased, areaId, areaLabel, ...recipient } = o;
     return {
       recipient: erased ? null : recipient,
       area: !erased && areaId && areaLabel ? { id: areaId, label: areaLabel } : null,
-      items: left.map(({ variantId, quantity }) => ({ variantId, quantity })),
-      missing: gone.map((l) => `${l.title} · ${l.variant}`),
+      ...stillSold(lines),
     };
+  });
+}
+
+/** What of an earlier basket can go into a new order, and the names of what cannot. */
+function stillSold(lines: { variantId: number; quantity: number; title: string; variant: string; status: string; trackStock: boolean; stock: number }[]) {
+  const sold = (l: (typeof lines)[number]) => l.status === "active" && (!l.trackStock || l.stock > 0);
+  return { items: lines.filter(sold).map(({ variantId, quantity }) => ({ variantId, quantity })), missing: lines.filter((l) => !sold(l)).map((l) => `${l.title} · ${l.variant}`) };
+}
+
+/**
+ * What an abandoned cart of this store gives to a chat order (T-204): the same as an earlier order does, without an area, because the checkout keeps none.
+ * Null for a cart that is not abandoned: unknown, another store's, purged, emptied, already an order, or with a buyer who came back. `recipient` null: erased.
+ */
+export async function chatOrderFromCart(scope: SellerScope, sessionId: number) {
+  requireRead(scope, "orders.fulfill");
+  requireRead(scope, "carts.read");
+  return inStore(scope, async ({ exec, storeId }) => {
+    const [c] = await exec
+      .select({ cartId: checkoutSession.cartId, buyerName: checkoutSession.buyerName, buyerPhone: checkoutSession.buyerPhone, buyerEmail: checkoutSession.buyerEmail, shippingAddress: checkoutSession.shippingAddress })
+      .from(checkoutSession)
+      .where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.id, sessionId), eq(checkoutSession.status, "abandoned")));
+    const lines = !c ? [] : await exec
+      .select({ variantId: cartLine.variantId, quantity: cartLine.quantity, title: product.title, variant: variant.title, status: product.status, trackStock: variant.trackStock, stock: variant.stock })
+      .from(cartLine)
+      .innerJoin(variant, and(eq(variant.storeId, cartLine.storeId), eq(variant.id, cartLine.variantId)))
+      .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
+      .where(and(eq(cartLine.storeId, storeId), eq(cartLine.cartId, c.cartId)))
+      .orderBy(asc(cartLine.variantId));
+    if (!c || lines.length === 0) return null;
+    const { cartId, ...typed } = c;
+    const erased = Object.values(typed).includes(REDACTED);
+    return { cartId, recipient: erased ? null : { ...typed, buyerName: typed.buyerName ?? "", buyerPhone: typed.buyerPhone ?? "" }, area: null, ...stillSold(lines) };
   });
 }
 
@@ -116,20 +147,50 @@ const FOR_MEMBER: Record<string, string> = {
   voucher_scope: "Voucher tidak berlaku untuk isi pesanan ini.",
   shipping_not_ready: "Pengiriman toko belum siap. Lengkapi di menu Pengiriman.",
   store_changed: "Pengaturan pembayaran toko baru saja berubah. Muat ulang halaman.",
+  cart_checked_out: "Keranjang ini sudah tidak tertinggal: pembelinya kembali ke checkout atau pesanannya sudah ada.",
 };
 /** The same refusal in the member's words; every other error comes back as it is. */
 export const chatOrderRefusal = (err: unknown): unknown => (err instanceof DomainError && FOR_MEMBER[err.code] ? new DomainError(err.code, FOR_MEMBER[err.code]!) : err);
 
+const chatCartId = (scope: SellerScope, key: string, items: { variantId: number; quantity: number }[]) => {
+  const h = createHash("sha256").update(JSON.stringify(["chat-order", scope.storeId, scope.userId, key, items.map((i) => [i.variantId, i.quantity])])).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+
+const previewInput = z.object({ items: itemsInput, idempotencyKey: f.idempotencyKey });
+/** What this order will cost, voucher included, by the calculation that saves it (T-204). Nothing is reserved and no use of the voucher is counted. */
+export async function previewChatOrder(scope: SellerScope, raw: unknown, providers: Providers = defaultProviders(), ctx: { clientIp?: string | undefined } = {}): Promise<CheckoutTotal> {
+  requireCap(scope, "orders.fulfill");
+  const { items, idempotencyKey } = previewInput.parse(raw);
+  items.sort((a, b) => a.variantId - b.variantId);
+  try {
+    const { lines } = await chatOrderDraft(scope, items);
+    const store = await storefrontScope(scope.exec, scope.storeSlug);
+    if (lines.length !== items.length || !store) throw new DomainError("unavailable", "Salah satu barang tidak lagi dijual.");
+    return await previewBasket(store, chatCartId(scope, idempotencyKey, items), lines, raw, providers.shipping, ctx);
+  } catch (err) {
+    throw chatOrderRefusal(err);
+  }
+}
+
 /**
  * Enter an order taken by chat. The cart's id is derived from the store, the member, the form's key and the items: a double submit meets the same cart and
  * gets the same order, and other items under a used key are refused as a conflict. No affiliate, click or ad context goes with it.
+ * `from.cartSession` (T-204): the abandoned checkout it comes from; that cart then counts as recovered. `from.shownTotal`: see `EnteredBy`.
  */
-export async function placeChatOrder(scope: SellerScope, raw: unknown, providers: Providers = defaultProviders(), ctx: { clientIp?: string | undefined } = {}): Promise<{ orderId: number; replayed: boolean }> {
+export async function placeChatOrder(scope: SellerScope, raw: unknown, providers: Providers = defaultProviders(), ctx: { clientIp?: string | undefined } = {}, from: { cartSession?: number | undefined; shownTotal?: number | undefined } = {}): Promise<{ orderId: number; replayed: boolean }> {
   requireCap(scope, "orders.fulfill");
   const { items, ...input } = chatOrderInput.parse(raw);
   items.sort((a, b) => a.variantId - b.variantId);
-  const h = createHash("sha256").update(JSON.stringify(["chat-order", scope.storeId, scope.userId, input.idempotencyKey, items.map((i) => [i.variantId, i.quantity])])).digest("hex");
-  const cartId = `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  const cartId = chatCartId(scope, input.idempotencyKey, items);
+  let fromCart: string | undefined;
+  if (from.cartSession !== undefined) {
+    requireCap(scope, "carts.read");
+    // Any state of the session: a repeated submit has to reach its own order. The order transaction demands an abandoned one.
+    const [s] = await inStore(scope, ({ exec }) => exec.select({ cartId: checkoutSession.cartId }).from(checkoutSession).where(and(eq(checkoutSession.storeId, scope.storeId), eq(checkoutSession.id, from.cartSession!))));
+    if (!s) throw new DomainError("cart_checked_out", FOR_MEMBER.cart_checked_out!);
+    fromCart = s.cartId;
+  }
   await inStore(scope, async ({ exec: tx }) => {
     // A concurrent duplicate waits here for the first one, then finds the cart already filled (or already ordered) and changes nothing.
     const [made] = await tx.insert(cart).values({ id: cartId, storeId: scope.storeId }).onConflictDoNothing().returning({ id: cart.id });
@@ -143,7 +204,7 @@ export async function placeChatOrder(scope: SellerScope, raw: unknown, providers
     await tx.insert(cartLine).values(items.map((i) => ({ ...i, cartId, storeId: scope.storeId })));
   });
   try {
-    return await placeOrder(scope.exec, cartId, input, providers, ctx, scope.userId);
+    return await placeOrder(scope.exec, cartId, input, providers, ctx, { userId: scope.userId, fromCart, shownTotal: from.shownTotal });
   } catch (err) {
     throw chatOrderRefusal(err);
   }
