@@ -96,7 +96,7 @@ test("without JavaScript the steps and the form work, and a refusal keeps what w
   await expect(page.getByLabel("Nama", { exact: true })).toHaveValue("Tanpa Skrip");
   await page.getByLabel("Email (opsional)").fill("");
   await activateNoJs(page.getByRole("button", { name: "Catat pesanan" }));
-  await expect(page).toHaveURL(/\/seller\/orders\/\d+\?saved=chat$/);
+  await expect(page).toHaveURL(/\/seller\/orders\/\d+\?saved=chat(#tujuan)?$/); // without script the browser carries the fragment of the form page through the redirect
   // What the header's menu holds stands there as links and closed forms.
   const refuse = page.locator("details").filter({ has: page.locator("summary", { hasText: /^(Tolak|Batalkan) pesanan$/ }) });
   await activateNoJs(refuse.locator("summary"));

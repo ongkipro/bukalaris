@@ -88,7 +88,7 @@ describe("route resolution and navigation", () => {
   it("F-11: Persetujuan and Kasus stand on the first level, and Keuangan runs from the daily work to the rare", () => {
     const all = consoleNavigation(PLATFORM_CAPABILITIES);
     expect(all.slice(0, 4).map((g) => g.label)).toEqual(["Ringkasan", "Persetujuan", "Kasus", "Toko"]);
-    expect(all.find((g) => g.label === "Keuangan")!.items.map((i) => i.href)).toEqual(["/admin/billing", "/admin/payouts", "/admin/money", "/admin/money/cod-reconciliation", "/admin/money/anomalies"]);
+    expect(all.find((g) => g.label === "Keuangan")!.items.map((i) => i.href)).toEqual(["/admin/billing", "/admin/billing/faktur", "/admin/payouts", "/admin/money", "/admin/money/cod-reconciliation", "/admin/money/anomalies"]);
     expect(all.find((g) => g.label === "Pengiriman")!.items.map((i) => i.href)).toEqual(["/admin/shipping"]);
     // T-188: without a payment gateway the pages about money the platform does not hold leave the menu; everything else stays.
     const hrefs = (groups: typeof all) => groups.flatMap((g) => g.items.map((i) => i.href));
