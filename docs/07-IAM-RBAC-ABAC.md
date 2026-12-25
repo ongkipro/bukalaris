@@ -463,7 +463,7 @@ tax workflows are activated (ADR-0011 §3, ADR-0012).
 | | `accounts.support` | Send recovery link to the verified contact (disabled until the `mail_outbox` fix, ADR-0011 §4), revoke sessions, request MFA reset, resend verification; never on an identity that has a `platform_operator` row | P1 | MFA reset for store-owner and affiliate accounts |
 | | `accounts.suspend` | Suspend or restore an auth identity (never one that has a `platform_operator` row); restrict a buyer account | P1 | account closure |
 | | `accounts.identifiers.review` | Review buyer identifier conflicts (ADR-0010 recovery service); staff-executed buyer merge is **decided disabled in Phase 1** (not-found; buyers merge only via self-service proof of both identifiers, D6) | P1 (staff merge disabled) | merge execution (if enabled later) |
-| | `accounts.reveal` | Field-level reveal under PRIV-9 (purpose and case required); includes the per-store breakdown of a buyer's linked orders | P1 | |
+| | `accounts.reveal` | Field-level reveal under PRIV-9 (purpose and case required); includes the per-store breakdown of a buyer's linked orders, and the owner's e-mail on the store page ("Hubungi pemilik", T-204: owners of that store only) | P1 | |
 | | `members.recover` | Staff-executed store ownership recovery; **decided disabled in Phase 1** (the route returns not-found; locked-out sellers use self-service recovery only, D6) | P1 (route disabled) | always |
 | Cases | `cases.read`; `cases.write` | Cases, notes, assignment, due dates | P1 | |
 | Content and compliance | `moderation.manage`; `complaints.manage`; `privacy.requests.manage`; `incidents.manage`; `compliance.read` | Takedown notices, complaints, privacy requests, incident register, registrations/retention | P2 | |

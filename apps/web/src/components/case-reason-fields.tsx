@@ -8,7 +8,7 @@ import Link from "next/link";
 type OpenCase = { id: number; caseNumber: string; title: string };
 
 /** The open case an action cites, chosen by its number and title. Without one the form cannot be sent, and "Buka kasus" (`openCaseHref`, for staff who may) stands under it. */
-export const CaseSelect = ({ id, openCases, openCaseHref }: { id: string; openCases: readonly OpenCase[]; openCaseHref?: string | false }) => (
+export const CaseSelect = ({ id, openCases, openCaseHref, about = "akun ini" }: { id: string; openCases: readonly OpenCase[]; openCaseHref?: string | false; about?: string }) => (
   <>
     <Label htmlFor={id}>Kasus terbuka</Label>
     <NativeSelect id={id} name="caseRef" required aria-describedby={openCases.length ? undefined : `${id}-help`}>
@@ -16,7 +16,7 @@ export const CaseSelect = ({ id, openCases, openCaseHref }: { id: string; openCa
     </NativeSelect>
     {openCases.length === 0 && (
       <p id={`${id}-help`} className="text-xs text-muted-foreground">
-        Butuh kasus terbuka tentang akun ini.{openCaseHref && <> <Link href={openCaseHref} scroll={false} className="inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-4">Buka kasus</Link></>}
+        Butuh kasus terbuka tentang {about}.{openCaseHref && <> <Link href={openCaseHref} scroll={false} className="inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-4">Buka kasus</Link></>}
       </p>
     )}
   </>
