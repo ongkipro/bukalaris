@@ -21,7 +21,7 @@ import { orderStatusLabel, paymentShortLabel } from "@/lib/status";
 import { allowedActions, BATCH_MAX, buyerChats, can, codRisks, coverImages, LATE_HOURS, listOrders, ORDER_STATUSES, ORDER_LIST_MAX, ORDER_SEARCH_MAX, ORDERS_CSV_MAX_ROWS, orderCouriers, orderFulfilment, orderPaymentMethods, orderStatusCounts, orderTotals, pastedNumbers, SHIPMENT_STATUS_LABEL, VERY_LATE_HOURS, type BulkStep, type OrderFulfilment, type OrderStatus, type RiskReason } from "@bukalaris/db";
 import { BanIcon, CheckIcon, ChevronRightIcon, ClockAlertIcon, CreditCardIcon, DownloadIcon, FileTextIcon, ListChecksIcon, ListFilterIcon, MessageCircleIcon, PackageIcon, PauseIcon, PrinterIcon, ReceiptIcon, Undo2Icon, StickyNoteIcon, TicketPercentIcon, TruckIcon, UserIcon } from "lucide-react";
 import Link from "next/link";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { SOURCE_LABEL } from "../analytics/labels";
 import { listOrderAction, type ListOrderAction } from "./actions";
 import { Age, ageOf } from "./age";
@@ -38,10 +38,12 @@ import { BOARD_ENDS, BOARD_WORK, ORDER_TABS } from "./tabs";
 export const metadata = { title: "Pesanan — Bukalaris" };
 
 /** Where the money stands, apart from the step of the order: a delivered COD order was collected by the courier, which does not make it the store's yet. */
-function paymentNote(method: keyof typeof paymentShortLabel, status: OrderStatus): string {
+function paymentNote(method: keyof typeof paymentShortLabel, status: OrderStatus): ReactNode {
+  // On a phone the status beside it already says so, and needs the width.
+  if (method !== "cod" && status === "awaiting_payment") return <>{paymentShortLabel[method]}<span className="max-sm:hidden"> · belum dibayar</span></>;
   const at = method === "cod"
     ? status === "cancelled" || status === "returned" ? "tidak ditagih" : status === "completed" ? "ditagih kurir" : "bayar saat terima"
-    : status === "awaiting_payment" ? "belum dibayar" : status === "cancelled" ? "" : "sudah dibayar";
+    : status === "cancelled" ? "" : "sudah dibayar";
   return [paymentShortLabel[method], at].filter(Boolean).join(" · ");
 }
 /** The one thing to know before the next step: a COD risk in two words (all reasons stand on the order), that a transfer can be checked now, or that the buyer still gets money back. */
@@ -221,12 +223,12 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                             {o.courier && <span className="max-w-36 truncate sm:block">{o.courier}</span>}{" "}
                             {resi && <span className="max-w-36 truncate font-mono text-xs text-muted-foreground sm:block" title={resi} data-testid="booking-waybill">{resi}</span>}
                           </TableCell>
-                          <TableCell numeric place="amount">
+                          <TableCell numeric place="amount" className="max-sm:pl-0!">
                             <span className="block font-medium">{rupiah(o.billIdr)}</span>
                             <span className="block text-xs text-muted-foreground max-sm:ml-auto max-sm:max-w-28 max-sm:whitespace-normal">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting, refund: o.refundOwed }) ?? (coded ? null : paymentNote(o.paymentMethod, o.status))}</span>
                             {coded && <span className="block text-xs text-muted-foreground" data-testid="order-transfer"><span className="max-sm:hidden">Transfer {rupiah(o.billIdr + o.uniqueCode)}</span><span className="sm:hidden">+ kode {o.uniqueCode}</span></span>}
                           </TableCell>
-                          <TableCell place="state">
+                          <TableCell place="state" className="max-sm:-ml-2">
                             <span className="grid justify-items-start gap-0.5">
                               {fulfil ? <StatusMenu id={o.id} status={o.status} hasPhysical={o.hasPhysical} back={here} /> : <OrderStatusBadge status={o.status} />}
                               <Standing order={o} f={f} back={here} />
