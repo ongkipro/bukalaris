@@ -28,7 +28,8 @@ const WINDOW_HOURS = 72;
 const ORDERS_MAX = 200;
 const NAMED_MAX = 10;
 
-const alertable = and(eq(store.status, "active"), notLike(store.slug, DEMO_STORE_SLUGS))!;
+/** Stores whose owners get mails from the platform: not suspended, not a demo. */
+export const alertable = and(eq(store.status, "active"), notLike(store.slug, DEMO_STORE_SLUGS))!;
 
 /** Queue the mails that are due. `now` names the day; how long an order waits is read by the database's clock. */
 export async function sweepLateOrders(db: Db, now: Date = new Date()): Promise<number> {

@@ -333,7 +333,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   payment_fee_rate: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT" },
   payment_production_switch: { class: "shared-read", app: "SELECT", platform: "SELECT,UPDATE" },
   // T-116: versioned seller terms and their adviser reviews (append-only; every store reads, only the Owner console writes).
-  platform_notice: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT", platformColumns: columnGrants({ UPDATE: ["ended_at", "ended_by"] }) }, // T-191: a published notice is ended, never rewritten
+  platform_notice: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT", platformColumns: columnGrants({ UPDATE: ["ended_at", "ended_by", "mails_queued", "mailed_at"] }) }, // T-191: a published notice is ended, never rewritten; T-207: the worker counts its mails
   seller_terms_version: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT" },
   seller_terms_review: { class: "shared-read", app: "SELECT", platform: "SELECT,INSERT" },
 };

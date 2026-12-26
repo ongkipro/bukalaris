@@ -5,13 +5,16 @@ import { jakartaInstant } from "../promotions/manage.ts";
 import { DomainError, requireRead, type OperatorScope, type SellerScope } from "../platform/scoped.ts";
 import { requirePlatformCap } from "./capabilities.ts";
 import { consoleMutation } from "./console.ts";
+import { enqueuePlatform } from "./jobs/jobs.ts";
 import { NOTICE_TONES, platformNotice, type NoticeTone } from "./schema-notice.ts";
 
 export const NOTICE_MAX_DAYS = 30;
+/** T-207: the job that mails a notice to the owners; its handler is worker-only (`ops/jobs/notice-mail.ts`). */
+export const NOTICE_MAIL = "notice.mail";
 /** Ended notices the console lists. */
 export const NOTICES_OVER_SHOWN = 50;
 export type SellerNotice = { id: number; title: string; body: string; tone: NoticeTone };
-export type ConsoleNotice = SellerNotice & { state: "running" | "scheduled" | "over"; startsAt: Date; /** When it stops, or stopped if it was ended early. */ until: Date };
+export type ConsoleNotice = SellerNotice & { state: "running" | "scheduled" | "over"; startsAt: Date; /** When it stops, or stopped if it was ended early. */ until: Date; /** Null: not by e-mail. */ mail: { queued: number; done: boolean } | null };
 
 const open = and(isNull(platformNotice.endedAt), gt(platformNotice.endsAt, sql`now()`))!;
 const shown = { id: platformNotice.id, title: platformNotice.title, body: platformNotice.body, tone: platformNotice.tone };
@@ -30,12 +33,12 @@ export async function runningNotices(scope: SellerScope): Promise<SellerNotice[]
 /** SA-57: running, then scheduled, then the latest that are over. */
 export async function consoleNotices(op: OperatorScope): Promise<ConsoleNotice[]> {
   await requirePlatformCap(op, "settings.manage");
-  const read = { ...shown, startsAt: platformNotice.startsAt, endsAt: platformNotice.endsAt, endedAt: platformNotice.endedAt, scheduled: sql<boolean>`${platformNotice.startsAt} > now()` };
+  const read = { ...shown, startsAt: platformNotice.startsAt, endsAt: platformNotice.endsAt, endedAt: platformNotice.endedAt, byMail: platformNotice.byMail, queued: platformNotice.mailsQueued, mailedAt: platformNotice.mailedAt, scheduled: sql<boolean>`${platformNotice.startsAt} > now()` };
   const [live, over] = await Promise.all([
     op.exec.select(read).from(platformNotice).where(open).orderBy(sql`${platformNotice.startsAt} > now()`, platformNotice.startsAt, platformNotice.id),
     op.exec.select(read).from(platformNotice).where(not(open)).orderBy(sql`coalesce(${platformNotice.endedAt}, ${platformNotice.endsAt}) desc`, desc(platformNotice.id)).limit(NOTICES_OVER_SHOWN),
   ]);
-  const view = (state?: "over") => ({ endsAt, endedAt, scheduled, ...n }: (typeof live)[number]): ConsoleNotice => ({ ...n, state: state ?? (scheduled ? "scheduled" : "running"), until: endedAt ?? endsAt });
+  const view = (state?: "over") => ({ endsAt, endedAt, scheduled, byMail, queued, mailedAt, ...n }: (typeof live)[number]): ConsoleNotice => ({ ...n, state: state ?? (scheduled ? "scheduled" : "running"), until: endedAt ?? endsAt, mail: byMail ? { queued, done: mailedAt !== null } : null });
   return [...live.map(view()), ...over.map(view("over"))];
 }
 
@@ -53,6 +56,8 @@ const input = z.strictObject({
   /** WIB wall clock, `YYYY-MM-DDTHH:mm`; empty means now. */
   startsAt: z.string().trim(),
   endsAt: z.string().trim().min(1, "Isi waktu selesai."),
+  /** Also by e-mail, once to each owner of an active store, when the notice starts. */
+  byMail: z.boolean().default(false),
 });
 
 export async function createNotice(op: OperatorScope, raw: unknown): Promise<number> {
@@ -68,7 +73,9 @@ export async function createNotice(op: OperatorScope, raw: unknown): Promise<num
     const startsAt = from && from > now ? from : now;
     if (endsAt <= startsAt) throw new DomainError("notice_period", "Waktu selesai harus setelah waktu mulai.");
     if (endsAt.getTime() - startsAt.getTime() > NOTICE_MAX_DAYS * 86_400_000) throw new DomainError("notice_period", `Pengumuman paling lama ${NOTICE_MAX_DAYS} hari.`);
-    const [row] = await tx.insert(platformNotice).values({ title: i.title, body: i.body, tone: i.tone, startsAt, endsAt, createdBy: op.userId }).returning({ id: platformNotice.id });
+    const [row] = await tx.insert(platformNotice).values({ title: i.title, body: i.body, tone: i.tone, startsAt, endsAt, byMail: i.byMail, createdBy: op.userId }).returning({ id: platformNotice.id });
+    // Due at the start: the worker mails, never this request.
+    if (i.byMail) await enqueuePlatform(tx, { kind: NOTICE_MAIL, key: `notice:${row!.id}`, payload: { noticeId: row!.id, after: "" }, runAt: startsAt });
     return row!.id;
   });
 }

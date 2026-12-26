@@ -449,6 +449,13 @@
       "when": 1798268227008,
       "tag": "0063_t206_price_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798269054006,
+      "tag": "0064_t207_notice_mail",
+      "breakpoints": true
     }
   ]
 }
