@@ -18,8 +18,9 @@ import { transferRecordedMail } from "./dunning.ts";
 import { CLAIM_OPEN, ensureSubscriptionInvoice, getInvoice, lapsedInvoice, newReference, nextInvoice, openInvoices, type Invoice, type NextInvoice } from "./invoices.ts";
 import { coveredThrough, jakartaDate, jakartaMidnight, periodBounds, periodIndexAt, vipRuns, type DerivedState } from "./period.ts";
 import { effectivePlan, planPrice, type Plan } from "./plan.ts";
+import { appendPlan, applyPrice, lockPlan, pricePayload, priceStart, scheduledPrice, withdrawWaiting, type PlanPriceInput, type ScheduledPrice } from "./price-schedule.ts";
 import { billingControl, storeSubscription, subscriptionEvent, subscriptionInvoice, subscriptionPaymentAttempt, subscriptionPlan, subscriptionTransferClaim } from "./schema-billing.ts";
-import { PLAN_CODE, GRACE_DAYS_MAX, SUBSCRIPTION_TERMS, TERM_PRICE, TRIAL_DAYS_MAX } from "./settings.ts";
+import { PLAN_CODE, GRACE_DAYS_MAX, SUBSCRIPTION_TERMS, TRIAL_DAYS_MAX } from "./settings.ts";
 import { applyCoverage, lockSubscription, recordEvent } from "./state.ts";
 import { effectiveVatPolicies } from "./vat.ts";
 import { billingStateSql, coveredUntilSql, latestVip } from "./access.ts";
@@ -34,11 +35,11 @@ const note = z.string().trim().min(5, "Alasan minimal 5 karakter.").max(500);
 
 // ── Reads ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The plan now, its earlier versions and the switches of the billing jobs (tab Paket). */
+/** The plan now, its earlier versions, the price that waits for its date and the switches of the billing jobs (tab Paket). */
 export async function billingOverview(op: OperatorScope) {
   await requirePlatformCap(op, "billing.read");
-  const [plans, controls] = await Promise.all([op.exec.select().from(subscriptionPlan).orderBy(desc(subscriptionPlan.version)), billingControls(op.exec)]);
-  return { plans, plan: plans[0]!, controls };
+  const [plans, waiting, controls] = await Promise.all([op.exec.select().from(subscriptionPlan).orderBy(desc(subscriptionPlan.version)), scheduledPrice(op.exec), billingControls(op.exec)]);
+  return { plans, plan: plans[0]!, waiting, controls, now: new Date() };
 }
 
 export const BILLING_STORES_PAGE_SIZE = 25;
@@ -83,13 +84,14 @@ export async function billingInvoiceDetail(op: OperatorScope, invoiceId: string)
 
 export type CompInput = { storeId: number; periodIndex: number; requestKey: string };
 export type MarkPaidInput = { invoiceId: string; storeId: number; evidence: string; transferDate: string };
-export type PlanPriceInput = Pick<Plan, (typeof TERM_PRICE)[keyof typeof TERM_PRICE]>;
 const compPayload = (i: CompInput) => ({ storeId: i.storeId, periodIndex: i.periodIndex, requestKey: i.requestKey });
 /** What the second person approves: the transfer, and the amount and the period taken from the invoice row, never from the caller. */
 const markPaidPayload = (i: MarkPaidInput, invoice: Pick<Invoice, "totalIdr" | "periodStart" | "periodEnd">) => ({
   invoiceId: i.invoiceId, storeId: i.storeId, evidence: i.evidence, transferDate: i.transferDate, amountIdr: invoice.totalIdr, coverageStart: invoice.periodStart, coverageEnd: invoice.periodEnd,
 });
-const pricePayload = (i: PlanPriceInput) => ({ monthlyDppIdr: i.monthlyDppIdr, dpp3mIdr: i.dpp3mIdr, dpp6mIdr: i.dpp6mIdr, dpp12mIdr: i.dpp12mIdr });
+/** What the second person approves: the prices, the day they start (null: at once) and the start day of the waiting price they would take the place of. */
+const priceRequestPayload = (i: PlanPriceInput & { startsOn: string | null; replacesStart: string | null }) => ({ ...pricePayload(i), startsOn: i.startsOn, replacesStart: i.replacesStart });
+const startDay = (p: ScheduledPrice | null) => p && jakartaDate(p.startsAt);
 
 const compInput = z.strictObject({ storeId: z.number().int().positive(), periodIndex: z.number().int().min(0).max(1200), requestKey: z.string().trim().min(8).max(64).regex(/^[A-Za-z0-9_.:-]+$/), reason: note });
 const markPaidInput = z.strictObject({
@@ -99,7 +101,8 @@ const markPaidInput = z.strictObject({
 /** T-202: whole hundreds only, or the written 12% x 11/12 could differ by a rupiah from the stored 11% of the price. */
 const price = z.number().int().min(1).max(100_000_000).multipleOf(PRICE_STEP_IDR, `Harga harus kelipatan Rp${PRICE_STEP_IDR}.`);
 const prices = z.strictObject({ monthlyDppIdr: price, dpp3mIdr: price, dpp6mIdr: price, dpp12mIdr: price });
-const priceInput = prices.extend({ reason: note });
+const priceInput = prices.extend({ startsOn: z.iso.date("Tanggal mulai tidak valid.").nullable().default(null), reason: note });
+const storedPrice = prices.extend({ startsOn: z.iso.date().nullable(), replacesStart: z.iso.date().nullable() });
 /** T-197: a longer term never costs more per month than the shorter one before it (also a CHECK of `subscription_plan`). */
 function refuseDearerTerm(i: PlanPriceInput) {
   SUBSCRIPTION_TERMS.forEach((term, n) => {
@@ -154,22 +157,26 @@ export async function requestMarkPaidApproval(op: OperatorScope, raw: unknown) {
 export async function requestPlanPriceApproval(op: OperatorScope, raw: unknown) {
   const i = priceInput.parse(raw);
   refuseDearerTerm(i);
-  return request(op, "billing.plan_price", "plan", PLAN_CODE, pricePayload(i), i.reason);
+  await requirePlatformCap(op, "billing.manage");
+  const now = new Date();
+  priceStart(await effectivePlan(op.exec, now), i, i.startsOn, now); // said now already; what counts is the same check when it is run
+  return request(op, "billing.plan_price", "plan", PLAN_CODE, priceRequestPayload({ ...i, replacesStart: startDay(await scheduledPrice(op.exec)) }), i.reason);
 }
 
-/** The open price request, with the prices that were asked. A request from before the terms (T-197) names one price, cannot run and counts as none. */
+/** The open price request, with what was asked. A request from before the terms (T-197) or the start date (T-206) cannot run and counts as none. */
 export async function planPriceRequest(op: OperatorScope) {
   const found = await liveApproval(op, priceSubject);
-  const payload = prices.safeParse(found?.payload);
+  const payload = storedPrice.safeParse(found?.payload);
   return found && payload.success ? { ...found, payload: payload.data } : null;
 }
 const priceSubject = { actionKey: "billing.plan_price", targetKind: "plan", targetId: PLAN_CODE } as const;
 /** Run an approved price with exactly the price and the reason that were approved. */
-export async function changeApprovedPlanPrice(op: OperatorScope, raw: unknown): Promise<Plan> {
+export async function changeApprovedPlanPrice(op: OperatorScope, raw: unknown): Promise<Plan | ScheduledPrice> {
   const { approvalId } = z.strictObject({ approvalId: z.number().int().positive() }).parse(raw);
   await requirePlatformCap(op, "billing.manage");
-  const { payload, reason } = await approvedRequest(op.exec, op, approvalId, priceSubject, prices);
-  return changePlanPrice(op, { ...payload, reason, approvalId });
+  const { payload, reason } = await approvedRequest(op.exec, op, approvalId, priceSubject, storedPrice);
+  const { replacesStart: _, ...asked } = payload; // read again under the lock: another waiting price than the approved one fails the hash
+  return changePlanPrice(op, { ...asked, reason, approvalId });
 }
 
 /** The open mark-paid request of one invoice, with what was asked. A request from before a transfer extended the period (T-195) cannot run and counts as none. */
@@ -398,32 +405,34 @@ export async function failUnknownAttemptAsOperator(op: OperatorScope, raw: unkno
 
 // ── Plan / configuration versions ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-async function appendPlan(tx: Parameters<Parameters<OperatorScope["exec"]["transaction"]>[0]>[0], op: OperatorScope, change: Partial<PlanPriceInput & Pick<Plan, "trialDays" | "graceDays" | "ppnEnabled">>, reason: string): Promise<Plan> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('bukalaris.billing.plan'))`);
-  const [latest] = await tx.select().from(subscriptionPlan).where(eq(subscriptionPlan.planCode, PLAN_CODE)).orderBy(desc(subscriptionPlan.version)).limit(1);
-  if (!latest) throw new Error("no subscription plan exists");
-  const [row] = await tx
-    .insert(subscriptionPlan)
-    .values({ planCode: PLAN_CODE, version: latest.version + 1, effectiveFrom: sql`now()` as unknown as Date, ...pricePayload({ ...latest, ...change }), trialDays: change.trialDays ?? latest.trialDays, graceDays: change.graceDays ?? latest.graceDays, ppnEnabled: change.ppnEnabled ?? latest.ppnEnabled, reason, createdBy: op.userId })
-    .returning();
-  return row!;
-}
-
-/** New DPP prices of the four terms: four-eyes `billing.plan_price`. Prospective: only invoices created after the new version's instant carry it; issued invoices keep their snapshot. */
-export async function changePlanPrice(op: OperatorScope, raw: unknown): Promise<Plan> {
+/**
+ * New DPP prices of the four terms: four-eyes `billing.plan_price`. Prospective: only invoices created after the new version's instant carry it; issued invoices keep their snapshot.
+ * T-206: a dearer term needs a start day (`applyPrice`); the price then waits and the present one stays.
+ */
+export async function changePlanPrice(op: OperatorScope, raw: unknown): Promise<Plan | ScheduledPrice> {
   const { approvalId, ...rest } = z.looseObject({ approvalId: z.number().int().positive() }).parse(raw);
   const i = priceInput.parse(rest);
   refuseDearerTerm(i);
   return consoleMutation(op, { capability: "billing.manage", action: "billing.plan.price", targetKind: "plan", targetId: PLAN_CODE, reason: i.reason, reasonCode: "plan_price" }, async (tx) => {
-    await consumeApproval(tx, op, { approvalId, actionKey: "billing.plan_price", targetKind: "plan", targetId: PLAN_CODE, payloadSha256: payloadHash(pricePayload(i)) });
-    return appendPlan(tx, op, pricePayload(i), i.reason);
+    await lockPlan(tx);
+    await consumeApproval(tx, op, { approvalId, actionKey: "billing.plan_price", targetKind: "plan", targetId: PLAN_CODE, payloadSha256: payloadHash(priceRequestPayload({ ...i, replacesStart: startDay(await scheduledPrice(tx)) })) });
+    return applyPrice(tx, op, i);
+  });
+}
+
+/** Takes back the price that waits for its date (`billing.manage`, audited): the present price simply stays, so no second person is asked. */
+export async function withdrawScheduledPrice(op: OperatorScope, raw: unknown): Promise<void> {
+  const i = z.strictObject({ reason: note }).parse(raw);
+  await consoleMutation(op, { capability: "billing.manage", action: "billing.plan.price_withdraw", targetKind: "plan", targetId: PLAN_CODE, reason: i.reason, reasonCode: "plan_price_withdraw" }, async (tx) => {
+    await lockPlan(tx);
+    if (!(await withdrawWaiting(tx, op))) throw new DomainError("no_scheduled_price", "Tidak ada harga terjadwal. Mungkin sudah berlaku atau sudah dibatalkan.");
   });
 }
 
 /** Trial and grace days (`billing.manage`, audited; not a price). Trial days apply to stores created afterwards; grace days to coverage that ends afterwards. */
 export async function changePlanDays(op: OperatorScope, raw: unknown): Promise<Plan> {
   const i = z.strictObject({ trialDays: z.number().int().min(0).max(TRIAL_DAYS_MAX), graceDays: z.number().int().min(0).max(GRACE_DAYS_MAX), reason: note }).parse(raw);
-  return consoleMutation(op, { capability: "billing.manage", action: "billing.plan.days", targetKind: "plan", targetId: PLAN_CODE, reason: i.reason, reasonCode: "plan_days" }, (tx) => appendPlan(tx, op, { trialDays: i.trialDays, graceDays: i.graceDays }, i.reason));
+  return consoleMutation(op, { capability: "billing.manage", action: "billing.plan.days", targetKind: "plan", targetId: PLAN_CODE, reason: i.reason, reasonCode: "plan_days" }, (tx) => appendPlan(tx, { trialDays: i.trialDays, graceDays: i.graceDays }, { reason: i.reason, createdBy: op.userId }));
 }
 
 /**
@@ -446,7 +455,7 @@ export async function setPpnSwitch(op: OperatorScope, raw: unknown): Promise<Pla
         throw err;
       }
     }
-    return appendPlan(tx, op, { ppnEnabled: i.enabled }, i.reason);
+    return appendPlan(tx, { ppnEnabled: i.enabled }, { reason: i.reason, createdBy: op.userId });
   });
 }
 

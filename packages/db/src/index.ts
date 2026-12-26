@@ -142,6 +142,7 @@ export * from "./billing/period.ts";
 export * from "./billing/settings.ts";
 export * from "./billing/access.ts";
 export * from "./billing/plan.ts";
+export * from "./billing/price-schedule.ts"; // T-206
 export * from "./billing/vat.ts";
 export * from "./billing/state.ts";
 export * from "./billing/invoices.ts";

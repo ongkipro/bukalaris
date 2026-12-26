@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { billingStateLabel, billingStateTone, daysUntil, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, termLabel } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
-import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invoiceAttempts, listInvoices, nextInvoice, paymentView, subscriptionChannels, transferAccount, transferClaims, type Invoice } from "@bukalaris/db";
+import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invoiceAttempts, listInvoices, nextInvoice, paymentView, planPrice, scheduledPrice, SUBSCRIPTION_TERMS, subscriptionChannels, transferAccount, transferClaims, type Invoice } from "@bukalaris/db";
 import { DownloadIcon } from "lucide-react";
 import Link from "next/link";
 import { Instruction, PayForm } from "./_payment";
@@ -30,7 +30,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
   const b = scope.billing;
   const now = new Date();
   const status = FILTERS.some(([v]) => v && v === rawStatus) ? (rawStatus as Invoice["status"]) : undefined;
-  const [plan, next, account, all, filtered] = await Promise.all([effectivePlan(scope.exec, now), nextInvoice(scope.exec, scope.storeId, now), transferAccount(scope.exec), listInvoices(scope.exec, scope.storeId), listInvoices(scope.exec, scope.storeId, status ? { status } : {})]);
+  const [plan, coming, next, account, all, filtered] = await Promise.all([effectivePlan(scope.exec, now), b.vip ? null : scheduledPrice(scope.exec), nextInvoice(scope.exec, scope.storeId, now), transferAccount(scope.exec), listInvoices(scope.exec, scope.storeId), listInvoices(scope.exec, scope.storeId, status ? { status } : {})]);
   const open = next.kind === "open" ? next.pending : null;
   const attempt = open ? ((await invoiceAttempts(scope.exec, scope.storeId, open.id)).find((a) => a.requestState !== "failed" && (a.status === "pending" || a.status === "unknown")) ?? null) : null;
   const list = pageOf(filtered, parsePage(rawPage));
@@ -93,6 +93,16 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
           )}
           {!teamShown && <SupportContact storeName={scope.storeName} />}
         </div>
+
+        {coming && (
+          <div className="grid gap-1 border-t pt-4 text-sm" data-testid="billing-coming-price">
+            <p className="font-medium">Harga berubah mulai {tanggalSaja(coming.startsAt)}</p>
+            <ul className="tabular-nums">
+              {SUBSCRIPTION_TERMS.map((t) => <li key={t}>{termLabel(t)}: {rupiah(planPrice(plan, t))} menjadi <strong className="font-semibold">{rupiah(planPrice(coming, t))}</strong></li>)}
+            </ul>
+            <p className="text-muted-foreground">Untuk tagihan yang dibuat mulai tanggal itu{plan.ppnEnabled ? ", belum termasuk PPN" : ""}. Tagihan yang sudah ada tidak berubah.</p>
+          </div>
+        )}
 
         {covered && b.currentPeriodStart && !b.vip && !b.afterVip && (
           <Facts items={[["Periode terbayar", <span key="p" data-testid="billing-period">{tanggalSaja(b.currentPeriodStart)} sampai {tanggalSaja(b.currentPeriodEnd!)} (berikutnya mulai {tanggalSaja(b.currentPeriodEnd!)})</span>]]} />

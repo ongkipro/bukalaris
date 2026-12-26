@@ -5,7 +5,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
-import { changeApprovedPlanPrice, changePlanDays, createInvoiceAsOperator, DomainError, requestPlanPriceApproval, requestTransferAccount, setApprovedTransferAccount, setBillingControls, setCompanyTaxProfile, setPpnSwitch } from "@bukalaris/db";
+import { changeApprovedPlanPrice, changePlanDays, createInvoiceAsOperator, DomainError, requestPlanPriceApproval, requestTransferAccount, setApprovedTransferAccount, setBillingControls, setCompanyTaxProfile, setPpnSwitch, withdrawScheduledPrice } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 // SA-09 actions (T-50). Every action runs the console gate first with the capability its service needs (billing.manage; tax.manage for the PPN
@@ -98,7 +98,7 @@ export async function requestPriceAction(_: KeepFormState, f: FormData): Promise
   try {
     const { op } = await consoleActionOp(BACK, "billing.manage");
     await requirePortalCsrf(f);
-    await requestPlanPriceApproval(op, { ...prices(f), reason: text(f, "reason") });
+    await requestPlanPriceApproval(op, { ...prices(f), startsOn: text(f, "startsOn") || null, reason: text(f, "reason") });
   } catch (err) {
     error = userError(err);
   }
@@ -117,6 +117,20 @@ export async function changePriceAction(approvalId: number, f: FormData) {
     error = userError(err);
   }
   leave(error, "harga");
+}
+
+/** T-206: the price that waits for its date is taken back; the present one stays. */
+export async function withdrawPriceAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp(BACK, "billing.manage");
+    await requirePortalCsrf(f);
+    await withdrawScheduledPrice(op, { reason: text(f, "reason") });
+  } catch (err) {
+    error = userError(err);
+  }
+  if (error) return { error };
+  return leave(error, "harga");
 }
 
 /** The bank account sellers transfer to (T-197): asked here, decided by a second person, then run here exactly as approved. */

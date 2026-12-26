@@ -174,6 +174,8 @@ GRANT SELECT, INSERT ON "subscription_notice" TO bukalaris_platform;--> statemen
 GRANT SELECT, INSERT, UPDATE ON "subscription_payment_attempt" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "subscription_payment_callback" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "subscription_plan" TO bukalaris_platform;--> statement-breakpoint
+GRANT SELECT, INSERT ON "subscription_price_schedule" TO bukalaris_platform;--> statement-breakpoint
+GRANT UPDATE ("plan_id", "withdrawn_at", "withdrawn_by") ON "subscription_price_schedule" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT ON "subscription_transfer_claim" TO bukalaris_platform;--> statement-breakpoint
 GRANT UPDATE ("end_reason", "ended_at", "ended_by", "sender_name", "status") ON "subscription_transfer_claim" TO bukalaris_platform;--> statement-breakpoint
 GRANT SELECT, INSERT ON "subscription_transfer_correction" TO bukalaris_platform;--> statement-breakpoint

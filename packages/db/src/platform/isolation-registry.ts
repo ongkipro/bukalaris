@@ -272,6 +272,7 @@ export const ISOLATION_REGISTRY: Record<string, TableEntry> = {
   personal_data_access_event: { class: "restricted", app: "", platform: "" },
   subscription_notice: { class: "platform", app: "", platform: "SELECT,INSERT" }, // T-50 dunning message intents, unique per store, kind and reference (append-only)
   billing_transfer_account: { class: "platform", app: "", appColumns: columnGrants({ SELECT: ["account_number", "bank", "holder", "id"] }), platform: "SELECT,INSERT" }, // T-197: where a seller transfers the subscription; append-only versions
+  subscription_price_schedule: { class: "platform", app: "", appColumns: columnGrants({ SELECT: ["dpp_12m_idr", "dpp_3m_idr", "dpp_6m_idr", "id", "monthly_dpp_idr", "plan_id", "starts_at", "withdrawn_at"] }), platform: "SELECT,INSERT", platformColumns: columnGrants({ UPDATE: ["plan_id", "withdrawn_at", "withdrawn_by"] }) }, // T-206: the coming price every seller is told; its amounts and date are written once
   billing_control: { class: "platform", app: "", platform: "SELECT,UPDATE" }, // T-50 singleton: billing-job freeze and dunning switch
   // system_log has a store_id column but deliberately no RLS: it is written before a store context
   // exists and the app role can log under any store id (accepted ceiling, ADR-0005 amendment 5).

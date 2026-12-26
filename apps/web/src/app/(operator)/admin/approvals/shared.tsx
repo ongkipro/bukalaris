@@ -10,11 +10,13 @@ const FIELD: Record<string, string> = {
   destination: "Rekening tujuan", destinationAccount: "Nomor rekening", destinationBank: "Bank", destinationHolder: "Atas nama", discountBps: "Diskon persen", discountIdr: "Diskon tetap", dpp3mIdr: "Harga 3 bulan", dpp6mIdr: "Harga 6 bulan", dpp12mIdr: "Harga 1 tahun", durationSeconds: "Lama akses", enabled: "Produksi menyala", endsOn: "Hari VIP terakhir",
   evidence: "Bukti", evidenceRef: "Nomor bukti", expiresAt: "Izin berakhir", fixedIdr: "Margin tetap", holder: "Atas nama", holderMatchesRecipient: "Nama rekening sama dengan penerima", holderNameCheck: "Cek nama rekening", invoiceId: "Tagihan", itemCount: "Jumlah baris",
   kind: "Jenis", monthlyDppIdr: "Harga 1 bulan", noTransferEvidenceNorm: "Nomor bukti yang dicocokkan", noTransferEvidenceRef: "Bukti tidak ada transfer", orderId: "Pesanan", payloadSha256: "Sidik isi batch", payoutId: "Pencairan", percentBps: "Margin persen",
-  periodIndex: "Urutan periode", preferPartner: "Pakai akun mitra toko", provider: "Penyedia", reason: "Alasan", refundId: "Refund", requestKey: "Kunci permintaan", revision: "Revisi", roundTo: "Dibulatkan ke", sandboxPassAt: "Lulus uji sandbox", shippingAccountId: "Akun pengiriman", storeId: "Toko", transferDate: "Tanggal transfer", userId: "Akun",
+  periodIndex: "Urutan periode", preferPartner: "Pakai akun mitra toko", provider: "Penyedia", reason: "Alasan", refundId: "Refund", requestKey: "Kunci permintaan", replacesStart: "Menggantikan harga terjadwal", revision: "Revisi", roundTo: "Dibulatkan ke", sandboxPassAt: "Lulus uji sandbox", shippingAccountId: "Akun pengiriman", startsOn: "Mulai berlaku", storeId: "Toko", transferDate: "Tanggal transfer", userId: "Akun",
 };
 const EMPTY = "Tidak diisi";
 
 function value(key: string, v: unknown, names: AuditNames): ReactNode {
+  if (v === null && key === "startsOn") return "Langsung setelah dijalankan";
+  if (v === null && key === "replacesStart") return "Tidak ada";
   if (v === null || v === "") return key === "expiresAt" || key === "endsOn" ? "Tanpa batas" : EMPTY;
   if (typeof v === "boolean") return v ? "Ya" : "Tidak";
   if (typeof v === "number") {

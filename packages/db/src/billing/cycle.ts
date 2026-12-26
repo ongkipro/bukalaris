@@ -6,6 +6,7 @@ import { TaxRefusal } from "../tax/compute.ts";
 import { DomainError } from "../platform/scoped.ts";
 import { sanitizeError } from "../ops/jobs/jobs.ts";
 import { queueNotice, type DunningContext } from "./dunning.ts";
+import { startDuePrice } from "./price-schedule.ts";
 import { closeLapsedInvoices, ensureSubscriptionInvoice, openInvoices } from "./invoices.ts";
 import { billingControl, storeSubscription } from "./schema-billing.ts";
 import { CYCLE_BATCH_SIZE, DUNNING_GRACE_ENDING_LEAD_MS, DUNNING_TRIAL_ENDING_LEAD_MS } from "./settings.ts";
@@ -33,6 +34,7 @@ export async function billingControls(db: Executor) {
  * (trial to past_due on the covered end, past_due to suspended on the grace end), create the invoice due now through the ONE invoice creator
  * and queue the dunning intents when dunning is switched on. Idempotent by construction: unique indexes (invoices), the unchanged-state check
  * (transitions) and unique notices (dunning), so replaying a run, or two workers running it at once, changes nothing the second time.
+ * A price that waited for its date starts here first (T-206).
  * `billing_control.jobs_frozen` (the post-restore switch, RUNBOOK 14) stops the whole run before it reads a store. It never touches `store.suspended_at`.
  */
 export async function runBillingCycle(db: Db, opts: { now?: Date; batch?: number } = {}): Promise<CycleSummary> {
@@ -41,6 +43,11 @@ export async function runBillingCycle(db: Db, opts: { now?: Date; batch?: number
   const controls = await billingControls(db);
   const summary: CycleSummary = { frozen: controls.jobsFrozen, stores: 0, transitions: 0, lapsed: 0, invoicesCreated: 0, notices: 0, errors: [] };
   if (controls.jobsFrozen) return summary;
+  try {
+    await startDuePrice(db); // T-206: a price whose day has come, before this run writes invoices
+  } catch (err) {
+    summary.errors.push({ storeId: 0, error: `scheduled price: ${sanitizeError(err).slice(0, 180)}` }); // the old price stays, and the stores still get their run
+  }
   for (let after = 0; ; ) {
     const stores = await db.select({ id: store.id, name: store.name }).from(store).where(gt(store.id, after)).orderBy(asc(store.id)).limit(batch);
     if (stores.length === 0) break;
