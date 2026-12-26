@@ -21,9 +21,9 @@ export const ORDER_LATE_SWEEP = "order.late_sweep";
 export const ORDER_LATE = "order.late";
 /**
  * An order causes a mail only this long after it passed the level: the first run on a store with old orders stays quiet about them, and so does the sweep
- * after a long stop. A `job` retention period shorter than this would let one order cause a second mail.
+ * after a long stop. A `job` retention period shorter than this would let one order cause a second mail (`retentionMinimum` refuses it).
  */
-const WINDOW_HOURS = 72;
+export const WINDOW_HOURS = 72;
 /** Keeps the payload under its 4096 bytes; the rest cause the mail of the next day. */
 const ORDERS_MAX = 200;
 const NAMED_MAX = 10;

@@ -85,7 +85,7 @@ docs/*
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
 | `packages/db/src/*/*` | 204 |
-| `packages/db/src/*/*/*.ts` | 54 |
+| `packages/db/src/*/*/*.ts` | 55 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
 | `docs/*` | 32 |
@@ -768,7 +768,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [apps/web/src/app/(operator)/admin/issues](apps/web/src/app/%28operator%29/admin/issues): internal reported issues queue, triage transitions, assignment, and redacted export route.
 - [apps/web/src/app/(operator)/admin/logs](apps/web/src/app/%28operator%29/admin/logs): internal Log System list and event detail (`OBS-5`, `logs.read`) with frozen time-window pagination.
 - [apps/web/src/app/(operator)/admin/money](apps/web/src/app/%28operator%29/admin/money): legacy platform money position (`SA-26`), late obligations, four-eyes ledger adjustments, and COD reconciliation batches (`cod-reconciliation/`).
-- [apps/web/src/app/(operator)/admin/ops](apps/web/src/app/%28operator%29/admin/ops): scheduler and cleanup state, job lag, dead-letter requeue, unknown-job resolution, function error health, webhook refusals and outgoing mail of the last 24 hours. Opens with `ops.read` or `ops.jobs.manage`; the mail table needs `ops.read` and shows kinds and counts, never an address.
+- [apps/web/src/app/(operator)/admin/ops](apps/web/src/app/%28operator%29/admin/ops): scheduler and cleanup state, job lag, dead-letter requeue, unknown-job resolution, function error health, webhook refusals and outgoing mail of the last 24 hours. Opens with `ops.read` or `ops.jobs.manage`; the mail table needs `ops.read` and shows kinds and counts, never an address. `retention-section.tsx` (T-208) shows and sets how long each kind of data is kept, with the count first.
 - [apps/web/src/app/(operator)/admin/notices](apps/web/src/app/%28operator%29/admin/notices): SA-57 Pengumuman: publish with a live preview, end a notice.
 - [apps/web/src/app/(operator)/admin/opened-from.ts](apps/web/src/app/%28operator%29/admin/opened-from.ts): Back, previous and next of a console record keep the filter of the list it was opened from.
 - [apps/web/src/app/(operator)/admin/payouts](apps/web/src/app/%28operator%29/admin/payouts): legacy manual payout/refund transfer queue (`SA-08`), detail actions, and post-restore payout freeze toggle.
@@ -827,7 +827,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [packages/db/src/ops/jobs/notify.ts](packages/db/src/ops/jobs/notify.ts): order and refund email enqueuing, Indonesian email rendering, plain mails to store owners (`notifyOwners`), and HMAC-signed `/o/<token>` buyer order links; links in buyer mails use the store's primary address (`platform/custom-host.ts`).
 - [packages/db/src/ops/jobs/late-orders.ts](packages/db/src/ops/jobs/late-orders.ts): hourly `order.late_sweep` that mails store owners about late orders (pesanan telat) at 48 and 72 hours: at most one mail per store, level and day, no buyer data, demo and inactive stores skipped. The `job` rows are the only record of what was mailed, so a `job` retention period under 72 hours could repeat a mail.
 - [packages/db/src/ops/jobs/notice-mail.ts](packages/db/src/ops/jobs/notice-mail.ts): `notice.mail` (T-207): mails a platform notice (email pengumuman) once to each owner of an active store, in batches from the moment it starts; stops when the notice ends.
-- [packages/db/src/ops/jobs/retention.ts](packages/db/src/ops/jobs/retention.ts): batched SQL retention purge framework; every retention class stays off until an owner records an explicit `retention_policy` period.
+- [packages/db/src/ops/jobs/retention.ts](packages/db/src/ops/jobs/retention.ts): batched SQL retention purge framework; every retention class stays off until an owner records an explicit `retention_policy` period. `retentionMinimum` holds the shortest period per class and why (T-208).
 - [packages/db/src/payments/jobs.ts](packages/db/src/payments/jobs.ts): worker-only registration of AutoLaris instruction creation, verify-by-pull, advice polling, callback redaction, and payment-credential reseal schedules.
 - [packages/db/src/shipping/jobs.ts](packages/db/src/shipping/jobs.ts): worker-only registration of shipping credential reseal, Mengantar parcel/account sync, and legacy Partner recovery jobs.
 - [packages/db/src/billing/jobs.ts](packages/db/src/billing/jobs.ts): worker-only registration of subscription payment instruction/verify handlers and the hourly `billing.cycle` periodic schedule.
