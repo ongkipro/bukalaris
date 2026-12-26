@@ -117,7 +117,7 @@ test("owner and staff see cancelled and returned orders with history reasons and
   const before = await stock();
   await page.goto("/seller");
   await page.getByRole("link", { name: /Retur perlu dicek/ }).click();
-  await expect(page).toHaveURL(/status=returned&retur=1/);
+  await expect(page).toHaveURL(/\/seller\/orders\/returns\?tab=dicek/);
   await page.goto(`/seller/orders/${returnedId}`);
   const check = page.getByRole("form", { name: "Cek barang retur" });
   await expect(check.getByRole("button", { name: "Layak jual" })).toBeVisible();

@@ -8,7 +8,7 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { clientIp } from "@/lib/storefront";
-import { bankTransferReady, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderFromCart, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
+import { bankTransferOffer, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderFromCart, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
@@ -177,14 +177,14 @@ async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, ke
     try {
       const options = area ? (await checkoutShippingOptions(store, area.id, { lines: lines.filter((l) => l.productKind === "physical"), subtotal: draft.subtotal }, undefined, ctx)).options : [];
       // Not `checkoutPaymentChannels`: it asks the payment gateway, whose outage must not stop an order that never uses it.
-      const [totals, bankTransfer] = await Promise.all([checkoutTotals(store, lines, options), bankTransferReady(db(), scope.storeId)]);
+      const [totals, { ready: bankTransfer, uniqueCode }] = await Promise.all([checkoutTotals(store, lines, options), bankTransferOffer(db(), scope.storeId)]);
       const couriers = options
         .map((o) => ({ courier: o.courier, label: o.label, etd: o.etd ?? null, cod: hasDigital ? null : totals.couriers[o.courier]!.cod, transfer: bankTransfer ? totals.couriers[o.courier]!.prepaid : null }))
         .filter((c) => c.cod || c.transfer);
       const cod = couriers.some((c) => c.cod);
       if (area && options.length === 0) refusal = "Belum ada kurir yang melayani area ini. Coba area lain.";
       else if (!cod && !bankTransfer) refusal = "Belum ada cara bayar untuk pesanan ini. Tambahkan rekening bank toko di Akun & rekening.";
-      else order = { couriers, shippingQuote: formatShippingQuote(options), digitalTotal: totals.digital, cod, bankTransfer };
+      else order = { couriers, shippingQuote: formatShippingQuote(options), digitalTotal: totals.digital, cod, bankTransfer, uniqueCode };
     } catch (err) {
       refusal = said(err);
     }

@@ -22,7 +22,7 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalIso } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { orderActionLabel, orderStatusLabel, paymentLabel } from "@/lib/status";
-import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, codPayoutNotes, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, EXTEND_MAX_DAYS, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason, variantChoices } from "@bukalaris/db";
+import { BOOKABLE, bookingUncertain, buyerChats, can, cancellable, cancelPending, codBookingAllowed, codPayoutNotes, courierReports, coverImages, customerIdOfOrder, gatewayEnabled, sellerBankTransferOrder, sellerOrderDigitalGrants, displayableCategory, EXTEND_MAX_DAYS, getOrder, getShipment, listOrderNotes, orderIncome, orderMails, orderNeighbours, PARCEL_STATE_LABEL, parcelStateOf, PICKUP_VOLUME_LABEL, pickupText, providerStatusLabel, rebookClosed, recipientOpen, RETRYABLE, SELLER_REFUND_METHOD_LABEL, SELLER_REFUND_METHODS, SHIPMENT_STATUS_LABEL, shipmentStatusHistory, shipmentTimeline, shipQueueNeighbours, shipQueueStateOf, SLIP_STATUSES, TERMINAL, whiteLabel, wibDay, wibToday, type OrderStatus, type RiskReason, variantChoices } from "@bukalaris/db";
 import { BanIcon, CalendarPlusIcon, MessageCircleIcon, PauseIcon, PhoneIcon, PlusIcon, PrinterIcon, ReceiptIcon, RepeatIcon } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
@@ -38,6 +38,7 @@ import { parseId, shipmentTone } from "../status";
 import { CorrectionForm } from "./correction-form";
 import { CourierLabel } from "./courier-label";
 import { ParcelHelp } from "./parcel-help";
+import { ResultWatch } from "./result-watch";
 import { StatusLink } from "./status-link";
 import { OrderSteps } from "./steps";
 import { bookShipmentAction, cancelBookingAction, checkReturnAction, confirmBankTransferAction, correctRecipientAction, correctVariantAction, correctWaybillAction, endOwnWaybillAction, extendBankTransferAction, extendDigitalGrantAction, linkUnknownBookingAction, recordRefundAction, refreshTrackingAction, rejectProofAction, releaseUnknownBookingAction, revokeDigitalGrantAction } from "./actions";
@@ -46,9 +47,9 @@ import { PROOF_STATUS_LABEL } from "@/components/bank-transfer";
 const label = (s: string) => orderStatusLabel[s as OrderStatus] ?? s;
 const savedText: Record<string, string> = {
   chat: "Pesanan chat dicatat.",
-  booking: "Booking diminta. Resi dan status terisi otomatis; muat ulang halaman ini sebentar lagi.",
-  cancel: "Pembatalan diminta. Hasilnya terisi otomatis; muat ulang halaman ini sebentar lagi.",
-  tracking: "Pembaruan status diminta; muat ulang halaman ini sebentar lagi.",
+  booking: "Booking diminta. Resi dan status terisi otomatis.",
+  cancel: "Pembatalan diminta. Hasilnya terisi otomatis.",
+  tracking: "Pembaruan status diminta. Hasilnya terisi otomatis.",
   released: "Booking dilepas. Pesanan ini bisa dibooking lagi.",
   linked: "Order dari akun Mengantar ditautkan. Statusnya diperbarui otomatis.",
   recipient: "Data penerima diperbarui.",
@@ -188,8 +189,17 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
       <SubmitButton pendingText="Memproses…" className="max-sm:h-11 max-sm:w-full">{orderActionLabel[step]}</SubmitButton>
     </form>
   );
+  // The courier could not deliver it, carries it back or does not move it: the buyer is one tap away on a phone.
+  const queued = shipmentRow ? await shipQueueStateOf(scope, o.id) : null;
+  const trouble = queued === "problem" || queued === "returning" || queued === "stuck";
+  const bar = !!step || trouble;
+  // A booking or a cancellation ends when the page no longer says so; a tracking read when the parcel was read again.
+  const underWay = !shipmentRow ? undefined : shipmentRow.status === "queued" || shipmentRow.status === "booking" ? "booking" : saved === "cancel" && cancelling ? "cancel" : saved === "tracking" ? `tracking-${shipmentRow.lastTrackedAt?.getTime() ?? 0}` : undefined;
   const bookingVariant = step ? "outline" : "default";
   const bankOpen = !!bank && !bank.confirmation && o.status === "awaiting_payment";
+  /** An unpaid transfer with something to pay: the message to the buyer stands beside the accounts. */
+  const askPay = bankOpen && bank.transferIdr > 0;
+  const contact = step ? buttonVariants({ variant: "outline", size: "icon", className: "size-11" }) : buttonVariants({ variant: "outline", className: "h-11 min-w-0 flex-1" });
   const closing = (word: string) => [
     o.lines.some((l) => l.trackStock) && "Stok barangnya kembali.",
     o.buyerEmail ? "Pembeli dapat email." : "Pembeli tidak dikabari otomatis.",
@@ -222,6 +232,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
               <ul className="grid gap-1" aria-label="Rekening tujuan pesanan ini">
                 {bank.accounts.map((a) => <li key={`${a.bankCode}-${a.accountNumber}`} className="font-mono">{a.bankCode} {a.accountNumber} · <span className="font-sans">a.n. {a.holderName}</span></li>)}
               </ul>
+              {askPay && chat && (
+                <div className="grid gap-1.5" data-testid="bank-transfer-message">
+                  <p className="text-muted-foreground">Kirim rekening, jumlah, batas waktu, dan tautan pesanan dalam satu pesan.</p>
+                  <StatusLink key={`${bank.transferIdr}-${bank.expiresAt.getTime()}`} orderId={o.id} pay />
+                </div>
+              )}
               {bank.extensions.length > 0 && <p className="text-muted-foreground" data-testid="bank-transfer-extended">Sudah diperpanjang {bank.extensions.reduce((n, x) => n + x.days, 0)} hari, terakhir {tanggal(bank.extensions.at(-1)!.createdAt)}.</p>}
               {bank.extendDays.length > 0 && (
                 <form action={extendBankTransferAction.bind(null, o.id)} className="flex flex-wrap items-end gap-3" aria-label="Perpanjang batas waktu bayar">
@@ -299,7 +315,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
 
   return (
     <>
-    <section className={cn("grid gap-4 sm:gap-6", step && "max-sm:[&_:is(a,button,input,select,summary)]:scroll-mb-24")}>
+    <section className={cn("grid gap-4 sm:gap-6", bar && "max-sm:[&_:is(a,button,input,select,summary)]:scroll-mb-24")}>
       <HashTarget />
       <PageHeader
         back={{ href: from.href, label: from.label }}
@@ -417,6 +433,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           action={shipmentRow && <span className={`text-sm ${shipmentTone[shipmentRow.status] === "destructive" ? "text-destructive" : "text-muted-foreground"}`} data-testid="shipment-status">{cancelling ? "Pembatalan belum pasti" : brand(SHIPMENT_STATUS_LABEL[shipmentRow.status])}</span>}
           data-testid="shipment"
         >
+          {underWay && <ResultWatch key={underWay.split("-")[0]} stamp={underWay} />}
           {(shipmentRow || o.trackingNumber) && (
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
               <dt className="text-muted-foreground">Resi</dt>
@@ -623,7 +640,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           </p>
           {o.buyerEmail && <p className="text-muted-foreground [overflow-wrap:anywhere]">{o.buyerEmail}</p>}
           {chat && <a href={chat} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm", className: "w-fit max-sm:h-11" })} data-testid="buyer-whatsapp"><MessageCircleIcon data-icon="inline-start" aria-hidden />WhatsApp</a>}
-          {chat && <StatusLink key={`${o.status}-${o.trackingNumber}`} orderId={o.id} />}
+          {chat && !askPay && <StatusLink key={`${o.status}-${o.trackingNumber}`} orderId={o.id} />}
           {!o.hasPhysical && <p className="text-muted-foreground" data-testid="seller-order-digital">Pesanan digital, tanpa pengiriman.</p>}
         </ConsoleSection>
         {o.hasPhysical && (
@@ -890,10 +907,10 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
         </SidePanel>
       )}
     </section>
-    {step && (
-      <div role="region" aria-label="Langkah berikutnya" data-testid="order-step-bar" data-step-bar className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mt-4 flex gap-2 rounded-xl bg-popover p-2 shadow-xl ring-1 ring-foreground/10 sm:hidden print:hidden">
-        <a href={`tel:${o.buyerPhone}`} aria-label="Telepon pembeli" className={buttonVariants({ variant: "outline", size: "icon", className: "size-11" })}><PhoneIcon aria-hidden /></a>
-        {chat && <a href={chat} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp pembeli" className={buttonVariants({ variant: "outline", size: "icon", className: "size-11" })}><MessageCircleIcon aria-hidden /></a>}
+    {bar && (
+      <div role="region" aria-label={step ? "Langkah berikutnya" : "Hubungi pembeli"} data-testid="order-step-bar" data-step-bar className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mt-4 flex gap-2 rounded-xl bg-popover p-2 shadow-xl ring-1 ring-foreground/10 sm:hidden print:hidden">
+        <a href={`tel:${o.buyerPhone}`} aria-label="Telepon pembeli" className={contact}><PhoneIcon aria-hidden />{!step && "Telepon"}</a>
+        {chat && <a href={chat} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp pembeli" className={contact}><MessageCircleIcon aria-hidden />{!step && "WhatsApp"}</a>}
         {stepForm("min-w-0 flex-1")}
       </div>
     )}

@@ -15,7 +15,7 @@ import { coverSql, runningLowSql, soldSql } from "./low-stock.ts";
 import { inventoryPage, listOrders, orderStatusCounts } from "./orders.ts";
 import { REDACTED } from "./privacy.ts";
 import { shipQueue } from "./ship-queue.ts";
-import { LATE_HOURS, RETURN_TO_CHECK, TRANSFER_TO_CHECK, TRANSFER_UNPAID } from "./waiting.ts";
+import { LATE_HOURS, REFUND_OWED, RETURN_TO_CHECK, TRANSFER_TO_CHECK, TRANSFER_UNPAID } from "./waiting.ts";
 
 // Seller home and analytics read service (T-180, D-96). Read-only, store-scoped, one bounded aggregate per figure.
 //
@@ -173,7 +173,9 @@ export type SellerWork = {
   transferToCheck: number;
   /** The other unpaid bank transfers: they wait for the buyer. */
   transferWaiting: number;
-  /** /seller/orders?status=returned&retur=1 : the goods came back and nobody said yet whether they can be sold (`RETURN_TO_CHECK`). */
+  /** /seller/orders/returns?tab=refund : ended, and the buyer's money is still with the store (`REFUND_OWED`). */
+  refundsOpen: number;
+  /** /seller/orders/returns?tab=dicek : the goods came back and nobody said yet whether they can be sold (`RETURN_TO_CHECK`). */
   returnsOpen: number;
   /** /seller/orders/ship?state=problem */
   shipProblems: number;
@@ -689,7 +691,7 @@ export async function sellerPromotionMarks(scope: SellerScope, input: InsightsRa
 export async function sellerWork(scope: SellerScope, now: Date = new Date()): Promise<SellerWork> {
   requireCap(scope, "orders.read");
   return inStore(scope, async (scoped) => {
-    const [counts, [more], [unpaid], [proven], [returns], stock, reviews, carts, parcels] = await Promise.all([
+    const [counts, [more], [unpaid], [proven], [returns], [refunds], stock, reviews, carts, parcels] = await Promise.all([
       orderStatusCounts(scoped),
       rows<{ oldest: Num | null; oldest_status: OrderStatus | null }>(scoped.exec, sql`
         select extract(epoch from (${ts(now)} - w.created_at)) / 60 as oldest, w.status as oldest_status
@@ -698,6 +700,7 @@ export async function sellerWork(scope: SellerScope, now: Date = new Date()): Pr
       scoped.exec.select({ n: count() }).from(order).where(and(eq(order.storeId, scoped.storeId), TRANSFER_UNPAID)),
       scoped.exec.select({ n: count() }).from(order).where(and(eq(order.storeId, scoped.storeId), TRANSFER_TO_CHECK)),
       scoped.exec.select({ n: count() }).from(order).where(and(eq(order.storeId, scoped.storeId), RETURN_TO_CHECK)),
+      scoped.exec.select({ n: count() }).from(order).where(and(eq(order.storeId, scoped.storeId), REFUND_OWED)),
       inventoryPage(scoped, { status: "active", level: "out" }),
       listReviews(scoped, { status: "waiting", limit: 1 }),
       getAbandonedCarts(scoped, now),
@@ -706,7 +709,7 @@ export async function sellerWork(scope: SellerScope, now: Date = new Date()): Pr
     const minutes = (since: Date | null) => since && Math.max(0, Math.floor((now.getTime() - since.getTime()) / 60_000));
     return {
       confirmCod: counts.awaiting_confirmation, onHold: counts.on_hold, toProcess: counts.placed, toShip: counts.processing,
-      transferToCheck: proven!.n, transferWaiting: Math.max(0, unpaid!.n - proven!.n), returnsOpen: returns!.n, shipProblems: parcels.counts.problem,
+      transferToCheck: proven!.n, transferWaiting: Math.max(0, unpaid!.n - proven!.n), returnsOpen: returns!.n, refundsOpen: refunds!.n, shipProblems: parcels.counts.problem,
       parcelsReturning: parcels.counts.returning, returningOldestMin: minutes(parcels.oldest.returning), parcelsStuck: parcels.counts.stuck, stuckOldestMin: minutes(parcels.oldest.stuck), lowStock: stock.counts.soldOut, reviewsWaiting: reviews.counts.waiting,
       abandonedCarts: carts.queue.filter((c) => !c.waOpenedAt).length,
       oldestWaitingStatus: more!.oldest_status,
