@@ -9,6 +9,7 @@ function runDb<T = unknown>(body: string): T {
     import { createDb } from "./src/client.ts";
     import { sellerContext } from "./src/platform/scoped.ts";
     import { addVariant, createProduct } from "./src/seller/commerce/catalog.ts";
+    import { setPickupAddress, setPickupArea } from "./src/shipping/shipping.ts";
     import { appendBlock, createLandingPage, getLandingPage, newBlock, publishLandingPage, saveDraft } from "./src/storefront/landing.ts";
     const admin = createDb(process.env.E2E_DATABASE_URL);
     const out = await (async () => { ${body} })();
@@ -26,6 +27,8 @@ function shop(prefix: string) {
   const made = runDb<{ storeId: number; productId: number }>(`
     const [u] = await admin.$client.unsafe("select id from \\"user\\" where email = '${s.email}'");
     const { scope } = await sellerContext(admin, u.id);
+    await setPickupArea(scope, { areaId: "a1a1a1a1a1a1a1a1a1a1a1a1", areaLabel: "Braga, Sumur Bandung, Bandung, Jawa Barat 40111" });
+    await setPickupAddress(scope, { addressText: "Jl. Braga No. 1, Bandung" });
     const productId = await createProduct(scope, { title: "Kaos Libur", slug: "kaos-libur", status: "active", variant: { title: "Ukuran M", price: 80000, stock: 9, weightGrams: 500 } });
     await addVariant(scope, productId, { title: "Ukuran L", price: 85000, stock: 9, weightGrams: 500 });
     const id = await createLandingPage(scope, { title: "Promo Libur", slug: "promo-libur" });
@@ -44,7 +47,7 @@ test("a hidden variant leaves the shop and the open cart says so; the last one t
   const context = await browser.newContext({ viewport: page.viewportSize(), baseURL: info.project.use.baseURL });
   const buyer = await context.newPage();
   await buyer.goto(`${s.home}/products/kaos-libur`);
-  await buyer.getByText("Ukuran L", { exact: true }).click();
+  await buyer.getByRole("radio", { name: /Ukuran L/ }).check();
   await buyer.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await expect(buyer.getByRole("link", { name: "Checkout" })).toBeVisible();
 
@@ -94,6 +97,8 @@ test("a store closed for a holiday stays readable, takes no order, and opens aga
   await buyer.getByLabel("Nomor HP").fill(testPhone());
   await buyer.getByLabel("Alamat lengkap").fill("Jl. Merdeka No. 1, Bandung 40111");
 
+  await expect(buyer.getByRole("button", { name: "Buat pesanan" })).toBeVisible();
+
   await login(page, s.email);
   await page.goto("/seller/settings");
   const form = page.getByRole("form", { name: "Tutup sementara" });
@@ -105,9 +110,10 @@ test("a store closed for a holiday stays readable, takes no order, and opens aga
   await page.locator("#tutup").scrollIntoViewIfNeeded();
   await evidence(page, info, "t205-settings-closed");
 
-  // Refused by the server, whatever the open page still shows.
-  await buyer.getByRole("button", { name: "Buat pesanan" }).click();
-  await expect(buyer.getByRole("main")).toContainText(/tutup/i);
+  // The page that was still open: either a save of the typed contact has already replaced its form by the closed notice, or the server refuses the order.
+  const send = buyer.getByRole("button", { name: "Buat pesanan" });
+  await send.click({ timeout: 3_000 }).catch(() => {});
+  await expect(buyer.getByRole("main")).toContainText(/toko (sedang )?tutup|tutup sampai/i);
   await expect(buyer.getByRole("heading", { name: "Pesanan diterima" })).toHaveCount(0);
   expect(q(`select id from "order" where store_id = ${s.storeId}`)).toEqual([]);
   await buyer.goto(`/checkout?store=${s.slug}`);

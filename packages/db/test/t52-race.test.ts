@@ -538,6 +538,7 @@ describe("D-64: the order share-locks its products before its stock updates", ()
       "0026_t112_digital_delivery.sql: public.product_access_guard", // fired only by the access-content writes below
       "seller/commerce/catalog.ts: lock", // updateProduct
       "seller/commerce/catalog.ts: lock", // addVariants: the product first, no other lock before it
+      "seller/commerce/catalog.ts: lock", // setVariantHidden: the product, then the promotions (shared), then the variant, as the order takes them
       "seller/commerce/catalog.ts: product write in updateProduct",
       "seller/commerce/digital.ts: lock",
       "seller/commerce/digital.ts: lock",
