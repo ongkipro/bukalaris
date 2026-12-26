@@ -39,15 +39,15 @@ export async function pauseStore(scope: SellerScope, raw: unknown, now = new Dat
   const { until, message } = pauseInput.parse(raw);
   const today = jakartaDate(now);
   if (until < today || until > nextDay(today, PAUSE_MAX_DAYS)) throw new DomainError("pause_window", `Pilih tanggal dari hari ini sampai ${PAUSE_MAX_DAYS} hari ke depan.`);
-  await save(scope, { closedUntil: until, closedMessage: message }, `store.pause:${until}`);
+  await save(scope, { closedUntil: until, closedMessage: message });
 }
 export async function reopenStore(scope: SellerScope): Promise<void> {
   requireCap(scope, "settings.manage");
-  await save(scope, { closedUntil: null, closedMessage: null }, "store.reopen");
+  await save(scope, { closedUntil: null, closedMessage: null });
 }
 /** An order holds the store row shared until it commits, so a pause and an order are decided one after the other; the wait is bounded (`STORE_BUSY`). */
-const save = (scope: SellerScope, set: { closedUntil: string | null; closedMessage: string | null }, action: string) =>
+const save = (scope: SellerScope, set: { closedUntil: string | null; closedMessage: string | null }) =>
   inStore(scope, async ({ exec: tx }) => {
     await lockProduct(tx, () => tx.update(store).set(set).where(eq(store.id, scope.storeId)), STORE_BUSY);
-    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action });
+    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action: set.closedUntil ? `store.pause:${set.closedUntil}` : "store.reopen" });
   });
