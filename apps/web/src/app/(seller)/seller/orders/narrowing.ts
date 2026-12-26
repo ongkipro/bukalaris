@@ -1,7 +1,7 @@
 import { listReturn } from "@/lib/paging";
 import { paymentShortLabel } from "@/lib/status";
 import { LATE_HOURS, ORDER_SEARCH_MAX, ORDER_SOURCES, ORDER_STATUSES, orderDays, SHIP_QUEUE_STATES, VERY_LATE_HOURS, type LateHours, type OrderSort, type OrderStatus, type ShipQueueState } from "@bukalaris/db";
-import { BOARD_WORK, ORDER_TABS, returnTab, tabOf } from "./tabs";
+import { BOARD_WORK, ORDER_TABS, returnTab, returnTabFilter, tabOf } from "./tabs";
 
 /** What narrows the list and the board besides the tab; `""` for a part that is not set. It lives in the address. */
 export type Narrowing = { q: string; payment: string; courier: string; period: string; source: string; voucher?: number; /** What a report counted: `counted` = no test order and none cancelled, `real` = no test order. */ counted?: boolean; real?: boolean; /** Unpaid transfers with a proof to check. */ bukti?: boolean; /** Returned orders whose goods wait for a check. */ retur?: boolean; /** Orders that wait for the store for at least this many hours (T-201). */ telat?: LateHours; /** The other orders with the phone number of this order. */ sameBuyer?: number };
@@ -60,7 +60,7 @@ export function openedFrom(back: unknown) {
     const href = listReturn(back, path);
     const asked = queryAt(href);
     const { narrowing, sort } = narrowingOf(asked);
-    return { href, label: "Retur", list: { ...narrowing, status: returnTab(asked.tab).statuses, sort } };
+    return { href, label: "Retur", list: { ...narrowing, ...returnTabFilter(returnTab(asked.tab)), sort } };
   }
   if (path === "/seller/finance/income") return { href: listReturn(back, path), label: "Penghasilan" };
   const href = listReturn(back, LIST, KNOWN);

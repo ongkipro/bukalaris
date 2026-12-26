@@ -44,9 +44,10 @@ function paymentNote(method: keyof typeof paymentShortLabel, status: OrderStatus
     : status === "awaiting_payment" ? "belum dibayar" : status === "cancelled" ? "" : "sudah dibayar";
   return [paymentShortLabel[method], at].filter(Boolean).join(" · ");
 }
-/** The one thing to know before the next step: a COD risk in two words (all reasons stand on the order), or that a transfer can be checked now. */
-function Mark({ method, risks, proof }: { method: keyof typeof paymentShortLabel; risks: readonly RiskReason[] | undefined; proof: boolean }) {
+/** The one thing to know before the next step: a COD risk in two words (all reasons stand on the order), that a transfer can be checked now, or that the buyer still gets money back. */
+function Mark({ method, risks, proof, refund = false }: { method: keyof typeof paymentShortLabel; risks: readonly RiskReason[] | undefined; proof: boolean; refund?: boolean }) {
   if (risks?.length) return <span className="font-medium text-warning" title={risks.map((r) => r.message).join(" ")} data-testid="order-risk">{paymentShortLabel[method]} · <span className="sr-only">risiko: </span>{risks[0]!.short}{risks.length > 1 && ` +${risks.length - 1}`}</span>;
+  if (refund) return <span className="font-medium text-warning" data-testid="refund-owed">Perlu refund</span>;
   return proof ? <span className="font-medium text-success" data-testid="order-proof">Bukti masuk</span> : null;
 }
 /** The orders of a page that can have a risk mark. */
@@ -222,7 +223,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                           </TableCell>
                           <TableCell numeric place="amount">
                             <span className="block font-medium">{rupiah(o.billIdr)}</span>
-                            <span className="block text-xs text-muted-foreground max-sm:whitespace-normal">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting }) ?? (coded ? null : paymentNote(o.paymentMethod, o.status))}</span>
+                            <span className="block text-xs text-muted-foreground max-sm:ml-auto max-sm:max-w-28 max-sm:whitespace-normal">{Mark({ method: o.paymentMethod, risks: risks.get(o.id), proof: o.proofWaiting, refund: o.refundOwed }) ?? (coded ? null : paymentNote(o.paymentMethod, o.status))}</span>
                             {coded && <span className="block text-xs text-muted-foreground" data-testid="order-transfer"><span className="max-sm:hidden">Transfer {rupiah(o.billIdr + o.uniqueCode)}</span><span className="sm:hidden">+ kode {o.uniqueCode}</span></span>}
                           </TableCell>
                           <TableCell place="state">

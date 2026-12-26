@@ -25,7 +25,7 @@ import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts"
 import { placeOrder, searchDestinationAreas } from "../src/seller/commerce/checkout.ts";
 import { sellerCollected } from "../src/seller/commerce/dashboard.ts";
 import { addAccessLink } from "../src/seller/commerce/digital.ts";
-import { getOrder, recordSellerRefund, transitionOrder, wibToday } from "../src/seller/commerce/orders.ts";
+import { getOrder, listOrders, recordSellerRefund, transitionOrder, wibToday } from "../src/seller/commerce/orders.ts";
 import { formatShippingQuote, saveCourierRules } from "../src/shipping/rules.ts";
 import { setPickupAddress, shippingOptions } from "../src/shipping/shipping.ts";
 import { confirmDedicatedAccount } from "../src/shipping/sync.ts";
@@ -488,10 +488,15 @@ describe("T-88 payment versus expiry", () => {
     expect((await admin.select().from(mailOutbox)).filter((m) => m.subject.includes("sudah ditutup"))).toHaveLength(1);
     const bill = seen.money!.billIdr;
     expect(bill).toBe(a.totalIdr);
+    // N-03: the queue of refunds holds exactly the order whose money came in after it was closed, until all of it went back.
+    const owed = async () => (await listOrders(s.me, { refund: true })).orders.map((o) => o.id);
+    expect(await owed()).toEqual([orderId]);
     expect(await code(recordSellerRefund(s.me, orderId, refund(bill + 1)))).toBe("refund_exceeds_bill");
     expect(await code(recordSellerRefund(s.me, orderId, refund(bill - 1)))).toBe("ok");
     expect(await direct(orderId, 2)).toBe("BKMB1");
+    expect(await owed()).toEqual([orderId]);
     expect(await direct(orderId, 1)).toBe("ok");
+    expect(await owed()).toEqual([]);
     expect(await direct(unpaid.orderId, 1)).toBe("BKMB1");
     // Money that never counted as collected is not refunded out of the collected total either. The sandbox account makes test orders, which that total
     // leaves out anyway, so these two become real orders first (superuser, past the guard).
@@ -525,6 +530,7 @@ describe("T-88 payment versus expiry", () => {
     const refund = (amountIdr: number) => ({ amountIdr, refundedOn: wibToday(), method: "bank_transfer", reason: "Dibayar dua kali setelah batal" });
     const direct = (amountIdr: number) => code(withStore(db, s.storeId, (tx) => tx.insert(orderSellerRefund).values({ storeId: s.storeId, orderId, ...refund(amountIdr), method: "cash", recordedByUserId: s.ownerId })));
     expect(await code(recordSellerRefund(s.me, orderId, refund(bills[0]!.totalIdr)))).toBe("ok");
+    expect((await listOrders(s.me, { refund: true })).orders).toMatchObject([{ id: orderId }]); // one bill went back, the other is still owed
     expect(await code(recordSellerRefund(s.me, orderId, refund(bills[1]!.totalIdr + 1)))).toBe("refund_exceeds_bill");
     expect(await direct(bills[1]!.totalIdr + 1)).toBe("BKMB1");
     expect(await direct(bills[1]!.totalIdr)).toBe("ok");

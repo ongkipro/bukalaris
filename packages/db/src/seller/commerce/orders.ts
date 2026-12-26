@@ -16,7 +16,7 @@ import { pageAt } from "../../platform/page.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { customRange, PERIODS, periodRange } from "./dashboard.ts";
 import { coverSql, runningLowSql, soldOutSql, soldSql } from "./low-stock.ts";
-import { LATE_HOURS, lateBy, RETURN_TO_CHECK, TRANSFER_TO_CHECK, VERY_LATE_HOURS, WAITING_SINCE, type LateHours } from "./waiting.ts";
+import { LATE_HOURS, lateBy, REFUND_OWED, RETURN_TO_CHECK, settledIdr, TRANSFER_TO_CHECK, VERY_LATE_HOURS, WAITING_SINCE, type LateHours } from "./waiting.ts";
 import { BILL_IDR, containing, hasBill, orderMatching, searchText, UNIQUE_CODE_IDR } from "./search.ts";
 import { grantDigitalAccessInTx, revokeOrderDigitalGrantsInTx } from "./digital.ts";
 export { ORDER_STATUS_LABEL, ORDER_STATUSES, SELLER_REFUND_METHODS, type OrderStatus } from "../../schema.ts";
@@ -61,10 +61,10 @@ const PAGE = 20;
  * How a list can be narrowed: one status or several, the buyer's payment method, the courier, the day it was placed (`period`: today, 7 or 30
  * days in WIB, today included, or two days `2026-12-01..2026-12-07`, both included), and typed text (`orderMatching`). `source`: where the buyer came from
  * (`unknown` = not stored); `voucher`: the id of the discount it used; `counted`: only what the sales figures count (no test order, none cancelled);
- * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `telat`: waits for the store for at least 48 or 72 hours (T-201). `sameBuyer`: the id of an order; the
+ * `real`: no test order, cancelled ones stay. `bukti`: an unpaid transfer with a proof that waits to be checked. `retur`: a returned order whose goods nobody looked at yet. `refund`: ended while the buyer's money is still with the store (`REFUND_OWED`). `telat`: waits for the store for at least 48 or 72 hours (T-201). `sameBuyer`: the id of an order; the
  * other orders with its phone number, so the number itself is never part of an address.
  */
-export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; retur?: boolean; telat?: LateHours; sameBuyer?: number };
+export type OrderFilter = { status?: string | readonly string[]; payment?: string; courier?: string; period?: string; q?: string; source?: string; voucher?: number; counted?: boolean; real?: boolean; bukti?: boolean; retur?: boolean; refund?: boolean; telat?: LateHours; sameBuyer?: number };
 /** By the day the order was made; both read the same cursor (D-91). */
 export type OrderSort = "newest" | "oldest";
 const sourceInput = z.enum([...ORDER_SOURCES, "unknown"]);
@@ -97,6 +97,7 @@ export const narrowedBy = (f: Omit<OrderFilter, "status">) => {
     f.real ? eq(order.testOrder, false) : undefined,
     f.bukti ? PROOF_WAITING : undefined,
     f.retur ? RETURN_TO_CHECK : undefined,
+    f.refund ? REFUND_OWED : undefined,
     f.telat === undefined ? undefined : lateBy(lateInput.parse(f.telat)),
     f.sameBuyer === undefined ? undefined : and(ne(order.id, idInput.parse(f.sameBuyer)), sql`public.buyer_phone_key(${order.buyerPhone}) = (select public.buyer_phone_key(me.buyer_phone) from ${order} me where me.store_id = ${order.storeId} and me.id = ${f.sameBuyer})`),
   );
@@ -174,6 +175,7 @@ export async function listOrders(scope: SellerScope, opts: OrderFilter & { sort?
         courier: order.courier,
         trackingNumber: order.trackingNumber,
         proofWaiting: PROOF_WAITING,
+        refundOwed: REFUND_OWED,
         hasNote: sql<boolean>`exists (select 1 from ${orderNote} where ${orderNote.storeId} = ${order.storeId} and ${orderNote.orderId} = ${order.id} and ${orderNote.subject} = 'order')`,
       })
       .from(order)
@@ -344,13 +346,9 @@ export type OrderMoney = {
   refundableIdr: number;
 };
 
-/** The bills of an order that were settled on the store's own account, by the provider or by hand. The guard `order_seller_refund_guard` and `verifyLedger` use the same rule. */
-const settledIdr = (storeId: number, orderId: number) => sql<string>`(select coalesce(sum(a.total_idr), 0) from public.payment_attempt a where a.store_id = ${storeId} and a.order_id = ${orderId} and a.payment_account_id is not null
-  and (a.status = 'paid' or exists (select 1 from public.payment_manual_confirmation m where m.store_id = a.store_id and m.attempt_id = a.id)))`;
-
 /** The order's frozen money record and its recorded seller refunds. Caller carries the store context. */
 export async function orderMoney(tx: Executor, storeId: number, orderId: number): Promise<OrderMoney | null> {
-  const [row] = await tx.select({ f: orderFinancials, settled: settledIdr(storeId, orderId) }).from(orderFinancials).where(and(eq(orderFinancials.storeId, storeId), eq(orderFinancials.orderId, orderId)));
+  const [row] = await tx.select({ f: orderFinancials, settled: settledIdr(sql`${storeId}`, sql`${orderId}`) }).from(orderFinancials).where(and(eq(orderFinancials.storeId, storeId), eq(orderFinancials.orderId, orderId)));
   if (!row) return null;
   const { f } = row;
   const refunds = await tx

@@ -12,13 +12,18 @@ export const ORDER_TABS = [
   { value: "batal", label: "Batal & retur", statuses: ["cancelled", "returned"] },
 ] as const satisfies readonly { value: string; label: string; statuses: readonly OrderStatus[] }[];
 
-/** The orders that ended without a sale. */
+/** The orders that ended without a sale; `only` keeps the ones the store still has to do something for. */
 export const RETURN_TABS = [
   { value: "", label: "Semua", statuses: ["cancelled", "returned"] },
+  { value: "refund", label: "Perlu refund", statuses: ["cancelled", "returned"], only: "refund" },
+  { value: "dicek", label: "Perlu dicek", statuses: ["returned"], only: "retur" },
   { value: "cancelled", label: "Dibatalkan", statuses: ["cancelled"] },
   { value: "returned", label: "Diretur", statuses: ["returned"] },
-] as const satisfies readonly { value: string; label: string; statuses: readonly OrderStatus[] }[];
-export const returnTab = (value: unknown) => RETURN_TABS.find((t) => t.value === value) ?? RETURN_TABS[0];
+] as const satisfies readonly ReturnTab[];
+type ReturnTab = { value: string; label: string; statuses: readonly OrderStatus[]; only?: "refund" | "retur" };
+export const returnTab = (value: unknown): ReturnTab => RETURN_TABS.find((t) => t.value === value) ?? RETURN_TABS[0];
+/** What a tab asks of the order list. */
+export const returnTabFilter = ({ statuses, only }: ReturnTab) => ({ status: statuses, ...(only && { [only]: true }) });
 
 export const tabOf = (status: OrderStatus) => ORDER_TABS.find((t) => (t.statuses as readonly OrderStatus[]).includes(status)) ?? ORDER_TABS[0];
 
