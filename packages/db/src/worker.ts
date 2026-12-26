@@ -14,6 +14,7 @@ import "./ops/console-approvals.ts"; // registers the approval.expire sweeper (J
 import { schedulerTick } from "./ops/jobs/scheduler.ts";
 import { requireOrderLinkSecret } from "./ops/jobs/notify.ts"; // registers the order e-mail handler (T-36)
 import "./ops/jobs/late-orders.ts"; // T-201: the mail to the owners when orders wait 48 or 72 hours for the store
+import "./ops/jobs/sold-out.ts"; // T-205: the mail to the owners when a product on a published landing page sells out
 import "./ops/jobs/mail.ts"; // T-73 delivery and credential-body expiry sweep
 import { configuredMailTransport, requireMailConfiguration } from "./platform/mail-transport.ts";
 import { assertProductionSecrets } from "./platform/boot-secrets.ts";

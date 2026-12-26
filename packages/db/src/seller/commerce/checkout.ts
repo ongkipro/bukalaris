@@ -5,6 +5,7 @@ import type { Executor } from "../../client.ts";
 import "../../payments/jobs.ts"; // registers the payment.* handlers, reconcilers and schedules (T-49)
 import { MengantarError } from "../../shipping/mengantar/client.ts";
 import { enqueueOrderNotifications } from "../../ops/jobs/notify.ts";
+import { queueSoldOutCheck } from "../../ops/jobs/sold-out.ts";
 import { type PaymentAdapter, type Providers, type ShippingAdapter } from "../../payments/providers.ts";
 import { createOrderPaymentAttempt } from "../../payments/attempts.ts";
 import { assertChannelStillOffered, currentFeeSchedule, paymentPlan, pickStorePaymentChannel, storePaymentMethods, type StorePaymentMethods } from "../../payments/seller.ts";
@@ -568,6 +569,7 @@ export async function placeOrder(
         );
       }
       await enqueueOrderNotifications(tx, storeId, o.id, "created"); // T-36: buyer (if e-mail) + owners, after commit
+      await queueSoldOutCheck(tx, storeId, o.id, lines); // T-205 (R-08)
       await enqueueBuyerResolve(tx, storeId, o.id); // T-57 (JOB-10): ID-only association intent, committed with the order; the worker resolves the global buyer after commit
       // Ad signals (T-38): click context with the order; COD Purchase enqueued now, prepaid at settlement.
       await recordOrderSignals(tx, { storeId, orderId: o.id, paymentMethod: input.paymentMethod, request: ctx.signal });
