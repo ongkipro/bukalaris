@@ -8,6 +8,7 @@ const sql = postgres(process.env.E2E_DATABASE_URL!, { max: 1, onnotice: () => {}
 const clear = async () => {
   await sql`delete from subscription_price_schedule`;
   await sql`delete from platform_notice`;
+  await sql`delete from job where kind = 'notice.mail'`;
   await sql`delete from retention_policy where class = 'job'`;
 };
 test.beforeEach(clear);
@@ -40,7 +41,7 @@ test("a dearer price needs a date two weeks ahead; the waiting price shows in th
   await sql`insert into subscription_price_schedule (monthly_dpp_idr, dpp_3m_idr, dpp_6m_idr, dpp_12m_idr, starts_at, reason, created_by)
     select monthly_dpp_idr + 10000, dpp_3m_idr, dpp_6m_idr, dpp_12m_idr, now() + interval '20 days', 'e2e', 'e2e' from subscription_plan where effective_from <= now() order by version desc limit 1`;
   const rupiah = (n: number) => new RegExp(`Rp\\s${n.toLocaleString("id-ID").replaceAll(".", "\\.")}`);
-  await page.goto("/admin/billing");
+  await page.goto("/admin/billing?tab=paket");
   await expect(page.getByTestId("plan-prices")).toContainText(rupiah(plan!.m));
   const waiting = page.getByTestId("plan-waiting");
   await expect(waiting).toContainText(rupiah(plan!.m + 10_000));

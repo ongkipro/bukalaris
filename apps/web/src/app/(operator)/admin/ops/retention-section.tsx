@@ -50,18 +50,18 @@ export function RetentionSection({ rows }: { rows: RetentionRow[] }) {
         <TableBody>
           {rows.map((r) => {
             const c = CLASS[r.dataClass];
+            const last = r.last ? <><time dateTime={r.last.at.toISOString()}>{tanggal(r.last.at)}</time><span className="block text-xs text-muted-foreground">{r.last.by ?? "Bawaan sistem"}{r.last.by && `: ${r.last.reason}`}</span></> : "Belum pernah";
             return (
               <TableRow key={r.dataClass} data-testid={`retention-${r.dataClass}`}>
                 <TableCell place="name" className="align-top whitespace-normal"><span className="block font-medium">{c.name}</span><span className="block text-xs text-muted-foreground text-pretty">{c.holds}</span></TableCell>
-                <TableCell place="state" className="align-top whitespace-normal">{period(r.days)}</TableCell>
-                <TableCell place="fact" className="align-top whitespace-normal [overflow-wrap:anywhere]">
-                  {r.last ? <><time dateTime={r.last.at.toISOString()}>{tanggal(r.last.at)}</time><span className="block text-xs text-muted-foreground">{r.last.by ?? "Bawaan sistem"}{r.last.by && `: ${r.last.reason}`}</span></> : "Belum pernah"}
+                <TableCell place="state" className="align-top whitespace-normal [overflow-wrap:anywhere]">
+                  {period(r.days)}
+                  {c.fixed && <span className="block text-xs text-muted-foreground">{c.fixed}</span>}
+                  {/* The phone row has one place for the date and the button. */}
+                  {r.last && <span className="mt-1 block text-xs text-muted-foreground sm:hidden">Diubah {last}</span>}
                 </TableCell>
-                <TableCell place="step" className="text-right align-top whitespace-normal">
-                  {r.settable
-                    ? <Link href={`${PAGE}?panel=${panelOf(r.dataClass)}`} scroll={false} aria-label={`Atur masa simpan ${c.name}`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>Atur</Link>
-                    : <span className="text-xs text-muted-foreground">{c.fixed}</span>}
-                </TableCell>
+                <TableCell className="align-top whitespace-normal [overflow-wrap:anywhere]">{last}</TableCell>
+                <TableCell place="step" className="text-right align-top whitespace-normal">{r.settable && <Link href={`${PAGE}?panel=${panelOf(r.dataClass)}`} scroll={false} aria-label={`Atur masa simpan ${c.name}`} className={buttonVariants({ variant: "outline", size: "sm", className: "max-sm:h-11" })}>Atur</Link>}</TableCell>
               </TableRow>
             );
           })}
