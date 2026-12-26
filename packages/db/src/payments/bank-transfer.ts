@@ -155,8 +155,8 @@ export async function setBankTransferSettings(scope: SellerScope, raw: unknown):
     else if ((await tx.insert(storeBankTransfer).values({ storeId: scope.storeId, ...values }).onConflictDoNothing().returning({ s: storeBankTransfer.storeId })).length === 0)
       throw new DomainError("conflict", "Pengaturan baru saja diubah di sesi lain. Muat ulang halaman lalu coba lagi.");
     await audit(tx, scope, "bank_transfer.settings", String(scope.storeId), `enabled=${input.enabled}; window=${input.paymentWindowHours}h; unique_code=${values.uniqueCode}`, "integrations.manage", "store");
-    // The other settings of this form move no money to another place.
-    const was = cur?.enabled ?? false;
+    // The other settings of this form move no money to another place. Without a saved row the transfer is on, as `bankTransferState` reads it.
+    const was = cur?.enabled ?? true;
     if (was !== input.enabled) await mailBankChange(tx, scope, `Transfer bank ${input.enabled ? "dinyalakan" : "dimatikan"} di`, `Pembayaran lewat transfer bank di toko ${scope.storeName} ${input.enabled ? "dinyalakan" : "dimatikan"}`);
   });
 }

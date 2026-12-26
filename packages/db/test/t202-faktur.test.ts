@@ -273,6 +273,7 @@ describe("the faktur register", () => {
     const [m, ...rest] = await sent();
     expect(rest).toEqual([]);
     for (const part of [s.invoice.number, number(77), `/seller/billing/invoices/${s.invoice.id}`]) expect(m!.text).toContain(part);
+    expect(m!.text).toContain(`Tanggal faktur: ${new Intl.DateTimeFormat("id-ID", { dateStyle: "long", timeZone: "UTC" }).format(new Date(form.fakturDate))}\n`);
     expect(m!.text).not.toMatch(new RegExp(`${NIK}|Nama Contoh|Jalan Contoh`));
   });
 

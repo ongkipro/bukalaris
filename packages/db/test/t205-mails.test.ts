@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { ORDER_NOTIFY } from "../src/ops/jobs/notify.ts";
+import { periodKey } from "../src/ops/jobs/scheduler.ts";
 import { SOLD_OUT, SOLD_OUT_CHECK } from "../src/ops/jobs/sold-out.ts";
 import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer, extendBankTransfer, rejectPaymentProof, removeBankAccount, sellerBankTransfer, setBankTransferSettings, uploadPaymentProof } from "../src/payments/bank-transfer.ts";
 import { FakeProviderCheck, setProviderCheckTransport } from "../src/payments/provider-accounts.ts";
@@ -132,13 +133,15 @@ describe("R-01 the owners hear that the bank accounts of the store changed", () 
     const s = await ownStore("t205-switch");
     await account(s);
     const count = async () => [(await mails("Transfer bank dinyalakan")).length, (await mails("Transfer bank dimatikan")).length];
-    const start = (await sellerBankTransfer(s.me)).enabled;
-    if (start) await settings(s, { enabled: false });
-    await admin.execute(sql`truncate mail_outbox`);
+    // A store that never saved this form has the transfer on: the first switch off is told, the first save that leaves it on is not.
+    expect(await sellerBankTransfer(s.me)).toMatchObject({ enabled: true, revision: 0 });
+    await settings(s, { enabled: false });
+    expect(await count()).toEqual([0, 1]);
     await settings(s, { enabled: true });
     await settings(s, { enabled: true, paymentWindowHours: 48 });
-    expect(await count()).toEqual([1, 0]);
-    await settings(s, { enabled: false });
+    expect(await count()).toEqual([1, 1]);
+    const other = await ownStore("t205-switch-on");
+    await settings(other, { enabled: true });
     expect(await count()).toEqual([1, 1]);
   });
   it("sends nothing for a change that was refused or rolled back", async () => {
@@ -262,7 +265,7 @@ describe("R-08 the owners hear that a product on a published landing page sold o
     await drain();
     expect(await mails("Stok habis")).toHaveLength(1);
     // The next day it is told again.
-    await platform.update(job).set({ key: sql`${job.key} || '-yesterday'` }).where(eq(job.kind, SOLD_OUT));
+    await platform.update(job).set({ key: sql`replace(${job.key}, ${periodKey("day", new Date())}, 'yesterday')` }).where(eq(job.kind, SOLD_OUT));
     await restock(s, 1);
     await buy(s, s.variantId, 1);
     await drain();
