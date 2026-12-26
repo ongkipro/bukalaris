@@ -84,8 +84,8 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 203 |
-| `packages/db/src/*/*/*.ts` | 54 |
+| `packages/db/src/*/*` | 204 |
+| `packages/db/src/*/*/*.ts` | 55 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
 | `docs/*` | 32 |
@@ -106,7 +106,7 @@ docs/*
 - Mail store owners about late orders (email pesanan telat): [packages/db/src/ops/jobs/late-orders.ts](packages/db/src/ops/jobs/late-orders.ts) — hourly sweep at 48 and 72 hours; the rule itself is `lateBy` in `seller/commerce/waiting.ts`.
 - Mail store owners about a failed booking or a stuck or returning parcel: [packages/db/src/shipping/alerts.ts](packages/db/src/shipping/alerts.ts) — one mail per store for everything of ten minutes, once per order and state.
 - Mail store owners when a landing page product sells out (stok habis): [packages/db/src/ops/jobs/sold-out.ts](packages/db/src/ops/jobs/sold-out.ts) — noted by checkout, decided by the worker.
-- Mail buyers that a bank transfer was confirmed or a proof rejected: `enqueueTransferNotification` in [packages/db/src/ops/jobs/notify.ts](packages/db/src/ops/jobs/notify.ts).
+- Mail buyers that a bank transfer was confirmed or a proof rejected: [packages/db/src/ops/jobs/notify.ts](packages/db/src/ops/jobs/notify.ts) — `enqueueTransferNotification`, called by `confirmBankTransfer` and `rejectPaymentProof`.
 - Export customers, stock or orders as CSV (ekspor CSV pelanggan, stok, pesanan): [packages/db/src/seller/commerce/customers-export.ts](packages/db/src/seller/commerce/customers-export.ts) — customers need the owner and a fresh 6-digit code; stock is in `inventory-export.ts`, orders in `orders-export.ts`, each with an audit row; income is in `income.ts`.
 - Confirm, hold, or reject a COD order: [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — checks buyer COD risk signals and transitions `awaiting_confirmation` (`apps/web/src/app/(seller)/seller/orders`) with mandatory hold or reject reasons.
 - Book a courier shipment or refresh parcel tracking: [packages/db/src/shipping/fulfillment.ts](packages/db/src/shipping/fulfillment.ts) — enqueues `shipment.book`, `shipment.track` or `shipment.cancel` in the order transaction; worker calls the store's Mengantar key outside locks.
