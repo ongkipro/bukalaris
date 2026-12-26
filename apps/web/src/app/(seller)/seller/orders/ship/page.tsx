@@ -71,7 +71,8 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
   const state = waiting?.total ? "needs_booking" : asked;
   const result = waiting?.total ? waiting : await shipQueue(scope, { state, courier, q, page }, now);
   const { rows, counts, couriers, totalPages } = result;
-  const chats = await buyerChats(scope, rows.map((r) => r.orderId));
+  // Read with the rest, not after it: a part that arrives late holds up the whole page's first response to a tap.
+  const [chats, balance] = await Promise.all([buyerChats(scope, rows.map((r) => r.orderId)), rows.length > 0 ? CourierBalance({ scope }) : null]);
   const picks = rows.filter((r) => r.selectable);
   const leadId = rows.find((r) => r.queueState === "problem" || r.queueState === "returning" || r.queueState === "stuck" || (r.queueState === "needs_booking" && r.selectable))?.orderId;
   const handOverCouriers = [...new Set(picks.flatMap((r) => r.handOverCourier ?? []))];
@@ -120,7 +121,7 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
         </div>
       )}
 
-      {rows.length > 0 && <CourierBalance scope={scope} />}
+      {balance}
 
       {rows.length === 0 ? (
         narrowed ? (
