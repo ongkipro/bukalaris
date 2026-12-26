@@ -5,6 +5,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { SignalEvent } from "@/components/pixels/runtime";
+import { pausedText } from "@/components/store-pause";
 import { VisitCounter } from "@/components/visit-counter";
 import { rupiah, tanggal } from "@/lib/format";
 import { mediaUrl } from "@/lib/media";
@@ -104,7 +105,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       lowPrice: min,
       highPrice: max,
       offerCount: p.variants.length,
-      availability: sellable.length > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      availability: sellable.length > 0 && !profile.closedUntil ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
     },
     ...(reviews && reviewJsonLd(reviews)),
   };
@@ -171,6 +172,8 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     </div>
   );
 
+  const paused = profile.closedUntil && <p role="status" className="rounded-lg bg-muted px-3.5 py-3 text-sm font-medium" data-testid="paused-buy">{pausedText(profile.closedUntil)}</p>;
+
   // Butik: large stacked photos beside a quiet buy column.
   if (butik) {
     return (
@@ -226,11 +229,13 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               <form action={addToCart.bind(null, store, `/products/${slug}`)} className="contents @3xl:grid @3xl:gap-5">
                 <CsrfField />
                 {variants}
+                {paused || <>
                 {quantity}
                 <div className="sticky bottom-0 z-10 order-last -mx-4 grid grid-cols-2 gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @2xl:mx-0 @2xl:px-0 @3xl:static @3xl:order-none @3xl:grid-cols-1 @3xl:border-0 @3xl:p-0 @5xl:grid-cols-2" data-testid="buy-bar">
                   <SubmitButton name="intent" value="cart" variant="outline" pendingText="Menambahkan…" size="lg" className="h-12 px-3 text-base font-semibold"><ShoppingCartIcon data-icon="inline-start" aria-hidden className="@sm:hidden" /><span><span className="sr-only @sm:not-sr-only">Tambah ke </span><span className="inline-block first-letter:uppercase @sm:first-letter:normal-case">keranjang</span></span></SubmitButton>
                   <SubmitButton name="intent" value="buy" pendingText="Memproses…" size="lg" className="h-12 px-3 text-base font-semibold">Beli sekarang</SubmitButton>
                 </div>
+                </>}
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   {payment && <span data-testid="payment-note">{payment} </span>}
                   {p.kind === "digital" ? "Metode pembayaran dipilih di halaman checkout." : "Ongkir dan metode pembayaran dipilih di halaman checkout."}
@@ -325,12 +330,12 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               <CsrfField />
               <div className="grid gap-6">
                 {variants}
-                {quantity}
+                {paused || quantity}
               </div>
-              <div className="sticky bottom-0 z-10 order-last -mx-4 flex gap-2 border-t bg-background px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] @2xl:mx-0 @2xl:px-0 @3xl:static @3xl:order-none @3xl:border-0 @3xl:p-0" data-testid="buy-bar">
+              {!paused && <div className="sticky bottom-0 z-10 order-last -mx-4 flex gap-2 border-t bg-background px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] @2xl:mx-0 @2xl:px-0 @3xl:static @3xl:order-none @3xl:border-0 @3xl:p-0" data-testid="buy-bar">
                 <SubmitButton name="intent" value="cart" variant="outline" pendingText="Tunggu…" size="lg" className={barButton}><span><span className="sr-only @xs:not-sr-only">Tambah ke </span><span className="inline-block first-letter:uppercase @xs:first-letter:normal-case">keranjang</span></span></SubmitButton>
                 <SubmitButton name="intent" value="buy" pendingText="Tunggu…" size="lg" className={barButton}>Beli sekarang</SubmitButton>
-              </div>
+              </div>}
             </form>
           )}
           <div className="-mt-3 grid text-sm text-muted-foreground">

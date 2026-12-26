@@ -5,19 +5,25 @@ import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { Streamed } from "@/components/route-loading";
 import { SaveBar } from "@/components/save-bar";
+import { StatusBadge } from "@/components/status-badge";
+import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { CsrfField } from "@/lib/auth-csrf-form";
 import { sellerScope } from "@/lib/context";
 import { storefrontUrl } from "@/lib/storefront";
-import { can, getStoreSettings, sellerTermsStatus, type SellerScope } from "@bukalaris/db";
+import { tanggalIso } from "@/lib/format";
+import { can, getStoreSettings, jakartaDate, PAUSE_MAX_DAYS, PAUSE_MESSAGE_MAX, reopensOn, sellerTermsStatus, type SellerScope } from "@bukalaris/db";
 import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
-import { updateSettingsAction } from "./actions";
+import { pauseStoreAction, reopenStoreAction, updateSettingsAction } from "./actions";
 
 export const metadata = { title: "Pengaturan toko — Bukalaris" };
 
 const FIELD = "w-full sm:w-80";
+
+const SAVED_TEXT: Record<string, string> = { tutup: "Toko ditutup sementara. Pembeli melihat tanggalnya di toko.", buka: "Toko dibuka lagi." };
 
 const OTHERS = [
   { href: "/seller/shipping", label: "Pengiriman" },
@@ -36,15 +42,16 @@ export default async function SettingsPage({ searchParams }: PageProps<"/seller/
   return (
     <section className="grid max-w-4xl gap-6">
       <PageHeader title="Pengaturan toko" description={owner ? undefined : "Hanya pemilik toko yang bisa mengubah pengaturan."} />
-      <Notice error={error} saved={saved} />
+      <Notice error={error} saved={saved} savedText={typeof saved === "string" ? SAVED_TEXT[saved] : undefined} />
       <Streamed shape="form">{profile(scope, owner)}</Streamed>
     </section>
   );
 }
 
 async function profile(scope: SellerScope, owner: boolean) {
-  const [s, terms] = await Promise.all([getStoreSettings(scope), sellerTermsStatus(scope)]);
+  const [{ closedUntil, closedMessage, ...s }, terms] = await Promise.all([getStoreSettings(scope), sellerTermsStatus(scope)]);
   const address = await storefrontUrl(s.slug);
+  const day = (ahead: number) => jakartaDate(new Date(Date.now() + ahead * 86_400_000));
   return (
     <>
       <KeepForm key={JSON.stringify(s)} action={updateSettingsAction} aria-label="Pengaturan toko" className="flex min-w-0 flex-col gap-6">
@@ -86,6 +93,28 @@ async function profile(scope: SellerScope, owner: boolean) {
         </ConsoleSection>
         {owner && <SaveBar />}
       </KeepForm>
+      <ConsoleSection
+        id="tutup"
+        title={<span className="flex flex-wrap items-center gap-2">Tutup sementara{closedUntil && <StatusBadge label={`Tutup sampai ${tanggalIso(closedUntil)}`} tone="warning" />}</span>}
+        description={closedUntil
+          ? `Toko buka lagi sendiri ${tanggalIso(reopensOn(closedUntil))}. Pesanan yang sudah masuk tetap perlu diproses.`
+          : "Untuk libur. Toko tetap terlihat, tapi pembeli tidak bisa pesan sampai tanggalnya lewat. Pesanan yang sudah masuk tetap jalan."}
+        action={owner && closedUntil && <form action={reopenStoreAction}><CsrfField /><SubmitButton variant="outline" pendingText="Membuka…">Buka sekarang</SubmitButton></form>}
+      >
+        {owner && (
+          <KeepForm key={`${closedUntil} ${closedMessage}`} action={pauseStoreAction} aria-label="Tutup sementara" className="grid min-w-0 gap-4">
+            <div className="min-w-0 divide-y max-sm:[&>div>div:last-child]:w-full">
+              <SettingRow title="Tutup sampai" note={<span id="until-help">Hari terakhir tutup, paling lama {PAUSE_MAX_DAYS} hari dari sekarang.</span>} htmlFor="until">
+                <Input id="until" name="until" type="date" required min={day(0)} max={day(PAUSE_MAX_DAYS)} defaultValue={closedUntil ?? ""} aria-describedby="until-help" className={FIELD} />
+              </SettingRow>
+              <SettingRow title="Pesan untuk pembeli (opsional)" htmlFor="message">
+                <Input id="message" name="message" maxLength={PAUSE_MESSAGE_MAX} placeholder="Kami libur Lebaran." defaultValue={closedMessage ?? ""} className={FIELD} />
+              </SettingRow>
+            </div>
+            <SubmitButton variant="outline" className="justify-self-start">{closedUntil ? "Simpan perubahan" : "Tutup toko"}</SubmitButton>
+          </KeepForm>
+        )}
+      </ConsoleSection>
       <ConsoleSection id="terms" title="Syarat penjual" data-testid="settings-terms-notice">
         <SettingRow
           title={`Versi ${terms.current.version}${terms.current.isDraft ? ", draf" : ""}`}

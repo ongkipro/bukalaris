@@ -6,8 +6,8 @@ const dt = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "s
 export const PROOF_STATUS_LABEL = { sent: "Terkirim, menunggu penjual", accepted: "Diterima penjual", rejected: "Ditolak penjual" } as const;
 
 /**
- * T-113 (ADR-0013 decision 37): what the buyer of a bank-transfer order must do, on the confirmation and the order-status page: the exact order
- * total (no unique code), the seller's destination accounts frozen on the order, and the end of the payment window. Never the seller's provider.
+ * T-113 (ADR-0013 decision 37): what the buyer of a bank-transfer order must do, on the confirmation and the order-status page: the exact
+ * amount (with the unique code of the order when it has one, T-204), the seller's destination accounts frozen on the order, and the end of the payment window. Never the seller's provider.
  */
 export function BankTransferInstruction({ bank, storeName }: { bank: BuyerBankTransfer; storeName: string }) {
   if (bank.confirmed || bank.orderStatus !== "awaiting_payment") return null;
@@ -20,6 +20,13 @@ export function BankTransferInstruction({ bank, storeName }: { bank: BuyerBankTr
           <strong className="text-xl font-bold tracking-tight tabular-nums" data-testid="bank-transfer-total">{rupiah(bank.totalIdr)}</strong>
           <CopyButton value={String(bank.totalIdr)} label="jumlah transfer" />
         </div>
+        {bank.uniqueCode > 0 && (
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 border-t pt-2 text-xs text-muted-foreground tabular-nums">
+            <dt>Total pesanan</dt><dd className="text-right">{rupiah(bank.totalIdr - bank.uniqueCode)}</dd>
+            <dt>Kode unik</dt><dd className="text-right" data-testid="bank-transfer-code">{rupiah(bank.uniqueCode)}</dd>
+            <dd className="col-span-2">Transfer persis sampai angka terakhir supaya penjual bisa mengenali pembayaranmu. Kode unik diterima penjual.</dd>
+          </dl>
+        )}
       </div>
       <ul className="divide-y rounded-lg border" aria-label="Rekening tujuan">
         {bank.accounts.map((a) => (

@@ -1,8 +1,9 @@
-import { and, count, eq, inArray, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { affiliateMembership } from "../../affiliate/schema-affiliate.ts";
 import { can, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
-import { bankTransferConfirmation, order, orderReturnLine, paymentProof, shipment, type OrderStatus } from "../../schema.ts";
+import { bankTransferConfirmation, order, orderFinancials, orderReturnLine, orderSellerRefund, paymentProof, shipment, type OrderStatus } from "../../schema.ts";
+import { settledBill } from "../../payments/view.ts";
 import { PAID_WAITING_MESSAGE, PAY_NOTHING_DUE_MESSAGE, RESI_PENDING_MESSAGE } from "../../shipping/parcel-state.ts";
 
 /** Orders that wait for a bank transfer, whether the buyer sent a proof or not. */
@@ -12,6 +13,19 @@ export const TRANSFER_TO_CHECK = and(TRANSFER_UNPAID, sql`exists (select 1 from 
 
 /** T-194: a returned order whose goods still wait for "Layak jual" or "Rusak". The one rule for the count on the overview and the list behind `?retur=1`. */
 export const RETURN_TO_CHECK = sql<boolean>`exists (select 1 from ${orderReturnLine} where ${orderReturnLine.storeId} = ${order.storeId} and ${orderReturnLine.orderId} = ${order.id} and ${orderReturnLine.sellable} is null)`;
+
+/** The bills of an order that were settled on the store's own account, by the provider or by hand. The guard `order_seller_refund_guard` and `verifyLedger` use the same rule. */
+export const settledIdr = (storeId: SQL, orderId: SQL) => sql<string>`(select coalesce(sum(a.total_idr), 0) from public.payment_attempt a where a.store_id = ${storeId} and a.order_id = ${orderId} and a.payment_account_id is not null
+  and (a.status = 'paid' or exists (select 1 from public.payment_manual_confirmation m where m.store_id = a.store_id and m.attempt_id = a.id)))`;
+/**
+ * N-03: an order that ended without a sale while the store still holds money of the buyer. The one rule for the count on the overview, the tab
+ * "Perlu refund" and the mark on a row. It holds exactly where the order page can record a refund (`recordSellerRefund`): the money came in (a COD nobody
+ * collected owes nothing), and `orderMoney().refundableIdr` is above zero, so a part paid back keeps the order here. The unique code of a transfer is no
+ * part of it, and an order whose money Bukalaris holds has its own refund flow. Holds no amount: whoever reads orders may see it.
+ */
+export const REFUND_OWED = sql<boolean>`(${order.status} in ('cancelled', 'returned') and exists (select 1 from ${orderFinancials} f where f.store_id = ${order.storeId} and f.order_id = ${order.id} and f.money_mode = 'seller_owned'
+  and (${order.paidAt} is not null or ${settledBill(sql`${order.storeId}`, sql`${order.id}`)})
+  and greatest(f.payable_idr + f.buyer_fee_idr, ${settledIdr(sql`${order.storeId}`, sql`${order.id}`)}) > (select coalesce(sum(r.amount_idr), 0) from ${orderSellerRefund} r where r.store_id = f.store_id and r.order_id = f.order_id)))`;
 
 /** Orders whose next step is the seller's: confirm, pack, ship. A bank transfer with a proof to check is one too (`TRANSFER_TO_CHECK`). */
 export const ORDERS_TO_ACT = ["awaiting_confirmation", "on_hold", "placed", "processing"] as const satisfies readonly OrderStatus[];

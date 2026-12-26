@@ -1,4 +1,5 @@
 import type { DomainState, InvitationStatus, LogLevel, OrderAction, OrderStatus } from "@bukalaris/db";
+import { tanggalIso } from "./format";
 import { ORDER_STATUS_LABEL } from "@bukalaris/db/schema"; // not the package root: client components draw these labels, and the root needs Node
 
 /** Mirrors `JOB_STATUSES` in packages/db/src/ops/jobs/schema-jobs.ts (not exported from the package root). */
@@ -114,6 +115,8 @@ const AUDIT_VERB: Record<string, (id?: string, arg?: string) => string> = {
   "store.active": () => "Toko diaktifkan kembali",
   "store.suspended": () => "Toko ditangguhkan",
   "store.settings": (theme) => `Pengaturan toko disimpan${theme ? ` (tema ${themeName(theme)})` : ""}`,
+  "store.pause": (until) => `Toko ditutup sementara${until ? ` sampai ${tanggalIso(until)}` : ""}`,
+  "store.reopen": () => "Toko dibuka lagi",
   "store.template": (tpl) => `Tema toko diganti${tpl ? ` (${templateName(tpl)})` : ""}`,
   "store.theme": (look = "") => {
     const [template = "", theme = "", , logo] = look.split("/");

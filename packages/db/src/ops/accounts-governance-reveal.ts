@@ -86,9 +86,9 @@ async function readField(tx: Tx, userId: string, field: Field): Promise<string> 
  * The fields THIS staff member revealed whose window is still open. Each read is itself a `full` access event bound to the original case,
  * purpose and expiry; once the window ends (or the authority behind it is gone) the field is simply absent and the page shows the mask.
  */
-export async function activeRevealedFields(op: OperatorScope, userId: string): Promise<{ field: Field; value: string; expiresAt: Date }[]> {
+export async function activeRevealedFields(op: OperatorScope, userId: string, fields: readonly Field[] = FIELDS): Promise<{ field: Field; value: string; expiresAt: Date }[]> {
   const out: { field: Field; value: string; expiresAt: Date }[] = [];
-  for (const field of FIELDS) {
+  for (const field of fields) {
     const [w] = (await op.exec.execute(sql`select case_id, purpose_code, expires_at, break_glass_grant_id from public.console_active_reveal(${op.userId}, 'user', ${userId}, ${field})`)) as unknown as { case_id: string | null; purpose_code: string; expires_at: Date | string; break_glass_grant_id: string | null }[];
     if (!w || !w.case_id) continue;
     const expiresAt = new Date(w.expires_at);
@@ -103,6 +103,25 @@ export async function activeRevealedFields(op: OperatorScope, userId: string): P
       if (!(err instanceof DomainError)) throw err; // authority lost (revoked, expired grant) or value gone: masked again
     }
   }
+  return out;
+}
+
+/**
+ * "Hubungi pemilik" on a store's page (T-204 G-11): the account e-mail of one owner through `revealAccountField`, so the same capability, open case, reason
+ * and access event. Only an owner of this store is a target here. A seller account stores no phone number, so there is none to reveal.
+ */
+export async function revealStoreOwner(op: OperatorScope, storeId: number, userId: string, raw: { caseRef: unknown; reason: string }): Promise<{ expiresAt: Date }> {
+  await requirePlatformCap(op, "accounts.reveal");
+  const [owner] = await op.exec.select({ u: membership.userId }).from(membership).where(and(eq(membership.storeId, storeId), eq(membership.userId, userId), eq(membership.role, "owner")));
+  if (!owner) throw new DomainError("not_found", "Pemilik toko tidak ditemukan.");
+  const { expiresAt } = await revealAccountField(op, "seller", userId, { field: "email", purposeCode: "support_case", caseRef: raw.caseRef, reason: raw.reason });
+  return { expiresAt };
+}
+
+/** Per owner of `userIds`: the e-mail this staff member has open now. Each value read is an access event; a window whose authority is gone gives nothing. */
+export async function openOwnerEmails(op: OperatorScope, userIds: readonly string[]): Promise<Map<string, { email: string; expiresAt: Date }>> {
+  const out = new Map<string, { email: string; expiresAt: Date }>();
+  for (const id of userIds) for (const r of await activeRevealedFields(op, id, ["email"])) out.set(id, { email: r.value, expiresAt: r.expiresAt });
   return out;
 }
 

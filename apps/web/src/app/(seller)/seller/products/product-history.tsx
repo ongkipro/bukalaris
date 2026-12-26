@@ -14,12 +14,12 @@ const actionLabel: Record<Row["action"], string> = {
   "variant.update": "Varian diubah",
 };
 // Display order (jsonb does not keep key order).
-const fieldLabel: Record<string, string> = { title: "judul", slug: "slug", kind: "jenis", status: "status", sku: "SKU", price: "harga", stock: "stok", trackStock: "hitung stok", weightGrams: "berat",
+const fieldLabel: Record<string, string> = { title: "judul", slug: "slug", kind: "jenis", status: "status", sku: "SKU", price: "harga", stock: "stok", trackStock: "hitung stok", hidden: "disembunyikan", weightGrams: "berat",
   // T-44 feed attributes (the category id travels with its path, which is shown instead).
   googleCategoryPath: "kategori Google", brand: "merek", gtin: "GTIN", mpn: "MPN", gender: "gender", ageGroup: "kelompok usia", color: "warna", size: "ukuran" };
 const HIDDEN = new Set(["googleCategoryId"]);
-/** Optional T-44 fields are left out of a creation entry while empty. */
-const OPTIONAL = new Set(["color", "size"]);
+/** Left out of a creation entry while empty: the optional T-44 fields, and `hidden` of a variant that shows. */
+const OPTIONAL = new Set(["color", "size", "hidden"]);
 const FIELDS = Object.keys(fieldLabel);
 const statusLabel: Record<string, string> = productStatusLabel;
 const kindLabel: Record<string, string> = { physical: "Produk fisik", digital: "Produk digital" };
@@ -39,7 +39,7 @@ function show(field: string, v: string | number | boolean | null | undefined) {
 /** Changed fields of one audit row as "field: before → after" lines; creations list the initial values. */
 function changes(before: CatalogSnapshot | null, after: CatalogSnapshot | null) {
   const keys = Object.keys(after ?? before ?? {})
-    .filter((k) => !HIDDEN.has(k) && (before ? before[k] !== after?.[k] : !(OPTIONAL.has(k) && after?.[k] == null)))
+    .filter((k) => !HIDDEN.has(k) && (before ? before[k] !== after?.[k] : !(OPTIONAL.has(k) && !after?.[k])))
     .sort((a, b) => FIELDS.indexOf(a) - FIELDS.indexOf(b));
   return keys.map((k) => ({ k, text: before ? `${fieldLabel[k] ?? k}: ${show(k, before[k])} → ${show(k, after?.[k])}` : `${fieldLabel[k] ?? k}: ${show(k, after?.[k])}` }));
 }

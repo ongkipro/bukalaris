@@ -11,7 +11,8 @@ import { useState } from "react";
 
 // Posts to Better Auth's HTTP endpoints (not auth.api in a Server Action) so its
 // origin check and sign-in / two-factor rate limiting apply.
-export function LoginForm({ next }: { next: string }) {
+// `supported`: the page shows the contact of the platform right below the form.
+export function LoginForm({ next, supported }: { next: string; supported: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [step, setStep] = useState<"password" | "totp" | "backup">("password");
@@ -109,6 +110,8 @@ export function LoginForm({ next }: { next: string }) {
           >
             {step === "totp" ? "Gunakan kode cadangan" : "Gunakan aplikasi autentikator"}
           </button>
+          {/* The same words for everyone who gets here, and here only after the right password: it says nothing new about an account. */}
+          {supported && <p className="text-sm text-muted-foreground">HP dan kode cadangan hilang? Hubungi tim Bukalaris untuk mereset verifikasi dua langkah.</p>}
         </>
       )}
     </form>

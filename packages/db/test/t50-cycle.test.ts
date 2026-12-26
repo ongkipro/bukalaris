@@ -11,7 +11,7 @@ import { setPaymentAdapter } from "../src/payments/jobs.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
 import { registeredSchedules, schedulerTick } from "../src/ops/jobs/scheduler.ts";
 import { FakeMailTransport, setMailTransport } from "../src/platform/mail-transport.ts";
-import { job } from "../src/schema.ts";
+import { job, store } from "../src/schema.ts";
 import { admin, makeUser, platform } from "./helpers.ts";
 import { attemptsOf, billingStore, billingTestSetup, drain, eventsOf, invoicesOf, operatorWith, providersOf, setSubscription, subscriptionOf } from "./t50-fixtures.ts";
 
@@ -86,6 +86,49 @@ describe("idempotent cron replay and no back-billing", () => {
     const sub = await subscriptionOf(s.storeId);
     expect(sub.status).toBe("active");
     expect(sub.currentPeriodEnd!.getTime()).toBe(jakartaMidnight(current.periodEnd).getTime());
+  });
+
+  it("a store the platform suspended gets no new invoice and no notice, its unpaid invoice still lapses, and after the suspension only the current period is billed", async () => {
+    const s = await billingStore("toko-a");
+    const other = await billingStore("toko-b");
+    for (const x of [s, other]) await setSubscription(x.storeId, { trialEndsAt: new Date(Date.now() - 100 * DAY) });
+    const anchor = (await subscriptionOf(s.storeId)).billingAnchorDate;
+    await platform.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, plan_id, dpp_idr, total_idr, due_at, source, created_by)
+      select ${s.storeId}, 'SUB-000000000AAC', 0, ${anchor}::date, (${anchor}::date + interval '1 month')::date, id, 125000, 125000, now(), 'cron', 'raw' from subscription_plan limit 1`);
+    await setBillingControls(await operatorWith("billing.manage"), { dunningEnabled: true, reason: "nyalakan pengingat" });
+    await platform.update(store).set({ status: "suspended" }).where(eq(store.id, s.storeId));
+    expect(await runBillingCycle(platform)).toMatchObject({ stores: 2, lapsed: 1, invoicesCreated: 1, errors: [] });
+    expect((await invoicesOf(s.storeId)).map((r) => [r.periodIndex, r.status])).toEqual([[0, "void"]]);
+    expect(await notices(s.storeId)).toEqual([]);
+    expect(await invoicesOf(other.storeId)).toHaveLength(1);
+    expect((await notices(other.storeId)).length).toBeGreaterThan(0);
+    await platform.update(store).set({ status: "active" }).where(eq(store.id, s.storeId));
+    expect(await runBillingCycle(platform)).toMatchObject({ invoicesCreated: 1, errors: [] });
+    const pending = (await invoicesOf(s.storeId)).filter((r) => r.status === "pending");
+    expect(pending).toHaveLength(1);
+    expect(jakartaMidnight(pending[0]!.periodEnd).getTime()).toBeGreaterThan(Date.now());
+    expect((await notices(s.storeId)).length).toBeGreaterThan(0);
+  });
+
+  it("a suspension that commits while the cycle is at the store stops the invoice and the notice (T-209)", async () => {
+    const s = await billingStore("toko-a");
+    await setSubscription(s.storeId, { trialEndsAt: new Date(Date.now() - 100 * DAY) });
+    await setBillingControls(await operatorWith("billing.manage"), { dunningEnabled: true, reason: "nyalakan pengingat" });
+    let run!: ReturnType<typeof runBillingCycle>;
+    await admin.transaction(async (tx) => {
+      await tx.update(store).set({ status: "suspended" }).where(eq(store.id, s.storeId));
+      run = runBillingCycle(platform);
+      const settled = run.then(() => true);
+      let met = false;
+      for (let i = 0; i < 100 && !met; i++) {
+        const [w] = (await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)) as unknown as { n: number }[];
+        met = w!.n > 0;
+        if (!met && (await Promise.race([settled, new Promise((r) => setTimeout(() => r(false), 20))]))) break;
+      }
+      expect(met, "the cycle waits for the suspension").toBe(true);
+    });
+    expect(await run).toMatchObject({ stores: 1, invoicesCreated: 0, notices: 0, errors: [] });
+    expect(await invoicesOf(s.storeId)).toEqual([]);
   });
 
   it("the next period's invoice appears one lead before the covered period ends, so renewal can be paid before access lapses; the paid period is never re-invoiced", async () => {

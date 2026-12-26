@@ -2,7 +2,7 @@ import type { PaletteAction, PaletteSetting } from "@/components/command-palette
 import type { ConsoleNavGroup } from "@/components/console-nav";
 import { MotionIcon } from "@/components/motion-icon";
 import { consoleNavigation, consoleWaiting, gatewayEnabled, type OperatorScope, type PlatformCapability } from "@bukalaris/db";
-import { FolderPlusIcon, PlusIcon, SearchIcon, TruckIcon } from "lucide-react";
+import { FolderPlusIcon, MegaphoneIcon, PlusIcon, SearchIcon, TruckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** Section icons of the Owner console. */
@@ -50,10 +50,10 @@ const SETTINGS: (PaletteSetting & { cap: PlatformCapability })[] = [
   { href: "/admin/settings#terms", label: "Syarat penjual", note: "Pengaturan platform", words: "versi tinjauan penasihat", cap: "settings.manage" },
   { href: "/admin/settings#referensi", label: "Referensi teknis", note: "Pengaturan platform", words: "host domain label alamat dicadangkan subdomain batas laju rate limit", cap: "settings.manage" },
   { href: "/admin/settings/providers#gates", label: "Saklar live", note: "Kesehatan provider", words: "produksi autolaris", cap: "providers.read" },
-  { href: "/admin/shipping#margin", label: "Margin ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
-  { href: "/admin/shipping#kebijakan", label: "Diskon ongkir dan rute akun", note: "Kurir dan ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=tarif#margin", label: "Margin ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=tarif#kebijakan", label: "Diskon ongkir dan rute akun", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=kurir#layanan", label: "Layanan kurir", note: "Kurir dan ongkir", words: "ekspedisi", cap: "shipping.manage" },
-  { href: "/admin/shipping#cashback", label: "Pembagian cashback ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
+  { href: "/admin/shipping?tab=tarif#cashback", label: "Pembagian cashback ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=akses#produksi", label: "Mode produksi Mengantar", note: "Kurir dan ongkir", words: "sandbox gerbang", cap: "shipping.manage" },
   { href: "/admin/billing?tab=paket", label: "Paket dan harga langganan", note: "Langganan", words: "ppn pajak", cap: "billing.read" },
 ];
@@ -73,6 +73,7 @@ export function adminActions(caps: readonly PlatformCapability[]): PaletteAction
   return [
     ...(caps.includes("tenants.manage") ? [{ href: "/admin/stores/new", label: "Tambah toko", create: "Toko", icon: <PlusIcon /> }] : []),
     ...(caps.includes("cases.write") ? [{ href: "/admin/cases?panel=baru", label: "Buka kasus baru", create: "Kasus", icon: <FolderPlusIcon /> }] : []),
+    ...(caps.includes("settings.manage") ? [{ href: "/admin/notices?panel=baru", label: "Buat pengumuman", create: "Pengumuman", icon: <MegaphoneIcon /> }] : []),
     ...(caps.includes("accounts.read") ? [{ href: "/admin/accounts", label: "Cari akun pengguna", icon: <SearchIcon /> }] : []),
   ];
 }

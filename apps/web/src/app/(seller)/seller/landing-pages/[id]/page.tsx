@@ -64,6 +64,14 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
             {live && !upToDate && <StatusBadge label="Draf belum terbit" tone="warning" />}
           </span>
         }
+        description={
+          live && (
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5" data-testid="lp-live-link">
+              <a href={url} className="min-w-0 text-foreground underline underline-offset-4">{url}</a>
+              <CopyButton value={url} label="alamat landing page" />
+            </span>
+          )
+        }
         action={
           <>
             <Link href={`/seller/landing-pages/${p.id}/preview`} className={buttonVariants({ variant: "outline" })}>
@@ -118,7 +126,8 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
                     </div>
                     <div className="grid gap-2">
                       <Label htmlFor="slug">Alamat link</Label>
-                      <Input id="slug" name="slug" required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={p.slug} />
+                      <Input id="slug" name="slug" required maxLength={80} pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={p.slug} readOnly={live} aria-describedby={live ? "slug-help" : undefined} />
+                      {live && <p id="slug-help" className="text-xs text-muted-foreground">Dikunci selama terbit, supaya link iklan tidak mati. Untuk alamat lain, pakai Duplikat lalu ubah alamat salinannya.</p>}
                     </div>
                   </div>
                   <fieldset className="grid gap-2">
@@ -144,13 +153,7 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
               <Facts
                 columns={2}
                 items={[
-                  [
-                    "Alamat",
-                    <span key="url" className="flex min-w-0 items-center gap-1.5">
-                      {live ? <a href={url} className="min-w-0 break-all underline underline-offset-4">{url}</a> : <span className="min-w-0 break-all">{url}</span>}
-                      <CopyButton value={url} label="alamat landing page" />
-                    </span>,
-                  ],
+                  !live && ["Alamat setelah terbit", <span key="url" className="break-all">{url}</span>],
                   [
                     "ID halaman",
                     <span key="id" className="inline-flex items-center gap-1.5">

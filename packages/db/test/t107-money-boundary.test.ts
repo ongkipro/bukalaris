@@ -343,7 +343,7 @@ describe("T-107 Seller Admin: collected amounts, refunds recorded by the seller"
     const d = await sellerDashboard(s.me, "today");
     expect(d.collected).toEqual({
       byMethod: [{ method: "cod", orders: 1, amountIdr: await bill(cod) }, { method: "qris", orders: 1, amountIdr: await bill(qris) }, { method: "va", orders: 1, amountIdr: await bill(va) }],
-      orders: 3, totalIdr: (await bill(cod)) + (await bill(qris)) + (await bill(va)), refundedIdr: 0, refunds: 0,
+      orders: 3, totalIdr: (await bill(cod)) + (await bill(qris)) + (await bill(va)), withCourier: { orders: 1, amountIdr: await bill(cod) }, refundedIdr: 0, refunds: 0,
     });
     expect(d.kpi.total).toBe(5); // the sandbox order is in no sales figure
     expect((await orderOf(sandbox)).testOrder).toBe(true);

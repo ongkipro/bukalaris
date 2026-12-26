@@ -9,7 +9,7 @@ import { PlusIcon, XIcon } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import type { PromotionFormState } from "./actions";
 
-export type FlashVariant = { id: number; productId: number; product: string; title: string; price: number };
+export type FlashVariant = { id: number; productId: number; product: string; title: string; price: number; hidden: boolean };
 export type FlashItem = { variantId: number; salePriceIdr: number; stockCap: number | null };
 type Row = { variantId: number; sale: string; cap: string };
 
@@ -43,7 +43,7 @@ export function FlashItems({ prefix, variants, items = [], state }: { prefix: st
           <Label htmlFor={`${prefix}-variant`}>Varian</Label>
           <NativeSelect id={`${prefix}-variant`} name="variantId" defaultValue={typed.variantId ?? ""} required>
             <option value="">Pilih varian</option>
-            {variants.map((v) => <option key={v.id} value={v.id}>{v.product} · {v.title} · {rupiah(v.price)}</option>)}
+            {variants.filter((v) => !v.hidden).map((v) => <option key={v.id} value={v.id}>{v.product} · {v.title} · {rupiah(v.price)}</option>)}
           </NativeSelect>
         </div>
         <div className="grid min-w-0 content-start gap-2">
@@ -63,7 +63,7 @@ export function FlashItems({ prefix, variants, items = [], state }: { prefix: st
   const matches = new Map<number, { product: string; left: FlashVariant[] }>();
   if (wanted) {
     for (const v of variants) {
-      if (!v.product.toLowerCase().includes(wanted)) continue;
+      if (v.hidden || !v.product.toLowerCase().includes(wanted)) continue;
       const m = matches.get(v.productId) ?? { product: v.product, left: [] };
       if (!used.has(v.id)) m.left.push(v);
       matches.set(v.productId, m);

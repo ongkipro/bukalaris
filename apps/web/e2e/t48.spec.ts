@@ -97,13 +97,13 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
   seedStaff(b, ["shipping.manage"]);
 
   await login(page, a, "/admin");
-  await page.goto("/admin/shipping");
+  await page.goto("/admin/shipping?tab=tarif");
   await expect(page.getByRole("heading", { name: "Kurir dan ongkir", level: 1 })).toBeVisible();
   await expect(page.getByTestId("cashback-state")).toContainText("Cashback mati");
   await evidence(page, info, "t48-admin-shipping");
   await page.goto("/admin/shipping?tab=akses");
   await expect(page.getByTestId("gate-state")).toContainText("Terkunci");
-  await page.goto("/admin/shipping");
+  await page.goto("/admin/shipping?tab=tarif");
 
   // The margin changes only after a second person approved exactly this payload: asking alone leaves the rule as it is.
   await page.getByRole("link", { name: "Ubah margin" }).click();
@@ -127,7 +127,7 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
   await signOut(page);
 
   await login(page, a, "/admin");
-  await page.goto("/admin/shipping");
+  await page.goto("/admin/shipping?tab=tarif");
   await page.getByRole("button", { name: "Terapkan margin" }).click(); // the confirmation is answered by itself (helpers)
   await expect(status(page)).toHaveText("Tersimpan.");
   await expect(page.getByTestId("margin-preview").filter({ hasText: "Rp 22.320" })).toContainText("Rp 25.000"); // 22.320 + 2.600 = 24.920 -> 25.000
@@ -142,7 +142,7 @@ test("Owner console SA-07: locked provider gate, four-eyes margin and discount, 
   await settings.getByRole("button", { name: "Ajukan perubahan" }).click();
   await expect(status(page)).toContainText("Diajukan");
   approveByDb(b, lastApproval("shipping.margin"));
-  await page.goto("/admin/shipping");
+  await page.goto("/admin/shipping?tab=tarif");
   await page.getByRole("button", { name: "Terapkan diskon dan rute" }).click(); // the confirmation is answered by itself (helpers)
   await expect(status(page)).toHaveText("Tersimpan.");
   await expect(page.getByTestId("shipping-settings")).toContainText("Rp 1.000");

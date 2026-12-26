@@ -11,13 +11,16 @@ import { SecurityEnrol } from "./security-enrol";
 
 export const metadata = { title: "Keamanan akun — Bukalaris" };
 
+/** Where the link and the enrolment may lead back to: exact paths only, never a prefix or an address (no open redirect). */
+const RETURN_TO: readonly unknown[] = ["/admin", "/seller/payments", "/seller/customers", "/seller/shipping/account"];
+
 export default async function SecurityPage({ searchParams }: PageProps<"/account/security">) {
   const user = await currentUser();
   if (!user) redirect("/login?next=/account/security");
   const { next, mfa, error, saved } = await searchParams;
   const savedText = typeof saved === "string" ? ACCOUNT_SAVED[saved] : undefined;
   const csrf = await portalCsrfToken();
-  const target = next === "/admin" || next === "/seller/payments" || next === "/seller/customers" ? next : await signInHome();
+  const target = typeof next === "string" && RETURN_TO.includes(next) ? next : await signInHome();
   const isOperator = await checkOperator(user.id);
   return (
     <>

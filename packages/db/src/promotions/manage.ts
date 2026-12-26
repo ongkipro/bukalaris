@@ -102,6 +102,8 @@ export async function saveFlashSale(scope: SellerScope, raw: unknown, id?: numbe
     if (existing.some((i) => !items.some((v) => v.variantId === i.variantId))) throw new DomainError("promotion_items", "Varian lama harus tetap ada; nonaktifkan flash sale untuk menghentikannya.");
     for (const item of items) {
       const [v] = await tx.select().from(variant).where(and(eq(variant.storeId, scope.storeId), eq(variant.id, item.variantId)));
+      // One that was hidden while its sale had not started stays in it, unsold: a sale never loses a variant.
+      if (v?.hidden && !existing.some((i) => i.variantId === v.id)) throw new DomainError("variant_hidden", "Varian yang disembunyikan tidak bisa ikut flash sale. Tampilkan dulu di halaman produknya.");
       if (!v || item.salePriceIdr >= v.price) throw new DomainError("promotion_price", "Harga flash sale harus lebih rendah dari harga varian toko ini.");
       await tx.insert(flashSaleItem).values({ ...item, storeId: scope.storeId, flashSaleId: sale.id, productId: v.productId }).onConflictDoUpdate({ target: [flashSaleItem.flashSaleId, flashSaleItem.variantId], set: { salePriceIdr: item.salePriceIdr, stockCap: item.stockCap } });
     }
@@ -147,7 +149,7 @@ export async function sellerPromotions(scope: SellerScope) {
       sales: await tx.select().from(flashSale).where(eq(flashSale.storeId, scope.storeId)).orderBy(asc(flashSale.id)),
       items: await tx.select().from(flashSaleItem).where(eq(flashSaleItem.storeId, scope.storeId)).orderBy(asc(flashSaleItem.id)),
       products: await tx.select({ id: product.id, title: product.title, slug: product.slug, catalogId: product.catalogId, status: product.status }).from(product).where(eq(product.storeId, scope.storeId)).orderBy(desc(product.id)),
-      variants: await tx.select({ id: variant.id, productId: variant.productId, title: variant.title, price: variant.price }).from(variant).where(eq(variant.storeId, scope.storeId)),
+      variants: await tx.select({ id: variant.id, productId: variant.productId, title: variant.title, price: variant.price, hidden: variant.hidden }).from(variant).where(eq(variant.storeId, scope.storeId)),
       collections: await tx.select({ id: collection.id, title: collection.title, slug: collection.slug, status: collection.status }).from(collection).where(eq(collection.storeId, scope.storeId)).orderBy(desc(collection.id)),
       featured: await tx.select().from(promoHubCollection).where(eq(promoHubCollection.storeId, scope.storeId)).orderBy(asc(promoHubCollection.position)),
     };

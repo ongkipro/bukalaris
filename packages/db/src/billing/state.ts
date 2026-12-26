@@ -79,8 +79,10 @@ export async function applyCoverage(tx: Tx, a: { storeId: number; invoice: Invoi
   if (!row) return { applied: false };
   const start = jakartaMidnight(row.periodStart);
   const end = jakartaMidnight(row.periodEnd);
-  await recordEvent(tx, { storeId: a.storeId, kind: "coverage_applied", actor: a.actor, invoiceId: row.id, detail: { periodIndex: row.periodIndex, periodEnd: row.periodEnd, source: a.source, ref: a.ref } });
   const sub = await lockSubscription(tx, a.storeId);
+  // T-204: what a corrected bank transfer puts back (`subscription_transfer_correction_guard` reads it from here).
+  const before = { start: sub.currentPeriodStart?.toISOString() ?? null, until: sub.currentPeriodEnd?.toISOString() ?? null };
+  await recordEvent(tx, { storeId: a.storeId, kind: "coverage_applied", actor: a.actor, invoiceId: row.id, detail: { periodIndex: row.periodIndex, periodEnd: row.periodEnd, source: a.source, ref: a.ref, before } });
   if (!sub.currentPeriodEnd || end > sub.currentPeriodEnd) {
     await tx.update(storeSubscription).set({ currentPeriodStart: start, currentPeriodEnd: end, updatedAt: a.now }).where(eq(storeSubscription.storeId, a.storeId));
   }

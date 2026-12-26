@@ -8,8 +8,7 @@ import { bookPrepaidSale, openRefundForPaidOrder } from "../ledger/ledger.ts";
 import { applyTransition } from "../seller/commerce/orders.ts";
 import { withStore } from "../platform/tenant.ts";
 import { surfaceOriginsFromEnv } from "../platform/host.ts";
-import { DomainError, type OperatorScope } from "../platform/scoped.ts";
-import { requirePlatformCap } from "../ops/capabilities.ts";
+import { DomainError } from "../platform/scoped.ts";
 import { latePaymentObligation, paymentAnomaly, paymentAttempt, paymentAttemptEvent, paymentManualConfirmation, paymentObservation } from "./schema-payments.ts";
 import { adviceStatusWord, classifyAdvice, PaymentContractError, type AdviceClassification, type PaymentCreateInput, type PaymentCustomer, type PaymentInstruction, type PaymentOwner, type SubmitProfile } from "./contract.ts";
 import { ADVICE_INTERVAL_MS, ADVICE_SETTLED, AUTOLARIS_PAID, PAYMENT_INSTRUCTION_LIFETIME_MS, REDACT_BATCH_SIZE } from "./settings.ts";
@@ -211,15 +210,6 @@ export async function recordPaymentInquiry(scope: PaymentScope, attemptId: strin
     await bookPrepaidSale(tx, scope.storeId, o.id);
     return { classification, applied: true, quarantined: false };
   });
-}
-
-/** Owner console: set (days >= 1) or clear (null) the callback-body retention period. Off by default; the period is OPEN (no default). */
-export async function setCallbackRetention(op: OperatorScope, input: { days: number | null; reason: string }): Promise<void> {
-  await requirePlatformCap(op, "ops.jobs.manage");
-  if (input.days !== null && (!Number.isInteger(input.days) || input.days < 1)) throw new Error("retention period must be a whole number of days >= 1");
-  const reason = input.reason.trim();
-  if (!reason) throw new Error("a reason is required");
-  await op.exec.execute(sql`select retention_set_period('payment_callback', ${input.days}::integer, ${op.userId}, ${reason})`);
 }
 
 /** One bounded batch: blank the raw callback body past the period (the digest stays); 0 while no period is set. */

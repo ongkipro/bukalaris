@@ -68,7 +68,8 @@ test("shell: brand, context chip, title template, grouped navigation with aria-c
   // C-03: only a queue that holds something has a tile; with nothing at all one line says so.
   const tiles = page.getByRole("region", { name: "Perlu tindakan" }).locator("dt + dd");
   if (await tiles.count()) for (const n of await tiles.allTextContents()) expect(Number(n.replace(/\D/g, ""))).toBeGreaterThan(0);
-  else await expect(page.getByTestId("queues-done")).toHaveText("Beres. Tidak ada yang menunggu.");
+  else await expect(page.getByTestId("queues-done").or(page.getByTestId("home-warnings"))).toBeVisible();
+  await expect(page.getByTestId("home-warnings").getByRole("link", { name: "Tinjau syarat" })).toHaveAttribute("href", "/admin/settings#terms"); // T-205: the seeded terms are a draft
   // One subscription panel, PPN apart from the DPP; only the two legacy platform-held money pages stay listed as links.
   await expect(page.getByTestId("card-subscriptions")).toHaveCount(1);
   await expect(page.getByTestId("card-subscriptions")).toContainText("Dibayar bulan ini, sebelum PPN");

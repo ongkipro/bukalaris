@@ -11,6 +11,8 @@ export const LOW_STOCK_DAYS = 14;
 
 /** What the rules look at: one variant, or a product with its variants added up (tracked = none of them is unlimited). */
 type Shelf = { tracked: SQLWrapper; stock: SQLWrapper; status: SQLWrapper };
+/** A hidden variant is not for sale, so it is never "habis" or "menipis": hiding it is what a seller does with a size that is not made any more. */
+export const shelfStatus = (status: SQLWrapper, hidden: SQLWrapper): SQL => sql`(case when ${hidden} then 'hidden' else ${status} end)`;
 /** Habis: tracked stock of an active product that is used up. */
 export const soldOutSql = (s: Shelf): SQL => sql`(${s.tracked} and ${s.stock} = 0 and ${s.status} = 'active')`;
 /** Menipis: tracked stock of an active product that is nearly used up; sold out is not "menipis". */

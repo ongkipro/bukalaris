@@ -40,7 +40,7 @@ import { storefrontHome } from "@/lib/storefront";
 import { ArchiveIcon, ChevronDownIcon, CopyPlusIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addVariantAction, duplicateProductAction, productDetailStatusAction, updateProductAction, updateVariantAction } from "../../actions";
+import { addVariantAction, duplicateProductAction, hideVariantAction, productDetailStatusAction, updateProductAction, updateVariantAction } from "../../actions";
 import { addVariantsAction } from "../batch-actions";
 import { CategoryPicker } from "../category-picker";
 import { CellEdit } from "../cell-edit";
@@ -60,6 +60,8 @@ const SAVED_TEXT: Record<string, string> = {
   draft: "Produk disembunyikan dari toko.",
   archived: "Produk diarsipkan.",
   urung: "Perubahan diurungkan.",
+  "varian-sembunyi": "Varian disembunyikan. Pembeli tidak bisa memesannya lagi; pesanan yang sudah masuk tetap jalan.",
+  "varian-tampil": "Varian tampil lagi di toko.",
 };
 
 export default async function ProductPage({ params, searchParams }: PageProps<"/seller/products/[id]">) {
@@ -88,7 +90,9 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const editingMedia = editingMediaIndex >= 0 ? images[editingMediaIndex] : undefined;
   const hasFeedAttributes = Boolean(p.googleCategoryId || p.brand || p.gtin || p.mpn || p.gender || p.ageGroup);
   const minPrice = p.status === "active" ? 1 : 0;
-  const totalStock = p.variants.some((v) => !v.trackStock) ? "Tak terbatas" : angka(p.variants.reduce((n, v) => n + v.stock, 0));
+  // Hidden variants are not for sale, so their stock is not in the total.
+  const shownVariants = p.variants.filter((v) => !v.hidden);
+  const totalStock = shownVariants.some((v) => !v.trackStock) ? "Tak terbatas" : angka(shownVariants.reduce((n, v) => n + v.stock, 0));
 
   const statusItems = [
     p.status !== "active" && { label: "Tampilkan di toko", icon: <EyeIcon />, action: productDetailStatusAction.bind(null, p.id, "active"), separated: true },
@@ -96,6 +100,12 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     // Without a question: the answer carries "Urungkan" (P-17).
     p.status !== "archived" && { label: "Arsipkan", icon: <ArchiveIcon />, action: productDetailStatusAction.bind(null, p.id, "archived"), danger: true },
   ];
+
+  // The last variant that shows stays: without one the product has nothing to sell, and archiving says that better.
+  const offersHiding = write && p.variants.length > 1;
+  const hideItem = (v: { id: number; hidden: boolean }) => v.hidden
+    ? { label: "Tampilkan lagi", icon: <EyeIcon />, action: hideVariantAction.bind(null, p.id, v.id, false) }
+    : { label: "Sembunyikan", icon: <EyeOffIcon />, note: "Pembeli tidak bisa memesannya", disabled: shownVariants.length === 1 && "Satu-satunya yang tampil", action: hideVariantAction.bind(null, p.id, v.id, true) };
 
   const stockWrite = can(scope, "inventory.write");
   const here = `/seller/products/${p.id}`;
@@ -176,6 +186,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                     {costs && <TableHead numeric>Harga modal (Rp)</TableHead>}
                     <TableHead numeric>Stok</TableHead>
                     {p.kind === "physical" && <TableHead numeric className={costs ? "max-xl:hidden" : undefined}>Berat</TableHead>}
+                    {offersHiding && <TableHead><span className="sr-only">Aksi</span></TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -183,13 +194,14 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                     const soldOut = v.trackStock && v.stock === 0;
                     const name = p.variants.length > 1 ? `${p.title} ${v.title}` : p.title;
                     return (
-                      <TableRow key={v.id} current={v.id === editingVariant?.id} data-testid="variant-row">
+                      <TableRow key={v.id} data-hidden={v.hidden || undefined} current={v.id === editingVariant?.id} data-testid="variant-row">
                         <TableCell place="name" className="w-full max-w-0 sm:min-w-32">
                           {write ? <Link href={`${here}?panel=varian-${v.id}`} scroll={false} aria-label={`Ubah varian ${v.title}`} title={v.title} className="block truncate font-medium underline-offset-4 hover:underline">{v.title}</Link> : <span className="block truncate font-medium">{v.title}</span>}
                           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                             <span className="min-w-0 truncate">{[v.color, v.size, v.sku && `SKU ${v.sku}`].filter(Boolean).map((t) => `${t} · `)}<span className="tabular-nums" data-testid="variant-catalog-id">{v.catalogId}</span></span>
                             <CopyButton value={v.catalogId} label={`ID varian ${v.title}`} />
                           </span>
+                          {v.hidden && <StatusBadge label="Disembunyikan" tone="secondary" className="mt-1" />}
                         </TableCell>
                         <TableCell place="amount" numeric>{write ? <CellEdit field="price" name={name} productId={p.id} variantId={v.id} value={v.price} /> : rupiah(v.price)}</TableCell>
                         {costs && <TableCell place="step" numeric><CostField key={costs.get(v.id) ?? "none"} variantId={v.id} name={name} price={v.price} cost={costs.get(v.id) ?? null} disabled={!write} /></TableCell>}
@@ -199,6 +211,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                           {soldOut && <StatusBadge label="Habis" tone="destructive" className="ml-1.5" />}
                         </TableCell>
                         {p.kind === "physical" && <TableCell numeric className={`text-muted-foreground${costs ? " max-xl:hidden" : ""}`}>{v.weightGrams ? `${angka(v.weightGrams)} g` : "–"}</TableCell>}
+                        {offersHiding && <TableCell place="menu" className="pl-0 text-right sm:w-0"><RowMenu label={`Aksi untuk varian ${v.title}`} items={[hideItem(v)]} /></TableCell>}
                       </TableRow>
                     );
                   })}
@@ -421,6 +434,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               <SubmitButton>Simpan varian</SubmitButton>
             </PanelFooter>
           </form>
+          {offersHiding && <PlainActions items={[hideItem(editingVariant)].map((i) => !("disabled" in i && i.disabled) && i)} />}
         </SidePanel>
       )}
 

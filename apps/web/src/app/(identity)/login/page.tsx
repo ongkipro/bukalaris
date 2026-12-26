@@ -15,7 +15,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
     <>
       <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.02em]">Masuk ke Bukalaris</h1>
       <Notice error={error} saved={created} savedText="Akunmu sudah dibuat. Masuk dengan email dan kata sandi yang baru saja kamu buat." />
-      <LoginForm next={target} />
+      <LoginForm next={target} supported={home === "/seller"} />
       {/* A suspended account gets no session, so this is where it finds the contact. For everyone: it says nothing about an account. Not on the staff host. */}
       {home === "/seller" && <SupportContact />}
     </>

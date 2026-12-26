@@ -352,6 +352,7 @@ Columns: Apex = `bukalaris.com`; Owner = `owner`; Seller = `app`; Checkout =
 | Path as requested (ARCH-5 id) | Apex | Owner | Seller | Checkout | Aff | Buyer | Logs | AffStore | Store |
 |---|---|---|---|---|---|---|---|---|---|
 | `/` | pass (WEB-01) | → `/admin` | → `/seller` | 404 | → `/affiliate` | → `/buyer` | → `/updates` | → `/a/<handle>` | → `/s/<store>` |
+| `/robots.txt`, `/sitemap.xml` (HTTP-58, HTTP-59; store: HTTP-45, HTTP-46) | pass (`GET`/`HEAD`) | 404 | 404 | 404 | 404 | 404 | 404 | → `/a/<handle>/…` | → `/s/<store>/…` |
 | `/login` (AU-01) | 404 | pass (operator instance) | pass (seller instance) | 404 | → `/affiliate/login` (AF-09) | → `/buyer/login` (BA-04) | 404 | 404 | 404 |
 | `/account/*` (AU-02, AU-05) | 404 | pass | pass | 404 | 404 | 404 | 404 | 404 | 404 |
 | `/invite/[token]` (AU-04) | 404 | 404 | pass | 404 | 404 | 404 | 404 | 404 | 404 |

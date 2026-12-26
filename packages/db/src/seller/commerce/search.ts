@@ -12,6 +12,8 @@ export { containing, searchText };
 
 /** What the buyer pays in total ("Tagihan"): the order total plus the fee the buyer bears. Needs `leftJoin(orderFinancials, hasBill)`. */
 export const BILL_IDR = sql<number>`coalesce(${orderFinancials.payableIdr} + ${orderFinancials.buyerFeeIdr}, ${order.total})`.mapWith(Number);
+/** The rupiah a transfer buyer adds on top of the bill (T-204 S-04), 0 without a code. The store keeps it; no figure made from bills counts it. */
+export const UNIQUE_CODE_IDR = sql<number>`coalesce((select t.unique_code from public.order_bank_transfer t where t.store_id = ${order.storeId} and t.order_id = ${order.id}), 0)`.mapWith(Number);
 export const hasBill = and(eq(orderFinancials.storeId, order.storeId), eq(orderFinancials.orderId, order.id));
 
 export const ORDER_LIST_MAX = 50;
@@ -29,7 +31,7 @@ export function pastedNumbers(raw: unknown): { numbers: string[]; total: number 
   return { numbers: parts.slice(0, ORDER_LIST_MAX), total: parts.length };
 }
 
-/** An order is found by its number, the buyer's name, (part of) the phone number however it was typed, the tracking number, a product in it or its SKU; several orders at once by a pasted list. */
+/** An order is found by its number, the buyer's name, (part of) the phone number however it was typed, the amount of a transfer with a unique code as the bank statement shows it, the tracking number, a product in it or its SKU; several orders at once by a pasted list. */
 export function orderMatching(raw: unknown): SQL | undefined {
   const q = searchText(raw);
   if (!q) return undefined;
@@ -44,6 +46,7 @@ export function orderMatching(raw: unknown): SQL | undefined {
     number ? eq(order.id, Number(number)) : undefined,
     ilike(order.buyerName, containing(q)),
     phone ? sql`regexp_replace(${order.buyerPhone}, '[^0-9]', '', 'g') like ${`%${phone}%`}` : undefined,
+    phone ? sql`exists (select 1 from public.order_bank_transfer t where t.store_id = ${order.storeId} and t.order_id = ${order.id} and ${order.total} + t.unique_code = ${digits.replace(/^0+/, "") || "0"}::bigint)` : undefined,
     ilike(order.trackingNumber, containing(q)),
     sql`exists (select 1 from ${orderLine} where ${orderLine.storeId} = ${order.storeId} and ${orderLine.orderId} = ${order.id} and ${orderLine.productTitle} ilike ${containing(q)})`,
     sql`exists (select 1 from ${orderLine} join ${variant} on ${variant.storeId} = ${orderLine.storeId} and ${variant.id} = ${orderLine.variantId} where ${orderLine.storeId} = ${order.storeId} and ${orderLine.orderId} = ${order.id} and ${variant.sku} ilike ${containing(q)})`,

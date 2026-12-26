@@ -22,7 +22,7 @@ import { FakturExportForm } from "./export-form";
 export const metadata = { title: "Faktur pajak" };
 
 const PAGE = "/admin/billing/faktur";
-const VIEW_LABEL = { todo: "Perlu dibuat", done: "Sudah dibuat", all: "Semua" } as const;
+const VIEW_LABEL = { todo: "Perlu dibuat", due: "Mendesak", done: "Sudah dibuat", all: "Semua" } as const;
 
 /** SA-58 (T-202): the paid subscription invoices with PPN and whether their faktur was made in Coretax. Recording happens on the invoice itself. */
 export default async function AdminFakturPage({ searchParams }: PageProps<"/admin/billing/faktur">) {
@@ -55,7 +55,7 @@ export default async function AdminFakturPage({ searchParams }: PageProps<"/admi
       <FilterTabs label="Keadaan faktur" current={view} items={FAKTUR_VIEWS.map((v) => ({ value: v, label: VIEW_LABEL[v], href: href(v), count: r.counts[v] }))} />
       {r.rows.length === 0 ? (
         r.counts.all === 0 ? <EmptyState pose="money" title="Belum ada tagihan yang butuh faktur">Tagihan langganan dengan PPN muncul di sini setelah lunas.</EmptyState>
-          : view === "todo" ? <EmptyState kind="done" title="Beres. Semua faktur sudah dicatat." /> : <EmptyState filtered title="Belum ada faktur yang dicatat" />
+          : view === "todo" ? <EmptyState kind="done" title="Beres. Semua faktur sudah dicatat." /> : view === "due" ? <EmptyState kind="done" title="Beres. Tidak ada yang jatuh batas dalam 7 hari." /> : <EmptyState filtered title="Belum ada faktur yang dicatat" />
       ) : (
         <Table cards stickyHeader>
           <caption className="sr-only">Faktur pajak langganan, yang lewat batas di atas</caption>

@@ -4,10 +4,11 @@ import { rupiah } from "@/lib/format";
 import type { MoneyState, OrderMoneyStates } from "@bukalaris/db";
 import { angka } from "./kpi";
 
-/** What a seller asks about an order's money: it is there, the courier still has to bring it, the buyer still has to pay, or the parcel came back. */
+/** What a seller asks about an order's money: it reached the store (paid ahead, or COD the store marked as paid out), the courier took it and still has to pay it out, the courier still has to collect it, the buyer still has to pay, or the parcel came back (T-204 S-01). */
 const GROUPS: readonly { key: string; label: string; hue: NonNullable<SharePart["hue"]>; states: readonly MoneyState[] }[] = [
-  { key: "paid", hue: "done", label: "Sudah dibayar", states: ["prepaid_paid", "cod_collected"] },
-  { key: "cod_outstanding", hue: "confirm", label: "COD belum masuk", states: ["cod_outstanding"] },
+  { key: "paid", hue: "done", label: "Sudah dibayar", states: ["prepaid_paid", "cod_paid_out"] },
+  { key: "cod_collected", hue: "ship", label: "COD ditagih kurir", states: ["cod_collected"] },
+  { key: "cod_outstanding", hue: "confirm", label: "COD belum ditagih", states: ["cod_outstanding"] },
   { key: "prepaid_unpaid", hue: "unpaid", label: "Belum dibayar", states: ["prepaid_unpaid"] },
   { key: "returned", hue: "return", label: "Diretur", states: ["returned"] },
 ];

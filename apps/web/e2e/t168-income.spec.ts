@@ -69,18 +69,18 @@ test("owner reads per-order income, filters by period and money state, downloads
   await expect(paidRow).toBeVisible();
   await expect(paidRow.getByTestId("income-net")).toContainText("Rp 89.000");
   await expect(unpaidRow).toBeVisible();
-  await expect(unpaidRow.getByTestId("income-net")).toContainText("Rp 89.000belum diterima"); // what the store keeps once the buyer pays
+  await expect(unpaidRow.getByTestId("income-net")).toContainText("Rp 89.000belum dibayar"); // what the store keeps once the buyer pays
   await expect(page.getByTestId("income-foot")).toContainText("dari pesanan 30 hari terakhir");
   await evidenceAllWidths(page, info, "t168-income-list");
 
   // Money-state tabs filter cleanly.
   const stateTabs = page.getByRole("navigation", { name: "Filter status uang pesanan" });
-  await stateTabs.getByRole("link", { name: /^COD diterima/ }).click();
+  await stateTabs.getByRole("link", { name: /^COD ditagih kurir/ }).click();
   await expect(page).toHaveURL(/state=cod_collected/);
   await expect(paidRow).toBeVisible();
   await expect(unpaidRow).toHaveCount(0);
 
-  await stateTabs.getByRole("link", { name: /^COD belum masuk/ }).click();
+  await stateTabs.getByRole("link", { name: /^COD belum ditagih/ }).click();
   await expect(page).toHaveURL(/state=cod_outstanding/);
   await expect(unpaidRow).toBeVisible();
   await expect(paidRow).toHaveCount(0);

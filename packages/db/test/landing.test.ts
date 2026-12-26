@@ -21,9 +21,10 @@ import {
   replaceBlock,
   saveDraft,
   unpublishLandingPage,
+  updateLandingPageMeta,
   type LandingDocument,
 } from "../src/storefront/landing.ts";
-import { makeStore, platform } from "./helpers.ts";
+import { db, makeStore, platform } from "./helpers.ts";
 import { image } from "./images.ts";
 
 // landing track (T-42, PR-9): store-owned pages with immutable revisions, draft/published
@@ -126,6 +127,39 @@ describe("landing: publish pointer, visibility and isolation", () => {
     expect((await getLandingPage(a.owner, id))!).toMatchObject({ status: "draft", publishedRevisionId: null, draftRevisionId: r3 });
     const audits = (await platform.execute(sql`select action from audit_log where store_id = ${a.storeId} and action like 'landing.%' order by id`)) as unknown as { action: string }[];
     expect(audits.map((x) => x.action)).toEqual([`landing.publish:${id}:${r2}`, `landing.unpublish:${id}`]);
+  });
+
+  it("the address of a published page is fixed, its title is not; after unpublish it can change and be published again (R-02)", async () => {
+    const a = await makeStore("toko-a");
+    const id = await createLandingPage(a.owner, { title: "Promo", slug: "promo" });
+    await updateLandingPageMeta(a.owner, id, { title: "Promo", slug: "promo-iklan" }); // a draft moves freely
+    const rev = (await getLandingPage(a.owner, id))!.draftRevisionId!;
+    await publishLandingPage(a.owner, id, rev);
+
+    await expect(updateLandingPageMeta(a.owner, id, { title: "Judul baru", slug: "promo-baru" })).rejects.toMatchObject({ code: "slug_live" });
+    expect(await getPublishedLandingPage(a.sf, "promo-iklan")).toMatchObject({ id, title: "Promo" }); // the ad link lives and nothing was half saved
+    await updateLandingPageMeta(a.owner, id, { title: "Judul baru", slug: "promo-iklan" });
+    expect(await getPublishedLandingPage(a.sf, "promo-iklan")).toMatchObject({ id, title: "Judul baru" });
+
+    await unpublishLandingPage(a.owner, id);
+    await updateLandingPageMeta(a.owner, id, { title: "Judul baru", slug: "promo-baru" });
+    await publishLandingPage(a.owner, id, rev);
+    expect(await getPublishedLandingPage(a.sf, "promo-baru")).toMatchObject({ id });
+    expect(await getPublishedLandingPage(a.sf, "promo-iklan")).toBeNull();
+  });
+
+  it("a publish that is not committed yet still stops the address change (R-02)", async () => {
+    const a = await makeStore("toko-a");
+    const id = await createLandingPage(a.owner, { title: "Promo", slug: "promo" });
+    const rev = (await getLandingPage(a.owner, id))!.draftRevisionId!;
+    let change!: Promise<unknown>;
+    await db.transaction(async (tx) => {
+      await publishLandingPage({ ...a.owner, exec: tx }, id, rev);
+      change = updateLandingPageMeta(a.owner, id, { title: "Promo", slug: "promo-baru" }).catch((e: unknown) => e);
+      expect(await Promise.race([change, new Promise((r) => setTimeout(r, 300, "waiting"))])).toBe("waiting");
+    });
+    expect(await change).toMatchObject({ code: "slug_live" });
+    expect(await getPublishedLandingPage(a.sf, "promo")).toMatchObject({ id });
   });
 
   it("pointer integrity is enforced by the database: a pointer cannot name another page's revision, and published needs a pointer", async () => {

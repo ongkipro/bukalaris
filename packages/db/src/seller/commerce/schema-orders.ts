@@ -111,6 +111,33 @@ export const orderOwnWaybillEnd = pgTable(
 );
 
 /**
+ * T-204 (S-03): the store's own note that the courier paid out a delivered COD order. Append-only and per order: an odd `seq` says the money arrived
+ * (`received_on`, the day typed by the store), an even one takes that back with a reason, so the last row is the state. `order_cod_payout_guard`
+ * checks order, day, writer and sequence. It moves no money, no status, no commission and no ledger entry (D-27, D-32).
+ */
+export const orderCodPayout = pgTable(
+  "order_cod_payout",
+  {
+    storeId: bigint("store_id", { mode: "number" }).notNull(),
+    orderId: bigint("order_id", { mode: "number" }).notNull(),
+    seq: integer("seq").notNull(),
+    receivedOn: date("received_on"),
+    /** What the courier calls the payout, for finding it again in the courier account. */
+    courierRef: text("courier_ref"),
+    reason: text("reason"),
+    actorUserId: text("actor_user_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: "order_cod_payout_pk", columns: [t.storeId, t.orderId, t.seq] }),
+    foreignKey({ name: "order_cod_payout_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }),
+    check("order_cod_payout_chk", sql`${t.seq} > 0 and (${t.seq} % 2 = 1) = (${t.receivedOn} is not null) and (${t.seq} % 2 = 0) = (${t.reason} is not null)
+      and (${t.reason} is null or length(btrim(${t.reason})) between 5 and 300)
+      and (${t.courierRef} is null or (${t.receivedOn} is not null and length(btrim(${t.courierRef})) between 1 and 100))`),
+  ],
+);
+
+/**
  * T-194: the goods of a returned order, one row per stock-tracked line, written by the trigger `order_return_lines` when the order becomes `returned`.
  * `sellable` is null until a person looked at them; the units that can be sold then go back to stock, the rest is damaged. Decided once
  * (`order_return_line_guard`). An order returned before migration 0051 has no rows: its goods went back to stock at once.

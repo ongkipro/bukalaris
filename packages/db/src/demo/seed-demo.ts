@@ -42,7 +42,7 @@ import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer } from "../pa
 import { FakeProviderCheck, PROVIDER_KEY_ACTION, saveProviderKey, setProviderCheckTransport } from "../payments/provider-accounts.ts";
 import { FAKE_AREAS, fakeProviders } from "../payments/providers.ts";
 import { saveFlashSale, savePromoHub, saveVoucher } from "../promotions/manage.ts";
-import { account, cart, membership, order, orderLine, orderStatusHistory, platformOperator, productTrafficDaily, session, stockAdjustment, store, storeMenu, storeTrafficDaily, systemLog, user, type OrderStatus } from "../schema.ts";
+import { account, cart, membership, order, orderLine, orderStatusHistory, platformOperator, landingTrafficDaily, productTrafficDaily, session, stockAdjustment, store, storeMenu, storeTrafficDaily, systemLog, user, type OrderStatus } from "../schema.ts";
 import { bindSession, operatorScope, sellerContext, storefrontScope, type SellerScope } from "../platform/scoped.ts";
 import { grantAsSystem } from "../ops/capabilities-grants.ts";
 import { LOCAL_SEED_OPERATOR_CAPABILITIES } from "../ops/capabilities-bootstrap.ts";
@@ -215,6 +215,8 @@ async function resolveAppDb(db: Db, databaseName: string, provided?: Db): Promis
   return { appDb: owned, close: () => owned.$client.end() };
 }
 
+const isAd = (source: string) => source.endsWith("_ads");
+
 // ── Reset ──────────────────────────────────────────────────────────────────────────────
 const isFkViolation = (err: unknown) => (err as { cause?: { code?: string } })?.cause?.code === "23503";
 
@@ -225,16 +227,17 @@ async function resetDemo(db: Db, ownerDb: Db, storeIds: number[], mediaRoot: str
   const demoUsers = sql`select id from "user" where email like ${`%@${DEMO_EMAIL_DOMAIN}`} and email <> ${DEMO_AFFILIATE.email}`; // the affiliate account stays (affiliate.ts)
   // Payment evidence (T-49) is append-only and the platform role cannot delete it: an owner-side function removes the demo stores' rows.
   // Subscription billing evidence (T-50) is append-only too: its own owner-side reset removes the demo stores' rows (invoices, attempts, events, notices, subscription).
-  const PAYMENT_TABLES = ["digital_grant", "product_access_item", "product_access_note", "store_terms_acceptance", "bank_transfer_confirmation", "payment_proof", "order_bank_transfer", "store_bank_account", "store_bank_transfer", "order_seller_refund", "payment_attempt", "payment_attempt_event", "payment_callback", "payment_observation", "late_payment_obligation", "payment_manual_confirmation", "payment_anomaly", "store_subscription", "store_vip", "subscription_faktur", "subscription_invoice", "subscription_payment_attempt", "subscription_payment_callback", "subscription_event", "subscription_notice"];
+  const PAYMENT_TABLES = ["digital_grant", "product_access_item", "product_access_note", "store_terms_acceptance", "bank_transfer_confirmation", "payment_proof", "order_bank_transfer", "store_bank_account", "store_bank_transfer", "order_seller_refund", "payment_attempt", "payment_attempt_event", "payment_callback", "payment_observation", "late_payment_obligation", "payment_manual_confirmation", "payment_anomaly", "store_subscription", "store_vip", "subscription_faktur", "subscription_transfer_claim", "subscription_transfer_correction", "subscription_invoice", "subscription_payment_attempt", "subscription_payment_callback", "subscription_event", "subscription_notice"];
   // The ledger tables (T-37) refuse DELETE for every login role; the same owner-side pattern removes the demo stores' rows (before the payment rows: refunds reference attempts).
   const LEDGER_TABLES = ["order_financials", "order_line_financials", "shipment_cost", "ledger_entry", "reconciliation_batch_item", "payout_destination", "payout", "refund", "store_step_up_proof"];
   // Affiliate attributions reference the frozen order financials and are never deleted by a login role (T-52): an owner-side reset removes the demo stores' rows first.
   const AFFILIATE_TABLES = ["affiliate_payment_response", "affiliate_payment_item", "affiliate_correction", "affiliate_payment", "affiliate_programme_freeze", "affiliate_terms_acceptance", "affiliate_commission", "affiliate_membership", "affiliate_attribution", "affiliate_click", "affiliate_link", "affiliate_catalog", "affiliate_block", "affiliate_offer", "affiliate_seller_policy"];
   // T-15, T-170, T-191, T-193, T-194, T-199: product_review, the costs, the order endings and the team's store notes and the seller domains grant no DELETE to any login role and store_menu and the T-180 visit totals grant none to bukalaris_platform; clear them through the owner connection, guarded to demo-* stores only.
-  const OWNER_CLEARED_TABLES = ["store_domain", "order_own_waybill_end", "order_return_line", "order_note", "order_line_cost", "variant_cost", "store_note", "product_review", "store_menu_item", "store_menu", "store_traffic_daily", "product_traffic_daily"];
-  for (const t of ["store_domain", "order_own_waybill_end", "order_return_line", "order_note", "order_line_cost", "variant_cost", "store_note"]) await ownerDb.execute(sql`delete from public.${sql.identifier(t)} where store_id in (${demoStoreGuard})`);
+  const OWNER_CLEARED_TABLES = ["store_domain", "order_own_waybill_end", "order_cod_payout", "order_bank_transfer_extension", "order_return_line", "order_note", "order_line_cost", "variant_cost", "store_note", "product_review", "store_menu_item", "store_menu", "store_traffic_daily", "product_traffic_daily", "landing_traffic_daily"];
+  for (const t of ["store_domain", "order_own_waybill_end", "order_cod_payout", "order_bank_transfer_extension", "order_return_line", "order_note", "order_line_cost", "variant_cost", "store_note"]) await ownerDb.execute(sql`delete from public.${sql.identifier(t)} where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.store_traffic_daily where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.product_traffic_daily where store_id in (${demoStoreGuard})`);
+  await ownerDb.execute(sql`delete from public.landing_traffic_daily where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.product_review where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.store_menu_item where store_id in (${demoStoreGuard})`);
   await ownerDb.execute(sql`delete from public.store_menu where store_id in (${demoStoreGuard})`);
@@ -512,7 +515,7 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
         }
         phoneUse.set(buyer.phone, (phoneUse.get(buyer.phone) ?? 0) + 1);
         let cartId: string | undefined;
-        for (const l of o.lines) cartId = await setCartLine(sf, cartId, { variantId: l.p.variantIds[l.vi], quantity: l.quantity }, "add", o.origin.source);
+        for (const l of o.lines) cartId = await setCartLine(sf, cartId, { variantId: l.p.variantIds[l.vi], quantity: l.quantity }, "add", o.origin.source, l.p === lpProduct && isAd(o.origin.source) ? s.landing.slug : undefined);
         const subtotal = o.lines.reduce((n, l) => n + l.p.prices[l.vi]! * l.quantity, 0);
         const uses = voucherUses.get(buyer.phone) ?? 0;
         const useVoucher = Boolean(o.mayUseVoucher) && voucherLeft > 0 && uses < s.promo.voucher.buyerUsageLimit && subtotal >= s.promo.voucher.minPurchaseIdr;
@@ -658,6 +661,10 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       await withStore(appDb, storeId, async (tx) => {
         await tx.insert(storeTrafficDaily).values(traffic.days.map((d) => ({ storeId, ...d })));
         await tx.insert(productTrafficDaily).values(traffic.products.map((d) => ({ storeId, ...d })));
+        // T-204 S-09: the ads of the demo store open its landing page.
+        const onLanding = new Map<string, number>();
+        for (const d of traffic.days) if (isAd(d.source)) onLanding.set(d.day, (onLanding.get(d.day) ?? 0) + d.visits);
+        if (onLanding.size) await tx.insert(landingTrafficDaily).values([...onLanding].map(([day, visits]) => ({ storeId, landingPageId: lpId, day, visits })));
       });
 
       // T-170: product reviews submitted from real completed demo orders, approved and answered through the T-170 service.

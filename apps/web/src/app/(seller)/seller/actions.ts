@@ -15,6 +15,7 @@ import {
   setProductStatus,
   setProductStatuses,
   saveProduct,
+  setVariantHidden,
   updateVariant,
   type ProductStatusResult,
 } from "@bukalaris/db";
@@ -176,6 +177,14 @@ export async function updateVariantAction(productId: number, variantId: number, 
   const scope = await sellerScope();
   const back = `/seller/products/${productId}`;
   await run(back, () => savedAt(back, "varian"), () => updateVariant(scope, variantId, variantFields(f, `v${variantId}_`)));
+}
+
+/** N-16: from the menu of a variant row; the service refuses the last variant that shows and one in a running flash sale. */
+export async function hideVariantAction(productId: number, variantId: number, hidden: boolean, f: FormData) {
+  const back = `/seller/products/${productId}`;
+  await requirePortalCsrf(f, back);
+  const scope = await sellerScope();
+  await run(back, () => savedAt(back, "varian", hidden ? "varian-sembunyi" : "varian-tampil"), () => setVariantHidden(scope, variantId, hidden));
 }
 
 export async function changeMemberAction(userId: string, f: FormData) {

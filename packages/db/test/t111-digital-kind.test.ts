@@ -284,7 +284,7 @@ describe("T-111 checkout rules, lifecycle and feeds for digital-only and mixed o
       courier: "JNE", trackingNumber: null, destinationAreaLabel: DESTINATION.destinationAreaLabel,
       subtotal: 280_000, shippingFee: o.shippingFee, goodsDiscount: 0, shippingDiscount: 0, total: o.total,
       lines: [{ productTitle: "Fisik", variantTitle: "M", quantity: 1, lineTotal: 80_000 }],
-      bank: { accounts: [], expiresAt: new Date() },
+      bank: { accounts: [], expiresAt: new Date(), uniqueCode: null },
       cod: null,
     }, "citra@example.com");
     expect(mail.text).toContain("Pengiriman: JNE");

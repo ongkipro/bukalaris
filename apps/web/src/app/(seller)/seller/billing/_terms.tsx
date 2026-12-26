@@ -62,8 +62,8 @@ export function TransferSteps({ invoice, account, storeName }: { invoice: Pick<I
         <Row label="Jumlah transfer" copy={String(invoice.totalIdr)}>{rupiah(invoice.totalIdr)}</Row>
         <Row label="Berita transfer" copy={invoice.number}><span className="font-mono">{invoice.number}</span></Row>
       </dl>
-      <p className="text-muted-foreground">Transfer tepat sejumlah itu dan tulis nomor tagihannya, lalu kirim buktinya ke tim Bukalaris. Tagihan lunas setelah tim mencatat transfermu.</p>
-      <SupportContact storeName={storeName} about={`saya sudah transfer ${rupiah(invoice.totalIdr)} untuk tagihan ${invoice.number}. Ini buktinya.`} />
+      <p className="text-muted-foreground">Transfer tepat sejumlah itu dan tulis nomor tagihannya, lalu tekan “Saya sudah transfer”. Tagihan lunas setelah tim mencatat transfermu.</p>
+      <SupportContact storeName={storeName} about={`saya sudah transfer ${rupiah(invoice.totalIdr)} untuk tagihan ${invoice.number}.`} />
     </div>
   );
 }

@@ -112,6 +112,21 @@ test("seller builds and publishes a landing page; buyer orders from it in either
   // --- Publish.
   await page.getByRole("button", { name: "Terbitkan", exact: true }).click();
   await saved(page, "Landing page terbit.");
+  // The link for the ads stands at the top, outside the closed settings (N-10), and it is fixed while the page is live (R-02).
+  const liveLink = page.getByTestId("lp-live-link");
+  await expect(liveLink.getByRole("link")).toHaveAttribute("href", new RegExp(`/lp/${slug}$`));
+  await expect(liveLink.getByRole("button", { name: "Salin alamat landing page" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await page.locator("summary", { hasText: "Pengaturan halaman" }).click();
+  const address = page.getByLabel("Alamat link");
+  await expect(address).not.toBeEditable();
+  await expect(address).toHaveAccessibleDescription(/pakai Duplikat/);
+  await evidence(page, info, "t205-landing-live");
+  // A tab opened before the publish still sends a new address: refused, with the way out.
+  await address.evaluate((el: HTMLInputElement) => { el.readOnly = false; });
+  await address.fill(`${slug}-baru`);
+  await page.getByRole("button", { name: "Simpan pengaturan" }).click();
+  await expect(page.locator("p[role=alert]")).toContainText("Duplikat halaman ini");
 
   // --- Public page: own presentation, no storefront shell; identical in both themes.
   await page.goto(lpUrl);

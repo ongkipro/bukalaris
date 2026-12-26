@@ -169,8 +169,8 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     const s = await billingStore("toko-a");
     await setSubscription(s.storeId, { trialEndsAt: new Date(Date.now() - 10 * DAY), status: "trial" });
     const locker = await operatorWith("tenants.manage");
+    await runBillingCycle(platform, {}); // before the operator's lock: a locked store gets no new invoice (T-209)
     await setStoreStatus(locker, s.storeId, { status: "suspended", reason: "uji penangguhan" });
-    await runBillingCycle(platform, {});
     expect((await subscriptionOf(s.storeId)).status).toBe("suspended");
     const [invoice] = await invoicesOf(s.storeId);
     const { requester, approver } = await manager();
@@ -465,16 +465,16 @@ describe("plan configuration versions: prospective, append-only, snapshots survi
     const s = await billingStore("toko-a");
     const { requester, approver } = await manager();
     const first = await pendingInvoice(s.storeId);
-    const req = await requestPlanPriceApproval(requester, { ...priced(200_000), reason: "penyesuaian harga paket" });
-    expect(await code(changePlanPrice(requester, { ...priced(200_000), reason: "penyesuaian harga paket", approvalId: req.id }))).toBe("approval_invalid");
+    const req = await requestPlanPriceApproval(requester, { ...priced(100_000), reason: "penyesuaian harga paket" });
+    expect(await code(changePlanPrice(requester, { ...priced(100_000), reason: "penyesuaian harga paket", approvalId: req.id }))).toBe("approval_invalid");
     await decideApproval(approver, req.id, "approve");
-    expect(await code(changePlanPrice(requester, { ...priced(300_000), reason: "penyesuaian harga paket", approvalId: req.id }))).toBe("approval_invalid"); // another payload
-    const v2 = await changePlanPrice(requester, { ...priced(200_000), reason: "penyesuaian harga paket", approvalId: req.id });
-    expect(v2).toMatchObject({ version: 2, monthlyDppIdr: 200_000, trialDays: 3, graceDays: 3, ppnEnabled: false });
+    expect(await code(changePlanPrice(requester, { ...priced(110_000), reason: "penyesuaian harga paket", approvalId: req.id }))).toBe("approval_invalid"); // another payload
+    const v2 = await changePlanPrice(requester, { ...priced(100_000), reason: "penyesuaian harga paket", approvalId: req.id });
+    expect(v2).toMatchObject({ version: 2, monthlyDppIdr: 100_000, trialDays: 3, graceDays: 3, ppnEnabled: false });
     expect((await platform.select().from(subscriptionInvoice).where(eq(subscriptionInvoice.id, first.id)))[0]).toMatchObject({ dppIdr: 125_000, totalIdr: 125_000, planId: first.planId }); // snapshot survives
     await voidInvoiceAsOperator(requester, { invoiceId: first.id, storeId: s.storeId, reason: "terbit ulang dengan harga baru" });
     const second = await pendingInvoice(s.storeId);
-    expect([second.dppIdr, second.totalIdr, second.planId]).toEqual([200_000, 200_000, v2.id]);
+    expect([second.dppIdr, second.totalIdr, second.planId]).toEqual([100_000, 100_000, v2.id]);
     // the table is append-only for everyone, including the platform role and a superuser's UPDATE
     expect(await code(platform.execute(sql`update subscription_plan set monthly_dpp_idr = 1 where id = ${v2.id}`))).toBe("42501");
     expect(await code(platform.execute(sql`delete from subscription_plan`))).toBe("42501");
@@ -496,9 +496,9 @@ describe("plan configuration versions: prospective, append-only, snapshots survi
     const s = await billingStore("toko-a");
     const { requester, approver } = await manager();
     const old = await effectivePlan(platform, new Date());
-    const req = await requestPlanPriceApproval(requester, { ...priced(190_000), reason: "penyesuaian harga paket" });
+    const req = await requestPlanPriceApproval(requester, { ...priced(90_000), reason: "penyesuaian harga paket" });
     await decideApproval(approver, req.id, "approve");
-    await changePlanPrice(requester, { ...priced(190_000), reason: "penyesuaian harga paket", approvalId: req.id });
+    await changePlanPrice(requester, { ...priced(90_000), reason: "penyesuaian harga paket", approvalId: req.id });
     const sub = await subscriptionOf(s.storeId);
     const stale = platform.execute(sql`insert into subscription_invoice (store_id, number, period_index, period_start, period_end, plan_id, dpp_idr, total_idr, due_at, source, created_by)
       values (${s.storeId}, 'SUB-000000000ABC', 0, ${sub.billingAnchorDate}::date, (${sub.billingAnchorDate}::date + interval '1 month')::date, ${old.id}, ${old.monthlyDppIdr}, ${old.monthlyDppIdr}, now(), 'cron', 'raw')`);

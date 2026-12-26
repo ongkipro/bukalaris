@@ -8,7 +8,7 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { clientIp } from "@/lib/storefront";
-import { bankTransferReady, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
+import { bankTransferOffer, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderFromCart, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
@@ -32,7 +32,7 @@ const said = (raw: unknown): string => {
 
 /**
  * An order the buyer placed by chat (C49). The items and the destination are steps of the address, as on the checkout, so they work without JavaScript;
- * the buyer's details are only ever in the form: a repeat order names the earlier one (`from`, then `untuk` once its items are in the address). Prices, shipping and totals are the checkout's own calculation.
+ * the buyer's details are only ever in the form: a repeat order names the earlier one (`from`, then `untuk` once its items are in the address) and an abandoned cart its row (`cart`, then `keranjang`). Prices, shipping and totals are the checkout's own calculation.
  */
 export default async function ChatOrderPage({ searchParams }: PageProps<"/seller/orders/new">) {
   const scope = await sellerScope();
@@ -44,8 +44,19 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
       </section>
     );
   const sp = await searchParams;
-  const [first, sourceId] = [str(sp.from) !== "", parseId(str(sp.from) || str(sp.untuk))];
-  const source = Number.isSafeInteger(sourceId) ? await chatOrderFrom(scope, sourceId) : null;
+  const [first, sourceId] = [str(sp.from) !== "" || str(sp.cart) !== "", parseId(str(sp.from) || str(sp.untuk))];
+  const cartAsked = str(sp.cart) || str(sp.keranjang);
+  const cartId = parseId(cartAsked);
+  const fromCart = Number.isSafeInteger(cartId) && can(scope, "carts.read") ? await chatOrderFromCart(scope, cartId) : null;
+  if (cartAsked && !fromCart)
+    return (
+      <section className="grid max-w-3xl gap-6">
+        <PageHeader back={{ href: "/seller/customers/carts", label: "Keranjang tertinggal" }} title="Catat pesanan chat" />
+        <p role="alert" className="text-sm">Keranjang ini tidak ada lagi di daftar. Pembelinya kembali ke checkout, pesanannya sudah ada, atau datanya sudah dihapus.</p>
+        <Link href={PATH} className={buttonVariants({ variant: "outline", className: "w-fit max-sm:h-11" })}>Catat pesanan baru</Link>
+      </section>
+    );
+  const source = fromCart ?? (Number.isSafeInteger(sourceId) ? await chatOrderFrom(scope, sourceId) : null);
   const again = first ? source : null;
   const cari = str(sp.cari);
   // The area is searched again by its first name, as a member would; when the courier no longer gives it, the results stand there to choose from.
@@ -59,13 +70,14 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
   const pieces = lines.reduce((n, l) => n + l.quantity, 0);
 
   const quantities = Object.fromEntries(lines.map((l) => [`i${l.variantId}`, String(l.quantity)]));
-  const view = (over: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({ ...quantities, cari, q, area: areaId, untuk: source ? String(sourceId) : undefined, ...over }).filter((e): e is [string, string] => !!e[1]));
+  const view = (over: Record<string, string | undefined> = {}) => Object.fromEntries(Object.entries({ ...quantities, cari, q, area: areaId, ...(fromCart ? { keranjang: String(cartId) } : { untuk: source ? String(sourceId) : undefined }), ...over }).filter((e): e is [string, string] => !!e[1]));
   const href = (over: Record<string, string | undefined>) => `${PATH}?${new URLSearchParams(view(over))}`;
 
   return (
     <section className="grid min-w-0 max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader back={back} title="Catat pesanan chat" />
       <ConsoleSection id="barang" title="Barang" className="flex flex-col">
+        {fromCart && !fromCart.recipient && <p role="note" className="text-sm text-muted-foreground">Data pembeli keranjang ini sudah dihapus. Isi lagi dari chat.</p>}
         {!!again?.missing.length && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">Habis atau tidak dijual lagi, jadi tidak ikut: {again.missing.join(", ")}.</p>}
         {lines.length < asked.length && <p role="alert" className="text-sm text-destructive">Ada barang yang tidak lagi dijual, jadi dikeluarkan dari pesanan ini.</p>}
         {lines.length > 0 && (
@@ -139,14 +151,14 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
           </p>
         )}
       </ConsoleSection>
-      {lines.length > 0 && store && <Rest recipient={source?.recipient} scope={scope} store={store} draft={draft} q={q} areaId={areaId} keep={view({ q: undefined, area: undefined })} href={href} />}
+      {lines.length > 0 && store && <Rest recipient={source?.recipient} cartSession={fromCart ? cartId : undefined} scope={scope} store={store} draft={draft} q={q} areaId={areaId} keep={view({ q: undefined, area: undefined })} href={href} />}
     </section>
   );
 }
 
 type Recipient = NonNullable<Awaited<ReturnType<typeof chatOrderFrom>>>["recipient"] | undefined;
 /** Where it goes, then who ordered it and how it is sent and paid. */
-async function Rest({ recipient, scope, store, draft, q, areaId, keep, href }: { recipient: Recipient; scope: SellerScope; store: StorefrontScope; draft: Awaited<ReturnType<typeof chatOrderDraft>>; q: string; areaId: string; keep: Record<string, string>; href: (over: Record<string, string | undefined>) => string }) {
+async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, keep, href }: { recipient: Recipient; cartSession: number | undefined; scope: SellerScope; store: StorefrontScope; draft: Awaited<ReturnType<typeof chatOrderDraft>>; q: string; areaId: string; keep: Record<string, string>; href: (over: Record<string, string | undefined>) => string }) {
   const { lines, hasPhysical, hasDigital } = draft;
   const ctx = { clientIp: await clientIp() };
   let areas: Awaited<ReturnType<typeof searchDestinationAreas>> = [];
@@ -159,20 +171,20 @@ async function Rest({ recipient, scope, store, draft, q, areaId, keep, href }: {
     }
   // As on the checkout: the area must be one of the present results, so its label is the courier's and not the address's.
   const area = areas.find((a) => a.id === areaId) ?? null;
-  let order: Omit<Parameters<typeof ChatOrderForm>[0], "idempotencyKey" | "items" | "area" | "emailRequired" | "recipient"> | undefined;
+  let order: Omit<Parameters<typeof ChatOrderForm>[0], "idempotencyKey" | "items" | "area" | "emailRequired" | "recipient" | "cartSession"> | undefined;
   let refusal: string | undefined;
   if (!hasPhysical || area)
     try {
       const options = area ? (await checkoutShippingOptions(store, area.id, { lines: lines.filter((l) => l.productKind === "physical"), subtotal: draft.subtotal }, undefined, ctx)).options : [];
       // Not `checkoutPaymentChannels`: it asks the payment gateway, whose outage must not stop an order that never uses it.
-      const [totals, bankTransfer] = await Promise.all([checkoutTotals(store, lines, options), bankTransferReady(db(), scope.storeId)]);
+      const [totals, { ready: bankTransfer, uniqueCode }] = await Promise.all([checkoutTotals(store, lines, options), bankTransferOffer(db(), scope.storeId)]);
       const couriers = options
         .map((o) => ({ courier: o.courier, label: o.label, etd: o.etd ?? null, cod: hasDigital ? null : totals.couriers[o.courier]!.cod, transfer: bankTransfer ? totals.couriers[o.courier]!.prepaid : null }))
         .filter((c) => c.cod || c.transfer);
       const cod = couriers.some((c) => c.cod);
       if (area && options.length === 0) refusal = "Belum ada kurir yang melayani area ini. Coba area lain.";
       else if (!cod && !bankTransfer) refusal = "Belum ada cara bayar untuk pesanan ini. Tambahkan rekening bank toko di Akun & rekening.";
-      else order = { couriers, shippingQuote: formatShippingQuote(options), digitalTotal: totals.digital?.total ?? null, cod, bankTransfer };
+      else order = { couriers, shippingQuote: formatShippingQuote(options), digitalTotal: totals.digital, cod, bankTransfer, uniqueCode };
     } catch (err) {
       refusal = said(err);
     }
@@ -201,7 +213,7 @@ async function Rest({ recipient, scope, store, draft, q, areaId, keep, href }: {
         </ConsoleSection>
       )}
       {refusal && <p role="alert" className="text-sm text-destructive">{refusal}</p>}
-      {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map(({ variantId, quantity }) => ({ variantId, quantity }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} recipient={recipient ? { ...recipient, buyerEmail: recipient.buyerEmail ?? "", shippingAddress: recipient.shippingAddress ?? "" } : undefined} />}
+      {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map(({ variantId, quantity }) => ({ variantId, quantity }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} cartSession={cartSession} recipient={recipient ? { ...recipient, buyerEmail: recipient.buyerEmail ?? "", shippingAddress: recipient.shippingAddress ?? "" } : undefined} />}
     </>
   );
 }

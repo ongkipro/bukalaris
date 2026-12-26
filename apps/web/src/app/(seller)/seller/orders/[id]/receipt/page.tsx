@@ -3,7 +3,7 @@ import { PageHeader } from "@/components/page-header";
 import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { orderStatusLabel, paymentLabel } from "@/lib/status";
-import { getOrder, getStoreSettings } from "@bukalaris/db";
+import { getOrder, getStoreSettings, sellerBankTransferOrder } from "@bukalaris/db";
 import { notFound } from "next/navigation";
 import { PrintButton } from "../../print/print-button";
 import { parseId } from "../../status";
@@ -20,6 +20,7 @@ export default async function ReceiptPage({ params }: PageProps<"/seller/orders/
   const scope = await sellerScope();
   const [o, shop] = await Promise.all([getOrder(scope, id), getStoreSettings(scope)]);
   if (!o) notFound();
+  const code = (o.paymentMethod === "bank_transfer" && (await sellerBankTransferOrder(scope, o.id))?.uniqueCode) || 0;
   const closed = o.status === "cancelled" || o.status === "returned";
   const cod = o.paymentMethod === "cod";
   const fee = o.money?.buyerFeeIdr ?? 0, refunded = o.money?.refundedIdr ?? 0;
@@ -78,6 +79,8 @@ export default async function ReceiptPage({ params }: PageProps<"/seller/orders/
             {o.hasPhysical && row(o.courier ? `Ongkir ${o.courier}` : "Ongkir", rupiah(o.shippingFee))}
             {fee > 0 && row(cod ? "Biaya COD" : "Biaya pembayaran", rupiah(fee))}
             {row("Total", rupiah(o.billIdr), true)}
+            {code > 0 && row("Kode unik", rupiah(code))}
+            {code > 0 && row("Jumlah transfer", rupiah(o.billIdr + code))}
             {refunded > 0 && row("Sudah dikembalikan", rupiah(refunded))}
           </dl>
           <p data-testid="receipt-paid">

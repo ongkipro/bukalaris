@@ -9,6 +9,8 @@ import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { holdsCapability, operatorCapabilities, requirePlatformCap } from "./capabilities.ts";
 import { billingStateSql } from "../billing/access.ts";
 import { consoleInvoices } from "../billing/console-invoices.ts";
+import { fakturRegister } from "../billing/faktur.ts";
+import { openTransferClaims } from "../billing/transfer-claim.ts";
 import { card } from "./console-card.ts";
 import { consoleNewStores, consoleOrders, subscriptionFigures, type OrderDays } from "./console-figures.ts";
 import { consoleRoute } from "./console-routes.ts";
@@ -20,7 +22,9 @@ import { CASE_STATUSES, supportCase } from "./schema-governance.ts";
 import { RISK_RULES, riskQueue } from "./accounts-governance-stores.ts";
 import { deadLetters, jobLagByKind, type DeadLetterFilter, type DeadLetterPage, type KindLag } from "./jobs/observability.ts";
 import { job } from "./jobs/schema-jobs.ts";
-import { schedulerHealth, type SchedulerHealth } from "./jobs/scheduler.ts";
+import { cleanupHealth, schedulerHealth, type CleanupHealth, type SchedulerHealth } from "./jobs/scheduler.ts";
+import { listAffiliateArrears } from "./affiliate-arrears.ts";
+import { consoleSellerTerms } from "../platform/terms.ts";
 
 /** Raw driver rows and aggregates return timestamps as text; a Date is what every caller of this module expects. */
 const toDate = (v: Date | string | null | undefined) => (v == null ? null : new Date(v));
@@ -166,7 +170,7 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
   const caps = await operatorCapabilities(op.exec, op.userId);
   const asOf = new Date();
   const approvalCaps = approvalCapsOf(caps);
-  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready] = await Promise.all([
+  const [stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready, claims, fakturs, arrears, terms] = await Promise.all([
     // Operator status and billing state (the derived one the store list filters by) are two independent slicings of the same stores (PR-18); each sums to the total.
     card(caps.includes("tenants.read"), async () => {
       const rows = await op.exec
@@ -195,11 +199,12 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
     }),
     // Failed jobs and the outbox backlog (pending jobs, and since when the oldest due one waits), from the SA-36 lag source.
     card(caps.includes("ops.read"), async () => {
-      const lag = await jobLagByKind(op.exec, asOf);
+      // A stopped worker leaves its jobs `pending`, never `dead`: without its heartbeat the card would look healthy (T-205).
+      const [lag, scheduler] = await Promise.all([jobLagByKind(op.exec, asOf), schedulerHealth(op.exec, { now: asOf })]);
       const sum = (k: "pending" | "dead" | "unknown") => lag.reduce((n, r) => n + r[k], 0);
       const waited = lag.reduce<number | null>((max, r) => (r.oldestDueAgeMs === null ? max : Math.max(max ?? 0, r.oldestDueAgeMs)), null);
       const [failed] = await op.exec.select({ oldest: sql<Date | string | null>`min(${job.updatedAt})` }).from(job).where(inArray(job.status, ["dead", "unknown"]));
-      return { dead: sum("dead"), unknown: sum("unknown"), oldestFailedAt: toDate(failed!.oldest), pending: sum("pending"), oldestDueAt: waited === null ? null : new Date(asOf.getTime() - waited) };
+      return { scheduler: { state: scheduler.state, lastTickAt: scheduler.lastTickAt }, dead: sum("dead"), unknown: sum("unknown"), oldestFailedAt: toDate(failed!.oldest), pending: sum("pending"), oldestDueAt: waited === null ? null : new Date(asOf.getTime() - waited) };
     }),
     card(caps.includes("cases.read"), () => openCases(op)),
     // T-157: the SA-18 queue's open (unacknowledged) flags as counts and rule names; no store name, since the dashboard shows no seller data.
@@ -220,8 +225,14 @@ export async function consoleDashboard(op: OperatorScope, { days = 7 }: { days?:
     card(caps.includes("billing.read"), () => subscriptionFigures(op)),
     card(caps.includes("billing.read"), async () => (await consoleInvoices(op, { size: 5 })).invoices),
     card(caps.includes("tenants.read"), async () => ({ count: (await sellingBlockers(op)).size })),
+    // T-204: transfers a seller says were sent, and fakturs that are late or due within a week.
+    card(caps.includes("billing.read"), () => openTransferClaims(op)),
+    card(caps.includes("billing.read"), async () => { const { counts, late } = await fakturRegister(op, { view: "due", page: 1 }); return { count: counts.due, late }; }),
+    card(caps.includes("affiliate.arrears.read"), async () => { const rows = await listAffiliateArrears(op); return { count: rows.length, oldest: rows[0]?.oldestPayableAt ?? null }; }),
+    // While the current seller terms are a draft, no store can switch on live shipping (`assertSellerTermsReviewed`).
+    card(caps.includes("settings.manage"), async () => ({ draft: (await consoleSellerTerms(op)).isDraft })),
   ]);
-  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready };
+  return { asOf, caps, stores, approvals, ready, issues, jobs, cases, risk, revenue, orders, newStores, subscriptions, invoices, unready, claims, fakturs, arrears, terms };
 }
 
 // ── System health SA-36 ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -231,6 +242,7 @@ export interface ConsoleJobHealth {
   lag: KindLag[];
   letters: DeadLetterPage;
   scheduler: SchedulerHealth;
+  cleanup: CleanupHealth;
 }
 const scrubbedLetters = async (exec: Executor, jobs: DeadLetterFilter): Promise<DeadLetterPage> => {
   const letters = await deadLetters(exec, jobs);
@@ -239,8 +251,8 @@ const scrubbedLetters = async (exec: Executor, jobs: DeadLetterFilter): Promise<
 export async function consoleJobHealth(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<ConsoleJobHealth> {
   await requirePlatformCap(op, "ops.read");
   const now = new Date();
-  const [lag, letters, scheduler] = await Promise.all([jobLagByKind(op.exec, now), scrubbedLetters(op.exec, jobs), schedulerHealth(op.exec, { now })]);
-  return { asOf: now, lag, letters, scheduler };
+  const [lag, letters, scheduler, cleanup] = await Promise.all([jobLagByKind(op.exec, now), scrubbedLetters(op.exec, jobs), schedulerHealth(op.exec, { now }), cleanupHealth(op.exec, { now })]);
+  return { asOf: now, lag, letters, scheduler, cleanup };
 }
 /** Only the failed jobs, for staff who run them again (`ops.jobs.manage`) without the figures of `ops.read`. */
 export async function consoleFailedJobs(op: OperatorScope, jobs: DeadLetterFilter = {}): Promise<DeadLetterPage> {

@@ -5,6 +5,7 @@ import { QuantityInput } from "@/components/quantity-input";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
 import { addToCartSignal } from "@/components/pixels/add-to-cart";
+import { pausedText } from "@/components/store-pause";
 import { VisitCounter } from "@/components/visit-counter";
 import { rupiah } from "@/lib/format";
 import { canonicalSlug, coverImages, flashPrices, freeShippingFrom, freeShippingLeft } from "@bukalaris/db";
@@ -84,7 +85,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
                         </>
                       )}
                       {sale && sale.left !== null && l.quantity > sale.left && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive" role="alert">Harga promo tersisa {sale.left} unit; kurangi jumlah sebelum checkout.</p>}
-                      {!l.available && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive">Produk ini sedang tidak dijual. Hapus dari keranjang.</p>}
+                      {!l.available && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive">{l.variantHidden ? "Varian" : "Produk"} ini sedang tidak dijual. Hapus dari keranjang.</p>}
                       {l.available && l.trackStock && l.quantity > l.stock && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive" role="alert">Stok tersisa {l.stock}; kurangi jumlah sebelum checkout.</p>}
                     </div>
                     {/* Etalase: one piece costs what the line above already says. */}
@@ -132,7 +133,9 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             </p>
             {freeShipping}
             {butik && <p className="text-xs leading-relaxed text-muted-foreground">{shippingNote}</p>}
-            {cart.lines.every((l) => l.available) ? (
+            {profile.closedUntil ? (
+              <p role="status" className="col-span-full text-sm font-medium" data-testid="paused-buy">{pausedText(profile.closedUntil)}</p>
+            ) : cart.lines.every((l) => l.available) ? (
               <Link href={`/checkout?store=${scope.storeSlug}`} className={buttonVariants({ size: "lg", className: "h-12 text-base font-semibold" })}>Checkout</Link>
             ) : (
               <p className="col-span-full rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Hapus dulu barang yang sedang tidak dijual untuk melanjutkan ke checkout.</p>

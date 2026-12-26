@@ -3,7 +3,7 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import type { KeepFormState } from "@/components/keep-form";
-import { chooseTerm, paySubscription, submitStoreTaxData } from "@bukalaris/db";
+import { chooseTerm, claimSubscriptionTransfer, paySubscription, submitStoreTaxData } from "@bukalaris/db";
 import { sellerScope } from "@/lib/context";
 import { userError, withError } from "@/lib/errors";
 import { redirect } from "next/navigation";
@@ -41,6 +41,19 @@ export async function chooseTermAction(_: KeepFormState, f: FormData): Promise<K
     return { error: userError(err) };
   }
   redirect(`/seller/billing?saved=1&t=${Date.now().toString(36)}#langganan-status`);
+}
+
+/** T-204: "Saya sudah transfer". A statement only: the service takes the owner of the store and settles nothing. */
+export async function claimTransferAction(invoiceId: string, on: "list" | "invoice", _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  const scope = await sellerScope();
+  try {
+    await requirePortalCsrf(f);
+    await claimSubscriptionTransfer(scope, { invoiceId, transferDate: text(f, "transferDate"), senderName: text(f, "senderName") });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  const t = Date.now().toString(36);
+  redirect(on === "invoice" ? `/seller/billing/invoices/${encodeURIComponent(invoiceId)}?saved=1&t=${t}#tagihan-bayar` : `/seller/billing?saved=1&t=${t}#langganan-bayar`);
 }
 
 /** T-202: the store's data for its faktur pajak. The service takes the owner only, also while Seller Admin is read-only. */

@@ -1,4 +1,5 @@
 import { Pixels } from "@/components/pixels/pixels";
+import { PauseNotice } from "@/components/store-pause";
 import { VisitCounter } from "@/components/visit-counter";
 import { cartCsrfToken } from "@/lib/auth-csrf";
 import { CsrfProvider } from "@/lib/auth-csrf-form";
@@ -39,6 +40,7 @@ export default async function StoreLayout({ children, params }: LayoutProps<"/s/
       </a>
       <div className="sf-shell flex min-h-dvh w-full flex-col bg-background">
         <ShellHeader {...shell} cartCount={cartCount} />
+        {profile.closedUntil && <PauseNotice until={profile.closedUntil} message={profile.closedMessage} className="sf-wrap grid gap-0.5 bg-muted py-3 text-sm" />}
         <main id="sf-main" tabIndex={-1} className="sf-wrap @container flex-1 py-6 outline-none">{children}</main>
         <ShellFooter {...shell} />
       </div>

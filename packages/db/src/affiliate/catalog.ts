@@ -54,7 +54,7 @@ export async function projectOffers(exec: Executor, storeId: number, offerIds?: 
   const prices = await exec
     .select({ productId: variant.productId, priceFrom: sql<number>`min(${variant.price})`.mapWith(Number), inStock: sql<boolean>`bool_or(${variant.stock} > 0)` })
     .from(variant)
-    .where(and(eq(variant.storeId, storeId), inArray(variant.productId, productIds)))
+    .where(and(eq(variant.storeId, storeId), inArray(variant.productId, productIds), eq(variant.hidden, false)))
     .groupBy(variant.productId);
   const images = await exec
     .selectDistinctOn([media.productId], { productId: media.productId, id: media.id })

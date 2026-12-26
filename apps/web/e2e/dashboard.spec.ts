@@ -59,7 +59,7 @@ test("owner: a new COD order shows in the KPIs and in the flow; period switch by
   await expect(page.getByTestId("kpi-goods")).toContainText("Nilai barang");
   await expect(page.getByRole("region", { name: "Penjualan", exact: true })).toContainText("Termasuk yang belum dibayar"); // the figure is not money received
   // T-89: the new COD order is outstanding cash, inside the gross value of the period.
-  await expect(page.getByTestId("money-states")).toContainText("COD belum masuk");
+  await expect(page.getByTestId("money-states")).toContainText("COD belum ditagih");
   await expect(page.getByTestId("money-order-value")).toContainText("Rp");
   const counted = await page.getByTestId("kpi-orders").locator("span").nth(1).textContent();
   await expect(page.getByTestId("money-states")).toContainText(`${counted} pesanan`); // the same orders as in the sales panel: cancelled ones are in neither

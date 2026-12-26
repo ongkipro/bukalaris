@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
-import { type Attempt, assertPaymentOwner, createOrderPaymentAttempt, PAYMENT_VERIFY, recordPaymentInquiry, redactPaymentCallbacks, setCallbackRetention } from "../src/payments/attempts.ts";
+import { type Attempt, assertPaymentOwner, createOrderPaymentAttempt, PAYMENT_VERIFY, recordPaymentInquiry, redactPaymentCallbacks } from "../src/payments/attempts.ts";
+import { setRetentionPeriod } from "../src/ops/jobs/retention.ts";
 import { acceptPaymentCallback, callbackBodyShape } from "../src/payments/callback.ts";
 import { buildSubmit, classifyAdvice, expiryStampWib, feeLabel as label, paymentFee as fee, PaymentContractError, parseListPayment, parseSubmit, STARTING_FEE_RATES, type PaymentCreateInput } from "../src/payments/contract.ts";
 import { FakeAutoLaris } from "../src/payments/fake.ts";
@@ -829,9 +830,9 @@ describe("callback body retention (period OPEN: off by default, digest stays)", 
 
     const noCap = await makeOperator([]);
     const op = await makeOperator(["ops.jobs.manage"]);
-    await expect(setCallbackRetention(noCap, { days: 30, reason: "no grant" })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(setRetentionPeriod(noCap, { dataClass: "payment_callback", days: 30, reason: "no grant" })).rejects.toMatchObject({ code: "forbidden" });
     expect(await redactPaymentCallbacks(platform)).toBe(0);
-    await setCallbackRetention(op, { days: 30, reason: "privacy owner decision" });
+    await setRetentionPeriod(op, { dataClass: "payment_callback", days: 30, reason: "privacy owner decision" });
     expect(await redactPaymentCallbacks(platform)).toBe(1);
     const [after] = await platform.select().from(paymentCallback);
     expect(after).toMatchObject({ rawBody: null, redactedAt: expect.any(Date), bodySha256: before!.bodySha256, bodyShape: before!.bodyShape, createdAt: before!.createdAt });
@@ -842,6 +843,6 @@ describe("callback body retention (period OPEN: off by default, digest stays)", 
     // Evidence is never deleted or rewritten, not even by the owner role.
     expect(await pgCode(admin.execute(sql`update payment_callback set body_sha256 = ${"0".repeat(64)}`))).toBe("23514");
     expect(await pgCode(admin.execute(sql`delete from payment_callback`))).toBe("42501");
-    await setCallbackRetention(op, { days: null, reason: "pause" });
+    await setRetentionPeriod(op, { dataClass: "payment_callback", days: null, reason: "pause" });
   });
 });

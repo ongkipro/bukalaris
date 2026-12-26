@@ -18,15 +18,17 @@ import { angka, tanggal } from "@/lib/format";
 import { inlineLinkClass } from "@/lib/ui";
 import { log } from "@/lib/log";
 import { jobStatusLabel, jobStatusTone } from "@/lib/status";
-import { consoleFailedJobs, consoleFunctionHealth, consoleJobHealth, consoleMailHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, type ConsoleJobHealth, type DeadLetterPage, type FunctionHealthRow, type MailKind, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
+import { consoleFailedJobs, consoleFunctionHealth, consoleJobHealth, consoleMailHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, retentionOverview, type ConsoleJobHealth, type DeadLetterPage, type FunctionHealthRow, type MailKind, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
 import { CircleCheckIcon, CircleXIcon, RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
 import { requeueGroupAction, requeueJobAction, resolveJobAction } from "./actions";
+import { RetentionPanel, RetentionSection } from "./retention-section";
 
 export const metadata = { title: "Kesehatan sistem" };
 
 const SCHEDULER: Record<string, string> = { ok: "Berjalan", stale: "Terlambat", skewed: "Jam tidak cocok", absent: "Belum pernah berjalan" };
+const CLEANUP: Record<ConsoleJobHealth["cleanup"]["state"], string> = { ok: "Berjalan", failing: "Gagal", stale: "Terlambat", skewed: "Jam tidak cocok", absent: "Belum pernah berhasil" };
 const WEBHOOK_LABEL: Record<WebhookSource, string> = {
   "autolaris.callback": "Callback pembayaran AutoLaris",
   "mengantar.webhook": "Webhook status paket Mengantar",
@@ -58,7 +60,7 @@ const age = (ms: number | null) => (ms === null ? "—" : ms < 60_000 ? `${Math.
 export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">) {
   const g = await consoleGate("/admin/ops");
   if (!g.ok) return <AccessDenied capability={g.capability} />;
-  const { error, saved, jobStatus: rawJobStatus, q: rawQ, page: rawPage } = await searchParams;
+  const { error, saved, jobStatus: rawJobStatus, q: rawQ, page: rawPage, panel, hari } = await searchParams;
   const jobStatus = rawJobStatus === "dead" || rawJobStatus === "unknown" ? rawJobStatus : "";
   const q = typeof rawQ === "string" ? rawQ.trim().slice(0, 100) : "";
   const kinds = q ? jobKindsNamed(q) : [];
@@ -93,6 +95,12 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
     signals = await operatorSignalHealth(g.op);
   } catch (err) {
     await log("error", "signal health source unavailable", { module: "admin.ops", operation: "operatorSignalHealth", error_name: err instanceof Error ? err.name : "unknown" });
+  }
+  let retention: Awaited<ReturnType<typeof retentionOverview>> | null = null;
+  if (canManage) try {
+    retention = await retentionOverview(g.op);
+  } catch (err) {
+    await log("error", "retention periods unavailable", { module: "admin.ops", operation: "retentionOverview", error_name: err instanceof Error ? err.name : "unknown" });
   }
   let functions: FunctionHealthRow[] | null = null;
   if (g.caps.includes("ops.issues.manage")) {
@@ -134,6 +142,16 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
               label="Kesehatan sistem"
               items={[
                 { label: "Penjadwal", value: <span data-testid="scheduler-state" className={h.scheduler.state === "ok" ? undefined : "text-destructive"}>{SCHEDULER[h.scheduler.state] ?? h.scheduler.state}</span>, note: h.scheduler.lastTickAt && <>Terakhir <time dateTime={h.scheduler.lastTickAt.toISOString()}>{tanggal(h.scheduler.lastTickAt)}</time></> },
+                {
+                  label: "Pembersihan data",
+                  value: <span data-testid="cleanup-state" className={h.cleanup.state === "ok" ? undefined : "text-destructive"}>{CLEANUP[h.cleanup.state]}</span>,
+                  note: (h.cleanup.lastDoneAt || h.cleanup.lastFailedAt) && (
+                    <>
+                      {h.cleanup.lastDoneAt && <span className="block">Berhasil <time dateTime={h.cleanup.lastDoneAt.toISOString()}>{tanggal(h.cleanup.lastDoneAt)}</time></span>}
+                      {h.cleanup.lastFailedAt && <span className="block">Gagal <time dateTime={h.cleanup.lastFailedAt.toISOString()}>{tanggal(h.cleanup.lastFailedAt)}</time></span>}
+                    </>
+                  ),
+                },
                 { label: "Job gagal", value: angka(jobTotal("dead")), note: jobTotal("unknown") > 0 && `${angka(jobTotal("unknown"))} belum diketahui hasilnya`, href: "#dead" },
                 { label: "Antrean menunggu", value: angka(sum(h.lag, (r) => r.pending)), note: `Tertua ${age(h.lag.reduce<number | null>((max, r) => (r.oldestDueAgeMs === null ? max : Math.max(max ?? 0, r.oldestDueAgeMs)), null))}`, href: "#lag" },
                 { label: "Webhook ditolak, 24 jam", value: webhooks ? angka(sum(webhooks.rows, (r) => r.verificationFailures + r.otherRefusals)) : "Gagal dibaca", href: "#webhooks" },
@@ -373,6 +391,13 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
         )}
         {signals?.length === 100 && <p className="text-xs text-muted-foreground">Hanya 100 baris, yang gagal lebih dulu.</p>}
       </ConsoleSection>}
+
+      {canManage && (retention === null ? <ConsoleSection id="retention" title="Masa simpan data"><EmptyState kind="failed" /></ConsoleSection> : (
+        <>
+          <RetentionSection rows={retention} />
+          <RetentionPanel op={g.op} rows={retention} panel={panel} asked={hari} />
+        </>
+      ))}
 
       {g.caps.includes("ops.issues.manage") && (
         <ConsoleSection id="function-health" title="Kesehatan fungsi per halaman">

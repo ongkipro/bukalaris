@@ -206,6 +206,8 @@ export const storeBankTransfer = pgTable("store_bank_transfer", {
   storeId: bigint("store_id", { mode: "number" }).primaryKey().references(() => store.id),
   enabled: boolean("enabled").notNull().default(true),
   paymentWindowHours: integer("payment_window_hours").notNull().default(24),
+  /** T-204 (S-04): new transfer orders get a unique code. Off until the owner turns it on. */
+  uniqueCode: boolean("unique_code").notNull().default(false),
   revision: integer("revision").notNull().default(0),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [check("bank_transfer_window_chk", sql`${t.paymentWindowHours} between 1 and 168 and ${t.revision} >= 0`)]);
@@ -216,12 +218,35 @@ export const orderBankTransfer = pgTable("order_bank_transfer", {
   orderId: bigint("order_id", { mode: "number" }).notNull(),
   accounts: jsonb("accounts").$type<BankAccountSnapshot[]>().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /** T-204 (S-04): rupiah the buyer transfers on top of the order total, so the store can tell the transfer apart; the store keeps it. Never part of the total or of any figure made from it. */
+  uniqueCode: integer("unique_code"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   primaryKey({ name: "order_bank_transfer_pk", columns: [t.storeId, t.orderId] }),
   foreignKey({ name: "order_bank_transfer_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }),
   index("order_bank_transfer_expiry_idx").on(t.expiresAt),
+  check("order_bank_transfer_code_chk", sql`${t.uniqueCode} between 1 and 999`),
   check("order_bank_transfer_chk", sql`jsonb_typeof(${t.accounts}) = 'array' and jsonb_array_length(${t.accounts}) between 1 and 5 and ${t.expiresAt} > ${t.createdAt}`),
+]);
+
+/**
+ * T-204 (S-08): the store gives the buyer of an unpaid bank-transfer order more time, one append-only row per extension. The frozen `expires_at` of the
+ * order never changes: the deadline in force is the last row's, read only through `bankTransferDeadline` (payments/transfer-deadline.ts). Both ends are
+ * computed by `order_bank_transfer_extension_guard`, never taken from the writer.
+ */
+export const orderBankTransferExtension = pgTable("order_bank_transfer_extension", {
+  storeId: bigint("store_id", { mode: "number" }).notNull(),
+  orderId: bigint("order_id", { mode: "number" }).notNull(),
+  seq: integer("seq").notNull(),
+  days: integer("days").notNull(),
+  previousExpiresAt: timestamp("previous_expires_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  actorUserId: text("actor_user_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ name: "order_bank_transfer_extension_pk", columns: [t.storeId, t.orderId, t.seq] }),
+  foreignKey({ name: "order_bank_transfer_extension_order_fk", columns: [t.storeId, t.orderId], foreignColumns: [order.storeId, order.id] }),
+  check("order_bank_transfer_extension_chk", sql`${t.seq} > 0 and ${t.days} between 1 and 3 and ${t.expiresAt} > ${t.previousExpiresAt}`),
 ]);
 
 /**

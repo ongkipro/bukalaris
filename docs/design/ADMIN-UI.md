@@ -252,8 +252,11 @@ A route that can answer "not found" or redirect has no `loading.tsx` above it, b
 |---|---|
 | Nilai barang | Goods after discount, without shipping and fees |
 | Tagihan | What the buyer pays in total |
-| Sudah masuk | Received in the store's own account, by the day it was paid |
-| COD belum masuk | COD orders that are not settled as paid |
+| Dibayar pembeli | What buyers paid, by the day they paid it; COD at the courier included |
+| Sudah masuk | The part of it that reached the store's own account. COD the courier still holds is never in it |
+| COD ditagih kurir | Delivered COD: the courier took the cash and still has to pay it out to the store |
+| COD sudah cair | COD the store marked as paid out by the courier; part of Sudah masuk |
+| COD belum ditagih | COD orders the courier has not delivered yet, so nobody has the money |
 | Belum dibayar | Transfer, QRIS or virtual account orders still waiting |
 | Bersih toko | What is left for the store after shipping and fees |
 | Harga modal | What one unit costs the store; empty = not known, never Rp 0. Owner of the store only |

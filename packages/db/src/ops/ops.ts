@@ -167,6 +167,8 @@ const ROUTE_PREFIXES: [string, string][] = [
   ["/cara-mulai", "site"],
   ["/tentang", "site"],
   ["/kontak", "site"],
+  ["/robots.txt", "site"],
+  ["/sitemap.xml", "site"],
   ["/syarat-ketentuan", "site"],
   ["/syarat-afiliasi", "site"],
   ["/kebijakan-privasi", "site"],

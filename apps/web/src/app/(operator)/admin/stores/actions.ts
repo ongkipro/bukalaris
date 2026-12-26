@@ -6,7 +6,7 @@ import type { KeepFormState } from "@/components/keep-form";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { listReturn } from "@/lib/paging";
-import { addStoreNote, createStoreForOwnerEmail, endVip, extendTrial, grantApprovedComp, grantApprovedVip, reinviteStoreOwner, requestNextComp, requestVip, requirePlatformCap, setStoreStatus, updateStoreIdentity, vipInput } from "@bukalaris/db";
+import { addStoreNote, createStoreForOwnerEmail, endVip, extendTrial, grantApprovedComp, grantApprovedVip, reinviteStoreOwner, requestNextComp, requestVip, requirePlatformCap, revealStoreOwner, setStoreStatus, updateStoreIdentity, vipInput } from "@bukalaris/db";
 import { surfaceOriginsFromEnv } from "@bukalaris/db/host";
 import { redirect } from "next/navigation";
 
@@ -47,6 +47,18 @@ export async function reinviteOwnerAction(storeId: number, to: "last" | "typed",
   const back = `/admin/stores/${storeId}`;
   if (error) return { error };
   redirect(savedAt(back, "anggota"));
+}
+
+/** "Hubungi pemilik" (T-204 G-11). The e-mail is never carried in the redirect: the page shows it from the open reveal window. */
+export async function contactOwnerAction(storeId: number, userId: string, _: KeepFormState, f: FormData): Promise<KeepFormState> {
+  try {
+    const { op } = await consoleActionOp("/admin/stores/[id]", "accounts.reveal");
+    await requirePortalCsrf(f);
+    await revealStoreOwner(op, storeId, userId, { caseRef: text(f, "caseRef").trim(), reason: text(f, "reason") });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(savedAt(`/admin/stores/${storeId}`, "anggota", "reveal"));
 }
 
 /** Suspend or reactivate from the store's own page (SA-03). `storeName` is what the operator typed: suspending needs the store's exact name. */

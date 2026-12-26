@@ -6,11 +6,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { bpsPercent, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, settlementLabel, termLabel, voidReasonLabel } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso } from "@/lib/format";
-import { can, defaultProviders, DomainError, gatewayEnabled, getInvoice, invoiceAttempts, invoiceBreakdown, paymentView, sellerFaktur, storeTaxData, subscriptionChannels, transferAccount } from "@bukalaris/db";
+import { can, defaultProviders, DomainError, gatewayEnabled, getInvoice, invoiceAttempts, invoiceBreakdown, paymentView, sellerFaktur, storeTaxData, subscriptionChannels, transferAccount, transferClaims } from "@bukalaris/db";
 import { PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Instruction, PayForm } from "../../_payment";
+import { TransferClaimBox } from "../../_claim";
 import { TransferSteps } from "../../_terms";
 
 export const metadata = { title: "Tagihan — Bukalaris" };
@@ -27,6 +28,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   const hasGateway = gatewayEnabled();
   const account = hasGateway ? null : await transferAccount(scope.exec);
   const pay = can(scope, "billing.pay") && invoice.kind === "subscription" && invoice.status === "pending";
+  const claim = invoice.kind === "subscription" && can(scope, "billing.pay") ? ((await transferClaims(scope)).find((c) => c.invoiceId === invoice.id) ?? null) : null;
   let channels: { code: string }[] = [];
   let channelError: string | undefined;
   if (hasGateway && pay) {
@@ -74,7 +76,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
         <ConsoleSection id="tagihan-bayar" title={hasGateway ? "Bayar tagihan" : "Pembayaran tagihan"} split>
           {attempt && <Instruction view={paymentView(attempt)} />}
           {!hasGateway ? (
-            <TransferSteps invoice={invoice} account={account} storeName={scope.storeName} />
+            claim?.status !== "open" && <TransferSteps invoice={invoice} account={account} storeName={scope.storeName} />
           ) : !pay ? (
             <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa membayar.</p>
           ) : channelError ? (
@@ -82,7 +84,11 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           ) : (
             <PayForm channels={channels} invoiceId={invoice.id} label={attempt ? "Buat instruksi baru" : "Bayar sekarang"} />
           )}
+          {pay && (claim || account) && <TransferClaimBox invoiceId={invoice.id} claim={claim} payable on="invoice" />}
         </ConsoleSection>
+      )}
+      {invoice.status !== "pending" && (claim?.status === "open" || claim?.status === "handled") && (
+        <ConsoleSection id="tagihan-bayar" title="Kabar transfermu" split><TransferClaimBox invoiceId={invoice.id} claim={claim} payable={false} on="invoice" /></ConsoleSection>
       )}
 
       <ConsoleSection id="detail-tagihan" title="Detail tagihan" split>

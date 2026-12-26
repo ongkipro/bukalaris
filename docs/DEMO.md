@@ -120,6 +120,8 @@ tokens**, and **8 Log System events**.
   `product_traffic_daily` fit them: visits ≥ product ≥ cart ≥ checkout ≥ orders
   for every day, source and device. One product is viewed and never sold, two
   are down to 3 or fewer per variant. These visits are invented, like the orders.
+  Ads open the store's landing page: those visits and the orders of its product
+  from them fill the results on `/seller/landing-pages` (T-204).
 - **Outbox & logs:** Outbox jobs settle once during seeding (dev mail outbox
   entries, simulated ad signals when `KEYRING_INTEGRATION_TOKENS` is set, fake
   shipment bookings). 8 `demo:` warn/error events populate `/admin/logs`.

@@ -4,7 +4,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
 import { savedAt, userError } from "@/lib/errors";
-import { bookShipment, buyerStatusLink, cancelBooking, checkReturn, confirmBankTransfer, correctRecipient, correctWaybill, endOwnWaybill, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
+import { bookShipment, buyerStatusLink, cancelBooking, checkReturn, confirmBankTransfer, correctRecipient, correctVariant, correctWaybill, endOwnWaybill, extendBankTransfer, extendDigitalGrant, linkUnknownBooking, parcelHelp, printCourierLabel, type ParcelHelp, recordSellerRefund, refreshTracking, rejectPaymentProof, releaseUnknownBooking, revokeDigitalGrant } from "@bukalaris/db";
 import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
 import { handOver, orderPage, run, saved } from "../run";
@@ -103,6 +103,14 @@ export async function confirmBankTransferAction(orderId: number, f: FormData) {
   await run(back, () => savedAt(back, "bank-transfer", "bank_confirmed"), () => confirmBankTransfer(scope, { orderId, reason: String(f.get("reason") ?? ""), proofId: String(f.get("proofId") ?? "") }));
 }
 
+/** T-204 (S-08): more time for an unpaid transfer. The form carries the deadline it showed, so a second press adds nothing. */
+export async function extendBankTransferAction(orderId: number, f: FormData) {
+  await requirePortalCsrf(f, `/seller/orders/${orderId}`);
+  const scope = await sellerScope();
+  const back = await orderPage(orderId);
+  await run(back, () => savedAt(back, "bank-transfer", "bank_extended"), () => extendBankTransfer(scope, { orderId, days: String(f.get("days") ?? ""), from: String(f.get("from") ?? "") }));
+}
+
 /** T-113: reject a proof with a reason the buyer reads; the buyer may send a new one. */
 export async function rejectProofAction(orderId: number, proofId: string, f: FormData) {
   await requirePortalCsrf(f, `/seller/orders/${orderId}`);
@@ -159,6 +167,10 @@ async function keep(orderId: number, f: FormData, what: string, op: () => Promis
     return { error: userError(err) };
   }
   redirect(saved(await orderPage(orderId), what));
+}
+/** S-07: another variant of the same product on one line. */
+export async function correctVariantAction(orderId: number, from: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {
+  return keep(orderId, f, "variant", async () => correctVariant(await sellerScope(), orderId, { from, to: f.get("to") ?? undefined }));
 }
 /** T-193: the owner ends an order shipped with an own waybill. */
 export async function endOwnWaybillAction(orderId: number, _prev: KeepFormState, f: FormData): Promise<KeepFormState> {

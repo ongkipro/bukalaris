@@ -15,7 +15,7 @@ export async function createNoticeAction(_: KeepFormState, f: FormData): Promise
   try {
     const { op } = await consoleActionOp("/admin/notices", "settings.manage");
     await requirePortalCsrf(f);
-    await createNotice(op, { title: text(f, "title"), body: text(f, "body"), tone: text(f, "tone"), startsAt: text(f, "startsAt"), endsAt: text(f, "endsAt") });
+    await createNotice(op, { title: text(f, "title"), body: text(f, "body"), tone: text(f, "tone"), startsAt: text(f, "startsAt"), endsAt: text(f, "endsAt"), byMail: f.get("byMail") === "on" });
   } catch (err) {
     return { error: userError(err) };
   }

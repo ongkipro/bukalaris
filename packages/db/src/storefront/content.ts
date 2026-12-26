@@ -12,6 +12,7 @@ import { DEMO_STORE_SLUGS } from "../ops/console-figures.ts";
 import { projectOffers } from "../affiliate/catalog.ts";
 import { affiliateCatalog } from "../affiliate/schema-affiliate.ts";
 import { firstBlank } from "./page-starters.ts";
+import { pauseColumns } from "./pause.ts";
 import { dbMailer, inviteFirstOwner, openOwnerInvitation } from "../platform/accounts.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
 import { shownPrice } from "../promotions/storefront.ts";
@@ -109,7 +110,7 @@ export const logoRef = (storeId: number, logo: StoreLogo) => ({ storeId, id: log
 export async function getStoreSettings(scope: SellerScope) {
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
-      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, accent: store.accent, ...contactColumns, ...logoColumns })
+      .select({ name: store.name, slug: store.slug, description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, accent: store.accent, ...pauseColumns, ...contactColumns, ...logoColumns })
       .from(store)
       .where(eq(store.id, scope.storeId));
     const { version, width, height, ...settings } = row!;
@@ -756,7 +757,7 @@ const coverOf = (m: Cover): Cover => ({ id: m.id, alt: m.alt, width: m.width, he
 export async function getStorefrontStore(scope: StorefrontScope) {
   return inStore(scope, async (scope) => {
     const [row] = await scope.exec
-      .select({ description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, accent: store.accent, ...contactColumns, ...logoColumns })
+      .select({ description: store.description, whatsapp: store.whatsapp, theme: store.theme, template: store.template, accent: store.accent, ...pauseColumns, ...contactColumns, ...logoColumns })
       .from(store)
       .where(eq(store.id, scope.storeId));
     const { version, width, height, ...profile } = row!;
@@ -946,7 +947,7 @@ export async function searchPublishedProducts(scope: StorefrontScope, rawQ: unkn
     const products = await scope.exec
       .select(card)
       .from(product)
-      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
+      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id), eq(variant.hidden, false)))
       .where(and(sellable(scope), matchesText(q)))
       .groupBy(product.id)
       .having(matchesFilter(filter))
@@ -999,7 +1000,7 @@ export async function listPublishedProductPage(scope: StorefrontScope, raw: unkn
     let rows = scope.exec
       .select({ ...card, sortKey: sql<string>`${o.key}`.mapWith(String) })
       .from(product)
-      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
+      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id), eq(variant.hidden, false)))
       .$dynamic();
     if (c) rows = rows.innerJoin(collectionProduct, and(eq(collectionProduct.storeId, product.storeId), eq(collectionProduct.collectionId, c.id), eq(collectionProduct.productId, product.id)));
     const found = await rows

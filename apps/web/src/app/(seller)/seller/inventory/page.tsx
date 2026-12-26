@@ -177,6 +177,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/seller
                           <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
                             <span className="min-w-0 truncate"><span className="sr-only">· </span>{v.variantTitle}{v.sku && ` · SKU ${v.sku}`}</span>
                             {v.productStatus !== "active" && <StatusBadge label={productStatusLabel[v.productStatus]} tone={productStatusTone[v.productStatus]} />}
+                            {v.hidden && <StatusBadge label="Disembunyikan" tone="secondary" />}
                           </span>
                           {v.unchecked > 0 && <span className="block text-xs font-medium text-warning" data-testid="unchecked">{angka(v.unchecked)} retur belum dicek</span>}
                         </div>

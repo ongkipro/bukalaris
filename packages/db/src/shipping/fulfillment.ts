@@ -13,6 +13,7 @@ import { codAllowedCouriers } from "./shipping.ts";
 import { auditLog, job, membership, order, orderFinancials, ORDER_STATUS_LABEL, orderLine, orderRedaction, shipment, SHIPMENT_STATUS_LABEL, storePickupArea, user, type OrderStatus, type ShipmentStatus, type TrackingEvent } from "../schema.ts";
 import { shipmentStatusEvent, shippingForeignParcel, type ProviderFigures } from "./schema-fulfillment.ts";
 import { PICKUP_TYPES, PICKUP_VOLUMES } from "./schema-fulfillment.ts";
+import { queueShipmentAlert } from "./alerts.ts";
 import { answering, CREATE_ERRORS, PAY_ERRORS } from "./mengantar/fake.ts";
 import { dropOffRefusal, dropOffSupport, parcelRefusal, parsePickupAt, pickupHasSlots, pickupNeedsPin, pickupRefusal } from "./courier-rules.ts";
 import { categoryKey, categoryLabel, forwardRank, isKnownCategory, PAID_WAITING_MESSAGE, PARCEL_STATE_MAP, parcelStateOf, PAY_NOTHING_DUE_MESSAGE, RESI_PENDING_MESSAGE, shipmentStatusOf } from "./parcel-state.ts";
@@ -518,7 +519,11 @@ const setShipment = (db: Executor, id: number, patch: Partial<typeof shipment.$i
  * other's write changes nothing. False when it was skipped.
  */
 const setShipmentIf = async (db: Db, s: ShipmentView, attempt: number, patch: Partial<typeof shipment.$inferInsert>) =>
-  (await db.update(shipment).set({ ...patch, updatedAt: new Date() }).where(and(eq(shipment.id, s.id), eq(shipment.status, s.status), eq(shipment.bookingAttempts, attempt))).returning({ id: shipment.id })).length > 0;
+  db.transaction(async (tx) => {
+    const moved = (await tx.update(shipment).set({ ...patch, updatedAt: new Date() }).where(and(eq(shipment.id, s.id), eq(shipment.status, s.status), eq(shipment.bookingAttempts, attempt))).returning({ id: shipment.id })).length > 0;
+    if (moved) await queueShipmentAlert(tx, s, patch);
+    return moved;
+  });
 
 /** Whether the outbox may send this write again (`writeOutcome`): the provider proved that it created nothing and will take the same request later. */
 export const isRetryableBookingError = (err: unknown): boolean => writeOutcome(err) === "retry";
@@ -741,6 +746,7 @@ async function bookingWrite(
 const setBookingError = (db: Db, s: ShipmentView, attempt: number, definite: boolean, patch: Partial<typeof shipment.$inferInsert> & { lastError: string }, then: { refusedOrderId?: string | undefined; readAt?: Date | undefined } = {}) =>
   bookingWrite(db, s, attempt, definite, async (tx, { redacted }) => {
     await setShipment(tx, s.id, redacted ? { ...patch, lastError: REDACTED } : patch);
+    await queueShipmentAlert(tx, s, patch);
     if (then.refusedOrderId) await recordStatusEvent(tx, s, then.refusedOrderId, "error", "booking", null);
     if (then.readAt) await enqueue(tx, { kind: SHIPMENT_TRACK, storeId: s.storeId, key: `track:${s.orderId}:pay:${attempt}`, payload: { orderId: s.orderId, poll: 0 }, runAt: then.readAt });
   });
@@ -769,6 +775,7 @@ async function recordBooking(db: Db, s: ShipmentView, attempt: number, r: Bookin
     const figures = figuresPatch(own, {}, r.figures, new Date());
     if (!r.trackingNumber) {
       await setShipment(tx, s.id, { status: "awaiting_balance", providerOrderId: r.providerOrderId, providerBatchId: r.providerBatchId, providerStatus, paid: r.paid, lastError: r.paid ? RESI_PENDING_MESSAGE : UNPAID_MESSAGE, lastTrackedAt: new Date(), ...figures });
+      await queueShipmentAlert(tx, s, { status: "awaiting_balance", lastError: r.paid ? RESI_PENDING_MESSAGE : UNPAID_MESSAGE });
       if (r.paid) await enqueue(tx, { kind: SHIPMENT_TRACK, storeId: s.storeId, key: trackKey(s.orderId, attempt, 0), payload: { orderId: s.orderId, poll: 0 }, runAt: new Date(Date.now() + SOON_MS) });
       return;
     }
@@ -1022,6 +1029,8 @@ async function applyTracking(db: Db, s0: ShipmentView, t: TrackingResult, nextPo
     // A redacted order keeps only a documented category (provider free text such as "Diterima oleh <nama>", in any case, is replaced): the rule redaction itself uses (T-147).
     const providerStatus = redacted ? scrubProviderStatus(t.providerStatus ?? s.providerStatus) : (t.providerStatus ?? s.providerStatus);
     if (t.providerStatus && providerStatus && providerStatus !== s.providerStatus) await recordStatusEvent(tx, s, s.providerOrderId!, providerStatus, "read", changedAt);
+    // An unpaid order keeps saying what it waits for; the read tells whether that is the balance or only the resi.
+    const lastError = status === "unknown" || status === "booked" || status === "problem" ? cancelNote : status !== "awaiting_balance" ? null : t.paid === null ? s.lastError : t.paid ? RESI_PENDING_MESSAGE : UNPAID_MESSAGE;
     await setShipment(tx, s.id, {
       status,
       trackingNumber: resi,
@@ -1032,10 +1041,10 @@ async function applyTracking(db: Db, s0: ShipmentView, t: TrackingResult, nextPo
       trackingHistory: redacted ? history.map((h) => ({ ...h, desc: REDACTED })) : history,
       deliveredAt: s.deliveredAt ?? (delivered ? now : null),
       lastTrackedAt: now,
-      // An unpaid order keeps saying what it waits for; the read tells whether that is the balance or only the resi.
-      lastError: status === "unknown" || status === "booked" || status === "problem" ? cancelNote : status !== "awaiting_balance" ? null : t.paid === null ? s.lastError : t.paid ? RESI_PENDING_MESSAGE : UNPAID_MESSAGE,
+      lastError,
       ...figuresPatch(own, s.providerFigures, t.figures, now),
     });
+    await queueShipmentAlert(tx, s, { status, lastError, providerStatus });
     if (resi && gotResi) await shipOrder(tx, s.storeId, s.orderId, resi, s.requestedBy);
     // Courier-driven moves go through the one writer: DELIVERED -> completed (a COD order becomes paid there, C-P1), RTS -> returned (in transit only),
     // a courier cancellation -> cancelled, except on the store's OWN account where it releases the booking (ADR-0013 decision 44: the order goes back to

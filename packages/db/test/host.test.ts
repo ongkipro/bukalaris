@@ -50,6 +50,10 @@ const ORDER: Surface[] = ["apex", "owner", "seller", "checkout", "aff", "buyer",
 const MATRIX: [string, string, Cell[]][] = [
   ["/", "GET", ["pass", "→ /admin", "→ /seller", "404", "→ /affiliate", "→ /buyer", "→ /updates", "→ /a/sari", "→ /s/toko-a"]],
   ["/login", "GET", ["404", "pass", "pass", "404", "→ /affiliate/login", "→ /buyer/login", "404", "404", "404"]],
+  // S8: the apex and each store have their own; a console host has none.
+  ["/robots.txt", "GET", ["pass", "404", "404", "404", "404", "404", "404", "→ /a/sari/robots.txt", "→ /s/toko-a/robots.txt"]],
+  ["/sitemap.xml", "GET", ["pass", "404", "404", "404", "404", "404", "404", "→ /a/sari/sitemap.xml", "→ /s/toko-a/sitemap.xml"]],
+  ["/robots.txt", "POST", ["404", "404", "404", "404", "404", "404", "404", "404", "→ /s/toko-a/robots.txt"]],
   ["/account/security", "GET", ["404", "pass", "pass", "404", "404", "404", "404", "404", "404"]],
   ["/invite/abc", "GET", ["404", "404", "pass", "404", "404", "404", "404", "404", "404"]],
   ["/o/1.2.abc", "GET", ["404", "404", `308 https://checkout.${ROOT}/o/1.2.abc`, "pass", "404", "404", "404", "404", "pass"]],

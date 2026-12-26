@@ -3,8 +3,8 @@
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { sellerScope } from "@/lib/context";
-import { userError } from "@/lib/errors";
-import { updateStoreProfile } from "@bukalaris/db";
+import { savedAt, userError, withError } from "@/lib/errors";
+import { pauseStore, reopenStore, updateStoreProfile } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 import type { KeepFormState } from "@/components/keep-form";
 import { text } from "../_run";
@@ -20,4 +20,28 @@ export async function updateSettingsAction(_: KeepFormState, f: FormData): Promi
     return { error: userError(err) };
   }
   redirect("/seller/settings?saved=1");
+}
+
+/** R-05: closes the store through a WIB day, or changes the day or message of a running pause. */
+export async function pauseStoreAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  await requirePortalCsrf(f, "/seller/settings");
+  const scope = await sellerScope();
+  try {
+    await pauseStore(scope, { until: text(f, "until"), message: text(f, "message") });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(savedAt("/seller/settings", "tutup", "tutup"));
+}
+
+export async function reopenStoreAction(f: FormData) {
+  await requirePortalCsrf(f, "/seller/settings");
+  const scope = await sellerScope();
+  let error: string | undefined;
+  try {
+    await reopenStore(scope);
+  } catch (err) {
+    error = userError(err);
+  }
+  redirect(error ? withError("/seller/settings", error) : savedAt("/seller/settings", "tutup", "buka"));
 }

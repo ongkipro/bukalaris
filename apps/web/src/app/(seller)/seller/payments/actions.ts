@@ -152,7 +152,7 @@ export async function saveBankTransferSettingsAction(f: FormData) {
   await requirePortalCsrf(f, PAGE);
   const scope = await sellerScope();
   await run("rekening", async () => {
-    await setBankTransferSettings(scope, { enabled: f.get("enabled") === "on", paymentWindowHours: text(f, "paymentWindowHours"), revision: text(f, "revision") });
+    await setBankTransferSettings(scope, { enabled: f.get("enabled") === "on", paymentWindowHours: text(f, "paymentWindowHours"), uniqueCode: f.get("uniqueCode") === "on", revision: text(f, "revision") });
     return "bank_settings";
   });
 }

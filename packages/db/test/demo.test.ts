@@ -120,6 +120,12 @@ describe("demo seed", () => {
         left join product_traffic_daily t using (store_id, day, product_id)
         where t.views is null or t.cart_adds < o.n or t.views < t.cart_adds`),
     ).toEqual([]);
+    // T-204 S-09: orders from a landing page, never more on a day than visits that opened it.
+    expect(Number((await run(sql`select count(*) as n from "order" where landing_page_id is not null`))[0]!.n)).toBeGreaterThan(0);
+    expect(
+      await run(sql`select o.*, t.visits from (select store_id, landing_page_id, (created_at at time zone 'Asia/Jakarta')::date as day, count(*) as n from "order" where landing_page_id is not null group by 1, 2, 3) o
+        left join landing_traffic_daily t using (store_id, landing_page_id, day) where t.visits is null or t.visits < o.n`),
+    ).toEqual([]);
     // What the seller's pages need to have something to show: repeat buyers, both couriers, several cities, voucher and flash results, money dated when it came.
     const [shape] = await run(sql`select
       (select min(n) from (select count(*) as n from (select store_id from "order" group by store_id, buyer_phone having count(*) > 1) r group by store_id) x)::int as repeat_buyers,

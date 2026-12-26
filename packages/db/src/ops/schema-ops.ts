@@ -141,6 +141,7 @@ export const FOUR_EYES_MATRIX = [
   { actionKey: "ledger.adjust", capability: "ledger.adjust", phase: "P1", active: true },
   { actionKey: "billing.comp", capability: "billing.manage", phase: "P1", active: true },
   { actionKey: "billing.mark_paid", capability: "billing.manage", phase: "P1", active: true },
+  { actionKey: "billing.correct_transfer", capability: "billing.manage", phase: "P1", active: true }, // T-204: a transfer recorded by mistake is taken back
   { actionKey: "billing.plan_price", capability: "billing.manage", phase: "P1", active: true },
   { actionKey: "billing.transfer_account", capability: "billing.manage", phase: "P1", active: true }, // T-197: where the subscription money goes
   { actionKey: "billing.vip", capability: "billing.manage", phase: "P1", active: true }, // T-198: a store free of charge

@@ -10,7 +10,7 @@ import { storeOr404 } from "@/lib/storefront";
 import { getPublishedLandingPage, publishedProductImages } from "@bukalaris/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { shareMeta, storeIcon } from "../../(shop)/_lib";
+import { shareMeta, storeIcon, storeProfile } from "../../(shop)/_lib";
 import { LandingRenderer } from "../_components/landing-renderer";
 import { orderFromLanding } from "../actions";
 
@@ -35,13 +35,13 @@ export default async function LandingPage({ params, searchParams }: PageProps<"/
   const { scope, base } = await storeOr404(store);
   const lp = await getPublishedLandingPage(scope, slug);
   if (!lp) notFound();
-  const signals = await signalsFor(scope.storeId);
+  const [signals, { closedUntil, closedMessage }] = await Promise.all([signalsFor(scope.storeId), storeProfile(store)]);
   const viewed = lp.product?.status === "active" ? (lp.product.variants.find((v) => !v.trackStock || v.stock > 0) ?? lp.product.variants[0]) : undefined;
   return (
     <CsrfProvider token={await cartCsrfToken(scope)}>
       <Pixels storeId={scope.storeId} />
       {/* A page that sells one product shows that product: it counts as opened. */}
-      <VisitCounter store={scope.storeSlug} {...(viewed && { step: "product", product: lp.product!.catalogId })} />
+      <VisitCounter store={scope.storeSlug} landing={lp.slug} {...(viewed && { step: "product", product: lp.product!.catalogId })} />
       {signals && viewed && <SignalEvent config={signals} store={scope.storeSlug} name="ViewContent" items={[{ id: viewed.catalogId, quantity: 1, price: viewed.price }]} value={viewed.price} />}
       <LandingRenderer
         lp={lp}
@@ -49,6 +49,7 @@ export default async function LandingPage({ params, searchParams }: PageProps<"/
         storeHome={base || "/"}
         imageSrc={(m) => mediaUrl(base, m.id)}
         order={{ store: scope.storeSlug, signals, action: orderFromLanding.bind(null, store, slug) }}
+        paused={closedUntil ? { until: closedUntil, message: closedMessage } : undefined}
         error={readNotice(error)}
       />
     </CsrfProvider>
