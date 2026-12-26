@@ -1810,7 +1810,7 @@ Revisit when: an accountant answers `docs/legal/README.md` section 5, or there a
 2. Everything a buyer sees still names no provider, and so do the affiliate terms, the contact page and the shared public layout. AutoLaris is named on no public page. `t48-copy-guard.test.ts` lists the pages one by one.
 3. In a store whose subscription lapsed, the red bar about orders that wait more than 3 days says "Perpanjang langganan" and opens Langganan. "Proses sekarang" led to a list where nothing could be changed.
 
-## D-110 — Behaviour chosen while closing the launch gaps (2026-12-26, T-205 to T-208; built, the owner has not confirmed it yet)
+## D-110 — Behaviour chosen while closing the launch gaps (2026-12-26, T-205 to T-209; confirmed by the owner on 2026-12-26)
 
 1. **A dearer subscription starts later.** An increase of any term starts at 00:00 WIB of a day at least 14 full days after it is applied (section 12 of the public terms). The waiting price is not a plan version. A lower price may start at once.
 2. **Notices by e-mail** go once to each owner of an active store that is not a demo store. An owner whose stores are all suspended gets none.
@@ -1823,4 +1823,4 @@ Revisit when: an accountant answers `docs/legal/README.md` section 5, or there a
 8. **A store the platform suspended gets no new subscription invoice and no billing notice** (T-209; the owner asked for it on 2026-12-26). An invoice that was already unpaid stays until its period ends and then lapses. Its billing state still follows the dates, and time already paid for keeps running. After the suspension only the current period is billed.
 9. **A store closed for a holiday is out of stock** in both product feeds and in the product page's structured data until it opens again (T-209; the owner asked for it on 2026-12-26). Stock itself does not change.
 
-Open: whether time already paid for, or the grace, should be given back after a suspension. Today it is not.
+10. **Time already paid for, and the grace, are not given back after a suspension** (the owner, 2026-12-26). The owner decides any exception case by case; nothing is built for it.

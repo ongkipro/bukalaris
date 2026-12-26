@@ -3309,7 +3309,7 @@ the filled dev database (35 to 67): stores, variants, orders and notifications u
 
 **Checks on the joined branch.** Whole database suite in three parts: 3039 of 3039 in 194 files. Type checks, lint, build, system map and code map pass.
 
-## 2026-12-26 — T-209: a suspended store is not billed, a closed store is not in stock, and two independent reviews (branch `task/gap-204`, no pull request, not deployed)
+## 2026-12-26 — T-209: a suspended store is not billed, a closed store is not in stock, and two independent reviews (branch `task/gap-204`, not deployed)
 
 - **Billing.** The cycle writes no invoice and no notice for a store the platform suspended. It takes a share lock on the store row, so a suspension that commits at the same moment counts (D-110 point 8).
 - **Feeds.** Both product feeds and the JSON-LD of the product page say out of stock while the store is closed for a holiday; the stock itself is unchanged (D-110 point 9).
