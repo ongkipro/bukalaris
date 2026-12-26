@@ -191,7 +191,7 @@ const saleOf = (f: FlashPrice | undefined): FeedItem["sale"] => (f ? { price: f.
 const saleWindow = (s: { startsAt: Date; endsAt: Date }, offset: "+00:00" | "+0000") => [s.startsAt, s.endsAt].map((d) => `${d.toISOString().slice(0, 16)}${offset}`).join("/");
 
 /**
- * Every variant of every active product that has a cover image, in product then variant order.
+ * Every visible variant of every active product that has a cover image, in product then variant order.
  * Products without an image are left out and counted (`skipped`): both platforms require
  * `image_link`, and an item that fails validation would be rejected per platform with an error
  * the seller only sees there; the settings page shows the count instead.
@@ -221,7 +221,7 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
       })
       .from(variant)
       .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
-      .where(and(eq(product.storeId, scope.storeId), eq(product.status, "active"), eq(product.kind, "physical")))
+      .where(and(eq(product.storeId, scope.storeId), eq(product.status, "active"), eq(product.kind, "physical"), eq(variant.hidden, false)))
       .orderBy(asc(product.id), asc(variant.id));
     const productIds = [...new Set(rows.map((r) => r.productId))];
     const covers = await coverImages(scope, productIds);

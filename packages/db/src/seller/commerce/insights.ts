@@ -11,7 +11,7 @@ import { getAbandonedCarts } from "./abandoned.ts";
 import { resolveRange, type AnalyticsRange } from "./analytics.ts";
 import { customerPhoneKeySql } from "./customers.ts";
 import { COLLECTED_METHOD, periodRange, type CollectedMethod } from "./dashboard.ts";
-import { coverSql, runningLowSql, soldSql } from "./low-stock.ts";
+import { coverSql, runningLowSql, shelfStatus, soldSql } from "./low-stock.ts";
 import { inventoryPage, listOrders, orderStatusCounts } from "./orders.ts";
 import { REDACTED } from "./privacy.ts";
 import { shipQueue } from "./ship-queue.ts";
@@ -447,7 +447,7 @@ export async function sellerProducts(scope: SellerScope, input: InsightsRange, n
     conversion: sql`case when views >= ${VIEWED_NOT_SOLD_MIN} and known_orders <= views then known_orders::numeric / views end desc nulls last`,
     returned: sql`returned desc`,
   };
-  const shelf = { tracked: sql`v.track_stock`, stock: sql`v.stock`, status: sql`p.status` };
+  const shelf = { tracked: sql`v.track_stock`, stock: sql`v.stock`, status: shelfStatus(sql`p.status`, sql`v.hidden`) };
   return inStore(scope, async (scoped) => {
     const { exec, storeId } = scoped;
     const { counted, start } = coverage(await firstDay(exec, storeId, productTrafficDaily), range);

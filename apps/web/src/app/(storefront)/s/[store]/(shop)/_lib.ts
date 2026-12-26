@@ -8,7 +8,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ZodError } from "zod";
 
-const storeProfile = cache(async (slug: string) => getStorefrontStore((await storeOr404(slug)).scope));
+export const storeProfile = cache(async (slug: string) => getStorefrontStore((await storeOr404(slug)).scope));
 
 /** Store shell data for /s/[store]: scope, link base, profile (theme) and navigation: the menus the seller edited, otherwise what is published (T-170). */
 export const storeShell = cache(async (slug: string) => {

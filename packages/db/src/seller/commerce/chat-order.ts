@@ -37,11 +37,11 @@ const chatOrderInput = z.strictObject({
   paymentMethod: z.enum(["cod", "bank_transfer"], { error: "Pilih cara bayar." }),
 });
 
-const sellable = (scope: SellerScope) => and(eq(variant.storeId, scope.storeId), eq(product.status, "active"));
+const sellable = (scope: SellerScope) => and(eq(variant.storeId, scope.storeId), eq(product.status, "active"), eq(variant.hidden, false));
 
 const CHOICE_PRODUCTS = 10;
 const CHOICE_VARIANTS = 100; // the most one product may have (D-98), so the first product is always whole
-/** The newest products on sale that match the search, each with every variant; without a search simply the newest. A product that no longer fits whole is left out. */
+/** The newest products on sale that match the search, each with every visible variant; without a search simply the newest. A product that no longer fits whole is left out. */
 export async function chatOrderChoices(scope: SellerScope, q: string) {
   requireRead(scope, "orders.fulfill");
   const rows = await inStore(scope, ({ exec }) => {
@@ -92,7 +92,7 @@ export async function chatOrderFrom(scope: SellerScope, orderId: number) {
       .where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
     if (!o) return null;
     const lines = await exec
-      .select({ variantId: orderLine.variantId, quantity: orderLine.quantity, title: orderLine.productTitle, variant: orderLine.variantTitle, status: product.status, trackStock: variant.trackStock, stock: variant.stock })
+      .select({ variantId: orderLine.variantId, quantity: orderLine.quantity, title: orderLine.productTitle, variant: orderLine.variantTitle, status: product.status, hidden: variant.hidden, trackStock: variant.trackStock, stock: variant.stock })
       .from(orderLine)
       .innerJoin(variant, and(eq(variant.storeId, orderLine.storeId), eq(variant.id, orderLine.variantId)))
       .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
@@ -108,8 +108,8 @@ export async function chatOrderFrom(scope: SellerScope, orderId: number) {
 }
 
 /** What of an earlier basket can go into a new order, and the names of what cannot. */
-function stillSold(lines: { variantId: number; quantity: number; title: string; variant: string; status: string; trackStock: boolean; stock: number }[]) {
-  const sold = (l: (typeof lines)[number]) => l.status === "active" && (!l.trackStock || l.stock > 0);
+function stillSold(lines: { variantId: number; quantity: number; title: string; variant: string; status: string; hidden: boolean; trackStock: boolean; stock: number }[]) {
+  const sold = (l: (typeof lines)[number]) => l.status === "active" && !l.hidden && (!l.trackStock || l.stock > 0);
   return { items: lines.filter(sold).map(({ variantId, quantity }) => ({ variantId, quantity })), missing: lines.filter((l) => !sold(l)).map((l) => `${l.title} · ${l.variant}`) };
 }
 
@@ -126,7 +126,7 @@ export async function chatOrderFromCart(scope: SellerScope, sessionId: number) {
       .from(checkoutSession)
       .where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.id, sessionId), eq(checkoutSession.status, "abandoned")));
     const lines = !c ? [] : await exec
-      .select({ variantId: cartLine.variantId, quantity: cartLine.quantity, title: product.title, variant: variant.title, status: product.status, trackStock: variant.trackStock, stock: variant.stock })
+      .select({ variantId: cartLine.variantId, quantity: cartLine.quantity, title: product.title, variant: variant.title, status: product.status, hidden: variant.hidden, trackStock: variant.trackStock, stock: variant.stock })
       .from(cartLine)
       .innerJoin(variant, and(eq(variant.storeId, cartLine.storeId), eq(variant.id, cartLine.variantId)))
       .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))

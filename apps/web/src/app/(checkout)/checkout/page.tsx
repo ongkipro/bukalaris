@@ -8,10 +8,10 @@ import { StoreImage } from "@/app/(storefront)/s/[store]/(shop)/_components/stor
 import { addToCartSignal } from "@/components/pixels/add-to-cart";
 import { SignalEvent } from "@/components/pixels/runtime";
 import { VisitCounter } from "@/components/visit-counter";
-import { rupiah } from "@/lib/format";
+import { rupiah, tanggalIso } from "@/lib/format";
 import { signalsFor } from "@/lib/signals";
 import { buyerMedia, buyerStore, checkoutCart, clientIp } from "@/lib/storefront";
-import { checkoutPaymentChannels, checkoutShippingOptions, checkoutSummary, checkoutTotals, type CheckoutTotals, codFeeLabel, coverImages, db, DomainError, feeLabel, flashPrices, gatewayEnabled, type CodFeeTerms, formatShippingQuote, searchDestinationAreas, type Area, type FeeSchedule, type PaymentChannel, type ShippingOption } from "@bukalaris/db";
+import { checkoutPaymentChannels, checkoutShippingOptions, checkoutSummary, checkoutTotals, type CheckoutTotals, codFeeLabel, coverImages, db, DomainError, feeLabel, flashPrices, gatewayEnabled, type CodFeeTerms, formatShippingQuote, reopensOn, searchDestinationAreas, type Area, type FeeSchedule, type PaymentChannel, type ShippingOption } from "@bukalaris/db";
 import { BanknoteIcon, ChevronDownIcon, LandmarkIcon, QrCodeIcon, ShoppingBagIcon, StoreIcon, TruckIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
@@ -81,7 +81,8 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
         </section>
       </BuyerFrame>
     );
-  if (summary.store.status !== "active")
+  const { closedUntil } = summary.store;
+  if (summary.store.status !== "active" || closedUntil)
     return (
       <BuyerFrame storeName={summary.store.name} logo={logo} narrow>
         <section role="alert" className="grid justify-items-center gap-3 py-10 text-center">
@@ -89,7 +90,10 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
             <StoreIcon className="size-6" />
           </span>
           <h1 className="text-xl font-semibold tracking-tight">Toko sedang tutup</h1>
-          <p className="max-w-sm text-sm text-muted-foreground">{summary.store.name} sedang tidak menerima pesanan.</p>
+          <p className="max-w-sm text-sm text-muted-foreground">
+            {closedUntil ? `${summary.store.name} tutup sampai ${tanggalIso(closedUntil)}. Kamu bisa pesan lagi mulai ${tanggalIso(reopensOn(closedUntil))}; isi keranjangmu tetap tersimpan.` : `${summary.store.name} sedang tidak menerima pesanan.`}
+          </p>
+          {closedUntil && home && <a href={home} className={buttonVariants({ variant: "outline", className: "mt-1 h-11 px-5" })}>Kembali ke toko</a>}
         </section>
       </BuyerFrame>
     );
