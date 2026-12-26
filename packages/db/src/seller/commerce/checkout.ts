@@ -437,9 +437,10 @@ export async function placeOrder(
       if (hasPhysical && mode === "seller_owned" && quote?.shippingAccountKind !== "seller_owned") throw new DomainError("shipping_not_ready", SHIPPING_NOT_READY_MESSAGE);
 
       const orderCart = enteredBy?.fromCart ?? cartId;
+      // Before the order row, for the buyer as for the member: two orders of one cart taking these two locks the other way round would deadlock.
+      const [session] = await tx.select({ status: checkoutSession.status }).from(checkoutSession).where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.cartId, orderCart))).for("update");
       if (enteredBy?.fromCart) {
-        const [left] = await tx.select({ id: checkoutSession.id }).from(checkoutSession).where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.cartId, orderCart), eq(checkoutSession.status, "abandoned"))).for("update");
-        if (!left) throw new DomainError("cart_checked_out", "Keranjang ini sudah di-checkout.");
+        if (session?.status !== "abandoned") throw new DomainError("cart_checked_out", "Keranjang ini sudah di-checkout.");
       }
 
       const lines = await cartLines(tx, storeId, cartId, true);
@@ -585,7 +586,8 @@ export async function placeOrder(
       return o.id;
     });
   } catch (err) {
-    const raced = err instanceof Replay || (err instanceof DomainError && err.code === "cart_changed");
+    // The first of two equal requests may also have committed just before a pause, a suspension or its own end of the cart refused the second.
+    const raced = err instanceof Replay || (err instanceof DomainError && ["cart_changed", "cart_checked_out", "store_closed", "store_unavailable"].includes(err.code));
     // Wave 4 review: a concurrent duplicate of the SAME request (one idempotency key, a double click) waits on the first one's voucher or flash counter
     // and then finds it spent. That loser must get the existing order back, not a refusal; a real second buyer has no order of this cart/key and still gets the refusal.
     // T-107 review minor 7: a store that switched to its own accounts while this order was being placed: the boundary guard refused the row.

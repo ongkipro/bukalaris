@@ -105,7 +105,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       lowPrice: min,
       highPrice: max,
       offerCount: p.variants.length,
-      availability: sellable.length > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      availability: sellable.length > 0 && !profile.closedUntil ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
     },
     ...(reviews && reviewJsonLd(reviews)),
   };

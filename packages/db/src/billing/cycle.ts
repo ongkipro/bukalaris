@@ -7,7 +7,7 @@ import { DomainError } from "../platform/scoped.ts";
 import { sanitizeError } from "../ops/jobs/jobs.ts";
 import { queueNotice, type DunningContext } from "./dunning.ts";
 import { startDuePrice } from "./price-schedule.ts";
-import { closeLapsedInvoices, ensureSubscriptionInvoice, openInvoices } from "./invoices.ts";
+import { closeLapsedInvoices, ensureSubscriptionInvoice, openInvoices, platformSuspended } from "./invoices.ts";
 import { billingControl, storeSubscription } from "./schema-billing.ts";
 import { CYCLE_BATCH_SIZE, DUNNING_GRACE_ENDING_LEAD_MS, DUNNING_TRIAL_ENDING_LEAD_MS } from "./settings.ts";
 import { BILLING_ACTOR, recordEvent, syncSubscriptionState } from "./state.ts";
@@ -35,6 +35,7 @@ export async function billingControls(db: Executor) {
  * and queue the dunning intents when dunning is switched on. Idempotent by construction: unique indexes (invoices), the unchanged-state check
  * (transitions) and unique notices (dunning), so replaying a run, or two workers running it at once, changes nothing the second time.
  * A price that waited for its date starts here first (T-206).
+ * A store the platform suspended gets no new invoice and no notice (T-209): its owner cannot open the pages to pay. Its unpaid invoices still lapse and its state is still derived.
  * `billing_control.jobs_frozen` (the post-restore switch, RUNBOOK 14) stops the whole run before it reads a store. It never touches `store.suspended_at`.
  */
 export async function runBillingCycle(db: Db, opts: { now?: Date; batch?: number } = {}): Promise<CycleSummary> {
@@ -86,6 +87,7 @@ async function tickStore(db: Db, storeId: number, storeName: string, now: Date, 
   const { derived, trialEndsAt } = state;
   const base: DunningContext = { storeName, trialEndsAt, pastDueAt: derived.pastDueAt, graceEndsAt: derived.graceEndsAt };
   await withStore(db, storeId, async (tx) => {
+    if (await platformSuspended(tx, storeId)) return;
     const queue = async (kind: Parameters<typeof queueNotice>[1]["kind"], ref: string, context: DunningContext) => {
       if ((await queueNotice(tx, { storeId, kind, ref, context })) !== null) summary.notices++;
     };

@@ -145,7 +145,7 @@ export const subscriptionTransferClaim = pgTable("subscription_transfer_claim", 
   foreignKey({ name: "subscription_transfer_claim_invoice_fk", columns: [t.storeId, t.invoiceId], foreignColumns: [subscriptionInvoice.storeId, subscriptionInvoice.id] }),
   uniqueIndex("subscription_transfer_claim_open_uq").on(t.invoiceId).where(sql`${t.status} = 'open'`),
   index("subscription_transfer_claim_store_idx").on(t.storeId, t.invoiceId),
-  check("subscription_transfer_claim_name_chk", sql`(${t.senderName} is null and ${t.status} <> 'open') or length(btrim(${t.senderName})) between 2 and 100`),
+  check("subscription_transfer_claim_name_chk", sql`(${t.senderName} is null and ${t.status} <> 'open') or (${t.senderName} is not null and length(btrim(${t.senderName})) between 2 and 100)`),
   check("subscription_transfer_claim_state_chk", sql`${t.status} in ('open','recorded','not_found','handled') and (${t.status} = 'open') = (${t.endedAt} is null) and (${t.status} = 'open') = (${t.endedBy} is null) and (${t.status} in ('not_found','handled')) = (nullif(btrim(${t.endReason}), '') is not null)`),
 ]);
 

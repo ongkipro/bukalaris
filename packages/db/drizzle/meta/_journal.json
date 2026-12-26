@@ -470,6 +470,13 @@
       "when": 1798272922122,
       "tag": "0066_t204_store_availability",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798276477683,
+      "tag": "0067_t209_claim_guards",
+      "breakpoints": true
     }
   ]
 }

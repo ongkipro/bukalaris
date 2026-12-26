@@ -347,7 +347,7 @@ Change history: 2026-10-27 documentation audit pass: audit FIN-01..FIN-27 and SP
 | Accepted invoice settlement (provider, or a bank transfer approved by a second person) or explicit comp covering the required period | `active`, covered end recorded once | Restore seller writes only if no independent operator restriction |
 | Trial/paid period expires unpaid | `past_due`, grace deadline recorded | Seller Admin keeps working in full during the grace and says until when (owner, 2026-12-25; before: read-only at once); storefront and checkout stay online |
 | Grace expires unpaid | `suspended` (billing state only) | Seller Admin read-only except billing/payment; no buyer checkout refusal solely for debt |
-| Operator sets `store.suspended_at` | Billing state/debt unchanged | Additionally refuse new buyer checkout; safe browsing state remains |
+| Operator sets `store.suspended_at` | Billing state/debt unchanged; no new invoice and no notice until it is lifted, unpaid invoices still lapse (T-209, D-110) | Additionally refuse new buyer checkout; safe browsing state remains |
 | Payment with operator timestamp set | Financial coverage updated; timestamp untouched | Buyer checkout still refused; payment never lifts the operator lock |
 | Operator lifts timestamp while debt remains | Billing state/debt unchanged | Buyer checkout restored, Seller Admin remains read-only while unpaid |
 

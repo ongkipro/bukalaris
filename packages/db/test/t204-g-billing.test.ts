@@ -112,6 +112,20 @@ describe("G-03: the seller says a transfer was sent", () => {
     expect(await code(withStore(db, s.storeId, (tx) => tx.execute(sql`insert into subscription_transfer_claim (store_id, invoice_id, transfer_date, sender_name, created_by) values (${s.storeId}, ${invoice.id}, ${today()}, 'Langsung Saja', 'x')`)))).toBe("42501");
   });
 
+  it("names its sender, and holds the invoice against every way of voiding it but a lapse (T-209)", async () => {
+    const { s, invoice } = await pending("t209-hold");
+    const [owner] = await platform.select().from(membership).where(eq(membership.storeId, s.storeId));
+    const nameless = () => withStore(db, s.storeId, (tx) => tx.execute(sql`select subscription_claim_transfer(${invoice.id}::uuid, ${today()}::date, null, ${owner!.userId})`));
+    expect(await code(nameless())).toBe("23514");
+    expect(await code(admin.execute(sql`insert into subscription_transfer_claim (store_id, invoice_id, transfer_date, sender_name, created_by) values (${s.storeId}, ${invoice.id}, ${today()}, null, 'x')`))).toBe("23514");
+    await say(s, invoice);
+    expect(await code(nameless())).toBe("23514");
+    const end = (reason: string) => platform.update(subscriptionInvoice).set({ status: "void", voidedAt: new Date(), voidReason: reason }).where(eq(subscriptionInvoice.id, invoice.id));
+    expect(await code(end("term_changed"))).toBe("23514");
+    expect(await invoiceNow(invoice.id)).toMatchObject({ status: "pending" });
+    expect(await code(end("lapsed"))).toBe("allowed");
+  });
+
   it("is limited per store and hour", async () => {
     const { s, invoice } = await pending("t204-rate");
     for (let i = 0; i < RL_TRANSFER_CLAIM.limit; i++) await say(s, invoice);

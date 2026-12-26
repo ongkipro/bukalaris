@@ -1,6 +1,6 @@
 import { DomainError, JobManageError } from "@bukalaris/db";
 import { ZodError } from "zod";
-import { noticeHref, noticeKey, openNotice, openUndo, sealUndo, type Undo } from "./notice-token.mts";
+import { innerPath, noticeHref, noticeKey, openNotice, openUndo, sealUndo, type Undo } from "./notice-token.mts";
 
 /** User-safe message for expected failures; anything else is rethrown (never swallowed). */
 export function userError(err: unknown): string {
@@ -10,18 +10,21 @@ export function userError(err: unknown): string {
 }
 
 /** The redirect target with the message sealed into `?error=` (D-53): only the server can write a notice a page will show. */
-export const withError = (path: string, message: string) => noticeHref(path, message, noticeKey(process.env), Date.now());
+export const withError = (path: string, message: string) => noticeHref(innerPath(path), message, noticeKey(process.env), Date.now());
 
 /**
  * The redirect target "saved, back at this section of the page". On split hosts a redirect after an action is a full navigation (D-25), and to
  * the address already open a browser only scrolls to the `#section`: nothing loads, and the form hangs in its pending state although the change
  * is saved. `t` differs every time, so the page loads.
  */
-export const savedAt = (path: string, section: string, saved = "1") => `${path}${path.includes("?") ? "&" : "?"}saved=${saved}&t=${Date.now().toString(36)}#${section}`;
+export const savedAt = (path: string, section: string, saved = "1") => {
+  const page = innerPath(path);
+  return `${page}${page.includes("?") ? "&" : "?"}saved=${saved}&t=${Date.now().toString(36)}#${section}`;
+};
 
 /** `path` with its result; a `#row` of the path stays, so the reader comes back to it. */
 export const withSaved = (path: string, saved: string) => {
-  const [base = "", hash] = path.split("#");
+  const [base = "", hash] = innerPath(path).split("#");
   return `${base}${base.includes("?") ? "&" : "?"}saved=${encodeURIComponent(saved)}${hash ? `#${hash}` : ""}`;
 };
 

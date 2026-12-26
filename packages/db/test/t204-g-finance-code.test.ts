@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueSellerStepUp } from "../src/ledger/stepup.ts";
 import "../src/ops/jobs/notify.ts";
 import { runOnce } from "../src/ops/jobs/jobs.ts";
@@ -60,6 +60,22 @@ beforeEach(async () => {
 afterEach(() => setProviderCheckTransport(null));
 
 describe("S-04 a unique code on a transfer", () => {
+  it("race: the code is turned on only after an order that is on its way without one (T-209)", async () => {
+    const s = await transferStore("t209-code", false);
+    const waiting = async (n: number) => vi.waitFor(async () => expect((await admin.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`))[0]!.n).toBe(n), { timeout: 5_000, interval: 20 });
+    let order!: Promise<number>, on!: Promise<string>;
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from variant where store_id = ${s.storeId} for no key update`); // the order stands at its stock write
+      order = transfer(s);
+      await waiting(1);
+      on = code(turn(s, true));
+      await waiting(2);
+    });
+    expect(await on).toBe("ok");
+    expect(await codeOf(await order)).toBeNull();
+    expect(await codeOf(await transfer(s))).toEqual(expect.any(Number));
+  });
+
   it("is off until the owner turns it on, and only new orders get one", async () => {
     const s = await transferStore("t204-code-off", false);
     expect((await sellerBankTransfer(s.me)).uniqueCode).toBe(false);

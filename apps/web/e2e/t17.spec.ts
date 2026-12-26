@@ -134,9 +134,13 @@ test("T-128: a seller step-up never completes a pending enrolment", async ({ pag
   expect(enable.ok(), "enrolment started").toBeTruthy();
   const secret = new URL(((await enable.json()) as { totpURI: string }).totpURI).searchParams.get("secret")!;
   // A valid code for the pending secret, sent through a server action (the provider key step-up) instead of the security page.
+  // Without an active second factor the form offers no code field (T-205), so this is a form that was opened before the factor was switched off.
+  await sql`update "user" set two_factor_enabled = true where email = ${email}`;
   await page.goto("/seller/payments");
   await openStep(page, "mengantar");
   const form = page.getByRole("form", { name: "Simpan kunci Mengantar" });
+  await expect(form.getByLabel(/Kode verifikasi/)).toBeVisible();
+  await sql`update "user" set two_factor_enabled = false where email = ${email}`;
   await form.getByLabel("Kunci API").fill("T128-never-stored-0123456789abcdef");
   await form.getByLabel(/Kode verifikasi/).fill(totp(secret));
   await form.getByRole("button", { name: "Simpan dan cek" }).click();

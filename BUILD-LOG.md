@@ -3286,3 +3286,47 @@ Reviewer: Gemini Neon High through `ai-ask review claude`, one pass over 13 part
 **First CI run of the pull request (#91):** database, desktop, host-mode and gateway jobs passed; one of the mobile tests failed. The mobile menu of the public site moved the focus to its first
 link one frame after it opened, so on a slow device it took the focus back from the link the visitor had moved to, and Enter opened the wrong page. The focus now moves as the menu opens. The test
 slows the frame down on purpose: it fails on the old code and passes 18 of 18 on the new one (320 px and desktop, three times each).
+
+## 2026-12-26 — T-204 to T-208: the rest of the gap review and what was missing before the first store (local branch `task/gap-204`, nothing pushed or deployed)
+
+Built in nine lanes, each in its own worktree, and joined one by one. Behaviour that was chosen on the way: D-110.
+
+- **T-204, seller.** COD that the courier still holds stands apart from money received, a hand-over list per courier, a payout note per order, a unique code on bank transfers, a chat order from an
+  abandoned cart, the total before saving, changing a variant before booking, more time for an unpaid transfer, results per landing page.
+- **T-204, console.** "Saya sudah transfer" for subscriptions, correcting a recorded transfer, reminders by hand with a trace, contacting an owner through the audited reveal, billing work first on the home.
+- **T-205.** Mail about a decided transfer, parcel trouble, changed bank accounts, a recorded faktur, a suspended store and a sold-out landing product; queues "Perlu refund" and "Perlu dicek"; the last
+  read Mengantar balance; hiding a variant; closing for a holiday; links from setup gaps; the state of the daily cleanup; `robots.txt` and `sitemap.xml`; a runbook section for closing a store on request.
+- **T-206 to T-208.** A price increase with a start date, notices by mail, retention periods in the console.
+
+**Migrations `0059` to `0066`.** Lanes that had used the same number were renumbered by generating again; the hand-written SQL was kept byte for byte and the generated structure compared. All ran on a copy of
+the filled dev database (35 to 67): stores, variants, orders and notifications unchanged, no constraint left unvalidated.
+
+**Found while joining.**
+- A product whose visible variants were gone raised no "Stok habis" mail while a hidden variant still had stock: one lane sold out by the sum, the other hid variants. Fixed; the new test fails without it.
+- `t50-literal-scan` refused two numbers in the billing module: 14 (days of notice) and 180 (length of an error text). Neither is a tax figure; both are listed with their reason.
+- `robots.txt` and `sitemap.xml` belonged to no module of the system map.
+- `first-store.spec.ts` still expected delivered COD under money received. It now asks for the amount under "COD ditagih kurir" and Rp 0 under "Uang masuk" (S-01).
+
+**Checks on the joined branch.** Whole database suite in three parts: 3039 of 3039 in 194 files. Type checks, lint, build, system map and code map pass.
+
+## 2026-12-26 — T-209: a suspended store is not billed, a closed store is not in stock, and two independent reviews (branch `task/gap-204`, no pull request, not deployed)
+
+- **Billing.** The cycle writes no invoice and no notice for a store the platform suspended. It takes a share lock on the store row, so a suspension that commits at the same moment counts (D-110 point 8).
+- **Feeds.** Both product feeds and the JSON-LD of the product page say out of stock while the store is closed for a holiday; the stock itself is unchanged (D-110 point 9).
+- **Reviews.** Two passes by Gemini Neon High through `ai-ask review claude`: one over the services and server actions of T-204 to T-209 in
+  ten parts (seven CHANGES REQUIRED, three APPROVE), one over the fixes (CHANGES REQUIRED). What was fixed, and what was left after
+  checking the code, stands under T-209 in `docs/TASKS.md`. The fixes that followed the second review (`innerPath` and three tests) had no third pass.
+- **Migration `0067`.** An open transfer claim names its sender, and its invoice is voided only by a lapse. Migrations 35 to 68 ran on a copy of the filled dev database: row counts unchanged, no
+  constraint left unvalidated.
+
+**Checks.**
+- Whole database suite in three parts: 3050 of 3050 in 194 files. After the second review: 95 of 95 in the four files it touched.
+- Each rule was broken on purpose: the T-209 tests for billing, codes, orders, availability, mails and redirects failed, and passed again once restored. The three tests changed after the second
+  review were broken once more, with the same result.
+- Browser, production build of the final source: desktop 295 passed, mobile 292, host mode, gateway and 480 px 105; 12 skipped. Three tests of `ops.spec.ts` failed in that run:
+  - Two on desktop, because the two lanes ran at once on overlapping ports (`EADDRINUSE`). Alone: 6 of 6.
+  - One on mobile, 2 of 5 when repeated: it opened the menu before the next page had arrived, and arriving closes the menu. The test now waits for the page first: 10 of 10.
+- Type checks, lint, migration, operations, system map and code map checks pass.
+
+**Open.** `t48.spec.ts` (SA-07) timed out once on a loaded machine; the cause was not found and it passed in the full run. It cannot be repeated on one database, because the cashback draft of the first
+pass stays. No test covers a chat order that gets the cart before the buyer does; only the other order is covered.

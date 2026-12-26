@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import type { Executor, Tx } from "../client.ts";
+import { store } from "../schema.ts";
 import { DomainError } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { latestVip } from "./access.ts";
@@ -18,6 +19,15 @@ export function newReference(at: Date = new Date()): string {
   return `SUB-${at.getTime().toString(36).toUpperCase().padStart(9, "0")}${randomBytes(2).toString("hex").slice(0, 3).toUpperCase()}`;
 }
 
+/**
+ * Whether the platform suspended the store (T-209). The row stays shared to the end of the caller's transaction, so a suspension comes wholly before what the
+ * billing cycle writes there (then it writes nothing) or wholly after it.
+ */
+export async function platformSuspended(tx: Executor, storeId: number): Promise<boolean> {
+  const [s] = await tx.select({ status: store.status }).from(store).where(eq(store.id, storeId)).for("share");
+  return s?.status === "suspended";
+}
+
 export type EnsureInvoiceInput = {
   storeId: number;
   source: InvoiceSource;
@@ -31,7 +41,7 @@ export type EnsureInvoiceInput = {
   early?: boolean;
   now?: Date;
 };
-export type EnsureInvoiceResult = { kind: "invoice"; invoice: Invoice; created: boolean } | { kind: "covered" } | { kind: "not_due" } | { kind: "vip" };
+export type EnsureInvoiceResult = { kind: "invoice"; invoice: Invoice; created: boolean } | { kind: "covered" } | { kind: "not_due" } | { kind: "vip" } | { kind: "store_suspended" };
 
 const MAX_REFERENCE_TRIES = 5;
 
@@ -100,6 +110,7 @@ export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInv
     if (!sub) throw new DomainError("not_found", "Langganan toko tidak ditemukan.");
     const { open: vip } = await latestVip(tx, input.storeId);
     if (vipRuns(vip, now)) return { kind: "vip" as const };
+    if (input.source === "cron" && (await platformSuspended(tx, input.storeId))) return { kind: "store_suspended" as const };
     const anchor = sub.billingAnchorDate;
     const next = nextPeriod(anchor, coveredThrough(sub.currentPeriodEnd, vip, now), now, INVOICE_LEAD_MS);
     const index = input.periodIndex ?? next.index;

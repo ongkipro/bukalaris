@@ -2,9 +2,10 @@ import { and, eq, inArray, notLike, sql } from "drizzle-orm";
 import type { Executor } from "../client.ts";
 import { DEMO_STORE_SLUGS } from "../ops/console-figures.ts";
 import { enqueue, registerHandler } from "../ops/jobs/jobs.ts";
-import { notifyOwners, ownerEmails } from "../ops/jobs/notify.ts";
+import { ownerEmails } from "../ops/jobs/notify.ts";
 import type { ShipmentAlert } from "../ops/jobs/schema-notify.ts";
 import { surfaceOriginsFromEnv } from "../platform/host.ts";
+import { dbMailer } from "../platform/accounts.ts";
 import { withStore } from "../platform/tenant.ts";
 import { job, order, orderNotification, shipment, store } from "../schema.ts";
 import { bookingUncertain, cancelPending, RELEASED_MESSAGE } from "./fulfillment.ts";
@@ -81,10 +82,11 @@ registerHandler(SHIPMENT_ALERT, async ({ db }, j) => {
     if (due.length === 0 || owners.length === 0) return;
     // The unique key decides what is new; a second worker waits here for the first one's commit. Ordered, so two of them cannot deadlock.
     const fresh = await tx.insert(orderNotification).values(due.flatMap((d) => owners.map((toEmail) => ({ storeId: j.storeId, orderId: d.orderId, event: d.alert, recipient: "seller" as const, toEmail }))))
-      .onConflictDoNothing().returning({ orderId: orderNotification.orderId });
-    const told = due.filter((d) => fresh.some((f) => f.orderId === d.orderId));
-    if (told.length === 0) return;
-    const { subject, text } = shipmentAlertMail(s.name, told);
-    await notifyOwners(tx, j.storeId, subject, text);
+      .onConflictDoNothing().returning({ orderId: orderNotification.orderId, toEmail: orderNotification.toEmail });
+    // Each owner by what is new to them: one who joined later does not make the others read it twice.
+    for (const to of new Set(owners)) {
+      const told = due.filter((d) => fresh.some((f) => f.orderId === d.orderId && f.toEmail === to));
+      if (told.length > 0) await dbMailer(tx).send({ to, ...shipmentAlertMail(s.name, told) });
+    }
   });
 }, { replaySafe: true });

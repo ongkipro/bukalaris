@@ -188,6 +188,25 @@ describe("N-16: a hidden variant", () => {
 });
 
 describe("R-05: a holiday pause", () => {
+  it("a second try of an order that was made just before the pause gets that order (T-209)", async () => {
+    const s = await shirt();
+    const cartId = await cartOf(s);
+    const raw = buyer({ buyerPhone: phone() });
+    const { orderId } = await placeOrder(db, cartId, raw);
+    // The moment between the two: the retry read an open store and a full cart, and finds the first order and the pause when it gets the store row.
+    await admin.execute(sql`insert into cart_line (cart_id, store_id, variant_id, quantity) values (${cartId}, ${s.storeId}, ${s.variantId}, 1)`);
+    const key = randomUUID();
+    let again!: Promise<{ orderId: number; replayed: boolean }>;
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`update "order" set idempotency_key = ${key} where id = ${orderId}`);
+      await tx.execute(sql`update store set closed_until = ${day(3)} where id = ${s.storeId}`);
+      again = placeOrder(db, cartId, { ...raw, idempotencyKey: key });
+      await queued(1);
+    });
+    expect(await again).toEqual({ orderId, replayed: true });
+  });
+
   it("refuses a buyer's order on the server, keeps the cart, and sends no ad event; the same cart orders after reopening", async () => {
     const s = await shirt();
     await saveDestination(s.owner, "meta", { pixelId: "123456789012345", token: "tok", enabled: true });
@@ -204,6 +223,18 @@ describe("R-05: a holiday pause", () => {
     await reopenStore(s.owner);
     expect(await code(buy())).toBe("ok");
     expect((await events()).length + (await contexts()).length).toBeGreaterThan(0);
+  });
+
+  it("is out of stock in the product feeds until it opens again, and stock is untouched", async () => {
+    const s = await shirt();
+    await platform.insert(media).values({ storeId: s.storeId, productId: s.productId, position: 0, alt: "", mime: "image/jpeg", width: 800, height: 800, bytes: 1000 });
+    const inStock = async () => (await feedItems(s.sf)).items.map((i) => i.inStock);
+    expect(await inStock()).toEqual([true, true]);
+    await pauseStore(s.owner, { until: day(0), message: "" });
+    expect(await inStock()).toEqual([false, false]);
+    await platform.update(store).set({ closedUntil: day(-1) }).where(eq(store.id, s.storeId));
+    expect(await inStock()).toEqual([true, true]);
+    expect((await row(s.variantId)).stock).toBe(10);
   });
 
   it("opens by itself the day after the last closed day, with nothing run in between", async () => {

@@ -126,6 +126,7 @@ test("a store closed for a holiday stays readable, takes no order, and opens aga
     await expect(buyer.getByTestId("paused-buy")).toContainText("Belum bisa dipesan.");
     await expect(buyer.getByRole("button", { name: /keranjang$|Beli sekarang|Lanjut ke checkout/ })).toHaveCount(0);
     await expect(buyer.getByRole("link", { name: "Checkout" })).toHaveCount(0);
+    if (step === "product") expect(await buyer.locator('script[type="application/ld+json"]').textContent()).toContain("schema.org/OutOfStock"); // T-209
     await evidence(buyer, info, `t205-closed-${step}`);
   }
 
@@ -134,6 +135,7 @@ test("a store closed for a holiday stays readable, takes no order, and opens aga
   await buyer.goto(`${s.home}/products/kaos-libur`);
   await expect(buyer.getByTestId("store-paused")).toHaveCount(0);
   await expect(buyer.getByRole("button", { name: "Beli sekarang" })).toBeVisible();
+  expect(await buyer.locator('script[type="application/ld+json"]').textContent()).toContain("schema.org/InStock");
 
   q(`update store set closed_until = ((now() at time zone 'Asia/Jakarta')::date + 5) where id = ${s.storeId}`);
   await page.goto("/seller/settings");

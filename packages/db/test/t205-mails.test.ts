@@ -203,6 +203,26 @@ describe("N-02 the owners hear about a booking or a parcel that needs them", () 
     await tell();
     expect(await mails("booking kurir gagal")).toHaveLength(1);
   });
+  it("an owner who joined later is told alone, not the others again (T-209)", async () => {
+    const s = await makeStore("t209-late");
+    setBookingAdapter(adapter({ createOrder: refuse }));
+    const orderId = await placed(s);
+    await tell();
+    const [first, ...none] = await mails("booking kurir gagal");
+    expect(none).toEqual([]);
+    await secondOwner(s, "t209-late-two");
+    const next = await placed(s); // a new one for both, together with the one only the second owner has not read
+    await platform.insert(job).values({ kind: SHIPMENT_ALERT, storeId: s.storeId, key: `alert:${orderId}:again`, payload: { orderId } });
+    await tell();
+    const alone = (await mails("booking kurir gagal")).slice(1);
+    expect(alone.map((m) => m.to)).toEqual([first!.to]);
+    expect(alone[0]!.text).toContain(`/seller/orders/${next}#shipment`);
+    expect(alone[0]!.text).not.toContain(`/seller/orders/${orderId}#shipment`);
+    const both = await mails("2 pengiriman perlu dicek");
+    expect(both).toHaveLength(1);
+    expect(both[0]!.to).not.toBe(first!.to);
+    for (const id of [orderId, next]) expect(both[0]!.text).toContain(`/seller/orders/${id}#shipment`);
+  });
   it("tells a problem, the way back and the return once each, however often the courier is read", async () => {
     const s = await makeStore("t205-parcel");
     setBookingAdapter(adapter());

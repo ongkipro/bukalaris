@@ -137,6 +137,30 @@ describe("S-05 an abandoned cart becomes a chat order", () => {
     expect(await stockOf(s.variantId)).toBe(18);
   });
 
+  it("the same request twice at once gives the same order twice (T-209)", async () => {
+    const s = await makeStore("t204-a", { stock: 20 });
+    const { id } = await abandoned(s);
+    const raw = chat(s);
+    const [a, b] = await Promise.all([1, 2].map(() => placeChatOrder(s.owner, raw, fakeProviders, {}, { cartSession: id })));
+    expect(a!.orderId).toBe(b!.orderId);
+    expect(await orders()).toHaveLength(1);
+  });
+
+  it("a buyer's order under way makes the member wait and then lose, without a deadlock (T-209)", async () => {
+    const s = await makeStore("t204-a", { stock: 20 });
+    const { cartId, id } = await abandoned(s);
+    const waiting = (n: number) => vi.waitFor(async () => expect(((await admin.execute(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)) as unknown as { n: number }[])[0]!.n).toBe(n), { timeout: 5_000, interval: 20 });
+    let buy!: Promise<string>, member!: Promise<string>;
+    await admin.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from variant where id = ${s.variantId} for no key update`); // the buyer stands at the stock write, after the order row
+      buy = code(placeOrder(db, cartId, buyer({ buyerPhone: phone() })));
+      await waiting(1);
+      member = code(placeChatOrder(s.owner, chat(s), fakeProviders, {}, { cartSession: id }));
+      await waiting(2);
+    });
+    expect([await buy, await member]).toEqual(["ok", "cart_checked_out"]);
+  });
+
   it("a buyer who came back, another store, an emptied, unknown or erased cart; a refused order leaves the cart as it was", async () => {
     const [s, other] = [await makeStore("t204-a", { stock: 20 }), await makeStore("t204-b", { stock: 20 })];
     const { cartId, id } = await abandoned(s);

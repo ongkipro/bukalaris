@@ -169,8 +169,8 @@ describe("T-195: a subscription invoice paid by bank transfer extends coverage b
     const s = await billingStore("toko-a");
     await setSubscription(s.storeId, { trialEndsAt: new Date(Date.now() - 10 * DAY), status: "trial" });
     const locker = await operatorWith("tenants.manage");
+    await runBillingCycle(platform, {}); // before the operator's lock: a locked store gets no new invoice (T-209)
     await setStoreStatus(locker, s.storeId, { status: "suspended", reason: "uji penangguhan" });
-    await runBillingCycle(platform, {});
     expect((await subscriptionOf(s.storeId)).status).toBe("suspended");
     const [invoice] = await invoicesOf(s.storeId);
     const { requester, approver } = await manager();

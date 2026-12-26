@@ -125,7 +125,7 @@ function statusMail(name: string, status: "active" | "suspended"): { subject: st
   return {
     subject: suspended ? `Toko ${name} ditangguhkan` : `Penangguhan toko ${name} dicabut`,
     text: [
-      suspended ? `Toko ${name} ditangguhkan oleh tim Bukalaris. Selama ditangguhkan, toko dan checkout tidak bisa dibuka pembeli, dan kamu tidak bisa mengelola toko ini.` : `Penangguhan toko ${name} sudah dicabut oleh tim Bukalaris.`,
+      suspended ? `Toko ${name} ditangguhkan oleh tim Bukalaris. Selama ditangguhkan, toko dan checkout tidak bisa dibuka pembeli, dan kamu tidak bisa mengelola toko ini. Tagihan langganan baru tidak dibuat selama itu.` : `Penangguhan toko ${name} sudah dicabut oleh tim Bukalaris.`,
       suspended ? "Untuk menanyakan alasannya, hubungi tim Bukalaris." : "Ada pertanyaan? Hubungi tim Bukalaris.",
       ...contact,
     ].join("\n"),
@@ -136,7 +136,7 @@ function statusMail(name: string, status: "active" | "suspended"): { subject: st
  * Suspend or reactivate a store (SA-02/SA-03, IAM-5). One compare-and-swap decides the move (`WHERE status <> target`), so two staff
  * members acting at once yield one change, one `account_status_event` and one `conflict`; the event, the audit row (with the
  * reason code and case), the mail to the owners and the change are one transaction. Suspension is independent of billing: nothing here reads or writes a
- * subscription, an invoice or a ledger, so lifting a suspension never clears a debt and paying never lifts a suspension.
+ * subscription, an invoice or a ledger (the billing cycle passes over a suspended store, T-209), so lifting a suspension never clears a debt and paying never lifts a suspension.
  */
 export async function setStoreStatus(op: OperatorScope, storeId: number, raw: unknown): Promise<void> {
   const i = transition.parse(raw);

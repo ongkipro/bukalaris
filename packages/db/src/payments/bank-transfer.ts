@@ -11,7 +11,7 @@ import { can, DomainError, requireCap, requireRead, type SellerScope } from "../
 import { assertSellerTermsAccepted } from "../platform/terms.ts";
 import { surfaceOriginsFromEnv } from "../platform/host.ts";
 import { withStore } from "../platform/tenant.ts";
-import { auditLog, membership, order, user } from "../schema.ts";
+import { auditLog, membership, order, store, user } from "../schema.ts";
 import { applyTransition } from "../seller/commerce/orders.ts";
 import { mediaExt, validateImage } from "../storefront/content.ts";
 import type { BuyerOrderRef } from "./seller.ts";
@@ -154,6 +154,8 @@ export async function setBankTransferSettings(scope: SellerScope, raw: unknown):
   requireCap(scope, "integrations.manage");
   const input = settingsInput.parse(raw);
   await withStore(scope.exec, scope.storeId, async (tx) => {
+    // Every order holds the store row shared to its commit: the code is never switched while an order that read the old setting is still on its way.
+    await tx.select({ id: store.id }).from(store).where(eq(store.id, scope.storeId)).for("no key update");
     const [cur] = await tx.select({ enabled: storeBankTransfer.enabled, revision: storeBankTransfer.revision, uniqueCode: storeBankTransfer.uniqueCode }).from(storeBankTransfer).where(eq(storeBankTransfer.storeId, scope.storeId)).for("update");
     if ((cur?.revision ?? 0) !== input.revision) throw new DomainError("conflict", "Pengaturan baru saja diubah di sesi lain. Muat ulang halaman lalu coba lagi.");
     const values = { enabled: input.enabled, paymentWindowHours: input.paymentWindowHours, uniqueCode: input.uniqueCode ?? cur?.uniqueCode ?? false, revision: input.revision + 1, updatedAt: new Date() };
