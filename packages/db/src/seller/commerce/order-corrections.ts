@@ -77,7 +77,7 @@ async function goods(tx: Executor, storeId: number, orderId: number) {
     .where(and(eq(orderLine.storeId, storeId), eq(orderLine.orderId, orderId), eq(orderLine.productKind, "physical")))
     .orderBy(asc(orderLine.variantId));
   const variants = lines.length === 0 ? [] : await tx
-    .select({ id: variant.id, productId: variant.productId, title: variant.title, price: variant.price, stock: variant.stock, weightGrams: variant.weightGrams })
+    .select({ id: variant.id, productId: variant.productId, title: variant.title, price: variant.price, stock: variant.stock, weightGrams: variant.weightGrams, hidden: variant.hidden })
     .from(variant)
     .where(and(eq(variant.storeId, storeId), inArray(variant.productId, lines.map((l) => l.productId))))
     .orderBy(asc(variant.id));
@@ -87,6 +87,7 @@ type Goods = Awaited<ReturnType<typeof goods>>;
 /** Why `to` cannot take the place of `line`, or null. The buyer keeps the price and the shipping fee, so neither may differ. */
 function swapRefusal({ lines }: Goods, line: Goods["lines"][number], to: Goods["variants"][number] | undefined, weightKg: number | null): DomainError | null {
   if (!to || to.productId !== line.productId || to.id === line.variantId) return new DomainError("not_found", "Pilih varian lain dari produk yang sama.");
+  if (to.hidden) return new DomainError("variant_hidden", "Varian itu sedang disembunyikan.");
   if (lines.some((l) => l.variantId === to.id)) return new DomainError("variant_present", "Varian itu sudah ada di pesanan ini.");
   if (to.price !== line.unitPrice) return new DomainError("variant_price", "Harga varian itu berbeda dari harga di pesanan ini.");
   if (to.weightGrams !== line.weightGrams && parcelWeightKg(lines.map((l) => (l === line ? { ...l, weightGrams: to.weightGrams } : l))) !== weightKg) return new DomainError("variant_weight", "Berat varian itu mengubah ongkir pesanan ini.");

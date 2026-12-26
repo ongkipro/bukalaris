@@ -6,6 +6,7 @@ import {
   boolean,
   check,
   customType,
+  date,
   foreignKey,
   index,
   integer,
@@ -164,6 +165,10 @@ export const store = pgTable(
     digitalGrantExpiryDays: integer("digital_grant_expiry_days"),
     /** T-117 (D-37): stores that existed when migration 0027 ran keep shipping on the platform account until T-118; a new store ships only on its own Mengantar account. Set by the migration and the platform role only — never by the seller (not in `appColumns`). */
     legacyPlatformShipping: boolean("legacy_platform_shipping").notNull().default(false),
+    /** R-05: the last WIB day of a holiday pause, that day included; null or a day that has passed = open. Nothing clears it: `closedThrough` compares it with the clock. */
+    closedUntil: date("closed_until", { mode: "string" }),
+    /** What the seller tells buyers during the pause: one line of plain text, shown escaped. */
+    closedMessage: text("closed_message"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -185,6 +190,7 @@ export const store = pgTable(
       sql`(${t.publicAddress} is null or char_length(btrim(${t.publicAddress})) between 1 and 300) and (${t.publicCity} is null or char_length(btrim(${t.publicCity})) between 1 and 100) and (${t.publicEmail} is null or (${t.publicEmail} ~ '^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$' and char_length(${t.publicEmail}) <= 254))`,
     ),
     check("store_social_chk", sql`(${t.instagram} is null or ${t.instagram} ~ '^[a-z0-9_][a-z0-9._]{0,29}$') and (${t.tiktok} is null or ${t.tiktok} ~ '^[a-z0-9._]{2,24}$')`),
+    check("store_closed_message_chk", sql`${t.closedMessage} is null or (${t.closedUntil} is not null and char_length(btrim(${t.closedMessage})) between 1 and 160)`),
     check("store_digital_expiry_chk", sql`${t.digitalGrantExpiryDays} is null or ${t.digitalGrantExpiryDays} between 1 and 3650`),
   ],
 );
@@ -297,6 +303,8 @@ export const variant = pgTable(
     /** T-44 feed attributes (Google: up to 100 characters, several values joined by "/"). */
     color: text("color"),
     size: text("size"),
+    /** N-16: not for sale anywhere, but never deleted: orders, stock history and the audit keep pointing at it. Set only by `setVariantHidden`, whose rules keep one variant visible. */
+    hidden: boolean("hidden").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [

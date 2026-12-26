@@ -239,7 +239,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/seller/
       )}
       {editing && (
         <SidePanel name={`varian-${editing.id}`} title="Harga dan stok" description={editing.title} wide>
-          <VariantCells key={editing.id} productId={editing.id} back={here} stock={can(scope, "inventory.write")} variants={editing.variants.map(({ id, title, price, stock, trackStock }) => ({ id, title, price, stock, trackStock }))} />
+          <VariantCells key={editing.id} productId={editing.id} back={here} stock={can(scope, "inventory.write")} variants={editing.variants.map(({ id, title, price, stock, trackStock, hidden }) => ({ id, title: hidden ? `${title} (disembunyikan)` : title, price, stock, trackStock }))} />
         </SidePanel>
       )}
     </section>

@@ -32,7 +32,7 @@ registerHandler(SOLD_OUT_CHECK, async ({ db }, j) => {
     const shelf = { tracked: sql`bool_and(${variant.trackStock})`, stock: sql`sum(${variant.stock})`, status: product.status };
     const gone = await tx.select({ id: product.id }).from(product)
       .innerJoin(store, and(eq(store.id, product.storeId), eq(store.status, "active"), notLike(store.slug, DEMO_STORE_SLUGS)))
-      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
+      .innerJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id), eq(variant.hidden, false))) // what a hidden variant still has in stock is not for sale
       .where(and(eq(product.storeId, j.storeId), inArray(product.id, products))).groupBy(product.id).having(soldOutSql(shelf));
     for (const { id } of gone) {
       if ((await pagesWith(tx, j.storeId, id)).length > 0) await enqueue(tx, { kind: SOLD_OUT, storeId: j.storeId, key: `sold-out:${id}:${periodKey("day", new Date())}`, payload: { productId: id } });

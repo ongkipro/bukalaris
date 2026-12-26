@@ -26,6 +26,7 @@ export function OrderForm({
   productKind = "physical",
   variants,
   signals,
+  paused,
   preview,
 }: {
   action?: (f: FormData) => Promise<void>;
@@ -36,6 +37,8 @@ export function OrderForm({
   productKind?: "physical" | "digital";
   variants: OrderVariant[];
   signals: BrowserSignals | null;
+  /** The store is paused: said in place of the button, and the form sends nothing. */
+  paused?: string | undefined;
   /** Seller preview: real controls, no submission. */
   preview?: boolean;
 }) {
@@ -73,7 +76,7 @@ export function OrderForm({
   };
 
   return (
-    <form ref={formRef} action={preview ? undefined : action} onSubmit={preview ? (e) => e.preventDefault() : onSubmit} className="grid gap-5">
+    <form ref={formRef} action={preview || paused ? undefined : action} onSubmit={preview || paused ? (e) => e.preventDefault() : onSubmit} className="grid gap-5">
       {!preview && <CsrfField />}
       {productKind === "digital" && (
         <div className="grid gap-1" data-testid="lp-digital-notice">
@@ -94,13 +97,13 @@ export function OrderForm({
           </label>
         ))}
       </fieldset>
-      <div className="grid gap-3 @[40rem]:flex @[40rem]:items-end">
+      {paused ? <p role="status" className="lp-soft rounded-xl p-4 font-medium" data-testid="paused-buy">{paused}</p> : <div className="grid gap-3 @[40rem]:flex @[40rem]:items-end">
         <div className="grid gap-1.5 @[40rem]:w-auto">
           <label htmlFor="lp-qty" className="lp-sm font-semibold">Jumlah</label>
           <QuantityInput id="lp-qty" name="quantity" min={1} max={99} defaultValue={1} required />
         </div>
         <Submit preview={preview} />
-      </div>
+      </div>}
       <p className="lp-xs lp-muted">Alamat, kurir dan pembayaran dipilih di halaman checkout. Harga dan stok dihitung ulang saat pesanan dibuat.</p>
     </form>
   );

@@ -15,7 +15,7 @@ import { enqueuePurchase } from "../../storefront/signals.ts";
 import { pageAt } from "../../platform/page.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { customRange, PERIODS, periodRange } from "./dashboard.ts";
-import { coverSql, runningLowSql, soldOutSql, soldSql } from "./low-stock.ts";
+import { coverSql, runningLowSql, shelfStatus, soldOutSql, soldSql } from "./low-stock.ts";
 import { LATE_HOURS, lateBy, REFUND_OWED, RETURN_TO_CHECK, settledIdr, TRANSFER_TO_CHECK, VERY_LATE_HOURS, WAITING_SINCE, type LateHours } from "./waiting.ts";
 import { BILL_IDR, containing, hasBill, orderMatching, searchText, UNIQUE_CODE_IDR } from "./search.ts";
 import { grantDigitalAccessInTx, revokeOrderDigitalGrantsInTx } from "./digital.ts";
@@ -712,7 +712,7 @@ export function stockList(scope: SellerScope, { q = "", status, level, sort = le
     status && eq(product.status, status),
     text ? or(ilike(product.title, pattern), ilike(variant.title, pattern), ilike(variant.sku, pattern)) : undefined,
   );
-  const shelf = { tracked: variant.trackStock, stock: variant.stock, status: product.status };
+  const shelf = { tracked: variant.trackStock, stock: variant.stock, status: shelfStatus(product.status, variant.hidden) };
   const units = sql`coalesce(sold.units, 0)`;
   const cover = coverSql(shelf, units);
   const empty = soldOutSql(shelf), low = runningLowSql({ ...shelf, cover });
@@ -731,6 +731,7 @@ export function stockList(scope: SellerScope, { q = "", status, level, sort = le
         productTitle: product.title,
         productStatus: product.status,
         variantTitle: variant.title,
+        hidden: variant.hidden,
         sku: variant.sku,
         price: variant.price,
         stock: variant.stock,

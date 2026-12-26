@@ -25,6 +25,7 @@ import { CLICK_ID_RE } from "../../affiliate/code.ts";
 import { planAffiliateCommission, recordAffiliateAttribution, usableTypedCode } from "../../affiliate/referral.ts";
 import { CLICK_COOKIE_MAX_IDS } from "../../affiliate/settings.ts";
 import { recordOrderSignals, type RequestSignalContext } from "../../storefront/signals.ts";
+import { pauseColumns, storeClosed } from "../../storefront/pause.ts";
 import { trafficSource } from "../../storefront/traffic.ts";
 import { cart, cartLine, checkoutSession, order, orderLine, orderStatusHistory, product, rateLimit, store, storePickupArea, variant } from "../../schema.ts";
 import { clientNetwork } from "../../platform/client-ip.ts";
@@ -276,6 +277,7 @@ export const lineColumns = {
   price: variant.price,
   trackStock: variant.trackStock,
   weightGrams: variant.weightGrams,
+  hidden: variant.hidden,
 };
 
 /**
@@ -304,7 +306,7 @@ export async function checkoutSummary(exec: Executor, cartId: string | undefined
   return withStore(exec, storeId, async (tx) => {
     if (!(await openCartStore(tx, cartId))) return null;
     const [s] = await tx
-      .select({ name: store.name, slug: store.slug, status: store.status, pickupAreaId: storePickupArea.areaId })
+      .select({ name: store.name, slug: store.slug, status: store.status, ...pauseColumns, pickupAreaId: storePickupArea.areaId })
       .from(store)
       .leftJoin(storePickupArea, eq(storePickupArea.storeId, store.id))
       .where(eq(store.id, storeId));
@@ -384,17 +386,19 @@ export async function placeOrder(
   const clickIds = (ctx.referral?.clickIds ?? []).filter((id) => CLICK_ID_RE.test(id)).slice(0, CLICK_COOKIE_MAX_IDS);
 
   // External quote before the write transaction (no remote I/O while holding locks).
-  const { preview, late, slug } = await withStore(exec, storeId, async (tx) => {
+  const { preview, late, slug, closed } = await withStore(exec, storeId, async (tx) => {
     const preview = await cartLines(tx, storeId, cartId);
     // A concurrent duplicate may have committed (and emptied the cart) after our first check.
     const late = preview.length === 0 ? await existing(tx) : null;
-    const [s] = await tx.select({ slug: store.slug, status: store.status }).from(store).where(eq(store.id, storeId));
-    return { preview, late, slug: s?.status === "active" ? s.slug : null };
+    const [s] = await tx.select({ slug: store.slug, status: store.status, closed: pauseColumns.closedUntil }).from(store).where(eq(store.id, storeId));
+    return { preview, late, slug: s?.status === "active" ? s.slug : null, closed: s?.closed };
   });
   if (late) return late;
   if (preview.length === 0) throw new DomainError("empty", "Keranjang kosong.");
   const scope = slug ? await storefrontScope(exec, slug) : null;
   if (!scope) throw new DomainError("store_unavailable", "Toko sedang tidak menerima pesanan.");
+  // R-05: a holiday pause stops buyers only. The seller answers chats on holiday too, and says when the parcel leaves.
+  if (closed && !enteredBy) throw storeClosed(closed);
   const hasPhysical = preview.some((l) => l.productKind === "physical");
   const hasDigital = preview.some((l) => l.productKind === "digital");
   // T-111 (ADR-0016 decisions 7 and 8): any digital line forbids COD and requires the buyer's e-mail.
@@ -421,9 +425,10 @@ export async function placeOrder(
   let orderId: number;
   try {
     orderId = await withStore(exec, storeId, async (tx) => {
-      // Shared lock: a concurrent suspension waits for, or blocks, this checkout.
-      const [st] = await tx.select({ status: store.status }).from(store).where(eq(store.id, storeId)).for("share");
+      // Shared lock: a concurrent suspension or pause waits for, or blocks, this checkout.
+      const [st] = await tx.select({ status: store.status, closed: pauseColumns.closedUntil }).from(store).where(eq(store.id, storeId)).for("share");
       if (st?.status !== "active") throw new DomainError("store_unavailable", "Toko sedang tidak menerima pesanan.");
+      if (st.closed && !enteredBy) throw storeClosed(st.closed);
       if (picked) await assertChannelStillOffered(tx, storeId, picked.channel.code, picked.methods.account?.id ?? null);
       // T-107 (ADR-0013 section 8; review minor 7): the money mode is read inside the order transaction, where the snapshot freezes it. A store on its
       // own accounts never takes a payment into the platform account nor ships on a platform account (the database refuses both rows too).
@@ -446,7 +451,10 @@ export async function placeOrder(
       }
       // D-53: no product or variant title in these two messages. The refusal is sealed into `?error=`, and a seal is not bound to its page,
       // so a seller-written title ("… pesan via WhatsApp 0812…") would become text another store's page or /login shows as Bukalaris's own.
-      if (lines.some((l) => l.productStatus !== "active")) throw new DomainError("unavailable", "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang kamu.");
+      // N-16: read again now that the products are held, because the lines above may have been read before a hide committed. `setVariantHidden` needs the
+      // same product row, so what this finds holds until the order commits, for stock that is counted and stock that is not.
+      const [gone] = await tx.select({ id: variant.id }).from(variant).where(and(eq(variant.storeId, storeId), inArray(variant.id, lines.map((l) => l.variantId)), eq(variant.hidden, true))).limit(1);
+      if (gone || lines.some((l) => l.productStatus !== "active")) throw new DomainError("unavailable", "Salah satu produk di keranjang tidak lagi dijual. Periksa keranjang kamu.");
 
       const subtotal = sumOf(lines);
       const promotion = await checkoutPromotions(tx, storeId, lines, fee, input.voucherCode, input.buyerPhone, true);
@@ -683,6 +691,7 @@ export async function checkoutPromotionPreview(exec: Executor, cartId: string | 
   const input = promotionPreviewInput.parse(raw);
   const summary = await checkoutSummary(exec, cartId);
   if (!summary || summary.store.status !== "active") throw new DomainError("no_cart", "Keranjang tidak ditemukan.");
+  if (summary.store.closedUntil) throw storeClosed(summary.store.closedUntil);
   if (summary.hasDigital && input.paymentMethod === "cod") throw new DomainError("cod_unavailable_digital", "Pembayaran COD tidak tersedia untuk pesanan yang berisi produk digital.");
   await limitVoucherRedemption(exec, summary.storeId, cartId!, input.buyerPhone, ctx);
   const scope = (await storefrontScope(exec, summary.store.slug))!;

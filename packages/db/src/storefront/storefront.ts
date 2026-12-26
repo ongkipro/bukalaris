@@ -45,7 +45,7 @@ export async function getPublishedProduct(scope: StorefrontScope, segment: strin
     const variants = await scope.exec
       .select({ id: variant.id, catalogId: variant.catalogId, title: variant.title, price: variant.price, stock: variant.stock, trackStock: variant.trackStock, weightGrams: variant.weightGrams, color: variant.color, size: variant.size })
       .from(variant)
-      .where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, p.id)))
+      .where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, p.id), eq(variant.hidden, false)))
       .orderBy(asc(variant.id));
     return { ...p, variants };
   });
@@ -64,8 +64,8 @@ async function ownCart(scope: StorefrontScope, cartId: string | undefined): Prom
 /**
  * Set a variant's quantity in the buyer's cart (0 removes it). A missing or
  * foreign-store cart id starts a new cart for this store. Returns the cart id.
- * A line that is in the cart can always be removed, also after its product was archived or set to draft;
- * every other change needs a published product.
+ * A line that is in the cart can always be removed, also after its product was archived or set to draft or its variant was hidden;
+ * every other change needs a published product and a visible variant.
  * `source` (T-180) is where the visit that starts a new cart came from; an existing cart keeps its own.
  * `landingSlug` (T-204 S-09) is the landing page whose order form this is: found among the pages this store shows, and the last one wins.
  */
@@ -85,7 +85,7 @@ export async function setCartLine(scope: StorefrontScope, cartId: string | undef
       .select({ id: variant.id })
       .from(variant)
       .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
-      .where(and(published(scope), eq(variant.id, variantId)));
+      .where(and(published(scope), eq(variant.id, variantId), eq(variant.hidden, false)));
     if (!sellable) throw new DomainError("not_found", "Produk tidak tersedia.");
 
     if (!id) {
@@ -127,8 +127,9 @@ export async function getCart(scope: StorefrontScope, cartId: string | undefined
         stock: variant.stock,
         trackStock: variant.trackStock,
         quantity: cartLine.quantity,
-        /** False once the product is archived or a draft: the line can only be removed, and checkout refuses it. */
-        available: sql<boolean>`${product.status} = 'active'`,
+        /** False once the product is archived or a draft, or the variant is hidden: the line can only be removed, and checkout refuses it. */
+        available: sql<boolean>`(${product.status} = 'active' and not ${variant.hidden})`,
+        variantHidden: variant.hidden,
       })
       .from(cartLine)
       .innerJoin(variant, and(eq(variant.storeId, cartLine.storeId), eq(variant.id, cartLine.variantId)))

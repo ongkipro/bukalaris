@@ -460,7 +460,7 @@ async function resolveDocument(tx: Tx, storeId: number, page: { id: number; titl
       const variants = await tx
         .select({ id: variant.id, catalogId: variant.catalogId, title: variant.title, price: variant.price, stock: variant.stock, trackStock: variant.trackStock })
         .from(variant)
-        .where(and(eq(variant.storeId, storeId), eq(variant.productId, p.id)))
+        .where(and(eq(variant.storeId, storeId), eq(variant.productId, p.id), eq(variant.hidden, false)))
         .orderBy(asc(variant.id));
       orderProduct = { ...p, variants };
     }

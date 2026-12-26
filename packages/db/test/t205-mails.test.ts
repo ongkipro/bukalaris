@@ -9,6 +9,7 @@ import { addBankAccount, BANK_ACCOUNT_STEP_UP, confirmBankTransfer, extendBankTr
 import { FakeProviderCheck, setProviderCheckTransport } from "../src/payments/provider-accounts.ts";
 import { withStore } from "../src/platform/tenant.ts";
 import { job, mailOutbox, membership, orderNotification, shipment } from "../src/schema.ts";
+import { setVariantHidden } from "../src/seller/commerce/catalog.ts";
 import { transitionOrder } from "../src/seller/commerce/orders.ts";
 import { placeOrder } from "../src/seller/commerce/checkout.ts";
 import { SHIPMENT_ALERT, shipmentAlertMail, shipmentAlertOf } from "../src/shipping/alerts.ts";
@@ -280,6 +281,16 @@ describe("R-08 the owners hear that a product on a published landing page sold o
     expect(await mails("Stok habis")).toEqual([]);
     const variantId = typeof other === "number" ? other : Number((await admin.execute<{ id: string }>(sql`select id from variant where product_id = ${s.productId} and stock > 0`))[0]!.id);
     await buy(s, variantId, 1);
+    await drain();
+    expect(await mails("Stok habis")).toHaveLength(1);
+  });
+  it("does not wait for a hidden variant that still has stock", async () => {
+    const s = await makeStore("t205-hidden", { stock: 1 });
+    await addVariant(s.owner, s.productId, { title: "Lama", price: 100_000, stock: 5, weightGrams: 500 } as never);
+    const [old] = await admin.execute<{ id: string }>(sql`select id from variant where product_id = ${s.productId} and id <> ${s.variantId}`);
+    await setVariantHidden(s.owner, Number(old!.id), true);
+    await publish(s);
+    await buy(s, s.variantId, 1);
     await drain();
     expect(await mails("Stok habis")).toHaveLength(1);
   });

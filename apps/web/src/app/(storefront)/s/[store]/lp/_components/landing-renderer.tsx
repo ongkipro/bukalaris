@@ -1,6 +1,7 @@
 import { MarkdownLite } from "@/app/(storefront)/s/[store]/(shop)/_components/markdown-lite";
 import { mediaSrcSet } from "@/lib/media";
 import type { BrowserSignals, LandingBlock, ResolvedLanding, StoreMedia } from "@bukalaris/db";
+import { PauseNotice, pausedText } from "@/components/store-pause";
 import { NoPhoto } from "@/components/dummy-image";
 import { CheckIcon } from "lucide-react";
 import Link from "next/link";
@@ -19,6 +20,7 @@ export function LandingRenderer({
   storeHome,
   imageSrc,
   order,
+  paused,
   error,
 }: {
   lp: ResolvedLanding;
@@ -27,6 +29,8 @@ export function LandingRenderer({
   storeHome: string;
   imageSrc: (m: StoreMedia) => string;
   order: { store: string; signals: BrowserSignals | null } & ({ action: (f: FormData) => Promise<void>; preview?: false } | { action?: undefined; preview: true });
+  /** R-05: the store takes no orders now; the page stays readable. */
+  paused?: { until: string; message: string | null };
   error?: string;
 }) {
   const { design, blocks } = lp.document;
@@ -52,13 +56,14 @@ export function LandingRenderer({
         </div>
       </header>
       <main id="lp-main" tabIndex={-1} className="flex-1">
+        {paused && <PauseNotice {...paused} className="lp-wrap lp-sm lp-soft grid gap-0.5 py-3" />}
         {error && (
           <div className="lp-wrap">
             <p role="alert" className="lp-sm rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-red-800">{error}</p>
           </div>
         )}
         {blocks.map((b, i) => (
-          <Block key={b.id} block={b} first={i === 0} hasOrder={hasOrder} img={img} Img={Img} lp={lp} order={order} storeHome={storeHome} />
+          <Block key={b.id} block={b} first={i === 0} hasOrder={hasOrder} img={img} Img={Img} lp={lp} order={order} paused={paused && pausedText(paused.until)} storeHome={storeHome} />
         ))}
       </main>
       <footer className="lp-wrap lp-xs lp-muted flex flex-wrap items-center justify-between gap-2 border-t py-6">
@@ -79,6 +84,7 @@ function Block({
   Img,
   lp,
   order,
+  paused,
   storeHome,
 }: {
   block: LandingBlock;
@@ -88,6 +94,7 @@ function Block({
   Img: ImgFn;
   lp: ResolvedLanding;
   order: Parameters<typeof LandingRenderer>[0]["order"];
+  paused: string | undefined;
   storeHome: string;
 }) {
   switch (b.type) {
@@ -202,7 +209,7 @@ function Block({
                 <p id="lp-preview-note" className="lp-xs lp-muted">Pratinjau: tombol pemesanan nonaktif.</p>
               </>
             ) : (
-              <OrderForm action={order.action} store={order.store} storeHome={storeHome} product={p.catalogId} productKind={p.kind} variants={p.variants} signals={order.signals} />
+              <OrderForm action={order.action} store={order.store} storeHome={storeHome} product={p.catalogId} productKind={p.kind} variants={p.variants} signals={order.signals} paused={paused} />
             )}
           </div>
         </section>

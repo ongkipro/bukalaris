@@ -67,7 +67,7 @@ docs/*
 | `apps/web/*` | 12 |
 | `apps/web/src/*` | 6 |
 | `apps/web/src/lib/*` | 38 |
-| `apps/web/src/components/*` | 83 |
+| `apps/web/src/components/*` | 84 |
 | `apps/web/src/app/(seller)/seller/*` | 40 |
 | `apps/web/src/app/(operator)/admin/*` | 29 |
 | `apps/web/src/app/(affiliate-portal)/affiliate/*` | 7 |
@@ -84,7 +84,7 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 205 |
+| `packages/db/src/*/*` | 206 |
 | `packages/db/src/*/*/*.ts` | 56 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
@@ -299,6 +299,7 @@ docs/*
 - [packages/db/src/storefront/landing.ts](packages/db/src/storefront/landing.ts): versioned typed-block landing page builder storing immutable draft and published revisions separate from storefront theme templates.
 - [packages/db/src/storefront/channels.ts](packages/db/src/storefront/channels.ts): headless storefront channel token lifecycle (SHA-256 hash stored, plaintext shown once) and one-use checkout handoff codes.
 - [packages/db/src/storefront/idempotency.ts](packages/db/src/storefront/idempotency.ts): 24-hour Storefront API idempotency replay store committed with the mutation plus channel and bad-token rate limiters.
+- [packages/db/src/storefront/pause.ts](packages/db/src/storefront/pause.ts): a store closed for a holiday through a WIB day (`pauseStore`, `reopenStore`, `pauseColumns`, `storeClosed`); read against the database clock, so it reopens without a job (R-05).
 - [packages/db/src/storefront/feeds.ts](packages/db/src/storefront/feeds.ts): per-store feed token lifecycle and Meta CSV / Google XML catalog feed builders using stable variant catalog IDs; product links use the store's primary domain (`primaryStoreLinks`).
 - [packages/db/src/storefront/signals.ts](packages/db/src/storefront/signals.ts): Meta, TikTok, and Google conversion signal settings (AES-256-GCM tokens), shared `event_id` deduplication, and server delivery handlers.
 - [packages/db/src/storefront/traffic.ts](packages/db/src/storefront/traffic.ts): the store's own visit counters (D-96): one step adds one to a daily total; device class, robots and the fixed list of sources.
@@ -577,6 +578,7 @@ docs/*
 - [apps/web/src/components/ticked.tsx](apps/web/src/components/ticked.tsx): the number of ticked boxes on a submit button.
 - [apps/web/src/components/timeline.tsx](apps/web/src/components/timeline.tsx): events in time order, with who and why under each.
 - [apps/web/src/components/store-switcher.tsx](apps/web/src/components/store-switcher.tsx): menu of the stores an account manages; the server honours the choice only for a member.
+- [apps/web/src/components/store-pause.tsx](apps/web/src/components/store-pause.tsx): what a buyer reads while a store is closed for a holiday: the notice and the line in place of the order button.
 - [apps/web/src/components/store-logo.tsx](apps/web/src/components/store-logo.tsx): a store's logo in the storefront, checkout and buyer frames; a square mark shows the store name beside it, a wide logo carries the name itself.
 - [apps/web/src/components/notice.tsx](apps/web/src/components/notice.tsx): server-verified `?error=` / `?saved=` redirect result banner guaranteeing at most one alert or status region per page.
 - [apps/web/src/components/platform-notices.tsx](apps/web/src/components/platform-notices.tsx): the band of platform notices in Seller Admin, also the preview in the console.
