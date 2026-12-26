@@ -5,10 +5,11 @@ import type { Db, Executor, Tx } from "../client.ts";
 import { cutoverError } from "../ledger/boundary.ts";
 import { registerPlatformHandler } from "../ops/jobs/jobs.ts";
 import { registerSchedule } from "../ops/jobs/scheduler.ts";
-import { notifyOwners } from "../ops/jobs/notify.ts";
+import { enqueueTransferNotification, notifyOwners } from "../ops/jobs/notify.ts";
 import { hit, type LimitRule } from "../platform/rate-limit.ts";
 import { can, DomainError, requireCap, requireRead, type SellerScope } from "../platform/scoped.ts";
 import { assertSellerTermsAccepted } from "../platform/terms.ts";
+import { surfaceOriginsFromEnv } from "../platform/host.ts";
 import { withStore } from "../platform/tenant.ts";
 import { auditLog, membership, order, user } from "../schema.ts";
 import { applyTransition } from "../seller/commerce/orders.ts";
@@ -92,6 +93,18 @@ async function audit(tx: Executor, scope: SellerScope, action: string, subjectId
 // Lazy, like `setWebhookSecret`: the step-up module imports the checkout limiter, which imports this module (no import cycle at load time).
 const consumeSellerStepUp: typeof import("../ledger/stepup.ts").consumeSellerStepUp = async (...args) => (await import("../ledger/stepup.ts")).consumeSellerStepUp(...args);
 
+const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+/** T-205 (R-01): every owner is told, in the transaction of the change, that the place buyers pay to changed. `what`: the bank and the last four digits at most. */
+async function mailBankChange(tx: Executor, scope: SellerScope, subject: string, what: string): Promise<void> {
+  const [me] = await tx.select({ email: user.email }).from(user).where(eq(user.id, scope.userId));
+  await notifyOwners(tx, scope.storeId, `${subject} toko ${scope.storeName}`, [
+    `${what} oleh ${me?.email ?? "pemilik toko"} pada ${wib.format(new Date())} WIB.`,
+    "",
+    "Kalau ini kamu, tidak perlu melakukan apa-apa.",
+    `Bukan kamu? Segera ganti kata sandi akunmu, lalu cek rekening tokomu: ${surfaceOriginsFromEnv(process.env).appOrigin}/seller/payments#rekening`,
+  ].join("\n"));
+}
+
 /** List one more destination account (owner, fresh step-up consumed here, audited with the bank and the last four digits only). */
 export async function addBankAccount(scope: SellerScope, raw: unknown): Promise<{ id: number }> {
   requireCap(scope, "integrations.manage");
@@ -105,6 +118,7 @@ export async function addBankAccount(scope: SellerScope, raw: unknown): Promise<
       if (listed.length >= BANK_ACCOUNT_MAX) throw new DomainError("bank_account_limit", `Maksimal ${BANK_ACCOUNT_MAX} rekening. Hapus salah satu dulu.`);
       const [row] = await tx.insert(storeBankAccount).values({ storeId: scope.storeId, bankCode: input.bankCode, accountNumber: input.accountNumber, holderName: input.holderName, createdBy: scope.userId, stepUpRef: input.proofId }).returning({ id: storeBankAccount.id });
       await audit(tx, scope, "bank_account.add", String(row!.id), `${input.bankCode} ••••${input.accountNumber.slice(-4)}`);
+      await mailBankChange(tx, scope, "Rekening baru ditambahkan di", `Rekening ${input.bankCode} ••••${input.accountNumber.slice(-4)} ditambahkan di toko ${scope.storeName}`);
       return { id: row!.id };
     });
   } catch (err) {
@@ -124,6 +138,7 @@ export async function removeBankAccount(scope: SellerScope, raw: unknown): Promi
       .where(and(eq(storeBankAccount.storeId, scope.storeId), eq(storeBankAccount.id, input.id), isNull(storeBankAccount.removedAt))).returning({ bankCode: storeBankAccount.bankCode, accountNumber: storeBankAccount.accountNumber });
     if (!row) throw new DomainError("not_found", "Rekening tidak ditemukan.");
     await audit(tx, scope, "bank_account.remove", String(input.id), `${row.bankCode} ••••${row.accountNumber.slice(-4)}`, "integrations.revoke");
+    await mailBankChange(tx, scope, "Rekening dihapus dari", `Rekening ${row.bankCode} ••••${row.accountNumber.slice(-4)} dihapus dari toko ${scope.storeName}`);
   });
 }
 
@@ -133,13 +148,16 @@ export async function setBankTransferSettings(scope: SellerScope, raw: unknown):
   requireCap(scope, "integrations.manage");
   const input = settingsInput.parse(raw);
   await withStore(scope.exec, scope.storeId, async (tx) => {
-    const [cur] = await tx.select({ revision: storeBankTransfer.revision, uniqueCode: storeBankTransfer.uniqueCode }).from(storeBankTransfer).where(eq(storeBankTransfer.storeId, scope.storeId)).for("update");
+    const [cur] = await tx.select({ enabled: storeBankTransfer.enabled, revision: storeBankTransfer.revision, uniqueCode: storeBankTransfer.uniqueCode }).from(storeBankTransfer).where(eq(storeBankTransfer.storeId, scope.storeId)).for("update");
     if ((cur?.revision ?? 0) !== input.revision) throw new DomainError("conflict", "Pengaturan baru saja diubah di sesi lain. Muat ulang halaman lalu coba lagi.");
     const values = { enabled: input.enabled, paymentWindowHours: input.paymentWindowHours, uniqueCode: input.uniqueCode ?? cur?.uniqueCode ?? false, revision: input.revision + 1, updatedAt: new Date() };
     if (cur) await tx.update(storeBankTransfer).set(values).where(eq(storeBankTransfer.storeId, scope.storeId));
     else if ((await tx.insert(storeBankTransfer).values({ storeId: scope.storeId, ...values }).onConflictDoNothing().returning({ s: storeBankTransfer.storeId })).length === 0)
       throw new DomainError("conflict", "Pengaturan baru saja diubah di sesi lain. Muat ulang halaman lalu coba lagi.");
     await audit(tx, scope, "bank_transfer.settings", String(scope.storeId), `enabled=${input.enabled}; window=${input.paymentWindowHours}h; unique_code=${values.uniqueCode}`, "integrations.manage", "store");
+    // The other settings of this form move no money to another place. Without a saved row the transfer is on, as `bankTransferState` reads it.
+    const was = cur?.enabled ?? true;
+    if (was !== input.enabled) await mailBankChange(tx, scope, `Transfer bank ${input.enabled ? "dinyalakan" : "dimatikan"} di`, `Pembayaran lewat transfer bank di toko ${scope.storeName} ${input.enabled ? "dinyalakan" : "dimatikan"}`);
   });
 }
 
@@ -336,6 +354,7 @@ export async function confirmBankTransfer(scope: SellerScope, raw: unknown): Pro
     }
     await tx.insert(bankTransferConfirmation).values({ storeId: scope.storeId, orderId: input.orderId, proofId: input.proofId ?? null, confirmedBy: scope.userId, reason: input.reason });
     await applyTransition(tx, scope.storeId, input.orderId, "pay", `Transfer bank dikonfirmasi penjual: ${input.reason}`.slice(0, 500), scope.userId);
+    await enqueueTransferNotification(tx, scope.storeId, input.orderId);
     await audit(tx, scope, "bank_transfer.confirm", String(input.orderId), `proof=${input.proofId ?? "none"}; ${input.reason}`, "finance.confirm_payment", "order");
   });
 }
@@ -351,6 +370,7 @@ export async function rejectPaymentProof(scope: SellerScope, raw: unknown): Prom
     const [p] = await tx.update(paymentProof).set({ status: "rejected", decidedBy: scope.userId, decidedAt: new Date(), rejectReason: input.reason })
       .where(and(eq(paymentProof.storeId, scope.storeId), eq(paymentProof.orderId, input.orderId), eq(paymentProof.id, input.proofId), eq(paymentProof.status, "sent"))).returning({ id: paymentProof.id });
     if (!p) throw new DomainError("proof_unavailable", "Bukti transfer itu sudah diputuskan atau bukan milik pesanan ini.");
+    await enqueueTransferNotification(tx, scope.storeId, input.orderId, input.proofId);
     await audit(tx, scope, "bank_transfer.proof_reject", String(input.orderId), `proof=${input.proofId}; ${input.reason}`, "finance.confirm_payment", "order");
   });
 }

@@ -12,7 +12,7 @@ import { resolveOrderStore } from "../../platform/resolvers.ts";
 import { enqueue, registerHandler } from "./jobs.ts";
 import type { OrderAction } from "../../seller/commerce/orders.ts";
 import { withStore } from "../../platform/tenant.ts";
-import { membership, NOTIFY_EVENTS, NOTIFY_RECIPIENTS, order, orderBankTransfer, orderLine, orderNotification, orderSellerRefund, store, user, type NotifyEvent, type NotifyRecipient, type OrderStatus, type SellerRefundMethod } from "../../schema.ts";
+import { membership, NOTIFY_RECIPIENTS, order, ORDER_MAIL_EVENTS, orderBankTransfer, orderLine, orderNotification, orderSellerRefund, paymentProof, store, user, type NotifyRecipient, type OrderMailEvent, type OrderStatus, type SellerRefundMethod } from "../../schema.ts";
 
 // Order e-mail notifications (T-36, PR-21, Q-16: e-mail only). The business write
 // enqueues intent in its own transaction (`enqueueOrderNotifications`); the outbox
@@ -26,7 +26,7 @@ export const ORDER_NOTIFY = "order.notify";
 
 // ── Enqueue (inside the caller's transaction) ──────────────────────────────
 
-type OrderEvent = Exclude<NotifyEvent, "refunded">;
+type OrderEvent = Exclude<OrderMailEvent, "refunded" | "paid" | "proof_rejected">;
 const EVENT_OF_ACTION: Partial<Record<OrderAction, OrderEvent>> = { confirm: "confirmed", ship: "shipped", cancel: "cancelled", reject: "cancelled" };
 /** Who is told about each event; `buyer` only when the order carries an e-mail. A refund is told to the buyer only (`enqueueRefundNotification`). */
 const RECIPIENTS: Record<OrderEvent, readonly NotifyRecipient[]> = {
@@ -60,6 +60,14 @@ export async function enqueueRefundNotification(tx: Executor, storeId: number, o
   const [o] = await tx.select({ email: order.buyerEmail }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
   if (!o?.email) return;
   await enqueue(tx, { kind: ORDER_NOTIFY, storeId, key: `notify:${orderId}:refunded:${refundId}:buyer`, payload: { orderId, event: "refunded", recipient: "buyer", refundId } });
+}
+
+/** T-205 (N-01): the store decided on a bank transfer. The buyer is told that the money arrived, or once per refused proof what was wrong with it; nothing when the order carries no e-mail. */
+export async function enqueueTransferNotification(tx: Executor, storeId: number, orderId: number, rejectedProofId?: string): Promise<void> {
+  const [o] = await tx.select({ email: order.buyerEmail }).from(order).where(and(eq(order.storeId, storeId), eq(order.id, orderId)));
+  if (!o?.email) return;
+  const about = rejectedProofId ? { event: "proof_rejected", proofId: rejectedProofId } : { event: "paid" };
+  await enqueue(tx, { kind: ORDER_NOTIFY, storeId, key: `notify:${orderId}:${about.event}:${rejectedProofId ? `${rejectedProofId}:` : ""}buyer`, payload: { orderId, recipient: "buyer", ...about } });
 }
 
 // ── Signed buyer link: /o/<orderId>.<expiry>.<hmac>, with an `s` after the expiry when the store issued it ──
@@ -223,6 +231,8 @@ async function loadRefund(exec: Executor, storeId: number, orderId: number, refu
     .where(and(eq(orderSellerRefund.storeId, storeId), eq(orderSellerRefund.orderId, orderId), eq(orderSellerRefund.id, refundId)));
   return r ?? null;
 }
+/** What the buyer transfers: the order total plus the unique code (T-204). */
+const transferIdr = (bank: { uniqueCode: number | null }, total: number) => total + (bank.uniqueCode ?? 0);
 /** The transfer instruction of a bank-transfer order: the exact amount, its unique code when the order has one, and every frozen destination account. */
 function bankLines(o: OrderForMail): string[] {
   if (!o.bank) return [];
@@ -236,7 +246,7 @@ function bankLines(o: OrderForMail): string[] {
 }
 
 /** Subject + lead paragraph per event and recipient; the order summary and link are appended by `renderMail`. */
-function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, refund?: RefundForMail): { subject: string; lead: string[] } {
+function copy(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail, refund?: RefundForMail, rejectReason?: string): { subject: string; lead: string[] } {
   const n = `#${o.id}`;
   if (recipient === "buyer") {
     switch (event) {
@@ -250,6 +260,29 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
             `Halo ${o.buyerName}, ${o.storeName} mencatat refund untuk pesananmu.`,
             `Refund ${rupiah(refund.amountIdr)} · ${day} · ${BUYER_REFUND_METHOD_LABEL[refund.method]}`,
             `Dibayar langsung oleh ${o.storeName} dan dicatat pada pesanan ini. Hubungi penjual bila belum kamu terima.`,
+          ],
+        };
+      }
+      case "paid":
+        return {
+          subject: `Pembayaran pesanan ${n} sudah diterima ${o.storeName}`,
+          lead: [
+            `Halo ${o.buyerName}, ${o.storeName} sudah mengonfirmasi transfermu${o.bank ? ` sebesar ${rupiah(transferIdr(o.bank, o.total))}` : ""} untuk pesanan ${n}.`,
+            ...(o.hasPhysical ? ["Pesananmu akan segera disiapkan."] : []),
+            ...(o.hasDigital ? ["Produk digitalnya bisa dibuka di halaman status pesanan, bagian Akses produk digital."] : []),
+          ],
+        };
+      case "proof_rejected": {
+        if (!rejectReason || !o.bank) throw new Error("a rejected proof mail needs its reason and its transfer");
+        const open = o.bank.expiresAt.getTime() > Date.now();
+        return {
+          subject: `Bukti transfer pesanan ${n} belum bisa diterima`,
+          lead: [
+            `Halo ${o.buyerName}, ${o.storeName} sudah mengecek bukti transfermu dan belum bisa menerimanya.`,
+            `Alasan dari penjual: ${rejectReason}`,
+            ...(open
+              ? [`Kirim bukti yang baru di halaman status pesanan sebelum ${wib.format(o.bank.expiresAt)} WIB. Jumlah transfernya tepat ${rupiah(transferIdr(o.bank, o.total))}. Bila kamu sudah mentransfer, jangan transfer lagi, cukup kirim bukti yang benar.`]
+              : ["Batas waktu bayar pesanan ini sudah lewat, jadi bukti baru tidak bisa dikirim. Hubungi penjual bila kamu sudah mentransfer."]),
           ],
         };
       }
@@ -296,8 +329,8 @@ function copy(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, r
 }
 
 /** Plain text + simple inline-styled HTML (no external assets); every value is escaped in the HTML. `buyerOrigin`: the store's primary address (T-15). */
-export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: OrderForMail, to: string, refund?: RefundForMail, buyerOrigin = storeLinks(o.storeSlug).origin): Mail {
-  const { subject, lead } = copy(event, recipient, o, refund);
+export function renderMail(event: OrderMailEvent, recipient: NotifyRecipient, o: OrderForMail, to: string, refund?: RefundForMail, buyerOrigin = storeLinks(o.storeSlug).origin, rejectReason?: string): Mail {
+  const { subject, lead } = copy(event, recipient, o, refund, rejectReason);
   // A cancelled order is not collected, so its mails leave out what the courier would have collected (T-137).
   const cod = event === "cancelled" ? null : o.cod;
   // The buyer's signed status page lives on the store's own host (ADR-0014 decisions 5 and 7, T-103); the seller's link on Seller Admin.
@@ -352,9 +385,10 @@ export function renderMail(event: NotifyEvent, recipient: NotifyRecipient, o: Or
 // ── Job handler ────────────────────────────────────────────────────────────
 
 const notifyPayload = z
-  .object({ orderId: z.number().int().positive(), event: z.enum(NOTIFY_EVENTS), recipient: z.enum(NOTIFY_RECIPIENTS), refundId: z.number().int().positive().optional() })
+  .object({ orderId: z.number().int().positive(), event: z.enum(ORDER_MAIL_EVENTS), recipient: z.enum(NOTIFY_RECIPIENTS), refundId: z.number().int().positive().optional(), proofId: z.uuid().optional() })
   .refine((p) => (p.event === "refunded") === (p.refundId !== undefined), "a refund mail names its refund, and only a refund mail does")
-  .refine((p) => p.event !== "refunded" || p.recipient === "buyer", "a refund mail goes to the buyer");
+  .refine((p) => p.event !== "refunded" || p.recipient === "buyer", "a refund mail goes to the buyer")
+  .refine((p) => (p.event === "proof_rejected") === (p.proofId !== undefined), "a rejected proof mail names its proof, and only that mail does");
 
 /** Intent and order_notification commit together; the mail.deliver worker performs external I/O after commit. */
 let mailerFor: (exec: Executor) => Mailer = dbMailer;
@@ -363,7 +397,7 @@ export function setNotifyMailer(factory: (exec: Executor) => Mailer): void {
 }
 
 /** Owners of the store receive seller mail (seller notification preferences are out of scope, T-36). */
-async function ownerEmails(exec: Executor, storeId: number): Promise<string[]> {
+export async function ownerEmails(exec: Executor, storeId: number): Promise<string[]> {
   const rows = await exec
     .select({ email: user.email })
     .from(membership)
@@ -378,7 +412,7 @@ export async function notifyOwners(tx: Executor, storeId: number, subject: strin
 }
 
 registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
-  const { orderId, event, recipient, refundId } = notifyPayload.parse(j.payload);
+  const { orderId, event, recipient, refundId, proofId } = notifyPayload.parse(j.payload);
   await db.transaction(async (tx) => {
     // T-141: read the order in the transaction that records the notification, under a share lock. A redaction locks the order before it overwrites anything
     // (`scrubOrders`), so it either commits first (this reads no buyer address) or waits for this commit (its overwrite then finds this row). Share, not
@@ -389,17 +423,21 @@ registerHandler(ORDER_NOTIFY, async ({ db }, j) => {
     if (!o) return;
     const refund = refundId === undefined ? undefined : await loadRefund(tx, j.storeId, orderId, refundId);
     if (refund === null) return;
+    // The order may have been paid or cancelled since: then asking for a new proof would be wrong.
+    if (event === "proof_rejected" && o.status !== "awaiting_payment") return;
+    const [proof] = proofId === undefined ? [] : await tx.select({ reason: paymentProof.rejectReason }).from(paymentProof).where(and(eq(paymentProof.storeId, j.storeId), eq(paymentProof.orderId, orderId), eq(paymentProof.id, proofId)));
+    if (proofId !== undefined && !proof?.reason) return;
     const addresses = recipient === "buyer" ? (o.buyerEmail ? [o.buyerEmail] : []) : await ownerEmails(tx, j.storeId);
     const mailer = mailerFor(tx);
     for (const to of addresses) {
       const [fresh] = await tx
         .insert(orderNotification)
-        .values({ storeId: j.storeId, orderId, event, recipient, toEmail: to, refundId: refundId ?? null })
+        .values({ storeId: j.storeId, orderId, event, recipient, toEmail: to, refundId: refundId ?? null, proofId: proofId ?? null })
         .onConflictDoNothing()
         .returning({ id: orderNotification.id });
       if (!fresh) continue; // already notified (re-run after a lost lease)
       // Durable mail intent commits with the unique notification. No external I/O in this transaction.
-      await mailer.send(renderMail(event, recipient, o, to, refund, (await primaryStoreLinks(tx, o.storeSlug)).origin));
+      await mailer.send(renderMail(event, recipient, o, to, refund, (await primaryStoreLinks(tx, o.storeSlug)).origin, proof?.reason ?? undefined));
     }
   });
 });

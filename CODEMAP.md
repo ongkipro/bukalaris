@@ -84,8 +84,8 @@ docs/*
 | `packages/*` | 1 |
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
-| `packages/db/src/*/*` | 203 |
-| `packages/db/src/*/*/*.ts` | 54 |
+| `packages/db/src/*/*` | 204 |
+| `packages/db/src/*/*/*.ts` | 55 |
 | `packages/db/docker/*` | 2 |
 | `scripts/*` | 17 |
 | `docs/*` | 32 |
@@ -104,6 +104,9 @@ docs/*
 - Write a store note on an order or customer (catatan pesanan, catatan pelanggan): [packages/db/src/seller/commerce/notes.ts](packages/db/src/seller/commerce/notes.ts) — internal to the store; written under the order row lock and refused on an erased order.
 - Decide which orders are late (pesanan telat, menunggu 2 atau 3 hari): [packages/db/src/seller/commerce/waiting.ts](packages/db/src/seller/commerce/waiting.ts) — `lateBy` and `WAITING_SINCE` are the one rule for the bar, the list filter, the age of a row and the owner mail.
 - Mail store owners about late orders (email pesanan telat): [packages/db/src/ops/jobs/late-orders.ts](packages/db/src/ops/jobs/late-orders.ts) — hourly sweep at 48 and 72 hours; the rule itself is `lateBy` in `seller/commerce/waiting.ts`.
+- Mail store owners about a failed booking or a stuck or returning parcel: [packages/db/src/shipping/alerts.ts](packages/db/src/shipping/alerts.ts) — one mail per store for everything of ten minutes, once per order and state.
+- Mail store owners when a landing page product sells out (stok habis): [packages/db/src/ops/jobs/sold-out.ts](packages/db/src/ops/jobs/sold-out.ts) — noted by checkout, decided by the worker.
+- Mail buyers that a bank transfer was confirmed or a proof rejected: [packages/db/src/ops/jobs/notify.ts](packages/db/src/ops/jobs/notify.ts) — `enqueueTransferNotification`, called by `confirmBankTransfer` and `rejectPaymentProof`.
 - Export customers, stock or orders as CSV (ekspor CSV pelanggan, stok, pesanan): [packages/db/src/seller/commerce/customers-export.ts](packages/db/src/seller/commerce/customers-export.ts) — customers need the owner and a fresh 6-digit code; stock is in `inventory-export.ts`, orders in `orders-export.ts`, each with an audit row; income is in `income.ts`.
 - Confirm, hold, or reject a COD order: [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts) — checks buyer COD risk signals and transitions `awaiting_confirmation` (`apps/web/src/app/(seller)/seller/orders`) with mandatory hold or reject reasons.
 - Book a courier shipment or refresh parcel tracking: [packages/db/src/shipping/fulfillment.ts](packages/db/src/shipping/fulfillment.ts) — enqueues `shipment.book`, `shipment.track` or `shipment.cancel` in the order transaction; worker calls the store's Mengantar key outside locks.
@@ -335,6 +338,7 @@ docs/*
 - [packages/db/src/shipping/parcel-help.ts](packages/db/src/shipping/parcel-help.ts): courier tickets and proof of delivery of one parcel, read live and stored nowhere.
 - [packages/db/src/shipping/sync.ts](packages/db/src/shipping/sync.ts): Mengantar-only lock, dedicated-account scan, per-store HMAC webhook receiver, and stale-parcel sync sweep.
 - [packages/db/src/shipping/parcel-state.ts](packages/db/src/shipping/parcel-state.ts): canonical parcel-state table mapping Mengantar `status_category` values onto Bukalaris parcel and shipment statuses, plus the messages of a shipment that waits for its waybill; `waiting.ts` matches their exact text, so rewording one changes which stored orders count as late.
+- [packages/db/src/shipping/alerts.ts](packages/db/src/shipping/alerts.ts): `shipment.alert`, the mail to store owners about failed, unknown or unpaid courier bookings and problem, returning or returned parcels (`shipmentAlertOf`): one mail per store for all orders of ten minutes, recorded in `order_notification` once per order, state and owner; no buyer data or courier text.
 - [packages/db/src/shipping/credentials.ts](packages/db/src/shipping/credentials.ts): AES-256-GCM keyring sealing and key-rotation reseal sweep for `shipping_credentials`, `payment_credentials`, and `integration_tokens`.
 - [packages/db/src/shipping/dispatch.ts](packages/db/src/shipping/dispatch.ts): durable per-provider-account dispatch lease serializing remote shipping writes without holding an open database transaction.
 - [packages/db/src/shipping/live-setting.ts](packages/db/src/shipping/live-setting.ts): Owner console production-call switch for seller Mengantar accounts; off by default and gated by recorded sandbox pass and audit reason.
@@ -825,6 +829,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [packages/db/src/ops/jobs/mail.ts](packages/db/src/ops/jobs/mail.ts): `mail.deliver` worker handler, body-free delivery/bounce outcome recorder, and expired mail-body purge job preserving redaction placeholders.
 - [packages/db/src/ops/jobs/notify.ts](packages/db/src/ops/jobs/notify.ts): order and refund email enqueuing, Indonesian email rendering, plain mails to store owners (`notifyOwners`), and HMAC-signed `/o/<token>` buyer order links; links in buyer mails use the store's primary address (`platform/custom-host.ts`).
 - [packages/db/src/ops/jobs/late-orders.ts](packages/db/src/ops/jobs/late-orders.ts): hourly `order.late_sweep` that mails store owners about late orders (pesanan telat) at 48 and 72 hours: at most one mail per store, level and day, no buyer data, demo and inactive stores skipped. The `job` rows are the only record of what was mailed, so a `job` retention period under 72 hours could repeat a mail.
+- [packages/db/src/ops/jobs/sold-out.ts](packages/db/src/ops/jobs/sold-out.ts): `landing.sold_out_check` (queued by checkout when it took the last piece of a variant) and `landing.sold_out`, the mail to store owners when a product on a published landing page sold out: once per product and WIB day.
 - [packages/db/src/ops/jobs/retention.ts](packages/db/src/ops/jobs/retention.ts): batched SQL retention purge framework; every retention class stays off until an owner records an explicit `retention_policy` period.
 - [packages/db/src/payments/jobs.ts](packages/db/src/payments/jobs.ts): worker-only registration of AutoLaris instruction creation, verify-by-pull, advice polling, callback redaction, and payment-credential reseal schedules.
 - [packages/db/src/shipping/jobs.ts](packages/db/src/shipping/jobs.ts): worker-only registration of shipping credential reseal, Mengantar parcel/account sync, and legacy Partner recovery jobs.
