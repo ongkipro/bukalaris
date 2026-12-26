@@ -17,7 +17,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Group | Tasks |
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
-| First launch (D-74), merged, not deployed | T-159 to T-203; what only a person can supply is in `STATUS.md` |
+| First launch (D-74), merged, not deployed | T-159 to T-203; T-204 to T-209 are on the branch `task/gap-204`; what only a person can supply is in `STATUS.md` |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74, T-91, T-94 |
 | Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; slice A done 2026-12-17, slices B and C wait for T-58), T-69 (Update Log, optional) |
 | Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
@@ -1325,7 +1325,7 @@ Owner console = the renamed Owner console (host `owner.bukalaris.com`). Startup 
 - Added Done-when items (second documentation pass; 08 DOM-5 and DOM-6): the reserved labels include `cname` and `report` is a reserved route root; existing store and handle claims are checked first; the golden table covers every row of the host × path matrix, with a negative case for each `404` cell (apex `/admin`, `/seller`, `/s/<store>`, `/checkout`, a surface prefix on a foreign host, `/o/` redirected from `app`, `/feeds/` on `app`, logs host GET/HEAD only, `/api/health` on every host); the cookie names are `__Host-bl_owner`, `__Host-bl_seller`, `__Host-bl_aff`, `__Host-bl_buyer`, `__Host-bl_order_cart` and `__Host-bl_click`, with CSRF tokens that are session-bound and not cookie-only; `BETTER_AUTH_URL` is retired in favour of `PLATFORM_ORIGIN`, `OWNER_ORIGIN`, `APP_ORIGIN`, `CHECKOUT_ORIGIN`, `AFFILIATE_ORIGIN`, `BUYER_ORIGIN` and `LOGS_ORIGIN` plus per-surface secrets, and production startup fails closed on a missing or duplicated secret and names the variable; `ORDER_LINK_SECRET` no longer falls back to a session secret; legacy cookie names are read once for cart carry-over and then replaced; the shared database-backed auth limiter (`RL-LOGIN`) replaces the in-memory one.
 
 ### T-73 — Real mailer delivery and `mail_outbox` hardening
-- Status: Delivered locally 2026-10-28 except the real provider adapter (committed in `302cfa4` on `main`; migration 0012 section T-73; `platform/mail-transport.ts`, `ops/jobs/mail.ts`; report `docs/tracks/t73-mailer.md`). Independent review done; fixed: local mail in production requires every surface origin on loopback, the dev outbox needs a loopback request host, recipient and subject header safety, definer scope check by role allow-list, privacy export links mails by `order_id`. DEFERRED: the provider adapter, sender domain, SPF/DKIM/DMARC evidence and bounce webhook (Q-16, owner), callers for buyer-proof and support-recovery mail (T-58, T-63), platform `DELETE` on `mail_outbox` until the T-59 contract step, a retention period for delivery rows (owner decision), delivery jobs for legacy order mails created before this migration (nothing is deployed).
+- Status: Delivered locally 2026-10-28; the provider adapter followed as Cloudflare Email Sending (T-185, D-106, `platform/mail-cloudflare.ts`). Still open: one proven mail from production and the bounce webhook. Original record: delivered except the real provider adapter (committed in `302cfa4` on `main`; migration 0012 section T-73; `platform/mail-transport.ts`, `ops/jobs/mail.ts`; report `docs/tracks/t73-mailer.md`). Independent review done; fixed: local mail in production requires every surface origin on loopback, the dev outbox needs a loopback request host, recipient and subject header safety, definer scope check by role allow-list, privacy export links mails by `order_id`. DEFERRED: the provider adapter, sender domain, SPF/DKIM/DMARC evidence and bounce webhook (Q-16, owner), callers for buyer-proof and support-recovery mail (T-58, T-63), platform `DELETE` on `mail_outbox` until the T-59 contract step, a retention period for delivery rows (owner decision), delivery jobs for legacy order mails created before this migration (nothing is deployed).
 - Primary requirement: PR-21
 - Constraints: PR-21, NFR-4, PRIV-4, SEC-5, SEC-11, ADR-0005 (and amendment), DECISIONS D-10, Q-16
 - Dependencies: T-22, T-59
@@ -3629,3 +3629,60 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Risk Level: R2 (text, mail, read-only screens, two risk rules); the mail sent when a transfer is recorded touches the billing write path
 - Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`. The invoice sheet is not a faktur pajak and says so. Company data that is not filled in stays empty.
 - Done when: G-01, G-02, G-04, G-05, G-08, G-09, G-12, U-01, U-03 to U-06, U-08, U-10 and S-10 behave as the review asks; a seller prints an invoice with the stored amounts on one A4 sheet; the affected database and browser tests pass.
+
+### T-204 — Gap review of both consoles, second batch: subscription transfers, store money, orders and pages
+- Status: Built and joined on the branch `task/gap-204`, not merged; migrations `0059` to `0062`; evidence in `BUILD-LOG.md`. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Primary requirement: PR-18
+- Risk Level: R3 (subscription billing, order money, database guards, migrations)
+- Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`; D-27 and D-32 (Bukalaris holds no seller money): every COD payout note and unique code is information of the store and moves no money.
+- Done when: G-03, G-06, G-07, G-11, U-02, U-07, U-09, S-01, S-02, S-04 to S-09 and the manual part of S-03 behave as the review asks; every new invariant fails a named test when it is broken; the migrations run on a populated copy; the full database and browser suites pass.
+
+### T-205 — What was still missing before the first paying store
+- Status: Built and joined on the branch `task/gap-204`, not merged; migrations `0063` and `0066`; behaviour in D-110; evidence in `BUILD-LOG.md`. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Primary requirement: PR-18
+- Risk Level: R3 (mail about money, sign-in pages, checkout)
+- Constraints: found by three read-only studies on 2026-12-25 and checked against the code before building. Work that needs an owner decision, an adviser or an outside service is listed in `STATUS.md` and not built.
+- Done when: each finding is built with a test that fails without it, or is recorded as declined with the reason; the full database and browser suites pass.
+
+### T-206 — A subscription price increase starts at least 14 days after it is applied
+- Status: Built and joined on the branch `task/gap-204`, not merged; migration `0064`. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Primary requirement: PR-18
+- Risk Level: R3 (subscription price, four-eyes payload)
+- Constraints: section 12 of the public terms promises 14 calendar days. The waiting price is no plan version, so no reader of the plan sees it early. No price was changed.
+- Done when: an increase of any term without a start day at least 14 full days ahead is refused by the service; the second person approves the date; a change of days or PPN neither starts nor loses the waiting price; sellers see the coming price and its date. The price on the public site is typed in `components/site/plan.ts` and is changed by hand.
+
+### T-207 — A platform notice can also go by e-mail
+- Status: Built and joined on the branch `task/gap-204`, not merged; migration `0065`. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Primary requirement: PR-18
+- Risk Level: R2 (mail to every owner)
+- Constraints: the same promise. One mail per person, however many stores; owners whose stores are all suspended or demo stores get none.
+- Done when: a notice is mailed from its start, never after it ended, and once per owner after a crash or a second run.
+
+### T-208 — The console shows and sets how long data is kept
+- Status: Built and joined on the branch `task/gap-204`, not merged; no migration. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Primary requirement: PRIV-7
+- Risk Level: R3 (deletes data)
+- Constraints: Q-11 stays open: no period was set or suggested. The minimums protect a feature and are no advice. `audit_log` and `access_event` stay refused by the database. The privacy page must change before a period is set for affiliate clicks or system logs.
+- Done when: `/admin/ops` shows every class with its period and last change; a period below the minimum is refused; the number of rows the next run takes is shown before the confirmation.
+
+### T-209 — A suspended store is not billed, and a closed store is not advertised as in stock
+- Status: Built on the branch `task/gap-204`, not merged; migration `0067`. Reviewed twice on 2026-12-26, the second time over the fixes of the first
+- Primary requirement: PR-18
+- Risk Level: R3 (subscription billing)
+- Constraints: D-110 points 8 and 9. Billing never writes the store's status; a feed never changes stock.
+- Done when: the billing cycle writes no invoice and no notice for a store the platform suspended and bills only the current period afterwards; both feeds and the product page say out of stock while the store is closed; each rule fails a named test when it is broken.
+- Review of 2026-12-26, fixed, each with a test that fails without the fix:
+  - An open transfer claim names its sender, and its invoice is voided only by a lapse (`0067`).
+  - A suspension that commits while the cycle is at the store stops the invoice and the notice.
+  - Turning the unique code on waits for an order that is on its way without one.
+  - A repeated submit gets its own order back, also after a pause; a chat order from a cart waits for the buyer's order instead of deadlocking with it.
+  - A parcel alert goes only to the owner who has not had it.
+  - A redirect with a message keeps to the page it was built for (`innerPath`). The second review added schemes, control characters and encoded slashes.
+- Review of 2026-12-26, not changed after checking the code:
+  - Old price in the run that starts a new one: the invoice reads the plan at the clock of its own database transaction (`t206-price.test.ts`).
+  - No unique code when all 999 are taken: the sale goes on without one on purpose (`t204-g-finance-code.test.ts`).
+  - Returned or cancelled COD missing under the courier's money: COD is paid only on `completed`, and `order_status_guard` lets no order leave that status.
+  - Hiding a variant of a planned flash sale is allowed on purpose.
+  - Second review: `0067` has its journal entry; no released database holds a claim without a sender, because `0061` was never released; no login role may insert a claim directly; an order has one shipment, so one alert at a time.
+  - The database does not hold an invoice that has an open approval: the console may void it on purpose. Only an open claim is held.
+- Not in any review packet: `console-invoices.ts` in `billing/`; `buyer-contact.ts`, `orders-export.ts`, `privacy.ts`, `search.ts`, `ship-queue.ts` and the two schema files in `seller/commerce/`; pages and components without a server action. The fixes after the second review had no third pass.

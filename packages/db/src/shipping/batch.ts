@@ -143,6 +143,23 @@ export type PackingSlip = {
 /** One variant to take from the shelf: the sum over all slips of a run. */
 export type PickItem = PackingSlip["items"][number];
 
+/** The parcels one courier takes along, with what the paper needs to count and sign them: no street and no phone number. */
+export type HandOver = { courier: string; codIdr: number; parcels: (Pick<PackingSlip, "orderId" | "testOrder" | "buyerName" | "destinationAreaLabel" | "codAmountIdr"> & { trackingNumber: string })[] };
+
+/** The slips that have a waybill, per courier. A parcel without one cannot be handed over. */
+function handOverList(slips: readonly PackingSlip[]): HandOver[] {
+  const by = new Map<string, HandOver>();
+  for (const { orderId, testOrder, buyerName, destinationAreaLabel, codAmountIdr, trackingNumber, courier: name } of slips) {
+    if (!trackingNumber) continue;
+    const courier = name ?? "Kurir";
+    const h = by.get(courier) ?? { courier, codIdr: 0, parcels: [] };
+    h.codIdr += codAmountIdr;
+    h.parcels.push({ orderId, testOrder, buyerName, destinationAreaLabel, codAmountIdr, trackingNumber });
+    by.set(courier, h);
+  }
+  return [...by.values()].sort((a, b) => a.courier.localeCompare(b.courier, "id"));
+}
+
 /** What the slips together need from the shelf, by name. */
 function pickList(slips: readonly PackingSlip[]): PickItem[] {
   const by = new Map<number, PickItem>();
@@ -158,7 +175,7 @@ function pickList(slips: readonly PackingSlip[]): PickItem[] {
  * Packing slips of the store's own orders, in the order asked. Same access as the order detail page (`orders.read`, store scope) and less data:
  * no e-mail, no prices. An order that gets no slip is named with the reason; another store's order reads exactly like one that does not exist.
  */
-export async function packingSlips(scope: SellerScope, raw: unknown): Promise<{ slips: PackingSlip[]; picks: PickItem[]; skipped: { orderId: number; reason: string }[] }> {
+export async function packingSlips(scope: SellerScope, raw: unknown): Promise<{ slips: PackingSlip[]; picks: PickItem[]; handOvers: HandOver[]; skipped: { orderId: number; reason: string }[] }> {
   requireCap(scope, "orders.read");
   const ids = orderIds.parse(raw);
   return inStore(scope, async ({ exec: tx }) => {
@@ -200,6 +217,6 @@ export async function packingSlips(scope: SellerScope, raw: unknown): Promise<{ 
         items: lines.filter((l) => l.orderId === orderId).map(({ orderId: _, ...item }) => item),
       });
     }
-    return { slips, picks: pickList(slips), skipped };
+    return { slips, picks: pickList(slips), handOvers: handOverList(slips), skipped };
   });
 }

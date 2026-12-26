@@ -276,17 +276,21 @@ export async function duplicateLandingPage(scope: SellerScope, pageId: number): 
   }
 }
 
+/**
+ * Title and address. The address of a published page is fixed: ads point at it, and an old address is a 404 (no aliases, unlike products). The row lock
+ * is the one `publishLandingPage` takes with its update, so a publish that runs at the same time is seen here or waits for the new address.
+ */
 export async function updateLandingPageMeta(scope: SellerScope, pageId: number, raw: unknown): Promise<void> {
   requireCap(scope, "catalog.write");
   const input = landingPageInput.parse(raw);
   try {
     await inStore(scope, async ({ exec: tx }) => {
-      const updated = await tx
-        .update(landingPage)
-        .set({ ...input, updatedAt: new Date() })
-        .where(and(eq(landingPage.storeId, scope.storeId), eq(landingPage.id, pageId)))
-        .returning({ id: landingPage.id });
-      if (updated.length === 0) throw notFound();
+      const mine = and(eq(landingPage.storeId, scope.storeId), eq(landingPage.id, pageId));
+      const [p] = await tx.select({ slug: landingPage.slug, status: landingPage.status }).from(landingPage).where(mine).for("update");
+      if (!p) throw notFound();
+      if (p.status === "published" && p.slug !== input.slug)
+        throw new DomainError("slug_live", "Halaman ini sudah terbit, jadi alamatnya tidak bisa diubah: link yang sudah disebar akan mati. Duplikat halaman ini, lalu pakai alamat baru di salinannya.");
+      await tx.update(landingPage).set({ ...input, updatedAt: new Date() }).where(mine);
     });
   } catch (err) {
     pageError(err);
@@ -456,7 +460,7 @@ async function resolveDocument(tx: Tx, storeId: number, page: { id: number; titl
       const variants = await tx
         .select({ id: variant.id, catalogId: variant.catalogId, title: variant.title, price: variant.price, stock: variant.stock, trackStock: variant.trackStock })
         .from(variant)
-        .where(and(eq(variant.storeId, storeId), eq(variant.productId, p.id)))
+        .where(and(eq(variant.storeId, storeId), eq(variant.productId, p.id), eq(variant.hidden, false)))
         .orderBy(asc(variant.id));
       orderProduct = { ...p, variants };
     }

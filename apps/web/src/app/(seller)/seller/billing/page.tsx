@@ -12,10 +12,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { billingStateLabel, billingStateTone, daysUntil, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, termLabel } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
-import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invoiceAttempts, listInvoices, nextInvoice, paymentView, subscriptionChannels, transferAccount, type Invoice } from "@bukalaris/db";
+import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invoiceAttempts, listInvoices, nextInvoice, paymentView, planPrice, scheduledPrice, SUBSCRIPTION_TERMS, subscriptionChannels, transferAccount, transferClaims, type Invoice } from "@bukalaris/db";
 import { DownloadIcon } from "lucide-react";
 import Link from "next/link";
 import { Instruction, PayForm } from "./_payment";
+import { TransferClaimBox } from "./_claim";
 import { TaxData } from "./_tax-data";
 import { TermForm, TransferSteps } from "./_terms";
 
@@ -29,12 +30,16 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
   const b = scope.billing;
   const now = new Date();
   const status = FILTERS.some(([v]) => v && v === rawStatus) ? (rawStatus as Invoice["status"]) : undefined;
-  const [plan, next, account, all, filtered] = await Promise.all([effectivePlan(scope.exec, now), nextInvoice(scope.exec, scope.storeId, now), transferAccount(scope.exec), listInvoices(scope.exec, scope.storeId), listInvoices(scope.exec, scope.storeId, status ? { status } : {})]);
+  const [plan, coming, next, account, all, filtered] = await Promise.all([effectivePlan(scope.exec, now), b.vip ? null : scheduledPrice(scope.exec), nextInvoice(scope.exec, scope.storeId, now), transferAccount(scope.exec), listInvoices(scope.exec, scope.storeId), listInvoices(scope.exec, scope.storeId, status ? { status } : {})]);
   const open = next.kind === "open" ? next.pending : null;
   const attempt = open ? ((await invoiceAttempts(scope.exec, scope.storeId, open.id)).find((a) => a.requestState !== "failed" && (a.status === "pending" || a.status === "unknown")) ?? null) : null;
   const list = pageOf(filtered, parsePage(rawPage));
   const hasGateway = gatewayEnabled();
   const pay = can(scope, "billing.pay");
+  const claims = pay ? await transferClaims(scope) : [];
+  const claim = claims.find((c) => c.invoiceId === open?.id) ?? null;
+  /** The invoice may be closed by now (its period passed): the claim about it stays in sight until the team answers. */
+  const elsewhere = claims.filter((c) => c.status === "open" && c.invoiceId !== open?.id);
   let channels: { code: string }[] = [];
   let channelError: string | undefined;
   if (hasGateway && pay && next.kind === "open") {
@@ -61,6 +66,9 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
         description="Terpisah dari pesanan pembeli dan dana penjualanmu."
       />
       <Notice error={error} saved={saved} />
+      {elsewhere.map((c) => (
+        <p key={c.id} className="rounded-lg bg-muted px-4 py-3 text-sm" data-testid="claim-elsewhere">Transfermu {tanggalIso(c.transferDate)} sedang dicek tim. <Link href={`/seller/billing/invoices/${c.invoiceId}`} className="font-medium underline underline-offset-4">Lihat tagihannya</Link></p>
+      ))}
 
       <ConsoleSection id="langganan-status" title={b.vip ? "VIP, gratis" : `${rupiah(plan.monthlyDppIdr)} per bulan`} description={b.vip ? "Semua fitur, tanpa biaya langganan." : plan.ppnEnabled ? "Semua fitur, per toko. Belum termasuk PPN." : "Semua fitur, per toko."} data-testid="billing-status">
         <div className="grid gap-1">
@@ -86,6 +94,16 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
           {!teamShown && <SupportContact storeName={scope.storeName} />}
         </div>
 
+        {coming && (
+          <div className="grid gap-1 border-t pt-4 text-sm" data-testid="billing-coming-price">
+            <p className="font-medium">Harga berubah mulai {tanggalSaja(coming.startsAt)}</p>
+            <ul className="tabular-nums">
+              {SUBSCRIPTION_TERMS.map((t) => <li key={t}>{termLabel(t)}: {rupiah(planPrice(plan, t))} menjadi <strong className="font-semibold">{rupiah(planPrice(coming, t))}</strong></li>)}
+            </ul>
+            <p className="text-muted-foreground">Untuk tagihan yang dibuat mulai tanggal itu{plan.ppnEnabled ? ", belum termasuk PPN" : ""}. Tagihan yang sudah ada tidak berubah.</p>
+          </div>
+        )}
+
         {covered && b.currentPeriodStart && !b.vip && !b.afterVip && (
           <Facts items={[["Periode terbayar", <span key="p" data-testid="billing-period">{tanggalSaja(b.currentPeriodStart)} sampai {tanggalSaja(b.currentPeriodEnd!)} (berikutnya mulai {tanggalSaja(b.currentPeriodEnd!)})</span>]]} />
         )}
@@ -97,7 +115,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
             <Link href={`/seller/billing/invoices/${open.id}`} className="font-mono font-medium break-all underline underline-offset-4">{open.number}</Link>, <strong className="tabular-nums">{rupiah(open.totalIdr)}</strong> untuk {termLabel(open.termMonths)}, {tanggalIso(open.periodStart)} sampai sebelum {tanggalIso(open.periodEnd)}
           </p>
           {attempt && <Instruction view={paymentView(attempt)} />}
-          {!hasGateway ? <TransferSteps invoice={open} account={account} storeName={scope.storeName} /> : !pay ? null : channelError ? (
+          {claim?.status === "open" && <TransferClaimBox invoiceId={open.id} claim={claim} payable on="list" />}
+          {!hasGateway ? claim?.status !== "open" && <TransferSteps invoice={open} account={account} storeName={scope.storeName} /> : !pay ? null : channelError ? (
             <p role="alert" className="text-sm text-destructive">{channelError}</p>
           ) : (
             <div className="grid gap-3 text-sm">
@@ -105,6 +124,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
               <p className="text-xs text-muted-foreground">Lunas setelah Bukalaris memverifikasi pembayaranmu.</p>
             </div>
           )}
+          {pay && claim?.status !== "open" && (claim || account) && <TransferClaimBox invoiceId={open.id} claim={claim} payable on="list" />}
         </ConsoleSection>
       )}
 
@@ -117,6 +137,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
         >
           {!pay ? (
             <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa memilih dan membayar.</p>
+          ) : claim?.status === "open" ? (
+            <p className="text-sm text-muted-foreground" data-testid="terms-held">Bisa diganti setelah transfermu selesai dicek.</p>
           ) : next.offers.length === 0 ? (
             <div className="grid gap-1 text-sm"><p>Tagihan belum bisa dibuat. Hubungi tim Bukalaris.</p><SupportContact storeName={scope.storeName} /></div>
           ) : (

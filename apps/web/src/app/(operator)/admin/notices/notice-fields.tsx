@@ -1,6 +1,7 @@
 "use client";
 
 import { PlatformNotices } from "@/components/platform-notices";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -41,6 +42,13 @@ export function NoticeFields() {
           <p id="notice-end-help" className="text-xs text-muted-foreground">Paling lama 30 hari.</p>
         </div>
       </div>
+      <label className="flex min-h-6 items-start gap-2 text-sm max-sm:min-h-11">
+        <Checkbox name="byMail" aria-describedby="notice-mail-help" className="mt-0.5" />
+        <span>
+          Kirim juga lewat email
+          <span id="notice-mail-help" className="block text-xs text-muted-foreground">Satu email ke tiap pemilik toko aktif, dikirim saat pengumuman mulai. Email yang sudah terkirim tidak bisa ditarik.</span>
+        </span>
+      </label>
       {typed && (
         <div className="grid gap-1.5">
           <p className="text-xs font-medium text-muted-foreground">Yang dilihat penjual</p>

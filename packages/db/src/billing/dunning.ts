@@ -31,6 +31,8 @@ export function dunningMessage(kind: DunningKind, c: DunningContext): { subject:
       return { subject: `Masa tenggang ${c.storeName} segera berakhir`, text: `Masa tenggang langganan toko ${c.storeName} berakhir ${c.graceEndsAt ? wib(c.graceEndsAt) : ""}. Setelah itu Seller Admin hanya bisa dibaca sampai pembayaran selesai.${tail}` };
     case "suspended":
       return { subject: `Langganan ${c.storeName} ditangguhkan`, text: `Masa tenggang langganan toko ${c.storeName} sudah berakhir. Seller Admin hanya bisa dibaca; toko dan checkout pembeli tetap berjalan, dan pembayaran tetap bisa dilakukan kapan saja.${tail}` };
+    case "reminder":
+      return { subject: `Pengingat: tagihan ${c.invoice?.number ?? ""} belum dibayar`, text: `Tagihan ${c.invoice?.number ?? ""} untuk toko ${c.storeName} sebesar ${rupiah(c.invoice?.totalIdr ?? 0)} belum dibayar. Kalau kamu sudah transfer, beri tahu kami lewat halaman tagihannya.${tail}` };
   }
 }
 
@@ -39,6 +41,29 @@ export function transferRecordedMail(c: { storeName: string; invoice: { id: stri
   return {
     subject: `Pembayaran langganan ${c.storeName} sudah dicatat`,
     text: `Transfer ${rupiah(c.invoice.totalIdr)} untuk tagihan ${c.invoice.number} sudah dicatat. Langganan toko ${c.storeName} aktif sampai ${wib(c.activeUntil)}.\n\nLihat tagihannya: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
+  };
+}
+
+/** T-205 (N-14): to the owners when the faktur of their paid invoice was recorded; its date reads as UTC midnight, the same day in WIB. Never the tax identity on it: the link asks for a sign-in. */
+export function fakturRecordedMail(c: { storeName: string; invoice: { id: string; number: string }; fakturNumber: string; fakturDate: string }): { subject: string; text: string } {
+  return {
+    subject: `Faktur pajak untuk tagihan ${c.invoice.number} sudah ada`,
+    text: `Faktur pajak untuk tagihan ${c.invoice.number}, toko ${c.storeName}, sudah kami catat.\n\nNomor faktur: ${c.fakturNumber}\nTanggal faktur: ${wib(new Date(c.fakturDate))}\n\nLihat tagihannya: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
+  };
+}
+
+/** T-204: the team's answer to "Saya sudah transfer" when the transfer was not found, or when the invoice can no longer be paid. */
+export function transferNotFoundMail(c: { storeName: string; invoice: { id: string; number: string }; reason: string; again: boolean }): { subject: string; text: string } {
+  return {
+    subject: c.again ? `Transfer untuk tagihan ${c.invoice.number} belum ditemukan` : `Kabar transfer tagihan ${c.invoice.number} sudah dijawab`,
+    text: `${c.again ? `Kami belum menemukan transfer untuk tagihan ${c.invoice.number}` : `Kami sudah mengecek kabar transfermu untuk tagihan ${c.invoice.number}`}, toko ${c.storeName}.\n\nCatatan tim: ${c.reason}\n\n${c.again ? "Cek lagi tanggal dan nama pengirimnya, lalu kirim ulang" : "Lihat tagihannya"}: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
+  };
+}
+/** To the owners when a transfer that was recorded by mistake is taken back. */
+export function transferCorrectedMail(c: { storeName: string; invoice: { number: string; totalIdr: number } }): { subject: string; text: string } {
+  return {
+    subject: `Catatan pembayaran ${c.storeName} dikoreksi`,
+    text: `Pembayaran ${rupiah(c.invoice.totalIdr)} untuk tagihan ${c.invoice.number} ternyata salah dicatat, jadi kami batalkan. Masa aktif toko ${c.storeName} kembali seperti sebelum pembayaran itu dicatat.\n\nLihat langgananmu: ${surfaceOriginsFromEnv().appOrigin}/seller/billing`,
   };
 }
 

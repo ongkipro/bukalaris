@@ -22,7 +22,7 @@ export function StoreStatusStep({ store, cases }: { store: { id: number; name: s
         <AccountStep
           name={suspend ? "tangguhkan" : "aktifkan"}
           title={`${label}${suspend ? "" : " toko"}?`}
-          note={suspend ? `Seller Admin dan storefront /${store.slug} tertutup sampai diaktifkan lagi. Utang tidak terhapus, dan membayar tidak mencabut penangguhan.` : `Seller Admin dan storefront /${store.slug} terbuka lagi. Utang tidak berubah.`}
+          note={suspend ? `Seller Admin dan storefront /${store.slug} tertutup sampai diaktifkan lagi. Tagihan langganan baru berhenti selama itu. Utang tidak terhapus, dan membayar tidak mencabut penangguhan.` : `Seller Admin dan storefront /${store.slug} terbuka lagi. Utang tidak berubah.`}
           trigger={label}
           action={setStoreStatusDetailAction.bind(null, store.id, suspend ? "suspended" : "active")}
           submit={<SubmitButton variant={suspend ? "destructive" : "default"} pendingText={suspend ? "Menangguhkan…" : "Mengaktifkan…"}>{label}</SubmitButton>}

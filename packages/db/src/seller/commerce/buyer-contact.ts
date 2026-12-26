@@ -4,8 +4,10 @@ import { primaryStoreLinks } from "../../platform/custom-host.ts";
 import { requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { auditLog, order, orderFinancials, orderLine, orderRedaction, shipment } from "../../schema.ts";
+import { bankTransferDeadline } from "../../payments/transfer-deadline.ts";
 import { orderBankTransfer, paymentProof } from "../../payments/schema-payments.ts";
 import { categoryKey, parcelStateOf } from "../../shipping/parcel-state.ts";
+import { UNIQUE_CODE_IDR } from "./search.ts";
 import { recoveryGreeting, recoveryPhoneKey } from "./abandoned.ts";
 
 // WhatsApp from the seller to the buyer of an order. A link only opens the seller's own WhatsApp with a text to check and send: nothing here may say
@@ -26,6 +28,10 @@ const wib = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "
 const remindable = (o: { status: string; paymentMethod: string; proofWaiting: boolean; payBy: Date | null; bill: number }, now = new Date()) =>
   o.status === "awaiting_payment" && o.paymentMethod === "bank_transfer" && o.bill > 0 && !o.proofWaiting && o.payBy !== null && o.payBy > now;
 
+/** How to pay an unpaid transfer: the exact amount with its unique code, the accounts the order was placed with and the deadline in force. */
+const howToPay = (o: { accounts: { bankCode: string; accountNumber: string; holderName: string }[] | null; uniqueCode: number; bill: number; payBy: Date | null }) =>
+  `Mohon transfer ${o.uniqueCode ? `tepat ${money(o.bill + o.uniqueCode)} (sudah dengan kode unik ${o.uniqueCode})` : money(o.bill)} ke ${o.accounts!.map((a) => `${a.bankCode} ${a.accountNumber} a.n. ${a.holderName}`).join(" atau ")} sebelum ${wib.format(o.payBy!)} WIB.`;
+
 /** The orders of this store whose buyer can be reached: not erased, with a usable number. */
 async function reachable(scope: SellerScope, ids: number[]) {
   requireCap(scope, "orders.read");
@@ -36,7 +42,7 @@ async function reachable(scope: SellerScope, ids: number[]) {
         id: order.id, status: order.status, paymentMethod: order.paymentMethod, buyerName: order.buyerName, buyerPhone: order.buyerPhone, courier: order.courier, trackingNumber: order.trackingNumber,
         shipmentStatus: shipment.status, providerStatus: shipment.providerStatus,
         /** As frozen when the order was placed: the store may have other accounts by now. */
-        accounts: orderBankTransfer.accounts, payBy: orderBankTransfer.expiresAt,
+        accounts: orderBankTransfer.accounts, payBy: bankTransferDeadline(), uniqueCode: UNIQUE_CODE_IDR,
         proofWaiting: sql<boolean>`exists (select 1 from ${paymentProof} where ${paymentProof.storeId} = ${order.storeId} and ${paymentProof.orderId} = ${order.id} and ${paymentProof.status} = 'sent')`,
         bill: sql<number>`coalesce(${orderFinancials.payableIdr} + ${orderFinancials.buyerFeeIdr}, ${order.total})`.mapWith(Number),
       })
@@ -81,10 +87,8 @@ export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map
         ? `${hello} Pesanan #${o.id} belum berhasil diantar ${parcel}: ${items}.${cod} Kapan Anda bisa menerima paketnya?`
         : `${hello} Pesanan #${o.id} sedang dibawa ${parcel} kembali ke toko: ${items}. Apakah Anda masih mau menerimanya? Kalau ya, kapan Anda bisa menerima paketnya?`)!];
     }
-    if (o.accounts && remindable(o)) {
-      const to = o.accounts.map((a) => `${a.bankCode} ${a.accountNumber} a.n. ${a.holderName}`).join(" atau ");
-      return [o.id, waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}. Pesanan #${o.id} belum dibayar: ${items}. Mohon transfer ${money(o.bill)} ke ${to} sebelum ${wib.format(o.payBy!)} WIB. Kalau sudah transfer, abaikan pesan ini atau kirim buktinya.`)!];
-    }
+    if (o.accounts && remindable(o))
+      return [o.id, waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}. Pesanan #${o.id} belum dibayar: ${items}. ${howToPay(o)} Kalau sudah transfer, abaikan pesan ini atau kirim buktinya.`)!];
     const text = `Halo ${recoveryGreeting(o.buyerName)}, kami dari ${scope.storeName}${waiting ? ", mau konfirmasi" : " soal"} pesanan #${o.id}: ${items}.${cod}${waiting ? " Apakah pesanan ini jadi dikirim?" : ""}`;
     return [o.id, waUrl(o.buyerPhone, text)!];
   }));
@@ -92,7 +96,7 @@ export async function buyerChats(scope: SellerScope, ids: number[]): Promise<Map
 
 /**
  * A fresh signed order-status link for the buyer (the same page as in the order mails), and the WhatsApp link that carries it with the order number,
- * the status and the waybill. The link opens the buyer's page to whoever holds it, so it is made on request only, marked as issued by the store
+ * the status and the waybill; for a transfer that still has to be paid, how to pay it in the same message (N-13). The link opens the buyer's page to whoever holds it, so it is made on request only, marked as issued by the store
  * (`isStoreIssuedLink`) and recorded with its member. Null for an unknown or another store's order, an erased buyer and a number WhatsApp cannot open.
  */
 export async function buyerStatusLink(scope: SellerScope, orderId: number): Promise<{ url: string; chat: string } | null> {
@@ -102,6 +106,7 @@ export async function buyerStatusLink(scope: SellerScope, orderId: number): Prom
     exec.insert(auditLog).values({ storeId, actorUserId: scope.userId, actorCapability: "orders.read", action: "order.status_link.issue", subjectKind: "order", subjectId: String(o.id), accessLevel: "full", outcome: "allowed" }),
   );
   const url = `${(await primaryStoreLinks(scope.exec, scope.storeSlug)).origin}/o/${signOrderLink(o.id, Date.now(), true)}`;
+  if (o.accounts && remindable(o)) return { url, chat: waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, pesanan #${o.id} di ${scope.storeName} sudah dicatat. ${howToPay(o)} Kirim bukti transfer dan cek pesanannya di sini: ${url}`)! };
   const waybill = o.trackingNumber ? ` Resi${o.courier ? ` ${o.courier}` : ""}: ${o.trackingNumber}.` : "";
   return { url, chat: waUrl(o.buyerPhone, `Halo ${recoveryGreeting(o.buyerName)}, status pesanan #${o.id} di ${scope.storeName}: ${BUYER_STATUS_LABEL[o.status]}.${waybill} Cek pesanannya di sini: ${url}`)! };
 }

@@ -376,7 +376,8 @@ test("an invited seller sets the store up from the checklist, sells by COD and s
     await expect(seller.getByTestId("flow-confirm")).toHaveText(/^0/);
     await expect(seller.getByTestId("kpi-orders")).toContainText(/(^|\D)1(\D|$)/);
     await expect(seller.getByTestId("kpi-goods")).toContainText(rp(bill.goods));
-    await expect(seller.getByTestId("collected-period-cod")).toContainText(rp(bill.courierCollects));
+    await expect(seller.getByTestId("collected-period-courier")).toContainText(rp(bill.courierCollects)); // T-204 S-01: delivered, so the courier holds the cash
+    await expect(seller.getByTestId("collected-period-total")).toHaveText(/^Rp\s?0$/);
     await expect(seller.getByTestId("money-states")).toContainText(rp(bill.courierCollects));
     await shoot(seller, info, "first-store-16-seller-overview");
   });
@@ -465,7 +466,7 @@ test("after the trial the operator gives a free period, a second person approves
     const panel = operator.getByRole("dialog", { name: "Beri masa gratis" });
     await panel.getByLabel("Cari toko").fill(shop.slug);
     await panel.getByLabel("Cari toko").press("Enter");
-    await panel.getByRole("link", { name: shop.name }).click();
+    await panel.getByRole("link", { name: shop.slug }).click(); // the name alone may be on two stores
     await expect(panel.getByTestId("store-chosen")).toContainText(shop.name);
     return panel;
   };

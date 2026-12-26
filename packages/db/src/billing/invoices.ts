@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import type { Executor, Tx } from "../client.ts";
+import { store } from "../schema.ts";
 import { DomainError } from "../platform/scoped.ts";
 import { withStore } from "../platform/tenant.ts";
 import { latestVip } from "./access.ts";
@@ -18,6 +19,15 @@ export function newReference(at: Date = new Date()): string {
   return `SUB-${at.getTime().toString(36).toUpperCase().padStart(9, "0")}${randomBytes(2).toString("hex").slice(0, 3).toUpperCase()}`;
 }
 
+/**
+ * Whether the platform suspended the store (T-209). The row stays shared to the end of the caller's transaction, so a suspension comes wholly before what the
+ * billing cycle writes there (then it writes nothing) or wholly after it.
+ */
+export async function platformSuspended(tx: Executor, storeId: number): Promise<boolean> {
+  const [s] = await tx.select({ status: store.status }).from(store).where(eq(store.id, storeId)).for("share");
+  return s?.status === "suspended";
+}
+
 export type EnsureInvoiceInput = {
   storeId: number;
   source: InvoiceSource;
@@ -31,19 +41,22 @@ export type EnsureInvoiceInput = {
   early?: boolean;
   now?: Date;
 };
-export type EnsureInvoiceResult = { kind: "invoice"; invoice: Invoice; created: boolean } | { kind: "covered" } | { kind: "not_due" } | { kind: "vip" };
+export type EnsureInvoiceResult = { kind: "invoice"; invoice: Invoice; created: boolean } | { kind: "covered" } | { kind: "not_due" } | { kind: "vip" } | { kind: "store_suspended" };
 
 const MAX_REFERENCE_TRIES = 5;
 
 /**
  * Void the unpaid invoices of the store (T-197: another term; T-198: VIP, longer trial), except those that already have `keepTerm`. The database function takes
- * the subscription lock and refuses while money may be on its way: an online payment that still runs, or a recorded transfer that waits for its second person.
+ * the subscription lock and refuses while money may be on its way: an online payment that still runs, or a recorded transfer that waits for its second person, or one the seller says was sent (T-204).
  */
-export async function voidPendingInvoices(tx: Executor, reason: "term_changed" | "vip" | "trial_extended" | "lapsed", actor: string, keepTerm: SubscriptionTerm | null = null): Promise<void> {
+export async function voidPendingInvoices(tx: Executor, reason: "term_changed" | "vip" | "trial_extended" | "lapsed" | "transfer_corrected", actor: string, keepTerm: SubscriptionTerm | null = null): Promise<void> {
   const [row] = (await tx.execute(sql`select subscription_void_pending(${reason}, ${actor}, ${keepTerm}::integer) as result`)) as unknown as { result: string }[];
   if (row!.result === "attempt_live") throw new DomainError("attempt_live", "Instruksi pembayaran masih berlaku. Tunggu kedaluwarsa atau selesaikan percobaannya dulu.");
   if (row!.result === "approval_open") throw new DomainError("approval_open", "Transfer untuk tagihan ini sedang dicatat dan menunggu persetujuan. Tunggu sampai selesai.");
+  if (row!.result === "claim_open") throw new DomainError("claim_open", CLAIM_OPEN);
 }
+/** T-204: said to the seller and to the team alike. */
+export const CLAIM_OPEN = "Transfer untuk tagihan ini sedang dicek tim. Tunggu hasilnya dulu.";
 
 /** The term of the last paid subscription invoice: what the cron renews with, 1 month for a first invoice. */
 async function lastPaidTerm(tx: Executor, storeId: number): Promise<SubscriptionTerm> {
@@ -97,6 +110,7 @@ export async function ensureSubscriptionInvoice(exec: Executor, input: EnsureInv
     if (!sub) throw new DomainError("not_found", "Langganan toko tidak ditemukan.");
     const { open: vip } = await latestVip(tx, input.storeId);
     if (vipRuns(vip, now)) return { kind: "vip" as const };
+    if (input.source === "cron" && (await platformSuspended(tx, input.storeId))) return { kind: "store_suspended" as const };
     const anchor = sub.billingAnchorDate;
     const next = nextPeriod(anchor, coveredThrough(sub.currentPeriodEnd, vip, now), now, INVOICE_LEAD_MS);
     const index = input.periodIndex ?? next.index;

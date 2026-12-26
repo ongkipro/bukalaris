@@ -35,10 +35,11 @@ import { keepPanelClass } from "../cases/open-case-panel";
 
 export const metadata = { title: "Kurir dan ongkir" };
 
-const TABS = [["tarif", "Tarif"], ["kurir", "Kurir"], ["akses", "Akses penyedia"]] as const;
+/** The rates belong to the platform-held accounts no new store uses (D-27), so they come last. */
+const TABS = [["kurir", "Kurir"], ["akses", "Akses penyedia"], ["tarif", "Tarif"]] as const;
 type Tab = (typeof TABS)[number][0];
 /** Which tab holds a panel: a panel link names only the panel when there is no JavaScript. */
-const tabOfPanel = (panel: unknown): Tab => (typeof panel !== "string" ? "tarif" : panel.startsWith("layanan") ? "kurir" : panel === "uji-sandbox" || panel === "buka-produksi" ? "akses" : "tarif");
+const tabOfPanel = (panel: unknown): Tab => (typeof panel !== "string" ? "kurir" : panel.startsWith("layanan") ? "kurir" : panel === "uji-sandbox" || panel === "buka-produksi" ? "akses" : "tarif");
 
 /** Provider costs observed on a Jakarta to Bandung 1 kg route (docs/tracks/shipping.md). */
 const SAMPLE_COSTS = [9_000, 10_500, 15_494, 22_320];
@@ -384,7 +385,7 @@ export default async function AdminShippingPage({ searchParams }: PageProps<"/ad
     <section className="grid max-w-5xl gap-6">
       <PageHeader title="Kurir dan ongkir" description={tab === "tarif" && <span data-testid="platform-held-only">Untuk pengiriman lewat akun Bukalaris, bukan akun Mengantar milik toko.</span>} />
       <Notice error={error} saved={saved} savedText={typeof saved === "string" ? SAVED[saved] : undefined} />
-      <FilterTabs label="Bagian ongkir" current={tab} items={TABS.map(([value, label]) => ({ value, label, href: value === "tarif" ? "/admin/shipping" : `/admin/shipping?tab=${value}` }))} />
+      <FilterTabs label="Bagian ongkir" current={tab} items={TABS.map(([value, label]) => ({ value, label, href: value === "kurir" ? "/admin/shipping" : `/admin/shipping?tab=${value}` }))} />
       <Streamed shape={tab === "kurir" ? "list" : "form"}>
         {tab === "tarif" ? Rates({ op: g.op }) : tab === "kurir" ? Couriers({ op: g.op, q, state: ACCOUNT_STATES.find((s) => s === rawState), page: parsePage(page) }) : ProviderAccess({ op: g.op })}
       </Streamed>

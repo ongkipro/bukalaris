@@ -12,6 +12,8 @@ import { saveVariantCosts } from "./cost.ts";
 import { coverSql, soldOutSql, soldSql } from "./low-stock.ts";
 import { productMatching } from "./search.ts";
 import { inStore } from "../../platform/tenant.ts";
+import { lockPromotions } from "../../promotions/manage.ts";
+import { flashSale, flashSaleItem } from "../../promotions/schema-promotions.ts";
 import { mediaFileKeys } from "../../storefront/media-variants.ts";
 
 export { PRODUCT_KINDS, type ProductKind } from "../../schema.ts";
@@ -139,7 +141,7 @@ function isSlugTaken(err: unknown): boolean {
 }
 
 const productSnapshot = (p: { title: string; slug: string | null; status: string; kind: string }): CatalogSnapshot => ({ title: p.title, slug: p.slug, status: p.status, kind: p.kind });
-const variantSnapshot = (v: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null; color: string | null; size: string | null }): CatalogSnapshot => ({ title: v.title, sku: v.sku, price: v.price, stock: v.stock, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size });
+const variantSnapshot = (v: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null; color: string | null; size: string | null; hidden: boolean }): CatalogSnapshot => ({ title: v.title, sku: v.sku, price: v.price, stock: v.stock, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size, hidden: v.hidden });
 const changed = (a: CatalogSnapshot, b: CatalogSnapshot) => Object.keys(a).some((k) => a[k] !== b[k]);
 
 function audit(
@@ -207,11 +209,12 @@ export async function productPage(scope: SellerScope, { tab, q = "", kind, gap, 
         variants: count(variant.id).as("variants"),
         /** The variant itself when there is one: its price and stock are edited in the row. */
         onlyVariantId: sql<number | null>`(case when count(${variant.id}) = 1 then min(${variant.id}) end)::float8`.as("only_variant_id"),
-        stock: sql<number>`coalesce(sum(${variant.stock}), 0)::float8`.as("stock"),
-        hasUnlimitedStock: sql<boolean>`coalesce(bool_or(not ${variant.trackStock}), false)`.as("has_unlimited_stock"),
-        minPrice: sql<number | null>`min(${variant.price})::float8`.as("min_price"),
+        // What buyers can choose: hidden variants count for neither stock nor price, as on the storefront.
+        stock: sql<number>`coalesce(sum(${variant.stock}) filter (where not ${variant.hidden}), 0)::float8`.as("stock"),
+        hasUnlimitedStock: sql<boolean>`coalesce(bool_or(not ${variant.trackStock}) filter (where not ${variant.hidden}), false)`.as("has_unlimited_stock"),
+        minPrice: sql<number | null>`min(${variant.price}) filter (where not ${variant.hidden})::float8`.as("min_price"),
         sold30: sql<number>`coalesce(sum(sold.units), 0)::int`.as("sold_30"),
-        coverDays: sql<number | null>`${coverSql({ tracked: sql`bool_and(${variant.trackStock})`, stock: sql`sum(${variant.stock})` }, sql`sum(sold.units)`)}::int`.as("cover_days"),
+        coverDays: sql<number | null>`${coverSql({ tracked: sql`bool_and(${variant.trackStock}) filter (where not ${variant.hidden})`, stock: sql`sum(${variant.stock}) filter (where not ${variant.hidden})` }, sql`sum(sold.units) filter (where not ${variant.hidden})`)}::int`.as("cover_days"),
       })
       .from(product)
       .leftJoin(variant, and(eq(variant.storeId, product.storeId), eq(variant.productId, product.id)))
@@ -506,7 +509,7 @@ export async function duplicateProduct(scope: SellerScope, productId: number, co
     for (const v of variants) {
       const [nv] = await tx
         .insert(variant)
-        .values({ storeId: scope.storeId, productId: p!.id, title: v.title, sku: null, price: v.price, stock: 0, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size })
+        .values({ storeId: scope.storeId, productId: p!.id, title: v.title, sku: null, price: v.price, stock: 0, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size, hidden: v.hidden })
         .returning();
       await audit(tx, scope, { productId: p!.id, variantId: nv!.id, action: "variant.create", after: variantSnapshot(nv!) });
     }
@@ -640,6 +643,38 @@ export async function updateVariant(scope: SellerScope, variantId: number, raw: 
     const b = variantSnapshot(before);
     const a = variantSnapshot(after!);
     if (changed(b, a)) await audit(tx, scope, { productId: before.productId, variantId, action: "variant.update", before: b, after: a });
+  });
+}
+
+/**
+ * N-16: takes a variant out of sale or puts it back; there is no deleting one, because orders and the append-only history point at it.
+ * The product row comes first (D-64): every order holds it shared until it commits and reads `hidden` only after it has it, so an order and a hide of its
+ * variant are decided one after the other. NO KEY UPDATE, not UPDATE: a flash sale being saved holds the promotion lock while its foreign keys ask for the
+ * product, and this waits for the promotion lock below. Two hides of one product wait here too, so they cannot both take the last visible variant.
+ */
+export async function setVariantHidden(scope: SellerScope, variantId: number, hidden: boolean): Promise<void> {
+  requireCap(scope, "catalog.write");
+  await inStore(scope, async ({ exec: tx }) => {
+    const [ref] = await tx.select({ productId: variant.productId }).from(variant).where(and(eq(variant.storeId, scope.storeId), eq(variant.id, variantId)));
+    if (!ref) throw new DomainError("not_found", "Varian tidak ditemukan.");
+    await lockProduct(tx, () => tx.select({ id: product.id }).from(product).where(and(eq(product.storeId, scope.storeId), eq(product.id, ref.productId))).for("no key update"));
+    const all = await tx.select().from(variant).where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, ref.productId)));
+    const before = all.find((v) => v.id === variantId)!;
+    if (before.hidden === hidden) return;
+    if (hidden) {
+      if (!all.some((v) => v.id !== variantId && !v.hidden)) throw new DomainError("last_variant", "Ini satu-satunya varian yang tampil. Kalau produknya tidak dijual lagi, arsipkan produknya.");
+      await lockPromotions(tx, scope.storeId, "shared");
+      const [sale] = await tx
+        .select({ id: flashSale.id })
+        .from(flashSaleItem)
+        .innerJoin(flashSale, and(eq(flashSale.storeId, flashSaleItem.storeId), eq(flashSale.id, flashSaleItem.flashSaleId)))
+        .where(and(eq(flashSaleItem.storeId, scope.storeId), eq(flashSaleItem.variantId, variantId), eq(flashSale.status, "active"), sql`clock_timestamp() between ${flashSale.startsAt} and ${flashSale.endsAt}`))
+        .limit(1);
+      if (sale) throw new DomainError("variant_in_flash_sale", "Varian ini sedang ikut flash sale. Nonaktifkan flash sale-nya dulu, baru sembunyikan variannya.");
+    }
+    const [after] = await tx.update(variant).set({ hidden }).where(and(eq(variant.storeId, scope.storeId), eq(variant.id, variantId))).returning();
+    // The stock may have moved since `before` was read (a count, a return), so the history takes both sides from the row as it was written.
+    await audit(tx, scope, { productId: ref.productId, variantId, action: "variant.update", before: variantSnapshot({ ...after!, hidden: !hidden }), after: variantSnapshot(after!) });
   });
 }
 

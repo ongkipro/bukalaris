@@ -4,12 +4,13 @@ import { z } from "zod";
 import { DAY_MS, jakartaDate, JAKARTA_OFFSET_MS } from "../../billing/period.ts";
 import { storeMoneyMode } from "../../ledger/boundary.ts";
 import { issueCsvCell as csvCell } from "../../ops/console-issues.ts";
-import { paymentAttempt } from "../../payments/schema-payments.ts";
+import { orderBankTransfer, paymentAttempt } from "../../payments/schema-payments.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore } from "../../platform/tenant.ts";
 import { auditLog, order, orderFinancials, orderLine, orderLineCost, orderSellerRefund, refund, shipment, type MoneyMode, type OrderStatus } from "../../schema.ts";
 import { COURIER_LABELS } from "../../shipping/mengantar/adapter.ts";
 import { PARCEL_STATE_MAP, UNMAPPED_CATEGORIES } from "../../shipping/parcel-state.ts";
+import { COD_PAID_OUT } from "./cod-payout.ts";
 import { CUSTOM_RANGE_MAX_DAYS, MONEY_STATES, periodRange, type CollectedMethod, type MoneyState, type Period } from "./dashboard.ts";
 import { orderMatching, searchText } from "./search.ts";
 
@@ -47,7 +48,9 @@ import { orderMatching, searchText } from "./search.ts";
 //                   cancelled or returned, and every line has a cost. `marginLines` leads from the net of a filter to its margin.
 //   codStage      = where the goods of a `cod_outstanding` order are, null for every other order: `unsent` (not shipped), `trouble` (shipped, and
 //                   the parcel is a problem or on its way back by its status or the courier's own category), `road` (every other shipped one).
-//   moneyState    = the exact 6-state partition of `dashboard.ts` (`MONEY_STATES`).
+//   withCourierIdr = the part of `collectedIdr` the courier still holds: COD orders in state `cod_collected` (T-204 S-01). It is inside `netIdr` too: the
+//                   buyer paid, so the sale is done, but the cash is not in the store yet.
+//   moneyState    = the exact 7-state partition of `dashboard.ts` (`MONEY_STATES`).
 //   method        = the exact 5-method classification of `collectedIn` (`CollectedMethod`).
 
 export const INCOME_PAGE_SIZE = 20;
@@ -75,6 +78,8 @@ export const INCOME_CSV_COLUMNS = [
   "expected_net_idr",
   "cost_idr",
   "margin_idr",
+  "with_courier_idr",
+  "unique_code_idr",
 ] as const;
 
 export type IncomeRange = Period | { from: Date; to: Date };
@@ -136,6 +141,8 @@ export type SellerIncomeRow = {
   /** What the goods cost at the sale; null when this order has no margin. */
   costIdr: number | null;
   marginIdr: number | null;
+  /** What the buyer transfers on top of the bill (T-204 S-04), 0 without a code; never in another figure of this row. */
+  uniqueCodeIdr: number;
   /** Lines sold without a known cost. */
   uncostedLines: number;
   createdAt: Date;
@@ -151,6 +158,9 @@ export type SellerIncomeTotals = {
   buyerPaysIdr: number;
   /** Sum of `buyerPaysIdr` across paid orders (`paid_at IS NOT NULL`), matching `collectedIn.totalIdr`. */
   collectedIdr: number;
+  /** The COD part of `collectedIdr` that the courier took and the store has not received. */
+  withCourierOrders: number;
+  withCourierIdr: number;
   goodsIdr: number;
   goodsDiscountIdr: number;
   shippingDiscountIdr: number;
@@ -167,6 +177,8 @@ export type SellerIncomeTotals = {
   /** What unpaid cancelled and returned orders would have left. */
   lostIdr: number;
   otherIdr: number;
+  /** The unique codes of paid transfer orders: the store keeps them, and no other figure here counts them. */
+  uniqueCodeIdr: number;
   /** The orders with a margin, and the sums over exactly those. */
   costedOrders: number;
   costIdr: number;
@@ -237,6 +249,7 @@ type RawIncomeRow = {
   expected_net_idr: string | number;
   cost_idr: string | number | null;
   margin_idr: string | number | null;
+  unique_code_idr: string | number;
   uncosted_lines: number;
   created_at: Date | string;
   paid_at: Date | string | null;
@@ -251,6 +264,8 @@ type RawIncomeTotals = {
   collected_orders: number;
   buyer_pays_idr: string | number;
   collected_idr: string | number;
+  with_courier_orders: number;
+  with_courier_idr: string | number;
   goods_idr: string | number;
   goods_discount_idr: string | number;
   shipping_discount_idr: string | number;
@@ -264,6 +279,7 @@ type RawIncomeTotals = {
   courier_shipping_idr: string | number;
   lost_idr: string | number;
   other_idr: string | number;
+  unique_code_idr: string | number;
   costed_orders: number;
   cost_idr: string | number;
   margin_idr: string | number;
@@ -274,6 +290,8 @@ const mapTotals = (t: RawIncomeTotals): SellerIncomeTotals => ({
   collectedOrders: Number(t.collected_orders),
   buyerPaysIdr: Number(t.buyer_pays_idr),
   collectedIdr: Number(t.collected_idr),
+  withCourierOrders: Number(t.with_courier_orders),
+  withCourierIdr: Number(t.with_courier_idr),
   goodsIdr: Number(t.goods_idr),
   goodsDiscountIdr: Number(t.goods_discount_idr),
   shippingDiscountIdr: Number(t.shipping_discount_idr),
@@ -287,11 +305,12 @@ const mapTotals = (t: RawIncomeTotals): SellerIncomeTotals => ({
   courierShippingIdr: Number(t.courier_shipping_idr),
   lostIdr: Number(t.lost_idr),
   otherIdr: Number(t.other_idr),
+  uniqueCodeIdr: Number(t.unique_code_idr),
   costedOrders: Number(t.costed_orders),
   costIdr: Number(t.cost_idr),
   marginIdr: Number(t.margin_idr),
 });
-const NO_TOTALS: SellerIncomeTotals = { orders: 0, collectedOrders: 0, buyerPaysIdr: 0, collectedIdr: 0, goodsIdr: 0, goodsDiscountIdr: 0, shippingDiscountIdr: 0, discountIdr: 0, shippingIdr: 0, codFeeIdr: 0, storeFeeIdr: 0, refundedIdr: 0, netIdr: 0, expectedNetIdr: 0, courierShippingIdr: 0, lostIdr: 0, otherIdr: 0, costedOrders: 0, costIdr: 0, marginIdr: 0 };
+const NO_TOTALS: SellerIncomeTotals = { orders: 0, collectedOrders: 0, buyerPaysIdr: 0, collectedIdr: 0, withCourierOrders: 0, withCourierIdr: 0, goodsIdr: 0, goodsDiscountIdr: 0, shippingDiscountIdr: 0, discountIdr: 0, shippingIdr: 0, codFeeIdr: 0, storeFeeIdr: 0, refundedIdr: 0, netIdr: 0, expectedNetIdr: 0, courierShippingIdr: 0, lostIdr: 0, otherIdr: 0, uniqueCodeIdr: 0, costedOrders: 0, costIdr: 0, marginIdr: 0 };
 const addTotals = (a: SellerIncomeTotals, b: SellerIncomeTotals) =>
   Object.fromEntries((Object.keys(NO_TOTALS) as (keyof SellerIncomeTotals)[]).map((k) => [k, a[k] + b[k]])) as SellerIncomeTotals;
 
@@ -347,6 +366,7 @@ function mapIncomeRow(r: RawIncomeRow): SellerIncomeRow {
     expectedNetIdr: Number(r.expected_net_idr),
     costIdr: r.cost_idr === null ? null : Number(r.cost_idr),
     marginIdr: r.margin_idr === null ? null : Number(r.margin_idr),
+    uniqueCodeIdr: Number(r.unique_code_idr),
     uncostedLines: r.uncosted_lines,
     createdAt: toDate(r.created_at),
     paidAt: r.paid_at === null ? null : toDate(r.paid_at),
@@ -367,7 +387,7 @@ function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at"
           when o.status = 'cancelled' then 'cancelled'
           when o.status = 'returned' then 'returned'
           when o.payment_method = 'cod' then
-            case when o.paid_at is not null then 'cod_collected' else 'cod_outstanding' end
+            case when o.paid_at is null then 'cod_outstanding' when ${COD_PAID_OUT} then 'cod_paid_out' else 'cod_collected' end
           when o.paid_at is not null then 'prepaid_paid'
           else 'prepaid_unpaid'
         end as money_state,
@@ -408,6 +428,7 @@ function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at"
           + (case when f.payment_fee_bearer = 'seller' then coalesce(f.expected_gateway_fee_idr, 0) else 0 end) as store_fee_idr,
         coalesce(f.sale_amount_idr, o.subtotal - o.goods_discount) as sale_amount_idr,
         coalesce(sr.amount_idr, 0) + coalesce(pr.amount_idr, 0) as refunded_idr,
+        coalesce(t.unique_code, 0) as unique_code_idr,
         k.cost_idr as line_cost_idr,
         k.uncosted_lines,
         o.created_at,
@@ -416,6 +437,8 @@ function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at"
       from ${order} o
       left join ${orderFinancials} f
         on f.store_id = o.store_id and f.order_id = o.id
+      left join ${orderBankTransfer} t
+        on t.store_id = o.store_id and t.order_id = o.id
       left join ${shipment} s
         on s.store_id = o.store_id and s.order_id = o.id
       left join (
@@ -474,6 +497,7 @@ function incomeCte(storeId: number, of: { from: Date; to: Date; at: "created_at"
         case when b.money_state in ('cod_outstanding', 'prepaid_unpaid') then (b.kept_idr - b.store_fee_idr)::bigint else 0::bigint end as expected_net_idr,
         b.cost_idr,
         (b.kept_idr - b.store_fee_idr - b.refunded_idr - b.cost_idr)::bigint as margin_idr,
+        b.unique_code_idr,
         b.uncosted_lines,
         b.created_at,
         b.paid_at,
@@ -535,6 +559,8 @@ export async function sellerIncome(
           count(*) filter (where paid_at is not null)::int as collected_orders,
           coalesce(sum(buyer_pays_idr), 0)::bigint as buyer_pays_idr,
           coalesce(sum(buyer_pays_idr) filter (where paid_at is not null), 0)::bigint as collected_idr,
+          count(*) filter (where money_state = 'cod_collected')::int as with_courier_orders,
+          coalesce(sum(buyer_pays_idr) filter (where money_state = 'cod_collected'), 0)::bigint as with_courier_idr,
           coalesce(sum(goods_idr), 0)::bigint as goods_idr,
           coalesce(sum(goods_discount_idr), 0)::bigint as goods_discount_idr,
           coalesce(sum(shipping_discount_idr), 0)::bigint as shipping_discount_idr,
@@ -548,6 +574,7 @@ export async function sellerIncome(
           coalesce(sum(courier_shipping_idr), 0)::bigint as courier_shipping_idr,
           coalesce(sum(lost_idr), 0)::bigint as lost_idr,
           coalesce(sum(other_idr), 0)::bigint as other_idr,
+          coalesce(sum(unique_code_idr) filter (where paid_at is not null), 0)::bigint as unique_code_idr,
           count(margin_idr)::int as costed_orders,
           coalesce(sum(cost_idr), 0)::bigint as cost_idr,
           coalesce(sum(margin_idr), 0)::bigint as margin_idr
@@ -579,12 +606,14 @@ export async function sellerIncome(
 }
 
 type MoneyPart = { orders: number; amountIdr: number };
-/** Money into the store's own accounts (M-01). `total` = `days` = `methods` = `couriers`: the same payments cut three ways, each the list of `sellerIncome` with basis "paid". */
+/** What buyers paid a store on its own accounts (M-01), and in `withCourier` the COD part of it that the courier still holds (T-204 S-01). `total` = `days` = `methods` = `couriers`: the same payments cut three ways, each the list of `sellerIncome` with basis "paid". */
 export type SellerMoneyIn = {
   total: MoneyPart;
   previous: MoneyPart;
+  withCourier: MoneyPart;
+  previousWithCourier: MoneyPart;
   /** Every WIB day of the range; the same place of the period before in `previousAmountIdr`. */
-  days: (MoneyPart & { day: string; previousAmountIdr: number; previousOrders: number })[];
+  days: (MoneyPart & { day: string; previousAmountIdr: number; previousOrders: number; withCourierIdr: number; previousWithCourierIdr: number })[];
   methods: (MoneyPart & { method: CollectedMethod })[];
   /** Null = without a courier. */
   couriers: (MoneyPart & { code: string | null; courier: string | null })[];
@@ -599,9 +628,10 @@ export async function sellerMoneyIn(scope: SellerScope, rangeInput: IncomeRange,
     const { cte } = await narrowed(exec, storeId, { from: start, to: range.to }, { basis: "paid" });
     const found = (await exec.execute(sql`
       ${cte}
-      select (paid_at at time zone 'Asia/Jakarta')::date::text as day, method, courier_code, max(courier) as courier, count(*)::int as orders, sum(buyer_pays_idr)::bigint as amount
-        from computed group by 1, 2, 3`)) as unknown as { day: string; method: CollectedMethod; courier_code: string | null; courier: string | null; orders: number; amount: string | number }[];
+      select (paid_at at time zone 'Asia/Jakarta')::date::text as day, method, courier_code, money_state = 'cod_collected' as with_courier, max(courier) as courier, count(*)::int as orders, sum(buyer_pays_idr)::bigint as amount
+        from computed group by 1, 2, 3, 4`)) as unknown as { day: string; method: CollectedMethod; with_courier: boolean; courier_code: string | null; courier: string | null; orders: number; amount: string | number }[];
     const sum = (list: typeof found): MoneyPart => ({ orders: list.reduce((n, r) => n + r.orders, 0), amountIdr: list.reduce((n, r) => n + Number(r.amount), 0) });
+    const held = (list: typeof found) => sum(list.filter((r) => r.with_courier));
     const first = jakartaDate(range.from);
     const [current, past] = [found.filter((r) => r.day >= first), found.filter((r) => r.day < first)];
     const dayAt = (from: Date, i: number) => jakartaDate(new Date(from.getTime() + i * DAY_MS));
@@ -609,9 +639,11 @@ export async function sellerMoneyIn(scope: SellerScope, rangeInput: IncomeRange,
     return {
       total: sum(current),
       previous: sum(past),
+      withCourier: held(current),
+      previousWithCourier: held(past),
       days: Array.from({ length: Math.round(span / DAY_MS) }, (_, i) => {
-        const day = dayAt(range.from, i), before = sum(past.filter((r) => r.day === dayAt(start, i)));
-        return { day, ...sum(current.filter((r) => r.day === day)), previousAmountIdr: before.amountIdr, previousOrders: before.orders };
+        const day = dayAt(range.from, i), here = current.filter((r) => r.day === day), then = past.filter((r) => r.day === dayAt(start, i)), before = sum(then);
+        return { day, ...sum(here), previousAmountIdr: before.amountIdr, previousOrders: before.orders, withCourierIdr: held(here).amountIdr, previousWithCourierIdr: held(then).amountIdr };
       }),
       methods: INCOME_METHODS.map((method) => ({ method, ...sum(current.filter((r) => r.method === method)) })).filter((m) => m.orders > 0).sort(most),
       couriers: [...new Set(current.map((r) => r.courier_code))].map((code) => {
@@ -677,6 +709,8 @@ export async function sellerIncomeCsv(
         r.expectedNetIdr,
         r.costIdr,
         r.marginIdr,
+        r.moneyState === "cod_collected" ? r.buyerPaysIdr : 0,
+        r.uniqueCodeIdr,
       ]
         .map(csvCell)
         .join(","),

@@ -20,7 +20,7 @@ pnpm db:migrate && pnpm db:seed     # migrate as bukalaris_owner, seed through t
 pnpm dev                            # http://localhost:3000 (PORT in .env for worktrees)
 pnpm db:seed:demo                   # optional: four fictional demo stores (docs/DEMO.md); `-- --reset` rebuilds them
 pnpm --filter @bukalaris/db worker  # outbox worker (payment instruction, order e-mails, ad signals, shipment booking/tracking); `-- --once` for a single pass
-pnpm --filter @bukalaris/db cleanup # one-shot: idle carts (> CART_IDLE_HOURS, default 168), old rate-limit windows, signal context > 30 days; buyer-data retention only when BUYER_DATA_RETENTION_DAYS is set (off by default, Q-11)
+pnpm --filter @bukalaris/db cleanup # one-shot: idle carts (> CART_IDLE_HOURS, default 168), old rate-limit windows, signal context > 30 days, sign-ins expired > 30 days; the last good and failed run show on /admin/ops; buyer-data retention only when BUYER_DATA_RETENTION_DAYS is set (off by default, Q-11)
 docker compose stop db              # keeps the volume; `down -v` wipes every local database
 ```
 
@@ -128,8 +128,8 @@ store under `PRIVATE_MEDIA_DIR` (required in production; locally
 there for the web container and the cleanup command (the same path in both),
 owned by `10001:10001`. Never mount it under `MEDIA_DIR`: the public media route
 must not reach it. The cleanup command deletes the files 90 days after the order
-closed (retention class `payment_proof`; change the period with
-`setRetentionPeriod`) and keeps the database rows; back the volume up with the
+closed (retention class `payment_proof`; the period is set by a migration and has
+no screen) and keeps the database rows; back the volume up with the
 database dump, and treat the backup as personal data.
 
 ## Backup
@@ -445,6 +445,34 @@ people and steps 5 to 7 in a browser.
 7. **Subscription.** The store starts in its trial. After it, `/admin/billing`
    gives one free month at a time or records a payment made outside Bukalaris.
    Both need a second person.
+
+## Closing a store on written request
+
+The seller terms promise this (section 6 of `/syarat-ketentuan`). There is no
+`closed` state and no button: a store is `active` or `suspended`. Work through the
+steps in order, and note each one on the store's page in `/admin/stores`.
+
+1. **Check who asks.** The request must come from the owner's registered e-mail
+   address, or be confirmed from it. Staff of a store cannot close it. Open a case
+   on `/admin/cases`.
+2. **Let the owner export first.** Suspending a store shuts Seller Admin,
+   exports included. Ask the owner to download orders, customers, income, stock,
+   analytics and invoices, and to confirm in writing that they have them.
+3. **Finish open work.** Orders that are paid but not sent, parcels on the way,
+   refunds owed and unpaid affiliate commission stay the seller's duty. Do not
+   suspend while buyers still wait, unless the store does harm.
+4. **Stop the subscription.** Void the open invoice on `/admin/billing` with the
+   reason. The hourly billing run does not look at the store's status, so it can
+   issue the next invoice and its reminders to a suspended store. Until that is
+   changed, check the store again at each new period and void what appeared.
+5. **Suspend the store** on its page, with "ditutup atas permintaan pemilik" and
+   the case in the reason. Storefront, checkout and digital links stop; order
+   status links that buyers already hold keep working.
+6. **A custom domain:** only the seller side can remove it (Seller Admin). Ask the
+   owner to do so before step 5, and to delete the DNS record.
+7. **Personal data.** Do not delete rows by hand. Which records must be kept, and
+   for how long, is not decided (Q-11, adviser). Tell the owner so, and note the
+   open request in the case.
 
 ## COD reconciliation batch (legacy `platform_held` stores only — unused for `seller_owned` stores)
 

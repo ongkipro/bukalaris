@@ -126,9 +126,9 @@ describe("T-187 pick list", () => {
     const b = await put(s, { status: "processing", lines: [{ variantId: s.variantId, quantity: 3 }, { variantId: trousers, quantity: 1 }] });
     const closed = await put(s, { status: "cancelled", lines: [{ variantId: s.variantId, quantity: 50 }] });
     const foreign = await put(other, { status: "placed", lines: [{ variantId: other.variantId, quantity: 7 }] });
-    const { slips, picks, skipped } = await packingSlips(s.owner, [a, b, closed, foreign]);
+    const { slips, picks, handOvers, skipped } = await packingSlips(s.owner, [a, b, closed, foreign]);
     expect(skipped.map((x) => x.orderId)).toEqual([closed, foreign]);
-    expect(await packingSlips({ ...s.owner, exec: platform }, [a, b, closed, foreign])).toEqual({ slips, picks, skipped }); // the explicit store filter alone
+    expect(await packingSlips({ ...s.owner, exec: platform }, [a, b, closed, foreign])).toEqual({ slips, picks, handOvers, skipped }); // the explicit store filter alone
     expect(picks.map((p) => [p.title, p.variantTitle, p.sku, p.quantity])).toEqual([["Celana", "M", null, 1], ["Kaos", "M", "KAOS-M", 5]]);
     expect(slips.map((x) => x.items.map((i) => [i.sku, i.quantity]))).toEqual([[["KAOS-M", 2]], [["KAOS-M", 3], [null, 1]]]);
   });

@@ -17,7 +17,8 @@ import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { consoleProviderHealth, consoleWebhookHealth } from "../src/ops/console.ts";
 import { enqueue, enqueuePlatform, runOnce } from "../src/ops/jobs/jobs.ts";
 import { schedulerTick } from "../src/ops/jobs/scheduler.ts";
-import { PAYMENT_ADVICE_POLL, PAYMENT_INSTRUCTION, PAYMENT_VERIFY, redactPaymentCallbacks, setCallbackRetention } from "../src/payments/attempts.ts";
+import { PAYMENT_ADVICE_POLL, PAYMENT_INSTRUCTION, PAYMENT_VERIFY, redactPaymentCallbacks } from "../src/payments/attempts.ts";
+import { setRetentionPeriod } from "../src/ops/jobs/retention.ts";
 import { addBankAccount, BANK_ACCOUNT_STEP_UP, BANK_TRANSFER_EXPIRE } from "../src/payments/bank-transfer.ts";
 import { acceptPaymentCallback } from "../src/payments/callback.ts";
 import { PaymentContractError } from "../src/payments/contract.ts";
@@ -364,7 +365,7 @@ describe("T-161 1e: gateway jobs, periodic enqueuer and callback PII redaction",
     }).returning({ id: paymentCallback.id });
 
     const op = await makeOperator(["ops.jobs.manage"]);
-    await setCallbackRetention(op, { days: 1, reason: "t161 callback redaction check" });
+    await setRetentionPeriod(op, { dataClass: "payment_callback", days: 1, reason: "t161 callback redaction check" });
     try {
       const n = await redactPaymentCallbacks(platform);
       expect(n).toBe(1);
@@ -373,7 +374,7 @@ describe("T-161 1e: gateway jobs, periodic enqueuer and callback PII redaction",
       expect(after!.redactedAt).not.toBeNull();
       expect((await platform.select().from(subscriptionPaymentAttempt)).length).toBe(0);
     } finally {
-      await setCallbackRetention(op, { days: null, reason: "t161 reset" });
+      await setRetentionPeriod(op, { dataClass: "payment_callback", days: null, reason: "t161 reset" });
     }
   });
 });

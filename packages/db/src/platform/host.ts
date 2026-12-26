@@ -349,7 +349,8 @@ export const APEX_PUBLIC_PATHS = [
   "/syarat-afiliasi",
 ] as const;
 
-const APEX_PUBLIC_PATH_SET: ReadonlySet<string> = new Set(APEX_PUBLIC_PATHS);
+/** Those pages and the two files a crawler asks for, which are no pages and so are not in the sitemap. */
+const APEX_PUBLIC_PATH_SET: ReadonlySet<string> = new Set([...APEX_PUBLIC_PATHS, "/robots.txt", "/sitemap.xml"]);
 
 /**
  * Pure DOM-5 host × path × method decision engine (ADR-0008 §3, 08-DOMAIN-ROUTING DOM-5).

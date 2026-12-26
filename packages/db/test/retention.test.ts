@@ -104,7 +104,7 @@ describe("an enabled purge removes only rows older than the configured period", 
   it("signal_event never loses a pending event; job and job_dead are separate classes and never touch live or unknown jobs", async () => {
     const s = await makeStore("toko-a");
     const ev = (id: string, status: string) =>
-      admin.execute(sql`insert into signal_event (store_id, provider, event_id, event_name, payload, status, created_at) values (${s.storeId}, 'meta', ${id}, 'Purchase', '{}', ${status}, ${ago(100)})`);
+      admin.execute(sql`insert into signal_event (store_id, provider, event_id, event_name, payload, status, created_at) values (${s.storeId}, 'meta', ${id}, 'Purchase', '{}', ${status}, ${ago(400)})`);
     await ev("sent", "sent");
     await ev("failed", "failed");
     await ev("pending", "pending");
@@ -118,7 +118,7 @@ describe("an enabled purge removes only rows older than the configured period", 
     await j("fresh-done", "done");
     await admin.execute(sql`update job set updated_at = now() where key = 'fresh-done'`);
 
-    await enable("signal_event", 30);
+    await enable("signal_event", 366);
     expect(await purgeClass(platform, "signal_event")).toBe(2);
     expect(await count("signal_event", "event_id = 'pending'")).toBe(1);
 
@@ -136,8 +136,8 @@ describe("an enabled purge removes only rows older than the configured period", 
     await setRetentionPeriod(op, { dataClass: "system_log", days: 45, reason: "privacy decision 2026-11" });
     expect(await count("retention_policy", "class = 'system_log' and period_days = 45")).toBe(1);
     expect((await replayAudit(platform))[0]).toMatchObject({ actorUserId: op.userId, action: "retention.set", reason: "class:system_log days:45 privacy decision 2026-11" });
-    for (const days of [0, -3, 1.5, Number.NaN]) await expect(setRetentionPeriod(op, { dataClass: "system_log", days, reason: "r" })).rejects.toThrow("whole number of days");
-    await expect(setRetentionPeriod(op, { dataClass: "system_log", days: 5, reason: " " })).rejects.toThrow("reason");
+    for (const days of [0, -3, 1.5, Number.NaN]) await expect(setRetentionPeriod(op, { dataClass: "system_log", days, reason: "r" })).rejects.toMatchObject({ code: "retention_period" });
+    await expect(setRetentionPeriod(op, { dataClass: "system_log", days: 5, reason: " " })).rejects.toMatchObject({ code: "reason_required" });
     await expect(admin.execute(sql`insert into retention_policy (class, period_days) values ('audit_log', 0)`)).rejects.toMatchObject({ cause: { constraint_name: "retention_policy_period_chk" } });
     await expect(admin.execute(sql`insert into retention_policy (class, period_days) values ('nope', 5)`)).rejects.toMatchObject({ cause: { code: "23503" } });
   });

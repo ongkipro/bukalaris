@@ -36,7 +36,8 @@ export * from "./seller/commerce/orders.ts";
 export * from "./seller/commerce/orders-export.ts";
 export * from "./seller/commerce/inventory-export.ts";
 export { checkReturn, courierReports, endOwnWaybill } from "./seller/commerce/order-endings.ts";
-export { correctRecipient, correctWaybill, recipientOpen } from "./seller/commerce/order-corrections.ts";
+export { COD_PAYOUT_MAX, codPayoutNotes, codPayouts, markCodPaidOut, undoCodPayout, type CodPayoutRow, type CodPayoutView } from "./seller/commerce/cod-payout.ts"; // T-204
+export { correctRecipient, correctVariant, correctWaybill, recipientOpen, variantChoices } from "./seller/commerce/order-corrections.ts";
 export * from "./seller/commerce/low-stock.ts";
 export { LATE_HOURS, sellerWaiting, TRANSFER_TO_CHECK, VERY_LATE_HOURS, type LateHours, type LateOrders, type SellerWaiting } from "./seller/commerce/waiting.ts";
 export { ORDER_LIST_MAX, ORDER_SEARCH_MAX, orderMatching, pastedNumbers, sellerSearch, type SellerSearch } from "./seller/commerce/search.ts";
@@ -57,6 +58,7 @@ export * from "./ops/capabilities-approvals.ts";
 export * from "./ops/capabilities-grants.ts";
 export * from "./ops/capabilities-bootstrap.ts";
 export * from "./storefront/content.ts";
+export { PAUSE_MAX_DAYS, PAUSE_MESSAGE_MAX, pauseStore, reopenStore, reopensOn } from "./storefront/pause.ts"; // R-05
 export { freeSlug, isPageStarter, PAGE_STARTERS, type PageStarter } from "./storefront/page-starters.ts";
 export * from "./storefront/menus.ts"; // T-170 (SC-09)
 export * from "./storefront/reviews.ts"; // T-170
@@ -141,6 +143,7 @@ export * from "./billing/period.ts";
 export * from "./billing/settings.ts";
 export * from "./billing/access.ts";
 export * from "./billing/plan.ts";
+export * from "./billing/price-schedule.ts"; // T-206
 export * from "./billing/vat.ts";
 export * from "./billing/state.ts";
 export * from "./billing/invoices.ts";
@@ -157,6 +160,9 @@ export * from "./billing/transfer-account.ts";
 export * from "./billing/breakdown.ts";
 export * from "./billing/tax-data.ts";
 export * from "./billing/faktur.ts";
+export * from "./billing/transfer-claim.ts";
+export * from "./billing/transfer-correction.ts";
+export { sendInvoiceReminder } from "./billing/reminder.ts";
 export * from "./promotions/manage.ts";
 export * from "./promotions/checkout.ts";
 export * from "./promotions/storefront.ts";

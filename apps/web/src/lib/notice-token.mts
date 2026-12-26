@@ -25,6 +25,16 @@ export function sealNotice(message: string, key: string, nowMs: number): string 
   return `v1.${Buffer.from(text, "utf8").toString("base64url")}.${exp.toString(36)}.${tag(key, text, exp)}`;
 }
 
+/**
+ * A redirect target built from an action argument, which the browser sends and TypeScript does not check: "/" when it would climb out of its page
+ * (a `..` segment, a backslash, an encoded slash) or lead to another host (`//`, a scheme, a control character a browser drops). Every redirect helper of
+ * `errors.ts` passes through here.
+ */
+export function innerPath(path: string): string {
+  const [route = ""] = path.split(/[?#]/, 1);
+  return /^\/(?!\/)/.test(route) && !/[\x00-\x1f\x7f\\]|%2f|%5c|\/(\.|%2e){1,2}(\/|$)/i.test(route) ? path : "/";
+}
+
 /** `path` with the sealed message in `?error=`, the one writer of that parameter (`withError`): the query goes before a `#fragment` (split at the first `#`). */
 export function noticeHref(path: string, message: string, key: string, nowMs: number): string {
   const at = path.indexOf("#");

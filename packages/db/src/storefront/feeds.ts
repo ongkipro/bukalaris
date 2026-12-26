@@ -7,6 +7,7 @@ import { hit, type LimitRule } from "../seller/commerce/checkout.ts";
 import type { Executor } from "../client.ts";
 import { flashPrices, type FlashPrice } from "../promotions/storefront.ts";
 import { coverImages } from "./content.ts";
+import { pauseColumns } from "./pause.ts";
 import { auditLog, feedToken, product, store, variant } from "../schema.ts";
 import { DomainError, requireCap, requireRead, storefrontScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { resolveFeedStore } from "../platform/resolvers.ts";
@@ -191,7 +192,7 @@ const saleOf = (f: FlashPrice | undefined): FeedItem["sale"] => (f ? { price: f.
 const saleWindow = (s: { startsAt: Date; endsAt: Date }, offset: "+00:00" | "+0000") => [s.startsAt, s.endsAt].map((d) => `${d.toISOString().slice(0, 16)}${offset}`).join("/");
 
 /**
- * Every variant of every active product that has a cover image, in product then variant order.
+ * Every visible variant of every active product that has a cover image, in product then variant order.
  * Products without an image are left out and counted (`skipped`): both platforms require
  * `image_link`, and an item that fails validation would be rejected per platform with an error
  * the seller only sees there; the settings page shows the count instead.
@@ -221,11 +222,12 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
       })
       .from(variant)
       .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
-      .where(and(eq(product.storeId, scope.storeId), eq(product.status, "active"), eq(product.kind, "physical")))
+      .where(and(eq(product.storeId, scope.storeId), eq(product.status, "active"), eq(product.kind, "physical"), eq(variant.hidden, false)))
       .orderBy(asc(product.id), asc(variant.id));
     const productIds = [...new Set(rows.map((r) => r.productId))];
     const covers = await coverImages(scope, productIds);
     const flash = await flashPrices(scope);
+    const [s] = await scope.exec.select({ closedUntil: pauseColumns.closedUntil }).from(store).where(eq(store.id, scope.storeId));
     const base = (await primaryStoreLinks(scope.exec, scope.storeSlug)).storefront;
     const items: FeedItem[] = [];
     for (const r of rows) {
@@ -239,7 +241,7 @@ export async function feedItems(scope: StorefrontScope): Promise<{ items: FeedIt
         description: plain(r.description, FEED_DESCRIPTION_MAX) || title,
         price: r.price,
         sale: saleOf(flash.get(r.variantId)),
-        inStock: r.stock > 0,
+        inStock: r.stock > 0 && !s!.closedUntil, // T-209: a store closed for a holiday takes no order, so an ad must not offer it
         link: `${base}/products/${canonicalSlug({ catalogId: r.productCatalogId, slug: r.slug })}`,
         imageLink: `${base}/media/${cover.id}`,
         brand: plain(r.brand ?? scope.storeName, 70),

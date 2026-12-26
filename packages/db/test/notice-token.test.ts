@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { NOTICE_TTL_MS, noticeHref, noticeKey, openNotice, openUndo, sealNotice, sealUndo } from "../../../apps/web/src/lib/notice-token.mts";
+import { innerPath, NOTICE_TTL_MS, noticeHref, noticeKey, openNotice, openUndo, sealNotice, sealUndo } from "../../../apps/web/src/lib/notice-token.mts";
 
 // Public test-only material, never a deployment credential.
 const key = noticeKey({ BETTER_AUTH_SECRET: "test-only-notice-base-0123456789abcdef0123" });
@@ -127,5 +127,16 @@ describe("sealed undo of a result (F-15)", () => {
     expect(openUndo(sealNotice("Gagal.", key, now).replace(/^v1/, "u1"), key, now)).toBeNull();
     expect(openNotice(token.replace(/^u1/, "v1"), key, now)).toBeNull();
     expect(Array.from(openUndo(sealUndo({ ...undo, message: "x".repeat(200) }, key, now), key, now)!.message)).toHaveLength(90);
+  });
+});
+
+describe("a redirect stays on the page it was built for (T-209)", () => {
+  it("keeps a real path with its query and fragment, and turns one that climbs out into the home page", () => {
+    for (const path of ["/seller/products/12", "/seller/orders?q=a..b&cursor=../x#row-1", "/s/toko-a/products/kaos.v2", "/"]) expect(innerPath(path)).toBe(path);
+    for (const path of ["/seller/products/../../billing", "/seller/orders/../../..//evil.example", "/seller/orders/%2e%2E/x", "//evil.example", "/seller/orders/..\\x", "/seller/orders/..", "https://evil.example/x", "javascript:alert(1)", " //evil.example", "/\t/evil.example", "/\n/evil.example", "billing", "", "/seller/products/..%2f..%2Fbilling", "/seller/products/%2e%2e%5cbilling"]) expect(innerPath(path)).toBe("/");
+  });
+  it("every helper that builds a redirect passes through it", () => {
+    const code = readFileSync(fileURLToPath(new URL("../../../apps/web/src/lib/errors.ts", import.meta.url)), "utf8");
+    expect(code.match(/innerPath\(path\)/g)).toHaveLength(3);
   });
 });

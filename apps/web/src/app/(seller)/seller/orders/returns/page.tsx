@@ -13,13 +13,13 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { paymentShortLabel } from "@/lib/status";
-import { buyerChats, coverImages, listOrders, orderCouriers, orderDays, orderOutcomeReasons, orderPaymentMethods, orderStatusCounts, orderTotals } from "@bukalaris/db";
-import { CreditCardIcon, MessageCircleIcon } from "lucide-react";
+import { buyerChats, can, coverImages, listOrders, orderCouriers, orderDays, orderOutcomeReasons, orderPaymentMethods, orderStatusCounts, orderTotals } from "@bukalaris/db";
+import { CreditCardIcon, MessageCircleIcon, Undo2Icon } from "lucide-react";
 import Link from "next/link";
 import { courierFilter, OwnDays, periodFilter } from "../filters";
 import { LIST as ORDERS, narrowingOf, orderHref, queryOf } from "../narrowing";
 import { parseId, shortArea } from "../status";
-import { RETURN_TABS, returnTab } from "../tabs";
+import { RETURN_TABS, returnTab, returnTabFilter } from "../tabs";
 
 export const metadata = { title: "Pembatalan & retur — Bukalaris" };
 
@@ -43,10 +43,13 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
   const scope = await sellerScope();
   // A sum needs a period (D-91): without one the line speaks of the last 30 days and the list stays whole.
   const summed = period || "30d";
-  const [{ orders, nextCursor }, counts, sum, couriers, methods] = await Promise.all([
-    listOrders(scope, { status: tab.statuses, ...narrowing, sort, cursor: paged ? cursor : undefined }),
+  const [{ orders, nextCursor }, counts, refund, retur, sum, couriers, methods] = await Promise.all([
+    listOrders(scope, { ...narrowing, ...returnTabFilter(tab), sort, cursor: paged ? cursor : undefined }),
     orderStatusCounts(scope, narrowing),
-    orderTotals(scope, { ...narrowing, status: tab.statuses, period: summed }),
+    orderStatusCounts(scope, { ...narrowing, refund: true }),
+    orderStatusCounts(scope, { ...narrowing, retur: true }),
+    // A queue holds every order that waits, whatever its age, so it has no sum over days.
+    tab.only ? null : orderTotals(scope, { ...narrowing, status: tab.statuses, period: summed }),
     orderCouriers(scope),
     orderPaymentMethods(scope),
   ]);
@@ -56,6 +59,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
     coverImages(scope, orders.flatMap((o) => o.firstItem?.productId ?? [])),
   ]);
 
+  const found = (t: ReturnType<typeof returnTab>) => t.statuses.reduce((n, s) => n + (t.only ? { refund, retur }[t.only] : counts)[s], 0);
   const total = counts.cancelled + counts.returned;
   const narrowed = !!(tab.value || Object.values(narrowing).some(Boolean));
 
@@ -65,7 +69,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
     return query.size ? `${LIST}?${query}` : LIST;
   };
   const here = href({ cursor: paged ? cursor : undefined });
-  const amount = <><strong className="font-semibold tabular-nums">{angka(sum.orders)}</strong> pesanan · <strong className="font-semibold tabular-nums">{rupiah(sum.billIdr)}</strong></>;
+  const amount = sum && <><strong className="font-semibold tabular-nums">{angka(sum.orders)}</strong> pesanan · <strong className="font-semibold tabular-nums">{rupiah(sum.billIdr)}</strong></>;
 
   return (
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
@@ -80,7 +84,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
               value: t.value,
               label: t.label,
               href: href({ tab: t.value || undefined, cursor: undefined }),
-              count: t.statuses.reduce((sum, s) => sum + counts[s], 0),
+              count: found(t),
             }))}
           />
           <ListToolbar
@@ -88,7 +92,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
             action={LIST}
             keep={{ tab: view.tab, sort }}
             search={{ value: q, label: "Cari pesanan batal atau retur", placeholder: "Cari nomor, nama, HP, resi, atau produk" }}
-            found={{ count: tab.statuses.reduce((n, s) => n + counts[s], 0), noun: "pesanan" }}
+            found={{ count: found(tab), noun: "pesanan" }}
             filters={[
               ...(methods.length > 1 || payment ? [{ name: "payment", label: "Pembayaran", icon: <CreditCardIcon />, value: payment, options: Object.entries(paymentShortLabel).filter(([m]) => m === payment || (methods as string[]).includes(m)).map(([value, label]) => ({ value, label })) }] : []),
               ...courierFilter(narrowing.courier, couriers),
@@ -98,9 +102,9 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
             <OwnDays action={LIST} period={period} pickDays={pickDays} bad={badDays} keep={{ ...view, period: undefined }} />
             <SortMenu value={sort ?? ""} options={[{ value: "", label: "Terbaru dulu", href: href({ sort: undefined }) }, { value: "oldest", label: "Terlama dulu", href: href({ sort: "oldest" }) }]} />
           </ListToolbar>
-          <p className="text-sm text-muted-foreground" data-testid="returns-sum">
+          {amount && <p className="text-sm text-muted-foreground" data-testid="returns-sum">
             {period ? <>{amount} · dipesan {daysOf(period)}</> : <Link href={href({ period: summed })} className="underline-offset-4 hover:underline">{amount} · dipesan {daysOf(summed)}</Link>}
-          </p>
+          </p>}
         </div>
       )}
 
@@ -108,7 +112,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
         narrowed ? (
           <EmptyState
             filtered
-            title={q ? `Tidak ada pesanan batal atau retur untuk “${q}”` : `Tidak ada pesanan berstatus “${tab.label}”`}
+            title={q ? `Tidak ada pesanan batal atau retur untuk “${q}”` : tab.only ? `Tidak ada pesanan di tab “${tab.label}”` : `Tidak ada pesanan berstatus “${tab.label}”`}
             action={
               <Link href={LIST} className={buttonVariants({ variant: "outline" })}>
                 Lihat semua pembatalan & retur
@@ -174,7 +178,12 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
                     <span className="block font-medium">{rupiah(o.billIdr)}</span>
                     <span className="block text-xs text-muted-foreground">{paymentShortLabel[o.paymentMethod]}</span>
                   </TableCell>
-                  <TableCell place="state"><OrderStatusBadge status={o.status} /></TableCell>
+                  <TableCell place="state">
+                    <span className="grid justify-items-start gap-0.5">
+                      <OrderStatusBadge status={o.status} />
+                      {o.refundOwed && <span className="text-xs font-medium text-warning" data-testid="refund-owed">Perlu refund</span>}
+                    </span>
+                  </TableCell>
                   <TableCell place="fact">
                     <div className="grid min-w-0 gap-0.5 sm:w-0 sm:min-w-full">
                       <span className="truncate max-sm:text-xs" title={reason?.note ?? undefined} data-testid="return-reason">{reason?.note ?? "Tanpa catatan alasan"}</span>
@@ -182,7 +191,7 @@ export default async function OrderReturnsPage({ searchParams }: PageProps<"/sel
                     </div>
                   </TableCell>
                   <TableCell place="menu" className="pl-0 text-right">
-                    <RowMenu label={`Aksi lain untuk pesanan #${o.id}`} items={[chats.has(o.id) && { label: "WhatsApp", icon: <MessageCircleIcon />, href: chats.get(o.id)!, external: true }]} />
+                    <RowMenu label={`Aksi lain untuk pesanan #${o.id}`} items={[o.refundOwed && can(scope, "finance.confirm_payment") && { label: "Catat refund", icon: <Undo2Icon />, href: orderHref(o.id, here, "money") }, chats.has(o.id) && { label: "WhatsApp", icon: <MessageCircleIcon />, href: chats.get(o.id)!, external: true }]} />
                   </TableCell>
                 </TableRow>
               );

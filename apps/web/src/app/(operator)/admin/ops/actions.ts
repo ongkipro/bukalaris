@@ -1,11 +1,12 @@
 "use server";
 
+import type { KeepFormState } from "@/components/keep-form";
 import { requirePortalCsrf } from "@/lib/auth-csrf";
 
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { listReturn } from "@/lib/paging";
-import { requeueDeadGroup, requeueDeadJob, resolveUnknownJob } from "@bukalaris/db";
+import { requeueDeadGroup, requeueDeadJob, resolveUnknownJob, RETENTION_SETTABLE, setRetentionPeriod } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 /** The failed jobs as they stood: tab, search and page. */
@@ -49,4 +50,19 @@ export async function resolveJobAction(id: number, outcome: "effect_confirmed" |
     error = userError(err);
   }
   redirect(error ? withError(back(from), error) : savedAt(back(from), "dead"));
+}
+
+/** T-208: how long a kind of data is kept; without `days` nothing of it is deleted any more. Needs `ops.jobs.manage`; the service checks the shortest period and writes the audit row. */
+export async function setRetentionAction(_: KeepFormState, f: FormData): Promise<KeepFormState> {
+  try {
+    const { op } = await consoleActionOp("/admin/ops", "ops.jobs.manage");
+    await requirePortalCsrf(f);
+    const dataClass = RETENTION_SETTABLE.find((c) => c === f.get("dataClass"));
+    if (!dataClass) return { error: "Jenis data tidak ditemukan. Muat ulang halaman." };
+    const days = f.get("days");
+    await setRetentionPeriod(op, { dataClass, days: days === null ? null : Number(days || NaN), reason: String(f.get("reason") ?? "") });
+  } catch (err) {
+    return { error: userError(err) };
+  }
+  redirect(savedAt("/admin/ops", "retention"));
 }

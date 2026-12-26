@@ -138,3 +138,25 @@ export async function schedulerHealth(
   const state = ageMs < -row.tickIntervalMs ? "skewed" : ageMs > (opts.missedTicks ?? 2) * row.tickIntervalMs ? "stale" : "ok";
   return { name, state, lastTickAt: row.lastTickAt, ageMs, tickIntervalMs: row.tickIntervalMs };
 }
+
+// ── The cleanup command (S7): its last good and its last failed run, two more rows of the same table ──────────────────
+
+const CLEANUP = { done: "cleanup", failed: "cleanup-failed" } as const;
+/** The pause between two runs of the cleanup container (`docker-compose.production.yml`). */
+const CLEANUP_INTERVAL_MS = 600_000;
+
+/** Written by `cleanup.ts` at the end of every run, on the database clock. */
+export async function recordCleanupRun(db: Executor, result: keyof typeof CLEANUP): Promise<void> {
+  const run = { lastTickAt: sql`now()`, tickIntervalMs: CLEANUP_INTERVAL_MS };
+  await db.insert(schedulerHeartbeat).values({ name: CLEANUP[result], ...run }).onConflictDoUpdate({ target: schedulerHeartbeat.name, set: run });
+}
+
+export type CleanupHealth = { state: SchedulerHealth["state"] | "failing"; lastDoneAt: Date | null; lastFailedAt: Date | null };
+
+/** `failing`: the newest run failed. A run that cannot even write that (no database, wrong role) shows as `stale` two pauses after the last good one. */
+export async function cleanupHealth(db: Executor, opts: { now?: Date } = {}): Promise<CleanupHealth> {
+  const done = await schedulerHealth(db, { ...opts, name: CLEANUP.done });
+  const failed = await schedulerHealth(db, { ...opts, name: CLEANUP.failed });
+  const failing = failed.lastTickAt !== null && (done.lastTickAt === null || failed.lastTickAt > done.lastTickAt);
+  return { state: failing ? "failing" : done.state, lastDoneAt: done.lastTickAt, lastFailedAt: failed.lastTickAt };
+}

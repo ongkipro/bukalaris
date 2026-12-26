@@ -39,6 +39,7 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
   const view = await allowed(getAbandonedCarts(scope));
   if (!view) return <p role="alert" className="rounded-lg bg-danger-soft px-3.5 py-3 text-sm text-destructive">Akses ditolak.</p>;
   const canRecover = can(scope, "carts.recover") && scope.billing.writable;
+  const canOrder = can(scope, "orders.fulfill") && scope.billing.writable;
   const { counts, rates } = view;
 
   const tab = TABS.find((t) => t.value === sp.tab) ?? TABS[0];
@@ -165,6 +166,9 @@ export default async function AbandonedCartsPage({ searchParams }: PageProps<"/s
                           {c.waOpenedAt ? "Hubungi lagi" : "Hubungi lewat WhatsApp"}
                         </Button>
                       </ContactForm>
+                      {canOrder && c.items.length > 0 && (
+                        <Link href={`/seller/orders/new?cart=${c.id}`} aria-label={`Buat pesanan dari keranjang ${redacted ? "ini" : (c.buyerName ?? "tanpa nama")}`} className={buttonVariants({ variant: "link", size: "sm", className: "mt-1 max-sm:h-11" })}>Buat pesanan</Link>
+                      )}
                     </TableCell>
                   </TableRow>
                 );

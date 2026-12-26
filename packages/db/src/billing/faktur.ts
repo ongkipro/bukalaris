@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
+import { notifyOwners } from "../ops/jobs/notify.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { issueCsvCell } from "../ops/console-issues.ts";
@@ -11,6 +12,7 @@ import { auditLog } from "../schema.ts";
 import { taxIdentity } from "../tax/schema-tax.ts";
 import { unsealTaxValue, type TaxIdentityBinding } from "../tax/seal.ts";
 import { invoiceBreakdown } from "./breakdown.ts";
+import { fakturRecordedMail } from "./dunning.ts";
 import { INVOICE_EXPORT_MAX_DAYS } from "./export.ts";
 import { DAY_MS, jakartaDate } from "./period.ts";
 import { subscriptionFaktur, subscriptionInvoice } from "./schema-billing.ts";
@@ -19,7 +21,7 @@ import { subscriptionFaktur, subscriptionInvoice } from "./schema-billing.ts";
 // the list to type from need `tax.manage`. Everything is counted from the day the money arrived (the transfer date an operator recorded, else the day the invoice was settled).
 
 export type FakturRecord = typeof subscriptionFaktur.$inferSelect;
-export const FAKTUR_VIEWS = ["todo", "done", "all"] as const;
+export const FAKTUR_VIEWS = ["todo", "due", "done", "all"] as const;
 export type FakturView = (typeof FAKTUR_VIEWS)[number];
 export type FakturRow = {
   invoiceId: string; number: string; storeId: number; storeName: string; termMonths: number; periodStart: string; periodEnd: string;
@@ -56,11 +58,13 @@ async function rows(exec: Executor, tail: SQL): Promise<FakturRow[]> {
     state: r.state, late: r.late, fakturNumber: r.faktur_number, fakturDate: r.faktur_day, identityId: r.identity_id === null ? null : Number(r.identity_id),
   }));
 }
-const inView = { todo: sql`r.state <> 'issued'`, done: sql`r.state = 'issued'`, all: sql`true` } as const;
+/** T-204: late, or due within a week. */
+const DUE_SOON = sql`r.state <> 'issued' and r.due_on <= r.today + 7`;
+const inView = { todo: sql`r.state <> 'issued'`, due: DUE_SOON, done: sql`r.state = 'issued'`, all: sql`true` } as const;
 
 export async function fakturRegister(op: OperatorScope, o: { view: FakturView; page: number }) {
   await requirePlatformCap(op, "billing.read");
-  const [c] = (await op.exec.execute(sql`select count(*) filter (where ${inView.todo})::int as todo, count(*) filter (where ${inView.done})::int as done, count(*)::int as all, count(*) filter (where r.late)::int as late, (min(r.paid_on) filter (where ${inView.todo}))::text as oldest from ${register}`)) as unknown as (Record<FakturView, number> & { late: number; oldest: string | null })[];
+  const [c] = (await op.exec.execute(sql`select count(*) filter (where ${inView.todo})::int as todo, count(*) filter (where ${inView.due})::int as due, count(*) filter (where ${inView.done})::int as done, count(*)::int as all, count(*) filter (where r.late)::int as late, (min(r.paid_on) filter (where ${inView.todo}))::text as oldest from ${register}`)) as unknown as (Record<FakturView, number> & { late: number; oldest: string | null })[];
   const { late, oldest, ...counts } = c!;
   const pages = Math.max(1, Math.ceil(counts[o.view] / PER_PAGE));
   const page = Math.min(Math.max(1, o.page), pages);
@@ -109,6 +113,8 @@ export async function recordFaktur(op: OperatorScope, raw: unknown): Promise<voi
       const earliest = row.paidOn < row.createdOn ? row.paidOn : row.createdOn;
       if (i.fakturDate < earliest) throw new DomainError("invalid", "Tanggal faktur mendahului tagihan dan uangnya.");
       await tx.insert(subscriptionFaktur).values({ storeId: row.storeId, invoiceId: i.invoiceId, fakturNumber: i.fakturNumber, fakturDate: i.fakturDate, taxIdentityId: row.identityId, recordedBy: op.userId });
+      const mail = fakturRecordedMail({ storeName: row.storeName, invoice: { id: i.invoiceId, number: row.number }, fakturNumber: i.fakturNumber, fakturDate: i.fakturDate });
+      await notifyOwners(tx, row.storeId, mail.subject, mail.text);
     });
   } catch (err) {
     const on = conflict(err);

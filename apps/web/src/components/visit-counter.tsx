@@ -8,7 +8,7 @@ import { trafficSourceOf } from "./traffic-source.mts";
 // already counted, and nothing leaves the tab but the step itself. Without session storage a reload cannot be told from a new visit, so nothing is counted.
 // Apart from the ad pixels: this runs in every store, and changes no ad event.
 
-type Visit = { source: TrafficSource; steps: TrafficStep[]; product: string[]; cart: string[] };
+type Visit = { source: TrafficSource; steps: TrafficStep[]; product: string[]; cart: string[]; /** Missing in a tab opened before T-204. */ landing?: string[] };
 /** Set by `/r/<token>` for a minute: the referral redirect carries no query, so the landing page could not know. */
 const FROM_AFFILIATE = /(?:^|; )bl_from=affiliate(?:;|$)/;
 const keyOf = (store: string) => `bl_visit:${store}`;
@@ -18,18 +18,23 @@ function read(store: string): Visit | null {
   return v ? (JSON.parse(v) as Visit) : null;
 }
 
-/** Counts a step once per visit and a product once per visit and step; the first call of a tab session counts the visit too. Never throws. */
-export function countStep(store: string, step: TrafficStep, product?: string, cartSource?: TrafficSource | null) {
+/** Counts a step once per visit, and a product or landing page (`item`) once per visit and step; the first call of a tab session counts the visit too. Never throws. */
+export function countStep(store: string, step: TrafficStep, item?: string, cartSource?: TrafficSource | null) {
   try {
     const known = read(store);
     const v = known ?? { source: cartSource ?? trafficSourceOf(location.search, document.referrer, location.hostname, FROM_AFFILIATE.test(document.cookie)), steps: [], product: [], cart: [] };
-    const sends: { step: TrafficStep; product?: string; again?: true }[] = [];
+    const sends: { step: TrafficStep; product?: string; page?: string; again?: true }[] = [];
     if (!v.steps.includes("visit")) sends.push({ step: "visit" });
     const again = v.steps.includes(step);
     if (step === "product" || step === "cart") {
-      if (product && !v[step].includes(product)) {
-        v[step].push(product);
-        sends.push({ step, product, ...(again ? { again } : {}) });
+      if (item && !v[step].includes(item)) {
+        v[step].push(item);
+        sends.push({ step, product: item, ...(again ? { again } : {}) });
+      }
+    } else if (step === "landing") {
+      if (item && !v.landing?.includes(item)) {
+        (v.landing ??= []).push(item);
+        sends.push({ step, page: item });
       }
     } else if (step === "checkout" && !again) sends.push({ step });
     if (sends.length === 0) return;
@@ -46,9 +51,12 @@ export function countStep(store: string, step: TrafficStep, product?: string, ca
  * One step of the visit, once the page is really shown (a prerendered page is not a visit yet). `cartSource` starts a visit that begins at the checkout: on
  * another host this tab has no source of its own. While mounted, a form that puts a variant in the cart also carries the visit's source word.
  */
-export function VisitCounter({ store, step = "visit", product, cartSource }: { store: string; step?: TrafficStep; product?: string; cartSource?: TrafficSource | null }) {
+export function VisitCounter({ store, step = "visit", product, landing, cartSource }: { store: string; step?: TrafficStep; product?: string; /** Address of the landing page this is, counted besides `step`. */ landing?: string; cartSource?: TrafficSource | null }) {
   useEffect(() => {
-    const count = () => countStep(store, step, product, cartSource);
+    const count = () => {
+      countStep(store, step, product, cartSource);
+      if (landing) countStep(store, "landing", landing);
+    };
     if ((document as { prerendering?: boolean }).prerendering) document.addEventListener("prerenderingchange", count, { once: true });
     else count();
     const addSource = (e: FormDataEvent) => {
@@ -65,6 +73,6 @@ export function VisitCounter({ store, step = "visit", product, cartSource }: { s
       document.removeEventListener("prerenderingchange", count);
       document.removeEventListener("formdata", addSource);
     };
-  }, [store, step, product, cartSource]);
+  }, [store, step, product, landing, cartSource]);
   return null;
 }
