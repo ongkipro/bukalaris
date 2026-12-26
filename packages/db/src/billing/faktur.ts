@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Executor } from "../client.ts";
+import { notifyOwners } from "../ops/jobs/notify.ts";
 import { requirePlatformCap } from "../ops/capabilities.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { issueCsvCell } from "../ops/console-issues.ts";
@@ -11,6 +12,7 @@ import { auditLog } from "../schema.ts";
 import { taxIdentity } from "../tax/schema-tax.ts";
 import { unsealTaxValue, type TaxIdentityBinding } from "../tax/seal.ts";
 import { invoiceBreakdown } from "./breakdown.ts";
+import { fakturRecordedMail } from "./dunning.ts";
 import { INVOICE_EXPORT_MAX_DAYS } from "./export.ts";
 import { DAY_MS, jakartaDate } from "./period.ts";
 import { subscriptionFaktur, subscriptionInvoice } from "./schema-billing.ts";
@@ -111,6 +113,8 @@ export async function recordFaktur(op: OperatorScope, raw: unknown): Promise<voi
       const earliest = row.paidOn < row.createdOn ? row.paidOn : row.createdOn;
       if (i.fakturDate < earliest) throw new DomainError("invalid", "Tanggal faktur mendahului tagihan dan uangnya.");
       await tx.insert(subscriptionFaktur).values({ storeId: row.storeId, invoiceId: i.invoiceId, fakturNumber: i.fakturNumber, fakturDate: i.fakturDate, taxIdentityId: row.identityId, recordedBy: op.userId });
+      const mail = fakturRecordedMail({ storeName: row.storeName, invoice: { id: i.invoiceId, number: row.number }, fakturNumber: i.fakturNumber, fakturDate: i.fakturDate });
+      await notifyOwners(tx, row.storeId, mail.subject, mail.text);
     });
   } catch (err) {
     const on = conflict(err);

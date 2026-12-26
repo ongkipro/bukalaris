@@ -17,7 +17,7 @@ import { decideApproval } from "../src/ops/capabilities-approvals.ts";
 import { withPersonalDataAccess } from "../src/ops/console-access.ts";
 import { CONSOLE_ROUTES } from "../src/ops/console-routes.ts";
 import { withAffiliate, withStore } from "../src/platform/tenant.ts";
-import { auditLog, membership } from "../src/schema.ts";
+import { auditLog, mailOutbox, membership } from "../src/schema.ts";
 import { companyTaxProfile, setCompanyTaxProfile } from "../src/tax/entity-profile.ts";
 import { listTaxIdentities, ownTaxIdentities } from "../src/tax/identity.ts";
 import { resealTaxIdentity } from "../src/tax/reseal.ts";
@@ -257,6 +257,23 @@ describe("the faktur register", () => {
     // T-203: the console's search finds the invoice by that number and by the bank reference it was paid with, and by nothing of another store.
     const [settled] = await admin.select({ ref: subscriptionInvoice.settlementRef }).from(subscriptionInvoice).where(eq(subscriptionInvoice.id, s.invoice.id));
     for (const q of [form.fakturNumber, settled!.ref!]) expect((await consoleInvoices(op, { q })).invoices.map((i) => i.id)).toEqual([s.invoice.id]);
+  });
+
+  it("T-205: mails the owners the numbers and the link once, never the tax identity, and nothing for a refused record", async () => {
+    await vatOn();
+    const s = await paid("toko-a");
+    await submitStoreTaxData(await s.sellerAt(), person());
+    const op = await clerk();
+    const form = { invoiceId: s.invoice.id, fakturNumber: number(77), fakturDate: today(), identityId: (await storeTaxData(await s.sellerAt()))!.id };
+    const sent = () => admin.select({ to: mailOutbox.toEmail, text: mailOutbox.textBody }).from(mailOutbox).where(sql`${mailOutbox.subject} like 'Faktur pajak%' and ${mailOutbox.textBody} like ${`%${s.invoice.id}%`}`);
+    expect(await code(recordFaktur(op, { ...form, identityId: null }))).toBe("identity_changed");
+    expect(await sent()).toEqual([]);
+    await recordFaktur(op, form);
+    expect(await code(recordFaktur(op, form))).toBe("faktur_exists");
+    const [m, ...rest] = await sent();
+    expect(rest).toEqual([]);
+    for (const part of [s.invoice.number, number(77), `/seller/billing/invoices/${s.invoice.id}`]) expect(m!.text).toContain(part);
+    expect(m!.text).not.toMatch(new RegExp(`${NIK}|Nama Contoh|Jalan Contoh`));
   });
 
   it("cancelled, then replaced, then recorded again: nothing is overwritten and the last one counts", async () => {

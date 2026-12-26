@@ -44,6 +44,14 @@ export function transferRecordedMail(c: { storeName: string; invoice: { id: stri
   };
 }
 
+/** T-205 (N-14): to the owners when the faktur of their paid invoice was recorded. Never the tax identity on it: the link asks for a sign-in. */
+export function fakturRecordedMail(c: { storeName: string; invoice: { id: string; number: string }; fakturNumber: string; fakturDate: string }): { subject: string; text: string } {
+  return {
+    subject: `Faktur pajak untuk tagihan ${c.invoice.number} sudah ada`,
+    text: `Faktur pajak untuk tagihan ${c.invoice.number}, toko ${c.storeName}, sudah kami catat.\n\nNomor faktur: ${c.fakturNumber}\nTanggal faktur: ${wib(new Date(`${c.fakturDate}T00:00:00+07:00`))}\n\nLihat tagihannya: ${surfaceOriginsFromEnv().appOrigin}/seller/billing/invoices/${c.invoice.id}`,
+  };
+}
+
 /** T-204: the team's answer to "Saya sudah transfer" when the transfer was not found, or when the invoice can no longer be paid. */
 export function transferNotFoundMail(c: { storeName: string; invoice: { id: string; number: string }; reason: string; again: boolean }): { subject: string; text: string } {
   return {
