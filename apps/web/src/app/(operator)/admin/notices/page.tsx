@@ -11,13 +11,22 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { tanggal } from "@/lib/format";
-import { consoleNotices, NOTICES_OVER_SHOWN } from "@bukalaris/db";
+import { consoleNotices, NOTICES_OVER_SHOWN, type ConsoleNotice } from "@bukalaris/db";
 import { AccessDenied } from "../access-denied";
 import { keepPanelClass } from "../cases/open-case-panel";
 import { createNoticeAction, endNoticeAction } from "./actions";
 import { NoticeFields } from "./notice-fields";
 
 export const metadata = { title: "Pengumuman" };
+
+/** What became of the mails: they start with the notice, and stop with it. */
+const mailText = ({ state, mail }: ConsoleNotice) => {
+  if (!mail) return null;
+  if (state === "scheduled") return "Juga lewat email, saat mulai";
+  if (state === "over" && mail.queued === 0) return "Email tidak dikirim";
+  const count = `Email masuk antrean kirim: ${mail.queued.toLocaleString("id-ID")} pemilik toko`;
+  return mail.done ? count : state === "over" ? `${count}, sisanya batal` : `${count}, masih berjalan`;
+};
 
 const STATE = { running: ["Berjalan", "success"], scheduled: ["Terjadwal", "default"], over: ["Selesai", "outline"] } as const;
 
@@ -61,6 +70,7 @@ export default async function NoticesPage({ searchParams }: PageProps<"/admin/no
                       <p className="max-w-prose pt-1 whitespace-pre-line text-muted-foreground">{n.body}</p>
                     </details>
                     <p className="text-xs text-muted-foreground tabular-nums">{tanggal(n.startsAt)} sampai {tanggal(n.until)}</p>
+                    {n.mail && <p className="text-xs text-muted-foreground tabular-nums">{mailText(n)}</p>}
                   </TableCell>
                   <TableCell place="state">
                     <StatusBadge label={STATE[n.state][0]} tone={STATE[n.state][1]} />
@@ -71,7 +81,7 @@ export default async function NoticesPage({ searchParams }: PageProps<"/admin/no
                       <form action={endNoticeAction}>
                         <CsrfField />
                         <input type="hidden" name="id" value={n.id} />
-                        <ConfirmSubmit variant="outline" size="sm" className="max-sm:h-11" title="Akhiri pengumuman ini?" message={`"${n.title}" tidak tampil lagi ke penjual.`}>Akhiri</ConfirmSubmit>
+                        <ConfirmSubmit variant="outline" size="sm" className="max-sm:h-11" title="Akhiri pengumuman ini?" message={`"${n.title}" tidak tampil lagi ke penjual.${n.mail && !n.mail.done ? " Email yang belum masuk antrean tidak dikirim." : ""}`}>Akhiri</ConfirmSubmit>
                       </form>
                     )}
                   </TableCell>

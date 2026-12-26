@@ -8,11 +8,11 @@ import { SubmitButton } from "@/components/submit-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { rupiah, tanggal } from "@/lib/format";
+import { rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
 import { checkRowClass } from "@/lib/ui";
 import { termLabel } from "@/lib/billing";
-import { billingOverview, companyTaxProfile, planPriceRequest, PRICE_STEP_IDR, SUBSCRIPTION_TERMS, TERM_PRICE, transferAccount, transferAccountRequest, type OperatorScope, type PlanPriceInput } from "@bukalaris/db";
-import { changeDaysAction, changePriceAction, requestAccountAction, requestPriceAction, setAccountAction, setControlsAction, setPpnAction } from "./actions";
+import { billingOverview, companyTaxProfile, DAY_MS, earliestIncrease, jakartaDate, planPriceRequest, PRICE_NOTICE_DAYS, PRICE_STEP_IDR, raisesPrice, SUBSCRIPTION_TERMS, TERM_PRICE, transferAccount, transferAccountRequest, type OperatorScope, type PlanPriceInput } from "@bukalaris/db";
+import { changeDaysAction, changePriceAction, requestAccountAction, requestPriceAction, setAccountAction, setControlsAction, setPpnAction, withdrawPriceAction } from "./actions";
 import { CompanyPanel, companyFacts, NotFilled } from "./company-data";
 import { keepPanelClass } from "../cases/open-case-panel";
 import Link from "next/link";
@@ -27,6 +27,8 @@ const prices = (p: PlanPriceInput) => SUBSCRIPTION_TERMS.map((t) => [termLabel(t
 /** SA-09, tab Paket: the plan every new invoice is made from, and the switches of the billing jobs. */
 export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: boolean; tax: boolean }) {
   const [o, company, price, account, asked] = await Promise.all([billingOverview(op), companyTaxProfile(op), manage ? planPriceRequest(op) : null, transferAccount(op.exec), manage ? transferAccountRequest(op) : null]);
+  const now = o.now.getTime(), earliest = earliestIncrease(o.now), earliestCheaper = jakartaDate(new Date(now + DAY_MS));
+  const rises = o.waiting !== null && raisesPrice(o.plan, o.waiting);
   return (
     <ConsoleSection id="paket" title="Paket saat ini">
       <dl className="divide-y text-sm" data-testid="billing-plan">
@@ -38,10 +40,10 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
             <dd className={price ? "sm:col-start-2" : undefined}>
               <ApprovalStep
                 request={price}
-                facts={price ? [...prices(price.payload), ["Alasan", price.reason]] : []}
+                facts={price ? [...prices(price.payload), ["Mulai berlaku", price.payload.startsOn ? tanggalIso(price.payload.startsOn) : "Langsung setelah dijalankan"], ["Alasan", price.reason]] : []}
                 run={changePriceAction}
                 runLabel="Jalankan harga baru"
-                confirm={{ title: "Jalankan harga baru?", message: `Harga 1 bulan dari ${rupiah(o.plan.monthlyDppIdr)} menjadi ${price ? rupiah(price.payload.monthlyDppIdr) : ""}, dan harga 3, 6 dan 12 bulan seperti yang disetujui. Berlaku untuk semua tagihan yang dibuat setelah ini.` }}
+                confirm={{ title: "Jalankan harga baru?", message: `Harga 1 bulan dari ${rupiah(o.plan.monthlyDppIdr)} menjadi ${price ? rupiah(price.payload.monthlyDppIdr) : ""}, dan harga 3, 6 dan 12 bulan seperti yang disetujui. ${price?.payload.startsOn ? `Berlaku untuk tagihan yang dibuat mulai ${tanggalIso(price.payload.startsOn)}.` : "Berlaku untuk semua tagihan yang dibuat setelah ini."}${o.waiting ? ` Harga terjadwal ${tanggalSaja(o.waiting.startsAt)} diganti.` : ""}` }}
                 ask={
                   <SidePanel name="harga" title="Ubah harga paket" description="Sebelum PPN, hanya untuk tagihan baru, dan butuh persetujuan orang kedua. Lama yang lebih panjang tidak boleh lebih mahal per bulannya." triggerVariant="outline" triggerSize="sm" trigger="Ubah harga">
                     <KeepForm action={requestPriceAction} className={keepPanelClass} aria-label="Ajukan harga baru">
@@ -49,6 +51,12 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
                         {SUBSCRIPTION_TERMS.map((t) => (
                           <div key={t} className={field}><Label htmlFor={`p-${t}`}>Harga {termLabel(t)} (Rp)</Label><Input id={`p-${t}`} name={TERM_PRICE[t]} type="number" min={PRICE_STEP_IDR} step={PRICE_STEP_IDR} defaultValue={o.plan[TERM_PRICE[t]]} required /></div>
                         ))}
+                        <div className={field}>
+                          <Label htmlFor="p-start">Mulai berlaku</Label>
+                          <Input id="p-start" name="startsOn" type="date" min={earliestCheaper} aria-describedby="p-start-help" />
+                          <p id="p-start-help" className="text-xs text-muted-foreground">Kosong berarti langsung berlaku setelah dijalankan. Kalau ada harga yang naik, wajib diisi: minimal {PRICE_NOTICE_DAYS} hari penuh setelah dijalankan, paling cepat {tanggalIso(earliest)} kalau dijalankan hari ini. Beri jarak untuk persetujuan orang kedua.</p>
+                        </div>
+                        {o.waiting && <p className="text-sm">Harga terjadwal {tanggalSaja(o.waiting.startsAt)} akan diganti oleh harga ini.</p>}
                         {reason("p-reason")}
                       </PanelBody>
                       <PanelFooter><SubmitButton>Ajukan harga</SubmitButton></PanelFooter>
@@ -59,6 +67,30 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
             </dd>
           )}
         </div>
+        {o.waiting && (
+          <div id="harga-terjadwal" className={planRow} data-testid="plan-waiting">
+            <dt className="text-muted-foreground">Harga mulai {tanggalSaja(o.waiting.startsAt)}</dt>
+            <dd className="grid gap-0.5 tabular-nums">
+              {prices(o.waiting).map(([term, amount]) => <span key={term}>{term}: <span className="font-medium">{amount}</span></span>)}
+              {o.waiting.startsAt.getTime() <= now && <span className="text-pretty">Tanggalnya sudah lewat. Harga ini mulai saat cron tagihan berjalan lagi.</span>}
+              {rises && (
+                <span className="mt-1 text-pretty">
+                  <strong className="font-medium">Umumkan ke penjual paling lambat {tanggal(new Date(o.waiting.startsAt.getTime() - PRICE_NOTICE_DAYS * DAY_MS))}.</strong> Ini tidak terkirim sendiri: <Link href="/admin/notices?panel=baru" className="font-medium underline underline-offset-4">buat pengumuman</Link> dan centang kirim lewat email. Harga di situs publik juga diubah terpisah.
+                </span>
+              )}
+            </dd>
+            {manage && (
+              <dd>
+                <SidePanel name="batal-harga" title="Batalkan harga terjadwal" description="Harga sekarang tetap berlaku. Kalau sudah diumumkan, beri tahu penjual bahwa harganya batal berubah." triggerVariant="outline" triggerSize="sm" trigger="Batalkan">
+                  <KeepForm action={withdrawPriceAction} className={keepPanelClass} aria-label="Batalkan harga terjadwal">
+                    <PanelBody>{reason("w-reason")}</PanelBody>
+                    <PanelFooter><SubmitButton>Batalkan harga terjadwal</SubmitButton></PanelFooter>
+                  </KeepForm>
+                </SidePanel>
+              </dd>
+            )}
+          </div>
+        )}
         <div className={planRow}>
           <dt className="text-muted-foreground">Masa coba / tenggang</dt>
           <dd className="tabular-nums">{o.plan.trialDays} hari / {o.plan.graceDays} hari</dd>

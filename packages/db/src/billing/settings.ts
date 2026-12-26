@@ -30,5 +30,7 @@ export const DUNNING_GRACE_ENDING_LEAD_MS = 86_400_000;
 /** Bounds of the DATA-10 plan values (positive/valid ranges are a database invariant too: CHECKs of `subscription_plan`). */
 export const TRIAL_DAYS_MAX = 60;
 export const GRACE_DAYS_MAX = 60;
+/** T-206: a dearer term starts at least this many full days after the change is made, as `/syarat-ketentuan` section 12 promises. */
+export const PRICE_NOTICE_DAYS = 14;
 /** T-198: the most days one trial extension adds. All extensions together stay within `TRIAL_DAYS_MAX` days from the store's start (also in the database). */
 export const TRIAL_EXTENSION_MAX_DAYS = 30;

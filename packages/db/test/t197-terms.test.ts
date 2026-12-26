@@ -72,10 +72,10 @@ describe("the prices of the owner's decision", () => {
 
   it("a price change covers all four terms with a second person, and a term that costs more per month than a shorter one is refused by the service and by the database", async () => {
     const { op, second } = await team();
-    const next = { monthlyDppIdr: 150_000, dpp3mIdr: 430_000, dpp6mIdr: 800_000, dpp12mIdr: 1_500_000 };
+    const next = { monthlyDppIdr: 120_000, dpp3mIdr: 345_000, dpp6mIdr: 660_000, dpp12mIdr: 1_200_000 };
     const s = await billingStore("toko-a");
     const issued = await chooseTerm(await s.sellerAt(), { termMonths: 12 });
-    for (const bad of [{ dpp3mIdr: 450_100 }, { dpp6mIdr: 860_100 }, { dpp12mIdr: 1_600_100 }]) expect([bad, await code(requestPlanPriceApproval(op, { ...next, ...bad, reason: "harga baru" }))]).toEqual([bad, "term_dearer"]);
+    for (const bad of [{ dpp3mIdr: 360_100 }, { dpp6mIdr: 690_100 }, { dpp12mIdr: 1_320_100 }]) expect([bad, await code(requestPlanPriceApproval(op, { ...next, ...bad, reason: "harga baru" }))]).toEqual([bad, "term_dearer"]);
     const { id } = await requestPlanPriceApproval(op, { ...next, reason: "harga baru" });
     expect(await code(changeApprovedPlanPrice(op, { approvalId: id }))).toBe("approval_invalid");
     await decideApproval(second, id, "approve");
@@ -84,8 +84,8 @@ describe("the prices of the owner's decision", () => {
     const row = (m3: number) => admin.insert(subscriptionPlan).values({ planCode: "all_feature", version: 9, effectiveFrom: new Date(), ...prices, dpp3mIdr: m3, trialDays: 3, graceDays: 3, ppnEnabled: false, reason: "langsung", createdBy: "x" });
     expect(await code(row(375_001))).toBe("23514");
     // an approval for other amounts than the ones run
-    const other = await approved(op, second, { actionKey: "billing.plan_price", targetKind: "plan", targetId: "all_feature", payload: next });
-    expect(await code(changePlanPrice(op, { ...next, dpp3mIdr: 420_000, reason: "harga lain", approvalId: other }))).toBe("approval_invalid");
+    const other = await approved(op, second, { actionKey: "billing.plan_price", targetKind: "plan", targetId: "all_feature", payload: { ...next, startsOn: null, replacesStart: null } });
+    expect(await code(changePlanPrice(op, { ...next, dpp3mIdr: 340_000, reason: "harga lain", approvalId: other }))).toBe("approval_invalid");
   });
 });
 

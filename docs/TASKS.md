@@ -3643,3 +3643,24 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Risk Level: R3 (mail about money, sign-in pages, checkout)
 - Constraints: found by three read-only studies on 2026-12-25 and checked against the code before building. Work that needs an owner decision, an adviser or an outside service is listed in `STATUS.md` and not built.
 - Done when: each finding is built with a test that fails without it, or is recorded as declined with the reason; the full database and browser suites pass.
+
+### T-206 — A subscription price increase starts at least 14 days after it is applied
+- Status: Built and joined on the local branch `task/gap-204`, not merged; migration `0064`. REVIEW_REQUIRED
+- Primary requirement: PR-18
+- Risk Level: R3 (subscription price, four-eyes payload)
+- Constraints: section 12 of the public terms promises 14 calendar days. The waiting price is no plan version, so no reader of the plan sees it early. No price was changed.
+- Done when: an increase of any term without a start day at least 14 full days ahead is refused by the service; the second person approves the date; a change of days or PPN neither starts nor loses the waiting price; sellers see the coming price and its date. The price on the public site is typed in `components/site/plan.ts` and is changed by hand.
+
+### T-207 — A platform notice can also go by e-mail
+- Status: Built and joined on the local branch `task/gap-204`, not merged; migration `0065`. REVIEW_REQUIRED
+- Primary requirement: PR-18
+- Risk Level: R2 (mail to every owner)
+- Constraints: the same promise. One mail per person, however many stores; owners whose stores are all suspended or demo stores get none.
+- Done when: a notice is mailed from its start, never after it ended, and once per owner after a crash or a second run.
+
+### T-208 — The console shows and sets how long data is kept
+- Status: Built and joined on the local branch `task/gap-204`, not merged; no migration. REVIEW_REQUIRED
+- Primary requirement: PRIV-7
+- Risk Level: R3 (deletes data)
+- Constraints: Q-11 stays open: no period was set or suggested. The minimums protect a feature and are no advice. `audit_log` and `access_event` stay refused by the database. The privacy page must change before a period is set for affiliate clicks or system logs.
+- Done when: `/admin/ops` shows every class with its period and last change; a period below the minimum is refused; the number of rows the next run takes is shown before the confirmation.

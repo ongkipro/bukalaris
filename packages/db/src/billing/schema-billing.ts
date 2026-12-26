@@ -33,6 +33,21 @@ export const subscriptionPlan = pgTable("subscription_plan", {
 ]);
 
 /**
+ * T-206: a price that waits for its date; at most one waits. The first billing run after `starts_at` copies it into a `subscription_plan` version
+ * (`plan_id`), or an operator takes it back before (`withdrawn_at`). The price, the date and the reason never change (column grants).
+ */
+export const subscriptionPriceSchedule = pgTable("subscription_price_schedule", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  monthlyDppIdr: idr("monthly_dpp_idr").notNull(), dpp3mIdr: idr("dpp_3m_idr").notNull(), dpp6mIdr: idr("dpp_6m_idr").notNull(), dpp12mIdr: idr("dpp_12m_idr").notNull(),
+  startsAt: instant("starts_at").notNull(), reason: text("reason").notNull(), createdBy: text("created_by").notNull(), createdAt: instant("created_at").notNull().defaultNow(),
+  planId: bigint("plan_id", { mode: "number" }).references(() => subscriptionPlan.id), withdrawnAt: instant("withdrawn_at"), withdrawnBy: text("withdrawn_by"),
+}, (t) => [
+  uniqueIndex("subscription_price_schedule_waiting_uq").on(sql`(true)`).where(sql`${t.planId} is null and ${t.withdrawnAt} is null`),
+  check("subscription_price_schedule_terms_chk", sql`${t.monthlyDppIdr} > 0 and ${t.dpp3mIdr} > 0 and ${t.dpp6mIdr} > 0 and ${t.dpp12mIdr} > 0 and ${t.dpp3mIdr} <= 3 * ${t.monthlyDppIdr} and ${t.dpp6mIdr} <= 2 * ${t.dpp3mIdr} and ${t.dpp12mIdr} <= 2 * ${t.dpp6mIdr}`),
+  check("subscription_price_schedule_end_chk", sql`(${t.withdrawnAt} is null) = (${t.withdrawnBy} is null) and (${t.planId} is null or ${t.withdrawnAt} is null) and ${t.startsAt} > ${t.createdAt}`),
+]);
+
+/**
  * One per store (primary key). `billing_anchor_date` is the Jakarta date of `trial_ends_at`; both move only with a trial extension before the first
  * invoice (T-198). `vip` is the state of a store with an open `store_vip` row: covered, free. Platform writes; the store reads.
  */
