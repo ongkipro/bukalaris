@@ -24,6 +24,7 @@ import { inlineLinkClass } from "@/lib/ui";
 import { can, COLLECTED_METHOD_LABEL, gatewayEnabled, jakartaDate, ledgerStatement, SELLER_KIND_LABEL, sellerCollected, sellerFinance, sellerIncome, sellerMoneyIn, COD_STAGES, type CodStage, type Collected, type SellerScope } from "@bukalaris/db";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
+import { CourierBalance } from "../_lib/courier-balance";
 import { PeriodPicker, periodWords, resolveReportRange, type ResolvedReportRange } from "../_lib/period";
 import { METHOD_LABEL } from "../analytics/labels";
 import { requestPayoutAction, setDestinationAction } from "./actions";
@@ -251,6 +252,7 @@ function OwnAccounts({ scope, own, sp }: { scope: SellerScope; own: Own; sp: Rec
         <PeriodPicker action="/seller/finance" period={period.period} today={period.todayWib} range={period.range} />
         <p className="text-sm text-muted-foreground tabular-nums sm:ml-auto" data-testid="finance-basis">{basisText}</p>
       </div>
+      <CourierBalance scope={scope} />
       <Streamed shape="dashboard">{moneyIn(scope, own, period, now)}</Streamed>
     </section>
   );

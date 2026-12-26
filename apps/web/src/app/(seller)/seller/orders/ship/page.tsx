@@ -26,6 +26,7 @@ import {
   type ShipQueueState } from "@bukalaris/db";
 import { FileTextIcon, MessageCircleIcon, PrinterIcon, TruckIcon } from "lucide-react";
 import Link from "next/link";
+import { CourierBalance } from "../../_lib/courier-balance";
 import { jobsOf, LABEL_SIZES } from "../jobs";
 import { OrderPicks } from "../order-picks";
 import { orderHref, shipView } from "../narrowing";
@@ -118,6 +119,8 @@ export default async function ShipQueuePage({ searchParams }: PageProps<"/seller
           />
         </div>
       )}
+
+      {rows.length > 0 && <CourierBalance scope={scope} />}
 
       {rows.length === 0 ? (
         narrowed ? (
