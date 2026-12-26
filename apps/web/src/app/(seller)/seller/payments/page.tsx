@@ -22,7 +22,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { acceptSellerTermsAction, addBankAccountAction, checkProviderNowAction, removeBankAccountAction, removeProviderKeyAction, saveBankTransferSettingsAction, savePaymentDetailsAction, savePaymentPreferencesAction, saveProviderKeyAction } from "./actions";
 import { Disclosure } from "@/components/disclosure";
-import { checkLabel, environmentLabel, feeBearerLabel, gapLabel, providerName, savedLabel } from "./labels";
+import { checkLabel, environmentLabel, feeBearerLabel, gapHref, gapLabel, providerName, savedLabel } from "./labels";
 
 export const metadata = { title: "Akun & rekening — Bukalaris" };
 
@@ -48,6 +48,7 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
     sellerTermsStatus(scope),
     currentUser(),
   ]);
+  const mfa = !!user?.twoFactorEnabled;
   const savedKey = typeof saved === "string" ? saved : undefined;
   // One step is open: the one whose form was refused (`?buka=`), else the first that is not finished.
   const failed = error && typeof buka === "string" ? buka : undefined;
@@ -64,7 +65,7 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
       />
       <Notice error={error} saved={savedKey} savedText={savedKey ? savedLabel[savedKey] : undefined} />
 
-      {!user?.twoFactorEnabled && (
+      {!mfa && (
         <p role="note" className="text-sm" data-testid="mfa-needed">
           Kunci dan rekening baru bisa disimpan setelah verifikasi dua langkah aktif.{" "}
           <Link href="/account/security?next=/seller/payments" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Aktifkan di Keamanan akun</Link>
@@ -78,9 +79,10 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
       <div data-panel className="divide-y rounded-xl bg-card px-4 sm:px-6" data-testid="readiness">
         {/* Keys and accounts are refused until the terms are accepted, so they come first until then. */}
         {!terms.acceptedCurrent && <TermsStep terms={terms} open={open === "syarat-penjual"} />}
-        <BankStep bank={bank} open={open === "rekening"} failed={failed === "rekening"} />
+        <BankStep bank={bank} mfa={mfa} open={open === "rekening"} failed={failed === "rekening"} />
         <ProviderStep
           account={data.mengantar}
+          mfa={mfa}
           readiness={data.readiness.shipping}
           open={open === "mengantar"}
           failed={failed === "mengantar"}
@@ -90,6 +92,7 @@ export default async function ProviderAccountsPage({ searchParams }: PageProps<"
         {hasGateway && (
           <ProviderStep
             account={data.autolaris}
+            mfa={mfa}
             readiness={data.readiness.qrisVa}
             open={open === "autolaris"}
             failed={failed === "autolaris"}
@@ -131,7 +134,14 @@ function Step({ id, title, value, status, open, testId, children }: { id: string
 }
 const Ready = ({ ready, ...props }: { ready: boolean; "data-testid"?: string }) => <StatusBadge label={ready ? "Siap" : "Belum siap"} tone={ready ? "success" : "warning"} {...props} />;
 
-function ProviderStep({ account, readiness, title, intro, open, failed, children }: { account: ProviderAccountView; readiness: Readiness; title: string; intro: string; open: boolean; failed: boolean; children?: ReactNode }) {
+/** In place of a form that asks for a code: nobody has one before the second step is on (N-04). The actions check the code themselves. */
+const TurnOnMfa = ({ to }: { to: string }) => (
+  <p className="text-sm" data-testid="mfa-link">
+    <Link href="/account/security?next=/seller/payments" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Aktifkan verifikasi dua langkah</Link> dulu untuk {to}.
+  </p>
+);
+
+function ProviderStep({ account, mfa, readiness, title, intro, open, failed, children }: { account: ProviderAccountView; mfa: boolean; readiness: Readiness; title: string; intro: string; open: boolean; failed: boolean; children?: ReactNode }) {
   const p = account.provider;
   const name = providerName[p];
   const test = account.environment === "sandbox";
@@ -145,7 +155,14 @@ function ProviderStep({ account, readiness, title, intro, open, failed, children
       status={<Ready ready={readiness.ready} />}
     >
       <div className="grid min-w-0 gap-4" data-testid={`provider-${p}`}>
-        {readiness.missing.length > 1 && <ul className="grid gap-1 text-sm text-muted-foreground">{readiness.missing.slice(1).map((gap) => <li key={gap}>{gapLabel[gap]}</li>)}</ul>}
+        {/* The line above holds the first gap as text: a link there would sit inside the control that folds the step. */}
+        {(readiness.missing.length > 1 || readiness.missing.some((gap) => gapHref[gap])) && (
+          <ul className="grid gap-1 text-sm text-muted-foreground" aria-label="Yang belum selesai" data-testid={`${p}-gaps`}>
+            {readiness.missing.map((gap) => (
+              <li key={gap}>{gapHref[gap] ? <Link href={gapHref[gap]} className="inline-flex min-h-6 items-center text-foreground underline underline-offset-4">{gapLabel[gap]}</Link> : gapLabel[gap]}</li>
+            ))}
+          </ul>
+        )}
         {!account.connected && <p className="text-sm text-muted-foreground">{intro}</p>}
         <Facts
           columns={3}
@@ -165,7 +182,7 @@ function ProviderStep({ account, readiness, title, intro, open, failed, children
           </form>
           {/* An error opens the folded forms of its step; a key whose last check failed stays open too. */}
           <Disclosure title="Ganti atau hapus kunci" open={failed || account.lastResult !== "ready"}>
-            <div className="grid gap-4">
+            {mfa ? <div className="grid gap-4">
               <KeyForm account={account} />
               <form action={removeProviderKeyAction} className="mt-2 flex flex-wrap items-end gap-2" aria-label={`Hapus kunci ${name}`}>
                 <CsrfField />
@@ -176,11 +193,13 @@ function ProviderStep({ account, readiness, title, intro, open, failed, children
                 </div>
                 <ConfirmSubmit variant="destructive" message={`Hapus kunci ${name}? Toko tidak bisa memakai akun ini sampai kunci baru dihubungkan.`}>Hapus kunci</ConfirmSubmit>
               </form>
-            </div>
+            </div> : <TurnOnMfa to="mengganti atau menghapus kunci" />}
           </Disclosure>
         </div>
-      ) : (
+      ) : mfa ? (
         <KeyForm account={account} />
+      ) : (
+        <TurnOnMfa to="menyimpan kunci" />
       )}
       {children}
       </div>
@@ -300,7 +319,7 @@ function PreferencesForm({ preferences, channels }: { preferences: PaymentPrefer
  * needs the owner's fresh second factor (a code, turned into a single-use proof), and every change is audited. The switch and the payment window
  * apply to new orders; an order keeps the accounts it showed the buyer.
  */
-function BankStep({ bank, open, failed }: { bank: BankTransferState; open: boolean; failed: boolean }) {
+function BankStep({ bank, mfa, open, failed }: { bank: BankTransferState; mfa: boolean; open: boolean; failed: boolean }) {
   return (
     <Step
       id="rekening"
@@ -321,7 +340,7 @@ function BankStep({ bank, open, failed }: { bank: BankTransferState; open: boole
                 <span className="block text-muted-foreground">a.n. {a.holderName}</span>
               </span>
               <Disclosure title="Hapus rekening ini" open={failed}>
-                <form action={removeBankAccountAction} className="flex flex-wrap items-end gap-2" aria-label={`Hapus rekening ${a.bankCode} ${a.accountNumber}`}>
+                {mfa ? <form action={removeBankAccountAction} className="flex flex-wrap items-end gap-2" aria-label={`Hapus rekening ${a.bankCode} ${a.accountNumber}`}>
                   <CsrfField />
                   <input type="hidden" name="id" value={a.id} />
                   <div className="grid gap-1">
@@ -329,7 +348,7 @@ function BankStep({ bank, open, failed }: { bank: BankTransferState; open: boole
                     <Input id={`bank-remove-code-${a.id}`} name="code" inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" required className="w-32" />
                   </div>
                   <ConfirmSubmit variant="destructive" message={`Hapus rekening ${a.bankCode} ${a.accountNumber}? Pesanan yang sudah dibuat tetap menampilkan rekening ini.`}>Hapus</ConfirmSubmit>
-                </form>
+                </form> : <TurnOnMfa to="menghapus rekening" />}
               </Disclosure>
             </li>
           ))}
@@ -338,11 +357,11 @@ function BankStep({ bank, open, failed }: { bank: BankTransferState; open: boole
         <p role="note" className="text-sm text-muted-foreground" data-testid="bank-accounts-empty">Belum ada rekening.</p>
       )}
       {bank.accounts.length === 0 ? (
-        <AddBankAccountForm />
+        mfa ? <AddBankAccountForm /> : <TurnOnMfa to="menambah rekening" />
       ) : (
         bank.accounts.length < BANK_ACCOUNT_MAX && (
           <Disclosure title="Tambah rekening lain" open={failed}>
-            <AddBankAccountForm />
+            {mfa ? <AddBankAccountForm /> : <TurnOnMfa to="menambah rekening" />}
           </Disclosure>
         )
       )}

@@ -22,6 +22,8 @@ export const gapLabel: Record<ReadinessGap, string> = {
   payment_only: "Profil khusus pembayaran dari AutoLaris belum dikonfirmasi.",
   production_off: "Pembayaran produksi belum diaktifkan Bukalaris; pakai sandbox dulu.",
 };
+/** The screen that settles a gap (N-08); a gap without one is settled in the same step of this page. */
+export const gapHref: Partial<Record<ReadinessGap, string>> = { dedicated: "/seller/shipping/account", pickup_area: "/seller/shipping#pickup", pickup_registered: "/seller/shipping#pickup" };
 export const savedLabel: Record<string, string> = {
   key: "Kunci lolos pengecekan dan tersimpan. Semua pemilik toko diberi tahu lewat e-mail.",
   removed: "Kunci dihapus. Semua pemilik toko diberi tahu lewat e-mail.",
