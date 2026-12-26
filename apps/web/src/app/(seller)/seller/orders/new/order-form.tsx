@@ -29,7 +29,7 @@ const Sum = ({ label, value }: { label: string; value: number }) => (
  * address) and after a refusal. Every amount shown comes from the server; the total in view goes back only so that
  * the server can refuse an order that would cost something else.
  */
-export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQuote, digitalTotal, cod, bankTransfer, emailRequired, recipient, cartSession }: {
+export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQuote, digitalTotal, cod, bankTransfer, uniqueCode, emailRequired, recipient, cartSession }: {
   idempotencyKey: string;
   items: { variantId: number; quantity: number }[];
   /** Null for an order without a parcel. */
@@ -39,6 +39,8 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
   digitalTotal: CheckoutTotal | null;
   cod: boolean;
   bankTransfer: boolean;
+  /** The store adds one to the amount of a transfer when the order is made. */
+  uniqueCode: boolean;
   emailRequired: boolean;
   /** From an earlier order of this buyer; it can be changed. */
   recipient: ChatOrderState["typed"];
@@ -142,7 +144,10 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
           {bankTransfer && (
             <label className={row}>
               <input type="radio" name="paymentMethod" value="bank_transfer" required checked={method === "bank_transfer"} onChange={() => pick({ ...picked, method: "bank_transfer" })} className={radio} />
-              <span className="flex-1">Transfer bank ke rekening toko</span>
+              <span className="flex-1">
+                Transfer bank ke rekening toko
+                {uniqueCode && <span className="block text-xs text-muted-foreground" data-testid="chat-order-code">Jumlah transfer ditambah kode unik Rp 1 sampai Rp 999. Angka pastinya muncul setelah pesanan dicatat.</span>}
+              </span>
               {digitalTotal !== null && <span className="font-medium tabular-nums" data-testid="total-transfer">{rupiah(digitalTotal.total)}</span>}
             </label>
           )}

@@ -63,6 +63,12 @@ export async function bankTransferReady(exec: Executor, storeId: number): Promis
   return withStore(exec, storeId, async (tx) => (await bankTransferState(tx, storeId)).ready);
 }
 
+/** The same for a form that also says a unique code will be added. */
+export async function bankTransferOffer(exec: Executor, storeId: number): Promise<Pick<BankTransferState, "ready" | "uniqueCode">> {
+  const { ready, uniqueCode } = await withStore(exec, storeId, (tx) => bankTransferState(tx, storeId));
+  return { ready, uniqueCode };
+}
+
 /** The same rule for several stores in one read (`storesReadiness`): not switched off, and at least one listed account. */
 export async function bankTransferReadyStores(exec: Executor, storeIds: number[]): Promise<Set<number>> {
   const rows = await exec.selectDistinct({ storeId: storeBankAccount.storeId }).from(storeBankAccount).leftJoin(storeBankTransfer, eq(storeBankTransfer.storeId, storeBankAccount.storeId))

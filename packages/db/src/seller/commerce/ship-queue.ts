@@ -209,6 +209,15 @@ const toDate = (v: Date | string) => (v instanceof Date ? v : new Date(v));
 const queueKey = (state: ShipQueueState | undefined) =>
   sql.raw(state === "problem" ? "coalesce(problem_at, 'infinity'), created_at, order_id" : state === "returning" || state === "stuck" ? "coalesce(moved_at, 'infinity'), created_at, order_id" : "created_at, order_id");
 
+/** Where one parcel stands in the queue; null when nothing waits for it there. */
+export async function shipQueueStateOf(scope: SellerScope, orderId: number, now: Date = new Date()): Promise<ShipQueueState | null> {
+  requireCap(scope, "orders.read");
+  return inStore(scope, async ({ exec, storeId }) => {
+    const [r] = (await exec.execute(sql`${queueCte(storeId, now)} select queue_state from queue where order_id = ${orderId}`)) as unknown as { queue_state: ShipQueueState }[];
+    return r?.queue_state ?? null;
+  });
+}
+
 /**
  * The orders right before and after one order in the queue with this filter; null at an end. Also for an order that a step just moved out of the tab, so the
  * next parcel is offered after a booking.
