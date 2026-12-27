@@ -27,6 +27,7 @@ test("N-04, N-05: two-step setup leads back to the courier account and nowhere e
   const help = page.getByText("HP dan kode cadangan hilang?");
   await expect(page.getByRole("button", { name: "Masuk" })).toBeVisible();
   await expect(help).toHaveCount(0); // before the password nothing speaks of a second step
+  await page.waitForTimeout(11_000); // the sign-ins before this one, of the last test too, count against the same limit
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Kata sandi").fill("salah-sekali-123");
   await page.getByRole("button", { name: "Masuk" }).click();

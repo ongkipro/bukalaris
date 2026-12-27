@@ -19,9 +19,9 @@ export function TermForm({ next }: { next: Extract<NextInvoice, { kind: "open" }
             <label key={o.termMonths} className="flex min-w-0 cursor-pointer items-start gap-3 py-3 text-sm first:pt-0" data-testid={`term-${o.termMonths}`}>
               <input type="radio" name="termMonths" value={o.termMonths} defaultChecked={o.termMonths === next.term} className="mt-0.5 size-4 shrink-0 accent-primary" />
               <span className="grid min-w-0 flex-1 gap-0.5">
-                <span className="flex flex-wrap items-baseline justify-between gap-x-4">
-                  <span className="font-medium">{termLabel(o.termMonths)}{o.savedIdr > 0 && <span className="font-normal text-success"> · hemat {rupiah(o.savedIdr)}</span>}</span>
-                  <strong className="tabular-nums">{rupiah(o.totalIdr)}</strong>
+                <span className="flex items-baseline justify-between gap-x-3">
+                  <span className="min-w-0 font-medium">{termLabel(o.termMonths)}{o.savedIdr > 0 && <span className="font-normal text-success"> · hemat {rupiah(o.savedIdr)}</span>}</span>
+                  <strong className="shrink-0 whitespace-nowrap tabular-nums">{rupiah(o.totalIdr)}</strong>
                 </span>
                 <span className="text-muted-foreground tabular-nums">
                   {rupiah(o.perMonthIdr)} per bulan. {o.ppnIdr > 0 ? `${rupiah(o.dppIdr)} + PPN ${rupiah(o.ppnIdr)}.` : ""} Aktif sampai sebelum {tanggalIso(o.end)}.

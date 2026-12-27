@@ -52,7 +52,7 @@ export function LandingRenderer({
       <header className="border-b border-black/10">
         <div className="lp-wrap flex items-center justify-between gap-3 py-3.5">
           <Link href={storeHome} className="lp-brand lp-sm inline-flex min-h-9 min-w-0 items-center truncate py-1 font-semibold">{storeName}</Link>
-          {hasOrder && <a href="#order" className="lp-btn lp-sm shrink-0 px-4">Pesan</a>}
+          {!paused && hasOrder && <a href="#order" className="lp-btn lp-sm shrink-0 px-4">Pesan</a>}
         </div>
       </header>
       <main id="lp-main" tabIndex={-1} className="flex-1">
@@ -104,7 +104,7 @@ function Block({
           <div className="grid gap-4">
             <h1 id={`h-${b.id}`} className="lp-h1">{b.headline}</h1>
             {b.subheadline && <p className="lp-lead">{b.subheadline}</p>}
-            {hasOrder && b.ctaLabel && (
+            {!paused && hasOrder && b.ctaLabel && (
               <div>
                 <a href="#order" className="lp-btn">{b.ctaLabel}</a>
               </div>
@@ -183,7 +183,7 @@ function Block({
       return (
         <section className="lp-wrap grid justify-items-start gap-3 py-8">
           {b.note && <p className="lp-lead">{b.note}</p>}
-          {hasOrder ? <a href="#order" className="lp-btn">{b.label}</a> : <span className="lp-btn" aria-disabled="true">{b.label}</span>}
+          {!paused && (hasOrder ? <a href="#order" className="lp-btn">{b.label}</a> : <span className="lp-btn" aria-disabled="true">{b.label}</span>)}
         </section>
       );
     case "order": {

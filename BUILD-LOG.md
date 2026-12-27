@@ -3330,3 +3330,19 @@ the filled dev database (35 to 67): stores, variants, orders and notifications u
 
 **Open.** `t48.spec.ts` (SA-07) timed out once on a loaded machine; the cause was not found and it passed in the full run. It cannot be repeated on one database, because the cashback draft of the first
 pass stays. No test covers a chat order that gets the cart before the buyer does; only the other order is covered.
+
+## 2026-12-27 — T-210: UI review of the screens of #93, and two tests that failed by chance (branch `task/after-93`, not merged, not deployed)
+
+**Changed.**
+- Amounts at 320 px: a chart with three figures cut the courier's COD to "Rp 230.…"; it now takes two columns on a phone. Term prices, transfer amounts and the COD list no longer break badly either.
+- The search icon of a list dropped below its field without JavaScript.
+- The order buttons of a landing page are gone while the store is closed.
+- Owner console: warnings carry an icon, the correction of a transfer is red, date fields in the notice panel take the full width, the retention row stays marked while its panel is open.
+- Seller billing offers "Saya sudah transfer" on the list by the same rule as on the invoice: with the gateway on, only when a transfer was already reported. The gateway is off today (D-79).
+- `t182-wave3.test.ts` expected a row order that `affiliate_link_results` does not promise; it failed on `main` after #93 and failed here too once the order was reversed. The test now sorts; the page looks rows up by link.
+- `t205-launch.spec.ts` could meet the limit of three sign-ins in ten seconds (the trace shows a 429); it now waits first.
+
+**Checks.** Lint, type checks, system map and production build pass; 19 of 19 in the two affiliate database files. Browser: 94 of 95 in the specs of the changed screens (desktop, 320 px, gateway);
+the one failure was the sign-in limit above. Screens were read at 320 px and desktop. The figure strips were also read at 1060 px: three columns, nothing cut.
+
+**Not run locally.** The whole database and browser suites; CI runs them on the pull request.

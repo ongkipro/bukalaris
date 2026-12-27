@@ -84,7 +84,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           ) : (
             <PayForm channels={channels} invoiceId={invoice.id} label={attempt ? "Buat instruksi baru" : "Bayar sekarang"} />
           )}
-          {pay && (claim || account) && <TransferClaimBox invoiceId={invoice.id} claim={claim} payable on="invoice" />}
+          {pay && (claim || account) && <TransferClaimBox invoiceId={invoice.id} claim={claim} payable on="invoice" secondary={hasGateway} />}
         </ConsoleSection>
       )}
       {invoice.status !== "pending" && (claim?.status === "open" || claim?.status === "handled") && (

@@ -190,6 +190,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
               facts={fix.request ? [["Jumlah", rupiah(fix.request.payload.amountIdr)], ["Bukti", fix.request.payload.evidence], ["Masa aktif yang ditarik", `${tanggalIso(fix.request.payload.coverageStart)} sampai sebelum ${tanggalIso(fix.request.payload.coverageEnd)}`], ["Alasan", fix.request.reason]] : []}
               run={correctTransferAction.bind(null, i.id, from.href)}
               runLabel="Koreksi transfer"
+              runVariant="destructive"
               confirm={{ title: "Koreksi transfer ini?", message: `${i.number}, ${d.store.name}, ${rupiah(i.totalIdr)}. Tagihan batal dan masa aktifnya ditarik. Tidak bisa dikembalikan.` }}
               ask={
                 <KeepForm action={requestCorrectionAction.bind(null, i.id, from.href)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end [&>[role=alert]]:col-span-full" aria-label="Ajukan koreksi transfer">

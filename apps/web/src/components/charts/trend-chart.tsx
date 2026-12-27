@@ -55,7 +55,7 @@ function sellerSeries(trend: TrendData, metrics: readonly TrendMetric[], now?: D
     }),
   };
 }
-const COLUMNS: Record<number, string> = { 1: "", 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-2 @lg:grid-cols-4", 5: "grid-cols-2 @md:grid-cols-3 @2xl:grid-cols-5", 6: "grid-cols-2 @md:grid-cols-3 @3xl:grid-cols-6" };
+const COLUMNS: Record<number, string> = { 1: "", 2: "grid-cols-2", 3: "grid-cols-2 @md:grid-cols-3", 4: "grid-cols-2 @lg:grid-cols-4", 5: "grid-cols-2 @md:grid-cols-3 @2xl:grid-cols-5", 6: "grid-cols-2 @md:grid-cols-3 @3xl:grid-cols-6" };
 /** Up to a day of hours or two weeks reads best as bars; more points as a line. */
 const MAX_BARS = 24;
 /** CSS width of a bar: 60 % of its band and never a slab. Whole class names, because the CSP refuses `style=`. */

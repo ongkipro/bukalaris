@@ -402,7 +402,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                         {payIcon(<LandmarkIcon />)}
                         <span className="min-w-0 flex-1">
                           <span className="block font-medium">Transfer bank ke rekening penjual</span>
-                          <span className="block text-xs text-muted-foreground">Nomor rekening dan total tampil setelah pesanan dibuat.{uniqueCode && " Jumlah transfer ditambah kode unik Rp 1 sampai Rp 999 supaya pembayaranmu mudah dikenali."} Pesanan diproses setelah penjual mengonfirmasi dana masuk.</span>
+                          <span className="block text-xs text-muted-foreground">Nomor rekening dan total tampil setelah pesanan dibuat.{uniqueCode && " Jumlah transfer ditambah kode unik Rp\u00A01 sampai Rp\u00A0999 supaya pembayaranmu mudah dikenali."} Pesanan diproses setelah penjual mengonfirmasi dana masuk.</span>
                         </span>
                       </label>
                     )}

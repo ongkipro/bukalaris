@@ -3,7 +3,7 @@ import { Facts } from "@/components/console-section";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import type { LiveApproval } from "@bukalaris/db";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 /**
  * One four-eyes step on the page of its subject: ask, wait for a second person, run. `request` is `liveApproval(op, subject)`: the server finds it by
@@ -11,13 +11,14 @@ import type { ReactNode } from "react";
  * payload (`approvedRequest`, then `consumeApproval`), never values from the form. `ask` is the way to ask: shown while nothing is open, or when `again`.
  * `facts` says in words what was asked. `children`: fields the run itself needs, such as a receipt.
  */
-export function ApprovalStep({ request, ask, again = false, facts = [], run, runLabel, confirm, children }: {
+export function ApprovalStep({ request, ask, again = false, facts = [], run, runLabel, runVariant, confirm, children }: {
   request: Pick<LiveApproval, "id" | "step" | "status"> | null;
   ask: ReactNode;
   again?: boolean;
   facts?: readonly (readonly [label: string, value: ReactNode])[];
   run: (approvalId: number, form: FormData) => Promise<void>;
   runLabel: string;
+  runVariant?: ComponentProps<typeof ConfirmSubmit>["variant"];
   confirm: { title: string; message: string };
   children?: ReactNode;
 }) {
@@ -37,7 +38,7 @@ export function ApprovalStep({ request, ask, again = false, facts = [], run, run
         <form action={run.bind(null, id)} className="grid justify-items-start gap-3" aria-label={runLabel}>
           <CsrfField />
           {children}
-          <ConfirmSubmit {...confirm}>{runLabel}</ConfirmSubmit>
+          <ConfirmSubmit variant={runVariant} {...confirm}>{runLabel}</ConfirmSubmit>
         </form>
       )}
       {again && ask}

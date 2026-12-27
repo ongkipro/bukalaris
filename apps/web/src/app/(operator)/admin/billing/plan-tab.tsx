@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
-import { checkRowClass } from "@/lib/ui";
+import { checkRowClass, inlineLinkClass } from "@/lib/ui";
 import { termLabel } from "@/lib/billing";
 import { billingOverview, companyTaxProfile, DAY_MS, earliestIncrease, jakartaDate, planPriceRequest, PRICE_NOTICE_DAYS, PRICE_STEP_IDR, raisesPrice, SUBSCRIPTION_TERMS, TERM_PRICE, transferAccount, transferAccountRequest, type OperatorScope, type PlanPriceInput } from "@bukalaris/db";
 import { changeDaysAction, changePriceAction, requestAccountAction, requestPriceAction, setAccountAction, setControlsAction, setPpnAction, withdrawPriceAction } from "./actions";
@@ -72,10 +72,10 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
             <dt className="text-muted-foreground">Harga mulai {tanggalSaja(o.waiting.startsAt)}</dt>
             <dd className="grid gap-0.5 tabular-nums">
               {prices(o.waiting).map(([term, amount]) => <span key={term}>{term}: <span className="font-medium">{amount}</span></span>)}
-              {o.waiting.startsAt.getTime() <= now && <span className="text-pretty">Tanggalnya sudah lewat. Harga ini mulai saat cron tagihan berjalan lagi.</span>}
+              {o.waiting.startsAt.getTime() <= now && <span className="text-pretty">Tanggalnya sudah lewat. Harga ini mulai saat penjadwal tagihan berjalan lagi.</span>}
               {rises && (
                 <span className="mt-1 text-pretty">
-                  <strong className="font-medium">Umumkan ke penjual paling lambat {tanggal(new Date(o.waiting.startsAt.getTime() - PRICE_NOTICE_DAYS * DAY_MS))}.</strong> Ini tidak terkirim sendiri: <Link href="/admin/notices?panel=baru" className="font-medium underline underline-offset-4">buat pengumuman</Link> dan centang kirim lewat email. Harga di situs publik juga diubah terpisah.
+                  <strong className="font-medium">Umumkan ke penjual paling lambat {tanggal(new Date(o.waiting.startsAt.getTime() - PRICE_NOTICE_DAYS * DAY_MS))}.</strong> Ini tidak terkirim sendiri: <Link href="/admin/notices?panel=baru" className={inlineLinkClass}>buat pengumuman</Link> dan centang kirim lewat email. Harga di situs publik juga diubah terpisah.
                 </span>
               )}
             </dd>

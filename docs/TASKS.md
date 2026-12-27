@@ -17,7 +17,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Group | Tasks |
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
-| First launch (D-74), merged, not deployed | T-159 to T-203; T-204 to T-209 are on the branch `task/gap-204`; what only a person can supply is in `STATUS.md` |
+| First launch (D-74), merged, not deployed | T-159 to T-209; what only a person can supply is in `STATUS.md` |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74, T-91, T-94 |
 | Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; slice A done 2026-12-17, slices B and C wait for T-58), T-69 (Update Log, optional) |
 | Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
@@ -3631,42 +3631,42 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: G-01, G-02, G-04, G-05, G-08, G-09, G-12, U-01, U-03 to U-06, U-08, U-10 and S-10 behave as the review asks; a seller prints an invoice with the stored amounts on one A4 sheet; the affected database and browser tests pass.
 
 ### T-204 — Gap review of both consoles, second batch: subscription transfers, store money, orders and pages
-- Status: Built and joined on the branch `task/gap-204`, not merged; migrations `0059` to `0062`; evidence in `BUILD-LOG.md`. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Status: Merged (#93, 2026-12-26 UTC), not deployed; migrations `0059` to `0062`; evidence in `BUILD-LOG.md`. Independent review 2026-12-26: findings and what it did not cover under T-209
 - Primary requirement: PR-18
 - Risk Level: R3 (subscription billing, order money, database guards, migrations)
 - Constraints: `docs/reviews/2026-12-25-admin-gap-review.md`; D-27 and D-32 (Bukalaris holds no seller money): every COD payout note and unique code is information of the store and moves no money.
 - Done when: G-03, G-06, G-07, G-11, U-02, U-07, U-09, S-01, S-02, S-04 to S-09 and the manual part of S-03 behave as the review asks; every new invariant fails a named test when it is broken; the migrations run on a populated copy; the full database and browser suites pass.
 
 ### T-205 — What was still missing before the first paying store
-- Status: Built and joined on the branch `task/gap-204`, not merged; migrations `0063` and `0066`; behaviour in D-110; evidence in `BUILD-LOG.md`. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Status: Merged (#93, 2026-12-26 UTC), not deployed; migrations `0063` and `0066`; behaviour in D-110; evidence in `BUILD-LOG.md`. Independent review 2026-12-26: findings and what it did not cover under T-209
 - Primary requirement: PR-18
 - Risk Level: R3 (mail about money, sign-in pages, checkout)
 - Constraints: found by three read-only studies on 2026-12-25 and checked against the code before building. Work that needs an owner decision, an adviser or an outside service is listed in `STATUS.md` and not built.
 - Done when: each finding is built with a test that fails without it, or is recorded as declined with the reason; the full database and browser suites pass.
 
 ### T-206 — A subscription price increase starts at least 14 days after it is applied
-- Status: Built and joined on the branch `task/gap-204`, not merged; migration `0064`. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Status: Merged (#93, 2026-12-26 UTC), not deployed; migration `0064`. Independent review 2026-12-26: findings and what it did not cover under T-209
 - Primary requirement: PR-18
 - Risk Level: R3 (subscription price, four-eyes payload)
 - Constraints: section 12 of the public terms promises 14 calendar days. The waiting price is no plan version, so no reader of the plan sees it early. No price was changed.
 - Done when: an increase of any term without a start day at least 14 full days ahead is refused by the service; the second person approves the date; a change of days or PPN neither starts nor loses the waiting price; sellers see the coming price and its date. The price on the public site is typed in `components/site/plan.ts` and is changed by hand.
 
 ### T-207 — A platform notice can also go by e-mail
-- Status: Built and joined on the branch `task/gap-204`, not merged; migration `0065`. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Status: Merged (#93, 2026-12-26 UTC), not deployed; migration `0065`. Independent review 2026-12-26: findings and what it did not cover under T-209
 - Primary requirement: PR-18
 - Risk Level: R2 (mail to every owner)
 - Constraints: the same promise. One mail per person, however many stores; owners whose stores are all suspended or demo stores get none.
 - Done when: a notice is mailed from its start, never after it ended, and once per owner after a crash or a second run.
 
 ### T-208 — The console shows and sets how long data is kept
-- Status: Built and joined on the branch `task/gap-204`, not merged; no migration. Independent review 2026-12-26: findings and what it did not cover under T-209
+- Status: Merged (#93, 2026-12-26 UTC), not deployed; no migration. Independent review 2026-12-26: findings and what it did not cover under T-209
 - Primary requirement: PRIV-7
 - Risk Level: R3 (deletes data)
 - Constraints: Q-11 stays open: no period was set or suggested. The minimums protect a feature and are no advice. `audit_log` and `access_event` stay refused by the database. The privacy page must change before a period is set for affiliate clicks or system logs.
 - Done when: `/admin/ops` shows every class with its period and last change; a period below the minimum is refused; the number of rows the next run takes is shown before the confirmation.
 
 ### T-209 — A suspended store is not billed, and a closed store is not advertised as in stock
-- Status: Built on the branch `task/gap-204`, not merged; migration `0067`. Reviewed twice on 2026-12-26, the second time over the fixes of the first
+- Status: Merged (#93, 2026-12-26 UTC), not deployed; migration `0067`. Reviewed twice on 2026-12-26, the second time over the fixes of the first
 - Primary requirement: PR-18
 - Risk Level: R3 (subscription billing)
 - Constraints: D-110 points 8 and 9. Billing never writes the store's status; a feed never changes stock.
@@ -3686,3 +3686,10 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
   - Second review: `0067` has its journal entry; no released database holds a claim without a sender, because `0061` was never released; no login role may insert a claim directly; an order has one shipment, so one alert at a time.
   - The database does not hold an invoice that has an open approval: the console may void it on purpose. Only an open claim is held.
 - Not in any review packet: `console-invoices.ts` in `billing/`; `buyer-contact.ts`, `orders-export.ts`, `privacy.ts`, `search.ts`, `ship-queue.ts` and the two schema files in `seller/commerce/`; pages and components without a server action. The fixes after the second review had no third pass.
+
+### T-210 — UI review of the screens of #93
+- Status: Implemented on `task/after-93`, not merged, not deployed; no migration. Evidence in `BUILD-LOG.md`
+- Primary requirement: PR-18
+- Risk Level: R1 (presentation; one read in seller billing follows the gateway switch)
+- Done when: no amount is cut at 320 px, every changed screen passes its browser specs at desktop and 320 px, and the affiliate link test no longer depends on row order.
+- Not taken from the review: a link on the whole COD payout row (a click beside a tick would leave the page and lose the ticks), `role="status"` on the warning lists (it hides the list from a screen reader), and dropping "Belum ada data" per landing page (the line above says it only when no page has data).
