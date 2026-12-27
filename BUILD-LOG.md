@@ -3345,4 +3345,4 @@ pass stays. No test covers a chat order that gets the cart before the buyer does
 **Checks.** Lint, type checks, system map and production build pass; 19 of 19 in the two affiliate database files. Browser: 94 of 95 in the specs of the changed screens (desktop, 320 px, gateway);
 the one failure was the sign-in limit above. Screens were read at 320 px and desktop. The figure strips were also read at 1060 px: three columns, nothing cut.
 
-**Not run locally.** The whole database and browser suites; CI runs them on the pull request.
+**CI.** Pull request #94, commit `ca6cdc6b`, 2026-12-27: all eight checks passed, with the whole database and browser suites and the image. Those suites were not run locally.

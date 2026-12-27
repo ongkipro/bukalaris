@@ -3688,7 +3688,7 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Not in any review packet: `console-invoices.ts` in `billing/`; `buyer-contact.ts`, `orders-export.ts`, `privacy.ts`, `search.ts`, `ship-queue.ts` and the two schema files in `seller/commerce/`; pages and components without a server action. The fixes after the second review had no third pass.
 
 ### T-210 — UI review of the screens of #93
-- Status: Implemented on `task/after-93`, not merged, not deployed; no migration. Evidence in `BUILD-LOG.md`
+- Status: In review (#94, CI passed on 2026-12-27), not merged, not deployed; no migration. Evidence in `BUILD-LOG.md`
 - Primary requirement: PR-18
 - Risk Level: R1 (presentation; one read in seller billing follows the gateway switch)
 - Done when: no amount is cut at 320 px, every changed screen passes its browser specs at desktop and 320 px, and the affiliate link test no longer depends on row order.
