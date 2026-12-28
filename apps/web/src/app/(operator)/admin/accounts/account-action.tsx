@@ -4,7 +4,7 @@ import { SidePanel } from "@/components/side-panel";
 import type { ReactNode } from "react";
 import { keepPanelClass } from "../cases/open-case-panel";
 
-type Step = { name: string; title: string; note?: string; trigger: string; action: (prev: KeepFormState, form: FormData) => Promise<KeepFormState>; submit: ReactNode; children: ReactNode };
+type Step = { name: string; title: string; note?: string; trigger: ReactNode; action: (prev: KeepFormState, form: FormData) => Promise<KeepFormState>; submit: ReactNode; children: ReactNode };
 
 /** One step on an account: its button; what it does, its case and reason fields in a side panel (`?panel=<name>`). */
 export const AccountStep = ({ name, title, note, trigger, action, submit, children }: Step) => (

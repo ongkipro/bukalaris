@@ -145,6 +145,7 @@ function ProviderStep({ account, mfa, readiness, title, intro, open, failed, chi
   const p = account.provider;
   const name = providerName[p];
   const test = account.environment === "sandbox";
+  const listed = readiness.missing.filter((gap, i) => i > 0 || Boolean(gapHref[gap]));
   return (
     <Step
       id={p}
@@ -156,9 +157,9 @@ function ProviderStep({ account, mfa, readiness, title, intro, open, failed, chi
     >
       <div className="grid min-w-0 gap-4" data-testid={`provider-${p}`}>
         {/* The line above holds the first gap as text: a link there would sit inside the control that folds the step. */}
-        {(readiness.missing.length > 1 || readiness.missing.some((gap) => gapHref[gap])) && (
+        {listed.length > 0 && (
           <ul className="grid gap-1 text-sm text-muted-foreground" aria-label="Yang belum selesai" data-testid={`${p}-gaps`}>
-            {readiness.missing.map((gap) => (
+            {listed.map((gap) => (
               <li key={gap}>{gapHref[gap] ? <Link href={gapHref[gap]} className="inline-flex min-h-6 items-center text-foreground underline underline-offset-4">{gapLabel[gap]}</Link> : gapLabel[gap]}</li>
             ))}
           </ul>
@@ -377,7 +378,7 @@ function BankStep({ bank, mfa, open, failed }: { bank: BankTransferState; mfa: b
             <Switch name="uniqueCode" defaultChecked={bank.uniqueCode} aria-describedby="bank-code-help" />
             Tambah kode unik ke jumlah transfer
           </label>
-          <p id="bank-code-help" className="text-xs text-muted-foreground">Pembeli transfer Rp 1 sampai Rp 999 lebih banyak supaya tiap transfer mudah dicocokkan. Uangnya masuk ke rekeningmu dan tidak dihitung sebagai penjualan. Berlaku untuk pesanan baru.</p>
+          <p id="bank-code-help" className="text-xs text-muted-foreground">Pembeli transfer Rp{"\u00A0"}1 sampai Rp{"\u00A0"}999 lebih banyak supaya tiap transfer mudah dicocokkan. Uangnya masuk ke rekeningmu dan tidak dihitung sebagai penjualan. Berlaku untuk pesanan baru.</p>
         </div>
         <div className="grid gap-1.5 sm:max-w-64">
           <Label htmlFor="bank-window">Batas waktu bayar (jam)</Label>

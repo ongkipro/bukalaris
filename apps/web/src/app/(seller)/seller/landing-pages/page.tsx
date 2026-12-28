@@ -168,7 +168,7 @@ export default async function LandingPagesPage({ searchParams }: PageProps<"/sel
                     <TableCell numeric>{persen(r?.conversionBps ?? null)}</TableCell>
                     <TableCell place="amount" numeric className="font-medium">{r ? rupiah(r.valueIdr) : "—"}</TableCell>
                     {/* The phone's line for the three figures that have no column there. */}
-                    <TableCell place="fact" className="text-xs text-muted-foreground sm:hidden">
+                    <TableCell place="fact" className="text-xs text-muted-foreground whitespace-normal! sm:hidden">
                       {r ? `${angka(r.visits)} kunjungan · ${angka(r.orders)} pesanan · konversi ${persen(r.conversionBps)}` : "Belum ada data"}
                     </TableCell>
                   </>

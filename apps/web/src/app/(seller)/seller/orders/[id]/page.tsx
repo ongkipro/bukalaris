@@ -7,7 +7,7 @@ import { HashTarget } from "@/components/hash-target";
 import { KeepForm } from "@/components/keep-form";
 import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
-import { PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
+import { keepPanelClass, PanelBody, PanelFooter, panelFormClass } from "@/components/panel-form";
 import { RowMenu } from "@/components/row-menu";
 import { SidePanel } from "@/components/side-panel";
 import { OrderStatusBadge, StatusBadge } from "@/components/status-badge";
@@ -227,7 +227,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           {o.total === 0 ? <p className="text-muted-foreground">Tidak ada yang perlu ditransfer.</p> : (
             <>
               <p className="text-muted-foreground">
-                Pembeli harus transfer tepat <strong className="tabular-nums text-foreground" data-testid="bank-transfer-due">{rupiah(bank.transferIdr)}</strong>{bank.uniqueCode > 0 && ` (termasuk kode unik ${rupiah(bank.uniqueCode)})`} sebelum {tanggal(bank.expiresAt)}.
+                Pembeli harus transfer tepat <strong className="tabular-nums text-foreground" data-testid="bank-transfer-due">{rupiah(bank.transferIdr)}</strong>{bank.uniqueCode > 0 && <> (termasuk kode unik <span className="tabular-nums">{rupiah(bank.uniqueCode)}</span>)</>} sebelum {tanggal(bank.expiresAt)}.
               </p>
               <ul className="grid gap-1" aria-label="Rekening tujuan pesanan ini">
                 {bank.accounts.map((a) => <li key={`${a.bankCode}-${a.accountNumber}`} className="font-mono">{a.bankCode} {a.accountNumber} · <span className="font-sans">a.n. {a.holderName}</span></li>)}
@@ -295,7 +295,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           {!bank.confirmation && o.status === "awaiting_payment" && finance && (
             <form action={confirmBankTransferAction.bind(null, o.id)} className="grid gap-3" aria-label="Konfirmasi transfer bank">
               <CsrfField />
-              <p className="text-muted-foreground">Cek dulu <span data-testid="bank-transfer-check">{rupiah(bank.transferIdr)}</span> di mutasi rekeningmu; Bukalaris tidak memeriksanya. Konfirmasi tidak bisa diubah.</p>
+              <p className="text-muted-foreground">Cek dulu <span className="tabular-nums" data-testid="bank-transfer-check">{rupiah(bank.transferIdr)}</span> di mutasi rekeningmu; Bukalaris tidak memeriksanya. Konfirmasi tidak bisa diubah.</p>
               <div className="grid gap-1.5">
                 <Label htmlFor="bank-proof">Bukti yang dicocokkan</Label>
                 <NativeSelect id="bank-proof" name="proofId" defaultValue={bank.proofs?.find((p) => p.status === "sent")?.id ?? ""}>
@@ -475,7 +475,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
           {endable && (finance ? (
             <div>
               <SidePanel name="selesai" title="Selesaikan pesanan" trigger="Selesaikan pesanan">
-                <KeepForm action={endOwnWaybillAction.bind(null, o.id)} className={panelFormClass} aria-label="Selesaikan pesanan">
+                <KeepForm action={endOwnWaybillAction.bind(null, o.id)} className={keepPanelClass} aria-label="Selesaikan pesanan">
                   <PanelBody>
                     <fieldset className="grid gap-2">
                       <legend className="mb-2 text-sm font-medium">Hasil pengiriman</legend>
@@ -602,7 +602,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                 {!!swaps.get(l.variantId)?.length && (
                   <span>
                     <SidePanel name={`varian-${l.variantId}`} title="Ganti varian" description={`${l.productTitle} · ${l.variantTitle}, ${l.quantity} barang`} triggerVariant="outline" triggerSize="sm" trigger={<>Ganti varian<span className="sr-only"> {l.productTitle} {l.variantTitle}</span></>}>
-                      <KeepForm action={correctVariantAction.bind(null, o.id, l.variantId)} className={panelFormClass} aria-label={`Ganti varian ${l.productTitle}`}>
+                      <KeepForm action={correctVariantAction.bind(null, o.id, l.variantId)} className={keepPanelClass} aria-label={`Ganti varian ${l.productTitle}`}>
                         <PanelBody>
                           <fieldset className="grid gap-2">
                             <legend className="mb-2 text-sm font-medium">Ganti jadi</legend>

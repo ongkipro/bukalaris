@@ -1,14 +1,16 @@
 # Bukalaris — status
 
-Updated: 2026-12-26. `main` is at `git log -1 origin/main` and holds T-159 to T-203 (#87 to #91), migrations up to `0058`. Repository PUBLIC on GitHub. **The site is not online yet.**
+Updated: 2026-12-27. `main` is at `git log -1 origin/main` and holds T-159 to T-209 (#87 to #93), migrations up to `0067`. Repository PUBLIC on GitHub. **The site is not online yet.**
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 
-**Built, not merged:** T-204 to T-209 on the branch `task/gap-204` (2026-12-26, migrations `0059` to `0067`). The money, billing, mail and checkout parts had an independent review on 2026-12-26, and the fixes a second one (findings and what was not covered: T-209 in `docs/TASKS.md`). The owner confirmed D-110 on 2026-12-26.
+**Review of T-204 to T-209:** two independent passes on 2026-12-26; findings and what was not covered are under T-209 in `docs/TASKS.md`. The owner confirmed D-110.
 
-**In review:** the pull request of `task/gap-204`. The server's automatic deploy is off (read from Coolify on 2026-12-25), so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. The server's database was prepared with 50 migrations, so the first deploy must apply the newer ones.
+**In review:** T-210, pull request #94 (`task/after-93`): UI fixes on the screens of #93 and the repair of the test that keeps `main` red. All eight CI checks passed on `ca6cdc6b` on 2026-12-27; the merge waits for the owner.
 
-**Waits for the owner:** two Cloudflare tokens (mail; DNS and certificates).
+**Deploys:** the server's automatic deploy is off (read from Coolify on 2026-12-27), so a merge to `main` does not deploy; a deploy is started by hand after the owner approves it. The server still runs the build of #87 from 2026-12-24, without a public address. The deploy of #88 that day failed because `CLOUDFLARE_EMAIL_API_TOKEN` is empty there and the compose file requires it; on 2026-12-27 it was the only required setting without a value. The database was prepared with 50 migrations, so the next deploy must apply the newer ones.
+
+**Waits for the owner:** two Cloudflare tokens: mail (`CLOUDFLARE_EMAIL_API_TOKEN`; no deploy succeeds without it), and DNS with certificates.
 
 **Before the first store:** DNS, certificates and the first deploy, one proven mail, backups that leave the server encrypted, the console staff accounts, the adviser review of the seller terms, and a live proof of a Mengantar booking.
 

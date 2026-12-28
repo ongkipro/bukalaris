@@ -67,7 +67,7 @@ export default async function LandingPageEditor({ params, searchParams }: PagePr
         description={
           live && (
             <span className="flex min-w-0 flex-wrap items-center gap-x-1.5" data-testid="lp-live-link">
-              <a href={url} className="min-w-0 text-foreground underline underline-offset-4">{url}</a>
+              <a href={url} className="inline-flex min-h-6 min-w-0 items-center text-foreground underline underline-offset-4">{url}</a>
               <CopyButton value={url} label="alamat landing page" />
             </span>
           )

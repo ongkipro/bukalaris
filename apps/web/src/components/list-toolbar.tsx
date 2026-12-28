@@ -100,28 +100,30 @@ export function ListToolbar({ action, search, keep = {}, filters: given = [], fo
         <form
           action={action}
           role="search"
-          className="relative min-w-0 flex-[1_1_11rem] sm:max-w-80"
+          className="min-w-0 flex-[1_1_11rem] sm:max-w-80"
           onSubmit={(e) => {
             e.preventDefault();
             go(text.trim());
           }}
         >
           {hiddenInputs([...kept, ...chosen.map((f) => [f.name, f.value] as const)])}
-          {searching ? <LoaderCircleIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" /> : <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />}
-          <Input name={field} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); clear(); } }} aria-label={search.label} placeholder={search.placeholder} maxLength={max} onPaste={(e) => {
-            // A browser joins pasted lines into one word; here every line stays a part of its own.
-            const lines = e.clipboardData.getData("text").trim();
-            if (!lines.includes("\n")) return;
-            e.preventDefault();
-            const { selectionStart, selectionEnd } = e.currentTarget;
-            setText((text.slice(0, selectionStart ?? text.length) + lines.replace(/\s*\n\s*/g, ", ") + text.slice(selectionEnd ?? text.length)).slice(0, max));
-          }} enterKeyHint="search" autoComplete="off" {...(refuse && { pattern: `(?!(?:${refuse.pattern})$).*`, title: refuse.title })} className="border-(--button-border) pr-9 pl-8.5 text-ellipsis max-sm:pr-11" />
-          {text && (
-            <button type="button" onClick={clear} className="absolute top-1/2 right-1.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground max-sm:right-0 max-sm:size-11">
-              <XIcon aria-hidden className="size-4" />
-              <span className="sr-only">Hapus pencarian</span>
-            </button>
-          )}
+          <div className="relative">
+            {searching ? <LoaderCircleIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground motion-safe:animate-spin" /> : <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />}
+            <Input name={field} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); clear(); } }} aria-label={search.label} placeholder={search.placeholder} maxLength={max} onPaste={(e) => {
+              // A browser joins pasted lines into one word; here every line stays a part of its own.
+              const lines = e.clipboardData.getData("text").trim();
+              if (!lines.includes("\n")) return;
+              e.preventDefault();
+              const { selectionStart, selectionEnd } = e.currentTarget;
+              setText((text.slice(0, selectionStart ?? text.length) + lines.replace(/\s*\n\s*/g, ", ") + text.slice(selectionEnd ?? text.length)).slice(0, max));
+            }} enterKeyHint="search" autoComplete="off" {...(refuse && { pattern: `(?!(?:${refuse.pattern})$).*`, title: refuse.title })} className="border-(--button-border) pr-9 pl-8.5 text-ellipsis max-sm:pr-11" />
+            {text && (
+              <button type="button" onClick={clear} className="absolute top-1/2 right-1.5 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground max-sm:right-0 max-sm:size-11">
+                <XIcon aria-hidden className="size-4" />
+                <span className="sr-only">Hapus pencarian</span>
+              </button>
+            )}
+          </div>
           {/* Not a <noscript>: a side panel repeats its content in one, and a browser cannot nest them. */}
           <button className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-2 hidden noscript:inline-flex")}>Cari</button>
         </form>

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { userError } from "@/lib/errors";
 import { angka, tanggal } from "@/lib/format";
+import { inlineLinkClass } from "@/lib/ui";
 import { retentionPreview, type RetentionRow, type SettableRetentionClass, type ShownRetentionClass } from "@bukalaris/db";
 import Link from "next/link";
 import { setRetentionAction } from "./actions";
@@ -34,7 +35,7 @@ const panelOf = (c: string) => `simpan-${c}`;
 const period = (days: number | null) => (days === null ? "Tidak dihapus" : `${angka(days)} hari`);
 
 /** T-208: how long each kind of data is kept. No period is suggested: which one is right is the owner's decision (Q-11). */
-export function RetentionSection({ rows }: { rows: RetentionRow[] }) {
+export function RetentionSection({ rows, panel }: { rows: RetentionRow[]; panel?: unknown }) {
   return (
     <ConsoleSection id="retention" title="Masa simpan data" description="Data yang lebih tua dari masa simpannya dihapus permanen sekali sehari. Tanpa masa simpan, tidak ada yang dihapus.">
       <Table cards data-testid="retention">
@@ -52,7 +53,7 @@ export function RetentionSection({ rows }: { rows: RetentionRow[] }) {
             const c = CLASS[r.dataClass];
             const last = r.last ? <><time dateTime={r.last.at.toISOString()}>{tanggal(r.last.at)}</time><span className="block text-xs text-muted-foreground">{r.last.by ?? "Bawaan sistem"}{r.last.by && `: ${r.last.reason}`}</span></> : "Belum pernah";
             return (
-              <TableRow key={r.dataClass} data-testid={`retention-${r.dataClass}`}>
+              <TableRow key={r.dataClass} current={panel === panelOf(r.dataClass)} data-testid={`retention-${r.dataClass}`}>
                 <TableCell place="name" className="align-top whitespace-normal"><span className="block font-medium">{c.name}</span><span className="block text-xs text-muted-foreground text-pretty">{c.holds}</span></TableCell>
                 <TableCell place="state" className="align-top whitespace-normal [overflow-wrap:anywhere]">
                   {period(r.days)}
@@ -96,7 +97,7 @@ export async function RetentionPanel({ op, rows, panel, asked }: { op: Parameter
             <input type="hidden" name="days" value={days} />
             <Facts items={[
               ["Sekarang", period(r.days)],
-              ["Menjadi", <span key="to">{period(days)} <Link href={`${PAGE}?panel=${panelOf(r.dataClass)}`} scroll={false} className="ml-2 font-medium underline underline-offset-4">Ganti</Link></span>],
+              ["Menjadi", <span key="to">{period(days)} <Link href={`${PAGE}?panel=${panelOf(r.dataClass)}`} scroll={false} className={`${inlineLinkClass} ml-2`}>Ganti</Link></span>],
               [`Yang ${verb} di penghapusan berikutnya`, <span key="n" data-testid="retention-count">{found === null ? "Tidak terhitung, datanya terlalu banyak untuk dihitung cepat" : found.more ? `Lebih dari ${angka(found.rows)} baris, bertahap tiap hari` : found.rows === 0 ? "Belum ada" : `Paling banyak ${angka(found.rows)} baris`}</span>],
             ]} />
             <NoticeMessage tone="warning">Baris yang lebih tua dari {angka(days)} hari {verb} permanen, dan ini berulang tiap hari. Tidak bisa dikembalikan dari konsol.</NoticeMessage>

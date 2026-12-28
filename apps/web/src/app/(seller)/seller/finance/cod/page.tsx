@@ -122,13 +122,13 @@ function Orders({ rows, view, ticking, mayWrite }: { rows: CodPayoutRow[]; view:
               )}
               <TableCell place="name">
                 <div className="grid min-w-0 gap-0.5 sm:w-0 sm:min-w-full">
-                  <Link href={`/seller/orders/${r.orderId}`} className="truncate font-medium underline-offset-4 hover:underline"><span className="font-normal text-muted-foreground tabular-nums">#{r.orderId}</span> {r.buyerName}</Link>
+                  <Link href={`/seller/orders/${r.orderId}`} className="block truncate leading-6 font-medium underline-offset-4 hover:underline"><span className="font-normal text-muted-foreground tabular-nums">#{r.orderId}</span> {r.buyerName}</Link>
                   <span className="truncate text-xs text-muted-foreground">{[r.courier, r.trackingNumber].filter(Boolean).join(" · ")}</span>
                 </div>
               </TableCell>
               <TableCell place="state" className="whitespace-normal">
                 <span className="block" data-testid="cod-payout-when">{view === "waiting" ? (r.waitingDays === 0 ? "Hari ini" : `${angka(r.waitingDays)} hari`) : r.receivedOn && tanggalIso(r.receivedOn)}</span>
-                <span className="block text-xs text-muted-foreground">{view === "waiting" ? <span className="whitespace-nowrap">Diterima {tanggalSaja(r.deliveredAt)}</span> : r.courierRef && <span className="wrap-anywhere">Ref {r.courierRef}</span>}</span>
+                <span className="block text-xs text-muted-foreground">{view === "waiting" ? <span className="sm:whitespace-nowrap">Diterima {tanggalSaja(r.deliveredAt)}</span> : r.courierRef && <span className="wrap-anywhere">Ref {r.courierRef}</span>}</span>
               </TableCell>
               <TableCell numeric place="amount" className="font-medium">{rupiah(r.billIdr)}</TableCell>
               {view === "received" && mayWrite && (

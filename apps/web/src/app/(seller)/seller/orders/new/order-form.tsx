@@ -146,7 +146,7 @@ export function ChatOrderForm({ idempotencyKey, items, area, couriers, shippingQ
               <input type="radio" name="paymentMethod" value="bank_transfer" required checked={method === "bank_transfer"} onChange={() => pick({ ...picked, method: "bank_transfer" })} className={radio} />
               <span className="flex-1">
                 Transfer bank ke rekening toko
-                {uniqueCode && <span className="block text-xs text-muted-foreground" data-testid="chat-order-code">Jumlah transfer ditambah kode unik Rp 1 sampai Rp 999. Angka pastinya muncul setelah pesanan dicatat.</span>}
+                {uniqueCode && <span className="block text-xs text-muted-foreground" data-testid="chat-order-code">Jumlah transfer ditambah kode unik Rp{"\u00A0"}1 sampai Rp{"\u00A0"}999. Angka pastinya muncul setelah pesanan dicatat.</span>}
               </span>
               {digitalTotal !== null && <span className="font-medium tabular-nums" data-testid="total-transfer">{rupiah(digitalTotal.total)}</span>}
             </label>

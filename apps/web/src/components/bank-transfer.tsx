@@ -21,11 +21,13 @@ export function BankTransferInstruction({ bank, storeName }: { bank: BuyerBankTr
           <CopyButton value={String(bank.totalIdr)} label="jumlah transfer" />
         </div>
         {bank.uniqueCode > 0 && (
-          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 border-t pt-2 text-xs text-muted-foreground tabular-nums">
-            <dt>Total pesanan</dt><dd className="text-right">{rupiah(bank.totalIdr - bank.uniqueCode)}</dd>
-            <dt>Kode unik</dt><dd className="text-right" data-testid="bank-transfer-code">{rupiah(bank.uniqueCode)}</dd>
-            <dd className="col-span-2">Transfer persis sampai angka terakhir supaya penjual bisa mengenali pembayaranmu. Kode unik diterima penjual.</dd>
-          </dl>
+          <div className="grid gap-1.5 border-t pt-2 text-xs text-muted-foreground">
+            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 tabular-nums">
+              <dt>Total pesanan</dt><dd className="text-right whitespace-nowrap">{rupiah(bank.totalIdr - bank.uniqueCode)}</dd>
+              <dt>Kode unik</dt><dd className="text-right whitespace-nowrap" data-testid="bank-transfer-code">{rupiah(bank.uniqueCode)}</dd>
+            </dl>
+            <p>Transfer persis sampai angka terakhir supaya penjual bisa mengenali pembayaranmu. Kode unik diterima penjual.</p>
+          </div>
         )}
       </div>
       <ul className="divide-y rounded-lg border" aria-label="Rekening tujuan">

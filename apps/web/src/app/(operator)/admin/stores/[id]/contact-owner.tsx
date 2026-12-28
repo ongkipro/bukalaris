@@ -14,7 +14,7 @@ export const ContactOwner = ({ storeId, userId, name, panel, openCases, openCase
     name={panel}
     title="Hubungi pemilik"
     note={`Email ${name} tampil 5 menit dan tercatat atas namamu.`}
-    trigger="Hubungi pemilik"
+    trigger={<>Hubungi pemilik<span className="sr-only"> {name}</span></>}
     action={contactOwnerAction.bind(null, storeId, userId)}
     submit={<SubmitButton pendingText="Membuka…">Tampilkan email</SubmitButton>}
   >

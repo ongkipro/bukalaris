@@ -30,7 +30,7 @@ export function NoticeFields() {
           <option value="warning">Peringatan</option>
         </NativeSelect>
       </div>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-4">
         <div className="grid min-w-0 content-start gap-1.5">
           <Label htmlFor="notice-start">Mulai (WIB)</Label>
           <Input id="notice-start" name="startsAt" type="datetime-local" aria-describedby="notice-start-help" />

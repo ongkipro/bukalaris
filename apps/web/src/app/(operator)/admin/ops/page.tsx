@@ -394,7 +394,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
 
       {canManage && (retention === null ? <ConsoleSection id="retention" title="Masa simpan data"><EmptyState kind="failed" /></ConsoleSection> : (
         <>
-          <RetentionSection rows={retention} />
+          <RetentionSection rows={retention} panel={panel} />
           <RetentionPanel op={g.op} rows={retention} panel={panel} asked={hari} />
         </>
       ))}

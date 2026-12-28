@@ -144,7 +144,8 @@ describe("C58: named links to a product", () => {
 describe("C59: affiliate_link_results()", () => {
   const today = sql`(now() at time zone 'Asia/Jakarta')::date`;
   const results = async (a: A, from = today, to = today) =>
-    (await asAffiliate(a, (tx) => rows(tx, sql`select * from public.affiliate_link_results(${from}, ${to})`))).map((r) => ({ link: r.r_link_id === null ? null : Number(r.r_link_id), clicks: r.r_clicks === null ? null : Number(r.r_clicks), orders: Number(r.r_orders), idr: Number(r.r_commission_idr) }));
+    (await asAffiliate(a, (tx) => rows(tx, sql`select * from public.affiliate_link_results(${from}, ${to})`))).map((r) => ({ link: r.r_link_id === null ? null : Number(r.r_link_id), clicks: r.r_clicks === null ? null : Number(r.r_clicks), orders: Number(r.r_orders), idr: Number(r.r_commission_idr) }))
+      .sort((x, y) => (x.link ?? Infinity) - (y.link ?? Infinity)); // the function promises no order: the page looks rows up by link
 
   async function world() {
     const s = await makeStore("toko-a", { price: 100_000, stock: 200 });

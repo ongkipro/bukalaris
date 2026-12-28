@@ -49,14 +49,15 @@ export const Facts = ({ items, columns = 1, className }: { items: readonly (read
  */
 export function KpiStrip({ items, label }: { label: string; items: readonly { label: ReactNode; value: ReactNode; note?: ReactNode; href?: string | undefined; testId?: string }[] }) {
   const id = useId();
+  const wide = items.length >= 5;
   return (
-    <dl aria-label={label} data-kpis className="grid grid-cols-1 gap-x-6 gap-y-5 min-[22.5rem]:grid-cols-2 min-[22.5rem]:gap-y-6 lg:flex lg:gap-x-0 lg:divide-x">
+    <dl aria-label={label} data-kpis className={cn("grid grid-cols-1 gap-x-6 gap-y-5 min-[22.5rem]:grid-cols-2 min-[22.5rem]:gap-y-6", wide ? "lg:grid-cols-3 xl:flex xl:gap-x-0 xl:divide-x" : "lg:flex lg:gap-x-0 lg:divide-x")}>
       {items.map((item, i) => (
-        <div key={i} data-testid={item.testId} className="relative grid min-w-0 content-start gap-1 lg:flex-1 lg:px-6 lg:first:pl-0 lg:last:pr-0">
+        <div key={i} data-testid={item.testId} className={cn("relative grid min-w-0 content-start gap-1", wide ? "xl:flex-1 xl:px-6 xl:first:pl-0 xl:last:pr-0" : "lg:flex-1 lg:px-6 lg:first:pl-0 lg:last:pr-0")}>
           <dt id={`${id}l${i}`} className="text-sm text-muted-foreground">
-            {item.href ? <a href={item.href} aria-labelledby={`${id}l${i} ${id}v${i}`} className="text-primary outline-none! underline-offset-4 after:absolute after:-inset-2 after:rounded-lg after:transition-colors hover:underline hover:after:bg-primary/5 focus-visible:after:outline-2 focus-visible:after:outline-ring lg:after:inset-x-2">{item.label}</a> : item.label}
+            {item.href ? <a href={item.href} aria-labelledby={`${id}l${i} ${id}v${i}`} className={cn("text-primary outline-none! underline-offset-4 after:absolute after:-inset-2 after:rounded-lg after:transition-colors hover:underline hover:after:bg-primary/5 focus-visible:after:outline-2 focus-visible:after:outline-ring", wide ? "xl:after:inset-x-2" : "lg:after:inset-x-2")}>{item.label}</a> : item.label}
           </dt>
-          <dd id={`${id}v${i}`} className="text-xl font-semibold tabular-nums sm:text-2xl lg:max-xl:text-xl">{item.value}</dd>
+          <dd id={`${id}v${i}`} className={cn("text-xl font-semibold tabular-nums sm:text-2xl", !wide && "lg:max-xl:text-xl")}>{item.value}</dd>
           {item.note && <dd className="text-xs text-muted-foreground">{item.note}</dd>}
         </div>
       ))}

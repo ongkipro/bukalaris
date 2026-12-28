@@ -31,14 +31,14 @@ export function ResultWatch({ stamp }: { stamp: string }) {
   }, [done, stopped, round, router]);
   if (done) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground" data-testid="result-watch">
+    <div aria-live="polite" className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground" data-testid="result-watch">
       {stopped ? (
         <>
           Belum ada jawaban dari kurir.
           <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => { left.current = MAX; setRound(round + 1); setStopped(false); router.refresh(); }}>Cek lagi</Button>
         </>
-      ) : <>Menunggu jawaban kurir. Halaman ini diperbarui otomatis.</>}
-      <noscript>Muat ulang halaman ini sebentar lagi.</noscript>
+      ) : <span className="noscript:hidden">Menunggu jawaban kurir. Halaman ini diperbarui otomatis.</span>}
+      <noscript>Menunggu jawaban kurir. Muat ulang halaman ini sebentar lagi.</noscript>
     </div>
   );
 }
