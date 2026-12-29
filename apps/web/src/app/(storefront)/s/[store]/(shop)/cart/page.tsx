@@ -45,8 +45,8 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
     : "Pesanan digital tanpa ongkir. Metode pembayaran dipilih di halaman checkout.";
   const more = <Link href={home} className={buttonVariants({ variant: "ghost", className: "h-11 text-muted-foreground" })}>Lanjut belanja</Link>;
   return (
-    <section className="grid gap-5">
-      <h1 className={`text-2xl font-semibold tracking-tight ${butik ? "@3xl:text-3xl" : ""}`}>Keranjang</h1>
+    <section className="grid gap-6">
+      <h1 className={`text-2xl font-semibold tracking-tight ${butik ? "@3xl:text-3xl" : "@3xl:text-[1.75rem]"}`}>Keranjang</h1>
       <Notice error={error} />
       {addedEvent}
       {addedLine && <VisitCounter store={scope.storeSlug} step="cart" product={addedLine.productCatalogId} />}
@@ -59,7 +59,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
         />
       ) : (
         // Etalase on a narrow container is a flex column, so the total can stick to the bottom of the screen and still ends below the last line.
-        <div className={butik ? "grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_20rem] @3xl:gap-8" : "flex flex-col gap-4 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem] @3xl:items-start @3xl:gap-10"}>
+        <div className={butik ? "grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_20rem] @3xl:gap-8" : "flex flex-col gap-5 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_18.5rem] @3xl:items-start @3xl:gap-8 @5xl:grid-cols-[minmax(0,1fr)_21rem] @5xl:gap-12"}>
           <div className="grid min-w-0 gap-2">
             <ul className={butik ? "divide-y border-y" : "divide-y border-y"}>
               {cart.lines.map((l) => {
@@ -130,9 +130,9 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
           {/* `top` clears the sticky store header with its navigation row. */}
           <section aria-labelledby="ringkasan" data-bottom-bar className={butik
             ? "grid gap-3 rounded-xl bg-muted/40 p-4 @3xl:sticky @3xl:top-32 @3xl:p-5"
-            : "sticky bottom-0 z-10 -mx-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:bottom-auto @3xl:mx-0 @3xl:grid-cols-1 @3xl:gap-4 @3xl:rounded-lg @3xl:border-0 @3xl:bg-muted @3xl:p-5"}>
+            : "sticky bottom-0 z-10 -mx-(--sf-gutter) grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t bg-background px-(--sf-gutter) pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:bottom-auto @3xl:mx-0 @3xl:grid-cols-1 @3xl:gap-4 @3xl:rounded-lg @3xl:border @3xl:border-border @3xl:bg-background @3xl:p-6"}>
             <h2 id="ringkasan" className={`text-base font-semibold ${butik ? "" : "@max-3xl:sr-only"}`}>Ringkasan belanja</h2>
-            <p className={`flex flex-wrap items-baseline justify-between gap-x-4 ${butik ? "border-b pb-3" : ""}`}>
+            <p className={butik ? "flex flex-wrap items-baseline justify-between gap-x-4 border-b pb-3" : "grid gap-0.5 @3xl:flex @3xl:flex-wrap @3xl:items-baseline @3xl:justify-between @3xl:gap-x-4 @3xl:border-b @3xl:border-border @3xl:pb-4"}>
               <span className="text-sm text-muted-foreground">Subtotal ({count} barang)</span>
               <strong className="text-xl font-bold tabular-nums" data-testid="cart-subtotal">{rupiah(subtotal)}</strong>
             </p>

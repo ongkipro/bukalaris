@@ -36,7 +36,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
   const [covers, flash, ratings] = await Promise.all([coverImages(scope, ids), cardFlashPrices(scope, ids), productRatings(scope, ids)]);
   const form = <SearchForm id="sf-search-page" base={base} q={q} className={`w-full max-w-lg ${butik ? "" : "sf-search-page"}`} autoFocus={butik ? q === "" : rawQ === ""} showSubmit />;
   return (
-    <section className="grid gap-5">
+    <section className="grid gap-5 @3xl:gap-6">
       <nav aria-label="Jalur halaman" className={`text-sm text-muted-foreground ${browse && collections.length > 0 ? "@max-3xl:hidden" : ""}`}>
         <Link href={base || "/"} className="inline-flex min-h-8 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground">
           <ChevronLeftIcon className="size-4" aria-hidden />
@@ -44,18 +44,18 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
         </Link>
       </nav>
       {/* A flex column, so the sort row can stick along all of it. */}
-      <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5 @3xl:gap-6">
         {/* Etalase: the title says what was searched for. On a wide page the header holds the field (`sf-search-page`, globals.css). */}
         {butik || q === "" ? (
           <>
-            <h1 className={`text-2xl font-semibold tracking-tight ${butik ? "@2xl:text-3xl" : ""}`}>{browse && collections.length > 0 ? "Kategori" : "Cari produk"}</h1>
+            <h1 className={`text-2xl font-semibold tracking-tight ${butik ? "@2xl:text-3xl" : "@3xl:text-[1.75rem]"}`}>{browse && collections.length > 0 ? "Kategori" : "Cari produk"}</h1>
             {form}
           </>
         ) : (
           <>
             {form}
             <div className="grid gap-1">
-              <h1 className="text-2xl font-semibold tracking-tight text-balance wrap-anywhere">Hasil untuk <q>{q}</q></h1>
+              <h1 className="text-2xl font-semibold tracking-tight text-balance wrap-anywhere @3xl:text-[1.75rem]">Hasil untuk <q>{q}</q></h1>
               {products.length > 0 && <p role="status" className="text-sm tabular-nums text-muted-foreground">{products.length}{more ? "+" : ""} produk</p>}
             </div>
           </>
@@ -63,9 +63,9 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
         {browse ? (
           <>
             {collections.length > 0 && (
-              <ul className="-mt-2 divide-y @2xl:grid @2xl:grid-cols-2 @2xl:gap-x-10 @2xl:divide-y-0">
+              <ul className="-mt-2 grid @2xl:grid-cols-2 @2xl:gap-x-10">
                 {collections.map((c) => (
-                  <li key={c.id}>
+                  <li key={c.id} className="border-b border-border">
                     <Link href={`${base}/collections/${c.slug}`} className="flex min-h-13 items-center justify-between gap-4 py-2 underline-offset-4 hover:underline">
                       <span className="min-w-0 wrap-anywhere">{c.title}</span>
                       <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -75,10 +75,10 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
               </ul>
             )}
             {products.length > 0 && (
-              <section aria-labelledby="terbaru" className="mt-3 grid gap-4">
+              <section aria-labelledby="terbaru" className="mt-2 grid gap-5">
                 <div className="flex items-center justify-between gap-4">
-                  <h2 id="terbaru" className="text-xl font-semibold tracking-tight">Produk terbaru</h2>
-                  <Link href={base || "/"} className="inline-flex min-h-11 items-center text-sm underline-offset-4 hover:underline">Lihat semua</Link>
+                  <h2 id="terbaru" className="text-lg font-semibold tracking-tight @3xl:text-xl">Produk terbaru</h2>
+                  <Link href={base || "/"} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">Lihat semua</Link>
                 </div>
                 <ProductGrid base={base} products={products} covers={covers} flash={flash} ratings={ratings} />
               </section>

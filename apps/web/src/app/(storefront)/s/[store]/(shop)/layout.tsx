@@ -41,7 +41,7 @@ export default async function StoreLayout({ children, params }: LayoutProps<"/s/
       <div className="sf-shell flex min-h-dvh w-full flex-col bg-background">
         <ShellHeader {...shell} cartCount={cartCount} />
         {profile.closedUntil && <PauseNotice until={profile.closedUntil} message={profile.closedMessage} className="sf-wrap grid gap-0.5 bg-muted py-3 text-sm" />}
-        <main id="sf-main" tabIndex={-1} className="sf-wrap @container flex-1 py-6 outline-none">{children}</main>
+        <main id="sf-main" tabIndex={-1} className="sf-wrap sf-main @container flex-1 py-6 outline-none">{children}</main>
         <ShellFooter {...shell} />
         {profile.template === "etalase" && <ShellTabs base={base} menus={menus} categories={collections.length > 0} promo={promo} />}
       </div>

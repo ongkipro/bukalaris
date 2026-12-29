@@ -42,7 +42,7 @@ export default async function CollectionPage(props: Props) {
   const path = `${base}/collections/${c.slug}`;
   const several = page.products.length > 1 || page.cursor !== undefined || page.nextCursor !== null;
   return (
-    <section className="grid gap-5">
+    <section className="grid gap-5 @3xl:gap-6">
       <nav aria-label="Jalur halaman" className="text-sm text-muted-foreground">
         <Link href={base || "/"} className="inline-flex min-h-8 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground">
           <ChevronLeftIcon className="size-4" aria-hidden />
@@ -50,9 +50,9 @@ export default async function CollectionPage(props: Props) {
         </Link>
       </nav>
       {/* A flex column, so the sort row can stick along all of it. */}
-      <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5 @3xl:gap-6">
         <header className="grid gap-2">
-          <h1 className={`text-2xl font-semibold tracking-tight text-balance break-words ${butik ? "@2xl:text-3xl" : ""}`}>{c.title}</h1>
+          <h1 className={`text-2xl font-semibold tracking-tight text-balance break-words ${butik ? "@2xl:text-3xl" : "@3xl:text-[1.75rem]"}`}>{c.title}</h1>
           {c.description && <p className={`max-w-prose text-pretty break-words text-muted-foreground ${butik ? "" : "text-sm"}`}>{c.description}</p>}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             {!page.cursor && <p className="text-sm tabular-nums text-muted-foreground">{page.products.length}{page.nextCursor ? "+" : ""} produk</p>}

@@ -9,8 +9,8 @@ const sortLabels = (defaultLabel: string): [ProductSort, string][] => [["default
 /** Plain words with a line under the current one; the row scrolls sideways inside itself when the words do not fit. */
 export function LinkTabs({ label, items, className = "" }: { label: string; items: { href: string; label: string; current?: boolean }[]; className?: string }) {
   return (
-    <nav aria-label={label} className={`-mx-4 border-b bg-background @2xl:mx-0 ${className}`}>
-      <ul className="flex gap-6 overflow-x-auto px-4 text-sm @2xl:px-0 [scrollbar-width:none]">
+    <nav aria-label={label} className={`-mx-(--sf-gutter) border-b bg-background @2xl:mx-0 ${className}`}>
+      <ul className="flex gap-6 overflow-x-auto px-(--sf-gutter) text-sm @2xl:px-0 [scrollbar-width:none]">
         {items.map((t) => (
           <li key={t.href} className="shrink-0">
             <Link

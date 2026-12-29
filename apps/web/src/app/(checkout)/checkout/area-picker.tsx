@@ -112,7 +112,7 @@ export function AreaPicker({ store, here, q, kec, area, villages, results, error
   const twice = (a: Area) => villages.some((b) => b.id !== a.id && b.kelurahan === a.kelurahan);
 
   return (
-    <div className="grid gap-4" data-testid={area ? "destination-area" : undefined}>
+    <div className="grid gap-3.5" data-testid={area ? "destination-area" : undefined}>
       <div>
         <Field
           ref={input}
@@ -164,7 +164,7 @@ export function AreaPicker({ store, here, q, kec, area, villages, results, error
           )}
         </div>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3.5 @md:grid-cols-2">
         <div className="min-w-0">
           <div className="relative">
             <select
@@ -186,7 +186,7 @@ export function AreaPicker({ store, here, q, kec, area, villages, results, error
               <option value="" disabled={Boolean(area)}>{kec ? "Pilih kelurahan" : "Pilih kecamatan dulu"}</option>
               {villages.map((a) => <option key={a.id} value={a.id}>{nice(a.kelurahan)}{twice(a) && a.zip && ` · ${a.zip}`}</option>)}
             </select>
-            <label htmlFor="kelurahan" className="pointer-events-none absolute top-1.5 left-3 text-xs leading-4 text-muted-foreground after:text-destructive after:content-['_*'/'']">Kelurahan / desa</label>
+            <label htmlFor="kelurahan" className="pointer-events-none absolute top-0.5 left-3 text-xs leading-6 text-muted-foreground after:text-destructive after:content-['_*'/'']">Kelurahan / desa</label>
             <ChevronDownIcon aria-hidden className="pointer-events-none absolute top-4 right-3.5 size-4 text-muted-foreground" />
           </div>
           {kec && (

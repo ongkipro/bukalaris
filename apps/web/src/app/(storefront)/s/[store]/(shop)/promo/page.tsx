@@ -61,15 +61,17 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
     />
   );
   if (profile.template !== "butik") {
-    const h2 = "text-xl font-semibold tracking-tight";
+    const h2 = "text-lg font-semibold tracking-tight @3xl:text-xl";
     // A voucher for the whole store names no products of its own: whole rows of what the flash sale above does not show already, and the way to the rest.
     const others = promo.products.filter((p) => !promo.flashes.some((f) => f.productId === p.id));
     const some = others.length >= ROW && promo.vouchers.some((v) => v.scope === "all" && v.kind !== "free_shipping");
     const products = some ? others.slice(0, Math.floor(others.length / ROW) * ROW) : afterFlash(promo.products, promo.flashes, true);
     return (
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-10">
-        <Hero base={base} image={promo.banner} title={promo.hub.title} subtitle={promo.hub.subtitle} ctaLabel={promo.hub.bannerCtaLabel} ctaHref={promo.hub.bannerCtaHref} as="h1" className={promo.banner ? "-mt-6 @2xl:mt-0" : ""} />
-        {freeShipping}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-(--sf-section)">
+        <div className="grid gap-4">
+          <Hero base={base} image={promo.banner} title={promo.hub.title} subtitle={promo.hub.subtitle} ctaLabel={promo.hub.bannerCtaLabel} ctaHref={promo.hub.bannerCtaHref} as="h1" className={promo.banner ? "-mt-(--sf-main-pt) @2xl:mt-0" : ""} />
+          {freeShipping && <div className="text-muted-foreground">{freeShipping}</div>}
+        </div>
         {empty && emptyState}
         {promo.flashes.length > 0 && <FlashStrip base={base} items={promo.flashes} covers={covers} all />}
         {promo.vouchers.length > 0 && (
@@ -84,7 +86,7 @@ export default async function PromoPage({ params }: PageProps<"/s/[store]/promo"
         {(products.length > 0 || promo.featured.length > 0) && (
           <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
             {products.length > 0 && (
-              <section aria-labelledby="discounted" className="grid gap-4">
+              <section aria-labelledby="discounted" className="grid gap-5">
                 <div className="flex items-baseline justify-between gap-4">
                   <h2 id="discounted" className={h2}>Produk dengan voucher</h2>
                   {some && <Link href={`${gridHref(base || "/", "default", null, GRID_PAGE * 2)}#produk`} className="inline-flex min-h-7 shrink-0 items-center text-sm font-medium underline-offset-4 hover:underline">Lihat semua<span className="sr-only"> produk</span></Link>}

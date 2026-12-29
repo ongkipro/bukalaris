@@ -181,7 +181,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   const quantity = (
     <div className="grid gap-2">
       <div className="flex items-center justify-between gap-4 @3xl:justify-start">
-        <Label htmlFor="quantity" className="font-semibold">Jumlah</Label>
+        <Label htmlFor="quantity" className="min-h-6 font-semibold">Jumlah</Label>
         <QuantityInput id="quantity" name="quantity" min={1} max={99} defaultValue={1} required />
       </div>
       {steps.length > 0 && (
@@ -301,23 +301,23 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   }
 
   const [text, more] = foldText(p.description?.trim() ?? "");
-  const barButton = "h-12 min-w-fit flex-[1_1_0] px-2 text-sm font-semibold";
-  const h2 = "text-xl font-semibold tracking-tight";
+  const barButton = "h-12 min-w-fit flex-[1_1_0] px-3 text-sm font-semibold @3xl:w-full @3xl:flex-none @3xl:px-4";
+  const h2 = "text-lg font-semibold tracking-tight @3xl:text-xl";
 
-  // Etalase. On a phone the wrappers vanish (`contents`), so the buy bar is an item of the page itself and sticks for its whole length. Wide: photos and
-  // the description on the left, the buy column stuck beside them. Sections are divided by air.
+  // Etalase. On a phone the wrappers vanish (`contents`), so the buy bar is an item of the page itself and sticks for its whole length. Wide: balanced
+  // photo and buy column above, with description and specs paired cleanly below so neither column floats beside an empty half.
   return (
-    <div className="flex flex-col gap-10">
-      <article className="contents @3xl:grid @3xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] @3xl:grid-rows-[auto_auto_1fr] @3xl:gap-x-12 @3xl:gap-y-10">
+    <div className="flex flex-col gap-(--sf-section)">
+      <article className="contents @3xl:grid @3xl:grid-cols-2 @3xl:items-start @3xl:gap-x-8 @3xl:gap-y-(--sf-section) @5xl:grid-cols-[minmax(0,11fr)_minmax(0,9fr)] @5xl:gap-x-12">
         {tracking}
-        <div className="sf-photo relative -mb-4 grid gap-2 @3xl:col-start-1 @3xl:mb-0">
+        <div className="sf-photo relative -mb-3 grid gap-2 @3xl:col-start-1 @3xl:mb-0">
           {breadcrumb}
-          <div className={`-mx-4 @2xl:mx-0 ${images.length > 1 ? "@3xl:grid @3xl:grid-cols-[4.5rem_minmax(0,1fr)] @3xl:gap-3" : ""}`}>
-            <ul id="foto" aria-label={`Foto ${p.title}`} className={`relative flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] motion-safe:scroll-smooth @2xl:rounded-lg ${images.length > 1 ? "@3xl:col-start-2 @3xl:row-start-1" : ""}`}>
+          <div className={`-mx-(--sf-gutter) @2xl:mx-0 ${images.length > 1 ? "@5xl:grid @5xl:grid-cols-[4.5rem_minmax(0,1fr)] @5xl:gap-3" : ""}`}>
+            <ul id="foto" aria-label={`Foto ${p.title}`} className={`relative flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] motion-safe:scroll-smooth @2xl:rounded-lg ${images.length > 1 ? "@5xl:col-start-2 @5xl:row-start-1" : ""}`}>
               {(images.length > 0 ? images : [null]).map((img, i, all) => (
                 <li key={img?.id ?? 0} id={`foto-${i + 1}`} className="relative w-full shrink-0 snap-center scroll-mt-[calc(var(--sf-head)+1rem)]">
                   <StoreImage base={base} image={img} sizes={PHOTO_SIZES} priority={i === 0} className="aspect-square w-full" fallbackLabel={`Belum ada foto untuk ${p.title}`} />
-                  {all.length > 1 && <span className="absolute right-3 bottom-3 rounded-full bg-foreground/75 px-2.5 py-1 text-sm tabular-nums text-background @3xl:hidden">{i + 1}/{all.length}</span>}
+                  {all.length > 1 && <span className="absolute right-3 bottom-3 rounded-full bg-foreground/75 px-2.5 py-1 text-xs font-medium tabular-nums text-background @3xl:hidden">{i + 1}/{all.length}</span>}
                 </li>
               ))}
             </ul>
@@ -325,11 +325,11 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           </div>
         </div>
 
-        {/* A variant list taller than the screen scrolls inside the stuck column, so both buttons stay in reach. Its padding keeps focus outlines whole. */}
-        <div className="grid gap-6 @max-3xl:contents @3xl:sticky @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:col-start-2 @3xl:row-span-3 @3xl:row-start-1 @3xl:-mx-1 @3xl:mt-7 @3xl:max-h-[calc(100dvh-var(--sf-head)-2rem)] @3xl:self-start @3xl:overflow-y-auto @3xl:p-1">
-          <div className="grid gap-2 @max-3xl:-mb-4">
+        {/* Buy column beside the photo on tablet and desktop, aligned with the photo's top edge. */}
+        <div className="grid gap-5 @max-3xl:contents @3xl:sticky @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:col-start-2 @3xl:row-start-1 @3xl:-mx-1 @3xl:mt-8 @3xl:max-h-[calc(100dvh-var(--sf-head)-2rem)] @3xl:self-start @3xl:overflow-y-auto @3xl:p-1">
+          <div className="grid gap-2 @max-3xl:-mb-3">
             {digitalBadge}
-            <h1 className="text-xl leading-snug font-semibold tracking-tight text-pretty break-words @3xl:text-2xl">{p.title}</h1>
+            <h1 className="text-2xl leading-tight font-semibold tracking-tight text-pretty break-words @5xl:text-[1.75rem]">{p.title}</h1>
             {reviews && <RatingLink {...reviews} />}
             <div aria-live="polite" className="flex flex-wrap items-baseline gap-x-2 text-sm tabular-nums has-[s]:text-(--sale)" data-testid="price">
               {perVariant((v) => {
@@ -337,7 +337,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                 return (
                   <>
                     <span className="text-2xl font-semibold tracking-tight">{rupiah(priceOf(v))}</span>
-                    {sale && <><SalePercent {...sale} /><s className="text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s></>}
+                    {sale && <><SalePercent {...sale} className="font-medium" /><s className="text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s></>}
                   </>
                 );
               }) ?? <span className="text-2xl font-semibold tracking-tight">{range}</span>}
@@ -368,19 +368,19 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           ) : (
             <form action={addToCart.bind(null, store, `/products/${slug}`)} className="contents">
               <CsrfField />
-              <div className="grid gap-6">
+              <div className="grid gap-5">
                 {variants}
                 {paused || quantity}
               </div>
-              {!paused && <div className="sticky bottom-0 z-10 order-last -mx-4 flex gap-2 border-t bg-background px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] @2xl:mx-0 @2xl:px-0 @3xl:static @3xl:order-none @3xl:border-0 @3xl:p-0" data-testid="buy-bar" data-bottom-bar>
+              {!paused && <div className="sticky bottom-0 z-10 order-last -mx-(--sf-gutter) flex gap-2 border-t bg-background px-(--sf-gutter) pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] @2xl:mx-0 @2xl:px-0 @3xl:static @3xl:order-none @3xl:grid @3xl:grid-cols-1 @3xl:gap-2.5 @3xl:border-0 @3xl:p-0" data-testid="buy-bar" data-bottom-bar>
                 <SubmitButton name="intent" value="cart" variant="outline" pendingText="Tunggu…" size="lg" className={barButton}><span><span className="sr-only @xs:not-sr-only">Tambah ke </span><span className="inline-block first-letter:uppercase @xs:first-letter:normal-case">keranjang</span></span></SubmitButton>
                 <SubmitButton name="intent" value="buy" pendingText="Tunggu…" size="lg" className={barButton}>Beli sekarang</SubmitButton>
               </div>}
             </form>
           )}
-          <div className="-mt-3 grid text-sm text-muted-foreground">
+          <div className="grid gap-1 text-sm text-muted-foreground @3xl:border-t @3xl:border-border/70 @3xl:pt-4">
             {(payment || p.kind !== "digital") && (
-              <p>{payment && <span data-testid="payment-note">{payment} </span>}{p.kind !== "digital" && "Ongkir dihitung di checkout."}</p>
+              <p className="leading-relaxed">{payment && <span data-testid="payment-note">{payment} </span>}{p.kind !== "digital" && "Ongkir dihitung di checkout."}</p>
             )}
             <div className="flex flex-wrap items-center gap-x-6">
               {profile.whatsapp && <a href={waLink(profile.whatsapp, scope.storeName, { title: p.title, url })} rel="noopener noreferrer" target="_blank" className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4">Tanya penjual</a>}
@@ -389,34 +389,38 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           </div>
         </div>
 
-        {text && (
-          <section aria-labelledby="deskripsi" className="grid content-start gap-3 @3xl:col-start-1">
-            <h2 id="deskripsi" className={h2}>Deskripsi</h2>
-            <div className="max-w-prose min-w-0 text-sm leading-relaxed">
-              <p className="break-words whitespace-pre-line text-pretty">{text}</p>
-              {more && (
-                // The summary is drawn under the text it opens; its room is the bottom padding.
-                <details className="group relative pb-11">
-                  <summary className="absolute bottom-0 left-0 flex min-h-11 cursor-pointer list-none items-center rounded-sm font-medium underline underline-offset-4 [&::-webkit-details-marker]:hidden">
-                    <span className="group-open:hidden">Selengkapnya</span>
-                    <span className="hidden group-open:inline">Ringkas</span>
-                  </summary>
-                  <p className="break-words whitespace-pre-line text-pretty">{more}</p>
-                </details>
-              )}
-            </div>
-          </section>
-        )}
-        {specs.length > 0 && (
-          <section aria-labelledby="spesifikasi" className="grid content-start gap-3 @3xl:col-start-1">
-            <h2 id="spesifikasi" className={h2}>Spesifikasi</h2>
-            <ProductSpecs specs={specs} />
-          </section>
+        {(text || specs.length > 0) && (
+          <div className={`grid gap-(--sf-section) border-t border-border pt-(--sf-section) @3xl:col-span-full ${text && specs.length > 0 ? "@3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] @3xl:items-start @3xl:gap-x-10 @5xl:gap-x-12" : ""}`}>
+            {text && (
+              <section aria-labelledby="deskripsi" className="grid content-start gap-3">
+                <h2 id="deskripsi" className={h2}>Deskripsi</h2>
+                <div className="max-w-prose min-w-0 text-sm leading-relaxed">
+                  <p className="break-words whitespace-pre-line text-pretty">{text}</p>
+                  {more && (
+                    // The summary is drawn under the text it opens; its room is the bottom padding.
+                    <details className="group relative pb-11">
+                      <summary className="absolute bottom-0 left-0 flex min-h-11 cursor-pointer list-none items-center rounded-sm font-medium underline underline-offset-4 [&::-webkit-details-marker]:hidden">
+                        <span className="group-open:hidden">Selengkapnya</span>
+                        <span className="hidden group-open:inline">Ringkas</span>
+                      </summary>
+                      <p className="break-words whitespace-pre-line text-pretty">{more}</p>
+                    </details>
+                  )}
+                </div>
+              </section>
+            )}
+            {specs.length > 0 && (
+              <section aria-labelledby="spesifikasi" className="grid content-start gap-3">
+                <h2 id="spesifikasi" className={h2}>Spesifikasi</h2>
+                <ProductSpecs specs={specs} />
+              </section>
+            )}
+          </div>
         )}
       </article>
       {reviews && <ReviewSection {...reviews} path={path} />}
       {others && others.products.length > 0 && (
-        <section aria-labelledby="produk-lain" className="grid gap-4">
+        <section aria-labelledby="produk-lain" className="grid gap-5 border-t border-border pt-(--sf-section)">
           <h2 id="produk-lain" className={h2}>Produk lain</h2>
           <ProductGrid base={base} {...others} priorityCount={0} />
         </section>

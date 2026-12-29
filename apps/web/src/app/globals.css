@@ -616,8 +616,8 @@ main:has(.awning) {
   }
 }
 
-/* D-114: below the two-column width the order button sticks to the bottom; what gets the focus stops above it. */
-@media (width < 64rem) {
+/* D-114: below the two-column width (48rem) the order button sticks to the bottom; what gets the focus stops above it. */
+@media (width < 48rem) {
   [data-buyer-checkout] form :is(a, button, input, select, summary, textarea) {
     scroll-margin-bottom: 7rem;
   }
@@ -822,10 +822,17 @@ main:has(.awning) {
    product-first layout) or `mobile` (one 480 CSS px column centred on wide
    viewports). Both reflow at 320px; pages adapt via container queries on <main>.
    --------------------------------------------------------------------------- */
+.sf-shell {
+  --sf-gutter: 1rem;
+  --sf-section: 2rem;
+  --sf-gap-x: 1rem;
+  --sf-gap-y: 1.5rem;
+  --sf-card-gap: 0.5rem;
+}
 .sf-wrap {
   width: 100%;
   margin-inline: auto;
-  padding-inline: 1rem;
+  padding-inline: var(--sf-gutter);
 }
 .sf .sf-search-top {
   display: none;
@@ -835,6 +842,9 @@ main:has(.awning) {
 }
 @media (min-width: 48rem) {
   [data-theme="responsive"] .sf-wrap {
+    padding-inline: var(--sf-gutter);
+  }
+  [data-theme="responsive"][data-template="butik"] .sf-wrap {
     padding-inline: 1.5rem;
   }
   [data-theme="responsive"] .sf-search-top {
@@ -1085,6 +1095,7 @@ main:has(.awning) {
 [data-template="etalase"] .sf-shell {
   container: sf-head / inline-size;
   --sf-head: 3.75rem; /* the sticky header's height on one line: what sticks under it starts here */
+  --sf-main-pt: 1.5rem;
   --sale: var(--destructive); /* prices of a sale and the ground under it */
 }
 /* The accent is itself a red, so it is the sale colour too: two reds never stand beside each other. */
@@ -1094,18 +1105,23 @@ main:has(.awning) {
 [data-theme="mobile"][data-template="etalase"] .sf-shell {
   overflow-x: clip; /* the band ends with the phone column */
 }
-/* A soft ground from edge to edge of the page, behind content that stays in the column. */
+/* A soft ground from edge to edge of the page, behind content that stays in the column. The one tinted band on neutral ground. */
 .sf-band {
-  --band: color-mix(in srgb, var(--sale) 3%, var(--background));
+  --band: color-mix(in srgb, var(--sale) 3.5%, var(--background));
   background: var(--band);
   box-shadow: 0 0 0 100vmax var(--band);
   clip-path: inset(0 -100vmax);
 }
+[data-template="etalase"] .sf-main {
+  padding-top: var(--sf-main-pt);
+  padding-bottom: var(--sf-section);
+}
 [data-template="etalase"] .sf-shell > footer {
-  margin-top: 1rem;
+  margin-top: 0;
+  background: var(--background);
 }
 [data-template="etalase"] [aria-label="Jalur halaman"] {
-  margin-top: -0.75rem;
+  margin-top: -0.5rem;
 }
 [data-template="etalase"] [aria-label="Jalur halaman"] svg {
   margin-left: -0.375rem; /* the arrow, not its box, stands on the margin */
@@ -1161,16 +1177,17 @@ main:has(.awning) {
   height: 1.25rem;
 }
 [data-template="etalase"] .sf-cart-count {
-  top: 0.3125rem;
-  right: 0.375rem;
-  height: 1rem;
-  min-width: 1rem;
-  font-size: 0.6875rem;
+  top: 0.25rem;
+  right: 0.25rem;
+  height: 1.125rem;
+  min-width: 1.125rem;
+  padding-inline: 0.25rem;
+  font-size: 0.75rem;
   line-height: 1;
-  box-shadow: 0 0 0 1px var(--background);
+  box-shadow: 0 0 0 1.5px var(--background);
 }
 [data-template="etalase"] .sf-cart-link:has(.sf-cart-count) {
-  margin-right: -0.375rem; /* now the count stands on the margin */
+  margin-right: -0.25rem; /* now the count stands on the margin */
 }
 [data-template="etalase"] .sf-cart-word {
   position: absolute;
@@ -1282,13 +1299,14 @@ main:has(.awning) {
     padding: 0 0 0.25rem 0.75rem;
   }
   .sf-nav:popover-open [aria-current] {
-    background: color-mix(in srgb, var(--primary) 10%, var(--background));
+    background: var(--muted);
+    box-shadow: inset 3px 0 0 var(--primary);
   }
 }
 /* A phone's product page starts with the photo; the way back lies on it. */
 @container sf-head (width < 42rem) {
   [data-template="etalase"] .sf-photo {
-    margin-top: -1.5rem;
+    margin-top: calc(var(--sf-main-pt) * -1);
   }
   [data-template="etalase"] .sf-photo > .sf-back {
     position: absolute;
@@ -1332,6 +1350,13 @@ main:has(.awning) {
   }
 }
 @container sf-head (width >= 48rem) {
+  [data-template="etalase"] .sf-shell > * {
+    --sf-gutter: 1.5rem;
+    --sf-section: 2.5rem;
+    --sf-gap-x: 1.25rem;
+    --sf-gap-y: 2rem;
+    --sf-main-pt: 2rem;
+  }
   [data-template="etalase"] .sf-shell:has(.sf-nav) > * {
     --sf-head: 6.25rem;
   }
@@ -1366,6 +1391,13 @@ main:has(.awning) {
 }
 /* One line: the bar gives up its box, so the menu can stand between the name and the search. */
 @container sf-head (width >= 67rem) {
+  [data-template="etalase"] .sf-shell > * {
+    --sf-gutter: 1.5rem;
+    --sf-section: 3rem;
+    --sf-gap-x: 1.5rem;
+    --sf-gap-y: 2.25rem;
+    --sf-main-pt: 2.25rem;
+  }
   [data-template="etalase"] .sf-shell:has([data-menu="inline"]) > * {
     --sf-head: 3.75rem;
   }
@@ -1375,7 +1407,7 @@ main:has(.awning) {
     gap: 0.75rem;
     max-width: 72rem;
     margin-inline: auto;
-    padding: 0.5rem 1.5rem;
+    padding: 0.625rem var(--sf-gutter);
   }
   [data-template="etalase"] [data-menu="inline"] .sf-header-bar {
     display: contents;

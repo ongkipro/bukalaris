@@ -17,10 +17,10 @@ const CARD_SIZES_BUTIK = "(min-width: 1152px) 347px, (min-width: 704px) 33vw, 50
 /** Both themes: photos on the page itself, without a box (Butik's measures are in globals.css). */
 const LOOK = {
   etalase: {
-    list: "gap-x-4 gap-y-6 @2xl:grid-cols-4 @2xl:gap-x-6 @2xl:gap-y-10",
+    list: "gap-x-(--sf-gap-x) gap-y-(--sf-gap-y) @2xl:grid-cols-4",
     link: "block rounded-lg",
     media: "rounded-lg",
-    title: "line-clamp-2 mt-2 text-sm leading-snug",
+    title: "line-clamp-2 mt-(--sf-card-gap) text-sm font-medium leading-snug",
   },
   butik: {
     list: "gap-x-3 gap-y-6 @2xl:grid-cols-3 @2xl:gap-x-5 @2xl:gap-y-8 @5xl:grid-cols-4",
@@ -77,9 +77,9 @@ export function ProductGrid({ base, products, covers, flash, ratings, priorityCo
                 {rupiah(sale ? sale.salePrice : p.minPrice)}
                 {sale && <s className="text-xs font-normal text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s>}
               </p>
-            ) : sale ? <SalePrice {...sale} /> : <p className="mt-1 text-base font-semibold tabular-nums">{rupiah(p.minPrice)}</p>}
+            ) : sale ? <SalePrice {...sale} /> : <p className="mt-1 text-[0.9375rem] font-semibold tabular-nums">{rupiah(p.minPrice)}</p>}
             {rating && (
-              <div className="mt-0.5 flex items-center gap-1 text-sm tabular-nums text-muted-foreground">
+              <div className="mt-1 flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
                 <StarIcon className={`size-3.5 ${STAR}`} aria-hidden />
                 <span aria-hidden>{nilai(rating.average)} ({angka(rating.count)})</span>
                 <span className="sr-only">Nilai {nilai(rating.average)} dari 5, {angka(rating.count)} ulasan</span>
@@ -110,8 +110,8 @@ export function SaleBadge({ className = "", ...sale }: Sale & { className?: stri
 /** Etalase: a card's sale price in `--sale` (globals.css) with its percent, the normal price under it. */
 export function SalePrice(sale: Sale) {
   return (
-    <div className="mt-1 text-sm tabular-nums">
-      <p className="flex flex-wrap items-baseline gap-x-2 text-(--sale)"><span className="text-base font-semibold">{rupiah(sale.salePrice)}</span><SalePercent {...sale} /></p>
+    <div className="mt-1 text-xs tabular-nums">
+      <p className="flex flex-wrap items-baseline gap-x-1.5 text-(--sale)"><span className="text-[0.9375rem] font-semibold">{rupiah(sale.salePrice)}</span><SalePercent {...sale} className="font-medium" /></p>
       <s className="text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s>
     </div>
   );

@@ -21,14 +21,14 @@ export default async function CmsPage({ params }: PageProps<"/s/[store]/pages/[s
   const p = await getPublishedPage(scope, slug);
   if (!p) notFound();
   return (
-    <article className="grid w-full max-w-prose gap-5 in-data-[template=butik]:mx-auto">
+    <article className="grid w-full max-w-prose gap-5 @3xl:gap-6 in-data-[template=butik]:mx-auto">
       <nav aria-label="Jalur halaman" className="text-sm text-muted-foreground">
         <Link href={base || "/"} className="inline-flex min-h-8 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground">
           <ChevronLeftIcon className="size-4" aria-hidden />
           Beranda
         </Link>
       </nav>
-      <h1 className="text-2xl font-semibold tracking-tight text-balance break-words in-data-[template=butik]:@2xl:text-3xl">{p.title}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-balance break-words @3xl:text-[1.75rem] in-data-[template=butik]:@2xl:text-3xl">{p.title}</h1>
       <MarkdownLite body={p.body} />
     </article>
   );

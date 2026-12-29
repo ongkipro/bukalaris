@@ -24,9 +24,9 @@ export function ReviewSection({ average, count, distribution, reviews, page, pag
   const pageHref = (n: number) => `${path}${n > 1 ? `?ulasan=${n}` : ""}#ulasan`;
   const pageLink = buttonVariants({ variant: "outline", size: "lg", className: "h-11" });
   return (
-    <section id="ulasan" aria-labelledby="ulasan-heading" className={`grid scroll-mt-28 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @3xl:gap-12 ${butik ? "gap-6 border-t pt-6 @3xl:pt-8" : "gap-6"}`} data-testid="product-reviews">
+    <section id="ulasan" aria-labelledby="ulasan-heading" className={`grid scroll-mt-28 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @3xl:gap-10 @5xl:gap-12 ${butik ? "gap-6 border-t pt-6 @3xl:pt-8" : "gap-6 border-t border-border pt-(--sf-section)"}`} data-testid="product-reviews">
       <div className={`grid content-start ${butik ? "gap-4" : "gap-2"}`}>
-        <h2 id="ulasan-heading" className={`font-semibold tracking-tight ${butik ? "text-lg @2xl:text-xl" : "text-xl"}`}>Ulasan pembeli</h2>
+        <h2 id="ulasan-heading" className={`font-semibold tracking-tight ${butik ? "text-lg @2xl:text-xl" : "text-lg @3xl:text-xl"}`}>Ulasan pembeli</h2>
         <p className="flex items-center gap-2">
           <StarIcon className={`${butik ? "size-7" : "size-5"} ${STAR}`} aria-hidden />
           <span className={`tracking-tight tabular-nums ${butik ? "text-3xl font-bold" : "text-2xl font-semibold"}`} data-testid="rating-average">{nilai(average)}</span>

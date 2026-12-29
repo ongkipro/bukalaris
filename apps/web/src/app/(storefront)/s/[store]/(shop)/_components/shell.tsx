@@ -157,7 +157,7 @@ export function ShellFooter({ storeName, base, description, whatsapp, contact, m
   ].filter((l) => !!l);
   return (
   <footer className="border-t bg-muted/30">
-    <div className="sf-wrap grid gap-4 py-6 text-sm text-muted-foreground">
+    <div className="sf-wrap grid gap-4 py-8 text-sm text-muted-foreground">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="font-semibold text-foreground">{storeName}</p>
         {whatsapp && (

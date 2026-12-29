@@ -83,18 +83,18 @@ function EtalaseHome(props: HomeProps) {
   const ListHeading = first ? "h2" : "h1";
   const products = first && flashes.length > 0 ? afterFlash(page.products, flashes.slice(0, 6), Boolean(page.nextCursor) || page.shown > GRID_PAGE) : page.products;
   return (
-    <div data-home className="grid grid-cols-[minmax(0,1fr)] gap-10">
+    <div data-home className="grid grid-cols-[minmax(0,1fr)] gap-(--sf-section)">
       {first && (
         <>
           <h1 className="sr-only">{storeName}</h1>
-          {banner && <Hero {...banner} base={base} imageBase={imageBase?.(banner.productId)} as="h2" linked className="-mt-6 @2xl:mt-0" />}
+          {banner && <Hero {...banner} base={base} imageBase={imageBase?.(banner.productId)} as="h2" linked className="-mt-(--sf-main-pt) @2xl:mt-0" />}
           {vouchers.length > 0 && <Vouchers base={base} vouchers={vouchers} />}
           {flashes.length > 0 && <FlashStrip base={base} items={flashes} covers={covers} imageBase={imageBase} />}
         </>
       )}
-      <section aria-labelledby="produk" className="grid min-w-0 gap-6">
+      <section aria-labelledby="produk" className="grid min-w-0 gap-5 @3xl:gap-6">
         <div className={tabs && first ? "sr-only" : "flex items-baseline justify-between gap-4"}>
-          <ListHeading id="produk" className="scroll-mt-28 text-xl font-semibold tracking-tight">Produk</ListHeading>
+          <ListHeading id="produk" className="scroll-mt-28 text-lg font-semibold tracking-tight @3xl:text-xl">Produk</ListHeading>
           <ProductCount page={page} />
         </div>
         {tabs && (
@@ -127,13 +127,13 @@ const voucherTerms = (v: Promo["vouchers"][number]) =>
 function Vouchers({ base, vouchers }: { base: string; vouchers: Promo["vouchers"] }) {
   const one = vouchers.length === 1;
   return (
-    <section aria-labelledby="sf-vouchers" data-testid="home-vouchers" className="-my-4 min-w-0">
+    <section aria-labelledby="sf-vouchers" data-testid="home-vouchers" className="-my-3 min-w-0">
       <h2 id="sf-vouchers" className="sr-only">Voucher toko</h2>
-      <ul className="relative -mx-4 flex gap-8 overflow-x-auto px-4 text-sm tabular-nums [scrollbar-width:none] @2xl:mx-0 @2xl:px-0">
+      <ul className="relative -mx-(--sf-gutter) flex gap-8 overflow-x-auto px-(--sf-gutter) text-sm tabular-nums [scrollbar-width:none] @2xl:mx-0 @2xl:px-0">
         {vouchers.slice(0, 8).map((v) => (
           <li key={v.code} className={one ? "min-w-0" : "shrink-0"}>
             <Link href={`${base}/promo`} className="group flex min-h-11 items-center gap-2 -outline-offset-2!">
-              <TicketPercentIcon className="size-4 shrink-0 text-primary" aria-hidden />
+              <TicketPercentIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               <span className="underline-offset-4 group-hover:underline"><span className="font-semibold">{voucherTitle(v)}</span>, {voucherTerms(v)}</span>
             </Link>
           </li>
