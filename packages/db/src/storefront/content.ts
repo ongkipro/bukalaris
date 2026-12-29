@@ -4,14 +4,14 @@ import { accountStatusEvent, ACCENTS, type Accent, auditLog, collection, collect
 import { DomainError, requireCap, type OperatorScope, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { isReservedHostLabel, RESERVED_ROUTE_ROOTS, surfaceOriginsFromEnv, validClaimableLabel } from "../platform/host.ts";
 import { inStore } from "../platform/tenant.ts";
-import { canonicalSlug, lockProduct } from "../seller/commerce/catalog.ts";
+import { canonicalSlug, lockProduct, slugifyTitle } from "../seller/commerce/catalog.ts";
 import { withPersonalDataAccess } from "../ops/console-access.ts";
 import { auditView } from "../ops/console-redaction.ts";
 import { governed, maskEmail, maskName } from "../ops/accounts-governance.ts";
 import { DEMO_STORE_SLUGS } from "../ops/console-figures.ts";
 import { projectOffers } from "../affiliate/catalog.ts";
 import { affiliateCatalog } from "../affiliate/schema-affiliate.ts";
-import { firstBlank } from "./page-starters.ts";
+import { firstBlank, freeSlug } from "./page-starters.ts";
 import { pauseColumns } from "./pause.ts";
 import { dbMailer, inviteFirstOwner, openOwnerInvitation } from "../platform/accounts.ts";
 import { hasPlatformCap, pgCode, requirePlatformCap } from "../ops/capabilities.ts";
@@ -31,6 +31,11 @@ const slug = z
   .max(80)
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Slug hanya huruf kecil, angka dan tanda hubung.");
 const publish = z.enum(["draft", "published"]);
+/** A new collection or page whose address was left empty gets one from its title. Two at once: the unique constraint answers the second. */
+async function withSlug(raw: unknown, word: string, taken: () => Promise<readonly string[]>): Promise<unknown> {
+  const { title, slug: typed } = (raw ?? {}) as { title?: unknown; slug?: unknown };
+  return typeof typed === "string" && !typed.trim() && typeof title === "string" ? { ...(raw as object), slug: freeSlug(slugifyTitle(title) ?? word, await taken()) } : raw;
+}
 const notFound = (what: string) => new DomainError("not_found", `${what} tidak ditemukan.`);
 
 function constraint(err: unknown): string | undefined {
@@ -129,8 +134,23 @@ export const STORE_BUSY = "Toko sedang menerima pesanan pembeli. Coba simpan lag
 const LOOK = { theme: true, accent: true, template: true } as const;
 /** Both parts at once: the demo seed and tests. The two pages save only what they show, so one can never reset the other. */
 export const updateStoreSettings = (scope: SellerScope, raw: unknown) => saveSettings(scope, () => storeSettingsInput.parse(raw));
-/** SC-10 and C55, `/seller/settings`: name, description, WhatsApp number and the public contact, saved together or not at all. */
-export const updateStoreProfile = (scope: SellerScope, raw: unknown) => saveSettings(scope, () => storeSettingsInput.omit(LOOK).extend(storeContactInput.shape).parse(raw));
+const profileInput = storeSettingsInput.omit(LOOK).extend(storeContactInput.shape);
+const profileText = z.record(z.string(), z.unknown()).transform((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "string" ? v.replace(/\r\n?/g, "\n") : v]))); // a form sends other line ends than it was given
+/**
+ * SC-10 and C55, `/seller/settings`: name, description, WhatsApp number and the public contact, saved together or not at all. `shown`: the fields as the page
+ * showed them. Only what differs from them is written, so a tab left open cannot put back an old number (SET-4).
+ */
+export const updateStoreProfile = (scope: SellerScope, raw: unknown, shown?: unknown) =>
+  saveSettings(scope, () => {
+    const input = profileInput.parse(raw);
+    if (shown === undefined) return input;
+    const [now, was] = [profileText.parse(raw), profileText.parse(shown)];
+    const same = (k: string, field: z.ZodType) => {
+      const before = field.safeParse(was[k]);
+      return before.success && before.data === field.parse(now[k]);
+    };
+    return Object.fromEntries(Object.entries(input).filter(([k]) => !same(k, profileInput.shape[k as keyof typeof profileInput.shape]))) as Partial<typeof input>;
+  });
 /** `/seller/theme`: layout and accent colour. Both are required here: a form without them is a mistake, not a wish for the default. */
 export const updateStoreLook = (scope: SellerScope, raw: unknown) =>
   saveSettings(scope, () => z.strictObject({ theme: storeSettingsInput.shape.theme.unwrap(), accent: storeSettingsInput.shape.accent.unwrap() }).parse(raw));
@@ -144,10 +164,12 @@ const themeInput = z.strictObject({ template: storeSettingsInput.shape.template.
 async function saveSettings(scope: SellerScope, parse: () => Partial<z.output<typeof storeSettingsInput> & StoreContact>): Promise<void> {
   requireCap(scope, "settings.manage"); // owner only; refused while the subscription is past due (T-50), like every Seller Admin write
   const input = parse();
+  const fields = Object.keys(input);
+  if (!fields.length) return;
   const action = input.theme ? `store.settings:${input.theme}` : input.template ? `store.template:${input.template}` : "store.settings";
   await inStore(scope, async ({ exec: tx }) => {
     await lockProduct(tx, () => tx.update(store).set(input).where(eq(store.id, scope.storeId)), STORE_BUSY);
-    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action });
+    await tx.insert(auditLog).values({ actorUserId: scope.userId, storeId: scope.storeId, action, ...(action === "store.settings" && { reason: `fields=${fields.join(",")}` }) }); // names only, never a value
   });
 }
 
@@ -341,9 +363,10 @@ function collectionError(err: unknown): never {
 
 export async function createCollection(scope: SellerScope, raw: unknown): Promise<number> {
   requireCap(scope, "catalog.write");
-  const { productIds: ids, ...input } = collectionInput.parse(raw);
   try {
     return await inStore(scope, async ({ exec: tx }) => {
+      const taken = async () => (await tx.select({ slug: collection.slug }).from(collection).where(eq(collection.storeId, scope.storeId))).map((c) => c.slug);
+      const { productIds: ids, ...input } = collectionInput.parse(await withSlug(raw, "koleksi", taken));
       const [c] = await tx.insert(collection).values({ ...input, storeId: scope.storeId }).returning({ id: collection.id });
       await setMembers(tx, scope, c!.id, ids);
       return c!.id;
@@ -453,7 +476,8 @@ export async function getPage(scope: SellerScope, pageId: number) {
 export async function createPage(scope: SellerScope, raw: unknown): Promise<number> {
   requireCap(scope, "catalog.write");
   return inStore(scope, async (scope) => {
-    const input = pageInput.parse(raw);
+    const taken = async () => [...RESERVED_PAGE_SLUGS, ...(await scope.exec.select({ slug: page.slug }).from(page).where(eq(page.storeId, scope.storeId))).map((p) => p.slug)];
+    const input = pageInput.parse(await withSlug(raw, "halaman", taken));
     if (input.status === "published") assertNoBlank(input);
     const live = input.status === "published" ? { publishedTitle: input.title, publishedBody: input.body, publishedAt: new Date() } : {};
     try {
@@ -1154,7 +1178,7 @@ export async function updateStoreIdentity(op: OperatorScope, storeId: number, ra
 /** Needs `tenants.read`; the audit rows are included only for an operator who also holds `audit.read` (otherwise `audit` is null). */
 export async function getStoreDetail(op: OperatorScope, storeId: number) {
   await requirePlatformCap(op, "tenants.read");
-  const [s] = await op.exec.select().from(store).where(eq(store.id, storeId));
+  const [s] = await op.exec.select({ ...getTableColumns(store), pausedUntil: pauseColumns.closedUntil }).from(store).where(eq(store.id, storeId));
   if (!s) return null;
   const n = async (table: typeof product | typeof order | typeof membership | typeof collection | typeof page | typeof media) => {
     const [{ c }] = (await op.exec.select({ c: count() }).from(table).where(eq(table.storeId, storeId))) as [{ c: number }];

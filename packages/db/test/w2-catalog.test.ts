@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { catalogAudit, order, product, variant } from "../src/schema.ts";
-import { addVariant, addVariants, createProduct, getProduct, productPage, setProductStatus, setProductStatuses, updateProduct, updateVariant, VARIANT_BATCH_MAX } from "../src/seller/commerce/catalog.ts";
+import { addVariant, addVariants, createProduct, getProduct, productPage, replacingDefault, setProductStatus, setProductStatuses, updateProduct, updateVariant, VARIANT_BATCH_MAX } from "../src/seller/commerce/catalog.ts";
 import { checkoutTotals, placeOrder } from "../src/seller/commerce/checkout.ts";
 import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATE, importProducts, previewProductImport } from "../src/seller/commerce/product-import.ts";
 import { flashSaleItem } from "../src/promotions/schema-promotions.ts";
@@ -274,5 +274,32 @@ describe("C29: products from a CSV file", () => {
     const reader = { ...s.owner, billing: { ...s.owner.billing, writable: false } };
     for (const p of [addVariants(reader, s.productId, [v({ color: "Merah" })]), setProductStatuses(reader, { ids: [s.productId], status: "draft" }), previewProductImport(reader, IMPORT_TEMPLATE), importProducts(reader, IMPORT_TEMPLATE)]) expect(await code(p)).toBe("billing_read_only");
     expect(await countProducts()).toBe(1);
+  });
+});
+
+describe("SELLUI-2: the first colours and sizes replace the variant a new product starts with", () => {
+  const plain = (s: S, title: string) => createProduct(s.owner, { title: "Kaos", status: "active", variant: v({ title }) });
+  const add = (s: S, id: number) => async () => (await addVariants(s.owner, id, [v({ title: "Hitam / M", color: "Hitam", size: "M" })])).created > 0;
+  const shown = async (s: S, id: number) => (await getProduct(s.owner, id))!.variants.filter((x) => !x.hidden).map((x) => x.title);
+
+  it("hides an unused Default once a variant was really made, and leaves a renamed one", async () => {
+    const s = await makeStore("toko-a");
+    const id = await plain(s, "Default");
+    expect(await replacingDefault(s.owner, id, async () => false)).toBeNull();
+    expect(await shown(s, id)).toEqual(["Default"]);
+    expect(await replacingDefault(s.owner, id, add(s, id))).toBe("hidden");
+    expect(await shown(s, id)).toEqual(["Hitam / M"]);
+    const named = await plain(s, "Isi 3");
+    expect(await replacingDefault(s.owner, named, add(s, named))).toBeNull();
+    expect(await shown(s, named)).toEqual(["Isi 3", "Hitam / M"]);
+  });
+
+  it("keeps a Default that a running flash sale sells, and says so; another store's product is not read", async () => {
+    const [s, other] = [await makeStore("toko-a"), await makeStore("toko-b")];
+    const id = await plain(s, "Default");
+    await saveFlashSale(s.owner, { title: "Kilat", ...window(), items: [{ variantId: (await getProduct(s.owner, id))!.variants[0]!.id, salePriceIdr: 1_000, stockCap: null }] });
+    expect(await replacingDefault(other.owner, id, async () => true)).toBeNull();
+    expect(await replacingDefault(s.owner, id, add(s, id))).toBe("in_flash_sale");
+    expect(await shown(s, id)).toEqual(["Default", "Hitam / M"]);
   });
 });
