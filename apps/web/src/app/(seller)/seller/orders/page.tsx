@@ -39,12 +39,12 @@ export const metadata = { title: "Pesanan — Bukalaris" };
 
 /** Where the money stands, apart from the step of the order: a delivered COD order was collected by the courier, which does not make it the store's yet. */
 function paymentNote(method: keyof typeof paymentShortLabel, status: OrderStatus): ReactNode {
-  // On a phone the status beside it already says so, and needs the width.
-  if (method !== "cod" && status === "awaiting_payment") return <>{paymentShortLabel[method]}<span className="max-sm:hidden"> · belum dibayar</span></>;
+  // Between the phone cards and the wide table the name needs the width, and the status beside it says the same; on a phone that is so for an unpaid transfer.
+  if (method !== "cod" && status === "awaiting_payment") return <>{paymentShortLabel[method]}<span className="max-xl:hidden"> · belum dibayar</span></>;
   const at = method === "cod"
     ? status === "cancelled" || status === "returned" ? "tidak ditagih" : status === "completed" ? "ditagih kurir" : "bayar saat terima"
     : status === "cancelled" ? "" : "sudah dibayar";
-  return [paymentShortLabel[method], at].filter(Boolean).join(" · ");
+  return <>{paymentShortLabel[method]}{at && <span className="sm:max-xl:hidden"> · {at}</span>}</>;
 }
 /** The one thing to know before the next step: a COD risk in two words (all reasons stand on the order), that a transfer can be checked now, or that the buyer still gets money back. */
 function Mark({ method, risks, proof, refund = false }: { method: keyof typeof paymentShortLabel; risks: readonly RiskReason[] | undefined; proof: boolean; refund?: boolean }) {
@@ -195,7 +195,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/seller/or
                           )}
                           <TableCell place="name">
                             <div className="flex items-center gap-3 sm:w-0 sm:min-w-full">
-                              <Thumb seed={item?.productId} src={item && coverThumb(item.productId, covers.get(item.productId))} className="max-sm:hidden" />
+                              <Thumb seed={item?.productId} src={item && coverThumb(item.productId, covers.get(item.productId))} className="max-xl:hidden" />
                               <div className="grid min-w-0 gap-0.5">
                                 <Link href={orderHref(o.id, here)} title={item?.title} className="truncate font-medium underline-offset-4 hover:underline"><span className="font-normal text-muted-foreground tabular-nums">#{o.id}</span> {item?.title}</Link>
                                 <span className="truncate text-xs text-muted-foreground">

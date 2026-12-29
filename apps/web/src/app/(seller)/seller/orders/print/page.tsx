@@ -24,6 +24,8 @@ export default async function PackingSlipsPage({ searchParams }: PageProps<"/sel
   }
   const { slips, picks, handOvers, skipped } = result;
   const noWaybill = slips.filter((s) => !s.trackingNumber);
+  const noted = slips.filter((s) => s.hasNote);
+  const links = (of: typeof slips, at: string) => of.map((s, i) => <Fragment key={s.orderId}>{i > 0 && ", "}<Link href={`/seller/orders/${s.orderId}#${at}`} className="font-medium underline underline-offset-4">#{s.orderId}</Link></Fragment>);
 
   return (
     <section className="grid gap-6 print:block">
@@ -44,7 +46,13 @@ export default async function PackingSlipsPage({ searchParams }: PageProps<"/sel
         )}
         {noWaybill.length > 0 && (
           <p className="rounded-lg bg-warning-soft p-3 text-sm" data-testid="slip-no-waybill">
-            Resi belum ada untuk {noWaybill.map((s, i) => <Fragment key={s.orderId}>{i > 0 && ", "}<Link href={`/seller/orders/${s.orderId}#shipment`} className="font-medium underline underline-offset-4">#{s.orderId}</Link></Fragment>)}.
+            Resi belum ada untuk {links(noWaybill, "shipment")}.
+          </p>
+        )}
+        {/* On the screen only: a note is the team's and never goes along with the parcel. */}
+        {noted.length > 0 && (
+          <p className="rounded-lg bg-warning-soft p-3 text-sm" data-testid="slip-has-note">
+            Ada catatan toko di {links(noted, "catatan")}. Baca sebelum mengemas.
           </p>
         )}
       </div>

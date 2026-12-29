@@ -67,7 +67,7 @@ async function profile(scope: SellerScope, owner: boolean) {
             <SettingRow title="Deskripsi singkat" htmlFor="description">
               <Textarea id="description" name="description" rows={3} maxLength={2000} defaultValue={s.description} className={FIELD} />
             </SettingRow>
-            <SettingRow title="Nomor WhatsApp (opsional)" note={<span id="whatsapp-help">Pembeli dapat tombol “Tanya via WhatsApp”.</span>} htmlFor="whatsapp">
+            <SettingRow title="Nomor WhatsApp (opsional)" note={<span id="whatsapp-help">Pembeli memakainya untuk bertanya di toko dan di halaman pesanannya. Tanpa nomor ini, isi Email di Kontak publik.</span>} htmlFor="whatsapp">
               <Input id="whatsapp" name="whatsapp" type="tel" inputMode="tel" placeholder="0812xxxxxxxx" defaultValue={s.whatsapp ?? ""} aria-describedby="whatsapp-help" className={FIELD} />
             </SettingRow>
           </fieldset>

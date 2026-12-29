@@ -4,8 +4,8 @@ import { MessageCircleIcon } from "lucide-react";
 
 /**
  * The way to the seller from a buyer's order pages: their own WhatsApp with the order number filled in. Shown only when the store has a number, and only
- * one per page: `confirmIdr` (the COD bill of an order that waits for confirmation) makes it the confirmation, `problem` (a parcel on its way or
- * delivered) the complaint. A message changes no status; the seller still does that. It never holds a name or an address.
+ * one per page: `confirmIdr` (the COD bill of an order that waits for confirmation) makes it the confirmation, `problem` (goods the
+ * buyer has received) the complaint. A message changes no status; the seller still does that. It never holds a name or an address.
  */
 export function OrderContact({ whatsapp, storeName, orderId, confirmIdr, problem, className }: { whatsapp: string; storeName: string; orderId: number; confirmIdr?: number | undefined; problem?: boolean; className?: string }) {
   const [label, text] =
