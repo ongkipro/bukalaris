@@ -34,7 +34,7 @@ const EVENT: Record<string, string> = {
   notice_invoice_ready: "Email: tagihan terbit",
   notice_past_due: "Email: langganan belum dibayar",
   notice_grace_ending: "Email: masa tenggang segera berakhir",
-  notice_suspended: "Email: langganan ditangguhkan",
+  notice_suspended: "Email: langganan habis",
   notice_reminder: "Email: pengingat tagihan",
   payment_on_covered_invoice: "Pembayaran masuk untuk tagihan yang sudah lunas",
 };

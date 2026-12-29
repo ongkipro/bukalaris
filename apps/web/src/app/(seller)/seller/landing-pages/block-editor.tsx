@@ -31,6 +31,7 @@ function summary(b: LandingBlock, ctx: Ctx): string {
     case "hero": return b.headline;
     case "text": return b.body;
     case "image": return b.caption || ctx.media.find((m) => m.id === b.mediaId)?.label || "";
+    case "video": return b.videoId ? b.title || `youtu.be/${b.videoId}` : "Link belum diisi";
     case "benefits":
     case "testimonials":
     case "faq": return [b.title, `${b.items.length} item`].filter(Boolean).join(" · ");
@@ -148,6 +149,23 @@ function Fields({ block: b, f, ctx }: { block: LandingBlock; f: (n: string) => s
         <>
           <Field id={f("caption")} label="Keterangan"><Input id={f("caption")} name="caption" maxLength={300} defaultValue={b.caption} /></Field>
           <ImagePicker id={f("mediaId")} name="mediaId" label="Gambar" value={String(b.mediaId ?? "")} images={ctx.media} upload={ctx.write} />
+        </>
+      );
+    case "video":
+      return (
+        <>
+          <Field id={f("videoId")} label="Link YouTube" help="Video biasa atau Shorts. Video harus publik atau tidak publik (unlisted), bukan privat."><Input id={f("videoId")} name="videoId" inputMode="url" required maxLength={300} placeholder="https://youtu.be/…" defaultValue={b.videoId && `https://youtu.be/${b.videoId}`} /></Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id={f("title")} label="Judul video"><Input id={f("title")} name="title" maxLength={120} defaultValue={b.title} /></Field>
+            <Field id={f("portrait")} label="Bentuk">
+              <NativeSelect id={f("portrait")} name="portrait" defaultValue={b.portrait ? "1" : "0"}>
+                <option value="0">Mendatar</option>
+                <option value="1">Tegak (Shorts)</option>
+              </NativeSelect>
+            </Field>
+          </div>
+          <ImagePicker id={f("mediaId")} name="mediaId" label="Gambar sampul (disarankan)" value={String(b.mediaId ?? "")} images={ctx.media} upload={ctx.write} />
+          <p className="text-xs text-muted-foreground">Tanpa sampul, pembeli cuma melihat kotak polos dengan tombol putar.</p>
         </>
       );
     case "benefits":

@@ -46,22 +46,18 @@ async function makeAffiliate(info: TestInfo, phone = testPhone()) {
 }
 
 /** The checkout from the storefront product page, without clearing cookies (the referral cookie must survive). */
-async function buy(page: Page, o: { phone: string; code?: string; startAt?: string; double?: boolean }) {
+async function buy(page: Page, o: { phone: string; startAt?: string; double?: boolean }) {
   await page.goto(o.startAt ?? "/s/toko-a");
   await page.getByRole("link", { name: /Kaos Katun Basic/ }).first().click();
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await page.getByRole("link", { name: "Checkout" }).click();
   return finishCheckout(page, o);
 }
-async function finishCheckout(page: Page, o: { phone: string; code?: string; double?: boolean }) {
+async function finishCheckout(page: Page, o: { phone: string; double?: boolean }) {
   await chooseDestination(page);
   await page.getByLabel("Nama").fill("Pembeli T52");
   await page.getByLabel("Nomor HP").fill(o.phone);
   await page.getByLabel("Alamat lengkap").fill("Jl. Afiliasi No. 52, Bandung 40111");
-  if (o.code !== undefined) {
-    await openSummary(page);
-    await page.getByLabel("Kode afiliasi (opsional)").fill(o.code);
-  }
   const submit = page.getByRole("button", { name: "Buat pesanan" });
   if (o.double) await submit.dblclick();
   else await submit.click();
@@ -109,36 +105,33 @@ test("a referral link captures one click on a navigation, and the guest checkout
   expect(text).not.toMatch(/komisi|afiliasi|commission|affiliate/i);
 });
 
-test("a typed code earns without any click, and every spelling of it works", async ({ page }, info) => {
+test("the checkout asks for no affiliate code, and one posted by hand earns nothing (D-113)", async ({ page }, info) => {
   await openStoreA();
   const a = await makeAffiliate(info);
   await page.context().clearCookies();
-  const orderId = await buy(page, { phone: testPhone(), code: ` ${a.code.slice(0, 4).toLowerCase()}-${a.code.slice(4).toLowerCase()} ` });
-  expect(await attribution(orderId)).toMatchObject({ method: "code", click_id: null, affiliate_id: String(a.id) });
-  expect(Number((await obligation(orderId))!.commission_idr)).toBeGreaterThan(0);
-  await evidence(page, info, "t52-code-confirmation");
+  await page.goto("/s/toko-a");
+  await page.getByRole("link", { name: /Kaos Katun Basic/ }).first().click();
+  await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
+  await page.getByRole("link", { name: "Checkout" }).click();
+  await openSummary(page);
+  await expect(page.getByLabel(/afiliasi/i)).toHaveCount(0);
+  await page.locator('input[name="idempotencyKey"]').evaluate((key, code) => {
+    const forged = Object.assign(document.createElement("input"), { type: "hidden", name: "affiliateCode", value: code });
+    key.after(forged);
+  }, a.code);
+  const sent = page.waitForRequest((r) => r.method() === "POST" && (r.postDataBuffer()?.includes(a.code) ?? false));
+  const orderId = await finishCheckout(page, { phone: testPhone() });
+  await sent; // the code did reach the server
+  expect(await attribution(orderId)).toBeUndefined();
 });
 
-test("malformed, expired, unknown and self-referral selectors still place the order and earn nothing", async ({ page }, info) => {
+test("self-referral: the affiliate's own phone, in another spelling, places the order and earns nothing", async ({ page }, info) => {
   await openStoreA();
   const a = await makeAffiliate(info);
-  await sql`insert into affiliate_code (affiliate_id, code, expires_at) values (${a.id}, ${`OLD${a.code}`.slice(0, 24)}, now() - interval '1 minute')`;
   await page.context().clearCookies();
-  const placed: number[] = [];
-  for (const code of ["!!", "x", `OLD${a.code}`.slice(0, 24), "TIDAKADA999", "'; drop table affiliate; --", "kodé😀"]) {
-    const orderId = await buy(page, { phone: testPhone(), code });
-    placed.push(orderId);
-    expect(await attribution(orderId), code).toBeUndefined();
-    expect(Number((await financials(orderId)).affiliate_commission_idr)).toBe(0);
-  }
-  // self-referral: the affiliate's own phone, typed in another spelling, with its own valid code
-  const before = Number((await sql`select coalesce(sum(n), 0)::int as n from affiliate_counter where kind = 'self_referral_suppressed' and affiliate_id = ${a.id}`)[0]!.n);
-  const own = await buy(page, { phone: `+62${a.phone.slice(1)}`, code: a.code });
-  placed.push(own);
+  const own = await buy(page, { phone: `+62${a.phone.slice(1)}`, startAt: `/r/${a.tokenA}` });
   expect(await attribution(own)).toBeUndefined();
-  expect(Number((await sql`select coalesce(sum(n), 0)::int as n from affiliate_counter where kind = 'self_referral_suppressed' and affiliate_id = ${a.id}`)[0]!.n)).toBe(before + 1);
-  expect(new Set(placed).size).toBe(placed.length);
-  await evidence(page, info, "t52-selectors-confirmation");
+  expect(Number((await sql`select coalesce(sum(n), 0)::int as n from affiliate_counter where kind = 'self_referral_suppressed' and affiliate_id = ${a.id}`)[0]!.n)).toBe(1);
 });
 
 test("cookie stuffing: an <img>, a hidden iframe and a plain request redirect without a click; only a real navigation captures (SEC-20)", async ({ page, request }, info) => {
@@ -202,11 +195,11 @@ test("a duplicate submit yields one order, one attribution and one obligation", 
   const a = await makeAffiliate(info);
   await page.context().clearCookies();
   const phone = testPhone();
-  const first = await buy(page, { phone, code: a.code, double: true });
+  const first = await buy(page, { phone, startAt: `/r/${a.tokenA}`, double: true });
   await page.waitForTimeout(1_000);
   expect((await sql`select count(*)::int as n from "order" where buyer_phone = ${phone}`)[0]!.n).toBe(1);
   expect((await sql`select count(*)::int as n from affiliate_attribution where affiliate_id = ${a.id}`)[0]!.n).toBe(1);
-  expect(await attribution(first)).toMatchObject({ method: "code" });
+  expect(await attribution(first)).toMatchObject({ method: "link" });
   expect((await sql`select count(*)::int as n from affiliate_commission where affiliate_id = ${a.id}`)[0]!.n).toBe(1);
 });
 

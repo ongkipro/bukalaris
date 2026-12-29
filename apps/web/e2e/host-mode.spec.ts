@@ -118,6 +118,20 @@ test.describe("exact-host dispatch (DOM-5) on a live server", () => {
     }
   });
 
+  test("T-214: a page that is not found leads somewhere that opens: the store on its own host, Bukalaris where / is nothing", async () => {
+    for (const [host, link] of [["toko-a", "Ke beranda"], ["checkout", "Ke Bukalaris"], ["bos", "Ke Bukalaris"], ["berkah", "Ke Bukalaris"]] as const) {
+      const ctx = await api(host);
+      try {
+        const html = await (await ctx.get("/tidak-ada")).text();
+        expect(html, host).toContain(link);
+        expect(html, host).not.toContain(link === "Ke beranda" ? "Ke Bukalaris" : "Ke beranda");
+        if (link === "Ke Bukalaris") expect(html, host).toContain(`href="${originOf("local")}"`);
+      } finally {
+        await ctx.dispose();
+      }
+    }
+  });
+
   test("owner and seller hosts reach their own consoles, the store host serves /, local path mode is kept on plain localhost", async ({ page }) => {
     expect((await status("owner", "/")).location).toMatch(/\/login\?next=\/admin$/);
     expect((await status("app", "/")).location).toMatch(/\/login\?next=\/seller$/);

@@ -7,10 +7,15 @@ import { QuantityInput } from "@/components/quantity-input";
 import { countStep } from "@/components/visit-counter";
 import { rupiah } from "@/lib/format";
 import type { BrowserSignals } from "@bukalaris/db";
+import { bulkOffer, unitPriceAt } from "@bukalaris/db/quantity-price";
 import { useRef } from "react";
 import { useFormStatus } from "react-dom";
 
-export type OrderVariant = { id: number; catalogId: string; title: string; price: number; stock: number; trackStock?: boolean };
+export type OrderVariant = { id: number; catalogId: string; title: string; price: number; bulkMinQuantity: number | null; bulkPrice: number | null; stock: number; trackStock?: boolean; sale?: { price: number; left: number | null } | null };
+/** What each of `quantity` pieces costs now: the lowest of the running flash price and the price of that quantity (T-213). */
+const priceNow = (v: OrderVariant, quantity = 1) => Math.min(v.sale?.price ?? v.price, unitPriceAt(v, quantity));
+/** The price of a quantity, unless the flash sale is as cheap already. */
+const step = (v: OrderVariant) => { const b = bulkOffer(v); return b && b.price < priceNow(v) ? b : null; };
 
 /**
  * Platform order component of a landing page (UI-4 "locked element"): variant + quantity
@@ -66,7 +71,7 @@ export function OrderForm({
     if (!v) return;
     const eventId = crypto.randomUUID();
     ensureInit(signals);
-    fire("AddToCart", eventId, { items: [{ id: v.catalogId, quantity, price: v.price }], value: v.price * quantity });
+    fire("AddToCart", eventId, { items: [{ id: v.catalogId, quantity, price: priceNow(v, quantity) }], value: priceNow(v, quantity) * quantity });
     void fetch("/api/signals", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -91,9 +96,13 @@ export function OrderForm({
             <input type="radio" name="variantId" value={v.id} defaultChecked={v.id === first.id} disabled={v.trackStock !== false && v.stock === 0} required />
             <span className="min-w-0 flex-1">
               <span className="block font-medium break-words">{v.title}</span>
-              <span className="lp-xs lp-muted block tabular-nums">{v.trackStock === false ? "Tersedia" : v.stock > 0 ? `Stok ${v.stock}` : "Stok habis"}</span>
+              <span className="lp-xs lp-muted block tabular-nums">{v.trackStock === false ? "Tersedia" : v.stock > 0 ? `Stok ${v.stock}` : "Stok habis"}{v.sale && v.sale.left !== null && ` · sisa ${v.sale.left} dengan harga ini`}</span>
+              {step(v) && <span className="lp-xs lp-muted block tabular-nums" data-testid="lp-bulk">Beli {step(v)!.min} pcs atau lebih, {rupiah(step(v)!.price)}/pcs</span>}
             </span>
-            <span className="shrink-0 font-semibold tabular-nums">{rupiah(v.price)}</span>
+            <span className="shrink-0 text-right font-semibold tabular-nums">
+              {v.sale && <s className="lp-xs lp-muted block font-normal"><span className="sr-only">Harga normal </span>{rupiah(v.price)}</s>}
+              {rupiah(priceNow(v))}
+            </span>
           </label>
         ))}
       </fieldset>

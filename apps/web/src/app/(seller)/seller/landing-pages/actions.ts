@@ -114,6 +114,7 @@ function blockFromForm(type: BlockType, id: string, f: FormData): unknown {
     case "hero": return { id, type, headline: t("headline"), subheadline: t("subheadline"), mediaId: nullableId(t("mediaId")), ctaLabel: t("ctaLabel") };
     case "text": return { id, type, body: t("body") };
     case "image": return { id, type, mediaId: nullableId(t("mediaId")), caption: t("caption") };
+    case "video": return { id, type, videoId: t("videoId"), title: t("title"), portrait: t("portrait") === "1", mediaId: nullableId(t("mediaId")) };
     case "benefits": return { id, type, title: t("title"), items: rows(8, ["title", "body"], "title") };
     case "testimonials": return { id, type, title: t("title"), items: rows(8, ["quote", "name", "note"], "quote") };
     case "faq": return { id, type, title: t("title"), items: rows(12, ["q", "a"], "q") };

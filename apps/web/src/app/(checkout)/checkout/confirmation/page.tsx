@@ -131,7 +131,7 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
           : paid
             ? bank ? "Pembayaran dikonfirmasi penjual. Terima kasih." : "Pembayaran terverifikasi. Terima kasih."
           : bank
-            ? "Menunggu transfer bank. Ikuti instruksi di bawah, lalu kirim foto bukti transfer di halaman status pesanan."
+            ? bank.expired ? "Batas waktu transfer sudah lewat, jadi pesanan ini segera dibatalkan otomatis." : "Menunggu transfer bank. Ikuti instruksi di bawah, lalu kirim foto bukti transfer di halaman status pesanan."
           : !o.payment
             ? "Menunggu pembayaran. Instruksi pembayaran sedang disiapkan — muat ulang halaman ini nanti."
               : o.payment.requestState === "failed"
@@ -158,7 +158,7 @@ export default async function ConfirmationPage({ searchParams }: PageProps<"/che
         </div>
       )}
       <Notice error={typeof error === "string" ? error : undefined} saved={savedKey} savedText={savedKey ? paymentSavedText[savedKey] : undefined} />
-      {o.payment?.environment === "sandbox" && <p className="text-xs text-muted-foreground" data-testid="test-order">Pesanan uji: toko ini memakai akun pembayaran uji coba (sandbox), tidak ada uang sungguhan yang ditagih.</p>}
+      {o.payment?.environment === "sandbox" && <p className="text-xs text-muted-foreground" data-testid="test-order">Pesanan uji coba: tidak ada uang sungguhan yang ditagih.</p>}
       {!(due && bank) && statusLink}
     </section>
     {due && bank && (

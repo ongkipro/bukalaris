@@ -28,7 +28,7 @@ export const metadata = { title: "Akun Mengantar — Bukalaris" };
 
 const SAVED: Record<string, string> = {
   dedicated: "Akun dikonfirmasi khusus untuk toko ini.",
-  secret: "Webhook Secret tersimpan. Semua pemilik toko diberi tahu lewat e-mail.",
+  secret: "Webhook Secret tersimpan. Semua pemilik toko diberi tahu lewat email.",
   secret_removed: "Webhook Secret dihapus. Status paket tetap diperbarui berkala.",
   scan: "Pemeriksaan akun Mengantar diminta. Hasilnya muncul sebentar lagi.",
   scan_pending: "Pemeriksaan akun sudah diminta; hasilnya muncul sebentar lagi.",

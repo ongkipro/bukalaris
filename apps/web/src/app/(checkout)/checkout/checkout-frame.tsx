@@ -14,7 +14,7 @@ export function CheckoutFrame({ storeName, home, cart, cartCount, logo, summary,
   const name = "min-w-0 truncate text-xl font-semibold tracking-tight";
   const column = "mx-auto w-full max-w-[628px] px-4 sm:px-6 lg:mx-0 lg:max-w-none lg:pr-10";
   return (
-    <div className="buyer-ui checkout-ui flex flex-1 flex-col bg-background" data-buyer-checkout>
+    <div className="buyer-ui checkout-ui flex flex-1 flex-col overflow-x-clip bg-background" data-buyer-checkout>
       <header className="border-b bg-background">
         <div className="mx-auto flex max-w-[628px] items-center gap-4 px-4 py-3 sm:px-6 lg:max-w-[1080px]">
           {home ? <a href={home} className={`${name} inline-flex min-h-11 items-center rounded-sm`} data-testid="buyer-store">{identity}</a> : <p className={`${name} py-2`} data-testid="buyer-store">{identity}</p>}
@@ -27,7 +27,8 @@ export function CheckoutFrame({ storeName, home, cart, cartCount, logo, summary,
         </div>
       </header>
       <main className="mx-auto flex w-full flex-1 flex-col lg:grid lg:max-w-[1080px] lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
-        <aside aria-label="Ringkasan pesanan" className="border-b bg-muted lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:border-l">
+        {/* The tint runs on to the edge of the screen; the frame clips what goes past it. */}
+        <aside aria-label="Ringkasan pesanan" className="border-b bg-muted lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:relative lg:border-l lg:after:absolute lg:after:inset-y-0 lg:after:left-full lg:after:w-screen lg:after:bg-muted">
           <div className="mx-auto w-full max-w-[628px] px-4 sm:px-6 lg:sticky lg:top-0 lg:max-h-dvh lg:overflow-y-auto lg:px-10 lg:py-10">{summary}</div>
         </aside>
         <div className={`${column} py-8 lg:col-start-1 lg:row-start-1 lg:py-10`}>{children}</div>

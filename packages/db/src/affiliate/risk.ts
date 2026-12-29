@@ -27,7 +27,7 @@ export type AffiliateRiskRow = {
 export type AffiliateRiskSnapshot = { since: string; affiliates: AffiliateRiskRow[]; platformCodeFailures: number };
 
 /** Per-affiliate counters over the last `days` UTC days (default 30), busiest first. Affiliates with nothing to report are left out. */
-export async function affiliateRiskCounters(exec: Executor, opts: { days?: number } = {}): Promise<AffiliateRiskSnapshot> {
+export async function affiliateRiskCounters(exec: Executor, opts: { days?: number; /** Only this account. */ affiliateId?: number } = {}): Promise<AffiliateRiskSnapshot> {
   const days = Math.min(Math.max(Math.trunc(opts.days ?? 30), 1), 366);
   const rows = (await exec.execute(sql`
     with win as (select ((now() at time zone 'UTC')::date - (${days}::int - 1)) as since),
@@ -47,7 +47,7 @@ export async function affiliateRiskCounters(exec: Executor, opts: { days?: numbe
            coalesce(c.clicks, 0) as clicks, coalesce(o.n, 0) as orders, coalesce(o.voided, 0) as voided,
            coalesce(c.self_ref, 0) as self_ref, coalesce(c.refused, 0) as refused, coalesce(c.non_nav, 0) as non_nav
       from affiliate a left join counts c on c.affiliate_id = a.id left join orders o on o.affiliate_id = a.id
-     where c.affiliate_id is not null or o.affiliate_id is not null
+     where (c.affiliate_id is not null or o.affiliate_id is not null) and (${opts.affiliateId ?? null}::bigint is null or a.id = ${opts.affiliateId ?? null}::bigint)
      order by coalesce(c.self_ref, 0) + coalesce(c.refused, 0) desc, coalesce(c.clicks, 0) desc, a.id
   `)) as unknown as { affiliate_id: string; display_name: string; status: string; clicks: string; orders: string; voided: string; self_ref: string; refused: string; non_nav: string }[];
   const [pc] = (await exec.execute(sql`select coalesce(sum(n), 0)::bigint as n from affiliate_counter where kind = 'code_failure' and affiliate_id is null and day >= ((now() at time zone 'UTC')::date - (${days}::int - 1))`)) as unknown as { n: string }[];

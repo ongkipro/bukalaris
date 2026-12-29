@@ -114,8 +114,8 @@ export async function expectCheckout(page: Page, store?: string) {
 
 /** Hosted checkout step 1 (T-34): search the destination area through the fake adapter and pick it (no JS needed). */
 export async function chooseDestination(page: Page, keyword = "menteng", pick: RegExp = /^Pilih Menteng/, activate = (target: Locator) => target.click()) {
-  await page.getByLabel(/Cari kelurahan/).fill(keyword);
-  await activate(page.getByRole("button", { name: "Cari area" }));
+  await page.getByLabel("Kecamatan tujuan").fill(keyword);
+  await activate(page.getByRole("button", { name: "Cari kecamatan" }));
   await activate(page.getByRole("link", { name: pick }));
   await expect(page.getByTestId("destination-area")).toBeVisible();
 }

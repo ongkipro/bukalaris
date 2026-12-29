@@ -6,7 +6,7 @@ import "../../payments/jobs.ts"; // registers the payment.* handlers, reconciler
 import { MengantarError } from "../../shipping/mengantar/client.ts";
 import { enqueueOrderNotifications } from "../../ops/jobs/notify.ts";
 import { queueSoldOutCheck } from "../../ops/jobs/sold-out.ts";
-import { type PaymentAdapter, type Providers, type ShippingAdapter } from "../../payments/providers.ts";
+import { type PaymentAdapter, type Providers, type Area, type ShippingAdapter } from "../../payments/providers.ts";
 import { createOrderPaymentAttempt } from "../../payments/attempts.ts";
 import { assertChannelStillOffered, currentFeeSchedule, paymentPlan, pickStorePaymentChannel, storePaymentMethods, type StorePaymentMethods } from "../../payments/seller.ts";
 import { COD_FEE_CODE, paymentFee, type FeeSchedule } from "../../payments/contract.ts";
@@ -37,6 +37,7 @@ import { chosenShippingFee, searchSellerAreas, sellerAccount, SHIPPING_QUOTE_RE 
 import { codFits } from "../../shipping/courier-rules.ts";
 import { withStore } from "../../platform/tenant.ts";
 import { assertBankTransferOffered, bankTransferState, freezeBankTransfer, settleZeroBill } from "../../payments/bank-transfer.ts";
+import { pricedLine } from "./quantity-price.ts";
 
 // Hosted checkout (SF-07/SF-08). The client sends only contact, destination area,
 // courier choice, payment method and an idempotency key; price, stock, fee and
@@ -275,18 +276,20 @@ export const lineColumns = {
   productStatus: product.status,
   variantTitle: variant.title,
   price: variant.price,
+  bulkMinQuantity: variant.bulkMinQuantity,
+  bulkPrice: variant.bulkPrice,
   trackStock: variant.trackStock,
   weightGrams: variant.weightGrams,
   hidden: variant.hidden,
 };
 
 /**
- * The cart's lines with their variant and product. `lock` (the order transaction only, D-64) share-locks every product row of the cart before its status
+ * The cart's lines with their variant and product, each at the price of its quantity (T-213). `lock` (the order transaction only, D-64) share-locks every product row of the cart before its status
  * is read. From then until the order commits, an archive, retitle or kind change of these products waits for the order, so the status checked here is
  * the status the order commits with, and `affiliate_line_rate` reads the same product at the plan and at the record. The lock comes before every variant
  * row lock of the order (the stock updates), the order in which seller product edits lock (product, then its variants and its offer).
  */
-const cartLines = (exec: Executor, storeId: number, cartId: string, lock = false) => {
+const cartLines = async (exec: Executor, storeId: number, cartId: string, lock = false) => {
   const q = exec
     .select({ ...lineColumns, quantity: cartLine.quantity })
     .from(cartLine)
@@ -294,7 +297,7 @@ const cartLines = (exec: Executor, storeId: number, cartId: string, lock = false
     .innerJoin(product, and(eq(product.storeId, variant.storeId), eq(product.id, variant.productId)))
     .where(and(eq(cartLine.storeId, storeId), eq(cartLine.cartId, cartId)))
     .orderBy(asc(variant.id)); // stable lock order for the stock updates in placeOrder
-  return lock ? q.for("share", { of: product }) : q;
+  return (await (lock ? q.for("share", { of: product }) : q)).map(pricedLine);
 };
 
 const sumOf = (lines: { price: number; quantity: number }[]) => lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
@@ -325,7 +328,7 @@ export async function checkoutSummary(exec: Executor, cartId: string | undefined
  * own key and remembers each area's province for the COD-province filter.
  */
 export async function searchDestinationAreas(keyword: string, adapter: ShippingAdapter = defaultShippingAdapter(), scope?: StorefrontScope, ctx: ClientContext = {}) {
-  const k = keyword.trim();
+  const k = keyword.replace(/[,\s]+/g, " ").trim();
   if (k.length < 3) throw new DomainError("keyword", "Ketik minimal 3 huruf nama kelurahan, kecamatan atau kota.");
   const own = scope ? await withStore(scope.exec, scope.storeId, (tx) => sellerAccount(tx, scope.storeId)) : null;
   if (scope && own) {
@@ -333,6 +336,60 @@ export async function searchDestinationAreas(keyword: string, adapter: ShippingA
     return providerGuard(() => searchSellerAreas(scope, k, own.environment, ctx.clientIp));
   }
   return providerGuard(() => adapter.searchArea(k));
+}
+
+/** The parts of an area label, which the adapters write as "Kelurahan, Kecamatan, Kota, Provinsi 12345". A label with a missing part stays whole. */
+export type AreaPlace = { kelurahan: string; kecamatan: string; city: string; province: string; zip: string };
+export function areaPlace(label: string): AreaPlace {
+  const m = /^([^,]+), ([^,]+), ([^,]+), ([^,]+?)(?: (\d{5}))?$/.exec(label);
+  return m ? { kelurahan: m[1]!, kecamatan: m[2]!, city: m[3]!, province: m[4]!, zip: m[5] ?? "" } : { kelurahan: label, kecamatan: label, city: "", province: "", zip: "" };
+}
+
+/** The provider answers a search with at most this many rows and has no next page. */
+const AREA_SEARCH_CAP = 50;
+const DISTRICT_TTL_MS = 10 * 60_000;
+// lazy: per process; move it to a table when several web processes make the repeated searches count.
+const districts = new Map<string, { until: number; areas: Area[] }>();
+export type District = { areas: Area[]; /** False when the list may miss a kelurahan: a single row is then no choice made for the buyer. */ complete: boolean };
+
+/**
+ * Every kelurahan of the kecamatan `anchor` lies in, for the second step of the address. `found` is the search that returned the anchor: its rows
+ * always stay in the list, also when the wider search is refused or cut off.
+ */
+export async function districtAreas(anchor: Area, found: readonly Area[], scope: StorefrontScope, ctx: ClientContext = {}, adapter: ShippingAdapter = defaultShippingAdapter()): Promise<District> {
+  const at = areaPlace(anchor.label);
+  const key = JSON.stringify([scope.storeId, at.kecamatan, at.city, at.province]);
+  const hit = districts.get(key);
+  if (hit && hit.until > Date.now() && hit.areas.some((a) => a.id === anchor.id)) return { areas: hit.areas, complete: true };
+  const rows = new Map<string, Area>();
+  const add = (areas: readonly Area[]) => {
+    for (const a of areas) {
+      const p = areaPlace(a.label);
+      if (p.kecamatan === at.kecamatan && p.city === at.city && p.province === at.province) rows.set(a.id, { id: a.id, label: a.label });
+    }
+  };
+  const sorted = () => [...rows.values()].sort((a, b) => a.label.localeCompare(b.label, "id"));
+  add([anchor, ...found]);
+  if (!at.city) return { areas: sorted(), complete: true };
+  let complete = false;
+  try {
+    const all = await searchDestinationAreas(`${at.kecamatan} ${at.city}`, adapter, scope, ctx);
+    add(all);
+    // A kecamatan named after its kabupaten matches the whole kabupaten; the postal prefix narrows it.
+    complete = all.length < AREA_SEARCH_CAP;
+    if (!complete && at.zip) {
+      const near = await searchDestinationAreas(`${at.zip.slice(0, 4)} ${at.kecamatan}`, adapter, scope, ctx);
+      add(near);
+      complete = near.length < AREA_SEARCH_CAP;
+    }
+  } catch (err) {
+    if (!(err instanceof DomainError)) throw err;
+    return { areas: sorted(), complete: false };
+  }
+  if (!complete) return { areas: sorted(), complete };
+  if (districts.size >= 500) districts.clear();
+  districts.set(key, { until: Date.now() + DISTRICT_TTL_MS, areas: sorted() });
+  return { areas: sorted(), complete };
 }
 
 /** Courier options for the checkout page; same service `placeOrder` re-quotes with. */

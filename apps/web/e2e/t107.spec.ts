@@ -110,7 +110,7 @@ test("seller-owned store: the order records the money and a refund made by the s
   // T-138: the buyer of the test order left no e-mail, so the refund form promises no mail.
   await page.getByRole("link", { name: "Catat refund" }).click();
   await expect(page.getByRole("form", { name: "Catat refund" })).toBeVisible();
-  await expect(page.getByText("Pembeli langsung menerima e-mail")).toHaveCount(0);
+  await expect(page.getByText("Pembeli langsung menerima email")).toHaveCount(0);
 
   // Record a refund on the real order (a record only), then see it on the order.
   await page.goto(`/seller/orders/${realOrder}`);
@@ -122,7 +122,7 @@ test("seller-owned store: the order records the money and a refund made by the s
   const form = page.getByRole("form", { name: "Catat refund" });
   await page.getByRole("link", { name: "Catat refund" }).click();
   // T-138: the real order's buyer left an e-mail, so the form says what the buyer's mail carries and what it leaves out.
-  await expect(form).toContainText("Pembeli langsung menerima e-mail refund ini, tanpa alasan dan referensinya.");
+  await expect(form).toContainText("Pembeli langsung menerima email refund ini, tanpa alasan dan referensinya.");
   await evidence(page, info, "t107-seller-refund-form");
   await form.getByLabel("Jumlah refund (Rp)").fill("25000");
   await form.getByLabel("Cara refund").selectOption("bank_transfer");
@@ -167,9 +167,9 @@ test("seller-owned store: the order records the money and a refund made by the s
   await bp.getByRole("button", { name: "Tambah ke keranjang" }).click();
   await bp.getByRole("link", { name: "Checkout" }).click();
   await chooseDestination(bp);
-  const codLine = bp.getByTestId("cod-fee-JNE");
+  const codLine = bp.getByTestId("cod-due");
   await expect(codLine).toContainText("biaya COD");
-  const shownTotal = Number((/total COD Rp\s?([\d.]+)/.exec((await codLine.textContent()) ?? "")?.[1] ?? "0").replace(/\./g, ""));
+  const shownTotal = Number((/Siapkan Rp\s?([\d.]+)/.exec((await codLine.textContent()) ?? "")?.[1] ?? "0").replace(/\./g, ""));
   expect(shownTotal).toBeGreaterThan(0);
   await evidence(bp, info, "t107-checkout-cod-fee");
   await bp.getByLabel("Nama").fill("Budi Santoso");

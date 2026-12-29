@@ -62,7 +62,7 @@ async function ledger(affiliateId: number, filter: ReturnType<typeof ledgerFilte
     <>
       {figures.length === 0 ? (
         <EmptyState pose="money" title="Belum ada komisi" action={<Link href="/affiliate/links" className={buttonVariants({ variant: "outline" })}>Buat tautan promosi</Link>}>
-          Muncul setelah ada pesanan lewat tautan atau kodemu.
+          Muncul setelah ada pesanan lewat tautanmu.
         </EmptyState>
       ) : (
         <>

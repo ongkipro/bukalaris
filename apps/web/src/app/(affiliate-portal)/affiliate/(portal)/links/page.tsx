@@ -11,7 +11,6 @@ import { Notice } from "@/components/notice";
 import { PageHeader } from "@/components/page-header";
 import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
-import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { ShareSheet } from "@/components/share-sheet";
 import { SortHead } from "@/components/sort-head";
@@ -25,24 +24,22 @@ import { rateLabel } from "@/lib/affiliate";
 import { bpsPercent } from "@/lib/billing";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { affiliateSession, listPublicStoreProducts, toAffiliateLogin } from "@/lib/context";
-import { angka, rupiah, tanggal } from "@/lib/format";
-import { db, listOwnCodes, listOwnLinks, linkConversion, listOwnMemberships, ownLinkResults, primaryStoreLinks, type LinkResult } from "@bukalaris/db";
+import { angka, rupiah } from "@/lib/format";
+import { db, listOwnLinks, linkConversion, listOwnMemberships, ownLinkResults, primaryStoreLinks, type LinkResult } from "@bukalaris/db";
 import { cn } from "cn";
 import { PlusIcon, StoreIcon } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Fragment } from "react";
-import { createCodeAction, createLinkAction, renameLinkAction, revokeCodeAction, revokeLinkAction } from "../../actions";
+import { createLinkAction, renameLinkAction, revokeLinkAction } from "../../actions";
 import { keepPanelClass } from "../_panel";
 
-export const metadata = { title: "Tautan & Kode — Portal Afiliasi" };
+export const metadata = { title: "Tautan — Portal Afiliasi" };
 
 const SAVED_LABEL: Record<string, string> = {
   link_created: "Tautan afiliasi dibuat.",
   link_renamed: "Nama tautan disimpan.",
   link_revoked: "Tautan afiliasi dicabut.",
-  code_created: "Kode afiliasi dibuat.",
-  code_revoked: "Kode afiliasi dicabut.",
 };
 
 const PERIODS = [
@@ -73,10 +70,9 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
 
   const days = PERIODS.find((p) => p.value === sp.hari)?.value ?? DEFAULT_DAYS;
 
-  const [memberships, links, codes, results] = await Promise.all([
+  const [memberships, links, results] = await Promise.all([
     listOwnMemberships(db(), affiliate.id),
     listOwnLinks(db(), affiliate.id),
-    listOwnCodes(db(), affiliate.id),
     ownLinkResults(db(), affiliate.id, Number(days)),
   ]);
 
@@ -115,10 +111,9 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
     return `/affiliate/links${query.size ? `?${query}` : ""}`;
   };
   const head = (by: Sort, label: string) => <SortHead numeric href={viewHref({ urut: sort === by ? "baru" : by })} active={sort === by && "descending"}>{label}</SortHead>;
-  const at = listPages("/affiliate/links", ["tautan", "kode"], sp, keep);
+  const at = listPages("/affiliate/links", ["tautan"], sp, keep);
   const linkPage = at("tautan", found, "links-heading");
-  const codePage = at("kode", codes, "codes-heading");
-  const here = new URLSearchParams({ ...keep, ...(linkPage.page > 1 && { tautan: String(linkPage.page) }), ...(codePage.page > 1 && { kode: String(codePage.page) }) });
+  const here = new URLSearchParams({ ...keep, ...(linkPage.page > 1 && { tautan: String(linkPage.page) }) });
   const back = `/affiliate/links?${here}`;
   const panelHref = (panel: string) => `/affiliate/links?${new URLSearchParams([...here, ["panel", panel]])}`;
   const origins = new Map(await Promise.all(memberships.map(async (m) => [m.storeId, (await primaryStoreLinks(db(), m.storeSlug)).origin] as const)));
@@ -128,8 +123,8 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
   return (
     <section className="grid max-w-5xl gap-6">
       <PageHeader
-        title="Tautan dan kode"
-        description={affiliate.status !== "active" && "Akun sedang tidak aktif. Tautan dan kode baru belum bisa dibuat."}
+        title="Tautan"
+        description={affiliate.status !== "active" && "Akun sedang tidak aktif. Tautan baru belum bisa dibuat."}
         action={affiliate.status === "active" && activeMemberships.length > 0 && (
           <SidePanel name="baru" title="Buat tautan" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Buat tautan</>}>
             <KeepForm action={createLinkAction} className={keepPanelClass} aria-label="Buat tautan" data-testid="create-link-form">
@@ -162,7 +157,7 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
       <Notice error={error} saved={savedKey} savedText={savedKey ? SAVED_LABEL[savedKey] : undefined} />
 
       <ConsoleSection id="links-heading" title="Tautan dan hasilnya" className="text-sm" data-testid="affiliate-links-section">
-        {(links.length > 0 || codes.length > 0) && <FilterTabs label="Periode hasil tautan" current={days} items={PERIODS.map((p) => ({ ...p, href: viewHref({ hari: p.value }) }))} />}
+        {links.length > 0 && <FilterTabs label="Periode hasil tautan" current={days} items={PERIODS.map((p) => ({ ...p, href: viewHref({ hari: p.value }) }))} />}
         {links.length > 1 && (
           <ListToolbar
             action="/affiliate/links"
@@ -221,7 +216,7 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
                 <TableRow data-testid="link-result-none">
                   <TableCell place="name" className="whitespace-normal">
                     <span className="block font-medium">Tanpa tautan</span>
-                    <span className="block text-xs whitespace-normal text-muted-foreground">Dari kode afiliasi, atau dari klik yang sudah tidak disimpan.</span>
+                    <span className="block text-xs whitespace-normal text-muted-foreground">Klik asalnya sudah tidak disimpan.</span>
                   </TableCell>
                   <TableCell place="state" numeric className={PHONE_FACT}><span className="max-sm:hidden">{count(unlinked.clicks)}</span><span className="sm:hidden">{angka(unlinked.orders)} pesanan</span></TableCell>
                   <TableCell numeric>{angka(unlinked.orders)}</TableCell>
@@ -245,57 +240,6 @@ export default async function AffiliateLinksPage({ searchParams }: PageProps<"/a
           </Table>
         )}
         <Pager page={linkPage.page} pages={linkPage.pages} total={linkPage.total} noun="tautan" href={linkPage.href} />
-      </ConsoleSection>
-
-      <ConsoleSection
-        id="codes-heading"
-        title="Kode afiliasi"
-        className="text-sm"
-        action={affiliate.status === "active" && (
-          <SidePanel name="kode" title="Buat kode" triggerVariant="outline" trigger={<><PlusIcon data-icon="inline-start" aria-hidden />Buat kode</>}>
-            <KeepForm action={createCodeAction} className={keepPanelClass} aria-label="Buat kode afiliasi">
-              <PanelBody>
-                <div className="grid min-w-0 gap-2">
-                  <Label htmlFor="aff-code-input">Kode baru (4–24 huruf atau angka)</Label>
-                  <Input id="aff-code-input" name="code" required minLength={4} maxLength={24} pattern="[A-Za-z0-9 \-]{4,32}" placeholder="Misal PROMO2026" autoComplete="off" autoCapitalize="characters" />
-                </div>
-              </PanelBody>
-              <PanelFooter><SubmitButton pendingText="Membuat…">Buat kode</SubmitButton></PanelFooter>
-            </KeepForm>
-          </SidePanel>
-        )}
-        data-testid="affiliate-codes-section"
-      >
-        {codes.length === 0 ? (
-          <Nothing>Belum ada kode.</Nothing>
-        ) : (
-          <ul className="divide-y">
-            {codePage.rows.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3" data-testid={`own-code-${c.id}`}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <code className="rounded bg-canvas px-2 py-1 font-mono text-sm font-semibold" data-testid={`own-code-value-${c.id}`}>
-                    {c.code}
-                  </code>
-                  <StatusBadge label={c.status === "active" ? "Aktif" : "Dicabut"} tone={c.status === "active" ? "success" : "outline"} />
-                  <span className="text-xs text-muted-foreground">Dibuat {tanggal(c.createdAt)}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {c.status === "active" && <CopyButton daily value={c.code} label={`kode ${c.code}`} />}
-                  {c.status === "active" && <ShareSheet title="Kode afiliasi" text={`Isi kode afiliasi ${c.code} saat checkout.`} label={`kode ${c.code}`} />}
-                  {c.status === "active" && (
-                    <form action={revokeCodeAction}>
-                      <CsrfField />
-                      <input type="hidden" name="codeId" value={c.id} />
-                      <input type="hidden" name="back" value={back} />
-                      <ConfirmSubmit variant="outline" size="sm" className="max-sm:h-11" message={`Cabut kode ${c.code}?`}>Cabut</ConfirmSubmit>
-                    </form>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Pager page={codePage.page} pages={codePage.pages} total={codePage.total} noun="kode" href={codePage.href} />
       </ConsoleSection>
 
       {renaming && (

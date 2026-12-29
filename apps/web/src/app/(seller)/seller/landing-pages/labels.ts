@@ -5,6 +5,7 @@ export const blockLabel: Record<BlockType, string> = {
   hero: "Hero (judul utama)",
   text: "Teks",
   image: "Gambar",
+  video: "Video YouTube",
   benefits: "Daftar manfaat",
   testimonials: "Testimoni",
   faq: "Pertanyaan umum (FAQ)",

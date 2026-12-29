@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { createCode, createLink, listOwnCodes, registerAffiliate } from "../affiliate/accounts.ts";
+import { createLink, registerAffiliate } from "../affiliate/accounts.ts";
 import { captureReferralClick } from "../affiliate/click.ts";
 import "../affiliate/jobs.ts"; // registers the catalogue projection an opened programme queues
 import { applyToStore, reviewMembership } from "../affiliate/membership.ts";
@@ -15,7 +15,7 @@ import { account, user } from "../schema.ts";
 // One fictional affiliate for the local demo, so the affiliate portal and the seller's affiliate pages have something to show: an active membership with
 // commissions in every step of the way, and an application still waiting at a second store. Everything goes through the real services; only the dates are moved.
 
-export const DEMO_AFFILIATE = { email: "afiliasi@demo.bukalaris.local", name: "Nadia Pratama", phone: "0812-0000-0901", code: "NADIA10" };
+export const DEMO_AFFILIATE = { email: "afiliasi@demo.bukalaris.local", name: "Nadia Pratama", phone: "0812-0000-0901" };
 /** Store slug → what the affiliate is there. */
 export const DEMO_PROGRAMMES: Record<string, { rateBps: number; member: boolean }> = {
   "demo-mode-harian": { rateBps: 1_000, member: true },
@@ -23,7 +23,7 @@ export const DEMO_PROGRAMMES: Record<string, { rateBps: number; member: boolean 
 };
 const DAY = 86_400_000;
 
-/** The affiliate account outlives a reset: its code and history are records no role deletes, so a rebuilt demo finds it again. */
+/** The affiliate account outlives a reset: its history are records no role deletes, so a rebuilt demo finds it again. */
 export async function demoAffiliate(db: Db, appDb: Db, passwordHash: string): Promise<number> {
   const [known] = await db.select({ id: affiliate.id }).from(affiliate).innerJoin(user, eq(user.id, affiliate.userId)).where(eq(user.email, DEMO_AFFILIATE.email));
   let id = known?.id;
@@ -33,7 +33,6 @@ export async function demoAffiliate(db: Db, appDb: Db, passwordHash: string): Pr
     await db.insert(account).values({ id: randomUUID(), accountId: userId, providerId: "credential", userId, password: passwordHash });
     id = await registerAffiliate(db, { userId, displayName: DEMO_AFFILIATE.name, phone: DEMO_AFFILIATE.phone });
   }
-  if ((await listOwnCodes(appDb, id)).length === 0) await createCode(appDb, id, { code: DEMO_AFFILIATE.code });
   await db.execute(sql`delete from rate_limit where key = ${`aff-apply:${id}`}`);
   return id;
 }

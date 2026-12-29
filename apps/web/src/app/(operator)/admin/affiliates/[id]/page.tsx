@@ -178,6 +178,18 @@ export default async function AffiliateAccountPage({ params, searchParams }: Pag
             </ul>
           </ConsoleSection>
 
+          <ConsoleSection id="aktivitas" title="Aktivitas 30 hari" description="Angka mentah untuk dibaca, bukan penilaian otomatis.">
+            <Facts
+              items={[
+                ["Klik tercatat", angka(d.risk.clicks)],
+                ["Pesanan dari tautannya", d.risk.voided ? `${angka(d.risk.orders)}, ${angka(d.risk.voided)} batal` : angka(d.risk.orders)],
+                ["Pesanan sendiri yang ditolak", angka(d.risk.selfReferral)],
+                ["Klik ditolak karena terlalu cepat", angka(d.risk.refused)],
+                ["Klik bukan dari buka halaman", angka(d.risk.nonNavigation)],
+              ]}
+            />
+          </ConsoleSection>
+
           <ConsoleSection id="riwayat" title="Riwayat status dan tindakan" empty={d.history.length + d.actions.length === 0 && "Belum ada."}>
             <Timeline
               label="Riwayat"

@@ -9,6 +9,7 @@ import { parcelWeightKg } from "../../shipping/shipping.ts";
 import { checkoutInput } from "./checkout.ts";
 import { courierReports } from "./order-endings.ts";
 import { shipInput } from "./orders.ts";
+import { unitPriceAt } from "./quantity-price.ts";
 
 // T-187, T-204: what a seller may still correct on an order. The area, the courier and every amount stay as the buyer saw them.
 
@@ -77,7 +78,7 @@ async function goods(tx: Executor, storeId: number, orderId: number) {
     .where(and(eq(orderLine.storeId, storeId), eq(orderLine.orderId, orderId), eq(orderLine.productKind, "physical")))
     .orderBy(asc(orderLine.variantId));
   const variants = lines.length === 0 ? [] : await tx
-    .select({ id: variant.id, productId: variant.productId, title: variant.title, price: variant.price, stock: variant.stock, weightGrams: variant.weightGrams, hidden: variant.hidden })
+    .select({ id: variant.id, productId: variant.productId, title: variant.title, price: variant.price, bulkMinQuantity: variant.bulkMinQuantity, bulkPrice: variant.bulkPrice, stock: variant.stock, weightGrams: variant.weightGrams, hidden: variant.hidden })
     .from(variant)
     .where(and(eq(variant.storeId, storeId), inArray(variant.productId, lines.map((l) => l.productId))))
     .orderBy(asc(variant.id));
@@ -89,7 +90,7 @@ function swapRefusal({ lines }: Goods, line: Goods["lines"][number], to: Goods["
   if (!to || to.productId !== line.productId || to.id === line.variantId) return new DomainError("not_found", "Pilih varian lain dari produk yang sama.");
   if (to.hidden) return new DomainError("variant_hidden", "Varian itu sedang disembunyikan.");
   if (lines.some((l) => l.variantId === to.id)) return new DomainError("variant_present", "Varian itu sudah ada di pesanan ini.");
-  if (to.price !== line.unitPrice) return new DomainError("variant_price", "Harga varian itu berbeda dari harga di pesanan ini.");
+  if (unitPriceAt(to, line.quantity) !== line.unitPrice) return new DomainError("variant_price", "Harga varian itu berbeda dari harga di pesanan ini.");
   if (to.weightGrams !== line.weightGrams && parcelWeightKg(lines.map((l) => (l === line ? { ...l, weightGrams: to.weightGrams } : l))) !== weightKg) return new DomainError("variant_weight", "Berat varian itu mengubah ongkir pesanan ini.");
   if (to.stock < line.quantity) return new DomainError("out_of_stock", "Stok varian itu tidak cukup.");
   return null;

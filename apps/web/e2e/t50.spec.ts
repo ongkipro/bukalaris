@@ -309,7 +309,7 @@ test("Owner console: manual create returns the seller's invoice (never a duplica
   for (const [panel, button] of [["tagihan", "Buat tagihan"], ["ppn", /Nyalakan PPN|Matikan PPN/]] as const) {
     await page.goto(`/admin/billing?tab=paket&panel=${panel}`);
     await expect(page.getByTestId("billing-plan")).toBeVisible();
-    await expect(page.getByRole("link", { name: /^(Buat tagihan|Beri masa gratis|Ubah harga|Ubah hari|Ubah PPN|Atur cron)$/ })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /^(Buat tagihan|Beri masa gratis|Ubah harga|Ubah hari|Ubah PPN|Atur penjadwal)$/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: button })).toHaveCount(0);
   }
   await page.goto(`/admin/billing/invoices/${first.id}`);
@@ -379,7 +379,7 @@ test("T-195: a bank transfer is asked for, approved by another person who sees t
   await evidence(page, info, "t195-seller-invoice");
 
   // T-203: the same invoice on one sheet to print. The amounts are the stored ones, nothing asks for a payment any more, and on paper the console is gone.
-  await page.getByRole("link", { name: "Cetak invoice" }).click();
+  await page.getByRole("link", { name: "Cetak tagihan" }).click();
   const sheet = page.getByTestId("invoice-sheet");
   await expect(sheet).toContainText("CV Teknologi Memakmurkan Negeri");
   await expect(sheet).toContainText(`Toko ${slug}`);

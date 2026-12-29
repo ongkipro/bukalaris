@@ -219,7 +219,7 @@ export async function assertBankTransferOffered(exec: Executor, storeId: number)
 // ── Buyer: destinations, proof upload, proof download ────────────────────────────────────────────────────────────────
 
 export type ProofView = { id: string; status: "sent" | "accepted" | "rejected"; rejectReason: string | null; files: number; purged: boolean; createdAt: Date };
-export type BuyerBankTransfer = { accounts: BankAccountSnapshot[]; expiresAt: Date; /** What to transfer: the order total plus the unique code. */ totalIdr: number; uniqueCode: number; orderStatus: string; confirmed: boolean; proofs: ProofView[]; canUpload: boolean };
+export type BuyerBankTransfer = { accounts: BankAccountSnapshot[]; expiresAt: Date; /** What to transfer: the order total plus the unique code. */ totalIdr: number; uniqueCode: number; orderStatus: string; confirmed: boolean; proofs: ProofView[]; canUpload: boolean; /** The window is over and no proof waits for the seller: nobody should transfer any more (T-214). */ expired: boolean };
 
 const proofView = (p: typeof paymentProof.$inferSelect): ProofView => ({ id: p.id, status: p.status, rejectReason: p.rejectReason, files: p.files.length, purged: p.filesPurgedAt !== null, createdAt: p.createdAt });
 
@@ -240,7 +240,9 @@ export async function buyerBankTransfer(exec: Executor, ref: BuyerOrderRef): Pro
       tx.select({ id: bankTransferConfirmation.id }).from(bankTransferConfirmation).where(and(eq(bankTransferConfirmation.storeId, ref.storeId), eq(bankTransferConfirmation.orderId, ref.orderId))),
     ]);
     const waiting = proofs.some((p) => p.status === "sent");
-    return { accounts: t.accounts, expiresAt: t.expiresAt, totalIdr: t.total + t.uniqueCode, uniqueCode: t.uniqueCode, orderStatus: t.status, confirmed: !!c, proofs: proofs.map(proofView), canUpload: t.status === "awaiting_payment" && !c && !waiting && t.expiresAt.getTime() > Date.now() };
+    const open = t.status === "awaiting_payment" && !c && !waiting;
+    const over = t.expiresAt.getTime() <= Date.now();
+    return { accounts: t.accounts, expiresAt: t.expiresAt, totalIdr: t.total + t.uniqueCode, uniqueCode: t.uniqueCode, orderStatus: t.status, confirmed: !!c, proofs: proofs.map(proofView), canUpload: open && !over, expired: open && over };
   });
 }
 

@@ -28,7 +28,8 @@ export const THIRD_PARTY = {
     "https://ad.doubleclick.net",
   ],
   img: ["https://www.facebook.com", "https://analytics.tiktok.com", "https://www.google.com", "https://www.google.co.id", "https://googleads.g.doubleclick.net", "https://www.googletagmanager.com", "https://www.googleadservices.com", "https://pagead2.googlesyndication.com"],
-  frame: ["https://td.doubleclick.net", "https://www.googletagmanager.com"],
+  // T-212: the video block of a landing page, loaded only after the buyer taps it.
+  frame: ["https://td.doubleclick.net", "https://www.googletagmanager.com", "https://www.youtube-nocookie.com"],
 };
 
 export const CSP_HEADER = "Content-Security-Policy";

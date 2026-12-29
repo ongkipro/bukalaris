@@ -114,7 +114,7 @@ function Amounts() {
     <>
       <Row label="Subtotal" extra={`· ${goods.count} barang`} value={rupiah(goods.subtotal)} />
       {goodsDiscount > 0 && <Row label="Diskon barang" value={`−${rupiah(goodsDiscount)}`} good />}
-      <Row label="Ongkir" extra={shown && needsShipping ? choice.courierLabel : ""} value={!needsShipping ? "Tanpa ongkir" : shown ? rupiah(shown.shipping + shown.shippingDiscount) : "Pilih area dulu"} />
+      <Row label="Ongkir" extra={shown && needsShipping ? choice.courierLabel : ""} value={!needsShipping ? "Tanpa ongkir" : shown ? rupiah(shown.shipping + shown.shippingDiscount) : "Pilih alamat dulu"} />
       {shown && shown.shippingDiscount > 0 && <Row label="Diskon ongkir" value={`−${rupiah(shown.shippingDiscount)}`} good />}
       {shown && shown.codFee > 0 && <Row label="Biaya COD" value={rupiah(shown.codFee)} />}
     </>
@@ -127,6 +127,17 @@ function Row({ label, extra, value, good }: { label: string; extra?: string; val
       <dt className="min-w-0 break-words text-muted-foreground">{label} {extra}</dt>
       <dd data-testid={testId} className={`shrink-0 font-medium tabular-nums ${good ? "text-success" : ""}`}>{value}</dd>
     </div>
+  );
+}
+
+/** What a COD buyer hands to the courier, with the fee in it, before the order exists (T-107). Follows the courier and the voucher. */
+export function CodDue({ id, className }: { id: string; className: string }) {
+  const { shown, choice } = useTotals();
+  const due = choice.cod ? shown : null;
+  return (
+    <p id={id} className={className} data-testid="cod-due">
+      {due ? <>Siapkan <span className="font-semibold text-foreground tabular-nums">{rupiah(due.total)}</span> tunai untuk kurir{due.codFee > 0 && <>, termasuk biaya COD {rupiah(due.codFee)}</>}.</> : "Bayar tunai ke kurir saat paket tiba."} Penjual menghubungimu dulu sebelum mengirim.
+    </p>
   );
 }
 
@@ -180,14 +191,13 @@ export function Summary({ items }: { items: ReactNode }) {
                   : code.trim() ? <p className="mt-1.5 text-muted-foreground">{needsShipping ? "Isi nomor HP dan pilih kurir, lalu tekan Terapkan." : "Isi nomor HP, lalu tekan Terapkan."}</p> : null}
               </div>
             </div>
-            <Field form={ORDER_FORM} id="affiliateCode" name="affiliateCode" label="Kode afiliasi" optional autoComplete="off" autoCapitalize="characters" maxLength={64} hint="Isi jika ada yang merekomendasikan toko ini. Tidak mengubah harga." />
           </div>
           <p className="mt-4 flex items-baseline justify-between gap-4 border-t pt-4">
             <span className="font-medium">{shown && choice.cod ? "Bayar ke kurir (COD)" : "Total"}</span>
             <span className="text-2xl font-semibold tabular-nums" data-testid="promo-total">{rupiah(payable(t))}</span>
           </p>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">{shown ? "" : needsShipping ? "Belum termasuk ongkir. " : ""}Harga dan stok diperiksa lagi saat pesanan dibuat.</p>
+        {!shown && needsShipping && <p className="mt-2 text-xs text-muted-foreground">Belum termasuk ongkir.</p>}
       </div>
     </div>
   );

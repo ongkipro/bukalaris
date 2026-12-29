@@ -14,8 +14,8 @@ type AvailableFeature = {
   description: string;
   href: string;
   action: string;
-  /** Whether this store has set it up; asked only for a member who may open its page. */
-  connected: (scope: SellerScope) => Promise<boolean>;
+  /** Whether this store has set it up; asked only for a member who may open its page. Absent where there is nothing to set up. */
+  connected?: (scope: SellerScope) => Promise<boolean>;
   cap?: Capability;
 };
 
@@ -64,6 +64,13 @@ const AVAILABLE: readonly AvailableFeature[] = [
     action: "Buka Pengaturan",
     connected: async (scope) => (await getStoreSettings(scope)).whatsapp !== null,
   },
+  {
+    title: "Ekspor akuntansi",
+    description: "Laporan pemasukan per periode dalam CSV untuk pembukuan.",
+    href: "/seller/finance/income",
+    action: "Buka Laporan pemasukan",
+    cap: "finance.read",
+  },
 ];
 
 const COMING: readonly ComingPlugin[] = [
@@ -80,10 +87,6 @@ const COMING: readonly ComingPlugin[] = [
     description: "Stok sama di semua kanal penjualan.",
   },
   {
-    title: "Ekspor akuntansi",
-    description: "Ringkasan pesanan dan transaksi untuk pembukuan.",
-  },
-  {
     title: "Live chat",
     description: "Balas pembeli dari halaman toko.",
   },
@@ -92,7 +95,7 @@ const COMING: readonly ComingPlugin[] = [
 /** SC-47: built-in store integrations available today and coming-soon plugins (no plugin runtime or settings yet). */
 export default async function PluginsPage() {
   const scope = await sellerScope();
-  const available = await Promise.all(AVAILABLE.map(async (item) => ({ ...item, connected: !item.cap || can(scope, item.cap) ? await item.connected(scope) : null })));
+  const available = await Promise.all(AVAILABLE.map(async (item) => ({ ...item, allowed: !item.cap || can(scope, item.cap), connected: !item.cap || can(scope, item.cap) ? await item.connected?.(scope) : undefined })));
   return (
     <section className="grid max-w-4xl gap-6">
       <PageHeader title="Plugin" description="Plugin tambahan belum bisa dipasang." />
@@ -104,14 +107,14 @@ export default async function PluginsPage() {
       >
         <ul className="-mx-3 grid">
           {available.map((item) => {
-            const allowed = item.connected !== null;
+            const { allowed } = item;
             return (
               <li key={item.title} className={cn("relative flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg p-3", allowed && "transition-colors hover:bg-muted")}>
                 <div className="grid min-w-0 flex-1 basis-52 gap-0.5">
                   <p className="text-sm font-medium">{item.title}</p>
                   <p className="text-sm text-muted-foreground text-pretty">{item.description}</p>
                 </div>
-                {allowed && <StatusBadge label={item.connected ? "Terhubung" : "Belum diatur"} tone={item.connected ? "success" : "secondary"} />}
+                {item.connected !== undefined && <StatusBadge label={item.connected ? "Terhubung" : "Belum diatur"} tone={item.connected ? "success" : "secondary"} />}
                 {allowed ? (
                   <Link href={item.href} className="inline-flex min-h-6 items-center gap-1 text-sm font-medium text-primary after:absolute after:inset-0 after:rounded-lg">
                     {item.action}

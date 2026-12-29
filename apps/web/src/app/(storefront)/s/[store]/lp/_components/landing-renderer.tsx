@@ -1,12 +1,15 @@
 import { MarkdownLite } from "@/app/(storefront)/s/[store]/(shop)/_components/markdown-lite";
+import { Countdown } from "@/app/(storefront)/s/[store]/(shop)/promo/countdown";
+import { tanggal } from "@/lib/format";
 import { mediaSrcSet } from "@/lib/media";
 import type { BrowserSignals, LandingBlock, ResolvedLanding, StoreMedia } from "@bukalaris/db";
 import { PauseNotice, pausedText } from "@/components/store-pause";
 import { NoPhoto } from "@/components/dummy-image";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, ZapIcon } from "lucide-react";
 import Link from "next/link";
 import "../lp.css";
 import { OrderForm } from "./order-form";
+import { LandingVideo } from "./video";
 
 /**
  * Independent LP renderer (ARCH-4 "Independent LP Renderer", UI-6): one reading column, its
@@ -63,7 +66,7 @@ export function LandingRenderer({
           </div>
         )}
         {blocks.map((b, i) => (
-          <Block key={b.id} block={b} first={i === 0} hasOrder={hasOrder} img={img} Img={Img} lp={lp} order={order} paused={paused && pausedText(paused.until)} storeHome={storeHome} />
+          <Block key={b.id} block={b} first={i === 0} hasOrder={hasOrder} img={img} Img={Img} imageSrc={imageSrc} lp={lp} order={order} paused={paused && pausedText(paused.until)} storeHome={storeHome} />
         ))}
       </main>
       <footer className="lp-wrap lp-xs lp-muted flex flex-wrap items-center justify-between gap-2 border-t py-6">
@@ -71,6 +74,20 @@ export function LandingRenderer({
         <span>Ditenagai Bukalaris</span>
       </footer>
     </div>
+  );
+}
+
+/** The flash sale that ends first, said once above the choices; each choice shows its own price. */
+function FlashNote({ variants }: { variants: NonNullable<ResolvedLanding["product"]>["variants"] }) {
+  const sales = variants.flatMap((v) => (v.sale ? [v.sale] : [])).sort((a, b) => a.endsAt.getTime() - b.endsAt.getTime());
+  const next = sales[0];
+  return next && (
+    <p className="lp-sm lp-soft mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl px-3 py-2" data-testid="lp-flash">
+      <ZapIcon aria-hidden className="lp-accent-text size-4 shrink-0 fill-current" />
+      <strong>Flash sale</strong>
+      <span>sampai {tanggal(next.endsAt)}</span>
+      <Countdown endsAtIso={next.endsAt.toISOString()} />
+    </p>
   );
 }
 
@@ -82,6 +99,7 @@ function Block({
   hasOrder,
   img,
   Img,
+  imageSrc,
   lp,
   order,
   paused,
@@ -92,6 +110,7 @@ function Block({
   hasOrder: boolean;
   img: (id: number | null) => StoreMedia | undefined;
   Img: ImgFn;
+  imageSrc: (m: StoreMedia) => string;
   lp: ResolvedLanding;
   order: Parameters<typeof LandingRenderer>[0]["order"];
   paused: string | undefined;
@@ -126,6 +145,14 @@ function Block({
           {b.caption && <figcaption className="lp-sm lp-muted">{b.caption}</figcaption>}
         </figure>
       );
+    case "video": {
+      const cover = img(b.mediaId);
+      return b.videoId && (
+        <section className="lp-wrap py-6">
+          <LandingVideo id={b.videoId} title={b.title} portrait={b.portrait} cover={cover && { src: imageSrc(cover), srcSet: mediaSrcSet(imageSrc(cover), cover.width) }} />
+        </section>
+      );
+    }
     case "benefits":
       return (
         <section className="lp-wrap grid gap-5 py-8" aria-labelledby={b.title ? `h-${b.id}` : undefined}>
@@ -194,6 +221,7 @@ function Block({
             <div className="grid gap-1">
               <h2 id={`h-${b.id}`} className="lp-h2">{b.title}</h2>
               {p && <p className="lp-muted">{p.title}</p>}
+              {p?.status === "active" && <FlashNote variants={p.variants} />}
               {b.note && <p className="lp-sm lp-muted">{b.note}</p>}
             </div>
             {!p || p.status !== "active" ? (

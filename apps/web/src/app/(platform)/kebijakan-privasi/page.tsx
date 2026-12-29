@@ -206,6 +206,9 @@ export default function KebijakanPrivasiPage() {
               <span className="font-medium">Platform periklanan (hanya jika diaktifkan penjual):</span> Meta, TikTok, atau Google hanya menerima sinyal kunjungan, produk, checkout, atau pembelian apabila penjual mengaktifkan integrasi tersebut di tokonya. Skrip platform tersebut dimuat di peramban Anda. Saat pembelian, ketiganya dapat menerima nomor HP yang di-hash SHA-256 (Meta juga nama yang di-hash) beserta nomor dan nilai pesanan. Sinyal server ke Meta atau TikTok juga dapat mencakup pengenal klik iklan, alamat IP, dan info peramban.
             </>,
             <>
+              <span className="font-medium">YouTube (Google), hanya jika Anda memutar video:</span> penjual dapat memasang video YouTube di halaman promonya. Tidak ada yang dimuat dari YouTube sebelum Anda menekan tombol putar. Setelah itu video diputar lewat alamat youtube-nocookie.com, dan Google menerima alamat IP serta info peramban Anda sesuai kebijakan privasinya sendiri.
+            </>,
+            <>
               <span className="font-medium">Direktorat Jenderal Pajak:</span> data pajak yang diisi pemilik toko dan rincian tagihan langganannya, untuk faktur pajak yang dibuat tim kami di Coretax.
             </>,
             <>
@@ -239,6 +242,14 @@ export default function KebijakanPrivasiPage() {
             {
               label: "Foto bukti transfer pembeli",
               value: "Disimpan di penyimpanan privat dan file gambarnya dihapus otomatis 90 hari setelah perubahan terakhir pada pesanan yang selesai, dibatalkan (termasuk karena kedaluwarsa), atau diretur.",
+            },
+            {
+              label: "Sesi masuk kedaluwarsa",
+              value: "Dihapus otomatis 30 hari setelah masa sesi berakhir, termasuk alamat IP dan info peramban sesi tersebut.",
+            },
+            {
+              label: "Nama pengirim kabar transfer langganan",
+              value: "Dihapus otomatis 90 hari setelah kabar transfer langganan selesai ditangani tim kami.",
             },
             {
               label: "Pembatas laju & catatan idempotensi",

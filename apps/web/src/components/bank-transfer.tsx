@@ -11,6 +11,13 @@ export const PROOF_STATUS_LABEL = { sent: "Terkirim, menunggu penjual", accepted
  */
 export function BankTransferInstruction({ bank, storeName }: { bank: BuyerBankTransfer; storeName: string }) {
   if (bank.confirmed || bank.orderStatus !== "awaiting_payment") return null;
+  // The order is cancelled by the next clean-up run; until then the account numbers must not invite a late transfer.
+  if (bank.expired)
+    return (
+      <p role="alert" className="rounded-lg bg-destructive/10 p-3.5 text-sm text-destructive" data-testid="bank-transfer-expired">
+        Batas waktu transfer sudah lewat ({dt.format(bank.expiresAt)} WIB). Jangan transfer lagi untuk pesanan ini. Kalau kamu sudah telanjur transfer, hubungi penjual; kalau belum, buat pesanan baru.
+      </p>
+    );
   return (
     <section aria-labelledby="bank-transfer-heading" className="grid grid-cols-1 gap-3 text-sm" data-testid="bank-transfer-instruction">
       <h2 id="bank-transfer-heading" className="text-base font-semibold">Transfer ke rekening {storeName}</h2>

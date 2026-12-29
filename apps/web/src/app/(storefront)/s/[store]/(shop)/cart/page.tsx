@@ -30,7 +30,8 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
   const cart = await storeCart(store);
   const ids = cart.lines.map((l) => l.productId);
   const [covers, flash, freeFrom] = await Promise.all([coverImages(scope, ids), flashPrices(scope, ids), freeShippingFrom(scope)]);
-  const saleOf = (l: (typeof cart.lines)[number]) => (l.available ? flash.get(l.variantId) : undefined);
+  // The order takes the lowest of the two prices: a flash sale above the price of this quantity (T-213) is no saving.
+  const saleOf = (l: (typeof cart.lines)[number]) => { const f = l.available ? flash.get(l.variantId) : undefined; return f && f.salePrice < l.price ? f : undefined; };
   // Checkout applies the flash price again, or refuses more units than the sale has left.
   const subtotal = cart.lines.reduce((n, l) => n + (saleOf(l)?.salePrice ?? l.price) * l.quantity, 0);
   const freeLeft = freeFrom === null ? null : freeShippingLeft(freeFrom, cart.lines.filter((l) => l.available).map((l) => ({ ...l, price: saleOf(l)?.salePrice ?? l.price })));
@@ -63,6 +64,8 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             <ul className={butik ? "divide-y border-y" : "divide-y border-y"}>
               {cart.lines.map((l) => {
                 const sale = saleOf(l);
+                const was = sale || l.price < l.normalPrice ? l.normalPrice : null;
+                const nextStep = l.available && l.bulk && l.quantity < l.bulk.min && l.bulk.price < (sale?.salePrice ?? l.price) ? l.bulk : null;
                 const href = `${base}/products/${canonicalSlug({ catalogId: l.productCatalogId, slug: l.productSlug })}`;
                 const image = <StoreImage base={base} image={covers.get(l.productId)} sizes={butik ? "80px" : "96px"} className={`aspect-square w-full rounded-lg ${butik ? "border border-border/60" : ""}`} />;
                 return (
@@ -73,17 +76,19 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
                       {l.available ? <Link href={href} className="font-medium underline-offset-4 hover:underline">{l.productTitle}</Link> : <span className="font-medium">{l.productTitle}</span>}
                       {l.productKind === "digital" && <span className="ml-1.5 inline-block rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">Digital</span>}
                       {butik ? (
-                        <p className="mt-0.5 text-sm tabular-nums text-muted-foreground">{l.variantTitle} · {rupiah(sale?.salePrice ?? l.price)}{sale && <> <s className="text-xs"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s></>}</p>
+                        <p className="mt-0.5 text-sm tabular-nums text-muted-foreground">{l.variantTitle} · {rupiah(sale?.salePrice ?? l.price)}{was !== null && <> <s className="text-xs"><span className="sr-only">Harga normal </span>{rupiah(was)}</s></>}</p>
                       ) : (
                         <>
                           <p className="mt-0.5 text-sm text-muted-foreground">{l.variantTitle}</p>
                           <p className="mt-1 flex flex-wrap items-baseline gap-x-2 tabular-nums">
                             <strong className={`font-semibold ${sale ? "text-(--sale)" : ""}`}>{rupiah(sale?.salePrice ?? l.price)}</strong>
-                            {sale && <s className="text-sm text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s>}
+                            {was !== null && <s className="text-sm text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(was)}</s>}
                             {l.available && l.trackStock && l.quantity <= l.stock && l.stock <= LOW_STOCK && <span className="text-sm text-muted-foreground">Sisa {l.stock}</span>}
                           </p>
                         </>
                       )}
+                      {!sale && was !== null && <p className="mt-0.5 text-xs text-muted-foreground" data-testid="bulk-applied">Harga grosir</p>}
+                      {nextStep && <p className="mt-0.5 text-xs text-muted-foreground tabular-nums" data-testid="bulk-next">Beli {nextStep.min} pcs atau lebih jadi {rupiah(nextStep.price)}/pcs</p>}
                       {sale && sale.left !== null && l.quantity > sale.left && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive" role="alert">Harga promo tersisa {sale.left} unit; kurangi jumlah sebelum checkout.</p>}
                       {!l.available && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive">{l.variantHidden ? "Varian" : "Produk"} ini sedang tidak dijual. Hapus dari keranjang.</p>}
                       {l.available && l.trackStock && l.quantity > l.stock && <p className="mt-2 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-sm text-destructive" role="alert">Stok tersisa {l.stock}; kurangi jumlah sebelum checkout.</p>}

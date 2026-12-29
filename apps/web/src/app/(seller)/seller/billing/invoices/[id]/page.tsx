@@ -50,7 +50,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
         badge={<StatusBadge label={invoiceStatusLabel[invoice.status]} tone={invoiceStatusTone[invoice.status]} data-testid="invoice-status" />}
         description={`${invoiceKindLabel[invoice.kind]}${invoice.kind === "subscription" ? ` ${termLabel(invoice.termMonths)}` : ""} · periode ${tanggalIso(invoice.periodStart)} sampai sebelum ${tanggalIso(invoice.periodEnd)} WIB`}
         back={{ href: back, label: "Kembali ke langganan" }}
-        action={invoice.kind === "subscription" && <Link href={`/seller/billing/invoices/${invoice.id}/cetak`} className={buttonVariants({ variant: "outline" })}><PrinterIcon data-icon="inline-start" aria-hidden />Cetak invoice</Link>}
+        action={invoice.kind === "subscription" && <Link href={`/seller/billing/invoices/${invoice.id}/cetak`} className={buttonVariants({ variant: "outline" })}><PrinterIcon data-icon="inline-start" aria-hidden />Cetak tagihan</Link>}
       />
       <Notice error={error} saved={saved} />
       {returned && invoice.status === "pending" && (

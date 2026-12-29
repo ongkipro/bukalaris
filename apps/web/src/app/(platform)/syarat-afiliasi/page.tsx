@@ -1,5 +1,5 @@
 import { LegalList, LegalPage, LegalRows, LegalSection, type LegalTocItem } from "@/components/legal-shell";
-import { siteMetadata } from "@/components/site/site-config";
+import { affiliateLoginUrl, siteMetadata } from "@/components/site/site-config";
 import Link from "next/link";
 
 export const generateMetadata = () => siteMetadata({
@@ -23,6 +23,7 @@ const TOC: readonly LegalTocItem[] = [
 ];
 
 export default function SyaratAfiliasiPage() {
+  const portalUrl = affiliateLoginUrl();
   return (
     <LegalPage
       title="Syarat Program Afiliasi"
@@ -31,7 +32,7 @@ export default function SyaratAfiliasiPage() {
     >
       <LegalSection id="ruang-lingkup" heading="1. Ruang lingkup dan pihak terkait">
         <p>
-          Syarat ini mengatur penggunaan Portal Afiliasi Bukalaris yang dikelola oleh{" "}
+          Syarat ini mengatur penggunaan <a href={portalUrl} className="text-primary underline underline-offset-4">Portal Afiliasi Bukalaris</a> yang dikelola oleh{" "}
           <span className="font-medium">TEMAN</span> (teman.asia) —{" "}
           <span className="font-medium">CV Teknologi Memakmurkan Negeri</span>, Kota Malang, Jawa Timur, Indonesia. Dokumen ini dibaca bersama{" "}
           <Link href="/syarat-ketentuan" className="text-primary underline underline-offset-4">
@@ -44,7 +45,7 @@ export default function SyaratAfiliasiPage() {
           .
         </p>
         <p>
-          Program afiliasi di Bukalaris dijalankan oleh masing-masing toko penjual. Bukalaris menyediakan akun afiliasi, pencatatan tautan atau kode referal, perhitungan atribusi, serta laporan komisi bersama antara penjual dan afiliator.
+          Program afiliasi di Bukalaris dijalankan oleh masing-masing toko penjual. Bukalaris menyediakan akun afiliasi, pencatatan tautan referal, perhitungan atribusi, serta laporan komisi bersama antara penjual dan afiliator.
         </p>
       </LegalSection>
 
@@ -62,15 +63,12 @@ export default function SyaratAfiliasiPage() {
         />
       </LegalSection>
 
-      <LegalSection id="atribusi" heading="3. Tautan referal, kode, dan aturan atribusi">
+      <LegalSection id="atribusi" heading="3. Tautan referal dan aturan atribusi">
         <p>Sistem Bukalaris mencatat atribusi pesanan secara otomatis berdasarkan aturan berikut:</p>
         <LegalList
           items={[
             <>
-              <span className="font-medium">Kode yang diketik lebih diutamakan.</span> Apabila pembeli memasukkan kode referal yang valid saat checkout, kode tersebut menang atas klik tautan sebelumnya.
-            </>,
-            <>
-              <span className="font-medium">Klik terakhir yang sah.</span> Jika pembeli tidak memasukkan kode, klik tautan referal terakhir yang sah pada toko tersebut dalam masa atribusi (bawaan <span className="font-medium">7 hari</span>, dapat diatur pengelola platform) yang memperoleh atribusi.
+              <span className="font-medium">Klik terakhir yang sah.</span> Klik tautan referal terakhir yang sah pada toko tersebut dalam masa atribusi (bawaan <span className="font-medium">7 hari</span>, dapat diatur pengelola platform) yang memperoleh atribusi.
             </>,
             <>
               <span className="font-medium">Satu atribusi per pesanan.</span> Setiap pesanan hanya menghasilkan maksimal satu atribusi yang dikunci saat pesanan dibuat, hanya untuk afiliator dengan keanggotaan aktif pada saat itu.

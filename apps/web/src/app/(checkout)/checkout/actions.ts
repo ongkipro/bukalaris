@@ -2,7 +2,7 @@
 
 import { requireCartCsrf } from "@/lib/auth-csrf";
 
-import { captureCheckoutSession, checkoutPromotionPreview, db, defaultProviders, DomainError, getBuyerOrder, placeOrder, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, searchDestinationAreas, storefrontScope, type CheckoutTotal } from "@bukalaris/db";
+import { captureCheckoutSession, checkoutPromotionPreview, db, defaultProviders, DomainError, getBuyerOrder, placeOrder, areaPlace, type AreaPlace, requestPaymentCheck, resolveBuyerOrder, retryOrderPayment, searchDestinationAreas, storefrontScope, type CheckoutTotal } from "@bukalaris/db";
 import { userError, withError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import { referralContext } from "@/lib/referral";
@@ -11,16 +11,16 @@ import { cartCookie, checkoutCart, clientIp, cookieOpts, ORDER_COOKIE, servesSto
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-const FIELDS = ["idempotencyKey", "buyerName", "buyerPhone", "buyerEmail", "shippingAddress", "destinationAreaId", "destinationAreaLabel", "courier", "paymentMethod", "paymentChannel", "voucherCode", "affiliateCode", "shippingQuote"] as const;
+const FIELDS = ["idempotencyKey", "buyerName", "buyerPhone", "buyerEmail", "shippingAddress", "destinationAreaId", "destinationAreaLabel", "courier", "paymentMethod", "paymentChannel", "voucherCode", "shippingQuote"] as const;
 
 export type VoucherPreview = { error: string } | CheckoutTotal;
 /** Areas for the destination field while the buyer types: the page's own search, with the same limits per store and per address. */
-export async function searchAreas(store: string, q: string): Promise<{ areas: { id: string; label: string }[] } | { error: string }> {
+export async function searchAreas(store: string, q: string): Promise<{ areas: ({ id: string } & AreaPlace)[] } | { error: string }> {
   const ctx = typeof q === "string" ? await checkoutCart(store) : null;
   if (!ctx?.cartId) return { error: "Keranjang tidak ditemukan. Muat ulang halaman ini." };
   try {
     const areas = await searchDestinationAreas(q.slice(0, 100), undefined, ctx.scope, { clientIp: await clientIp() });
-    return { areas: areas.map(({ id, label }) => ({ id, label })) };
+    return { areas: areas.map(({ id, label }) => ({ id, ...areaPlace(label) })) };
   } catch (err) {
     return { error: userError(err) };
   }
@@ -69,7 +69,7 @@ export async function submitCheckout(f: FormData) {
   const { scope, cartId } = ctx;
   // On failure the buyer lands back on the same step: chosen area kept via the search params.
   const params = new URLSearchParams({ store: scope.storeSlug });
-  for (const k of ["q", "destinationAreaId"] as const) if (f.get(k)) params.set(k === "destinationAreaId" ? "area" : k, String(f.get(k)));
+  for (const k of ["q", "kec", "destinationAreaId"] as const) if (f.get(k)) params.set(k === "destinationAreaId" ? "area" : k, String(f.get(k)));
   const back = `/checkout?${params}`;
   const cart = cartCookie(scope.storeId);
   // Only the whitelisted fields cross the boundary; any price/total in the form is ignored.

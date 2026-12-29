@@ -144,7 +144,7 @@ export default function SyaratKetentuanPage() {
 
       <LegalSection id="tenggang" heading="6. Masa tenggang, berhenti berlangganan, dan data Anda">
         <p>
-          Apabila masa coba atau periode berbayar berakhir dan tagihan belum dibayar, masa tenggang 3 hari mulai dihitung. Selama masa tenggang Anda tetap dapat menambah dan mengubah data di Seller Admin seperti biasa. Setelah masa tenggang lewat, status langganan menjadi ditangguhkan dan Seller Admin berubah menjadi mode <span className="font-medium">baca-saja</span> sampai langganan dibayar.
+          Apabila masa coba atau periode berbayar berakhir dan tagihan belum dibayar, masa tenggang 3 hari mulai dihitung. Selama masa tenggang Anda tetap dapat menambah dan mengubah data di Seller Admin seperti biasa. Setelah masa tenggang lewat, status langganan menjadi habis dan Seller Admin berubah menjadi mode <span className="font-medium">baca-saja</span> sampai langganan dibayar.
         </p>
         <LegalList
           items={[

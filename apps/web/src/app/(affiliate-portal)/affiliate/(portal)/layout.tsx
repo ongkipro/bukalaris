@@ -3,9 +3,12 @@ import { portalCsrfToken } from "@/lib/auth-csrf";
 import { AdminShell, ShellNotice } from "@/components/admin-shell";
 import type { ConsoleNavGroup } from "@/components/console-nav";
 import { MotionIcon } from "@/components/motion-icon";
+import { SupportContact } from "@/components/support-contact";
 import { affiliateAccountStatusLabel } from "@/lib/affiliate";
 import { affiliateSession, toAffiliateLogin } from "@/lib/context";
+import { inlineLinkClass } from "@/lib/ui";
 import { LinkIcon } from "lucide-react";
+import Link from "next/link";
 import { affiliateSignOut } from "../actions";
 
 export const metadata = { title: "Portal Afiliasi — Bukalaris" };
@@ -13,7 +16,7 @@ export const metadata = { title: "Portal Afiliasi — Bukalaris" };
 const affiliateNav: ConsoleNavGroup[] = [
   { label: "Laporan & toko", icon: <MotionIcon name="analytics" />, items: [{ href: "/affiliate", label: "Laporan & toko" }] },
   { label: "Komisi", icon: <MotionIcon name="finance" />, items: [{ href: "/affiliate/commissions", label: "Komisi" }] },
-  { label: "Tautan & kode", icon: <MotionIcon name="affiliate" />, items: [{ href: "/affiliate/links", label: "Tautan & kode" }] },
+  { label: "Tautan", icon: <MotionIcon name="affiliate" />, items: [{ href: "/affiliate/links", label: "Tautan" }] },
   { label: "Profil & rekening", icon: <MotionIcon name="customers" />, items: [{ href: "/affiliate/profile", label: "Profil & rekening" }] },
 ];
 
@@ -53,11 +56,12 @@ export default async function AffiliatePortalLayout({ children }: { children: Re
           children
         ) : s.ctx.reason === "identity_suspended" ? (
           <ShellNotice title="Akun ini sedang ditangguhkan">
-            Portal Afiliasi tidak bisa dibuka. Hubungi tim Bukalaris.
+            Portal Afiliasi tidak bisa dibuka. Hubungi tim Bukalaris.<SupportContact className="mt-2 justify-center" />
           </ShellNotice>
         ) : (
           <ShellNotice title="Akun ini belum terdaftar sebagai akun afiliasi">
-            Akun penjual atau operator tidak bisa dipakai di sini. Masuk atau daftar dengan akun afiliasi.
+            Akun penjual atau operator tidak bisa dipakai di sini. Keluar dulu dari menu akun, lalu{" "}
+            <Link href="/affiliate/apply" className={inlineLinkClass}>daftar akun afiliasi</Link>.
           </ShellNotice>
         )}
       </AdminShell>

@@ -22,7 +22,7 @@ export function dunningMessage(kind: DunningKind, c: DunningContext): { subject:
   const tail = `\n\nBuka halaman Langganan untuk melihat tagihan dan membayar: ${link}\nData dan tokomu tetap aman.`;
   switch (kind) {
     case "trial_ending":
-      return { subject: `Masa percobaan ${c.storeName} berakhir ${wib(c.trialEndsAt)}`, text: `Masa percobaan toko ${c.storeName} berakhir pada ${wib(c.trialEndsAt)}. Setelah itu langganan perlu dibayar agar Seller Admin tetap bisa dipakai penuh.${tail}` };
+      return { subject: `Masa coba ${c.storeName} berakhir ${wib(c.trialEndsAt)}`, text: `Masa coba toko ${c.storeName} berakhir pada ${wib(c.trialEndsAt)}. Setelah itu langganan perlu dibayar agar Seller Admin tetap bisa dipakai penuh.${tail}` };
     case "invoice_ready":
       return { subject: `Tagihan langganan ${c.storeName} ${c.invoice?.number ?? ""}`.trim(), text: `Tagihan ${c.invoice?.number ?? ""} untuk toko ${c.storeName}, periode ${c.invoice?.periodStart ?? ""} sampai ${c.invoice?.periodEnd ?? ""} (akhir periode tidak termasuk), sebesar ${rupiah(c.invoice?.totalIdr ?? 0)}.${tail}` };
     case "past_due":
@@ -30,7 +30,7 @@ export function dunningMessage(kind: DunningKind, c: DunningContext): { subject:
     case "grace_ending":
       return { subject: `Masa tenggang ${c.storeName} segera berakhir`, text: `Masa tenggang langganan toko ${c.storeName} berakhir ${c.graceEndsAt ? wib(c.graceEndsAt) : ""}. Setelah itu Seller Admin hanya bisa dibaca sampai pembayaran selesai.${tail}` };
     case "suspended":
-      return { subject: `Langganan ${c.storeName} ditangguhkan`, text: `Masa tenggang langganan toko ${c.storeName} sudah berakhir. Seller Admin hanya bisa dibaca; toko dan checkout pembeli tetap berjalan, dan pembayaran tetap bisa dilakukan kapan saja.${tail}` };
+      return { subject: `Langganan ${c.storeName} habis`, text: `Masa tenggang langganan toko ${c.storeName} sudah berakhir. Seller Admin hanya bisa dibaca; toko dan checkout pembeli tetap berjalan, dan pembayaran tetap bisa dilakukan kapan saja.${tail}` };
     case "reminder":
       return { subject: `Pengingat: tagihan ${c.invoice?.number ?? ""} belum dibayar`, text: `Tagihan ${c.invoice?.number ?? ""} untuk toko ${c.storeName} sebesar ${rupiah(c.invoice?.totalIdr ?? 0)} belum dibayar. Kalau kamu sudah transfer, beri tahu kami lewat halaman tagihannya.${tail}` };
   }

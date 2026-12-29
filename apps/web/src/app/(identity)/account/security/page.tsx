@@ -20,8 +20,8 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
   const { next, mfa, error, saved } = await searchParams;
   const savedText = typeof saved === "string" ? ACCOUNT_SAVED[saved] : undefined;
   const csrf = await portalCsrfToken();
-  const target = typeof next === "string" && RETURN_TO.includes(next) ? next : await signInHome();
   const isOperator = await checkOperator(user.id);
+  const target = typeof next === "string" && RETURN_TO.includes(next) && (next !== "/admin" || isOperator) ? next : await signInHome();
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -50,6 +50,11 @@ export default async function SecurityPage({ searchParams }: PageProps<"/account
       ) : (
         <>
           <Notice saved={mfa === "off" ? "1" : undefined} savedText="Verifikasi dua langkah dinonaktifkan. Pemberitahuan dikirim ke email akun." />
+          {!isOperator && (
+            <Link href={target} className="inline-flex min-h-6 w-fit items-center rounded-sm py-1 text-sm text-primary underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-3 focus-visible:ring-ring/50">
+              Kembali ke Seller Admin
+            </Link>
+          )}
           <SecurityEnrol email={user.email} next={target} />
         </>
       )}

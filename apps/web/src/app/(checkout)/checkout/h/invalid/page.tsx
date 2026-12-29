@@ -1,4 +1,5 @@
 import { BuyerFrame } from "@/components/buyer-frame";
+import { HostStoreWayOut } from "@/components/store-way-out";
 import { Link2OffIcon } from "lucide-react";
 
 const DEAD = { title: "Tautan checkout tidak berlaku", text: "Tautan ini sudah dipakai, kedaluwarsa, atau keranjangnya sudah di-checkout. Kembali ke toko dan mulai checkout lagi." };
@@ -19,6 +20,7 @@ export default async function InvalidHandoffPage({ searchParams }: PageProps<"/c
         </span>
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         <p className="max-w-md text-sm leading-relaxed text-muted-foreground">{text}</p>
+        <HostStoreWayOut />
       </section>
     </BuyerFrame>
   );

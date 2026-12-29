@@ -2,7 +2,7 @@ import { expect, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import postgres from "postgres";
-import { answerDialog, chooseDestination, evidence, login, openSummary, testPhone, totp, test, withoutCounter } from "./helpers";
+import { answerDialog, chooseDestination, evidence, login, testPhone, totp, test, withoutCounter } from "./helpers";
 
 // T-110 (ADR-0015 decisions 1, 2 and 5 to 8): seller affiliate screens (SC-30), affiliate portal (AF-01, AF-03, AF-06,
 // AF-09, AF-11) and Owner console arrears queue & freeze (SA-55), at mobile-320 and desktop. Inspects raw HTTP responses
@@ -79,7 +79,7 @@ async function affiliateLogin(page: Page, email: string, password: string, secre
   throw new Error("affiliate login kept being rate limited");
 }
 
-async function buyOnTokoA(page: Page, o: { buyerName: string; phone: string; buyerEmail?: string; startAt?: string; code?: string }) {
+async function buyOnTokoA(page: Page, o: { buyerName: string; phone: string; buyerEmail?: string; startAt?: string }) {
   await page.goto(o.startAt ?? "/s/toko-a");
   await page.getByRole("link", { name: /Kaos Katun Basic/ }).first().click();
   await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
@@ -89,10 +89,6 @@ async function buyOnTokoA(page: Page, o: { buyerName: string; phone: string; buy
   await page.getByLabel("Nomor HP").fill(o.phone);
   if (o.buyerEmail) await page.getByLabel(/Email/).fill(o.buyerEmail);
   await page.getByLabel("Alamat lengkap").fill("Jl. Melati No. 110, Jakarta Pusat 10310");
-  if (o.code !== undefined) {
-    await openSummary(page);
-    await page.getByLabel("Kode afiliasi (opsional)").fill(o.code);
-  }
   await page.getByRole("button", { name: "Buat pesanan" }).click();
   await expect(page.getByRole("heading", { name: "Pesanan diterima" })).toBeVisible({ timeout: 30_000 });
   return Number((await page.getByTestId("order-id").textContent())!.replace("#", ""));
@@ -140,7 +136,6 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   const buyerPhone = testPhone();
   const buyerEmail = `buyer-${tag.toLowerCase()}@example.com`;
   const buyerPhoneCanonical = `62${buyerPhone.slice(1)}`;
-  const affCode = `T110${tag.slice(-6)}`.toUpperCase().replace(/[^A-Z0-9]/g, "X");
 
   // ── 1. Seller enables programme, accepts terms, sets rates (SC-30) ───────────────────────────────────────────
   await page.context().clearCookies();
@@ -271,7 +266,7 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await page.getByTestId(`membership-${membershipId}`).getByRole("button", { name: "Setujui" }).click();
   await expect(page.getByTestId(`membership-status-${membershipId}`)).toHaveText("Aktif");
 
-  // ── 5. Affiliate creates link & typed code (AF-03) ───────────────────────────────────────────────────────────
+  // ── 5. Affiliate creates a link (AF-03) ───────────────────────────────────────────────────────────
   await page.context().clearCookies();
   await affiliateLogin(page, affEmail, affPassword, totpSecret, true);
   await page.goto("/affiliate/links?panel=baru");
@@ -282,10 +277,6 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   const linkUrl = (await page.locator('[data-testid^="own-link-url-"]').first().textContent())!.trim();
   const linkPath = new URL(linkUrl, "http://localhost").pathname;
 
-  await page.getByRole("link", { name: "Buat kode" }).click();
-  await page.getByLabel("Kode baru").fill(affCode);
-  await page.getByRole("button", { name: "Buat kode" }).click();
-  await expect(page.locator('[data-testid^="own-code-value-"]').filter({ hasText: affCode })).toBeVisible();
   await evidence(page, info, "t110-03-affiliate-links");
 
   // ── 6. Buyer clicks link, places order -> delivered -> payable ───────────────────────────────────────────────
@@ -391,7 +382,7 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
 
   // ── 10. Second order: dispute by affiliate, then reversal by seller ──────────────────────────────────────────
   await page.context().clearCookies();
-  const order2Id = await buyOnTokoA(page, { buyerName: `Pembeli2 ${tag}`, phone: testPhone(), code: affCode });
+  const order2Id = await buyOnTokoA(page, { buyerName: `Pembeli2 ${tag}`, phone: testPhone(), startAt: linkPath });
   const c2 = await makeCommissionPayable(order2Id, 1);
 
   await login(page, "owner-a@bukalaris.local", "/seller");
@@ -489,9 +480,9 @@ test("full seller-run affiliate lifecycle: register, apply, approve, earn, recor
   await expect(page.getByTestId(`arrears-frozen-status-${storeAId}`)).toHaveText("Dibekukan");
   await expect(page.getByTestId(`arrears-store-${storeAId}`)).toHaveCount(1); // one row, in arrears and frozen
 
-  // Frozen store attributes nothing on a fresh checkout using the active member's code.
+  // Frozen store attributes nothing on a fresh checkout through the active member's link.
   await page.context().clearCookies();
-  const frozenOrderId = await buyOnTokoA(page, { buyerName: `PembeliBeku ${tag}`, phone: testPhone(), code: affCode });
+  const frozenOrderId = await buyOnTokoA(page, { buyerName: `PembeliBeku ${tag}`, phone: testPhone(), startAt: linkPath });
   const frozenAttr = await sql`select id from affiliate_attribution where order_id = ${frozenOrderId}`;
   expect(frozenAttr).toHaveLength(0);
 

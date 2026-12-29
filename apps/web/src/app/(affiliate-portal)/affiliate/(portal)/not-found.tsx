@@ -8,7 +8,7 @@ export default function NotFound() {
       home="/affiliate"
       lists={[
         ["/affiliate/commissions", "daftar komisi"],
-        ["/affiliate/links", "tautan dan kode"],
+        ["/affiliate/links", "daftar tautan"],
         ["/affiliate/profile", "profil"],
       ]}
     />

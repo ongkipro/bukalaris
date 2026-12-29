@@ -74,8 +74,9 @@ export function sellerNav(scope: SellerScope, waiting: SellerWaiting): ConsoleNa
   return SECTIONS.map(({ rows, ...section }) => ({ ...section, items: rows.filter((r) => !r.cap || can(scope, r.cap)).map(({ href, label }) => ({ href, label, badge: counts[href] === undefined ? undefined : { count: counts[href], what: WAITS[href]! } })) })).filter((g) => g.items.length > 0);
 }
 
-/** What a seller starts most often: the "Buat" menu, and first in the search. */
+/** What a seller starts most often: the "Buat" menu, and first in the search. Nothing while the subscription has lapsed: each would open a page that refuses to save. */
 export const sellerActions = (scope: SellerScope): PaletteAction[] => {
+  if (!scope.billing.writable) return [];
   const catalog = can(scope, "catalog.write");
   const promotions = can(scope, "promotions.manage");
   return [
@@ -106,7 +107,7 @@ const SETTINGS: (PaletteSetting & { cap?: Capability; gateway?: true })[] = [
   { href: "/seller/theme#accent", label: "Warna aksen", note: "Tema" },
   { href: "/seller/theme#layout", label: "Tata letak", note: "Tema" },
   { href: "/seller/shipping#account", label: "Akun Mengantar", note: "Pengiriman", words: "kurir ekspedisi" },
-  { href: "/seller/shipping#pickup", label: "Alamat pickup", note: "Pengiriman", words: "penjemputan gudang asal" },
+  { href: "/seller/shipping#pickup", label: "Alamat jemput", note: "Pengiriman", words: "penjemputan gudang asal" },
   { href: "/seller/shipping#couriers", label: "Kurir yang dipakai", note: "Pengiriman", words: "jne jnt ekspedisi" },
   { href: "/seller/shipping#cod", label: "Bayar di tempat (COD)", note: "Pengiriman", words: "biaya provinsi batas" },
   { href: "/seller/shipping/account", label: "Kunci dan webhook kurir", note: "Pengiriman", words: "mengantar secret", cap: "shipping.manage" },

@@ -8,6 +8,7 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah } from "@/lib/format";
 import { coverThumb } from "@/lib/media-thumb";
 import { clientIp } from "@/lib/storefront";
+import { inlineLinkClass } from "@/lib/ui";
 import { bankTransferOffer, can, CART_MAX_LINES, chatOrderChoices, chatOrderDraft, chatOrderFrom, chatOrderFromCart, chatOrderRefusal, checkoutShippingOptions, checkoutTotals, coverImages, db, DomainError, formatShippingQuote, searchDestinationAreas, storefrontScope, type SellerScope, type StorefrontScope } from "@bukalaris/db";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
@@ -90,7 +91,7 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
                   <label htmlFor={`qty-${l.variantId}`} className="grid min-w-0 flex-1 basis-40 gap-0.5 [overflow-wrap:anywhere]">
                     <span className="font-medium"><span className="sr-only">Jumlah </span>{l.productTitle}</span>
                     <span className="text-xs text-muted-foreground">
-                      {l.variantTitle} · {rupiah(l.price)}
+                      {l.variantTitle} · {rupiah(l.price)}{l.price < l.normalPrice && " (harga grosir)"}
                       {l.trackStock && l.stock < l.quantity && <span className="text-destructive"> · stok tinggal {angka(l.stock)}</span>}
                     </span>
                   </label>
@@ -104,7 +105,13 @@ export default async function ChatOrderPage({ searchParams }: PageProps<"/seller
           </QuantityForm>
         )}
         <ListToolbar action={PATH} keep={view({ cari: undefined })} search={{ name: "cari", value: cari, label: "Cari produk", placeholder: "Cari nama produk atau SKU" }} />
-        {choices.length === 0 ? <Nothing>{cari ? "Tidak ada produk yang cocok." : "Belum ada produk yang dijual."}</Nothing> : (
+        {choices.length === 0 ? (
+          <Nothing>
+            {cari ? "Tidak ada produk yang cocok." : (
+              <>Belum ada produk yang dijual.{can(scope, "catalog.write") && <> <Link href="/seller/products/new" className={inlineLinkClass}>Tambah produk</Link></>}</>
+            )}
+          </Nothing>
+        ) : (
           <ul className="grid gap-5 [&_a]:scroll-mb-20" aria-label="Pilihan barang">
             {products.map((variants) => {
               const p = variants[0]!;
@@ -173,6 +180,7 @@ async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, ke
   const area = areas.find((a) => a.id === areaId) ?? null;
   let order: Omit<Parameters<typeof ChatOrderForm>[0], "idempotencyKey" | "items" | "area" | "emailRequired" | "recipient" | "cartSession"> | undefined;
   let refusal: string | undefined;
+  let noPayment = false;
   if (!hasPhysical || area)
     try {
       const options = area ? (await checkoutShippingOptions(store, area.id, { lines: lines.filter((l) => l.productKind === "physical"), subtotal: draft.subtotal }, undefined, ctx)).options : [];
@@ -183,7 +191,7 @@ async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, ke
         .filter((c) => c.cod || c.transfer);
       const cod = couriers.some((c) => c.cod);
       if (area && options.length === 0) refusal = "Belum ada kurir yang melayani area ini. Coba area lain.";
-      else if (!cod && !bankTransfer) refusal = "Belum ada cara bayar untuk pesanan ini. Tambahkan rekening bank toko di Akun & rekening.";
+      else if (!cod && !bankTransfer) noPayment = true;
       else order = { couriers, shippingQuote: formatShippingQuote(options), digitalTotal: totals.digital, cod, bankTransfer, uniqueCode };
     } catch (err) {
       refusal = said(err);
@@ -213,6 +221,11 @@ async function Rest({ recipient, cartSession, scope, store, draft, q, areaId, ke
         </ConsoleSection>
       )}
       {refusal && <p role="alert" className="text-sm text-destructive">{refusal}</p>}
+      {noPayment && (
+        <p role="alert" className="text-sm text-destructive">
+          Belum ada cara bayar untuk pesanan ini. Tambahkan rekening bank toko di {can(scope, "integrations.manage") ? <Link href="/seller/payments#rekening" className={inlineLinkClass}>Akun &amp; rekening</Link> : "Akun & rekening"}.
+        </p>
+      )}
       {order && <ChatOrderForm {...order} idempotencyKey={randomUUID()} items={lines.map(({ variantId, quantity }) => ({ variantId, quantity }))} area={area && { id: area.id, label: area.label }} emailRequired={hasDigital} cartSession={cartSession} recipient={recipient ? { ...recipient, buyerEmail: recipient.buyerEmail ?? "", shippingAddress: recipient.shippingAddress ?? "" } : undefined} />}
     </>
   );

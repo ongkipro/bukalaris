@@ -31,7 +31,7 @@ export function PickupChoice({ couriers, orderId }: { couriers: string[]; orderI
         )}
         <label className={optionClass}>
           <input type="radio" name="pickupType" value="scheduled_pickup" defaultChecked={!dropOffFirst} required className="size-4 accent-foreground" />
-          Dijemput kurir di alamat pickup
+          Dijemput kurir di alamat jemput
         </label>
       </div>
       {!dropOff && <p className={noteClass}>{names(never)} tidak menerima paket yang diantar sendiri, jadi paketnya dijemput.</p>}
@@ -54,7 +54,7 @@ export function PickupChoice({ couriers, orderId }: { couriers: string[]; orderI
             {PICKUP_VOLUMES.map((v) => <option key={v} value={v}>{PICKUP_VOLUME_LABEL[v]}</option>)}
           </NativeSelect>
         </div>
-        {pinned.length > 0 && <p className={`${noteClass} sm:col-span-2`}>{names(pinned)} butuh titik peta alamat pickup di akun Mengantar toko.</p>}
+        {pinned.length > 0 && <p className={`${noteClass} sm:col-span-2`}>{names(pinned)} butuh titik peta alamat jemput di akun Mengantar toko.</p>}
       </div>
     </fieldset>
   );

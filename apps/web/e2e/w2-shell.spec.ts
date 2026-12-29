@@ -102,7 +102,7 @@ test("C08: a starter page is a draft with blanks; it is refused until they are f
   expect(await live.text()).toContain("paling lambat 3 hari");
 
   // The same starter again proposes an address that is still free; a taken or reserved one does not cost the answers.
-  for (const [typed, reason, kept] of [["kebijakan-pengembalian", "Slug sudah dipakai", "kebijakan-pengembalian-2"], ["cart", "dicadangkan", "kebijakan-pengembalian-3"]] as const) {
+  for (const [typed, reason, kept] of [["kebijakan-pengembalian", "Alamat link sudah dipakai", "kebijakan-pengembalian-2"], ["cart", "dicadangkan", "kebijakan-pengembalian-3"]] as const) {
     await page.goto("/seller/pages/new?mulai=pengembalian");
     await expect(page.getByLabel("Alamat link")).toHaveValue(kept);
     await page.getByLabel("Alamat link").fill(typed);

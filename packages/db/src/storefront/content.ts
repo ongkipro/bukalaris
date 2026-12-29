@@ -311,7 +311,7 @@ async function setMembers(tx: SellerScope["exec"], scope: SellerScope, collectio
 }
 
 function collectionError(err: unknown): never {
-  if (constraint(err) === "collection_store_slug_uq") throw new DomainError("slug_taken", "Slug sudah dipakai koleksi lain di toko ini.");
+  if (constraint(err) === "collection_store_slug_uq") throw new DomainError("slug_taken", "Alamat link sudah dipakai koleksi lain di toko ini.");
   if (constraint(err) === "collection_product_product_fk") throw new DomainError("foreign_product", "Produk tidak ditemukan di toko ini.");
   throw err;
 }
@@ -377,7 +377,7 @@ export const RESERVED_PAGE_SLUGS = new Set(Object.keys(RESERVED_ROUTE_ROOTS));
 
 export const pageInput = z.strictObject({
   title: z.string().trim().min(1, "Judul wajib diisi.").max(200),
-  slug: slug.refine((s) => !RESERVED_PAGE_SLUGS.has(s), "Slug ini dicadangkan untuk rute toko."),
+  slug: slug.refine((s) => !RESERVED_PAGE_SLUGS.has(s), "Alamat link ini dicadangkan untuk rute toko."),
   body: z.string().max(50_000).default(""),
   status: publish.default("draft"),
 });
@@ -392,7 +392,7 @@ export const pageSave = pageInput.omit({ status: true }).extend({ intent: z.enum
 export const PAGE_STALE_EDIT = "Halaman ini sudah diubah di tempat lain setelah kamu membukanya. Formulir sekarang menampilkan versi terbaru; ulangi perubahanmu.";
 
 function pageError(err: unknown): never {
-  if (constraint(err) === "page_store_slug_uq") throw new DomainError("slug_taken", "Slug sudah dipakai halaman lain di toko ini.");
+  if (constraint(err) === "page_store_slug_uq") throw new DomainError("slug_taken", "Alamat link sudah dipakai halaman lain di toko ini.");
   throw err;
 }
 

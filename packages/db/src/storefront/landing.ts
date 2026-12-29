@@ -5,6 +5,7 @@ import { freeSlug } from "./page-starters.ts";
 import { ACCENTS, auditLog, landingPage, landingPageRevision, media, product, variant } from "../schema.ts";
 import { DomainError, requireCap, type SellerScope, type StorefrontScope } from "../platform/scoped.ts";
 import { inStore } from "../platform/tenant.ts";
+import { flashPricesIn } from "../promotions/storefront.ts";
 
 // M2 landing track (T-42, PR-9, ARCH-4, UI-6). A landing page is store-owned content with its
 // own presentation: a versioned JSON document of typed blocks plus design settings, saved as
@@ -30,6 +31,21 @@ const required = (max: number, msg: string) => z.string().trim().min(1, msg).max
 const mediaRef = z.coerce.number().int().positive().nullable();
 const items = <T extends z.ZodTypeAny>(item: T, max: number) => z.array(item).min(1, "Minimal satu item.").max(max);
 
+/** A YouTube link in any usual form, or the video id itself; null when it is neither. */
+export function youtubeId(raw: string): string | null {
+  const text = raw.trim();
+  if (/^[\w-]{11}$/.test(text)) return text;
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^(www|m)\./, "");
+  const id = host === "youtu.be" ? url.pathname.split("/")[1] : ["youtube.com", "youtube-nocookie.com"].includes(host) ? (url.searchParams.get("v") ?? /^\/(?:shorts|embed|live)\/([^/]+)/.exec(url.pathname)?.[1]) : undefined;
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+
 export const blockSchemas = {
   hero: z.strictObject({
     id: blockId,
@@ -42,6 +58,25 @@ export const blockSchemas = {
   }),
   text: z.strictObject({ id: blockId, type: z.literal("text"), body: z.string().max(20_000).default("") }),
   image: z.strictObject({ id: blockId, type: z.literal("image"), mediaId: mediaRef.default(null), caption: short(300).default("") }),
+  /** T-212: only the video id is kept; the page loads nothing from YouTube until the buyer taps. Empty = not chosen yet, the page skips it. */
+  video: z.strictObject({
+    id: blockId,
+    type: z.literal("video"),
+    videoId: z
+      .string()
+      .trim()
+      .max(300)
+      .transform((v, ctx) => {
+        const id = v === "" ? "" : youtubeId(v);
+        if (id === null) ctx.addIssue({ code: "custom", message: "Tempel link video YouTube, misalnya https://youtu.be/…" });
+        return id ?? z.NEVER;
+      })
+      .default(""),
+    title: short(120).default(""),
+    portrait: z.boolean().default(false),
+    /** Cover shown before the tap; an image of this store. */
+    mediaId: mediaRef.default(null),
+  }),
   benefits: z.strictObject({
     id: blockId,
     type: z.literal("benefits"),
@@ -77,6 +112,7 @@ export const blockSchema = z.discriminatedUnion("type", [
   blockSchemas.hero,
   blockSchemas.text,
   blockSchemas.image,
+  blockSchemas.video,
   blockSchemas.benefits,
   blockSchemas.testimonials,
   blockSchemas.faq,
@@ -108,6 +144,7 @@ export function newBlock(type: BlockType, id = newBlockId()): LandingBlock {
     case "hero": return { ...base, type, headline: "Judul utama", subheadline: "", mediaId: null, ctaLabel: "Pesan sekarang" };
     case "text": return { ...base, type, body: "" };
     case "image": return { ...base, type, mediaId: null, caption: "" };
+    case "video": return { ...base, type, videoId: "", title: "", portrait: false, mediaId: null };
     case "benefits": return { ...base, type, title: "Kenapa produk ini", items: [{ title: "Manfaat pertama", body: "" }] };
     case "testimonials": return { ...base, type, title: "Kata pembeli", items: [{ quote: "Produknya bagus.", name: "", note: "" }] };
     case "faq": return { ...base, type, title: "Pertanyaan umum", items: [{ q: "Berapa lama pengiriman?", a: "" }] };
@@ -144,10 +181,10 @@ export const landingPageInput = z.strictObject({
     .string()
     .trim()
     .toLowerCase()
-    .min(1, "Slug wajib diisi.")
+    .min(1, "Alamat link wajib diisi.")
     .max(80)
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Slug hanya huruf kecil, angka dan tanda hubung.")
-    .refine((s) => !RESERVED_LANDING_SLUGS.has(s), "Slug ini dicadangkan untuk rute toko."),
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Alamat link hanya huruf kecil, angka dan tanda hubung.")
+    .refine((s) => !RESERVED_LANDING_SLUGS.has(s), "Alamat link ini dicadangkan untuk rute toko."),
 });
 export type LandingPageInput = z.input<typeof landingPageInput>;
 
@@ -155,7 +192,7 @@ const notFound = () => new DomainError("not_found", "Landing page tidak ditemuka
 const stale = () => new DomainError("stale_revision", "Landing page sudah diubah di tempat lain. Muat ulang halaman ini, lalu ulangi perubahanmu.");
 const constraint = (err: unknown) => (err as { cause?: { constraint_name?: string } })?.cause?.constraint_name;
 function pageError(err: unknown): never {
-  if (constraint(err) === "landing_page_store_slug_uq") throw new DomainError("slug_taken", "Slug sudah dipakai landing page lain di toko ini.");
+  if (constraint(err) === "landing_page_store_slug_uq") throw new DomainError("slug_taken", "Alamat link sudah dipakai landing page lain di toko ini.");
   throw err;
 }
 const revisionId = z.coerce.number().int().positive();
@@ -424,7 +461,8 @@ export type LandingProduct = {
   slug: string | null;
   kind: "physical" | "digital";
   status: "draft" | "active" | "archived";
-  variants: { id: number; catalogId: string; title: string; price: number; stock: number; trackStock: boolean }[];
+  /** `sale`: the running flash sale of a variant in stock (T-212), as the product page shows it; checkout reads both prices again. */
+  variants: { id: number; catalogId: string; title: string; price: number; bulkMinQuantity: number | null; bulkPrice: number | null; stock: number; trackStock: boolean; sale: { price: number; endsAt: Date; left: number | null } | null }[];
 };
 export type ResolvedLanding = {
   id: number;
@@ -458,11 +496,12 @@ async function resolveDocument(tx: Tx, storeId: number, page: { id: number; titl
       .where(and(eq(product.storeId, storeId), eq(product.id, order.productId)));
     if (p) {
       const variants = await tx
-        .select({ id: variant.id, catalogId: variant.catalogId, title: variant.title, price: variant.price, stock: variant.stock, trackStock: variant.trackStock })
+        .select({ id: variant.id, catalogId: variant.catalogId, title: variant.title, price: variant.price, bulkMinQuantity: variant.bulkMinQuantity, bulkPrice: variant.bulkPrice, stock: variant.stock, trackStock: variant.trackStock })
         .from(variant)
         .where(and(eq(variant.storeId, storeId), eq(variant.productId, p.id), eq(variant.hidden, false)))
         .orderBy(asc(variant.id));
-      orderProduct = { ...p, variants };
+      const flash = await flashPricesIn(tx, storeId, [p.id]);
+      orderProduct = { ...p, variants: variants.map((v) => { const f = flash.get(v.id); return { ...v, sale: f?.inStock ? { price: f.salePrice, endsAt: f.endsAt, left: f.left } : null }; }) };
     }
   }
   return { id: page.id, title: page.title, slug: page.slug, revisionId, document: doc, media: images, product: orderProduct };

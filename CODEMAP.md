@@ -67,7 +67,7 @@ docs/*
 | `apps/web/*` | 12 |
 | `apps/web/src/*` | 6 |
 | `apps/web/src/lib/*` | 38 |
-| `apps/web/src/components/*` | 84 |
+| `apps/web/src/components/*` | 85 |
 | `apps/web/src/app/(seller)/seller/*` | 40 |
 | `apps/web/src/app/(operator)/admin/*` | 29 |
 | `apps/web/src/app/(affiliate-portal)/affiliate/*` | 7 |
@@ -85,9 +85,9 @@ docs/*
 | `packages/db/*` | 9 |
 | `packages/db/src/*` | 26 |
 | `packages/db/src/*/*` | 206 |
-| `packages/db/src/*/*/*.ts` | 56 |
+| `packages/db/src/*/*/*.ts` | 57 |
 | `packages/db/docker/*` | 2 |
-| `scripts/*` | 17 |
+| `scripts/*` | 19 |
 | `docs/*` | 32 |
 
 <!-- codemap:inventory:end -->
@@ -257,6 +257,7 @@ docs/*
 - [packages/db/src/seller/commerce](packages/db/src/seller/commerce): store-scoped catalog, checkout, orders, digital delivery, abandoned carts, dashboard aggregates, taxonomy, and buyer privacy services.
 - [packages/db/src/seller/commerce/catalog.ts](packages/db/src/seller/commerce/catalog.ts): store-scoped product and variant CRUD locking product before variants, locking kind after first order, and recording `catalog_audit` rows.
 - [packages/db/src/seller/commerce/checkout.ts](packages/db/src/seller/commerce/checkout.ts): server-authoritative `placeOrder` enforcing abuse limits, pre-lock shipping quotes, product-then-variant lock order, stock deduction, promotions, and payment attempts.
+- [packages/db/src/seller/commerce/quantity-price.ts](packages/db/src/seller/commerce/quantity-price.ts): the one quantity-price rule (D-112): unit price of a variant at a quantity, used by cart, checkout, chat order, landing page and ad signals.
 - [packages/db/src/seller/commerce/orders.ts](packages/db/src/seller/commerce/orders.ts): order lifecycle transitions (`confirm`, `hold`, `reject`, `cancel`), COD risk checks, list filters, manual stock adjustments and counts, and off-platform seller refund records. Every move locks the order row; only `applyProviderTransition` reaches `completed` or `returned`, except that a digital-only order completes when it is paid; a cancellation restocks once, a return waits for the check in `order-endings.ts`.
 - [packages/db/src/seller/commerce/cod-payout.ts](packages/db/src/seller/commerce/cod-payout.ts): delivered COD the courier holds, oldest first (`codPayouts`), the owner's note that it was paid out (`markCodPaidOut`, `undoCodPayout`, append-only) and the SQL for that state (`COD_PAID_OUT`) (T-204).
 - [packages/db/src/seller/commerce/order-endings.ts](packages/db/src/seller/commerce/order-endings.ts): the end of an order no courier account reports on (`endOwnWaybill`, T-193: owner only, `seller_owned` orders only) and the check of returned goods (`checkReturn`, T-194: sellable units go back to stock, damaged ones never do, once per order).
@@ -522,6 +523,7 @@ docs/*
 - [apps/web/src/components/page-header.tsx](apps/web/src/components/page-header.tsx): admin page header enforcing one `h1`, optional back link, status badge, description, and single primary action button.
 - [apps/web/src/components/amount-row.tsx](apps/web/src/components/amount-row.tsx): tabular right-aligned IDR money row keeping balance, payout, invoice, and commission lists aligned without horizontal scroll.
 - [apps/web/src/components/bank-transfer.tsx](apps/web/src/components/bank-transfer.tsx): buyer bank-transfer instruction card displaying exact order total, frozen destination accounts, and proof upload status labels.
+- [apps/web/src/components/store-way-out.tsx](apps/web/src/components/store-way-out.tsx): the way back to the store and its WhatsApp on buyer pages that cannot go on.
 - [apps/web/src/components/commission-summary.tsx](apps/web/src/components/commission-summary.tsx): shared store-affiliate commission summary card rendered identically for sellers and affiliates from one shared statement.
 - [apps/web/src/components/case-reason-fields.tsx](apps/web/src/components/case-reason-fields.tsx): server-rendered Owner console case reference, reason code, reason text, and per-render UUID idempotency fields.
 - [apps/web/src/components/confirm-submit.tsx](apps/web/src/components/confirm-submit.tsx): destructive form submit button prompting a native confirmation naming the affected object, optionally gated by a branch value.
@@ -703,7 +705,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [apps/web/src/app/(checkout)/checkout/forms.ts](apps/web/src/app/%28checkout%29/checkout/forms.ts): ids of the two forms of the page (area search, order), so every step works without JavaScript.
 - [apps/web/src/app/(checkout)/checkout/field.tsx](apps/web/src/app/%28checkout%29/checkout/field.tsx): checkout field with a real label that moves up once the field is used.
 - [apps/web/src/app/(checkout)/checkout/checkout-frame.tsx](apps/web/src/app/%28checkout%29/checkout/checkout-frame.tsx): the checkout page's own frame (D-89): form column beside a recessed summary, a bar on top on phones; the footer links the terms and privacy policy on the platform host, which the checkout host does not serve.
-- [apps/web/src/app/(checkout)/checkout/area-picker.tsx](apps/web/src/app/%28checkout%29/checkout/area-picker.tsx): destination search that loads the page again in place, so what is typed in the other fields stays.
+- [apps/web/src/app/(checkout)/checkout/area-picker.tsx](apps/web/src/app/%28checkout%29/checkout/area-picker.tsx): kecamatan search, kelurahan list and postal code; each choice loads the page again in place, so what is typed in the other fields stays.
 - [apps/web/src/app/(checkout)/checkout/confirmation](apps/web/src/app/%28checkout%29/checkout/confirmation): order confirmation page (`SF-08`) displaying payment/bank-transfer instructions, headless return link, and deduplicated Purchase signal.
 - [apps/web/src/app/(checkout)/checkout/h](apps/web/src/app/%28checkout%29/checkout/h): one-use headless handoff exchange (`/checkout/h/[code]`) binding the API cart cookie before redirecting to `/checkout`.
 - [apps/web/src/app/(checkout)/checkout/r](apps/web/src/app/%28checkout%29/checkout/r): signed abandoned-checkout resume handler (`/checkout/r/[token]`) restoring the cart cookie on the serving store host.
@@ -870,6 +872,7 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [scripts/production-env.sh](scripts/production-env.sh): generates fresh production secrets into a new `0600` file outside Git without printing any secret values.
 - [scripts/db-backup.sh](scripts/db-backup.sh): atomic `pg_dump -Fc` backup into `var/backups/`, readability proof via `pg_restore --list`, and age-based retention pruning.
 - [scripts/db-backup-health.sh](scripts/db-backup-health.sh): self-contained Bash monitor checking latest backup age, offsite marker, and retention pruning status.
+- [scripts/backup-offsite.sh](scripts/backup-offsite.sh): encrypts the newest dump (hourly) and file folders (daily) with `age` and stores them in Cloudflare R2, create-only, writing the marker `db-backup-health.sh` reads.
 - [scripts/db-restore-rehearsal.sh](scripts/db-restore-rehearsal.sh): DR restore drill restoring a dump into a scratch DB, replaying erasures, comparing row counts, and verifying isolation registry.
 - [scripts/bukalaris-probe.sh](scripts/bukalaris-probe.sh): read-only off-box HTTP readiness, retired-host redirect, and TLS certificate expiry probe using `bash`, `curl`, and `openssl`.
 - [scripts/check-migrations.mjs](scripts/check-migrations.mjs): read-only Drizzle migration journal guard asserting strictly increasing timestamps and 1:1 journal-to-SQL integrity.
@@ -887,4 +890,5 @@ Route-by-route inventory, service links, capabilities, and status live in the co
 - [scripts/bukalaris-probe.test.mjs](scripts/bukalaris-probe.test.mjs): Node test suite exercising `bukalaris-probe.sh` readiness, redirect, and failure paths against local mock servers.
 - [scripts/check-migrations.test.mjs](scripts/check-migrations.test.mjs): Node test suite validating `check-migrations.mjs` against valid and corrupted disposable migration journals.
 - [scripts/check-system-map.test.mjs](scripts/check-system-map.test.mjs): Node test suite verifying `check-system-map.mjs` route coverage and ghost-file detection on disposable fixtures.
+- [scripts/backup-offsite.test.mjs](scripts/backup-offsite.test.mjs): runs `backup-offsite.sh` against a local S3 stand-in that checks the signature, then opens the stored copy; needs `age`.
 - [scripts/db-backup-health.test.mjs](scripts/db-backup-health.test.mjs): Node test suite verifying `db-backup-health.sh` age thresholds, offsite checks, and retention pruning logic.

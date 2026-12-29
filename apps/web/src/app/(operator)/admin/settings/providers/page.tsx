@@ -31,7 +31,7 @@ import {
 import { providerLabel } from "../../logs/shared";
 import { keepPanelClass } from "../../cases/open-case-panel";
 
-export const metadata = { title: "Kesehatan provider" };
+export const metadata = { title: "Kesehatan penyedia" };
 
 const BASE_LABEL: Record<string, string> = {
   goods_omset: "Omzet barang (%)",
@@ -91,7 +91,7 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
   return (
     <section className="grid max-w-4xl gap-6">
       <PageHeader
-        title="Kesehatan provider"
+        title="Kesehatan penyedia"
       />
       <Notice error={typeof error === "string" ? error : undefined} saved={savedText ? savedKey : undefined} savedText={savedText} />
 

@@ -43,6 +43,7 @@ export { LATE_HOURS, sellerWaiting, TRANSFER_TO_CHECK, VERY_LATE_HOURS, type Lat
 export { ORDER_LIST_MAX, ORDER_SEARCH_MAX, orderMatching, pastedNumbers, sellerSearch, type SellerSearch } from "./seller/commerce/search.ts";
 export * from "./seller/commerce/digital.ts";
 export { saveProduct } from "./seller/commerce/product-form.ts";
+export { bulkOffer, unitPriceAt, type BulkOffer } from "./seller/commerce/quantity-price.ts"; // T-213
 export { saveVariantCosts, variantCosts } from "./seller/commerce/cost.ts";
 export * from "./member-area/index.ts";
 export * from "./platform/accounts.ts";

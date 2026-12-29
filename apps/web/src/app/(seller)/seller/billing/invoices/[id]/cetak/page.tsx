@@ -9,7 +9,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { PrintButton } from "../../../../orders/print/print-button";
 
-export const metadata = { title: "Invoice langganan — Bukalaris" };
+export const metadata = { title: "Tagihan langganan — Bukalaris" };
 
 /**
  * The invoice of one subscription period on one A4 sheet, to print or save as PDF: the amounts stored on the invoice, never worked out again. It is not a
@@ -33,9 +33,9 @@ export default async function InvoiceSheetPage({ params }: PageProps<"/seller/bi
   return (
     <section className="grid max-w-4xl gap-6 print:block print:max-w-none">
       <div className="print:hidden">
-        <PageHeader back={{ href: `/seller/billing/invoices/${invoice.id}`, label: "Kembali ke tagihan" }} title="Invoice langganan" action={<PrintButton />} />
+        <PageHeader back={{ href: `/seller/billing/invoices/${invoice.id}`, label: "Kembali ke tagihan" }} title="Tagihan langganan" action={<PrintButton />} />
       </div>
-      <article aria-label={`Invoice ${invoice.number}`} data-testid="invoice-sheet" className="grid w-full gap-6 rounded-lg border bg-white p-4 text-sm text-black sm:p-10 print:gap-5 print:rounded-none print:border-0 print:p-0">
+      <article aria-label={`Tagihan ${invoice.number}`} data-testid="invoice-sheet" className="grid w-full gap-6 rounded-lg border bg-white p-4 text-sm text-black sm:p-10 print:gap-5 print:rounded-none print:border-0 print:p-0">
         <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
           <div className="min-w-0">
             <p className="text-xl font-semibold">{SITE.name}</p>
@@ -43,7 +43,7 @@ export default async function InvoiceSheetPage({ params }: PageProps<"/seller/bi
             {issuer.map((line) => <p key={line} className="text-xs [overflow-wrap:anywhere]">{line}</p>)}
           </div>
           <div className="min-w-0 sm:text-right print:text-right">
-            <h2 className="text-xl font-semibold">Invoice</h2>
+            <h2 className="text-xl font-semibold">Tagihan</h2>
             <p className="mt-1 font-mono [overflow-wrap:anywhere]">{invoice.number}</p>
             <p className="mt-2 inline-block border-2 border-black px-2 py-0.5 font-semibold" data-testid="invoice-sheet-status">{invoiceStatusLabel[invoice.status]}</p>
           </div>
@@ -56,7 +56,7 @@ export default async function InvoiceSheetPage({ params }: PageProps<"/seller/bi
             {buyer.map((line) => <p key={line} className="[overflow-wrap:anywhere]">{line}</p>)}
           </div>
           <dl className="grid content-start gap-1">
-            <Line label="Tanggal invoice">{tanggalSaja(invoice.createdAt)}</Line>
+            <Line label="Tanggal tagihan">{tanggalSaja(invoice.createdAt)}</Line>
             {pending && <Line label="Jatuh tempo">{tanggalSaja(invoice.dueAt)}</Line>}
             {invoice.paidAt && <Line label="Tanggal lunas">{tanggalSaja(invoice.paidAt)}</Line>}
             {faktur && <Line label="Faktur pajak"><span className="font-mono">{faktur.fakturNumber}</span>, {tanggalIso(faktur.fakturDate)}</Line>}
@@ -96,9 +96,9 @@ export default async function InvoiceSheetPage({ params }: PageProps<"/seller/bi
           </div>
         )}
         {invoice.status === "paid" && invoice.settlementSource && <p className="border-t border-black/30 pt-4">{settlementLabel[invoice.settlementSource]}.</p>}
-        {invoice.status === "void" && <p className="border-2 border-black p-2 font-semibold">Invoice ini dibatalkan. Jangan dibayar. {voidReasonLabel(invoice.voidReason)}.</p>}
+        {invoice.status === "void" && <p className="border-2 border-black p-2 font-semibold">Tagihan ini dibatalkan. Jangan dibayar. {voidReasonLabel(invoice.voidReason)}.</p>}
 
-        <footer className="border-t border-black/30 pt-3 text-xs">Dokumen ini invoice, bukan faktur pajak.</footer>
+        <footer className="border-t border-black/30 pt-3 text-xs">Dokumen ini tagihan, bukan faktur pajak.</footer>
       </article>
     </section>
   );

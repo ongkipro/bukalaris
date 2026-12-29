@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 const STEPS = [
   { title: "Daftar sekali", text: "Satu akun untuk semua toko." },
   { title: "Ajukan ke toko", text: "Tunggu persetujuan penjual." },
-  { title: "Bagikan tautan atau kode", text: "Pesanannya tercatat di laporan." },
+  { title: "Bagikan tautan", text: "Pesanannya tercatat di laporan." },
   { title: "Terima komisi dari penjual", text: "Langsung ke rekeningmu, lalu kamu konfirmasi." },
 ];
 

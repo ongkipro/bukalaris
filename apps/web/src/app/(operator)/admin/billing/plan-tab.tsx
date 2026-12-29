@@ -181,20 +181,20 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
           )}
         </div>
         <div id="kontrol" className={planRow}>
-          <dt className="text-muted-foreground">Cron tagihan</dt>
-          <dd>{o.controls.jobsFrozen ? "Dibekukan" : "Berjalan"} · pengingat e-mail {o.controls.dunningEnabled ? "dijadwalkan (belum tentu terkirim)" : "mati"}</dd>
+          <dt className="text-muted-foreground">Penjadwal tagihan</dt>
+          <dd>{o.controls.jobsFrozen ? "Dibekukan" : "Berjalan"} · pengingat email {o.controls.dunningEnabled ? "dijadwalkan (belum tentu terkirim)" : "mati"}</dd>
           {manage && (
             <dd>
-              <SidePanel name="cron" title="Kontrol cron" triggerVariant="outline" triggerSize="sm" trigger="Atur cron">
-                <KeepForm action={setControlsAction} className={keepPanelClass} aria-label="Kontrol cron tagihan">
+              <SidePanel name="cron" title="Kontrol penjadwal" triggerVariant="outline" triggerSize="sm" trigger="Atur penjadwal">
+                <KeepForm action={setControlsAction} className={keepPanelClass} aria-label="Kontrol penjadwal tagihan">
                   <PanelBody>
                     <label className={checkRowClass}>
                       <Checkbox name="jobsFrozen" defaultChecked={o.controls.jobsFrozen} className="mt-0.5" />
-                      <span>Bekukan cron tagihan (setelah pemulihan basis data)</span>
+                      <span>Bekukan penjadwal tagihan (setelah pemulihan basis data)</span>
                     </label>
                     <label className={checkRowClass}>
                       <Checkbox name="dunningEnabled" defaultChecked={o.controls.dunningEnabled} className="mt-0.5" />
-                      <span>Jadwalkan pengingat e-mail (belum tentu terkirim)</span>
+                      <span>Jadwalkan pengingat email (belum tentu terkirim)</span>
                     </label>
                     {reason("c-reason")}
                   </PanelBody>
@@ -211,7 +211,7 @@ export async function PlanTab({ op, manage, tax }: { op: OperatorScope; manage: 
           {o.plans.map((p) => (
             <li key={p.id} className="grid gap-0.5 py-2 sm:grid-cols-[3rem_1fr]">
               <span className="font-mono text-muted-foreground">v{p.version}</span>
-              <span>{SUBSCRIPTION_TERMS.map((t) => rupiah(p[TERM_PRICE[t]])).join(" / ")} · percobaan {p.trialDays} · tenggang {p.graceDays} · PPN {p.ppnEnabled ? "menyala" : "mati"} · {tanggal(p.effectiveFrom)} · {p.reason}</span>
+              <span>{SUBSCRIPTION_TERMS.map((t) => rupiah(p[TERM_PRICE[t]])).join(" / ")} · masa coba {p.trialDays} · tenggang {p.graceDays} · PPN {p.ppnEnabled ? "menyala" : "mati"} · {tanggal(p.effectiveFrom)} · {p.reason}</span>
             </li>
           ))}
         </ol>

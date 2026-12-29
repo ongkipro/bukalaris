@@ -92,8 +92,8 @@ export default async function SellerHome({ searchParams }: PageProps<"/seller">)
   /** The same days on the analytics page. */
   const analytics = (part?: string) => `/seller/analytics?${part ? `bagian=${part}&` : ""}${query || "period=today"}`;
   const shortcuts = [
-    ...(can(ctx.scope, "catalog.write") ? [{ href: "/seller/products/new", label: "Tambah produk", icon: <PlusIcon /> }] : []),
-    ...(can(ctx.scope, "promotions.manage") ? [{ href: "/seller/promotions?panel=baru", label: "Buat voucher", icon: <TicketPercentIcon /> }] : []),
+    ...(ctx.scope.billing.writable && can(ctx.scope, "catalog.write") ? [{ href: "/seller/products/new", label: "Tambah produk", icon: <PlusIcon /> }] : []),
+    ...(ctx.scope.billing.writable && can(ctx.scope, "promotions.manage") ? [{ href: "/seller/promotions?panel=baru", label: "Buat voucher", icon: <TicketPercentIcon /> }] : []),
     { href: "/seller/orders", label: "Pesanan", icon: <ShoppingBagIcon /> },
     { href: "/seller/theme", label: "Tema toko", icon: <StoreIcon /> },
   ];

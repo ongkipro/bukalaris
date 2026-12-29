@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db, Executor } from "../client.ts";
 import type { ProviderCheckResult, ProviderCheckTransport } from "../payments/provider-accounts.ts";
-import { FAKE_AREAS, FAKE_NO_COD_AREA, type Area } from "../payments/providers.ts";
+import { FAKE_AREAS, FAKE_NO_COD_AREA, fakeAreaSearch, type Area } from "../payments/providers.ts";
 import { DomainError } from "../platform/scoped.ts";
 import { unsealCredential } from "./credentials.ts";
 import { COURIER_LABELS } from "./mengantar/adapter.ts";
@@ -163,8 +163,7 @@ export class SellerMengantar {
   searchArea(keyword: string): Promise<SellerArea[]> {
     return this.#guard(async () => {
       if (this.transport.mode === "fake") {
-        const k = keyword.trim().toLowerCase();
-        return k.length < 3 ? [] : FAKE_AREAS.filter((a) => a.label.toLowerCase().includes(k)).map((a) => ({ ...a, province: provinceOfLabel(a.label) }));
+        return fakeAreaSearch(keyword).map((a) => ({ ...a, province: provinceOfLabel(a.label) }));
       }
       return (await this.#client().searchArea(keyword)).map((a) => ({
         id: a._id,

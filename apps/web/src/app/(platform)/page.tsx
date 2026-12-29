@@ -48,7 +48,7 @@ const PILLARS = [
   {
     icon: StoreIcon,
     title: "Satu paket tanpa potongan",
-    body: `Semua fitur langsung terbuka dengan masa coba ${PLAN_TRIAL_DAYS} hari. Mulai ${formatIdr(STARTING_TERM.baseIdr)}/bulan (${VAT_NOTE}), tanpa potongan dari penjualan.`,
+    body: `Semua fitur langsung terbuka dengan masa coba ${PLAN_TRIAL_DAYS} hari. Mulai ${formatIdr(STARTING_TERM.baseIdr)}/bulan per toko (${VAT_NOTE}), tanpa potongan dari penjualan.`,
   },
 ] as const;
 
@@ -128,7 +128,7 @@ export default function HomePage() {
             src={sellerHome.src}
             width={sellerHome.width}
             height={sellerHome.height}
-            alt="Ringkasan penjualan di Seller Admin Bukalaris dengan data toko contoh Mode Harian"
+            alt="Ringkasan alur pesanan di Seller Admin Bukalaris dengan data toko contoh Mode Harian"
             className="h-auto w-full rounded-xl shadow-lg"
           />
           {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
@@ -244,14 +244,14 @@ export default function HomePage() {
               <dt className="text-xs font-medium text-muted-foreground">Mulai dari paket 1 bulan</dt>
               <dd className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
                 {formatIdr(STARTING_TERM.baseIdr)}
-                <span className="text-base font-normal text-muted-foreground"> / bulan</span>
+                <span className="text-base font-normal text-muted-foreground"> / bulan per toko</span>
               </dd>
               <dd className="text-xs text-muted-foreground">
                 {VAT_NOTE} · Total termasuk PPN 11%: {formatIdr(STARTING_TERM.totalWithVatIdr)}
               </dd>
             </div>
             <div className="grid gap-0.5 border-t border-border pt-4">
-              <dt className="text-xs font-medium text-muted-foreground">Hemat dengan paket 12 bulan</dt>
+              <dt className="text-xs font-medium text-muted-foreground">Hemat dengan paket 12 bulan (per toko)</dt>
               <dd className="text-lg font-bold text-foreground tabular-nums">
                 {formatIdr(ANNUAL_TERM.baseIdr)}{" "}
                 <span className="text-sm font-medium text-primary">({ANNUAL_TERM.highlight})</span>

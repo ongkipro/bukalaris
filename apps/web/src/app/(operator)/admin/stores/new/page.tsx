@@ -21,7 +21,7 @@ export default async function NewStorePage() {
       <PageHeader
         back={{ href: "/admin/stores", label: "Semua toko" }}
         title="Buat toko"
-        description="Toko langsung aktif dan masa percobaannya mulai saat dibuat."
+        description="Toko langsung aktif dan masa cobanya mulai saat dibuat."
       />
       <ConsoleSection
         id="toko-baru"

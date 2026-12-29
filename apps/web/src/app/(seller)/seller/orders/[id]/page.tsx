@@ -842,7 +842,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/se
                     <Label htmlFor="refundReason">Alasan</Label>
                     <Input id="refundReason" name="reason" required minLength={5} maxLength={500} placeholder="mis. Barang habis, uang dikembalikan penuh" />
                   </div>
-                  {o.buyerEmail && <p className="text-xs text-muted-foreground">Pembeli langsung menerima e-mail refund ini, tanpa alasan dan referensinya.</p>}
+                  {o.buyerEmail && <p className="text-xs text-muted-foreground">Pembeli langsung menerima email refund ini, tanpa alasan dan referensinya.</p>}
                 </PanelBody>
                 <PanelFooter>
                   <SubmitButton pendingText="Mencatat…">Catat refund</SubmitButton>

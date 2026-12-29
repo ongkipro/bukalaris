@@ -6,6 +6,7 @@ import { sellerScope } from "@/lib/context";
 import { savedAt, userError, withError } from "@/lib/errors";
 import {
   acceptAffiliateProgrammeTerms,
+  blockAffiliate,
   DomainError,
   optInProduct,
   recordAffiliateCorrection,
@@ -15,6 +16,7 @@ import {
   saveAffiliatePolicy,
   setOfferRate,
   setOfferStatus,
+  unblockAffiliate,
 } from "@bukalaris/db";
 import type { KeepFormState } from "@/components/keep-form";
 import { redirect } from "next/navigation";
@@ -99,6 +101,27 @@ export async function setOfferStatusAction(f: FormData) {
     if (status !== "active" && status !== "paused" && status !== "withdrawn") throw new DomainError("invalid", "Status penawaran tidak valid.");
     await setOfferStatus(scope, { offerId, status });
     return "offer_status";
+  });
+}
+
+/** T-214: keeps one affiliate away from this store only, also from applying again. What was earned stays owed. */
+export async function blockAffiliateAction(affiliateId: number, f: FormData) {
+  const back = `${PAGE}?tab=afiliator`;
+  await requirePortalCsrf(f, back);
+  const scope = await sellerScope();
+  await run(back, (s) => tabSaved("afiliator", "aff-members-heading", s), async () => {
+    await blockAffiliate(scope, { affiliateId, reason: text(f, "reason") });
+    return "member_blocked";
+  });
+}
+
+export async function unblockAffiliateAction(affiliateId: number, f: FormData) {
+  const back = `${PAGE}?tab=afiliator`;
+  await requirePortalCsrf(f, back);
+  const scope = await sellerScope();
+  await run(back, (s) => tabSaved("afiliator", "aff-members-heading", s), async () => {
+    await unblockAffiliate(scope, affiliateId);
+    return "member_unblocked";
   });
 }
 

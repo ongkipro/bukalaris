@@ -305,6 +305,9 @@ export const variant = pgTable(
     size: text("size"),
     /** N-16: not for sale anywhere, but never deleted: orders, stock history and the audit keep pointing at it. Set only by `setVariantHidden`, whose rules keep one variant visible. */
     hidden: boolean("hidden").notNull().default(false),
+    /** T-213: from this many pieces of this variant in one cart, each costs `bulkPrice`. Both or neither; read only through `quantity-price.ts`. */
+    bulkMinQuantity: integer("bulk_min_quantity"),
+    bulkPrice: idr("bulk_price_idr"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -312,6 +315,7 @@ export const variant = pgTable(
     foreignKey({ name: "variant_product_fk", columns: [t.storeId, t.productId], foreignColumns: [product.storeId, product.id] }),
     index("variant_product_idx").on(t.storeId, t.productId),
     check("variant_price_chk", sql`${t.price} >= 0`),
+    check("variant_bulk_chk", sql`(${t.bulkMinQuantity} is null) = (${t.bulkPrice} is null) and (${t.bulkMinQuantity} is null or (${t.bulkMinQuantity} between 2 and 99 and ${t.bulkPrice} > 0))`),
     check("variant_stock_chk", sql`${t.stock} >= 0`),
     check("variant_weight_chk", sql`${t.weightGrams} is null or ${t.weightGrams} > 0`),
     check("variant_catalog_id_chk", sql`${t.catalogId} >= 10000`),

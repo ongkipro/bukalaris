@@ -9,6 +9,7 @@ import { resolveCartStore } from "../../platform/resolvers.ts";
 import { DomainError, requireCap, type SellerScope } from "../../platform/scoped.ts";
 import { inStore, withStore } from "../../platform/tenant.ts";
 import { enforceLimits, type LimitRule } from "./checkout.ts";
+import { unitPriceAt } from "./quantity-price.ts";
 
 // Abandoned checkout capture and 1-click WhatsApp recovery (T-45, PR-25, DATA-8, UX-15, PRIV-1).
 // Hosted checkout reports what the buyer has typed so far (debounced by the page, nothing before a field has a value) into one
@@ -172,12 +173,13 @@ export async function captureCheckoutSession(exec: Executor, cartId: string | un
     // A checked-out cart (an order references it) has no lines left and is the recovered session's business, not a capture's.
     const [taken] = await tx.select({ id: order.id }).from(order).where(and(eq(order.storeId, storeId), eq(order.cartId, cartId))).limit(1);
     if (taken) return { saved: false };
-    const [{ subtotal, lines } = { subtotal: 0, lines: 0 }] = await tx
-      .select({ subtotal: sql<number>`coalesce(sum(${variant.price} * ${cartLine.quantity}), 0)::bigint`.mapWith(Number), lines: sql<number>`count(*)`.mapWith(Number) })
+    const lines = await tx
+      .select({ price: variant.price, bulkMinQuantity: variant.bulkMinQuantity, bulkPrice: variant.bulkPrice, quantity: cartLine.quantity })
       .from(cartLine)
       .innerJoin(variant, and(eq(variant.storeId, cartLine.storeId), eq(variant.id, cartLine.variantId)))
       .where(and(eq(cartLine.storeId, storeId), eq(cartLine.cartId, cartId)));
-    if (lines === 0) return { saved: false };
+    if (lines.length === 0) return { saved: false };
+    const subtotal = lines.reduce((sum, l) => sum + unitPriceAt(l, l.quantity) * l.quantity, 0);
     const [existing] = await tx.select({ id: checkoutSession.id }).from(checkoutSession).where(and(eq(checkoutSession.storeId, storeId), eq(checkoutSession.cartId, cartId)));
     if (!existing && empty) return { saved: false };
     const saved = await tx

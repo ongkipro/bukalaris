@@ -15,8 +15,8 @@ export const gapLabel: Record<ReadinessGap, string> = {
   key: "Kunci API belum dihubungkan.",
   check: "Pengecekan terakhir gagal. Tekan Cek sekarang setelah masalahnya beres.",
   dedicated: "Akun Mengantar belum dikonfirmasi khusus toko ini (Pengiriman → Akun Mengantar).",
-  pickup_area: "Area pickup belum diatur di menu Pengiriman.",
-  pickup_registered: "Alamat pickup belum terdaftar di akun Mengantar ini.",
+  pickup_area: "Alamat jemput belum diatur di menu Pengiriman.",
+  pickup_registered: "Alamat jemput belum terdaftar di akun Mengantar ini.",
   order_fields: "Data akun AutoLaris belum lengkap.",
   sender_address: "Alamat pengirim belum diisi.",
   payment_only: "Profil khusus pembayaran dari AutoLaris belum dikonfirmasi.",
@@ -25,8 +25,8 @@ export const gapLabel: Record<ReadinessGap, string> = {
 /** The screen that settles a gap (N-08); a gap without one is settled in the same step of this page. */
 export const gapHref: Partial<Record<ReadinessGap, string>> = { dedicated: "/seller/shipping/account", pickup_area: "/seller/shipping#pickup", pickup_registered: "/seller/shipping#pickup" };
 export const savedLabel: Record<string, string> = {
-  key: "Kunci lolos pengecekan dan tersimpan. Semua pemilik toko diberi tahu lewat e-mail.",
-  removed: "Kunci dihapus. Semua pemilik toko diberi tahu lewat e-mail.",
+  key: "Kunci lolos pengecekan dan tersimpan. Semua pemilik toko diberi tahu lewat email.",
+  removed: "Kunci dihapus. Semua pemilik toko diberi tahu lewat email.",
   check: "Pengecekan berhasil: kunci tersimpan bisa dipakai.",
   details: "Data akun AutoLaris tersimpan.",
   preferences: "Pengaturan pembayaran tersimpan.",

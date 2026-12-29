@@ -10,7 +10,7 @@ import { VisitCounter } from "@/components/visit-counter";
 import { rupiah, tanggal } from "@/lib/format";
 import { mediaUrl } from "@/lib/media";
 import { signalsFor } from "@/lib/signals";
-import { bankTransferReady, canonicalSlug, cardFlashPrices, coverImages, flashPrices, getPublishedProduct, listPublishedProductPage, productReviews, productRatings, publishedProductImages, storeTakesCod, type StorefrontScope } from "@bukalaris/db";
+import { bankTransferReady, bulkOffer, canonicalSlug, cardFlashPrices, coverImages, flashPrices, getPublishedProduct, listPublishedProductPage, productReviews, productRatings, publishedProductImages, storeTakesCod, type StorefrontScope } from "@bukalaris/db";
 import { storefrontHome } from "@/lib/storefront";
 import { ChevronLeftIcon, ShoppingCartIcon, ZapIcon } from "lucide-react";
 import type { Metadata } from "next";
@@ -165,10 +165,22 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       </div>
     </fieldset>
   );
+  // T-213: the price of a quantity, left out where a flash sale is cheaper anyway. Named per variant unless every variant has the same one.
+  const steps = sellable.flatMap((v) => { const b = bulkOffer(v); return b && b.price < priceOf(v) ? [{ id: v.id, title: v.title, ...b }] : []; });
+  const oneStep = steps.length === sellable.length && steps.every((b) => b.min === steps[0]!.min && b.price === steps[0]!.price);
   const quantity = (
-    <div className="flex items-center justify-between gap-4 @3xl:justify-start">
-      <Label htmlFor="quantity" className="font-semibold">Jumlah</Label>
-      <QuantityInput id="quantity" name="quantity" min={1} max={99} defaultValue={1} required />
+    <div className="grid gap-2">
+      <div className="flex items-center justify-between gap-4 @3xl:justify-start">
+        <Label htmlFor="quantity" className="font-semibold">Jumlah</Label>
+        <QuantityInput id="quantity" name="quantity" min={1} max={99} defaultValue={1} required />
+      </div>
+      {steps.length > 0 && (
+        <ul className="grid gap-0.5 text-sm text-muted-foreground tabular-nums" data-testid="bulk-price">
+          {(oneStep ? steps.slice(0, 1) : steps).map((b) => (
+            <li key={b.id} className="break-words">{oneStep ? "Beli" : `${b.title}: beli`} {b.min} pcs atau lebih, <span className="font-medium text-foreground">{rupiah(b.price)}/pcs</span></li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 

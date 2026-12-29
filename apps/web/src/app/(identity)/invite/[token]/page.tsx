@@ -55,6 +55,7 @@ export default async function InvitePage({ params, searchParams }: PageProps<"/i
                 <Notice alert={`Kamu sedang masuk sebagai ${user.email}. Undangan ini ditujukan ke ${inv.email}; keluar dulu lalu masuk dengan alamat tersebut.`} />
                 <form action={signOut}>
                   <CsrfField token={csrfToken} />
+                  <input type="hidden" name="next" value={`/invite/${encodeURIComponent(token)}`} />
                   <Button type="submit" className="h-11 w-full" variant="outline">Keluar</Button>
                 </form>
               </>

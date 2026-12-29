@@ -11,6 +11,7 @@ import { containing, searchText } from "../seller/commerce/search.ts";
 import { requirePlatformCap } from "./capabilities.ts";
 import { withPersonalDataAccess } from "./console-access.ts";
 import { maskEmail, maskName, maskPhone, requireAccountTarget } from "./accounts-governance.ts";
+import { affiliateRiskCounters } from "../affiliate/risk.ts";
 import { neighboursOf, type Neighbours } from "./neighbours.ts";
 import { accountStatusEvent, supportAction, supportCase } from "./schema-governance.ts";
 import type { AccountProjection } from "./accounts-governance-accounts.ts";
@@ -131,6 +132,8 @@ export interface AffiliateDiagnostics {
   /** The commissions of all stores together, one sum per state; the states and amounts are those of the stores' statements. */
   commissions: Record<CommissionStatus, { count: number; idr: number }>;
   openCorrectionsIdr: number;
+  /** Counts of the last 30 days (SEC-20), without a verdict: no threshold is decided. */
+  risk: { clicks: number; orders: number; voided: number; selfReferral: number; refused: number; nonNavigation: number };
   openCases: { id: number; caseNumber: string; title: string; status: string }[];
   history: { id: number; subjectKind: string; fromStatus: string | null; toStatus: string; reasonCode: string; createdAt: Date }[];
   actions: { id: number; subjectKind: string; actionKind: string; status: string; resultCode: string | null; approvalRequestId: number | null; createdAt: Date }[];
@@ -157,7 +160,7 @@ export async function affiliateAccountDiagnostics(op: OperatorScope, rawId: unkn
         .innerJoin(user, eq(user.id, affiliate.userId))
         .where(eq(affiliate.id, id));
       if (!a) throw new DomainError("not_found", "Akun afiliasi tidak ditemukan.");
-      const [stores, sessions, openCases, history, actions, sums, corrections] = await Promise.all([
+      const [stores, sessions, openCases, history, actions, sums, corrections, risk] = await Promise.all([
         tx.select({ storeId: store.id, storeName: store.name, storeSlug: store.slug, storeStatus: store.status, status: affiliateMembership.status }).from(affiliateMembership).innerJoin(store, eq(store.id, affiliateMembership.storeId)).where(eq(affiliateMembership.affiliateId, id)).orderBy(store.id),
         tx.select({ active: sql<number>`count(*) filter (where ${session.expiresAt} > now())::int`, newest: sql<Date | string | null>`max(${session.createdAt}) filter (where ${session.expiresAt} > now())` }).from(session).where(eq(session.userId, owner.userId)),
         tx.select({ id: supportCase.id, caseNumber: supportCase.caseNumber, title: supportCase.title, status: supportCase.status }).from(supportCase).where(and(eq(supportCase.subjectKind, "affiliate"), eq(supportCase.subjectId, String(id)), sql`${supportCase.status} in ('open', 'in_progress', 'waiting')`)).orderBy(desc(supportCase.id)),
@@ -165,6 +168,7 @@ export async function affiliateAccountDiagnostics(op: OperatorScope, rawId: unkn
         tx.select({ id: supportAction.id, subjectKind: supportAction.subjectKind, actionKind: supportAction.actionKind, status: supportAction.status, resultCode: supportAction.resultCode, approvalRequestId: supportAction.approvalRequestId, createdAt: supportAction.createdAt }).from(supportAction).where(subject(supportAction.subjectKind, supportAction.subjectId)).orderBy(desc(supportAction.id)).limit(20),
         tx.select({ storeId: affiliateCommission.storeId, status: affiliateCommission.status, count: sql<number>`count(*)::int`, idr: sql<string>`sum(${affiliateCommission.commissionIdr})` }).from(affiliateCommission).where(eq(affiliateCommission.affiliateId, id)).groupBy(affiliateCommission.storeId, affiliateCommission.status),
         tx.select({ storeId: affiliateCorrection.storeId, idr: sql<string>`sum(${affiliateCorrection.amountIdr})` }).from(affiliateCorrection).where(and(eq(affiliateCorrection.affiliateId, id), isNull(affiliateCorrection.paymentId))).groupBy(affiliateCorrection.storeId),
+        affiliateRiskCounters(tx, { affiliateId: id }),
       ]);
       const commissions: AffiliateDiagnostics["commissions"] = { pending: { count: 0, idr: 0 }, payable: { count: 0, idr: 0 }, paid: { count: 0, idr: 0 }, confirmed: { count: 0, idr: 0 }, disputed: { count: 0, idr: 0 }, void: { count: 0, idr: 0 } };
       const owed = new Map<number, number>();
@@ -175,6 +179,7 @@ export async function affiliateAccountDiagnostics(op: OperatorScope, rawId: unkn
       }
       for (const k of corrections) owed.set(k.storeId, (owed.get(k.storeId) ?? 0) + Number(k.idr));
       const s = sessions[0]!;
+      const r = risk.affiliates[0]; // no row: nothing was counted
       return {
         id,
         userId: owner.userId,
@@ -192,6 +197,7 @@ export async function affiliateAccountDiagnostics(op: OperatorScope, rawId: unkn
         memberships: stores.map((m) => ({ ...m, netOwedIdr: owed.get(m.storeId) ?? 0 })),
         commissions,
         openCorrectionsIdr: corrections.reduce((sum, k) => sum + Number(k.idr), 0),
+        risk: { clicks: r?.clicksCaptured ?? 0, orders: r?.attributedOrders ?? 0, voided: r?.voidedOrders ?? 0, selfReferral: r?.selfReferralSuppressed ?? 0, refused: r?.clickRefusedRate ?? 0, nonNavigation: r?.clickNonNavigation ?? 0 },
         openCases: openCases.map((c) => ({ ...c, caseNumber: c.caseNumber! })),
         history,
         actions,

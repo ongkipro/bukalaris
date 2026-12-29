@@ -37,7 +37,7 @@ const seeAll = buttonVariants({ variant: "link", size: "sm", className: "h-6 px-
 
 export default async function AdminDashboardPage({ searchParams }: PageProps<"/admin">) {
   const g = await consoleGate("/admin");
-  if (!g.ok) return <AccessDenied capability={g.capability} open={consoleNavigation((await operator()).caps).flatMap((group) => group.items)} />;
+  if (!g.ok) return <AccessDenied capability={g.capability} open={consoleNavigation((await operator()).caps, { gateway: gatewayEnabled() }).flatMap((group) => group.items)} />;
   const d = await allowed(consoleDashboard(g.op, { days: (await searchParams).days === "30" ? 30 : 7 }));
   if (d === undefined) return <AccessDenied capability="dashboard.read" />;
   const asOf = d.asOf;

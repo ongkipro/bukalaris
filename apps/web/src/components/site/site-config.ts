@@ -40,6 +40,10 @@ export function sellerLoginUrl(env: NodeJS.ProcessEnv = process.env): string {
   return `${surfaceOriginsFromEnv(env).appOrigin}/login`;
 }
 
+export function affiliateLoginUrl(env: NodeJS.ProcessEnv = process.env): string {
+  return `${surfaceOriginsFromEnv(env).affiliateOrigin}/affiliate/login`;
+}
+
 export function publicOrigin(env: NodeJS.ProcessEnv = process.env): string {
   const configured = env.PLATFORM_ORIGIN?.trim().replace(/\/+$/, "");
   return configured && /^https?:\/\//.test(configured) ? configured : "https://bukalaris.com";

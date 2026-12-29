@@ -283,7 +283,7 @@ test("a store's page: name and address are corrected while it has no orders, the
   await evidence(page, info, "t199-store");
 
   await page.goto("/admin/ops");
-  await expect(page.locator("#mail")).toContainText("E-mail keluar");
+  await expect(page.locator("#mail")).toContainText("Email keluar");
 });
 
 test("the requester takes back an own approval request", async ({ page }, info) => {

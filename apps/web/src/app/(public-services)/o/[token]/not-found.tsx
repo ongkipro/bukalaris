@@ -1,4 +1,5 @@
 import { BuyerFrame } from "@/components/buyer-frame";
+import { HostStoreWayOut } from "@/components/store-way-out";
 import { Link2OffIcon } from "lucide-react";
 
 /** Expired, tampered or unknown order link (T-36): a plain 404 with a safe message, no detail about why. */
@@ -13,6 +14,7 @@ export default function OrderLinkNotFound() {
         <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
           Tautan status pesanan ini tidak valid atau sudah kedaluwarsa. Gunakan tautan dari email terbarumu, atau hubungi penjual.
         </p>
+        <HostStoreWayOut />
       </section>
     </BuyerFrame>
   );

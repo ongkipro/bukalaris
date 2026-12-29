@@ -167,17 +167,17 @@ test("plugin page shows available store features and coming-soon plugins for own
 
   const available = page.getByTestId("plugins-available");
   await expect(available.getByRole("heading", { name: "Sudah tersedia di tokomu" })).toBeVisible();
-  for (const href of ["/seller/payments", "/seller/marketing", "/seller/channels", "/seller/marketing#feed", "/seller/settings#profile"]) {
+  for (const href of ["/seller/payments", "/seller/marketing", "/seller/channels", "/seller/marketing#feed", "/seller/settings#profile", "/seller/finance/income"]) {
     await expect(available.locator(`a[href="${href}"]`)).toHaveCount(1);
   }
 
   const coming = page.getByTestId("plugins-coming");
   await expect(coming.getByRole("heading", { name: "Segera hadir" })).toBeVisible();
-  for (const name of ["Payment gateway", "Notifikasi WhatsApp ke pembeli", "Sinkronisasi stok marketplace", "Ekspor akuntansi", "Live chat"]) {
+  for (const name of ["Payment gateway", "Notifikasi WhatsApp ke pembeli", "Sinkronisasi stok marketplace", "Live chat"]) {
     await expect(coming.getByText(name, { exact: true })).toBeVisible();
   }
   await expect(coming.getByText("Segera hadir", { exact: true })).toHaveCount(1); // the heading says it once for all items
-  await expect(coming.getByRole("listitem")).toHaveCount(5);
+  await expect(coming.getByRole("listitem")).toHaveCount(4);
   await expect(coming.locator("button, a, input, [role=switch]")).toHaveCount(0);
   await evidence(page, info, "seller-plugins-owner");
 
@@ -187,11 +187,11 @@ test("plugin page shows available store features and coming-soon plugins for own
   await page.goto("/seller/plugins");
   await expect(page.getByRole("heading", { level: 1, name: "Plugin" })).toBeVisible();
   const staffAvailable = page.getByTestId("plugins-available");
-  for (const href of ["/seller/payments", "/seller/marketing", "/seller/channels", "/seller/marketing#feed"]) {
+  for (const href of ["/seller/payments", "/seller/marketing", "/seller/channels", "/seller/marketing#feed", "/seller/finance/income"]) {
     await expect(staffAvailable.locator(`a[href="${href}"]`)).toHaveCount(0);
   }
   await expect(staffAvailable.locator('a[href="/seller/settings#profile"]')).toHaveCount(1);
-  await expect(staffAvailable.getByText("Diatur pemilik toko", { exact: true })).toHaveCount(4);
+  await expect(staffAvailable.getByText("Diatur pemilik toko", { exact: true })).toHaveCount(5);
   await expect(page.getByTestId("plugins-coming").locator("button, a, input, [role=switch]")).toHaveCount(0);
   await evidence(page, info, "seller-plugins-staff");
 });

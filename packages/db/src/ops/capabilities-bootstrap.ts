@@ -77,7 +77,7 @@ export async function bootstrapConsole(exec: Db, input: BootstrapInput): Promise
   const runbook = input.runbook.trim();
   if (runbook.length < 3) throw new DomainError("invalid", "Sebutkan entri RUNBOOK yang mencatat dua orang yang menjalankan perintah ini.");
   const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
-  if (emails.length === 0) throw new DomainError("invalid", "Sebutkan setidaknya satu e-mail akun.");
+  if (emails.length === 0) throw new DomainError("invalid", "Sebutkan setidaknya satu email akun.");
   return exec.transaction(async (tx) => {
     // One bootstrap at a time; the count below is read under this lock.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('bukalaris.console.bootstrap'))`);
@@ -91,7 +91,7 @@ export async function bootstrapConsole(exec: Db, input: BootstrapInput): Promise
     for (const email of emails) {
       let [u] = await tx.select({ id: user.id }).from(user).where(eq(user.email, email));
       if (!u && input.create) {
-        if (!z.email().safeParse(email).success) throw new DomainError("invalid", `${email} bukan alamat e-mail.`);
+        if (!z.email().safeParse(email).success) throw new DomainError("invalid", `${email} bukan alamat email.`);
         [u] = await tx.insert(user).values({ id: randomUUID(), email, name: email.split("@")[0]!, emailVerified: false }).returning({ id: user.id });
       }
       if (!u) throw new DomainError("not_found", `Akun ${email} tidak ditemukan; jalankan lagi dengan --create untuk membuatnya.`);

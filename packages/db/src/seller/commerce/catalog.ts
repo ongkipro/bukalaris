@@ -36,6 +36,8 @@ const stock = z.coerce.number().int().min(0).max(1_000_000);
 const weightGrams = z.coerce.number({ error: "Berat wajib diisi (gram)." }).int("Berat harus bilangan bulat gram.").min(1, "Berat minimal 1 gram.").max(100_000_000);
 const optionalWeight = z.preprocess((v) => (v === "" || v === null || v === undefined ? null : v), weightGrams.nullable());
 
+const blankNull = <T extends z.ZodType>(t: T) => z.preprocess((v) => (v === "" || v === null ? null : v), t.nullable());
+
 export const variantInput = z.strictObject({
   title: z.string().trim().min(1).max(120),
   sku: z.string().trim().max(64).optional().transform((v) => v || null),
@@ -47,7 +49,18 @@ export const variantInput = z.strictObject({
   /** T-44 feed attributes (physical goods); blank clears, omitted keeps. */
   color: z.preprocess((v) => (typeof v === "string" ? v.trim() || null : v), z.string().max(100, "Warna maksimal 100 karakter.").nullable()).optional(),
   size: z.preprocess((v) => (typeof v === "string" ? v.trim() || null : v), z.string().max(100, "Ukuran maksimal 100 karakter.").nullable()).optional(),
+  /** T-213 harga grosir; both blank clears, both omitted keeps. `bulkOf` checks them against each other and the price. */
+  bulkMinQuantity: blankNull(z.coerce.number().int("Jumlah grosir harus bilangan bulat.").min(2, "Harga grosir mulai dari minimal 2 pcs.").max(99, "Harga grosir mulai dari maksimal 99 pcs.")).optional(),
+  bulkPrice: blankNull(idr.min(1, "Harga grosir minimal Rp 1.")).optional(),
 });
+/** The quantity price to save: nothing when the input does not name it. */
+function bulkOf(v: { price: number; bulkMinQuantity?: number | null | undefined; bulkPrice?: number | null | undefined }) {
+  if (v.bulkMinQuantity === undefined && v.bulkPrice === undefined) return {};
+  const bulkMinQuantity = v.bulkMinQuantity ?? null, bulkPrice = v.bulkPrice ?? null;
+  if ((bulkMinQuantity === null) !== (bulkPrice === null)) throw new DomainError("bulk_price", "Isi jumlah dan harga grosir dua-duanya, atau kosongkan dua-duanya.");
+  if (bulkPrice !== null && bulkPrice >= v.price) throw new DomainError("bulk_price", "Harga grosir harus lebih rendah dari harga biasa.");
+  return { bulkMinQuantity, bulkPrice };
+}
 export const productInput = z.strictObject({
   title: z.string().trim().min(1, "Judul wajib diisi.").max(200),
   description: z.string().trim().max(5000).default(""),
@@ -135,13 +148,13 @@ export function slugifyTitle(title: string): string | null {
     .replace(/-+$/g, "");
   return s && !/^[0-9]+$/.test(s) ? s : null;
 }
-const slugTaken = () => new DomainError("slug_taken", "Slug sudah dipakai produk lain di toko ini.");
+const slugTaken = () => new DomainError("slug_taken", "Alamat link sudah dipakai produk lain di toko ini.");
 function isSlugTaken(err: unknown): boolean {
   return (err as { cause?: { constraint_name?: string } })?.cause?.constraint_name === "product_store_slug_uq";
 }
 
 const productSnapshot = (p: { title: string; slug: string | null; status: string; kind: string }): CatalogSnapshot => ({ title: p.title, slug: p.slug, status: p.status, kind: p.kind });
-const variantSnapshot = (v: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null; color: string | null; size: string | null; hidden: boolean }): CatalogSnapshot => ({ title: v.title, sku: v.sku, price: v.price, stock: v.stock, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size, hidden: v.hidden });
+const variantSnapshot = (v: { title: string; sku: string | null; price: number; stock: number; trackStock: boolean; weightGrams: number | null; color: string | null; size: string | null; hidden: boolean; bulkMinQuantity: number | null; bulkPrice: number | null }): CatalogSnapshot => ({ title: v.title, sku: v.sku, price: v.price, stock: v.stock, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size, hidden: v.hidden, bulkMinQuantity: v.bulkMinQuantity, bulkPrice: v.bulkPrice });
 const changed = (a: CatalogSnapshot, b: CatalogSnapshot) => Object.keys(a).some((k) => a[k] !== b[k]);
 
 function audit(
@@ -279,7 +292,7 @@ export async function createProduct(scope: SellerScope, raw: unknown): Promise<n
         .insert(product)
         .values({ storeId: scope.storeId, title: input.title, description: input.description, kind: input.kind, status: input.status, slug: input.slug })
         .returning({ id: product.id, title: product.title, slug: product.slug, status: product.status, kind: product.kind });
-      const [v] = await tx.insert(variant).values({ title: input.variant.title, sku: input.variant.sku, price: input.variant.price, color: input.variant.color, size: input.variant.size, ...vNorm, storeId: scope.storeId, productId: p!.id }).returning();
+      const [v] = await tx.insert(variant).values({ title: input.variant.title, sku: input.variant.sku, price: input.variant.price, color: input.variant.color, size: input.variant.size, ...bulkOf(input.variant), ...vNorm, storeId: scope.storeId, productId: p!.id }).returning();
       await audit(tx, scope, { productId: p!.id, action: "product.create", after: productSnapshot(p!) });
       await audit(tx, scope, { productId: p!.id, variantId: v!.id, action: "variant.create", after: variantSnapshot(v!) });
       return p!.id;
@@ -509,7 +522,7 @@ export async function duplicateProduct(scope: SellerScope, productId: number, co
     for (const v of variants) {
       const [nv] = await tx
         .insert(variant)
-        .values({ storeId: scope.storeId, productId: p!.id, title: v.title, sku: null, price: v.price, stock: 0, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size, hidden: v.hidden })
+        .values({ storeId: scope.storeId, productId: p!.id, title: v.title, sku: null, price: v.price, stock: 0, trackStock: v.trackStock, weightGrams: v.weightGrams, color: v.color, size: v.size, hidden: v.hidden, bulkMinQuantity: v.bulkMinQuantity, bulkPrice: v.bulkPrice })
         .returning();
       await audit(tx, scope, { productId: p!.id, variantId: nv!.id, action: "variant.create", after: variantSnapshot(nv!) });
     }
@@ -540,7 +553,7 @@ export async function addVariant(scope: SellerScope, productId: number, raw: unk
     assertPriced(owned.status, [input]);
     const vNorm = normalizeVariantForKind(owned.kind, input);
     // The compound (store_id, product_id) FK also rejects a foreign product at the database.
-    const [v] = await tx.insert(variant).values({ title: input.title, sku: input.sku, price: input.price, color: input.color, size: input.size, ...vNorm, storeId: scope.storeId, productId }).returning();
+    const [v] = await tx.insert(variant).values({ title: input.title, sku: input.sku, price: input.price, color: input.color, size: input.size, ...bulkOf(input), ...vNorm, storeId: scope.storeId, productId }).returning();
     await audit(tx, scope, { productId, variantId: v!.id, action: "variant.create", after: variantSnapshot(v!) });
     if (cost) await saveVariantCosts({ ...scope, exec: tx }, productId, [{ variantId: v!.id, cost }]);
     return v!.id;
@@ -571,7 +584,7 @@ export async function addVariants(scope: SellerScope, productId: number, raw: un
       const weight = weightGrams.safeParse(row.weightGrams ?? undefined);
       if (!weight.success) throw rowError(i, weight.error.issues[0]!.message);
       if (owned.status === "active" && row.price <= 0) throw rowError(i, "Harga masih Rp0. Produk aktif wajib punya harga.");
-      return { title: row.title, sku: row.sku, price: row.price, color: row.color, size: row.size, ...normalizeVariantForKind(owned.kind, row), storeId: scope.storeId, productId };
+      return { title: row.title, sku: row.sku, price: row.price, color: row.color, size: row.size, ...bulkOf(row), ...normalizeVariantForKind(owned.kind, row), storeId: scope.storeId, productId };
     });
     const seen = new Set((await tx.select({ color: variant.color, size: variant.size }).from(variant).where(and(eq(variant.storeId, scope.storeId), eq(variant.productId, productId)))).map(pairKey));
     const fresh = values.filter((v) => !seen.has(pairKey(v)) && seen.add(pairKey(v)));
@@ -596,7 +609,7 @@ export async function createDraftProducts(scope: SellerScope, drafts: readonly D
         .returning({ id: product.id, title: product.title, slug: product.slug, status: product.status, kind: product.kind });
       const variants = await tx
         .insert(variant)
-        .values(d.variants.map((v) => ({ title: v.title, sku: v.sku, price: v.price, color: v.color, size: v.size, ...normalizeVariantForKind("physical", v), storeId: scope.storeId, productId: p!.id })))
+        .values(d.variants.map((v) => ({ title: v.title, sku: v.sku, price: v.price, color: v.color, size: v.size, ...bulkOf(v), ...normalizeVariantForKind("physical", v), storeId: scope.storeId, productId: p!.id })))
         .returning();
       await tx.insert(catalogAudit).values([
         { storeId: scope.storeId, actorUserId: scope.userId, productId: p!.id, action: "product.create" as const, after: productSnapshot(p!) },
@@ -633,6 +646,7 @@ export async function updateVariant(scope: SellerScope, variantId: number, raw: 
         price: input.price,
         color: input.color,
         size: input.size,
+        ...bulkOf(input),
         weightGrams: vNorm.weightGrams,
         trackStock: vNorm.trackStock,
         ...("color" in vNorm ? { color: null, size: null } : {}),

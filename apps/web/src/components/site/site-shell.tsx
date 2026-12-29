@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
-import { sellerLoginUrl } from "./site-config";
+import { affiliateLoginUrl, sellerLoginUrl } from "./site-config";
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const loginUrl = sellerLoginUrl();
+  const affiliateUrl = affiliateLoginUrl();
   return (
     <div className="brand-ui flex min-h-full flex-1 flex-col bg-canvas text-foreground">
       <a
@@ -20,7 +21,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
       <main id="konten" tabIndex={-1} className="min-w-0 flex-1">
         {children}
       </main>
-      <SiteFooter loginUrl={loginUrl} />
+      <SiteFooter loginUrl={loginUrl} affiliateUrl={affiliateUrl} />
     </div>
   );
 }
