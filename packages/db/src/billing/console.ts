@@ -23,7 +23,7 @@ import { billingControl, storeSubscription, subscriptionEvent, subscriptionInvoi
 import { PLAN_CODE, GRACE_DAYS_MAX, SUBSCRIPTION_TERMS, TRIAL_DAYS_MAX } from "./settings.ts";
 import { applyCoverage, lockSubscription, recordEvent } from "./state.ts";
 import { effectiveVatPolicies } from "./vat.ts";
-import { billingStateSql, coveredUntilSql, latestVip } from "./access.ts";
+import { billingStateSql, coveredUntilSql, endsFirstSql, latestVip, lockedAtSql } from "./access.ts";
 import { pageAt } from "../platform/page.ts";
 import { containing, searchText } from "../seller/commerce/search.ts";
 
@@ -45,7 +45,7 @@ export async function billingOverview(op: OperatorScope) {
 export const BILLING_STORES_PAGE_SIZE = 25;
 export const BILLING_STORE_SORTS = ["ends", "name", "id"] as const;
 export type BillingStoreSort = (typeof BILLING_STORE_SORTS)[number];
-/** One page of the subscriptions (tab Toko; `coveredUntil` null: VIP without an end), with the count of every state under the same search. `ends`: what runs out next first, what ran out already last. */
+/** One page of the subscriptions (tab Toko; `coveredUntil` null: VIP without an end), with the count of every state under the same search. `ends`: `endsFirstSql`. */
 export async function billingStores(op: OperatorScope, { q = "", state, sort = "ends", page = 1, size = BILLING_STORES_PAGE_SIZE }: { q?: string; state?: DerivedState["state"] | undefined; sort?: BillingStoreSort; page?: number; size?: number } = {}) {
   await requirePlatformCap(op, "billing.read");
   const text = searchText(q);
@@ -55,16 +55,16 @@ export async function billingStores(op: OperatorScope, { q = "", state, sort = "
   const counts = { all: groups.reduce((n, g) => n + g.n, 0), active: of("active"), trial: of("trial"), past_due: of("past_due"), suspended: of("suspended"), vip: of("vip") };
   const total = counts[state ?? "all"];
   const at = pageAt(total, page, size);
-  const by = sort === "name" ? [asc(sql`lower(${store.name})`)] : sort === "ends" ? [sql`${coveredUntilSql} < now()`, sql`${coveredUntilSql} asc nulls last`] : [];
+  const by = sort === "name" ? [asc(sql`lower(${store.name})`)] : sort === "ends" ? endsFirstSql : [];
   const rows = await op.exec
-    .select({ storeId: store.id, name: store.name, slug: store.slug, suspendedAt: store.suspendedAt, state: billingStateSql, coveredUntil: sql<Date | string | null>`${coveredUntilSql}` })
+    .select({ storeId: store.id, name: store.name, slug: store.slug, suspendedAt: store.suspendedAt, state: billingStateSql, coveredUntil: sql<Date | string | null>`${coveredUntilSql}`, lockedAt: sql<Date | string | null>`${lockedAtSql}` })
     .from(storeSubscription)
     .innerJoin(store, eq(store.id, storeSubscription.storeId))
     .where(and(found, state && sql`${billingStateSql} = ${state}`))
     .orderBy(...by, asc(store.id))
     .limit(size)
     .offset(at.offset);
-  return { stores: rows.map((r) => ({ ...r, coveredUntil: r.coveredUntil && new Date(r.coveredUntil) })), counts, total, page: at.page, pages: at.pages };
+  return { stores: rows.map((r) => ({ ...r, coveredUntil: r.coveredUntil && new Date(r.coveredUntil), lockedAt: r.lockedAt && new Date(r.lockedAt) })), counts, total, page: at.page, pages: at.pages };
 }
 
 export type InvoiceDetail = { invoice: Invoice; store: { name: string; slug: string }; attempts: SubscriptionAttempt[]; /** `actorName`: the staff member by name; null for the seller and the jobs. */ events: (typeof subscriptionEvent.$inferSelect & { actorName: string | null })[] };

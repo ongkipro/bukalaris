@@ -1,6 +1,6 @@
 import { ConsoleSection } from "@/components/console-section";
 import { StatusBadge } from "@/components/status-badge";
-import { billingStateTone, storeBillingLabel } from "@/lib/billing";
+import { billingStateTone, lockedLabel, storeBillingLabel } from "@/lib/billing";
 import { capabilityLabel } from "@/lib/console-labels";
 import { angka, tanggal } from "@/lib/format";
 import type { ConsoleStorePanel } from "@bukalaris/db";
@@ -36,7 +36,7 @@ export function StoreReadiness({ storeId, storeName, panel }: { storeId: number;
           {subscription.state === "hidden" ? <Needs capability="billing.read" /> : subscription.state === "error" ? <Unread /> : (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <StatusBadge label={storeBillingLabel[subscription.data.state]} tone={billingStateTone[subscription.data.state]} />
-              <span>{!subscription.data.coveredUntil ? "Tanpa batas waktu" : <>{subscription.data.coveredUntil > new Date() ? "Sampai" : "Berakhir"} <time dateTime={subscription.data.coveredUntil.toISOString()}>{tanggal(subscription.data.coveredUntil)}</time></>}</span>
+              <span>{subscription.data.graceEndsAt ? <>{lockedLabel(subscription.data.state)} <time dateTime={subscription.data.graceEndsAt.toISOString()}>{tanggal(subscription.data.graceEndsAt)}</time> (hanya bisa dibaca)</> : !subscription.data.coveredUntil ? "Tanpa batas waktu" : <>Sampai <time dateTime={subscription.data.coveredUntil.toISOString()}>{tanggal(subscription.data.coveredUntil)}</time></>}</span>
               <Link href={`/admin/billing?store=${storeId}#tagihan`} className={link}>Lihat tagihan</Link>
             </div>
           )}

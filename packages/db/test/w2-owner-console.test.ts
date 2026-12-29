@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { affiliateCode } from "../src/affiliate/schema-affiliate.ts";
 import { billingAccess } from "../src/billing/access.ts";
 import { consoleInvoices } from "../src/billing/console-invoices.ts";
-import { compState, grantApprovedComp, requestCompApproval, requestNextComp } from "../src/billing/console.ts";
+import { billingStores, compState, grantApprovedComp, requestCompApproval, requestNextComp } from "../src/billing/console.ts";
 import { runBillingCycle } from "../src/billing/cycle.ts";
 import { newReference } from "../src/billing/invoices.ts";
 import { DAY_MS } from "../src/billing/period.ts";
@@ -245,10 +245,19 @@ describe("C19: the store list", () => {
     for (const row of rows) {
       const access = await billingAccess({ exec: platform, storeId: row.id });
       expect([row.subscription!.state, row.subscription!.until!.toISOString()]).toEqual([access.state, access.coveredUntil.toISOString()]);
+      expect(row.subscription!.lockedAt).toEqual(access.graceEndsAt);
     }
     const late = await listStores(op, { billing: "past_due" });
     expect([late.stores.map((s) => s.id), late.counts]).toEqual([[stores[2]!.storeId], { all: 1, active: 1, suspended: 0 }]);
-    expect((await listStores(op, { sort: "ends" })).stores.slice(0, 2).map((s) => s.id)).toEqual([stores[0]!.storeId, stores[1]!.storeId]);
+    // Who locks next first, then who is covered, then who is locked already (T-218); both lists agree.
+    const [trial, active, pastDue, locked] = stores.map((s) => s.storeId) as [number, number, number, number];
+    const later = await makeStore("toko-e");
+    await setSubscription(later.storeId, { trialEndsAt: new Date(ago(1).getTime() + 3_600_000) });
+    const order = [pastDue, later.storeId, trial, active, locked];
+    expect((await listStores(op, { sort: "ends" })).stores.map((s) => s.id)).toEqual(order);
+    const billed = (await billingStores(op, { sort: "ends" })).stores;
+    expect(billed.map((s) => s.storeId)).toEqual(order);
+    expect(billed.map((s) => (s.lockedAt ? s.lockedAt.getTime() : null))).toEqual(await Promise.all(order.map(async (storeId) => (await billingAccess({ exec: platform, storeId })).graceEndsAt?.getTime() ?? null)));
   });
 
   it("every group holds as many stores as the overview counts behind its link", async () => {

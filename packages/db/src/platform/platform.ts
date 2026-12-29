@@ -8,7 +8,7 @@ import { isReservedHostLabel, validClaimableLabel } from "./host.ts";
 import { sellingBlockers } from "../payments/setup-checklist.ts";
 import { hasPlatformCap, requirePlatformCap } from "../ops/capabilities.ts";
 import { DEMO_STORE_SLUGS, newStoresSince, wibWindow, type OrderDays } from "../ops/console-figures.ts";
-import { billingStateSql, coveredUntilSql, vipNowSql } from "../billing/access.ts";
+import { billingStateSql, coveredUntilSql, endsFirstSql, lockedAtSql, vipNowSql } from "../billing/access.ts";
 import { governed, reasonCode } from "../ops/accounts-governance.ts";
 import { notifyOwners } from "../ops/jobs/notify.ts";
 import { supportContact } from "./support.ts";
@@ -21,14 +21,14 @@ export const STORE_BILLING_STATES = ["active", "trial", "past_due", "suspended",
 export type StoreBillingState = (typeof STORE_BILLING_STATES)[number];
 /**
  * Groups the overview counts and the list shows: created in the last 30 WIB days, with an order in the window (demo stores left out, as in
- * `consoleOrders`), by what covers today, as in `subscriptionFigures`, that cannot sell yet (`sellingBlockers`), and that sold before but not in the
+ * `consoleOrders`), by a paid period that runs or is still to come (paid ahead) or free months that cover today, as in `subscriptionFigures`, that cannot sell yet (`sellingBlockers`), and that sold before but not in the
  * last 14 WIB days. The last two are about active stores only.
  */
 export const STORE_GROUPS = ["new", "selling", "paying", "comp", "ending", "unready", "quiet"] as const;
 export type StoreGroup = (typeof STORE_GROUPS)[number];
 const BILLING_GROUPS: readonly StoreGroup[] = ["paying", "comp", "ending"];
 const coveredBy = (kind: "subscription" | "comp") => sql`exists (select 1 from subscription_invoice i where i.store_id = ${store.id} and i.kind = ${kind} and i.status = 'paid'
-  and i.period_start <= (now() at time zone 'Asia/Jakarta')::date and i.period_end > (now() at time zone 'Asia/Jakarta')::date)`;
+  and (i.kind = 'subscription' or i.period_start <= (now() at time zone 'Asia/Jakarta')::date) and i.period_end > (now() at time zone 'Asia/Jakarta')::date)`;
 export const STORE_SORTS = ["id", "orders", "last", "ends"] as const;
 export type StoreSort = (typeof STORE_SORTS)[number];
 /**
@@ -68,7 +68,7 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
   // lazy: both figures are read per store; sorting by one reads every matching store, so keep a daily roll-up when the list has thousands of them.
   const ordersIn = sql<number>`(select count(*)::int from ${order} o where ${inWindow})`;
   const lastOrder = sql<Date | string | null>`(select max(o.created_at) from ${order} o where ${real})`;
-  const by = sort === "orders" ? [desc(ordersIn)] : sort === "last" ? [sql`${lastOrder} desc nulls last`] : sort === "ends" && withBilling ? [sql`${coveredUntilSql} < now()`, sql`${coveredUntilSql} asc nulls last`] : [];
+  const by = sort === "orders" ? [desc(ordersIn)] : sort === "last" ? [sql`${lastOrder} desc nulls last`] : sort === "ends" && withBilling ? endsFirstSql : [];
   const rows = await op.exec
     .select({
       id: store.id,
@@ -79,7 +79,7 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
       createdAt: store.createdAt,
       orders: ordersIn,
       lastOrderAt: lastOrder,
-      ...(withBilling ? { billingState: billingStateSql, coveredUntil: sql<Date | string | null>`${coveredUntilSql}` } : {}),
+      ...(withBilling ? { billingState: billingStateSql, coveredUntil: sql<Date | string | null>`${coveredUntilSql}`, lockedAt: sql<Date | string | null>`${lockedAtSql}` } : {}),
     })
     .from(store)
     .leftJoin(storeSubscription, eq(storeSubscription.storeId, store.id))
@@ -88,13 +88,13 @@ export async function listStores(op: OperatorScope, { q = "", status, billing, g
     .limit(STORES_PAGE_SIZE)
     .offset(at.offset);
   const blockers = unready ?? (await sellingBlockers(op, rows.map((r) => r.id)));
-  const stores = rows.map(({ billingState, coveredUntil, lastOrderAt, ...r }) => ({
+  const stores = rows.map(({ billingState, coveredUntil, lockedAt, lastOrderAt, ...r }) => ({
     ...r,
     /** The first thing that keeps an active store from selling; null when nothing does. */
     blocker: blockers.get(r.id) ?? null,
     lastOrderAt: lastOrderAt ? new Date(lastOrderAt) : null,
-    /** `until` null: VIP without an end. */
-    subscription: billingState && (coveredUntil || billingState === "vip") ? { state: billingState, until: coveredUntil ? new Date(coveredUntil) : null } : null,
+    /** `until` null: VIP without an end. `lockedAt`: past due and suspended only. */
+    subscription: billingState && (coveredUntil || billingState === "vip") ? { state: billingState, until: coveredUntil ? new Date(coveredUntil) : null, lockedAt: lockedAt ? new Date(lockedAt) : null } : null,
   }));
   return { stores, counts: counts!, total, page: at.page, pages: at.pages, withBilling };
 }
