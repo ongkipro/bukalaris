@@ -9,7 +9,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { PrintButton } from "./print-button";
 
-export const metadata = { title: "Slip pengemasan — Bukalaris" };
+export const metadata = { title: "Slip pengemasan" };
 
 /** The pick list of a run of several orders, then their packing slips, one per sheet, then per courier the list to count and sign at the hand-over. The store's own paper: never a courier label, and no waybill number is made up. */
 export default async function PackingSlipsPage({ searchParams }: PageProps<"/seller/orders/print">) {

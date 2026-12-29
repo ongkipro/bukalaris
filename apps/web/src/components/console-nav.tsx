@@ -178,8 +178,10 @@ function locate(groups: ConsoleNavGroup[], pathname: string) {
  */
 export function ConsoleNav({ groups: rendered, live, status }: { groups: ConsoleNavGroup[]; live?: LiveCounts; status?: ReactNode }) {
   const groups = useLiveCounts(rendered, live?.from, live?.store);
-  useTitleCount(groups.flatMap((g) => g.items).find((i) => live?.title && i.href === live.title)?.badge?.count ?? 0);
   const pathname = usePathname();
+  // A sheet to print carries no count: its title becomes the name of the saved PDF.
+  const sheet = /\/(receipt|cetak|orders\/print)$/.test(pathname);
+  useTitleCount(sheet ? 0 : (groups.flatMap((g) => g.items).find((i) => live?.title && i.href === live.title)?.badge?.count ?? 0));
   const uid = useId();
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const best = locate(groups, pathname);

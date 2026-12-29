@@ -4,11 +4,16 @@ import { sellerScope } from "@/lib/context";
 import { angka, rupiah, tanggal, tanggalSaja } from "@/lib/format";
 import { orderStatusLabel, paymentLabel } from "@/lib/status";
 import { getOrder, getStoreSettings, sellerBankTransferOrder } from "@bukalaris/db";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PrintButton } from "../../print/print-button";
 import { parseId } from "../../status";
 
-export const metadata = { title: "Nota pesanan — Bukalaris" };
+/** Also the name of the saved PDF. */
+export async function generateMetadata({ params }: PageProps<"/seller/orders/[id]/receipt">): Promise<Metadata> {
+  const id = parseId((await params).id);
+  return { title: Number.isSafeInteger(id) ? `Nota ${id} - ${(await sellerScope()).storeName}` : "Nota pesanan" };
+}
 
 /**
  * What the buyer ordered and pays, on one sheet to print or save as PDF: the figures frozen in the order, never worked out again. It is the store's own note:
