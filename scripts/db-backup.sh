@@ -4,7 +4,7 @@
 # (default 14 days; set BACKUP_RETENTION_DAYS=0 to disable pruning; never count-based). Usage:
 #   scripts/db-backup.sh [DATABASE_URL]      # default: DATABASE_URL from env or .env
 # Health check: scripts/db-backup-health.sh. Restore drill: scripts/db-restore-rehearsal.sh.
-# Offsite encrypted upload is not run here (docs/RUNBOOK.md "Backup").
+# Offsite encrypted copy: scripts/backup-offsite.sh (docs/RUNBOOK.md "Offsite copy").
 source "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
 url="${1:-$(env_or_dotenv DATABASE_URL)}"

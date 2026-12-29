@@ -19,7 +19,7 @@
     "db:backup": "scripts/db-backup.sh",
     "db:backup-health": "scripts/db-backup-health.sh",
     "db:restore-rehearsal": "scripts/db-restore-rehearsal.sh",
-    "ops:check": "node --test scripts/bukalaris-probe.test.mjs scripts/db-backup-health.test.mjs",
+    "ops:check": "node --test scripts/bukalaris-probe.test.mjs scripts/db-backup-health.test.mjs scripts/backup-offsite.test.mjs",
     "map:check": "node --test scripts/check-system-map.test.mjs && node scripts/check-system-map.mjs",
     "migrations:check": "node --test scripts/check-migrations.test.mjs && node scripts/check-migrations.mjs",
     "verify:ledger": "node --env-file-if-exists=.env scripts/verify-ledger.ts",

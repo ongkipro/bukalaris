@@ -1,8 +1,9 @@
-# Bukalaris — local operations runbook
+# Bukalaris — operations runbook
 
-Local development and release rehearsal on one machine. Nothing here deploys
-anything; production steps live in `docs/DEPLOY-COOLIFY.md` (draft, not
-executed). Commands run from the repository root unless stated. Scripts in
+How to run the project on one machine, and what people do by hand once it serves
+stores: open a store, record a transfer, help a seller sign in, close a store,
+replace a secret, restore. The server, the first deploy and a rollback are in
+`docs/DEPLOY-COOLIFY.md`; the server is prepared, the site is not online yet. Commands run from the repository root unless stated. Scripts in
 `scripts/` are Bash and talk to Postgres through the compose container
 (`bukalaris-db-1` on network `bukalaris_default`), because the database
 listens on `127.0.0.1:5442` only.
@@ -148,9 +149,35 @@ never add `--no-owner` or `--no-acl`), verifies readability with `pg_restore --l
 prints size, duration and TOC entries, and prunes older dumps **strictly by age**
 (`scripts/db-backup-health.sh --prune`, default `BACKUP_RETENTION_DAYS=14`, set `0` to disable; never count-based and never deletes the newest dump).
 `scripts/db-backup-health.sh` checks backup freshness by age (`> 2 × interval`, default 7200 s for D-19 hourly RPO) and optional offsite upload status (`status=ok` + fresh `timestamp=<epoch>`).
-`var/` is git-ignored; copying dumps off the machine and client-side encryption before upload (D8 / D-19, 14) remain gated on hosting.
+`var/` is git-ignored. Copies that leave the machine: "Offsite copy" below.
 The script refuses database names outside `bukalaris*`.
 Against another Postgres container: `DB_CONTAINER=<name> PG_USER=<user>`; on a local host running native PostgreSQL 17 without Docker: `DB_CLIENT=host PGHOST=127.0.0.1 PGPORT=5442`.
+
+## Offsite copy (D-19, DR-1; built, not running on the server yet)
+
+`scripts/backup-offsite.sh` encrypts the newest dump with [age](https://age-encryption.org) and stores it in a Cloudflare R2 bucket; once a day it does the same with the picture and proof folders. The server holds the public key only, so neither the server nor the bucket can open a copy.
+
+**Set up, once:**
+
+1. On a computer that is not the server: `age-keygen -o bukalaris-backup.key`. The line `Public key: age1...` is the recipient. Keep the file offline in two places held by two named people. Without it every copy is useless, and nobody can make it again.
+2. In Cloudflare: a private R2 bucket used for nothing else, a lifecycle rule that deletes objects after 30 days, a [bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) rule of 14 days for the whole bucket (`npx wrangler r2 bucket lock add <bucket> --name keep-14-days --retention-days 14`), and an R2 API token with "Object Read & Write" on that bucket only. The lock is what keeps somebody who holds the server's token from deleting the copies of the last 14 days; the token cannot change the rule.
+3. On the server: install `age` 1.x, copy the script, and put `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `BACKUP_ENCRYPTION_RECIPIENT` in a file only root can read. Never put them in the web or worker settings.
+4. Run it every hour, some minutes after the dump. Give `--pattern` the names the scheduled dump writes, and one `--files` per folder:
+
+   ```bash
+   scripts/backup-offsite.sh --dir <dump folder> --pattern '<names>' --files media=<media volume> --files proofs=<private media volume> --status /var/run/bukalaris-offsite.status
+   ```
+
+5. Watch it: `scripts/db-backup-health.sh --dir <dump folder> --pattern '<names>' --offsite-status /var/run/bukalaris-offsite.status --require-offsite` exits 1 when the last copy failed or is older than two hours.
+
+A stored object is never replaced or deleted by the script. Files change once a day in the copy, so up to a day of new pictures and proofs can be lost; the database loses up to an hour.
+
+**Restore from the offsite copy** (rehearse it before the first store; the offsite backup counts as proven only after that):
+
+1. Download `db/<newest>.age` and the newest `files/media-<day>.tar.age` and `files/proofs-<day>.tar.age` from the bucket to the computer that holds the key.
+2. `age -d -i bukalaris-backup.key -o <name>.dump <name>.dump.age`, and for each archive `age -d -i bukalaris-backup.key <archive> | tar -xf - -C <empty folder>`.
+3. Rename the dump to `<database>-<UTC>.dump` if it has another form, then follow "Restore rehearsal" with `RESTORE_MEDIA_DIR` and `RESTORE_PRIVATE_MEDIA_DIR` set to the two folders. Restoring into the live database is a separate, approved action: "After any real restore".
+4. Delete the opened files afterwards: they hold buyers' data in the clear.
 
 ## Off-box probe (T-79, local rehearsal)
 
@@ -261,6 +288,20 @@ rule 2 require the replay but name no journal), so none is built. The owner
 chooses: an append-only erasure journal outside the database (for example next
 to the offsite dumps), WAL archiving (DR-1 option C) to shrink the window to
 minutes, or accepting the window.
+
+### A real restore: the database is lost or damaged
+
+Needs the owner's approval. The new database gets another name, so the damaged one stays as evidence and as the source of erasures.
+
+1. Stop `web`, `worker` and `cleanup`. Write down the time and what happened. If personal data may have leaked, start "Personal data leaked" now: its clock runs.
+2. Choose the newest good dump: on the server, else from R2 ("Offsite copy"). `pg_restore --list <dump>` must read it.
+3. Same cluster: the roles exist. New cluster: create them first (DEPLOY-COOLIFY "Database roles"), with the passwords from the offline copy.
+4. `createdb -O bukalaris_owner bukalaris_<date>`, then `pg_restore --exit-on-error -d bukalaris_<date> <dump>` as the superuser. Never `--no-owner` or `--no-acl`.
+5. Put back both file volumes when they are lost as well, owned by `10001:10001`.
+6. Follow steps 1 to 3 of "After any real restore": the isolation check and the erasure replay.
+7. Point the three URLs (`DATABASE_URL`, `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL`) at the new database and set `billing_control.jobs_frozen` before the worker starts.
+8. Start the stack at the commit that was running. `migrate` brings the schema up to it. Run the probe, sign in, open one store and one order.
+9. Do step 4 of "After any real restore", then lift the freeze. Tell the sellers which hour is missing: orders placed after the dump are gone and buyers may still write about them.
 
 ### After any real restore (not a rehearsal)
 
@@ -382,6 +423,33 @@ has expired. Keep the offline key backup in step (14, secrets and keys backup).
 >
 > **Moving the Meta/TikTok tokens onto the ring (once, T-133):** set `KEYRING_INTEGRATION_TOKENS` to a fresh key and keep `INTEGRATION_TOKEN_KEY`, then deploy web and worker. JOB-40 re-seals the `v1.` tokens under the ring on its hourly runs, up to 100 per run; a token that does not open is logged as `integration.tokens.reseal_skipped` and tried again every hour. While a `v1.` token remains and `INTEGRATION_TOKEN_KEY` is unset, each such token is logged with `no_token_key` and the job fails after the sweep: set it back. When `select count(*) from signal_destination where split_part(token_ciphertext, '.', 1) = 'v1'` returns 0, unset `INTEGRATION_TOKEN_KEY`. A `v1.` token skipped every hour does not open with that key either: its seller has to enter the token again (SC-23, `/seller/marketing`).
 
+## A secret leaked
+
+Replace it at its source first, then in Coolify, then deploy web, worker and cleanup together. Write down when it was replaced, never the value.
+
+| Secret | Replace at | What stops working |
+|---|---|---|
+| `CLOUDFLARE_EMAIL_API_TOKEN`, `CLOUDFLARE_SAAS_API_TOKEN` | Cloudflare: make a new token, deploy, delete the old one | nothing |
+| R2 access key of the offsite copy | Cloudflare R2, then the root-only file on the server | nothing; the copies stay closed without the offline key |
+| Offline backup key | a new key pair; the new recipient on the server | every older copy can be read by who has the key: delete those copies once new ones exist and one was restored |
+| A database password | `ALTER ROLE <role> PASSWORD` as the superuser, then the matching URL | requests fail between the two steps; do them together |
+| `ORDER_LINK_SECRET` | `openssl rand -hex 32` | every order link already mailed; the shop has to send buyers their status |
+| `BETTER_AUTH_SECRET` | "Rotating `BETTER_AUTH_SECRET`" | sessions and authenticators |
+| A `KEYRING_` value | "Rotating a sealing key (key ring)" | nothing when done in that order. The sealed keys themselves count as leaked too if the database may have been read: sellers must then replace them at Mengantar, Meta and TikTok |
+
+`KEYRING_TAX_IDENTITY` has a re-seal function (`packages/db/src/tax/reseal.ts`) that no job calls: keep the old key in the ring until one does.
+
+## Personal data leaked
+
+UU 27/2022 article 46 asks for a written notice within 3 x 24 hours to the people concerned and to the authority. Whether a case falls under it is for the adviser (`docs/legal/README.md`).
+
+1. Write down the time you knew. Name one person who leads.
+2. Stop the leak: suspend the account, replace the secret, or take the site offline. Keep the logs, the audit rows and a dump; delete nothing.
+3. Establish what was seen: which stores, which kind of data, how many people, from when until when. `/admin/audit` and `/admin/logs` show what staff and the system did.
+4. Ask the adviser the same day. For buyers of a store the seller is responsible, so tell those sellers at once with what they need for their own notice.
+5. The notice says which data, when and how it happened, and what was done about it.
+6. Afterwards: the cause, the repair and a test that would have caught it, in the case and in `BUILD-LOG.md` without personal data.
+
 ## Console bootstrap and recovery (T-60: script exists; the two named people are an owner action)
 
 IAM-15 sensitive grants need an approver who already holds the capability and is
@@ -405,7 +473,8 @@ procedure is out of band by design.
 - **`--create`** (T-160) makes the account of a holder who has none, without a password. The holder sets one through "Lupa kata sandi" on the
   Owner host, so mail must work first. On a first deployment pass all three holders in one run.
 - **Procedure.** (1) Both people present; the target identity is confirmed out of
-  band. (2) Dry run, output read aloud. (3) Real run. (4) The new holder signs in
+  band. (2) Read the whole command and every e-mail address aloud; the script has no
+  dry run. (3) Run it once. (4) The new holder signs in
   and enrols TOTP. (5) The event rows are counted against the plan and a log entry
   (date, who, reason) is signed by the witness and kept outside the repository.
 - **After.** The product enforces the matrix and the last active `staff.manage`
@@ -429,9 +498,17 @@ people and steps 5 to 7 in a browser.
 2. **Three console people.** Create all three in one run of
    `bootstrap:console --create` (section above). Each sets a password through
    "Lupa kata sandi" on the Owner host and enrols an authenticator. On
-   `/admin/staff` one of them asks for `billing.manage` for another and the third
-   approves. Two holders cannot do this for each other and no screen adds a third
-   (D-85), so with two nobody can give a free period or record a paid subscription.
+   `/admin/staff` one of them asks for a sensitive permission for another and the
+   third approves. Two holders cannot do this for each other and no screen adds a
+   third (D-85). The first run gives only `staff.manage` and `break_glass.approve`, so
+   hand out before step 3:
+   - **sensitive, each to two people** (the one who approves an action must hold its
+     permission too): `billing.manage`, `shipping.manage`, `providers.manage`,
+     `accounts.support`;
+   - **one person is enough:** `settings.manage`, `tenants.read`, `tenants.manage`,
+     `cases.read`, `cases.write`, `accounts.read`, `ops.read`, `ops.jobs.manage`,
+     `logs.read`, `audit.read`, and `finance.read` for who follows the money.
+   A change of permissions signs that person out.
 3. **Seller terms.** Version 1 names AutoLaris and cannot be edited. Publish
    version 2 without it on `/admin/settings` and record the adviser review there.
    Production shipping stays closed until the current version has a review.
@@ -442,9 +519,60 @@ people and steps 5 to 7 in a browser.
    page; the earlier link then stops working.
 6. **The owner sets the store up** from the checklist on `/seller`: terms, own
    Mengantar key, pickup point, couriers with COD. A bank account is optional.
-7. **Subscription.** The store starts in its trial. After it, `/admin/billing`
-   gives one free month at a time or records a payment made outside Bukalaris.
-   Both need a second person.
+7. **Subscription.** The store starts in its trial. Before the first trial ends,
+   one person asks for the subscription bank account on `/admin/settings` and a
+   second approves it: until then a seller sees no account to transfer to. After the
+   trial, record transfers as in "Recording a subscription transfer"; a free month
+   also needs a second person.
+
+## Recording a subscription transfer (D-79, T-195, T-204)
+
+Two people with `billing.manage`. The rules are in `docs/11-BILLING-PAYMENTS.md`.
+
+1. **Find it on the bank statement first.** A seller's "Saya sudah transfer" is a
+   statement, not proof. Match the amount, the date and the sender. The open ones are
+   counted on `/admin/billing`.
+2. **Ask.** On the invoice, enter the bank reference and the date of the transfer (WIB).
+   The amount must be exactly that of the invoice, and the oldest unpaid invoice goes first.
+3. **Approve.** The second person opens the statement too, then approves.
+4. **Record.** The first person runs the approved request. The paid period starts counting
+   once. An unused approval changes nothing.
+5. **Not on the statement:** answer "tidak ditemukan" with a reason. The seller reads it,
+   gets a mail and may send again.
+6. **Recorded on the wrong invoice:** use the correction on that invoice (two people). It is
+   refused after a faktur or a later paid period; then it is a refund question for the
+   accountant.
+7. **Faktur pajak:** made by hand in Coretax from `/admin/billing/faktur` (D-108).
+
+A wrong amount has no button. Agree with the seller on a second transfer or a refund
+outside Bukalaris, and note it on the store's page.
+
+## A seller who cannot sign in
+
+1. **Know who asks.** Compare with the owner's registered e-mail address and open a case on
+   `/admin/cases`. Never ask for a password or a code.
+2. **Password lost:** "Lupa kata sandi" on the Seller host. If the mail does not arrive, look at
+   "Mail does not arrive" first, then send the recovery link from the account's page
+   (`accounts.support`, with the case). It works once and for a short time.
+3. **Authenticator lost:** the backup codes. Without them, one person asks for a second-factor
+   reset, a second approves it, the first runs it.
+4. **The e-mail address is lost too:** stop. Staff cannot move a store to another person; that
+   is switched off (D-19). Note it in the case and take it to the owner of Bukalaris.
+5. **Account suspended:** restore it first; a recovery link is refused until then.
+
+## Mail does not arrive
+
+1. `/admin/ops` shows waiting and failed mail. Nothing waiting and nothing failed: the provider took
+   it. Ask the person to look in spam and to check the address.
+2. Many jobs waiting and none running: the worker is down. Read its log and restart it.
+3. Look for `mail_provider_refused` in the worker log. `reason` holds the provider's answer.
+   401 or 403: the token is wrong or lacks Email Sending. 429: too many messages. Addresses that are not verified
+   are refused until the Cloudflare account is on Workers Paid.
+4. Fix the cause before any job runs again.
+5. A mail job marked "belum diketahui hasilnya" may have been sent. Look it up in Cloudflare's Email
+   Sending log, then settle it with what you found. Do not repeat it blindly: the provider has no
+   protection against a second copy.
+6. Password and invitation links expire. Ask for a new one instead of sending an old mail again.
 
 ## Closing a store on written request
 
@@ -461,15 +589,14 @@ steps in order, and note each one on the store's page in `/admin/stores`.
 3. **Finish open work.** Orders that are paid but not sent, parcels on the way,
    refunds owed and unpaid affiliate commission stay the seller's duty. Do not
    suspend while buyers still wait, unless the store does harm.
-4. **Stop the subscription.** Void the open invoice on `/admin/billing` with the
-   reason. The hourly billing run does not look at the store's status, so it can
-   issue the next invoice and its reminders to a suspended store. Until that is
-   changed, check the store again at each new period and void what appeared.
+4. **A custom domain:** only the seller side can remove it (Seller Admin). Ask the
+   owner to do so now, and to delete the DNS record.
 5. **Suspend the store** on its page, with "ditutup atas permintaan pemilik" and
    the case in the reason. Storefront, checkout and digital links stop; order
-   status links that buyers already hold keep working.
-6. **A custom domain:** only the seller side can remove it (Seller Admin). Ask the
-   owner to do so before step 5, and to delete the DNS record.
+   status links that buyers already hold keep working. From here the hourly billing
+   run writes no new invoice and no reminder for it (T-209).
+6. **Close the open invoice.** Void it on `/admin/billing` with the reason. One with an
+   open "Saya sudah transfer" must be answered first.
 7. **Personal data.** Do not delete rows by hand. Which records must be kept, and
    for how long, is not decided (Q-11, adviser). Tell the owner so, and note the
    open request in the case.
@@ -607,7 +734,7 @@ its bound values (`packages/db/src/client.ts`), also in the lines Next and Bette
 
 ## Pre-production checklist
 
-Cross-link: `docs/DEPLOY-COOLIFY.md` (nothing executed yet). Tick every row
+Cross-link: `docs/DEPLOY-COOLIFY.md` "First public deploy" (the server is prepared, the site is not online yet). Tick every row
 with a recorded command and result before the first live deploy.
 
 > **Current model notes (D-27 to D-39; implemented locally in T-102..T-117, T-126):** (1) Two root domains: `PLATFORM_ROOT_DOMAIN` (`bukalaris.com`) and `STORE_ROOT_DOMAIN` (`bukalaris.id`), two zones and wildcard `*.bukalaris.id`. (2) Two media volumes: public `MEDIA_DIR` and private `PRIVATE_MEDIA_DIR` (T-113 buyer proofs). (3) Four sealing rings including `KEYRING_SHIPPING_CREDENTIALS` and `KEYRING_PAYMENT_CREDENTIALS` plus provider origins (`MENGANTAR_*_ORIGIN`, `AUTOLARIS_*_ORIGIN`). (4) AutoLaris has no IP allow-list (owner statement, D-33 item 1; confirm on first sandbox call); Mengantar Partner Secret rotation, Partner egress-IP allow-list, and seller payout freeze apply **only** to legacy `platform_held` stores, not `seller_owned` stores. (5) Production calls on seller keys require a recorded sandbox pass and per-provider production switch (`SA-07` `/admin/shipping` for Mengantar; `SA-35` `/admin/settings/providers` for AutoLaris, PR #40; ADR-0013 decision 34) plus adviser review of seller terms (T-116) and owner-approved non-draft affiliate terms/notice (D-39 E).
@@ -626,6 +753,9 @@ with a recorded command and result before the first live deploy.
 - [ ] Database backup schedule in place; `scripts/db-backup.sh` and
       `scripts/db-restore-rehearsal.sh` rehearsed against the target
       Postgres container (`DB_CONTAINER=…`) with the result recorded.
+- [ ] Offsite copy running every hour ("Offsite copy"), `db-backup-health.sh
+      --require-offsite` healthy, and one copy downloaded from R2, opened with
+      the offline key and passed through the restore rehearsal.
 - [ ] Restore procedure re-applies buyer-data redactions: a backup taken
       before a redaction still holds the contact data. The restore rehearsal
       replays them (`packages/db/src/erasure-replay.ts`) and prints

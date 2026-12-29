@@ -11,7 +11,7 @@ both zones are in Cloudflare (checked 2026-12-24).
 
 Status 2026-12-24: the server with Coolify exists and shares nothing with the other project on it. Done: PostgreSQL 17.11 (internal only, roles and
 migrations applied), hourly backups on the server, the application with `docker-compose.production.yml` and its runtime settings, the sender domain.
-Open: certificates, DNS, the first deploy. Every further live step needs the owner's approval. Coolify behaviour quoted below was read on 2026-10-06
+The application was built once from #87 without a public address. Open: the mail token, certificates, DNS, the first public deploy ("First public deploy"). Every further live step needs the owner's approval. Coolify behaviour quoted below was read on 2026-10-06
 unless a line says otherwise; what was seen on the real server (4.7.13) is in "What the real server showed".
 
 ## What the real server showed (2026-12-24, Coolify 4.7.13)
@@ -48,7 +48,7 @@ unless a line says otherwise; what was seen on the real server (4.7.13) is in "W
 2. DONE locally (T-185, D-106): the Cloudflare Email Sending transport. The sender domain is enabled with `wrangler email sending enable <domain>`, which adds its SPF, DKIM and DMARC records. Without `MAIL_PROVIDER` and `MAIL_FROM` web and worker refuse to start; the worker also needs `CLOUDFLARE_EMAIL_ACCOUNT_ID` and `CLOUDFLARE_EMAIL_API_TOKEN`.
 3. The contract step of T-59 and the T-59b/T-59c follow-ups, so the platform login is no longer table-wide (D-22 item 4).
 4. Worker and cleanup as Coolify applications with a heartbeat alert (see "Worker and cleanup"); the cleanup schedule must run at least every 15 minutes (T-45).
-5. Off-host encrypted backups and a restore rehearsal on the target Postgres (DR-1), including the freeze of payouts (`payout_control.frozen`) before the app starts.
+5. Off-host encrypted backups (script built in T-211; needs the R2 bucket, its token and the key pair) and a restore rehearsal on the target Postgres (DR-1), including the freeze of payouts (`payout_control.frozen`) before the app starts.
 6. Production values for every key ring below, generated on the server side of the secret store, with the offline key backup rehearsed.
 
 ## Quick path: one Compose stack (T-160, D-78)
@@ -61,6 +61,24 @@ unless a line says otherwise; what was seen on the real server (4.7.13) is in "W
 4. In Coolify: build pack Docker Compose, this file, the values as secrets, and no domain on the service: the proxy file in "Domains, DNS and TLS" routes it. Compose has no rolling update: expect a short interruption per deploy.
 5. First operators, three people in one run (D-85): run `node src/bootstrap-console.ts --holder <a> --holder <b> --holder <c> --runbook "<entry>" --create` in the `migrate` service. Each sets a password through "Lupa kata sandi" on the Owner host, then enrols the authenticator.
 6. Create each store in `/admin/stores/new`; a seller without an account receives an owner invitation.
+
+## First public deploy
+
+The order matters: each step needs the one before it. Every step that changes something outside the repository waits for the owner's approval.
+
+1. **Mail token.** Workers Paid on the Cloudflare account of the sender domain, then `CLOUDFLARE_EMAIL_API_TOKEN` in Coolify. Without it the deploy stops: the Compose file requires it.
+2. **Commit.** Choose a commit of `main` whose eight checks are green. Read which migrations the server lacks: the journal (`packages/db/drizzle/meta/_journal.json`) against `select count(*) from drizzle.__drizzle_migrations`.
+3. **Backup.** Take a dump now and see that it opens (`docs/RUNBOOK.md` "Backup"). Set up the offsite copy before the first real store ("Offsite copy").
+4. **Settings.** Run the `check` service ("Quick path", step 3). It must exit 0.
+5. **Certificates and proxy.** The two Origin CA certificates and the proxy file of "Domains, DNS and TLS" on the server, SSL mode Full (strict) on both zones.
+6. **Firewall.** 80 and 443 open to Cloudflare's published ranges only. From another network, a direct request to the server's address must fail.
+7. **Deploy.** `migrate` runs first; web, worker and cleanup start only when it succeeded. Read its log and compare the migration count again.
+8. **DNS.** Proxied records for the apex and `*` of both zones. Only now can anyone reach the site.
+9. **Look.** `scripts/bukalaris-probe.sh --mode host` from outside the server, the heartbeat on `/admin/ops`, and the log check in `docs/RUNBOOK.md` "One-time links and access logs".
+10. **People and one real mail.** "Quick path" step 5. The password mail to the first of the three proves delivery; look at SPF, DKIM and DMARC in its headers.
+11. Continue with `docs/RUNBOOK.md` "Opening the first store" and write date, commit and results in `BUILD-LOG.md`.
+
+If step 7 or 9 fails, take the DNS records out of the way again or go to "Rollback".
 
 ## HSTS (T-94, D-81)
 
@@ -345,8 +363,8 @@ are in `14-SLA-DISASTER-RECOVERY.md`.
 > **Superseded for `seller_owned` stores (D-27, D-31, D-33; implemented in T-105, T-106):** Partner calls are not made for `seller_owned` stores, so the allow-list and shared `partner:mengantar` budget below are not a launch requirement. Per D-33 item 1 (owner statement), AutoLaris has no IP allow-list (confirm on first sandbox call). The bullets below remain only for the dormant legacy Partner path.
 
 - Production Partner API calls are accepted only from an allow-listed source IP
-  (ADR-0007). Production egress IP: **not recorded; no VPS exists.** When the VPS
-  is provisioned, record the public IPv4 here (an address is not a secret) and in
+  (ADR-0007). Production egress IP: **not recorded.** The server exists since
+  2026-12-24; before this path is ever used, record the public IPv4 here (an address is not a secret) and in
   the DR runbook (14, "Host replaced"), and have Mengantar allow it before the
   first call. A replacement host changes the IP.
 - Partner calls are made by the worker only. A seller-connect action enqueues a
@@ -416,6 +434,8 @@ a contract migration that runs after the new version is serving (15 DEL-2).
 
 ## Migration step (before the new web version)
 
+> **In use: the Compose stack.** `docker-compose.production.yml` runs `migrate` first and starts web, worker and cleanup only when it succeeded. The separate application below is the alternative for a setup without Compose.
+
 Command (runs `node src/migrate.ts` as the schema owner, idempotent):
 
 ```bash
@@ -444,7 +464,8 @@ failure does not fail the deploy. Plan instead:
   root, final stage (`runner`). Exposed port 3000.
 - Health check: path `/api/health` (liveness, no DB call). The image also has
   a Dockerfile `HEALTHCHECK` using busybox `wget` on `127.0.0.1:3000/api/health`.
-- Zero-downtime swap (adopted from Etalashop ADR 0017): keep consistent
+- Zero-downtime swap (adopted from Etalashop ADR 0017; **not** with the Compose stack in use, which
+  stops for a moment at each deploy): keep consistent
   container naming and configure `start_interval: 2s` on the container
   healthcheck so Traefik cuts traffic over as soon as the new container answers
   `/api/health` (reducing the swap window to ~7–8 s), while `migrate` runs as a
@@ -461,7 +482,7 @@ failure does not fail the deploy. Plan instead:
 - **Storefronts (`*.bukalaris.id`):** wildcard `*.<STORE_ROOT_DOMAIN>` points to the server and is attached to the web application; `src/proxy.ts` maps the subdomain to a store. Needs its own zone and wildcard certificate (Cloudflare Universal SSL or DNS-01). HSTS `includeSubDomains` is scoped per registrable domain; custom domains get HSTS without it (T-94).
 - **Affiliate storefronts (deferred, T-55):** no host reserved yet (`D-29`, `D-31`). If built later as `<handle>.affiliate.<root>`, note two-label depth requires Cloudflare Advanced Certificate Manager or DNS-01 wildcard `*.affiliate.<root>`.
 - **Exact platform hosts (`bukalaris.com`):** each exact host (`owner`, `app`, `checkout`, `affiliate`, `buyer`, `logs`, apex) is served by the shared rule below; `www.bukalaris.com` redirects to the apex (`HTTP-33`).
-- **Client IP topology (chosen by D-23: Cloudflare in front, see "Chosen edge topology"):** trust `CF-Connecting-IP` (`CLIENT_IP_HEADER=cf-connecting-ip`) only when the Vultr Firewall accepts 80/443 from Cloudflare ranges alone. Record allowed Cloudflare ranges here once provisioned: **no firewall rule exists yet (nothing provisioned).**
+- **Client IP topology (chosen by D-23: Cloudflare in front, see "Chosen edge topology"):** trust `CF-Connecting-IP` (`CLIENT_IP_HEADER=cf-connecting-ip`) only when the Vultr Firewall accepts 80/443 from Cloudflare ranges alone. Record allowed Cloudflare ranges here once provisioned: **not recorded; the server exists, its firewall must be read and set before DNS points at it ("First public deploy", step 6).**
 
 - **One proxy rule (replaces a router per host; tried on a local Traefik 3.7 on 2026-12-24).** File `/data/coolify/proxy/dynamic/bukalaris.yaml`. It takes the apex and one label below each root; the app then answers 421 or 404 for a name it does not know. The two Origin CA certificates cover the same names. Install the file and the certificates before DNS points at the server.
 
@@ -561,7 +582,8 @@ waiting claims.
 ## PostgreSQL and backups
 
 - Coolify-managed PostgreSQL 17, private network only, no public port.
-- Scheduled backups to S3-compatible storage (vendor open). Startup baseline decided
+- Scheduled backups to Cloudflare R2 with `scripts/backup-offsite.sh` (setup:
+  `docs/RUNBOOK.md` "Offsite copy"). Startup baseline decided
   by D-19: 99.5 % availability target, hourly encrypted `pg_dump` (RPO 1 hour), RTO
   4 hours proven by a restore rehearsal; these are internal targets, no SLA is
   promised to sellers unless the owner publishes one. Retention durations remain
@@ -598,7 +620,13 @@ waiting claims.
 
 ## Rollback
 
-Redeploy the previous web image. A code rollback never reverts data; fix
+1. Choose the last good commit. It must work with the schema as it is now: migrations are not undone. Migrations here only add, so the previous
+   release normally does; read the migrations in between, and fix forward when one of them removes or tightens something.
+2. Redeploy that commit in Coolify. Web, worker and cleanup go back together: they share the commit, and a new worker beside an old web version was never tested.
+3. Run the probe, sign in, open one store and one order, and look at failed jobs on `/admin/ops`.
+4. Write down what failed. A repair goes through a pull request like any other change.
+
+A code rollback never reverts data; fix
 forward with a new migration. Contract migrations (grant `REVOKE`s, drops) only
 run after the new version is serving, so they are never undone by redeploying
 the old image.
