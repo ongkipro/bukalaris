@@ -1,6 +1,7 @@
 import { reasonLabel } from "@/lib/governance";
 import { auditAction, type Tone } from "@/lib/status";
-import type { GrantBatch, PlatformCapability } from "@bukalaris/db";
+import type { GrantBatch, MailKind, PlatformCapability } from "@bukalaris/db";
+import { APPROVAL_ACTION_LABEL } from "@bukalaris/db/schema"; // not the package root, as in status.ts
 
 // Indonesian labels of the codes the Owner console shows (UX-14). A page prints the label with the stored code beside it, because the code
 // is what an operator quotes in a log search, a filter or a case. An unknown code falls back to itself, never to nothing.
@@ -24,32 +25,7 @@ const SYSTEM_REASON: Record<string, string> = {
 };
 export const reasonText = (code: string) => SYSTEM_REASON[code] ?? reasonLabel(code);
 
-/** The four-eyes actions of `FOUR_EYES_MATRIX` that are active in Phase 1. */
-export const APPROVAL_ACTION_LABEL: Record<string, string> = {
-  "payout.approve_transfer": "Persetujuan transfer pencairan penjual",
-  "payout.reject_processing": "Penolakan pencairan sedang diproses",
-  "refund.approve_transfer": "Persetujuan transfer refund pembeli",
-  "refund.fail": "Pernyataan refund gagal",
-  "affiliate_payout.approve_transfer": "Persetujuan transfer komisi afiliator",
-  "cod.reconcile_release": "Pelepasan batch rekonsiliasi COD",
-  "cod.manual_complete": "Penyelesaian manual pesanan pengiriman",
-  "ledger.adjust": "Penyesuaian manual buku besar",
-  "shipping.margin": "Perubahan margin atau diskon ongkir",
-  "affiliate.rate_bounds": "Perubahan batas komisi afiliasi",
-  "billing.comp": "Pemberian masa gratis",
-  "billing.correct_transfer": "Koreksi transfer langganan yang salah dicatat",
-  "billing.mark_paid": "Pelunasan lewat transfer yang menambah masa aktif",
-  "billing.plan_price": "Perubahan harga paket langganan",
-  "billing.transfer_account": "Perubahan rekening tujuan langganan",
-  "billing.vip": "Pemberian VIP (toko gratis)",
-  "providers.rotate": "Penggantian kunci penyedia",
-  "providers.production_on": "Pembukaan panggilan produksi penyedia",
-  "grant.sensitive": "Pemberian izin sensitif staf",
-  "breakglass.approve": "Pemberian akses darurat (break-glass)",
-  "mfa.reset": "Reset verifikasi dua langkah pemilik toko atau afiliator",
-  "staff.mfa_reset": "Reset verifikasi dua langkah staf",
-  "account.close": "Penutupan akun",
-};
+export { APPROVAL_ACTION_LABEL };
 export const APPROVAL_STATUS: Record<string, [string, Tone]> = {
   pending: ["Menunggu orang kedua", "warning"],
   approved: ["Disetujui, belum dijalankan", "default"],
@@ -320,7 +296,7 @@ export const TARGET_KINDS = Object.entries(TARGET_LABEL).map(([value, label]) =>
 
 export const ACCESS_LEVEL_LABEL: Record<string, string> = { masked: "Disamarkan", full: "Nilai asli", export: "Unduhan", write: "Perubahan" };
 export const FIELD_CLASS_LABEL: Record<string, string> = { bank: "Rekening bank", email: "Email", name: "Nama", phone: "Telepon", address: "Alamat", tax_identity: "Identitas pajak", verification_evidence: "Bukti verifikasi" };
-export const PURPOSE_LABEL: Record<string, string> = { issue_triage: "Triage laporan", payout_review: "Tinjauan transfer", support_case: "Kasus dukungan", verification_review: "Tinjauan verifikasi", fraud_or_abuse_review: "Tinjauan penipuan atau penyalahgunaan" };
+export const PURPOSE_LABEL: Record<string, string> = { mail_delivery: "Email yang gagal", issue_triage: "Triage laporan", payout_review: "Tinjauan transfer", support_case: "Kasus dukungan", verification_review: "Tinjauan verifikasi", fraud_or_abuse_review: "Tinjauan penipuan atau penyalahgunaan" };
 
 /** Worker job kinds (the handler map of packages/db/src/ops/jobs/jobs.ts). */
 const JOB_KIND_LABEL: Record<string, string> = {
@@ -330,6 +306,7 @@ const JOB_KIND_LABEL: Record<string, string> = {
   "approval.expire": "Persetujuan kedaluwarsa",
   "bank_transfer.expire": "Pesanan transfer kedaluwarsa",
   "billing.cycle": "Siklus penagihan langganan",
+  "billing.transfer_claim.notify": "Email kabar transfer langganan",
   "buyer.resolve": "Pengenalan pembeli",
   "cod.reconciliation.poll": "Cek rekonsiliasi COD",
   "domain.sweep": "Cek berkala domain toko",
@@ -376,6 +353,18 @@ const JOB_KIND_LABEL: Record<string, string> = {
 /** The job kinds whose shown name contains the typed text, for a search the database runs over kinds. */
 export const jobKindsNamed = (text: string) => Object.keys(JOB_KIND_LABEL).filter((k) => JOB_KIND_LABEL[k]!.toLowerCase().includes(text.toLowerCase()));
 export const jobKindLabel = (kind: string) => JOB_KIND_LABEL[kind] ?? kind;
+
+/** What a mail is for. */
+export const MAIL_LABEL: Record<MailKind, string> = {
+  invitation: "Undangan toko dan tim",
+  recovery: "Reset kata sandi",
+  support_recovery: "Pemulihan akun lewat tim",
+  buyer_proof: "Verifikasi pembeli",
+  order_buyer: "Kabar pesanan ke pembeli",
+  order_seller: "Kabar pesanan ke penjual",
+  affiliate: "Kabar ke afiliator",
+  other: "Lainnya",
+};
 
 /** What a staff member may do. The stored name stands beside it where someone must quote it. */
 export const CAPABILITY_LABEL: Record<PlatformCapability, string> = {

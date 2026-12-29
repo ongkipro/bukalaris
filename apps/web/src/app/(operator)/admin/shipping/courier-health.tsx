@@ -16,6 +16,10 @@ const RESULT_LABEL: Record<string, string> = {
 };
 export const KIND_LABEL: Record<string, string> = { partner_managed: "Akun mitra toko", platform_master: "Akun induk", seller_owned: "Akun milik penjual" };
 
+/** The accounts a store ships on: its own, and the platform ones only for a store from before own accounts. */
+export const usedAccounts = (s: { legacy: boolean; accounts: Account[] }) => s.accounts.filter((a) => s.legacy || a.kind === "seller_owned");
+export const UNCONNECTED = "Penjual belum menghubungkan akun Mengantar.";
+
 /** An active account that failed its last check or read never says "Aktif". */
 export const AccountBadge = ({ account: a }: { account: Account }) => <StatusBadge label={a.failing ? "Perlu perhatian" : (STATUS_LABEL[a.status] ?? a.status)} tone={a.failing ? "warning" : (STATUS_TONE[a.status] ?? "secondary")} />;
 

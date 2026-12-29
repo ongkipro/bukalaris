@@ -11,12 +11,14 @@ test("operator suspends a store (storefront blocked) and reactivates it", async 
   const box = page.getByRole("dialog", { name: "Tangguhkan toko?" });
   const name = (await box.locator("#storeName-help strong").textContent())!;
   await box.getByLabel("Alasan penangguhan").fill(`E2E ${info.project.name}: verifikasi dokumen`);
+  await box.getByLabel("Pesan untuk pemilik").fill("Dokumen toko sedang diperiksa.");
   await box.getByLabel("Ketik nama toko").fill(`${name} salah`);
   await box.getByRole("button", { name: "Tangguhkan toko" }).click();
   await expect(page.getByText("Nama toko tidak cocok. Tidak ada yang berubah.")).toBeVisible();
   await page.goto(page.url().replace(/\?.*/, "?panel=tangguhkan"));
   await box.getByLabel("Ketik nama toko").fill(name);
   await box.getByLabel("Alasan penangguhan").fill(`E2E ${info.project.name}: verifikasi dokumen`);
+  await box.getByLabel("Pesan untuk pemilik").fill("Dokumen toko sedang diperiksa.");
   await box.getByRole("button", { name: "Tangguhkan toko" }).click();
   await expect(page.getByRole("status")).toContainText("Tersimpan");
   await page.goto("/admin/stores?sort=id");

@@ -9,7 +9,7 @@ import { openCaseAction } from "./actions";
 export { keepPanelClass };
 
 /** Opens a case about one store or account from its own page (`?panel=kasus`); `back` is that page. */
-export const OpenCasePanel = ({ label, subjectKind, subjectId, back, kind }: { label: string; subjectKind: "store" | "user" | "affiliate"; subjectId: string; back: string; kind?: "risk" | "verification" }) => (
+export const OpenCasePanel = ({ label, subjectKind, subjectId, back, kind }: { label: string; subjectKind: "store" | "user" | "affiliate"; subjectId: string; back: string; kind?: "verification" }) => (
   <SidePanel name="kasus" title={label} triggerVariant="outline" triggerSize="sm" trigger="Buka kasus">
     <KeepForm action={openCaseAction} className={keepPanelClass} aria-label={label}>
       <PanelBody>

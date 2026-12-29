@@ -7,7 +7,7 @@ import type { ConsoleStorePanel } from "@bukalaris/db";
 import { CheckIcon, CircleIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AccountBadge, AccountReads, KIND_LABEL } from "../../shipping/courier-health";
+import { AccountBadge, AccountReads, KIND_LABEL, UNCONNECTED, usedAccounts } from "../../shipping/courier-health";
 import { FreePeriod } from "../free-period";
 import { StoreVip } from "../store-vip";
 import { SETUP_STEP_LABEL } from "../setup-steps";
@@ -62,9 +62,9 @@ export function StoreReadiness({ storeId, storeName, panel }: { storeId: number;
         </Part>
         {courier.state !== "hidden" && (
           <Part title="Kurir">
-            {courier.state === "error" ? <Unread /> : !courier.data ? <p className="text-sm text-muted-foreground">Belum ada akun kurir.</p> : (
+            {courier.state === "error" ? <Unread /> : !courier.data || courier.data.state === "unconnected" ? <p className="text-sm text-muted-foreground">{UNCONNECTED}</p> : (
               <ul className="grid gap-3 text-sm" data-testid="store-courier">
-                {courier.data.accounts.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{KIND_LABEL[a.kind] ?? a.kind}</span><AccountBadge account={a} /><AccountReads account={a} /></li>)}
+                {usedAccounts(courier.data).map((a) => <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{KIND_LABEL[a.kind] ?? a.kind}</span><AccountBadge account={a} /><AccountReads account={a} /></li>)}
               </ul>
             )}
           </Part>

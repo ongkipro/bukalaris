@@ -149,22 +149,22 @@ async function InvoicesTab({ op, params }: { op: OperatorScope; params: Record<s
           <TableHeader>
             <TableRow>
               <TableHead>Nomor</TableHead>
-              <TableHead>Toko</TableHead>
+              <TableHead className="sm:max-xl:hidden">Toko</TableHead>
               <TableHead>Mulai dan lama</TableHead>
               <TableHead numeric>Total</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Dibuat</TableHead>
+              <TableHead className="sm:max-xl:hidden">Dibuat</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {bills.invoices.map((i) => (
               <TableRow key={i.id} href={openedAt(`/admin/billing/invoices/${i.id}`, href(bills.page))} data-testid="invoice-row">
-                <TableCell place="name"><Link href={openedAt(`/admin/billing/invoices/${i.id}`, href(bills.page))} className="inline-flex min-h-6 items-center font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline">{i.number}</Link></TableCell>
-                <TableCell place="fact" className="whitespace-normal [overflow-wrap:anywhere]">{i.storeName}</TableCell>
+                <TableCell place="name" className="sm:max-xl:whitespace-normal"><span className="hidden font-medium [overflow-wrap:anywhere] sm:max-xl:block">{i.storeName}</span><Link href={openedAt(`/admin/billing/invoices/${i.id}`, href(bills.page))} className="inline-flex min-h-6 items-center font-mono text-xs [overflow-wrap:anywhere] underline-offset-4 hover:underline">{i.number}</Link></TableCell>
+                <TableCell place="fact" className="sm:max-xl:hidden whitespace-normal [overflow-wrap:anywhere]">{i.storeName}</TableCell>
                 <TableCell>{tanggalIso(i.periodStart)} · {termLabel(i.termMonths)}</TableCell>
                 <TableCell numeric place="amount">{rupiah(i.totalIdr)}</TableCell>
                 <TableCell place="state"><StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} />{i.claimed && <span className="block text-xs text-muted-foreground" data-testid="row-claimed">Kata penjual sudah transfer</span>}</TableCell>
-                <TableCell><time dateTime={i.createdAt.toISOString()}>{tanggalSaja(i.createdAt)}</time></TableCell>
+                <TableCell className="sm:max-xl:hidden"><time dateTime={i.createdAt.toISOString()}>{tanggalSaja(i.createdAt)}</time></TableCell>
               </TableRow>
             ))}
           </TableBody>

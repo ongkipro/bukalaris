@@ -13,16 +13,16 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { consoleGate } from "@/lib/console-gate";
-import { jobKindLabel, jobKindsNamed } from "@/lib/console-labels";
+import { jobKindLabel, jobKindsNamed, MAIL_LABEL } from "@/lib/console-labels";
 import { angka, tanggal } from "@/lib/format";
 import { inlineLinkClass } from "@/lib/ui";
 import { log } from "@/lib/log";
 import { jobStatusLabel, jobStatusTone } from "@/lib/status";
-import { consoleFailedJobs, consoleFunctionHealth, consoleJobHealth, consoleMailHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, retentionOverview, type ConsoleJobHealth, type DeadLetterPage, type FunctionHealthRow, type MailKind, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
+import { consoleFailedJobs, consoleFunctionHealth, consoleJobHealth, consoleMailHealth, consoleWebhookHealth, operatorSignalHealth, REQUEUE_GROUP_MAX, retentionOverview, type ConsoleJobHealth, type DeadLetterPage, type FunctionHealthRow, type StoreSignalHealth, type WebhookSource } from "@bukalaris/db";
 import { CircleCheckIcon, CircleXIcon, RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
-import { requeueGroupAction, requeueJobAction, resolveJobAction } from "./actions";
+import { requeueGroupAction, requeueJobAction, resendMailsAction, resolveJobAction } from "./actions";
 import { RetentionPanel, RetentionSection } from "./retention-section";
 
 export const metadata = { title: "Kesehatan sistem" };
@@ -32,16 +32,6 @@ const CLEANUP: Record<ConsoleJobHealth["cleanup"]["state"], string> = { ok: "Ber
 const WEBHOOK_LABEL: Record<WebhookSource, string> = {
   "autolaris.callback": "Callback pembayaran AutoLaris",
   "mengantar.webhook": "Webhook status paket Mengantar",
-};
-const MAIL_LABEL: Record<MailKind, string> = {
-  invitation: "Undangan toko dan tim",
-  recovery: "Reset kata sandi",
-  support_recovery: "Pemulihan akun lewat tim",
-  buyer_proof: "Verifikasi pembeli",
-  order_buyer: "Kabar pesanan ke pembeli",
-  order_seller: "Kabar pesanan ke penjual",
-  affiliate: "Kabar ke afiliator",
-  other: "Lainnya",
 };
 const SIGNAL_LABEL: Record<StoreSignalHealth["provider"], string> = { meta: "Meta", tiktok: "TikTok", google: "Google" };
 const RERUN = { name: "reason", label: "Alasan jalankan ulang", placeholder: "Tercatat di audit", minLength: 3, maxLength: 400 };
@@ -154,6 +144,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 },
                 { label: "Job gagal", value: angka(jobTotal("dead")), note: jobTotal("unknown") > 0 && `${angka(jobTotal("unknown"))} belum diketahui hasilnya`, href: "#dead" },
                 { label: "Antrean menunggu", value: angka(sum(h.lag, (r) => r.pending)), note: `Tertua ${age(h.lag.reduce<number | null>((max, r) => (r.oldestDueAgeMs === null ? max : Math.max(max ?? 0, r.oldestDueAgeMs)), null))}`, href: "#lag" },
+                { label: "Email gagal, 24 jam", value: mail ? angka(sum(mail.rows, (r) => r.refused)) : "Gagal dibaca", note: mail && sum(mail.rows, (r) => r.unknown) > 0 && `${angka(sum(mail.rows, (r) => r.unknown))} belum diketahui`, href: "#mail" },
                 { label: "Webhook ditolak, 24 jam", value: webhooks ? angka(sum(webhooks.rows, (r) => r.verificationFailures + r.otherRefusals)) : "Gagal dibaca", href: "#webhooks" },
                 { label: "Sinyal iklan gagal, 7 hari", value: signals ? angka(sum(signals, (r) => r.failed)) : "Gagal dibaca", href: "#signals" },
               ]}
@@ -211,6 +202,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                                 <li key={j.id} data-testid={`job-${j.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
                                   <span>#{j.id}</span>
                                   {j.storeId && (canStores ? <Link href={`/admin/stores/${j.storeId}`} className={inlineLinkClass}>{j.storeName ?? `Toko ${j.storeId}`}</Link> : <span>{j.storeName ?? `Toko ${j.storeId}`}</span>)}
+                                  {j.mail && <span className="[overflow-wrap:anywhere]">{MAIL_LABEL[j.mail.kind]} ke {j.mail.to} <Code>mail:{j.mail.id}</Code></span>}
                                   <span className="text-muted-foreground"><time dateTime={j.updatedAt.toISOString()}>{tanggal(j.updatedAt)}</time>, {j.attempts} kali dicoba</span>
                                   {canManage && l.requeueable && l.count > 1 && (
                                     <RowMenu label={`Aksi lain untuk job #${j.id}`} items={[{ label: "Jalankan ulang", icon: <RotateCcwIcon />, action: requeueJobAction.bind(null, j.id, here), confirm: { title: `Jalankan ulang job #${j.id}?`, ask: RERUN } }]} />
@@ -238,6 +230,8 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                         <TableCell place="step" className="text-right align-top whitespace-normal">
                           {l.requeueable ? (
                             <AskButton action={l.count === 1 ? requeueJobAction.bind(null, l.jobs[0]!.id, here) : requeueGroupAction.bind(null, l.key, here)} label={`Jalankan ulang ${angka(Math.min(l.count, REQUEUE_GROUP_MAX))}`} icon={<RotateCcwIcon />} title={`Jalankan ulang ${angka(Math.min(l.count, REQUEUE_GROUP_MAX))} job ini?`} message={l.count > REQUEUE_GROUP_MAX ? `Paling banyak ${REQUEUE_GROUP_MAX} sekali jalan.` : undefined} ask={RERUN} />
+                          ) : l.resendable ? (
+                            <AskButton action={resendMailsAction.bind(null, l.key, here)} label={`Kirim ulang ${angka(Math.min(l.count, REQUEUE_GROUP_MAX))}`} icon={<RotateCcwIcon />} title={`Kirim ulang ${angka(Math.min(l.count, REQUEUE_GROUP_MAX))} email ini?`} message={`Penyedia menolak semuanya, jadi tidak ada yang terkirim. Bereskan dulu penyebabnya, supaya tidak ditolak lagi.${l.count > REQUEUE_GROUP_MAX ? ` Paling banyak ${REQUEUE_GROUP_MAX} sekali jalan.` : ""}`} ask={EVIDENCE} />
                           ) : l.status === "dead" && <span className="text-xs text-muted-foreground">Tidak bisa diulang</span>}
                         </TableCell>
                       )}
@@ -334,6 +328,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 <TableHead>Jenis</TableHead>
                 <TableHead numeric>Terkirim</TableHead>
                 <TableHead numeric>Menunggu</TableHead>
+                <TableHead numeric>Belum diketahui</TableHead>
                 <TableHead numeric>Gagal atau ditolak</TableHead>
                 <TableHead numeric>Kedaluwarsa</TableHead>
                 <TableHead>Terakhir terkirim</TableHead>
@@ -344,7 +339,8 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
                 <TableRow key={r.kind} data-testid={`mail-${r.kind}`}>
                   <TableCell place="name" className="font-medium whitespace-normal">{MAIL_LABEL[r.kind]}</TableCell>
                   <TableCell numeric place="amount">{angka(r.accepted)}<span className="sm:hidden"> terkirim</span></TableCell>
-                  <TableCell numeric place="fact" className="max-sm:text-left">{angka(r.pending)}<span className="sm:hidden"> menunggu · {angka(r.refused)} gagal atau ditolak · {angka(r.expired)} kedaluwarsa</span></TableCell>
+                  <TableCell numeric place="fact" className="max-sm:text-left">{angka(r.pending)}<span className="sm:hidden"> menunggu · {angka(r.unknown)} belum diketahui · {angka(r.refused)} gagal atau ditolak · {angka(r.expired)} kedaluwarsa</span></TableCell>
+                  <TableCell numeric className={r.unknown > 0 ? "font-medium text-warning" : undefined}>{angka(r.unknown)}</TableCell>
                   <TableCell numeric className={r.refused > 0 ? "font-medium text-destructive" : undefined}>{angka(r.refused)}</TableCell>
                   <TableCell numeric>{angka(r.expired)}</TableCell>
                   <TableCell>{r.lastAcceptedAt ? <time dateTime={r.lastAcceptedAt.toISOString()}>{tanggal(r.lastAcceptedAt)}</time> : "Belum pernah"}</TableCell>
@@ -405,7 +401,7 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
             <EmptyState kind="failed" />
           ) : (
             <>
-              {active.length === 0 ? <Nothing>Tidak ada laporan atau error dalam 7 hari terakhir.</Nothing> : <FunctionTable rows={active} />}
+              {active.length === 0 ? <Nothing>Tidak ada laporan atau error dalam 7 hari terakhir.</Nothing> : <FunctionTable rows={active} canLogs={g.caps.includes("logs.read")} />}
               {quiet.length > 0 && (
                 <details className="text-sm">
                   <summary className="w-fit cursor-pointer py-1 font-medium underline-offset-4 hover:underline">{quiet.length} halaman tanpa laporan dan error</summary>
@@ -428,7 +424,9 @@ export default async function OpsPage({ searchParams }: PageProps<"/admin/ops">)
   );
 }
 
-function FunctionTable({ rows }: { rows: FunctionHealthRow[] }) {
+function FunctionTable({ rows, canLogs }: { rows: FunctionHealthRow[]; canLogs: boolean }) {
+  // A page with errors and no open report has nothing in the report list. No module filter: one page can stand for several modules.
+  const cause = (r: FunctionHealthRow) => (canLogs && r.errors > 0 && r.low + r.medium + r.high + r.blocking === 0 ? "/admin/logs?range=24h&level=error" : `/admin/issues?pageId=${r.pageId}`);
   return (
     <Table cards stickyHeader>
       <caption className="sr-only">Laporan terbuka per halaman</caption>
@@ -440,9 +438,9 @@ function FunctionTable({ rows }: { rows: FunctionHealthRow[] }) {
       </TableHeader>
       <TableBody>
         {rows.map((r) => (
-          <TableRow key={r.pageId} href={`/admin/issues?pageId=${r.pageId}`} data-testid={`health-${r.pageId}`}>
+          <TableRow key={r.pageId} href={cause(r)} data-testid={`health-${r.pageId}`}>
             <TableCell place="name" className="whitespace-normal">
-              <Link className="inline-flex min-h-6 items-center font-medium underline-offset-4 hover:underline" href={`/admin/issues?pageId=${r.pageId}`}>
+              <Link className="inline-flex min-h-6 items-center font-medium underline-offset-4 hover:underline" href={cause(r)}>
                 {r.pageId} · {r.title}
               </Link>
             </TableCell>

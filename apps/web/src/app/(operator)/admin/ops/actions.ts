@@ -6,7 +6,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { listReturn } from "@/lib/paging";
-import { requeueDeadGroup, requeueDeadJob, resolveUnknownJob, RETENTION_SETTABLE, setRetentionPeriod } from "@bukalaris/db";
+import { requeueDeadGroup, requeueDeadJob, resendRefusedMails, resolveUnknownJob, RETENTION_SETTABLE, setRetentionPeriod } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 /** The failed jobs as they stood: tab, search and page. */
@@ -33,6 +33,19 @@ export async function requeueGroupAction(key: string, from: string, f: FormData)
     const { op } = await consoleActionOp("/admin/ops", "ops.jobs.manage");
     await requirePortalCsrf(f);
     if (!(await requeueDeadGroup(op, { key: String(key), reason: String(f.get("reason") ?? "") }))) error = "Tidak ada yang bisa dijalankan ulang. Sudah ditangani orang lain.";
+  } catch (err) {
+    error = userError(err);
+  }
+  redirect(error ? withError(back(from), error) : savedAt(back(from), "dead"));
+}
+
+/** Send a group of refused mails again. The service reads the reason itself and leaves every job alone that may have gone out. */
+export async function resendMailsAction(key: string, from: string, f: FormData) {
+  let error: string | undefined;
+  try {
+    const { op } = await consoleActionOp("/admin/ops", "ops.jobs.manage");
+    await requirePortalCsrf(f);
+    if (!(await resendRefusedMails(op, { key: String(key), evidence: String(f.get("evidence") ?? "") }))) error = "Tidak ada yang bisa dikirim ulang. Sudah ditangani orang lain.";
   } catch (err) {
     error = userError(err);
   }

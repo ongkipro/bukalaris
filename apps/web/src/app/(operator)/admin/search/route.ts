@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     ...invoices.slice(0, FOUND).map((i) => ({ kind: "invoice" as const, href: `/admin/billing/invoices/${i.id}`, label: i.number, note: `${i.storeName} · ${invoiceStatusLabel[i.status]}`, amount: rupiah(i.totalIdr) })),
     ...(issue ? [{ kind: "issue" as const, href: `/admin/issues/${issue.id}`, label: `Laporan #${issue.id}`, note: `${issue.pageTitle} · ${ISSUE_STATUS_LABEL[issue.status] ?? issue.status}` }] : []),
     ...(stores?.slice(0, FOUND) ?? []).map((s) => ({ kind: "store" as const, href: `/admin/stores/${s.id}`, label: s.name, note: `${s.slug} · ID ${s.id}${s.status === "suspended" ? " · ditangguhkan" : ""}` })),
-    ...(stores ? [{ kind: "store" as const, href: `/admin/stores?${new URLSearchParams({ q })}`, label: `Cari toko “${q}”` }] : []),
+    ...(stores?.length ? [{ kind: "store" as const, href: `/admin/stores?${new URLSearchParams({ q })}`, label: `Cari toko “${q}”` }] : []),
   ];
   return Response.json({ hits }, { headers });
 }

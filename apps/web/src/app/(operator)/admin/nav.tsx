@@ -24,10 +24,10 @@ const SYSTEM_GROUPS = new Set(["Platform", "Operasional", "Staf dan akses"]);
 
 /** The work waiting behind a row, by its address: rendered with the menu, then asked again by an open console (`GET /admin/waiting`). */
 export async function waitingRows(op: OperatorScope): Promise<Record<string, number>> {
-  const { approvals, cases } = await consoleWaiting(op);
-  return { ...(approvals !== undefined && { "/admin/approvals": approvals }), ...(cases !== undefined && { "/admin/cases": cases }) };
+  const { approvals, cases, claims } = await consoleWaiting(op);
+  return { ...(approvals !== undefined && { "/admin/approvals": approvals }), ...(cases !== undefined && { "/admin/cases": cases }), ...(claims !== undefined && { "/admin/billing": claims }) };
 }
-const WAITS: Record<string, string> = { "/admin/approvals": "permintaan menunggu keputusan", "/admin/cases": "kasus terbuka" };
+const WAITS: Record<string, string> = { "/admin/approvals": "permintaan menunggu keputusan", "/admin/cases": "kasus terbuka", "/admin/billing": "transfer perlu dicek" };
 
 /**
  * The Owner console navigation, derived from the route registry (`packages/db/src/ops/console-routes.ts`) and the
@@ -48,13 +48,18 @@ export async function adminNav(op: OperatorScope, caps: readonly PlatformCapabil
 const SETTINGS: (PaletteSetting & { cap: PlatformCapability })[] = [
   { href: "/admin/settings#terms", label: "Syarat penjual", note: "Pengaturan platform", words: "versi tinjauan penasihat", cap: "settings.manage" },
   { href: "/admin/settings#referensi", label: "Referensi teknis", note: "Pengaturan platform", words: "host domain label alamat dicadangkan subdomain batas laju rate limit", cap: "settings.manage" },
-  { href: "/admin/settings/providers#gates", label: "Saklar live", note: "Kesehatan penyedia", words: "produksi autolaris", cap: "providers.read" },
+  { href: "/admin/settings/providers#gates", label: "Saklar live", note: "Saklar penyedia", words: "produksi autolaris", cap: "providers.read" },
   { href: "/admin/shipping?tab=tarif#margin", label: "Margin ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=tarif#kebijakan", label: "Diskon ongkir dan rute akun", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=kurir#layanan", label: "Layanan kurir", note: "Kurir dan ongkir", words: "ekspedisi", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=tarif#cashback", label: "Pembagian cashback ongkir", note: "Kurir dan ongkir", cap: "shipping.manage" },
   { href: "/admin/shipping?tab=akses#produksi", label: "Mode produksi Mengantar", note: "Kurir dan ongkir", words: "sandbox gerbang", cap: "shipping.manage" },
   { href: "/admin/billing?tab=paket", label: "Paket dan harga langganan", note: "Langganan", words: "ppn pajak", cap: "billing.read" },
+  { href: "/admin/billing", label: "Tagihan langganan", note: "Langganan", words: "transfer invoice pembayaran", cap: "billing.read" },
+  { href: "/admin/ops#dead", label: "Job gagal", note: "Kesehatan sistem", words: "antrean worker", cap: "ops.read" },
+  { href: "/admin/ops#mail", label: "Email keluar", note: "Kesehatan sistem", words: "surel mail", cap: "ops.read" },
+  { href: "/admin/ops", label: "Webhook dan backup", note: "Kesehatan sistem", cap: "ops.read" },
+  { href: "/admin/logs?range=24h&level=error", label: "Error sistem", note: "Log sistem", cap: "logs.read" },
 ];
 /** The money pages the menu leaves out while no gateway is set (D-79): still a page to find by name. */
 const outOfMenu = (caps: readonly PlatformCapability[]): PaletteSetting[] => {

@@ -195,7 +195,7 @@ export default async function StoreDetailPage({ params, searchParams }: PageProp
 
           <TeamNotes storeId={s.id} notes={panel.notes} canWrite={g.caps.includes("tenants.manage")} />
 
-          <ConsoleSection id="kasus" title="Kasus untuk toko ini" action={canCase && <OpenCasePanel label="Buka kasus untuk toko ini" subjectKind="store" subjectId={String(s.id)} back={`/admin/stores/${s.id}`} kind="risk" />}>
+          <ConsoleSection id="kasus" title="Kasus untuk toko ini" action={canCase && <OpenCasePanel label="Buka kasus untuk toko ini" subjectKind="store" subjectId={String(s.id)} back={`/admin/stores/${s.id}`} />}>
             {cases && cases.length > 0 ? (
               <ul className="divide-y text-sm">
                 {cases.map((c) => (

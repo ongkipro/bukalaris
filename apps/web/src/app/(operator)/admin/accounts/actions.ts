@@ -6,7 +6,7 @@ import { requirePortalCsrf } from "@/lib/auth-csrf";
 import { consoleActionOp } from "@/lib/console-gate";
 import { savedAt, userError, withError } from "@/lib/errors";
 import { savedKey } from "@/lib/governance";
-import { DomainError, executeMfaReset, hasPlatformCap, ownRevealGrants, requestMfaReset, revealAccountField, revokeUserSessions, searchAccounts, setIdentitySuspension, startSupportRecovery, type AccountSearchResult } from "@bukalaris/db";
+import { canonicalizeQuery, DomainError, executeMfaReset, hasPlatformCap, ownRevealGrants, requestMfaReset, revealAccountField, revokeUserSessions, searchAccounts, setIdentitySuspension, startSupportRecovery, type AccountSearchResult } from "@bukalaris/db";
 import { redirect } from "next/navigation";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -102,7 +102,7 @@ export async function revealAction(userId: string, _: KeepFormState, f: FormData
   redirect(savedAt(back(userId), "ungkap", "reveal"));
 }
 
-export type SearchState = { result: AccountSearchResult | null; problem: string | null; searched: boolean };
+export type SearchState = { result: AccountSearchResult | null; problem: string | null; searched: boolean; /** The search was for a phone number. */ byPhone?: boolean };
 
 /**
  * SA-23 search as a POST (a server action), not a GET: contact text in a URL ends up in browser history, referrers and the proxy's access
@@ -112,7 +112,7 @@ export async function searchAccountsAction(_prev: SearchState, f: FormData): Pro
   const { op } = await consoleActionOp("/admin/accounts", "accounts.read");
   try {
     await requirePortalCsrf(f);
-    return { result: await searchAccounts(op, { query: text(f, "q") }), problem: null, searched: true };
+    return { result: await searchAccounts(op, { query: text(f, "q") }), problem: null, searched: true, byPhone: canonicalizeQuery(text(f, "q"))?.kind === "phone" };
   } catch (err) {
     // Expected refusals are shown; the query text is never echoed into the message.
     if (err instanceof DomainError && ["csrf", "query_invalid", "rate_limited"].includes(err.code)) return { result: null, problem: err.message, searched: true };

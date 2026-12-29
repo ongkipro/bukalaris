@@ -30,7 +30,7 @@ import { RotateCcwIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../access-denied";
 import { closeProductionAction, recordSandboxPassAction, recoverAccountAction, requestMarginAction, requestProductionAction, requestSettingsAction, runMarginAction, runProductionAction, runSettingsAction, saveCashbackRuleAction, setCourierPolicyAction } from "./actions";
-import { AccountBadge, AccountReads, KIND_LABEL, STATUS_LABEL } from "./courier-health";
+import { AccountBadge, AccountReads, KIND_LABEL, STATUS_LABEL, UNCONNECTED, usedAccounts } from "./courier-health";
 import { keepPanelClass } from "../cases/open-case-panel";
 
 export const metadata = { title: "Kurir dan ongkir" };
@@ -52,7 +52,7 @@ const SAVED: Record<string, string> = {
   sandbox_pass: "Uji sandbox tercatat.",
   production_switch: "Tersimpan.",
 };
-const STATE_LABEL = { attention: "Perlu perhatian", pending: "Menunggu pembuatan", active: "Aktif" } as const;
+const STATE_LABEL = { attention: "Perlu perhatian", pending: "Menunggu pembuatan", unconnected: "Belum terhubung", active: "Aktif" } as const;
 
 type Rule = { fixedIdr: number; percentBps: number; roundTo: number };
 const persen = (bps: number) => `${(bps / 100).toLocaleString("id-ID")}%`;
@@ -271,8 +271,9 @@ async function Couriers({ op, q, state, page }: { op: OperatorScope; q: string; 
                 <TableRow key={s.storeId} data-testid={`account-store-${s.storeId}`}>
                   <TableCell place="name" className="align-top"><Link href={`/admin/stores/${s.storeId}`} className="font-medium underline-offset-4 hover:underline">{s.storeName}</Link></TableCell>
                   <TableCell place="fact" className="whitespace-normal">
+                    {s.state === "unconnected" && <span className="text-muted-foreground">{UNCONNECTED}</span>}
                     <ul className="grid gap-2">
-                      {s.accounts.map((a) => (
+                      {usedAccounts(s).map((a) => (
                         <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid={`account-${a.id}`}>
                           <span>{KIND_LABEL[a.kind] ?? a.kind}</span>
                           {a.kind === "partner_managed" && a.status !== "disabled" ? (
@@ -314,7 +315,7 @@ async function ProviderAccess({ op }: { op: OperatorScope }) {
     <>
       <ConsoleSection id="gerbang" title="Panggilan ke penyedia" data-testid="provider-gate" action={<StatusBadge label={health.rotationRecorded ? "Terbuka" : "Terkunci"} tone={health.rotationRecorded ? "success" : "secondary"} />}>
         <p className="text-sm text-muted-foreground" data-testid="gate-state">
-          {health.rotationRecorded ? "Terbuka: penggantian Partner Secret sudah tercatat." : "Terkunci sampai penggantian Partner Secret dicatat di server (RUNBOOK)."}
+          {health.rotationRecorded ? "Terbuka: penggantian Partner Secret sudah tercatat." : "Terkunci sampai penggantian Partner Secret dicatat di server (RUNBOOK)."} Hanya untuk akun Bukalaris Kirim yang lama; toko dengan akun Mengantar sendiri tidak terpengaruh.
         </p>
       </ConsoleSection>
       <ConsoleSection
@@ -342,7 +343,7 @@ async function ProviderAccess({ op }: { op: OperatorScope }) {
           <li className="grid justify-items-start gap-2">
             <h3 className="font-medium">2. Buka panggilan produksi</h3>
             {live.productionEnabled ? (
-              <AskButton action={closeProductionAction.bind(null, live.revision)} label="Tutup panggilan produksi" title="Tutup panggilan produksi?" message="Langsung berlaku untuk semua toko." ask={{ name: "reason", label: "Alasan", placeholder: "Contoh: gangguan di penyedia", minLength: 5, maxLength: 300 }} danger />
+              <AskButton action={closeProductionAction.bind(null, live.revision)} label="Tutup panggilan produksi" title="Tutup panggilan produksi?" message="Pembeli tidak bisa memesan barang fisik dan penjual tidak bisa booking, di semua toko dengan kunci produksi, sampai dibuka lagi. Membuka lagi butuh persetujuan orang kedua. Kabari penjual lewat Pengumuman." ask={{ name: "reason", label: "Alasan", placeholder: "Contoh: gangguan di penyedia", minLength: 5, maxLength: 300 }} danger />
             ) : !live.sandboxPassedAt ? (
               <p className="text-muted-foreground">Catat uji sandbox dulu.</p>
             ) : !mayAsk ? (

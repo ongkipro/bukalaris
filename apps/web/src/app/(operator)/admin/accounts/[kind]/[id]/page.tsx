@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { consoleGate } from "@/lib/console-gate";
-import { reasonText } from "@/lib/console-labels";
+import { MAIL_LABEL, reasonText } from "@/lib/console-labels";
 import { tanggal } from "@/lib/format";
 import { ACTION_KIND_LABEL, ACTION_STATUS_LABEL, savedText, statusLabel } from "@/lib/governance";
 import { accountDiagnostics, DomainError, hasPlatformCap, liveApproval, ownRevealGrants, type AccountDiagnostics } from "@bukalaris/db";
@@ -24,6 +24,16 @@ import { AccountAction, AccountStep } from "../../account-action";
 import { executeMfaResetAction, requestMfaResetAction, revealAction, revokeSessionsAction, startRecoveryAction, suspendAction } from "../../actions";
 
 export const metadata = { title: "Detail akun" };
+
+/** Taken by the provider is not read by the person, and a later bounce is not received (D-106). */
+const MAIL_STATE = {
+  accepted: ["Diterima penyedia email", "success"],
+  pending: ["Menunggu", "secondary"],
+  unknown: ["Belum diketahui", "warning"],
+  bounced: ["Ditolak alamat tujuan", "destructive"],
+  failed: ["Gagal", "destructive"],
+  expired: ["Kedaluwarsa", "secondary"],
+} as const;
 
 export default async function AccountDetailPage({ params, searchParams }: PageProps<"/admin/accounts/[kind]/[id]">) {
   const g = await consoleGate("/admin/accounts/[kind]/[id]");
@@ -134,6 +144,17 @@ export default async function AccountDetailPage({ params, searchParams }: PagePr
               </ul>
             </ConsoleSection>
           )}
+
+          <ConsoleSection id="email" title="Email terakhir" empty={d.mails.length === 0 && "Belum ada email ke alamat akun ini."}>
+            <ul className="divide-y text-sm" data-testid="email-terakhir">
+              {d.mails.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+                  <span>{MAIL_LABEL[m.kind]} <time dateTime={m.createdAt.toISOString()} className="block text-xs text-muted-foreground">{tanggal(m.createdAt)}</time></span>
+                  <StatusBadge label={MAIL_STATE[m.state][0]} tone={MAIL_STATE[m.state][1]} />
+                </li>
+              ))}
+            </ul>
+          </ConsoleSection>
 
           {canSuspend && (
             <ConsoleSection

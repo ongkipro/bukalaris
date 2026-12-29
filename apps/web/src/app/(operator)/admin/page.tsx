@@ -59,17 +59,18 @@ export default async function AdminDashboardPage({ searchParams }: PageProps<"/a
   const noAccount = reads && !gatewayEnabled() && !(await transferAccount(g.op.exec));
   const missing = [
     ...(noAccount ? [<>Rekening tujuan langganan belum diisi, jadi penjual belum bisa membayar. <Link href="/admin/billing?tab=paket#rekening" className={inlineLinkClass}>Isi rekening</Link></>] : []),
-    ...(reads && !support.whatsapp && !support.email ? ["Kontak bantuan belum dipasang di server, jadi penjual tidak bisa menghubungi tim."] : []),
+    ...(reads && !support.whatsapp && !support.email ? ["Kontak bantuan belum dipasang di server (SUPPORT_WHATSAPP atau SUPPORT_EMAIL), jadi penjual tidak bisa menghubungi tim."] : []),
   ];
   const scheduler = d.jobs.state === "ok" ? d.jobs.data.scheduler : null;
   const warnings = [
     ...(scheduler && scheduler.state !== "ok" ? [<>{scheduler.lastTickAt ? <>Pekerja sistem berhenti atau terlambat, terakhir jalan <time dateTime={scheduler.lastTickAt.toISOString()}>{tanggal(scheduler.lastTickAt)}</time>.</> : "Pekerja sistem belum pernah jalan."} Email, pengiriman, dan tagihan bisa tertahan. <Link href="/admin/ops" className={inlineLinkClass}>Periksa sistem</Link></>] : []),
     ...(d.terms.state === "ok" && d.terms.data.draft ? [<>Syarat penjual masih draf, jadi pengiriman asli belum bisa dibuka. <Link href="/admin/settings#terms" className={inlineLinkClass}>Tinjau syarat</Link></>] : []),
+    ...(d.dunning.state === "ok" && d.dunning.data.forgotten ? [<>Email tagihan otomatis masih mati, jadi penjual tidak dikabari sebelum Seller Admin terkunci. <Link href="/admin/billing?tab=paket&panel=cron#kontrol" className={inlineLinkClass}>Nyalakan</Link></>] : []),
   ];
   const tiles = [
     ...tile(d.claims, { key: "claims", label: "Transfer perlu dicek", action: "Cek", href: "/admin/billing?status=claimed", testId: "card-claims" }, (x) => ({ count: x.count, note: age(x.oldest) })),
     ...tile(d.fakturs, { key: "fakturs", label: "Faktur mendesak", action: "Buat", href: "/admin/billing/faktur?view=due", testId: "card-fakturs" }, (x) => ({ count: x.count, note: x.late > 0 ? `${angka(x.late)} lewat batas` : "Batasnya 7 hari lagi atau kurang" })),
-    ...(missing.length > 0 ? [{ key: "payment-details", label: "Data pembayaran kurang", action: "Lengkapi", href: noAccount && missing.length === 1 ? "/admin/billing?tab=paket#rekening" : "#data-pembayaran", testId: "card-payment-details", count: missing.length }] : []),
+    ...(noAccount ? [{ key: "payment-details", label: "Data pembayaran kurang", action: "Lengkapi", href: "/admin/billing?tab=paket#rekening", testId: "card-payment-details", count: 1 }] : []),
     ...tile(d.approvals, { key: "approvals", label: "Persetujuan", action: "Putuskan", href: "/admin/approvals", testId: "card-approvals" }, (x) => ({ count: x.pending, note: age(x.oldest) })),
     ...tile(d.ready, { key: "ready", label: "Siap dijalankan", action: "Jalankan", href: "/admin/approvals?tab=ready", testId: "card-ready" }, (x) => ({ count: x.count, note: age(x.oldest) })),
     ...perStatus(d.cases, { key: "cases", noun: "Kasus", action: "Tangani", href: "/admin/cases" }, CASE_STATUS_LABEL),

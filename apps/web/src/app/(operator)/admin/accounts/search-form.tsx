@@ -19,15 +19,16 @@ const INITIAL: SearchState = { result: null, problem: null, searched: false };
 /** The search box and its masked results. The query goes out as a POST body and is never kept in a URL or echoed back. */
 export function SearchForm() {
   const [state, action] = useActionState(searchAccountsAction, INITIAL);
-  const { result, problem } = state;
+  const { result, problem, byPhone } = state;
   return (
     <>
       <Panel>
-        <form action={action} role="search" className="grid max-w-3xl gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <form action={action} role="search" className="grid max-w-3xl gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
           <CsrfField />
           <div className="grid gap-1.5">
             <Label htmlFor="q">Email, nomor ponsel atau ID akun</Label>
-            <Input id="q" name="q" type="search" minLength={3} maxLength={254} required autoComplete="off" spellCheck={false} />
+            <Input id="q" name="q" type="search" minLength={3} maxLength={254} required autoComplete="off" spellCheck={false} aria-describedby="q-help" />
+            <p id="q-help" className="text-xs text-muted-foreground">Nomor ponsel dicocokkan dengan WhatsApp toko dan data afiliator.</p>
           </div>
           <SubmitButton pendingText="Mencari…" className="max-sm:h-11">
             <SearchIcon data-icon="inline-start" aria-hidden />Cari
@@ -41,7 +42,7 @@ export function SearchForm() {
             {result.buyerResults === "needs_case_and_purpose" ? "Hanya akun seller dan afiliasi. Mencari pembeli butuh kasus terbuka dan tujuan." : "Akun pembeli belum tersedia."}
           </p>
           {result.hits.length === 0 ? (
-            <EmptyState filtered title="Tidak ada akun yang cocok">Akun staf tidak muncul di sini.</EmptyState>
+            byPhone ? <EmptyState filtered title="Nomor ini tidak dipakai toko atau afiliator mana pun">Coba emailnya.</EmptyState> : <EmptyState filtered title="Tidak ada akun yang cocok">Akun staf tidak muncul di sini.</EmptyState>
           ) : (
             <Panel>
               <ul className="divide-y text-sm" aria-label="Hasil pencarian">

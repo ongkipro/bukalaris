@@ -23,7 +23,7 @@ import { SortMenu } from "@/components/sort-menu";
 import { AccessDenied } from "../access-denied";
 import { reactivateStoreAction } from "./actions";
 import { storeListFilter } from "./list-filter";
-import { SETUP_STEP_LABEL } from "./setup-steps";
+import { blockerText } from "./setup-steps";
 
 export const metadata = { title: "Toko" };
 
@@ -117,8 +117,8 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
               <TableHead className="w-[30%]">Toko</TableHead>
               {canBilling && <SortHead href={href(status, 1, "ends")} active={sort === "ends" && "ascending"}>Langganan</SortHead>}
               <SortHead numeric href={href(status, 1, "orders")} active={sort === "orders" && "descending"}>Pesanan {days} hari</SortHead>
-              <SortHead href={href(status, 1, "last")} active={sort === "last" && "descending"}>Pesanan terakhir</SortHead>
-              <TableHead numeric>Produk</TableHead>
+              <SortHead className="sm:max-xl:hidden" href={href(status, 1, "last")} active={sort === "last" && "descending"}>Pesanan terakhir</SortHead>
+              <TableHead numeric className="sm:max-xl:hidden">Produk</TableHead>
               <TableHead>Status</TableHead>
               <TableHead><span className="sr-only">Tindakan</span></TableHead>
             </TableRow>
@@ -127,6 +127,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
             {shown.map((s) => {
               const left = s.subscription?.until && s.subscription.until > new Date() ? daysUntil(s.subscription.until) : null;
               const badge = <StatusBadge label={storeStatusLabel[s.status]} tone={storeStatusTone[s.status]} />;
+              const blocker = s.blocker && blockerText(s.blocker);
               // Suspending asks for the store's name, a reason and a case, so it opens the panel of the store's own page.
               const change = canManage && (s.status === "active"
                 ? { label: "Tangguhkan", icon: <BanIcon />, href: `${detail(s.id)}&panel=tangguhkan` }
@@ -142,10 +143,10 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                   });
               return (
                 <TableRow key={s.id} href={detail(s.id)}>
-                  <TableCell place="name" className="whitespace-normal">
+                  <TableCell place="name" className="whitespace-normal sm:min-w-48">
                     <Link href={detail(s.id)} title={s.name} className="font-medium [overflow-wrap:anywhere] underline-offset-4 hover:underline">{s.name}</Link>
                     <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere] max-sm:hidden">/{s.slug} · ID {s.id}</span>
-                    {s.blocker && <span className="mt-0.5 block text-xs text-warning" data-testid="store-blocker">Belum: {SETUP_STEP_LABEL[s.blocker]}</span>}
+                    {blocker && <span className={`mt-0.5 block text-xs ${blocker.stuck ? "text-destructive" : "text-warning"}`} data-testid="store-blocker">{blocker.text}</span>}
                   </TableCell>
                   {canBilling && (
                     <TableCell place="state" className="whitespace-normal" data-testid="store-subscription">
@@ -164,11 +165,11 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                   <TableCell numeric place="amount" data-testid="store-orders">
                     {angka(s.orders)} <span className="text-muted-foreground sm:hidden">pesanan</span>
                   </TableCell>
-                  <TableCell place="fact">
+                  <TableCell place="fact" className="sm:max-xl:hidden">
                     <span className="text-muted-foreground sm:hidden">Pesanan terakhir: </span>
                     {s.lastOrderAt ? <time dateTime={s.lastOrderAt.toISOString()}>{tanggalSaja(s.lastOrderAt)}</time> : <span className="text-muted-foreground">Belum pernah</span>}
                   </TableCell>
-                  <TableCell numeric>{angka(s.products)}</TableCell>
+                  <TableCell numeric className="sm:max-xl:hidden">{angka(s.products)}</TableCell>
                   <TableCell place={canBilling ? undefined : "state"}>
                     {change ? <RowMenu label={`Ubah status ${s.name}: ${storeStatusLabel[s.status]}`} status={badge} items={[change]} /> : badge}
                   </TableCell>

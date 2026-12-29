@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
 import { rupiah, tanggal } from "@/lib/format";
-import { consoleProviderHealth, gatewayEnabled, paymentPlatformSettings } from "@bukalaris/db";
+import { consoleLiveGates, gatewayEnabled, paymentPlatformSettings } from "@bukalaris/db";
 import { LockOpenIcon } from "lucide-react";
 import Link from "next/link";
 import { AccessDenied } from "../../access-denied";
@@ -28,10 +28,9 @@ import {
   setAutoLarisProductionAction,
   setChannelLockAction,
 } from "./actions";
-import { providerLabel } from "../../logs/shared";
 import { keepPanelClass } from "../../cases/open-case-panel";
 
-export const metadata = { title: "Kesehatan penyedia" };
+export const metadata = { title: "Saklar penyedia" };
 
 const BASE_LABEL: Record<string, string> = {
   goods_omset: "Omzet barang (%)",
@@ -41,12 +40,9 @@ const BASE_LABEL: Record<string, string> = {
 
 /** The switches of the server itself: what each one lets through, and what its being off means. */
 const GATE: Record<string, readonly [string, string]> = {
-  MENGANTAR_WRITE_ENABLED: ["Membuat pengiriman di Mengantar", "Mati. Tidak ada pengiriman yang dibuat di Mengantar."],
+  MENGANTAR_WRITE_ENABLED: ["Membuat pengiriman di Mengantar", "Mati. Hanya untuk akun Bukalaris Kirim yang lama; toko dengan akun Mengantar sendiri tetap bisa booking."],
   SIGNALS_LIVE: ["Mengirim sinyal iklan", "Mati. Sinyal iklan hanya disimulasikan."],
 };
-/** The log window is 24 hours at most, so it ends just after the event. */
-const logsAround = (provider: string, at: Date) => `/admin/logs?${new URLSearchParams({ provider, from: new Date(at.getTime() - 23 * 3_600_000).toISOString(), to: new Date(at.getTime() + 60_000).toISOString() })}`;
-
 const formatPercent = (bps: number) => `${(bps / 100).toLocaleString("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%`;
 
 function savedMessage(saved: string | undefined, approval: string | undefined, version: string | undefined): string | undefined {
@@ -82,8 +78,7 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
   const savedText = savedMessage(savedKey, approvalParam, versionParam);
 
   const hasGateway = gatewayEnabled();
-  const [h, pay] = await Promise.all([consoleProviderHealth(g.op), hasGateway ? paymentPlatformSettings(g.op) : Promise.resolve(null)]);
-  const canReadLogs = g.caps.includes("logs.read");
+  const [liveGates, pay] = await Promise.all([consoleLiveGates(g.op), hasGateway ? paymentPlatformSettings(g.op) : Promise.resolve(null)]);
   const canManage = g.caps.includes("providers.manage");
   const sw = pay?.production ?? null;
   const rateEntries = pay ? Object.entries(pay.schedule.rates).sort(([a], [b]) => a.localeCompare(b)) : [];
@@ -91,37 +86,16 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
   return (
     <section className="grid max-w-4xl gap-6">
       <PageHeader
-        title="Kesehatan penyedia"
+        title="Saklar penyedia"
       />
       <Notice error={typeof error === "string" ? error : undefined} saved={savedText ? savedKey : undefined} savedText={savedText} />
 
-      <Table cards aria-label="Penyedia">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Penyedia</TableHead>
-            <TableHead>Keadaan</TableHead>
-            {canReadLogs && <TableHead><span className="sr-only">Log</span></TableHead>}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {h.providers.map((p) => {
-            const failed = p.lastFailureAt && p.lastEventAt && p.lastFailureAt >= p.lastEventAt;
-            const at = p.lastEventAt && <time dateTime={p.lastEventAt.toISOString()}>{tanggal(p.lastEventAt)}</time>;
-            return (
-              <TableRow key={p.provider} data-testid={`provider-${p.provider}`}>
-                <TableCell place="name" className="font-medium">{providerLabel(p.provider)}</TableCell>
-                <TableCell place="state" className="whitespace-normal">
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <StatusBadge label={!at ? "Belum dipakai" : failed ? "Bermasalah" : "Berjalan"} tone={!at ? "secondary" : failed ? "destructive" : "success"} />
-                    <span className="text-muted-foreground">{!at ? "Tidak ada kejadian selama 30 hari." : failed ? <>Kejadian terakhir gagal, {at}.</> : <>Kejadian terakhir tidak gagal, {at}.</>}</span>
-                  </span>
-                </TableCell>
-                {canReadLogs && <TableCell place="step" className="text-right">{p.lastEventAt && <Link href={logsAround(p.provider, p.lastEventAt)} className={buttonVariants({ variant: "outline", size: "sm" })}>Lihat log<span className="sr-only"> {providerLabel(p.provider)}</span></Link>}</TableCell>}
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      {(g.caps.includes("shipping.manage") || g.caps.includes("ops.read")) && (
+        <nav aria-label="Keadaan penyedia" className="flex flex-wrap gap-2.5">
+          {g.caps.includes("shipping.manage") && <Link href="/admin/shipping" className={buttonVariants({ variant: "outline" })}>Akun pengiriman toko</Link>}
+          {g.caps.includes("ops.read") && <Link href="/admin/ops" className={buttonVariants({ variant: "outline" })}>Sinyal iklan dan webhook</Link>}
+        </nav>
+      )}
 
       {hasGateway && pay && (
         <>
@@ -358,8 +332,8 @@ export default async function ProvidersPage({ searchParams }: PageProps<"/admin/
       )}
 
       <Panel id="gates">
-        <Disclosure title="Referensi teknis">
-          <Facts items={h.liveGates.map((x) => [<>{GATE[x.name]?.[0] ?? x.name} <Code>{x.name}</Code></>, x.on ? "Menyala." : (GATE[x.name]?.[1] ?? "Mati.")] as const)} />
+        <Disclosure title="Saklar di server" open={!hasGateway}>
+          <Facts items={liveGates.map((x) => [<>{GATE[x.name]?.[0] ?? x.name} <Code>{x.name}</Code></>, x.on ? "Menyala." : (GATE[x.name]?.[1] ?? "Mati.")] as const)} />
         </Disclosure>
       </Panel>
     </section>

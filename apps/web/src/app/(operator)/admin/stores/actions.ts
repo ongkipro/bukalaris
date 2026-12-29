@@ -67,7 +67,7 @@ export async function setStoreStatusDetailAction(storeId: number, status: "activ
   try {
     const { op } = await consoleActionOp("/admin/stores/[id]", "tenants.manage");
     await requirePortalCsrf(f);
-    await setStoreStatus(op, storeId, { status, storeName: text(f, "storeName"), reason: text(f, "reason"), reasonCode: text(f, "reasonCode") || "operator_decision", caseId: text(f, "caseId").trim() || undefined });
+    await setStoreStatus(op, storeId, { status, storeName: text(f, "storeName"), ...(status === "suspended" && { ownerMessage: text(f, "ownerMessage") }), reason: text(f, "reason"), reasonCode: text(f, "reasonCode") || "operator_decision", caseId: text(f, "caseId").trim() || undefined });
   } catch (err) {
     error = userError(err);
   }

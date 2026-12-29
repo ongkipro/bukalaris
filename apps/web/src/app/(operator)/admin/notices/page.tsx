@@ -6,7 +6,6 @@ import { PageHeader } from "@/components/page-header";
 import { PanelBody, PanelFooter } from "@/components/panel-form";
 import { SidePanel } from "@/components/side-panel";
 import { StatusBadge } from "@/components/status-badge";
-import { SubmitButton } from "@/components/submit-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CsrfField } from "@/lib/auth-csrf-form";
 import { consoleGate } from "@/lib/console-gate";
@@ -43,7 +42,7 @@ export default async function NoticesPage({ searchParams }: PageProps<"/admin/no
           <SidePanel name="baru" title="Pengumuman baru" trigger="Buat pengumuman" description="Tampil di Seller Admin semua toko.">
             <KeepForm action={createNoticeAction} className={keepPanelClass} aria-label="Pengumuman baru">
               <PanelBody><NoticeFields /></PanelBody>
-              <PanelFooter><SubmitButton pendingText="Menerbitkan…">Terbitkan</SubmitButton></PanelFooter>
+              <PanelFooter><ConfirmSubmit title="Terbitkan ke semua toko?" message="Tampil sesuai waktu mulai, atau sekarang bila dikosongkan. Isinya tidak bisa diubah lagi, dan email yang sudah terkirim tidak bisa ditarik.">Terbitkan</ConfirmSubmit></PanelFooter>
             </KeepForm>
           </SidePanel>
         }
@@ -69,7 +68,7 @@ export default async function NoticesPage({ searchParams }: PageProps<"/admin/no
                       <summary className="min-h-6 cursor-pointer font-medium max-sm:min-h-11">{n.title}</summary>
                       <p className="max-w-prose pt-1 whitespace-pre-line text-muted-foreground">{n.body}</p>
                     </details>
-                    <p className="text-xs text-muted-foreground tabular-nums">{tanggal(n.startsAt)} sampai {tanggal(n.until)}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">{n.until <= n.startsAt ? "Dibatalkan sebelum mulai" : <>{tanggal(n.startsAt)} sampai {tanggal(n.until)}</>}</p>
                     {n.mail && <p className="text-xs text-muted-foreground tabular-nums">{mailText(n)}</p>}
                   </TableCell>
                   <TableCell place="state">
