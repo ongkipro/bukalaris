@@ -3,7 +3,7 @@
 import { differs } from "@/components/form-guard";
 import { cn } from "cn";
 import { MonitorIcon, SmartphoneIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 const DEVICES = [["phone", "HP", SmartphoneIcon], ["desktop", "Komputer", MonitorIcon]] as const;
 /** Width a computer's page is laid out at; it is then made smaller to fit. */
@@ -19,6 +19,8 @@ export function LivePreview({ form: formId, saved, render, children }: { form: s
   const [device, setDevice] = useState<(typeof DEVICES)[number][0]>("phone");
   const frame = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
+  // Every answer renders the page again and brings a new `render`: as a dependency of the effect it would ask for the next drawing, without end.
+  const drawn = useEffectEvent((f: FormData) => render(f));
 
   useEffect(() => {
     const form = document.getElementById(formId);
@@ -33,7 +35,7 @@ export function LivePreview({ form: formId, saved, render, children }: { form: s
         const f = new FormData(form);
         f.delete("logo"); // a new logo shows in its own field until it is saved
         try {
-          const node = await render(f);
+          const node = await drawn(f);
           if (gone) return;
           setDraft({ of: saved, node });
           setFailed(false);
@@ -57,7 +59,7 @@ export function LivePreview({ form: formId, saved, render, children }: { form: s
       form.removeEventListener("input", later);
       form.removeEventListener("reset", later);
     };
-  }, [formId, saved, render]);
+  }, [formId, saved]);
 
   // The page scrolls inside the scaled box, not around it: what sticks to its top and bottom then stays there.
   useEffect(() => {

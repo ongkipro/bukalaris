@@ -228,6 +228,11 @@ test("staff read the theme pages; a preview or a save posted by staff is refused
   await page.getByLabel("Pengumuman di atas toko").fill("Dari staf");
   const preview = await asked;
   await expect(page.getByTestId("theme-preview").getByTestId("announcement")).toHaveText("Dari staf");
+  // One change is one drawing: the answer renders the page again, which must not ask for the next one.
+  let more = 0;
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/seller/theme/atur")) more++; });
+  await page.waitForTimeout(1000);
+  expect(more, "drawings after the first").toBeLessThanOrEqual(1);
   const again = async () => (await page.request.post(preview.url(), { headers: await preview.allHeaders(), data: preview.postDataBuffer()! })).text();
   expect(await again(), "the same request draws the draft for an owner").toContain("Dari staf");
   adminSql(`update membership m set role = 'staff' from store s, "user" u where m.store_id = s.id and m.user_id = u.id and s.slug = $1 and u.email = $2`, slug, email);
