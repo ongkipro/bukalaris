@@ -12,7 +12,7 @@ function statusNote(status: OrderStatus, hasPhysical: boolean, tracked: boolean,
     return hasPhysical
       ? "Pesanan sedang disiapkan penjual untuk diserahkan ke kurir."
       : "Pesananmu sedang diproses.";
-  if (trouble === "undelivered") return "Kurir belum berhasil mengantar. Pastikan ada yang menerima, atau kabari penjual kapan kamu bisa menerima paket.";
+  if (trouble === "undelivered") return "Kurir belum berhasil menyerahkan paketnya. Pastikan ada yang menerima, atau kabari penjual kapan kamu bisa menerimanya.";
   if (trouble === "returning") return "Paket sedang dibawa kembali ke toko. Hubungi penjual kalau kamu masih mau menerimanya.";
   if (status === "shipped") return `Paket sudah diserahkan ke kurir. ${tracked ? "Pantau perjalanan paket di bawah." : "Salin nomor resi di bawah, lalu cek di situs atau aplikasi kurirnya."}`;
   if (status === "completed") return "Pesanan sudah selesai. Terima kasih sudah berbelanja.";
