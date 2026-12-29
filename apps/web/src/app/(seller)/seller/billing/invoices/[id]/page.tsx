@@ -11,7 +11,7 @@ import { PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Instruction, PayForm } from "../../_payment";
-import { TransferClaimBox } from "../../_claim";
+import { ClaimRefused, TransferClaimBox } from "../../_claim";
 import { TransferSteps } from "../../_terms";
 
 export const metadata = { title: "Tagihan — Bukalaris" };
@@ -75,8 +75,9 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
       {invoice.status === "pending" && invoice.kind === "subscription" && (
         <ConsoleSection id="tagihan-bayar" title={hasGateway ? "Bayar tagihan" : "Pembayaran tagihan"} split>
           {attempt && <Instruction view={paymentView(attempt)} />}
+          <ClaimRefused claim={claim} />
           {!hasGateway ? (
-            claim?.status !== "open" && <TransferSteps invoice={invoice} account={account} storeName={scope.storeName} />
+            claim?.status !== "open" && <TransferSteps invoice={invoice} account={account} storeName={scope.storeName} pay={pay} />
           ) : !pay ? (
             <p role="note" className="text-sm text-muted-foreground">Hanya pemilik toko yang bisa membayar.</p>
           ) : channelError ? (

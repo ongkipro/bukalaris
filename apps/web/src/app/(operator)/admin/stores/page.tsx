@@ -12,8 +12,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { consoleGate } from "@/lib/console-gate";
 import { allowed } from "@/lib/context";
-import { daysUntil, storeBillingLabel } from "@/lib/billing";
-import { angka, tanggalSaja } from "@/lib/format";
+import { daysUntil, lockedLabel, storeBillingLabel } from "@/lib/billing";
+import { angka, tanggal, tanggalSaja } from "@/lib/format";
 import { storeStatusLabel, storeStatusTone } from "@/lib/status";
 import { storefrontHome } from "@/lib/storefront";
 import { listStores, STORE_BILLING_STATES } from "@bukalaris/db";
@@ -158,7 +158,7 @@ export default async function AdminStoresPage({ searchParams }: PageProps<"/admi
                           </>
                         ) : "–"}
                       </span>
-                      {s.subscription?.until && <span className="block text-xs text-muted-foreground max-sm:hidden">{left === null ? "berakhir" : "sampai"} <time dateTime={s.subscription.until.toISOString()}>{tanggalSaja(s.subscription.until)}</time></span>}
+                      {s.subscription?.lockedAt ? <span className="block text-xs text-muted-foreground">{lockedLabel(s.subscription.state)} <time dateTime={s.subscription.lockedAt.toISOString()}>{tanggal(s.subscription.lockedAt)}</time></span> : s.subscription?.until && <span className="block text-xs text-muted-foreground max-sm:hidden">sampai <time dateTime={s.subscription.until.toISOString()}>{tanggalSaja(s.subscription.until)}</time></span>}
                     </TableCell>
                   )}
                   <TableCell numeric place="amount" data-testid="store-orders">

@@ -24,7 +24,7 @@ const EVENT: Record<string, string> = {
   attempt_paid: "Pembayaran terverifikasi lunas",
   payment_on_void_invoice: "Pembayaran masuk untuk tagihan yang sudah dibatalkan",
   transfer_claimed: "Penjual mengabari sudah transfer",
-  transfer_not_found: "Transfer tidak ditemukan",
+  transfer_not_found: "Transfer belum bisa dicatat",
   transfer_handled: "Kabar transfer dijawab",
   transfer_corrected: "Transfer yang salah dicatat dikoreksi",
   vip_granted: "Menjadi VIP",

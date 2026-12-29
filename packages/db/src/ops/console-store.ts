@@ -22,8 +22,8 @@ export async function consoleStorePanel(op: OperatorScope, storeId: number) {
   const caps = await operatorCapabilities(op.exec, op.userId);
   const [subscription, setup, lastOrder, risk, comp, courier, billingHistory, notes, vip] = await Promise.all([
     card(caps.includes("billing.read"), async () => {
-      const { state, coveredUntil, vip } = await billingAccess({ exec: op.exec, storeId });
-      return { state, coveredUntil: vip ? vip.until : coveredUntil };
+      const { state, coveredUntil, graceEndsAt, vip } = await billingAccess({ exec: op.exec, storeId });
+      return { state, coveredUntil: vip ? vip.until : coveredUntil, graceEndsAt };
     }),
     card(true, () => operatorSetupChecklist(op, storeId)),
     // The same orders as the last-order column of the store list: no test order, no cancelled one.

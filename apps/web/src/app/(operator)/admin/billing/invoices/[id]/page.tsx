@@ -35,7 +35,7 @@ const EVENT_LABEL: Record<string, string> = {
   invoice_marked_paid: "Dilunasi lewat transfer",
   comp_granted: "Masa gratis diberikan",
   transfer_claimed: "Penjual mengabari sudah transfer",
-  transfer_not_found: "Transfer tidak ditemukan",
+  transfer_not_found: "Transfer belum bisa dicatat",
   transfer_handled: "Kabar transfer dijawab",
   transfer_corrected: "Transfer yang salah dicatat dikoreksi",
   payment_on_covered_invoice: "Pembayaran masuk untuk tagihan yang sudah lunas",
@@ -73,8 +73,9 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
   const open = g.caps.includes("billing.manage") && i.kind === "subscription" && i.status === "pending";
   const manage = g.caps.includes("billing.manage");
   const request = open ? await markPaidRequest(g.op, i.id) : null;
-  const [claim] = await invoiceClaims(g.op, i.id);
+  const [claim, ...earlier] = await invoiceClaims(g.op, i.id);
   const waiting = claim?.status === "open" ? claim : null;
+  const payable = i.status === "pending";
   const sender = waiting && manage ? await claimSender(g.op, i.id) : null;
   const fix = manage && i.status === "paid" && i.settlementSource === "bookkeeping" ? await correctionState(g.op, i) : null;
   const corrected = i.voidReason === "transfer_corrected" ? await transferCorrectionOf(g.op, i) : null;
@@ -87,7 +88,7 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
         badge={<StatusBadge label={i.kind === "comp" ? "Masa gratis" : invoiceStatusLabel[i.status]} tone={i.kind === "comp" ? "secondary" : invoiceStatusTone[i.status]} />}
         description={`${d.store.name} · ${invoiceKindLabel[i.kind]} ${termLabel(i.termMonths)} · periode ${tanggalIso(i.periodStart)} sampai sebelum ${tanggalIso(i.periodEnd)} · dibuat oleh ${SOURCE_LABEL[i.source] ?? i.source}`}
         back={{ href: from.href, label: from.faktur ? "Faktur pajak" : "Semua tagihan" }}
-        action={open && !waiting && (
+        action={open && !waiting && !request && (
           <form action={sendReminderAction.bind(null, i.id, from.href, i.storeId)}><CsrfField /><SubmitButton variant="outline">Kirim pengingat</SubmitButton></form>
         )}
         {...(list && { neighbours: from.beside(besideOn(list.invoices, i.id), (x) => `/admin/billing/invoices/${x}`) })}
@@ -124,14 +125,25 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
       )}
 
       {claim && claim.status !== "recorded" && (
-        <ConsoleSection id="kabar" title={waiting ? "Penjual bilang sudah transfer" : claim.status === "not_found" ? "Transfer tidak ditemukan" : "Kabar transfer sudah dijawab"} description={waiting ? (open ? "Cek mutasi bank. Kalau uangnya ada, catat di bawah." : "Tagihan ini sudah tidak bisa dibayar. Cek uangnya, lalu jawab penjual.") : undefined} data-testid="admin-claim">
+        <ConsoleSection id="kabar" title={waiting ? "Penjual bilang sudah transfer" : claim.status === "not_found" ? "Transfer belum bisa dicatat" : "Kabar transfer sudah dijawab"} description={!waiting || request ? undefined : payable ? `Cek mutasi bank. Tagihannya ${rupiah(i.totalIdr)}. Kalau uangnya sudah masuk penuh, catat di bawah.` : "Tagihan ini sudah tidak bisa dibayar. Cek uangnya, lalu jawab penjual."} data-testid="admin-claim">
           <Facts items={[["Tanggal transfer", tanggalIso(claim.transferDate)], waiting && manage ? ["Nama pengirim", sender] : null, ["Dikirim", tanggal(claim.updatedAt)], claim.endReason ? ["Jawaban tim", claim.endReason] : null]} />
-          {waiting && manage && (
-            <KeepForm action={endTransferClaimAction.bind(null, i.id, from.href, waiting.id)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end [&>[role=alert]]:col-span-full" aria-label={open ? "Transfer tidak ditemukan" : "Jawab kabar transfer"}>
-              <div className="grid gap-1.5"><Label htmlFor="claim-reason">{open ? "Alasan tidak ditemukan (dibaca penjual)" : "Jawaban untuk penjual"}</Label><Input id="claim-reason" name="reason" required minLength={5} maxLength={500} /></div>
-              <SubmitButton variant="outline">{open ? "Tidak ditemukan" : "Kirim jawaban"}</SubmitButton>
+          {waiting && request && <p className="text-sm font-medium" data-testid="claim-asked">{request.status === "approved" ? `Sudah disetujui (#${request.id}), tinggal dijalankan.` : `Sudah diajukan sebagai lunas (#${request.id}). Menunggu orang kedua.`}</p>}
+          {waiting && manage && !request && (
+            <KeepForm action={endTransferClaimAction.bind(null, i.id, from.href, waiting.id)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end [&>[role=alert]]:col-span-full" aria-label={payable ? "Transfer belum bisa dicatat" : "Jawab kabar transfer"}>
+              <div className="grid gap-1.5"><Label htmlFor="claim-reason">{payable ? "Kenapa belum bisa dicatat (dibaca penjual)" : "Jawaban untuk penjual"}</Label>{payable && <p id="claim-reason-help" className="text-xs text-muted-foreground">Uangnya tidak ada, atau jumlahnya tidak pas. Kalau kurang, tulis yang masuk dan kurangnya.</p>}<Input id="claim-reason" name="reason" required minLength={5} maxLength={500} aria-describedby={payable ? "claim-reason-help" : undefined} /></div>
+              <SubmitButton variant="outline">{payable ? "Belum bisa dicatat" : "Kirim jawaban"}</SubmitButton>
             </KeepForm>
           )}
+        </ConsoleSection>
+      )}
+
+      {earlier.length > 0 && (
+        <ConsoleSection id="kabar-lama" title="Kabar transfer sebelumnya" data-testid="admin-claims-earlier">
+          <ul className="divide-y">
+            {earlier.map((c) => (
+              <li key={c.id} className="py-3 first:pt-0 last:pb-0"><Facts items={[["Tanggal transfer", tanggalIso(c.transferDate)], c.endedAt ? ["Dijawab", tanggal(c.endedAt)] : null, c.endReason ? ["Jawaban tim", c.endReason] : null]} /></li>
+            ))}
+          </ul>
         </ConsoleSection>
       )}
 
@@ -205,8 +217,8 @@ export default async function AdminInvoicePage({ params, searchParams }: PagePro
       {open && (
         <ConsoleSection id="batalkan" danger title="Batalkan tagihan" description="Penjual tidak bisa lagi membayar tagihan ini.">
           <KeepForm action={voidInvoiceAction.bind(null, i.id, from.href, i.storeId)} className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end [&>[role=alert]]:col-span-full" aria-label="Batalkan tagihan">
-            <div className="grid gap-1.5"><Label htmlFor="void-reason">Alasan pembatalan</Label><Input id="void-reason" name="reason" required minLength={5} maxLength={500} /></div>
-            <ConfirmSubmit message="Batalkan tagihan ini?" variant="destructive">Batalkan</ConfirmSubmit>
+            <div className="grid gap-1.5"><Label htmlFor="void-reason">Alasan pembatalan (dibaca penjual, tercetak di tagihan)</Label><Input id="void-reason" name="reason" required minLength={5} maxLength={500} /></div>
+            <ConfirmSubmit message="Batalkan tagihan ini? Penjual dapat email berisi alasan ini." variant="destructive">Batalkan</ConfirmSubmit>
           </KeepForm>
         </ConsoleSection>
       )}

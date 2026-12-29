@@ -9,15 +9,15 @@ import { SupportContact } from "@/components/support-contact";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { billingStateLabel, billingStateTone, daysUntil, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, termLabel } from "@/lib/billing";
+import { billingStateLabel, billingStateTone, daysUntil, invoiceKindLabel, invoiceStatusLabel, invoiceStatusTone, periode, termLabel } from "@/lib/billing";
 import { sellerScope } from "@/lib/context";
 import { rupiah, tanggal, tanggalIso, tanggalSaja } from "@/lib/format";
 import { inlineLinkClass } from "@/lib/ui";
-import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invoiceAttempts, listInvoices, nextInvoice, paymentView, planPrice, scheduledPrice, SUBSCRIPTION_TERMS, subscriptionChannels, transferAccount, transferClaims, type Invoice } from "@bukalaris/db";
+import { can, defaultProviders, DomainError, effectivePlan, gatewayEnabled, invoiceAttempts, jakartaDate, jakartaMidnight, listInvoices, nextInvoice, paymentView, planPrice, scheduledPrice, SUBSCRIPTION_TERMS, subscriptionChannels, transferAccount, transferClaims, type Invoice } from "@bukalaris/db";
 import { DownloadIcon } from "lucide-react";
 import Link from "next/link";
 import { Instruction, PayForm } from "./_payment";
-import { TransferClaimBox } from "./_claim";
+import { ClaimRefused, TransferClaimBox } from "./_claim";
 import { TaxData } from "./_tax-data";
 import { TermForm, TransferSteps } from "./_terms";
 
@@ -51,6 +51,11 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
       channelError = err.message;
     }
   }
+  /** The start day is fixed (D-20), so an invoice made late buys fewer days than its term says. */
+  const started = (start: string) => start < jakartaDate(now) && `Periode ini sudah berjalan sejak ${tanggalIso(start)}.`;
+  const daysOf = (end: string) => daysUntil(jakartaMidnight(end), now.getTime());
+  const month = next.kind === "open" ? next.offers.find((o) => o.termMonths === 1) : undefined;
+  const late = next.kind === "open" && month && started(next.start);
   const covered = b.currentPeriodEnd && b.currentPeriodEnd > now;
   const until = b.vip ? b.vip.until : b.graceEndsAt ?? b.coveredUntil;
   const daysLeft = b.writable && until ? daysUntil(until, now.getTime()) : null;
@@ -110,7 +115,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
         )}
 
         {covered && b.currentPeriodStart && !b.vip && !b.afterVip && (
-          <Facts items={[["Periode terbayar", <span key="p" data-testid="billing-period">{tanggalSaja(b.currentPeriodStart)} sampai {tanggalSaja(b.currentPeriodEnd!)} (berikutnya mulai {tanggalSaja(b.currentPeriodEnd!)})</span>]]} />
+          <Facts items={[["Periode terbayar", <span key="p" data-testid="billing-period">{tanggalSaja(b.currentPeriodStart)} sampai {tanggalSaja(new Date(b.currentPeriodEnd!.getTime() - 1))} (berikutnya mulai {tanggalSaja(b.currentPeriodEnd!)})</span>]]} />
         )}
       </ConsoleSection>
 
@@ -119,9 +124,11 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
           <p className="text-sm">
             <Link href={`/seller/billing/invoices/${open.id}`} className="font-mono font-medium break-all underline underline-offset-4">{open.number}</Link>, <strong className="tabular-nums">{rupiah(open.totalIdr)}</strong> untuk {termLabel(open.termMonths)}, {tanggalIso(open.periodStart)} sampai sebelum {tanggalIso(open.periodEnd)}
           </p>
+          {started(open.periodStart) && <p className="text-sm text-muted-foreground" data-testid="billing-late">{started(open.periodStart)} Tagihan ini tinggal berlaku {daysOf(open.periodEnd)} hari lagi.</p>}
+          <ClaimRefused claim={claim} />
           {attempt && <Instruction view={paymentView(attempt)} />}
           {claim?.status === "open" && <TransferClaimBox invoiceId={open.id} claim={claim} payable on="list" />}
-          {!hasGateway ? claim?.status !== "open" && <TransferSteps invoice={open} account={account} storeName={scope.storeName} /> : !pay ? null : channelError ? (
+          {!hasGateway ? claim?.status !== "open" && <TransferSteps invoice={open} account={account} storeName={scope.storeName} pay={pay} /> : !pay ? null : channelError ? (
             <p role="alert" className="text-sm text-destructive">{channelError}</p>
           ) : (
             <div className="grid gap-3 text-sm">
@@ -137,7 +144,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
         <ConsoleSection
           id="langganan-lama"
           title={open ? "Ganti lama langganan" : "Pilih lama langganan"}
-          description={open ? "Tagihan yang menunggu diganti dengan pilihan barumu." : `Mulai ${tanggalIso(next.start)}. Setelah tagihan dibuat, kamu dapat cara bayarnya.`}
+          description={open ? "Tagihan yang menunggu diganti dengan pilihan barumu." : `${late ? `${late} Pilihan 1 bulan tinggal berlaku ${daysOf(month.end)} hari lagi.` : `Mulai ${tanggalIso(next.start)}.`} Setelah tagihan dibuat, kamu dapat cara bayarnya.`}
           data-testid="billing-terms"
         >
           {!pay ? (
@@ -205,7 +212,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/seller/b
                       <span className="mt-0.5 block text-xs text-muted-foreground">{invoiceKindLabel[i.kind]}{i.kind === "subscription" && ` ${termLabel(i.termMonths)}`}</span>
                     </TableCell>
                     <TableCell place="fact" className="whitespace-normal text-xs text-muted-foreground sm:text-sm">
-                      {tanggalIso(i.periodStart)} sampai {tanggalIso(i.periodEnd)} (WIB)
+                      {periode({ start: i.periodStart, end: i.periodEnd })} (WIB)
                     </TableCell>
                     <TableCell place="state">
                       <StatusBadge label={invoiceStatusLabel[i.status]} tone={invoiceStatusTone[i.status]} />
