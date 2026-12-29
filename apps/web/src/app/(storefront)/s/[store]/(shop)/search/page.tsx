@@ -1,6 +1,6 @@
-import { cardFlashPrices, coverImages, isFiltered, productRatings, searchPublishedProducts, toProductFilter, toProductSort, type ProductFilter } from "@bukalaris/db";
+import { cardFlashPrices, coverImages, isFiltered, listPublishedProductPage, productRatings, searchPublishedProducts, toProductFilter, toProductSort, type ProductFilter } from "@bukalaris/db";
 import { buttonVariants } from "@/components/ui/button";
-import { ChevronLeftIcon, SearchXIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, SearchXIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FilterForm } from "../_components/filter-form";
@@ -11,7 +11,8 @@ import { filterParams, GRID_PAGE, gridHref, gridMore, gridRobots, gridShown, off
 import { LoadMore } from "../_components/load-more";
 
 export async function generateMetadata({ searchParams }: PageProps<"/s/[store]/search">): Promise<Metadata> {
-  return { title: "Cari produk", robots: gridRobots(isFiltered(toProductFilter(await searchParams))) };
+  const query = await searchParams;
+  return { title: "Cari produk", robots: gridRobots(query.q === "" || isFiltered(toProductFilter(query))) };
 }
 
 export default async function SearchPage({ params, searchParams }: PageProps<"/s/[store]/search">) {
@@ -20,20 +21,23 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
   const { q: rawQ, sort: rawSort, tampil } = query;
   const filter = toProductFilter(query);
   const sort = toProductSort(rawSort);
-  const { scope, base, profile } = await storeShell(store);
+  const { scope, base, profile, collections } = await storeShell(store);
   const butik = profile.template === "butik";
   const shown = gridShown(tampil);
-  const { q, products, more } = await searchPublishedProducts(scope, typeof rawQ === "string" ? rawQ.slice(0, 100) : "", sort, shown, filter);
+  const { q, products: found, more } = await searchPublishedProducts(scope, typeof rawQ === "string" ? rawQ.slice(0, 100) : "", sort, shown, filter);
+  // Etalase without a search: the categories and the newest products, the page behind "Kategori" in the bottom bar (D-114).
+  const browse = !butik && q === "";
+  const products = browse ? (await listPublishedProductPage(scope, { limit: 8 }, "newest")).products : found;
   const longer = more ? gridMore(shown) : undefined;
   const href = (s = sort, f: ProductFilter = filter, length?: number) => gridHref(`${base}/search`, s, null, length, f, q);
   const longerHref = longer ? href(sort, filter, longer) : undefined;
   const narrowed = products.length === 0 && isFiltered(filter);
   const ids = products.map((p) => p.id);
   const [covers, flash, ratings] = await Promise.all([coverImages(scope, ids), cardFlashPrices(scope, ids), productRatings(scope, ids)]);
-  const form = <SearchForm id="sf-search-page" base={base} q={q} className={`w-full max-w-lg ${butik ? "" : "sf-search-page"}`} autoFocus={q === ""} showSubmit />;
+  const form = <SearchForm id="sf-search-page" base={base} q={q} className={`w-full max-w-lg ${butik ? "" : "sf-search-page"}`} autoFocus={butik ? q === "" : rawQ === ""} showSubmit />;
   return (
     <section className="grid gap-5">
-      <nav aria-label="Jalur halaman" className="text-sm text-muted-foreground">
+      <nav aria-label="Jalur halaman" className={`text-sm text-muted-foreground ${browse && collections.length > 0 ? "@max-3xl:hidden" : ""}`}>
         <Link href={base || "/"} className="inline-flex min-h-8 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground">
           <ChevronLeftIcon className="size-4" aria-hidden />
           Beranda
@@ -44,7 +48,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
         {/* Etalase: the title says what was searched for. On a wide page the header holds the field (`sf-search-page`, globals.css). */}
         {butik || q === "" ? (
           <>
-            <h1 className={`text-2xl font-semibold tracking-tight ${butik ? "@2xl:text-3xl" : ""}`}>Cari produk</h1>
+            <h1 className={`text-2xl font-semibold tracking-tight ${butik ? "@2xl:text-3xl" : ""}`}>{browse && collections.length > 0 ? "Kategori" : "Cari produk"}</h1>
             {form}
           </>
         ) : (
@@ -56,8 +60,32 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/s
             </div>
           </>
         )}
-        {q === "" ? (
-          <p className="text-sm text-muted-foreground">{butik ? "Ketik nama produk yang dicari, lalu tekan Cari." : "Ketik nama produk di kolom pencarian."}</p>
+        {browse ? (
+          <>
+            {collections.length > 0 && (
+              <ul className="-mt-2 divide-y @2xl:grid @2xl:grid-cols-2 @2xl:gap-x-10 @2xl:divide-y-0">
+                {collections.map((c) => (
+                  <li key={c.id}>
+                    <Link href={`${base}/collections/${c.slug}`} className="flex min-h-13 items-center justify-between gap-4 py-2 underline-offset-4 hover:underline">
+                      <span className="min-w-0 wrap-anywhere">{c.title}</span>
+                      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {products.length > 0 && (
+              <section aria-labelledby="terbaru" className="mt-3 grid gap-4">
+                <div className="flex items-center justify-between gap-4">
+                  <h2 id="terbaru" className="text-xl font-semibold tracking-tight">Produk terbaru</h2>
+                  <Link href={base || "/"} className="inline-flex min-h-11 items-center text-sm underline-offset-4 hover:underline">Lihat semua</Link>
+                </div>
+                <ProductGrid base={base} products={products} covers={covers} flash={flash} ratings={ratings} />
+              </section>
+            )}
+          </>
+        ) : q === "" ? (
+          <p className="text-sm text-muted-foreground">Ketik nama produk yang dicari, lalu tekan Cari.</p>
         ) : (
           <>
             {butik && (

@@ -78,6 +78,12 @@
 .lp-brand { color: inherit; text-decoration: none; border-radius: 0.25rem; }
 .lp-brand:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 
+.lp-step { display: grid; place-items: center; width: 2em; height: 2em; flex-shrink: 0; border-radius: 999px; background: var(--lp-accent); color: var(--lp-accent-fg); font-size: 0.875em; font-weight: 650; font-variant-numeric: tabular-nums; }
+.lp-guarantee { display: grid; gap: 1.25rem 1.5rem; padding-block: 1.25rem; border-block: 1px solid oklch(0.9 0 0); }
+@container lp (min-width: 40rem) {
+  .lp-guarantee { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+}
+
 /* Platform order component. */
 .lp-option {
   display: flex;

@@ -1852,3 +1852,26 @@ The owner found the checkout too wordy and said the affiliate code does not belo
 3. Every line on the checkout must change what the buyer does. What stays: the total with the COD fee, what to hand the courier, who is paid, that a courier does not take COD, and how long unfinished data is kept.
 4. The address is asked as on the owner's other shop: the kecamatan is searched, its kelurahan are picked from a list, and the postal code follows from the kelurahan and cannot be typed. A kecamatan with one kelurahan, or a search for one kelurahan or postal code, fills all three at once. Typing another kecamatan drops the earlier choice and its couriers.
 5. The courier's search answers at most 50 rows and has no next page. When the list of a kecamatan may be cut off, a second search on the postal prefix completes it, and one single row is never chosen for the buyer.
+
+## D-114 — The phone view follows the owner's other shop, in a calm look (owner, 2026-12-29, T-216; extends D-93, D-95 and D-89)
+
+The owner asked for the mobile layout of their other shop with the visual calm of Shopify's Dawn theme. The patterns are taken, not its colours, texts or decoration. It applies to the theme Etalase and to the checkout below the two-column width; Butik keeps its own header, and a wide screen stays as it was.
+
+1. A bar at the bottom leads to Beranda, Kategori, Promo (when the promo page is on) and Menu. A page with a bar of its own (buy, cart, order) shows that one instead: never two bars. A store with an empty header menu has none.
+2. The home page shows the search field in the header. Elsewhere the icon stays.
+3. "Kategori" is the search page without a word searched for: the collections, then the newest products.
+4. A product page starts with the photo; the way back lies on it.
+5. The variants carry no price, in both themes. The price and the flash sale above them follow the chosen variant, and the cheapest available one is chosen at the start, because the product's card names its price. Without JavaScript each variant names its own price.
+6. In the cart the total and "Checkout" share one line. In the checkout the total and "Buat pesanan" stay at the bottom of the screen for the whole form, and "Rincian pembayaran" lists the parts of the total.
+
+Left out on purpose: WhatsApp in the bar (D-95), a cart button on the product cards and a sheet for the variant choice.
+
+## D-115 — Landing pages have no FAQ and follow a selling order (owner, 2026-12-29, T-217; extends D-111)
+
+The owner wants landing pages without a FAQ and pointed to another shop's pages as the pattern. The order of the sections is taken, not its texts, colours or decoration.
+
+1. "Tambah blok" no longer offers a FAQ. A page that already has one still opens, saves and renders: nothing a seller wrote is removed.
+2. Three blocks are new: the signs of the problem, steps to use the product, and a guarantee strip of at most four. They hold the same data as the benefits.
+3. The blocks are offered in the usual order of a selling page: opening, problem, benefits, picture, video, steps, testimonials, guarantee, order.
+4. Left out on purpose: notices of other people's purchases, "verified" marks and stars without a review behind them, and invented chats (D-93).
+5. A new testimonial starts with "Tulis kata pembeli di sini." instead of a made-up quote.

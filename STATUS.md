@@ -2,7 +2,7 @@
 
 Updated: 2026-12-29. `main` is at `git log -1 origin/main` and holds T-159 to T-210 (#87 to #94), migrations up to `0067`. Repository PUBLIC on GitHub. **The site is not online yet.**
 
-**In review, not merged (branch `task/launch-bank-transfer`):** T-211 to T-215: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
+**In review, not merged (branch `task/launch-bank-transfer`):** T-211 to T-217: encrypted offsite backup, flash price and video on landing pages, quantity price (migration `0068`), the gaps of a page-by-page audit, and a checkout with less text and no affiliate code (D-113), and a phone view with a bottom bar and a sticky order button (D-114), and landing pages without a FAQ (D-115). Checks are in `BUILD-LOG.md` 2026-12-29. The owner confirmed D-112 (quantity price) on 2026-12-29.
 
 **Production, prepared on 2026-12-24:** the server with Coolify, PostgreSQL 17 without a public port (five roles, 50 migrations, no data), hourly backups on the server with a proven restore, the application's settings, and the sender domain for mail (D-106). Procedure and order: `docs/DEPLOY-COOLIFY.md`.
 

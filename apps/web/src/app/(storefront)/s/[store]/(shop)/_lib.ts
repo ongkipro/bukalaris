@@ -21,7 +21,7 @@ export const storeShell = cache(async (slug: string) => {
     publishedMenus(scope),
   ]);
   const automatic = automaticMenus({ promo, collections, pages });
-  return { scope, base, profile, collections, menus: { header: own.header ?? automatic.header, footer: own.footer ?? automatic.footer } };
+  return { scope, base, profile, collections, promo: promo !== null, menus: { header: own.header ?? automatic.header, footer: own.footer ?? automatic.footer } };
 });
 
 /** The buyer's cart in this store, read once per request: the header's count and the cart page share it. */

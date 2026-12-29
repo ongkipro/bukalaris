@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { CsrfField } from "@/lib/auth-csrf-form";
-import { BLOCK_TYPES, type BlockType, type LandingBlock } from "@bukalaris/db";
+import { ADDABLE_BLOCKS, type LandingBlock } from "@bukalaris/db";
 import type { PickerImage } from "@/lib/media-thumb";
 import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from "lucide-react";
 import Link from "next/link";
@@ -32,7 +32,10 @@ function summary(b: LandingBlock, ctx: Ctx): string {
     case "text": return b.body;
     case "image": return b.caption || ctx.media.find((m) => m.id === b.mediaId)?.label || "";
     case "video": return b.videoId ? b.title || `youtu.be/${b.videoId}` : "Link belum diisi";
+    case "signs":
     case "benefits":
+    case "steps":
+    case "guarantee":
     case "testimonials":
     case "faq": return [b.title, `${b.items.length} item`].filter(Boolean).join(" · ");
     case "cta": return b.label;
@@ -127,6 +130,8 @@ function Rows<T extends Record<string, string>>({ items, max, f, render }: { ite
   );
 }
 
+const pointLabel = { signs: "Masalah", benefits: "Judul manfaat", steps: "Langkah", guarantee: "Jaminan" };
+
 function Fields({ block: b, f, ctx }: { block: LandingBlock; f: (n: string) => string; ctx: Ctx }) {
   switch (b.type) {
     case "hero":
@@ -168,13 +173,16 @@ function Fields({ block: b, f, ctx }: { block: LandingBlock; f: (n: string) => s
           <p className="text-xs text-muted-foreground">Tanpa sampul, pembeli cuma melihat kotak polos dengan tombol putar.</p>
         </>
       );
+    case "signs":
     case "benefits":
+    case "steps":
+    case "guarantee":
       return (
         <>
           <Field id={f("title")} label="Judul bagian"><Input id={f("title")} name="title" maxLength={120} defaultValue={b.title} /></Field>
-          <Rows items={b.items} max={8} f={f} render={(i, it, name, id) => (
+          <Rows items={b.items} max={b.type === "guarantee" ? 4 : 8} f={f} render={(i, it, name, id) => (
             <div className="grid gap-2 sm:grid-cols-2">
-              <Field id={id("title")} label="Judul manfaat"><Input id={id("title")} name={name("title")} maxLength={120} defaultValue={it?.title} /></Field>
+              <Field id={id("title")} label={pointLabel[b.type]}><Input id={id("title")} name={name("title")} maxLength={120} defaultValue={it?.title} /></Field>
               <Field id={id("body")} label="Penjelasan"><Input id={id("body")} name={name("body")} maxLength={400} defaultValue={it?.body} /></Field>
             </div>
           )} />
@@ -241,7 +249,7 @@ export function AddBlockForm({ pageId, expectedRevisionId, hasOrder }: { pageId:
       <div className="grid flex-1 gap-1.5">
         <Label htmlFor="add-type">Tambah blok</Label>
         <NativeSelect id="add-type" name="type" defaultValue={hasOrder ? "text" : "order"}>
-          {BLOCK_TYPES.filter((t) => !(hasOrder && t === "order")).map((t: BlockType) => (
+          {ADDABLE_BLOCKS.filter((t) => !(hasOrder && t === "order")).map((t) => (
             <option key={t} value={t}>{blockLabel[t]}</option>
           ))}
         </NativeSelect>

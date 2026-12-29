@@ -83,7 +83,7 @@ function EtalaseHome(props: HomeProps) {
   const ListHeading = first ? "h2" : "h1";
   const products = first && flashes.length > 0 ? afterFlash(page.products, flashes.slice(0, 6), Boolean(page.nextCursor) || page.shown > GRID_PAGE) : page.products;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-10">
+    <div data-home className="grid grid-cols-[minmax(0,1fr)] gap-10">
       {first && (
         <>
           <h1 className="sr-only">{storeName}</h1>

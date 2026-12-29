@@ -449,11 +449,13 @@ export async function seedDemo(db: Db, opts: SeedDemoOptions = {}): Promise<Seed
       const lpImage = async (name: string, alt: string) => (await addStoreImage(owner, await loadDemoImage(s.slug, `${name}.webp`, () => placeholderPng({ hue: s.hue + 30, initials: initialsOf(s.name), size: placeholderSize }), forcePlaceholder), alt, persist)).id;
       const lpBlocks: LandingBlock[] = [
         { ...(newBlock("hero", "demohero") as Extract<LandingBlock, { type: "hero" }>), headline: s.landing.headline, subheadline: s.landing.subheadline, mediaId: await lpImage("lp-hero", s.landing.headline), ctaLabel: s.landing.ctaLabel },
+        { ...(newBlock("signs", "demosgn1") as Extract<LandingBlock, { type: "signs" }>), title: s.landing.signsTitle, items: s.landing.signs },
         { ...(newBlock("benefits", "demoben1") as Extract<LandingBlock, { type: "benefits" }>), title: s.landing.benefitsTitle, items: s.landing.benefits },
         { ...(newBlock("image", "demoimg1") as Extract<LandingBlock, { type: "image" }>), mediaId: await lpImage("lp-detail", s.landing.detailCaption), caption: s.landing.detailCaption },
         { ...(newBlock("video", "demovid1") as Extract<LandingBlock, { type: "video" }>), videoId: DEMO_VIDEO_ID, title: "Contoh video produk", mediaId: await lpImage("lp-video", "Sampul contoh video produk") },
+        { ...(newBlock("steps", "demostp1") as Extract<LandingBlock, { type: "steps" }>), title: s.landing.stepsTitle, items: s.landing.steps },
         { ...(newBlock("testimonials", "demotes1") as Extract<LandingBlock, { type: "testimonials" }>), title: s.landing.testimonialsTitle, items: s.landing.testimonials },
-        { ...(newBlock("faq", "demofaq1") as Extract<LandingBlock, { type: "faq" }>), title: s.landing.faqTitle, items: s.landing.faq },
+        { ...(newBlock("guarantee", "demogua1") as Extract<LandingBlock, { type: "guarantee" }>), title: "", items: s.landing.guarantee },
         { ...(newBlock("order", "demoord1") as Extract<LandingBlock, { type: "order" }>), productId: lpProduct.productId, title: s.landing.orderTitle, note: s.landing.orderNote },
       ];
       const lp = (await getLandingPage(owner, lpId))!;

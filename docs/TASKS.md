@@ -17,7 +17,7 @@ All active tasks in the 2026-11-14/15 direction work order (`T-100` to `T-117`, 
 | Group | Tasks |
 |---|---|
 | Specification and contract remainders | T-2, T-3, T-4, T-5, T-6, T-9, T-10, T-16, T-17, T-19, T-33, T-86, T-87 |
-| First launch (D-74), merged, not deployed | T-159 to T-210; T-211 to T-215 are in review and not merged; what only a person can supply is in `STATUS.md` |
+| First launch (D-74), merged, not deployed | T-159 to T-210; T-211 to T-217 are in review and not merged; what only a person can supply is in `STATUS.md` |
 | Delivered locally with deferred slices, not Done | T-45, T-46, T-49, T-50, T-52, T-57, T-59, T-60, T-62, T-63, T-65, T-68, T-70, T-73, T-74, T-91, T-94 |
 | Planned product work | T-58 (buyer portal), T-66 and T-71 (statements, startup tax UI; re-scope first), T-72 (affiliate and buyer governance; slice A done 2026-12-17, slices B and C wait for T-58), T-69 (Update Log, optional) |
 | Planned runtime and release work | T-79 (local half merged 2026-12-13, PR #42; production half needs hosting, D-23) |
@@ -3739,3 +3739,19 @@ Source: [ADR-0013](adr/ADR-0013-seller-owned-shipping-and-payment-accounts.md), 
 - Done when: a code posted by hand earns nothing and a link still does (`e2e/t52.spec.ts`, `e2e/t110.spec.ts`); the checkout specs pass at desktop and 320 px; the demo stores have landing pages with pictures, a video and a quantity price (`demo.test.ts`).
 - Address in three fields (kecamatan, kelurahan, postal code): `t215-address.test.ts` and `e2e/checkout2.spec.ts`.
 - The demo video is a stand-in (Big Buck Bunny, Blender Foundation). The demo pictures were generated; the person in them does not exist.
+
+### T-216 — Phone view of the store and checkout, and variants without a price
+- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Primary requirement: PR-5
+- Risk Level: R1 (presentation; amounts still come from the server)
+- Constraints: D-114.
+- Done when: `e2e/t216-mobile.spec.ts` (bars, menu in one place, totals equal, a focused field not covered, no sideways scroll) and the variant test in `e2e/storefront-offers.spec.ts` pass at 320 px and desktop.
+- Not done: the seller's theme preview does not draw the bottom bar.
+
+### T-217 — Landing pages without a FAQ, in a selling order
+- Status: Done, in review (branch `task/launch-bank-transfer`), not deployed; no migration
+- Primary requirement: PR-9
+- Risk Level: R1
+- Constraints: D-115.
+- Done when: `landing.test.ts` (a FAQ is not offered, an old page with one still parses, the limits of the new lists), `demo.test.ts`, and `e2e/landing.spec.ts` at 320 px and desktop pass.
+- Not done: a photo per testimonial; a picture block beside it serves meanwhile.

@@ -150,7 +150,7 @@ running `pnpm db:seed:demo` and `pnpm dev`:
    7-day flash-sale countdown and stock bar, automatic free-shipping threshold,
    and a public voucher ready to copy.
 4. Open `/s/demo-mode-harian/lp/promo-pekan-ini` to show a single-product
-   campaign landing page (pictures, benefits, video, testimonials, FAQ, flash sale and quantity price in the order block).
+   campaign landing page (pictures, benefits, video, steps, testimonials, guarantee, flash sale and quantity price in the order block).
 5. Add a product to cart, open `/checkout`, choose a Bandung address (shows COD
    and bank transfer; switch to Wamena to show transfer-only fallback), apply
    the copied voucher, place the order, then show the buyer status link

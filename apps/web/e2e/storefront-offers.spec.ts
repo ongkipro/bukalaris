@@ -168,3 +168,35 @@ test.describe("without JavaScript", () => {
     await expect(page.getByRole("button", { name: /Bagikan|Salin tautan/ })).toBeHidden();
   });
 });
+
+test("the variants carry no price; the price and the flash sale above follow the chosen one", async ({ page, browser }, info) => {
+  const slug = `sepatu-${info.project.name}-${info.retry}`;
+  asOwner(store, `
+    const { addVariant, createProduct } = await import("./src/seller/commerce/catalog.ts");
+    const { saveFlashSale } = await import("./src/promotions/manage.ts");
+    const id = await createProduct(scope, { title: "Sepatu Uji", slug: "${slug}", status: "active", variant: { title: "Nomor 42", price: 90000, stock: 20, weightGrams: 250 } });
+    await addVariant(scope, id, { title: "Nomor 40", price: 80000, stock: 20, weightGrams: 250 });
+    const [v] = await admin.$client.unsafe("select id from variant where product_id = $1 and price = 80000", [id]);
+    await saveFlashSale(scope, { title: "Kilat sepatu", startsAt: new Date(Date.now() - 3600000), endsAt: new Date(Date.now() + 86400000), items: [{ variantId: Number(v.id), salePriceIdr: 60000, stockCap: null }] });
+  `);
+  await page.goto(`${home}/products/${slug}`);
+  const price = page.getByTestId("price");
+  const variants = page.getByRole("group", { name: "Varian" });
+  await expect(variants.getByText(/Rp/).filter({ visible: true })).toHaveCount(0);
+  await expect(variants.getByRole("radio", { name: "Nomor 40" })).toBeChecked(); // the cheapest, whose price the card names
+  await expect(price).toContainText(/^Rp\s60\.000/);
+  await expect(price).toContainText(/Harga normal Rp\s80\.000/);
+  await expect(page.getByTestId("flash-note")).toBeVisible();
+  await variants.getByRole("radio", { name: "Nomor 42" }).check();
+  await expect(price).toHaveText(/^Rp\s90\.000$/);
+  await expect(page.getByTestId("flash-note")).toHaveCount(0);
+  await page.getByRole("button", { name: "Tambah ke keranjang" }).click();
+  await expect(page.getByTestId("cart-subtotal")).toHaveText(/^Rp\s90\.000$/);
+
+  // Without JavaScript the price above cannot follow, so each variant names its own.
+  const plain = await browser.newContext({ javaScriptEnabled: false });
+  const still = await plain.newPage();
+  await still.goto(`${home}/products/${slug}`);
+  await expect(still.getByRole("group", { name: "Varian" }).getByText(/^Rp/).filter({ visible: true })).toHaveText([/90\.000/, /60\.000/]);
+  await plain.close();
+});

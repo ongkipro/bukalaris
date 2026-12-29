@@ -55,8 +55,11 @@ export type DemoLanding = {
   benefits: { title: string; body: string }[];
   testimonialsTitle: string;
   testimonials: { quote: string; name: string; note: string }[];
-  faqTitle: string;
-  faq: { q: string; a: string }[];
+  signsTitle: string;
+  signs: { title: string; body: string }[];
+  stepsTitle: string;
+  steps: { title: string; body: string }[];
+  guarantee: { title: string; body: string }[];
   orderTitle: string;
   orderNote: string;
 };
@@ -142,24 +145,35 @@ export const DEMO_STORES: DemoStore[] = [
       headline: "Kaos Oversize Heavy Cotton",
       subheadline: "Tebal, adem, dan jatuhnya rapi. Satu kaos untuk kuliah, nongkrong, sampai kerja. Bisa bayar di tempat (COD).",
       ctaLabel: "Pesan sekarang",
+      signsTitle: "Pernah punya kaos seperti ini?",
+      signs: [
+        { title: "Menerawang saat kena cahaya", body: "" },
+        { title: "Kerahnya melar setelah beberapa kali cuci", body: "" },
+        { title: "Badannya pas, tapi bahunya sempit", body: "" },
+      ],
       benefitsTitle: "Kenapa banyak yang balik lagi",
       detailCaption: "Kerah rib tebal dan jahitan rapi, tidak mudah melar.",
       benefits: [
-        { title: "Katun tebal yang tetap adem", body: "Bahan 100% katun 240 gsm, tidak menerawang dan nyaman dipakai seharian." },
+        { title: "Katun tebal yang tetap adem", body: "100% katun 240 gsm, tidak menerawang dan nyaman dipakai seharian." },
         { title: "Potongan boxy", body: "Bahu jatuh dan badan longgar, enak dipakai sendiri atau jadi lapisan outer." },
-        { title: "Bisa COD atau transfer bank", body: "Bayar saat paket tiba untuk area terjangkau kurir, atau transfer langsung ke rekening toko." },
-        { title: "Tukar ukuran 7 hari", body: "Kekecilan atau kebesaran? Tukar ukuran selama label masih terpasang." },
+        { title: "Kerah rib tebal", body: "Jahitannya rapi dan bentuk leher tidak mudah melar." },
+        { title: "Ukuran yang jelas", body: "Lebar dada M 56 cm, L 58 cm, XL 61 cm. Ambil ukuran biasamu." },
       ],
       testimonialsTitle: "Kata pembeli sebelumnya",
       testimonials: [
         { quote: "Bahannya tebal tapi tidak gerah. Potongannya pas, bukan sekadar kebesaran.", name: "Budi S.", note: "Bandung" },
         { quote: "Pesan ukuran L lewat COD, konfirmasinya cepat dan paket datang dalam dua hari.", name: "Hendra G.", note: "Jakarta Pusat" },
       ],
-      faqTitle: "Pertanyaan yang sering ditanyakan",
-      faq: [
-        { q: "Kalau dicuci melar tidak?", a: "Kerahnya memakai rib tebal. Cuci dengan air dingin dan jemur terbalik supaya bentuknya awet." },
-        { q: "Pilih ukuran yang mana?", a: "Lebar dada M 56 cm, L 58 cm, XL 61 cm. Potongannya sudah longgar, jadi ambil ukuran biasamu." },
-        { q: "Bisa bayar COD?", a: "Bisa untuk area yang dilayani kurir COD. Pilihannya muncul setelah kamu mengisi kelurahan tujuan di checkout." },
+      stepsTitle: "Cara merawatnya",
+      steps: [
+        { title: "Cuci dengan air dingin", body: "Pisahkan dari pakaian yang mudah luntur." },
+        { title: "Balik, lalu jemur", body: "Bagian luar menghadap ke dalam supaya warnanya awet." },
+        { title: "Setrika suhu sedang", body: "Cukup sebentar, katunnya mudah rapi." },
+      ],
+      guarantee: [
+        { title: "Bisa COD", body: "Untuk area yang dijangkau kurir." },
+        { title: "Tukar ukuran 7 hari", body: "Selama label masih terpasang." },
+        { title: "Dikirim dari Bandung", body: "Ongkir dihitung di checkout." },
       ],
       orderTitle: "Pilih ukuran dan pesan",
       orderNote: "Stok dan ongkir dihitung otomatis di checkout.",
@@ -228,24 +242,35 @@ export const DEMO_STORES: DemoStore[] = [
       headline: "Dimsum Ayam Udang Rumahan Tanpa Pengawet",
       subheadline: "Daging ayam dan udang segar terasa penuh di setiap gigitan. Cukup kukus 10 menit dari freezer, cocok untuk sarapan dan bekal keluarga.",
       ctaLabel: "Pesan dimsum sekarang",
+      signsTitle: "Pagi di rumah sering begini?",
+      signs: [
+        { title: "Belum sempat masak, anak sudah harus berangkat", body: "" },
+        { title: "Lauk beku yang dibeli kebanyakan tepung", body: "" },
+        { title: "Stok lauk habis di tengah minggu", body: "" },
+      ],
       benefitsTitle: "Kenapa keluarga suka Dapur Bunda",
       detailCaption: "Isi ayam dan udang terasa penuh di setiap gigitan.",
       benefits: [
-        { title: "Tanpa pengawet & MSG tambahan", body: "Dibuat segar setiap hari dengan bumbu dapur alami, aman untuk anak-anak." },
-        { title: "Praktis 10 menit siap saji", body: "Langsung dikukus dari kondisi beku tanpa perlu dicairkan lebih dulu." },
-        { title: "Kemasan vakum dengan ice gel", body: "Tetap dingin dan higienis selama pengiriman sampai ke rumah Anda." },
-        { title: "Bisa bayar COD", body: "Tersedia bayar di tempat maupun transfer bank ke rekening toko." },
+        { title: "Tanpa pengawet & MSG tambahan", body: "Dibuat segar setiap hari dengan bumbu dapur alami." },
+        { title: "Isi ayam dan udang terasa", body: "Dagingnya padat, bukan sekadar kulit." },
+        { title: "Sudah dengan saus", body: "Setiap kemasan dilengkapi saus sambal cocolan terpisah." },
+        { title: "Isi 10 atau isi 20", body: "Pilih yang kecil untuk mencoba, yang besar untuk stok rumah." },
       ],
       testimonialsTitle: "Cerita pelanggan Dapur Bunda",
       testimonials: [
         { quote: "Dimsumnya padat daging, udangnya kerasa, bukan cuma tepung. Anak-anak di rumah selalu minta tambah.", name: "Rina W.", note: "Bandung" },
         { quote: "Dikirim pakai ice gel jadi sampai masih dingin. Risol mayonya juga lumer pas digoreng.", name: "Fitri H.", note: "Bandung" },
       ],
-      faqTitle: "Pertanyaan seputar pengiriman & penyimpanan",
-      faq: [
-        { q: "Berapa lama tahan di freezer?", a: "Tahan hingga 1 bulan di dalam freezer dengan kemasan tertutup rapat." },
-        { q: "Apakah sudah termasuk saus?", a: "Ya, setiap kemasan dimsum sudah dilengkapi saus sambal cocolan terpisah." },
-        { q: "Kapan pesanan dikirim?", a: "Pesanan yang dikonfirmasi sebelum pukul 14.00 WIB dikirim di hari yang sama (Senin–Sabtu)." },
+      stepsTitle: "Siap dalam 10 menit",
+      steps: [
+        { title: "Ambil dari freezer", body: "Tidak perlu dicairkan lebih dulu." },
+        { title: "Kukus 10 menit", body: "Masukkan setelah airnya mendidih." },
+        { title: "Sajikan dengan saus", body: "Sisanya simpan lagi di freezer, tahan hingga 1 bulan." },
+      ],
+      guarantee: [
+        { title: "Dikirim dengan ice gel", body: "Kemasan vakum, tetap dingin di jalan." },
+        { title: "Bisa COD", body: "Atau transfer bank ke rekening toko." },
+        { title: "Kirim hari yang sama", body: "Pesanan sebelum 14.00 WIB, Senin–Sabtu." },
       ],
       orderTitle: "Pilih paket dimsum",
       orderNote: "Tersedia kemasan isi 10 dan isi 20 yang lebih hemat untuk stok rumah.",
@@ -314,24 +339,35 @@ export const DEMO_STORES: DemoStore[] = [
       headline: "Pembersih Wajah Busa Lembut pH Seimbang",
       subheadline: "Membersihkan minyak dan debu harian tanpa membuat kulit terasa ketarik. Ringan, bebas pewangi menyengat, dan nyaman dipakai pagi maupun malam.",
       ctaLabel: "Coba sekarang",
+      signsTitle: "Terasa begini setelah cuci muka?",
+      signs: [
+        { title: "Kulit ketarik dan kering", body: "" },
+        { title: "Wajah masih terasa berminyak", body: "" },
+        { title: "Wangi sabunnya terlalu menyengat", body: "" },
+      ],
       benefitsTitle: "Dirancang untuk kulit di iklim tropis",
       detailCaption: "Busa lembut, tidak membuat kulit terasa ketarik.",
       benefits: [
         { title: "Busa halus tanpa rasa ketarik", body: "Formula pH seimbang menjaga kulit tetap terasa lembap setelah dibilas." },
-        { title: "Botol pump praktis 100 ml", body: "Sekali tekan menghasilkan busa lembut siap pakai, hemat hingga 2 bulan pemakaian." },
-        { title: "Dikemas aman dari Jakarta", body: "Setiap botol disegel rapi dan dibungkus pelindung agar aman sampai tujuan." },
-        { title: "Tersedia COD & transfer bank", body: "Pilih metode pembayaran yang paling nyaman saat checkout." },
+        { title: "Tanpa pewangi kuat", body: "Nyaman dipakai pagi maupun malam." },
+        { title: "Untuk banyak jenis kulit", body: "Kulit normal, kombinasi, berminyak, sampai yang cenderung kering." },
+        { title: "Botol pump 100 ml", body: "Sekali tekan keluar busa siap pakai, hemat hingga 2 bulan pemakaian." },
       ],
       testimonialsTitle: "Pengalaman pengguna Glow Skin Lokal",
       testimonials: [
         { quote: "Setelah cuci muka kulit tidak kering sama sekali. Busanya lembut dan gampang dibilas.", name: "Lina M.", note: "Jakarta Pusat" },
         { quote: "Dipakai bareng toner mawarnya bikin kulit terasa segar sebelum pakai sunscreen.", name: "Sari D.", note: "Surabaya" },
       ],
-      faqTitle: "Pertanyaan umum",
-      faq: [
-        { q: "Cocok untuk jenis kulit apa?", a: "Formulanya lembut dengan pH seimbang sehingga cocok untuk kulit normal, kombinasi, berminyak, maupun cenderung kering." },
-        { q: "Apakah ada aroma menyengat?", a: "Tidak, produk ini dibuat tanpa pewangi kuat sehingga nyaman untuk pemakaian harian." },
-        { q: "Apakah bisa dipakai pagi dan malam?", a: "Bisa. Gunakan 1–2 pump pada wajah basah, pijat perlahan, lalu bilas hingga bersih." },
+      stepsTitle: "Cara pakai, pagi dan malam",
+      steps: [
+        { title: "Basahi wajah", body: "Pakai air biasa, tidak perlu air panas." },
+        { title: "Pijat 1–2 pump", body: "Perlahan ke seluruh wajah, hindari area mata." },
+        { title: "Bilas sampai bersih", body: "Lanjutkan dengan pelembap, dan sunscreen di pagi hari." },
+      ],
+      guarantee: [
+        { title: "Botol disegel", body: "Dibungkus pelindung sebelum dikirim." },
+        { title: "Bisa COD", body: "Atau transfer bank ke rekening toko." },
+        { title: "Dikirim dari Jakarta", body: "Setiap hari kerja." },
       ],
       orderTitle: "Pesan Facial Wash Gentle Foam",
       orderNote: "Stok tersedia dan dikirim setiap hari kerja dari Jakarta Pusat.",
@@ -402,24 +438,35 @@ export const DEMO_STORES: DemoStore[] = [
       headline: "Kabel USB-C Anyam Nilon 60 W Tahan Tekuk",
       subheadline: "Pengisian cepat untuk ponsel, tablet, dan laptop ringan. Jaket anyaman nilon tidak mudah kusut, konektor aluminium kokoh, dan bergaransi tukar 7 hari.",
       ctaLabel: "Pesan kabel sekarang",
+      signsTitle: "Kabel lamamu mulai begini?",
+      signs: [
+        { title: "Harus digoyang dulu supaya mengisi", body: "" },
+        { title: "Terkelupas di dekat konektor", body: "" },
+        { title: "Mengisi daya terasa lama", body: "" },
+      ],
       benefitsTitle: "Keunggulan Kabel USB-C Gadget Hub",
       detailCaption: "Konektor aluminium dan jaket nilon anyam yang rapat.",
       benefits: [
-        { title: "Dukung fast charging hingga 60 W", body: "Stabil untuk adaptor Power Delivery 20 W hingga 60 W sekaligus transfer data 480 Mbps." },
-        { title: "Jaket nilon anyam awet", body: "Lentur, tidak mudah terbelit di dalam tas, dan tahan tarikan harian." },
-        { title: "Pilihan panjang 1 m & 2 m", body: "Cocok untuk meja kerja ringkas maupun stopkontak yang agak jauh." },
-        { title: "Garansi tukar 7 hari", body: "Setiap unit dicek sebelum kirim; jika bermasalah saat diterima langsung kami ganti." },
+        { title: "Pengisian cepat hingga 60 W", body: "Untuk ponsel, tablet, dan laptop ringan." },
+        { title: "Jaket nilon anyam", body: "Lentur, tidak mudah terbelit di dalam tas, dan tahan tarikan harian." },
+        { title: "Pilihan 1 m dan 2 m", body: "Untuk meja kerja ringkas atau stopkontak yang agak jauh." },
+        { title: "Bisa untuk transfer data", body: "USB 2.0 hingga 480 Mbps ke laptop." },
       ],
       testimonialsTitle: "Ulasan pembeli Gadget Hub",
       testimonials: [
         { quote: "Kabelnya tebal tapi tetap lentur, fast charging jalan normal di ponsel maupun tablet.", name: "Yusuf H.", note: "Surabaya" },
         { quote: "Sudah dipakai sebulan bolak-balik masuk tas kerja masih rapi, konektornya pas tidak goyang.", name: "Dimas S.", note: "Surabaya" },
       ],
-      faqTitle: "Pertanyaan yang sering ditanyakan",
-      faq: [
-        { q: "Apakah mendukung pengisian cepat?", a: "Ya, kabel ini mendukung arus hingga 60 W (Power Delivery) bila dipasangkan dengan adaptor yang sesuai." },
-        { q: "Apakah bisa dipakai untuk transfer data ke laptop?", a: "Bisa, mendukung kecepatan transfer data USB 2.0 hingga 480 Mbps." },
-        { q: "Bagaimana klaim garansi tukar 7 hari?", a: "Cukup kirim video singkat saat paket dibuka dan kendala produk lewat WhatsApp toko." },
+      stepsTitle: "Supaya pengisian cepatnya aktif",
+      steps: [
+        { title: "Pakai adaptor yang sesuai", body: "Power Delivery 20 W hingga 60 W." },
+        { title: "Colok sampai rapat", body: "Di adaptor dan di perangkat." },
+        { title: "Gulung longgar saat disimpan", body: "Jangan ditekuk tajam di dekat konektor." },
+      ],
+      guarantee: [
+        { title: "Garansi tukar 7 hari", body: "Kirim video saat paket dibuka lewat WhatsApp toko." },
+        { title: "Dicek sebelum dikirim", body: "Setiap unit dicoba dulu." },
+        { title: "Bisa COD", body: "Atau transfer bank ke rekening toko." },
       ],
       orderTitle: "Pilih panjang kabel",
       orderNote: "Tersedia ukuran 1 m dan 2 m. Bisa bayar COD atau transfer bank.",

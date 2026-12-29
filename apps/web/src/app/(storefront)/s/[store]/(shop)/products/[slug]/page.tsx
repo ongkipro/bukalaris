@@ -22,6 +22,7 @@ import { RatingLink, ReviewSection, reviewJsonLd } from "../../_components/produ
 import { ProductSpecs, productSpecs } from "../../_components/product-specs";
 import { ShareButton } from "../../_components/share-button";
 import { StoreImage } from "../../_components/store-image";
+import { VariantShown } from "../../_components/variant-shown";
 import { shareMeta, storeShell, waLink } from "../../_lib";
 import { addToCart } from "../../actions";
 import { Countdown } from "../../promo/countdown";
@@ -70,12 +71,13 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
   ]);
   const sellable = p.variants.filter((v) => !v.trackStock || v.stock > 0);
   const signals = await signalsFor(scope.storeId);
-  const viewed = sellable[0] ?? p.variants[0];
   // What a buyer pays now: the running flash price where there is one. The order reads both again.
   const saleOf = (v: { id: number }) => { const f = flash.get(v.id); return f?.inStock ? f : undefined; };
   const priceOf = (v: { id: number; price: number }) => saleOf(v)?.salePrice ?? v.price;
   const prices = p.variants.map(priceOf);
-  const sale = p.variants.map(saleOf).find((f) => f?.salePrice === Math.min(...prices));
+  // Chosen at the start: the cheapest one on sale, whose price the product's card named.
+  const first = sellable.reduce<(typeof sellable)[number] | undefined>((a, v) => (a && priceOf(a) <= priceOf(v) ? a : v), undefined);
+  const viewed = first ?? p.variants[0];
   const min = Math.min(...prices);
   const max = Math.max(...prices);
   const path = `${base}/products/${canonicalSlug(p)}`;
@@ -110,12 +112,17 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     ...(reviews && reviewJsonLd(reviews)),
   };
 
+  /** One piece per variant, of which the chosen one shows; `null`, because `undefined` does not reach the browser. Sold out there is nothing to choose, so the range stands instead. */
+  const perVariant = (piece: (v: { id: number; price: number }) => React.ReactNode) =>
+    first && <VariantShown initial={first.id} items={Object.fromEntries(p.variants.map((v) => [v.id, piece(v) ?? null]))} />;
+  const range = <>{rupiah(min)}{max > min && ` – ${rupiah(max)}`}</>;
+
   // The parts both themes share.
   const breadcrumb = (
-    <nav aria-label="Jalur halaman" className="text-sm text-muted-foreground">
+    <nav aria-label="Jalur halaman" className="sf-back text-sm text-muted-foreground">
       <Link href={home} className="inline-flex min-h-8 items-center gap-1 rounded-sm py-1 transition-colors hover:text-foreground">
         <ChevronLeftIcon className="size-4" aria-hidden />
-        Semua produk
+        <span>Semua produk</span>
       </Link>
     </nav>
   );
@@ -136,6 +143,8 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       Produk digital tanpa pengiriman fisik. Tautan akses tampil di halaman status pesanan setelah pembayaran prabayar terverifikasi.
     </p>
   );
+  /** The price above follows the choice; without JavaScript it cannot, so there each variant names its own. */
+  const noScriptPrice = (v: { id: number; price: number }) => max > min && <span className="tabular-nums text-muted-foreground [@media(scripting:enabled)]:hidden">{rupiah(priceOf(v))}</span>;
   const variants = sellable.length > 0 && (
     <fieldset className="min-w-0">
       <legend className="mb-2.5 text-sm font-semibold">Varian</legend>
@@ -144,18 +153,19 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           const out = v.trackStock && v.stock === 0;
           const stock = !v.trackStock ? "Tersedia" : out ? "Stok habis" : `Stok ${v.stock}`;
           return (
-            <label key={v.id} className="relative flex min-h-12 min-w-20 max-w-full cursor-pointer flex-col justify-center rounded-lg border border-input px-3.5 py-2 text-sm transition-colors hover:bg-muted/50 has-checked:border-primary has-checked:bg-primary/5 has-checked:ring-1 has-checked:ring-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:bg-muted/40 has-disabled:text-muted-foreground">
-              <input type="radio" name="variantId" value={v.id} defaultChecked={v.id === sellable[0]!.id} disabled={out} required className="absolute inset-0 size-full cursor-[inherit] opacity-0" />
+            <label key={v.id} className="relative flex min-h-11 min-w-14 max-w-full cursor-pointer flex-col justify-center rounded-lg border border-input px-4 py-2 text-center text-sm transition-colors hover:bg-muted/50 has-checked:border-primary has-checked:bg-primary/5 has-checked:ring-1 has-checked:ring-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-disabled:cursor-not-allowed has-disabled:border-dashed has-disabled:bg-muted/40 has-disabled:text-muted-foreground">
+              <input type="radio" name="variantId" value={v.id} defaultChecked={v.id === first?.id} disabled={out} required className="absolute inset-0 size-full cursor-[inherit] opacity-0" />
               {butik ? (
                 <>
                   <span className="font-medium break-words">{v.title}</span>
-                  <span className="text-xs tabular-nums text-muted-foreground">{max > min && <>{rupiah(priceOf(v))} · </>}{stock}</span>
+                  {noScriptPrice(v)}
+                  <span className="text-xs tabular-nums text-muted-foreground">{stock}</span>
                 </>
               ) : (
                 // The stock is named only when it matters for the choice.
                 <>
                   <span className="font-medium break-words">{v.title}</span>
-                  {max > min && <span className="tabular-nums text-muted-foreground">{rupiah(priceOf(v))}</span>}
+                  {noScriptPrice(v)}
                   {v.trackStock && v.stock <= 5 && <span className="tabular-nums text-muted-foreground">{out ? stock : `Sisa ${v.stock}`}</span>}
                 </>
               )}
@@ -211,19 +221,29 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
               {digitalBadge}
               <h1 className="sf-pdp-title text-2xl font-semibold tracking-tight text-balance break-words @3xl:text-3xl">{p.title}</h1>
               {reviews && <RatingLink {...reviews} />}
-              <p className="flex flex-wrap items-baseline gap-x-2 text-2xl font-bold tracking-tight tabular-nums" data-testid="price">
-                <span>{rupiah(min)}{max > min && <span className="text-base font-normal text-muted-foreground"> – {rupiah(max)}</span>}</span>
-                {sale && max === min && <s className="text-sm font-normal tracking-normal text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s>}
-                {sale && <SaleBadge {...sale} className="self-center tracking-normal" />}
-              </p>
-              {sale && (
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" data-testid="flash-note">
-                  <ZapIcon aria-hidden className="size-4 shrink-0 fill-current" />
-                  <span className="font-semibold">Flash sale</span>
-                  <span>sampai {tanggal(sale.endsAt)}{sale.left !== null && ` · sisa ${sale.left} unit`}</span>
-                  <Countdown endsAtIso={sale.endsAt.toISOString()} />
-                </p>
-              )}
+              <div aria-live="polite" className="flex flex-wrap items-baseline gap-x-2 text-2xl font-bold tracking-tight tabular-nums" data-testid="price">
+                {perVariant((v) => {
+                  const sale = saleOf(v);
+                  return (
+                    <>
+                      <span>{rupiah(priceOf(v))}</span>
+                      {sale && <s className="text-sm font-normal tracking-normal text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s>}
+                      {sale && <SaleBadge {...sale} className="self-center tracking-normal" />}
+                    </>
+                  );
+                }) ?? range}
+              </div>
+              {perVariant((v) => {
+                const sale = saleOf(v);
+                return sale && (
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" data-testid="flash-note">
+                    <ZapIcon aria-hidden className="size-4 shrink-0 fill-current" />
+                    <span className="font-semibold">Flash sale</span>
+                    <span>sampai {tanggal(sale.endsAt)}{sale.left !== null && ` · sisa ${sale.left} unit`}</span>
+                    <Countdown endsAtIso={sale.endsAt.toISOString()} />
+                  </p>
+                );
+              })}
               {digitalDelivery}
             </div>
             <Notice error={error} />
@@ -290,7 +310,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
     <div className="flex flex-col gap-10">
       <article className="contents @3xl:grid @3xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] @3xl:grid-rows-[auto_auto_1fr] @3xl:gap-x-12 @3xl:gap-y-10">
         {tracking}
-        <div className="-mb-4 grid gap-2 @3xl:col-start-1 @3xl:mb-0">
+        <div className="sf-photo relative -mb-4 grid gap-2 @3xl:col-start-1 @3xl:mb-0">
           {breadcrumb}
           <div className={`-mx-4 @2xl:mx-0 ${images.length > 1 ? "@3xl:grid @3xl:grid-cols-[4.5rem_minmax(0,1fr)] @3xl:gap-3" : ""}`}>
             <ul id="foto" aria-label={`Foto ${p.title}`} className={`relative flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] motion-safe:scroll-smooth @2xl:rounded-lg ${images.length > 1 ? "@3xl:col-start-2 @3xl:row-start-1" : ""}`}>
@@ -311,19 +331,27 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
             {digitalBadge}
             <h1 className="text-xl leading-snug font-semibold tracking-tight text-pretty break-words @3xl:text-2xl">{p.title}</h1>
             {reviews && <RatingLink {...reviews} />}
-            <p className={`flex flex-wrap items-baseline gap-x-2 text-sm tabular-nums ${sale ? "text-(--sale)" : ""}`} data-testid="price">
-              {/* The lowest price of several; each variant shows its own below. */}
-              {sale && max > min && <span className="text-muted-foreground">Mulai</span>}
-              <span className="text-2xl font-semibold tracking-tight">{rupiah(min)}{!sale && max > min && ` – ${rupiah(max)}`}</span>
-              {sale && <><SalePercent {...sale} /><s className="text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s></>}
-            </p>
-            {sale && (
-              // The end as a date until the countdown runs, and for good without JavaScript.
-              <p className="group text-sm tabular-nums text-muted-foreground" data-testid="flash-note">
-                Flash sale berakhir <span className="group-has-[[role=timer]]:hidden">{tanggal(sale.endsAt)}</span> <Countdown endsAtIso={sale.endsAt.toISOString()} />
-                {sale.left !== null && sale.left <= 5 && `, sisa ${sale.left} unit`}
-              </p>
-            )}
+            <div aria-live="polite" className="flex flex-wrap items-baseline gap-x-2 text-sm tabular-nums has-[s]:text-(--sale)" data-testid="price">
+              {perVariant((v) => {
+                const sale = saleOf(v);
+                return (
+                  <>
+                    <span className="text-2xl font-semibold tracking-tight">{rupiah(priceOf(v))}</span>
+                    {sale && <><SalePercent {...sale} /><s className="text-muted-foreground"><span className="sr-only">Harga normal </span>{rupiah(sale.basePrice)}</s></>}
+                  </>
+                );
+              }) ?? <span className="text-2xl font-semibold tracking-tight">{range}</span>}
+            </div>
+            {perVariant((v) => {
+              const sale = saleOf(v);
+              return sale && (
+                // The end as a date until the countdown runs, and for good without JavaScript.
+                <p className="group text-sm tabular-nums text-muted-foreground" data-testid="flash-note">
+                  Flash sale berakhir <span className="group-has-[[role=timer]]:hidden">{tanggal(sale.endsAt)}</span> <Countdown endsAtIso={sale.endsAt.toISOString()} />
+                  {sale.left !== null && sale.left <= 5 && `, sisa ${sale.left} unit`}
+                </p>
+              );
+            })}
             {digitalDelivery}
             <Notice error={error} />
           </div>
@@ -344,7 +372,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
                 {variants}
                 {paused || quantity}
               </div>
-              {!paused && <div className="sticky bottom-0 z-10 order-last -mx-4 flex gap-2 border-t bg-background px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] @2xl:mx-0 @2xl:px-0 @3xl:static @3xl:order-none @3xl:border-0 @3xl:p-0" data-testid="buy-bar">
+              {!paused && <div className="sticky bottom-0 z-10 order-last -mx-4 flex gap-2 border-t bg-background px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] @2xl:mx-0 @2xl:px-0 @3xl:static @3xl:order-none @3xl:border-0 @3xl:p-0" data-testid="buy-bar" data-bottom-bar>
                 <SubmitButton name="intent" value="cart" variant="outline" pendingText="Tunggu…" size="lg" className={barButton}><span><span className="sr-only @xs:not-sr-only">Tambah ke </span><span className="inline-block first-letter:uppercase @xs:first-letter:normal-case">keranjang</span></span></SubmitButton>
                 <SubmitButton name="intent" value="buy" pendingText="Tunggu…" size="lg" className={barButton}>Beli sekarang</SubmitButton>
               </div>}

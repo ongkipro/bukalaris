@@ -35,7 +35,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
   // Checkout applies the flash price again, or refuses more units than the sale has left.
   const subtotal = cart.lines.reduce((n, l) => n + (saleOf(l)?.salePrice ?? l.price) * l.quantity, 0);
   const freeLeft = freeFrom === null ? null : freeShippingLeft(freeFrom, cart.lines.filter((l) => l.available).map((l) => ({ ...l, price: saleOf(l)?.salePrice ?? l.price })));
-  const freeShipping = freeFrom !== null && freeLeft !== null && <FreeShipping from={freeFrom} left={freeLeft} className={butik ? "" : "col-span-full"} />;
+  const freeShipping = freeFrom !== null && freeLeft !== null && <FreeShipping from={freeFrom} left={freeLeft} className={butik ? "" : "col-span-full @max-3xl:order-first"} />;
   const addedEvent = await addToCartSignal(scope, cart.lines.map((l) => ({ variantId: l.variantId, price: saleOf(l)?.salePrice ?? l.price })), typeof added === "string" ? added : "");
   const addedLine = typeof added === "string" ? cart.lines.find((l) => added.startsWith(`${l.variantId}:`)) : undefined;
   const count = cart.lines.reduce((n, l) => n + l.quantity, 0);
@@ -128,7 +128,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             )}
           </div>
           {/* `top` clears the sticky store header with its navigation row. */}
-          <section aria-labelledby="ringkasan" className={butik
+          <section aria-labelledby="ringkasan" data-bottom-bar className={butik
             ? "grid gap-3 rounded-xl bg-muted/40 p-4 @3xl:sticky @3xl:top-32 @3xl:p-5"
             : "sticky bottom-0 z-10 -mx-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @3xl:top-[calc(var(--sf-head)+1rem)] @3xl:bottom-auto @3xl:mx-0 @3xl:grid-cols-1 @3xl:gap-4 @3xl:rounded-lg @3xl:border-0 @3xl:bg-muted @3xl:p-5"}>
             <h2 id="ringkasan" className={`text-base font-semibold ${butik ? "" : "@max-3xl:sr-only"}`}>Ringkasan belanja</h2>
@@ -141,7 +141,7 @@ export default async function CartPage({ params, searchParams }: PageProps<"/s/[
             {profile.closedUntil ? (
               <p role="status" className="col-span-full text-sm font-medium" data-testid="paused-buy">{pausedText(profile.closedUntil)}</p>
             ) : cart.lines.every((l) => l.available) ? (
-              <Link href={`/checkout?store=${scope.storeSlug}`} className={buttonVariants({ size: "lg", className: "h-12 text-base font-semibold" })}>Checkout</Link>
+              <Link href={`/checkout?store=${scope.storeSlug}`} className={buttonVariants({ size: "lg", className: `h-12 text-base font-semibold ${butik ? "" : "@max-3xl:px-8"}` })}>Checkout</Link>
             ) : (
               <p className="col-span-full rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Hapus dulu barang yang sedang tidak dijual untuk melanjutkan ke checkout.</p>
             )}

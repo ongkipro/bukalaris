@@ -46,6 +46,14 @@ export function youtubeId(raw: string): string | null {
   return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
+const pointList = <T extends string>(type: T, max = 8) =>
+  z.strictObject({
+    id: blockId,
+    type: z.literal(type),
+    title: short(120).default(""),
+    items: items(z.strictObject({ title: required(120, "Judul item wajib diisi."), body: short(400).default("") }), max),
+  });
+
 export const blockSchemas = {
   hero: z.strictObject({
     id: blockId,
@@ -77,18 +85,18 @@ export const blockSchemas = {
     /** Cover shown before the tap; an image of this store. */
     mediaId: mediaRef.default(null),
   }),
-  benefits: z.strictObject({
-    id: blockId,
-    type: z.literal("benefits"),
-    title: short(120).default(""),
-    items: items(z.strictObject({ title: required(120, "Judul manfaat wajib diisi."), body: short(400).default("") }), 8),
-  }),
+  /** D-115: four lists of a short line and its explanation; the type decides what the list says and how it looks. */
+  signs: pointList("signs"),
+  benefits: pointList("benefits"),
+  steps: pointList("steps"),
+  guarantee: pointList("guarantee", 4),
   testimonials: z.strictObject({
     id: blockId,
     type: z.literal("testimonials"),
     title: short(120).default(""),
     items: items(z.strictObject({ quote: required(600, "Isi testimoni wajib diisi."), name: short(80).default(""), note: short(80).default("") }), 8),
   }),
+  /** D-115: no longer offered; pages that already have it still open, save and render. */
   faq: z.strictObject({
     id: blockId,
     type: z.literal("faq"),
@@ -106,14 +114,18 @@ export const blockSchemas = {
   }),
 } as const;
 export type BlockType = keyof typeof blockSchemas;
-export const BLOCK_TYPES = Object.keys(blockSchemas) as BlockType[];
+/** What "Tambah blok" offers, in the order a selling page usually runs (D-115). */
+export const ADDABLE_BLOCKS = ["hero", "signs", "benefits", "image", "video", "steps", "testimonials", "guarantee", "text", "cta", "order"] as const satisfies readonly BlockType[];
 
 export const blockSchema = z.discriminatedUnion("type", [
   blockSchemas.hero,
   blockSchemas.text,
   blockSchemas.image,
   blockSchemas.video,
+  blockSchemas.signs,
   blockSchemas.benefits,
+  blockSchemas.steps,
+  blockSchemas.guarantee,
   blockSchemas.testimonials,
   blockSchemas.faq,
   blockSchemas.cta,
@@ -146,7 +158,10 @@ export function newBlock(type: BlockType, id = newBlockId()): LandingBlock {
     case "image": return { ...base, type, mediaId: null, caption: "" };
     case "video": return { ...base, type, videoId: "", title: "", portrait: false, mediaId: null };
     case "benefits": return { ...base, type, title: "Kenapa produk ini", items: [{ title: "Manfaat pertama", body: "" }] };
-    case "testimonials": return { ...base, type, title: "Kata pembeli", items: [{ quote: "Produknya bagus.", name: "", note: "" }] };
+    case "signs": return { ...base, type, title: "Pernah mengalami ini?", items: [{ title: "Masalah pertama", body: "" }] };
+    case "steps": return { ...base, type, title: "Cara pakai", items: [{ title: "Langkah pertama", body: "" }] };
+    case "guarantee": return { ...base, type, title: "", items: [{ title: "Jaminan pertama", body: "" }] };
+    case "testimonials": return { ...base, type, title: "Kata pembeli", items: [{ quote: "Tulis kata pembeli di sini.", name: "", note: "" }] };
     case "faq": return { ...base, type, title: "Pertanyaan umum", items: [{ q: "Berapa lama pengiriman?", a: "" }] };
     case "cta": return { ...base, type, label: "Pesan sekarang", note: "" };
     case "order": return { ...base, type, productId: 0, title: "Pesan di sini", note: "" };

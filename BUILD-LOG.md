@@ -3379,3 +3379,23 @@ the one failure was the sign-in limit above. Screens were read at 320 px and des
 - Final build (spacing and one word changed): 23 of 23 at desktop and at 320 px in the checkout, shipping, voucher and affiliate-link specs.
 - Lint, type checks, system map, code map and production build pass. Screens read at desktop and 320 px, nothing wider than the screen.
 - The search and the 50-row limit were tested against fake answers, not against the live courier service.
+
+## 2026-12-29 — T-216: phone view of the store and checkout, variants without a price (branch `task/launch-bank-transfer`, not deployed)
+
+**Changed.** D-114. Bottom bar, search field on the home page, category page, photo first on the product page, one-line cart total, sticky order bar with "Rincian pembayaran". Repaired on the way: the cart's total and button on a phone ended 16 px short of the margin, because the free-shipping line pushed the button out of its column.
+
+**Checks.**
+- Browser, before the variant change: 131 passed, 2 skipped in the buyer specs at 320 px and desktop; then 33 passed (checkout, cart, CSRF at 320 px) and 77 passed (480 px, gateway, host mode).
+- Browser, final build: 20 of 20 at 320 px and 20 of 20 at desktop in the storefront, product, cart and purchase specs. The new variant test first failed on a real fault: a variant without a sale kept the flash-sale line of another one; repaired and passed.
+- Lint, type checks, production build, system map and code map pass. Screens read at 390 and 320 px; nothing wider than the screen.
+- Not checked: a real phone, Safari, and the keyboard of a phone over the order bar.
+- Whole browser suite, on the build before the variant change: 297 passed and 8 skipped at 320 px, 301 passed and 4 skipped at desktop, none failed.
+
+## 2026-12-29 — T-217: landing pages without a FAQ (branch `task/launch-bank-transfer`, not deployed)
+
+**Changed.** D-115. Blocks for the problem, the steps and the guarantee; no FAQ in the choices; the four demo landing pages rewritten in that order.
+
+**Checks.**
+- Database: `landing.test.ts` and `t170-menus.test.ts` 26 of 26, `demo.test.ts` 4 of 4.
+- Browser: 17 of 17 at 320 px and 17 of 17 at desktop (landing, offers, availability, store, shell).
+- Lint, type checks and production build pass. The demo pages were read at 320, 390 and 1280 px: no FAQ, nothing wider than the screen.

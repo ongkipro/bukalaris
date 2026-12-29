@@ -5,7 +5,7 @@ import { mediaSrcSet } from "@/lib/media";
 import type { BrowserSignals, LandingBlock, ResolvedLanding, StoreMedia } from "@bukalaris/db";
 import { PauseNotice, pausedText } from "@/components/store-pause";
 import { NoPhoto } from "@/components/dummy-image";
-import { CheckIcon, ZapIcon } from "lucide-react";
+import { CheckIcon, ShieldCheckIcon, XIcon, ZapIcon } from "lucide-react";
 import Link from "next/link";
 import "../lp.css";
 import { OrderForm } from "./order-form";
@@ -91,6 +91,17 @@ function FlashNote({ variants }: { variants: NonNullable<ResolvedLanding["produc
   );
 }
 
+/** One line of a list block: its mark, what it says and, when the seller wrote one, the explanation. */
+const Point = ({ title, body, mark }: { title: string; body: string; mark: React.ReactNode }) => (
+  <li className="flex items-start gap-3">
+    {mark}
+    <div className="grid min-w-0 gap-1">
+      <strong>{title}</strong>
+      {body && <p className="lp-sm lp-muted">{body}</p>}
+    </div>
+  </li>
+);
+
 type ImgFn = (p: { media: StoreMedia | undefined; label: string; priority?: boolean }) => React.ReactNode;
 
 function Block({
@@ -153,20 +164,42 @@ function Block({
         </section>
       );
     }
+    case "signs":
+      return (
+        <section className="lp-soft py-8" aria-labelledby={b.title ? `h-${b.id}` : undefined}>
+          <div className="lp-wrap grid gap-5">
+            {b.title && <h2 id={`h-${b.id}`} className="lp-h2">{b.title}</h2>}
+            <ul className="grid gap-4">
+              {b.items.map((it, i) => <Point key={i} {...it} mark={<XIcon aria-hidden className="lp-muted mt-0.5 size-5 shrink-0" />} />)}
+            </ul>
+          </div>
+        </section>
+      );
+    case "steps":
+      return (
+        <section className="lp-wrap grid gap-5 py-8" aria-labelledby={b.title ? `h-${b.id}` : undefined}>
+          {b.title && <h2 id={`h-${b.id}`} className="lp-h2">{b.title}</h2>}
+          {/* role: Safari drops list semantics from a list without markers. */}
+          <ol role="list" className="grid gap-5">
+            {b.items.map((it, i) => <Point key={i} {...it} mark={<span className="lp-step">{i + 1}</span>} />)}
+          </ol>
+        </section>
+      );
+    case "guarantee":
+      return (
+        <section className="lp-wrap grid gap-5 py-8" aria-labelledby={b.title ? `h-${b.id}` : undefined}>
+          {b.title && <h2 id={`h-${b.id}`} className="lp-h2">{b.title}</h2>}
+          <ul className="lp-guarantee">
+            {b.items.map((it, i) => <Point key={i} {...it} mark={<ShieldCheckIcon aria-hidden className="lp-accent-text mt-0.5 size-5 shrink-0" />} />)}
+          </ul>
+        </section>
+      );
     case "benefits":
       return (
         <section className="lp-wrap grid gap-5 py-8" aria-labelledby={b.title ? `h-${b.id}` : undefined}>
           {b.title && <h2 id={`h-${b.id}`} className="lp-h2">{b.title}</h2>}
           <ul className="grid gap-x-8 gap-y-5 @[40rem]:grid-cols-2">
-            {b.items.map((it, i) => (
-              <li key={i} className="flex items-start gap-3">
-                <CheckIcon aria-hidden className="lp-accent-text mt-0.5 size-5 shrink-0" />
-                <div className="grid min-w-0 gap-1">
-                  <strong>{it.title}</strong>
-                  {it.body && <p className="lp-sm lp-muted">{it.body}</p>}
-                </div>
-              </li>
-            ))}
+            {b.items.map((it, i) => <Point key={i} {...it} mark={<CheckIcon aria-hidden className="lp-accent-text mt-0.5 size-5 shrink-0" />} />)}
           </ul>
         </section>
       );

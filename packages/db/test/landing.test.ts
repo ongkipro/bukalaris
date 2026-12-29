@@ -4,6 +4,7 @@ import { moduleForRoute } from "../src/ops/ops.ts";
 import { createProduct, updateProduct } from "../src/seller/commerce/catalog.ts";
 import { addProductMedia } from "../src/storefront/content.ts";
 import {
+  ADDABLE_BLOCKS,
   appendBlock,
   createLandingPage,
   createLandingPageFromProduct,
@@ -208,6 +209,18 @@ describe("landing: publish pointer, visibility and isolation", () => {
 });
 
 describe("landing: block helpers", () => {
+  it("D-115: a FAQ is no longer offered but an old page with one still parses; the new lists keep their limits", () => {
+    expect(ADDABLE_BLOCKS).not.toContain("faq");
+    for (const type of ["faq", ...ADDABLE_BLOCKS.filter((t) => t !== "order")] as const) {
+      expect(() => landingDocument.parse({ ...defaultDocument("x"), blocks: [newBlock(type)] }), type).not.toThrow();
+    }
+    const points = (type: string, n: number) => ({ ...defaultDocument("x"), blocks: [{ id: "abcd1234", type, items: Array.from({ length: n }, () => ({ title: "a" })) }] });
+    expect(() => landingDocument.parse(points("steps", 8))).not.toThrow();
+    expect(() => landingDocument.parse(points("steps", 9))).toThrow();
+    expect(() => landingDocument.parse(points("guarantee", 5))).toThrow();
+    expect(() => landingDocument.parse(points("signs", 0))).toThrow();
+  });
+
   it("move up/down, remove and replace keep ids unique and order stable", () => {
     const doc = ["hero", "text", "faq"].reduce((d, t, i) => appendBlock(d, { ...newBlock(t as never), id: `blok000${i}` }), { ...defaultDocument("x"), blocks: [] } as LandingDocument);
     const ids = (d: LandingDocument) => d.blocks.map((b) => b.id);

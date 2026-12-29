@@ -270,7 +270,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
                 <input type="hidden" name="store" value={scope.storeSlug} />
               </form>
             )}
-            <form id={ORDER_FORM} action={submitCheckout} className="grid gap-10">
+            <form id={ORDER_FORM} action={submitCheckout} className="flex flex-col gap-10">
               <CsrfField token={await cartCsrfToken(scope)} />
               {/* Same key across double-clicks/resubmits of this render: the server returns the same order. */}
               <input type="hidden" name="idempotencyKey" value={randomUUID()} />
@@ -415,7 +415,6 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/checkou
               )}
               {/* Without an area the button belongs to the search form: its empty field then asks for the destination, with or without JavaScript. */}
               <OrderEnd
-                thumb={media && <StoreImage base={media.base} image={covers.get(summary.lines[0]!.productId)} sizes="40px" className="size-10 shrink-0 rounded-md [&_svg]:size-4" />}
                 form={needsShipping && !area ? AREA_FORM : undefined}
                 submit={needsShipping && !area ? true : (!needsShipping || options.length > 0) && (codOffered || prepaidOffered)}
                 cart={cartHref}
